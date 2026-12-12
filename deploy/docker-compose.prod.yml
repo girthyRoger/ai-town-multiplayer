@@ -1,0 +1,77 @@
+# Production stack for one VM: Convex backend + static spectator site + Cloudflare Tunnel.
+# Nothing is published on the host's network interfaces; all public traffic arrives
+# through the tunnel. See deploy/README.md for the runbook.
+#
+#   cd deploy && docker compose -f docker-compose.prod.yml up -d --build
+#
+# Variables come from deploy/.env (copy .env.example; never commit the real file).
+
+name: ai-town
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '5'
+
+services:
+  backend:
+    # Pinned build of the self-hosted backend (tag = upstream commit SHA). Upgrade
+    # deliberately: see "Upgrading the backend" in deploy/README.md.
+    image: ghcr.io/convex/convex-backend:4133a70fbe1fb3565c51e806a362d3c11a4afed4
+    restart: unless-stopped
+    stop_grace_period: 30s
+    volumes:
+      - convex-data:/convex/data
+    environment:
+      # Fixed name and secret keep the admin key the same across restarts and rebuilds.
+      INSTANCE_NAME: ${INSTANCE_NAME:?set INSTANCE_NAME in deploy/.env}
+      INSTANCE_SECRET: ${INSTANCE_SECRET:?set INSTANCE_SECRET in deploy/.env (openssl rand -hex 32)}
+      # How the outside world reaches the backend (through the tunnel, over HTTPS).
+      CONVEX_CLOUD_ORIGIN: https://${PUBLIC_API_HOST:?set PUBLIC_API_HOST in deploy/.env}
+      # HTTP actions (port 3211). Only the optional music webhook uses them; leave unset
+      # unless you route a hostname to http://backend:3211.
+      CONVEX_SITE_ORIGIN: ${PUBLIC_ACTIONS_ORIGIN:-http://127.0.0.1:3211}
+      # Empty = SQLite in the convex-data volume. Set to move to external Postgres.
+      POSTGRES_URL: ${POSTGRES_URL:-}
+      DO_NOT_REQUIRE_SSL: ${DO_NOT_REQUIRE_SSL:-}
+      REDACT_LOGS_TO_CLIENT: ${REDACT_LOGS_TO_CLIENT:-}
+      DISABLE_BEACON: 'true'
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3210/version']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    logging: *logging
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args:
+        VITE_CONVEX_URL: https://${PUBLIC_API_HOST:?set PUBLIC_API_HOST in deploy/.env}
+    image: ai-town-web:local
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/healthz']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *logging
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    restart: unless-stopped
+    command: ['tunnel', '--no-autoupdate', 'run']
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in deploy/.env}
+    depends_on:
+      backend:
+        condition: service_healthy
+      web:
+        condition: service_started
+    logging: *logging
+
+volumes:
+  convex-data:
