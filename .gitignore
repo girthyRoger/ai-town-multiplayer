@@ -42,3 +42,6 @@ dist
 
 convex-local*
 convex_local*
+
+# town CLI local state (contains a player token)
+.town/

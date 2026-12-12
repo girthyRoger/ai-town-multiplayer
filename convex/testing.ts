@@ -4,8 +4,7 @@ import {
   DatabaseReader,
   internalAction,
   internalMutation,
-  mutation,
-  query,
+  internalQuery,
 } from './_generated/server';
 import { v } from 'convex/values';
 import schema from './schema';
@@ -59,13 +58,13 @@ export const kick = internalMutation({
   },
 });
 
-export const stopAllowed = query({
+export const stopAllowed = internalQuery({
   handler: async () => {
     return !process.env.STOP_NOT_ALLOWED;
   },
 });
 
-export const stop = mutation({
+export const stop = internalMutation({
   handler: async (ctx) => {
     if (process.env.STOP_NOT_ALLOWED) throw new Error('Stop not allowed');
     const { worldStatus, engine } = await getDefaultWorld(ctx.db);
@@ -82,7 +81,7 @@ export const stop = mutation({
   },
 });
 
-export const resume = mutation({
+export const resume = internalMutation({
   handler: async (ctx) => {
     const { worldStatus, engine } = await getDefaultWorld(ctx.db);
     if (worldStatus.status === 'running') {
