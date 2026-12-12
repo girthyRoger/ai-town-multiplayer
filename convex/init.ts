@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
-import { DatabaseReader, MutationCtx, mutation } from './_generated/server';
+import { DatabaseReader, MutationCtx, internalMutation } from './_generated/server';
 import { Descriptions } from '../data/characters';
 import * as map from '../data/gentle';
 import { insertInput } from './aiTown/insertInput';
@@ -9,7 +9,8 @@ import { createEngine } from './aiTown/main';
 import { ENGINE_ACTION_DURATION } from './constants';
 import { detectMismatchedLLMProvider } from './util/llm';
 
-const init = mutation({
+// Internal: run by the host with `npx convex run init` (or `npm run predev`).
+const init = internalMutation({
   args: {
     numAgents: v.optional(v.number()),
   },

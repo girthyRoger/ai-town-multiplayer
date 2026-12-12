@@ -159,7 +159,20 @@ export class Game extends AbstractGame {
     if (!handler) {
       throw new Error(`Invalid input: ${name}`);
     }
+    // Any input naming a player counts as activity for the idle kick.
+    this.markPlayerActive(now, args);
     return handler(this, now, args as any);
+  }
+
+  markPlayerActive(now: number, args: unknown) {
+    const playerId = (args as { playerId?: unknown } | null | undefined)?.playerId;
+    if (typeof playerId !== 'string') {
+      return;
+    }
+    const player = this.world.players.get(playerId as GameId<'players'>);
+    if (player && player.lastInput < now) {
+      player.lastInput = now;
+    }
   }
 
   beginStep(_now: number) {
@@ -190,6 +203,7 @@ export class Game extends AbstractGame {
     for (const agent of this.world.agents.values()) {
       agent.tick(this, now);
     }
+    this.tickWalkingOver(now);
 
     // Save each player's location into the history buffer at the end of
     // each tick.
@@ -200,6 +214,24 @@ export class Game extends AbstractGame {
         this.historicalLocations.set(player.id, historicalObject);
       }
       historicalObject.update(now, playerLocation(player));
+    }
+  }
+
+  // Players without an agent (humans) who have accepted or started a conversation
+  // walk over to the other participant automatically, just like agents do.
+  tickWalkingOver(now: number) {
+    if (this.world.conversations.size === 0) {
+      return;
+    }
+    const agentPlayerIds = new Set([...this.world.agents.values()].map((a) => a.playerId));
+    for (const player of [...this.world.players.values()]) {
+      if (agentPlayerIds.has(player.id)) {
+        continue;
+      }
+      const conversation = this.world.playerConversation(player);
+      if (conversation?.participants.get(player.id)?.status.kind === 'walkingOver') {
+        conversation.tickWalkingOver(this, now, player);
+      }
     }
   }
 

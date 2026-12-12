@@ -4,7 +4,12 @@ import { conversationId, playerId } from './ids';
 import { Player } from './player';
 import { inputHandler } from './inputHandler';
 
-import { TYPING_TIMEOUT, CONVERSATION_DISTANCE } from '../constants';
+import {
+  TYPING_TIMEOUT,
+  CONVERSATION_DISTANCE,
+  INVITE_TIMEOUT,
+  MIDPOINT_THRESHOLD,
+} from '../constants';
 import { distance, normalize, vector } from '../util/geometry';
 import { Point } from '../util/types';
 import { Game } from './game';
@@ -116,6 +121,53 @@ export class Conversation {
         player2.facing.dx = -v.dx;
         player2.facing.dy = -v.dy;
       }
+    }
+  }
+
+  // Drive a member in the "walkingOver" state towards the other participant: give up
+  // on the conversation after INVITE_TIMEOUT, stay put once close enough, and otherwise
+  // path towards the other player (or the midpoint between the two when far apart).
+  // Used by agents and, from the game loop, by players without an agent.
+  tickWalkingOver(game: Game, now: number, player: Player) {
+    const member = this.participants.get(player.id);
+    if (!member || member.status.kind !== 'walkingOver') {
+      return;
+    }
+    const otherPlayerId = [...this.participants.keys()].find((id) => id !== player.id);
+    const otherPlayer = otherPlayerId && game.world.players.get(otherPlayerId);
+    if (!otherPlayer) {
+      return;
+    }
+    // Leave a conversation if we've been waiting for too long.
+    if (member.invited + INVITE_TIMEOUT < now) {
+      console.log(`${player.id} giving up on invite to ${otherPlayer.id}`);
+      this.leave(game, now, player);
+      return;
+    }
+
+    // Don't keep moving around if we're near enough.
+    const playerDistance = distance(player.position, otherPlayer.position);
+    if (playerDistance < CONVERSATION_DISTANCE) {
+      return;
+    }
+
+    // Keep moving towards the other player.
+    // If we're close enough to the player, just walk to them directly.
+    if (!player.pathfinding) {
+      let destination;
+      if (playerDistance < MIDPOINT_THRESHOLD) {
+        destination = {
+          x: Math.floor(otherPlayer.position.x),
+          y: Math.floor(otherPlayer.position.y),
+        };
+      } else {
+        destination = {
+          x: Math.floor((player.position.x + otherPlayer.position.x) / 2),
+          y: Math.floor((player.position.y + otherPlayer.position.y) / 2),
+        };
+      }
+      console.log(`${player.id} walking towards ${otherPlayer.id}...`, destination);
+      movePlayer(game, now, player, destination);
     }
   }
 
@@ -345,6 +397,8 @@ export const conversationInputs = {
         throw new Error(`Invalid conversation ID ${conversationId}`);
       }
       conversation.acceptInvite(game, player);
+      // Stop moving so the game loop can start walking us towards the other player.
+      stopPlayer(player);
       return null;
     },
   }),

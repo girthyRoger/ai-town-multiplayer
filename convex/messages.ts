@@ -1,8 +1,9 @@
 import { v } from 'convex/values';
-import { mutation, query } from './_generated/server';
-import { insertInput } from './aiTown/insertInput';
-import { conversationId, playerId } from './aiTown/ids';
+import { query } from './_generated/server';
+import { conversationId } from './aiTown/ids';
 
+// Public and read-only: spectators can read every conversation. Players send
+// messages with the token-authenticated `town:say`.
 export const listMessages = query({
   args: {
     worldId: v.id('worlds'),
@@ -11,7 +12,9 @@ export const listMessages = query({
   handler: async (ctx, args) => {
     const messages = await ctx.db
       .query('messages')
-      .withIndex('conversationId', (q) => q.eq('worldId', args.worldId).eq('conversationId', args.conversationId))
+      .withIndex('conversationId', (q) =>
+        q.eq('worldId', args.worldId).eq('conversationId', args.conversationId),
+      )
       .collect();
     const out = [];
     for (const message of messages) {
@@ -25,29 +28,5 @@ export const listMessages = query({
       out.push({ ...message, authorName: playerDescription.name });
     }
     return out;
-  },
-});
-
-export const writeMessage = mutation({
-  args: {
-    worldId: v.id('worlds'),
-    conversationId,
-    messageUuid: v.string(),
-    playerId,
-    text: v.string(),
-  },
-  handler: async (ctx, args) => {
-    await ctx.db.insert('messages', {
-      conversationId: args.conversationId,
-      author: args.playerId,
-      messageUuid: args.messageUuid,
-      text: args.text,
-      worldId: args.worldId,
-    });
-    await insertInput(ctx, args.worldId, 'finishSendingMessage', {
-      conversationId: args.conversationId,
-      playerId: args.playerId,
-      timestamp: Date.now(),
-    });
   },
 });

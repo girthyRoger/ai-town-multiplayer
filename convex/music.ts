@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { query, internalMutation } from './_generated/server';
+import { query, internalMutation, internalQuery } from './_generated/server';
 import Replicate, { WebhookEventType } from 'replicate';
 import { httpAction, internalAction } from './_generated/server';
 import { internal, api } from './_generated/api';
@@ -15,13 +15,31 @@ function replicateAvailable(): boolean {
   return !!process.env.REPLICATE_API_TOKEN;
 }
 
+// Must match the version passed to `predictions.create` in `generateMusic`.
+const MUSICGEN_VERSION = '7a76a8258b23fae65c5a22debb8841d1d7e816b75c2f24218cd2bd8573787906';
+
 export const insertMusic = internalMutation({
-  args: { storageId: v.string(), type: v.union(v.literal('background'), v.literal('player')) },
+  args: {
+    storageId: v.string(),
+    type: v.union(v.literal('background'), v.literal('player')),
+    predictionId: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     await ctx.db.insert('music', {
       storageId: args.storageId,
       type: args.type,
+      predictionId: args.predictionId,
     });
+  },
+});
+
+export const musicForPrediction = internalQuery({
+  args: { predictionId: v.string() },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query('music')
+      .withIndex('predictionId', (q) => q.eq('predictionId', args.predictionId))
+      .first();
   },
 });
 
@@ -58,15 +76,50 @@ export const enqueueBackgroundMusicGeneration = internalAction({
   },
 });
 
+// This endpoint is public, so never trust the request body: only use it to learn a
+// prediction ID, then fetch that prediction from Replicate with our own API token
+// (which only resolves predictions this deployment created) and check it is a
+// finished MusicGen run we haven't stored yet.
 export const handleReplicateWebhook = httpAction(async (ctx, request) => {
-  const req = await request.json();
-  if (req.id) {
-    const prediction = await client().predictions.get(req.id);
-    const response = await fetch(prediction.output);
-    const music = await response.blob();
-    const storageId = await ctx.storage.store(music);
-    await ctx.runMutation(internal.music.insertMusic, { type: 'background', storageId });
+  if (!replicateAvailable()) {
+    return new Response(null, { status: 404 });
   }
+  let predictionId: unknown;
+  try {
+    const body: unknown = await request.json();
+    predictionId = (body as { id?: unknown } | null)?.id;
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+  if (typeof predictionId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(predictionId)) {
+    return new Response(null, { status: 400 });
+  }
+  if (await ctx.runQuery(internal.music.musicForPrediction, { predictionId })) {
+    return new Response();
+  }
+  let prediction;
+  try {
+    prediction = await client().predictions.get(predictionId);
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+  const output: unknown = prediction.output;
+  if (
+    prediction.status !== 'succeeded' ||
+    prediction.version !== MUSICGEN_VERSION ||
+    typeof output !== 'string' ||
+    !output.startsWith('https://')
+  ) {
+    return new Response(null, { status: 400 });
+  }
+  const response = await fetch(output);
+  const music = await response.blob();
+  const storageId = await ctx.storage.store(music);
+  await ctx.runMutation(internal.music.insertMusic, {
+    type: 'background',
+    storageId,
+    predictionId,
+  });
   return new Response();
 });
 
@@ -116,7 +169,7 @@ export async function generateMusic(
   }
   return await client().predictions.create({
     // https://replicate.com/facebookresearch/musicgen/versions/7a76a8258b23fae65c5a22debb8841d1d7e816b75c2f24218cd2bd8573787906
-    version: '7a76a8258b23fae65c5a22debb8841d1d7e816b75c2f24218cd2bd8573787906',
+    version: MUSICGEN_VERSION,
     input: {
       model_version,
       prompt,

@@ -288,6 +288,20 @@ export const playerInputs = {
       return null;
     },
   }),
+  // No-op keepalive: the game marks the named player as active (see
+  // `Game.handleInput`), so humans sending heartbeats aren't kicked for idling.
+  touch: inputHandler({
+    args: { playerId },
+    handler: (game, now, args) => {
+      const playerId = parseGameId('players', args.playerId);
+      const player = game.world.players.get(playerId);
+      if (!player) {
+        throw new Error(`Invalid player ID ${playerId}`);
+      }
+      player.lastInput = now;
+      return null;
+    },
+  }),
   moveTo: inputHandler({
     args: {
       playerId,
