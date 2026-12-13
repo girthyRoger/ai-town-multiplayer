@@ -66,12 +66,14 @@ test('look shows only the players and places in view, with direction, status and
   ];
   const conversations = [
     {
+      creator: 'p:3',
       participants: [
         { playerId: 'p:3', status: { kind: 'walkingOver' as const } },
         { playerId: 'p:4', status: { kind: 'walkingOver' as const } },
       ],
     },
     {
+      creator: 'p:6',
       participants: [
         { playerId: 'p:6', status: { kind: 'walkingOver' as const } },
         { playerId: 'p:1', status: { kind: 'invited' as const } },
@@ -103,13 +105,14 @@ test('look shows only the players and places in view, with direction, status and
   expect(bob).toMatchObject({
     controlledBy: 'player',
     direction: 'north',
-    status: 'walkingOver',
+    status: 'accepted',
     withName: 'someone',
     movement: { kind: 'walking', heading: 'north', relative: 'away' },
   });
   expect(eli).toMatchObject({
     distance: 18,
-    status: 'walkingOver',
+    status: 'invited',
+    role: 'inviter',
     withName: 'you',
     withYou: true,
     movement: { kind: 'walking', heading: 'north-east', relative: 'away' },

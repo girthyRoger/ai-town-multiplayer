@@ -198,13 +198,22 @@ export const agentSendMessage = internalMutation({
     operationId: v.string(),
   },
   handler: async (ctx, args) => {
-    await ctx.db.insert('messages', {
-      conversationId: args.conversationId,
-      author: args.playerId,
-      text: args.text,
-      messageUuid: args.messageUuid,
-      worldId: args.worldId,
-    });
+    // Only store the message while the conversation is live and we are in it, so the archive's
+    // message count (taken in the transaction that ends it) is exact (town-33n). The input is
+    // sent either way, to finish the agent's operation.
+    const world = await ctx.db.get(args.worldId);
+    const live = world?.conversations.find((c) => c.id === args.conversationId);
+    if (live?.participants.some((m) => m.playerId === args.playerId)) {
+      await ctx.db.insert('messages', {
+        conversationId: args.conversationId,
+        author: args.playerId,
+        text: args.text,
+        messageUuid: args.messageUuid,
+        worldId: args.worldId,
+      });
+    } else {
+      console.log(`Not storing a message for ${args.conversationId}: it has ended`);
+    }
     await insertInput(ctx, args.worldId, 'agentFinishSendingMessage', {
       conversationId: args.conversationId,
       agentId: args.agentId,

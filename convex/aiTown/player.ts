@@ -243,7 +243,7 @@ export class Player {
       c.participants.has(this.id),
     );
     if (conversation) {
-      conversation.stop(game, now);
+      conversation.remove(game, now, this);
     }
     game.world.players.delete(this.id);
   }

@@ -93,10 +93,6 @@ export const agentInputs = {
         throw new Error(`Couldn't find player: ${agent.playerId}`);
       }
       const conversationId = parseGameId('conversations', args.conversationId);
-      const conversation = game.world.conversations.get(conversationId);
-      if (!conversation) {
-        throw new Error(`Couldn't find conversation: ${conversationId}`);
-      }
       if (
         !agent.inProgressOperation ||
         agent.inProgressOperation.operationId !== args.operationId
@@ -105,12 +101,16 @@ export const agentInputs = {
         return null;
       }
       delete agent.inProgressOperation;
+      // The conversation may have ended meanwhile; then the message was not stored (see
+      // agentSendMessage) and there is nothing more to do.
       conversationInputs.finishSendingMessage.handler(game, now, {
         playerId: agent.playerId,
         conversationId: args.conversationId,
         timestamp: args.timestamp,
       });
-      if (args.leaveConversation) {
+      // Sending the last word ends the conversation by itself.
+      const conversation = game.world.conversations.get(conversationId);
+      if (args.leaveConversation && conversation?.participants.has(player.id)) {
         conversation.leave(game, now, player);
       }
       return null;

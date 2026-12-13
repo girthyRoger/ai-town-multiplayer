@@ -14,6 +14,13 @@ import { COLLISION_THRESHOLD, VISION } from '../constants';
 import { distance } from '../util/geometry';
 import { Point } from '../util/types';
 import type { Place } from './worldMap';
+import {
+  ConversationLike,
+  ConversationRole,
+  ConversationState,
+  deriveConversationState,
+  viewerSide,
+} from './conversationState';
 
 export const DIRECTIONS = [
   'east',
@@ -153,10 +160,6 @@ function pointAhead(path: number[][], position: Point, ahead: number): Point {
 // ---------------------------------------------------------------------------
 
 type PlayerLike = { id: string; position: Point; pathfinding?: PathfindingLike };
-type MembershipKind = 'invited' | 'walkingOver' | 'participating';
-type ConversationLike = {
-  participants: Array<{ playerId: string; status: { kind: MembershipKind } }>;
-};
 
 /** Ids of the players `me` can see: those in range, plus their conversation partner. */
 export function visiblePlayerIds(
@@ -176,6 +179,10 @@ export function visiblePlayerIds(
       visible.add(m.playerId);
     }
   }
+  // In the last-word window the partner who left is still the one being answered.
+  if (mine?.lastWord && players.some((p) => p.id === mine.lastWord!.leaver)) {
+    visible.add(mine.lastWord.leaver);
+  }
   return visible;
 }
 
@@ -188,9 +195,12 @@ export type PlayerInView = {
   position: Point;
   distance: number;
   direction: Direction | null;
-  status: 'free' | MembershipKind;
-  // Who they are inviting / walking over to / talking with: a name, "you", or "someone" if
-  // that person is out of the viewer's view.
+  // Their conversation state (see conversationState.ts); 'unknown' for an invalid one (logged).
+  status: 'free' | ConversationState | 'unknown';
+  // In a conversation: whether they invited or were invited.
+  role?: ConversationRole;
+  // Who they are inviting / invited by / walking over to / talking with: a name, "you", or
+  // "someone" if that person is out of the viewer's view.
   withName?: string;
   withYou?: boolean;
   movement: Movement;
@@ -231,14 +241,14 @@ export function viewFrom(opts: {
     .filter((p) => visible.has(p.id))
     .map((p): PlayerInView => {
       const conversation = conversationOf.get(p.id);
-      const membership = conversation?.participants.find((m) => m.playerId === p.id);
-      const other = conversation?.participants.find((m) => m.playerId !== p.id);
+      const derived = conversation && deriveConversationState(conversation);
+      const side = derived && viewerSide(derived, p.id);
       let withPart = {};
-      if (other) {
+      if (side) {
         withPart =
-          other.playerId === me.id
+          side.partner === me.id
             ? { withName: 'you', withYou: true }
-            : { withName: visible.has(other.playerId) ? nameOf(opts.info, other.playerId) : 'someone' };
+            : { withName: visible.has(side.partner) ? nameOf(opts.info, side.partner) : 'someone' };
       }
       return {
         playerId: p.id,
@@ -249,7 +259,8 @@ export function viewFrom(opts: {
         position: round2Point(p.position),
         distance: round2(distance(me.position, p.position)),
         direction: compassDirection(me.position, p.position),
-        status: membership?.status.kind ?? 'free',
+        status: !conversation ? 'free' : derived?.state ?? 'unknown',
+        ...(side ? { role: side.role } : {}),
         ...withPart,
         movement: movementOf(p.position, p.pathfinding, me.position),
       };
