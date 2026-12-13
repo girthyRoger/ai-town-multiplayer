@@ -33,6 +33,7 @@ import {
   viewFrom,
   visiblePlayerIds,
   visionRules,
+  walkTarget,
 } from './aiTown/vision';
 import {
   checkInvite,
@@ -333,6 +334,15 @@ export const look = query({
               position: roundPoint(me.position),
               moving: !!me.pathfinding,
               ...(me.pathfinding ? { destination: roundPoint(me.pathfinding.destination) } : {}),
+              // Why my last walk ended short of where it was going (town-5gf), while I stand still.
+              ...(!me.pathfinding && me.lastStop
+                ? {
+                    lastStop: {
+                      reason: me.lastStop.reason,
+                      destination: roundPoint(me.lastStop.destination),
+                    },
+                  }
+                : {}),
             }
           : { moving: false }),
       },
@@ -406,12 +416,15 @@ export const move = mutation({
     if (myMembership(world, me)?.status.kind === 'participating') {
       throw new ConvexError('You are in a conversation; leave it before moving');
     }
+    // A spot that can't be reached is said up front, with the nearest one walked to instead
+    // (town-5gf).
+    const requested = { x: args.x, y: args.y };
+    const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
+    const spot = map ? walkTarget(map, me.position, requested, others) : null;
+    const destination = spot ? { x: spot.x, y: spot.y } : requested;
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'moveTo', {
-      playerId: me.id,
-      destination: { x: args.x, y: args.y },
-    });
-    return null;
+    await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination });
+    return { requested, destination, reachable: spot ? spot.reachable : true };
   },
 });
 
