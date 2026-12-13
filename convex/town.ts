@@ -26,8 +26,21 @@ import { mapheight, mapwidth } from '../data/gentle';
 import { engineInsertInput } from './engine/abstractGame';
 import { InputArgs, InputNames } from './aiTown/inputs';
 import { keepWorldAlive } from './world';
-import { approachCell, findTarget, viewFrom, visionRules } from './aiTown/vision';
-import { deriveConversationState, viewerSide } from './aiTown/conversationState';
+import {
+  approachCell,
+  findTarget,
+  matchName,
+  viewFrom,
+  visiblePlayerIds,
+  visionRules,
+} from './aiTown/vision';
+import {
+  checkInvite,
+  deriveConversationState,
+  partnerIn,
+  sortConversations,
+  viewerSide,
+} from './aiTown/conversationState';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
   MAX_MESSAGE_LENGTH,
@@ -187,7 +200,8 @@ export const look = query({
   args: { token: v.string() },
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token);
-    const { world } = await loadDefaultWorld(ctx.db);
+    const { world, worldStatus } = await loadDefaultWorld(ctx.db);
+    const engine = await ctx.db.get(worldStatus.engineId);
     const me = findMe(world, tokenDoc);
     const info = await loadPlayerInfo(
       ctx.db,
@@ -196,12 +210,6 @@ export const look = query({
     );
     const nameOf = (playerId: string) => info.get(playerId)?.name ?? playerId;
     const agentPlayerIds = new Set(world.agents.map((a) => a.playerId));
-    const conversationOf = new Map<string, WorldConversation>();
-    for (const conversation of world.conversations) {
-      for (const member of conversation.participants) {
-        conversationOf.set(member.playerId, conversation);
-      }
-    }
 
     // Only what this player can see (town-lx6.2): nothing out of view is reported.
     const places = me ? await loadPlaces(ctx.db, world._id) : [];
@@ -219,6 +227,11 @@ export const look = query({
     // The conversation's state comes from the server (conversationState.ts), the same for both
     // players, each with their own role; clients do not work it out from memberships.
     let conversation = null;
+    // Pending invites are kept apart from conversations (town-vfd): every invite waiting for my
+    // answer (oldest first) and my own invite waiting for an answer. `conversation` is the one I
+    // am in, else my own invite, else the oldest invite to me.
+    let invites: Array<{ id: string; with: { playerId: string; name: string }; at: number }> = [];
+    let myInvite: { id: string; with: { playerId: string; name: string }; at: number } | null = null;
     let endings: Ending[] = [];
     const left: Array<{
       id: string;
@@ -229,7 +242,14 @@ export const look = query({
       messages: Array<{ author: string; authorName: string; text: string; time: number }>;
     }> = [];
     if (me) {
-      const current = conversationOf.get(me.id);
+      const sorted = sortConversations(world.conversations, me.id);
+      const inviteView = (c: WorldConversation) => {
+        const partner = partnerIn(c, me.id) ?? c.creator;
+        return { id: c.id, with: { playerId: partner, name: nameOf(partner) }, at: c.created };
+      };
+      invites = sorted.incoming.map(inviteView);
+      myInvite = sorted.outgoing ? inviteView(sorted.outgoing) : null;
+      const current = sorted.active ?? sorted.outgoing ?? sorted.incoming[0];
       const mine = current && myConversationView(current, me.id);
       if (current && mine) {
         if (!info.has(mine.partner)) {
@@ -247,11 +267,21 @@ export const look = query({
             ? nameOf(typing.playerId)
             : undefined;
         const leaving = mine.derived?.leaving;
+        const status = current.participants.find((m) => m.playerId === me.id)?.status;
         conversation = {
           id: current.id,
           state: mine.derived?.state ?? ('unknown' as const),
           role: mine.role,
           with: { playerId: mine.partner, name: nameOf(mine.partner) },
+          // When talking started, and for how long they have been talking in game time (the
+          // engine's clock can run behind the wall clock): town-l55, the invitee is told who
+          // speaks first and, after a while, that they can start.
+          ...(status?.kind === 'participating'
+            ? {
+                startedAt: status.started,
+                talkingForMs: Math.max(0, (engine?.currentTime ?? Date.now()) - status.started),
+              }
+            : {}),
           // The partner left while talking: you can still reply (say, or leave with a message)
           // until then; it closes when you leave or at `until`.
           ...(leaving
@@ -311,6 +341,8 @@ export const look = query({
       players: view.players,
       places: view.places,
       conversation,
+      invites,
+      myInvite,
       // Conversations I left while my partner can still reply (see above).
       left,
       // My most recent ended conversations and invites, newest first, each with how far it got,
@@ -393,8 +425,8 @@ export const stop = mutation({
   },
 });
 
-// Walk to a player or place the caller can see, by name: next to a player, or to the nearest
-// open cell on or next to a place.
+// Walk to a player or place the caller can see, by name: to the spot on or next to it that is
+// shortest to walk to, or nowhere if already there (see approachCell).
 export const moveTo = mutation({
   args: { token: v.string(), target: v.string() },
   handler: async (ctx, args) => {
@@ -424,19 +456,41 @@ export const moveTo = mutation({
         ? [{ x: Math.round(target.position.x), y: Math.round(target.position.y) }]
         : target.place.cells.map(([x, y]) => ({ x, y }));
     const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
-    const destination = map && approachCell(map, me.position, cells, others);
-    if (!destination) {
+    const spot = map && approachCell(map, me.position, cells, others);
+    if (!spot) {
       throw new ConvexError(`You can't find a way to ${target.name} from here.`);
     }
-    await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination });
-    return { kind: target.kind, name: target.name, destination };
+    const destination = { x: spot.x, y: spot.y };
+    // Already there (on or right next to it): nothing to do (town-03d).
+    if (!spot.already) {
+      await keepWorldAlive(ctx, worldStatus);
+      await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination });
+    }
+    return {
+      kind: target.kind,
+      name: target.name,
+      destination,
+      from: roundPoint(me.position),
+      already: spot.already,
+      // Cells from the spot to the target; `stranded`: nothing at the target can be reached.
+      gap: spot.gap,
+      stranded: spot.stranded,
+    };
   },
 });
 
-// Invite a player the caller can see, by name (or by player id).
+// Invite a player the caller can see, by name (or by player id). Pending invites never block
+// (town-vfd): only the invitee being in a conversation does. You send one invite at a time; while
+// yours waits, or while an invite to you waits, a new one is refused unless `force` (which
+// replaces yours, and leaves invites to you waiting). Inviting someone who invited you first
+// accepts their invite instead (`crossed`). Every refusal starts "Your invite to X wasn't sent:".
 export const invite = mutation({
-  args: { token: v.string(), name: v.optional(v.string()), playerId: v.optional(v.string()) },
+  args: {
+    token: v.string(),
+    name: v.optional(v.string()),
+    playerId: v.optional(v.string()),
+    force: v.optional(v.boolean()),
+  },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
     const info = await loadPlayerInfo(
@@ -458,86 +512,125 @@ export const invite = mutation({
       query: args.name ?? (byId ? info.get(byId.id)?.name ?? byId.id : args.playerId ?? ''),
       playersOnly: true,
     });
+    const asked = args.name?.trim() || (byId ? info.get(byId.id)?.name ?? byId.id : args.playerId ?? '');
     if ('error' in target) {
-      throw new ConvexError(target.error);
+      throw new ConvexError(
+        asked ? `Your invite to ${asked} wasn't sent: ${lowerFirst(target.error)}` : target.error,
+      );
     }
     if (byId && target.id !== byId.id) {
-      throw new ConvexError(`You can't see ${info.get(byId.id)?.name ?? byId.id} from here.`);
+      throw new ConvexError(`Your invite to ${asked} wasn't sent: you can't see ${asked} from here.`);
     }
     const invitee = world.players.find((p) => p.id === target.id)!;
     const nameOf = (id: string) => info.get(id)?.name ?? id;
-    const current = myConversation(world, me);
-    const mine = current && myConversationView(current, me.id);
-    // After the partner left, inviting someone closes what is left of the conversation.
-    if (mine && !mine.derived?.leaving) {
-      const w = nameOf(mine.partner);
-      const sameTarget = mine.partner === invitee.id;
-      const state = mine.derived?.state;
-      if (state === 'invited' && mine.role === 'invitee') {
-        throw new ConvexError(
-          sameTarget
-            ? `${w} invited you first: town accept (or town decline)`
-            : `You have a pending invite from ${w}: town accept or town decline first`,
+    const w = target.name;
+    const refuse = (why: string): never => {
+      throw new ConvexError(`Your invite to ${w} wasn't sent: ${why}`);
+    };
+    // Everyone named below is the caller's own partner (always in view), except the invitee's
+    // partner, who is named only if in view.
+    const check = checkInvite(world.conversations, me.id, invitee.id, !!args.force);
+    const partner = (c: WorldConversation, of: string) => partnerIn(c, of) ?? c.creator;
+    switch (check.kind) {
+      case 'busy':
+        return refuse(
+          `you're already in a conversation with ${nameOf(partner(check.conversation, me.id))}. town leave first.`,
+        );
+      case 'inviteeBusy': {
+        const other = partner(check.conversation, invitee.id);
+        const seen = visiblePlayerIds(me, world.players, world.conversations).has(other);
+        return refuse(`${w} is already in a conversation with ${seen ? nameOf(other) : 'someone else'}.`);
+      }
+      case 'alreadyInvited':
+        return refuse(`you already invited ${w} and are waiting for ${w}'s answer. town wait`);
+      case 'waiting': {
+        const o = nameOf(partner(check.conversation, me.id));
+        return refuse(
+          `you're waiting for ${o}'s answer. town leave withdraws that invite, or town invite ${w} --force replaces it.`,
         );
       }
-      if (state === 'invited') {
-        throw new ConvexError(
-          sameTarget
-            ? `You already invited ${w}; waiting for their answer`
-            : `You have a pending invite to ${w}; town leave withdraws it`,
+      case 'invitedYou': {
+        const names = check.invites.map((c) => nameOf(c.creator));
+        return refuse(
+          names.length === 1
+            ? `${names[0]} has invited you and is waiting for your answer. town accept | town decline | town invite ${w} --force`
+            : `${listNames(names)} have invited you and are waiting for your answer. town accept <name> | town decline <name> | town invite ${w} --force`,
         );
       }
-      if (state === 'accepted') {
-        throw new ConvexError(`You and ${w} are walking to each other; town leave first`);
-      }
-      throw new ConvexError(`You are already talking with ${w}; town leave first`);
-    }
-    const theirs = world.conversations.find((c) =>
-      c.participants.some((m) => m.playerId === invitee.id),
-    );
-    if (theirs && !theirs.leaving) {
-      const state = deriveConversationState(theirs)?.state;
-      throw new ConvexError(
-        state === 'invited'
-          ? `${target.name} has a pending invite`
-          : state === 'accepted'
-            ? `${target.name} is about to talk with someone`
-            : `${target.name} is already in a conversation`,
-      );
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'startConversation', {
       playerId: me.id,
       invitee: invitee.id,
+      ...(args.force ? { force: true } : {}),
     });
-    return { playerId: invitee.id, name: target.name };
+    if (check.kind === 'crossed') {
+      // They invited you first: the engine accepts their invite instead of sending yours, and my
+      // other pending invites close.
+      const { outgoing, incoming } = sortConversations(world.conversations, me.id);
+      return {
+        playerId: invitee.id,
+        name: w,
+        crossed: true,
+        closed: {
+          myInvite: outgoing ? nameOf(partner(outgoing, me.id)) : null,
+          invites: incoming.filter((c) => c.id !== check.conversation.id).map((c) => nameOf(c.creator)),
+        },
+      };
+    }
+    return {
+      playerId: invitee.id,
+      name: w,
+      // With force: my invite it replaced, and the invites to me still waiting.
+      ...(check.replaces ? { replaced: nameOf(partner(check.replaces, me.id)) } : {}),
+      invitesWaiting: check.invitesWaiting.map((c) => nameOf(c.creator)),
+    };
   },
 });
 
+// Accept an invite: the only one waiting, or the one from `name` when several are (town-vfd).
+// Every other pending invite to or from either player then closes.
 export const accept = mutation({
-  args: { token: v.string() },
+  args: { token: v.string(), name: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
-    const conversation = await pendingInviteToMe(ctx.db, world, me);
+    const conversation = await pendingInviteToMe(ctx.db, world, me, args.name, 'accept');
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'acceptInvite', {
       playerId: me.id,
       conversationId: conversation.id,
     });
-    return null;
+    // My other pending invites close (I am now in a conversation): say which.
+    const { outgoing, incoming } = sortConversations(world.conversations, me.id);
+    const others = incoming.filter((c) => c.id !== conversation.id);
+    const info = await loadPlayerInfo(ctx.db, world._id, [
+      conversation.creator,
+      ...others.map((c) => c.creator),
+      ...(outgoing ? [partnerIn(outgoing, me.id) ?? outgoing.creator] : []),
+    ]);
+    const nameOf = (id: string) => info.get(id)?.name ?? id;
+    return {
+      id: conversation.id,
+      name: nameOf(conversation.creator),
+      closed: {
+        myInvite: outgoing ? nameOf(partnerIn(outgoing, me.id) ?? outgoing.creator) : null,
+        invites: others.map((c) => nameOf(c.creator)),
+      },
+    };
   },
 });
 
-const declineArgs = { token: v.string() };
-async function declineHandler(ctx: MutationCtx, args: { token: string }) {
+const declineArgs = { token: v.string(), name: v.optional(v.string()) };
+async function declineHandler(ctx: MutationCtx, args: { token: string; name?: string }) {
   const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
-  const conversation = await pendingInviteToMe(ctx.db, world, me);
+  const conversation = await pendingInviteToMe(ctx.db, world, me, args.name, 'decline');
   await keepWorldAlive(ctx, worldStatus);
   await sendInput(ctx, worldStatus, 'rejectInvite', {
     playerId: me.id,
     conversationId: conversation.id,
   });
-  return null;
+  const info = await loadPlayerInfo(ctx.db, world._id, [conversation.creator]);
+  return { id: conversation.id, name: info.get(conversation.creator)?.name ?? conversation.creator };
 }
 
 // Decline the pending invite. `reject` is the old name, kept for older CLIs.
@@ -553,6 +646,15 @@ export const leaveConversation = mutation({
     const text = args.message?.trim();
     if (args.message !== undefined) {
       checkMessage(text ?? '');
+    }
+    const sorted = sortConversations(world.conversations, me.id);
+    if (!sorted.active && !sorted.outgoing && sorted.incoming.length > 1) {
+      const info = await loadPlayerInfo(ctx.db, world._id, sorted.incoming.map((c) => c.creator));
+      throw new ConvexError(
+        `Several invites are waiting for your answer (${listNames(
+          sorted.incoming.map((c) => info.get(c.creator)?.name ?? c.creator),
+        )}): town decline <name>`,
+      );
     }
     const conversation = myConversation(world, me);
     if (!conversation) {
@@ -715,8 +817,19 @@ function findMe(world: WorldDoc, tokenDoc: Doc<'playerTokens'>): WorldPlayer | u
   return world.players.find((p) => p.human === tokenDoc._id);
 }
 
+// The conversation I am in, else my own invite, else the oldest invite to me (town-vfd).
 function myConversation(world: WorldDoc, me: WorldPlayer) {
-  return world.conversations.find((c) => c.participants.some((m) => m.playerId === me.id));
+  const { active, outgoing, incoming } = sortConversations(world.conversations, me.id);
+  return active ?? outgoing ?? incoming[0];
+}
+
+function lowerFirst(s: string) {
+  return s.charAt(0).toLowerCase() + s.slice(1);
+}
+
+// "Rosa", "Rosa and Theo", "Rosa, Theo and Tom".
+function listNames(names: string[]) {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 function myMembership(world: WorldDoc, me: WorldPlayer) {
@@ -781,19 +894,48 @@ function secondsLeft(until: number) {
   return Math.max(0, Math.ceil((until - Date.now()) / 1000));
 }
 
-async function pendingInviteToMe(db: DatabaseReader, world: WorldDoc, me: WorldPlayer) {
-  const conversation = myConversation(world, me);
-  const mine = conversation && myConversationView(conversation, me.id);
-  if (!conversation || !mine || mine.derived?.state !== 'invited') {
+// The invite to me to answer: the only one waiting, or the one from `name` (town-vfd).
+async function pendingInviteToMe(
+  db: DatabaseReader,
+  world: WorldDoc,
+  me: WorldPlayer,
+  name: string | undefined,
+  verb: 'accept' | 'decline',
+) {
+  const { outgoing, incoming } = sortConversations(world.conversations, me.id);
+  if (incoming.length === 0) {
+    const partner = outgoing && partnerIn(outgoing, me.id);
+    if (partner) {
+      const info = await loadPlayerInfo(db, world._id, [partner]);
+      const w = info.get(partner)?.name ?? partner;
+      throw new ConvexError(`You have no pending invite; you invited ${w}, and it is ${w}'s move`);
+    }
     throw new ConvexError('You have no pending invite');
   }
-  if (mine.role !== 'invitee') {
-    const info = await loadPlayerInfo(db, world._id, [mine.partner]);
+  const info = await loadPlayerInfo(
+    db,
+    world._id,
+    incoming.map((c) => c.creator),
+  );
+  const named = incoming.map((c) => ({ c, name: info.get(c.creator)?.name ?? c.creator }));
+  const all = listNames(named.map((n) => n.name));
+  if (name?.trim()) {
+    const found = matchName(named, name);
+    if (found.length === 1) {
+      return found[0].c;
+    }
     throw new ConvexError(
-      `You have no pending invite; you invited ${info.get(mine.partner)?.name ?? mine.partner}, and it is their move`,
+      found.length > 1
+        ? `"${name.trim()}" could be ${listNames(found.map((f) => f.name))}.`
+        : `${name.trim()} hasn't invited you. Waiting for your answer: ${all}.`,
     );
   }
-  return conversation;
+  if (incoming.length > 1) {
+    throw new ConvexError(
+      `Several invites are waiting for your answer (${all}): town ${verb} <name>`,
+    );
+  }
+  return incoming[0];
 }
 
 type Ending = Awaited<ReturnType<typeof loadEndings>>[number];
