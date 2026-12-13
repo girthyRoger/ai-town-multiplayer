@@ -42,18 +42,18 @@ const needState = () => state?.url && state?.token ? state : fail('Not set up ye
 
 // ---------- backend ----------
 class NetErr extends Error {}
-async function call(kind, fn, args = {}) {
-  const s = needState();
+class NoSuchFunction extends Fail {}
+async function post(url, kind, fn, args, token) {
   let res;
   try {
-    res = await fetch(`${s.url.replace(/\/+$/, '')}/api/${kind}`, {
+    res = await fetch(`${url.replace(/\/+$/, '')}/api/${kind}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: `town:${fn}`, args: { ...args, token: s.token }, format: 'json' }),
+      body: JSON.stringify({ path: `town:${fn}`, args, format: 'json' }),
       signal: AbortSignal.timeout(15000),
     });
   } catch (e) {
-    throw new NetErr(`cannot reach ${s.url} (${e.cause?.code || e.name || e.message})`);
+    throw new NetErr(`cannot reach ${url} (${e.cause?.code || e.name || e.message})`);
   }
   const text = await res.text();
   let body;
@@ -63,9 +63,44 @@ async function call(kind, fn, args = {}) {
   if (body.status === 'success') return body.value;
   if (res.status >= 500 && body.status !== 'error') throw new NetErr(`server error HTTP ${res.status}`);
   let msg = typeof body.errorData === 'string' ? body.errorData : body.errorMessage || `HTTP ${res.status}`;
-  msg = String(msg).split(s.token).join('<token>').replace(/^\[.*?\]\s*/, '').split('\n')[0];
+  // Checked on the whole message: Convex puts it on the second line, after "Server Error".
+  if (/Could not find public function/i.test(String(msg))) throw new NoSuchFunction(`The server has no town:${fn} function.`);
+  msg = String(msg).replace(/^\[.*?\]\s*/, '').split('\n')[0];
+  if (token) msg = msg.split(token).join('<token>');
   fail(msg.replace(/^Uncaught (Convex)?Error:\s*/, ''));
 }
+async function call(kind, fn, args = {}) {
+  const s = needState();
+  return post(s.url, kind, fn, { ...args, token: s.token }, s.token);
+}
+
+// ---------- player contract version ----------
+// The player contract versions this CLI understands (docs/DESIGN.md §2, Versions). The server
+// reports the one it speaks; it changes only for a change an older CLI cannot handle.
+const CONTRACT = { min: 1, max: 1 };
+const contractRange = () => (CONTRACT.min === CONTRACT.max ? `v${CONTRACT.max}` : `v${CONTRACT.min}-v${CONTRACT.max}`);
+// The server's version, or 0 for a server from before versions existed.
+async function serverContract() {
+  try {
+    const r = await post(needState().url, 'query', 'contract', {});
+    return Number(r?.version) || 0;
+  } catch (e) {
+    if (e instanceof NoSuchFunction) return 0;
+    throw e;
+  }
+}
+// Why this CLI cannot play on a server speaking version v, or null if it can.
+function contractProblem(v) {
+  if (v > CONTRACT.max) return `This town's server uses player contract v${v}, but this CLI only understands ${contractRange()}. Update the town CLI.`;
+  if (v < CONTRACT.min) return `This town's server ${v ? `uses player contract v${v}` : 'is from before player contract versions'}, but this CLI needs ${contractRange()}. Ask the host to update the server.`;
+  return null;
+}
+// Stop before sending anything to a server this CLI cannot play on.
+async function checkContract() {
+  const problem = contractProblem(await serverContract());
+  if (problem) fail(problem);
+}
+
 const look = () => call('query', 'look');
 const mutate = (fn, args) => call('mutation', fn, args);
 
@@ -378,6 +413,7 @@ async function cmdJoin() {
   } else needState();
   if (flags.character && !/^f[1-8]$/.test(flags.character)) fail('--character must be one of f1..f8');
   saveState(state);
+  await checkContract();
   const before = await look();
   if (before.me.inWorld) {
     state.name = before.me.name; saveState(state);
@@ -652,11 +688,19 @@ async function cmdStatus() {
     process.exitCode = 1; return;
   }
   lines.push(`Server: ${s.url}`, `Name: ${s.name || '(unknown until joined)'}`);
-  let v = null, err = null;
-  try { v = await look(); } catch (e) { err = e.message; }
-  if (v) lines.push('Server reachable: yes', v.me.inWorld ? `In world: yes, at ${xy(v.me.position)}. ${convoLine(v)}` : 'In world: no (run: town join)');
-  else { lines.push(`Server reachable: no — ${err}`); process.exitCode = 1; }
-  printJSONorText({ configured: true, stateFile, url: s.url, name: s.name, reachable: !!v, error: err, inWorld: v?.me.inWorld ?? null }, lines.join('\n'));
+  let v = null, err = null, contract = null, problem = null;
+  try {
+    contract = await serverContract();
+    problem = contractProblem(contract);
+    if (!problem) v = await look();
+  } catch (e) { err = e.message; }
+  if (contract !== null) lines.push('Server reachable: yes', `Player contract: server ${contract ? `v${contract}` : 'unversioned'}, this CLI ${contractRange()}${problem ? ` — ${problem}` : ' (compatible)'}`);
+  if (v) lines.push(v.me.inWorld ? `In world: yes, at ${xy(v.me.position)}. ${convoLine(v)}` : 'In world: no (run: town join)');
+  else if (contract === null) lines.push(`Server reachable: no — ${err}`);
+  else if (err) lines.push(`Error: ${err}`);
+  if (!v) process.exitCode = 1;
+  printJSONorText({ configured: true, stateFile, url: s.url, name: s.name, reachable: contract !== null, error: problem || err,
+    contract: { server: contract, cli: CONTRACT, compatible: contract !== null && !problem }, inWorld: v?.me.inWorld ?? null }, lines.join('\n'));
 }
 
 async function cmdWait() {
@@ -753,7 +797,7 @@ const commands = {
 try {
   const fn = commands[cmd] || ((cmd === '--help' || cmd === '-h') && commands.help);
   if (!fn) fail(`Unknown command "${cmd}". Run: town help`);
-  if (!['join', 'help', 'status'].includes(cmd)) needState();
+  if (!['join', 'help', 'status'].includes(cmd)) { needState(); await checkContract(); }
   await fn();
 } catch (e) {
   process.stderr.write(`${e instanceof Fail || e instanceof NetErr ? e.message : `error: ${e?.message || e}`}\n`);

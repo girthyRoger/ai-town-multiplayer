@@ -94,3 +94,8 @@ export const VISION = {
   headingLookahead: 3,
   headingMinChange: 0.5,
 };
+
+// Player contract version (docs/DESIGN.md §2, Versions). The `town` CLI checks it before every
+// command. Bump it only for a change an existing CLI cannot handle (a removed or renamed command,
+// field or argument, or a changed meaning); a change that only adds things keeps it.
+export const PLAYER_CONTRACT_VERSION = 1;

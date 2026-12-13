@@ -41,7 +41,7 @@ import {
   sortConversations,
   viewerSide,
 } from './aiTown/conversationState';
-import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
+import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS, PLAYER_CONTRACT_VERSION } from './constants';
 import {
   MAX_MESSAGE_LENGTH,
   MAX_PERSONA_LENGTH,
@@ -136,6 +136,13 @@ export const listInvites = internalQuery({
 // ---------------------------------------------------------------------------
 // Player API (public, token-authenticated)
 // ---------------------------------------------------------------------------
+
+// The player contract version this server speaks (DESIGN.md §2, Versions). Public and without a
+// token: a CLI checks it before every command, including before its first `join`.
+export const contract = query({
+  args: {},
+  handler: async () => ({ version: PLAYER_CONTRACT_VERSION }),
+});
 
 export const join = mutation({
   args: {
