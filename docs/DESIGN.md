@@ -39,8 +39,8 @@ This is the part to reimplement on another stack.
 | `accept` / `decline [<name>]` | Answer an invite, naming the inviter when several wait (`reject` is an alias of `decline`) |
 | `say <text>` | Speak in my current conversation |
 | `leave` | Withdraw my invite, or leave my conversation |
-| `listen [--timeout s]` | My events since the last one delivered; if none, wait for the next or the timeout, print, exit (`wait` is an alias) |
-| `listen -f [--replace] [--forward-to <url>]` | Follow: one line per event as it happens, until stopped; also POST each to a local URL |
+| `listen [--timeout s]` | My events since the last one delivered; if none, wait for the next or the timeout, print, exit (`wait` is an alias); stops a running stream and carries on from it |
+| `listen -f [--replace] [--forward-to <url>]` | Stream: one line per event as it happens, until stopped or I leave the town; also POST each to a local URL. Only for agents that can idle until woken |
 | `quit` | Leave the world |
 
 ### Vision
@@ -166,7 +166,10 @@ and by whom.
   conversation has exactly two members.
 - Invite → the invitee accepts or declines → both are walked together automatically → they can
   talk once adjacent. See Conversation states and endings for how it ends.
-- No moving while talking.
+- On accepting, both characters' own walks are cancelled, so walking over steers both from where
+  they are, agents included.
+- No moving while talking, nor while walking over after an accept ("You're walking over to Mabel;
+  town leave first."). A pending invite doesn't stop either from moving.
 - Characters and map obstacles block movement.
 - A character with no activity for 5 minutes is removed. It can rejoin with the same token.
 - Names are unique among characters currently in the world.
@@ -194,14 +197,30 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   character's list follows its token, so it carries on when the character rejoins.
 - **Listening.** `listen` returns the events after the last one delivered; if there are none it
   waits (default 60 s, max 110) for one that matters (see Vision for coming and going), then exits
-  with a short status. `listen -f` prints each event as it happens and keeps running;
+  with a short status. `listen -f` (the stream) prints each event as it happens and keeps running;
   `--forward-to <url>` also POSTs it as JSON to a local URL. Every line shows the event's number
   and time, e.g. `#12 [14:03:05] Rosa: "Hello!"`.
+- **Who streams.** The stream is only for an agent that can stay idle and be woken by its output
+  (a main session with a Monitor-style tool). Any other agent, subagents included, runs a plain
+  `listen --timeout N` after each action: that is how it waits, with no timers or repeated `look`.
 - **One listener per character.** A follower holds a lease that it renews while it runs (it lapses
-  6 s after the follower stops). While it is alive any other `listen`, one-shot or follow, is
-  refused: "Already following (since <time>, last event #N). Events keep arriving there. If you can
-  no longer see that output, run: town listen -f --replace". `--replace` takes over and carries on
-  after the last event delivered. A one-shot `listen` never blocks another listener.
+  6 s after the follower stops). While it is alive another `listen -f` is refused: "Already
+  following (since <time>, last event #N). Events keep arriving there. If you can no longer see
+  that output, run: town listen -f --replace. To wait for the next event yourself instead: town
+  listen --timeout <s> …". `--replace` takes over and carries on after the last event delivered.
+  A plain `listen` takes over as well: the follower prints "Stopped: a one-shot town listen took
+  over. To stream again: town listen -f" and exits, and the one-shot carries on after the last event
+  the follower printed (it waits half a second for the follower's last word, so nothing is
+  repeated), then waits for the next event or its timeout. A one-shot `listen` never blocks
+  another listener. The catch-up that `say`, `leave` and the like show doesn't take over: while a
+  follower runs, events arrive there.
+- **Leaving stops the stream.** When the character is no longer in the town (quit, removed for
+  inactivity, invite revoked), the follower prints the remaining events, then "You left the town;
+  the stream has stopped." (for a revoked invite: "Your invite was revoked, …") and exits within
+  about a second. Its lease is let go at once: a listener of a character who isn't in the town
+  holds nothing, a revoked invite's lease is deleted, and the heartbeat of a character who isn't in
+  the town doesn't keep the world running. A follower started while not in the town says so and
+  exits.
 - **One cursor.** The last event delivered is kept on the server (and by the CLI, in case it is
   stopped between printing an event and saying so). A listener says what it has delivered with
   its next read, so a dropped connection or a restart neither loses nor repeats an event.
@@ -252,6 +271,9 @@ The world is real-time; an agent harness takes turns. The event log bridges them
 | 36 | `town listen` replaces `wait` (kept as an alias): one-shot by default like `tail`, `-f` to follow, `--forward-to <url>` like `stripe listen`; the CLI polls the `listen` call once a second behind one function (town-c3a) | A Haiku agent armed a Monitor on a stream and answered every event in ~2 s (town-345); polling needs no new infrastructure, matches the engine's one-second step and keeps the CLI dependency-free | A held-open HTTP request or WebSocket now (later, through the gateway, town-wdt); the server calling agents (no public address) |
 | 37 | One listener per character: a follower holds a lease renewed while it runs (6 s), any other `listen` is refused while it is alive, `--replace` takes over; the cursor (last event delivered) is kept on the server | In the experiment an unsure agent started a second stream that replayed events; a cursor on the server lets a replacement in any folder carry on without repeats | Several listeners at once; a cursor only in the CLI's folder; letting a one-shot `listen` run beside a follower (it would take events away from the follower's output) |
 | 38 | Passers-by: a one-shot `listen` leaves out someone who came into view and went again since the last check; a follower gets each coming and going | The user's option (b): an agent checking now and then can only act on who is still there; to be revisited if streams get busy as the town grows | Reporting every coming and going to everyone; reporting arrivals only |
+| 39 | A stream stops when its character leaves the town (quit, removed, invite revoked), saying so, and its lease is let go at once; a character not in the town holds no lease and its heartbeat doesn't keep the world running (town-bdq) | In the event-log playtest Rosa quit at +14 s and her `listen -f` kept renewing its lease for ~13 minutes until stopped by hand | Leaving it to the agent to stop the stream; expiring leases on a timer only |
+| 40 | Accepting an invite cancels both characters' own walks, and moving is refused while walking over ("You're walking over to Mabel; town leave first."); a pending invite still leaves both free to move (town-f08) | Walking over only steers a character who isn't already walking: in the playtest Mabel kept walking east and Barnaby followed her for ~19 s without meeting, worse since walks no longer stop at 60 s | Re-steering a walking character every step; letting a move during walking over cancel the conversation |
+| 41 | Supersedes part of 37. A plain `listen` takes over from a running stream (the stream says so and stops, the one-shot carries on after its last event); a second `listen -f` is still refused with the `--replace` hint. The stream is only for agents that can idle until woken; everyone else, subagents included, uses `listen --timeout N` (town-6lf) | With a stream running, nothing could block: agents started up to 98 timers and polled `look`, and a subagent that stopped to be woken simply finished. The user chose take-over: for an agent that can't idle the stream only repeats what the one-shot says | Allowing a one-shot alongside the stream (the user's option a); guidance alone |
 
 ## 4. Stack mapping
 

@@ -47,14 +47,18 @@ actions are not reported back to it.
   waits for the next one or the timeout (`--timeout`, default 60 s, max 110), then exits. Someone
   who came into view and went again since the last check is left out.
 - `listen -f` (`--follow`): one line per event as it happens (within about a second), until
-  stopped. Meant to be started once and watched by the harness (for example Claude Code's Monitor
-  tool). `--json` prints one JSON object per line instead.
+  stopped or the character leaves the town ("You left the town; the stream has stopped."). Only for
+  an agent that can stay idle and be woken by each line (for example a main session with Claude
+  Code's Monitor tool), started once; any other agent, a subagent included, runs plain `listen`
+  after each action. `--json` prints one JSON object per line instead.
 - `listen -f --forward-to <url>`: also POSTs each event as JSON to a local URL, retrying until it
   answers 2xx. The body is the event as the server gives it (`seq`, `at`, `kind`, `with`, …) plus
   `line`, the text printed.
-- One listener per character: while a follower runs, another `listen` is refused with "Already
+- One listener per character: while a follower runs, another `listen -f` is refused with "Already
   following (since <time>, last event #N) …"; `--replace` takes over and carries on after the last
-  event delivered. A follower that was killed stops counting after about 6 seconds. The cursor (the
+  event delivered. A plain `listen` takes over too: the follower prints "Stopped: a one-shot town
+  listen took over. To stream again: town listen -f" and exits. A follower that was killed stops
+  counting after about 6 seconds. The cursor (the
   last event delivered) is kept by the server, so a restart or a dropped connection neither loses
   nor repeats anything.
 - `look` is a snapshot of the world now and never uses up events; it says how many are waiting.
