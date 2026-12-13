@@ -1,0 +1,275 @@
+// Pushing a changed map (e.g. a corrected collision mask in data/gentle.js)
+// into a world that is already running.
+//
+// The engine keeps the world map in memory for the length of each runStep
+// action and writes it back to the `maps` document whenever descriptions are
+// modified (e.g. on every join), and it rewrites the whole `worlds` document
+// every step. So neither document can be safely edited from outside the
+// engine. Instead `convex/map.ts:refresh` queues a `refreshMap` input carrying
+// the new map, and the engine applies it here: it swaps the in-memory map,
+// moves anyone standing on a now-blocked cell, makes anyone whose path crosses
+// one re-plan, and saves the new map in the same mutation as the moved players.
+//
+// The planning functions are pure (plain data in, plain data out) so they can be
+// unit tested without Convex.
+
+import { v } from 'convex/values';
+import { Point } from '../util/types';
+import { Path } from '../util/types';
+import { blockedWithPositions } from './movement';
+import { inputHandler } from './inputHandler';
+import { SerializedWorldMap, WorldMap, serializedWorldMap } from './worldMap';
+import type { Game } from './game';
+import type { Pathfinding } from './player';
+
+type MapShape = Pick<WorldMap, 'width' | 'height' | 'objectTiles'>;
+
+// Deep equality of two serialized maps (plain JSON-like values).
+export function worldMapsEqual(a: SerializedWorldMap, b: SerializedWorldMap): boolean {
+  return valuesEqual(a, b);
+}
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    for (let i = 0; i < a.length; i++) {
+      if (!valuesEqual(a[i], b[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(b)) {
+    const aKeys = Object.keys(a).filter((k) => (a as any)[k] !== undefined);
+    const bKeys = Object.keys(b).filter((k) => (b as any)[k] !== undefined);
+    if (aKeys.length !== bKeys.length) {
+      return false;
+    }
+    return aKeys.every((k) => valuesEqual((a as any)[k], (b as any)[k]));
+  }
+  return false;
+}
+
+// A malformed object layer would make `blockedWithPositions` throw on every
+// tick and wedge the engine, so check the shape before anything is applied.
+// Layers are indexed `layer[x][y]`.
+export function validateWorldMap(map: SerializedWorldMap) {
+  const { width, height } = map;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+    throw new Error(`Invalid map size ${width}x${height}`);
+  }
+  const checkLayers = (name: string, layers: number[][][]) => {
+    layers.forEach((layer, i) => {
+      if (layer.length !== width) {
+        throw new Error(`${name}[${i}] has ${layer.length} columns, expected ${width}`);
+      }
+      layer.forEach((column, x) => {
+        if (column.length !== height) {
+          throw new Error(`${name}[${i}][${x}] has ${column.length} rows, expected ${height}`);
+        }
+      });
+    });
+  };
+  checkLayers('objectTiles', map.objectTiles);
+  checkLayers('bgTiles', map.bgTiles);
+}
+
+// Walkable for the engine: in bounds and no object-layer tile. Same rule the
+// engine uses for collisions (`blockedWithPositions`), minus other players.
+export function isWalkable(map: MapShape, position: Point): boolean {
+  return blockedWithPositions(position, [], map as WorldMap) === null;
+}
+
+// Nearest walkable grid cell to `position`, searching breadth-first outwards
+// from the cell the player is on. Prefers cells not occupied by another player
+// (`otherPositions`); only if there is none anywhere does it fall back to a
+// walkable cell that is occupied. Among cells at the same search distance, the
+// one closest (Euclidean) to `position` wins. Returns null if nothing on the
+// map is walkable.
+export function nearestWalkable(
+  map: MapShape,
+  position: Point,
+  otherPositions: Point[] = [],
+): Point | null {
+  const { width, height } = map;
+  const start = {
+    x: Math.min(Math.max(Math.floor(position.x), 0), width - 1),
+    y: Math.min(Math.max(Math.floor(position.y), 0), height - 1),
+  };
+  const seen = new Uint8Array(width * height);
+  seen[start.x * height + start.y] = 1;
+  let frontier: Point[] = [start];
+  let fallback: Point | null = null;
+  const closest = (cells: Point[]) => {
+    let best: Point | null = null;
+    let bestDistance = Infinity;
+    for (const cell of cells) {
+      const d = (cell.x - position.x) ** 2 + (cell.y - position.y) ** 2;
+      if (d < bestDistance) {
+        best = cell;
+        bestDistance = d;
+      }
+    }
+    return best;
+  };
+  while (frontier.length > 0) {
+    const walkable = frontier.filter((cell) => isWalkable(map, cell));
+    const free = walkable.filter(
+      (cell) => blockedWithPositions(cell, otherPositions, map as WorldMap) === null,
+    );
+    if (free.length > 0) {
+      return closest(free);
+    }
+    if (!fallback && walkable.length > 0) {
+      fallback = closest(walkable);
+    }
+    const next: Point[] = [];
+    for (const { x, y } of frontier) {
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height || seen[nx * height + ny]) {
+          continue;
+        }
+        seen[nx * height + ny] = 1;
+        next.push({ x: nx, y: ny });
+      }
+    }
+    frontier = next;
+  }
+  return fallback;
+}
+
+// Does the part of `path` still ahead of the player at time `now` pass through
+// a cell that isn't walkable on `map`? Paths are [x, y, dx, dy, t] tuples joined
+// by straight segments.
+export function pathCrossesBlocked(map: MapShape, path: Path, now: number): boolean {
+  const step = 0.25;
+  for (let i = 0; i < path.length - 1; i++) {
+    const [x1, y1, , , t1] = path[i + 1];
+    if (t1 < now) {
+      continue;
+    }
+    let [x0, y0, , , t0] = path[i];
+    if (t0 < now && t1 > t0) {
+      // Only check from where the player is now.
+      const f = (now - t0) / (t1 - t0);
+      x0 += f * (x1 - x0);
+      y0 += f * (y1 - y0);
+    }
+    const length = Math.hypot(x1 - x0, y1 - y0);
+    const samples = Math.max(1, Math.ceil(length / step));
+    for (let s = 0; s <= samples; s++) {
+      const point = { x: x0 + ((x1 - x0) * s) / samples, y: y0 + ((y1 - y0) * s) / samples };
+      if (!isWalkable(map, point)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export type PlayerSnapshot = {
+  id: string;
+  position: Point;
+  pathfinding?: Pathfinding;
+};
+
+export type RefreshPlan = {
+  // Players standing on a cell that isn't walkable, and where they go.
+  relocations: Array<{ playerId: string; from: Point; to: Point }>;
+  // Players (relocated or not) whose current movement must be re-planned.
+  replan: string[];
+};
+
+// Decide who has to move and who has to re-plan on `map`. Players are handled
+// in order and each relocated player's new cell counts as occupied for the
+// ones after it.
+export function planMapRefresh(map: MapShape, players: PlayerSnapshot[], now: number): RefreshPlan {
+  const positions = new Map(players.map((p) => [p.id, p.position]));
+  const relocations: RefreshPlan['relocations'] = [];
+  const replan: string[] = [];
+  for (const player of players) {
+    let moved = false;
+    if (!isWalkable(map, player.position)) {
+      const others = [...positions.entries()]
+        .filter(([id]) => id !== player.id)
+        .map(([, position]) => position);
+      const to = nearestWalkable(map, player.position, others);
+      if (to) {
+        relocations.push({ playerId: player.id, from: player.position, to });
+        positions.set(player.id, to);
+        moved = true;
+      }
+    }
+    const pathfinding = player.pathfinding;
+    if (!pathfinding) {
+      continue;
+    }
+    // A relocated player's old path starts from the wrong place; anyone else
+    // re-plans only if the rest of their path runs into a blocked cell.
+    // ('needsPath' and 'waiting' players will route on the new map anyway.)
+    if (
+      moved ||
+      (pathfinding.state.kind === 'moving' &&
+        pathCrossesBlocked(map, pathfinding.state.path as Path, now))
+    ) {
+      replan.push(player.id);
+    }
+  }
+  return { relocations, replan };
+}
+
+export type RefreshResult = {
+  changed: boolean;
+  relocated: Array<{ playerId: string; from: Point; to: Point }>;
+  replanned: string[];
+};
+
+// Apply a new map to the running game. A no-op if the map is unchanged.
+// Players are not notified: no message, no wait state.
+export function applyMapRefresh(game: Game, now: number, serialized: SerializedWorldMap): RefreshResult {
+  if (worldMapsEqual(game.worldMap.serialize(), serialized)) {
+    return { changed: false, relocated: [], replanned: [] };
+  }
+  validateWorldMap(serialized);
+  const map = new WorldMap(serialized);
+  const players = [...game.world.players.values()];
+  const plan = planMapRefresh(map, players, now);
+
+  game.worldMap = map;
+  // Makes `takeDiff` write the new map to the `maps` document in the same
+  // mutation that saves the moved players.
+  game.descriptionsModified = true;
+
+  for (const { playerId, to } of plan.relocations) {
+    const player = game.world.players.get(playerId as any)!;
+    player.position = to;
+    player.speed = 0;
+  }
+  for (const playerId of plan.replan) {
+    const player = game.world.players.get(playerId as any)!;
+    if (player.pathfinding) {
+      // Keep the destination and route again from the current position.
+      player.pathfinding.state = { kind: 'needsPath' };
+    }
+  }
+  return { changed: true, relocated: plan.relocations, replanned: plan.replan };
+}
+
+export const mapInputs = {
+  refreshMap: inputHandler({
+    args: { map: v.object(serializedWorldMap) },
+    handler: (game, now, args) => applyMapRefresh(game, now, args.map),
+  }),
+};
