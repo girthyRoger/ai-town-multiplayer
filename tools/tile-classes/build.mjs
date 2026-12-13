@@ -3,6 +3,7 @@
 //   classes.json        (class tree, sheet rules, empty overlay tiles, sprite classes and footprints)
 //   edits.json          (snapshot of the page's db `tiles` edits, tiles and "sprite:<sheet>"; the page loads the live ones
 //                        and uses this until then)
+//   places.json         (place labels: drafts or the last snapshot of the page's db `places`; the page overlays the live ones)
 //   data/gentle.js      (the map) and data/animations/*.json (animated sprite sheets)
 // Output: page/dist/ with index.html, data.json (for inspection) and the PNGs the page loads (copied from
 // public/assets; build output is gitignored). Publish every file in page/dist/ to the artifact.
@@ -11,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { classes, edits, map, topTile, placedSprites, inRects, SPRITE_KEY } from './lib.mjs';
 import { computeFixes, blockedGrid } from './collision.mjs';
+import { cellGrid, candidates, placesConfig, resolvePlaces } from './places-lib.mjs';
 
 const here = (p) => new URL(p, import.meta.url);
 const OUT = here('./page/dist/');
@@ -61,6 +63,16 @@ for (const s of map.animatedsprites) {
   sizes[s.sheet] = j.meta.size;
 }
 
+// Places: the candidates (every cell in one), per-cell height and blocks-sight, and the labels from places.json.
+const pcfg = placesConfig();
+const pgrid = cellGrid(map, cls, ed);
+const pcands = candidates(map, cls, pgrid, pcfg);
+const places = {
+  cands: pcands.map((c) => ({ id: c.id, classId: c.classId, sprite: c.sprite, cells: c.cells.map(([x, y]) => x + y * W) })),
+  height: pgrid.height, sight: pgrid.sight,
+  entries: pcfg.places || {}, snapshotOf: pcfg.snapshotOf, minArea: pcfg.minArea,
+};
+
 const data = {
   W, H, T, COLS: cls.tilesetColumns,
   rules: cls.rules,
@@ -70,6 +82,7 @@ const data = {
   empty: cls.empty,
   tree: cls.tree,
   edits: { snapshotOf: ed.snapshotOf, tiles: ed.tiles },
+  places,
 };
 
 fs.rmSync(OUT, { recursive: true, force: true });
@@ -77,10 +90,12 @@ fs.mkdirSync(OUT, { recursive: true });
 const json = JSON.stringify(data);
 fs.writeFileSync(new URL('data.json', OUT), json);
 const tpl = fs.readFileSync(here('./page/template.html'), 'utf8');
-if (!tpl.includes('__DATA__')) throw new Error('template.html has no __DATA__ placeholder');
-fs.writeFileSync(new URL('index.html', OUT), tpl.replace('__DATA__', () => json.replace(/</g, '\\u003c')));
+for (const k of ['__DATA__', '__RESOLVE_PLACES__']) if (!tpl.includes(k)) throw new Error(`template.html has no ${k} placeholder`);
+fs.writeFileSync(new URL('index.html', OUT), tpl.replace('__DATA__', () => json.replace(/</g, '\\u003c')).replace('__RESOLVE_PLACES__', () => resolvePlaces.toString()));
 for (const [name, src] of Object.entries(images)) fs.copyFileSync(new URL(src.split(path.sep).join('/'), REPO), new URL(name, OUT));
 
 const fx = computeFixes(map, cls, ed);
 console.log(`page/dist written: index.html, data.json, ${Object.keys(images).join(', ')}`);
+const pres = resolvePlaces(pcands, places.entries, pgrid);
+console.log(`places: ${pcands.length} candidates, ${pres.places.filter((p) => !p.ignored).length} named, ${pres.places.filter((p) => p.ignored).length} ignored, ${pres.errors.length} problems`);
 console.log(`collision fixes with edits.json (${ed.snapshotOf}): ${fx.clear.length} clear, ${fx.add.length} add (the page recomputes them with the live edits)`);

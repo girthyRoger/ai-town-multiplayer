@@ -212,6 +212,11 @@ browser does not use them.
   artifact page source, and the collision tools. See its README.
 - `data/tileClasses.ts`: generated tile → class table, class tree, overrides and sprite table. Never
   edit by hand.
+- `data/places.ts`: generated named places (`PLACES`: id, name, class, description, height, blocks
+  sight, cells) and the areas deliberately left out (`IGNORED_AREAS`); together they cover every cell. Candidates
+  come from connected areas of one tile class plus the windmills, the campfire and the waterfall; the labels are
+  edited in the artifact's Places overlay (db collection `places`) and kept in `tools/tile-classes/places.json`.
+  `npm run places` regenerates it; `map:refresh` carries places into running worlds. See the tools README.
 
 ### Adding tiles from the tileset
 
