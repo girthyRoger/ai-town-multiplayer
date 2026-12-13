@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import * as gentle from '../../data/gentle';
 import { EMPTY_OVERLAY_TILES } from '../../data/tileClasses';
 import { cellProps, tileProps, topTile } from './tileClasses';
+import exceptions from '../../tools/tile-classes/collision-exceptions.json';
 
 const map = {
   width: gentle.mapwidth,
@@ -54,5 +55,14 @@ describe('tile classes', () => {
     expect(skippedEmpty).toBeGreaterThan(0);
     expect(cellProps(map, 10.6, 3.2)).toEqual(cellProps(map, 10, 3));
     expect(() => cellProps(map, map.width, 0)).toThrow();
+  });
+
+  test("the map's walkability agrees with the tile classes, apart from recorded exceptions", () => {
+    const disagree: string[] = [];
+    for (let x = 0; x < map.width; x++)
+      for (let y = 0; y < map.height; y++)
+        if (cellProps(map, x, y).walkable !== tileProps(topTile(map, x, y))!.walkable) disagree.push(`${x},${y}`);
+    const recorded = exceptions.cells.map((c: { x: number; y: number }) => `${c.x},${c.y}`);
+    expect(disagree.sort()).toEqual(recorded.sort());
   });
 });

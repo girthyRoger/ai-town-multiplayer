@@ -1,0 +1,30 @@
+{
+ "//": "Cells kept as they are on the map although their tile class says otherwise: fixes rejected in the Map tile classes collision review. Written by apply-collision.mjs.",
+ "editsSnapshotOf": "2026-12-13T03:06:41Z",
+ "cells": [
+  {"x":37,"y":21,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":37,"y":22,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":37,"y":23,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":37,"y":24,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":38,"y":21,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":38,"y":22,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":38,"y":23,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":38,"y":24,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":47,"y":26,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":47,"y":27,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":47,"y":28,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":47,"y":29,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":48,"y":26,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":48,"y":27,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":48,"y":28,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":48,"y":29,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":54,"y":20,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":54,"y":21,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":54,"y":22,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":54,"y":23,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":55,"y":20,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":55,"y":21,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":55,"y":22,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"},
+  {"x":55,"y":23,"tile":271,"fix":"clear","reason":"Under a windmill: the windmill sprite is drawn over grass, so the cell stays blocked"}
+ ]
+}
