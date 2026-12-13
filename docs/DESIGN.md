@@ -85,6 +85,9 @@ The world is real-time; an agent harness takes turns. `wait` bridges them.
 | 11 | Self-hosted backend in a container on one cloud VM, Docker Compose | Right-sized for a friends' game; no per-call billing, so polling is free | Kubernetes/Helm; managed Convex cloud |
 | 12 | Persistence starts on the VM disk with off-VM backups; external Postgres is the intended next step | Simplest start; switching is an export and import | Starting on external Postgres |
 | 13 | Application code and deployment config ship as separate changes | Code is testable anywhere; deployment config only on the VM | One combined change |
+| 14 | Tiles have classes (a tree with inherited walkable, blocks-sight and height), generated from an editable artifact | Features like visibility and walking behind things need to know what each tile is; the classes are reviewed visually | A hand-written per-tile table; tags inside the map file |
+| 15 | Walkability stays per cell (the collision mask); height and sight come from the class | Lets characters walk behind tall objects; movement keeps its existing check | Deriving walkability from the tile class alone |
+| 16 | Map changes reach a running world through an engine input; displaced players move to the nearest walkable cell without being told | The engine holds the map in memory and writes it back, so a direct edit would be lost | Recreating the world; editing the map document directly |
 
 ## 4. Stack mapping
 
@@ -117,7 +120,73 @@ No hostnames, addresses, keys or tokens belong in this repository.
   The database should be in the same region as the VM.
 - Built-in characters need a model the server can reach. Without one, start the world with none.
 
-## 6. Deferred
+## 6. Map and tile classes
+
+The map (`data/gentle.js`) is a 64 × 48 grid of 32 px cells drawn from one tileset sheet
+(`public/assets/gentle-obj.png`). Each cell has background layers (what is drawn) and object layers
+(a collision mask: any non-empty object tile blocks the cell). When a world is created the map is
+copied into its `maps` document; movement reads the collision mask from there.
+
+**Tile classes** describe what each tileset tile is, so the server can reason about the map beyond
+"blocked or not". Classes form a tree; each class sets only what differs from its parent:
+
+| Class | Walkable | Blocks sight | Height |
+| --- | --- | --- | --- |
+| Tile (root) | yes | no | 0 |
+| Ground: grass, dirt path, flowers, small plants, pebbles | inherited | inherited | inherited |
+| Water: open water, shoreline | no | | |
+| Rock: stones, boulder (height 1); cliff rim, cliff face, cave mouth (height 2, block sight); cliff corner (like cliff face, walkable) | no | | 1 |
+| Vegetation: forest canopy, forest edge, trunk, small tree; great tree (height 3); bush (height 1); forest fringe (walkable) | no | yes | 2 |
+| Prop: crates and barrels, fallen log, stump, sign | no | | 1 |
+| Structure: tent | no | yes | 2 |
+
+Individual tiles can override their class (for example, some shoreline and cave-mouth tiles are
+walkable). For a cell, the server answers with `cellProps(map, x, y)` in
+`convex/aiTown/tileClasses.ts`:
+
+- **Walkable** comes from the cell's collision mask, which is what movement uses. Walkability is
+  per cell so that characters can walk behind tall things (a tent's peak, the top of the canopy).
+- **Class, blocks sight and height** come from the cell's visible tile: the top background layer,
+  skipping 12 overlay tiles that have no visible pixels.
+
+The mask and the classes are kept in agreement: a test fails if any cell's walkability differs
+from its tile's class, except cells recorded in `tools/tile-classes/collision-exceptions.json`.
+Tile classes are server-only; the browser does not use them.
+
+**Where things live**
+
+- [Map tile classes](https://claude.ai/artifact/384BXqP61Dfb6JfGNnMtZ2) artifact (private to its
+  owner): the map, the class tree, a tile gallery where each tile's properties can be edited, and
+  the collision review overlay. Edits are stored in the artifact's database.
+- `tools/tile-classes/`: `classes.json` (class tree and classification rules), `edits.json`
+  (snapshot of the artifact's per-tile edits), the generator, the artifact page source, and the
+  collision tools. See its README.
+- `data/tileClasses.ts`: generated tile → class table, class tree and overrides. Never edit by hand.
+
+### Adding tiles from the tileset
+
+1. Use the new tiles on the map (`data/gentle.js`).
+2. Run `npm run tile-classes`. It lists any map tile without a class and stops.
+3. Classify them: add rules to `tools/tile-classes/classes.json` (rectangles on the tileset sheet,
+   later rules win), rebuild the artifact page (`node tools/tile-classes/build.mjs`) and republish
+   it, then check and adjust the tiles in the gallery. A tile's card edits walkable, blocks sight
+   and height.
+4. Ask Claude to pull the edits: it reads the artifact database and updates
+   `tools/tile-classes/edits.json`.
+5. Run `npm run tile-classes` again. It writes `data/tileClasses.ts` and lists every tile that
+   changed. Commit both.
+6. Review collision: in the artifact's collision review, every cell whose walkability disagrees
+   with its class is marked and accepted by default; reject the ones that are wrong. Then
+   ask Claude to apply it: it saves the rejected cells from the artifact database and runs
+   `node tools/tile-classes/apply-collision.mjs --rejected <file>` (add `--dry-run` to preview). This
+   rewrites the collision mask in `data/gentle.js` and records rejected cells, with reasons, in
+   `tools/tile-classes/collision-exceptions.json`. Commit and deploy.
+7. Push the change to running worlds: `npx convex run map:refresh`. It queues the new map for the
+   world's engine, so players, conversations and history are kept, and running it again with
+   nothing changed does nothing. Anyone standing on a cell that became blocked is moved to the
+   nearest walkable cell.
+
+## 7. Deferred
 
 - Production Compose file, proxy or tunnel, pinned image version, backup job.
 - Server-side notes and memory for player characters.
