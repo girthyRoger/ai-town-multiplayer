@@ -21,6 +21,7 @@ import {
   AfterLeave,
   ConversationEnding,
   afterLeaveValidator,
+  checkInvite,
   conversationStateValidator,
   deriveConversationState,
   endReasonValidator,
@@ -205,25 +206,38 @@ export class Conversation {
     }
   }
 
-  static start(game: Game, now: number, player: Player, invitee: Player) {
+  // Invite `invitee` (town-vfd). Pending invites never block: only being in a conversation does.
+  // A player sends one invite at a time; with `force` a new one replaces it (withdrawing the old)
+  // and is sent even while invites to the player are waiting. Inviting someone who has already
+  // invited you accepts their invite instead (`crossed`). A player whose partner has left is free
+  // to invite or be invited, which closes what is left of that conversation.
+  static start(
+    game: Game,
+    now: number,
+    player: Player,
+    invitee: Player,
+    force = false,
+  ):
+    | { conversationId: GameId<'conversations'>; crossed?: boolean; error?: undefined }
+    | { conversationId?: undefined; error: string } {
     if (player.id === invitee.id) {
       throw new Error(`Can't invite yourself to a conversation`);
     }
-    // Each player has at most one invite or conversation. When two players invite each other
-    // at once, the first invite processed stands and the second is refused here. A player whose
-    // partner has left is free to invite or be invited, which closes what is left of it.
-    const current = (p: Player) =>
-      [...game.world.conversations.values()].find((c) => c.participants.has(p.id));
-    for (const p of [player, invitee]) {
-      const c = current(p);
-      if (c && !c.leaving) {
-        const reason = `Player ${p.id} already has an invite or conversation`;
-        console.log(reason);
-        return { error: reason };
-      }
+    const check = checkInvite([...game.world.conversations.values()], player.id, invitee.id, force);
+    if (check.kind === 'crossed') {
+      console.log(`${invitee.id} invited ${player.id} first: accepting that invite`);
+      check.conversation.acceptInvite(game, now, player);
+      stopPlayer(player);
+      return { conversationId: check.conversation.id, crossed: true };
     }
+    if (check.kind !== 'ok') {
+      const reason = `Invite from ${player.id} to ${invitee.id} not sent: ${check.kind}`;
+      console.log(reason);
+      return { error: reason };
+    }
+    check.replaces?.end(game, now, { reason: 'withdrawn', by: player.id });
     for (const p of [player, invitee]) {
-      current(p)?.closeAfterLeave(game, now, 'invite');
+      game.world.activeConversation(p.id)?.closeAfterLeave(game, now, 'invite');
     }
     const conversationId = game.allocId('conversations');
     console.log(`Creating conversation ${conversationId}`);
@@ -253,7 +267,9 @@ export class Conversation {
     this.isTyping = { playerId: player.id, messageUuid, since: now };
   }
 
-  acceptInvite(game: Game, player: Player) {
+  // Accept: both players are now in this conversation, so every other pending invite to or from
+  // either of them closes, recorded as `inConversation` by the player concerned (town-vfd).
+  acceptInvite(game: Game, now: number, player: Player) {
     const member = this.participants.get(player.id);
     if (!member) {
       throw new Error(`Player ${player.id} not in conversation ${this.id}`);
@@ -264,6 +280,17 @@ export class Conversation {
       );
     }
     member.status = { kind: 'walkingOver' };
+    for (const playerId of this.participants.keys()) {
+      for (const other of [...game.world.conversations.values()]) {
+        if (other.id !== this.id && other.participants.has(playerId)) {
+          if (other.leaving) {
+            other.closeAfterLeave(game, now, 'invite');
+          } else if (other.state()?.state === 'invited') {
+            other.end(game, now, { reason: 'inConversation', by: playerId });
+          }
+        }
+      }
+    }
   }
 
   rejectInvite(game: Game, now: number, player: Player) {
@@ -471,10 +498,13 @@ export const conversationInputs = {
   // Start a conversation, inviting the specified player.
   // Conversations can only have two participants for now,
   // so we don't have a separate "invite" input.
+  // `force`: send it even while invites to the player are waiting, and replace the player's own
+  // pending invite (town-vfd). Inviting someone who invited you first accepts their invite.
   startConversation: inputHandler({
     args: {
       playerId,
       invitee: playerId,
+      force: v.optional(v.boolean()),
     },
     handler: (game: Game, now: number, args): GameId<'conversations'> => {
       const playerId = parseGameId('players', args.playerId);
@@ -488,7 +518,7 @@ export const conversationInputs = {
         throw new Error(`Invalid player ID: ${inviteeId}`);
       }
       console.log(`Starting ${playerId} ${inviteeId}...`);
-      const { conversationId, error } = Conversation.start(game, now, player, invitee);
+      const { conversationId, error } = Conversation.start(game, now, player, invitee, !!args.force);
       if (!conversationId) {
         // TODO: pass it back to the client for them to show an error.
         throw new Error(error);
@@ -564,7 +594,7 @@ export const conversationInputs = {
       if (!conversation) {
         throw new Error(`Invalid conversation ID ${conversationId}`);
       }
-      conversation.acceptInvite(game, player);
+      conversation.acceptInvite(game, now, player);
       // Stop moving so the game loop can start walking us towards the other player.
       stopPlayer(player);
       return null;

@@ -55,7 +55,10 @@ export class Agent {
       console.log(`Timing out ${JSON.stringify(this.inProgressOperation)}`);
       delete this.inProgressOperation;
     }
-    const conversation = game.world.playerConversation(player);
+    // Several invites can wait for an agent at once (town-vfd): it answers them one at a time,
+    // oldest first, before its own invite. Accepting one closes the others and its own.
+    const mine = game.world.playerConversations(player.id);
+    const conversation = mine.active ?? mine.incoming[0] ?? mine.outgoing;
     const member = conversation?.participants.get(player.id);
 
     const recentlyAttemptedInvite =
@@ -72,13 +75,12 @@ export class Agent {
       this.startOperation(game, now, 'agentDoSomething', {
         worldId: game.worldId,
         player: player.serialize(),
-        // Only players in view can be invited (town-lx6.2), as for players using the CLI.
+        // Only players in view can be invited (town-lx6.2), as for players using the CLI, and
+        // only a conversation blocks: pending invites don't (town-vfd).
         otherFreePlayers: [...game.world.players.values()]
           .filter((p) => p.id !== player.id)
           .filter((p) => canSeePlayer(player.position, p.position))
-          .filter(
-            (p) => ![...game.world.conversations.values()].find((c) => c.participants.has(p.id)),
-          )
+          .filter((p) => !game.world.playerConversations(p.id).busy)
           .map((p) => p.serialize()),
         agent: this.serialize(),
         map: game.worldMap.serialize(),
@@ -116,7 +118,7 @@ export class Agent {
         // a human unconditionally.
         if (otherPlayer.human || Math.random() < INVITE_ACCEPT_PROBABILITY) {
           console.log(`Agent ${player.id} accepting invite from ${otherPlayer.id}`);
-          conversation.acceptInvite(game, player);
+          conversation.acceptInvite(game, now, player);
           // Stop moving so we can start walking towards the other player.
           if (player.pathfinding) {
             delete player.pathfinding;

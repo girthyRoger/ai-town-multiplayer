@@ -182,12 +182,9 @@ describe('conversation state and endings (town-1oq)', () => {
     });
     game.handleInput(now, 'startConversation', { playerId: 'p:1', invitee: 'p:2' });
     expect(stateOf(game)).toMatchObject({ state: 'invited', inviter: 'p:1', invitee: 'p:2' });
-    // Crossed invite: the second is refused, and the error names the busy invitee.
-    expect(() =>
-      game.handleInput(now, 'startConversation', { playerId: 'p:3', invitee: 'p:1' }),
-    ).toThrow('Player p:1 already has an invite or conversation');
-
-    game.handleInput(now, 'acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
+    // Crossed invite (town-vfd): p:2 inviting p:1 back accepts p:1's invite instead.
+    game.handleInput(now, 'startConversation', { playerId: 'p:2', invitee: 'p:1' });
+    expect(game.world.conversations.size).toBe(1);
     expect(stateOf(game)?.state).toBe('accepted');
     game.tick(now);
     expect(stateOf(game)?.state).toBe('talking');
@@ -252,6 +249,58 @@ describe('conversation state and endings (town-1oq)', () => {
       ['c:105', 'talking', 'left', 'p:3', { messages: 0, closed: 'invite' }],
     ]);
     expect(game.endedConversations[0]).toMatchObject({ numMessages: 4, participants: ['p:2', 'p:1'] });
+  });
+
+  test('several pending invites: only a conversation blocks, --force, and invites closed on accepting (town-vfd)', () => {
+    const now = 1000;
+    const game = makeGame({
+      players: [
+        player('p:1', 2, 2),
+        player('p:2', 4, 2),
+        player('p:3', 6, 2),
+        player('p:4', 8, 2, { human: 'h4' }),
+        player('p:5', 10, 2),
+      ],
+      agents: [{ id: 'a:1', playerId: 'p:5' }],
+    });
+    const invite = (from: string, to: string, force?: boolean) =>
+      game.handleInput(now, 'startConversation', { playerId: from, invitee: to, ...(force ? { force } : {}) });
+    const mine = (id: string) => {
+      const m = game.world.playerConversations(id as any);
+      return { active: m.active?.id, outgoing: m.outgoing?.id, incoming: m.incoming.map((c) => c.id) };
+    };
+    // Pending invites never block the invitee: p:3 gets two at once.
+    invite('p:1', 'p:3'); // c:100
+    invite('p:2', 'p:3'); // c:101
+    expect(mine('p:3')).toEqual({ active: undefined, outgoing: undefined, incoming: ['c:100', 'c:101'] });
+    // An invite to p:3 is waiting: p:3's own invite needs force, and then theirs stay waiting.
+    expect(() => invite('p:3', 'p:4')).toThrow('invitedYou');
+    invite('p:3', 'p:4', true); // c:102
+    expect(mine('p:3')).toEqual({ active: undefined, outgoing: 'c:102', incoming: ['c:100', 'c:101'] });
+    // p:3 invites p:1 back: crossed, so p:1's invite is accepted, and every other pending invite
+    // to or from p:3 closes as "in conversation" by p:3.
+    invite('p:3', 'p:1');
+    expect(mine('p:3')).toEqual({ active: 'c:100', outgoing: undefined, incoming: [] });
+    expect(game.world.conversations.get('c:100' as any)!.state()?.state).toBe('accepted');
+    // Only a conversation blocks.
+    expect(() => invite('p:2', 'p:1')).toThrow('inviteeBusy');
+    expect(() => invite('p:1', 'p:2')).toThrow('busy');
+    // One invite of your own at a time; force replaces it (the old one is withdrawn).
+    invite('p:4', 'p:2'); // c:103
+    expect(() => invite('p:4', 'p:5')).toThrow('waiting');
+    invite('p:4', 'p:5', true); // c:104
+    // A built-in agent with two invites answers the oldest (from a human: accepted), and the
+    // other closes.
+    invite('p:2', 'p:5'); // c:105
+    game.world.agents.get('a:1' as any)!.tick(game, now);
+    expect(mine('p:5')).toEqual({ active: 'c:104', outgoing: undefined, incoming: [] });
+
+    expect(game.endedConversations.map((c) => [c.id, c.reached, c.endReason, c.endedBy])).toEqual([
+      ['c:101', 'invited', 'inConversation', 'p:3'],
+      ['c:102', 'invited', 'inConversation', 'p:3'],
+      ['c:103', 'invited', 'withdrawn', 'p:4'],
+      ['c:105', 'invited', 'inConversation', 'p:5'],
+    ]);
   });
 
   test('after a leave, crossing messages are delivered and only the time limit closes it', () => {

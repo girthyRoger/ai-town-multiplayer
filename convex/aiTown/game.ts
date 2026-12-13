@@ -252,10 +252,7 @@ export class Game extends AbstractGame {
       if (agentPlayerIds.has(player.id)) {
         continue;
       }
-      const conversation = this.world.playerConversation(player);
-      if (conversation?.participants.get(player.id)?.status.kind === 'walkingOver') {
-        conversation.tickWalkingOver(this, now, player);
-      }
+      this.world.walkingConversation(player)?.tickWalkingOver(this, now, player);
     }
   }
 
