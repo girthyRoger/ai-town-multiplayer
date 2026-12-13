@@ -1,14 +1,15 @@
 // Builds the "Map tile classes" artifact page from the repo sources:
 //   page/template.html  (the page; __DATA__ is replaced by the data below)
-//   classes.json        (class tree, sheet rules, empty overlay tiles)
-//   edits.json          (snapshot of the page's db `tiles` edits; the page loads the live ones and uses this until then)
+//   classes.json        (class tree, sheet rules, empty overlay tiles, sprite classes and footprints)
+//   edits.json          (snapshot of the page's db `tiles` edits, tiles and "sprite:<sheet>"; the page loads the live ones
+//                        and uses this until then)
 //   data/gentle.js      (the map) and data/animations/*.json (animated sprite sheets)
 // Output: page/dist/ with index.html, data.json (for inspection) and the PNGs the page loads (copied from
 // public/assets; build output is gitignored). Publish every file in page/dist/ to the artifact.
 // Usage: node tools/tile-classes/build.mjs
 import fs from 'node:fs';
 import path from 'node:path';
-import { classes, edits, map, topTile } from './lib.mjs';
+import { classes, edits, map, topTile, placedSprites, inRects, SPRITE_KEY } from './lib.mjs';
 import { computeFixes, blockedGrid } from './collision.mjs';
 
 const here = (p) => new URL(p, import.meta.url);
@@ -34,12 +35,21 @@ for (let x = 0; x < W; x++)
     p.b += collision[x][y];
   }
 
+// Per sprite sheet with a class: cells of its walk footprints on the map (n) and how many the map blocks (b).
+for (const p of placedSprites(map, cls)) {
+  if (!p.def) continue;
+  const q = (per[SPRITE_KEY + p.sheet] ??= { n: 0, b: 0 });
+  for (let x = p.x0; x <= p.x1; x++)
+    for (let y = p.y0; y <= p.y1; y++)
+      if (x < W && y < H && inRects(p.def.walk, x - p.x0, y - p.y0)) { q.n++; q.b += collision[x][y]; }
+}
+
 // Every tile id drawn on any background layer (the page drops the empty ones).
 const used = [...new Set(map.bgtiles.flat(2).filter((t) => t !== -1))].sort((a, b) => a - b);
 
 // Animated sprites: drawn on the map with their first frame.
 const sprites = map.animatedsprites.map(({ x, y, w, h, sheet }) => ({ x, y, w, h, sheet }));
-const sheets = {}, first = {}, images = { [path.basename(map.tilesetpath)]: path.join('public/assets', path.basename(map.tilesetpath)) };
+const sheets = {}, first = {}, sizes = {}, images = { [path.basename(map.tilesetpath)]: path.join('public/assets', path.basename(map.tilesetpath)) };
 for (const s of map.animatedsprites) {
   if (sheets[s.sheet]) continue;
   const j = JSON.parse(fs.readFileSync(new URL(`data/animations/${s.sheet}`, REPO), 'utf8'));
@@ -48,13 +58,15 @@ for (const s of map.animatedsprites) {
   images[png] = path.join('public/assets', j.meta.image);
   const { x, y, w, h } = j.frames[j.animations[s.animation][0]].frame;
   first[s.sheet] = { x, y, w, h };
+  sizes[s.sheet] = j.meta.size;
 }
 
 const data = {
   W, H, T, COLS: cls.tilesetColumns,
   rules: cls.rules,
   layers: map.bgtiles,
-  collision, per, used, sprites, sheets, first,
+  collision, per, used, sprites, sheets, first, sizes,
+  spriteDefs: cls.sprites || {},
   empty: cls.empty,
   tree: cls.tree,
   edits: { snapshotOf: ed.snapshotOf, tiles: ed.tiles },
