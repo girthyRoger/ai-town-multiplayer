@@ -456,8 +456,14 @@ async function cmdInvite() {
   const p = await act(() => mutate('invite', { name, ...(flags.force ? { force: true } : {}) }));
   const sent = (w) => myInvite(w)?.with.playerId === p.playerId;
   const theirsAccepted = (w) => activeConvo(w)?.with.playerId === p.playerId && activeConvo(w).role === 'invitee';
-  const { view, ok } = await confirm((w) => sent(w) || theirsAccepted(w));
+  // Crossed invites in one step (town-35d): mine was created and theirs became accepting it.
+  const mineAccepted = (w) => activeConvo(w)?.with.playerId === p.playerId && activeConvo(w).role === 'inviter';
+  const { view, ok } = await confirm((w) => sent(w) || theirsAccepted(w) || mineAccepted(w));
   if (ok && theirsAccepted(view)) return acceptedOutput(view, activeConvo(view).id, `${p.name} invited you first, so your invite wasn't sent. Accepted ${p.name}'s invite instead`, p.closed);
+  if (ok && mineAccepted(view)) {
+    const withdrew = p.replaced ? `You withdrew your invite to ${p.replaced}. ` : '';
+    return acceptedOutput(view, activeConvo(view).id, `${withdrew}Invited ${p.name}; ${p.name} accepted at once`, p.closed);
+  }
   if (ok) {
     // Anything that happened meanwhile is reported here, so `listen` does not repeat it.
     const lines = await catchUp();
@@ -478,8 +484,8 @@ async function acceptedOutput(view, id, done, closed) {
   const lines = [c?.id === id && c.state === 'talking' ? `${done}.` : `${done}; walking to each other.`];
   if (closed?.myInvite) lines.push(`Your invite to ${closed.myInvite} was closed.`);
   for (const n of closed?.invites || []) lines.push(`${n}'s invite to you was closed.`);
-  // The invite itself is what this output answers.
-  const news = await newEvents((e) => e.kind === 'invited' && e.conversationId === id);
+  // The invite (or its acceptance) is what this output answers.
+  const news = await newEvents((e) => (e.kind === 'invited' || e.kind === 'accepted') && e.conversationId === id);
   lines.push(...news.map(eventLine));
   printJSONorText({ ok: true, look: view, events: news.map(eventJSON) }, [...lines, hint(view)].join('\n'));
 }
