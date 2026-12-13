@@ -15,6 +15,19 @@ const animatedSprite = {
 };
 export type AnimatedSprite = ObjectType<typeof animatedSprite>;
 
+// A named place on the map (Vision, town-lx6.1), generated into data/places.ts.
+// cells are [x, y] pairs; height and blocksSight come from its tiles or sprite.
+const place = {
+  id: v.string(),
+  name: v.string(),
+  classId: v.string(),
+  description: v.string(),
+  height: v.number(),
+  blocksSight: v.boolean(),
+  cells: v.array(v.array(v.number())),
+};
+export type Place = ObjectType<typeof place>;
+
 export const serializedWorldMap = {
   width: v.number(),
   height: v.number(),
@@ -29,6 +42,8 @@ export const serializedWorldMap = {
   bgTiles: v.array(v.array(v.array(v.number()))),
   objectTiles: v.array(tileLayer),
   animatedSprites: v.array(v.object(animatedSprite)),
+  // Optional so worlds created before Vision still load; map:refresh adds them.
+  places: v.optional(v.array(v.object(place))),
 };
 export type SerializedWorldMap = ObjectType<typeof serializedWorldMap>;
 
@@ -45,6 +60,7 @@ export class WorldMap {
   bgTiles: TileLayer[];
   objectTiles: TileLayer[];
   animatedSprites: AnimatedSprite[];
+  places: Place[];
 
   constructor(serialized: SerializedWorldMap) {
     this.width = serialized.width;
@@ -56,6 +72,7 @@ export class WorldMap {
     this.bgTiles = serialized.bgTiles;
     this.objectTiles = serialized.objectTiles;
     this.animatedSprites = serialized.animatedSprites;
+    this.places = serialized.places ?? [];
   }
 
   serialize(): SerializedWorldMap {
@@ -69,6 +86,7 @@ export class WorldMap {
       bgTiles: this.bgTiles,
       objectTiles: this.objectTiles,
       animatedSprites: this.animatedSprites,
+      places: this.places,
     };
   }
 }
