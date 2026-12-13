@@ -5,8 +5,8 @@
 //   invited   the inviter asked, the invitee has not answered yet (a pending invite, not yet a
 //             conversation); the invitee's move
 //   accepted  both agreed and are walking to each other
-//   talking   both are next to each other and can speak; includes the last-word window, when one
-//             player has left and the other may send one last message
+//   talking   both are next to each other and can speak; includes the short time after one of
+//             them left, while the other can still reply (`leaving`)
 //   ended     recorded in the archive with how far it got, why, and by whom (see ConversationEnding)
 //
 // Anything else is an engine bug: it is logged, not guessed.
@@ -26,7 +26,7 @@ export const conversationStateValidator = v.union(
 //   withdrawn  the inviter left before the invitee answered (by the inviter)
 //   timedOut   nobody answered in time, or they did not reach each other in time (by nobody)
 //   left       a player left after accepting (by that player); when they were talking, the other
-//              player got the last word first
+//              player could still reply for a short time first (see afterLeave)
 //   removed    a player left the town (by that player)
 export const endReasonValidator = v.union(
   v.literal('declined'),
@@ -37,19 +37,30 @@ export const endReasonValidator = v.union(
 );
 export type EndReason = Infer<typeof endReasonValidator>;
 
-// How the respondent's last-word window closed: they said one last thing, left without a word,
-// or let the time run out.
-export const lastWordOutcomeValidator = v.union(
+// After a player left while talking: how many messages the other sent before it closed, and what
+// closed it: they left too, the time ran out, an invite to or from them, or they left the town.
+export const afterLeaveValidator = v.object({
+  messages: v.number(),
+  closed: v.union(
+    v.literal('left'),
+    v.literal('timedOut'),
+    v.literal('invite'),
+    v.literal('removed'),
+  ),
+});
+export type AfterLeave = Infer<typeof afterLeaveValidator>;
+
+// Older archive records: how the "last word" went (said / left / timedOut). No longer written.
+export const legacyLastWordOutcomeValidator = v.union(
   v.literal('said'),
   v.literal('left'),
   v.literal('timedOut'),
 );
-export type LastWordOutcome = Infer<typeof lastWordOutcomeValidator>;
 
 export type ConversationEnding = {
   reason: EndReason;
   by?: string;
-  lastWordOutcome?: LastWordOutcome;
+  afterLeave?: AfterLeave;
 };
 
 type MembershipLike = { playerId: string; status: { kind: string } };
@@ -57,17 +68,17 @@ export type ConversationLike = {
   id?: string;
   creator?: string;
   participants: MembershipLike[];
-  // Set while the respondent has the last word: `leaver` has already left and is no longer a
-  // participant.
-  lastWord?: { leaver: string; since: number; until: number };
+  // Set after a player left while talking: `leaver` is no longer a participant, and the other can
+  // still reply until `until`.
+  leaving?: { leaver: string; since: number; until: number };
 };
 
 export type DerivedConversation = {
   state: ConversationState;
   inviter: string;
   invitee: string;
-  // Present in the last-word window: the remaining participant may send one message.
-  lastWord?: { leaver: string; respondent: string; since: number; until: number };
+  // Present after one player left while talking: the remaining participant may still reply.
+  leaving?: { leaver: string; remaining: string; since: number; until: number };
 };
 
 /**
@@ -80,7 +91,7 @@ export function deriveConversationState(c: ConversationLike): DerivedConversatio
       `Conversation ${c.id ?? '?'} has an invalid membership combination: ${JSON.stringify({
         creator: c.creator,
         participants: c.participants,
-        lastWord: c.lastWord,
+        leaving: c.leaving,
       })}`,
     );
     return null;
@@ -88,22 +99,22 @@ export function deriveConversationState(c: ConversationLike): DerivedConversatio
   if (!c.creator) {
     return invalid();
   }
-  if (c.lastWord) {
-    const [respondent] = c.participants;
+  if (c.leaving) {
+    const [remaining] = c.participants;
     if (
       c.participants.length !== 1 ||
-      respondent.status.kind !== 'participating' ||
-      respondent.playerId === c.lastWord.leaver ||
-      (c.creator !== respondent.playerId && c.creator !== c.lastWord.leaver)
+      remaining.status.kind !== 'participating' ||
+      remaining.playerId === c.leaving.leaver ||
+      (c.creator !== remaining.playerId && c.creator !== c.leaving.leaver)
     ) {
       return invalid();
     }
-    const other = c.creator === respondent.playerId ? c.lastWord.leaver : respondent.playerId;
+    const other = c.creator === remaining.playerId ? c.leaving.leaver : remaining.playerId;
     return {
       state: 'talking',
       inviter: c.creator,
       invitee: other,
-      lastWord: { ...c.lastWord, respondent: respondent.playerId },
+      leaving: { ...c.leaving, remaining: remaining.playerId },
     };
   }
   if (c.participants.length !== 2) {

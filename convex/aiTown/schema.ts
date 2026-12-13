@@ -7,6 +7,7 @@ import { serializedAgentDescription } from './agentDescription';
 import { serializedWorld } from './world';
 import { serializedWorldMap } from './worldMap';
 import { endedConversationFields } from './conversation';
+import { legacyLastWordOutcomeValidator } from './conversationState';
 import { conversationId, playerId } from './ids';
 
 export const aiTownTables = {
@@ -50,12 +51,14 @@ export const aiTownTables = {
     'id',
   ]),
   // Every ended conversation, declined and timed-out invites included, with its ending (town-1oq).
-  // Records from before endings were recorded have no reached / endReason.
+  // Records from before endings were recorded have no reached / endReason; records from the
+  // "last word" version have lastWordOutcome instead of afterLeave.
   archivedConversations: defineTable({
     worldId: v.id('worlds'),
     ...endedConversationFields,
     reached: v.optional(endedConversationFields.reached),
     endReason: v.optional(endedConversationFields.endReason),
+    lastWordOutcome: v.optional(legacyLastWordOutcomeValidator),
   }).index('worldId', ['worldId', 'id']),
   archivedAgents: defineTable({ worldId: v.id('worlds'), ...serializedAgent }).index('worldId', [
     'worldId',

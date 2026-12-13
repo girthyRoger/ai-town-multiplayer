@@ -220,12 +220,20 @@ export const look = query({
     // players, each with their own role; clients do not work it out from memberships.
     let conversation = null;
     let endings: Ending[] = [];
+    const left: Array<{
+      id: string;
+      with: { playerId: string; name: string };
+      at: number;
+      until: number;
+      secondsLeft: number;
+      messages: Array<{ author: string; authorName: string; text: string; time: number }>;
+    }> = [];
     if (me) {
       const current = conversationOf.get(me.id);
       const mine = current && myConversationView(current, me.id);
       if (current && mine) {
         if (!info.has(mine.partner)) {
-          // A partner who left the town during the last word.
+          // A partner who left the conversation and then the town.
           for (const [id, i] of await loadPlayerInfo(ctx.db, world._id, [mine.partner])) {
             info.set(id, i);
           }
@@ -238,24 +246,48 @@ export const look = query({
           !messages.some((m) => m.messageUuid === typing.messageUuid)
             ? nameOf(typing.playerId)
             : undefined;
-        const lastWord = mine.derived?.lastWord;
+        const leaving = mine.derived?.leaving;
         conversation = {
           id: current.id,
           state: mine.derived?.state ?? ('unknown' as const),
           role: mine.role,
           with: { playerId: mine.partner, name: nameOf(mine.partner) },
-          // The partner left while talking: you may send one last message (or leave) until then.
-          ...(lastWord
+          // The partner left while talking: you can still reply (say, or leave with a message)
+          // until then; it closes when you leave or at `until`.
+          ...(leaving
             ? {
-                lastWord: {
-                  until: lastWord.until,
-                  secondsLeft: Math.max(0, Math.ceil((lastWord.until - Date.now()) / 1000)),
+                partnerLeft: {
+                  at: leaving.since,
+                  until: leaving.until,
+                  secondsLeft: secondsLeft(leaving.until),
                 },
               }
             : {}),
           ...(typingName ? { typingName } : {}),
           messages: messages.map(stripUuid),
         };
+      }
+      // Conversations I left that my partner can still reply to for a few seconds: their replies
+      // reach me here until it closes and shows up in `endings`.
+      for (const c of world.conversations.filter((c) => c.leaving?.leaver === me.id)) {
+        const partner = c.participants[0]?.playerId;
+        if (!partner) {
+          continue;
+        }
+        if (!info.has(partner)) {
+          for (const [id, i] of await loadPlayerInfo(ctx.db, world._id, [partner])) {
+            info.set(id, i);
+          }
+        }
+        const messages = await loadMessages(ctx.db, world._id, c.id, nameOf);
+        left.push({
+          id: c.id,
+          with: { playerId: partner, name: nameOf(partner) },
+          at: c.leaving!.since,
+          until: c.leaving!.until,
+          secondsLeft: secondsLeft(c.leaving!.until),
+          messages: messages.map(stripUuid),
+        });
       }
       endings = await loadEndings(ctx.db, world._id, me.id, info);
     }
@@ -279,6 +311,8 @@ export const look = query({
       players: view.players,
       places: view.places,
       conversation,
+      // Conversations I left while my partner can still reply (see above).
+      left,
       // My most recent ended conversations and invites, newest first, each with how far it got,
       // why it ended and who ended it ("you", "them", or null for a time-out).
       endings,
@@ -434,7 +468,8 @@ export const invite = mutation({
     const nameOf = (id: string) => info.get(id)?.name ?? id;
     const current = myConversation(world, me);
     const mine = current && myConversationView(current, me.id);
-    if (mine) {
+    // After the partner left, inviting someone closes what is left of the conversation.
+    if (mine && !mine.derived?.leaving) {
       const w = nameOf(mine.partner);
       const sameTarget = mine.partner === invitee.id;
       const state = mine.derived?.state;
@@ -460,7 +495,7 @@ export const invite = mutation({
     const theirs = world.conversations.find((c) =>
       c.participants.some((m) => m.playerId === invitee.id),
     );
-    if (theirs) {
+    if (theirs && !theirs.leaving) {
       const state = deriveConversationState(theirs)?.state;
       throw new ConvexError(
         state === 'invited'
@@ -509,25 +544,44 @@ async function declineHandler(ctx: MutationCtx, args: { token: string }) {
 export const decline = mutation({ args: declineArgs, handler: declineHandler });
 export const reject = mutation({ args: declineArgs, handler: declineHandler });
 
+// Leave, optionally with a parting message (`town leave -m`). The message and the leave are one
+// engine input, so the partner gets the message and the leave together.
 export const leaveConversation = mutation({
-  args: { token: v.string() },
+  args: { token: v.string(), message: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
+    const text = args.message?.trim();
+    if (args.message !== undefined) {
+      checkMessage(text ?? '');
+    }
     const conversation = myConversation(world, me);
     if (!conversation) {
-      const left = leftWithLastWord(world, me);
+      const left = leftConversation(world, me);
       if (left) {
         const info = await loadPlayerInfo(ctx.db, world._id, [left.partner]);
         throw new ConvexError(
-          `You already left the conversation with ${info.get(left.partner)?.name ?? left.partner}`,
+          `You already left the conversation with ${info.get(left.partner)?.name ?? left.partner}.`,
         );
       }
+      if (text) {
+        await refuseMessage(ctx.db, world, me);
+      }
       throw new ConvexError('You have no conversation or pending invite to leave');
+    }
+    if (text) {
+      const mine = myConversationView(conversation, me.id);
+      if (mine.derived?.state !== 'talking') {
+        const info = await loadPlayerInfo(ctx.db, world._id, [mine.partner]);
+        throw new ConvexError(
+          `${notTalkingYet(mine, info.get(mine.partner)?.name ?? mine.partner)}; town leave without a message`,
+        );
+      }
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'leaveConversation', {
       playerId: me.id,
       conversationId: conversation.id,
+      ...(text ? { message: { text, messageUuid: crypto.randomUUID() } } : {}),
     });
     return null;
   },
@@ -538,49 +592,17 @@ export const say = mutation({
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
     const text = args.text.trim();
-    if (text.length === 0) {
-      throw new ConvexError('Message is empty');
-    }
-    if (text.length > MAX_MESSAGE_LENGTH) {
-      throw new ConvexError(`Message must be at most ${MAX_MESSAGE_LENGTH} characters`);
-    }
+    checkMessage(text);
     const conversation = myConversation(world, me);
     if (!conversation) {
-      const left = leftWithLastWord(world, me);
-      if (left) {
-        const info = await loadPlayerInfo(ctx.db, world._id, [left.partner]);
-        const w = info.get(left.partner)?.name ?? left.partner;
-        throw new ConvexError(`You left the conversation with ${w}; they have the last word`);
-      }
-      const [ending] = await loadEndings(ctx.db, world._id, me.id, new Map(), 1);
-      if (ending && ending.reached === 'talking') {
-        throw new ConvexError(`The conversation with ${ending.with.name} has ended.`);
-      }
-      throw new ConvexError('You are not talking with anyone. Invite someone first: town invite <name>');
+      return await refuseMessage(ctx.db, world, me);
     }
     const mine = myConversationView(conversation, me.id);
-    const info = await loadPlayerInfo(ctx.db, world._id, [mine.partner]);
-    const w = info.get(mine.partner)?.name ?? mine.partner;
     if (mine.derived?.state !== 'talking') {
-      throw new ConvexError(
-        mine.derived?.state === 'invited'
-          ? `You can't speak yet: the invite ${mine.role === 'inviter' ? 'to' : 'from'} ${w} is pending`
-          : `You can't speak yet: you and ${w} are still walking to each other`,
-      );
+      const info = await loadPlayerInfo(ctx.db, world._id, [mine.partner]);
+      throw new ConvexError(notTalkingYet(mine, info.get(mine.partner)?.name ?? mine.partner));
     }
-    const lastWord = mine.derived.lastWord;
-    if (lastWord) {
-      // One last message: refuse a second one sent before the engine has closed the conversation.
-      const messages = await ctx.db
-        .query('messages')
-        .withIndex('conversationId', (q) =>
-          q.eq('worldId', world._id).eq('conversationId', conversation.id),
-        )
-        .collect();
-      if (messages.some((m) => m.author === me.id && m._creationTime >= lastWord.since)) {
-        throw new ConvexError(`The conversation with ${w} has ended.`);
-      }
-    }
+    // After the partner left, messages are still delivered until it closes (LEAVE_WINDOW).
     await keepWorldAlive(ctx, worldStatus);
     await ctx.db.insert('messages', {
       conversationId: conversation.id,
@@ -712,15 +734,51 @@ function myConversationView(conversation: WorldConversation, myId: string) {
   return {
     derived: null,
     role: conversation.creator === myId ? ('inviter' as const) : ('invitee' as const),
-    partner: other?.playerId ?? conversation.lastWord?.leaver ?? conversation.creator,
+    partner: other?.playerId ?? conversation.leaving?.leaver ?? conversation.creator,
   };
 }
 
-// A conversation I left while talking, where my partner still has the last word.
-function leftWithLastWord(world: WorldDoc, me: WorldPlayer) {
-  const conversation = world.conversations.find((c) => c.lastWord?.leaver === me.id);
+// A conversation I left while talking, where my partner can still reply for a few seconds.
+function leftConversation(world: WorldDoc, me: WorldPlayer) {
+  const conversation = world.conversations.find((c) => c.leaving?.leaver === me.id);
   const partner = conversation?.participants[0]?.playerId;
   return conversation && partner ? { conversation, partner } : null;
+}
+
+function checkMessage(text: string) {
+  if (text.length === 0) {
+    throw new ConvexError('Message is empty');
+  }
+  if (text.length > MAX_MESSAGE_LENGTH) {
+    throw new ConvexError(`Message must be at most ${MAX_MESSAGE_LENGTH} characters`);
+  }
+}
+
+// Why a message can't be sent when I have no conversation: I left it, it has ended, or there
+// was none.
+async function refuseMessage(db: DatabaseReader, world: WorldDoc, me: WorldPlayer): Promise<never> {
+  const left = leftConversation(world, me);
+  if (left) {
+    const info = await loadPlayerInfo(db, world._id, [left.partner]);
+    throw new ConvexError(
+      `You left the conversation with ${info.get(left.partner)?.name ?? left.partner}.`,
+    );
+  }
+  const [ending] = await loadEndings(db, world._id, me.id, new Map(), 1);
+  if (ending && ending.reached === 'talking') {
+    throw new ConvexError(`The conversation with ${ending.with.name} has ended.`);
+  }
+  throw new ConvexError('You are not talking with anyone. Invite someone first: town invite <name>');
+}
+
+function notTalkingYet(mine: ReturnType<typeof myConversationView>, w: string) {
+  return mine.derived?.state === 'invited'
+    ? `You can't speak yet: the invite ${mine.role === 'inviter' ? 'to' : 'from'} ${w} is pending`
+    : `You can't speak yet: you and ${w} are still walking to each other`;
+}
+
+function secondsLeft(until: number) {
+  return Math.max(0, Math.ceil((until - Date.now()) / 1000));
 }
 
 async function pendingInviteToMe(db: DatabaseReader, world: WorldDoc, me: WorldPlayer) {
@@ -771,8 +829,9 @@ async function loadEndings(
         reached: archived?.reached ?? null,
         reason: archived?.endReason ?? null,
         by: endedBy ? (endedBy === myId ? ('you' as const) : ('them' as const)) : null,
-        // When the partner left while talking: how the last word went (said, left, timedOut).
-        lastWord: archived?.lastWordOutcome ?? null,
+        // When a player left while talking: how many messages the other sent after the leave,
+        // and what closed it (left, timedOut, invite, removed).
+        afterLeave: archived?.afterLeave ?? null,
         ended: archived?.ended ?? edge.ended,
         numMessages: archived?.numMessages ?? 0,
       };

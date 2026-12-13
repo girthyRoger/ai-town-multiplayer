@@ -42,6 +42,16 @@ const gameStateDiff = v.object({
   worldMap: v.optional(v.object(serializedWorldMap)),
   agentOperations: v.array(v.object({ name: v.string(), args: v.any() })),
   endedConversations: v.optional(v.array(v.object(endedConversationFields))),
+  messages: v.optional(
+    v.array(
+      v.object({
+        conversationId: v.string(),
+        author: v.string(),
+        text: v.string(),
+        messageUuid: v.string(),
+      }),
+    ),
+  ),
 });
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
@@ -64,6 +74,15 @@ export class Game extends AbstractGame {
 
   // Conversations that ended since the last save, as they were at that moment.
   endedConversations: EndedConversation[] = [];
+
+  // Messages sent from within the engine (a parting message sent with a leave), stored by
+  // saveDiff in the same transaction as the step that counted them.
+  newMessages: Array<{
+    conversationId: GameId<'conversations'>;
+    author: GameId<'players'>;
+    text: string;
+    messageUuid: string;
+  }> = [];
 
   numPathfinds: number;
 
@@ -274,9 +293,11 @@ export class Game extends AbstractGame {
       world: { ...this.world.serialize(), historicalLocations },
       agentOperations: this.pendingOperations,
       endedConversations: this.endedConversations,
+      ...(this.newMessages.length ? { messages: this.newMessages } : {}),
     };
     this.pendingOperations = [];
     this.endedConversations = [];
+    this.newMessages = [];
     if (this.descriptionsModified) {
       result.playerDescriptions = serializeMap(this.playerDescriptions);
       result.agentDescriptions = serializeMap(this.agentDescriptions);
@@ -297,6 +318,11 @@ export class Game extends AbstractGame {
       if (!newWorld.players.some((p) => p.id === player.id)) {
         await ctx.db.insert('archivedPlayers', { worldId, ...player });
       }
+    }
+    // Messages sent with a leave are stored with the step that made the leave, before archiving,
+    // so the partner sees both together and the archive counts them.
+    for (const message of diff.messages ?? []) {
+      await ctx.db.insert('messages', { worldId, ...message });
     }
     // Ended conversations are archived from the record taken when they ended (town-1oq,
     // town-33n), not from the world as saved before this step.

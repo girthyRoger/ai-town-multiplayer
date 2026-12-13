@@ -1,5 +1,5 @@
 import { Game } from './game';
-import { HUMAN_IDLE_TOO_LONG, INVITE_TIMEOUT, LAST_WORD_TIMEOUT } from '../constants';
+import { HUMAN_IDLE_TOO_LONG, INVITE_TIMEOUT, LEAVE_WINDOW } from '../constants';
 import { SerializedPlayer } from './player';
 import { SerializedConversation } from './conversation';
 import { SerializedAgent } from './agent';
@@ -175,7 +175,7 @@ describe('conversation state and endings (town-1oq)', () => {
   const conversationId = (game: Game) => [...game.world.conversations.keys()][0];
   const stateOf = (game: Game) => game.world.conversations.get(conversationId(game))?.state();
 
-  test('states, crossed invites, last word, decline, time-out and removal are all recorded', () => {
+  test('states, crossed invites, leaving, decline, time-out and removal are all recorded', () => {
     let now = 1000;
     const game = makeGame({
       players: [player('p:1', 2, 2), player('p:2', 3, 2), player('p:3', 6, 2)],
@@ -193,15 +193,24 @@ describe('conversation state and endings (town-1oq)', () => {
     expect(stateOf(game)?.state).toBe('talking');
     game.handleInput(now, 'finishSendingMessage', { playerId: 'p:1', conversationId: 'c:100', timestamp: now });
 
-    // p:1 leaves while talking: free at once, and p:2 has the last word.
+    // p:1 leaves while talking: free at once, and p:2 can still reply.
     now += 1000;
     game.handleInput(now, 'leaveConversation', { playerId: 'p:1', conversationId: 'c:100' });
-    expect(stateOf(game)).toMatchObject({ state: 'talking', lastWord: { leaver: 'p:1', respondent: 'p:2' } });
+    expect(stateOf(game)).toMatchObject({ state: 'talking', leaving: { leaver: 'p:1', remaining: 'p:2' } });
     expect(game.world.playerConversation(game.world.players.get('p:1' as any)!)).toBeUndefined();
     game.handleInput(now, 'startConversation', { playerId: 'p:1', invitee: 'p:3' });
-    // The last word ends it, recorded as left by p:1.
+    // p:2 replies twice, then leaves with a goodbye, sent in the same input as the leave: it
+    // ends as left by p:1.
     game.handleInput(now, 'finishSendingMessage', { playerId: 'p:2', conversationId: 'c:100', timestamp: now });
+    game.handleInput(now, 'finishSendingMessage', { playerId: 'p:2', conversationId: 'c:100', timestamp: now });
+    expect(game.world.conversations.has('c:100' as any)).toBe(true);
+    game.handleInput(now, 'leaveConversation', {
+      playerId: 'p:2',
+      conversationId: 'c:100',
+      message: { text: 'Bye!', messageUuid: 'u1' },
+    });
     expect(game.world.conversations.has('c:100' as any)).toBe(false);
+    expect(game.newMessages).toEqual([{ conversationId: 'c:100', author: 'p:2', text: 'Bye!', messageUuid: 'u1' }]);
     // p:3 declines p:1's invite.
     game.handleInput(now, 'rejectInvite', { playerId: 'p:3', conversationId: 'c:101' });
 
@@ -214,24 +223,79 @@ describe('conversation state and endings (town-1oq)', () => {
     game.handleInput(now, 'acceptInvite', { playerId: 'p:2', conversationId: 'c:103' });
     game.tick(now);
     game.handleInput(now, 'leaveConversation', { playerId: 'p:2', conversationId: 'c:103' });
-    game.tick(now + LAST_WORD_TIMEOUT + 1);
+    game.tick(now + LEAVE_WINDOW + 1);
 
-    // p:1 invites p:3, who accepts; p:1 leaves the town on the way: no last word.
+    // p:1 invites p:3, who accepts; p:1 leaves the town on the way: nobody can reply.
     game.handleInput(now, 'startConversation', { playerId: 'p:1', invitee: 'p:3' });
     game.handleInput(now, 'acceptInvite', { playerId: 'p:3', conversationId: 'c:104' });
     game.handleInput(now, 'leave', { playerId: 'p:1' });
 
-    expect(game.world.conversations.size).toBe(0);
+    // p:2 and p:3 talk; p:3 leaves and invites p:2 straight away, which closes what was left of
+    // the conversation (an invite from or to p:2 would do the same).
+    now += LEAVE_WINDOW + 2;
+    game.handleInput(now, 'startConversation', { playerId: 'p:2', invitee: 'p:3' });
+    game.handleInput(now, 'acceptInvite', { playerId: 'p:3', conversationId: 'c:105' });
+    game.world.players.get('p:3' as any)!.position = { x: 4, y: 2 };
+    game.tick(now);
+    game.handleInput(now, 'leaveConversation', { playerId: 'p:3', conversationId: 'c:105' });
+    game.handleInput(now, 'startConversation', { playerId: 'p:3', invitee: 'p:2' });
+    expect(stateOf(game)).toMatchObject({ state: 'invited', inviter: 'p:3', invitee: 'p:2' });
+
     expect(
-      game.endedConversations.map((c) => [c.id, c.reached, c.endReason, c.endedBy, c.lastWordOutcome]),
+      game.endedConversations.map((c) => [c.id, c.reached, c.endReason, c.endedBy, c.afterLeave]),
     ).toEqual([
-      ['c:100', 'talking', 'left', 'p:1', 'said'],
+      ['c:100', 'talking', 'left', 'p:1', { messages: 3, closed: 'left' }],
       ['c:101', 'invited', 'declined', 'p:3', undefined],
       ['c:102', 'invited', 'timedOut', undefined, undefined],
-      ['c:103', 'talking', 'left', 'p:2', 'timedOut'],
+      ['c:103', 'talking', 'left', 'p:2', { messages: 0, closed: 'timedOut' }],
       ['c:104', 'accepted', 'removed', 'p:1', undefined],
+      ['c:105', 'talking', 'left', 'p:3', { messages: 0, closed: 'invite' }],
     ]);
-    expect(game.endedConversations[0]).toMatchObject({ numMessages: 2, participants: ['p:2', 'p:1'] });
+    expect(game.endedConversations[0]).toMatchObject({ numMessages: 4, participants: ['p:2', 'p:1'] });
+  });
+
+  test('after a leave, crossing messages are delivered and only the time limit closes it', () => {
+    const now = 1000;
+    const talking = (): SerializedConversation => ({
+      id: 'c:1',
+      creator: 'p:1',
+      created: now,
+      numMessages: 0,
+      participants: [
+        { playerId: 'p:1', invited: now, status: { kind: 'participating', started: now } },
+        { playerId: 'p:2', invited: now, status: { kind: 'participating', started: now } },
+      ],
+    });
+    // p:1 says goodbye and leaves in one input; p:2's reply, written before they knew, comes after
+    // it, and p:2 keeps talking: everything is delivered until the time is up.
+    let game = makeGame({ players: [player('p:1', 2, 2), player('p:2', 3, 2)], conversations: [talking()] });
+    game.handleInput(now, 'leaveConversation', {
+      playerId: 'p:1',
+      conversationId: 'c:1',
+      message: { text: 'Bye', messageUuid: 'u1' },
+    });
+    for (let i = 0; i < 5; i++) {
+      game.handleInput(now + i * 1000, 'finishSendingMessage', { playerId: 'p:2', conversationId: 'c:1', timestamp: now });
+    }
+    game.tick(now + LEAVE_WINDOW);
+    expect(game.world.conversations.has('c:1' as any)).toBe(true);
+    game.tick(now + LEAVE_WINDOW + 1);
+    expect(game.endedConversations).toMatchObject([
+      { id: 'c:1', endReason: 'left', endedBy: 'p:1', numMessages: 6, afterLeave: { messages: 5, closed: 'timedOut' } },
+    ]);
+    // A message that arrives after the end is not counted by the engine (and was never stored).
+    game.handleInput(now + LEAVE_WINDOW + 2, 'finishSendingMessage', { playerId: 'p:2', conversationId: 'c:1', timestamp: now });
+    expect(game.endedConversations).toHaveLength(1);
+
+    // Both leave with a goodbye at the same moment: both goodbyes are delivered, and it ends as
+    // left by whoever was processed first.
+    game = makeGame({ players: [player('p:1', 2, 2), player('p:2', 3, 2)], conversations: [talking()] });
+    game.handleInput(now, 'leaveConversation', { playerId: 'p:2', conversationId: 'c:1', message: { text: 'Bye 2', messageUuid: 'u2' } });
+    game.handleInput(now, 'leaveConversation', { playerId: 'p:1', conversationId: 'c:1', message: { text: 'Bye 1', messageUuid: 'u1' } });
+    expect(game.newMessages.map((m) => m.author)).toEqual(['p:2', 'p:1']);
+    expect(game.endedConversations).toMatchObject([
+      { id: 'c:1', endedBy: 'p:2', numMessages: 2, afterLeave: { messages: 1, closed: 'left' } },
+    ]);
   });
 
   test('the archive counts stored messages, even one the engine saw after the end', async () => {

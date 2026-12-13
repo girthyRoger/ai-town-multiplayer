@@ -179,9 +179,9 @@ export function visiblePlayerIds(
       visible.add(m.playerId);
     }
   }
-  // In the last-word window the partner who left is still the one being answered.
-  if (mine?.lastWord && players.some((p) => p.id === mine.lastWord!.leaver)) {
-    visible.add(mine.lastWord.leaver);
+  // After the partner left, they are still the one being answered.
+  if (mine?.leaving && players.some((p) => p.id === mine.leaving!.leaver)) {
+    visible.add(mine.leaving.leaver);
   }
   return visible;
 }
@@ -196,7 +196,9 @@ export type PlayerInView = {
   distance: number;
   direction: Direction | null;
   // Their conversation state (see conversationState.ts); 'unknown' for an invalid one (logged).
-  status: 'free' | ConversationState | 'unknown';
+  // 'leaving': their partner has left and they can still reply for a few seconds (they are free
+  // to be invited); the one who left is 'free'.
+  status: 'free' | ConversationState | 'leaving' | 'unknown';
   // In a conversation: whether they invited or were invited.
   role?: ConversationRole;
   // Who they are inviting / invited by / walking over to / talking with: a name, "you", or
@@ -259,7 +261,7 @@ export function viewFrom(opts: {
         position: round2Point(p.position),
         distance: round2(distance(me.position, p.position)),
         direction: compassDirection(me.position, p.position),
-        status: !conversation ? 'free' : derived?.state ?? 'unknown',
+        status: !conversation ? 'free' : derived?.leaving ? 'leaving' : derived?.state ?? 'unknown',
         ...(side ? { role: side.role } : {}),
         ...withPart,
         movement: movementOf(p.position, p.pathfinding, me.position),

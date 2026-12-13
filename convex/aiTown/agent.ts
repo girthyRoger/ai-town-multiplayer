@@ -98,11 +98,11 @@ export class Agent {
       delete this.toRemember;
       return;
     }
-    if (conversation && member && conversation.lastWord) {
-      // The other player left while talking and we have the last word. Built-in agents don't
-      // use it: they close the conversation at once rather than hold it open. (A message they
-      // were already writing when the other left arrives first and becomes the last word.)
-      console.log(`Agent ${player.id} closing the conversation after ${conversation.lastWord.leaver} left`);
+    if (conversation && member && conversation.leaving) {
+      // The other player left while talking. Built-in agents don't reply: they close the
+      // conversation at once rather than hold it open. (A message they were already writing
+      // when the other left still arrives, and reaches the leaver.)
+      console.log(`Agent ${player.id} closing the conversation after ${conversation.leaving.leaver} left`);
       conversation.leave(game, now, player);
       return;
     }

@@ -108,7 +108,7 @@ export const agentInputs = {
         conversationId: args.conversationId,
         timestamp: args.timestamp,
       });
-      // Sending the last word ends the conversation by itself.
+      // Leave if asked to, unless it has already ended (or we already left).
       const conversation = game.world.conversations.get(conversationId);
       if (args.leaveConversation && conversation?.participants.has(player.id)) {
         conversation.leave(game, now, player);
