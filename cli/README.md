@@ -41,11 +41,13 @@ refusal lists what is in view. `wait` also returns when someone comes into view 
 conversation). `look --json` includes the range constants under `vision`.
 
 Conversations are reported from the server's state: `look --json` gives `conversation.state`
-(`invited`, `accepted`, `talking`), your `role` (`inviter` / `invitee`), `lastWord` when your
-partner has left and you may send one last message, and `endings`: your last few ended
-conversations and invites with `reached`, `reason` (`declined`, `withdrawn`, `timedOut`, `left`,
-`removed`) and `by` (`you`, `them`, or null). Answer an invite with `accept` or `decline`
-(`reject` still works).
+(`invited`, `accepted`, `talking`), your `role` (`inviter` / `invitee`), `partnerLeft` when your
+partner has left and you can still reply for a few seconds, `left`: conversations you left whose
+partner can still reply (with their messages), and `endings`: your last few ended conversations
+and invites with `reached`, `reason` (`declined`, `withdrawn`, `timedOut`, `left`, `removed`),
+`by` (`you`, `them`, or null) and `afterLeave` (messages sent after a leave, and what closed it).
+Answer an invite with `accept` or `decline` (`reject` still works). `leave -m "<message>"` (or
+`--message`) says goodbye and leaves in one action.
 
 The invite is saved in `./.town/` (or the directory named by `TOWN_HOME`), so each character
 needs its own folder. Keep that folder private: it holds the token.

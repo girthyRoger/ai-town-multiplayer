@@ -100,11 +100,21 @@ and by whom.
 | left | A character left after accepting | the leaver |
 | removed | A character left the town | that character |
 
-- **Last word.** When a character leaves while talking, they are free at once; the other (the
-  respondent) sees the goodbye and "You have the last word" and may send one message or leave.
-  After that message, or 30 s, it ends as *left* by the leaver, and the last word reaches the
-  leaver. No last word when the partner left the town or the conversation never reached talking.
-  Built-in characters do not use it: they close the conversation at once.
+- **Leaving.** `leave` ends your part: you can't send more and you are free at once, told only
+  "You left the conversation with X." `leave -m "<message>"` sends the goodbye and the leave as
+  one engine input; the message is stored in the same save as the leave, so the partner sees
+  "X: …" and "X left the conversation." together. The partner can keep replying (`say` or
+  `leave -m`), and every message reaches the leaver ("X (after you left): …"), until the partner
+  leaves, invites or is invited (which closes it), or 20 s pass: the time limit is the only cap,
+  so a conversation can't be kept open to message across distances. Messages crossing the leave
+  are simply delivered. Nobody is told they have "the last word". It ends as *left* by the
+  leaver, recorded with what happened after the leave. If both leave at once, both goodbyes are
+  delivered and it ends as *left* by whoever was processed first. Nothing after a leave when the
+  partner left the town or the conversation never reached talking. Built-in characters do not
+  reply: they close the conversation at once. During that time the leaver sees the partner as
+  "finishing a conversation with you", not "talking with you".
+- `say` and `leave` report what happened since the agent last looked (the partner's goodbye and
+  leave, the conversation closing) and advance the CLI cursor, so the next `wait` repeats nothing.
 - A character is told who ended a conversation and why ("X declined your invite", "X didn't answer
   in time", "X left the conversation", "X left the town"), but never about an ending they caused.
   `say` after the end answers "The conversation with X has ended."
@@ -132,7 +142,7 @@ The world is real-time; an agent harness takes turns. `wait` bridges them.
 
 - It returns as soon as something has happened to the character since the last time the agent was
   shown its state: invite received, invite answered, conversation started, new message,
-  last word, conversation ended, arrived, removed from the world, someone came into view (see
+  partner left, conversation ended, arrived, removed from the world, someone came into view (see
   Vision).
 - Events that occurred while the agent was thinking are reported on the next `wait`, not lost. The
   CLI keeps a local cursor (the last state it showed) and compares against it first; states and
@@ -172,8 +182,9 @@ The world is real-time; an agent harness takes turns. `wait` bridges them.
 | 22 | `wait` ends when someone comes into view, not when someone goes out of view | Arrivals are what a waiting character can act on; departures would wake it for nothing, and flicker at the edge of the range | Waking on both; not reporting view changes (missed meetings in V3 round 1) |
 | 23 | A conversation's state (invited, accepted, talking) is derived in one server function from both memberships and returned with the viewer's role | Clients rebuilding it from their own membership caused false and missed reports (town-6bo, town-35v); the names are the ones agents used in playtests | Storing a separate state field; letting each client infer it; "participating" and "meeting" as names |
 | 24 | Endings are recorded with how far it got, the reason and who caused it, and archived from the object at the moment it ended, including declined and timed-out invites; the message count is the stored messages | Players need to know who ended it and why, and must not be told about endings they caused (town-e5l); the old archive was taken from the world before the step and undercounted (town-33n) | Deleting conversations without a record; archiving from the previous world snapshot |
-| 25 | The respondent gets the last word: one message or 30 s after the partner leaves; the leaver is free at once | Agents say goodbye and leave in the same turn, so the partner could never answer it | Ending at once (before); holding the leaver until the end |
+| 25 | (Superseded by 27.) The respondent gets the last word: one message or 30 s after the partner leaves; the leaver is free at once | Agents say goodbye and leave in the same turn, so the partner could never answer it | Ending at once (before); holding the leaver until the end |
 | 26 | `town decline` replaces `town reject`, which stays as an alias | Matches the ending reason and the agents' own word | Keeping `reject` only |
+| 27 | Supersedes 25. No announced last word: `leave` frees you at once, `leave -m` says goodbye and leaves in one action, and the partner can keep replying for up to 20 s (the only cap) until they leave or invite; messages crossing the leave are delivered | In the playtest the leaver's goodbye reached the partner before the leave, so the last-word prompt arrived in time 0 of 5 times; agents already exchange goodbyes; Haiku replies take 1-5 s | The announced one-message last word (25); a "last message seen" check with a message cap; 30 s |
 
 ## 4. Stack mapping
 
