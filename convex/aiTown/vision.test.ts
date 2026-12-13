@@ -45,7 +45,7 @@ const info = (id: string) =>
 
 test('look shows only the players and places in view, with direction, status and heading', () => {
   // Ranges grow with height and with width (square root of the footprint area).
-  expect(PLAYER_SIGHT_RANGE).toBe(12);
+  expect(PLAYER_SIGHT_RANGE).toBe(16);
   const windmill = place('windmill', 'Old Windmill', 'structure.windmill', 4, rect(20, 0, 2, 5));
   const lake = place('lake', 'Lake', 'water.open', 0, rect(0, 14, 10, 10));
   const flowers = place('flowers', 'Flower patch', 'ground.flowers', 0, [[10, 25]]);
@@ -62,7 +62,7 @@ test('look shows only the players and places in view, with direction, status and
     player('p:3', 10, 4, [[10, 4], [10, 0]]), // Bob: 6 north, walking away, over to Carol
     player('p:4', 10, 30), // Carol: out of view
     player('p:5', 30, 30), // Dana: out of view
-    player('p:6', 25, 10, [[25, 10], [26, 10], [26, 9], [27, 9], [27, 8]]), // Eli: my partner
+    player('p:6', 28, 10, [[28, 10], [29, 10], [29, 9], [30, 9], [30, 8]]), // Eli: my partner
   ];
   const conversations = [
     {
@@ -108,7 +108,7 @@ test('look shows only the players and places in view, with direction, status and
     movement: { kind: 'walking', heading: 'north', relative: 'away' },
   });
   expect(eli).toMatchObject({
-    distance: 15,
+    distance: 18,
     status: 'walkingOver',
     withName: 'you',
     withYou: true,
@@ -124,15 +124,19 @@ test('look shows only the players and places in view, with direction, status and
   ]);
   expect(view.places[0].description).toBe('The Lake.');
 
-  // Targets: only what is in view can be named, whatever its prefix or case.
+  // Targets: only what is in view can be named, whatever its prefix or case. A refusal lists
+  // what is in view instead: places, then players, nearest first.
   const target = (query: string, playersOnly = false) =>
     findTarget({ me, players, conversations, places: [forest, flowers, windmill, lake], info, query, playersOnly });
-  expect(target('Dana', true)).toEqual({ error: "You can't see Dana from here." });
-  expect(target('carol', true)).toEqual({ error: "You can't see carol from here." });
+  const playersInView = 'In view: Lucky, Bob, Eli.';
+  expect(target('Dana', true)).toEqual({ error: `You can't see Dana from here. ${playersInView}` });
+  expect(target('carol', true)).toEqual({ error: `You can't see carol from here. ${playersInView}` });
   expect(target('Eli', true)).toMatchObject({ kind: 'player', id: 'p:6' });
-  expect(target('Lake', true)).toEqual({ error: "You can't see Lake from here." });
+  expect(target('Lake', true)).toEqual({ error: `You can't see Lake from here. ${playersInView}` });
   expect(target('old')).toMatchObject({ kind: 'place', id: 'windmill' });
-  expect(target('Flower')).toEqual({ error: "You can't see Flower from here." });
+  expect(target('Flower')).toEqual({
+    error: "You can't see Flower from here. In view: Lake, Old Windmill, Lucky, Bob, Eli.",
+  });
 
   // Walking around changes the view: from the far corner the forest comes into view.
   const there = viewFrom({ me: player('p:1', 45, 20), players, conversations, places: [forest, flowers], info, agentPlayerIds: new Set() });

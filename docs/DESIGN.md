@@ -46,12 +46,12 @@ This is the part to reimplement on another stack.
 
 A character is only told about what it can see, and can only name what it can see.
 
-- Everything visible has a sight range in cells: `baseRange + rangePerHeight × height +
-  rangePerWidth × √(footprint cells)`, measured to its nearest footprint cell. A character counts as
-  height 1 and one cell, which comes to about 12 cells. There are no size classes: a tall windmill
-  is seen from far off although it is small, a big forest further than its height alone allows, a
-  flat lake by its size. The constants live in one place (`VISION` in `convex/constants.ts`) and
-  `look` returns them.
+- Every place has a sight range in cells: `baseRange + rangePerHeight × height +
+  rangePerWidth × √(footprint cells)`, measured to its nearest footprint cell. There are no size
+  classes: a tall windmill is seen from far off although it is small, a big forest further than its
+  height alone allows, a flat lake by its size. Characters are seen within a range of their own,
+  `playerRange`, 16 cells (the formula would give 12 for height 1 and one cell). The constants live
+  in one place (`VISION` in `convex/constants.ts`) and `look` returns them.
 - `look` lists the characters in view (nearest first) and the places in view (nearest first). Each
   has a name, what it is, its distance and an 8-way compass direction; places have a description,
   characters their persona description. Nothing out of view is mentioned, not even as a count.
@@ -60,11 +60,19 @@ A character is only told about what it can see, and can only name what it can se
   ahead on its path, "towards you", "moving away" or "passing by". Its destination is never shown.
 - A character's own conversation partner is always in view.
 - `invite` accepts only characters in view and `move to <name>` only characters and places in view
-  ("You can't see X from here"). `move to <place>` walks to the nearest open cell on or next to the
+  ("You can't see X from here.", followed by what is in view: places, then characters, nearest
+  first, e.g. "In view: the west windmill, the lake, Rosa."). `move to <place>` walks to the nearest open cell on or next to the
   place that can be reached, or says it cannot be reached. `move <x> <y>` works anywhere.
 - Built-in characters only consider characters in view when choosing whom to invite.
-- Command hints list commands with placeholders only (`town invite <name>`), never real names, so
-  models are not steered towards particular targets.
+- `wait` reports another character coming into view ("Rosa came into view, 9 tiles west (free,
+  walking east, towards you).") and ends on it, so a lone character learns someone has arrived. Going
+  out of view is reported too, but does not end a `wait` on its own: it is held until the next
+  event or the timeout, and dropped if the character comes back first. Neither is reported while
+  the character is in a conversation (invited, walking over or talking).
+- A place's description only names places seen from at least as far away as the place itself, so
+  a character who reads it can see what it names (checked by the places test).
+- Command hints list commands with placeholders only (`town invite <name in view>`), never real
+  names, so models are not steered towards particular targets.
 - Not yet: occlusion (things behind a forest or cliff are still seen), see Deferred.
 
 ### Rules the server enforces
@@ -84,7 +92,7 @@ The world is real-time; an agent harness takes turns. `wait` bridges them.
 
 - It returns as soon as something has happened to the character since the last time the agent was
   shown its state: invite received, invite answered, conversation started, new message,
-  conversation ended, arrived, removed from the world.
+  conversation ended, arrived, removed from the world, someone came into view (see Vision).
 - Events that occurred while the agent was thinking are reported on the next `wait`, not lost. The
   CLI keeps a local cursor (the last state it showed) and compares against it first.
 - It times out (default 60 s) with a short status, so harness command limits are not hit and the
@@ -118,6 +126,8 @@ The world is real-time; an agent harness takes turns. `wait` bridges them.
 | 18 | Places are derived from the tile classes and named, merged or split by hand in the Map tile classes artifact | The map has no labels of its own; a person names features best; the hand step stays small | Fully automatic naming; hand-drawing every place |
 | 19 | Occlusion comes later, as its own epic (town-5vj) | Range alone is enough to test the idea; place heights and blocks-sight are recorded from the start, so it needs no data rework | Line-of-sight from the first version |
 | 20 | Hints show placeholders only, and there is no "nearest free" suggestion | Filled-in names steer smaller models towards the same targets | Suggesting whom to invite |
+| 21 | Characters see each other within 16 cells, a range of their own; the place formula is unchanged (pending the user's confirmation) | In the V3 round 1 playtest, at 12 all three agents were out of each other's view 45% of the time; replaying their positions at 16 gave 4% | Keeping 12; raising the base range for places too; 20 (little gain over 16) |
+| 22 | `wait` ends when someone comes into view, not when someone goes out of view | Arrivals are what a waiting character can act on; departures would wake it for nothing, and flicker at the edge of the range | Waking on both; not reporting view changes (missed meetings in V3 round 1) |
 
 ## 4. Stack mapping
 

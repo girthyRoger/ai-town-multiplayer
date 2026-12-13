@@ -118,7 +118,7 @@ function hint(v) {
   if (c?.status === 'invited' && !c.createdByMe) return 'Next: town accept | town reject';
   if (c?.status === 'participating') return 'Next: town say "<message>" | town leave | town wait';
   if (c) return 'Next: town wait | town leave';
-  return 'Next: town invite <name> | town move to <name> | town move <x> <y> | town wait';
+  return 'Next: town invite <name in view> | town move to <name in view> | town move <x> <y> | town wait';
 }
 const oneLineStatus = (v) => !v.me.inWorld ? 'You are not in the world.'
   : `You are at ${xy(v.me.position)}${v.me.moving ? ` walking to ${xy(v.me.destination)}` : ''}. ${convoLine(v)}`;
@@ -135,8 +135,18 @@ function snapshot(v) {
     myStatus: c?.status ?? null, otherStatus: c?.otherStatus ?? null,
     lastMessageTime: c ? Math.max(0, ...c.messages.map((m) => m.time)) : 0,
     lastConversationId: v.lastConversation?.id ?? null,
+    inView: v.me.inWorld ? sighted(v) : {}, gone: {},
   };
 }
+// Other players within sight range, {playerId: name}; a conversation partner further away is
+// in the view only because they are the partner, and does not count.
+function sighted(v) {
+  const range = v.vision?.playerRange ?? Infinity;
+  return Object.fromEntries(v.players.filter((p) => p.distance <= range).map((p) => [p.playerId, p.name]));
+}
+// Events that are reported but do not end a `wait` on their own.
+const quietKinds = new Set(['outofview']);
+const wakes = (events) => events.some((e) => !quietKinds.has(e.kind));
 
 // Compare the cursor to the current view. Returns {events: [{kind,text}], next: newCursor}.
 async function diff(cur, v) {
@@ -200,8 +210,26 @@ async function diff(cur, v) {
     else if (posChanged) add('arrived', `You are now at ${xy(now.position)}.`);
   }
   if (now.moving) now.destination = now.destination ?? cur.destination;
+
+  // other players coming into or going out of view; not while a conversation is involved (it
+  // has the agent's attention, and the partner is always in view)
+  const quiet = !now.inWorld || !cur.inWorld || !!c || !!cur.conversationId;
+  const before = cur.inView ?? now.inView; // cursor from an older CLI: no burst of arrivals
+  const gone = quiet ? {} : { ...(cur.gone || {}) }; // left view, not reported yet (see cmdWait)
+  if (!quiet) {
+    for (const p of v.players) {
+      if (!now.inView[p.playerId] || before[p.playerId]) continue;
+      if (gone[p.playerId]) delete gone[p.playerId]; // left and came back before it was reported
+      else add('inview', `${p.name} came into view, ${where(p)} (${statusOf(p)}, ${movementOf(p)}).`);
+    }
+    for (const [id, name] of Object.entries(before)) if (!now.inView[id]) gone[id] = name;
+    for (const name of Object.values(gone)) add('outofview', `${name} went out of view.`);
+  }
+  now.gone = gone;
   return { events: ev, next: now };
 }
+// Once events are shown to the agent, pending "went out of view" events are done with.
+const reported = (next) => ({ ...next, gone: {} });
 
 function commitCursor(next) {
   state.cursor = next;
@@ -276,7 +304,7 @@ async function cmdLook() {
     lines.push(...inView(v, 8, 8));
   }
   lines.push(hint(v));
-  commitCursor(next);
+  commitCursor(reported(next));
   printJSONorText(v, lines.join('\n'));
 }
 
@@ -427,7 +455,7 @@ async function cmdWait() {
   const end = Date.now() + timeout * 1000;
   process.on('SIGINT', () => { process.stderr.write('wait interrupted\n'); process.exit(130); });
   const beat = () => mutate('heartbeat').catch(() => { lastBeat = 0; });
-  let lastBeat = 0, failingSince = null, v = null;
+  let lastBeat = 0, failingSince = null, v = null, pending = [];
   for (;;) {
     if (Date.now() - lastBeat > 20000) { lastBeat = Date.now(); beat(); }
     try {
@@ -441,16 +469,22 @@ async function cmdWait() {
       continue;
     }
     const { events, next } = await diff(state.cursor, v);
-    if (events.length) {
-      commitCursor(next);
+    if (wakes(events)) {
+      commitCursor(reported(next));
       return printJSONorText({ events, look: v }, events.map((e) => e.text).join('\n') + '\n' + hint(v));
     }
-    if (!state.cursor || JSON.stringify(state.cursor) !== JSON.stringify(next)) commitCursor(next); // absorb non-events
+    // Absorb non-events. Quiet events (someone went out of view) stay pending in the cursor and
+    // are reported with the next event, or when the wait times out.
+    pending = events;
+    if (!state.cursor || JSON.stringify(state.cursor) !== JSON.stringify(next)) commitCursor(next);
     if (!v.me.inWorld) fail('You are not in the world. Run: town join');
     if (Date.now() >= end) break;
     await sleep(Math.min(1000, Math.max(0, end - Date.now())));
   }
-  printJSONorText({ events: [], timeout, look: v }, `Nothing happened in ${timeout}s.\n${oneLineStatus(v)}\n${hint(v)}`);
+  if (pending.length) commitCursor(reported(state.cursor));
+  const news = pending.map((e) => e.text + '\n').join('');
+  printJSONorText({ events: pending, timeout, look: v },
+    `${news}Nothing ${news ? 'else ' : ''}happened in ${timeout}s.\n${oneLineStatus(v)}\n${hint(v)}`);
 }
 
 const HELP = `town — play AI Town from the command line. One command per action; add --json for raw output.
@@ -467,16 +501,19 @@ Talk:    town invite <name>         ask a free player you can see to talk (1-on-
          town accept | town reject  answer an invite
          town say <text...>         speak (only once you are talking)
          town leave                 end the conversation
-Wait:    town wait [--timeout 60]   block until something happens to you (max 110s), print it
-Exit:    town quit                  leave the world
+Wait:    town wait [--timeout 60]   block until something happens to you (max 110s), print it;
+                                    also when someone comes into view while you are not in a conversation
+Exit:   town quit                  leave the world
 
 Play loop: town look → act (invite / move / say / accept) → town wait → react → town wait …
 Always use "town wait" to find out what happened; do not poll "town look".
 
-What you can see: people within about 12 tiles, and places within a range that grows with their
+What you can see: people within 16 tiles, and places within a range that grows with their
 height and size (a tall windmill or a big forest from far off, a small flat patch only up close).
-Your conversation partner is always in view. Anyone or anything else is not shown at all. If nobody
-is in view, head for a place you can see, or pick a tile with "town move <x> <y>", and look again.
+Your conversation partner is always in view. Anyone or anything else is not shown at all, and can't
+be invited or walked to by name; a refusal lists what is in view. If nobody is in view, head for a
+place you can see, or pick a tile with "town move <x> <y>", and wait: "wait" tells you when someone
+comes into view.
 A person in view shows what they are doing (free, invited, walking over, talking) and whether they
 stand or walk, e.g. "walking north-east, towards you". Who someone talks with is "someone" if that
 person is out of your view.`;

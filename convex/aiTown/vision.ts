@@ -1,8 +1,8 @@
 // Vision (town-lx6.2): what a player can see, and which players and places they can name.
 //
-// Everything visible has a sight range set by its height and its size (see VISION in
-// constants.ts). A player sees a place when they are within its range of the place's nearest
-// footprint cell, and another player when within a player's range (height 1, one cell). Their
+// Every place has a sight range set by its height and its size (see VISION in constants.ts). A
+// player sees a place when they are within its range of the place's nearest footprint cell, and
+// another player when within the player range (VISION.playerRange). Their
 // own conversation partner is always visible. Nothing out of view is reported, not even as a
 // count. Occlusion (town-5vj) is not modelled yet.
 //
@@ -27,18 +27,19 @@ export const DIRECTIONS = [
 ] as const;
 export type Direction = (typeof DIRECTIONS)[number];
 
-/** Sight range, in cells, of something `height` tall covering `cells` cells. */
+/** Sight range, in cells, of a place `height` tall covering `cells` cells. */
 export function sightRange(height: number, cells: number): number {
   return (
     VISION.baseRange + VISION.rangePerHeight * height + VISION.rangePerWidth * Math.sqrt(cells)
   );
 }
 
-export const PLAYER_SIGHT_RANGE = sightRange(VISION.playerHeight, VISION.playerCells);
+/** Players have a range of their own rather than the place formula's (see VISION). */
+export const PLAYER_SIGHT_RANGE = VISION.playerRange;
 
 /** The vision constants as reported to players (`look --json`). */
 export function visionRules() {
-  return { ...VISION, playerRange: PLAYER_SIGHT_RANGE };
+  return { ...VISION };
 }
 
 export function placeRange(place: Place): number {
@@ -356,7 +357,25 @@ export function findTarget(opts: {
   if (found.length > 1) {
     return { error: `"${query}" could be ${found.map((t) => t.name).join(', ')}.` };
   }
-  return { error: `You can't see ${query} from here.` };
+  return { error: `You can't see ${query} from here. ${inViewList(opts.me.position, candidates, opts.playersOnly)}` };
+}
+
+// "In view: <places, nearest first>, <players, nearest first>." for a refused name, so the
+// caller learns what it can name instead.
+function inViewList(from: Point, candidates: Target[], playersOnly?: boolean): string {
+  const distanceTo = (t: Target) =>
+    t.kind === 'player' ? distance(from, t.position) : nearestCell(t.place, from).distance;
+  const byDistance = (kind: Target['kind']) =>
+    candidates
+      .filter((t) => t.kind === kind)
+      .map((t) => ({ name: t.name, d: distanceTo(t) }))
+      .sort((a, b) => a.d - b.d || a.name.localeCompare(b.name))
+      .map((t) => t.name);
+  const names = [...byDistance('place'), ...byDistance('player')];
+  if (names.length === 0) {
+    return playersOnly ? 'Nobody is in view.' : 'Nothing is in view.';
+  }
+  return `In view: ${names.join(', ')}.`;
 }
 
 type GridMap = { width: number; height: number; objectTiles: number[][][] };

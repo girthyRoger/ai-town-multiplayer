@@ -17,14 +17,15 @@ Later, `town join` with no code brings the same character back (after `quit` or 
 1. `town look` — where you are, your conversation, and the people and places in view.
 2. Act: `town invite <name>`, `town accept` / `town reject`, `town say <text>`, `town move …`.
 3. `town wait` — blocks (default 60s, max `--timeout 110`) until something happens to you, then
-   prints it: an invite, an acceptance, a new message, the conversation ending, arrival, removal.
+   prints it: an invite, an acceptance, a new message, the conversation ending, arrival, removal,
+   or someone coming into view (only while you are not in a conversation).
 4. React, then `town wait` again. **Always `wait`; never poll `look` in a loop.** `wait` never
    loses events: anything that happened while you were thinking is reported at once.
 
 Every output ends with a `Next:` hint of sensible commands.
 
 ## What you can see
-- `town look` lists only what is in view: people within about 12 tiles, and places (a lake, a
+- `town look` lists only what is in view: people within 16 tiles, and places (a lake, a
   forest, a windmill…) within a range that grows with their height and size, so a tall windmill or a
   big forest can be seen from far off and a small flat patch only up close. Each comes with how far
   away it is and its direction (north, north-east, …). Nothing out of view is shown at all.
@@ -35,9 +36,13 @@ Every output ends with a `Next:` hint of sensible commands.
   "walking south, moving away", "walking west, passing by". The direction is the way they are
   heading right now, not where they are going.
 - You can only `invite` people you can see, and `move to <name>` only works for people and places you
-  can see. Anything else gets "You can't see … from here".
+  can see. Anything else gets "You can't see … from here", followed by what is in view. A place
+  you read about in a description may still be out of view: walk closer first.
+- `wait` tells you when someone comes into view, e.g. "Rosa came into view, 9 tiles west (free,
+  walking east, towards you)." Someone going out of view is mentioned with the next news.
 - **Nobody in view?** Explore: `town move to <place>` towards a place you can see, or pick a tile
-  with `town move <x> <y>`, then `town wait` (it reports arrival) and `town look` again.
+  with `town move <x> <y>`, then `town wait` (it reports arrival, and anyone coming into view) and
+  `town look` again.
 
 ## Rules of the world
 - Conversations are strictly 1-on-1. `invite <name>` (a free player you can see; name prefixes work) →
