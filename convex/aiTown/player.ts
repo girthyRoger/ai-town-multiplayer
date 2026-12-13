@@ -3,7 +3,7 @@ import { Point, Vector, path, point, vector } from '../util/types';
 import { GameId, parseGameId } from './ids';
 import { playerId } from './ids';
 import {
-  PATHFINDING_TIMEOUT,
+  PATHFINDING_NO_PROGRESS_TIMEOUT,
   PATHFINDING_BACKOFF,
   HUMAN_IDLE_TOO_LONG,
   MAX_HUMAN_PLAYERS,
@@ -11,7 +11,14 @@ import {
 } from '../constants';
 import { pointsEqual, pathPosition } from '../util/geometry';
 import { Game } from './game';
-import { stopPlayer, findRoute, blocked, movePlayer } from './movement';
+import {
+  stopPlayer,
+  findRoute,
+  blocked,
+  movePlayer,
+  giveUpWalk,
+  reachableIgnoringPlayers,
+} from './movement';
 import { inputHandler } from './inputHandler';
 import { characters } from '../../data/characters';
 import { PlayerDescription } from './playerDescription';
@@ -20,6 +27,8 @@ import { inMainArea } from './mapRefresh';
 const pathfinding = v.object({
   destination: point,
   started: v.number(),
+  // The last time the player moved on this walk (town-5gf); missing on walks from before it.
+  lastProgress: v.optional(v.number()),
   state: v.union(
     v.object({
       kind: v.literal('needsPath'),
@@ -43,10 +52,20 @@ export const activity = v.object({
 });
 export type Activity = Infer<typeof activity>;
 
+// Why the player's last walk ended short of where it was going, while they stand still
+// (town-5gf). Cleared by the next walk or stop.
+const lastStop = v.object({
+  reason: v.literal('blocked'),
+  destination: point,
+  at: v.number(),
+});
+export type LastStop = Infer<typeof lastStop>;
+
 export const serializedPlayer = {
   id: playerId,
   human: v.optional(v.string()),
   pathfinding: v.optional(pathfinding),
+  lastStop: v.optional(lastStop),
   activity: v.optional(activity),
 
   // The last time they did something.
@@ -62,6 +81,7 @@ export class Player {
   id: GameId<'players'>;
   human?: string;
   pathfinding?: Pathfinding;
+  lastStop?: LastStop;
   activity?: Activity;
 
   lastInput: number;
@@ -71,10 +91,12 @@ export class Player {
   speed: number;
 
   constructor(serialized: SerializedPlayer) {
-    const { id, human, pathfinding, activity, lastInput, position, facing, speed } = serialized;
+    const { id, human, pathfinding, lastStop, activity, lastInput, position, facing, speed } =
+      serialized;
     this.id = parseGameId('players', id);
     this.human = human;
     this.pathfinding = pathfinding;
+    this.lastStop = lastStop;
     this.activity = activity;
     this.lastInput = lastInput;
     this.position = position;
@@ -98,12 +120,24 @@ export class Player {
     // Stop pathfinding if we've reached our destination.
     if (pathfinding.state.kind === 'moving' && pointsEqual(pathfinding.destination, position)) {
       stopPlayer(this);
+      return;
     }
 
-    // Stop pathfinding if we've timed out.
-    if (pathfinding.started + PATHFINDING_TIMEOUT < now) {
-      console.warn(`Timing out pathfinding for ${this.id}`);
-      stopPlayer(this);
+    // A walk lasts as long as it takes, but is given up after a while without moving at all,
+    // e.g. other players in the way (town-5gf).
+    if ((pathfinding.lastProgress ?? pathfinding.started) + PATHFINDING_NO_PROGRESS_TIMEOUT < now) {
+      console.warn(`Giving up pathfinding for ${this.id}: no progress`);
+      giveUpWalk(this, now, 'blocked');
+      return;
+    }
+
+    // At the end of a route that stops short (other players were in the way when it was
+    // planned): look for a way again shortly.
+    if (pathfinding.state.kind === 'moving') {
+      const [x, y, , , t] = pathfinding.state.path[pathfinding.state.path.length - 1];
+      if (t < now && pointsEqual(position, { x, y })) {
+        pathfinding.state = { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
+      }
     }
 
     // Transition from "waiting" to "needsPath" if we're past the deadline.
@@ -118,11 +152,19 @@ export class Player {
         console.warn(`Reached max pathfinds for this step`);
       }
       const route = findRoute(game, now, this, pathfinding.destination);
-      if (route === null) {
+      // Somewhere the player could walk to but for other players in the way: keep the
+      // destination, go as near as possible and look again (town-5gf). Otherwise (somewhere
+      // that can't be reached, or someone standing on it) settle for the nearest point.
+      const waitForWay =
+        (route === null || !!route.newDestination) &&
+        reachableIgnoringPlayers(game, now, this, pathfinding.destination);
+      if (route === null && waitForWay) {
+        pathfinding.state = { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
+      } else if (route === null) {
         console.log(`Failed to route to ${JSON.stringify(pathfinding.destination)}`);
         stopPlayer(this);
       } else {
-        if (route.newDestination) {
+        if (route.newDestination && !waitForWay) {
           console.warn(
             `Updating destination from ${JSON.stringify(
               pathfinding.destination,
@@ -161,6 +203,9 @@ export class Player {
       return;
     }
     // Update the player's location.
+    if (!pointsEqual(position, this.position)) {
+      this.pathfinding.lastProgress = now;
+    }
     this.position = position;
     this.facing = facing;
     this.speed = velocity;
@@ -250,11 +295,12 @@ export class Player {
   }
 
   serialize(): SerializedPlayer {
-    const { id, human, pathfinding, activity, lastInput, position, facing, speed } = this;
+    const { id, human, pathfinding, lastStop, activity, lastInput, position, facing, speed } = this;
     return {
       id,
       human,
       pathfinding,
+      ...(lastStop ? { lastStop } : {}),
       activity,
       lastInput,
       position,

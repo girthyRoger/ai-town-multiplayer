@@ -533,6 +533,57 @@ export function approachCell(
   return null;
 }
 
+/**
+ * Where `move x y` walks to (town-5gf): the cell itself if it can be reached from `from` (walking
+ * as the engine does, over walkable cells, ignoring other players). Otherwise the reachable open
+ * cell nearest to it (fewest east/west/north/south cells away, then shortest walk), with
+ * `reachable` false. Null if nothing else can be reached at all.
+ */
+export function walkTarget(
+  map: GridMap,
+  from: Point,
+  target: Point,
+  occupied: Point[] = [],
+): { x: number; y: number; reachable: boolean } | null {
+  const index = (x: number, y: number) => x * map.height + y;
+  const start = {
+    x: Math.min(Math.max(Math.round(from.x), 0), map.width - 1),
+    y: Math.min(Math.max(Math.round(from.y), 0), map.height - 1),
+  };
+  const open = (x: number, y: number) =>
+    (x === start.x && y === start.y) ||
+    !occupied.some((o) => distance(o, { x, y }) < COLLISION_THRESHOLD);
+  const seen = new Uint8Array(map.width * map.height);
+  seen[index(start.x, start.y)] = 1;
+  const queue: Point[] = [start];
+  let best: { x: number; y: number; gap: number } | null = null;
+  // Breadth-first, so the first cell found at each distance from the target is the shortest walk.
+  for (let head = 0; head < queue.length; head++) {
+    const { x, y } = queue[head];
+    if (x === target.x && y === target.y) {
+      return { x, y, reachable: true };
+    }
+    const gap = Math.abs(x - target.x) + Math.abs(y - target.y);
+    if (open(x, y) && (!best || gap < best.gap)) {
+      best = { x, y, gap };
+    }
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (walkableCell(map, nx, ny) && !seen[index(nx, ny)]) {
+        seen[index(nx, ny)] = 1;
+        queue.push({ x: nx, y: ny });
+      }
+    }
+  }
+  return best && { x: best.x, y: best.y, reachable: false };
+}
+
 function round2(n: number) {
   return Math.round(n * 100) / 100;
 }
