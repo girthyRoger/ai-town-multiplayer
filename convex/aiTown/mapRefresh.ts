@@ -86,7 +86,69 @@ export function isWalkable(map: MapShape, position: Point): boolean {
   return blockedWithPositions(position, [], map as WorldMap) === null;
 }
 
-// Nearest walkable grid cell to `position`, searching breadth-first outwards
+// The town's main walkable area (town-mim): the largest set of walkable cells connected by the
+// engine's steps (one cell east, west, north or south; see findRoute in movement.ts). A cell
+// outside it, such as the top of the knoll inside its rock rim, can't be walked out of, so
+// players are never placed there (joining, map refresh). Cached per object layer set.
+const mainAreas = new WeakMap<number[][][], Uint8Array>();
+export function inMainArea(map: MapShape, cell: Point): boolean {
+  const { width, height } = map;
+  const x = Math.floor(cell.x);
+  const y = Math.floor(cell.y);
+  if (x < 0 || y < 0 || x >= width || y >= height) {
+    return false;
+  }
+  let area = mainAreas.get(map.objectTiles);
+  if (!area) {
+    area = mainWalkableArea(map);
+    mainAreas.set(map.objectTiles, area);
+  }
+  return area[x * height + y] === 1;
+}
+
+function mainWalkableArea(map: MapShape): Uint8Array {
+  const { width, height } = map;
+  const component = new Int32Array(width * height).fill(-1);
+  const sizes: number[] = [];
+  for (let sx = 0; sx < width; sx++) {
+    for (let sy = 0; sy < height; sy++) {
+      if (component[sx * height + sy] !== -1 || !isWalkable(map, { x: sx, y: sy })) {
+        continue;
+      }
+      const id = sizes.length;
+      component[sx * height + sy] = id;
+      const queue = [[sx, sy]];
+      for (let head = 0; head < queue.length; head++) {
+        const [x, y] = queue[head];
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ]) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (
+            nx >= 0 &&
+            ny >= 0 &&
+            nx < width &&
+            ny < height &&
+            component[nx * height + ny] === -1 &&
+            isWalkable(map, { x: nx, y: ny })
+          ) {
+            component[nx * height + ny] = id;
+            queue.push([nx, ny]);
+          }
+        }
+      }
+      sizes.push(queue.length);
+    }
+  }
+  const main = sizes.indexOf(Math.max(...sizes));
+  return Uint8Array.from(component, (c) => (c === main ? 1 : 0));
+}
+
+// Nearest walkable grid cell in the main area to `position`, searching breadth-first outwards
 // from the cell the player is on. Prefers cells not occupied by another player
 // (`otherPositions`); only if there is none anywhere does it fall back to a
 // walkable cell that is occupied. Among cells at the same search distance, the
@@ -119,7 +181,7 @@ export function nearestWalkable(
     return best;
   };
   while (frontier.length > 0) {
-    const walkable = frontier.filter((cell) => isWalkable(map, cell));
+    const walkable = frontier.filter((cell) => isWalkable(map, cell) && inMainArea(map, cell));
     const free = walkable.filter(
       (cell) => blockedWithPositions(cell, otherPositions, map as WorldMap) === null,
     );

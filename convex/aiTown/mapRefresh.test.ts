@@ -2,6 +2,7 @@ import { Game } from './game';
 import { SerializedPlayer } from './player';
 import { SerializedWorldMap } from './worldMap';
 import {
+  inMainArea,
   isWalkable,
   nearestWalkable,
   pathCrossesBlocked,
@@ -154,4 +155,10 @@ test('map refresh helpers handle the edge cases', () => {
   bad.objectTiles[0][3].pop();
   expect(() => validateWorldMap(bad)).toThrow(/rows/);
   expect(() => validateWorldMap(defaultWorldMap())).not.toThrow();
+
+  // The top of the knoll is walkable but can't be walked out of: joining and map refreshes never
+  // place anyone there (town-mim).
+  const real = defaultWorldMap();
+  expect(isWalkable(real, { x: 6, y: 33 }) && !inMainArea(real, { x: 6, y: 33 })).toBe(true);
+  expect(inMainArea(real, nearestWalkable(real, { x: 6, y: 33 })!)).toBe(true);
 });
