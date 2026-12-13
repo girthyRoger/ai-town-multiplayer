@@ -19,6 +19,7 @@ import {
   ConversationRole,
   ConversationState,
   deriveConversationState,
+  sortConversations,
   viewerSide,
 } from './conversationState';
 
@@ -173,15 +174,17 @@ export function visiblePlayerIds(
       visible.add(p.id);
     }
   }
-  const mine = conversations.find((c) => c.participants.some((m) => m.playerId === me.id));
-  for (const m of mine?.participants ?? []) {
-    if (m.playerId !== me.id) {
-      visible.add(m.playerId);
+  // Everyone I have a conversation or a pending invite with (town-vfd: there can be several).
+  for (const mine of conversations.filter((c) => c.participants.some((m) => m.playerId === me.id))) {
+    for (const m of mine.participants) {
+      if (m.playerId !== me.id) {
+        visible.add(m.playerId);
+      }
     }
-  }
-  // After the partner left, they are still the one being answered.
-  if (mine?.leaving && players.some((p) => p.id === mine.leaving!.leaver)) {
-    visible.add(mine.leaving.leaver);
+    // After the partner left, they are still the one being answered.
+    if (mine.leaving && players.some((p) => p.id === mine.leaving!.leaver)) {
+      visible.add(mine.leaving.leaver);
+    }
   }
   return visible;
 }
@@ -233,16 +236,19 @@ export function viewFrom(opts: {
 }): { players: PlayerInView[]; places: PlaceInView[] } {
   const { me } = opts;
   const visible = visiblePlayerIds(me, opts.players, opts.conversations);
-  const conversationOf = new Map<string, ConversationLike>();
-  for (const c of opts.conversations) {
-    for (const m of c.participants) {
-      conversationOf.set(m.playerId, c);
-    }
-  }
+  // What a player in view is shown doing: their conversation, else an invite with the viewer,
+  // else their own invite, else the oldest invite to them (town-vfd).
+  const conversationOf = (playerId: string) => {
+    const { active, outgoing, incoming } = sortConversations(opts.conversations, playerId);
+    const withMe = [outgoing, ...incoming].find(
+      (c) => c && c.participants.some((m) => m.playerId === me.id),
+    );
+    return active ?? withMe ?? outgoing ?? incoming[0];
+  };
   const players = opts.players
     .filter((p) => visible.has(p.id))
     .map((p): PlayerInView => {
-      const conversation = conversationOf.get(p.id);
+      const conversation = conversationOf(p.id);
       const derived = conversation && deriveConversationState(conversation);
       const side = derived && viewerSide(derived, p.id);
       let withPart = {};
@@ -403,24 +409,49 @@ function walkableCell(map: GridMap, x: number, y: number) {
   );
 }
 
-// How far from a target (in cells, counting diagonals) `move to` may stop when no cell right
-// next to it can be reached, e.g. a waterfall surrounded by water and rock.
+// How far from a target (in cells, counting diagonals) `move to` may stop when no spot at it can
+// be reached, e.g. a waterfall surrounded by water and rock.
 const MAX_APPROACH_GAP = 3;
+// A spot 2 cells out counts as at the target only when it saves more than this many steps over
+// the nearest spot on or right next to it (town-03d).
+const FAR_SPOT_MIN_SAVING = 3;
+
+export type Approach = {
+  // Where to walk to (the start cell when already there).
+  x: number;
+  y: number;
+  // Cells (counting diagonals) from the spot to the target: 0 on it, 1 right next to it.
+  gap: number;
+  // Walking distance in the engine's steps (one cell east, west, north or south).
+  steps: number;
+  // Already at the target: standing on it or right next to it, so no need to move.
+  already: boolean;
+  // No spot on or right next to the target can be reached: the spot is the reachable one
+  // nearest to it within MAX_APPROACH_GAP cells.
+  stranded: boolean;
+};
 
 /**
- * Where to walk to reach a target covering `cells`: an open cell (walkable, nobody standing on it)
- * on the target, else right next to it (8 neighbours), else up to MAX_APPROACH_GAP cells away;
- * the nearest by walking distance from `from` among the closest of those. Null if none can be
- * reached.
+ * Where to walk to reach a target covering `cells` (town-03d). Being at a target means standing
+ * on it or right next to it (8 neighbours). Walking distance is measured as the engine walks
+ * (findRoute in movement.ts: steps of one cell east, west, north or south over walkable cells),
+ * and only open cells (walkable, nobody standing there) are chosen. Already there: stay put.
+ * Otherwise the spot on or right next to the target that is shortest to walk to, unless a spot 2
+ * cells out saves more than FAR_SPOT_MIN_SAVING steps. If no spot on or next to it can be reached,
+ * the reachable spot nearest to it within MAX_APPROACH_GAP cells (`stranded`). Null if none.
  */
 export function approachCell(
   map: GridMap,
   from: Point,
   cells: Point[],
   occupied: Point[] = [],
-): Point | null {
+): Approach | null {
   const index = (x: number, y: number) => x * map.height + y;
-  // gap[i]: distance (Chebyshev) from the cell to the target, for open cells near it.
+  const start = {
+    x: Math.min(Math.max(Math.round(from.x), 0), map.width - 1),
+    y: Math.min(Math.max(Math.round(from.y), 0), map.height - 1),
+  };
+  // gap[i]: distance (Chebyshev) from the cell to the target, for cells near it.
   const gap = new Map<number, number>();
   for (const c of cells) {
     for (let dx = -MAX_APPROACH_GAP; dx <= MAX_APPROACH_GAP; dx++) {
@@ -429,33 +460,39 @@ export function approachCell(
         const y = c.y + dy;
         const g = Math.max(Math.abs(dx), Math.abs(dy));
         const i = index(x, y);
-        if (
-          (gap.get(i) ?? Infinity) > g &&
-          walkableCell(map, x, y) &&
-          !occupied.some((o) => distance(o, { x, y }) < COLLISION_THRESHOLD)
-        ) {
+        if (x >= 0 && y >= 0 && x < map.width && y < map.height && (gap.get(i) ?? Infinity) > g) {
           gap.set(i, g);
         }
       }
     }
   }
-  const start = {
-    x: Math.min(Math.max(Math.round(from.x), 0), map.width - 1),
-    y: Math.min(Math.max(Math.round(from.y), 0), map.height - 1),
-  };
-  // Breadth-first from the start, so the first cell found at each gap is the nearest walk.
-  const best: Array<Point | undefined> = [];
-  const seen = new Uint8Array(map.width * map.height);
-  seen[index(start.x, start.y)] = 1;
+  const startGap = gap.get(index(start.x, start.y));
+  if (startGap !== undefined && startGap <= 1) {
+    return { ...start, gap: startGap, steps: 0, already: true, stranded: false };
+  }
+  const open = (x: number, y: number) =>
+    (x === start.x && y === start.y) ||
+    !occupied.some((o) => distance(o, { x, y }) < COLLISION_THRESHOLD);
+  // Breadth-first from the start, so the first open cell found at each gap is the shortest walk.
+  type Spot = { x: number; y: number; steps: number };
+  const best: Array<Spot | undefined> = [];
+  // The nearest walk among the spots on (gap 0) or right next to (gap 1) the target.
+  const nearest = () =>
+    best[0] && best[1] ? (best[0].steps <= best[1].steps ? best[0] : best[1]) : best[0] ?? best[1];
+  const steps = new Int32Array(map.width * map.height).fill(-1);
+  steps[index(start.x, start.y)] = 0;
   const queue: Point[] = [start];
   for (let head = 0; head < queue.length; head++) {
     const { x, y } = queue[head];
+    const s = steps[index(x, y)];
     const g = gap.get(index(x, y));
-    if (g !== undefined) {
-      best[g] ??= { x, y };
-      if (g === 0) {
-        break;
-      }
+    if (g !== undefined && walkableCell(map, x, y) && open(x, y)) {
+      best[g] ??= { x, y, steps: s };
+    }
+    // Nothing found from here on can be shorter than a spot on or next to the target.
+    const near = nearest();
+    if (near && s > near.steps) {
+      break;
     }
     for (const [dx, dy] of [
       [1, 0],
@@ -465,13 +502,35 @@ export function approachCell(
     ]) {
       const nx = x + dx;
       const ny = y + dy;
-      if (walkableCell(map, nx, ny) && !seen[index(nx, ny)]) {
-        seen[index(nx, ny)] = 1;
+      if (walkableCell(map, nx, ny) && steps[index(nx, ny)] === -1) {
+        steps[index(nx, ny)] = s + 1;
         queue.push({ x: nx, y: ny });
       }
     }
   }
-  return best.find((p) => p !== undefined) ?? null;
+  const near = nearest();
+  const far = best[2];
+  const pick = (b: Spot, g: number, stranded: boolean): Approach => ({
+    x: b.x,
+    y: b.y,
+    gap: g,
+    steps: b.steps,
+    already: b.steps === 0,
+    stranded,
+  });
+  if (near) {
+    return far && far.steps + FAR_SPOT_MIN_SAVING < near.steps
+      ? pick(far, 2, false)
+      : pick(near, near === best[0] ? 0 : 1, false);
+  }
+  // Nothing on or right next to it can be reached: the reachable spot nearest to it.
+  for (let g = 2; g <= MAX_APPROACH_GAP; g++) {
+    const spot = best[g];
+    if (spot) {
+      return pick(spot, g, true);
+    }
+  }
+  return null;
 }
 
 function round2(n: number) {

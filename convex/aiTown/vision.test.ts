@@ -147,7 +147,7 @@ test('look shows only the players and places in view, with direction, status and
   expect(there.players.map((p) => p.name)).toEqual(['Eli']);
 });
 
-test('move to a place or player walks to the nearest reachable open cell next to it', () => {
+test('move to a place or player walks to the spot at it that is shortest to walk to (town-03d)', () => {
   const objectTiles = emptyLayer();
   const block = (x: number, y: number) => (objectTiles[x][y] = 1);
   block(10, 5); // a boulder
@@ -156,21 +156,28 @@ test('move to a place or player walks to the nearest reachable open cell next to
   // A pen in the corner that nobody inside can leave.
   block(1, 0);
   block(0, 1);
+  // A long wall down x=37 (y 0..30), with a target just behind it at (38, 10).
+  for (let y = 0; y <= 30; y++) block(37, y);
   const map = { width: SIZE, height: SIZE, objectTiles: [objectTiles] };
   const me = { x: 10, y: 10 };
 
   // Next to the boulder (diagonals count), not where someone stands, nearest walk first.
   const spot = approachCell(map, me, [{ x: 10, y: 5 }], [{ x: 10, y: 6 }]);
-  expect([{ x: 9, y: 6 }, { x: 11, y: 6 }]).toContainEqual(spot);
-  // A walkable place is walked onto; already there means staying put.
-  expect(approachCell(map, me, [{ x: 12, y: 10 }])).toEqual({ x: 12, y: 10 });
-  expect(approachCell(map, { x: 12, y: 10 }, [{ x: 12, y: 10 }])).toEqual({ x: 12, y: 10 });
-  // Nothing right next to the fenced patch can be reached: stop just outside the fence.
-  expect(approachCell(map, me, [{ x: 31, y: 31 }])).toEqual({ x: 29, y: 29 });
+  expect([{ x: 9, y: 6 }, { x: 11, y: 6 }]).toContainEqual({ x: spot?.x, y: spot?.y });
+  // Right next to a walkable place is nearer than its own cells: no walking onto it.
+  expect(approachCell(map, me, [{ x: 12, y: 10 }])).toEqual({ x: 11, y: 10, gap: 1, steps: 1, already: false, stranded: false });
+  // Already on it or right next to it (diagonals count): stay put.
+  expect(approachCell(map, { x: 12, y: 10 }, [{ x: 12, y: 10 }])).toMatchObject({ x: 12, y: 10, already: true });
+  expect(approachCell(map, { x: 11, y: 9 }, [{ x: 12, y: 10 }])).toMatchObject({ x: 11, y: 9, steps: 0, already: true });
+  // A spot 2 cells out is used when it saves more than 3 steps: here the other side of the wall
+  // is a long walk round.
+  expect(approachCell(map, { x: 34, y: 10 }, [{ x: 38, y: 10 }])).toMatchObject({ x: 36, y: 10, gap: 2, steps: 2, stranded: false });
+  // Nothing on or right next to the fenced patch can be reached: stop just outside the fence.
+  expect(approachCell(map, me, [{ x: 31, y: 31 }])).toMatchObject({ x: 29, y: 29, gap: 2, stranded: true });
   // From inside the pen nothing can be reached.
   expect(approachCell(map, { x: 0, y: 0 }, [{ x: 10, y: 5 }])).toBeNull();
   // Next to a player: the nearest free cell beside them.
-  expect(approachCell(map, me, [{ x: 15, y: 10 }], [{ x: 15, y: 10 }])).toEqual({ x: 14, y: 10 });
+  expect(approachCell(map, me, [{ x: 15, y: 10 }], [{ x: 15, y: 10 }])).toMatchObject({ x: 14, y: 10, gap: 1 });
 });
 
 test('built-in characters only consider players in view when looking for someone to invite', () => {
