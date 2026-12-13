@@ -124,44 +124,63 @@ No hostnames, addresses, keys or tokens belong in this repository.
 
 The map (`data/gentle.js`) is a 64 × 48 grid of 32 px cells drawn from one tileset sheet
 (`public/assets/gentle-obj.png`). Each cell has background layers (what is drawn) and object layers
-(a collision mask: any non-empty object tile blocks the cell). When a world is created the map is
-copied into its `maps` document; movement reads the collision mask from there.
+(a collision mask: any non-empty object tile blocks the cell). Animated sprites (windmills, a campfire,
+water effects) are drawn over the tiles. When a world is created the map is copied into its `maps`
+document; movement reads the collision mask from there.
 
-**Tile classes** describe what each tileset tile is, so the server can reason about the map beyond
-"blocked or not". Classes form a tree; each class sets only what differs from its parent:
+**Tile classes** describe what is on the map, so the server can reason about it beyond "blocked or
+not". Tiles and sprites are two ways a feature sits on the map, so one class tree covers both. Classes
+form a tree; each class sets only what differs from its parent:
 
 | Class | Walkable | Blocks sight | Height |
 | --- | --- | --- | --- |
-| Tile (root) | yes | no | 0 |
+| Feature (root) | yes | no | 0 |
 | Ground: grass, dirt path, flowers, small plants, pebbles | inherited | inherited | inherited |
 | Water: open water, shoreline | no | | |
 | Rock: stones, boulder (height 1); cliff rim, cliff face, cave mouth (height 2, block sight); cliff corner (like cliff face, walkable) | no | | 1 |
 | Vegetation: forest canopy, forest edge, trunk, small tree; great tree (height 3); bush (height 1); forest fringe (walkable) | no | yes | 2 |
-| Prop: crates and barrels, fallen log, stump, sign | no | | 1 |
-| Structure: tent | no | yes | 2 |
+| Prop: crates and barrels, fallen log, stump, sign; campfire (sprite) | no | | 1 |
+| Structure: tent; windmill (sprite, height 4) | no | yes | 2 |
 
 Individual tiles can override their class (for example, some shoreline and cave-mouth tiles are
-walkable). For a cell, the server answers with `cellProps(map, x, y)` in
-`convex/aiTown/tileClasses.ts`:
+walkable). A sprite sheet with a class also has two **footprints**, cells relative to the sprite's
+top-left cell: *walk* (the cells it blocks) and *sight* (the cells where its blocks-sight and height
+apply). A windmill (7 × 7 cells) blocks walking on its 2 × 4 base and sight on its 2 × 5 tower with the
+roof; its blades do nothing, and the roof row above the base stays walkable. The campfire's footprints
+are its one cell. Water effects (sparkles, waterfall, splash) have no class: the water beneath counts.
+Sprites can be edited like tiles (walkable, blocks sight, height for the whole sheet).
 
-- **Walkable** comes from the cell's collision mask, which is what movement uses. Walkability is
-  per cell so that characters can walk behind tall things (a tent's peak, the top of the canopy).
-- **Class, blocks sight and height** come from the cell's visible tile: the top background layer,
-  skipping 12 overlay tiles that have no visible pixels.
+Tiles and sprites **stack**: a cell holds one visible tile and any number of sprites. For a cell, the
+server answers with `cellProps(map, x, y)` in `convex/aiTown/tileClasses.ts`:
 
-The mask and the classes are kept in agreement: a test fails if any cell's walkability differs
-from its tile's class, except cells recorded in `tools/tile-classes/collision-exceptions.json`.
-Tile classes are server-only; the browser does not use them.
+- **walkable** comes from the cell's collision mask, which is what movement uses. Walkability is
+  per cell so that characters can walk behind tall things (a tent's peak, the top of the canopy,
+  a windmill's roof).
+- **tile, classId** are the cell's visible tile (the top background layer, skipping 12 overlay tiles
+  that have no visible pixels) and its class.
+- **sprites** lists every sprite drawn over the cell (from the map's `animatedSprites`, so a map
+  refresh carries them), each with its sheet, class (null for water effects) and what it
+  contributes there: blocks sight and height inside its sight footprint, walkable inside its walk
+  footprint, neutral values elsewhere.
+- **blocksSight** is true if the tile or any sprite on the cell blocks sight; **height** is the
+  tallest of them.
+
+The mask and the classes are kept in agreement: a cell is expected to be walkable if its tile's class
+is and no sprite's walk footprint blocks it. A test fails if any cell differs, except cells recorded in
+`tools/tile-classes/collision-exceptions.json` (none at present). Tile classes are server-only; the
+browser does not use them.
 
 **Where things live**
 
 - [Map tile classes](https://claude.ai/artifact/384BXqP61Dfb6JfGNnMtZ2) artifact (private to its
-  owner): the map, the class tree, a tile gallery where each tile's properties can be edited, and
-  the collision review overlay. Edits are stored in the artifact's database.
-- `tools/tile-classes/`: `classes.json` (class tree and classification rules), `edits.json`
-  (snapshot of the artifact's per-tile edits), the generator, the artifact page source, and the
-  collision tools. See its README.
-- `data/tileClasses.ts`: generated tile → class table, class tree and overrides. Never edit by hand.
+  owner): the map with sprite footprints, the class tree, a gallery where each tile's and sprite's
+  properties can be edited, and the collision review overlay. Edits are stored in the artifact's
+  database (collection `tiles`: one document per tile, and `sprite:<sheet>` per sprite).
+- `tools/tile-classes/`: `classes.json` (class tree, classification rules, sprite classes and
+  footprints), `edits.json` (snapshot of the artifact's tile and sprite edits), the generator, the
+  artifact page source, and the collision tools. See its README.
+- `data/tileClasses.ts`: generated tile → class table, class tree, overrides and sprite table. Never
+  edit by hand.
 
 ### Adding tiles from the tileset
 
