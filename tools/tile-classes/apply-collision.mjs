@@ -102,7 +102,7 @@ if (dry) { console.log('dry run: nothing written'); process.exit(0); }
 
 if (out !== src || outPath !== mapPath) fs.writeFileSync(outPath, out);
 const head = {
-  '//': 'Cells kept as they are on the map although their tile class says otherwise: fixes rejected in the Map tile classes collision review. Written by apply-collision.mjs.',
+  '//': 'Cells kept as they are on the map although their tile class and the sprites over them say otherwise: fixes rejected in the Map tile classes collision review. Written by apply-collision.mjs.',
   editsSnapshotOf: ed.snapshotOf,
 };
 const lines = Object.entries(head).map(([k, v]) => ` ${JSON.stringify(k)}: ${JSON.stringify(v)},`);
