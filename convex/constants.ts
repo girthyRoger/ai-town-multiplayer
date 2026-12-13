@@ -33,6 +33,9 @@ export const INVITE_ACCEPT_PROBABILITY = 0.8;
 // Wait for 1m for invites to be accepted.
 export const INVITE_TIMEOUT = 60000;
 
+// When a player leaves while talking, the other can still reply for this long; it then closes.
+export const LEAVE_WINDOW = 20_000;
+
 // Wait for another player to say something before jumping in.
 export const AWKWARD_CONVERSATION_TIMEOUT = 60_000; // more time locally
 // export const AWKWARD_CONVERSATION_TIMEOUT = 20_000;

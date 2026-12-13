@@ -8,6 +8,7 @@ import {
   TYPING_TIMEOUT,
   CONVERSATION_DISTANCE,
   INVITE_TIMEOUT,
+  LEAVE_WINDOW,
   MIDPOINT_THRESHOLD,
 } from '../constants';
 import { distance, normalize, vector } from '../util/geometry';
@@ -16,6 +17,15 @@ import { Game } from './game';
 import { stopPlayer, blocked, movePlayer } from './movement';
 import { ConversationMembership, serializedConversationMembership } from './conversationMembership';
 import { parseMap, serializeMap } from '../util/object';
+import {
+  AfterLeave,
+  ConversationEnding,
+  afterLeaveValidator,
+  checkInvite,
+  conversationStateValidator,
+  deriveConversationState,
+  endReasonValidator,
+} from './conversationState';
 
 export class Conversation {
   id: GameId<'conversations'>;
@@ -32,9 +42,21 @@ export class Conversation {
   };
   numMessages: number;
   participants: Map<GameId<'players'>, ConversationMembership>;
+  // After a player left while talking: `leaver` is free and no longer a participant; the
+  // remaining participant can still reply until `until` (LEAVE_WINDOW), and their messages reach
+  // the leaver. It closes when they leave, on an invite to or from them, or when the time is up.
+  leaving?: {
+    leaver: GameId<'players'>;
+    since: number;
+    until: number;
+    // Messages the remaining participant sent after the leave.
+    messages: number;
+  };
 
   constructor(serialized: SerializedConversation) {
     const { id, creator, created, isTyping, lastMessage, numMessages, participants } = serialized;
+    // `lastWord` is the older name, read so a world saved by an older version still loads.
+    const leaving = serialized.leaving ?? serialized.lastWord;
     this.id = parseGameId('conversations', id);
     this.creator = parseGameId('players', creator);
     this.created = created;
@@ -49,11 +71,24 @@ export class Conversation {
     };
     this.numMessages = numMessages;
     this.participants = parseMap(participants, ConversationMembership, (m) => m.playerId);
+    this.leaving = leaving && {
+      leaver: parseGameId('players', leaving.leaver),
+      since: leaving.since,
+      until: leaving.until,
+      messages: serialized.leaving?.messages ?? 0,
+    };
   }
 
   tick(game: Game, now: number) {
     if (this.isTyping && this.isTyping.since + TYPING_TIMEOUT < now) {
       delete this.isTyping;
+    }
+    if (this.leaving) {
+      // The time after a leave is the only limit: it closes even if the other is still talking.
+      if (this.leaving.until < now) {
+        this.closeAfterLeave(game, now, 'timedOut');
+      }
+      return;
     }
     if (this.participants.size !== 2) {
       console.warn(`Conversation ${this.id} has ${this.participants.size} participants`);
@@ -138,10 +173,10 @@ export class Conversation {
     if (!otherPlayer) {
       return;
     }
-    // Leave a conversation if we've been waiting for too long.
+    // Give up if nobody answered, or we didn't reach each other, in time.
     if (member.invited + INVITE_TIMEOUT < now) {
       console.log(`${player.id} giving up on invite to ${otherPlayer.id}`);
-      this.leave(game, now, player);
+      this.end(game, now, { reason: 'timedOut' });
       return;
     }
 
@@ -171,20 +206,38 @@ export class Conversation {
     }
   }
 
-  static start(game: Game, now: number, player: Player, invitee: Player) {
+  // Invite `invitee` (town-vfd). Pending invites never block: only being in a conversation does.
+  // A player sends one invite at a time; with `force` a new one replaces it (withdrawing the old)
+  // and is sent even while invites to the player are waiting. Inviting someone who has already
+  // invited you accepts their invite instead (`crossed`). A player whose partner has left is free
+  // to invite or be invited, which closes what is left of that conversation.
+  static start(
+    game: Game,
+    now: number,
+    player: Player,
+    invitee: Player,
+    force = false,
+  ):
+    | { conversationId: GameId<'conversations'>; crossed?: boolean; error?: undefined }
+    | { conversationId?: undefined; error: string } {
     if (player.id === invitee.id) {
       throw new Error(`Can't invite yourself to a conversation`);
     }
-    // Ensure the players still exist.
-    if ([...game.world.conversations.values()].find((c) => c.participants.has(player.id))) {
-      const reason = `Player ${player.id} is already in a conversation`;
+    const check = checkInvite([...game.world.conversations.values()], player.id, invitee.id, force);
+    if (check.kind === 'crossed') {
+      console.log(`${invitee.id} invited ${player.id} first: accepting that invite`);
+      check.conversation.acceptInvite(game, now, player);
+      stopPlayer(player);
+      return { conversationId: check.conversation.id, crossed: true };
+    }
+    if (check.kind !== 'ok') {
+      const reason = `Invite from ${player.id} to ${invitee.id} not sent: ${check.kind}`;
       console.log(reason);
       return { error: reason };
     }
-    if ([...game.world.conversations.values()].find((c) => c.participants.has(invitee.id))) {
-      const reason = `Player ${player.id} is already in a conversation`;
-      console.log(reason);
-      return { error: reason };
+    check.replaces?.end(game, now, { reason: 'withdrawn', by: player.id });
+    for (const p of [player, invitee]) {
+      game.world.activeConversation(p.id)?.closeAfterLeave(game, now, 'invite');
     }
     const conversationId = game.allocId('conversations');
     console.log(`Creating conversation ${conversationId}`);
@@ -214,7 +267,9 @@ export class Conversation {
     this.isTyping = { playerId: player.id, messageUuid, since: now };
   }
 
-  acceptInvite(game: Game, player: Player) {
+  // Accept: both players are now in this conversation, so every other pending invite to or from
+  // either of them closes, recorded as `inConversation` by the player concerned (town-vfd).
+  acceptInvite(game: Game, now: number, player: Player) {
     const member = this.participants.get(player.id);
     if (!member) {
       throw new Error(`Player ${player.id} not in conversation ${this.id}`);
@@ -225,6 +280,17 @@ export class Conversation {
       );
     }
     member.status = { kind: 'walkingOver' };
+    for (const playerId of this.participants.keys()) {
+      for (const other of [...game.world.conversations.values()]) {
+        if (other.id !== this.id && other.participants.has(playerId)) {
+          if (other.leaving) {
+            other.closeAfterLeave(game, now, 'invite');
+          } else if (other.state()?.state === 'invited') {
+            other.end(game, now, { reason: 'inConversation', by: playerId });
+          }
+        }
+      }
+    }
   }
 
   rejectInvite(game: Game, now: number, player: Player) {
@@ -239,12 +305,45 @@ export class Conversation {
         )}`,
       );
     }
-    this.stop(game, now);
+    this.end(game, now, { reason: 'declined', by: player.id });
   }
 
-  stop(game: Game, now: number) {
+  // The conversation's state, derived from both memberships (conversationState.ts).
+  state() {
+    return deriveConversationState({
+      id: this.id,
+      creator: this.creator,
+      participants: [...this.participants.values()],
+      leaving: this.leaving,
+    });
+  }
+
+  // End the conversation: record how far it got, why and by whom (archived from this record by
+  // Game.saveDiff), and take it out of the live world. The live world only holds live
+  // conversations.
+  end(game: Game, now: number, ending: ConversationEnding) {
+    const derived = this.state();
+    const players = [...this.participants.keys()];
+    if (this.leaving) {
+      players.push(this.leaving.leaver);
+    }
     delete this.isTyping;
-    for (const [playerId, member] of this.participants.entries()) {
+    game.endedConversations.push({
+      id: this.id,
+      creator: this.creator,
+      created: this.created,
+      ended: now,
+      lastMessage: this.lastMessage,
+      numMessages: this.numMessages,
+      participants: players,
+      // An invalid combination (logged above) still gets archived; how far it got is unknown,
+      // and "invited" is the least that happened.
+      reached: derived?.state ?? 'invited',
+      endReason: ending.reason,
+      ...(ending.by ? { endedBy: parseGameId('players', ending.by) } : {}),
+      ...(ending.afterLeave ? { afterLeave: ending.afterLeave } : {}),
+    });
+    for (const playerId of players) {
       const agent = [...game.world.agents.values()].find((a) => a.playerId === playerId);
       if (agent) {
         agent.lastConversation = now;
@@ -254,16 +353,77 @@ export class Conversation {
     game.world.conversations.delete(this.id);
   }
 
+  // After a player left while talking, the other is done too: it ends as left by the leaver.
+  closeAfterLeave(game: Game, now: number, closed: AfterLeave['closed']) {
+    if (!this.leaving) {
+      return;
+    }
+    const { leaver, messages } = this.leaving;
+    this.end(game, now, { reason: 'left', by: leaver, afterLeave: { messages, closed } });
+  }
+
+  // A player leaves (or answers no). What that means depends on how far the conversation got:
+  // declining or withdrawing an invite, leaving after accepting, or leaving while talking, which
+  // frees the leaver at once while the other can still reply for a short time (LEAVE_WINDOW).
   leave(game: Game, now: number, player: Player) {
+    if (this.leaving) {
+      if (!this.participants.has(player.id)) {
+        throw new Error(`${player.id} already left ${this.id}`);
+      }
+      this.closeAfterLeave(game, now, 'left');
+      return;
+    }
     const member = this.participants.get(player.id);
     if (!member) {
       throw new Error(`Couldn't find membership for ${this.id}:${player.id}`);
     }
-    this.stop(game, now);
+    const derived = this.state();
+    if (derived?.state === 'invited') {
+      const inviter = derived.inviter === player.id;
+      this.end(game, now, { reason: inviter ? 'withdrawn' : 'declined', by: player.id });
+      return;
+    }
+    const other = [...this.participants.keys()].find((id) => id !== player.id);
+    if (derived?.state === 'talking' && other && game.world.players.has(other)) {
+      // The leaver is free now; the other can still reply for a short time.
+      this.participants.delete(player.id);
+      if (this.isTyping?.playerId === player.id) {
+        delete this.isTyping;
+      }
+      this.leaving = { leaver: player.id, since: now, until: now + LEAVE_WINDOW, messages: 0 };
+      const agent = [...game.world.agents.values()].find((a) => a.playerId === player.id);
+      if (agent) {
+        agent.lastConversation = now;
+      }
+      return;
+    }
+    this.end(game, now, { reason: 'left', by: player.id });
+  }
+
+  // A player left the town: nobody can reply any more.
+  remove(game: Game, now: number, player: Player) {
+    if (this.leaving && this.participants.has(player.id)) {
+      this.closeAfterLeave(game, now, 'removed');
+      return;
+    }
+    this.end(game, now, { reason: 'removed', by: player.id });
+  }
+
+  // A message was stored and is now counted. After a leave, the other's messages still reach the
+  // leaver; only the time limit, their own leave or an invite closes it.
+  messageSent(game: Game, now: number, playerId: GameId<'players'>, timestamp: number) {
+    if (this.isTyping && this.isTyping.playerId === playerId) {
+      delete this.isTyping;
+    }
+    this.lastMessage = { author: playerId, timestamp };
+    this.numMessages++;
+    if (this.leaving && this.participants.has(playerId)) {
+      this.leaving.messages++;
+    }
   }
 
   serialize(): SerializedConversation {
-    const { id, creator, created, isTyping, lastMessage, numMessages } = this;
+    const { id, creator, created, isTyping, lastMessage, numMessages, leaving } = this;
     return {
       id,
       creator,
@@ -272,6 +432,7 @@ export class Conversation {
       lastMessage,
       numMessages,
       participants: serializeMap(this.participants),
+      ...(leaving ? { leaving } : {}),
     };
   }
 }
@@ -295,17 +456,55 @@ export const serializedConversation = {
   ),
   numMessages: v.number(),
   participants: v.array(v.object(serializedConversationMembership)),
+  leaving: v.optional(
+    v.object({
+      leaver: playerId,
+      since: v.number(),
+      until: v.number(),
+      messages: v.number(),
+    }),
+  ),
+  // Older name of `leaving`, read when loading a world saved by an older version; never written.
+  lastWord: v.optional(
+    v.object({
+      leaver: playerId,
+      since: v.number(),
+      until: v.number(),
+    }),
+  ),
 };
 export type SerializedConversation = ObjectType<typeof serializedConversation>;
+
+// An ended conversation as recorded at the moment it ended; Game.saveDiff archives it.
+export const endedConversationFields = {
+  id: conversationId,
+  creator: playerId,
+  created: v.number(),
+  ended: v.number(),
+  lastMessage: serializedConversation.lastMessage,
+  numMessages: v.number(),
+  // Both players, including one who left first while the other could still reply.
+  participants: v.array(playerId),
+  // How far it got, why it ended, and who ended it (absent for a time-out).
+  reached: conversationStateValidator,
+  endReason: endReasonValidator,
+  endedBy: v.optional(playerId),
+  // When a player left while talking: what the other did before it closed.
+  afterLeave: v.optional(afterLeaveValidator),
+};
+export type EndedConversation = ObjectType<typeof endedConversationFields>;
 
 export const conversationInputs = {
   // Start a conversation, inviting the specified player.
   // Conversations can only have two participants for now,
   // so we don't have a separate "invite" input.
+  // `force`: send it even while invites to the player are waiting, and replace the player's own
+  // pending invite (town-vfd). Inviting someone who invited you first accepts their invite.
   startConversation: inputHandler({
     args: {
       playerId,
       invitee: playerId,
+      force: v.optional(v.boolean()),
     },
     handler: (game: Game, now: number, args): GameId<'conversations'> => {
       const playerId = parseGameId('players', args.playerId);
@@ -319,7 +518,7 @@ export const conversationInputs = {
         throw new Error(`Invalid player ID: ${inviteeId}`);
       }
       console.log(`Starting ${playerId} ${inviteeId}...`);
-      const { conversationId, error } = Conversation.start(game, now, player, invitee);
+      const { conversationId, error } = Conversation.start(game, now, player, invitee, !!args.force);
       if (!conversationId) {
         // TODO: pass it back to the client for them to show an error.
         throw new Error(error);
@@ -366,13 +565,12 @@ export const conversationInputs = {
       const conversationId = parseGameId('conversations', args.conversationId);
       const conversation = game.world.conversations.get(conversationId);
       if (!conversation) {
-        throw new Error(`Invalid conversation ID: ${conversationId}`);
+        // It ended in this step, before this input was processed. The message is stored and
+        // the archive counts stored messages, so nothing is lost.
+        console.log(`Message for ${conversationId} arrived after it ended`);
+        return null;
       }
-      if (conversation.isTyping && conversation.isTyping.playerId === playerId) {
-        delete conversation.isTyping;
-      }
-      conversation.lastMessage = { author: playerId, timestamp: args.timestamp };
-      conversation.numMessages++;
+      conversation.messageSent(game, now, playerId, args.timestamp);
       return null;
     },
   }),
@@ -396,7 +594,7 @@ export const conversationInputs = {
       if (!conversation) {
         throw new Error(`Invalid conversation ID ${conversationId}`);
       }
-      conversation.acceptInvite(game, player);
+      conversation.acceptInvite(game, now, player);
       // Stop moving so the game loop can start walking us towards the other player.
       stopPlayer(player);
       return null;
@@ -425,13 +623,16 @@ export const conversationInputs = {
       return null;
     },
   }),
-  // Leave a conversation.
+  // Leave a conversation, optionally with a parting message. The message and the leave happen in
+  // this one input: the message is stored in the same save as the leave (Game.saveDiff), so the
+  // partner sees both at once. Returns whether the message was delivered.
   leaveConversation: inputHandler({
     args: {
       playerId,
       conversationId,
+      message: v.optional(v.object({ text: v.string(), messageUuid: v.string() })),
     },
-    handler: (game: Game, now: number, args): null => {
+    handler: (game: Game, now: number, args): boolean => {
       const playerId = parseGameId('players', args.playerId);
       const player = game.world.players.get(playerId);
       if (!player) {
@@ -440,10 +641,26 @@ export const conversationInputs = {
       const conversationId = parseGameId('conversations', args.conversationId);
       const conversation = game.world.conversations.get(conversationId);
       if (!conversation) {
+        if (args.message) {
+          // It ended before this input was processed: nothing to leave, and nobody to tell.
+          console.log(`Leave with a message for ${conversationId} arrived after it ended`);
+          return false;
+        }
         throw new Error(`Invalid conversation ID ${conversationId}`);
       }
+      let delivered = false;
+      if (args.message && conversation.state()?.state === 'talking' && conversation.participants.has(playerId)) {
+        game.newMessages.push({
+          conversationId,
+          author: playerId,
+          text: args.message.text,
+          messageUuid: args.message.messageUuid,
+        });
+        conversation.messageSent(game, now, playerId, now);
+        delivered = true;
+      }
       conversation.leave(game, now, player);
-      return null;
+      return delivered;
     },
   }),
 };

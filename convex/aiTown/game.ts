@@ -25,6 +25,7 @@ import { internal } from '../_generated/api';
 import { HistoricalObject } from '../engine/historicalObject';
 import { AgentDescription, serializedAgentDescription } from './agentDescription';
 import { parseMap, serializeMap } from '../util/object';
+import { EndedConversation, endedConversationFields } from './conversation';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
@@ -40,6 +41,17 @@ const gameStateDiff = v.object({
   agentDescriptions: v.optional(v.array(v.object(serializedAgentDescription))),
   worldMap: v.optional(v.object(serializedWorldMap)),
   agentOperations: v.array(v.object({ name: v.string(), args: v.any() })),
+  endedConversations: v.optional(v.array(v.object(endedConversationFields))),
+  messages: v.optional(
+    v.array(
+      v.object({
+        conversationId: v.string(),
+        author: v.string(),
+        text: v.string(),
+        messageUuid: v.string(),
+      }),
+    ),
+  ),
 });
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
@@ -59,6 +71,18 @@ export class Game extends AbstractGame {
   agentDescriptions: Map<GameId<'agents'>, AgentDescription>;
 
   pendingOperations: Array<{ name: string; args: any }> = [];
+
+  // Conversations that ended since the last save, as they were at that moment.
+  endedConversations: EndedConversation[] = [];
+
+  // Messages sent from within the engine (a parting message sent with a leave), stored by
+  // saveDiff in the same transaction as the step that counted them.
+  newMessages: Array<{
+    conversationId: GameId<'conversations'>;
+    author: GameId<'players'>;
+    text: string;
+    messageUuid: string;
+  }> = [];
 
   numPathfinds: number;
 
@@ -228,10 +252,7 @@ export class Game extends AbstractGame {
       if (agentPlayerIds.has(player.id)) {
         continue;
       }
-      const conversation = this.world.playerConversation(player);
-      if (conversation?.participants.get(player.id)?.status.kind === 'walkingOver') {
-        conversation.tickWalkingOver(this, now, player);
-      }
+      this.world.walkingConversation(player)?.tickWalkingOver(this, now, player);
     }
   }
 
@@ -268,8 +289,12 @@ export class Game extends AbstractGame {
     const result: GameStateDiff = {
       world: { ...this.world.serialize(), historicalLocations },
       agentOperations: this.pendingOperations,
+      endedConversations: this.endedConversations,
+      ...(this.newMessages.length ? { messages: this.newMessages } : {}),
     };
     this.pendingOperations = [];
+    this.endedConversations = [];
+    this.newMessages = [];
     if (this.descriptionsModified) {
       result.playerDescriptions = serializeMap(this.playerDescriptions);
       result.agentDescriptions = serializeMap(this.agentDescriptions);
@@ -291,37 +316,34 @@ export class Game extends AbstractGame {
         await ctx.db.insert('archivedPlayers', { worldId, ...player });
       }
     }
+    // Messages sent with a leave are stored with the step that made the leave, before archiving,
+    // so the partner sees both together and the archive counts them.
+    for (const message of diff.messages ?? []) {
+      await ctx.db.insert('messages', { worldId, ...message });
+    }
+    // Ended conversations are archived from the record taken when they ended (town-1oq,
+    // town-33n), not from the world as saved before this step.
+    const ended = [...(diff.endedConversations ?? [])];
     for (const conversation of existingWorld.conversations) {
-      if (!newWorld.conversations.some((c) => c.id === conversation.id)) {
-        const participants = conversation.participants.map((p) => p.playerId);
-        const archivedConversation = {
-          worldId,
+      const gone = !newWorld.conversations.some((c) => c.id === conversation.id);
+      if (gone && !ended.some((e) => e.id === conversation.id)) {
+        // Should not happen: every ending goes through Conversation.end.
+        console.warn(`Conversation ${conversation.id} disappeared without an ending`);
+        ended.push({
           id: conversation.id,
-          created: conversation.created,
           creator: conversation.creator,
+          created: conversation.created,
           ended: Date.now(),
           lastMessage: conversation.lastMessage,
           numMessages: conversation.numMessages,
-          participants,
-        };
-        await ctx.db.insert('archivedConversations', archivedConversation);
-        for (let i = 0; i < participants.length; i++) {
-          for (let j = 0; j < participants.length; j++) {
-            if (i == j) {
-              continue;
-            }
-            const player1 = participants[i];
-            const player2 = participants[j];
-            await ctx.db.insert('participatedTogether', {
-              worldId,
-              conversationId: conversation.id,
-              player1,
-              player2,
-              ended: Date.now(),
-            });
-          }
-        }
+          participants: conversation.participants.map((p) => p.playerId),
+          reached: 'invited',
+          endReason: 'left',
+        });
       }
+    }
+    for (const conversation of ended) {
+      await archiveConversation(ctx, worldId, conversation);
     }
     for (const conversation of existingWorld.agents) {
       if (!newWorld.agents.some((a) => a.id === conversation.id)) {
@@ -375,6 +397,48 @@ export class Game extends AbstractGame {
     // Start the desired agent operations.
     for (const operation of diff.agentOperations) {
       await runAgentOperation(ctx, operation.name, operation.args);
+    }
+  }
+}
+
+// The message count is the number of stored messages: a message stored while the conversation was
+// live in the world document is counted even if the engine saw it only after the ending. Players
+// and agents only store messages for a conversation that is live in the world document, and this
+// runs in the same transaction that takes it out, so the count is exact.
+async function archiveConversation(
+  ctx: MutationCtx,
+  worldId: Id<'worlds'>,
+  conversation: EndedConversation,
+) {
+  const messages = await ctx.db
+    .query('messages')
+    .withIndex('conversationId', (q) =>
+      q.eq('worldId', worldId).eq('conversationId', conversation.id),
+    )
+    .collect();
+  if (messages.length !== conversation.numMessages) {
+    console.log(
+      `Conversation ${conversation.id}: ${messages.length} messages stored, ${conversation.numMessages} counted by the engine`,
+    );
+  }
+  await ctx.db.insert('archivedConversations', {
+    worldId,
+    ...conversation,
+    numMessages: messages.length,
+  });
+  const participants = conversation.participants;
+  for (const player1 of participants) {
+    for (const player2 of participants) {
+      if (player1 === player2) {
+        continue;
+      }
+      await ctx.db.insert('participatedTogether', {
+        worldId,
+        conversationId: conversation.id,
+        player1,
+        player2,
+        ended: conversation.ended,
+      });
     }
   }
 }

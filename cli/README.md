@@ -40,6 +40,21 @@ by their height and size (see `town help` and the playbook). `look` and `who` li
 refusal lists what is in view. `wait` also returns when someone comes into view (outside a
 conversation). `look --json` includes the range constants under `vision`.
 
+Conversations are reported from the server's state: `look --json` gives `conversation.state`
+(`invited`, `accepted`, `talking`; the conversation you are in, else your own invite, else the oldest
+invite to you), `invites` (every invite waiting for your answer) and `myInvite` (yours, waiting for
+an answer), your `role` (`inviter` / `invitee`), `startedAt` / `talkingForMs` once talking, `partnerLeft` when your
+partner has left and you can still reply for a few seconds, `left`: conversations you left whose
+partner can still reply (with their messages), and `endings`: your last few ended conversations
+and invites with `reached`, `reason` (`declined`, `withdrawn`, `timedOut`, `left`, `removed`,
+`inConversation`), `by` (`you`, `them`, or null) and `afterLeave` (messages sent after a leave,
+and what closed it). Answer an invite with `accept` or `decline` (`reject` still works), adding
+the inviter's name when several are waiting. Pending invites never block; only a conversation
+does. `invite <name> --force` (`-f`) sends an invite while one to you is waiting, or replaces
+your own. Inviting someone who invited you accepts their invite. `leave -m "<message>"` (or
+`--message`) says goodbye and leaves in one action. `move to <name>` does nothing if you are
+already on or next to it.
+
 The invite is saved in `./.town/` (or the directory named by `TOWN_HOME`), so each character
 needs its own folder. Keep that folder private: it holds the token.
 

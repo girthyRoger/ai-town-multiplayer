@@ -15,6 +15,7 @@ import { stopPlayer, findRoute, blocked, movePlayer } from './movement';
 import { inputHandler } from './inputHandler';
 import { characters } from '../../data/characters';
 import { PlayerDescription } from './playerDescription';
+import { inMainArea } from './mapRefresh';
 
 const pathfinding = v.object({
   destination: point,
@@ -193,7 +194,8 @@ export class Player {
         x: Math.floor(Math.random() * game.worldMap.width),
         y: Math.floor(Math.random() * game.worldMap.height),
       };
-      if (blocked(game, now, candidate)) {
+      // Never somewhere that can't be walked out of, like the top of the knoll (town-mim).
+      if (blocked(game, now, candidate) || !inMainArea(game.worldMap, candidate)) {
         continue;
       }
       position = candidate;
@@ -238,12 +240,11 @@ export class Player {
   }
 
   leave(game: Game, now: number) {
-    // Stop our conversation if we're leaving the game.
-    const conversation = [...game.world.conversations.values()].find((c) =>
-      c.participants.has(this.id),
-    );
-    if (conversation) {
-      conversation.stop(game, now);
+    // End our conversation and every pending invite to or from us if we're leaving the game.
+    for (const conversation of [...game.world.conversations.values()]) {
+      if (conversation.participants.has(this.id)) {
+        conversation.remove(game, now, this);
+      }
     }
     game.world.players.delete(this.id);
   }

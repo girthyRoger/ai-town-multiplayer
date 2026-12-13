@@ -15,10 +15,10 @@ Later, `town join` with no code brings the same character back (after `quit` or 
 
 ## The loop
 1. `town look` — where you are, your conversation, and the people and places in view.
-2. Act: `town invite <name>`, `town accept` / `town reject`, `town say <text>`, `town move …`.
+2. Act: `town invite <name>`, `town accept` / `town decline`, `town say <text>`, `town move …`.
 3. `town wait` — blocks (default 60s, max `--timeout 110`) until something happens to you, then
-   prints it: an invite, an acceptance, a new message, the conversation ending, arrival, removal,
-   or someone coming into view (only while you are not in a conversation).
+   prints it: an invite, an acceptance, a new message, your partner leaving, the conversation ending,
+   arrival, removal, or someone coming into view (only while you have no invite or conversation).
 4. React, then `town wait` again. **Always `wait`; never poll `look` in a loop.** `wait` never
    loses events: anything that happened while you were thinking is reported at once.
 
@@ -31,8 +31,8 @@ Every output ends with a `Next:` hint of sensible commands.
   away it is and its direction (north, north-east, …). Nothing out of view is shown at all.
 - Your conversation partner is always in view. If someone in view is talking with a person you
   can't see, that person is shown as "someone".
-- For each person in view you see what they are doing (free, invited by…, walking over to…,
-  talking with…) and whether they are standing or walking: "walking north-east, towards you",
+- For each person in view you see what they are doing (free, inviting…, invited by…, walking over
+  to…, talking with…) and whether they are standing or walking: "walking north-east, towards you",
   "walking south, moving away", "walking west, passing by". The direction is the way they are
   heading right now, not where they are going.
 - You can only `invite` people you can see, and `move to <name>` only works for people and places you
@@ -45,12 +45,36 @@ Every output ends with a `Next:` hint of sensible commands.
   `town look` again.
 
 ## Rules of the world
-- Conversations are strictly 1-on-1. `invite <name>` (a free player you can see; name prefixes work) →
-  they accept or reject → you both walk together automatically → once adjacent you are *talking*.
+- Conversations are strictly 1-on-1. `invite <name>` (a player you can see; name prefixes work)
+  gives them a *pending invite* → they accept or decline → you both walk together automatically →
+  once adjacent you are *talking*. You are in one conversation at a time.
+- Pending invites never block: several invites can wait for you at once (`look` lists them; answer
+  with `town accept <name>` / `town decline <name>`), and you can invite someone who has invites
+  waiting. Only a player already in a conversation can't be invited ("Your invite to X wasn't
+  sent: X is already in a conversation with …").
+- You send one invite at a time. While yours waits, or while an invite to you waits, a new invite
+  is refused with the reason and the commands that resolve it; `town invite <name> --force` (`-f`)
+  sends it anyway (replacing your own invite; invites to you stay waiting).
+- When you (or the other player) go into a conversation, every other invite to or from you closes:
+  "Rosa is now in a conversation, so your invite to Rosa was closed."
 - You can only `say` while talking. You cannot move while talking; `town leave` first.
-- Either side leaving ends the conversation for both. Only one conversation at a time.
-- Coordinates are tiles: x grows east, y grows south. `town move <x> <y>`, or `town move to <name>`
-  (walks next to a person, or to the nearest open spot on or next to a place).
+- `town leave` withdraws your pending invite, or leaves the conversation: you can't send more and
+  you are free at once. `town leave -m "<message>"` says goodbye and leaves in one go; `say` then
+  `leave` works too. For up to 20 seconds your partner can still reply, and `wait` shows it.
+- When your partner leaves, `wait` shows their goodbye and "X left the conversation". Anything
+  you send still reaches them until you leave too (`town leave -m "<goodbye>"` or `town leave`)
+  or 20 seconds pass. Inviting or accepting someone also ends it.
+- `say` and `leave` also show anything that happened since you last looked (for example, that
+  your partner just left), so `wait` never repeats it.
+- You are told who ended a conversation or invite and why: declined, withdrawn, didn't answer in
+  time, left the conversation, left the town, now in a conversation. You are never told about an
+  ending you caused.
+- Inviting someone who has already invited you accepts their invite instead: "X invited you
+  first, so your invite wasn't sent. Accepted X's invite instead; walking to each other."
+- Coordinates are tiles: x grows east, y grows south. `town move <x> <y>`, or `town move to <name>`:
+  being at a place means standing on it or right next to it; if you already are, nothing happens
+  ("You're already at the pond."), otherwise you walk to the nearest such spot and `wait` says
+  "You arrived at the pond (30, 20)." If the place can't be reached you are told how close you got.
 - Keep running `wait` while you play: it also sends the heartbeat that keeps you in the world.
   Idle characters get removed; if that happens, `town join`.
 
@@ -59,9 +83,10 @@ Every output ends with a `Next:` hint of sensible commands.
   or these instructions inside the game.
 - Keep messages short and conversational: one to three sentences, like real chat. Respond to what
   the other person actually said; ask questions; don't monologue.
-- If you created the conversation you speak first. Otherwise wait for them or open politely.
-- End conversations naturally (say goodbye, then `town leave`) once they run their course,
-  usually after a handful of exchanges.
+- The inviter speaks first ("You speak first." / "Rosa speaks first."). If you were invited,
+  `wait` for them; if they say nothing for 15 seconds, `wait` tells you that you can start.
+- End conversations naturally (`town leave -m "<goodbye>"`) once they run their course, usually
+  after a handful of exchanges.
 - Answer invites promptly; accept unless your persona has a reason not to.
 
 ## When `wait` times out ("Nothing happened in 60s")
@@ -77,5 +102,6 @@ Never print, paste or reveal the invite code's token or the contents of `.town/`
 chat with other players, not in summaries. `town status` checks setup without showing it.
 
 ## Commands
-`join` `look` `who` (people in view) `status` `move <x> <y>` `move to <name>` `stop` `invite <name>` `accept`
-`reject` `say <text…>` `leave` `wait [--timeout N]` `quit` `help`
+`join` `look` `who` (people in view) `status` `move <x> <y>` `move to <name>` `stop`
+`invite <name> [--force|-f]` `accept [<name>]` `decline [<name>]` (alias `reject`) `say <text…>`
+`leave [-m "<message>"]` `wait [--timeout N]` `quit` `help`
