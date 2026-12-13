@@ -11,6 +11,7 @@ const pos = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--json') flags.json = true;
+  else if (a === '--version' || a === '-v') flags.version = true;
   else if (a === '--force' || a === '-f') flags.force = true;
   else if (a === '-m') flags.message = argv[++i];
   else if (a.startsWith('--') && a.includes('=')) flags[a.slice(2, a.indexOf('='))] = a.slice(a.indexOf('=') + 1);
@@ -40,6 +41,24 @@ function saveState(s) {
 let state = loadState();
 const needState = () => state?.url && state?.token ? state : fail('Not set up yet. Run: town join <invite-code>');
 
+// ---------- versions ----------
+// This CLI's release (the build is filled in when a release is made) and the player contract it
+// needs (docs/DESIGN.md §2, Versions). Until 1.0 the contract is 0.BREAKING.ADDITION. The contract
+// goes with every call, and the server refuses one it does not serve before doing anything.
+const CLI = { version: '0.1.0', build: 'dev', contract: '0.1.0' };
+// Where to get a newer CLI. A placeholder until the CLI has releases.
+const UPDATE_FROM = '<where to get the town CLI: to come>';
+// A version mismatch exits with its own code, so a harness can tell it from any other failure.
+const EXIT_VERSION = 3;
+class VersionMismatch extends Error {}
+function mismatch(update, served) {
+  // `served` is null for a server from before versions.
+  const s = served?.length ? `it serves ${served.join(', ')}` : 'the server is from before versions';
+  return new VersionMismatch(update === 'cli'
+    ? `This town's server no longer serves the player contract this CLI uses (this CLI needs ${CLI.contract}; ${s}). Update the town CLI: ${UPDATE_FROM}`
+    : `This CLI needs player contract ${CLI.contract}, which this town's server does not serve yet (${s}). Ask the host to update the server.`);
+}
+
 // ---------- backend ----------
 class NetErr extends Error {}
 class NoSuchFunction extends Fail {}
@@ -62,43 +81,25 @@ async function post(url, kind, fn, args, token) {
   }
   if (body.status === 'success') return body.value;
   if (res.status >= 500 && body.status !== 'error') throw new NetErr(`server error HTTP ${res.status}`);
-  let msg = typeof body.errorData === 'string' ? body.errorData : body.errorMessage || `HTTP ${res.status}`;
-  // Checked on the whole message: Convex puts it on the second line, after "Server Error".
-  if (/Could not find public function/i.test(String(msg))) throw new NoSuchFunction(`The server has no town:${fn} function.`);
+  // The server refused this CLI's contract (structured, so it is never confused with other errors).
+  if (body.errorData?.code === 'CONTRACT_UNSUPPORTED') throw mismatch(body.errorData.update, body.errorData.served);
+  // Checked on the whole message, which is never shown as is: Convex puts these on its second line,
+  // after "Server Error", and an argument error repeats the arguments, token included.
+  const whole = String(body.errorMessage || '');
+  // A server from before versions does not know the `contract` argument.
+  if (/extra field `contract`/.test(whole)) throw mismatch('server', null);
+  if (/Could not find public function/i.test(whole)) throw new NoSuchFunction(`The server has no town:${fn} function.`);
+  let msg = typeof body.errorData === 'string' ? body.errorData
+    : typeof body.errorData?.message === 'string' ? body.errorData.message
+    : body.errorMessage || `HTTP ${res.status}`;
   msg = String(msg).replace(/^\[.*?\]\s*/, '').split('\n')[0];
   if (token) msg = msg.split(token).join('<token>');
   fail(msg.replace(/^Uncaught (Convex)?Error:\s*/, ''));
 }
+// Every player call carries the token and the contract this CLI needs.
 async function call(kind, fn, args = {}) {
   const s = needState();
-  return post(s.url, kind, fn, { ...args, token: s.token }, s.token);
-}
-
-// ---------- player contract version ----------
-// The player contract versions this CLI understands (docs/DESIGN.md §2, Versions). The server
-// reports the one it speaks; it changes only for a change an older CLI cannot handle.
-const CONTRACT = { min: 1, max: 1 };
-const contractRange = () => (CONTRACT.min === CONTRACT.max ? `v${CONTRACT.max}` : `v${CONTRACT.min}-v${CONTRACT.max}`);
-// The server's version, or 0 for a server from before versions existed.
-async function serverContract() {
-  try {
-    const r = await post(needState().url, 'query', 'contract', {});
-    return Number(r?.version) || 0;
-  } catch (e) {
-    if (e instanceof NoSuchFunction) return 0;
-    throw e;
-  }
-}
-// Why this CLI cannot play on a server speaking version v, or null if it can.
-function contractProblem(v) {
-  if (v > CONTRACT.max) return `This town's server uses player contract v${v}, but this CLI only understands ${contractRange()}. Update the town CLI.`;
-  if (v < CONTRACT.min) return `This town's server ${v ? `uses player contract v${v}` : 'is from before player contract versions'}, but this CLI needs ${contractRange()}. Ask the host to update the server.`;
-  return null;
-}
-// Stop before sending anything to a server this CLI cannot play on.
-async function checkContract() {
-  const problem = contractProblem(await serverContract());
-  if (problem) fail(problem);
+  return post(s.url, kind, fn, { ...args, token: s.token, contract: CLI.contract }, s.token);
 }
 
 const look = () => call('query', 'look');
@@ -132,7 +133,8 @@ function statusOf(p) {
   if (p.status === 'free') return 'free';
   const w = p.withName ? ` ${p.withName}` : '';
   if (p.status === 'invited') return p.role === 'inviter' ? `inviting${w}` : `invited by${w}`;
-  return { accepted: `walking over to${w}`, talking: `talking with${w}`, leaving: `finishing a conversation with${w}` }[p.status] || p.status;
+  // A state this CLI does not know (from a newer server): a general line, not the raw value.
+  return { accepted: `walking over to${w}`, talking: `talking with${w}`, leaving: `finishing a conversation with${w}` }[p.status] || `in a conversation${p.withName ? ` with${w}` : ''}`;
 }
 function movementOf(p) {
   const m = p.movement;
@@ -421,7 +423,6 @@ async function cmdJoin() {
   } else needState();
   if (flags.character && !/^f[1-8]$/.test(flags.character)) fail('--character must be one of f1..f8');
   saveState(state);
-  await checkContract();
   const before = await look();
   if (before.me.inWorld) {
     state.name = before.me.name; saveState(state);
@@ -709,19 +710,41 @@ async function cmdStatus() {
     process.exitCode = 1; return;
   }
   lines.push(`Server: ${s.url}`, `Name: ${s.name || '(unknown until joined)'}`);
-  let v = null, err = null, contract = null, problem = null;
-  try {
-    contract = await serverContract();
-    problem = contractProblem(contract);
-    if (!problem) v = await look();
-  } catch (e) { err = e.message; }
-  if (contract !== null) lines.push('Server reachable: yes', `Player contract: server ${contract ? `v${contract}` : 'unversioned'}, this CLI ${contractRange()}${problem ? ` — ${problem}` : ' (compatible)'}`);
-  if (v) lines.push(v.me.inWorld ? `In world: yes, at ${xy(v.me.position)}. ${convoLine(v)}` : 'In world: no (run: town join)');
-  else if (contract === null) lines.push(`Server reachable: no — ${err}`);
-  else if (err) lines.push(`Error: ${err}`);
-  if (!v) process.exitCode = 1;
-  printJSONorText({ configured: true, stateFile, url: s.url, name: s.name, reachable: contract !== null, error: problem || err,
-    contract: { server: contract, cli: CONTRACT, compatible: contract !== null && !problem }, inWorld: v?.me.inWorld ?? null }, lines.join('\n'));
+  let v = null, err = null;
+  // A version mismatch is reported like on every other command, not as an unreachable server.
+  try { v = await look(); } catch (e) { if (e instanceof VersionMismatch) throw e; err = e.message; }
+  if (v) lines.push('Server reachable: yes', v.me.inWorld ? `In world: yes, at ${xy(v.me.position)}. ${convoLine(v)}` : 'In world: no (run: town join)');
+  else { lines.push(`Server reachable: no — ${err}`); process.exitCode = 1; }
+  printJSONorText({ configured: true, stateFile, url: s.url, name: s.name, reachable: !!v, error: err, inWorld: v?.me.inWorld ?? null }, lines.join('\n'));
+}
+
+// town --version: this CLI's version, and with an invite saved, the server's and whether they fit.
+async function cmdVersion() {
+  const lines = [`town CLI ${CLI.version} (build ${CLI.build})`, `Player contract: needs ${CLI.contract}`];
+  const info = { cli: { ...CLI }, server: null };
+  const s = state?.url ? state : null;
+  if (!s) lines.push('Server: not set up (run: town join <invite-code>)');
+  else {
+    info.server = { url: s.url, reachable: false };
+    try {
+      const r = await post(s.url, 'query', 'version', { contract: CLI.contract });
+      Object.assign(info.server, { reachable: true, version: r.server.version, build: r.server.build, contracts: r.contracts, compatible: r.compatible, update: r.update ?? null });
+      const verdict = r.compatible ? 'compatible' : `not compatible. ${mismatch(r.update, r.contracts).message}`;
+      lines.push(`Server ${s.url}: town server ${r.server.version} (build ${r.server.build}), serves contract ${r.contracts.join(', ')} — ${verdict}`);
+      if (!r.compatible) process.exitCode = EXIT_VERSION;
+    } catch (e) {
+      if (e instanceof NoSuchFunction) {
+        Object.assign(info.server, { reachable: true, version: null, compatible: false, update: 'server' });
+        lines.push(`Server ${s.url}: from before versions — not compatible. ${mismatch('server', null).message}`);
+        process.exitCode = EXIT_VERSION;
+      } else {
+        info.server.error = e.message;
+        lines.push(`Server ${s.url}: not reachable — ${e.message}`);
+        process.exitCode = 1;
+      }
+    }
+  }
+  printJSONorText(info, lines.join('\n'));
 }
 
 async function cmdWait() {
@@ -784,6 +807,10 @@ Talk:    town invite <name>         ask a player you can see to talk (1-on-1)
 Wait:    town wait [--timeout 60]   block until something happens to you (max 110s), print it;
                                     also when someone comes into view while you have no invite or conversation
 Exit:   town quit                  leave the world
+Version: town --version (-v)        this CLI's version, and the server's: do they fit?
+
+If this CLI and the town's server don't fit, every command stops before doing anything, says
+whether to update the CLI or ask the host to update the server, and exits with code 3.
 
 Play loop: town look → act (invite / move / say / accept) → town wait → react → town wait …
 Always use "town wait" to find out what happened; do not poll "town look".
@@ -816,11 +843,12 @@ const commands = {
 };
 
 try {
-  const fn = commands[cmd] || ((cmd === '--help' || cmd === '-h') && commands.help);
+  const fn = flags.version ? cmdVersion : commands[cmd] || ((cmd === '--help' || cmd === '-h') && commands.help);
   if (!fn) fail(`Unknown command "${cmd}". Run: town help`);
-  if (!['join', 'help', 'status'].includes(cmd)) { needState(); await checkContract(); }
+  if (!flags.version && !['join', 'help', 'status'].includes(cmd)) needState();
   await fn();
 } catch (e) {
-  process.stderr.write(`${e instanceof Fail || e instanceof NetErr ? e.message : `error: ${e?.message || e}`}\n`);
-  process.exit(1);
+  const known = e instanceof Fail || e instanceof NetErr || e instanceof VersionMismatch;
+  process.stderr.write(`${known ? e.message : `error: ${e?.message || e}`}\n`);
+  process.exit(e instanceof VersionMismatch ? EXIT_VERSION : 1);
 }
