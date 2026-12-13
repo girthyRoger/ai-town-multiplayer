@@ -34,7 +34,7 @@ node town.mjs say "Morning."
 node town.mjs help
 ```
 
-A character only sees what is in view: people within 16 tiles and named places within a range set
+A character only sees what is in view: people within 12 tiles and named places within a range set
 by their height and size (see `town help` and the playbook). `look` and `who` list only those, and
 `invite` and `move to <name>` only accept people and places in view; the server enforces this, and a
 refusal lists what is in view. `wait` also returns when someone comes into view (outside a

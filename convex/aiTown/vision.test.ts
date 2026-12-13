@@ -45,7 +45,7 @@ const info = (id: string) =>
 
 test('look shows only the players and places in view, with direction, status and heading', () => {
   // Ranges grow with height and with width (square root of the footprint area).
-  expect(PLAYER_SIGHT_RANGE).toBe(16);
+  expect(PLAYER_SIGHT_RANGE).toBe(12);
   const windmill = place('windmill', 'Old Windmill', 'structure.windmill', 4, rect(20, 0, 2, 5));
   const lake = place('lake', 'Lake', 'water.open', 0, rect(0, 14, 10, 10));
   const flowers = place('flowers', 'Flower patch', 'ground.flowers', 0, [[10, 25]]);

@@ -79,13 +79,13 @@ export const MAX_PATHFINDS_PER_STEP = 16;
 // footprint covers n cells is visible within
 //   baseRange + rangePerHeight * h + rangePerWidth * sqrt(n)
 // measured to its nearest footprint cell. Players are visible within playerRange, set on its own
-// (the formula would give 12 for height 1 and one cell; 16 after the V3 round 1 playtest).
+// (12, as the formula gives for height 1 and one cell; 16 was tried in V3 round 2 and players clumped).
 // `town look --json` includes these values. Tuned in the V3 playtest.
 export const VISION = {
   baseRange: 8,
   rangePerHeight: 3,
   rangePerWidth: 1,
-  playerRange: 16,
+  playerRange: 12,
   // How far ahead along a walking player's path (in cells) their heading is read from, and how
   // much closer or further that brings them before they count as walking towards or away.
   headingLookahead: 3,

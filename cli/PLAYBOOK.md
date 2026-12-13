@@ -25,7 +25,7 @@ Later, `town join` with no code brings the same character back (after `quit` or 
 Every output ends with a `Next:` hint of sensible commands.
 
 ## What you can see
-- `town look` lists only what is in view: people within 16 tiles, and places (a lake, a
+- `town look` lists only what is in view: people within 12 tiles, and places (a lake, a
   forest, a windmill…) within a range that grows with their height and size, so a tall windmill or a
   big forest can be seen from far off and a small flat patch only up close. Each comes with how far
   away it is and its direction (north, north-east, …). Nothing out of view is shown at all.

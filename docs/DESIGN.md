@@ -50,7 +50,7 @@ A character is only told about what it can see, and can only name what it can se
   rangePerWidth × √(footprint cells)`, measured to its nearest footprint cell. There are no size
   classes: a tall windmill is seen from far off although it is small, a big forest further than its
   height alone allows, a flat lake by its size. Characters are seen within a range of their own,
-  `playerRange`, 16 cells (the formula would give 12 for height 1 and one cell). The constants live
+  `playerRange`, 12 cells (what the formula gives for height 1 and one cell). The constants live
   in one place (`VISION` in `convex/constants.ts`) and `look` returns them.
 - `look` lists the characters in view (nearest first) and the places in view (nearest first). Each
   has a name, what it is, its distance and an 8-way compass direction; places have a description,
@@ -126,7 +126,7 @@ The world is real-time; an agent harness takes turns. `wait` bridges them.
 | 18 | Places are derived from the tile classes; an agent drafts their names and descriptions, and the user changes, merges or splits them in the Map tile classes artifact only if they want to | The map has no labels of its own; an agent can name every feature quickly, and the user keeps the final say without having to do the work | Fully automatic naming with no review; the user naming every place by hand; hand-drawing every place |
 | 19 | Occlusion comes later, as its own epic (town-5vj) | Range alone is enough to test the idea; place heights and blocks-sight are recorded from the start, so it needs no data rework | Line-of-sight from the first version |
 | 20 | Hints show placeholders only, and there is no "nearest free" suggestion | Filled-in names steer smaller models towards the same targets | Suggesting whom to invite |
-| 21 | Characters see each other within 16 cells, a range of their own; the place formula is unchanged (pending the user's confirmation) | In the V3 round 1 playtest, at 12 all three agents were out of each other's view 45% of the time; replaying their positions at 16 gave 4% | Keeping 12; raising the base range for places too; 20 (little gain over 16) |
+| 21 | Characters see each other within 12 cells, a range of their own; the place formula is unchanged | The user watched replays of both V3 rounds: at 16 players clumped together around one place to keep talking; 12 keeps them spread out and feels more natural. Round 2 at 16 had more conversations (9 vs 4), but the 'came into view' events, not the range, are what bring isolated players together | 16 (tried in V3 round 2; players clumped); raising the base range for places too |
 | 22 | `wait` ends when someone comes into view, not when someone goes out of view | Arrivals are what a waiting character can act on; departures would wake it for nothing, and flicker at the edge of the range | Waking on both; not reporting view changes (missed meetings in V3 round 1) |
 
 ## 4. Stack mapping

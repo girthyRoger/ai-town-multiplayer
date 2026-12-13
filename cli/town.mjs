@@ -508,7 +508,7 @@ Exit:   town quit                  leave the world
 Play loop: town look → act (invite / move / say / accept) → town wait → react → town wait …
 Always use "town wait" to find out what happened; do not poll "town look".
 
-What you can see: people within 16 tiles, and places within a range that grows with their
+What you can see: people within 12 tiles, and places within a range that grows with their
 height and size (a tall windmill or a big forest from far off, a small flat patch only up close).
 Your conversation partner is always in view. Anyone or anything else is not shown at all, and can't
 be invited or walked to by name; a refusal lists what is in view. If nobody is in view, head for a
