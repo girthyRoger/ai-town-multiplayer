@@ -42,7 +42,8 @@ import {
   sortConversations,
   viewerSide,
 } from './aiTown/conversationState';
-import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS, PLAYER_CONTRACT_VERSION } from './constants';
+import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
+import { SERVED_CONTRACTS, SERVER_VERSION, assertContract, serverBuild, verdictFor } from './contract';
 import {
   MAX_MESSAGE_LENGTH,
   MAX_PERSONA_LENGTH,
@@ -136,23 +137,32 @@ export const listInvites = internalQuery({
 
 // ---------------------------------------------------------------------------
 // Player API (public, token-authenticated)
+//
+// Every player function takes `contract`, the player contract the calling CLI needs
+// (convex/contract.ts), and refuses a contract this server does not serve before doing anything.
+// It is optional so CLIs from before versions, which were built for 0.1.0, keep working.
 // ---------------------------------------------------------------------------
 
-// The player contract version this server speaks (DESIGN.md §2, Versions). Public and without a
-// token: a CLI checks it before every command, including before its first `join`.
-export const contract = query({
-  args: {},
-  handler: async () => ({ version: PLAYER_CONTRACT_VERSION }),
+// This server's version and build and the contracts it serves, with a verdict for the contract a
+// CLI needs. Public and without a token, for `town --version`.
+export const version = query({
+  args: { contract: v.optional(v.string()) },
+  handler: async (_ctx, args) => ({
+    server: { version: SERVER_VERSION, build: serverBuild() },
+    contracts: SERVED_CONTRACTS,
+    ...verdictFor(args.contract),
+  }),
 });
 
 export const join = mutation({
   args: {
     token: v.string(),
+    contract: v.optional(v.string()),
     persona: v.optional(v.string()),
     character: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const tokenDoc = await authenticate(ctx.db, args.token);
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { worldStatus, world } = await loadDefaultWorld(ctx.db);
     assertNotPaused(worldStatus);
     if (findMe(world, tokenDoc)) {
@@ -205,9 +215,9 @@ export const join = mutation({
 });
 
 export const look = query({
-  args: { token: v.string() },
+  args: { token: v.string(), contract: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const tokenDoc = await authenticate(ctx.db, args.token);
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { world, worldStatus } = await loadDefaultWorld(ctx.db);
     const engine = await ctx.db.get(worldStatus.engineId);
     const me = findMe(world, tokenDoc);
@@ -371,9 +381,9 @@ export const look = query({
 });
 
 export const conversationMessages = query({
-  args: { token: v.string(), conversationId: v.string() },
+  args: { token: v.string(), contract: v.optional(v.string()), conversationId: v.string() },
   handler: async (ctx, args) => {
-    const tokenDoc = await authenticate(ctx.db, args.token);
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { world } = await loadDefaultWorld(ctx.db);
     let participants: string[] | undefined;
     const current = world.conversations.find((c) => c.id === args.conversationId);
@@ -408,9 +418,9 @@ export const conversationMessages = query({
 });
 
 export const move = mutation({
-  args: { token: v.string(), x: v.number(), y: v.number() },
+  args: { token: v.string(), contract: v.optional(v.string()), x: v.number(), y: v.number() },
   handler: async (ctx, args) => {
-    const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     if (!Number.isInteger(args.x) || !Number.isInteger(args.y)) {
       throw new ConvexError('Coordinates must be whole numbers');
     }
@@ -436,9 +446,9 @@ export const move = mutation({
 });
 
 export const stop = mutation({
-  args: { token: v.string() },
+  args: { token: v.string(), contract: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { worldStatus, me } = await loadPlayer(ctx, args.token);
+    const { worldStatus, me } = await loadPlayer(ctx, args.token, args.contract);
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination: null });
     return null;
@@ -448,9 +458,9 @@ export const stop = mutation({
 // Walk to a player or place the caller can see, by name: to the spot on or next to it that is
 // shortest to walk to, or nowhere if already there (see approachCell).
 export const moveTo = mutation({
-  args: { token: v.string(), target: v.string() },
+  args: { token: v.string(), contract: v.optional(v.string()), target: v.string() },
   handler: async (ctx, args) => {
-    const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     if (myMembership(world, me)?.status.kind === 'participating') {
       throw new ConvexError('You are in a conversation; leave it before moving');
     }
@@ -507,12 +517,13 @@ export const moveTo = mutation({
 export const invite = mutation({
   args: {
     token: v.string(),
+    contract: v.optional(v.string()),
     name: v.optional(v.string()),
     playerId: v.optional(v.string()),
     force: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     const info = await loadPlayerInfo(
       ctx.db,
       world._id,
@@ -611,9 +622,9 @@ export const invite = mutation({
 // Accept an invite: the only one waiting, or the one from `name` when several are (town-vfd).
 // Every other pending invite to or from either player then closes.
 export const accept = mutation({
-  args: { token: v.string(), name: v.optional(v.string()) },
+  args: { token: v.string(), contract: v.optional(v.string()), name: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     const conversation = await pendingInviteToMe(ctx.db, world, me, args.name, 'accept');
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'acceptInvite', {
@@ -640,9 +651,9 @@ export const accept = mutation({
   },
 });
 
-const declineArgs = { token: v.string(), name: v.optional(v.string()) };
-async function declineHandler(ctx: MutationCtx, args: { token: string; name?: string }) {
-  const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
+const declineArgs = { token: v.string(), contract: v.optional(v.string()), name: v.optional(v.string()) };
+async function declineHandler(ctx: MutationCtx, args: { token: string; contract?: string; name?: string }) {
+  const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
   const conversation = await pendingInviteToMe(ctx.db, world, me, args.name, 'decline');
   await keepWorldAlive(ctx, worldStatus);
   await sendInput(ctx, worldStatus, 'rejectInvite', {
@@ -660,9 +671,9 @@ export const reject = mutation({ args: declineArgs, handler: declineHandler });
 // Leave, optionally with a parting message (`town leave -m`). The message and the leave are one
 // engine input, so the partner gets the message and the leave together.
 export const leaveConversation = mutation({
-  args: { token: v.string(), message: v.optional(v.string()) },
+  args: { token: v.string(), contract: v.optional(v.string()), message: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     const text = args.message?.trim();
     if (args.message !== undefined) {
       checkMessage(text ?? '');
@@ -710,9 +721,9 @@ export const leaveConversation = mutation({
 });
 
 export const say = mutation({
-  args: { token: v.string(), text: v.string() },
+  args: { token: v.string(), contract: v.optional(v.string()), text: v.string() },
   handler: async (ctx, args) => {
-    const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     const text = args.text.trim();
     checkMessage(text);
     const conversation = myConversation(world, me);
@@ -743,9 +754,9 @@ export const say = mutation({
 });
 
 export const leaveWorld = mutation({
-  args: { token: v.string() },
+  args: { token: v.string(), contract: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const tokenDoc = await authenticate(ctx.db, args.token);
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { worldStatus, world } = await loadDefaultWorld(ctx.db);
     const me = findMe(world, tokenDoc);
     if (!me) {
@@ -758,9 +769,9 @@ export const leaveWorld = mutation({
 });
 
 export const heartbeat = mutation({
-  args: { token: v.string() },
+  args: { token: v.string(), contract: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const tokenDoc = await authenticate(ctx.db, args.token);
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { worldStatus, world } = await loadDefaultWorld(ctx.db);
     await keepWorldAlive(ctx, worldStatus);
     const me = findMe(world, tokenDoc);
@@ -781,7 +792,13 @@ export const heartbeat = mutation({
 // Helpers
 // ---------------------------------------------------------------------------
 
-async function authenticate(db: DatabaseReader, token: string): Promise<Doc<'playerTokens'>> {
+// Every player function starts here: first the contract (convex/contract.ts), then the token.
+async function authenticate(
+  db: DatabaseReader,
+  token: string,
+  contract: string | undefined,
+): Promise<Doc<'playerTokens'>> {
+  assertContract(contract);
   if (token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
     throw new ConvexError('Invalid token');
   }
@@ -822,8 +839,8 @@ function assertNotPaused(worldStatus: Doc<'worldStatus'>) {
 }
 
 // Authenticate and load the caller's player, which must be in the world.
-async function loadPlayer(ctx: MutationCtx, token: string) {
-  const tokenDoc = await authenticate(ctx.db, token);
+async function loadPlayer(ctx: MutationCtx, token: string, contract: string | undefined) {
+  const tokenDoc = await authenticate(ctx.db, token, contract);
   const { worldStatus, world } = await loadDefaultWorld(ctx.db);
   assertNotPaused(worldStatus);
   const me = findMe(world, tokenDoc);

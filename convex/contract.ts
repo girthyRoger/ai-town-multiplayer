@@ -1,0 +1,79 @@
+// Versions of the town server and of the player contract it serves (docs/DESIGN.md §2, Versions).
+//
+// The player contract is what CLIs rely on: the commands and what they return. Until 1.0 its
+// versions are 0.BREAKING.ADDITION (0.1.0, then 0.1.1 for an addition, 0.2.0 for a breaking
+// change); from 1.0 they are MAJOR.MINOR. A CLI sends the contract it needs with every call, and
+// the server serves it when it serves that contract's line (same 0.BREAKING, or same MAJOR) at
+// the same or a later addition. Internal server changes leave the contract alone.
+
+import { ConvexError } from 'convex/values';
+
+// This server's release, MAJOR.MINOR.PATCH. The build (commit or build number) comes from the
+// deployment's TOWN_BUILD environment variable.
+export const SERVER_VERSION = '0.1.0';
+export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
+
+// The contracts this server serves, one per line, newest first, each at its latest addition.
+// After a breaking change, keep the previous line here only while the server still answers it in
+// the old way.
+export const SERVED_CONTRACTS = ['0.1.0'];
+
+// CLIs from before versions send no contract; they were built for 0.1.0.
+export const UNVERSIONED_CLI_CONTRACT = '0.1.0';
+
+type Parsed = { line: string; major: number; breaking: number; addition: number };
+
+function parse(version: string): Parsed | null {
+  const m = /^(\d+)\.(\d+)(?:\.(\d+))?$/.exec(version);
+  if (!m) return null;
+  const [major, second, third] = [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
+  // 0.x: the second number is the line, the third the addition. 1.0 and later: MAJOR.MINOR.
+  return major === 0
+    ? { line: `0.${second}`, major, breaking: second, addition: third }
+    : { line: `${major}`, major, breaking: 0, addition: second };
+}
+
+// Which line is newer: by major, then (in 0.x) by the breaking number.
+const lineOrder = (a: Parsed, b: Parsed) => a.major - b.major || a.breaking - b.breaking;
+
+export type Verdict = { compatible: true } | { compatible: false; update: 'cli' | 'server' };
+
+// Can this server serve a CLI that needs `needed`?
+export function verdictFor(
+  needed: string | undefined,
+  servedContracts: string[] = SERVED_CONTRACTS,
+): Verdict {
+  const want = parse(needed ?? UNVERSIONED_CLI_CONTRACT);
+  // Not a version this server can read: only a newer CLI could send it.
+  if (!want) return { compatible: false, update: 'server' };
+  const served = servedContracts.map((s) => parse(s)!);
+  const sameLine = served.find((s) => s.line === want.line);
+  if (sameLine) {
+    return sameLine.addition >= want.addition
+      ? { compatible: true }
+      : { compatible: false, update: 'server' };
+  }
+  // No served line matches: the CLI is either newer than everything served or older.
+  const newest = served[0];
+  return lineOrder(want, newest) > 0
+    ? { compatible: false, update: 'server' }
+    : { compatible: false, update: 'cli' };
+}
+
+// Refuse, before doing anything, a call from a CLI whose contract this server does not serve.
+// The error is structured so a CLI can tell it from any other failure; `message` is for display.
+export function assertContract(needed: string | undefined) {
+  const verdict = verdictFor(needed);
+  if (verdict.compatible) return;
+  const contract = needed ?? UNVERSIONED_CLI_CONTRACT;
+  throw new ConvexError({
+    code: 'CONTRACT_UNSUPPORTED',
+    update: verdict.update,
+    needed: contract,
+    served: SERVED_CONTRACTS,
+    message:
+      verdict.update === 'cli'
+        ? `This town's server no longer serves player contract ${contract}. Update the town CLI.`
+        : `This town's server does not serve player contract ${contract} yet. Ask the host to update the server.`,
+  });
+}
