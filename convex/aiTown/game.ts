@@ -26,6 +26,15 @@ import { HistoricalObject } from '../engine/historicalObject';
 import { AgentDescription, serializedAgentDescription } from './agentDescription';
 import { parseMap, serializeMap } from '../util/object';
 import { EndedConversation, endedConversationFields } from './conversation';
+import {
+  EventData,
+  RecordedEvent,
+  appendEvents,
+  listKey,
+  makeEvent,
+  recordedEvent,
+  visionEvents,
+} from './eventLog';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
@@ -52,6 +61,8 @@ const gameStateDiff = v.object({
       }),
     ),
   ),
+  // Events recorded during the step (eventLog.ts), written with it.
+  events: v.optional(v.array(recordedEvent)),
 });
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
@@ -83,6 +94,10 @@ export class Game extends AbstractGame {
     text: string;
     messageUuid: string;
   }> = [];
+
+  // What happened to players during this step (eventLog.ts), written by saveDiff in the same
+  // transaction as the state it describes.
+  events: RecordedEvent[] = [];
 
   numPathfinds: number;
 
@@ -172,6 +187,11 @@ export class Game extends AbstractGame {
     const id = allocGameId(idType, this.world.nextId);
     this.world.nextId += 1;
     return id;
+  }
+
+  // Record an event for the players told (`to`); a player's own actions aren't news to them.
+  recordEvent(data: EventData, to: string[]) {
+    this.events.push(makeEvent(data, to));
   }
 
   scheduleOperation(name: string, args: unknown) {
@@ -291,10 +311,12 @@ export class Game extends AbstractGame {
       agentOperations: this.pendingOperations,
       endedConversations: this.endedConversations,
       ...(this.newMessages.length ? { messages: this.newMessages } : {}),
+      ...(this.events.length ? { events: this.events } : {}),
     };
     this.pendingOperations = [];
     this.endedConversations = [];
     this.newMessages = [];
+    this.events = [];
     if (this.descriptionsModified) {
       result.playerDescriptions = serializeMap(this.playerDescriptions);
       result.agentDescriptions = serializeMap(this.agentDescriptions);
@@ -352,6 +374,19 @@ export class Game extends AbstractGame {
     }
     // Update the world state.
     await ctx.db.replace(worldId, newWorld);
+
+    // The events of this step, then players coming into and going out of view since the last
+    // save, into the history and each player's list (eventLog.ts).
+    const keys = new Map<string, string>();
+    for (const player of [...existingWorld.players, ...newWorld.players]) {
+      keys.set(player.id, listKey(player));
+    }
+    await appendEvents(
+      ctx.db,
+      worldId,
+      [...((diff.events ?? []) as RecordedEvent[]), ...visionEvents(existingWorld, newWorld)],
+      (playerId) => keys.get(playerId),
+    );
 
     // Update the larger description tables if they changed.
     const { playerDescriptions, agentDescriptions, worldMap } = diff;

@@ -106,6 +106,7 @@ export class Player {
 
   tick(game: Game, now: number) {
     if (this.human && this.lastInput < now - HUMAN_IDLE_TOO_LONG) {
+      game.recordEvent({ kind: 'removed', playerId: this.id, reason: 'idle' }, [this.id]);
       this.leave(game, now);
     }
   }
@@ -120,6 +121,7 @@ export class Player {
     // Stop pathfinding if we've reached our destination.
     if (pathfinding.state.kind === 'moving' && pointsEqual(pathfinding.destination, position)) {
       stopPlayer(this);
+      this.walkEnded(game, { kind: 'arrived', position, destination: pathfinding.destination });
       return;
     }
 
@@ -128,6 +130,12 @@ export class Player {
     if ((pathfinding.lastProgress ?? pathfinding.started) + PATHFINDING_NO_PROGRESS_TIMEOUT < now) {
       console.warn(`Giving up pathfinding for ${this.id}: no progress`);
       giveUpWalk(this, now, 'blocked');
+      this.walkEnded(game, {
+        kind: 'stopped',
+        position,
+        destination: pathfinding.destination,
+        reason: 'blocked',
+      });
       return;
     }
 
@@ -163,6 +171,12 @@ export class Player {
       } else if (route === null) {
         console.log(`Failed to route to ${JSON.stringify(pathfinding.destination)}`);
         stopPlayer(this);
+        this.walkEnded(game, {
+          kind: 'stopped',
+          position,
+          destination: pathfinding.destination,
+          reason: 'unreachable',
+        });
       } else {
         if (route.newDestination && !waitForWay) {
           console.warn(
@@ -174,6 +188,23 @@ export class Player {
         }
         pathfinding.state = { kind: 'moving', path: route.path };
       }
+    }
+  }
+
+  // The player is told when a walk of their own arrives or stops short (not a walk to a
+  // conversation partner, which the engine does for them, nor their own `stop`).
+  walkEnded(
+    game: Game,
+    end:
+      | { kind: 'arrived'; position: Point; destination: Point }
+      | { kind: 'stopped'; position: Point; destination: Point; reason: 'blocked' | 'unreachable' },
+  ) {
+    const walkingOver = [...game.world.conversations.values()].some((c) => {
+      const status = c.participants.get(this.id)?.status.kind;
+      return status === 'walkingOver' || status === 'participating';
+    });
+    if (!walkingOver) {
+      game.recordEvent({ ...end, playerId: this.id }, [this.id]);
     }
   }
 

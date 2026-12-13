@@ -42,6 +42,7 @@ import {
   sortConversations,
   viewerSide,
 } from './aiTown/conversationState';
+import { eventLogStatus, listen as listenForEvents, recordMessage } from './aiTown/eventLog';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
   MAX_MESSAGE_LENGTH,
@@ -322,6 +323,8 @@ export const look = query({
       }
       endings = await loadEndings(ctx.db, world._id, me.id, info);
     }
+    // Reading `look` never uses up events: it only says how many are waiting (town-s9n).
+    const eventLog = await eventLogStatus(ctx.db, world._id, tokenDoc._id);
 
     return {
       serverTime: Date.now(),
@@ -359,7 +362,46 @@ export const look = query({
       // why it ended and who ended it ("you", "them", or null for a time-out).
       endings,
       lastConversation: endings[0] ?? null,
+      // My event log: the last event's number, the last one delivered to a listener, and whether
+      // a listener is following (`town listen -f`).
+      eventLog,
     };
+  },
+});
+
+// Listen for my events (town-s9n, town-c3a): see `listen` in aiTown/eventLog.ts. `listener` is a
+// random id chosen by each listening process; `after` is the last event it has delivered, from
+// `afterWorld` (ignored if the world has changed since). Works when I am not in the town too, so
+// that being removed is reported.
+export const listen = mutation({
+  args: {
+    token: v.string(),
+    listener: v.string(),
+    follow: v.optional(v.boolean()),
+    after: v.optional(v.number()),
+    afterWorld: v.optional(v.string()),
+    replace: v.optional(v.boolean()),
+    renew: v.optional(v.boolean()),
+    done: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const tokenDoc = await authenticate(ctx.db, args.token);
+    const { world } = await loadDefaultWorld(ctx.db);
+    const me = findMe(world, tokenDoc);
+    const mine = me && sortConversations(world.conversations, me.id);
+    const busy = !!mine && !!(mine.active || mine.outgoing || mine.incoming.length);
+    const result = await listenForEvents(ctx.db, {
+      worldId: world._id,
+      player: tokenDoc._id,
+      listener: args.listener,
+      follow: !!args.follow,
+      after: args.afterWorld === world._id ? args.after : undefined,
+      replace: args.replace,
+      renew: args.renew,
+      done: args.done,
+      busy,
+    });
+    return { ...result, worldId: world._id, inWorld: !!me };
   },
 });
 
@@ -726,6 +768,7 @@ export const say = mutation({
       text,
       worldId: world._id,
     });
+    await recordMessage(ctx.db, world, conversation, me.id, text);
     await sendInput(ctx, worldStatus, 'finishSendingMessage', {
       conversationId: conversation.id,
       playerId: me.id,

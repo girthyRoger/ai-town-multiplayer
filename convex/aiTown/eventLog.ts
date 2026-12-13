@@ -1,0 +1,591 @@
+// The event log (town-s9n, town-c3a): everything that happens to a player, recorded by the server
+// when it happens, numbered per player.
+//
+// Two stores:
+// - `gameEvents`: the game's history. Each event once, with the players involved and the players
+//   told. Append-only and never vacuumed (see crons.ts).
+// - `playerEvents`: each player's own numbered list, one small row per event they are told about,
+//   pointing at the history row. Trimmed to about the last PLAYER_EVENTS_KEPT.
+// A player's list is keyed by their token for CLI players (so it carries on when they rejoin with
+// a new engine id), else by their engine player id.
+//
+// Engine events are recorded by the game objects while a step runs (Game.recordEvent) and written
+// by Game.saveDiff in the same transaction as the state they describe; messages are written by
+// the mutation that stores them. So nothing that happens between two checks is lost.
+//
+// Reading goes through `listen`: one listener per player at a time (a lease the listener renews
+// while it runs), and one cursor (the last event delivered) kept on the server.
+
+import { Infer, v } from 'convex/values';
+import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { Point } from '../util/types';
+import { canSeePlayer, viewFrom } from './vision';
+import type { AfterLeave, ConversationState, EndReason } from './conversationState';
+import type { SerializedWorld } from './world';
+
+/** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
+export const PLAYER_EVENTS_KEPT = 500;
+/** A listener that has not renewed its lease for this long is gone. */
+export const LISTENER_LEASE = 6_000;
+/** Most events returned by one read. */
+const READ_LIMIT = 100;
+
+// What happened, in terms of engine player ids. Names are looked up when it is read.
+export type EventData =
+  | { kind: 'invited'; conversationId: string; inviter: string; invitee: string }
+  | { kind: 'accepted'; conversationId: string; inviter: string; invitee: string }
+  | {
+      kind: 'talking';
+      conversationId: string;
+      inviter: string;
+      invitee: string;
+      inviterAt: Point;
+      inviteeAt: Point;
+    }
+  // The inviter has said nothing for a while after talking started: the invitee may start.
+  | { kind: 'quiet'; conversationId: string; inviter: string; invitee: string }
+  // `leaver`: the message was sent after this player left (it still reaches them).
+  | { kind: 'message'; conversationId: string; author: string; text: string; leaver?: string }
+  | { kind: 'partnerLeft'; conversationId: string; leaver: string; remaining: string; until: number }
+  | {
+      kind: 'ended';
+      conversationId: string;
+      creator: string;
+      participants: string[];
+      reached: ConversationState;
+      reason: EndReason;
+      by?: string;
+      afterLeave?: AfterLeave;
+    }
+  | { kind: 'removed'; playerId: string; reason: 'idle' }
+  | {
+      kind: 'inView';
+      viewer: string;
+      other: string;
+      position: Point;
+      distance: number;
+      direction: string | null;
+      status: string;
+      role?: string;
+      // Who they are with: the viewer, another player the viewer can see, or someone out of view.
+      withPlayer?: string;
+      withSomeone?: boolean;
+      movement: unknown;
+      controlledBy: 'agent' | 'player';
+    }
+  | { kind: 'outOfView'; viewer: string; other: string }
+  | { kind: 'arrived'; playerId: string; position: Point; destination: Point }
+  | {
+      kind: 'stopped';
+      playerId: string;
+      position: Point;
+      destination: Point;
+      reason: 'blocked' | 'unreachable';
+    };
+
+export const recordedEvent = v.object({
+  data: v.any(),
+  // The players involved, and the players told (a player's own actions aren't news to them).
+  players: v.array(v.string()),
+  to: v.array(v.string()),
+});
+export type RecordedEvent = Infer<typeof recordedEvent> & { data: EventData };
+
+const PLAYER_FIELDS = [
+  'inviter',
+  'invitee',
+  'author',
+  'leaver',
+  'remaining',
+  'creator',
+  'by',
+  'playerId',
+  'viewer',
+  'other',
+] as const;
+
+/** An event told to `to`; the players involved are read from its fields. */
+export function makeEvent(data: EventData, to: string[]): RecordedEvent {
+  const players = new Set<string>();
+  const fields = data as Record<string, unknown>;
+  for (const field of PLAYER_FIELDS) {
+    if (typeof fields[field] === 'string') {
+      players.add(fields[field] as string);
+    }
+  }
+  if (data.kind === 'ended') {
+    data.participants.forEach((p) => players.add(p));
+  }
+  to.forEach((p) => players.add(p));
+  return { data, players: [...players], to: [...new Set(to)] };
+}
+
+/** A message, told to everyone in the conversation but its author, the one who left included. */
+export function messageEvent(
+  conversation: { id: string; participants: string[]; leaver?: string },
+  author: string,
+  text: string,
+): RecordedEvent {
+  const to = conversation.participants.filter((p) => p !== author);
+  if (conversation.leaver && conversation.leaver !== author) {
+    to.push(conversation.leaver);
+  }
+  return makeEvent(
+    {
+      kind: 'message',
+      conversationId: conversation.id,
+      author,
+      text,
+      ...(conversation.leaver && conversation.leaver !== author ? { leaver: conversation.leaver } : {}),
+    },
+    to,
+  );
+}
+
+/** The key of a player's own list: their token for CLI players, else their engine id. */
+export function listKey(player: { id: string; human?: string }) {
+  return player.human ?? player.id;
+}
+
+/**
+ * Append events to the history and to the list of every player told, numbered per player, and
+ * trim those lists. `keyOf` maps an engine player id to its list key (undefined: not recorded).
+ */
+export async function appendEvents(
+  db: DatabaseWriter,
+  worldId: Id<'worlds'>,
+  events: RecordedEvent[],
+  keyOf: (playerId: string) => string | undefined,
+) {
+  if (events.length === 0) {
+    return;
+  }
+  const at = Date.now();
+  const nextSeq = new Map<string, number>();
+  for (const event of events) {
+    const eventId = await db.insert('gameEvents', {
+      worldId,
+      at,
+      kind: event.data.kind,
+      players: event.players,
+      to: event.to,
+      data: event.data,
+    });
+    for (const playerId of event.to) {
+      const player = keyOf(playerId);
+      if (!player) {
+        continue;
+      }
+      let seq = nextSeq.get(player);
+      if (seq === undefined) {
+        seq = (await lastSeq(db, worldId, player)) + 1;
+      }
+      await db.insert('playerEvents', { worldId, player, playerId, seq, event: eventId });
+      nextSeq.set(player, seq + 1);
+    }
+  }
+  for (const [player, next] of nextSeq) {
+    const old = await db
+      .query('playerEvents')
+      .withIndex('player', (q) =>
+        q.eq('worldId', worldId).eq('player', player).lte('seq', next - 1 - PLAYER_EVENTS_KEPT),
+      )
+      .take(64);
+    for (const row of old) {
+      await db.delete(row._id);
+    }
+  }
+}
+
+/** A message stored by a mutation (`town:say`, a built-in agent), told to the others. */
+export async function recordMessage(
+  db: DatabaseWriter,
+  world: Doc<'worlds'>,
+  conversation: Doc<'worlds'>['conversations'][number],
+  author: string,
+  text: string,
+) {
+  const event = messageEvent(
+    {
+      id: conversation.id,
+      participants: conversation.participants.map((m) => m.playerId),
+      leaver: conversation.leaving?.leaver,
+    },
+    author,
+    text,
+  );
+  await appendEvents(db, world._id, [event], (playerId) => {
+    const player = world.players.find((p) => p.id === playerId);
+    return player && listKey(player);
+  });
+}
+
+async function lastSeq(db: DatabaseReader, worldId: Id<'worlds'>, player: string) {
+  const last = await db
+    .query('playerEvents')
+    .withIndex('player', (q) => q.eq('worldId', worldId).eq('player', player))
+    .order('desc')
+    .first();
+  return last?.seq ?? 0;
+}
+
+/**
+ * Players coming into and going out of each other's view between two saves of the world (the
+ * player range only: a conversation partner further away is in view only as the partner).
+ * Players who just joined are not told about who was already there.
+ */
+export function visionEvents(before: SerializedWorld, after: SerializedWorld): RecordedEvent[] {
+  const events: RecordedEvent[] = [];
+  const agentPlayerIds = new Set(after.agents.map((a) => a.playerId));
+  const seen = (world: SerializedWorld, me: SerializedWorld['players'][number]) =>
+    new Set(
+      world.players
+        .filter((p) => p.id !== me.id && canSeePlayer(me.position, p.position))
+        .map((p) => p.id),
+    );
+  for (const me of after.players) {
+    const was = before.players.find((p) => p.id === me.id);
+    if (!was) {
+      continue;
+    }
+    const old = seen(before, was);
+    const now = seen(after, me);
+    const arrivals = [...now].filter((id) => !old.has(id));
+    if (arrivals.length) {
+      // Details as `look` shows them; `info` gives ids for names, which are looked up when read.
+      const view = viewFrom({
+        me,
+        players: after.players,
+        conversations: after.conversations,
+        places: [],
+        info: (id) => ({ name: id, description: '' }),
+        agentPlayerIds,
+      });
+      for (const id of arrivals) {
+        const p = view.players.find((q) => q.playerId === id);
+        if (!p) {
+          continue;
+        }
+        events.push(
+          makeEvent(
+            {
+              kind: 'inView',
+              viewer: me.id,
+              other: id,
+              position: p.position,
+              distance: p.distance,
+              direction: p.direction,
+              status: p.status,
+              ...(p.role ? { role: p.role } : {}),
+              ...(p.withYou
+                ? { withPlayer: me.id }
+                : p.withName === 'someone'
+                ? { withSomeone: true }
+                : p.withName
+                ? { withPlayer: p.withName }
+                : {}),
+              movement: p.movement,
+              controlledBy: p.controlledBy,
+            },
+            [me.id],
+          ),
+        );
+      }
+    }
+    for (const id of old) {
+      if (!now.has(id)) {
+        events.push(makeEvent({ kind: 'outOfView', viewer: me.id, other: id }, [me.id]));
+      }
+    }
+  }
+  return events;
+}
+
+// ---------------------------------------------------------------------------
+// Reading
+// ---------------------------------------------------------------------------
+
+type Named = { playerId: string; name: string };
+
+/** An event as one player is told it. */
+export type PlayerEvent = { seq: number; at: number; kind: EventData['kind'] } & Record<string, unknown>;
+
+async function readRows(
+  db: DatabaseReader,
+  worldId: Id<'worlds'>,
+  player: string,
+  after: number,
+  limit: number,
+) {
+  const rows = await db
+    .query('playerEvents')
+    .withIndex('player', (q) => q.eq('worldId', worldId).eq('player', player).gt('seq', after))
+    .take(limit + 1);
+  return { rows: rows.slice(0, limit), more: rows.length > limit };
+}
+
+/** One player's events after `after`, as they are told them. */
+export async function readEvents(
+  db: DatabaseReader,
+  worldId: Id<'worlds'>,
+  player: string,
+  after: number,
+  limit = READ_LIMIT,
+): Promise<{ events: PlayerEvent[]; upTo: number; more: boolean }> {
+  const { rows, more } = await readRows(db, worldId, player, after, limit);
+  const docs = await Promise.all(rows.map((r) => db.get(r.event)));
+  const ids = new Set<string>();
+  for (const doc of docs) {
+    doc?.players.forEach((p: string) => ids.add(p));
+  }
+  const names = new Map<string, string>();
+  await Promise.all(
+    [...ids].map(async (playerId) => {
+      const d = await db
+        .query('playerDescriptions')
+        .withIndex('worldId', (q) => q.eq('worldId', worldId).eq('playerId', playerId))
+        .first();
+      if (d) {
+        names.set(playerId, d.name);
+      }
+    }),
+  );
+  const named = (playerId: string): Named => ({ playerId, name: names.get(playerId) ?? playerId });
+  const now = Date.now();
+  const events: PlayerEvent[] = [];
+  rows.forEach((row, i) => {
+    const doc = docs[i];
+    if (doc) {
+      events.push(tellEvent(row.seq, doc, row.playerId, named, now));
+    }
+  });
+  return { events, upTo: rows.length ? rows[rows.length - 1].seq : after, more };
+}
+
+// An event from the point of view of `me` (the engine id the player had when it happened).
+function tellEvent(
+  seq: number,
+  doc: Doc<'gameEvents'>,
+  me: string,
+  named: (playerId: string) => Named,
+  now: number,
+): PlayerEvent {
+  const data = doc.data as EventData;
+  const base = { seq, at: doc.at, kind: data.kind };
+  switch (data.kind) {
+    case 'invited':
+      return { ...base, conversationId: data.conversationId, with: named(data.inviter) };
+    case 'accepted':
+      return { ...base, conversationId: data.conversationId, with: named(data.invitee) };
+    case 'talking': {
+      const inviter = data.inviter === me;
+      return {
+        ...base,
+        conversationId: data.conversationId,
+        with: named(inviter ? data.invitee : data.inviter),
+        role: inviter ? 'inviter' : 'invitee',
+        position: inviter ? data.inviterAt : data.inviteeAt,
+      };
+    }
+    case 'quiet':
+      return { ...base, conversationId: data.conversationId, with: named(data.inviter) };
+    case 'message':
+      return {
+        ...base,
+        conversationId: data.conversationId,
+        with: named(data.author),
+        text: data.text,
+        afterLeave: data.leaver === me,
+      };
+    case 'partnerLeft':
+      return {
+        ...base,
+        conversationId: data.conversationId,
+        with: named(data.leaver),
+        until: data.until,
+        secondsLeft: Math.max(0, Math.ceil((data.until - now) / 1000)),
+      };
+    case 'ended': {
+      const other = data.participants.find((p) => p !== me) ?? data.creator;
+      return {
+        ...base,
+        conversationId: data.conversationId,
+        with: named(other),
+        role: data.creator === me ? 'inviter' : 'invitee',
+        reached: data.reached,
+        reason: data.reason,
+        by: data.by ? (data.by === me ? 'you' : 'them') : null,
+        afterLeave: data.afterLeave ?? null,
+      };
+    }
+    case 'removed':
+      return { ...base, reason: data.reason };
+    case 'inView':
+      return {
+        ...base,
+        with: named(data.other),
+        position: data.position,
+        distance: data.distance,
+        direction: data.direction,
+        status: data.status,
+        ...(data.role ? { role: data.role } : {}),
+        ...(data.withPlayer
+          ? { withName: data.withPlayer === me ? 'you' : named(data.withPlayer).name }
+          : data.withSomeone
+          ? { withName: 'someone' }
+          : {}),
+        movement: data.movement,
+        controlledBy: data.controlledBy,
+      };
+    case 'outOfView':
+      return { ...base, with: named(data.other) };
+    case 'arrived':
+      return { ...base, position: data.position, destination: data.destination };
+    case 'stopped':
+      return { ...base, position: data.position, destination: data.destination, reason: data.reason };
+  }
+}
+
+/**
+ * For a player checking now and then (not following): someone who came into view and went out
+ * of it again since the last check is not mentioned at all, nor someone who went out of view and
+ * came back. Only the last coming or going of each other player is kept, and only if it changed
+ * whether they are in view.
+ */
+function collapsePassersBy(events: PlayerEvent[]): PlayerEvent[] {
+  const byPlayer = new Map<string, PlayerEvent[]>();
+  for (const e of events) {
+    if (e.kind === 'inView' || e.kind === 'outOfView') {
+      const id = (e.with as Named).playerId;
+      byPlayer.set(id, [...(byPlayer.get(id) ?? []), e]);
+    }
+  }
+  const keep = new Set<PlayerEvent>();
+  for (const list of byPlayer.values()) {
+    const first = list[0];
+    const last = list[list.length - 1];
+    // In view before these events if the first of them is a going; changed if the last differs.
+    const wasInView = first.kind === 'outOfView';
+    const isInView = last.kind === 'inView';
+    if (wasInView !== isInView) {
+      keep.add(last);
+    }
+  }
+  return events.filter((e) => (e.kind !== 'inView' && e.kind !== 'outOfView') || keep.has(e));
+}
+
+/** Whether an event should wake a player who is waiting for news (not just going out of view). */
+function wakes(e: PlayerEvent, busy: boolean) {
+  if (e.kind === 'outOfView') {
+    return false;
+  }
+  // Someone coming into view only matters to a player with no invite or conversation.
+  return !(e.kind === 'inView' && busy);
+}
+
+export type ListenResult =
+  | { status: 'busy'; since: number; delivered: number }
+  | { status: 'replaced' }
+  | {
+      status: 'ok';
+      cursor: number;
+      events: Array<PlayerEvent & { wakes: boolean }>;
+      // The last event covered by this read (passers-by left out included), and whether more
+      // are waiting beyond it.
+      upTo: number;
+      more: boolean;
+      // Set when this listener replaced one that was still following.
+      tookOver?: { since: number; delivered: number };
+    };
+
+/**
+ * Listen for a player's events. One listener at a time: a listener that follows holds a lease
+ * it renews while it runs; another is refused while it is alive, unless it asks to `replace` it.
+ * A one-shot listener never blocks a new one. The cursor is the last event delivered, kept here:
+ * a listener says what it has delivered with `after` (it never goes back), and a new listener
+ * resumes after it.
+ *
+ * - First call (no `renew`): take the lease, or `busy`.
+ * - `renew`: keep it and acknowledge `after`; `replaced` if another listener took over.
+ * - `done`: acknowledge `after` and let the lease go.
+ * - `follow` false: passers-by are collapsed (see collapsePassersBy).
+ * - `busy` (the player has an invite or a conversation): someone coming into view doesn't wake.
+ */
+export async function listen(
+  db: DatabaseWriter,
+  args: {
+    worldId: Id<'worlds'>;
+    player: string;
+    listener: string;
+    follow: boolean;
+    after?: number;
+    replace?: boolean;
+    renew?: boolean;
+    done?: boolean;
+    busy?: boolean;
+  },
+): Promise<ListenResult> {
+  const now = Date.now();
+  const lease = await db
+    .query('listeners')
+    .withIndex('player', (q) => q.eq('worldId', args.worldId).eq('player', args.player))
+    .first();
+  const mine = lease?.listener === args.listener;
+  if (args.renew || args.done) {
+    if (!mine) {
+      return { status: 'replaced' };
+    }
+  } else if (lease && !mine && lease.follow && lease.expires > now && !args.replace) {
+    return { status: 'busy', since: lease.since, delivered: lease.delivered };
+  }
+  const tookOver =
+    lease && !mine && lease.follow && lease.expires > now
+      ? { since: lease.since, delivered: lease.delivered }
+      : undefined;
+  const cursor = Math.max(args.after ?? 0, lease?.delivered ?? 0);
+  const fields = {
+    listener: args.listener,
+    follow: args.follow,
+    since: mine && lease ? lease.since : now,
+    expires: args.done ? 0 : now + LISTENER_LEASE,
+    delivered: cursor,
+  };
+  if (!lease) {
+    await db.insert('listeners', { worldId: args.worldId, player: args.player, ...fields });
+  } else if (
+    !mine ||
+    args.done ||
+    lease.delivered !== cursor ||
+    lease.follow !== args.follow ||
+    lease.expires - now < LISTENER_LEASE / 2
+  ) {
+    await db.patch(lease._id, fields);
+  }
+  if (args.done) {
+    return { status: 'ok', cursor, events: [], upTo: cursor, more: false };
+  }
+  const read = await readEvents(db, args.worldId, args.player, cursor);
+  const events = args.follow ? read.events : collapsePassersBy(read.events);
+  return {
+    status: 'ok',
+    cursor,
+    events: events.map((e) => ({ ...e, wakes: wakes(e, !!args.busy) })),
+    upTo: read.upTo,
+    more: read.more,
+    ...(tookOver ? { tookOver } : {}),
+  };
+}
+
+/** For `look`: the last event number, the last delivered, and whether a follower is alive. */
+export async function eventLogStatus(db: DatabaseReader, worldId: Id<'worlds'>, player: string) {
+  const lease = await db
+    .query('listeners')
+    .withIndex('player', (q) => q.eq('worldId', worldId).eq('player', player))
+    .first();
+  return {
+    last: await lastSeq(db, worldId, player),
+    delivered: lease?.delivered ?? 0,
+    following: !!lease && lease.follow && lease.expires > Date.now(),
+  };
+}
