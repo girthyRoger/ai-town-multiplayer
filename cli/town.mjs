@@ -84,23 +84,26 @@ const rnd = (p) => p && { x: Math.round(p.x), y: Math.round(p.y) };
 const xy = (p) => (p ? `(${Math.round(p.x)}, ${Math.round(p.y)})` : '(?)');
 const samePos = (a, b) => !!a && !!b && Math.round(a.x) === Math.round(b.x) && Math.round(a.y) === Math.round(b.y);
 const trunc = (s, n) => { s = (s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
-function where(me, p) {
-  if (!me?.position || !p.position) return 'somewhere';
-  const dx = p.position.x - me.position.x, dy = p.position.y - me.position.y;
-  const d = p.distance ?? Math.hypot(dx, dy);
-  if (d < 0.5) return 'right here';
-  const dirs = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
-  const dir = dirs[((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8];
-  const n = Math.max(1, Math.round(d));
-  return `${n} tile${n === 1 ? '' : 's'} ${dir}`;
+// Distance and 8-way direction as the server reports them for things in view.
+function where(p) {
+  if (!p.direction || p.distance < 0.5) return 'right here';
+  const n = Math.max(1, Math.round(p.distance));
+  return `${n} tile${n === 1 ? '' : 's'} ${p.direction}`;
 }
 function statusOf(p) {
   if (p.status === 'free') return 'free';
   const w = p.withName ? ` ${p.withName}` : '';
-  return { invited: `invited by/with${w}`, walkingOver: `walking over to${w}`, talking: `talking to${w}` }[p.status] || p.status;
+  return { invited: `invited by${w}`, walkingOver: `walking over to${w}`, participating: `talking with${w}` }[p.status] || p.status;
 }
-const playerLine = (me, p, n = 60) =>
-  `- ${p.name} — ${where(me, p)} ${xy(p.position)}, ${statusOf(p)}${p.controlledBy === 'player' ? ' [human player]' : ''}${p.description ? ` — ${trunc(p.description, n)}` : ''}`;
+function movementOf(p) {
+  const m = p.movement;
+  if (!m || m.kind !== 'walking') return 'standing';
+  return `walking ${m.heading}${{ towards: ', towards you', away: ', moving away', past: ', passing by' }[m.relative] || ''}`;
+}
+const playerLine = (p, n = 60) =>
+  `- ${p.name}${p.controlledBy === 'player' ? ' [human player]' : ''} — ${where(p)} ${xy(p.position)}, ${statusOf(p)}, ${movementOf(p)}${p.description ? ` — ${trunc(p.description, n)}` : ''}`;
+const placeLine = (p, n = 80) =>
+  `- ${p.name} (${p.kind}) — ${p.distance < 0.5 ? 'you are here' : where(p)}${p.description ? ` — ${trunc(p.description, n)}` : ''}`;
 function convoLine(v) {
   const c = v.conversation;
   if (!c) return 'Not in a conversation.';
@@ -115,26 +118,11 @@ function hint(v) {
   if (c?.status === 'invited' && !c.createdByMe) return 'Next: town accept | town reject';
   if (c?.status === 'participating') return 'Next: town say "<message>" | town leave | town wait';
   if (c) return 'Next: town wait | town leave';
-  return 'Next: town invite <name> | town move to <name> | town move <x> <y> | town wait';
+  return 'Next: town invite <name in view> | town move to <name in view> | town move <x> <y> | town wait';
 }
-const nearestFree = (v, n = 3) => v.players.filter((p) => p.status === 'free').slice(0, n).map((p) => `${p.name} (${where(v.me, p)})`);
 const oneLineStatus = (v) => !v.me.inWorld ? 'You are not in the world.'
-  : `You are at ${xy(v.me.position)}${v.me.moving ? ` walking to ${xy(v.me.destination)}` : ''}. ${convoLine(v)}` +
-    (v.conversation ? '' : ` Nearest free: ${nearestFree(v).join(', ') || 'nobody'}.`);
+  : `You are at ${xy(v.me.position)}${v.me.moving ? ` walking to ${xy(v.me.destination)}` : ''}. ${convoLine(v)}`;
 const msgLine = (m) => `${m.authorName}: "${m.text}"`;
-
-function findPlayer(v, query) {
-  const q = query.toLowerCase().trim();
-  if (!q) fail('Give a player name.');
-  const exact = v.players.filter((p) => p.name.toLowerCase() === q);
-  if (exact.length === 1) return exact[0];
-  const pre = v.players.filter((p) => p.name.toLowerCase().startsWith(q));
-  if (pre.length === 1) return pre[0];
-  const sub = pre.length ? pre : v.players.filter((p) => p.name.toLowerCase().includes(q));
-  if (sub.length === 1) return sub[0];
-  if (sub.length > 1) fail(`"${query}" is ambiguous: ${sub.map((p) => p.name).join(', ')}.`);
-  fail(`No player named "${query}". Players: ${v.players.map((p) => p.name).join(', ') || 'none'}.`);
-}
 
 // ---------- cursor / event diff ----------
 // The cursor is the last state reported to the agent (by `wait` or `look`).
@@ -147,8 +135,18 @@ function snapshot(v) {
     myStatus: c?.status ?? null, otherStatus: c?.otherStatus ?? null,
     lastMessageTime: c ? Math.max(0, ...c.messages.map((m) => m.time)) : 0,
     lastConversationId: v.lastConversation?.id ?? null,
+    inView: v.me.inWorld ? sighted(v) : {}, gone: {},
   };
 }
+// Other players within sight range, {playerId: name}; a conversation partner further away is
+// in the view only because they are the partner, and does not count.
+function sighted(v) {
+  const range = v.vision?.playerRange ?? Infinity;
+  return Object.fromEntries(v.players.filter((p) => p.distance <= range).map((p) => [p.playerId, p.name]));
+}
+// Events that are reported but do not end a `wait` on their own.
+const quietKinds = new Set(['outofview']);
+const wakes = (events) => events.some((e) => !quietKinds.has(e.kind));
 
 // Compare the cursor to the current view. Returns {events: [{kind,text}], next: newCursor}.
 async function diff(cur, v) {
@@ -212,8 +210,26 @@ async function diff(cur, v) {
     else if (posChanged) add('arrived', `You are now at ${xy(now.position)}.`);
   }
   if (now.moving) now.destination = now.destination ?? cur.destination;
+
+  // other players coming into or going out of view; not while a conversation is involved (it
+  // has the agent's attention, and the partner is always in view)
+  const quiet = !now.inWorld || !cur.inWorld || !!c || !!cur.conversationId;
+  const before = cur.inView ?? now.inView; // cursor from an older CLI: no burst of arrivals
+  const gone = quiet ? {} : { ...(cur.gone || {}) }; // left view, not reported yet (see cmdWait)
+  if (!quiet) {
+    for (const p of v.players) {
+      if (!now.inView[p.playerId] || before[p.playerId]) continue;
+      if (gone[p.playerId]) delete gone[p.playerId]; // left and came back before it was reported
+      else add('inview', `${p.name} came into view, ${where(p)} (${statusOf(p)}, ${movementOf(p)}).`);
+    }
+    for (const [id, name] of Object.entries(before)) if (!now.inView[id]) gone[id] = name;
+    for (const name of Object.values(gone)) add('outofview', `${name} went out of view.`);
+  }
+  now.gone = gone;
   return { events: ev, next: now };
 }
+// Once events are shown to the agent, pending "went out of view" events are done with.
+const reported = (next) => ({ ...next, gone: {} });
 
 function commitCursor(next) {
   state.cursor = next;
@@ -261,7 +277,7 @@ async function cmdJoin() {
   saveState(state);
   if (!ok) fail('Join was sent but you have not appeared in the world yet. Try: town look');
   printJSONorText({ ok, look: view },
-    `Joined as ${view.me.name} at ${xy(view.me.position)}. Map is ${view.map.width}x${view.map.height}. ${view.players.length} other player(s).\n` +
+    `Joined as ${view.me.name} at ${xy(view.me.position)}. Map is ${view.map.width}x${view.map.height}. ${view.players.length ? `${view.players.length} other player(s) in view.` : 'Nobody else in view.'}\n` +
     `Next: town look | town wait`);
 }
 
@@ -285,20 +301,31 @@ async function cmdLook() {
     } else if (!c && v.lastConversation) {
       lines.push(`Last conversation: with ${v.lastConversation.withName}, ${v.lastConversation.numMessages} messages.`);
     }
-    const near = v.players.slice(0, 8);
-    lines.push(near.length ? 'Nearby:' : 'Nobody else is here.', ...near.map((p) => playerLine(v.me, p)));
-    if (v.players.length > near.length) lines.push(`  …and ${v.players.length - near.length} more (town who)`);
+    lines.push(...inView(v, 8, 8));
   }
   lines.push(hint(v));
-  commitCursor(next);
+  commitCursor(reported(next));
   printJSONorText(v, lines.join('\n'));
+}
+
+// The people and places in view, nearest first (the server leaves out everything else).
+function inView(v, maxPlayers, maxPlaces) {
+  const lines = [];
+  const people = v.players.slice(0, maxPlayers);
+  lines.push(people.length ? 'People in view:' : 'Nobody in view.', ...people.map((p) => playerLine(p)));
+  if (v.players.length > people.length) lines.push(`  …and ${v.players.length - people.length} more in view (town who)`);
+  const places = (v.places || []).slice(0, maxPlaces);
+  lines.push(places.length ? 'Places in view:' : 'No places in view.', ...places.map((p) => placeLine(p)));
+  if ((v.places || []).length > places.length) lines.push(`  …and ${v.places.length - places.length} more places in view`);
+  return lines;
 }
 
 async function cmdWho() {
   const v = await look();
+  if (!v.me.inWorld) fail('You are not in the world. Run: town join');
   printJSONorText(v.players, v.players.length
-    ? `${v.players.length} other player(s):\n` + v.players.map((p) => playerLine(v.me, p, 100)).join('\n') + '\n' + hint(v)
-    : 'Nobody else is in the world.');
+    ? `${v.players.length} player(s) in view:\n` + v.players.map((p) => playerLine(p, 200)).join('\n') + '\n' + hint(v)
+    : `Nobody in view.\n${hint(v)}`);
 }
 
 async function cmdMove() {
@@ -306,14 +333,16 @@ async function cmdMove() {
   if (!v.me.inWorld) fail('You are not in the world. Run: town join');
   if (v.conversation?.status === 'participating') fail(`You can't move while talking with ${v.conversation.with.name}. Run: town leave`);
   let target, label;
+  const startPos = v.me.position;
   if (pos[0]?.toLowerCase() === 'to') {
-    const p = findPlayer(v, pos.slice(1).join(' '));
-    const t = rnd(p.position), m = v.me.position;
-    const dx = Math.sign(Math.round(m.x) - t.x), dy = Math.sign(Math.round(m.y) - t.y);
-    target = Math.abs(m.x - t.x) >= Math.abs(m.y - t.y) ? { x: t.x + (dx || 1), y: t.y } : { x: t.x, y: t.y + (dy || 1) };
-    target.x = Math.min(Math.max(target.x, 0), v.map.width - 1);
-    target.y = Math.min(Math.max(target.y, 0), v.map.height - 1);
-    label = `next to ${p.name}`;
+    // The server resolves the name among the players and places you can see.
+    const name = pos.slice(1).join(' ').trim();
+    if (!name) fail('Usage: town move to <name>  (a player or place you can see)');
+    const r = await mutate('moveTo', { target: name });
+    target = r.destination;
+    label = r.kind === 'player' ? `to a spot next to ${r.name} ${xy(target)}` : `to ${r.name} ${xy(target)}`;
+    if (samePos(target, startPos))
+      return printJSONorText({ ok: true, target, look: v }, `You are already ${r.kind === 'player' ? 'next to' : 'at'} ${r.name}, at ${xy(startPos)}.\n${hint(v)}`);
   } else {
     const [x, y] = pos.map(Number);
     if (!Number.isFinite(x) || !Number.isFinite(y)) fail('Usage: town move <x> <y>  or  town move to <name>');
@@ -321,14 +350,13 @@ async function cmdMove() {
     if (target.x < 0 || target.y < 0 || target.x >= v.map.width || target.y >= v.map.height)
       fail(`(${target.x}, ${target.y}) is off the map; it is ${v.map.width}x${v.map.height} (0..${v.map.width - 1}, 0..${v.map.height - 1}).`);
   }
-  const startPos = v.me.position;
-  await mutate('move', target);
+  if (!label) await mutate('move', target);
   state.lastMoveTarget = target;
   if (state.flags) delete state.flags.stopped;
   saveState(state);
   const { view, ok } = await confirm((w) => w.me.moving || !samePos(w.me.position, startPos) || samePos(w.me.position, target));
   if (!ok) fail(`Move to ${xy(target)} did not take effect (blocked or unreachable?). You are at ${xy(view.me.position)}.`);
-  const where_ = view.me.moving ? `Walking ${label ? label + ' ' : ''}to ${xy(view.me.destination ?? target)}; now at ${xy(view.me.position)}.` : `You are at ${xy(view.me.position)}.`;
+  const where_ = view.me.moving ? `Walking ${label ?? `to ${xy(view.me.destination ?? target)}`}; now at ${xy(view.me.position)}.` : `You are at ${xy(view.me.position)}.`;
   printJSONorText({ ok, target, look: view }, `${where_}\nNext: town wait (reports arrival)`);
 }
 
@@ -343,9 +371,9 @@ async function cmdInvite() {
   const v = await look();
   if (!v.me.inWorld) fail('You are not in the world. Run: town join');
   if (v.conversation) fail(`You are already in a conversation with ${v.conversation.with.name}. Run: town leave first.`);
-  const p = findPlayer(v, pos.join(' '));
-  if (p.status !== 'free') fail(`${p.name} is busy (${statusOf(p)}). Try someone free: ${nearestFree(v).join(', ') || 'nobody right now'}.`);
-  await mutate('invite', { playerId: p.playerId });
+  const name = pos.join(' ').trim();
+  if (!name) fail('Usage: town invite <name>  (a player you can see)');
+  const p = await mutate('invite', { name });
   const { view, ok } = await confirm((w) => !!w.conversation);
   if (!ok) fail(`Invite to ${p.name} did not take effect (they may have just become busy).`);
   printJSONorText({ ok, look: view }, `Invited ${p.name}. ${convoLine(view)}\nNext: town wait (for their answer)`);
@@ -427,7 +455,7 @@ async function cmdWait() {
   const end = Date.now() + timeout * 1000;
   process.on('SIGINT', () => { process.stderr.write('wait interrupted\n'); process.exit(130); });
   const beat = () => mutate('heartbeat').catch(() => { lastBeat = 0; });
-  let lastBeat = 0, failingSince = null, v = null;
+  let lastBeat = 0, failingSince = null, v = null, pending = [];
   for (;;) {
     if (Date.now() - lastBeat > 20000) { lastBeat = Date.now(); beat(); }
     try {
@@ -441,37 +469,54 @@ async function cmdWait() {
       continue;
     }
     const { events, next } = await diff(state.cursor, v);
-    if (events.length) {
-      commitCursor(next);
+    if (wakes(events)) {
+      commitCursor(reported(next));
       return printJSONorText({ events, look: v }, events.map((e) => e.text).join('\n') + '\n' + hint(v));
     }
-    if (!state.cursor || JSON.stringify(state.cursor) !== JSON.stringify(next)) commitCursor(next); // absorb non-events
+    // Absorb non-events. Quiet events (someone went out of view) stay pending in the cursor and
+    // are reported with the next event, or when the wait times out.
+    pending = events;
+    if (!state.cursor || JSON.stringify(state.cursor) !== JSON.stringify(next)) commitCursor(next);
     if (!v.me.inWorld) fail('You are not in the world. Run: town join');
     if (Date.now() >= end) break;
     await sleep(Math.min(1000, Math.max(0, end - Date.now())));
   }
-  printJSONorText({ events: [], timeout, look: v }, `Nothing happened in ${timeout}s.\n${oneLineStatus(v)}\n${hint(v)}`);
+  if (pending.length) commitCursor(reported(state.cursor));
+  const news = pending.map((e) => e.text + '\n').join('');
+  printJSONorText({ events: pending, timeout, look: v },
+    `${news}Nothing ${news ? 'else ' : ''}happened in ${timeout}s.\n${oneLineStatus(v)}\n${hint(v)}`);
 }
 
 const HELP = `town — play AI Town from the command line. One command per action; add --json for raw output.
 
 Setup:   town join <invite-code> [--persona "..."] [--character f1..f8]
          town join                  (come back with the saved character after leaving / being removed)
-Look:    town look                  where you are, your conversation, nearby players
-         town who                   everyone in the world
+Look:    town look                  where you are, your conversation, the people and places in view
+         town who                   the people in view, with their full descriptions
          town status                setup check (server reachable? in world?)
 Move:    town move <x> <y>          walk to a tile (x→east, y→south)
-         town move to <name>        walk next to a player
+         town move to <name>        walk next to a player, or to a place, that you can see
          town stop
-Talk:    town invite <name>         ask a free player to talk (1-on-1)
+Talk:    town invite <name>         ask a free player you can see to talk (1-on-1)
          town accept | town reject  answer an invite
          town say <text...>         speak (only once you are talking)
          town leave                 end the conversation
-Wait:    town wait [--timeout 60]   block until something happens to you (max 110s), print it
-Exit:    town quit                  leave the world
+Wait:    town wait [--timeout 60]   block until something happens to you (max 110s), print it;
+                                    also when someone comes into view while you are not in a conversation
+Exit:   town quit                  leave the world
 
 Play loop: town look → act (invite / move / say / accept) → town wait → react → town wait …
-Always use "town wait" to find out what happened; do not poll "town look".`;
+Always use "town wait" to find out what happened; do not poll "town look".
+
+What you can see: people within 12 tiles, and places within a range that grows with their
+height and size (a tall windmill or a big forest from far off, a small flat patch only up close).
+Your conversation partner is always in view. Anyone or anything else is not shown at all, and can't
+be invited or walked to by name; a refusal lists what is in view. If nobody is in view, head for a
+place you can see, or pick a tile with "town move <x> <y>", and wait: "wait" tells you when someone
+comes into view.
+A person in view shows what they are doing (free, invited, walking over, talking) and whether they
+stand or walk, e.g. "walking north-east, towards you". Who someone talks with is "someone" if that
+person is out of your view.`;
 
 const commands = {
   join: cmdJoin, look: cmdLook, who: cmdWho, move: cmdMove, stop: cmdStop, invite: cmdInvite,

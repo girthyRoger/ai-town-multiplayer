@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Map tile classes</title>
-<meta name="claude:search" content="A classification of every tile used on a 64 by 48 pixel-art town map and the animated sprites over them (windmills, campfire) into categories and subcategories that inherit walkable, blocks sight and height from a base feature. Sprites have walk and sight footprints, drawn on the map; tiles and sprites stack on a cell. Hover over or tap a tile or sprite to edit its attributes. A collision review map marks every cell whose collision disagrees with its tile class, cyan for will become walkable and orange for will become blocked; tap or drag to reject fixes, with counts and optional reasons saved. Also known as a tile taxonomy, terrain type editor or collision mask review.">
+<meta name="claude:search" content="A 64 by 48 pixel-art town map with every tile and animated sprite sorted into classes that set walkable, blocks sight and height. A places overlay colours and names each feature (forests, lakes, windmills, the campfire); tap one to rename, describe, merge, split or ignore it. A gallery edits tile properties and a collision review marks cells to fix. Also known as a tile taxonomy, map labelling tool or collision mask review.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -125,6 +125,28 @@ tr.sub td:first-child{padding-left:28px}
 #rlist .go{background:none;border:0;color:#e6eedf;text-decoration:underline;padding:0;min-height:36px}
 .rside :focus-visible,.rbar :focus-visible,.rsel input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 footer.band{background:var(--deep);color:#b5c7aa;font-size:14px}
+#places{background:var(--deep);color:#e6eedf}
+#places p{color:#b5c7aa}#places p b{color:#fff}
+#review{border-top:1px solid #2a3826}
+#pmap{touch-action:manipulation;cursor:pointer}
+#pmap.split{touch-action:none;cursor:crosshair}
+.pwarn{background:#e8902a26;border:1px solid #e8902a;border-radius:6px;padding:10px 14px;margin:10px 0;font-size:14px}
+.pwarn[hidden]{display:none}.pwarn ul{margin:6px 0 0;padding-left:18px}
+.rsel h3{font:700 22px/1.1 "Pixelify Sans",Inter,sans-serif;margin:0 0 4px;display:flex;gap:10px;align-items:center}
+.rsel h3 .sw{width:18px;height:18px}
+.pfacts{font-size:14px;color:#b5c7aa}
+.rsel select{font:16px Inter,sans-serif;min-height:44px;padding:0 10px;border-radius:6px;border:1px solid #2a3826;background:#0f170e;color:#e6eedf;flex:1 1 160px}
+.prow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.rsel label.ck{display:flex;gap:10px;align-items:center;min-height:44px;margin:8px 0 0;color:#e6eedf;font-size:15px;cursor:pointer}
+.rsel input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--acc);margin:0;flex:none}
+.pmem{font-size:14px;margin-top:8px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;color:#b5c7aa}
+.pmem button{min-height:36px;font-size:14px}
+.pnote{font-size:13px;color:#b5c7aa;margin-top:8px}
+#plist summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+#plist table{font-size:14px}#plist th{color:#b5c7aa}#plist th,#plist td{border-color:#2a3826;padding:6px 8px}
+#plist .go{background:none;border:0;color:#e6eedf;text-decoration:underline;padding:0;min-height:36px;text-align:left;font:inherit;cursor:pointer}
+#plist tr.ign td{color:#8a9a82}#plist .num{color:#b5c7aa}#places .scroll,#places .rbox{color-scheme:dark}#plist .scroll{max-height:min(70vh,640px);overflow:auto}
+.rsel select:focus-visible,.rsel input:focus-visible,#plist :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
 </style>
@@ -149,6 +171,32 @@ footer.band{background:var(--deep);color:#b5c7aa;font-size:14px}
 <div class="keys" id="keys"></div>
 </div>
 <aside class="tree" id="tree"><h3>Inheritance</h3></aside>
+</div></section>
+
+<section class="band" id="places"><div class="wrap">
+<h2>Places</h2>
+<p><b id="p-total">0 named places</b> that players will be able to refer to, drafted by Claude from the tile classes: connected areas of one class (forest, water and cliff count their subclasses together), each windmill, the campfire and the waterfall. Areas under <span id="p-min">6</span> cells joined the neighbour they share the longest edge with. Every cell of the map is in exactly one place or in an ignored area. <b>Tap a place</b> to rename it, describe it, merge it into another, split cells off it or ignore it. Changes save as you make them.</p>
+<div class="rgrid">
+<div>
+<div class="rbox" id="pbox"><canvas id="pmap" width="2048" height="1536" aria-label="Town map with each place coloured and named"></canvas></div>
+<div class="rbar" role="group" aria-label="Places map controls">
+<button type="button" id="pz1" aria-pressed="true">Fit</button>
+<button type="button" id="pz2" aria-pressed="false">2×</button>
+<button type="button" id="pz3" aria-pressed="false">3×</button>
+<button type="button" id="plab" aria-pressed="true">Names</button>
+<button type="button" id="pign" aria-pressed="false">Show ignored</button>
+</div>
+<div id="pread">Point at the map, or tap a place, to see it.</div>
+</div>
+<div class="rside">
+<div class="rfig"><div><b id="p-n">0</b><span>named places</span></div><div><b id="p-i">0</b><span>ignored areas</span></div></div>
+<div class="pwarn" id="pwarn" hidden></div>
+<div class="rsel" id="psel" hidden></div>
+<div id="pstat" role="status" aria-live="polite">Loading the saved places…</div>
+<details id="plist" open><summary>All places</summary><div class="scroll"><table><thead><tr><th>Place</th><th>Class</th><th>Cells</th><th>Height</th></tr></thead><tbody></tbody></table></div></details>
+<p class="note" id="pbasis"></p>
+</div>
+</div>
 </div></section>
 
 <section class="band" id="review"><div class="wrap">
@@ -381,7 +429,7 @@ function footprints(c, kinds, col) {
   const sheets = {}; for (const [s, f] of Object.entries(D.sheets)) sheets[s] = await img(f);
   for (const s of D.sprites) { const f = D.first[s.sheet], im = sheets[s.sheet]; if (im && f) ag.drawImage(im, f.x, f.y, f.w, f.h, s.x, s.y, s.w, s.h); }
   base = true;
-  draw(); rdraw();
+  draw(); rdraw(); pdraw();
 })();
 for (const [id, m] of [['m-art','art'],['m-cat','cat'],['m-chk','chk']]) document.getElementById(id).addEventListener('click', () => {
   mode = m; for (const b of document.querySelectorAll('.modes button')) b.setAttribute('aria-pressed', String(b.id === id)); setKeys(); draw(); });
@@ -647,11 +695,267 @@ computeFix();
 
 render();
 
+// places: candidates from the build (every cell in exactly one), labels from places.json (Claude's drafts or the last
+// snapshot) overlaid by the db's documents (collection places, one per place id, the whole entry). resolvePlaces is
+// copied from tools/tile-classes/places-lib.mjs by the build, so the page and the generator agree.
+const resolvePlaces = __RESOLVE_PLACES__;
+const PD = D.places;
+const PC = PD.cands.map(c => ({...c, cells: c.cells.map(i => [i % D.W, Math.floor(i / D.W)])}));
+const PGRID = {W: D.W, H: D.H, height: PD.height, sight: PD.sight, blocked: D.collision};
+const PJSON = PD.entries || {};
+const pcv = rEl('pmap'), pg = pcv.getContext('2d');
+let PDB = {}, pReady = false, PL = [], PERR = [], PBY = {}, POWN = [], pSel = null, pSplit = null, pPaint = null, pHov = null, pLabels = true, pShowIgn = false;
+const pEntries = () => ({...PJSON, ...PDB});
+const pKey = (x, y) => x + ',' + y;
+const pCls = id => BY[id] ? BY[id].name : id;
+const pName = p => p ? (p.ignored ? (p.name ? p.name + ' (ignored)' : 'Ignored area') : p.name || 'Unnamed place') : '';
+function presolve() {
+  const r = resolvePlaces(PC, pEntries(), PGRID);
+  PL = r.places; PERR = r.errors;
+  PBY = Object.fromEntries(PL.map(p => [p.id, p]));
+  POWN = Array.from({length: D.W}, () => new Array(D.H).fill(null));
+  let i = 0;
+  for (const p of PL) {
+    for (const [x, y] of p.cells) POWN[x][y] = p.id;
+    p.hue = Math.round(i++ * 137.508) % 360;
+    let sx = 0, sy = 0; for (const [x, y] of p.cells) { sx += x; sy += y; } sx /= p.cells.length; sy /= p.cells.length;
+    let bd = Infinity; for (const c of p.cells) { const d = (c[0] - sx) ** 2 + (c[1] - sy) ** 2; if (d < bd) { bd = d; p.lab = c; } }
+  }
+  if (pSel && !PBY[pSel]) pSel = (PL.find(p => p.members.includes(pSel)) || {}).id || null;
+}
+const pFill = (p, a) => p.ignored ? `rgba(150,156,146,${a})` : `hsl(${p.hue} 80% 56% / ${a})`;
+const pSw = p => p.ignored ? '#969c92' : `hsl(${p.hue} 80% 56%)`;
+function pOutline(p, col, w, dash) {
+  pg.save(); pg.strokeStyle = col; pg.lineWidth = w; pg.setLineDash(dash || []); pg.beginPath();
+  for (const [x, y] of p.cells) {
+    const o = (a, b) => a < 0 || b < 0 || a >= D.W || b >= D.H || POWN[a][b] !== p.id;
+    if (o(x - 1, y)) { pg.moveTo(x * T, y * T); pg.lineTo(x * T, (y + 1) * T); }
+    if (o(x + 1, y)) { pg.moveTo((x + 1) * T, y * T); pg.lineTo((x + 1) * T, (y + 1) * T); }
+    if (o(x, y - 1)) { pg.moveTo(x * T, y * T); pg.lineTo((x + 1) * T, y * T); }
+    if (o(x, y + 1)) { pg.moveTo(x * T, (y + 1) * T); pg.lineTo((x + 1) * T, (y + 1) * T); }
+  }
+  pg.stroke(); pg.restore();
+}
+function pdraw() {
+  if (!base) return;
+  pg.drawImage(art, 0, 0); pg.fillStyle = 'rgba(6,10,6,.35)'; pg.fillRect(0, 0, pcv.width, pcv.height);
+  for (const p of PL) {
+    const sel = pSel === p.id, dim = pSel && !sel;
+    if (p.ignored && !pShowIgn && !sel) continue;
+    pg.fillStyle = pFill(p, sel ? .7 : dim ? .22 : .5);
+    for (const [x, y] of p.cells) pg.fillRect(x * T, y * T, T, T);
+  }
+  // blocked cells in ignored areas: small crosses, so what is left out stays visible
+  pg.save(); pg.strokeStyle = 'rgba(235,240,230,.75)'; pg.lineWidth = 3; pg.beginPath();
+  for (const p of PL) if (p.ignored) for (const [x, y] of p.cells) if (D.collision[x][y]) {
+    pg.moveTo(x * T + 11, y * T + 11); pg.lineTo(x * T + T - 11, y * T + T - 11); pg.moveTo(x * T + T - 11, y * T + 11); pg.lineTo(x * T + 11, y * T + T - 11); }
+  pg.stroke(); pg.restore();
+  for (const p of PL) if (!p.ignored || pShowIgn) pOutline(p, 'rgba(8,12,8,.85)', 3);
+  if (pHov && pHov !== pSel && PBY[pHov]) pOutline(PBY[pHov], '#fff', 4, [10, 6]);
+  if (pSel && PBY[pSel]) pOutline(PBY[pSel], '#fff', 6);
+  if (pSplit) for (const k of pCur()) { const [x, y] = k.split(',').map(Number);
+    pg.fillStyle = '#ffffffd0'; pg.fillRect(x * T + 4, y * T + 4, T - 8, T - 8); pg.strokeStyle = '#e8902a'; pg.lineWidth = 4; pg.strokeRect(x * T + 4, y * T + 4, T - 8, T - 8); }
+  if (pLabels) {
+    const k = (pcv.clientWidth || 700) / pcv.width, fs = Math.round(13 / k);
+    pg.save(); pg.font = `600 ${fs}px Inter, system-ui, sans-serif`; pg.textAlign = 'center'; pg.textBaseline = 'middle'; pg.lineJoin = 'round';
+    pg.lineWidth = Math.max(3, fs / 3.5); pg.strokeStyle = '#0a0f09'; pg.fillStyle = '#fff';
+    // the selected place, then the largest first; a label that would overlap one already drawn moves up or down a
+    // little, and is left out if there is no room (zoom in to see it)
+    const boxes = [], pad = fs * .15;
+    for (const p of [...PL].sort((a, b) => (b.id === pSel) - (a.id === pSel) || b.cells.length - a.cells.length)) { if (p.ignored && !pShowIgn && p.id !== pSel) continue;
+      const txt = pName(p), w = pg.measureText(txt).width, h = fs * 1.1;
+      const x = Math.min(Math.max((p.lab[0] + .5) * T, w / 2 + 4), pcv.width - w / 2 - 4);
+      let y = null;
+      for (const d of [0, -1, 1, -2, 2]) { const yy = Math.min(Math.max((p.lab[1] + .5) * T + d * h, h / 2), pcv.height - h / 2);
+        if (!boxes.some(b => Math.abs(b[0] - x) * 2 < b[2] + w + pad && Math.abs(b[1] - yy) * 2 < b[3] + h)) { y = yy; break; } }
+      if (y === null) { if (p.id !== pSel) continue; y = (p.lab[1] + .5) * T; }
+      boxes.push([x, y, w, h]);
+      pg.strokeText(txt, x, y); pg.fillText(txt, x, y); }
+    pg.restore();
+  }
+}
+// the cells chosen for a split, with the drag in progress applied
+const pCur = () => { const s = new Set(pSplit ? pSplit.cells : []); if (pPaint) for (const k of pPaint.cells) pPaint.add ? s.add(k) : s.delete(k); return s; };
+
+// saving: the whole entry per place, one write at a time per place
+const pStatus = msg => { rEl('pstat').textContent = msg; };
+const pq = {};
+const pSave = id => {
+  if (!DB) { pStatus('Changes cannot be saved in this view: they last until you leave the page.'); return; }
+  pStatus('Saving…');
+  pq[id] = (pq[id] || Promise.resolve()).then(async () => {
+    const o = PDB[id], ref = DB.doc('places/' + id);
+    if (o === undefined) await ref.delete(); else await ref.set({...o, at: Date.now()});
+    pStatus('Saved');
+  }).catch(err => pStatus(err && err.code === 'quota_exceeded' ? 'Not saved: storage is full.' : 'Not saved. Try again.'));
+};
+const pSet = (id, patch) => {
+  const cur = {...(PDB[id] || PJSON[id] || {})};
+  delete cur.removed;
+  for (const [k, v] of Object.entries(patch)) if (v === undefined) delete cur[k]; else cur[k] = v;
+  PDB[id] = cur; pSave(id);
+};
+const pUpdate = () => { presolve(); prender(); };
+
+// the panel: the selected place's editor
+function pPanel() {
+  const box = rEl('psel'), p = PBY[pSel];
+  if (!p) { box.hidden = true; box.dataset.key = ''; return; }
+  const e = pEntries()[p.id] || {}, can = pReady;
+  const key = [p.id, !!pSplit, p.ignored, p.members.join(), can, !!PDB[p.id], !!PJSON[p.id]].join('|');
+  const facts = `${pCls(p.classId)} · ${plural(p.cells.length, 'cell')} · height ${p.height}${p.height !== p.autoHeight ? ` (set by hand; its cells say ${p.autoHeight})` : ''} · ${p.blocksSight ? 'blocks sight' : 'does not block sight'} · ${p.blocked} blocked`;
+  if (box.dataset.key === key) {
+    rEl('p-h').lastChild.textContent = pName(p); rEl('p-facts').textContent = facts;
+    for (const [id, v] of [['p-name', p.name], ['p-desc', p.description]]) { const el = rEl(id); if (el && document.activeElement !== el) el.value = v; }
+    return;
+  }
+  box.dataset.key = key; box.hidden = false;
+  const dis = can ? '' : ' disabled';
+  if (pSplit) {
+    box.innerHTML = `<h3 id="p-h"><i class="sw" style="background:${pSw(p)}"></i><span></span></h3><div class="pfacts" id="p-facts"></div>
+      <p id="p-splitmsg"></p><div class="acts"><button type="button" id="p-mk"${dis}>Make a new place</button><button type="button" id="p-cancel">Cancel</button></div>`;
+  } else {
+    const others = PL.filter(q => q.id !== p.id);
+    const near = new Set(); for (const [x, y] of p.cells) for (const [a, b] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) if (a >= 0 && b >= 0 && a < D.W && b < D.H && POWN[a][b] !== p.id) near.add(POWN[a][b]);
+    const opt = q => `<option value="${esc(q.id)}">${esc(pName(q))}</option>`;
+    const byName = (a, b) => pName(a).localeCompare(pName(b));
+    box.innerHTML = `<h3 id="p-h"><i class="sw" style="background:${pSw(p)}"></i><span></span></h3><div class="pfacts" id="p-facts"></div>
+      <label for="p-name">Name</label><input id="p-name" maxlength="80" autocomplete="off" placeholder="the north forest"${dis}>
+      <label for="p-desc">Description</label><input id="p-desc" maxlength="300" autocomplete="off" placeholder="One line players are told about it"${dis}>
+      <label class="ck"><input type="checkbox" id="p-ign"${p.ignored ? ' checked' : ''}${dis}>Ignore: players are not told about it</label>
+      ${e.note ? `<div class="pnote">${esc(e.note)}</div>` : ''}
+      <div class="prow"><label for="p-into" style="margin:0">Merge into</label><select id="p-into"${dis}><option value="">Choose a place…</option><optgroup label="Next to it">${others.filter(q => near.has(q.id)).sort(byName).map(opt).join('')}</optgroup><optgroup label="Elsewhere">${others.filter(q => !near.has(q.id)).sort(byName).map(opt).join('')}</optgroup></select><button type="button" id="p-merge"${dis}>Merge</button></div>
+      ${p.members.length ? `<div class="pmem">Includes: ${p.members.map(m => { const me = pEntries()[m] || {}; return `<span>${esc(me.name || m)} <button type="button" data-sep="${esc(m)}"${dis}>Separate</button></span>`; }).join('')}</div>` : ''}
+      <div class="acts"><button type="button" id="p-split"${dis}>Split cells off</button>${p.splitFrom || e.cells ? `<button type="button" id="p-unsplit"${dis}>Undo split</button>` : ''}${PDB[p.id] && PJSON[p.id] ? `<button type="button" id="p-draft"${dis}>Back to Claude's draft</button>` : ''}<button type="button" id="p-close">Close</button></div>`;
+    rEl('p-name').value = p.name; rEl('p-desc').value = p.description;
+  }
+  rEl('p-h').lastChild.textContent = pName(p); rEl('p-facts').textContent = facts;
+  pSplitMsg();
+}
+const pSplitMsg = () => { const m = rEl('p-splitmsg'); if (!m || !pSplit) return; const n = pCur().size;
+  m.textContent = n ? `${plural(n, 'cell')} chosen. Make them a new place, or keep tapping cells of this place to add or remove them.` : 'Tap or drag across cells of this place to choose the ones to split off.';
+  const b = rEl('p-mk'); if (b) b.disabled = !n || !pReady; };
+function prender() {
+  const named = PL.filter(p => !p.ignored), ign = PL.filter(p => p.ignored);
+  rEl('p-total').textContent = plural(named.length, 'named place');
+  rEl('p-n').textContent = String(named.length); rEl('p-i').textContent = String(ign.length);
+  rEl('p-min').textContent = String(PD.minArea || 6);
+  const w = rEl('pwarn');
+  w.hidden = !PERR.length;
+  w.innerHTML = PERR.length ? `<b>${plural(PERR.length, 'problem')} to fix before the places can go into the game:</b><ul>${PERR.slice(0, 8).map(t => `<li>${esc(t.replace(/^([\w.-]+):/, (m, id) => PBY[id] ? pName(PBY[id]) + ':' : m))}</li>`).join('')}${PERR.length > 8 ? `<li>and ${PERR.length - 8} more</li>` : ''}</ul>` : '';
+  rEl('plist').querySelector('tbody').innerHTML = [...named].sort((a, b) => pName(a).localeCompare(pName(b))).concat(ign).map(p =>
+    `<tr class="${p.ignored ? 'ign' : ''}"><td><span class="sw" style="background:${pSw(p)};margin-right:8px;vertical-align:-2px"></span><button type="button" class="go" data-id="${esc(p.id)}">${esc(pName(p))}</button></td><td>${esc(pCls(p.classId))}</td><td class="num">${p.cells.length}</td><td class="num">${p.height}</td></tr>`).join('');
+  const edited = Object.keys(PDB).length;
+  rEl('pbasis').textContent = `Labels: ${PD.snapshotOf ? `the snapshot of ${PD.snapshotOf}` : "Claude's drafts"} from the repo${edited ? `, with ${plural(edited, 'place')} changed here` : ''}. Claude copies the changes into the game on request. Heights and blocks sight come from the tile classes in this build: the tallest height on at least a tenth of a place's cells, and blocks sight if most of its cells do. Crosses mark blocked cells in ignored areas.`;
+  pPanel(); pdraw();
+}
+const pSelect = id => { pSel = id; pSplit = null; prender(); };
+
+// map events
+const pcellAt = e => { const r = pcv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * D.W), y = Math.floor((e.clientY - r.top) / r.height * D.H);
+  return x < 0 || y < 0 || x >= D.W || y >= D.H ? null : {x, y}; };
+const pRead = c => { const p = PBY[POWN[c.x][c.y]];
+  rEl('pread').textContent = `(${c.x}, ${c.y}) · ${pName(p)} · ${pCls(p.classId)} · ${plural(p.cells.length, 'cell')} · height ${p.height}${D.collision[c.x][c.y] ? ' · this cell is blocked' : ''}`; };
+const pAdd1 = (x, y) => { if (POWN[x][y] !== pSel) return; const k = pKey(x, y);
+  if (pPaint.add === null) pPaint.add = !pSplit.cells.has(k);
+  if (pPaint.add !== pSplit.cells.has(k)) pPaint.cells.add(k); };
+// a fast drag skips cells between pointer events: fill the line from the last cell
+const pAdd = c => { if (!pPaint) return; const l = pPaint.last || c, n = Math.max(Math.abs(c.x - l.x), Math.abs(c.y - l.y), 1);
+  for (let i = 0; i <= n; i++) pAdd1(Math.round(l.x + (c.x - l.x) * i / n), Math.round(l.y + (c.y - l.y) * i / n));
+  pPaint.last = c; };
+pcv.addEventListener('pointerdown', e => {
+  if (!pSplit || e.button > 0) return;
+  const c = pcellAt(e); if (!c) return;
+  pPaint = {add: null, cells: new Set(), pid: e.pointerId}; pAdd(c);
+  try { pcv.setPointerCapture(e.pointerId); } catch {}
+  pdraw(); pSplitMsg();
+});
+pcv.addEventListener('pointermove', e => {
+  const c = pcellAt(e); if (!c) return;
+  if (pPaint && pPaint.pid === e.pointerId) { pAdd(c); pdraw(); pSplitMsg(); }
+  else if (e.pointerType === 'mouse') { const id = POWN[c.x][c.y]; if (id !== pHov) { pHov = id; pdraw(); } }
+  pRead(c);
+});
+pcv.addEventListener('pointerup', e => { if (!pPaint || pPaint.pid !== e.pointerId) return;
+  const s = pCur(); pPaint = null; pSplit.cells = s; pdraw(); pSplitMsg(); });
+pcv.addEventListener('pointercancel', () => { pPaint = null; pdraw(); });
+pcv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && pHov) { pHov = null; pdraw(); } });
+pcv.addEventListener('click', e => { if (pSplit) return; const c = pcellAt(e); if (!c) return; const id = POWN[c.x][c.y]; pSelect(pSel === id ? null : id); pRead(c); });
+for (const z of [1, 2, 3]) rEl('pz' + z).addEventListener('click', () => {
+  pcv.style.width = z * 100 + '%';
+  for (const k of [1, 2, 3]) rEl('pz' + k).setAttribute('aria-pressed', String(k === z)); });
+rEl('plab').addEventListener('click', () => { pLabels = !pLabels; rEl('plab').setAttribute('aria-pressed', String(pLabels)); pdraw(); });
+rEl('pign').addEventListener('click', () => { pShowIgn = !pShowIgn; rEl('pign').setAttribute('aria-pressed', String(pShowIgn)); pdraw(); });
+const pResize = new ResizeObserver(() => { if (pLabels) pdraw(); }); pResize.observe(pcv);
+rEl('plist').addEventListener('click', e => { const b = e.target.closest('.go'); if (!b) return; pSelect(b.dataset.id);
+  rEl('pbox').scrollIntoView({block: 'nearest', behavior: 'smooth'}); });
+
+// editor events
+let pTimer = null;
+const pText = () => { clearTimeout(pTimer); const p = PBY[pSel]; if (!p || !pReady) return;
+  const name = (rEl('p-name') || {}).value, desc = (rEl('p-desc') || {}).value, patch = {};
+  if (typeof name === 'string' && name.trim() !== p.name) patch.name = name.trim().slice(0, 80);
+  if (typeof desc === 'string' && desc.trim() !== p.description) patch.description = desc.trim().slice(0, 300);
+  if (Object.keys(patch).length) { pSet(p.id, patch); pUpdate(); } };
+rEl('psel').addEventListener('input', e => { if (e.target.id === 'p-name' || e.target.id === 'p-desc') { clearTimeout(pTimer); pTimer = setTimeout(pText, 800); } });
+rEl('psel').addEventListener('change', e => {
+  if (e.target.id === 'p-name' || e.target.id === 'p-desc') pText();
+  if (e.target.id === 'p-ign' && pReady && pSel) { pText(); pSet(pSel, {ignored: e.target.checked || undefined}); pUpdate(); }
+});
+rEl('psel').addEventListener('keydown', e => { if ((e.target.id === 'p-name' || e.target.id === 'p-desc') && e.key === 'Enter') { e.preventDefault(); pText(); } });
+rEl('psel').addEventListener('click', e => {
+  const id = e.target.id, p = PBY[pSel];
+  if (id === 'p-close') { pText(); pSelect(null); return; }
+  if (!p || !pReady) { if (id === 'p-cancel') { pSplit = null; prender(); } return; }
+  if (id === 'p-merge') { const to = rEl('p-into').value; if (!to) { pStatus('Choose the place to merge it into.'); return; } pText(); pSet(p.id, {mergeInto: to}); pSel = to; pUpdate(); }
+  const sep = e.target.closest('[data-sep]'); if (sep) { pSet(sep.dataset.sep, {mergeInto: undefined}); pUpdate(); }
+  if (id === 'p-split') { pText(); pSplit = {cells: new Set()}; pcv.classList.add('split'); prender(); rEl('pbox').scrollIntoView({block: 'nearest', behavior: 'smooth'}); }
+  if (id === 'p-cancel') { pSplit = null; pcv.classList.remove('split'); prender(); }
+  if (id === 'p-mk') pMakeSplit();
+  if (id === 'p-unsplit') {
+    if (p.members.length) { pStatus('Separate the places merged into it first.'); return; }
+    if (PJSON[p.id]) PDB[p.id] = {removed: true}; else delete PDB[p.id];
+    pSave(p.id); pSel = null; pUpdate(); }
+  if (id === 'p-draft') { delete PDB[p.id]; pSave(p.id); pUpdate(); }
+});
+function pMakeSplit() {
+  const ks = pCur(); if (!ks.size) return;
+  const order = [...ks].map(k => k.split(',').map(Number)).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const all = pEntries(), cand = new Set(PC.map(c => c.id));
+  let id = `split-${order[0][0]}-${order[0][1]}`;
+  for (let n = 2; cand.has(id) || (all[id] && !all[id].removed); n++) id = `split-${order[0][0]}-${order[0][1]}-${n}`;
+  // a cell is in at most one split: take the chosen cells out of any other split that lists them
+  for (const [oid, o] of Object.entries(all)) if (!o.removed && Array.isArray(o.cells) && o.cells.some(k => ks.has(k))) pSet(oid, {cells: o.cells.filter(k => !ks.has(k))});
+  PDB[id] = {name: '', description: '', splitFrom: pSel, cells: order.map(([x, y]) => pKey(x, y))};
+  pSave(id);
+  pSplit = null; pcv.classList.remove('split'); pSel = id; pUpdate();
+  pStatus('New place made: give it a name, or ignore it.'); rEl('p-name')?.focus();
+}
+presolve(); prender();
+
 // saved edits
 const setNote = msg => { const n = document.getElementById('dbnote'); n.textContent = msg; n.hidden = !msg; };
 (async () => {
   try { DB = await window.claude?.use?.('db'); } catch { DB = null; }
-  if (!DB) { setNote('Edits cannot be saved in this view.'); rReady = true; rStatus('Your review cannot be saved in this view: it lasts until you leave the page.'); return; }
+  if (!DB) { setNote('Edits cannot be saved in this view.'); rReady = true; rStatus('Your review cannot be saved in this view: it lasts until you leave the page.');
+    pReady = true; pUpdate(); pStatus('Changes cannot be saved in this view: they last until you leave the page.'); return; }
+  // places: one doc per place id holding its whole entry; values are checked, since db data is untrusted
+  const pClean = o => { const r = {};
+    if (typeof o.name === 'string') r.name = o.name.slice(0, 80); if (typeof o.description === 'string') r.description = o.description.slice(0, 300);
+    if (o.ignored === true) r.ignored = true; if (typeof o.note === 'string') r.note = o.note.slice(0, 500);
+    if (Number.isInteger(o.height) && o.height >= 0 && o.height <= 9) r.height = o.height;
+    if (typeof o.mergeInto === 'string') r.mergeInto = o.mergeInto; if (typeof o.splitFrom === 'string') r.splitFrom = o.splitFrom;
+    if (Array.isArray(o.cells)) r.cells = o.cells.filter(c => typeof c === 'string').slice(0, D.W * D.H);
+    if (typeof o.classId === 'string') r.classId = o.classId; if (o.removed === true) r.removed = true;
+    return r; };
+  const pTimeout = setTimeout(() => { if (!pReady) pStatus('The saved places cannot be reached yet.'); }, 10000);
+  DB.collection('places').onSnapshot(snap => {
+    const next = {};
+    for (const d of snap.docs) if (d.exists && /^[\w.-]{1,64}$/.test(d.id)) next[d.id] = pClean(d.data() || {});
+    PDB = next;
+    if (!snap.metadata.fromCache && !pReady) { pReady = true; clearTimeout(pTimeout); pStatus(''); }
+    pUpdate();
+  }, () => { clearTimeout(pTimeout); pStatus('The saved places could not be loaded, so they cannot be changed now.'); });
   const rTimeout = setTimeout(() => { if (!rReady) rStatus('The saved review cannot be reached yet.'); }, 10000);
   const okId = /^\d{1,2}_\d{1,2}$/;
   DB.collection('collision').onSnapshot(snap => {

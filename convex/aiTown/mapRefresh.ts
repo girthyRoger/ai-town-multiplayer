@@ -25,8 +25,9 @@ import type { Pathfinding } from './player';
 type MapShape = Pick<WorldMap, 'width' | 'height' | 'objectTiles'>;
 
 // Deep equality of two serialized maps (plain JSON-like values).
+// Maps saved before places existed have no places field; treat that as no places.
 export function worldMapsEqual(a: SerializedWorldMap, b: SerializedWorldMap): boolean {
-  return valuesEqual(a, b);
+  return valuesEqual({ ...a, places: a.places ?? [] }, { ...b, places: b.places ?? [] });
 }
 
 function valuesEqual(a: unknown, b: unknown): boolean {

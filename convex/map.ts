@@ -1,5 +1,6 @@
 import { internalMutation } from './_generated/server';
 import * as gentle from '../data/gentle';
+import { PLACES } from '../data/places';
 import { insertInput } from './aiTown/insertInput';
 import { SerializedWorldMap } from './aiTown/worldMap';
 import { validateWorldMap, worldMapsEqual } from './aiTown/mapRefresh';
@@ -16,6 +17,7 @@ export function defaultWorldMap(): SerializedWorldMap {
     bgTiles: gentle.bgtiles,
     objectTiles: gentle.objmap,
     animatedSprites: gentle.animatedsprites,
+    places: PLACES,
   };
 }
 

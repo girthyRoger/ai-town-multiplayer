@@ -14,6 +14,7 @@ import {
 import { FunctionArgs } from 'convex/server';
 import { MutationCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
+import { canSeePlayer } from './vision';
 
 export class Agent {
   id: GameId<'agents'>;
@@ -71,8 +72,10 @@ export class Agent {
       this.startOperation(game, now, 'agentDoSomething', {
         worldId: game.worldId,
         player: player.serialize(),
+        // Only players in view can be invited (town-lx6.2), as for players using the CLI.
         otherFreePlayers: [...game.world.players.values()]
           .filter((p) => p.id !== player.id)
+          .filter((p) => canSeePlayer(player.position, p.position))
           .filter(
             (p) => ![...game.world.conversations.values()].find((c) => c.participants.has(p.id)),
           )
