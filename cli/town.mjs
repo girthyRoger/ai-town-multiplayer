@@ -11,6 +11,7 @@ const pos = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--json') flags.json = true;
+  else if (a === '-m') flags.message = argv[++i];
   else if (a.startsWith('--') && a.includes('=')) flags[a.slice(2, a.indexOf('='))] = a.slice(a.indexOf('=') + 1);
   else if (a.startsWith('--')) flags[a.slice(2)] = argv[++i];
   else pos.push(a);
@@ -95,7 +96,7 @@ function statusOf(p) {
   if (p.status === 'free') return 'free';
   const w = p.withName ? ` ${p.withName}` : '';
   if (p.status === 'invited') return p.role === 'inviter' ? `inviting${w}` : `invited by${w}`;
-  return { accepted: `walking over to${w}`, talking: `talking with${w}` }[p.status] || p.status;
+  return { accepted: `walking over to${w}`, talking: `talking with${w}`, leaving: `finishing a conversation with${w}` }[p.status] || p.status;
 }
 function movementOf(p) {
   const m = p.movement;
@@ -113,16 +114,20 @@ function convoLine(v) {
   const w = c.with.name;
   if (c.state === 'invited') return c.role === 'inviter' ? `You invited ${w}; waiting for their answer.` : `${w} invited you to talk (pending invite: accept / decline).`;
   if (c.state === 'accepted') return c.role === 'inviter' ? `${w} accepted your invite; walking to each other.` : `You accepted ${w}'s invite; walking to each other.`;
-  if (c.state === 'talking' && c.lastWord) return `${w} left the conversation. You have the last word: one message, or leave (${c.lastWord.secondsLeft}s left).`;
+  if (c.state === 'talking' && c.partnerLeft) return `${w} left the conversation. ${replyWindow(c)}`;
   if (c.state === 'talking') return `Talking with ${w}.${c.typingName && c.typingName !== v.me.name ? ` (${c.typingName} is typing…)` : ''}`;
   return `Your conversation with ${w} is in an unexpected state; town leave ends it.`;
 }
+// After the partner left: they still get what you send, until you leave or the time is up.
+const replyWindow = (c) => `You can still reply until you leave, for up to ${c.partnerLeft.secondsLeft}s.`;
+// Conversations I left whose partner can still reply for a few seconds.
+const leftLines = (v) => (v.left || []).map((l) => `You left the conversation with ${l.with.name}; they can still reply for up to ${l.secondsLeft}s.`);
 function hint(v) {
   if (!v.me.inWorld) return 'Next: town join';
   const c = v.conversation;
   if (c?.state === 'invited' && c.role === 'invitee') return 'Next: town accept | town decline';
   if (c?.state === 'invited') return 'Next: town wait (for their answer) | town leave (withdraws the invite)';
-  if (c?.state === 'talking' && c.lastWord) return 'Next: town say "<your last word>" | town leave';
+  if (c?.state === 'talking' && c.partnerLeft) return 'Next: town leave -m "<goodbye>" | town leave';
   if (c?.state === 'talking') return 'Next: town say "<message>" | town leave | town wait';
   if (c) return 'Next: town wait | town leave';
   return 'Next: town invite <name in view> | town move to <name in view> | town move <x> <y> | town wait';
@@ -136,19 +141,25 @@ function endingSummary(e) {
   return `${what}, ${e.numMessages} message${e.numMessages === 1 ? '' : 's'}${why ? `, ${why}` : ''}`;
 }
 // What a player who did not end it is told about an ending; null for an ending they caused.
-// `shown` is what the cursor showed of that conversation (lastWord: the last-word window was shown).
-function endingText(e, shown, newMessages) {
+// `shown` is what the cursor showed of that conversation (partnerLeft: their leave was shown);
+// `c` is my current conversation, if any.
+function endingText(e, shown, c) {
   const w = e.with.name;
-  if (e.by === 'you') return e.lastWord === 'said' && newMessages ? `That was ${w}'s last word; the conversation is over.` : null;
+  if (e.by === 'you') return null;
   switch (e.reason) {
     case 'declined': return `${w} declined your invite.`;
     case 'withdrawn': return `${w} withdrew their invite.`;
     case 'timedOut':
       if (e.reached === 'accepted') return `You and ${w} didn't reach each other in time; the meeting timed out.`;
       return e.role === 'inviter' ? `${w} didn't answer in time.` : `The invite from ${w} timed out.`;
-    case 'left':
-      if (shown?.lastWord) return e.lastWord === 'timedOut' ? `Your last word to ${w} timed out; the conversation has ended.` : null;
-      return e.reached === 'talking' ? `${w} left the conversation.` : `${w} changed their mind and left.`;
+    case 'left': {
+      if (!shown?.partnerLeft) return e.reached === 'talking' ? `${w} left the conversation.` : `${w} changed their mind and left.`;
+      // Their leave was shown; it then closed: by my own leave (nothing to tell), my own invite,
+      // an invite to me (shown as such), or the time running out.
+      const closed = e.afterLeave?.closed;
+      if (closed === 'left' || closed === 'removed' || (closed === 'invite' && c?.role === 'inviter')) return null;
+      return `The conversation with ${w} is over.`;
+    }
     case 'removed': return `${w} left the town.`;
     default: return `The conversation with ${w} ended.`;
   }
@@ -156,6 +167,7 @@ function endingText(e, shown, newMessages) {
 const oneLineStatus = (v) => !v.me.inWorld ? 'You are not in the world.'
   : `You are at ${xy(v.me.position)}${v.me.moving ? ` walking to ${xy(v.me.destination)}` : ''}. ${convoLine(v)}`;
 const msgLine = (m) => `${m.authorName}: "${m.text}"`;
+const leftMsgLine = (m) => `${m.authorName} (after you left): "${m.text}"`;
 
 // ---------- cursor / event diff ----------
 // The cursor is the last state reported to the agent (by `wait` or `look`). Conversation state
@@ -166,15 +178,16 @@ function snapshot(v) {
     inWorld: v.me.inWorld, myPlayerId: v.me.playerId ?? null,
     position: rnd(v.me.position) ?? null, moving: !!v.me.moving, destination: rnd(v.me.destination) ?? null,
     conversationId: c?.id ?? null, withName: c?.with.name ?? null, role: c?.role ?? null,
-    state: c?.state ?? null, lastWord: !!c?.lastWord,
+    state: c?.state ?? null, partnerLeft: !!c?.partnerLeft,
     lastMessageTime: c ? Math.max(0, ...c.messages.map((m) => m.time)) : 0,
     // Endings already dealt with (the server lists the last few), and conversations shown before
-    // that are no longer mine but whose ending has not come yet: {id: {t, lastWord}}.
+    // that are no longer mine but whose ending has not come yet: {id: {t, partnerLeft}}, t being
+    // the last message shown.
     endingsSeen: (v.endings || []).map((e) => e.id), open: {},
     inView: v.me.inWorld ? sighted(v) : {}, gone: {},
   };
 }
-const fresh = (now) => ({ ...now, conversationId: null, state: null, lastWord: false, lastMessageTime: 0 });
+const fresh = (now) => ({ ...now, conversationId: null, state: null, partnerLeft: false, lastMessageTime: 0 });
 // Other players within sight range, {playerId: name}; a conversation partner further away is
 // in the view only because they are the partner, and does not count.
 function sighted(v) {
@@ -201,11 +214,11 @@ async function diff(cur, v) {
 
   // Endings come from the server with who ended it and why; the cursor only remembers which
   // were dealt with. A conversation that is no longer mine stays open until its ending arrives
-  // (the partner may still be using the last word).
+  // (after I leave, my partner can still reply for a few seconds).
   const seen = new Set(cur.endingsSeen ?? now.endingsSeen); // older cursor: no burst of history
   const open = { ...(cur.open || {}) };
   if (cur.conversationId && cur.conversationId !== now.conversationId)
-    open[cur.conversationId] = { t: cur.lastMessageTime, lastWord: !!cur.lastWord };
+    open[cur.conversationId] = { t: cur.lastMessageTime, partnerLeft: !!cur.partnerLeft };
   let involved = false; // a conversation or invite ended since: the server may have walked us
   for (const e of [...(v.endings || [])].reverse()) {
     if (seen.has(e.id)) { delete open[e.id]; continue; }
@@ -214,10 +227,17 @@ async function diff(cur, v) {
     let msgs = [];
     if (e.numMessages > 0) try { msgs = await call('query', 'conversationMessages', { conversationId: e.id }); } catch {}
     const theirs = (msgs || []).filter((m) => m.time > (shown?.t ?? 0) && m.author !== me);
-    for (const m of theirs) add('endmsg', msgLine(m));
+    const afterMyLeave = e.by === 'you' && e.reason === 'left' && e.reached === 'talking';
+    for (const m of theirs) add('endmsg', afterMyLeave ? leftMsgLine(m) : msgLine(m));
     involved = true;
-    const text = endingText(e, shown, theirs.length > 0);
-    if (text) add('ended', text);
+    const text = endingText(e, shown, c);
+    if (text) add(text.endsWith(' is over.') ? 'closed' : 'ended', text);
+  }
+  // Conversations I left that are still open: my partner's replies reach me as they come.
+  for (const l of v.left || []) {
+    const shown = open[l.id] ?? { t: l.at };
+    for (const m of l.messages) if (m.time > shown.t && m.author !== me) add('leftmsg', m.time > l.at ? leftMsgLine(m) : msgLine(m));
+    open[l.id] = { ...shown, t: Math.max(shown.t, ...l.messages.map((m) => m.time)) };
   }
   now.open = Object.fromEntries(Object.entries(open).slice(-5));
 
@@ -233,8 +253,7 @@ async function diff(cur, v) {
       add('talking', `You are now talking with ${w}. ` + (c.role === 'inviter' ? 'You speak first.' : 'Wait for them or say something.'));
     const since = same ? cur.lastMessageTime : 0;
     for (const m of c.messages) if (m.time > since && m.author !== me) add('msg', msgLine(m));
-    if (c.lastWord && !(same && cur.lastWord))
-      add('lastword', `${w} left the conversation. You have the last word: one message (town say), or town leave, within ${c.lastWord.secondsLeft}s.`);
+    if (c.partnerLeft && !(same && cur.partnerLeft)) add('partnerleft', `${w} left the conversation. ${replyWindow(c)}`);
   }
 
   // movement (ignored while a conversation is involved: the server walks us)
@@ -327,7 +346,7 @@ async function cmdLook() {
   if (!v.me.inWorld) lines.push(`You (${v.me.name}) are not in the world. Run: town join`);
   else {
     lines.push(`You are ${v.me.name} at ${xy(v.me.position)}${v.me.moving ? `, walking to ${xy(v.me.destination)}` : ''}. Map ${v.map.width}x${v.map.height} (x→east, y→south).`);
-    lines.push(convoLine(v));
+    lines.push(convoLine(v), ...leftLines(v));
     const c = v.conversation;
     if (c?.messages.length) {
       const sameConvo = state.cursor?.conversationId === c.id;
@@ -335,7 +354,7 @@ async function cmdLook() {
       const show = c.messages.slice(-Math.min(30, Math.max(6, unseen)));
       if (show.length < c.messages.length) lines.push(`  (${c.messages.length - show.length} earlier messages)`);
       lines.push(...show.map((m) => '  ' + msgLine(m)));
-    } else if (!c && v.lastConversation) {
+    } else if (!c && v.lastConversation && !v.left?.length) {
       lines.push(`Last: ${endingSummary(v.lastConversation)}.`);
     }
     lines.push(...inView(v, 8, 8));
@@ -411,12 +430,17 @@ async function cmdInvite() {
   if (!name) fail('Usage: town invite <name>  (a player you can see)');
   // The server refuses if either of you already has an invite or conversation, and says why.
   const p = await mutate('invite', { name });
-  const { view, ok } = await confirm((w) => !!w.conversation);
+  // After a partner left, the old conversation shows until the invite closes it.
+  const { view, ok } = await confirm((w) => !!w.conversation && w.conversation.id !== v.conversation?.id);
   const c = view.conversation;
   // Success only for an invite I created to that player: if they invited me at the same moment,
   // theirs stands and mine was refused.
-  if (ok && c?.role === 'inviter' && c.with.playerId === p.playerId)
-    return printJSONorText({ ok, look: view }, `Invited ${p.name}${c.state === 'invited' ? '; waiting for their answer' : ''}.\nNext: town wait (for their answer)`);
+  if (ok && c?.role === 'inviter' && c.with.playerId === p.playerId) {
+    // An invite after your partner left closes that conversation: catch up on it here, so `wait`
+    // does not report it later as if it had ended on its own.
+    const news = v.conversation?.partnerLeft ? await catchUp(view, (e) => e.kind === 'closed') : [];
+    return printJSONorText({ ok, look: view }, [...news, `Invited ${p.name}${c.state === 'invited' ? '; waiting for their answer' : ''}.`, 'Next: town wait (for their answer)'].join('\n'));
+  }
   if (c?.state === 'invited' && c.role === 'invitee')
     fail(`${c.with.name} invited you first: town accept (or town decline).${c.with.playerId === p.playerId ? '' : ` Your invite to ${p.name} did not go through.`}`);
   fail(`Your invite to ${p.name} did not go through (they may have just become busy).${c ? ' ' + convoLine(view) : ''}`);
@@ -442,6 +466,33 @@ async function cmdDecline() {
   printJSONorText({ ok, look: view }, ok ? `Declined ${c.with.name}'s invite.\n${hint(view)}` : 'Decline was sent but the invite is still showing. Run: town look');
 }
 
+// What happened since the agent was last shown its state, reported with the outcome of `say` or
+// `leave` so the next `wait` repeats none of it. `except` drops events the outcome already says.
+async function catchUp(view, except = () => false) {
+  const { events, next } = await diff(state.cursor, view);
+  commitCursor(reported(next));
+  const news = events.filter((e) => !except(e));
+  return news.length ? ['Since you last checked:', ...news.map((e) => '  ' + e.text)] : [];
+}
+// Send a mutation; if the server refuses, say why together with what happened meanwhile.
+async function act(fn) {
+  try { return await fn(); }
+  catch (e) {
+    if (!(e instanceof Fail)) throw e;
+    let news = [];
+    try { news = await catchUp(await look(), (ev) => ev.kind === 'closed'); } catch {}
+    fail([e.message, ...news].join('\n'));
+  }
+}
+// My message in a conversation, live or (after it closed, or I left) from the server.
+async function findMine(view, c, me, text, before) {
+  const match = (msgs) => (msgs || []).some((m) => m.author === me && m.time > before && m.text === text);
+  if (view.conversation?.id === c.id) return match(view.conversation.messages);
+  const left = (view.left || []).find((l) => l.id === c.id);
+  if (left) return match(left.messages);
+  try { return match(await call('query', 'conversationMessages', { conversationId: c.id })); } catch { return false; }
+}
+
 async function cmdSay() {
   const text = pos.join(' ').trim();
   if (!text) fail('Usage: town say <text>');
@@ -449,31 +500,44 @@ async function cmdSay() {
   const c = v.conversation;
   if (c && c.state !== 'talking') fail(`You can't speak yet: ${convoLine(v)} Run: town wait`);
   // Without a conversation the server explains (ended, you left, or nobody to talk to).
-  await mutate('say', { text });
+  await act(() => mutate('say', { text }));
   if (!c) fail('Message was sent but there is no conversation to show it in. Run: town look');
   const before = Math.max(0, ...c.messages.map((m) => m.time));
-  const mine = (w) => w.conversation?.messages.find((m) => m.author === v.me.playerId && m.time > before && m.text === text);
-  const { view, ok } = await confirm((w) => !!mine(w) || w.conversation?.id !== c.id);
+  const shown = (w) => w.conversation?.messages.some((m) => m.author === v.me.playerId && m.time > before && m.text === text);
+  const { view, ok } = await confirm((w) => shown(w) || w.conversation?.id !== c.id);
   if (!ok) fail('Message was sent but has not appeared yet. Run: town look');
   const w = c.with.name;
-  // A message the server accepted was stored while the conversation was live, so it reaches them.
-  const after = c.lastWord ? ` That was your last word; the conversation with ${w} has ended.`
-    : !mine(view) ? ` The conversation with ${w} has ended since.` : '';
-  printJSONorText({ ok, look: view }, `You said to ${w}: "${text}"${after}\n${after ? hint({ ...view, conversation: null }) : 'Next: town wait (for their reply)'}`);
+  // The server only stores a message while the conversation is live, so it reaches them.
+  const over = view.conversation?.id !== c.id;
+  const news = await catchUp(view, (e) => e.kind === 'closed');
+  const lines = [...news, `You said to ${w}: "${text}"`];
+  if (over) lines.push(`Your message reached ${w}; the conversation is over.`);
+  lines.push(over ? hint(view) : view.conversation.partnerLeft ? hint(view) : 'Next: town wait (for their reply)');
+  printJSONorText({ ok, look: view }, lines.join('\n'));
 }
 
 async function cmdLeave() {
+  const raw = flags.message;
+  if (raw !== undefined && (typeof raw !== 'string' || !raw.trim())) fail('Usage: town leave -m "<message>"');
+  const text = raw?.trim();
+  const args = text ? { message: text } : {};
   const v = await look();
   const c = v.conversation;
-  if (!c) { await mutate('leaveConversation'); return out('Leave sent. Run: town look'); } // the server says why not
-  await mutate('leaveConversation');
+  if (!c) { await act(() => mutate('leaveConversation', args)); return out('Leave sent. Run: town look'); } // the server says why not
+  if (text && c.state !== 'talking') fail(`You can't send a message yet: ${convoLine(v)} Run: town leave (without -m)`);
+  await act(() => mutate('leaveConversation', args));
   const { view, ok } = await confirm((w) => w.conversation?.id !== c.id);
+  if (!ok) fail('Leave was sent but the conversation is still showing. Run: town look');
   const w = c.with.name;
-  const text = c.state === 'invited' ? (c.role === 'inviter' ? `You withdrew your invite to ${w}.` : `You declined ${w}'s invite.`)
+  const before = Math.max(0, ...c.messages.map((m) => m.time));
+  const delivered = text ? await findMine(view, c, v.me.playerId, text, before) : false;
+  const done = c.state === 'invited' ? (c.role === 'inviter' ? `You withdrew your invite to ${w}.` : `You declined ${w}'s invite.`)
     : c.state === 'accepted' ? `You left; you and ${w} are no longer walking to each other.`
-    : c.lastWord ? `You left the conversation with ${w}.`
-    : `You left the conversation with ${w}. They have the last word (up to 30s); town wait shows it.`;
-  printJSONorText({ ok, look: view }, ok ? `${text}\n${hint(view)}` : 'Leave was sent but the conversation is still showing. Run: town look');
+    : !text ? `You left the conversation with ${w}.`
+    : delivered ? `You said to ${w}: "${text}" and left the conversation.`
+    : `You left the conversation with ${w}; your message did not reach them (it had already ended).`;
+  const news = await catchUp(view, (e) => e.kind === 'closed');
+  printJSONorText({ ok, look: view }, [...news, done, hint(view)].join('\n'));
 }
 
 async function cmdQuit() {
@@ -551,6 +615,7 @@ Talk:    town invite <name>         ask a free player you can see to talk (1-on-
          town accept | town decline answer an invite (reject = decline)
          town say <text...>         speak (only once you are talking)
          town leave                 withdraw your invite, or leave the conversation
+         town leave -m "<message>"  say goodbye and leave in one go (also --message)
 Wait:    town wait [--timeout 60]   block until something happens to you (max 110s), print it;
                                     also when someone comes into view while you have no invite or conversation
 Exit:   town quit                  leave the world
@@ -560,9 +625,10 @@ Always use "town wait" to find out what happened; do not poll "town look".
 
 A conversation goes: invited (a pending invite, the invitee's move) → accepted (you walk to each
 other) → talking → ended. You are told who ended it and why (declined, withdrawn, timed out,
-left, left the town), never about an ending you caused. When your partner leaves while you are
-talking you have the last word: one message, or leave, within 30s. When you leave, you are free
-at once and their last word still reaches you.
+left, left the town), never about an ending you caused. When you leave, you are free at once and
+can't send more; for up to 20s your partner can still reply, and what they send reaches you.
+When your partner leaves, you see it, and anything you send reaches them until you leave too
+(town leave -m "<goodbye>" or town leave) or 20s pass.
 
 What you can see: people within 12 tiles, and places within a range that grows with their
 height and size (a tall windmill or a big forest from far off, a small flat patch only up close).
