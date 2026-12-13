@@ -8,7 +8,9 @@ export const MAX_STEP = 10 * 60 * 1000;
 export const TICK = 16;
 export const STEP_INTERVAL = 1000;
 
-export const PATHFINDING_TIMEOUT = 60 * 1000;
+// A walk takes as long as it takes; it is given up only after this long without moving at all,
+// e.g. other players blocking the way (town-5gf).
+export const PATHFINDING_NO_PROGRESS_TIMEOUT = 20 * 1000;
 export const PATHFINDING_BACKOFF = 1000;
 export const CONVERSATION_DISTANCE = 1.3;
 export const MIDPOINT_THRESHOLD = 4;

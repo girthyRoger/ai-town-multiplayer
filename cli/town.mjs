@@ -350,10 +350,12 @@ async function diff(cur, v) {
   const posChanged = cur.position && now.position && !samePos(cur.position, now.position);
   if (now.inWorld && !now.moving && (cur.moving || posChanged) && !c && !cur.conversationId && !involved) {
     const target = state.lastMoveTarget ?? null;
-    const dest = cur.destination ?? target;
+    // A walk the server gave up says where it was going and why (town-5gf).
+    const stop = v.me.lastStop ?? null;
+    const dest = stop?.destination ?? cur.destination ?? target;
     if (sf.stopped) { /* our own `stop` */ }
     else if (dest && samePos(dest, now.position)) add('arrived', arrivalText(target && samePos(target, dest) ? target : dest, now.position));
-    else if (dest) add('stopped', `You stopped at ${xy(now.position)}, short of your destination ${xy(dest)}.`);
+    else if (dest) add('stopped', stoppedText(now.position, dest, stop?.reason));
     else if (posChanged) add('arrived', `You are now at ${xy(now.position)}.`);
   }
   if (now.moving) now.destination = now.destination ?? cur.destination;
@@ -381,6 +383,12 @@ function arrivalText(target, position) {
   if (target.kind === 'place') return `You arrived at ${target.name} ${xy(position)}.`;
   if (target.kind === 'player') return `You arrived next to ${target.name} ${xy(position)}.`;
   return `You arrived at ${xy(position)}.`;
+}
+// A walk that ended short of where it was going, with the server's reason if it gave one.
+function stoppedText(position, dest, reason) {
+  const short = Math.abs(Math.round(dest.x) - Math.round(position.x)) + Math.abs(Math.round(dest.y) - Math.round(position.y));
+  const why = reason === 'blocked' ? ': the way was blocked' : '';
+  return `You stopped at ${xy(position)}, ${short} cell${short === 1 ? '' : 's'} short of ${xy(dest)}${why}.`;
 }
 // Once events are shown to the agent, pending "went out of view" events are done with.
 const reported = (next) => ({ ...next, gone: {} });
@@ -509,7 +517,18 @@ async function cmdMove() {
     if (target.x < 0 || target.y < 0 || target.x >= v.map.width || target.y >= v.map.height)
       fail(`(${target.x}, ${target.y}) is off the map; it is ${v.map.width}x${v.map.height} (0..${v.map.width - 1}, 0..${v.map.height - 1}).`);
   }
-  if (!label) await mutate('move', target);
+  // A spot that can't be reached: the server picks the nearest one that can, said up front (town-5gf).
+  let unreachable = null;
+  if (!label) {
+    const r = await mutate('move', target);
+    if (r && r.reachable === false) {
+      unreachable = target;
+      target = r.destination;
+      if (samePos(target, startPos))
+        return printJSONorText({ ok: true, target, requested: unreachable, look: v },
+          `You can't reach ${xy(unreachable)}; you are already at the nearest spot you can, ${xy(startPos)}.\n${hint(v)}`);
+    }
+  }
   state.lastMoveTarget = { ...target, ...(named || {}) };
   if (state.flags) delete state.flags.stopped;
   saveState(state);
@@ -517,6 +536,8 @@ async function cmdMove() {
   if (!ok) fail(`Move to ${xy(target)} did not take effect (blocked or unreachable?). You are at ${xy(view.me.position)}.`);
   const walking = named?.stranded
     ? `You can't reach ${named.name} itself; walking to ${xy(target)}, ${named.gap} cells from it, from ${xy(startPos)}.`
+    : unreachable
+    ? `You can't reach ${xy(unreachable)}; walking to the nearest spot you can, ${xy(target)}.`
     : `Walking ${label ?? `to ${xy(view.me.destination ?? target)}`} from ${xy(startPos)}.`;
   const where_ = view.me.moving ? walking : `You are at ${xy(view.me.position)}.`;
   printJSONorText({ ok, target, look: view }, `${where_}\nNext: town wait (reports arrival)`);

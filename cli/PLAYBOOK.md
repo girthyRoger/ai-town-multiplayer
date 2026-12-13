@@ -77,6 +77,10 @@ Every output ends with a `Next:` hint of sensible commands.
   being at a place means standing on it or right next to it; if you already are, nothing happens
   ("You're already at the pond."), otherwise you walk to the nearest such spot and `wait` says
   "You arrived at the pond (30, 20)." If the place can't be reached you are told how close you got.
+  A tile you can't reach is said up front: "You can't reach (20, 30); walking to the nearest spot
+  you can, (22, 31)." Walks take as long as they take (up to about 3 minutes across the map); one
+  ends early only if others block the way for 20 s: "You stopped at (23, 30), 3 cells short of
+  (20, 30): the way was blocked."
 - Keep running `wait` while you play: it also sends the heartbeat that keeps you in the world.
   Idle characters get removed; if that happens, `town join`.
 

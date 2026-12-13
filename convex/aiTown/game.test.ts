@@ -22,7 +22,13 @@ function makeGame(opts: {
   players: SerializedPlayer[];
   conversations?: SerializedConversation[];
   agents?: SerializedAgent[];
+  // Cells that can't be walked on, as [x, y].
+  walls?: Array<[number, number]>;
 }) {
+  const objects = emptyLayer();
+  for (const [x, y] of opts.walls ?? []) {
+    objects[x][y] = 1;
+  }
   const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
   return new Game(engine, 'world' as any, {
     world: {
@@ -41,7 +47,7 @@ function makeGame(opts: {
       tileSetDimY: 32,
       tileDim: 32,
       bgTiles: [emptyLayer()],
-      objectTiles: [emptyLayer()],
+      objectTiles: [objects],
       animatedSprites: [],
     },
   });
@@ -395,5 +401,55 @@ describe('conversation state and endings (town-1oq)', () => {
       expect.objectContaining({ id: 'c:1', numMessages: 2, reached: 'talking', endReason: 'removed', endedBy: 'p:1' }),
     ]);
     expect(inserted.filter((i) => i.table === 'participatedTogether')).toHaveLength(2);
+  });
+});
+
+describe('walking (town-5gf)', () => {
+  // Walls across rows 3, 6 and 9 with one gap each, at alternate ends: a winding way down.
+  const walls: Array<[number, number]> = [];
+  for (let x = 0; x < SIZE; x++) {
+    if (x !== SIZE - 1) walls.push([x, 3], [x, 9]);
+    if (x !== 0) walls.push([x, 6]);
+  }
+  // Run the game loop until p:1 stops walking, as the engine does, in 100 ms ticks.
+  function walk(game: Game, start: number) {
+    const me = () => game.world.players.get('p:1' as any)!;
+    let t = start;
+    let lastMoved = start;
+    let position = me().position;
+    while (me().pathfinding && t < start + 10 * 60 * 1000) {
+      t += 100;
+      game.beginStep(t);
+      game.tick(t);
+      if (me().position.x !== position.x || me().position.y !== position.y) {
+        position = me().position;
+        lastMoved = t;
+      }
+    }
+    return { me: me(), stoppedAt: t, lastMoved };
+  }
+
+  test('a walk that takes well over a minute still arrives', () => {
+    const now = 1000;
+    const game = makeGame({ players: [player('p:1', 0, 0)], walls });
+    game.handleInput(now, 'moveTo', { playerId: 'p:1', destination: { x: 0, y: 11 } });
+    const { me, stoppedAt } = walk(game, now);
+    expect(me.position).toEqual({ x: 0, y: 11 });
+    expect(me.lastStop).toBeUndefined();
+    // 87 steps at 0.75 cells/s.
+    expect(stoppedAt - now).toBeGreaterThan(100_000);
+  });
+
+  test('a walk blocked by another player ends after 20 s without progress, saying why', () => {
+    const now = 1000;
+    // p:2 stands in the only gap on the way.
+    const game = makeGame({ players: [player('p:1', 0, 4), player('p:2', 0, 6)], walls });
+    game.handleInput(now, 'moveTo', { playerId: 'p:1', destination: { x: 0, y: 8 } });
+    const { me, stoppedAt, lastMoved } = walk(game, now);
+    // As near as it gets, then waits for the way to clear before giving up.
+    expect(me.position).toEqual({ x: 0, y: 5 });
+    expect(stoppedAt - lastMoved).toBeGreaterThanOrEqual(20_000);
+    expect(stoppedAt - lastMoved).toBeLessThanOrEqual(21_000);
+    expect(me.lastStop).toEqual({ reason: 'blocked', destination: { x: 0, y: 8 }, at: stoppedAt });
   });
 });
