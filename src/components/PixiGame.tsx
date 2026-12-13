@@ -3,6 +3,7 @@ import { Player, SelectElement } from './Player.tsx';
 import { PixiStaticMap } from './PixiStaticMap.tsx';
 import PixiViewport from './PixiViewport.tsx';
 import { DebugPath } from './DebugPath.tsx';
+import { DebugPlaces, SHOW_PLACES } from './DebugPlaces.tsx';
 import { SHOW_DEBUG_UI } from './Game.tsx';
 import { ServerGame } from '../hooks/serverGame.ts';
 
@@ -29,6 +30,9 @@ export const PixiGame = (props: {
       worldHeight={height * tileDim}
     >
       <PixiStaticMap map={props.game.worldMap} />
+      {(SHOW_PLACES || SHOW_DEBUG_UI) && props.game.worldMap.places.length > 0 && (
+        <DebugPlaces places={props.game.worldMap.places} tileDim={tileDim} />
+      )}
       {SHOW_DEBUG_UI &&
         players.map((p) => <DebugPath key={`path-${p.id}`} player={p} tileDim={tileDim} />)}
       {players.map((p) => (

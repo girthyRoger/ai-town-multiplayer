@@ -26,7 +26,7 @@ import { mapheight, mapwidth } from '../data/gentle';
 import { engineInsertInput } from './engine/abstractGame';
 import { InputArgs, InputNames } from './aiTown/inputs';
 import { keepWorldAlive } from './world';
-import { distance } from './util/geometry';
+import { approachCell, findTarget, viewFrom, visionRules } from './aiTown/vision';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
   MAX_MESSAGE_LENGTH,
@@ -46,7 +46,6 @@ const TOUCH_INTERVAL = Math.min(60_000, HUMAN_IDLE_TOO_LONG / 4);
 type WorldDoc = Doc<'worlds'>;
 type WorldPlayer = WorldDoc['players'][number];
 type WorldConversation = WorldDoc['conversations'][number];
-type MembershipStatus = WorldConversation['participants'][number]['status']['kind'];
 
 // ---------------------------------------------------------------------------
 // Host-only (internal) functions
@@ -203,29 +202,18 @@ export const look = query({
       }
     }
 
-    const players = world.players
-      .filter((p) => p.id !== me?.id)
-      .map((p) => {
-        const conversation = conversationOf.get(p.id);
-        const membership = conversation?.participants.find((m) => m.playerId === p.id);
-        const other = conversation?.participants.find((m) => m.playerId !== p.id);
-        const status: 'free' | MembershipStatus = membership?.status.kind ?? 'free';
-        return {
-          playerId: p.id,
-          name: nameOf(p.id),
-          description: info.get(p.id)?.description ?? '',
-          position: roundPoint(p.position),
-          distance: me ? round2(distance(me.position, p.position)) : null,
-          controlledBy: agentPlayerIds.has(p.id) ? ('agent' as const) : ('player' as const),
-          status,
-          ...(other ? { withName: nameOf(other.playerId) } : {}),
-        };
-      });
-    players.sort((a, b) =>
-      a.distance !== null && b.distance !== null
-        ? a.distance - b.distance
-        : a.name.localeCompare(b.name),
-    );
+    // Only what this player can see (town-lx6.2): nothing out of view is reported.
+    const places = me ? await loadPlaces(ctx.db, world._id) : [];
+    const view = me
+      ? viewFrom({
+          me,
+          players: world.players,
+          conversations: world.conversations,
+          places,
+          info: (playerId) => info.get(playerId),
+          agentPlayerIds,
+        })
+      : { players: [], places: [] };
 
     let conversation = null;
     let lastConversation = null;
@@ -290,7 +278,9 @@ export const look = query({
           : { moving: false }),
       },
       map: { width: mapwidth, height: mapheight },
-      players,
+      vision: visionRules(),
+      players: view.players,
+      places: view.places,
       conversation,
       lastConversation,
     };
@@ -341,10 +331,7 @@ export const move = mutation({
     if (!Number.isInteger(args.x) || !Number.isInteger(args.y)) {
       throw new ConvexError('Coordinates must be whole numbers');
     }
-    const map = await ctx.db
-      .query('maps')
-      .withIndex('worldId', (q) => q.eq('worldId', world._id))
-      .first();
+    const map = await loadMap(ctx.db, world._id);
     const width = map?.width ?? mapwidth;
     const height = map?.height ?? mapheight;
     if (args.x < 0 || args.y < 0 || args.x >= width || args.y >= height) {
@@ -372,30 +359,90 @@ export const stop = mutation({
   },
 });
 
-export const invite = mutation({
-  args: { token: v.string(), playerId: v.string() },
+// Walk to a player or place the caller can see, by name: next to a player, or to the nearest
+// open cell on or next to a place.
+export const moveTo = mutation({
+  args: { token: v.string(), target: v.string() },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
-    if (args.playerId === me.id) {
+    if (myMembership(world, me)?.status.kind === 'participating') {
+      throw new ConvexError('You are in a conversation; leave it before moving');
+    }
+    const map = await loadMap(ctx.db, world._id);
+    const info = await loadPlayerInfo(
+      ctx.db,
+      world._id,
+      world.players.map((p) => p.id),
+    );
+    const target = findTarget({
+      me,
+      players: world.players,
+      conversations: world.conversations,
+      places: map?.places ?? [],
+      info: (playerId) => info.get(playerId),
+      query: args.target,
+    });
+    if ('error' in target) {
+      throw new ConvexError(target.error);
+    }
+    const cells =
+      target.kind === 'player'
+        ? [{ x: Math.round(target.position.x), y: Math.round(target.position.y) }]
+        : target.place.cells.map(([x, y]) => ({ x, y }));
+    const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
+    const destination = map && approachCell(map, me.position, cells, others);
+    if (!destination) {
+      throw new ConvexError(`You can't find a way to ${target.name} from here.`);
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination });
+    return { kind: target.kind, name: target.name, destination };
+  },
+});
+
+// Invite a player the caller can see, by name (or by player id).
+export const invite = mutation({
+  args: { token: v.string(), name: v.optional(v.string()), playerId: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token);
+    const info = await loadPlayerInfo(
+      ctx.db,
+      world._id,
+      world.players.map((p) => p.id),
+    );
+    const myName = info.get(me.id)?.name;
+    if (args.playerId === me.id || (args.name && myName && sameName(args.name.trim(), myName))) {
       throw new ConvexError("You can't invite yourself");
     }
-    const invitee = world.players.find((p) => p.id === args.playerId);
-    if (!invitee) {
-      throw new ConvexError(`No player ${args.playerId} in the town`);
+    const byId = args.playerId !== undefined && world.players.find((p) => p.id === args.playerId);
+    const target = findTarget({
+      me,
+      players: world.players,
+      conversations: world.conversations,
+      places: [],
+      info: (playerId) => info.get(playerId),
+      query: args.name ?? (byId ? info.get(byId.id)?.name ?? byId.id : args.playerId ?? ''),
+      playersOnly: true,
+    });
+    if ('error' in target) {
+      throw new ConvexError(target.error);
     }
+    if (byId && target.id !== byId.id) {
+      throw new ConvexError(`You can't see ${info.get(byId.id)?.name ?? byId.id} from here.`);
+    }
+    const invitee = world.players.find((p) => p.id === target.id)!;
     if (myConversation(world, me)) {
       throw new ConvexError('You are already in a conversation');
     }
     if (world.conversations.some((c) => c.participants.some((m) => m.playerId === invitee.id))) {
-      const name = (await loadPlayerInfo(ctx.db, world._id, [invitee.id])).get(invitee.id)?.name;
-      throw new ConvexError(`${name ?? invitee.id} is already in a conversation`);
+      throw new ConvexError(`${target.name} is already in a conversation`);
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'startConversation', {
       playerId: me.id,
       invitee: invitee.id,
     });
-    return null;
+    return { playerId: invitee.id, name: target.name };
   },
 });
 
@@ -622,6 +669,17 @@ async function loadPlayerInfo(db: DatabaseReader, worldId: Id<'worlds'>, playerI
     }
   }
   return out;
+}
+
+async function loadMap(db: DatabaseReader, worldId: Id<'worlds'>) {
+  return await db
+    .query('maps')
+    .withIndex('worldId', (q) => q.eq('worldId', worldId))
+    .first();
+}
+
+async function loadPlaces(db: DatabaseReader, worldId: Id<'worlds'>) {
+  return (await loadMap(db, worldId))?.places ?? [];
 }
 
 async function loadMessages(

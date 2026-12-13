@@ -74,3 +74,20 @@ export const ENGINE_ACTION_DURATION = 30000;
 
 // Bound the number of pathfinding searches we do per game step.
 export const MAX_PATHFINDS_PER_STEP = 16;
+
+// Vision (town-lx6.2): how far things can be seen, in cells. Something of height h whose
+// footprint covers n cells is visible within
+//   baseRange + rangePerHeight * h + rangePerWidth * sqrt(n)
+// measured to its nearest footprint cell. A player counts as height 1 and one cell (12 cells).
+// `town look --json` includes these values. Tuned in the V3 playtest.
+export const VISION = {
+  baseRange: 8,
+  rangePerHeight: 3,
+  rangePerWidth: 1,
+  playerHeight: 1,
+  playerCells: 1,
+  // How far ahead along a walking player's path (in cells) their heading is read from, and how
+  // much closer or further that brings them before they count as walking towards or away.
+  headingLookahead: 3,
+  headingMinChange: 0.5,
+};
