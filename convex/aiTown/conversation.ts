@@ -265,7 +265,6 @@ export class Conversation {
     if (check.kind === 'crossed') {
       console.log(`${invitee.id} invited ${player.id} first: accepting that invite`);
       check.conversation.acceptInvite(game, now, player);
-      stopPlayer(player);
       return { conversationId: check.conversation.id, crossed: true };
     }
     if (check.kind !== 'ok') {
@@ -322,6 +321,15 @@ export class Conversation {
       );
     }
     member.status = { kind: 'walkingOver' };
+    // Both head for each other from where they are (town-f08): a walk either was on is
+    // cancelled, since walking over only steers a player who isn't already walking. Built-in
+    // agents too, as either side.
+    for (const playerId of this.participants.keys()) {
+      const p = game.world.players.get(playerId);
+      if (p) {
+        stopPlayer(p);
+      }
+    }
     game.recordEvent(
       { kind: 'accepted', conversationId: this.id, inviter: this.creator, invitee: player.id },
       [this.creator],
@@ -676,9 +684,8 @@ export const conversationInputs = {
       if (!conversation) {
         throw new Error(`Invalid conversation ID ${conversationId}`);
       }
+      // Both stop their own walks, so the game loop walks them towards each other.
       conversation.acceptInvite(game, now, player);
-      // Stop moving so the game loop can start walking us towards the other player.
-      stopPlayer(player);
       return null;
     },
   }),

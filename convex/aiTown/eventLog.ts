@@ -486,7 +486,8 @@ function wakes(e: PlayerEvent, busy: boolean) {
 
 export type ListenResult =
   | { status: 'busy'; since: number; delivered: number }
-  | { status: 'replaced' }
+  // Another listener took over: a follower (`--replace`) or a one-shot `listen` (town-6lf).
+  | { status: 'replaced'; by: 'follower' | 'oneShot' }
   | {
       status: 'ok';
       cursor: number;
@@ -501,8 +502,8 @@ export type ListenResult =
 
 /**
  * Listen for a player's events. One listener at a time: a listener that follows holds a lease
- * it renews while it runs; another is refused while it is alive, unless it asks to `replace` it.
- * A one-shot listener never blocks a new one. The cursor is the last event delivered, kept here:
+ * it renews while it runs; another is refused while it is alive, unless it asks to `replace` it
+ * (`town listen` one-shot always does: town-6lf). A one-shot listener never blocks a new one. The cursor is the last event delivered, kept here:
  * a listener says what it has delivered with `after` (it never goes back), and a new listener
  * resumes after it.
  *
@@ -511,6 +512,8 @@ export type ListenResult =
  * - `done`: acknowledge `after` and let the lease go.
  * - `follow` false: passers-by are collapsed (see collapsePassersBy).
  * - `busy` (the player has an invite or a conversation): someone coming into view doesn't wake.
+ * - `release` (the player is not in the town): the lease is let go at once, so a stream left
+ *   running after its player left never counts as following or blocks a later listen (town-bdq).
  */
 export async function listen(
   db: DatabaseWriter,
@@ -524,6 +527,7 @@ export async function listen(
     renew?: boolean;
     done?: boolean;
     busy?: boolean;
+    release?: boolean;
   },
 ): Promise<ListenResult> {
   const now = Date.now();
@@ -534,7 +538,7 @@ export async function listen(
   const mine = lease?.listener === args.listener;
   if (args.renew || args.done) {
     if (!mine) {
-      return { status: 'replaced' };
+      return { status: 'replaced', by: lease && !lease.follow ? 'oneShot' : 'follower' };
     }
   } else if (lease && !mine && lease.follow && lease.expires > now && !args.replace) {
     return { status: 'busy', since: lease.since, delivered: lease.delivered };
@@ -548,7 +552,7 @@ export async function listen(
     listener: args.listener,
     follow: args.follow,
     since: mine && lease ? lease.since : now,
-    expires: args.done ? 0 : now + LISTENER_LEASE,
+    expires: args.done || args.release ? 0 : now + LISTENER_LEASE,
     delivered: cursor,
   };
   if (!lease) {
@@ -556,6 +560,7 @@ export async function listen(
   } else if (
     !mine ||
     args.done ||
+    (args.release && lease.expires !== 0) ||
     lease.delivered !== cursor ||
     lease.follow !== args.follow ||
     lease.expires - now < LISTENER_LEASE / 2

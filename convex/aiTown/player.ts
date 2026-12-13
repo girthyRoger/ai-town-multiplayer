@@ -392,6 +392,11 @@ export const playerInputs = {
         throw new Error(`Invalid player ID ${playerId}`);
       }
       if (args.destination) {
+        // Walking over to a partner (accepted) is a conversation too: the engine steers the walk
+        // (town-f08). The player API refuses first; this covers an accept arriving in between.
+        if (game.world.walkingConversation(player)?.state()?.state === 'accepted') {
+          throw new Error(`Can't move while walking over to a conversation partner. Leave first!`);
+        }
         movePlayer(game, now, player, args.destination);
       } else {
         stopPlayer(player);

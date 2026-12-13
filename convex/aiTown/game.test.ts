@@ -4,7 +4,7 @@ import { HUMAN_IDLE_TOO_LONG, INVITE_TIMEOUT, LEAVE_WINDOW } from '../constants'
 import { SerializedPlayer } from './player';
 import { SerializedConversation } from './conversation';
 import { SerializedAgent } from './agent';
-import { LISTENER_LEASE, appendEvents, listen, makeEvent } from './eventLog';
+import { LISTENER_LEASE, appendEvents, eventLogStatus, listen, makeEvent } from './eventLog';
 
 const SIZE = 20;
 const emptyLayer = () => Array.from({ length: SIZE }, () => Array(SIZE).fill(-1));
@@ -156,26 +156,42 @@ describe('auto-walk for players without an agent', () => {
     expect(game.world.conversations.size).toBe(0);
   });
 
-  test('accepting an invite stops the player so they can walk over', () => {
+  test('after an accept both stop their own walks and meet, the inviter walking elsewhere too; moving is refused until they talk (town-f08)', () => {
     const now = 1000;
     const conversation = walkingOverConversation(now);
     conversation.participants[1].status = { kind: 'invited' };
+    // Both are on walks of their own: the inviter, with the invite pending, far away to the
+    // south-east; the invitee to the north-east corner.
+    const walk = (x: number, y: number) => ({
+      destination: { x, y },
+      started: now,
+      state: { kind: 'needsPath' as const },
+    });
     const game = makeGame({
       players: [
-        player('p:1', 2, 2),
-        player('p:2', 12, 2, {
-          pathfinding: {
-            destination: { x: 18, y: 18 },
-            started: now,
-            state: { kind: 'needsPath' },
-          },
-        }),
+        player('p:1', 2, 2, { pathfinding: walk(18, 18) }),
+        player('p:2', 12, 2, { pathfinding: walk(19, 0) }),
       ],
       conversations: [conversation],
     });
-    game.handleInput(now, 'acceptInvite', { playerId: 'p:2', conversationId: 'c:1' });
-    game.tickWalkingOver(now);
-    expect(game.world.players.get('p:2' as any)!.pathfinding?.destination).toEqual({ x: 7, y: 2 });
+    let t = now;
+    const step = () => {
+      t += 100;
+      game.beginStep(t);
+      game.tick(t);
+    };
+    for (let i = 0; i < 20; i++) step();
+    game.handleInput(t, 'acceptInvite', { playerId: 'p:2', conversationId: 'c:1' });
+    expect(() =>
+      game.handleInput(t, 'moveTo', { playerId: 'p:1', destination: { x: 18, y: 18 } }),
+    ).toThrow();
+    const accepted = t;
+    while (game.world.conversations.get('c:1' as any)?.state()?.state === 'accepted' && t < accepted + 30_000) {
+      step();
+    }
+    expect(game.world.conversations.get('c:1' as any)?.state()?.state).toBe('talking');
+    // They met on the way, without either having to stop: well within the time a chase took.
+    expect(t - accepted).toBeLessThan(15_000);
   });
 });
 
@@ -523,13 +539,30 @@ describe('event log (town-s9n, town-c3a)', () => {
       expect(await as('C', { follow: false })).toMatchObject({ status: 'busy' });
       // B takes over and resumes after event 3: nothing is repeated; A learns it was replaced.
       expect(seqs(await as('B', { replace: true }))).toEqual([4, 5]);
-      expect(await as('A', { renew: true, after: 3 })).toEqual({ status: 'replaced' });
+      expect(await as('A', { renew: true, after: 3 })).toEqual({ status: 'replaced', by: 'follower' });
       // B is killed after delivering 4 and 5; once its lease runs out it blocks nobody, and the
       // next listener resumes after event 5.
       await as('B', { renew: true, after: 5 });
       await add(1);
       clock += LISTENER_LEASE + 1;
       expect(seqs(await as('D'))).toEqual([6]);
+      // A second follower is still refused, but a one-shot `listen` takes over from D
+      // (town-6lf): it carries on after the last event D delivered, and D learns a one-shot took
+      // over.
+      await as('D', { renew: true, after: 6 });
+      await add(1);
+      expect(await as('E')).toMatchObject({ status: 'busy', delivered: 6 });
+      const once = await as('F', { follow: false, replace: true });
+      expect(once).toMatchObject({ status: 'ok', cursor: 6, tookOver: { delivered: 6 } });
+      expect(seqs(once)).toEqual([7]);
+      expect(await as('D', { renew: true, after: 6 })).toEqual({ status: 'replaced', by: 'oneShot' });
+      await as('F', { follow: false, done: true, after: 7 });
+      // A follower whose player has left the town holds nothing (town-bdq): it isn't following
+      // and blocks nobody.
+      await as('G');
+      await as('G', { renew: true, after: 7, release: true });
+      expect(await eventLogStatus(db as any, worldId, 'h1')).toMatchObject({ following: false, delivered: 7 });
+      expect(await as('H')).toMatchObject({ status: 'ok', cursor: 7 });
     } finally {
       now.mockRestore();
     }

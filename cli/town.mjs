@@ -244,8 +244,13 @@ function remember(world, seq) {
   state = s;
   saveState(s);
 }
+// A second stream is refused (town-6lf): an agent re-arming its watcher would get two.
 const alreadyFollowing = (r) =>
-  `Already following (since ${hhmmss(r.since)}, last event #${r.delivered}). Events keep arriving there. If you can no longer see that output, run: town listen -f --replace`;
+  `Already following (since ${hhmmss(r.since)}, last event #${r.delivered}). Events keep arriving there. ` +
+  'If you can no longer see that output, run: town listen -f --replace. ' +
+  'To wait for the next event yourself instead: town listen --timeout <s> (it stops the stream and carries on from it).';
+// The follower's player is no longer in the town (town-bdq).
+const LEFT_TOWN = 'You left the town; the stream has stopped.';
 
 // The connection to the server for events: everything about how events reach the CLI is in here,
 // so a push gateway (town-wdt) can replace the polling. A listener reads the events after the last
@@ -386,6 +391,8 @@ async function cmdMove() {
   let v = await look();
   if (!v.me.inWorld) fail('You are not in the world. Run: town join');
   if (v.conversation?.state === 'talking') fail(`You can't move while talking with ${v.conversation.with.name}. Run: town leave`);
+  // After an accept you are walked to each other (town-f08); the server says the same.
+  if (v.conversation?.state === 'accepted') fail(`You're walking over to ${v.conversation.with.name}; town leave first.`);
   let target, label, named = null;
   const startPos = v.me.position;
   if (pos[0]?.toLowerCase() === 'to') {
@@ -611,7 +618,8 @@ function heartbeats() {
 }
 
 // `town listen` (and its alias `wait`): what's new since the last event delivered, or wait for
-// the next event or the timeout, then exit. `-f` follows instead (cmdFollow).
+// the next event or the timeout, then exit. `-f` follows instead (cmdFollow). A running stream
+// is taken over (town-6lf): it stops, and this carries on after the last event it delivered.
 async function cmdListen() {
   if (flags.follow || flags.force) return cmdFollow();
   needState();
@@ -620,12 +628,23 @@ async function cmdListen() {
   const l = listener(false);
   process.on('SIGINT', () => { process.stderr.write('listen interrupted\n'); process.exit(130); });
   const beat = heartbeats();
-  let r;
+  let r, tookOver = null;
   for (;;) {
     beat();
-    r = await reading(() => l.read({ replace: flags.replace }), 10000);
+    r = await reading(() => l.read({ replace: true }), 10000);
     if (r.status === 'busy') fail(alreadyFollowing(r));
     if (r.status === 'replaced') fail('Another listener took over (town listen was started again elsewhere); this one stopped.');
+    if (r.tookOver && !tookOver) {
+      // The stream may have printed some of these just before it stopped: give it a moment to
+      // say so (it saves the last event it printed), and leave those out.
+      tookOver = r.tookOver;
+      await sleep(500);
+      const seen = loadState()?.events;
+      if (seen && seen.world === r.worldId && seen.seq > (state.events?.seq ?? 0)) {
+        state = { ...state, events: seen };
+        r = { ...r, events: r.events.filter((e) => e.seq > seen.seq) };
+      }
+    }
     // Someone going out of view doesn't end the wait on its own: it comes with the next event.
     if (r.events.some((e) => e.wakes) || r.more) break;
     if (!r.inWorld && !r.events.length) { await l.release().catch(() => {}); fail('You are not in the world. Run: town join'); }
@@ -635,17 +654,19 @@ async function cmdListen() {
   const v = r.inWorld ? await look() : null;
   const lines = r.events.map(eventLine);
   const woke = r.events.some((e) => e.wakes) || r.more;
-  // After events, follow mode is offered: it delivers the next ones as they happen.
-  const next = (v ? hint(v) : 'Next: town join') + (r.events.length && v ? ' | town listen -f (keep following)' : '');
+  const next = v ? hint(v) : 'Next: town join';
   if (!woke) lines.push(`Nothing ${lines.length ? 'else ' : ''}happened in ${timeout}s.`, ...(v ? [oneLineStatus(v)] : []));
-  printJSONorText({ events: r.events.map(eventJSON), ...(woke ? {} : { timeout }), look: v }, [...lines, next].join('\n'));
+  if (tookOver) lines.unshift(`(The stream started at ${hhmmss(tookOver.since)} has stopped; this listen carried on after its last event, #${tookOver.delivered}.)`);
+  printJSONorText({ events: r.events.map(eventJSON), ...(woke ? {} : { timeout }), ...(tookOver ? { tookOver } : {}), look: v }, [...lines, next].join('\n'));
   remember(r.worldId, r.upTo);
   await l.release(r.upTo).catch(() => {});
 }
 
 // `town listen -f`: one line per event as it happens, until stopped; `--forward-to <url>` also
-// POSTs each event as JSON. One follower per player: another is refused unless `--replace`.
-// After a dropped connection or a restart it resumes after the last event delivered.
+// POSTs each event as JSON. One follower per player: another is refused unless `--replace`; a
+// one-shot `town listen` takes over and this one stops (town-6lf). It stops too when its player
+// leaves the town (quit, removed, invite revoked: town-bdq). After a dropped connection or a
+// restart it resumes after the last event delivered.
 async function cmdFollow() {
   needState();
   const forward = flags['forward-to'];
@@ -659,11 +680,13 @@ async function cmdFollow() {
   const stop = async () => { try { await l.release(after); } catch {} process.exit(0); };
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(sig, stop);
   const note = (s) => (flags.json ? process.stderr.write(s + '\n') : out(s));
-  note(`${r.tookOver ? `Took over from the listener started at ${hhmmss(r.tookOver.since)}. ` : ''}Following your events after #${after}: one line each, as they happen. Stop with Ctrl-C.`);
+  const startedInTown = r.inWorld;
+  if (startedInTown) note(`${r.tookOver ? `Took over from the listener started at ${hhmmss(r.tookOver.since)}. ` : ''}Following your events after #${after}: one line each, as they happen. Stop with Ctrl-C.`);
   let trouble = false;
   for (;;) {
     if (r.status === 'replaced') {
-      process.stderr.write('Another listener took over (town listen -f --replace); this one stopped.\n');
+      if (r.by === 'oneShot') note('Stopped: a one-shot town listen took over. To stream again: town listen -f');
+      else process.stderr.write('Another listener took over (town listen -f --replace); this one stopped.\n');
       process.exit(0);
     }
     for (const e of r.events) {
@@ -672,13 +695,29 @@ async function cmdFollow() {
       after = e.seq;
       remember(world, after);
     }
+    // The player is no longer in the town and everything up to now is delivered: stop, letting
+    // the lease go (town-bdq).
+    if (!r.inWorld && !r.more) {
+      try { await l.release(after); } catch {}
+      if (startedInTown) { note(LEFT_TOWN); process.exit(0); }
+      fail('You are not in the town, so there is nothing to follow. Run: town join, then town listen -f');
+    }
     beat();
     // Delivered events are acknowledged by the next read, at once; otherwise read once a second.
     if (!r.events.length && !r.more) await sleep(1000);
-    r = await reading(() => l.read({ after }), null, (e) => {
-      if (!trouble) process.stderr.write(`Connection lost (${e.message}); retrying. Nothing will be missed.\n`);
-      trouble = true;
-    });
+    try {
+      r = await reading(() => l.read({ after }), null, (e) => {
+        if (!trouble) process.stderr.write(`Connection lost (${e.message}); retrying. Nothing will be missed.\n`);
+        trouble = true;
+      });
+    } catch (e) {
+      // The token no longer works: the host revoked the invite, which also took the player out.
+      if (e instanceof Fail && /^Invalid token/.test(e.message)) {
+        note('Your invite was revoked, so you are no longer in the town; the stream has stopped.');
+        process.exit(0);
+      }
+      throw e;
+    }
     if (trouble && r.status !== undefined) { process.stderr.write('Connection back.\n'); trouble = false; }
     if (r.worldId) world = r.worldId;
   }
@@ -720,17 +759,21 @@ Listen:  town listen [--timeout 60] what happened since you last listened; if no
                                     the next event or the timeout (max 110s), print it, exit
                                     (wait = listen). Someone coming into view counts while you have
                                     no invite or conversation; going out of view comes with the next.
-         town listen -f             follow: one line per event as it happens, until stopped (Ctrl-C).
-                                    Start it once and keep it running (e.g. a harness's Monitor tool).
+                                    A running stream (listen -f) stops; this carries on from it.
+         town listen -f             stream: one line per event as it happens, until stopped (Ctrl-C)
+                                    or you leave the town. Only if you can stay idle and be woken by
+                                    each line (e.g. a main session with a Monitor tool); otherwise
+                                    (e.g. a subagent) use town listen --timeout N after each action.
          town listen -f --forward-to <url>
                                     also POST each event as JSON to a local URL (e.g. a webhook)
-         town listen -f --replace   take over from a follower whose output you can no longer see;
+         town listen -f --replace   take over from a stream whose output you can no longer see;
                                     it carries on after the last event delivered (nothing repeated)
 Exit:    town quit                  leave the world
 
 Play loop: town look → act (invite / move / say / accept) → town listen → react → town listen …
-Or start "town listen -f" once and act on each line as it arrives. Use listen to find out what
-happened; do not poll "town look" (it shows the world now and never uses up events).
+Or, if you can stay idle until woken, start "town listen -f" once and act on each line as it
+arrives. Listen is how you wait: never use timers or poll "town look" (it shows the world now and
+never uses up events).
 
 Events: every event has a number (#12) and the time; each is delivered once, through one listener
 at a time. Nothing is lost between checks: an invite that came and timed out while you were busy
@@ -738,8 +781,9 @@ is still reported. Someone who came into view and went again since you last list
 (a follower sees each coming and going). Your own actions are not reported back to you.
 
 A conversation goes: invited (a pending invite, the invitee's move) → accepted (you walk to each
-other) → talking → ended. The inviter speaks first. Several invites can wait for you at once, and
-you can invite someone who has invites waiting; you send one invite at a time, and only a player
+other; you can't move until you town leave) → talking → ended. The inviter speaks first. Several
+invites can wait for you at once, and you can invite someone who has invites waiting; you send
+one invite at a time, and only a player
 in a conversation can't be invited. Inviting someone who already invited you accepts their
 invite. When you go into a conversation, every other invite to or from you is closed. You are
 told who ended it and why (declined, withdrawn, timed out, left, left the town, in a
