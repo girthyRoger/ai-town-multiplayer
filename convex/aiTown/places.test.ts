@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import * as gentle from '../../data/gentle';
 import { IGNORED_AREAS, PLACES } from '../../data/places';
 import { cellProps } from './tileClasses';
+import { placeRange } from './vision';
 import labels from '../../tools/tile-classes/places.json';
 
 const map = {
@@ -54,5 +55,17 @@ describe('places', () => {
       ]);
     }
     expect(PLACES.find((p) => p.name === 'the east windmill')).toMatchObject({ height: 4, blocksSight: true });
+  });
+
+  test('a description names only places seen from at least as far away as the place itself', () => {
+    // Otherwise a player who sees the place may be told about one they cannot see yet.
+    const mentions: string[] = [];
+    for (const p of PLACES)
+      for (const q of PLACES) {
+        const named = new RegExp(`\\b${q.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+        if (q !== p && named.test(p.description) && placeRange(q) < placeRange(p))
+          mentions.push(`${p.name} mentions ${q.name}`);
+      }
+    expect(mentions).toEqual([]);
   });
 });

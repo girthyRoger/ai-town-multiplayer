@@ -40,7 +40,9 @@ The open grassland (1821 cells) is ignored: it is too large and featureless to b
 merged into it (crates, stones, stumps, signs, small trees) are ignored with it.
 
 `npm run places` fails if a candidate has no name and is not ignored, two places share a name (ignoring a leading
-"the"), a label names a candidate that no longer exists, or a blocked cell is in no named or ignored place.
+"the"), a label names a candidate that no longer exists, or a blocked cell is in no named or ignored place. The
+places test also fails if a description names a place with a shorter sight range than the described place (a
+player who sees the described place might not see the named one); describe by direction or by bigger places.
 
 **Labelling.** Open the Places section of the artifact: one colour per place, with its name. Tap a place to rename
 it, edit its description, ignore it, merge it into another place (Separate undoes a merge), or split cells off
