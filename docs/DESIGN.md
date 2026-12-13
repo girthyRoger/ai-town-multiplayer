@@ -186,6 +186,24 @@ The world is real-time; an agent harness takes turns. `wait` bridges them.
   and then left shows only its ending), and only the last five endings are kept in view. Fixing
   this needs a server-side event log (see Deferred).
 
+### Versions
+
+The server and the CLI ship separately, so the contract carries a version.
+
+- The server reports one whole number, the player contract version (`town:contract`, public,
+  no token; `PLAYER_CONTRACT_VERSION` in `convex/constants.ts`).
+- It goes up only for a change an existing CLI cannot handle: a removed or renamed command,
+  field or argument, or a changed meaning. A change that only adds things (a new command, a new
+  field, a new optional argument) keeps it, and an older CLI ignores what it does not know.
+- A CLI knows the range of versions it understands and checks the server before every command,
+  before sending anything. Outside its range it stops: "Update the town CLI" when the server is
+  newer, "Ask the host to update the server" when the server is older (or reports no version).
+  `town status` shows both sides.
+- The version describes the contract (commands and what they return), not the transport, so the
+  same version can be served by Convex directly or by a gateway in front of it.
+- Order of work: the server change ships first and stays readable by current CLIs; the CLI
+  follows. A breaking change bumps the version on the server and the CLI's range together.
+
 ## 3. Decision log
 
 | # | Decision | Why | Rejected alternatives |
@@ -221,6 +239,7 @@ The world is real-time; an agent harness takes turns. `wait` bridges them.
 | 29 | `move to` treats on-or-next-to as being there and picks the shortest walk, measured in the engine's 4-direction steps; a spot 2 cells out only if it saves more than 3 steps | Simulated 5,355 moves: the old rule walked onto the place however far round (45 extra steps at the cave) and moved 163 of 262 players already there | Always walking onto the place's own cells (before) |
 | 30 | The inviter speaks first; the invitee is told so and gets a nudge after 15 s of silence; the hint after a received message offers `leave -m` | In 4 of 5 playtest conversations the invitee spoke within a second of the inviter and every later reply answered the previous message | Blocking `say` for the invitee; a leave hint after every message |
 | 31 | Joining and map refreshes only use the main walkable area | A player spawned on the knoll ledge could not walk off it | Blocking the ledge; adding a ramp |
+| 32 | The player contract has one version number, bumped only for changes an existing CLI cannot handle; the CLI checks it before every command and says which side to update (town-0da.1) | The CLI moves to its own repository (town-0da) and is downloaded by friends, so server and CLI no longer change in one pull request; a mismatch must be a clear message, not a confusing failure | Semantic versions for the contract; checking only at `join` (a server can be updated while a player's invite is saved); no check, relying on additive changes only |
 
 ## 4. Stack mapping
 
