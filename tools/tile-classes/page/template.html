@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map tile classes</title>
+<meta name="claude:search" content="A classification of every tile used on a 64 by 48 pixel-art town map into categories and subcategories that inherit walkable, blocks sight and height from a base tile. Hover over or tap a tile to edit its attributes. A collision review map marks every cell whose collision disagrees with its tile class, cyan for will become walkable and orange for will become blocked; tap or drag to reject fixes, with counts and optional reasons saved. Also known as a tile taxonomy, terrain type editor or collision mask review.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f6ee,#0f170e);--ink:light-dark(#16210f,#e6eedf);--soft:light-dark(#53624a,#9fb196);--panel:light-dark(#e3ead9,#182316);--line:light-dark(#c9d4bd,#2a3826);--acc:#e8902a;--deep:light-dark(#1f3a1c,#0a1109)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin-inline:auto}
+h1,h2{font-family:"Pixelify Sans",Inter,sans-serif;line-height:1.05;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,52px)}
+h2{font-size:clamp(24px,3vw,34px)}
+p{max-width:70ch;margin:.4em 0}
+.lede{font-size:17px;color:var(--soft)}
+.lede b{color:var(--ink)}
+header.band{background:var(--deep);color:#e6eedf;padding-bottom:20px}
+header .lede{color:#b5c7aa}header .lede b{color:#fff}
+.hero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}}
+.mapbox{background:#0a0f09;border-radius:6px;padding:8px}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
+.modes{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+.modes button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.modes button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#1b1006}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#readout{font-size:14px;color:var(--soft);min-height:1.6em}
+.keys{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin-top:6px}
+.keys span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;display:inline-block;flex:none}
+.tree{background:var(--panel);border-radius:6px;padding:16px}
+.tree h3{font:700 18px "Pixelify Sans",Inter,sans-serif;margin:0 0 8px}
+.node{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:3px 0;font-size:14px}
+.node.cat{font-weight:600;font-size:15px;margin-top:8px}
+.node.sub{padding-left:18px}
+.node .bar{height:6px;border-radius:3px;background:var(--line);grid-column:1/-1;overflow:hidden}
+.node .bar i{display:block;height:100%}
+.chips{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:13px;color:var(--soft);padding:2px 0 4px 22px}.chips b{color:var(--ink);font-weight:600}
+.num{font-variant-numeric:tabular-nums;color:var(--soft)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-weight:600;color:var(--soft);font-size:14px}
+td.inh{color:var(--soft)}
+td.own{color:var(--ink);font-weight:600;box-shadow:inset 3px 0 var(--acc)}
+tr.cat td{background:var(--panel);font-weight:600}
+tr.sub td:first-child{padding-left:28px}
+.agree{display:grid;gap:10px;margin-top:12px}
+.arow{display:grid;grid-template-columns:minmax(120px,190px) minmax(0,1fr) 120px;gap:12px;align-items:center;font-size:14px}
+.atrack{height:16px;background:var(--panel);border-radius:3px;position:relative;overflow:hidden}
+.atrack i{position:absolute;inset:0 auto 0 0;background:var(--soft)}
+.atrack i.off{background:var(--acc)}
+@media(max-width:600px){.arow{grid-template-columns:minmax(0,1fr) 90px}.arow .atrack{grid-column:1/-1;grid-row:2}}
+.gal{display:grid;gap:22px;margin-top:12px}
+.grp h3{font:700 18px "Pixelify Sans",Inter,sans-serif;margin:0 0 6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.grp h3 .num{font:400 14px Inter,sans-serif}
+.tiles{display:flex;flex-wrap:wrap;gap:4px}
+.t{width:40px;height:40px;background-image:url(gentle-obj.png),url(gentle-obj.png);background-size:1800px 1280px;image-rendering:pixelated;border-radius:3px;outline:1px solid var(--line)}
+.t.ov{outline:3px solid var(--acc)}
+.note{font-size:14px;color:var(--soft)}
+.t{cursor:pointer}.t:focus-visible{outline:3px solid var(--acc);outline-offset:2px}.t.sel{outline:3px solid var(--ink)}
+#tip{position:fixed;z-index:10;width:min(280px,calc(100vw - 24px));background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0005;padding:12px;font-size:14px;pointer-events:none}
+#tip[hidden]{display:none}
+#tip .hd{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+#tip .big{width:64px;height:64px;flex:none;background-image:url(gentle-obj.png),url(gentle-obj.png);background-size:2880px 2048px;image-rendering:pixelated;border-radius:4px;outline:1px solid var(--line)}
+#tip b{display:block;font-size:15px}
+#tip dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:0}
+#tip dt{color:var(--soft)}#tip dd{margin:0}
+#tip dd small{color:var(--soft);font-size:13px}
+#tip .warn{margin-top:8px;padding:6px 8px;border-radius:4px;background:#e8902a33}
+#tip .warn[hidden],#tip [hidden]{display:none}
+#tip.pin{pointer-events:auto}
+#tip dt{align-self:center}#tip dd{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap}
+#tip .src,#tip .hint{color:var(--soft);font-size:13px}#tip .hint:empty{display:none}#tip .hint{margin-top:6px}
+#tip label.ck{display:inline-flex;align-items:center;gap:8px;min-height:40px;cursor:pointer}
+#tip input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc);margin:0}
+#tip select{font:16px Inter,sans-serif;min-height:40px;padding:0 10px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+#tip .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+#tip .acts button{font:600 14px Inter,sans-serif;min-height:44px;padding:0 14px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+#tip :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.t.ed{position:relative}.t.ed::after{content:"";position:absolute;right:-4px;top:-4px;width:12px;height:12px;border-radius:50%;background:var(--ink);border:2px solid var(--bg)}
+.edits{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:8px}.edits:empty{display:none}
+.edits button{font:14px Inter,sans-serif;min-height:40px;padding:0 12px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.edits button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#review{background:var(--deep);color:#e6eedf}
+#review p{color:#b5c7aa}#review p b{color:#fff}
+.rgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;align-items:start;margin-top:14px}
+@media(max-width:900px){.rgrid{grid-template-columns:minmax(0,1fr)}}
+.rbox{background:#0a0f09;border-radius:6px;padding:8px;overflow:auto;max-height:70vh}
+#rmap{touch-action:manipulation;cursor:crosshair}
+#rmap.paint{touch-action:none}
+.rbar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+.rbar button,.rside button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 14px;border-radius:6px;border:1px solid #2a3826;background:#182316;color:#e6eedf;cursor:pointer}
+.rbar button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#1b1006}
+.rbar button:disabled,.rside button:disabled{opacity:.5;cursor:default}
+#rread{font-size:14px;color:#b5c7aa;min-height:1.6em}
+.rfig{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rfig div{background:#182316;border-radius:6px;padding:10px 14px}
+.rfig b{display:block;font:700 clamp(32px,5vw,44px)/1.05 "Pixelify Sans",Inter,sans-serif;font-variant-numeric:tabular-nums}
+.rfig #r-acc{color:#9bd86b}.rfig #r-rej{color:var(--acc)}
+.rfig span{font-size:14px;color:#b5c7aa}
+.rkey{display:grid;gap:6px;margin:14px 0;font-size:15px}
+.rkey div{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.rkey .sw{width:18px;height:18px}
+.rkey small{color:#b5c7aa;font-size:14px}
+.sw.rj{background:#0b0f0b;border:2px solid #fff;background-image:linear-gradient(135deg,transparent 42%,#fff 42% 58%,transparent 58%)}
+.rsel{background:#182316;border-radius:6px;padding:12px 14px;margin:10px 0;font-size:15px}
+.rsel[hidden]{display:none}
+.rsel label{display:block;margin:8px 0 4px;color:#b5c7aa;font-size:14px}
+.rsel input{width:100%;font:16px Inter,sans-serif;min-height:44px;padding:0 12px;border-radius:6px;border:1px solid #2a3826;background:#0f170e;color:#e6eedf}
+.rsel .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+#rstat{font-size:14px;color:#b5c7aa;min-height:1.4em}
+#rlist summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+#rlist table{font-size:14px}#rlist th{color:#b5c7aa}#rlist th,#rlist td{border-color:#2a3826;padding:6px 8px}
+#rlist td button{min-height:36px;font-size:14px}
+#rlist .go{background:none;border:0;color:#e6eedf;text-decoration:underline;padding:0;min-height:36px}
+.rside :focus-visible,.rbar :focus-visible,.rsel input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+footer.band{background:var(--deep);color:#b5c7aa;font-size:14px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Map tile classes</h1>
+<p class="lede">The map's <span id="nTypes">474</span> tile types fold into <b id="nClasses">6 categories and 25 subcategories</b>, all under one base Tile. <b id="agreeTxt">433 of 472 visible tiles (92%)</b> agree with their category on whether they block walking. The other <span id="offTxt">39</span> are per-tile overrides, not new classes.</p>
+<p class="lede">Draft for discussion: classified by hand as rectangles on the tileset sheet. Height and sight values are proposals; walkability is checked against the map's collision mask.</p>
+</div></header>
+
+<section class="band"><div class="wrap hero">
+<div>
+<div class="mapbox"><canvas id="map" width="2048" height="1536" aria-label="Town map with tile categories"></canvas></div>
+<div class="modes" role="group" aria-label="Map view">
+<button id="m-art" aria-pressed="false">Art</button>
+<button id="m-cat" aria-pressed="true">Categories</button>
+<button id="m-chk" aria-pressed="false">Collision check</button>
+</div>
+<div id="readout">Point at the map, or tap it, to inspect a tile.</div>
+<div class="keys" id="keys"></div>
+</div>
+<aside class="tree" id="tree"><h3>Inheritance</h3></aside>
+</div></section>
+
+<section class="band" id="review"><div class="wrap">
+<h2>Collision review</h2>
+<p><b id="r-total">0 cells</b> are blocked or open on the map against their tile's class. Each one is marked below and <b>every fix is accepted</b> unless you reject it: tap a marked cell to reject it, tap it again to restore it, or drag across several. Rejected cells keep the map's collision as it is.</p>
+<div class="rgrid">
+<div>
+<div class="rbox" id="rbox"><canvas id="rmap" width="2048" height="1536" aria-label="Town map with the collision fixes marked"></canvas></div>
+<div class="rbar" role="group" aria-label="Review map controls">
+<button type="button" id="z1" aria-pressed="true">Fit</button>
+<button type="button" id="z2" aria-pressed="false">2×</button>
+<button type="button" id="z3" aria-pressed="false">3×</button>
+<button type="button" id="rdrag" aria-pressed="false">Drag marks cells</button>
+</div>
+<div id="rread">Point at a marked cell, or tap it, to see the fix.</div>
+</div>
+<div class="rside">
+<div class="rfig"><div><b id="r-acc">0</b><span>accepted</span></div><div><b id="r-rej">0</b><span>rejected</span></div></div>
+<div class="rkey">
+<div><i class="sw" style="background:#3fd0ff"></i>Will become walkable <b id="r-clr">0</b><small id="r-clr2"></small></div>
+<div><i class="sw" style="background:#e8902a"></i>Will become blocked <b id="r-add">0</b><small id="r-add2"></small></div>
+<div><i class="sw rj"></i>Rejected: stays as it is on the map</div>
+</div>
+<div class="rsel" id="rsel" hidden></div>
+<div id="rstat" role="status" aria-live="polite">Loading the saved review…</div>
+<details id="rlist"><summary>Rejected cells (0)</summary><div class="scroll"><table><thead><tr><th>Cell</th><th>Tile</th><th>Fix</th><th>Reason</th><th></th></tr></thead><tbody></tbody></table></div></details>
+<p class="note" id="rbasis"></p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="props"><div class="wrap">
+<h2>What each class inherits</h2>
+<p>Each row lists only what it sets itself (orange edge); everything else comes from the row above it. "Tiles" and "cells" count tile types and map cells where the class is the top layer.</p>
+<div class="scroll"><table class="stack" id="ptab"><thead><tr><th>Class</th><th>Walkable</th><th>Blocks sight</th><th>Height</th><th>Tiles</th><th>Cells</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<section class="band" id="check" style="background:var(--panel)"><div class="wrap">
+<h2>Agreement with the collision mask</h2>
+<p>For each class: the share of its map cells that the collision mask blocks. A walkable class should sit near 0%, a blocking one near 100%. Orange marks the tiles that disagree with their category: those become per-tile overrides.</p>
+<div class="agree" id="agree"></div>
+</div></section>
+
+<section class="band" id="gallery"><div class="wrap">
+<h2>Tiles by class</h2>
+<p>Every tile type the map uses, grouped under the class it inherits from. An orange outline means the map treats that tile the opposite way to its category, which makes it an override candidate. Hover over a tile to see its attributes. Click or tap it to change them: edits save as you make them, and a dot marks each tile you have edited.</p>
+<p class="note" id="dbnote" hidden></p>
+<div class="edits" id="edits"></div>
+<div class="gal" id="gal"></div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+<p>Source: the map's tile layers and collision layer (tile ids 367 and 458 are blank collision markers, not art). Tiles drawn on the overlay layer are shown over plain grass so that partly transparent ones stay visible. 12 overlay tiles are completely empty (380, 381, 382, 385, 386, 387, 432, 477, 1026, 1029, 1161, 1164): they are left out, and the ground beneath them is classified instead. Animated sprites (windmills, waterfall, campfire, water shimmer) are drawn on the map but sit outside this classification: they become features directly.</p>
+</div></footer>
+
+<div id="tip" hidden role="status" aria-live="polite"></div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const EMPTY = new Set(D.empty || []);
+D.used = D.used.filter(t => !EMPTY.has(t));
+// class tree from the repo's classes.json; the page (and its db docs) call blocksSight "sight"
+const toPage = p => { const o = {}; if ('walkable' in p) o.walkable = p.walkable; if ('blocksSight' in p) o.sight = p.blocksSight; if ('sight' in p) o.sight = p.sight; if ('height' in p) o.height = p.height; return o; };
+const NODES = D.tree.map(n => ({id: n.id, parent: n.parent, name: n.name, own: toPage(n.props || {})}));
+const BY = Object.fromEntries(NODES.map(n => [n.id, n]));
+const COLORS = {ground:'#9bc26b', water:'#2f8fb3', rock:'#c97a26', vegetation:'#2f7a2c', prop:'#8a5a32', structure:'#e8dcb0'};
+for (const n of NODES) if (n.parent === 'tile' && !COLORS[n.id]) COLORS[n.id] = '#a0a0a0';
+const KEYS = [['walkable','Walkable'],['sight','Blocks sight'],['height','Height']];
+const HEIGHTS = [0,1,2,3,4];
+const resolve = (id, k) => { for (let n = BY[id]; n; n = BY[n.parent]) if (k in n.own) return [n.own[k], n.id === id]; };
+const cat = id => id.split('.')[0];
+const classOf = t => { const c = t % D.COLS, r = Math.floor(t / D.COLS); let k = null; for (const [c0,c1,r0,r1,s] of D.rules) if (c>=c0&&c<=c1&&r>=r0&&r<=r1) k = s; return k; };
+const top = (x, y) => { for (let l = D.layers.length - 1; l >= 0; l--) { const t = D.layers[l][x][y]; if (t !== -1 && !EMPTY.has(t)) return t; } return -1; };
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+
+// per-tile edits: the build's snapshot until the page's database answers, then the live ones
+const clean = (t, o) => { const r = {}, k = classOf(t); if (typeof o.walkable === 'boolean') r.walkable = o.walkable; if (typeof o.sight === 'boolean') r.sight = o.sight;
+  if (HEIGHTS.includes(o.height)) r.height = o.height;
+  for (const key of Object.keys(r)) if (BY[k] && r[key] === resolve(k, key)[0]) delete r[key];
+  return Object.keys(r).length ? r : null; };
+let ED = {};
+for (const [id, o] of Object.entries((D.edits && D.edits.tiles) || {})) { const t = Number(id), c = Number.isInteger(t) && o ? clean(t, toPage(o)) : null; if (c) ED[t] = c; }
+const tileVal = (t, key) => { const e = ED[t]; if (e && key in e) return [e[key], null]; for (let n = BY[classOf(t)]; n; n = BY[n.parent]) if (key in n.own) return [n.own[key], n]; return [undefined, null]; };
+const srcTxt = (t, key) => { const [, from] = tileVal(t, key); return from ? (from.id === classOf(t) ? 'set by ' + from.name : 'from ' + from.name) : 'edited on this tile'; };
+const fmt = (key, v) => key === 'height' ? String(v) : (v ? 'yes' : 'no');
+const mapWalk = t => { const p = D.per[t]; return p ? p.b / p.n < 0.5 : null; };
+const isOff = t => { const w = mapWalk(t); return w !== null && w !== tileVal(t, 'walkable')[0]; };
+
+// class statistics (fixed)
+const stat = {};
+for (const n of NODES) stat[n.id] = {tiles:0, cells:0, blocked:0, off:[]};
+for (const t of D.used) { const k = classOf(t); if (!k || !stat[k]) continue; stat[k].tiles++; stat[cat(k)].tiles++; stat.tile.tiles++; }
+for (let x = 0; x < D.W; x++) for (let y = 0; y < D.H; y++) { const k = classOf(top(x, y)); if (!k || !stat[k]) continue; const b = D.collision[x][y];
+  for (const id of [k, cat(k), 'tile']) { stat[id].cells++; stat[id].blocked += b; } }
+
+{ const cats = NODES.filter(n => n.parent === 'tile').length, subs = NODES.filter(n => n.parent && n.parent !== 'tile').length;
+  document.getElementById('nTypes').textContent = String(D.used.length);
+  document.getElementById('nClasses').textContent = `${cats} categories and ${subs} subcategories`; }
+
+// inheritance tree panel
+document.getElementById('tree').insertAdjacentHTML('beforeend', NODES.filter(n => n.parent === 'tile').map(n => {
+  const s = stat[n.id], col = COLORS[n.id], pct = Math.round(100 * s.tiles / stat.tile.tiles);
+  const subs = NODES.filter(m => m.parent === n.id).map(m => `${esc(m.name)} <b>${stat[m.id].tiles}</b>`).join('</span><span>');
+  return `<div class="node cat"><span><span class="sw" style="background:${col};margin-right:8px;vertical-align:-2px"></span>${esc(n.name)}</span><span class="num">${s.tiles} tiles</span><div class="bar"><i style="width:${pct}%;background:${col}"></i></div></div><div class="chips"><span>${subs}</span></div>`;
+}).join(''));
+
+// property table
+const val = (id, k) => { const [v, own] = resolve(id, k); return `<td class="${own ? 'own' : 'inh'}">${fmt(k, v)}</td>`; };
+document.querySelector('#ptab tbody').innerHTML = NODES.map(n => {
+  const s = stat[n.id], cls = !n.parent || n.parent === 'tile' ? 'cat' : 'sub';
+  return `<tr class="${cls}"><td>${esc(n.name)}</td>${val(n.id,'walkable')}${val(n.id,'sight')}${val(n.id,'height')}<td class="num">${s.tiles}</td><td class="num">${s.cells}</td></tr>`;
+}).join('');
+
+// gallery, built once; render() patches it in place
+const tilesBy = {}; for (const t of D.used) { const k = classOf(t); if (k && stat[k]) (tilesBy[k] ??= []).push(t); }
+const gal = document.getElementById('gal');
+gal.innerHTML = NODES.filter(n => tilesBy[n.id]).map(n => `<div class="grp"><h3><span class="sw" style="background:${COLORS[cat(n.id)]}"></span>${esc(BY[n.parent].name)} › ${esc(n.name)} <span class="num" data-k="${n.id}"></span></h3><div class="tiles">${tilesBy[n.id].map(t => {
+  const c = t % D.COLS, r = Math.floor(t / D.COLS);
+  return `<div class="t" tabindex="0" role="button" data-t="${t}" aria-label="Tile ${t}" style="background-position:-${c*40}px -${r*40}px,-40px -240px"></div>`; }).join('')}</div></div>`).join('');
+const thumbs = [...gal.querySelectorAll('.t')];
+
+const agreeTxt = document.getElementById('agreeTxt'), offTxt = document.getElementById('offTxt'), editsEl = document.getElementById('edits');
+const render = () => {
+  for (const n of NODES) stat[n.id].off = [];
+  let agree = 0, tot = 0;
+  for (const t of D.used) { const k = classOf(t); if (!k || !stat[k] || mapWalk(t) === null) continue; tot++; if (isOff(t)) stat[k].off.push(t); else agree++; }
+  agreeTxt.textContent = `${agree} of ${tot} visible tiles (${Math.round(100 * agree / tot)}%)`;
+  offTxt.textContent = String(tot - agree);
+  document.getElementById('agree').innerHTML = NODES.filter(n => n.id.includes('.')).map(n => {
+    const s = stat[n.id]; if (!s.cells) return '';
+    const pct = Math.round(100 * s.blocked / s.cells), walk = resolve(n.id, 'walkable')[0], bad = walk ? pct >= 50 : pct < 50;
+    return `<div class="arow"><span>${esc(n.name)} <span class="num">(${walk ? 'walkable' : 'blocks'})</span></span><div class="atrack" title="${pct}% blocked"><i class="${bad ? 'off' : ''}" style="width:${pct}%"></i></div><span class="num">${pct}% blocked${s.off.length ? ` · ${s.off.length} override${s.off.length > 1 ? 's' : ''}` : ''}</span></div>`;
+  }).join('');
+  for (const el of thumbs) { const t = +el.dataset.t; el.classList.toggle('ov', isOff(t)); el.classList.toggle('ed', !!ED[t]); }
+  for (const el of gal.querySelectorAll('[data-k]')) { const s = stat[el.dataset.k], e = tilesBy[el.dataset.k].filter(t => ED[t]).length;
+    el.textContent = `${s.tiles} tiles${s.off.length ? `, ${s.off.length} overrides` : ''}${e ? `, ${e} edited` : ''}`; }
+  const ids = Object.keys(ED).map(Number).sort((a, b) => a - b);
+  editsEl.innerHTML = ids.length ? `<span class="num">Your edits (${ids.length}):</span> ` + ids.map(t => `<button type="button" data-t="${t}">Tile ${t}: ${Object.entries(ED[t]).map(([k, v]) => esc(KEYS.find(x => x[0] === k)[1].toLowerCase() + ' ' + fmt(k, v))).join(', ')}</button>`).join('') : '';
+  draw();
+  computeFix(); rrender();
+};
+
+// map
+const cv = document.getElementById('map'), g = cv.getContext('2d'), T = D.T;
+g.imageSmoothingEnabled = false;
+const img = src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+let mode = 'cat', base = null;
+const art = document.createElement('canvas'); art.width = cv.width; art.height = cv.height;
+const ag = art.getContext('2d'); ag.imageSmoothingEnabled = false;
+const keys = document.getElementById('keys');
+const setKeys = () => {
+  keys.innerHTML = mode === 'cat' ? Object.entries(COLORS).map(([k, c]) => `<span><i class="sw" style="background:${c}"></i>${esc(BY[k].name)}</span>`).join('')
+    : mode === 'chk' ? `<span><i class="sw" style="background:#e8902a"></i>Tile blocks, map lets you walk</span><span><i class="sw" style="background:#3fd0ff"></i>Tile walkable, map blocks</span>` : '';
+};
+function draw() {
+  if (!base) return;
+  g.drawImage(art, 0, 0);
+  if (mode === 'art') return;
+  for (let x = 0; x < D.W; x++) for (let y = 0; y < D.H; y++) {
+    const t = top(x, y), k = classOf(t); if (!k || !BY[k]) continue;
+    if (mode === 'cat') { g.fillStyle = COLORS[cat(k)] + 'b0'; g.fillRect(x*T, y*T, T, T); }
+    else { const walk = tileVal(t, 'walkable')[0], b = D.collision[x][y];
+      if (!walk && !b) { g.fillStyle = '#e8902acc'; g.fillRect(x*T, y*T, T, T); }
+      else if (walk && b) { g.fillStyle = '#3fd0ffcc'; g.fillRect(x*T, y*T, T, T); } }
+  }
+}
+(async () => {
+  const ts = await img('gentle-obj.png'); if (!ts) { document.getElementById('readout').textContent = 'The tileset image did not load.'; return; }
+  for (const L of D.layers) for (let x = 0; x < D.W; x++) for (let y = 0; y < D.H; y++) { const t = L[x][y]; if (t < 0) continue;
+    ag.drawImage(ts, (t % D.COLS) * T, Math.floor(t / D.COLS) * T, T, T, x*T, y*T, T, T); }
+  const sheets = {}; for (const [s, f] of Object.entries(D.sheets)) sheets[s] = await img(f);
+  for (const s of D.sprites) { const f = D.first[s.sheet], im = sheets[s.sheet]; if (im && f) ag.drawImage(im, f.x, f.y, f.w, f.h, s.x, s.y, s.w, s.h); }
+  base = true;
+  draw(); rdraw();
+})();
+for (const [id, m] of [['m-art','art'],['m-cat','cat'],['m-chk','chk']]) document.getElementById(id).addEventListener('click', () => {
+  mode = m; for (const b of document.querySelectorAll('.modes button')) b.setAttribute('aria-pressed', String(b.id === id)); setKeys(); draw(); });
+setKeys();
+
+// attribute card: hover shows it, click or tap pins it with controls
+const tip = document.getElementById('tip');
+let DB = null, ready = false, loadNote = '', pinT = null, tipFor = null, sel = null;
+const warnTxt = t => isOff(t) ? `The map ${tileVal(t, 'walkable')[0] ? 'blocks' : 'lets you walk on'} this tile in most places, so its collision would need changing.` : '';
+const card = (t, cell, edit) => {
+  const k = classOf(t), n = BY[k], c = t % D.COLS, r = Math.floor(t / D.COLS), p = D.per[t];
+  const can = edit && DB && ready;
+  const rows = n ? KEYS.map(([key, label]) => {
+    const [v] = tileVal(t, key), src = `<span class="src" id="s-${key}">${esc(srcTxt(t, key))}</span>`;
+    if (!edit) return `<dt>${label}</dt><dd>${fmt(key, v)} ${src}</dd>`;
+    const dis = can ? '' : ' disabled';
+    if (key === 'height') return `<dt><label for="e-height">${label}</label></dt><dd><select id="e-height"${dis}>${HEIGHTS.map(h => `<option value="${h}"${h === v ? ' selected' : ''}>${h}</option>`).join('')}</select> ${src}</dd>`;
+    return `<dt><label for="e-${key}">${label}</label></dt><dd><label class="ck"><input type="checkbox" id="e-${key}"${v ? ' checked' : ''}${dis}></label> ${src}</dd>`;
+  }).join('') : '';
+  const map = cell ? `<dt>This cell</dt><dd>(${cell.x}, ${cell.y}), ${D.collision[cell.x][cell.y] ? 'blocked' : 'walkable'} on map</dd>` : '';
+  const use = `<dt>On map</dt><dd>${p ? `${p.n} cell${p.n > 1 ? 's' : ''}, ${p.b} blocked` : 'only under an overlay'}</dd>`;
+  const w = warnTxt(t);
+  const foot = edit
+    ? `<div class="acts">${can ? `<button type="button" id="e-reset"${ED[t] ? '' : ' hidden'}>Reset to class</button>` : ''}<button type="button" id="e-close">Close</button><span class="src" id="e-status">${esc(can ? '' : (DB ? loadNote || 'Loading saved edits…' : 'Editing is unavailable: the page could not reach its saved data.'))}</span></div>`
+    : `<div class="hint">${DB ? 'Click or tap to edit.' : ''}</div>`;
+  return `<div class="hd"><div class="big" style="background-position:-${c*64}px -${r*64}px,-64px -384px"></div><div><b>Tile ${t}</b>${n ? esc(BY[n.parent].name) + ' › ' + esc(n.name) : 'Unclassified'}<br><small class="num">Sheet column ${c}, row ${r}</small></div></div><dl>${rows}${map}${use}</dl><div class="warn" id="e-warn"${w ? '' : ' hidden'}>${esc(w)}</div>${foot}`;
+};
+const place = (x, y) => {
+  const w = tip.offsetWidth, h = tip.offsetHeight, vw = innerWidth, vh = innerHeight;
+  let left = x + 14, topY = y + 14;
+  if (left + w > vw - 12) left = Math.max(12, x - w - 14);
+  if (topY + h > vh - 12) topY = Math.max(12, Math.min(y - h - 14, vh - h - 12));
+  tip.style.left = left + 'px'; tip.style.top = topY + 'px';
+};
+let pinCell = null, pinX = 0, pinY = 0;
+const showTip = (t, x, y, cell, owner, pin) => {
+  if (pinT !== null && !pin) return;
+  tip.innerHTML = card(t, cell, pin); tip.hidden = false; tipFor = owner;
+  tip.classList.toggle('pin', !!pin); pinT = pin ? t : null;
+  if (pin) { pinCell = cell; pinX = x; pinY = y; }
+  place(x, y);
+};
+const hideTip = () => { tip.hidden = true; tipFor = null; pinT = null; tip.classList.remove('pin'); if (sel) { sel.classList.remove('sel'); sel = null; } };
+const refreshCard = () => {
+  if (pinT === null) return;
+  for (const [key] of KEYS) {
+    const el = tip.querySelector('#e-' + key), s = tip.querySelector('#s-' + key), [v] = tileVal(pinT, key);
+    if (el && document.activeElement !== el) { if (key === 'height') el.value = String(v); else el.checked = !!v; }
+    if (s) s.textContent = srcTxt(pinT, key);
+  }
+  const r = tip.querySelector('#e-reset'); if (r) r.hidden = !ED[pinT];
+  const w = tip.querySelector('#e-warn'), wt = warnTxt(pinT); if (w) { w.textContent = wt; w.hidden = !wt; }
+};
+const status = msg => { const s = tip.querySelector('#e-status'); if (s) s.textContent = msg; };
+const at = el => { const b = el.getBoundingClientRect(); return [b.right, b.top]; };
+const pinTile = (el, t, viaKey) => {
+  if (sel) sel.classList.remove('sel');
+  sel = el; if (el) el.classList.add('sel');
+  const [x, y] = el ? at(el) : [pinX, pinY];
+  showTip(t, x, y, null, 'gal', true);
+  if (viaKey) tip.querySelector('input,select,button')?.focus();
+};
+
+// saving: one document per edited tile, one write at a time per tile
+const queue = {};
+const save = t => {
+  if (!DB) return;
+  status('Saving…');
+  queue[t] = (queue[t] || Promise.resolve()).then(async () => {
+    const o = ED[t], ref = DB.doc('tiles/' + t);
+    if (o) await ref.set({...o, tile: t, cls: classOf(t), at: Date.now()}); else await ref.delete();
+    if (pinT === t) status('Saved');
+  }).catch(err => { if (pinT === t) status(err && err.code === 'quota_exceeded' ? 'Not saved: storage is full.' : 'Not saved. Try again.'); });
+};
+const setEdit = (t, key, v) => {
+  const inh = resolve(classOf(t), key)[0], o = {...(ED[t] || {})};
+  if (v === inh) delete o[key]; else o[key] = v;
+  if (Object.keys(o).length) ED[t] = o; else delete ED[t];
+  render(); refreshCard(); save(t);
+};
+tip.addEventListener('click', e => {
+  e.stopPropagation();
+  if (e.target.id === 'e-close') { const s = sel; hideTip(); s?.focus(); }
+  if (e.target.id === 'e-reset' && pinT !== null) { const t = pinT; delete ED[t]; render(); refreshCard(); save(t); }
+});
+tip.addEventListener('change', e => {
+  if (pinT === null || !ready) return;
+  const key = (e.target.id || '').slice(2);
+  if (!KEYS.some(k => k[0] === key)) return;
+  setEdit(pinT, key, key === 'height' ? Number(e.target.value) : e.target.checked);
+});
+
+// gallery events
+gal.addEventListener('pointerover', e => { const el = e.target.closest('.t'); if (!el || e.pointerType !== 'mouse' || pinT !== null) return; showTip(+el.dataset.t, e.clientX, e.clientY, null, 'gal', false); });
+gal.addEventListener('pointermove', e => { if (tipFor === 'gal' && pinT === null && e.pointerType === 'mouse') place(e.clientX, e.clientY); });
+gal.addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && pinT === null && e.target.closest('.t') && !e.relatedTarget?.closest?.('.t')) hideTip(); });
+gal.addEventListener('click', e => { const el = e.target.closest('.t'); if (!el) return; e.stopPropagation();
+  if (pinT === +el.dataset.t) { hideTip(); return; } pinTile(el, +el.dataset.t, e.detail === 0); });
+gal.addEventListener('keydown', e => { const el = e.target.closest('.t'); if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); el.click(); } });
+gal.addEventListener('focusin', e => { const el = e.target.closest('.t'); if (el && pinT === null && el.matches(':focus-visible')) { const [x, y] = at(el); showTip(+el.dataset.t, x, y, null, 'gal', false); } });
+editsEl.addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (!b) return; e.stopPropagation(); const t = +b.dataset.t;
+  const el = gal.querySelector(`.t[data-t="${t}"]`); if (sel) sel.classList.remove('sel'); sel = el; el?.classList.add('sel');
+  const [x, y] = at(b); showTip(t, x, y, null, 'gal', true); if (e.detail === 0) tip.querySelector('input,select,button')?.focus(); });
+
+// map events
+const out = document.getElementById('readout');
+const cellAt = e => { const r = cv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * D.W), y = Math.floor((e.clientY - r.top) / r.height * D.H);
+  return x < 0 || y < 0 || x >= D.W || y >= D.H ? null : {x, y}; };
+cv.addEventListener('pointermove', e => {
+  const cell = cellAt(e); if (!cell) return;
+  const t = top(cell.x, cell.y), n = BY[classOf(t)];
+  out.textContent = `(${cell.x}, ${cell.y}) · tile ${t} · ${n ? BY[n.parent].name + ' › ' + n.name : 'unclassified'} · ${D.collision[cell.x][cell.y] ? 'blocked on map' : 'walkable on map'}`;
+  if (e.pointerType === 'mouse') showTip(t, e.clientX, e.clientY, cell, 'map', false);
+});
+cv.addEventListener('click', e => { e.stopPropagation(); const cell = cellAt(e); if (!cell) return;
+  if (sel) { sel.classList.remove('sel'); sel = null; } pinT = null; showTip(top(cell.x, cell.y), e.clientX, e.clientY, cell, 'map', true); });
+cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && tipFor === 'map' && pinT === null) hideTip(); });
+document.addEventListener('click', () => { if (!tip.hidden) hideTip(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !tip.hidden) { const s = sel; hideTip(); s?.focus(); } });
+addEventListener('scroll', () => { if (!tip.hidden && pinT === null) hideTip(); }, {passive: true});
+
+// collision review: every cell whose map collision disagrees with its top tile's final walkable value
+// (class + live tile edits) is a fix, accepted by default. One db doc per rejected cell: collision/<x>_<y>.
+const FIXCOL = {clear: '#3fd0ff', add: '#e8902a'};
+const FIXTXT = {clear: 'will become walkable', add: 'will become blocked'};
+const rcv = document.getElementById('rmap'), rg = rcv.getContext('2d');
+const rEl = id => document.getElementById(id);
+let FIX = new Map(), REJ = {}, rReady = false, rDrag = null, rHov = null, rLast = null, rPaint = false;
+const cid = (x, y) => x + '_' + y;
+function computeFix() {
+  FIX = new Map();
+  for (let x = 0; x < D.W; x++) for (let y = 0; y < D.H; y++) {
+    const t = top(x, y), k = classOf(t); if (t < 0 || !k || !BY[k]) continue;
+    const w = tileVal(t, 'walkable')[0], b = D.collision[x][y];
+    if (w && b) FIX.set(cid(x, y), {x, y, tile: t, fix: 'clear'}); else if (!w && !b) FIX.set(cid(x, y), {x, y, tile: t, fix: 'add'});
+  }
+}
+const isRej = id => !!REJ[id] !== !!(rDrag && rDrag.cells.has(id));
+function rdraw() {
+  if (!base) return;
+  rg.drawImage(art, 0, 0); rg.fillStyle = 'rgba(6,10,6,.4)'; rg.fillRect(0, 0, rcv.width, rcv.height);
+  for (const [id, f] of FIX) { const X = f.x * T, Y = f.y * T;
+    if (isRej(id)) { rg.fillStyle = '#0b0f0be6'; rg.fillRect(X, Y, T, T); rg.strokeStyle = FIXCOL[f.fix]; rg.lineWidth = 4; rg.strokeRect(X + 2, Y + 2, T - 4, T - 4);
+      rg.strokeStyle = '#fff'; rg.lineWidth = 5; rg.beginPath(); rg.moveTo(X + 7, Y + T - 7); rg.lineTo(X + T - 7, Y + 7); rg.stroke(); }
+    else { rg.fillStyle = FIXCOL[f.fix] + 'e0'; rg.fillRect(X, Y, T, T); } }
+  if (rHov) { rg.strokeStyle = '#fff'; rg.lineWidth = 4; rg.strokeRect(rHov.x * T + 2, rHov.y * T + 2, T - 4, T - 4); }
+}
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const cellTxt = f => `(${f.x}, ${f.y})`;
+function rrender() {
+  const n = {clear: 0, add: 0}, r = {clear: 0, add: 0};
+  for (const [id, f] of FIX) { n[f.fix]++; if (REJ[id]) r[f.fix]++; }
+  const tot = n.clear + n.add, rej = r.clear + r.add;
+  rEl('r-total').textContent = plural(tot, 'cell');
+  rEl('r-acc').textContent = String(tot - rej); rEl('r-rej').textContent = String(rej);
+  rEl('r-clr').textContent = String(n.clear); rEl('r-add').textContent = String(n.add);
+  rEl('r-clr2').textContent = r.clear ? `${r.clear} rejected` : ''; rEl('r-add2').textContent = r.add ? `${r.add} rejected` : '';
+  const ids = Object.keys(REJ).sort((a, b) => { const p = REJ[a], q = REJ[b]; return p.y - q.y || p.x - q.x; });
+  rEl('rlist').querySelector('summary').textContent = `Rejected cells (${rej})${ids.length > rej ? `, ${ids.length - rej} no longer marked` : ''}`;
+  rEl('rlist').querySelector('tbody').innerHTML = ids.map(id => { const o = REJ[id], f = FIX.get(id);
+    return `<tr><td><button type="button" class="go" data-id="${esc(id)}">${cellTxt(o)}</button></td><td>${o.tile}</td><td>${f ? FIXTXT[f.fix] : 'no longer marked'}</td><td>${esc(o.reason || '')}</td><td><button type="button" data-undo="${esc(id)}">Restore</button></td></tr>`; }).join('');
+  rEl('rbasis').textContent = `Marks follow the class tree in this build and the per-tile walkable edits in the gallery below (${Object.values(ED).filter(o => 'walkable' in o).length} tiles edited), live as they change.`;
+  rSel(); rdraw();
+}
+// the panel under the counts shows the cells of the last tap or drag, with a reason box when they are rejected
+function rSel() {
+  const box = rEl('rsel');
+  if (!rLast) { box.hidden = true; return; }
+  const cells = rLast.cells.filter(id => FIX.has(id) || REJ[id]), rejd = cells.filter(id => REJ[id]);
+  if (!cells.length) { box.hidden = true; return; }
+  const where = cells.slice(0, 6).map(id => cellTxt(FIX.get(id) || REJ[id])).join(', ') + (cells.length > 6 ? ` and ${cells.length - 6} more` : '');
+  const reasons = [...new Set(rejd.map(id => REJ[id].reason || ''))];
+  const focused = document.activeElement && document.activeElement.id === 'r-reason';
+  if (focused && box.dataset.key === cells.join(',')) return;
+  box.dataset.key = cells.join(',');
+  box.hidden = false;
+  box.innerHTML = `<div id="r-what"></div>${rejd.length ? `<label for="r-reason">Reason (optional)</label><input id="r-reason" maxlength="300" autocomplete="off" placeholder="Why the map should keep this as it is">` : ''}<div class="acts">${rLast.prev ? '<button type="button" id="r-undo">Undo</button>' : ''}${rejd.length && !rLast.prev ? '<button type="button" id="r-restore">Restore</button>' : ''}<button type="button" id="r-close">Close</button></div>`;
+  rEl('r-what').textContent = rejd.length === cells.length ? `Rejected ${plural(cells.length, 'cell')}: ${where}. ${cells.length === 1 ? 'It keeps' : 'They keep'} the map's collision.`
+    : rejd.length ? `${rejd.length} of ${plural(cells.length, 'cell')} rejected: ${where}.` : `Restored ${plural(cells.length, 'cell')}: ${where}. The fix will be applied.`;
+  const inp = rEl('r-reason'); if (inp) inp.value = reasons.length === 1 ? reasons[0] : '';
+}
+const rStatus = msg => { rEl('rstat').textContent = msg; };
+const rq = {};
+const rSave = id => {
+  if (!DB) return;
+  rStatus('Saving…');
+  rq[id] = (rq[id] || Promise.resolve()).then(async () => {
+    const o = REJ[id], ref = DB.doc('collision/' + id);
+    if (o) await ref.set({x: o.x, y: o.y, tile: o.tile, fix: o.fix, ...(o.reason ? {reason: o.reason} : {}), at: Date.now()}); else await ref.delete();
+    rStatus('Saved');
+  }).catch(err => rStatus(err && err.code === 'quota_exceeded' ? 'Not saved: storage is full.' : 'Not saved. Try again.'));
+};
+// apply a change to cells and remember how to undo it
+const rSet = (ids, next, undoable) => {
+  const prev = {};
+  for (const id of ids) { prev[id] = REJ[id] || null; const v = next(id); if (v) REJ[id] = v; else delete REJ[id]; rSave(id); }
+  rLast = {cells: ids, prev: undoable ? prev : null};
+  rrender();
+};
+const rCommit = (ids, act) => {
+  const cells = [...ids].filter(id => FIX.has(id) && (act === 'reject' ? !REJ[id] : !!REJ[id]));
+  if (cells.length) rSet(cells, id => act === 'reject' ? {...FIX.get(id)} : null, true);
+};
+const rcellAt = e => { const r = rcv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * D.W), y = Math.floor((e.clientY - r.top) / r.height * D.H);
+  return x < 0 || y < 0 || x >= D.W || y >= D.H ? null : {x, y}; };
+const rRead = c => { const id = cid(c.x, c.y), f = FIX.get(id), t = top(c.x, c.y), n = BY[classOf(t)];
+  rEl('rread').textContent = `(${c.x}, ${c.y}) · tile ${t} · ${n ? n.name : 'unclassified'} · ` + (f ? `${FIXTXT[f.fix]}${REJ[id] ? ' · rejected, tap to restore' : ' · accepted, tap to reject'}` : `${D.collision[c.x][c.y] ? 'blocked' : 'walkable'}, no change`); };
+const rAdd = c => { const id = cid(c.x, c.y); if (!rDrag || !FIX.has(id)) return;
+  if (!rDrag.act) rDrag.act = REJ[id] ? 'restore' : 'reject';
+  if ((rDrag.act === 'reject') === !REJ[id]) rDrag.cells.add(id); };
+rcv.addEventListener('pointerdown', e => {
+  if (e.button > 0) return;
+  const c = rcellAt(e); if (!c) return;
+  if (!rReady) { rStatus('Wait a moment: the saved review is still loading.'); return; }
+  rDrag = {act: null, cells: new Set(), pid: e.pointerId};
+  rAdd(c);
+  if (e.pointerType === 'mouse' || rPaint) { try { rcv.setPointerCapture(e.pointerId); } catch {} }
+  rdraw();
+});
+rcv.addEventListener('pointermove', e => {
+  const c = rcellAt(e); if (!c) return;
+  if (rDrag && rDrag.pid === e.pointerId) { if (e.pointerType === 'mouse' || rPaint) { rAdd(c); rdraw(); } }
+  else if (e.pointerType === 'mouse') { if (!rHov || rHov.x !== c.x || rHov.y !== c.y) { rHov = c; rdraw(); } }
+  rRead(c);
+});
+rcv.addEventListener('pointerup', e => { if (!rDrag || rDrag.pid !== e.pointerId) return; const d = rDrag; rDrag = null;
+  if (d.act) rCommit(d.cells, d.act); else rdraw();
+  const c = rcellAt(e); if (c) rRead(c); });
+rcv.addEventListener('pointercancel', () => { rDrag = null; rdraw(); });
+rcv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && rHov) { rHov = null; rdraw(); } });
+for (const z of [1, 2, 3]) rEl('z' + z).addEventListener('click', () => {
+  rcv.style.width = z * 100 + '%';
+  for (const k of [1, 2, 3]) rEl('z' + k).setAttribute('aria-pressed', String(k === z)); });
+rEl('rdrag').addEventListener('click', () => { rPaint = !rPaint; rcv.classList.toggle('paint', rPaint); rEl('rdrag').setAttribute('aria-pressed', String(rPaint)); });
+let rTimer = null;
+const rReason = () => { clearTimeout(rTimer); const inp = rEl('r-reason'); if (!inp || !rLast) return;
+  const v = inp.value.trim().slice(0, 300);
+  const ids = rLast.cells.filter(id => REJ[id] && (REJ[id].reason || '') !== v);
+  for (const id of ids) { const o = {...REJ[id]}; if (v) o.reason = v; else delete o.reason; REJ[id] = o; rSave(id); }
+  if (ids.length) rrender(); };
+rEl('rsel').addEventListener('input', e => { if (e.target.id === 'r-reason') { clearTimeout(rTimer); rTimer = setTimeout(rReason, 800); } });
+rEl('rsel').addEventListener('change', e => { if (e.target.id === 'r-reason') rReason(); });
+rEl('rsel').addEventListener('keydown', e => { if (e.target.id === 'r-reason' && e.key === 'Enter') { e.preventDefault(); rReason(); } });
+rEl('rsel').addEventListener('click', e => {
+  if (e.target.id === 'r-close') { rReason(); rLast = null; rSel(); }
+  if (e.target.id === 'r-undo' && rLast && rLast.prev) { rReason(); const p = rLast.prev; rSet(Object.keys(p), id => p[id], false); rLast = null; rrender(); }
+  if (e.target.id === 'r-restore' && rLast) { rReason(); rSet(rLast.cells.filter(id => REJ[id]), () => null, true); }
+});
+rEl('rlist').addEventListener('click', e => {
+  const u = e.target.closest('[data-undo]'); if (u) { if (!rReady) return; rSet([u.dataset.undo], () => null, true); return; }
+  const g2 = e.target.closest('.go'); if (g2 && REJ[g2.dataset.id]) { rLast = {cells: [g2.dataset.id], prev: null}; rSel(); rHov = REJ[g2.dataset.id]; rdraw(); rEl('r-reason')?.focus(); }
+});
+computeFix();
+
+render();
+
+// saved edits
+const setNote = msg => { const n = document.getElementById('dbnote'); n.textContent = msg; n.hidden = !msg; };
+(async () => {
+  try { DB = await window.claude?.use?.('db'); } catch { DB = null; }
+  if (!DB) { setNote('Edits cannot be saved in this view.'); rReady = true; rStatus('Your review cannot be saved in this view: it lasts until you leave the page.'); return; }
+  const rTimeout = setTimeout(() => { if (!rReady) rStatus('The saved review cannot be reached yet.'); }, 10000);
+  const okId = /^\d{1,2}_\d{1,2}$/;
+  DB.collection('collision').onSnapshot(snap => {
+    const next = {};
+    for (const d of snap.docs) { const o = d.exists ? d.data() || {} : null; if (!o || !okId.test(d.id)) continue;
+      const [x, y] = d.id.split('_').map(Number); if (x >= D.W || y >= D.H) continue;
+      const f = FIX.get(d.id);
+      next[d.id] = {x, y, tile: Number.isInteger(o.tile) ? o.tile : top(x, y), fix: o.fix === 'clear' || o.fix === 'add' ? o.fix : (f ? f.fix : 'clear'), ...(typeof o.reason === 'string' && o.reason ? {reason: o.reason.slice(0, 300)} : {})}; }
+    REJ = next;
+    if (!snap.metadata.fromCache && !rReady) { rReady = true; clearTimeout(rTimeout); rStatus(''); }
+    rrender();
+  }, () => { clearTimeout(rTimeout); rStatus('The saved review could not be loaded, so it cannot be changed now.'); });
+  const timer = setTimeout(() => { if (!ready) { loadNote = 'Saved edits cannot be reached yet.'; setNote(loadNote); status(loadNote); } }, 10000);
+  DB.collection('tiles').onSnapshot(snap => {
+    const next = {};
+    for (const d of snap.docs) { const t = Number(d.id), o = d.exists && Number.isInteger(t) ? clean(t, d.data() || {}) : null; if (Number.isInteger(t) && o) next[t] = o; }
+    ED = next;
+    if (!snap.metadata.fromCache && !ready) {
+      ready = true; clearTimeout(timer); loadNote = ''; setNote('');
+      if (pinT !== null) { const t = pinT; showTip(t, pinX, pinY, pinCell, tipFor, true); }
+    }
+    render(); refreshCard();
+  }, () => { clearTimeout(timer); loadNote = 'Saved edits could not be loaded.'; setNote(loadNote); if (pinT !== null) status(loadNote); });
+})();
+}
+
+</script>
+</body>
+</html>
