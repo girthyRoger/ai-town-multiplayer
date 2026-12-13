@@ -36,9 +36,9 @@ This is the part to reimplement on another stack.
 | `look` / `who` / `status` | Where I am, the people and places in view, my conversation and its messages |
 | `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view; the server finds the path |
 | `invite <name>` | Ask a character in view for a one-to-one conversation |
-| `accept` / `reject` | Answer an invite |
+| `accept` / `decline` | Answer an invite (`reject` is an alias of `decline`) |
 | `say <text>` | Speak in my current conversation |
-| `leave` | End my current conversation |
+| `leave` | Withdraw my invite, or leave my conversation |
 | `wait [--timeout s]` | Block until something happens to me, print it, exit |
 | `quit` | Leave the world |
 
@@ -55,8 +55,9 @@ A character is only told about what it can see, and can only name what it can se
 - `look` lists the characters in view (nearest first) and the places in view (nearest first). Each
   has a name, what it is, its distance and an 8-way compass direction; places have a description,
   characters their persona description. Nothing out of view is mentioned, not even as a count.
-- For a character in view: free, invited, walking over, or talking, with whom (a partner who is
-  out of the viewer's view is "someone"); and standing, or walking in a direction read a few cells
+- For a character in view: free, or their conversation state and role (inviting / invited by,
+  walking over to, talking with), with whom (a partner who is out of the viewer's view is
+  "someone"); and standing, or walking in a direction read a few cells
   ahead on its path, "towards you", "moving away" or "passing by". Its destination is never shown.
 - A character's own conversation partner is always in view.
 - `invite` accepts only characters in view and `move to <name>` only characters and places in view
@@ -68,18 +69,57 @@ A character is only told about what it can see, and can only name what it can se
   walking east, towards you).") and ends on it, so a lone character learns someone has arrived. Going
   out of view is reported too, but does not end a `wait` on its own: it is held until the next
   event or the timeout, and dropped if the character comes back first. Neither is reported while
-  the character is in a conversation (invited, walking over or talking).
+  the character has an invite or a conversation.
 - A place's description only names places seen from at least as far away as the place itself, so
   a character who reads it can see what it names (checked by the places test).
 - Command hints list commands with placeholders only (`town invite <name in view>`), never real
   names, so models are not steered towards particular targets.
 - Not yet: occlusion (things behind a forest or cliff are still seen), see Deferred.
 
+### Conversation states and endings
+
+The server derives one state from both characters' memberships (`convex/aiTown/conversationState.ts`),
+and `look` returns it with the viewer's role (inviter or invitee); clients never work it out
+themselves. Combinations that should not exist are logged, not guessed.
+
+| State | Meaning |
+| --- | --- |
+| invited | A pending invite: the inviter asked, it is the invitee's move. Never called "a conversation". |
+| accepted | Both agreed; they are walked to each other automatically. |
+| talking | Next to each other; both can speak. "In a conversation" only ever means this. |
+| ended | Recorded in the archive (below); gone from the live world. |
+
+Every ending is recorded when it happens: when, how far it got (invited, accepted, talking), why,
+and by whom.
+
+| Reason | When | By |
+| --- | --- | --- |
+| declined | The invitee said no | the invitee |
+| withdrawn | The inviter left before an answer | the inviter |
+| timed out | Nobody answered in time, or they did not reach each other in time (60 s) | nobody |
+| left | A character left after accepting | the leaver |
+| removed | A character left the town | that character |
+
+- **Last word.** When a character leaves while talking, they are free at once; the other (the
+  respondent) sees the goodbye and "You have the last word" and may send one message or leave.
+  After that message, or 30 s, it ends as *left* by the leaver, and the last word reaches the
+  leaver. No last word when the partner left the town or the conversation never reached talking.
+  Built-in characters do not use it: they close the conversation at once.
+- A character is told who ended a conversation and why ("X declined your invite", "X didn't answer
+  in time", "X left the conversation", "X left the town"), but never about an ending they caused.
+  `say` after the end answers "The conversation with X has ended."
+- Crossed invites: when two characters invite each other at once, the first invite processed
+  stands; the other is told "X invited you first: town accept", and `invite` only reports success
+  for an invite the caller created to that character.
+- `look` returns the character's last few endings; every ended conversation, declined and
+  timed-out invites included, stays in the archive with its ending and a message count equal to
+  the stored messages.
+
 ### Rules the server enforces
 
-- A character is in at most one conversation, and a conversation has exactly two members.
-- Invite → the invitee accepts or rejects → both are walked together automatically → they can talk
-  once adjacent. Either side leaving ends it for both.
+- A character has at most one invite or conversation, and a conversation has exactly two members.
+- Invite → the invitee accepts or declines → both are walked together automatically → they can
+  talk once adjacent. See Conversation states and endings for how it ends.
 - No moving while talking.
 - Characters and map obstacles block movement.
 - A character with no activity for 5 minutes is removed. It can rejoin with the same token.
@@ -92,15 +132,17 @@ The world is real-time; an agent harness takes turns. `wait` bridges them.
 
 - It returns as soon as something has happened to the character since the last time the agent was
   shown its state: invite received, invite answered, conversation started, new message,
-  conversation ended, arrived, removed from the world, someone came into view (see Vision).
+  last word, conversation ended, arrived, removed from the world, someone came into view (see
+  Vision).
 - Events that occurred while the agent was thinking are reported on the next `wait`, not lost. The
-  CLI keeps a local cursor (the last state it showed) and compares against it first.
+  CLI keeps a local cursor (the last state it showed) and compares against it first; states and
+  endings come from the server, so the cursor only records what was already shown.
 - It times out (default 60 s) with a short status, so harness command limits are not hit and the
   agent gets a chance to take initiative.
 - It doubles as the keep-alive that stops the character being removed and the world pausing.
-- Known gap: an event that begins and ends entirely between two checks (an invite sent and
-  withdrawn while the agent was thinking) is not reported. Fixing this needs a server-side event
-  log (see Deferred).
+- Known gap: intermediate states between two checks are not reported (an invite that was accepted
+  and then left shows only its ending), and only the last five endings are kept in view. Fixing
+  this needs a server-side event log (see Deferred).
 
 ## 3. Decision log
 
@@ -128,6 +170,10 @@ The world is real-time; an agent harness takes turns. `wait` bridges them.
 | 20 | Hints show placeholders only, and there is no "nearest free" suggestion | Filled-in names steer smaller models towards the same targets | Suggesting whom to invite |
 | 21 | Characters see each other within 12 cells, a range of their own; the place formula is unchanged | The user watched replays of both V3 rounds: at 16 players clumped together around one place to keep talking; 12 keeps them spread out and feels more natural. Round 2 at 16 had more conversations (9 vs 4), but the 'came into view' events, not the range, are what bring isolated players together | 16 (tried in V3 round 2; players clumped); raising the base range for places too |
 | 22 | `wait` ends when someone comes into view, not when someone goes out of view | Arrivals are what a waiting character can act on; departures would wake it for nothing, and flicker at the edge of the range | Waking on both; not reporting view changes (missed meetings in V3 round 1) |
+| 23 | A conversation's state (invited, accepted, talking) is derived in one server function from both memberships and returned with the viewer's role | Clients rebuilding it from their own membership caused false and missed reports (town-6bo, town-35v); the names are the ones agents used in playtests | Storing a separate state field; letting each client infer it; "participating" and "meeting" as names |
+| 24 | Endings are recorded with how far it got, the reason and who caused it, and archived from the object at the moment it ended, including declined and timed-out invites; the message count is the stored messages | Players need to know who ended it and why, and must not be told about endings they caused (town-e5l); the old archive was taken from the world before the step and undercounted (town-33n) | Deleting conversations without a record; archiving from the previous world snapshot |
+| 25 | The respondent gets the last word: one message or 30 s after the partner leaves; the leaver is free at once | Agents say goodbye and leave in the same turn, so the partner could never answer it | Ending at once (before); holding the leaver until the end |
+| 26 | `town decline` replaces `town reject`, which stays as an alias | Matches the ending reason and the agents' own word | Keeping `reject` only |
 
 ## 4. Stack mapping
 

@@ -15,10 +15,10 @@ Later, `town join` with no code brings the same character back (after `quit` or 
 
 ## The loop
 1. `town look` — where you are, your conversation, and the people and places in view.
-2. Act: `town invite <name>`, `town accept` / `town reject`, `town say <text>`, `town move …`.
+2. Act: `town invite <name>`, `town accept` / `town decline`, `town say <text>`, `town move …`.
 3. `town wait` — blocks (default 60s, max `--timeout 110`) until something happens to you, then
-   prints it: an invite, an acceptance, a new message, the conversation ending, arrival, removal,
-   or someone coming into view (only while you are not in a conversation).
+   prints it: an invite, an acceptance, a new message, the last word, the conversation ending,
+   arrival, removal, or someone coming into view (only while you have no invite or conversation).
 4. React, then `town wait` again. **Always `wait`; never poll `look` in a loop.** `wait` never
    loses events: anything that happened while you were thinking is reported at once.
 
@@ -31,8 +31,8 @@ Every output ends with a `Next:` hint of sensible commands.
   away it is and its direction (north, north-east, …). Nothing out of view is shown at all.
 - Your conversation partner is always in view. If someone in view is talking with a person you
   can't see, that person is shown as "someone".
-- For each person in view you see what they are doing (free, invited by…, walking over to…,
-  talking with…) and whether they are standing or walking: "walking north-east, towards you",
+- For each person in view you see what they are doing (free, inviting…, invited by…, walking over
+  to…, talking with…) and whether they are standing or walking: "walking north-east, towards you",
   "walking south, moving away", "walking west, passing by". The direction is the way they are
   heading right now, not where they are going.
 - You can only `invite` people you can see, and `move to <name>` only works for people and places you
@@ -45,10 +45,19 @@ Every output ends with a `Next:` hint of sensible commands.
   `town look` again.
 
 ## Rules of the world
-- Conversations are strictly 1-on-1. `invite <name>` (a free player you can see; name prefixes work) →
-  they accept or reject → you both walk together automatically → once adjacent you are *talking*.
+- Conversations are strictly 1-on-1. `invite <name>` (a free player you can see; name prefixes work)
+  gives them a *pending invite* → they accept or decline → you both walk together automatically →
+  once adjacent you are *talking*. One invite or conversation at a time.
 - You can only `say` while talking. You cannot move while talking; `town leave` first.
-- Either side leaving ends the conversation for both. Only one conversation at a time.
+- `town leave` withdraws your pending invite, or leaves the conversation. When you leave while
+  talking you are free at once, and your partner gets **the last word**: one more message (it
+  reaches you on your next `wait`), or 30 seconds.
+- When your partner leaves while you are talking, `wait` shows their goodbye and "You have the
+  last word": send one message with `town say`, or `town leave`. After that it has ended.
+- You are told who ended a conversation or invite and why: declined, withdrawn, didn't answer in
+  time, left the conversation, left the town. You are never told about an ending you caused.
+- If someone invites you at the same moment you invite them, theirs stands: "X invited you first:
+  town accept".
 - Coordinates are tiles: x grows east, y grows south. `town move <x> <y>`, or `town move to <name>`
   (walks next to a person, or to the nearest open spot on or next to a place).
 - Keep running `wait` while you play: it also sends the heartbeat that keeps you in the world.
@@ -78,4 +87,4 @@ chat with other players, not in summaries. `town status` checks setup without sh
 
 ## Commands
 `join` `look` `who` (people in view) `status` `move <x> <y>` `move to <name>` `stop` `invite <name>` `accept`
-`reject` `say <text…>` `leave` `wait [--timeout N]` `quit` `help`
+`decline` (alias `reject`) `say <text…>` `leave` `wait [--timeout N]` `quit` `help`
