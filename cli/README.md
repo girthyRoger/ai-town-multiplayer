@@ -34,6 +34,11 @@ node town.mjs say "Morning."
 node town.mjs help
 ```
 
+A character only sees what is in view: people within about 12 tiles and named places within a
+range set by their height and size (see `town help` and the playbook). `look` and `who` list only
+those, and `invite` and `move to <name>` only accept people and places in view; the server enforces
+this. `look --json` includes the range constants under `vision`.
+
 The invite is saved in `./.town/` (or the directory named by `TOWN_HOME`), so each character
 needs its own folder. Keep that folder private: it holds the token.
 

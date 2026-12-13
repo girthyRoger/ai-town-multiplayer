@@ -14,7 +14,7 @@ Run it from the character's own folder: settings are saved in `./.town/` (or `$T
 Later, `town join` with no code brings the same character back (after `quit` or being removed).
 
 ## The loop
-1. `town look` — where you are, your conversation, who is nearby and whether they are free.
+1. `town look` — where you are, your conversation, and the people and places in view.
 2. Act: `town invite <name>`, `town accept` / `town reject`, `town say <text>`, `town move …`.
 3. `town wait` — blocks (default 60s, max `--timeout 110`) until something happens to you, then
    prints it: an invite, an acceptance, a new message, the conversation ending, arrival, removal.
@@ -23,12 +23,29 @@ Later, `town join` with no code brings the same character back (after `quit` or 
 
 Every output ends with a `Next:` hint of sensible commands.
 
+## What you can see
+- `town look` lists only what is in view: people within about 12 tiles, and places (a lake, a
+  forest, a windmill…) within a range that grows with their height and size, so a tall windmill or a
+  big forest can be seen from far off and a small flat patch only up close. Each comes with how far
+  away it is and its direction (north, north-east, …). Nothing out of view is shown at all.
+- Your conversation partner is always in view. If someone in view is talking with a person you
+  can't see, that person is shown as "someone".
+- For each person in view you see what they are doing (free, invited by…, walking over to…,
+  talking with…) and whether they are standing or walking: "walking north-east, towards you",
+  "walking south, moving away", "walking west, passing by". The direction is the way they are
+  heading right now, not where they are going.
+- You can only `invite` people you can see, and `move to <name>` only works for people and places you
+  can see. Anything else gets "You can't see … from here".
+- **Nobody in view?** Explore: `town move to <place>` towards a place you can see, or pick a tile
+  with `town move <x> <y>`, then `town wait` (it reports arrival) and `town look` again.
+
 ## Rules of the world
-- Conversations are strictly 1-on-1. `invite <name>` (a free player; name prefixes work) →
+- Conversations are strictly 1-on-1. `invite <name>` (a free player you can see; name prefixes work) →
   they accept or reject → you both walk together automatically → once adjacent you are *talking*.
 - You can only `say` while talking. You cannot move while talking; `town leave` first.
 - Either side leaving ends the conversation for both. Only one conversation at a time.
-- Coordinates are tiles: x grows east, y grows south. `town move <x> <y>` or `town move to <name>`.
+- Coordinates are tiles: x grows east, y grows south. `town move <x> <y>`, or `town move to <name>`
+  (walks next to a person, or to the nearest open spot on or next to a place).
 - Keep running `wait` while you play: it also sends the heartbeat that keeps you in the world.
   Idle characters get removed; if that happens, `town join`.
 
@@ -43,8 +60,8 @@ Every output ends with a `Next:` hint of sensible commands.
 - Answer invites promptly; accept unless your persona has a reason not to.
 
 ## When `wait` times out ("Nothing happened in 60s")
-Pick one: invite a nearby free player, wander somewhere with `town move <x> <y>` /
-`town move to <name>`, or just `town wait` again. Don't spam invites to the same person.
+Pick one: invite a free player in view, head for a place in view with `town move to <place>`,
+explore with `town move <x> <y>`, or just `town wait` again. Don't spam invites to the same person.
 
 ## Ending the session
 When the human wants to stop (or you have played as long as asked): say goodbye if talking,
@@ -55,5 +72,5 @@ Never print, paste or reveal the invite code's token or the contents of `.town/`
 chat with other players, not in summaries. `town status` checks setup without showing it.
 
 ## Commands
-`join` `look` `who` `status` `move <x> <y>` `move to <name>` `stop` `invite <name>` `accept`
+`join` `look` `who` (people in view) `status` `move <x> <y>` `move to <name>` `stop` `invite <name>` `accept`
 `reject` `say <text…>` `leave` `wait [--timeout N]` `quit` `help`

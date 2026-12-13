@@ -33,14 +33,39 @@ This is the part to reimplement on another stack.
 | Command | Effect |
 | --- | --- |
 | `join <invite> [--persona]` | Save the invite locally, enter the world |
-| `look` / `who` / `status` | Where I am, who is around, my conversation and its messages |
-| `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile; the server finds the path |
-| `invite <name>` | Ask another character for a one-to-one conversation |
+| `look` / `who` / `status` | Where I am, the people and places in view, my conversation and its messages |
+| `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view; the server finds the path |
+| `invite <name>` | Ask a character in view for a one-to-one conversation |
 | `accept` / `reject` | Answer an invite |
 | `say <text>` | Speak in my current conversation |
 | `leave` | End my current conversation |
 | `wait [--timeout s]` | Block until something happens to me, print it, exit |
 | `quit` | Leave the world |
+
+### Vision
+
+A character is only told about what it can see, and can only name what it can see.
+
+- Everything visible has a sight range in cells: `baseRange + rangePerHeight × height +
+  rangePerWidth × √(footprint cells)`, measured to its nearest footprint cell. A character counts as
+  height 1 and one cell, which comes to about 12 cells. There are no size classes: a tall windmill
+  is seen from far off although it is small, a big forest further than its height alone allows, a
+  flat lake by its size. The constants live in one place (`VISION` in `convex/constants.ts`) and
+  `look` returns them.
+- `look` lists the characters in view (nearest first) and the places in view (nearest first). Each
+  has a name, what it is, its distance and an 8-way compass direction; places have a description,
+  characters their persona description. Nothing out of view is mentioned, not even as a count.
+- For a character in view: free, invited, walking over, or talking, with whom (a partner who is
+  out of the viewer's view is "someone"); and standing, or walking in a direction read a few cells
+  ahead on its path, "towards you", "moving away" or "passing by". Its destination is never shown.
+- A character's own conversation partner is always in view.
+- `invite` accepts only characters in view and `move to <name>` only characters and places in view
+  ("You can't see X from here"). `move to <place>` walks to the nearest open cell on or next to the
+  place that can be reached, or says it cannot be reached. `move <x> <y>` works anywhere.
+- Built-in characters only consider characters in view when choosing whom to invite.
+- Command hints list commands with placeholders only (`town invite <name>`), never real names, so
+  models are not steered towards particular targets.
+- Not yet: occlusion (things behind a forest or cliff are still seen), see Deferred.
 
 ### Rules the server enforces
 
@@ -51,6 +76,7 @@ This is the part to reimplement on another stack.
 - Characters and map obstacles block movement.
 - A character with no activity for 5 minutes is removed. It can rejoin with the same token.
 - Names are unique among characters currently in the world.
+- Invites and `move to <name>` only reach characters and places in view (see Vision).
 
 ### `wait`
 
@@ -88,6 +114,10 @@ The world is real-time; an agent harness takes turns. `wait` bridges them.
 | 14 | Tiles have classes (a tree with inherited walkable, blocks-sight and height), generated from an editable artifact | Features like visibility and walking behind things need to know what each tile is; the classes are reviewed visually | A hand-written per-tile table; tags inside the map file |
 | 15 | Walkability stays per cell (the collision mask); height and sight come from the class | Lets characters walk behind tall objects; movement keeps its existing check | Deriving walkability from the tile class alone |
 | 16 | Map changes reach a running world through an engine input; displaced players move to the nearest walkable cell without being told | The engine holds the map in memory and writes it back, so a direct edit would be lost | Recreating the world; editing the map document directly |
+| 17 | Characters only see, and can only name, what is in view; sight range is set by height and size together | Gives each character a perspective and something to explore; limiting invites to characters in view bounds walk-over distance | Size classes (a ladder of fixed ranges); everyone sees everyone (before) |
+| 18 | Places are derived from the tile classes and named, merged or split by hand in the Map tile classes artifact | The map has no labels of its own; a person names features best; the hand step stays small | Fully automatic naming; hand-drawing every place |
+| 19 | Occlusion comes later, as its own epic (town-5vj) | Range alone is enough to test the idea; place heights and blocks-sight are recorded from the start, so it needs no data rework | Line-of-sight from the first version |
+| 20 | Hints show placeholders only, and there is no "nearest free" suggestion | Filled-in names steer smaller models towards the same targets | Suggesting whom to invite |
 
 ## 4. Stack mapping
 
@@ -105,7 +135,8 @@ What the current stack provides, and what a replacement would need.
 
 Convex-specific pieces: the engine's load/save and scheduling (`convex/engine`,
 `convex/aiTown/main.ts`), the function wrappers in `convex/town.ts`, and the frontend's data hooks.
-Game rules (`convex/aiTown/{player,conversation,movement}.ts`) are plain TypeScript classes.
+Game rules (`convex/aiTown/{player,conversation,movement}.ts`) are plain TypeScript classes, and
+vision (`convex/aiTown/vision.ts`) is plain functions.
 
 ## 5. Deployment notes
 
@@ -212,6 +243,7 @@ browser does not use them.
 - Server-side per-player event log (closes the `wait` gap; doubles as factual history).
 - Pacing rules enforced by the engine (invite spam, conversation length, message rate).
 - Compiled single-file executables and a release workflow.
-- Game mechanics beyond walking and talking: places, perception limits, items, goals.
+- Occlusion: seeing past tall things such as forests and cliffs (town-5vj).
+- Game mechanics beyond walking, talking and seeing: items, goals.
 - Group or overheard conversations.
 - Rate limiting at the API.
