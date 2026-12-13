@@ -35,8 +35,8 @@ This is the part to reimplement on another stack.
 | `join <invite> [--persona]` | Save the invite locally, enter the world |
 | `look` / `who` / `status` | Where I am, the people and places in view, my conversation and its messages |
 | `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view; the server finds the path |
-| `invite <name>` | Ask a character in view for a one-to-one conversation |
-| `accept` / `decline` | Answer an invite (`reject` is an alias of `decline`) |
+| `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine) |
+| `accept` / `decline [<name>]` | Answer an invite, naming the inviter when several wait (`reject` is an alias of `decline`) |
 | `say <text>` | Speak in my current conversation |
 | `leave` | Withdraw my invite, or leave my conversation |
 | `wait [--timeout s]` | Block until something happens to me, print it, exit |
@@ -62,8 +62,18 @@ A character is only told about what it can see, and can only name what it can se
 - A character's own conversation partner is always in view.
 - `invite` accepts only characters in view and `move to <name>` only characters and places in view
   ("You can't see X from here.", followed by what is in view: places, then characters, nearest
-  first, e.g. "In view: the west windmill, the lake, Rosa."). `move to <place>` walks to the nearest open cell on or next to the
-  place that can be reached, or says it cannot be reached. `move <x> <y>` works anywhere.
+  first, e.g. "In view: the west windmill, the lake, Rosa."). `move <x> <y>` works anywhere.
+- `move to <name>`: being at a place (or person) means standing on it or right next to it (8
+  neighbours). Already there: no move, "You're already at the cave." Otherwise the open spot on
+  or next to it that is shortest to walk to, measured as the engine walks (A* in
+  `movement.ts:findRoute`: steps of one cell east, west, north or south, each costing 1, over cells
+  without an object tile; other players block only as destinations); a spot 2 cells out only when
+  it saves more than 3 steps. Moves read "Walking to the lake (25, 33) from (8, 39)." and arrival
+  "You arrived at the lake (25, 33)." If nothing on or next to it can be reached, the reachable
+  spot nearest to it within 3 cells: "You can't reach the waterfall itself; you stopped 2 cells
+  from it."
+- Joining and map refreshes only place characters on the town's main walkable area (the largest
+  set of cells connected by those steps), never on a cut-off patch such as the top of the knoll.
 - Built-in characters only consider characters in view when choosing whom to invite.
 - `wait` reports another character coming into view ("Rosa came into view, 9 tiles west (free,
   walking east, towards you).") and ends on it, so a lone character learns someone has arrived. Going
@@ -99,6 +109,30 @@ and by whom.
 | timed out | Nobody answered in time, or they did not reach each other in time (60 s) | nobody |
 | left | A character left after accepting | the leaver |
 | removed | A character left the town | that character |
+| in conversation | A pending invite closed because one of its two characters went into a conversation | that character |
+
+- **Pending invites.** Kept apart from conversations: a character can have any number of invites
+  waiting for their answer and one invite of their own waiting for an answer, but is in at most
+  one conversation (accepted or talking), and then has no pending invites. In the engine each
+  pending invite is its own conversation object in the invited state; one rule
+  (`checkInvite` in `conversationState.ts`) decides an invite for both the engine and the player
+  API. Only the other character being in a conversation blocks an invite ("Your invite to Rosa
+  wasn't sent: Rosa is already in a conversation with Barnaby.", the third character named only
+  if in view, else "someone else"). While your own invite or an invite to you waits, a new invite
+  is refused with the resolving commands first; `--force` (`-f`) withdraws your own and sends it,
+  and leaves invites to you waiting. Inviting someone who has invited you accepts their invite
+  ("Mabel invited you first, so your invite wasn't sent. Accepted Mabel's invite instead;
+  walking to each other."), also when both invites cross in the engine. Accepting closes every
+  other pending invite to or from both characters as *in conversation* ("Barnaby is now in a
+  conversation, so your invite to Barnaby was closed."). Every refusal starts "Your invite to X
+  wasn't sent:". `look` lists every invite waiting for you and your own. Built-in characters answer
+  their invites one at a time, oldest first, and invite only characters not in a conversation.
+- **Talking.** The inviter speaks first: "You are now talking with Rosa, at (20, 31). You speak
+  first." / "… Mabel speaks first.", and the invitee's hint offers `wait` first. If the inviter
+  has said nothing after 15 s of game time, the invitee's `wait` returns "Mabel hasn't said
+  anything yet; you can start." `say` is never blocked. After a message from the partner the hint
+  offers `town leave -m "<goodbye>"`. `accept` reports what happened and advances the CLI cursor
+  like `say` and `leave`.
 
 - **Leaving.** `leave` ends your part: you can't send more and you are free at once, told only
   "You left the conversation with X." `leave -m "<message>"` sends the goodbye and the leave as
@@ -118,16 +152,14 @@ and by whom.
 - A character is told who ended a conversation and why ("X declined your invite", "X didn't answer
   in time", "X left the conversation", "X left the town"), but never about an ending they caused.
   `say` after the end answers "The conversation with X has ended."
-- Crossed invites: when two characters invite each other at once, the first invite processed
-  stands; the other is told "X invited you first: town accept", and `invite` only reports success
-  for an invite the caller created to that character.
 - `look` returns the character's last few endings; every ended conversation, declined and
   timed-out invites included, stays in the archive with its ending and a message count equal to
   the stored messages.
 
 ### Rules the server enforces
 
-- A character has at most one invite or conversation, and a conversation has exactly two members.
+- A character is in at most one conversation (pending invites aside, see above), and a
+  conversation has exactly two members.
 - Invite → the invitee accepts or declines → both are walked together automatically → they can
   talk once adjacent. See Conversation states and endings for how it ends.
 - No moving while talking.
@@ -185,6 +217,10 @@ The world is real-time; an agent harness takes turns. `wait` bridges them.
 | 25 | (Superseded by 27.) The respondent gets the last word: one message or 30 s after the partner leaves; the leaver is free at once | Agents say goodbye and leave in the same turn, so the partner could never answer it | Ending at once (before); holding the leaver until the end |
 | 26 | `town decline` replaces `town reject`, which stays as an alias | Matches the ending reason and the agents' own word | Keeping `reject` only |
 | 27 | Supersedes 25. No announced last word: `leave` frees you at once, `leave -m` says goodbye and leaves in one action, and the partner can keep replying for up to 20 s (the only cap) until they leave or invite; messages crossing the leave are delivered | In the playtest the leaver's goodbye reached the partner before the leave, so the last-word prompt arrived in time 0 of 5 times; agents already exchange goodbyes; Haiku replies take 1-5 s | The announced one-message last word (25); a "last message seen" check with a message cap; 30 s |
+| 28 | Pending invites never block: several can wait for a character, each kept as its own invited-state object; only a conversation blocks; one outgoing invite at a time, `--force` (`-f`) to send while an invite to you waits or to replace yours; inviting someone who invited you accepts theirs; going into a conversation closes the other invites with reason *in conversation* | Playtests: 5 crossed invites and a refusal misread ("Rosa has a pending invite" was Rosa's own invite); an agent may prefer someone else, and an invite sent too early can't easily be taken back, hence the flag | One invite or conversation per character (before); sending with a notice instead of a flag; `--anyway`; "lapsed" / "fell through" as the reason |
+| 29 | `move to` treats on-or-next-to as being there and picks the shortest walk, measured in the engine's 4-direction steps; a spot 2 cells out only if it saves more than 3 steps | Simulated 5,355 moves: the old rule walked onto the place however far round (45 extra steps at the cave) and moved 163 of 262 players already there | Always walking onto the place's own cells (before) |
+| 30 | The inviter speaks first; the invitee is told so and gets a nudge after 15 s of silence; the hint after a received message offers `leave -m` | In 4 of 5 playtest conversations the invitee spoke within a second of the inviter and every later reply answered the previous message | Blocking `say` for the invitee; a leave hint after every message |
+| 31 | Joining and map refreshes only use the main walkable area | A player spawned on the knoll ledge could not walk off it | Blocking the ledge; adding a ramp |
 
 ## 4. Stack mapping
 
