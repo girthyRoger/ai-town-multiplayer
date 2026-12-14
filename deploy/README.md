@@ -115,7 +115,8 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    - Environments > New environment, three of them:
      - `staging-plan` (plans on pull requests): all secrets in the table below.
      - `staging` (apply): the same secrets; turn on **Required reviewers** and add yourself, so
-       nothing is applied without your approval.
+       nothing is applied without your approval; under **Deployment branches** allow only
+       `develop` and `release/*`, so no other branch can apply.
      - `staging-deploy` (code deploys on the release branch): `INSTANCE_SECRET`,
        `TF_STATE_ACCESS_KEY_ID`, `TF_STATE_SECRET_ACCESS_KEY`.
    - Secrets and variables > Actions > Variables (repository): `TF_STATE_BUCKET` (the state
@@ -138,8 +139,9 @@ GitHub's secret fields, never into chat, issues or files in the repository.
 ## Creating the environment
 
 1. Cut the release branch from `develop` and push it: `git push origin develop:release/0.2.0`
-   (matching `STAGING_RELEASE_BRANCH`). The deploy workflow fails until step 3 is done; that is
-   expected.
+   (matching `STAGING_RELEASE_BRANCH`), then merge a "Release 0.2.0" pull request into it that
+   raises `SERVER_VERSION` in `convex/contract.ts` and the Versions section of `docs/DESIGN.md`.
+   The deploy workflow fails until step 3 is done; that is expected.
 2. Actions > **Terraform (staging)** > Run workflow (on `develop` or the release branch). The
    **Plan** job's summary lists every resource to be created and the monthly cost.
 3. Read it, then approve the **Apply** job (it re-plans and stops if anything differs from the
@@ -150,7 +152,11 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    (and runs the CLI playtest once `STAGING_CLI_SMOKE` is on).
 5. Open `https://staging.newmans.dev/`, enter your email, then the PIN Cloudflare sends.
 
-First-boot check (optional, needs break-glass SSH, see [Debugging](#debugging-the-droplet)):
+Check from the DigitalOcean control panel (no SSH needed): Spaces Object Storage > the bucket
+ending `-modules` contains files once Deploy has run. That proves the deployed code is stored in
+Spaces, not on the droplet, so replacing the droplet loses nothing.
+
+Deeper first-boot check (optional, needs break-glass SSH, see [Debugging](#debugging-the-droplet)):
 `town-compose ps` shows three containers up, and
 `town-compose exec backend sh -c "tr '\0' '\n' < /proc/1/cmdline | grep -x -- --s3-storage"`
 prints `--s3-storage` (S3 mode on; the guard should make this always true). The command prints
@@ -170,7 +176,10 @@ only that flag: the backend's full command line contains secrets.
 - **A new release branch**: cut it, set `STAGING_RELEASE_BRANCH` to it, run Terraform (the droplet
   is replaced to follow the new branch), then run Deploy on the new branch.
 
-Fixes go to `develop` first and are cherry-picked or merged into the release branch.
+Releases follow git-flow: one branch per release, `release/X.Y.Z`, cut from `develop`. Fixes found on
+staging go into the release branch by pull request and are then merged back into `develop`, so nothing
+is lost. When the release is good it is merged into `main` (tags and GitHub Releases come later, bead
+town-0da.6).
 
 ## Reaching staging
 
