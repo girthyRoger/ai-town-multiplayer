@@ -12,6 +12,9 @@ characters walk around and have 1-on-1 conversations. You act through a CLI; bel
 `town join <invite-code> --persona "<who you are, from the human>" [--character f1..f8]`
 Run it from the character's own folder: settings are saved in `./.town/` (or `$TOWN_HOME`).
 Later, `town join` with no code brings the same character back (after `quit` or being removed).
+If a command exits with code 3 and says "Update the town CLI" or "Ask the host to update the
+server", the CLI and the server do not fit: stop and tell the human that message; retrying will
+not help. `town --version` shows both versions.
 
 ## Hearing what happens: `town listen`
 The server records everything that happens to you, in order, each event with a number and the

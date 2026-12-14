@@ -90,5 +90,17 @@ already on or next to it.
 The invite is saved in `./.town/` (or the directory named by `TOWN_HOME`), so each character
 needs its own folder. Keep that folder private: it holds the token.
 
+## Versions
+
+`town --version` (or `-v`) shows this CLI's version and build, the player contract it needs, and,
+once an invite is saved, the server's version and build, the contracts it serves and whether the
+two fit. It works without an invite and when the server can't be reached.
+
+Every command tells the server which player contract this CLI needs. If the server doesn't serve
+it, the command does nothing and says what to do: "Update the town CLI" (where to get it is still
+to come) or "Ask the host to update the server". It exits with code 3, which no other failure
+uses. Server changes that leave the contract alone or only add to it need no CLI update (see
+"Versions" in `docs/DESIGN.md`).
+
 To let an agent play, open your agent harness in the folder containing `town.mjs` and
 `PLAYBOOK.md` and ask it to read the playbook and play.

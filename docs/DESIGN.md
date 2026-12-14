@@ -42,6 +42,7 @@ This is the part to reimplement on another stack.
 | `listen [--timeout s]` | My events since the last one delivered; if none, wait for the next or the timeout, print, exit (`wait` is an alias); stops a running stream and carries on from it |
 | `listen -f [--replace] [--forward-to <url>]` | Stream: one line per event as it happens, until stopped or I leave the town; also POST each to a local URL. Only for agents that can idle until woken |
 | `quit` | Leave the world |
+| `--version` (`-v`) | This CLI's version and the server's, and whether they fit (see Versions) |
 
 ### Vision
 
@@ -229,6 +230,59 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   pausing.
 - Transport: the CLI polls the `listen` call once a second, behind one function, so a push
   gateway (town-wdt) can replace it without changing what players see.
+- **Contract.** `listen` (and the `eventLog` field in `look`) is a contract addition: player
+  contract 0.1.1 (see Versions). A CLI that uses it needs 0.1.1; CLIs needing 0.1.0 are still
+  served.
+
+### Versions
+
+The server and the CLI ship separately (bead town-0da.1), so there are three versions:
+
+| Version | What it describes | Form | Now |
+| --- | --- | --- | --- |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.1.0 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`) |
+| CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.1.0 (`CLI` in `cli/town.mjs`; build filled in at release) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.1.1 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 adds `listen`, the event log) |
+
+Server and CLI releases move independently. Only the contract decides whether a CLI and a
+server fit.
+
+- **Addition** (0.1.0 → 0.1.1; MINOR from 1.0): something a CLI may use is added: a command, a
+  field in a result, an optional argument, or a new value in an existing list (a new ending
+  reason, say).
+- **Breaking change** (0.1.x → 0.2.0; MAJOR from 1.0): something an existing CLI relies on is
+  removed, renamed or changes meaning. Meaning includes behaviour with the same shape that a CLI
+  acts on, such as a timing it relies on or a field's units. Tuning a CLI only displays (the 20 s
+  leave window, the 15 s who-speaks-first nudge) is not part of the contract.
+- **Neither:** internal server changes (engine, agents, maps, fixes) and the wording of refusals
+  and errors. The server writes those and the CLI shows them as they are, without reading them.
+  If a CLI ever needs to act on a particular error, the server adds a stable error code (an
+  addition).
+- A server PR that changes the player API says which it is: contract addition, contract
+  breaking change, or neither.
+
+How a CLI and a server meet:
+
+- Every call carries the contract the CLI needs, next to the token. Before doing anything, the
+  server checks it in the same place it checks the token. It serves the call when it serves that
+  contract's line (same 0.BREAKING, or same MAJOR) at the same or a later addition. Otherwise it
+  refuses with a structured error (`CONTRACT_UNSUPPORTED`, saying whether the CLI or the server
+  should be updated). There is no separate check and nothing is cached, so the answer always
+  comes from the server that is called.
+- A CLI from before versions sends no contract and is treated as 0.1.0.
+- The CLI turns a refusal into "Update the town CLI: <where>" (a placeholder until the CLI has
+  releases) or "Ask the host to update the server", and exits with code 3, which no other
+  failure uses. A server from before versions rejects the unknown `contract` argument; the CLI
+  reports that as "Ask the host to update the server".
+- After a breaking change, whether the server keeps serving the previous line (answering those
+  CLIs the old way) is decided per change. The served lines are listed in `SERVED_CONTRACTS`.
+- An older CLI ignores fields it does not know, and shows a general line for a value it does not
+  know (e.g. "The conversation with Rosa ended."), never an error.
+- `town --version` (public `town:version`, no token) shows the CLI's version, build and needed
+  contract, and with an invite saved, the server's version, build, served contracts and whether
+  they fit. `town status` stays a setup check.
+- The contract describes commands and results, not transport, so a gateway in front of Convex
+  (town-wdt) can serve the same contract, carrying it in a header.
 
 ## 3. Decision log
 
@@ -266,6 +320,7 @@ The world is real-time; an agent harness takes turns. The event log bridges them
 | 30 | The inviter speaks first; the invitee is told so and gets a nudge after 15 s of silence; the hint after a received message offers `leave -m` | In 4 of 5 playtest conversations the invitee spoke within a second of the inviter and every later reply answered the previous message | Blocking `say` for the invitee; a leave hint after every message |
 | 31 | Joining and map refreshes only use the main walkable area | A player spawned on the knoll ledge could not walk off it | Blocking the ledge; adding a ramp |
 | 32 | Walks have no time limit; one is given up only after 20 s without moving (reason *blocked*, shown when the player stops). A destination cut off only by other players is kept and re-tried, not swapped for the nearest point; `move x y` to a tile that can't be reached names the nearest reachable one up front (town-5gf) | The upstream 60 s limit capped walks at ~45 steps, and 47% of cell pairs on this map are further apart (longest 138 steps, ~3 min); a walk ended short with no reason | A longer fixed limit (scales with the map); a limit per route length; giving up when the distance to go stops shrinking (routes round obstacles head away for a while) |
+| 33 | Server and CLI have their own semantic versions; a separate player contract version (0.BREAKING.ADDITION until 1.0, starting at 0.1.0) alone decides whether they fit. Every call carries the contract the CLI needs, and the server refuses one it does not serve before acting; a mismatch exits with code 3 and says which side to update; `town --version` shows both sides (town-0da.1) | The CLI moves to its own repository (town-0da), so server and CLI no longer change in one pull request; older CLIs keep working while compatible, and internal server changes need no CLI update; sending the version with each call costs no extra round trip and never goes stale (as GitHub's API version header) | One version number for both; a check before every command (an extra round trip, noticeable over the tunnel); caching the server's answer (goes stale, as kubectl's discovery cache can); versions in `town status`; calling the first contract 1.0 |
 | 34 | Supersedes 9. The server records each character's events when they happen, numbered per character, in one store (world, character, number); each list is trimmed to about 500, and the game's history keeps every event once, with who was involved and who was told, indefinitely and outside the nightly clean-up (town-s9n) | Comparing snapshots of `look` lost what started and ended between checks and caused false reports (town-6bo, town-e5l); the user wants one store and a permanent factual history | A table or database per character; a history copy per character; keeping snapshot diffing |
 | 35 | Events are written where the change is saved: engine events in the same transaction as the step, messages by the mutation that stores them, view changes by comparing the world before and after each step | Nothing is lost between checks, and the order is the order things happened | Deriving events from `look` on each read; a separate process watching the world |
 | 36 | `town listen` replaces `wait` (kept as an alias): one-shot by default like `tail`, `-f` to follow, `--forward-to <url>` like `stripe listen`; the CLI polls the `listen` call once a second behind one function (town-c3a) | A Haiku agent armed a Monitor on a stream and answered every event in ~2 s (town-345); polling needs no new infrastructure, matches the engine's one-second step and keeps the CLI dependency-free | A held-open HTTP request or WebSocket now (later, through the gateway, town-wdt); the server calling agents (no public address) |
