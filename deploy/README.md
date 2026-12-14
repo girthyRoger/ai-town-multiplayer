@@ -165,6 +165,10 @@ GitHub's secret fields, never into chat, issues or files in the repository.
 3. Read it, then approve the **Apply** job (it re-plans and stops if anything differs from the
    plan you read). Creation takes about 10 minutes; the droplet then needs about 5 more to install
    Docker and build the page.
+   If an apply is interrupted and something it was changing ends up gone (say a droplet it was
+   deleting), the next apply stops because its fresh plan differs from the approved one. Run the
+   workflow with **Refresh records only** ticked and approve it: it updates Terraform's records to
+   match what exists, changes nothing else, and lists the records it changed. Then run it normally.
 4. Actions > **Deploy (staging)** > Run workflow on the release branch (or push to it): it deploys
    the Convex functions over the admin hostname and creates the world with no built-in characters
    (and runs the CLI playtest once `STAGING_CLI_SMOKE` is on).
