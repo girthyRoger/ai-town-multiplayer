@@ -78,7 +78,11 @@ jobs:
       - name: terraform plan
         if: steps.check.outputs.ready == 'true'
         # Read-only (no state lock), so plans never block an apply. Only errors reach the log.
-        run: terraform plan -no-color -lock=false -out=tfplan > /dev/null
+        # -refresh=false: existing resources are taken from the state rather than re-read, since
+        # the read-only credentials cannot read everything (a Spaces key's per-bucket read cannot
+        # read bucket settings). The apply re-reads everything with the full credentials and
+        # stops if its plan differs from the approved one.
+        run: terraform plan -no-color -lock=false -refresh=false -out=tfplan > /dev/null
       - name: Plan summary
         id: summary
         if: steps.check.outputs.ready == 'true'

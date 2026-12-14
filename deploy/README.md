@@ -119,9 +119,9 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    - a DigitalOcean token with the same resource types as (1) but **read** only;
    - a Cloudflare token with the same permissions as (3) but **Read** instead of Edit (if a plan
      reports a missing permission, the error names it);
-   - a Spaces key with **read** on the state bucket. After the first apply, also give it read on
-     the five game buckets (`<name_prefix>-exports`, `-snapshot-imports`, `-modules`, `-files`,
-     `-search`), so later plans can see them;
+   - a Spaces key with **read** on the state bucket only. Plans take existing resources from the
+     state instead of re-reading them (a per-bucket read cannot read bucket settings); the apply
+     re-reads everything with the full credentials and stops if anything changed since approval;
    - a second Spaces key with **read** on the state bucket only, for code deploys (they only read
      Terraform outputs).
 6. **GitHub** (repository Settings):
