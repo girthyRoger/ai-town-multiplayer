@@ -2,7 +2,8 @@
 # Terraform (infra/staging) copies this file to /opt/town/docker-compose.yml on the droplet and
 # writes the variables to /opt/town/.env (all of them are described in deploy/.env.example).
 # Nothing is published on the host: all traffic arrives through the tunnel, behind Cloudflare
-# Access. The droplet holds no data: the database is managed Postgres, files are in Spaces.
+# Access (public hostname: page + allowlisted backend paths; admin hostname: backend as TCP).
+# The droplet holds no data: the database is managed Postgres, files are in Spaces.
 #
 # On the droplet:  town-compose ps | town-compose logs -f backend   (see deploy/README.md)
 #
@@ -47,7 +48,9 @@ services:
       # Name and secret together define the admin key: keep both fixed.
       INSTANCE_NAME: convex-self-hosted
       INSTANCE_SECRET: ${INSTANCE_SECRET:?set INSTANCE_SECRET}
-      # How the outside world reaches the backend: through the tunnel, on the one hostname.
+      # The public URL: it goes into invite codes (town:createInvite) and stored-file URLs.
+      # HTTP actions (/http, only the optional music webhook) are not routed on the public
+      # hostname; the site origin just names where they would be.
       CONVEX_CLOUD_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}
       CONVEX_SITE_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}/http
       # Managed Postgres over the private network, TLS verified against the cluster's CA.

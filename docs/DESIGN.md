@@ -365,12 +365,18 @@ values live in GitHub secrets and on the host's machine.
 - The droplet runs one Compose file (`deploy/docker-compose.prod.yml`): the backend, a static file
   server for the spectator page and a tunnel connector. No ports are published and the droplet
   accepts no inbound traffic; the database accepts connections only from the backend droplet.
-- One hostname, `staging.newmans.dev`, through a Cloudflare tunnel behind Cloudflare Access:
-  backend paths (`/api`, `/http`, `/version`, ...) go to the backend, everything else to the
-  spectator page. People log in with a one-time PIN; CI and test agents use a service token,
-  added by a small local proxy (`deploy/access-proxy.mjs`). The Convex dashboard is not deployed.
+- Staging has production's shape with Cloudflare Access on top. Two hostnames, both through a
+  Cloudflare tunnel behind Access. The public one, `staging.newmans.dev`, serves the spectator
+  page and only the backend paths players' CLIs and the page use (`/api/query`, `/api/mutation`,
+  the sync WebSocket, stored files); other `/api` paths answer 404. People log in with a one-time
+  PIN; agents and CI send a service token from the CLI. The admin one,
+  `staging-admin.newmans.dev`, carries the whole backend as TCP for deploys and admin commands,
+  service token only, through `cloudflared access tcp`. The Convex dashboard is not deployed.
+- The public address is also protected by a per-IP rate limit on `/api/` paths, Cloudflare's
+  DDoS protection, invite tokens, and a test that fails if a public Convex function or HTTP route
+  is added without being approved (`convex/publicFunctions.test.ts`).
 - Code follows a release branch cut from `develop`: GitHub Actions deploys the Convex functions
-  on every push (no wipe) and runs a short CLI playtest; a timer on the droplet rebuilds the
+  over the admin hostname on every push (no wipe) and can run a short CLI playtest; a timer on the droplet rebuilds the
   spectator page when the branch moves. Infrastructure changes are applied only by a manually
   started workflow, after the host approves the plan and its monthly cost.
 - The backend image is pinned to one build (commit tag and digest), the same locally and on

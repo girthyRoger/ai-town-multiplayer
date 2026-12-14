@@ -2,17 +2,20 @@
 
 The staging town runs on DigitalOcean at `https://staging.newmans.dev`, behind Cloudflare Access.
 Everything in it is created by Terraform in [`infra/staging`](../infra/staging), changed only after
-the host approves a plan, and the code follows a release branch cut from `develop`. No real
-credentials, account ids or email addresses belong in this repository: they live in GitHub secrets
-and on the host's own machine.
+the host approves a plan, and the code follows a release branch cut from `develop`. Staging has
+production's shape with Cloudflare Access on top. No real credentials, account ids or email
+addresses belong in this repository: they live in GitHub secrets and on the host's own machine.
 
 ## Architecture
 
 ```text
- you (browser, one-time PIN) ──┐
- CI / test agents (service    ─┤  Cloudflare Access ── Cloudflare tunnel ──┐ (outbound only)
-   token via access-proxy)     ┘  staging.newmans.dev                      │
-                                                                           ▼
+ public hostname  staging.newmans.dev        admin hostname  staging-admin.newmans.dev
+ you: browser, email one-time PIN            CI, you: cloudflared access tcp + service token
+ agents, CI: town CLI + service token        (whole backend as TCP, for deploys and admin)
+ rate limit per IP, path allowlist                       │
+              │        Cloudflare Access (+ DDoS protection)
+              └──────────────── Cloudflare tunnel ───────┘  (outbound from the droplet only)
+                                        ▼
   DigitalOcean nyc3, VPC ┌──────────── droplet s-2vcpu-2gb (holds no data) ─────────────┐
                          │ cloudflared ─► backend :3210  (Convex, pinned build)         │
                          │             └► web :8080      (spectator page, nginx)        │
@@ -27,24 +30,57 @@ and on the host's own machine.
 | Droplet `town-staging-backend` | Docker Compose: `backend`, `web`, `cloudflared` ([docker-compose.prod.yml](docker-compose.prod.yml)) | nothing: can be destroyed and recreated |
 | Managed Postgres `town-staging-pg` | All game data (database `convex_self_hosted`) | DigitalOcean, daily backups kept 7 days, point-in-time recovery |
 | Spaces buckets `<prefix>-{exports,snapshot-imports,modules,files,search}` | Convex's stored files, deployed function code, exports, search indexes | DigitalOcean Spaces |
-| Cloudflare tunnel, DNS record, Access application | The only way in | Cloudflare |
+| Cloudflare tunnel, two DNS records, two Access applications, a rate-limiting rule | The only ways in | Cloudflare |
 
-Routing on the one hostname: `/api`, `/http`, `/version`, `/instance_name`, `/instance_version` and
-`/.well-known` go to the backend; everything else goes to the spectator page (served under
-`/ai-town/`, `/` redirects there). The droplet's firewall allows no inbound traffic at all. The
-database accepts connections only from droplets tagged `town-staging-backend`. The Convex
-dashboard is not deployed; admin access is only with the admin key, through Access (see
-[Admin access](#admin-access)). No built-in AI characters run, so no LLM key is needed.
+The droplet's firewall allows no inbound traffic at all, and no ports are published. The database
+accepts connections only from droplets tagged `town-staging-backend`. The Convex dashboard is not
+deployed. No built-in AI characters run, so no LLM key is needed.
 
 The backend refuses to start unless Postgres and all S3 settings are present (a guard in the
 Compose file). Without S3, Convex would keep the deployed function code on the droplet's disk,
 and losing the droplet would then break every function.
 
+## The public address and its protections
+
+`staging.newmans.dev` serves the spectator page and only the backend paths that players' CLIs and
+the page need:
+
+| Path (to the backend) | Who uses it | Where that comes from |
+| --- | --- | --- |
+| `POST /api/query`, `POST /api/mutation` | town CLI | `post()` in the CLI's `town.mjs` (develop): ``fetch(`${url}/api/${kind}`)`` with kind `query` or `mutation`; its `version` command is the query `town:version`, not `/version` |
+| `GET /api/<client version>/sync` (WebSocket) | spectator page | `convex` npm client, `browser/sync/client.js`: ``wss://<origin>/api/${version}/sync``, version = the installed package (1.51.1 today); the page's queries and mutations (e.g. `world:heartbeatWorld`) all go over it |
+| `GET /api/storage/<uuid>` | spectator page (music) | `ctx.storage.getUrl` in `convex/music.ts`; the backend formats `{origin}/api/storage/{storage_id}` |
+
+Any other `/api` path answers 404 at Cloudflare and never reaches the backend: deploys, `run`,
+data, exports, imports, the admin API, `/api/action`, `/api/storage/upload`. `/version`, `/http/...`
+(HTTP actions, only the optional music webhook) and everything else go to the spectator page.
+The rule is `local.public_backend_paths` in `infra/staging/cloudflare.tf`;
+`infra/staging/publicPaths.test.ts` checks it against these paths and the admin ones.
+
+Protections on the public address, outermost first:
+
+- **Cloudflare Access**: nobody gets through without an allowed email's one-time PIN or the
+  service token.
+- **Cloudflare's DDoS protection**, on by default for proxied hostnames.
+- **Rate limit per IP**: more than 150 requests in 10 s to `/api/` paths and that IP is blocked
+  for 10 s. Several CLI agents on one machine (1 to 2 requests per second each) plus the page
+  stay well below it. Free plan limits: one rule, 10 s period and timeout, IP only, and only the
+  URI path in the expression, so the rule covers `/api/` on every hostname of the zone. The
+  threshold is the `rate_limit_requests_per_10s` input. If the zone already has a rate-limiting
+  rule, set `create_rate_limit_rule = false` (the Free plan allows one).
+- **The path allowlist** above.
+- **Public-function check**: `convex/publicFunctions.test.ts` fails CI if a public Convex query,
+  mutation, action or HTTP route is not on its approved list. Adding one exposes it on the
+  internet, so it goes on the list, with a reason, in the same pull request.
+- **Invite tokens**: every player command needs a player's secret token; only a token's hash is
+  stored, and the host can revoke it.
+
 ## Costs
 
 About **$38/month**, list prices in December 2026: droplet $18, managed Postgres $15.15, Spaces $5
-(250 GB and 1 TB transfer included), Cloudflare Tunnel and Access $0 (free plan, up to 50 users).
-Every Terraform plan shows this estimate in its summary before anything is applied.
+(250 GB and 1 TB transfer included), Cloudflare Tunnel, Access (up to 50 users) and the rate
+limiting rule $0 on the Free plan. Every Terraform plan shows this estimate in its summary before
+anything is applied.
 
 ## One-off setup (the host)
 
@@ -68,6 +104,7 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    - Account > Access: Service Tokens > Edit
    - Account > Access: Organizations, Identity Providers, and Groups > Edit
    - Zone > DNS > Edit, for the zone `newmans.dev` only
+   - Zone > Zone WAF > Edit, for the zone `newmans.dev` only (the rate-limiting rule)
 
    Also note the account id and the zone id (zone overview page, right-hand column). Zero Trust
    must be enabled on the account (free plan; it asks for a team name once). If the account
@@ -82,7 +119,8 @@ GitHub's secret fields, never into chat, issues or files in the repository.
      - `staging-deploy` (code deploys on the release branch): `INSTANCE_SECRET`,
        `TF_STATE_ACCESS_KEY_ID`, `TF_STATE_SECRET_ACCESS_KEY`.
    - Secrets and variables > Actions > Variables (repository): `TF_STATE_BUCKET` (the state
-     bucket's name) and `STAGING_RELEASE_BRANCH` (e.g. `release/0.1`).
+     bucket's name), `STAGING_RELEASE_BRANCH` (e.g. `release/0.2.0`) and, once the town CLI can
+     send the Access headers (bead town-0da.7), `STAGING_CLI_SMOKE` = `true`.
 
    | Secret | Value |
    | --- | --- |
@@ -94,9 +132,12 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    | `ACCESS_EMAILS` | who may log in, as a list: `["you@example.com"]` |
    | `INSTANCE_SECRET` | from (4) |
 
+6. **On your machine** (for admin access): `cloudflared` (Cloudflare's downloads page, or
+   `winget install Cloudflare.cloudflared`) and Terraform, to read the service token from the state.
+
 ## Creating the environment
 
-1. Cut the release branch from `develop` and push it: `git push origin develop:release/0.1`
+1. Cut the release branch from `develop` and push it: `git push origin develop:release/0.2.0`
    (matching `STAGING_RELEASE_BRANCH`). The deploy workflow fails until step 3 is done; that is
    expected.
 2. Actions > **Terraform (staging)** > Run workflow (on `develop` or the release branch). The
@@ -105,8 +146,8 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    plan you read). Creation takes about 10 minutes; the droplet then needs about 5 more to install
    Docker and build the page.
 4. Actions > **Deploy (staging)** > Run workflow on the release branch (or push to it): it deploys
-   the Convex functions, creates the world with no built-in characters and runs a short playtest
-   with the CLI.
+   the Convex functions over the admin hostname and creates the world with no built-in characters
+   (and runs the CLI playtest once `STAGING_CLI_SMOKE` is on).
 5. Open `https://staging.newmans.dev/`, enter your email, then the PIN Cloudflare sends.
 
 First-boot check (optional, needs break-glass SSH, see [Debugging](#debugging-the-droplet)):
@@ -117,9 +158,9 @@ only that flag: the backend's full command line contains secrets.
 
 ## How a release goes out
 
-- **Code** (`convex/`): push to the release branch. **Deploy (staging)** runs the tests, then
-  `npx convex deploy` through the Access proxy: functions and schema change, data stays. Schema
-  changes must carry existing data forward (as in local development).
+- **Code** (`convex/`): push to the release branch. **Deploy (staging)** runs the tests, opens
+  the admin connection and runs `npx convex deploy`: functions and schema change, data stays.
+  Schema changes must carry existing data forward (as in local development).
 - **Spectator page**: a timer on the droplet checks the release branch every 2 minutes and, when
   it moved, pulls it and rebuilds and restarts only the `web` container.
 - **Infrastructure** (`infra/`, `deploy/docker-compose.prod.yml`, `deploy/.env` contents): open a
@@ -133,37 +174,41 @@ Fixes go to `develop` first and are cherry-picked or merged into the release bra
 
 ## Reaching staging
 
-**In a browser (you):** `https://staging.newmans.dev/`. Cloudflare asks for your email and sends a
+**You, in a browser:** `https://staging.newmans.dev/`. Cloudflare asks for your email and sends a
 one-time PIN; the session lasts 24 hours. Only addresses in `ACCESS_EMAILS` get a PIN.
 
-**CI:** the deploy workflow reads the Access service token from the Terraform state, starts
-[`access-proxy.mjs`](access-proxy.mjs) on `127.0.0.1:8787` and points the Convex CLI and the town
-CLI at it. Nothing is printed: all secrets are masked.
-
-**Test agents and your own CLI:** run the proxy on your machine with the service token, then use
-`http://127.0.0.1:8787` as the server:
+**Agents and CI, with the town CLI:** straight to `https://staging.newmans.dev`, with the Access
+service token in the CLI's environment (`TOWN_ACCESS_CLIENT_ID`, `TOWN_ACCESS_CLIENT_SECRET`;
+CLI support is bead town-0da.7, in progress). Invites carry the real URL, as for any player:
 
 ```sh
-# Once: read the service token from the Terraform state (needs Terraform and the state key).
+npx convex run town:createInvite '{"name":"Rosa"}'     # over the admin connection, below
+TOWN_ACCESS_CLIENT_ID=... TOWN_ACCESS_CLIENT_SECRET=... node town.mjs join '<code>'
+```
+
+The CI playtest in **Deploy (staging)** does exactly this with the CLI's `develop` branch. It is
+off until the repository variable `STAGING_CLI_SMOKE` is `true`, because it fails until the CLI
+sends the headers; the deploy itself does not depend on it.
+
+**Admin and deploys, over the admin hostname:** `staging-admin.newmans.dev` carries the whole
+backend as raw TCP, behind Access with the service token as the only way in (no email login).
+`cloudflared access tcp` forwards a local port to it; CI deploys this way, and so do you (and
+production will, later). Read the service token from the Terraform state, once per shell:
+
+```sh
 cd infra/staging
 export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...     # state bucket key, from your password manager
 terraform init -backend-config="bucket=<state bucket>"
-export CF_ACCESS_CLIENT_ID=$(terraform output -raw access_client_id)
-export CF_ACCESS_CLIENT_SECRET=$(terraform output -raw access_client_secret)
+export TUNNEL_SERVICE_TOKEN_ID=$(terraform output -raw access_client_id)
+export TUNNEL_SERVICE_TOKEN_SECRET=$(terraform output -raw access_client_secret)
 cd ../..
 
-node deploy/access-proxy.mjs          # leave running; prints the address it listens on
+cloudflared access tcp --hostname staging-admin.newmans.dev --url 127.0.0.1:8787   # leave running
 ```
 
-The town CLI takes the server URL from the invite code (`<url>#<token>`), so create invites for
-agents with the proxy's URL (needs the admin key, below):
-
-```sh
-npx convex run town:createInvite '{"name":"Rosa","url":"http://127.0.0.1:8787"}'
-```
-
-An agent then plays with `node town.mjs join '<code>'` on the same machine as the proxy. Treat the
-service token like a password; it lets anyone through Access.
+The same pair is the agents' `TOWN_ACCESS_CLIENT_ID` / `TOWN_ACCESS_CLIENT_SECRET`. Treat it like
+a password: it lets anyone through Access, including to the admin hostname (where the admin key
+is still needed for anything beyond public functions).
 
 ## Admin access
 
@@ -174,8 +219,8 @@ docker run --rm --entrypoint ./generate_key \
   ghcr.io/convex/convex-backend:4133a70fbe1fb3565c51e806a362d3c11a4afed4 convex-self-hosted '<instance secret>'
 ```
 
-Keys generated from the same name and secret all stay valid, though each one differs. With the
-proxy running:
+Keys generated from the same name and secret all stay valid, though each one differs. With
+`cloudflared access tcp` running (above):
 
 ```sh
 export CONVEX_SELF_HOSTED_URL=http://127.0.0.1:8787 CONVEX_SELF_HOSTED_ADMIN_KEY='<admin key>'
@@ -185,7 +230,7 @@ npx convex run town:revokeInvite '{"name":"Rosa"}'
 ```
 
 Shell variables take precedence over `.env.local`, so this targets staging even if `.env.local`
-points at the local backend. Optional dashboard, on your machine only:
+points at the local backend. The dashboard, on your machine only, against the forwarded port:
 
 ```sh
 docker run --rm -p 127.0.0.1:6791:6791 -e NEXT_PUBLIC_DEPLOYMENT_URL=http://127.0.0.1:8787 \
@@ -198,8 +243,8 @@ docker run --rm -p 127.0.0.1:6791:6791 -e NEXT_PUBLIC_DEPLOYMENT_URL=http://127.
 point-in-time recovery inside that window, off the droplet. Nothing to run. Spaces objects are not
 backed up by DigitalOcean (they are stored redundantly, but a delete is final); the only files
 today are optional music. For an extra, portable copy (tables plus files), for example before a
-backend upgrade, run [`backup.sh`](backup.sh) on your machine with the proxy and admin key set as
-above.
+backend upgrade, run [`backup.sh`](backup.sh) on your machine with the admin connection and key
+set as above.
 
 **Restoring the database** (tested later; follow and update this when it is first tried).
 DigitalOcean restores a backup into a **new** cluster; the old one stays until you delete it.
@@ -215,14 +260,15 @@ DigitalOcean restores a backup into a **new** cluster; the old one stays until y
    database_restore:      default = { source_cluster_name = "town-staging-pg", backup_created_at = "2026-12-20T03:00:00Z" }
    ```
    Keep both from now on (`backup_restore` only applies when a cluster is created).
-4. Merge, run **Terraform (staging)** and approve. Terraform creates the new cluster from the backup, its firewall rule, and
-   replaces the droplet so the backend points at the new cluster. Run **Deploy (staging)** once.
+4. Merge, run **Terraform (staging)** and approve. Terraform creates the new cluster from the
+   backup, its firewall rule, and replaces the droplet so the backend points at the new cluster.
+   Run **Deploy (staging)** once.
 5. Check the town (`town look`, the spectator page). The old cluster is now outside Terraform: keep
    it until you are sure, then delete it in the control panel (it is billed until then).
 
 **If the deployed code is ever lost** (functions return 500 and `npx convex deploy` fails because
-the old module blobs are gone; with the S3 guard this should not happen): with the proxy and admin
-key set, `npx convex export --path snapshot.zip`; drop and recreate the database
+the old module blobs are gone; with the S3 guard this should not happen): with the admin
+connection and key set, `npx convex export --path snapshot.zip`; drop and recreate the database
 `convex_self_hosted` (and the grant below if a dedicated user is in use); `npx convex deploy`;
 `npx convex import --replace-all snapshot.zip`; `npx convex run testing:kick`. Players' saved
 invites keep working. (Verified locally against Postgres.)
@@ -237,10 +283,13 @@ The backend image is pinned by commit tag and digest, the same build locally (ro
    [package page](https://github.com/get-convex/convex-backend/pkgs/container/convex-backend), read
    the self-hosting changelog, and change the tag and digest in both Compose files (and the
    dashboard's in the root one).
-3. The Terraform plan on the pull request shows the droplet being replaced. Merge, run Terraform,
+3. Check the public path allowlist still matches the new client and backend (the WebSocket path
+   carries the `convex` npm version; `publicPaths.test.ts` checks the installed one).
+4. The Terraform plan on the pull request shows the droplet being replaced. Merge, run Terraform,
    approve, then run **Deploy (staging)**.
 
-`cloudflared` and the images in `Dockerfile.web` are pinned the same way and upgraded the same way.
+`cloudflared` (droplet image, and `.github/scripts/install-cloudflared.sh` for CI) and the images
+in `Dockerfile.web` are pinned the same way and upgraded the same way.
 
 ## Debugging the droplet
 
@@ -267,6 +316,8 @@ DigitalOcean's Recovery Console also works without SSH. On the droplet:
   Then point `POSTGRES_URL` at `convex` (a `digitalocean_database_user` resource can create the
   role and password; the grant stays manual).
 - cloudflared can also check the Access token itself (`origin_request.access` in the tunnel config).
+- A separate service token for agents and for CI/admin, so an agent's token cannot open the admin
+  hostname.
 
 ## Tearing down
 

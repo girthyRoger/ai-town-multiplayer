@@ -1,7 +1,8 @@
 #!/bin/sh
 # Portable snapshot of the town (all tables plus stored files) to a timestamped ZIP, keeping
 # the newest N. Run it on your own machine, not on the droplet (which holds no data and has no
-# Node): against staging through deploy/access-proxy.mjs, or against a local backend.
+# Node): against staging over the admin hostname (`cloudflared access tcp`, deploy/README.md),
+# or against a local backend.
 #
 # This is an extra, portable copy, e.g. before upgrading the backend. The backup that protects
 # staging is DigitalOcean's: managed Postgres keeps daily backups for 7 days with point-in-time
@@ -10,7 +11,7 @@
 # Usage:  deploy/backup.sh [target-dir]
 #
 # Needs Node (npx) and, in the environment:
-#   CONVEX_SELF_HOSTED_URL        e.g. http://127.0.0.1:8787 (access-proxy in front of staging)
+#   CONVEX_SELF_HOSTED_URL        e.g. http://127.0.0.1:8787 (cloudflared access tcp to staging)
 #   CONVEX_SELF_HOSTED_ADMIN_KEY  an admin key (deploy/README.md, "Admin access"); keep it out of
 #                                 shell history and the repo. Keys generated from the same instance
 #                                 name and secret all stay valid, though each one differs.
