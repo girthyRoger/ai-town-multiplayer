@@ -1,0 +1,20 @@
+# Inputs for running Terraform on your own machine. CI sets these from GitHub secrets and
+# variables as TF_VAR_* instead (.github/workflows/terraform.yml). Copy to terraform.tfvars
+# (gitignored) only on your own machine; never commit real values.
+#
+# Provider credentials come from the environment, not from this file:
+#   DIGITALOCEAN_TOKEN, SPACES_ACCESS_KEY_ID, SPACES_SECRET_ACCESS_KEY, CLOUDFLARE_API_TOKEN
+
+release_branch        = "release/0.1"
+instance_secret       = "<openssl rand -hex 32>"
+cloudflare_account_id = "<cloudflare account id>"
+cloudflare_zone_id    = "<zone id of the domain>"
+access_emails         = ["you@example.com"]
+
+# Optional (defaults shown):
+# hostname                     = "staging.newmans.dev"
+# region                       = "nyc3"
+# name_prefix                  = "newmans-town-staging"
+# create_otp_identity_provider = true
+# ssh_key_fingerprints         = []
+# ssh_source_addresses         = [] # break-glass SSH only, e.g. ["203.0.113.7/32"]

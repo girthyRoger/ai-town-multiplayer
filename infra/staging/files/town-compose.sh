@@ -1,0 +1,3 @@
+#!/bin/sh
+# docker compose for the town stack on the staging droplet: town-compose ps | logs -f backend | ...
+exec docker compose --project-directory /opt/town -f /opt/town/docker-compose.yml "$@"
