@@ -3,6 +3,10 @@
 # (Actions > Terraform (staging) > Run workflow): it plans again, and the apply job waits for
 # the host's approval on the `staging` environment. Plan files are never uploaded: they contain
 # secrets. Without the secrets (forks, or before the one-off setup) the plan is skipped.
+#
+# "Refresh records only" updates Terraform's state to match what exists (for example after an
+# apply was interrupted and something was deleted outside Terraform) and changes no
+# infrastructure. It also waits for approval, and logs only which records changed.
 name: Terraform (staging)
 
 on:
@@ -12,6 +16,11 @@ on:
       - 'deploy/**'
       - '.github/workflows/terraform.yml'
   workflow_dispatch:
+    inputs:
+      refresh_only:
+        description: 'Refresh records only: update the state to match what exists; change nothing else'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +32,7 @@ env:
 jobs:
   plan:
     name: Plan
+    if: github.event_name != 'workflow_dispatch' || !inputs.refresh_only
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: staging-plan
@@ -78,7 +88,11 @@ jobs:
       - name: terraform plan
         if: steps.check.outputs.ready == 'true'
         # Read-only (no state lock), so plans never block an apply. Only errors reach the log.
-        run: terraform plan -no-color -lock=false -out=tfplan > /dev/null
+        # -refresh=false: existing resources are taken from the state rather than re-read, since
+        # the read-only credentials cannot read everything (a Spaces key's per-bucket read cannot
+        # read bucket settings). The apply re-reads everything with the full credentials and
+        # stops if its plan differs from the approved one.
+        run: terraform plan -no-color -lock=false -refresh=false -out=tfplan > /dev/null
       - name: Plan summary
         id: summary
         if: steps.check.outputs.ready == 'true'
@@ -143,3 +157,50 @@ jobs:
       - name: Delete the plan file
         if: always()
         run: rm -f tfplan
+
+  refresh:
+    name: Refresh records (needs approval)
+    if: github.event_name == 'workflow_dispatch' && inputs.refresh_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: staging
+    concurrency:
+      group: terraform-staging
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: infra/staging
+    env:
+      DIGITALOCEAN_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+      SPACES_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
+      SPACES_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_ACCESS_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_access_emails: ${{ secrets.ACCESS_EMAILS }}
+      TF_VAR_instance_secret: ${{ secrets.INSTANCE_SECRET }}
+      TF_VAR_release_branch: ${{ vars.STAGING_RELEASE_BRANCH }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: terraform init
+        run: terraform init -no-color -backend-config="bucket=$TF_STATE_BUCKET"
+      - name: Records that differ from what exists
+        # Only addresses and actions are logged: record contents can hold secrets.
+        run: |
+          terraform plan -refresh-only -no-color -out=refresh.tfplan > /dev/null
+          drift=$(terraform show -json refresh.tfplan |
+            jq -r '.resource_drift[]? | "\(.address): \(.change.actions | join(","))"')
+          { echo "### Records refreshed"; echo; echo "${drift:-none}" | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "Records that differ: ${drift:-none}"
+      - name: terraform apply -refresh-only
+        run: terraform apply -no-color -compact-warnings refresh.tfplan
+      - name: Delete the plan file
+        if: always()
+        run: rm -f refresh.tfplan

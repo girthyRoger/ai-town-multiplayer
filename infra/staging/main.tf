@@ -10,12 +10,41 @@ locals {
   # Convex's S3 use cases and their buckets.
   bucket_kinds = ["exports", "snapshot-imports", "modules", "files", "search"]
 
-  # Rough monthly prices in USD (December 2026), shown with every plan.
+  # Monthly prices in USD, shown with every plan. The droplet's comes from DigitalOcean's size
+  # list; the others are list prices (December 2026).
   monthly_cost = {
-    droplet_s_2vcpu_2gb      = 18.00
-    postgres_db_s_1vcpu_1gb  = 15.15
+    droplet                  = data.digitalocean_sizes.droplet.sizes[0].price_monthly
+    postgres                 = 15.15
     spaces_250gb_included    = 5.00
     cloudflare_tunnel_access = 0
+  }
+}
+
+# The droplet size as DigitalOcean sells it in the region: its price, and a clear error at plan
+# time, listing the sizes the region does sell, if it is not offered there.
+data "digitalocean_sizes" "droplet" {
+  filter {
+    key    = "slug"
+    values = [var.droplet_size]
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = length(self.sizes) == 1
+      error_message = "DigitalOcean lists no droplet size ${var.droplet_size} (or the token cannot read sizes)."
+    }
+    postcondition {
+      condition     = self.sizes[0].available && contains(self.sizes[0].regions, var.region)
+      error_message = "Droplet size ${var.droplet_size} is not sold in ${var.region} (it is in: ${join(", ", self.sizes[0].regions)}). Sizes with 2-4 GiB sold there: ${join(", ", [for s in data.digitalocean_sizes.in_region.sizes : "${s.slug} (${s.vcpus} vCPU, ${s.memory} MiB, USD ${s.price_monthly}/month)" if s.memory >= 2048 && s.memory <= 4096])}."
+    }
+  }
+}
+
+# Every size sold in the region, to suggest alternatives when droplet_size is not.
+data "digitalocean_sizes" "in_region" {
+  filter {
+    key    = "regions"
+    values = [var.region]
   }
 }
 

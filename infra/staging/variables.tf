@@ -57,6 +57,12 @@ variable "admin_hostname" {
   default     = "staging-admin.newmans.dev"
 }
 
+variable "ssh_hostname" {
+  description = "SSH hostname, for debugging the droplet: through the tunnel, behind Access (browser SSH for people, the admin token for CI)."
+  type        = string
+  default     = "staging-ssh.newmans.dev"
+}
+
 variable "create_rate_limit_rule" {
   description = "Create the zone's rate-limiting rule. Set false if the zone already has a rate-limiting ruleset."
   type        = bool
@@ -70,7 +76,7 @@ variable "rate_limit_requests_per_10s" {
 }
 
 variable "region" {
-  description = "DigitalOcean region for the droplet, database and Spaces."
+  description = "DigitalOcean region for the droplet, database and Spaces. nyc3 rather than atl1 (nearer the host): atl1 sells only the pricier Premium and v5 sizes (about $58/month against $38 for the same spec, December 2026). The state bucket's endpoint is set separately, in versions.tf."
   type        = string
   default     = "nyc3"
 }
@@ -88,9 +94,15 @@ variable "repo_url" {
 }
 
 variable "droplet_size" {
-  description = "Droplet size slug for the backend server."
+  description = "Droplet size slug for the backend server (2 vCPU / 2 GiB). The plan checks it is sold in the region and, if not, lists the sizes that are."
   type        = string
   default     = "s-2vcpu-2gb"
+}
+
+variable "database_size" {
+  description = "Managed Postgres size slug: 1 vCPU / 1 GiB, 22 connections ($15.15/month in nyc3, December 2026; update local.monthly_cost if you change it)."
+  type        = string
+  default     = "db-s-1vcpu-1gb"
 }
 
 variable "ssh_key_fingerprints" {
@@ -106,9 +118,9 @@ variable "ssh_source_addresses" {
 }
 
 variable "create_otp_identity_provider" {
-  description = "Create the one-time PIN login method. Set false if the Cloudflare account already has one."
+  description = "Create the one-time PIN login method. The account already has one (set up by hand, 2026-12-14), and an account can have only one, so this is false; set true only for an account without one."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "database_cluster_name" {

@@ -77,8 +77,8 @@ Protections on the public address, outermost first:
 
 ## Costs
 
-About **$38/month**, list prices in December 2026: droplet $18, managed Postgres $15.15, Spaces $5
-(250 GB and 1 TB transfer included), Cloudflare Tunnel, Access (up to 50 users) and the rate
+About **$38/month** in nyc3, December 2026: droplet $18 (the plan reads its price from
+DigitalOcean), managed Postgres $15.15, Spaces $5 (250 GB and 1 TB transfer included), Cloudflare Tunnel, Access (up to 50 users) and the rate
 limiting rule $0 on the Free plan. Every Terraform plan shows this estimate in its summary before
 anything is applied.
 
@@ -94,8 +94,9 @@ GitHub's secret fields, never into chat, issues or files in the repository.
 2. **Spaces keys** (Control panel > Spaces Object Storage > Access Keys):
    - a full-access key for Terraform to create buckets (`SPACES_ACCESS_KEY_ID` /
      `SPACES_SECRET_ACCESS_KEY`);
-   - the state bucket: create a private bucket in nyc3 by hand (e.g. `<prefix>-tfstate`, with
-     versioning on if offered), then a limited key with read/write on that bucket only
+   - the state bucket: create a private bucket in **atl1** (Atlanta; the backend endpoint in
+     `infra/staging/versions.tf`) by hand (e.g.
+     `<prefix>-tfstate`, with versioning on if offered), then a limited key with read/write on that bucket only
      (`TF_STATE_ACCESS_KEY_ID` / `TF_STATE_SECRET_ACCESS_KEY`). Terraform never manages this
      bucket.
 3. **Cloudflare API token** (dash.cloudflare.com > My Profile > API Tokens > Create custom token):
@@ -107,9 +108,10 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    - Zone > Zone WAF > Edit, for the zone `newmans.dev` only (the rate-limiting rule)
 
    Also note the account id and the zone id (zone overview page, right-hand column). Zero Trust
-   must be enabled on the account (free plan; it asks for a team name once). If the account
-   already has a one-time PIN login method, set `create_otp_identity_provider = false` (an input
-   in `infra/staging/variables.tf`).
+   must be enabled on the account (free plan; it asks for a team name once), with a **One-time PIN**
+   login method (Zero Trust > Integrations > Identity providers, or Settings > Authentication in the
+   older layout). Terraform uses the existing one: `create_otp_identity_provider` defaults to false;
+   set it true only for an account without one (an account can have only one).
 4. **Instance secret**: `openssl rand -hex 32`. It defines the admin key; never change it.
 5. **Read-only credentials for plans and deploys.** The plan runs automatically on pull requests,
    with the workflow files of that pull request, so it gets credentials that can only look:
@@ -117,9 +119,9 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    - a DigitalOcean token with the same resource types as (1) but **read** only;
    - a Cloudflare token with the same permissions as (3) but **Read** instead of Edit (if a plan
      reports a missing permission, the error names it);
-   - a Spaces key with **read** on the state bucket. After the first apply, also give it read on
-     the five game buckets (`<name_prefix>-exports`, `-snapshot-imports`, `-modules`, `-files`,
-     `-search`), so later plans can see them;
+   - a Spaces key with **read** on the state bucket only. Plans take existing resources from the
+     state instead of re-reading them (a per-bucket read cannot read bucket settings); the apply
+     re-reads everything with the full credentials and stops if anything changed since approval;
    - a second Spaces key with **read** on the state bucket only, for code deploys (they only read
      Terraform outputs).
 6. **GitHub** (repository Settings):
@@ -163,6 +165,10 @@ GitHub's secret fields, never into chat, issues or files in the repository.
 3. Read it, then approve the **Apply** job (it re-plans and stops if anything differs from the
    plan you read). Creation takes about 10 minutes; the droplet then needs about 5 more to install
    Docker and build the page.
+   If an apply is interrupted and something it was changing ends up gone (say a droplet it was
+   deleting), the next apply stops because its fresh plan differs from the approved one. Run the
+   workflow with **Refresh records only** ticked and approve it: it updates Terraform's records to
+   match what exists, changes nothing else, and lists the records it changed. Then run it normally.
 4. Actions > **Deploy (staging)** > Run workflow on the release branch (or push to it): it deploys
    the Convex functions over the admin hostname and creates the world with no built-in characters
    (and runs the CLI playtest once `STAGING_CLI_SMOKE` is on).
@@ -329,14 +335,24 @@ in `Dockerfile.web` are pinned the same way and upgraded the same way.
 
 ## Debugging the droplet
 
-The droplet accepts no inbound connections. For a break-glass session, add your address to the
-`ssh_source_addresses` input (e.g. `["203.0.113.7/32"]`) and an SSH key to
-`ssh_key_fingerprints`, apply, and remove both afterwards (adding a key replaces the droplet).
-DigitalOcean's Recovery Console also works without SSH. On the droplet:
+The droplet accepts no inbound connections (DigitalOcean's Droplet Console uses SSH, so it cannot
+connect either). SSH goes through the tunnel instead, on the SSH hostname
+(`staging-ssh.newmans.dev`, behind Access):
 
-- `town-compose ps`, `town-compose logs -f backend` (Compose wrapper for `/opt/town`)
-- first boot: `/var/log/cloud-init-output.log`; page updates: `journalctl -u town-update-web`
-- never print `/opt/town/.env`: it holds the secrets
+- **Diagnose staging** (Actions > Diagnose staging > Run workflow, on the release branch): a
+  read-only report of the containers, their recent logs, the first-boot log, memory and disk. It
+  uses the admin service token and a key that can only run `town-diagnose`, which masks every
+  secret before printing (the Actions logs of this repository are public). Start here.
+- **You, in the browser:** open `https://staging-ssh.newmans.dev`, sign in with your email and
+  PIN, and log in as `town`. Cloudflare issues a short-lived certificate for your sign-in; there
+  is no password or key to keep. `town` can use Docker and read the logs:
+  - `sudo town-diagnose` (the same report), `town-compose ps`, `town-compose logs -f web`
+  - first boot: `/var/log/cloud-init-output.log`; page updates: `journalctl -u town-update-web`
+  - never print `/opt/town/.env`: it holds the secrets
+- **Last resort:** DigitalOcean's **Recovery Console** (Droplet > Access) is a screen and keyboard
+  that needs no network, with the root password DigitalOcean emails when it creates the droplet.
+  The `ssh_source_addresses` and `ssh_key_fingerprints` inputs still open direct SSH for
+  break-glass use (adding a key replaces the droplet); remove them afterwards.
 
 ## Later hardening
 

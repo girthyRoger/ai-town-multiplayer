@@ -9,14 +9,25 @@ output "admin_hostname" {
 }
 
 output "monthly_cost_estimate" {
-  description = "Rough monthly cost in USD (list prices, December 2026)."
+  description = "Rough monthly cost in USD (the droplet's price from DigitalOcean, the rest list prices)."
   value = format(
     "about $%.2f/month: droplet $%.2f + managed Postgres $%.2f + Spaces $%.2f + Cloudflare Tunnel and Access (free plan, up to 50 users) $0",
     sum(values(local.monthly_cost)),
-    local.monthly_cost.droplet_s_2vcpu_2gb,
-    local.monthly_cost.postgres_db_s_1vcpu_1gb,
+    local.monthly_cost.droplet,
+    local.monthly_cost.postgres,
     local.monthly_cost.spaces_250gb_included,
   )
+}
+
+output "ssh_hostname" {
+  description = "SSH hostname (through the tunnel, behind Access): browser SSH for people, the Diagnose workflow for CI."
+  value       = var.ssh_hostname
+}
+
+output "diagnose_ssh_private_key" {
+  description = "CI's SSH key for the Diagnose workflow; on the droplet it can only run town-diagnose."
+  value       = tls_private_key.diagnose.private_key_openssh
+  sensitive   = true
 }
 
 output "droplet_id" {

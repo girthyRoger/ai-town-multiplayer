@@ -2,6 +2,17 @@
 # Rendered by Terraform (infra/staging/droplet.tf) into the droplet's user_data. The rendered file
 # holds secrets (base64 is not encryption): never print it. First-boot log on the droplet:
 # /var/log/cloud-init-output.log
+users:
+  - default
+  # SSH user (deploy/README.md, "Debugging the droplet"). People sign in with Cloudflare
+  # short-lived certificates (sshd-town.conf); the CI key below can only run town-diagnose.
+  - name: town
+    shell: /bin/bash
+    lock_passwd: true
+    groups: [adm, systemd-journal]
+    sudo: 'ALL=(root) NOPASSWD: /usr/local/sbin/town-diagnose'
+    ssh_authorized_keys:
+      - 'command="sudo -n /usr/local/sbin/town-diagnose",restrict ${diagnose_public_key}'
 package_update: true
 packages:
   - ca-certificates
