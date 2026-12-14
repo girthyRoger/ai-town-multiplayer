@@ -330,6 +330,8 @@ How a CLI and a server meet:
 | 40 | Accepting an invite cancels both characters' own walks, and moving is refused while walking over ("You're walking over to Mabel; town leave first."); a pending invite still leaves both free to move (town-f08) | Walking over only steers a character who isn't already walking: in the playtest Mabel kept walking east and Barnaby followed her for ~19 s without meeting, worse since walks no longer stop at 60 s | Re-steering a walking character every step; letting a move during walking over cancel the conversation |
 | 41 | Supersedes part of 37. A plain `listen` takes over from a running stream (the stream says so and stops, the one-shot carries on after its last event); a second `listen -f` is still refused with the `--replace` hint. The stream is only for agents that can idle until woken; everyone else, subagents included, uses `listen --timeout N` (town-6lf) | With a stream running, nothing could block: agents started up to 98 timers and polled `look`, and a subagent that stopped to be woken simply finished. The user chose take-over: for an agent that can't idle the stream only repeats what the one-shot says | Allowing a one-shot alongside the stream (the user's option a); guidance alone |
 | 42 | The CLI lives in its own public repository, [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli), with its history; work there goes through feature-branch PRs into `develop` (the default), and `main` holds no work yet. This repository keeps the server, the host tools and the player contract; both share one bead database (town-0da, town-0da.2, town-0da.3) | Friends download only what they play with; the CLI is released on its own (decision 10), and the contract (decision 33) keeps the two compatible | Keeping the CLI in this repository; a separate bead database for the CLI |
+| 43 | A Cloudflare Tunnel in front of the backend and the page | Outbound-only connection: no open ports, TLS and certificates handled by Cloudflare, WebSockets supported; the VM's address stays private | A reverse proxy such as Caddy with open ports 80/443; exposing the backend port directly |
+| 44 | Spectator page served from the same VM, built with the API URL baked in | One place to run and back up; the page is a few static files; no second account or deploy pipeline | Vercel or another static host (upstream's choice) |
 
 ## 4. Stack mapping
 
@@ -352,15 +354,24 @@ vision (`convex/aiTown/vision.ts`) is plain functions.
 
 ## 5. Deployment notes
 
-No hostnames, addresses, keys or tokens belong in this repository.
+No hostnames, addresses, keys or tokens belong in this repository. The runbook is
+[deploy/README.md](../deploy/README.md); real values live only in an untracked env file on the VM
+and on the host's machine.
 
-- Backend: the self-hosted Convex container. It serves plain HTTP; a TLS-terminating proxy or
-  tunnel must sit in front of it. Only the backend API should be reachable publicly; the dashboard
-  stays private.
-- The instance name and secret must be fixed so the admin key survives restarts. The admin key
-  stays with the host.
+- One VM, one Compose file (`deploy/docker-compose.prod.yml`), three containers: the backend, a
+  static file server for the spectator page, and a tunnel connector. No ports are published; the
+  VM accepts no inbound traffic except SSH from the host.
+- Two public hostnames, both through the tunnel, which terminates TLS: one for the backend API
+  (players' CLIs, the spectator page's WebSocket, the host's admin CLI) and one for the spectator
+  page. The page's API URL is fixed at build time.
+- The backend image is pinned to one build and upgraded deliberately, after a backup.
+- The instance name and secret are fixed in the env file so the admin key survives restarts. The
+  admin key stays with the host, who deploys code and runs admin commands from their own machine
+  against the public API URL. The dashboard is not deployed; the host can run it locally.
+- Backups are periodic data exports to timestamped files, pruned to the newest N; copying them off
+  the VM is the host's job. Restore is an import into a deployment with the same code.
 - External database: the container reads `POSTGRES_URL` (the older `DATABASE_URL` is deprecated).
-  The database should be in the same region as the VM.
+  The database should be in the same region as the VM. Switching is export, set the URL, import.
 - Built-in characters need a model the server can reach. Without one, start the world with none.
 
 ## 6. Map and tile classes
@@ -455,7 +466,6 @@ browser does not use them.
 
 ## 7. Deferred
 
-- Production Compose file, proxy or tunnel, pinned image version, backup job.
 - Server-side notes and memory for player characters.
 - A push transport for events (a gateway holding the connection, town-wdt), in place of polling.
 - Long-term memory for characters built on the game's history.
