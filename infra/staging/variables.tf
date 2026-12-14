@@ -88,9 +88,9 @@ variable "repo_url" {
 }
 
 variable "droplet_size" {
-  description = "Droplet size slug for the backend server. atl1 sells only Premium CPUs, so this is the Premium AMD 2 vCPU / 2 GiB size."
+  description = "Droplet size slug for the backend server. atl1 sells only Premium Intel, so this is the Premium Intel 2 vCPU / 2 GiB size (the plan checks it is sold in the region)."
   type        = string
-  default     = "s-2vcpu-2gb-amd"
+  default     = "s-2vcpu-2gb-intel"
 }
 
 variable "database_size" {

@@ -16,7 +16,7 @@ addresses belong in this repository: they live in GitHub secrets and on the host
               │        Cloudflare Access (+ DDoS protection)
               └──────────────── Cloudflare tunnel ───────┘  (outbound from the droplet only)
                                         ▼
-  DigitalOcean atl1, VPC ┌────────── droplet s-2vcpu-2gb-amd (holds no data) ───────────┐
+  DigitalOcean atl1, VPC ┌───────── droplet s-2vcpu-2gb-intel (holds no data) ──────────┐
                          │ cloudflared ─► backend :3210  (Convex, pinned build)         │
                          │             └► web :8080      (spectator page, nginx)        │
                          └───────┬───────────────────────────────┬──────────────────────┘
@@ -77,7 +77,7 @@ Protections on the public address, outermost first:
 
 ## Costs
 
-About **$45/month** in Atlanta (atl1 sells only Premium CPUs), December 2026: droplet (Premium AMD
+About **$45/month** in Atlanta (atl1 sells only Premium CPUs), December 2026: droplet (Premium Intel
 2 vCPU / 2 GiB; the plan reads its exact price from DigitalOcean), managed Postgres $20.30 (Premium
 Intel 1 GiB), Spaces $5 (250 GB and 1 TB transfer included), Cloudflare Tunnel, Access (up to 50 users) and the rate
 limiting rule $0 on the Free plan. Every Terraform plan shows this estimate in its summary before
