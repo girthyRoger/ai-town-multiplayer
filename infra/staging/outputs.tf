@@ -1,0 +1,54 @@
+output "url" {
+  description = "The environment, behind Cloudflare Access."
+  value       = "https://${var.hostname}"
+}
+
+output "admin_hostname" {
+  description = "Admin hostname: the backend as TCP behind Access (service token only), via cloudflared access tcp."
+  value       = var.admin_hostname
+}
+
+output "monthly_cost_estimate" {
+  description = "Rough monthly cost in USD (list prices, December 2026)."
+  value = format(
+    "about $%.2f/month: droplet $%.2f + managed Postgres $%.2f + Spaces $%.2f + Cloudflare Tunnel and Access (free plan, up to 50 users) $0",
+    sum(values(local.monthly_cost)),
+    local.monthly_cost.droplet_s_2vcpu_2gb,
+    local.monthly_cost.postgres_db_s_1vcpu_1gb,
+    local.monthly_cost.spaces_250gb_included,
+  )
+}
+
+output "droplet_id" {
+  description = "The backend droplet."
+  value       = digitalocean_droplet.backend.id
+}
+
+output "database_private_host" {
+  description = "Private hostname of the managed Postgres cluster (reachable only from the backend droplet)."
+  value       = digitalocean_database_cluster.pg.private_host
+}
+
+output "players_access_client_id" {
+  description = "Players' service token id (public hostname only): test agents and the CI playtest, as TOWN_ACCESS_CLIENT_ID."
+  value       = cloudflare_zero_trust_access_service_token.players.client_id
+  sensitive   = true
+}
+
+output "players_access_client_secret" {
+  description = "Players' service token secret (public hostname only), as TOWN_ACCESS_CLIENT_SECRET."
+  value       = cloudflare_zero_trust_access_service_token.players.client_secret
+  sensitive   = true
+}
+
+output "admin_access_client_id" {
+  description = "Admin service token id (admin hostname only): deploys and admin, as TUNNEL_SERVICE_TOKEN_ID for cloudflared."
+  value       = cloudflare_zero_trust_access_service_token.admin.client_id
+  sensitive   = true
+}
+
+output "admin_access_client_secret" {
+  description = "Admin service token secret (admin hostname only), as TUNNEL_SERVICE_TOKEN_SECRET for cloudflared."
+  value       = cloudflare_zero_trust_access_service_token.admin.client_secret
+  sensitive   = true
+}

@@ -1,0 +1,105 @@
+# The backend server: Convex backend, spectator page and tunnel connector in Docker Compose.
+# It holds no data, so replacing it (any change to user_data does) loses nothing.
+
+locals {
+  postgres_url = format(
+    "postgresql://%s:%s@%s:%d",
+    digitalocean_database_cluster.pg.user,
+    urlencode(digitalocean_database_cluster.pg.password),
+    digitalocean_database_cluster.pg.private_host,
+    digitalocean_database_cluster.pg.port,
+  )
+
+  # Variables for /opt/town/docker-compose.yml (deploy/docker-compose.prod.yml; see
+  # deploy/.env.example). Single quotes: Compose takes the values literally.
+  compose_env = <<-EOT
+    # Written by Terraform (infra/staging/droplet.tf). Secrets: never print or copy this file.
+    PUBLIC_HOST='${var.hostname}'
+    INSTANCE_SECRET='${var.instance_secret}'
+    POSTGRES_URL='${local.postgres_url}'
+    S3_ENDPOINT_URL='https://${var.region}.digitaloceanspaces.com'
+    S3_BUCKET_PREFIX='${var.name_prefix}'
+    S3_ACCESS_KEY_ID='${digitalocean_spaces_key.backend.access_key}'
+    S3_SECRET_ACCESS_KEY='${digitalocean_spaces_key.backend.secret_key}'
+    TUNNEL_TOKEN='${data.cloudflare_zero_trust_tunnel_cloudflared_token.town.token}'
+    WEB_BUILD_CONTEXT='/opt/town/src'
+    PG_CA_HOST_FILE='/opt/town/pg-ca.pem'
+  EOT
+
+  # Read by the bootstrap and update scripts.
+  town_conf = <<-EOT
+    REPO_URL='${var.repo_url}'
+    RELEASE_BRANCH='${var.release_branch}'
+  EOT
+
+  # Scripts are stored with LF in git; strip CR in case of a Windows checkout.
+  server_files = [
+    { path = "/opt/town/docker-compose.yml", mode = "0644", content = file("${path.module}/../../deploy/docker-compose.prod.yml") },
+    { path = "/opt/town/.env", mode = "0600", content = local.compose_env },
+    { path = "/opt/town/town.conf", mode = "0644", content = local.town_conf },
+    { path = "/opt/town/pg-ca.pem", mode = "0644", content = data.digitalocean_database_ca.pg.certificate },
+    { path = "/usr/local/sbin/town-bootstrap", mode = "0755", content = file("${path.module}/files/town-bootstrap.sh") },
+    { path = "/usr/local/sbin/town-compose", mode = "0755", content = file("${path.module}/files/town-compose.sh") },
+    { path = "/usr/local/sbin/town-update-web", mode = "0755", content = file("${path.module}/files/town-update-web.sh") },
+    { path = "/etc/systemd/system/town-update-web.service", mode = "0644", content = file("${path.module}/files/town-update-web.service") },
+    { path = "/etc/systemd/system/town-update-web.timer", mode = "0644", content = file("${path.module}/files/town-update-web.timer") },
+  ]
+
+  cloud_init = templatefile("${path.module}/cloud-init.yaml.tftpl", {
+    files = [for f in local.server_files : merge(f, { content = replace(f.content, "\r\n", "\n") })]
+  })
+}
+
+resource "digitalocean_droplet" "backend" {
+  name              = "town-staging-backend"
+  region            = var.region
+  size              = var.droplet_size
+  image             = "ubuntu-24-04-x64"
+  vpc_uuid          = digitalocean_vpc.town.id
+  tags              = [digitalocean_tag.backend.id]
+  monitoring        = true
+  backups           = false
+  graceful_shutdown = true
+  ssh_keys          = var.ssh_key_fingerprints
+  user_data         = local.cloud_init
+
+  # The database, its firewall rule and the tunnel's routes exist before the backend boots.
+  depends_on = [
+    digitalocean_database_db.convex,
+    digitalocean_database_firewall.pg,
+    cloudflare_zero_trust_tunnel_cloudflared_config.town,
+  ]
+}
+
+# No inbound traffic at all: the tunnel connects outwards. ssh_source_addresses is for break-glass
+# debugging only and is empty by default.
+resource "digitalocean_firewall" "backend" {
+  name = "town-staging-backend"
+  tags = [digitalocean_tag.backend.id]
+
+  dynamic "inbound_rule" {
+    for_each = length(var.ssh_source_addresses) > 0 ? [1] : []
+    content {
+      protocol         = "tcp"
+      port_range       = "22"
+      source_addresses = var.ssh_source_addresses
+    }
+  }
+
+  outbound_rule {
+    protocol              = "tcp"
+    port_range            = "1-65535"
+    destination_addresses = ["0.0.0.0/0", "::/0"]
+  }
+
+  outbound_rule {
+    protocol              = "udp"
+    port_range            = "1-65535"
+    destination_addresses = ["0.0.0.0/0", "::/0"]
+  }
+
+  outbound_rule {
+    protocol              = "icmp"
+    destination_addresses = ["0.0.0.0/0", "::/0"]
+  }
+}

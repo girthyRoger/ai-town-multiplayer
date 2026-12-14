@@ -1,0 +1,145 @@
+# Staging infrastructure (infra/staging). Pull requests that touch it get a plan, with the monthly
+# cost, in the job summary. Changes are applied only by running this workflow by hand
+# (Actions > Terraform (staging) > Run workflow): it plans again, and the apply job waits for
+# the host's approval on the `staging` environment. Plan files are never uploaded: they contain
+# secrets. Without the secrets (forks, or before the one-off setup) the plan is skipped.
+name: Terraform (staging)
+
+on:
+  pull_request:
+    paths:
+      - 'infra/**'
+      - 'deploy/**'
+      - '.github/workflows/terraform.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TF_IN_AUTOMATION: '1'
+  TF_INPUT: '0'
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: staging-plan
+    concurrency:
+      group: terraform-staging-plan-${{ github.ref }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        working-directory: infra/staging
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+      changes: ${{ steps.summary.outputs.changes }}
+    env:
+      DIGITALOCEAN_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+      SPACES_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
+      SPACES_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_ACCESS_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_access_emails: ${{ secrets.ACCESS_EMAILS }}
+      TF_VAR_instance_secret: ${{ secrets.INSTANCE_SECRET }}
+      TF_VAR_release_branch: ${{ vars.STAGING_RELEASE_BRANCH }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - name: Check the staging secrets are set up
+        id: check
+        working-directory: .
+        run: |
+          missing=""
+          for name in DIGITALOCEAN_TOKEN SPACES_ACCESS_KEY_ID SPACES_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID \
+            AWS_SECRET_ACCESS_KEY CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id \
+            TF_VAR_access_emails TF_VAR_instance_secret TF_VAR_release_branch TF_STATE_BUCKET; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice title=Terraform plan skipped::Staging secrets or variables are not set up (missing:$missing). See deploy/README.md, one-off setup."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: steps.check.outputs.ready == 'true'
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: terraform init
+        if: steps.check.outputs.ready == 'true'
+        run: terraform init -no-color -backend-config="bucket=$TF_STATE_BUCKET"
+      - name: terraform plan
+        if: steps.check.outputs.ready == 'true'
+        # Read-only (no state lock), so plans never block an apply. Only errors reach the log.
+        run: terraform plan -no-color -lock=false -out=tfplan > /dev/null
+      - name: Plan summary
+        id: summary
+        if: steps.check.outputs.ready == 'true'
+        run: bash ../../.github/scripts/plan-summary.sh tfplan
+      - name: Delete the plan file
+        if: always() && steps.check.outputs.ready == 'true'
+        run: rm -f tfplan
+
+  apply:
+    name: Apply (needs approval)
+    needs: plan
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      needs.plan.outputs.ready == 'true' &&
+      needs.plan.outputs.changes != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: staging
+    concurrency:
+      group: terraform-staging
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: infra/staging
+    env:
+      DIGITALOCEAN_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+      SPACES_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
+      SPACES_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_ACCESS_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_access_emails: ${{ secrets.ACCESS_EMAILS }}
+      TF_VAR_instance_secret: ${{ secrets.INSTANCE_SECRET }}
+      TF_VAR_release_branch: ${{ vars.STAGING_RELEASE_BRANCH }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: terraform init
+        run: terraform init -no-color -backend-config="bucket=$TF_STATE_BUCKET"
+      - name: terraform plan (must match the approved plan)
+        id: summary
+        run: |
+          terraform plan -no-color -out=tfplan > /dev/null
+          bash ../../.github/scripts/plan-summary.sh tfplan
+      - name: Stop if the plan changed since approval
+        env:
+          APPROVED: ${{ needs.plan.outputs.changes }}
+          NOW: ${{ steps.summary.outputs.changes }}
+        run: |
+          if [ "$APPROVED" != "$NOW" ]; then
+            echo "::error::The plan changed after the plan job (approved $APPROVED, now $NOW). Run the workflow again."
+            exit 1
+          fi
+      - name: terraform apply
+        run: terraform apply -no-color -compact-warnings tfplan
+      - name: Delete the plan file
+        if: always()
+        run: rm -f tfplan

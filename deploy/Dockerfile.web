@@ -1,0 +1,21 @@
+# Builds the spectator site and serves it as static files.
+# Build context is the repository root (see deploy/docker-compose.prod.yml).
+#
+# The app's asset paths are hard-coded under /ai-town (vite base, sprite URLs in src/
+# and data/), so the site is served at /ai-town/ and / redirects there.
+
+FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+# Public URL of the Convex backend, baked into the bundle at build time. On staging it is
+# https://staging.newmans.dev (deploy/docker-compose.prod.yml passes it from PUBLIC_HOST).
+ARG VITE_CONVEX_URL
+RUN test -n "$VITE_CONVEX_URL" || { echo "VITE_CONVEX_URL build arg is required" >&2; exit 1; }
+RUN VITE_CONVEX_URL="$VITE_CONVEX_URL" npx vite build
+
+FROM nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html/ai-town
+EXPOSE 8080

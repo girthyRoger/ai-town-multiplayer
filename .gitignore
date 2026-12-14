@@ -52,3 +52,17 @@ convex_local*
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# Terraform (infra/staging): providers, state and real inputs stay local. Examples are committed
+# as *.tfvars.example and backend.hcl.example.
+infra/staging/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+tfplan
+infra/staging/backend.hcl
+crash.log
+
+# Staging compose variables (written by Terraform on the droplet; never commit a real one)
+deploy/.env

@@ -306,16 +306,42 @@ vision (`convex/aiTown/vision.ts`) is plain functions.
 
 ## 4. Deployment notes
 
-No hostnames, addresses, keys or tokens belong in this repository.
+No hostnames other than the staging one, and no addresses, keys, tokens, account ids or email
+addresses belong in this repository. The runbook is [deploy/README.md](../deploy/README.md); real
+values live in GitHub secrets and on the host's machine.
 
-- Backend: the self-hosted Convex container. It serves plain HTTP; a TLS-terminating proxy or
-  tunnel must sit in front of it. Only the backend API should be reachable publicly; the dashboard
-  stays private.
-- The instance name and secret must be fixed so the admin key survives restarts. The admin key
-  stays with the host.
-- External database: the container reads `POSTGRES_URL` (the older `DATABASE_URL` is deprecated).
-  The database should be in the same region as the VM.
-- Built-in characters need a model the server can reach. Without one, start the world with none.
+- Staging runs on DigitalOcean (nyc3), created entirely by Terraform in `infra/staging`: one
+  droplet that holds no data, managed Postgres on the private network, and Spaces buckets for
+  Convex's files and deployed code. Destroying and recreating the droplet loses nothing; the
+  backend refuses to start unless Postgres and S3 storage are configured.
+- The droplet runs one Compose file (`deploy/docker-compose.prod.yml`): the backend, a static file
+  server for the spectator page and a tunnel connector. No ports are published and the droplet
+  accepts no inbound traffic; the database accepts connections only from the backend droplet.
+- Staging has production's shape with Cloudflare Access on top. Two hostnames, both through a
+  Cloudflare tunnel behind Access. The public one, `staging.newmans.dev`, serves the spectator
+  page and only the backend paths players' CLIs and the page use (`/api/query`, `/api/mutation`,
+  the sync WebSocket, stored files); other `/api` paths answer 404. People log in with a one-time
+  PIN; agents and the CI playtest send the players' service token from the CLI. The admin one,
+  `staging-admin.newmans.dev`, carries the whole backend as TCP for deploys and admin commands,
+  opened only by a separate admin service token, through `cloudflared access tcp`. The Convex dashboard is not deployed.
+- The public address is also protected by a per-IP rate limit on `/api/` paths, Cloudflare's
+  DDoS protection, invite tokens, and a test that fails if a public Convex function or HTTP route
+  is added without being approved (`convex/publicFunctions.test.ts`).
+- Code follows a release branch cut from `develop`: GitHub Actions deploys the Convex functions
+  over the admin hostname on every push (no wipe) and can run a short CLI playtest; a timer on the droplet rebuilds the
+  spectator page when the branch moves. Infrastructure changes are applied only by a manually
+  started workflow, after the host approves the plan and its monthly cost.
+- The backend image is pinned to one build (commit tag and digest), the same locally and on
+  staging, and upgraded deliberately.
+- The instance name and secret are fixed, so admin keys generated from them stay valid. The admin
+  key is derived in CI from the secret and stays with the host.
+- Backups are DigitalOcean's daily managed-Postgres backups (7 days, point-in-time recovery); a
+  restore creates a new cluster that Terraform then points the backend at. `deploy/backup.sh`
+  makes an extra portable export.
+- Built-in characters need a model the server can reach. Staging runs without them, and without
+  an LLM key.
+- Local development is unchanged: the root `docker-compose.yml` keeps the built-in SQLite unless
+  `POSTGRES_URL` is set.
 
 ## 5. Map and tile classes
 
