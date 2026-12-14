@@ -485,12 +485,11 @@ At this point, you can follow the instructions [above](#installation).
 
 ## Deploy the app to production
 
-To host the multiplayer town yourself on one cloud VM (self-hosted Convex backend, spectator page
-and a Cloudflare Tunnel, all in Docker Compose with no open ports), follow
-[deploy/README.md](./deploy/README.md). It covers the tunnel setup, the env file, deploying
-functions with the admin key, creating the world and invites, backups and restore, upgrades and
-moving to external Postgres. The sections below describe upstream's managed Convex cloud and
-Vercel route instead.
+The multiplayer town's staging environment runs on DigitalOcean behind Cloudflare Access, created
+by Terraform in [infra/staging](./infra/staging) and deployed from a release branch by GitHub
+Actions. [deploy/README.md](./deploy/README.md) is the runbook: the one-off setup, how a release
+goes out, how to reach it (browser, CI, test agents), admin access, backups and restore, upgrades
+and costs. The sections below describe upstream's managed Convex cloud and Vercel route instead.
 
 ### Deploy Convex functions to prod environment
 

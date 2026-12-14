@@ -354,25 +354,36 @@ vision (`convex/aiTown/vision.ts`) is plain functions.
 
 ## 5. Deployment notes
 
-No hostnames, addresses, keys or tokens belong in this repository. The runbook is
-[deploy/README.md](../deploy/README.md); real values live only in an untracked env file on the VM
-and on the host's machine.
+No hostnames other than the staging one, and no addresses, keys, tokens, account ids or email
+addresses belong in this repository. The runbook is [deploy/README.md](../deploy/README.md); real
+values live in GitHub secrets and on the host's machine.
 
-- One VM, one Compose file (`deploy/docker-compose.prod.yml`), three containers: the backend, a
-  static file server for the spectator page, and a tunnel connector. No ports are published; the
-  VM accepts no inbound traffic except SSH from the host.
-- Two public hostnames, both through the tunnel, which terminates TLS: one for the backend API
-  (players' CLIs, the spectator page's WebSocket, the host's admin CLI) and one for the spectator
-  page. The page's API URL is fixed at build time.
-- The backend image is pinned to one build and upgraded deliberately, after a backup.
-- The instance name and secret are fixed in the env file so the admin key survives restarts. The
-  admin key stays with the host, who deploys code and runs admin commands from their own machine
-  against the public API URL. The dashboard is not deployed; the host can run it locally.
-- Backups are periodic data exports to timestamped files, pruned to the newest N; copying them off
-  the VM is the host's job. Restore is an import into a deployment with the same code.
-- External database: the container reads `POSTGRES_URL` (the older `DATABASE_URL` is deprecated).
-  The database should be in the same region as the VM. Switching is export, set the URL, import.
-- Built-in characters need a model the server can reach. Without one, start the world with none.
+- Staging runs on DigitalOcean (nyc3), created entirely by Terraform in `infra/staging`: one
+  droplet that holds no data, managed Postgres on the private network, and Spaces buckets for
+  Convex's files and deployed code. Destroying and recreating the droplet loses nothing; the
+  backend refuses to start unless Postgres and S3 storage are configured.
+- The droplet runs one Compose file (`deploy/docker-compose.prod.yml`): the backend, a static file
+  server for the spectator page and a tunnel connector. No ports are published and the droplet
+  accepts no inbound traffic; the database accepts connections only from the backend droplet.
+- One hostname, `staging.newmans.dev`, through a Cloudflare tunnel behind Cloudflare Access:
+  backend paths (`/api`, `/http`, `/version`, ...) go to the backend, everything else to the
+  spectator page. People log in with a one-time PIN; CI and test agents use a service token,
+  added by a small local proxy (`deploy/access-proxy.mjs`). The Convex dashboard is not deployed.
+- Code follows a release branch cut from `develop`: GitHub Actions deploys the Convex functions
+  on every push (no wipe) and runs a short CLI playtest; a timer on the droplet rebuilds the
+  spectator page when the branch moves. Infrastructure changes are applied only by a manually
+  started workflow, after the host approves the plan and its monthly cost.
+- The backend image is pinned to one build (commit tag and digest), the same locally and on
+  staging, and upgraded deliberately.
+- The instance name and secret are fixed, so admin keys generated from them stay valid. The admin
+  key is derived in CI from the secret and stays with the host.
+- Backups are DigitalOcean's daily managed-Postgres backups (7 days, point-in-time recovery); a
+  restore creates a new cluster that Terraform then points the backend at. `deploy/backup.sh`
+  makes an extra portable export.
+- Built-in characters need a model the server can reach. Staging runs without them, and without
+  an LLM key.
+- Local development is unchanged: the root `docker-compose.yml` keeps the built-in SQLite unless
+  `POSTGRES_URL` is set.
 
 ## 6. Map and tile classes
 
