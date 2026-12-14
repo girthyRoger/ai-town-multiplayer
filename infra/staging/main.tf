@@ -27,15 +27,15 @@ data "digitalocean_sizes" "droplet" {
     key    = "slug"
     values = [var.droplet_size]
   }
-  filter {
-    key    = "regions"
-    values = [var.region]
-  }
 
   lifecycle {
     postcondition {
       condition     = length(self.sizes) == 1
-      error_message = "Droplet size ${var.droplet_size} is not sold in ${var.region}; pick one from 'doctl compute size list'."
+      error_message = "DigitalOcean lists no droplet size ${var.droplet_size} (or the token cannot read sizes)."
+    }
+    postcondition {
+      condition     = self.sizes[0].available && contains(self.sizes[0].regions, var.region)
+      error_message = "Droplet size ${var.droplet_size} is not sold in ${var.region}. Available: ${self.sizes[0].available}; regions: ${join(", ", self.sizes[0].regions)}."
     }
   }
 }
