@@ -70,9 +70,9 @@ variable "rate_limit_requests_per_10s" {
 }
 
 variable "region" {
-  description = "DigitalOcean region for the droplet, database and Spaces."
+  description = "DigitalOcean region for the droplet, database and Spaces (atl1: Atlanta, nearest the host). The state bucket's endpoint is set separately, in versions.tf."
   type        = string
-  default     = "nyc3"
+  default     = "atl1"
 }
 
 variable "name_prefix" {
@@ -88,9 +88,15 @@ variable "repo_url" {
 }
 
 variable "droplet_size" {
-  description = "Droplet size slug for the backend server."
+  description = "Droplet size slug for the backend server. atl1 sells only Premium CPUs, so this is the Premium AMD 2 vCPU / 2 GiB size."
   type        = string
-  default     = "s-2vcpu-2gb"
+  default     = "s-2vcpu-2gb-amd"
+}
+
+variable "database_size" {
+  description = "Managed Postgres size slug. atl1 sells only Premium Intel for shared-CPU Postgres, so this is the Premium Intel 1 vCPU / 1 GiB size ($20.30/month, December 2026; update local.monthly_cost if you change it)."
+  type        = string
+  default     = "db-intel-1vcpu-1gb"
 }
 
 variable "ssh_key_fingerprints" {

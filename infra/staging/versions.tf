@@ -16,14 +16,15 @@ terraform {
     }
   }
 
-  # State lives in a private Spaces bucket the host creates by hand once (deploy/README.md).
+  # State lives in a private Spaces bucket the host creates by hand once, in atl1 (deploy/README.md).
+  # Backend settings cannot use variables, so its endpoint is fixed here.
   # The bucket name comes from `-backend-config="bucket=<name>"` (see backend.hcl.example);
   # credentials only from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY in the environment.
   backend "s3" {
     key    = "staging/terraform.tfstate"
     region = "us-east-1"
     endpoints = {
-      s3 = "https://nyc3.digitaloceanspaces.com"
+      s3 = "https://atl1.digitaloceanspaces.com"
     }
     skip_credentials_validation = true
     skip_requesting_account_id  = true

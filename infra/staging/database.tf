@@ -5,7 +5,7 @@ resource "digitalocean_database_cluster" "pg" {
   name                 = var.database_cluster_name
   engine               = "pg"
   version              = "17"
-  size                 = "db-s-1vcpu-1gb"
+  size                 = var.database_size
   region               = var.region
   node_count           = 1
   private_network_uuid = digitalocean_vpc.town.id

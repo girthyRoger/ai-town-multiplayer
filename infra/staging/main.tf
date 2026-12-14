@@ -10,12 +10,33 @@ locals {
   # Convex's S3 use cases and their buckets.
   bucket_kinds = ["exports", "snapshot-imports", "modules", "files", "search"]
 
-  # Rough monthly prices in USD (December 2026), shown with every plan.
+  # Monthly prices in USD, shown with every plan. The droplet's comes from DigitalOcean's size
+  # list; the others are list prices (Postgres: Premium Intel 1 GiB in atl1, $20.30, December 2026).
   monthly_cost = {
-    droplet_s_2vcpu_2gb      = 18.00
-    postgres_db_s_1vcpu_1gb  = 15.15
+    droplet                  = data.digitalocean_sizes.droplet.sizes[0].price_monthly
+    postgres                 = 20.30
     spaces_250gb_included    = 5.00
     cloudflare_tunnel_access = 0
+  }
+}
+
+# The droplet size as DigitalOcean sells it in the region: its price, and a clear error at plan
+# time if the size is not offered there (atl1 sells only Premium CPUs).
+data "digitalocean_sizes" "droplet" {
+  filter {
+    key    = "slug"
+    values = [var.droplet_size]
+  }
+  filter {
+    key    = "regions"
+    values = [var.region]
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = length(self.sizes) == 1
+      error_message = "Droplet size ${var.droplet_size} is not sold in ${var.region}; pick one from 'doctl compute size list'."
+    }
   }
 }
 

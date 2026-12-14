@@ -16,7 +16,7 @@ addresses belong in this repository: they live in GitHub secrets and on the host
               │        Cloudflare Access (+ DDoS protection)
               └──────────────── Cloudflare tunnel ───────┘  (outbound from the droplet only)
                                         ▼
-  DigitalOcean nyc3, VPC ┌──────────── droplet s-2vcpu-2gb (holds no data) ─────────────┐
+  DigitalOcean atl1, VPC ┌────────── droplet s-2vcpu-2gb-amd (holds no data) ───────────┐
                          │ cloudflared ─► backend :3210  (Convex, pinned build)         │
                          │             └► web :8080      (spectator page, nginx)        │
                          └───────┬───────────────────────────────┬──────────────────────┘
@@ -77,8 +77,9 @@ Protections on the public address, outermost first:
 
 ## Costs
 
-About **$38/month**, list prices in December 2026: droplet $18, managed Postgres $15.15, Spaces $5
-(250 GB and 1 TB transfer included), Cloudflare Tunnel, Access (up to 50 users) and the rate
+About **$45/month** in Atlanta (atl1 sells only Premium CPUs), December 2026: droplet (Premium AMD
+2 vCPU / 2 GiB; the plan reads its exact price from DigitalOcean), managed Postgres $20.30 (Premium
+Intel 1 GiB), Spaces $5 (250 GB and 1 TB transfer included), Cloudflare Tunnel, Access (up to 50 users) and the rate
 limiting rule $0 on the Free plan. Every Terraform plan shows this estimate in its summary before
 anything is applied.
 
@@ -94,8 +95,8 @@ GitHub's secret fields, never into chat, issues or files in the repository.
 2. **Spaces keys** (Control panel > Spaces Object Storage > Access Keys):
    - a full-access key for Terraform to create buckets (`SPACES_ACCESS_KEY_ID` /
      `SPACES_SECRET_ACCESS_KEY`);
-   - the state bucket: create a private bucket in nyc3 by hand (e.g. `<prefix>-tfstate`, with
-     versioning on if offered), then a limited key with read/write on that bucket only
+   - the state bucket: create a private bucket in **atl1** (Atlanta) by hand (e.g.
+     `<prefix>-tfstate`, with versioning on if offered), then a limited key with read/write on that bucket only
      (`TF_STATE_ACCESS_KEY_ID` / `TF_STATE_SECRET_ACCESS_KEY`). Terraform never manages this
      bucket.
 3. **Cloudflare API token** (dash.cloudflare.com > My Profile > API Tokens > Create custom token):

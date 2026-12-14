@@ -310,7 +310,7 @@ No hostnames other than the staging one, and no addresses, keys, tokens, account
 addresses belong in this repository. The runbook is [deploy/README.md](../deploy/README.md); real
 values live in GitHub secrets and on the host's machine.
 
-- Staging runs on DigitalOcean (nyc3), created entirely by Terraform in `infra/staging`: one
+- Staging runs on DigitalOcean (atl1, Atlanta), created entirely by Terraform in `infra/staging`: one
   droplet that holds no data, managed Postgres on the private network, and Spaces buckets for
   Convex's files and deployed code. Destroying and recreating the droplet loses nothing; the
   backend refuses to start unless Postgres and S3 storage are configured.
