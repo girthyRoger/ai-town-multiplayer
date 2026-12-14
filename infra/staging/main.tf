@@ -35,7 +35,7 @@ data "digitalocean_sizes" "droplet" {
     }
     postcondition {
       condition     = self.sizes[0].available && contains(self.sizes[0].regions, var.region)
-      error_message = "Droplet size ${var.droplet_size} is not sold in ${var.region} (it is in: ${join(", ", self.sizes[0].regions)}). Sizes with 2-4 GiB sold there: ${join(", ", [for s in data.digitalocean_sizes.in_region.sizes : "${s.slug} (${s.vcpus} vCPU, ${s.memory} MiB, $${s.price_monthly})" if s.memory >= 2048 && s.memory <= 4096])}."
+      error_message = "Droplet size ${var.droplet_size} is not sold in ${var.region} (it is in: ${join(", ", self.sizes[0].regions)}). Sizes with 2-4 GiB sold there: ${join(", ", [for s in data.digitalocean_sizes.in_region.sizes : "${s.slug} (${s.vcpus} vCPU, ${s.memory} MiB, USD ${s.price_monthly}/month)" if s.memory >= 2048 && s.memory <= 4096])}."
     }
   }
 }
