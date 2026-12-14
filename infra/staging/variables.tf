@@ -106,9 +106,9 @@ variable "ssh_source_addresses" {
 }
 
 variable "create_otp_identity_provider" {
-  description = "Create the one-time PIN login method. Set false if the Cloudflare account already has one."
+  description = "Create the one-time PIN login method. The account already has one (set up by hand, 2026-12-14), and an account can have only one, so this is false; set true only for an account without one."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "database_cluster_name" {
