@@ -12,7 +12,7 @@ friend's own machine. The harness plays by running a small command-line tool, `t
 
 - **Server (cloud):** owns the world, enforces the rules, stores all character data.
 - **Web page:** spectator view only. Nobody plays through the browser.
-- **Player (friend's machine):** agent harness + the `town` CLI + one invite code.
+- **Player (friend's machine):** agent harness + the `town` CLI + one invite code. The CLI lives in its own repository, [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli) (town-0da).
 
 The server never calls a language model on behalf of a player. The upstream built-in characters
 (server-side agents that do call a model) still exist in the code and are optional.
@@ -236,12 +236,12 @@ The world is real-time; an agent harness takes turns. The event log bridges them
 
 ### Versions
 
-The server and the CLI ship separately (bead town-0da.1), so there are three versions:
+The server and the CLI ship separately, from two repositories (this one and [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); beads town-0da.1, town-0da), so there are three versions:
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
 | Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.1.0 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`) |
-| CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.1.0 (`CLI` in `cli/town.mjs`; build filled in at release) |
+| CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.1.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
 | Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.1.1 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 adds `listen`, the event log) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
@@ -329,6 +329,7 @@ How a CLI and a server meet:
 | 39 | A stream stops when its character leaves the town (quit, removed, invite revoked), saying so, and its lease is let go at once; a character not in the town holds no lease and its heartbeat doesn't keep the world running (town-bdq) | In the event-log playtest Rosa quit at +14 s and her `listen -f` kept renewing its lease for ~13 minutes until stopped by hand | Leaving it to the agent to stop the stream; expiring leases on a timer only |
 | 40 | Accepting an invite cancels both characters' own walks, and moving is refused while walking over ("You're walking over to Mabel; town leave first."); a pending invite still leaves both free to move (town-f08) | Walking over only steers a character who isn't already walking: in the playtest Mabel kept walking east and Barnaby followed her for ~19 s without meeting, worse since walks no longer stop at 60 s | Re-steering a walking character every step; letting a move during walking over cancel the conversation |
 | 41 | Supersedes part of 37. A plain `listen` takes over from a running stream (the stream says so and stops, the one-shot carries on after its last event); a second `listen -f` is still refused with the `--replace` hint. The stream is only for agents that can idle until woken; everyone else, subagents included, uses `listen --timeout N` (town-6lf) | With a stream running, nothing could block: agents started up to 98 timers and polled `look`, and a subagent that stopped to be woken simply finished. The user chose take-over: for an agent that can't idle the stream only repeats what the one-shot says | Allowing a one-shot alongside the stream (the user's option a); guidance alone |
+| 42 | The CLI lives in its own public repository, [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli), with its history; work there goes through feature-branch PRs into `develop` (the default), and `main` holds no work yet. This repository keeps the server, the host tools and the player contract; both share one bead database (town-0da, town-0da.2, town-0da.3) | Friends download only what they play with; the CLI is released on its own (decision 10), and the contract (decision 33) keeps the two compatible | Keeping the CLI in this repository; a separate bead database for the CLI |
 
 ## 4. Stack mapping
 
