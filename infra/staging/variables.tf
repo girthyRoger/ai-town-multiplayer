@@ -57,6 +57,12 @@ variable "admin_hostname" {
   default     = "staging-admin.newmans.dev"
 }
 
+variable "ssh_hostname" {
+  description = "SSH hostname, for debugging the droplet: through the tunnel, behind Access (browser SSH for people, the admin token for CI)."
+  type        = string
+  default     = "staging-ssh.newmans.dev"
+}
+
 variable "create_rate_limit_rule" {
   description = "Create the zone's rate-limiting rule. Set false if the zone already has a rate-limiting ruleset."
   type        = bool

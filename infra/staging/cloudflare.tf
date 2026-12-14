@@ -7,6 +7,9 @@
 # - Admin hostname (var.admin_hostname): the whole backend as raw TCP, for deploys and admin
 #   commands with the admin key. Only the admin service token (town-staging-admin) opens it;
 #   reached with `cloudflared access tcp`.
+# - SSH hostname (var.ssh_hostname): the droplet's SSH, for debugging. People sign in in the
+#   browser (email + PIN) and get a short-lived certificate; CI uses the admin service token and
+#   a key that can only run town-diagnose.
 #
 # The Convex dashboard is not deployed.
 
@@ -53,6 +56,11 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "town" {
         service  = "tcp://backend:3210"
       },
       {
+        # cloudflared runs in Docker: host.docker.internal is the droplet (docker-compose.prod.yml).
+        hostname = var.ssh_hostname
+        service  = "ssh://host.docker.internal:22"
+      },
+      {
         hostname = var.hostname
         path     = local.public_backend_paths
         service  = "http://backend:3210"
@@ -74,7 +82,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "town" {
 }
 
 resource "cloudflare_dns_record" "town" {
-  for_each = toset([var.hostname, var.admin_hostname])
+  for_each = toset([var.hostname, var.admin_hostname, var.ssh_hostname])
 
   zone_id = var.cloudflare_zone_id
   name    = each.key
@@ -169,6 +177,31 @@ resource "cloudflare_zero_trust_access_application" "admin" {
   policies = [
     { id = cloudflare_zero_trust_access_policy.admin_token.id, precedence = 1 },
   ]
+}
+
+# SSH hostname: you (browser SSH, email + PIN) and the admin token (the Diagnose workflow).
+resource "cloudflare_zero_trust_access_application" "ssh" {
+  account_id                = var.cloudflare_account_id
+  name                      = "town-staging-ssh"
+  type                      = "ssh"
+  domain                    = var.ssh_hostname
+  destinations              = [{ type = "public", uri = var.ssh_hostname }]
+  session_duration          = "24h"
+  app_launcher_visible      = false
+  service_auth_401_redirect = true
+  allowed_idps              = var.create_otp_identity_provider ? [cloudflare_zero_trust_access_identity_provider.otp[0].id] : null
+  auto_redirect_to_identity = var.create_otp_identity_provider
+
+  policies = [
+    { id = cloudflare_zero_trust_access_policy.people.id, precedence = 1 },
+    { id = cloudflare_zero_trust_access_policy.admin_token.id, precedence = 2 },
+  ]
+}
+
+# The certificate authority whose short-lived certificates the droplet's SSH trusts.
+resource "cloudflare_zero_trust_access_short_lived_certificate" "ssh" {
+  account_id = var.cloudflare_account_id
+  app_id     = cloudflare_zero_trust_access_application.ssh.id
 }
 
 # Rate limit per IP on backend API paths. The Free plan allows one rule, a 10 s period, a 10 s

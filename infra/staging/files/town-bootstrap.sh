@@ -4,6 +4,9 @@
 set -eu
 . /opt/town/town.conf
 
+# SSH through the tunnel first (files/sshd-town.conf), so it works even if a later step fails.
+systemctl restart ssh || systemctl restart ssh.service || true
+
 # Swap: building the spectator page can briefly need more than the droplet's 2 GB.
 if [ ! -f /swapfile ]; then
   fallocate -l 2G /swapfile
@@ -24,6 +27,7 @@ apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y \
   docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 systemctl enable --now docker
+usermod -aG docker town
 
 # The release branch's code. Only the spectator page is built from it here; the Convex
 # functions are deployed by GitHub Actions (.github/workflows/deploy.yml).
