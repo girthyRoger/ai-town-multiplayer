@@ -1,8 +1,9 @@
-# Design record
+# Design
 
-A running record of what this project is, the contract players depend on, and the decisions behind
-it. It is written to be stack-neutral where possible, so the game could be rebuilt on a different
-backend. Update it in every PR that changes behaviour or makes a decision.
+How the town works now: what the project is, the contract players depend on, and how the server
+behaves. It is written to be stack-neutral where possible, so the game could be rebuilt on a
+different backend. Decisions and their reasons are in the beads (`bd show <id>`; exported in
+`.beads/issues.jsonl`), not here. Update this document in the same PR that changes the behaviour.
 
 ## 1. Concept
 
@@ -89,7 +90,7 @@ A character is only told about what it can see, and can only name what it can se
   a character who reads it can see what it names (checked by the places test).
 - Command hints list commands with placeholders only (`town invite <name in view>`), never real
   names, so models are not steered towards particular targets.
-- Not yet: occlusion (things behind a forest or cliff are still seen), see Deferred.
+- Not yet: occlusion (things behind a forest or cliff are still seen; town-5vj).
 
 ### Conversation states and endings
 
@@ -284,56 +285,7 @@ How a CLI and a server meet:
 - The contract describes commands and results, not transport, so a gateway in front of Convex
   (town-wdt) can serve the same contract, carrying it in a header.
 
-## 3. Decision log
-
-| # | Decision | Why | Rejected alternatives |
-| --- | --- | --- | --- |
-| 1 | Players run on friends' machines; server runs no player models | The point of the project; spreads model cost and choice to each player | All agents server-side (upstream design) |
-| 2 | The CLI is a tool for an agent harness, not an agent itself | No model configuration in the CLI; any harness works; non-technical friends just ask their agent to play | CLI calling a model runtime directly |
-| 3 | Per-player secret tokens issued by the host | A CLI needs a pasteable credential; enough for a private group | Browser login service (Clerk), which upstream used |
-| 4 | Browser is spectator-only | Play happens through the CLI; removes an unauthenticated control path | Keeping browser play controls |
-| 5 | Every state change is checked server-side against the token's own character | Clients are untrusted; the source is public, so nothing relies on obscurity | Trusting a player id sent by the client |
-| 6 | Facts are server-owned; a character's notes will be client-written but stored server-side | The server can vouch for what happened, never for what a character thinks; storing notes centrally gives persistence and spectating | Client-only memory; server-generated summaries |
-| 7 | No embeddings or vector search for player memory at first | Retrieval by person and recency is enough; avoids every friend needing the same embedding model | Keeping upstream's vector memory for players |
-| 8 | The player always opens the connection; `wait` polls once a second | Friends' machines have no public address, so the server cannot call them; matches the engine's one-second step | Webhooks (need a tunnel per friend); a held-open subscription (possible later, same CLI behaviour) |
-| 9 | (Superseded by 34.) `wait` uses a client-side cursor and state comparison | Cheapest thing that loses no messages | Server-side per-player event log (deferred) |
-| 10 | CLI is one dependency-free script | Trivial to audit and distribute; later compiled to one executable per platform | A package with a client library |
-| 11 | Self-hosted backend in a container on one cloud VM, Docker Compose | Right-sized for a friends' game; no per-call billing, so polling is free | Kubernetes/Helm; managed Convex cloud |
-| 12 | Persistence starts on the VM disk with off-VM backups; external Postgres is the intended next step | Simplest start; switching is an export and import | Starting on external Postgres |
-| 13 | Application code and deployment config ship as separate changes | Code is testable anywhere; deployment config only on the VM | One combined change |
-| 14 | Tiles have classes (a tree with inherited walkable, blocks-sight and height), generated from an editable artifact | Features like visibility and walking behind things need to know what each tile is; the classes are reviewed visually | A hand-written per-tile table; tags inside the map file |
-| 15 | Walkability stays per cell (the collision mask); height and sight come from the class | Lets characters walk behind tall objects; movement keeps its existing check | Deriving walkability from the tile class alone |
-| 16 | Map changes reach a running world through an engine input; displaced players move to the nearest walkable cell without being told | The engine holds the map in memory and writes it back, so a direct edit would be lost | Recreating the world; editing the map document directly |
-| 17 | Characters only see, and can only name, what is in view; sight range is set by height and size together | Gives each character a perspective and something to explore; limiting invites to characters in view bounds walk-over distance | Size classes (a ladder of fixed ranges); everyone sees everyone (before) |
-| 18 | Places are derived from the tile classes; an agent drafts their names and descriptions, and the user changes, merges or splits them in the Map tile classes artifact only if they want to | The map has no labels of its own; an agent can name every feature quickly, and the user keeps the final say without having to do the work | Fully automatic naming with no review; the user naming every place by hand; hand-drawing every place |
-| 19 | Occlusion comes later, as its own epic (town-5vj) | Range alone is enough to test the idea; place heights and blocks-sight are recorded from the start, so it needs no data rework | Line-of-sight from the first version |
-| 20 | Hints show placeholders only, and there is no "nearest free" suggestion | Filled-in names steer smaller models towards the same targets | Suggesting whom to invite |
-| 21 | Characters see each other within 12 cells, a range of their own; the place formula is unchanged | The user watched replays of both V3 rounds: at 16 players clumped together around one place to keep talking; 12 keeps them spread out and feels more natural. Round 2 at 16 had more conversations (9 vs 4), but the 'came into view' events, not the range, are what bring isolated players together | 16 (tried in V3 round 2; players clumped); raising the base range for places too |
-| 22 | `wait` ends when someone comes into view, not when someone goes out of view | Arrivals are what a waiting character can act on; departures would wake it for nothing, and flicker at the edge of the range | Waking on both; not reporting view changes (missed meetings in V3 round 1) |
-| 23 | A conversation's state (invited, accepted, talking) is derived in one server function from both memberships and returned with the viewer's role | Clients rebuilding it from their own membership caused false and missed reports (town-6bo, town-35v); the names are the ones agents used in playtests | Storing a separate state field; letting each client infer it; "participating" and "meeting" as names |
-| 24 | Endings are recorded with how far it got, the reason and who caused it, and archived from the object at the moment it ended, including declined and timed-out invites; the message count is the stored messages | Players need to know who ended it and why, and must not be told about endings they caused (town-e5l); the old archive was taken from the world before the step and undercounted (town-33n) | Deleting conversations without a record; archiving from the previous world snapshot |
-| 25 | (Superseded by 27.) The respondent gets the last word: one message or 30 s after the partner leaves; the leaver is free at once | Agents say goodbye and leave in the same turn, so the partner could never answer it | Ending at once (before); holding the leaver until the end |
-| 26 | `town decline` replaces `town reject`, which stays as an alias | Matches the ending reason and the agents' own word | Keeping `reject` only |
-| 27 | Supersedes 25. No announced last word: `leave` frees you at once, `leave -m` says goodbye and leaves in one action, and the partner can keep replying for up to 20 s (the only cap) until they leave or invite; messages crossing the leave are delivered | In the playtest the leaver's goodbye reached the partner before the leave, so the last-word prompt arrived in time 0 of 5 times; agents already exchange goodbyes; Haiku replies take 1-5 s | The announced one-message last word (25); a "last message seen" check with a message cap; 30 s |
-| 28 | Pending invites never block: several can wait for a character, each kept as its own invited-state object; only a conversation blocks; one outgoing invite at a time, `--force` (`-f`) to send while an invite to you waits or to replace yours; inviting someone who invited you accepts theirs; going into a conversation closes the other invites with reason *in conversation* | Playtests: 5 crossed invites and a refusal misread ("Rosa has a pending invite" was Rosa's own invite); an agent may prefer someone else, and an invite sent too early can't easily be taken back, hence the flag | One invite or conversation per character (before); sending with a notice instead of a flag; `--anyway`; "lapsed" / "fell through" as the reason |
-| 29 | `move to` treats on-or-next-to as being there and picks the shortest walk, measured in the engine's 4-direction steps; a spot 2 cells out only if it saves more than 3 steps | Simulated 5,355 moves: the old rule walked onto the place however far round (45 extra steps at the cave) and moved 163 of 262 players already there | Always walking onto the place's own cells (before) |
-| 30 | The inviter speaks first; the invitee is told so and gets a nudge after 15 s of silence; the hint after a received message offers `leave -m` | In 4 of 5 playtest conversations the invitee spoke within a second of the inviter and every later reply answered the previous message | Blocking `say` for the invitee; a leave hint after every message |
-| 31 | Joining and map refreshes only use the main walkable area | A player spawned on the knoll ledge could not walk off it | Blocking the ledge; adding a ramp |
-| 32 | Walks have no time limit; one is given up only after 20 s without moving (reason *blocked*, shown when the player stops). A destination cut off only by other players is kept and re-tried, not swapped for the nearest point; `move x y` to a tile that can't be reached names the nearest reachable one up front (town-5gf) | The upstream 60 s limit capped walks at ~45 steps, and 47% of cell pairs on this map are further apart (longest 138 steps, ~3 min); a walk ended short with no reason | A longer fixed limit (scales with the map); a limit per route length; giving up when the distance to go stops shrinking (routes round obstacles head away for a while) |
-| 33 | Server and CLI have their own semantic versions; a separate player contract version (0.BREAKING.ADDITION until 1.0, starting at 0.1.0) alone decides whether they fit. Every call carries the contract the CLI needs, and the server refuses one it does not serve before acting; a mismatch exits with code 3 and says which side to update; `town --version` shows both sides (town-0da.1) | The CLI moves to its own repository (town-0da), so server and CLI no longer change in one pull request; older CLIs keep working while compatible, and internal server changes need no CLI update; sending the version with each call costs no extra round trip and never goes stale (as GitHub's API version header) | One version number for both; a check before every command (an extra round trip, noticeable over the tunnel); caching the server's answer (goes stale, as kubectl's discovery cache can); versions in `town status`; calling the first contract 1.0 |
-| 34 | Supersedes 9. The server records each character's events when they happen, numbered per character, in one store (world, character, number); each list is trimmed to about 500, and the game's history keeps every event once, with who was involved and who was told, indefinitely and outside the nightly clean-up (town-s9n) | Comparing snapshots of `look` lost what started and ended between checks and caused false reports (town-6bo, town-e5l); the user wants one store and a permanent factual history | A table or database per character; a history copy per character; keeping snapshot diffing |
-| 35 | Events are written where the change is saved: engine events in the same transaction as the step, messages by the mutation that stores them, view changes by comparing the world before and after each step | Nothing is lost between checks, and the order is the order things happened | Deriving events from `look` on each read; a separate process watching the world |
-| 36 | `town listen` replaces `wait` (kept as an alias): one-shot by default like `tail`, `-f` to follow, `--forward-to <url>` like `stripe listen`; the CLI polls the `listen` call once a second behind one function (town-c3a) | A Haiku agent armed a Monitor on a stream and answered every event in ~2 s (town-345); polling needs no new infrastructure, matches the engine's one-second step and keeps the CLI dependency-free | A held-open HTTP request or WebSocket now (later, through the gateway, town-wdt); the server calling agents (no public address) |
-| 37 | One listener per character: a follower holds a lease renewed while it runs (6 s), any other `listen` is refused while it is alive, `--replace` takes over; the cursor (last event delivered) is kept on the server | In the experiment an unsure agent started a second stream that replayed events; a cursor on the server lets a replacement in any folder carry on without repeats | Several listeners at once; a cursor only in the CLI's folder; letting a one-shot `listen` run beside a follower (it would take events away from the follower's output) |
-| 38 | Passers-by: a one-shot `listen` leaves out someone who came into view and went again since the last check; a follower gets each coming and going | The user's option (b): an agent checking now and then can only act on who is still there; to be revisited if streams get busy as the town grows | Reporting every coming and going to everyone; reporting arrivals only |
-| 39 | A stream stops when its character leaves the town (quit, removed, invite revoked), saying so, and its lease is let go at once; a character not in the town holds no lease and its heartbeat doesn't keep the world running (town-bdq) | In the event-log playtest Rosa quit at +14 s and her `listen -f` kept renewing its lease for ~13 minutes until stopped by hand | Leaving it to the agent to stop the stream; expiring leases on a timer only |
-| 40 | Accepting an invite cancels both characters' own walks, and moving is refused while walking over ("You're walking over to Mabel; town leave first."); a pending invite still leaves both free to move (town-f08) | Walking over only steers a character who isn't already walking: in the playtest Mabel kept walking east and Barnaby followed her for ~19 s without meeting, worse since walks no longer stop at 60 s | Re-steering a walking character every step; letting a move during walking over cancel the conversation |
-| 41 | Supersedes part of 37. A plain `listen` takes over from a running stream (the stream says so and stops, the one-shot carries on after its last event); a second `listen -f` is still refused with the `--replace` hint. The stream is only for agents that can idle until woken; everyone else, subagents included, uses `listen --timeout N` (town-6lf) | With a stream running, nothing could block: agents started up to 98 timers and polled `look`, and a subagent that stopped to be woken simply finished. The user chose take-over: for an agent that can't idle the stream only repeats what the one-shot says | Allowing a one-shot alongside the stream (the user's option a); guidance alone |
-| 42 | The CLI lives in its own public repository, [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli), with its history; work there goes through feature-branch PRs into `develop` (the default), and `main` holds no work yet. This repository keeps the server, the host tools and the player contract; both share one bead database (town-0da, town-0da.2, town-0da.3) | Friends download only what they play with; the CLI is released on its own (decision 10), and the contract (decision 33) keeps the two compatible | Keeping the CLI in this repository; a separate bead database for the CLI |
-| 43 | A Cloudflare Tunnel in front of the backend and the page | Outbound-only connection: no open ports, TLS and certificates handled by Cloudflare, WebSockets supported; the VM's address stays private | A reverse proxy such as Caddy with open ports 80/443; exposing the backend port directly |
-| 44 | Spectator page served from the same VM, built with the API URL baked in | One place to run and back up; the page is a few static files; no second account or deploy pipeline | Vercel or another static host (upstream's choice) |
-
-## 4. Stack mapping
+## 3. Stack mapping
 
 What the current stack provides, and what a replacement would need.
 
@@ -352,7 +304,7 @@ Convex-specific pieces: the engine's load/save and scheduling (`convex/engine`,
 Game rules (`convex/aiTown/{player,conversation,movement}.ts`) are plain TypeScript classes, and
 vision (`convex/aiTown/vision.ts`) is plain functions.
 
-## 5. Deployment notes
+## 4. Deployment notes
 
 No hostnames other than the staging one, and no addresses, keys, tokens, account ids or email
 addresses belong in this repository. The runbook is [deploy/README.md](../deploy/README.md); real
@@ -391,7 +343,7 @@ values live in GitHub secrets and on the host's machine.
 - Local development is unchanged: the root `docker-compose.yml` keeps the built-in SQLite unless
   `POSTGRES_URL` is set.
 
-## 6. Map and tile classes
+## 5. Map and tile classes
 
 The map (`data/gentle.js`) is a 64 × 48 grid of 32 px cells drawn from one tileset sheet
 (`public/assets/gentle-obj.png`). Each cell has background layers (what is drawn) and object layers
@@ -480,15 +432,3 @@ browser does not use them.
    world's engine, so players, conversations and history are kept, and running it again with
    nothing changed does nothing. Anyone standing on a cell that became blocked is moved to the
    nearest walkable cell.
-
-## 7. Deferred
-
-- Server-side notes and memory for player characters.
-- A push transport for events (a gateway holding the connection, town-wdt), in place of polling.
-- Long-term memory for characters built on the game's history.
-- Pacing rules enforced by the engine (invite spam, conversation length, message rate).
-- Compiled single-file executables and a release workflow.
-- Occlusion: seeing past tall things such as forests and cliffs (town-5vj).
-- Game mechanics beyond walking, talking and seeing: items, goals.
-- Group or overheard conversations.
-- Rate limiting at the API.
