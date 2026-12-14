@@ -30,7 +30,11 @@ services:
       - ACTIONS_USER_TIMEOUT_SECS=${ACTIONS_USER_TIMEOUT_SECS:-}
       - CONVEX_CLOUD_ORIGIN=${URL_BASE:-http://127.0.0.1}:${PORT:-3210}
       - CONVEX_SITE_ORIGIN=${URL_BASE:-http://127.0.0.1}:${SITE_PROXY_PORT:-3211}
-      - DATABASE_URL=${DATABASE_URL:-}
+      # Optional Postgres instead of the built-in SQLite (default: unset, data in the volume).
+      # postgresql://user:password@host:5432, no database name; add DO_NOT_REQUIRE_SSL=1 for a
+      # local Postgres without TLS. See deploy/README.md for the staging setup.
+      - POSTGRES_URL=${POSTGRES_URL:-}
+      - DO_NOT_REQUIRE_SSL=${DO_NOT_REQUIRE_SSL:-}
     healthcheck:
       test: curl -f http://localhost:3210/version
       interval: 5s
