@@ -107,9 +107,10 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    - Zone > Zone WAF > Edit, for the zone `newmans.dev` only (the rate-limiting rule)
 
    Also note the account id and the zone id (zone overview page, right-hand column). Zero Trust
-   must be enabled on the account (free plan; it asks for a team name once). If the account
-   already has a one-time PIN login method, set `create_otp_identity_provider = false` (an input
-   in `infra/staging/variables.tf`).
+   must be enabled on the account (free plan; it asks for a team name once), with a **One-time PIN**
+   login method (Zero Trust > Integrations > Identity providers, or Settings > Authentication in the
+   older layout). Terraform uses the existing one: `create_otp_identity_provider` defaults to false;
+   set it true only for an account without one (an account can have only one).
 4. **Instance secret**: `openssl rand -hex 32`. It defines the admin key; never change it.
 5. **Read-only credentials for plans and deploys.** The plan runs automatically on pull requests,
    with the workflow files of that pull request, so it gets credentials that can only look:
