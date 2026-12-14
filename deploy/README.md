@@ -77,8 +77,8 @@ Protections on the public address, outermost first:
 
 ## Costs
 
-About **$38/month**, list prices in December 2026: droplet $18, managed Postgres $15.15, Spaces $5
-(250 GB and 1 TB transfer included), Cloudflare Tunnel, Access (up to 50 users) and the rate
+About **$38/month** in nyc3, December 2026: droplet $18 (the plan reads its price from
+DigitalOcean), managed Postgres $15.15, Spaces $5 (250 GB and 1 TB transfer included), Cloudflare Tunnel, Access (up to 50 users) and the rate
 limiting rule $0 on the Free plan. Every Terraform plan shows this estimate in its summary before
 anything is applied.
 
@@ -94,8 +94,9 @@ GitHub's secret fields, never into chat, issues or files in the repository.
 2. **Spaces keys** (Control panel > Spaces Object Storage > Access Keys):
    - a full-access key for Terraform to create buckets (`SPACES_ACCESS_KEY_ID` /
      `SPACES_SECRET_ACCESS_KEY`);
-   - the state bucket: create a private bucket in nyc3 by hand (e.g. `<prefix>-tfstate`, with
-     versioning on if offered), then a limited key with read/write on that bucket only
+   - the state bucket: create a private bucket in **atl1** (Atlanta; the backend endpoint in
+     `infra/staging/versions.tf`) by hand (e.g.
+     `<prefix>-tfstate`, with versioning on if offered), then a limited key with read/write on that bucket only
      (`TF_STATE_ACCESS_KEY_ID` / `TF_STATE_SECRET_ACCESS_KEY`). Terraform never manages this
      bucket.
 3. **Cloudflare API token** (dash.cloudflare.com > My Profile > API Tokens > Create custom token):
