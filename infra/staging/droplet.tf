@@ -59,14 +59,14 @@ locals {
 }
 
 resource "digitalocean_droplet" "backend" {
-  name              = "town-staging-backend"
-  region            = var.region
-  size              = var.droplet_size
-  image             = "ubuntu-24-04-x64"
-  vpc_uuid          = digitalocean_vpc.town.id
-  tags              = [digitalocean_tag.backend.id]
-  monitoring        = true
-  backups           = false
+  name       = "town-staging-backend"
+  region     = var.region
+  size       = var.droplet_size
+  image      = "ubuntu-24-04-x64"
+  vpc_uuid   = digitalocean_vpc.town.id
+  tags       = [digitalocean_tag.backend.id]
+  monitoring = true
+  backups    = false
   # Off: it holds no data, and with it on the provider waits about a minute for the shutdown,
   # times out and fails the apply while DigitalOcean deletes the droplet anyway (twice on
   # 2026-12-14). Power-off deletion is immediate.
