@@ -111,14 +111,30 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    already has a one-time PIN login method, set `create_otp_identity_provider = false` (an input
    in `infra/staging/variables.tf`).
 4. **Instance secret**: `openssl rand -hex 32`. It defines the admin key; never change it.
-5. **GitHub** (repository Settings):
+5. **Read-only credentials for plans and deploys.** The plan runs automatically on pull requests,
+   with the workflow files of that pull request, so it gets credentials that can only look:
+   anything that changes infrastructure then always goes through the apply and your approval.
+   - a DigitalOcean token with the same resource types as (1) but **read** only;
+   - a Cloudflare token with the same permissions as (3) but **Read** instead of Edit (if a plan
+     reports a missing permission, the error names it);
+   - a Spaces key with **read** on the state bucket. After the first apply, also give it read on
+     the five game buckets (`<name_prefix>-exports`, `-snapshot-imports`, `-modules`, `-files`,
+     `-search`), so later plans can see them;
+   - a second Spaces key with **read** on the state bucket only, for code deploys (they only read
+     Terraform outputs).
+6. **GitHub** (repository Settings):
    - Environments > New environment, three of them:
-     - `staging-plan` (plans on pull requests): all secrets in the table below.
-     - `staging` (apply): the same secrets; turn on **Required reviewers** and add yourself, so
+     - `staging-plan` (plans on pull requests): the secrets in the table below, but with the
+       read-only values from (5): `DIGITALOCEAN_TOKEN`, `CLOUDFLARE_API_TOKEN`,
+       `SPACES_ACCESS_KEY_ID`/`SPACES_SECRET_ACCESS_KEY` and `TF_STATE_ACCESS_KEY_ID`/
+       `TF_STATE_SECRET_ACCESS_KEY` all hold the read-only versions (plans never take the state
+       lock, so reading is enough).
+     - `staging` (apply): the secrets in the table below with the full-power values; turn on **Required reviewers** and add yourself, so
        nothing is applied without your approval; under **Deployment branches** allow only
        `develop` and `release/*`, so no other branch can apply.
-     - `staging-deploy` (code deploys on the release branch): `INSTANCE_SECRET`,
-       `TF_STATE_ACCESS_KEY_ID`, `TF_STATE_SECRET_ACCESS_KEY`.
+     - `staging-deploy` (code deploys on the release branch): `INSTANCE_SECRET`, and
+       `TF_STATE_ACCESS_KEY_ID`/`TF_STATE_SECRET_ACCESS_KEY` holding the deploy key from (5)
+       (read-only on the state bucket).
    - Secrets and variables > Actions > Variables (repository): `TF_STATE_BUCKET` (the state
      bucket's name), `STAGING_RELEASE_BRANCH` (e.g. `release/0.2.0`) and, once the town CLI can
      send the Access headers (bead town-0da.7), `STAGING_CLI_SMOKE` = `true`.
@@ -133,7 +149,7 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    | `ACCESS_EMAILS` | who may log in, as a list: `["you@example.com"]` |
    | `INSTANCE_SECRET` | from (4) |
 
-6. **On your machine** (for admin access): `cloudflared` (Cloudflare's downloads page, or
+7. **On your machine** (for admin access): `cloudflared` (Cloudflare's downloads page, or
    `winget install Cloudflare.cloudflared`) and Terraform, to read the service tokens from the state.
 
 ## Creating the environment
