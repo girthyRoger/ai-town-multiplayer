@@ -30,9 +30,16 @@ resource "cloudflare_zero_trust_tunnel_cloudflared" "town" {
   tunnel_secret = random_bytes.tunnel_secret.base64
 }
 
-data "cloudflare_zero_trust_tunnel_cloudflared_token" "town" {
-  account_id = var.cloudflare_account_id
-  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.town.id
+# The connector's token, built here from the secret Terraform generated rather than fetched:
+# Cloudflare hands the token only to API tokens that can edit tunnels, and plans run with
+# read-only credentials. Format (cloudflared's TunnelToken): base64 of
+# {"a": account id, "s": tunnel secret (base64), "t": tunnel id}.
+locals {
+  tunnel_token = base64encode(jsonencode({
+    a = var.cloudflare_account_id
+    s = random_bytes.tunnel_secret.base64
+    t = cloudflare_zero_trust_tunnel_cloudflared.town.id
+  }))
 }
 
 resource "cloudflare_zero_trust_tunnel_cloudflared_config" "town" {

@@ -21,7 +21,7 @@ locals {
     S3_BUCKET_PREFIX='${var.name_prefix}'
     S3_ACCESS_KEY_ID='${digitalocean_spaces_key.backend.access_key}'
     S3_SECRET_ACCESS_KEY='${digitalocean_spaces_key.backend.secret_key}'
-    TUNNEL_TOKEN='${data.cloudflare_zero_trust_tunnel_cloudflared_token.town.token}'
+    TUNNEL_TOKEN='${local.tunnel_token}'
     WEB_BUILD_CONTEXT='/opt/town/src'
     PG_CA_HOST_FILE='/opt/town/pg-ca.pem'
   EOT
