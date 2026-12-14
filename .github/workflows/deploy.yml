@@ -1,0 +1,134 @@
+# Deploys the Convex functions to staging when the staging release branch (repository variable
+# STAGING_RELEASE_BRANCH) moves, then runs a short playtest with the CLI from the CLI
+# repository's develop branch. Everything goes through deploy/access-proxy.mjs, which adds the
+# Cloudflare Access service token. The spectator page updates itself on the droplet
+# (town-update-web.timer). No data is wiped: the deploy only pushes code and schema.
+name: Deploy (staging)
+
+on:
+  push:
+    branches:
+      - 'release/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Tests and type checks
+    if: github.ref_name == vars.STAGING_RELEASE_BRANCH
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Tests
+        run: npx jest --ci
+        env:
+          NODE_OPTIONS: --experimental-vm-modules
+      - run: npx tsc --noEmit -p convex
+      - run: npx tsc --noEmit -p .
+
+  deploy:
+    name: Deploy and playtest
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: staging-deploy
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_ACCESS_KEY }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      INSTANCE_SECRET: ${{ secrets.INSTANCE_SECRET }}
+      ACCESS_PROXY_PORT: '8787'
+      PLAYER: ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Read the Access service token from the Terraform state
+        working-directory: infra/staging
+        run: |
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TF_STATE_BUCKET INSTANCE_SECRET; do
+            [ -n "${!name}" ] || { echo "::error::$name is not set (deploy/README.md, one-off setup)."; exit 1; }
+          done
+          terraform init -no-color -input=false -backend-config="bucket=$TF_STATE_BUCKET" > /dev/null
+          if ! id=$(terraform output -raw access_client_id 2> /dev/null); then
+            echo "::error::No staging environment in the Terraform state: apply infra/staging first."
+            exit 1
+          fi
+          secret=$(terraform output -raw access_client_secret 2> /dev/null)
+          echo "::add-mask::$id"
+          echo "::add-mask::$secret"
+          {
+            echo "CF_ACCESS_CLIENT_ID=$id"
+            echo "CF_ACCESS_CLIENT_SECRET=$secret"
+          } >> "$GITHUB_ENV"
+
+      - name: Admin key, from the pinned backend image
+        run: |
+          image=$(grep -m1 -oE 'ghcr\.io/convex/convex-backend:[^[:space:]]+' deploy/docker-compose.prod.yml)
+          docker pull --quiet "$image" > /dev/null
+          key=$(docker run --rm --entrypoint ./generate_key "$image" convex-self-hosted "$INSTANCE_SECRET" | tail -n 1)
+          [ -n "$key" ] || { echo "::error::generate_key printed no key"; exit 1; }
+          echo "::add-mask::$key"
+          echo "::add-mask::${key#*|}"
+          echo "CONVEX_SELF_HOSTED_ADMIN_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Start the Access proxy and wait for the backend
+        run: |
+          nohup node deploy/access-proxy.mjs > "$RUNNER_TEMP/access-proxy.log" 2>&1 &
+          echo "CONVEX_SELF_HOSTED_URL=http://127.0.0.1:$ACCESS_PROXY_PORT" >> "$GITHUB_ENV"
+          # A droplet that was just created needs several minutes to install Docker and start.
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null "http://127.0.0.1:$ACCESS_PROXY_PORT/version"; then
+              echo "Staging backend is answering."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Staging did not answer /version through Cloudflare Access within 10 minutes."
+          cat "$RUNNER_TEMP/access-proxy.log"
+          exit 1
+
+      - name: Deploy the Convex functions
+        run: npx convex deploy --message "${GITHUB_REF_NAME} ${GITHUB_SHA::7} (GitHub Actions run ${GITHUB_RUN_ID})"
+
+      - name: Create the world if it does not exist (no built-in characters)
+        run: npx convex run init '{"numAgents":0}'
+
+      - name: Playtest with the CLI from the CLI repository's develop branch
+        id: playtest
+        run: |
+          git clone --quiet --depth 1 --branch develop \
+            https://github.com/girthyRoger/ai-town-multiplayer-cli.git "$RUNNER_TEMP/cli"
+          # The invite's URL is the proxy, so the CLI goes through Access too. Never print the code.
+          out=$(npx convex run town:createInvite "{\"name\":\"$PLAYER\",\"url\":\"$CONVEX_SELF_HOSTED_URL\"}")
+          code=$(printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).code))')
+          echo "::add-mask::${code#*#}"
+          export TOWN_HOME="$RUNNER_TEMP/town"
+          town() { node "$RUNNER_TEMP/cli/town.mjs" "$@"; }
+          town join "$code" --persona "A CI check that leaves straight away"
+          town look
+          town quit
+
+      - name: Revoke the playtest invite
+        if: always() && steps.playtest.outcome != 'skipped'
+        run: npx convex run town:revokeInvite "{\"name\":\"$PLAYER\"}" || echo "::warning::Could not revoke invite $PLAYER; revoke it by hand."
