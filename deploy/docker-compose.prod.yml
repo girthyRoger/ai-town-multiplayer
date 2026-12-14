@@ -1,12 +1,15 @@
-# Production stack for one VM: Convex backend + static spectator site + Cloudflare Tunnel.
-# Nothing is published on the host's network interfaces; all public traffic arrives
-# through the tunnel. See deploy/README.md for the runbook.
+# Staging stack on the backend droplet: Convex backend + spectator page + Cloudflare tunnel.
+# Terraform (infra/staging) copies this file to /opt/town/docker-compose.yml on the droplet and
+# writes the variables to /opt/town/.env (all of them are described in deploy/.env.example).
+# Nothing is published on the host: all traffic arrives through the tunnel, behind Cloudflare
+# Access. The droplet holds no data: the database is managed Postgres, files are in Spaces.
 #
-#   cd deploy && docker compose -f docker-compose.prod.yml up -d --build
+# On the droplet:  town-compose ps | town-compose logs -f backend   (see deploy/README.md)
 #
-# Variables come from deploy/.env (copy .env.example; never commit the real file).
+# Changing this file changes the droplet's user_data, so the next Terraform plan replaces the
+# droplet (which loses nothing). That is how a backend upgrade goes out.
 
-name: ai-town
+name: town
 
 x-logging: &logging
   driver: json-file
@@ -16,27 +19,59 @@ x-logging: &logging
 
 services:
   backend:
-    # Pinned build of the self-hosted backend (tag = upstream commit SHA). Upgrade
-    # deliberately: see "Upgrading the backend" in deploy/README.md.
-    image: ghcr.io/convex/convex-backend:4133a70fbe1fb3565c51e806a362d3c11a4afed4
+    # Pinned to one Convex build (source commit, then the exact image digest): the same build as
+    # the root docker-compose.yml, so local, CI and staging run the same backend. Upgrade on
+    # purpose: see "Upgrading the backend" in deploy/README.md. Bead town-wpq.
+    image: ghcr.io/convex/convex-backend:4133a70fbe1fb3565c51e806a362d3c11a4afed4@sha256:2b4141b902e6557e4f238f0dd40d2cd5ab77f5094995d4d0339570a186549bf4
     restart: unless-stopped
     stop_grace_period: 30s
-    volumes:
-      - convex-data:/convex/data
+    # Guard, then the image's own entrypoint. If any S3 variable were empty, run_backend.sh would
+    # silently keep the deployed code and files on the container's disk, and losing the droplet
+    # would then break every function and even `npx convex deploy`. So refuse to start instead.
+    # ($$ is a literal $ for the shell; Compose would otherwise substitute it.)
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        for v in POSTGRES_URL PG_CA_FILE AWS_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY \
+          S3_STORAGE_EXPORTS_BUCKET S3_STORAGE_SNAPSHOT_IMPORTS_BUCKET S3_STORAGE_MODULES_BUCKET \
+          S3_STORAGE_FILES_BUCKET S3_STORAGE_SEARCH_BUCKET; do
+          if [ -z "$${!v}" ]; then
+            echo "town: refusing to start: $$v is empty (the backend must use Postgres and S3, never local disk)" >&2
+            exit 1
+          fi
+        done
+        exec ./run_backend.sh
     environment:
-      # Fixed name and secret keep the admin key the same across restarts and rebuilds.
-      INSTANCE_NAME: ${INSTANCE_NAME:?set INSTANCE_NAME in deploy/.env}
-      INSTANCE_SECRET: ${INSTANCE_SECRET:?set INSTANCE_SECRET in deploy/.env (openssl rand -hex 32)}
-      # How the outside world reaches the backend (through the tunnel, over HTTPS).
-      CONVEX_CLOUD_ORIGIN: https://${PUBLIC_API_HOST:?set PUBLIC_API_HOST in deploy/.env}
-      # HTTP actions (port 3211). Only the optional music webhook uses them; leave unset
-      # unless you route a hostname to http://backend:3211.
-      CONVEX_SITE_ORIGIN: ${PUBLIC_ACTIONS_ORIGIN:-http://127.0.0.1:3211}
-      # Empty = SQLite in the convex-data volume. Set to move to external Postgres.
-      POSTGRES_URL: ${POSTGRES_URL:-}
-      DO_NOT_REQUIRE_SSL: ${DO_NOT_REQUIRE_SSL:-}
-      REDACT_LOGS_TO_CLIENT: ${REDACT_LOGS_TO_CLIENT:-}
+      # The instance name decides the database name (convex_self_hosted, created by Terraform).
+      # Name and secret together define the admin key: keep both fixed.
+      INSTANCE_NAME: convex-self-hosted
+      INSTANCE_SECRET: ${INSTANCE_SECRET:?set INSTANCE_SECRET}
+      # How the outside world reaches the backend: through the tunnel, on the one hostname.
+      CONVEX_CLOUD_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}
+      CONVEX_SITE_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}/http
+      # Managed Postgres over the private network, TLS verified against the cluster's CA.
+      POSTGRES_URL: ${POSTGRES_URL:?set POSTGRES_URL}
+      PG_CA_FILE: /certs/pg-ca.pem
+      POSTGRES_MAX_CONNECTIONS: '12'
+      # Convex's files in Spaces (S3-compatible). Booleans must be exactly true or false.
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:?set S3_ENDPOINT_URL}
+      S3_STORAGE_EXPORTS_BUCKET: ${S3_BUCKET_PREFIX:?set S3_BUCKET_PREFIX}-exports
+      S3_STORAGE_SNAPSHOT_IMPORTS_BUCKET: ${S3_BUCKET_PREFIX:?set S3_BUCKET_PREFIX}-snapshot-imports
+      S3_STORAGE_MODULES_BUCKET: ${S3_BUCKET_PREFIX:?set S3_BUCKET_PREFIX}-modules
+      S3_STORAGE_FILES_BUCKET: ${S3_BUCKET_PREFIX:?set S3_BUCKET_PREFIX}-files
+      S3_STORAGE_SEARCH_BUCKET: ${S3_BUCKET_PREFIX:?set S3_BUCKET_PREFIX}-search
+      AWS_S3_FORCE_PATH_STYLE: 'true'
+      AWS_S3_DISABLE_SSE: 'true'
+      AWS_S3_DISABLE_CHECKSUMS: 'true'
       DISABLE_BEACON: 'true'
+      # DO_NOT_REQUIRE_SSL is deliberately absent: any non-empty value turns TLS to Postgres off.
+      # No LLM settings: the town runs without built-in AI characters.
+    volumes:
+      - ${PG_CA_HOST_FILE:-./pg-ca.pem}:/certs/pg-ca.pem:ro
     healthcheck:
       test: ['CMD', 'curl', '-fsS', 'http://localhost:3210/version']
       interval: 10s
@@ -46,12 +81,14 @@ services:
     logging: *logging
 
   web:
+    # The spectator page, built from the release branch (/opt/town/src on the droplet) and
+    # rebuilt by town-update-web.timer when the branch moves.
     build:
-      context: ..
+      context: ${WEB_BUILD_CONTEXT:-..}
       dockerfile: deploy/Dockerfile.web
       args:
-        VITE_CONVEX_URL: https://${PUBLIC_API_HOST:?set PUBLIC_API_HOST in deploy/.env}
-    image: ai-town-web:local
+        VITE_CONVEX_URL: https://${PUBLIC_HOST:?set PUBLIC_HOST}
+    image: town-web:local
     restart: unless-stopped
     healthcheck:
       test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/healthz']
@@ -61,17 +98,15 @@ services:
     logging: *logging
 
   cloudflared:
-    image: cloudflare/cloudflared:2026.12.0
+    # Outbound-only tunnel connector; routes and Access live in Cloudflare (Terraform).
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     restart: unless-stopped
     command: ['tunnel', '--no-autoupdate', 'run']
     environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in deploy/.env}
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN}
     depends_on:
       backend:
-        condition: service_healthy
+        condition: service_started
       web:
         condition: service_started
     logging: *logging
-
-volumes:
-  convex-data:

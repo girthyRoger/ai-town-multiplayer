@@ -1,12 +1,19 @@
 #!/bin/sh
-# Snapshot the Convex deployment to a timestamped ZIP and keep only the newest N.
+# Portable snapshot of the town (all tables plus stored files) to a timestamped ZIP, keeping
+# the newest N. Run it on your own machine, not on the droplet (which holds no data and has no
+# Node): against staging through deploy/access-proxy.mjs, or against a local backend.
+#
+# This is an extra, portable copy, e.g. before upgrading the backend. The backup that protects
+# staging is DigitalOcean's: managed Postgres keeps daily backups for 7 days with point-in-time
+# recovery (restore procedure in deploy/README.md).
 #
 # Usage:  deploy/backup.sh [target-dir]
 #
 # Needs Node (npx) and, in the environment:
-#   CONVEX_SELF_HOSTED_URL        e.g. https://town-api.example.com (or http://backend:3210
-#                                 when run in a container on the compose network)
-#   CONVEX_SELF_HOSTED_ADMIN_KEY  the admin key (keep it out of shell history and the repo)
+#   CONVEX_SELF_HOSTED_URL        e.g. http://127.0.0.1:8787 (access-proxy in front of staging)
+#   CONVEX_SELF_HOSTED_ADMIN_KEY  an admin key (deploy/README.md, "Admin access"); keep it out of
+#                                 shell history and the repo. Keys generated from the same instance
+#                                 name and secret all stay valid, though each one differs.
 # Optional:
 #   BACKUP_DIR   target directory if no argument is given (default: $HOME/ai-town-backups)
 #   BACKUP_KEEP  how many snapshots to keep (default: 14)
@@ -36,7 +43,7 @@ stamp=$(date -u +%Y%m%dT%H%M%SZ)
 out="$dir/convex-$stamp.zip"
 tmp="$out.partial"
 
-if ! npx --yes convex export --path "$tmp"; then
+if ! npx --yes convex export --include-file-storage --path "$tmp"; then
   rm -f "$tmp"
   echo "backup failed" >&2
   exit 1
@@ -44,11 +51,9 @@ fi
 mv "$tmp" "$out"
 echo "wrote $out"
 
-# --- Off-VM copy (hook) ------------------------------------------------------------
-# A backup on the same disk does not survive losing the VM. Copy "$out" somewhere else
-# here, for example:
+# --- Second copy (hook) -------------------------------------------------------------
+# Copy "$out" to a second place here if you want one, for example:
 #   rclone copy "$out" remote:ai-town-backups/
-#   aws s3 cp "$out" s3://your-bucket/ai-town/
 # -----------------------------------------------------------------------------------
 
 # Prune: keep the newest $keep snapshots. Names sort by time (UTC timestamp).
