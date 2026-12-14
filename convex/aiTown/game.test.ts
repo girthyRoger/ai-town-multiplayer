@@ -1,8 +1,10 @@
+import { jest } from '@jest/globals';
 import { Game } from './game';
 import { HUMAN_IDLE_TOO_LONG, INVITE_TIMEOUT, LEAVE_WINDOW } from '../constants';
 import { SerializedPlayer } from './player';
 import { SerializedConversation } from './conversation';
 import { SerializedAgent } from './agent';
+import { LISTENER_LEASE, appendEvents, eventLogStatus, listen, makeEvent } from './eventLog';
 
 const SIZE = 20;
 const emptyLayer = () => Array.from({ length: SIZE }, () => Array(SIZE).fill(-1));
@@ -154,26 +156,42 @@ describe('auto-walk for players without an agent', () => {
     expect(game.world.conversations.size).toBe(0);
   });
 
-  test('accepting an invite stops the player so they can walk over', () => {
+  test('after an accept both stop their own walks and meet, the inviter walking elsewhere too; moving is refused until they talk (town-f08)', () => {
     const now = 1000;
     const conversation = walkingOverConversation(now);
     conversation.participants[1].status = { kind: 'invited' };
+    // Both are on walks of their own: the inviter, with the invite pending, far away to the
+    // south-east; the invitee to the north-east corner.
+    const walk = (x: number, y: number) => ({
+      destination: { x, y },
+      started: now,
+      state: { kind: 'needsPath' as const },
+    });
     const game = makeGame({
       players: [
-        player('p:1', 2, 2),
-        player('p:2', 12, 2, {
-          pathfinding: {
-            destination: { x: 18, y: 18 },
-            started: now,
-            state: { kind: 'needsPath' },
-          },
-        }),
+        player('p:1', 2, 2, { pathfinding: walk(18, 18) }),
+        player('p:2', 12, 2, { pathfinding: walk(19, 0) }),
       ],
       conversations: [conversation],
     });
-    game.handleInput(now, 'acceptInvite', { playerId: 'p:2', conversationId: 'c:1' });
-    game.tickWalkingOver(now);
-    expect(game.world.players.get('p:2' as any)!.pathfinding?.destination).toEqual({ x: 7, y: 2 });
+    let t = now;
+    const step = () => {
+      t += 100;
+      game.beginStep(t);
+      game.tick(t);
+    };
+    for (let i = 0; i < 20; i++) step();
+    game.handleInput(t, 'acceptInvite', { playerId: 'p:2', conversationId: 'c:1' });
+    expect(() =>
+      game.handleInput(t, 'moveTo', { playerId: 'p:1', destination: { x: 18, y: 18 } }),
+    ).toThrow();
+    const accepted = t;
+    while (game.world.conversations.get('c:1' as any)?.state()?.state === 'accepted' && t < accepted + 30_000) {
+      step();
+    }
+    expect(game.world.conversations.get('c:1' as any)?.state()?.state).toBe('talking');
+    // They met on the way, without either having to stop: well within the time a chase took.
+    expect(t - accepted).toBeLessThan(15_000);
   });
 });
 
@@ -372,37 +390,239 @@ describe('conversation state and endings (town-1oq)', () => {
     game.handleInput(now, 'leave', { playerId: 'p:1' });
     game.handleInput(now, 'finishSendingMessage', { playerId: 'p:1', conversationId: 'c:1', timestamp: now });
 
-    const stored = [
-      { conversationId: 'c:1', author: 'p:2' },
-      { conversationId: 'c:1', author: 'p:1' },
-      { conversationId: 'c:9', author: 'p:3' },
-    ];
-    const inserted: Array<{ table: string; doc: any }> = [];
-    const query = (table: string) => ({
-      withIndex: (_index: string, range: (q: any) => any) => {
-        const eqs: Record<string, unknown> = {};
-        const q = { eq: (field: string, value: unknown) => ((eqs[field] = value), q) };
-        range(q);
-        return {
-          collect: async () =>
-            table === 'messages' ? stored.filter((m) => m.conversationId === eqs.conversationId) : [],
-        };
-      },
-    });
-    const db = {
-      get: async () => before,
-      query,
-      insert: async (table: string, doc: any) => inserted.push({ table, doc }),
-      replace: async () => {},
-    };
+    const { db, rows } = memoryDb();
+    await db.insert('worlds', { _id: 'world', ...before });
+    for (const [conversationId, author] of [['c:1', 'p:2'], ['c:1', 'p:1'], ['c:9', 'p:3']]) {
+      await db.insert('messages', { worldId: 'world', conversationId, author });
+    }
     await Game.saveDiff({ db } as any, 'world' as any, game.takeDiff());
-    const archived = inserted.filter((i) => i.table === 'archivedConversations').map((i) => i.doc);
-    expect(archived).toEqual([
+    expect(rows('archivedConversations')).toEqual([
       expect.objectContaining({ id: 'c:1', numMessages: 2, reached: 'talking', endReason: 'removed', endedBy: 'p:1' }),
     ]);
-    expect(inserted.filter((i) => i.table === 'participatedTogether')).toHaveLength(2);
+    expect(rows('participatedTogether')).toHaveLength(2);
   });
 });
+
+describe('event log (town-s9n, town-c3a)', () => {
+  // A game whose every step is saved, as the engine does, to an in-memory database; players are
+  // told what happens through `listen`, like `town listen`.
+  async function town(players: SerializedPlayer[], names: Record<string, string>) {
+    const game = makeGame({ players });
+    const { db, rows } = memoryDb();
+    await db.insert('worlds', { _id: 'world', ...game.world.serialize() });
+    for (const [playerId, name] of Object.entries(names)) {
+      await db.insert('playerDescriptions', { worldId: 'world', playerId, name, description: '', character: 'f1' });
+    }
+    let now = 1000;
+    const save = () => Game.saveDiff({ db } as any, 'world' as any, game.takeDiff());
+    const input = async (name: any, args: any) => {
+      game.handleInput(now, name, args);
+      await save();
+    };
+    // The game loop for a second at a time (100 ms ticks), saved after each second.
+    const run = async (seconds: number) => {
+      for (let s = 0; s < seconds; s++) {
+        game.beginStep(now);
+        for (let i = 0; i < 10; i++) game.tick((now += 100));
+        await save();
+      }
+    };
+    const walk = async (playerId: string, x: number, y: number) => {
+      await input('moveTo', { playerId, destination: { x, y } });
+      while (game.world.players.get(playerId as any)!.pathfinding) await run(1);
+    };
+    const listenAs = (player: string, opts: Partial<Parameters<typeof listen>[1]> = {}) =>
+      listen(db as any, { worldId: 'world' as any, player, listener: 'once', follow: false, ...opts });
+    // A one-shot check: what's new, which is then delivered.
+    const check = async (player: string) => {
+      const r = await listenAs(player);
+      if (r.status !== 'ok') throw new Error(r.status);
+      await listenAs(player, { after: r.upTo, done: true });
+      return r.events.map(told);
+    };
+    return { game, db, rows, input, run, walk, listenAs, check };
+  }
+  // An event as a short line: number, kind, who, and what.
+  const told = (e: any) =>
+    [e.seq, e.kind, e.with?.name, e.reason ?? e.text, e.kind === 'inView' && e.wakes ? '(wakes)' : undefined]
+      .filter((x) => x !== undefined && x !== null)
+      .join(' ');
+
+  test("each player is told what happens to them once, in order and numbered, nothing lost between checks and never their own actions; the game's history keeps each event once", async () => {
+    // Tess (h1) and Theo (h2) are CLI players; Rosa is not. All three are in view of each other.
+    const t = await town(
+      [player('p:1', 2, 2, { human: 'h1' }), player('p:2', 3, 2, { human: 'h2' }), player('p:3', 4, 4)],
+      { 'p:1': 'Tess', 'p:2': 'Theo', 'p:3': 'Rosa' },
+    );
+    await t.input('startConversation', { playerId: 'p:2', invitee: 'p:1' }); // c:100
+    // Rosa's invite starts and ends before Tess checks.
+    await t.input('startConversation', { playerId: 'p:3', invitee: 'p:1' }); // c:101
+    await t.input('leaveConversation', { playerId: 'p:3', conversationId: 'c:101' });
+    expect(await t.check('h1')).toEqual(['1 invited Theo', '2 invited Rosa', '3 ended Rosa withdrawn']);
+    expect(await t.check('p:3')).toEqual([]);
+
+    await t.input('acceptInvite', { playerId: 'p:1', conversationId: 'c:100' });
+    await t.run(2);
+    await t.input('leaveConversation', {
+      playerId: 'p:2',
+      conversationId: 'c:100',
+      message: { text: 'Bye!', messageUuid: 'u1' },
+    });
+    await t.input('leaveConversation', { playerId: 'p:1', conversationId: 'c:100' });
+    expect(await t.check('h1')).toEqual(['4 talking Theo', '5 message Theo Bye!', '6 partnerLeft Theo']);
+    expect(await t.check('h1')).toEqual([]);
+    expect(await t.check('h2')).toEqual(['1 accepted Tess', '2 talking Tess']);
+
+    // Each event once in the history, with who was told (nobody, for an ending both caused).
+    expect(t.rows('gameEvents').map((e) => [e.kind, e.to])).toEqual([
+      ['invited', ['p:1']],
+      ['invited', ['p:1']],
+      ['ended', ['p:1']],
+      ['accepted', ['p:2']],
+      ['talking', ['p:2', 'p:1']],
+      ['message', ['p:1']],
+      ['partnerLeft', ['p:1']],
+      ['ended', []],
+    ]);
+
+    // A player's own list keeps their last 500 events; the history keeps them all.
+    const many = Array.from({ length: 510 }, () => makeEvent({ kind: 'outOfView', viewer: 'p:3', other: 'p:1' }, ['p:3']));
+    await appendEvents(t.db as any, 'world' as any, many, (id) => id);
+    const rosas = t.rows('playerEvents').filter((r) => r.player === 'p:3');
+    expect([rosas.length, rosas[0].seq, rosas[rosas.length - 1].seq]).toEqual([500, 11, 510]);
+    expect(t.rows('gameEvents')).toHaveLength(518);
+  });
+
+  test('checking now and then, a passer-by who came and went is left out; a follower is told each coming and going', async () => {
+    // Tess stands in a corner; Theo walks into view and stays; Rosa walks past and away again.
+    const t = await town(
+      [player('p:1', 1, 1, { human: 'h1' }), player('p:2', 18, 1), player('p:3', 18, 18)],
+      { 'p:1': 'Tess', 'p:2': 'Theo', 'p:3': 'Rosa' },
+    );
+    await t.walk('p:2', 9, 1);
+    await t.walk('p:3', 5, 5);
+    await t.walk('p:3', 18, 18);
+    const followed = await t.listenAs('h1', { listener: 'f', follow: true });
+    expect(followed.status === 'ok' && followed.events.map(told)).toEqual([
+      '1 inView Theo (wakes)',
+      '2 inView Rosa (wakes)',
+      '3 outOfView Rosa',
+    ]);
+    await t.listenAs('h1', { listener: 'f', follow: true, done: true });
+    expect(await t.check('h1')).toEqual(['1 inView Theo (wakes)']);
+
+    // Rosa comes into view and stays: told; when she goes, she is told about going.
+    await t.walk('p:3', 5, 5);
+    expect(await t.check('h1')).toEqual(['4 inView Rosa (wakes)']);
+    await t.walk('p:3', 18, 18);
+    expect(await t.check('h1')).toEqual(['5 outOfView Rosa']);
+  });
+
+  test('one listener per player: another is refused while it follows, --replace takes over after the last event delivered, and a listener that is gone never blocks', async () => {
+    const { db } = memoryDb();
+    const worldId = 'world' as any;
+    let clock = 1_000_000;
+    const now = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const add = (n: number) =>
+        appendEvents(db as any, worldId, Array.from({ length: n }, () => makeEvent({ kind: 'outOfView', viewer: 'p:1', other: 'p:2' }, ['p:1'])), () => 'h1');
+      const as = (listener: string, opts: any = {}) =>
+        listen(db as any, { worldId, player: 'h1', listener, follow: true, ...opts }) as Promise<any>;
+      const seqs = (r: any) => r.events.map((e: any) => e.seq);
+      await add(3);
+      expect(seqs(await as('A'))).toEqual([1, 2, 3]);
+      // A delivered 1-3 (it says so with its next read).
+      clock += 1000;
+      expect(seqs(await as('A', { renew: true, after: 3 }))).toEqual([]);
+      await add(2);
+      expect(await as('B')).toMatchObject({ status: 'busy', since: 1_000_000, delivered: 3 });
+      expect(await as('C', { follow: false })).toMatchObject({ status: 'busy' });
+      // B takes over and resumes after event 3: nothing is repeated; A learns it was replaced.
+      expect(seqs(await as('B', { replace: true }))).toEqual([4, 5]);
+      expect(await as('A', { renew: true, after: 3 })).toEqual({ status: 'replaced', by: 'follower' });
+      // B is killed after delivering 4 and 5; once its lease runs out it blocks nobody, and the
+      // next listener resumes after event 5.
+      await as('B', { renew: true, after: 5 });
+      await add(1);
+      clock += LISTENER_LEASE + 1;
+      expect(seqs(await as('D'))).toEqual([6]);
+      // A second follower is still refused, but a one-shot `listen` takes over from D
+      // (town-6lf): it carries on after the last event D delivered, and D learns a one-shot took
+      // over.
+      await as('D', { renew: true, after: 6 });
+      await add(1);
+      expect(await as('E')).toMatchObject({ status: 'busy', delivered: 6 });
+      const once = await as('F', { follow: false, replace: true });
+      expect(once).toMatchObject({ status: 'ok', cursor: 6, tookOver: { delivered: 6 } });
+      expect(seqs(once)).toEqual([7]);
+      expect(await as('D', { renew: true, after: 6 })).toEqual({ status: 'replaced', by: 'oneShot' });
+      await as('F', { follow: false, done: true, after: 7 });
+      // A follower whose player has left the town holds nothing (town-bdq): it isn't following
+      // and blocks nobody.
+      await as('G');
+      await as('G', { renew: true, after: 7, release: true });
+      expect(await eventLogStatus(db as any, worldId, 'h1')).toMatchObject({ following: false, delivered: 7 });
+      expect(await as('H')).toMatchObject({ status: 'ok', cursor: 7 });
+    } finally {
+      now.mockRestore();
+    }
+  });
+});
+
+// A small in-memory stand-in for the Convex database, enough for the engine's save and the event
+// log: index ranges are applied as filters, rows come in insertion order (or reversed).
+function memoryDb() {
+  const tables = new Map<string, any[]>();
+  let n = 0;
+  const rows = (table: string) => tables.get(table) ?? [];
+  const find = (id: string) => [...tables.values()].flat().find((d) => d._id === id);
+  const db = {
+    get: async (id: string) => structuredClone(find(id) ?? null),
+    insert: async (table: string, doc: any) => {
+      const row = { _id: `${table}:${++n}`, _creationTime: n, ...doc };
+      tables.set(table, [...rows(table), row]);
+      return row._id;
+    },
+    patch: async (id: string, fields: any) => void Object.assign(find(id), fields),
+    replace: async (id: string, doc: any) => {
+      const row = find(id);
+      for (const key of Object.keys(row)) if (!key.startsWith('_')) delete row[key];
+      Object.assign(row, doc);
+    },
+    delete: async (id: string) => {
+      for (const [table, list] of tables) tables.set(table, list.filter((d) => d._id !== id));
+    },
+    query: (table: string) => {
+      const conditions: Array<(d: any) => boolean> = [];
+      let desc = false;
+      const q: any = {};
+      const ops: Record<string, (a: any, b: any) => boolean> = {
+        eq: (a, b) => a === b,
+        gt: (a, b) => a > b,
+        gte: (a, b) => a >= b,
+        lt: (a, b) => a < b,
+        lte: (a, b) => a <= b,
+      };
+      for (const [op, test] of Object.entries(ops)) {
+        q[op] = (field: string, value: any) => (conditions.push((d) => test(d[field], value)), q);
+      }
+      const result = () => {
+        const list = rows(table).filter((d) => conditions.every((c) => c(d)));
+        return desc ? [...list].reverse() : list;
+      };
+      const chain: any = {
+        withIndex: (_index: string, range?: (q: any) => any) => (range?.(q), chain),
+        order: (order: string) => ((desc = order === 'desc'), chain),
+        first: async () => structuredClone(result()[0] ?? null),
+        unique: async () => structuredClone(result()[0] ?? null),
+        take: async (k: number) => structuredClone(result().slice(0, k)),
+        collect: async () => structuredClone(result()),
+      };
+      return chain;
+    },
+  };
+  return { db, rows };
+}
 
 describe('walking (town-5gf)', () => {
   // Walls across rows 3, 6 and 9 with one gap each, at alternate ends: a winding way down.

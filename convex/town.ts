@@ -42,6 +42,7 @@ import {
   sortConversations,
   viewerSide,
 } from './aiTown/conversationState';
+import { eventLogStatus, listen as listenForEvents, recordMessage } from './aiTown/eventLog';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import { SERVED_CONTRACTS, SERVER_VERSION, assertContract, serverBuild, verdictFor } from './contract';
 import {
@@ -115,6 +116,13 @@ export const revokeInvite = internalMutation({
     const me = world && findMe(world, tokenDoc);
     if (worldStatus && me) {
       await sendInput(ctx, worldStatus, 'leave', { playerId: me.id });
+    }
+    // Its listener's hold goes too (a running stream stops on its next read: town-bdq).
+    for (const lease of await ctx.db
+      .query('listeners')
+      .filter((q) => q.eq(q.field('player'), tokenDoc._id))
+      .collect()) {
+      await ctx.db.delete(lease._id);
     }
     await ctx.db.delete(tokenDoc._id);
     return null;
@@ -339,6 +347,8 @@ export const look = query({
       }
       endings = await loadEndings(ctx.db, world._id, me.id, info);
     }
+    // Reading `look` never uses up events: it only says how many are waiting (town-s9n).
+    const eventLog = await eventLogStatus(ctx.db, world._id, tokenDoc._id);
 
     return {
       serverTime: Date.now(),
@@ -376,7 +386,50 @@ export const look = query({
       // why it ended and who ended it ("you", "them", or null for a time-out).
       endings,
       lastConversation: endings[0] ?? null,
+      // My event log: the last event's number, the last one delivered to a listener, and whether
+      // a listener is following (`town listen -f`).
+      eventLog,
     };
+  },
+});
+
+// Listen for my events (town-s9n, town-c3a): see `listen` in aiTown/eventLog.ts. `listener` is a
+// random id chosen by each listening process; `after` is the last event it has delivered, from
+// `afterWorld` (ignored if the world has changed since). Works when I am not in the town too, so
+// that being removed is reported; then `inWorld` is false and the listener holds nothing, so a
+// follower knows its player has left and stops (town-bdq).
+export const listen = mutation({
+  args: {
+    token: v.string(),
+    contract: v.optional(v.string()),
+    listener: v.string(),
+    follow: v.optional(v.boolean()),
+    after: v.optional(v.number()),
+    afterWorld: v.optional(v.string()),
+    replace: v.optional(v.boolean()),
+    renew: v.optional(v.boolean()),
+    done: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
+    const { world } = await loadDefaultWorld(ctx.db);
+    const me = findMe(world, tokenDoc);
+    const mine = me && sortConversations(world.conversations, me.id);
+    const busy = !!mine && !!(mine.active || mine.outgoing || mine.incoming.length);
+    const result = await listenForEvents(ctx.db, {
+      worldId: world._id,
+      player: tokenDoc._id,
+      listener: args.listener,
+      follow: !!args.follow,
+      after: args.afterWorld === world._id ? args.after : undefined,
+      replace: args.replace,
+      renew: args.renew,
+      done: args.done,
+      busy,
+      // Not in the town: the listener's hold lapses at once (town-bdq).
+      release: !me,
+    });
+    return { ...result, worldId: world._id, inWorld: !!me };
   },
 });
 
@@ -430,9 +483,7 @@ export const move = mutation({
     if (args.x < 0 || args.y < 0 || args.x >= width || args.y >= height) {
       throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${width}x${height})`);
     }
-    if (myMembership(world, me)?.status.kind === 'participating') {
-      throw new ConvexError('You are in a conversation; leave it before moving');
-    }
+    await refuseMoveInConversation(ctx.db, world, me);
     // A spot that can't be reached is said up front, with the nearest one walked to instead
     // (town-5gf).
     const requested = { x: args.x, y: args.y };
@@ -461,9 +512,7 @@ export const moveTo = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), target: v.string() },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
-    if (myMembership(world, me)?.status.kind === 'participating') {
-      throw new ConvexError('You are in a conversation; leave it before moving');
-    }
+    await refuseMoveInConversation(ctx.db, world, me);
     const map = await loadMap(ctx.db, world._id);
     const info = await loadPlayerInfo(
       ctx.db,
@@ -744,6 +793,7 @@ export const say = mutation({
       text,
       worldId: world._id,
     });
+    await recordMessage(ctx.db, world, conversation, me.id, text);
     await sendInput(ctx, worldStatus, 'finishSendingMessage', {
       conversationId: conversation.id,
       playerId: me.id,
@@ -773,12 +823,16 @@ export const heartbeat = mutation({
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { worldStatus, world } = await loadDefaultWorld(ctx.db);
-    await keepWorldAlive(ctx, worldStatus);
     const me = findMe(world, tokenDoc);
+    // Only a player in the town keeps it running: a listener left behind by a player who has
+    // left does not (town-bdq).
+    if (!me) {
+      return null;
+    }
+    await keepWorldAlive(ctx, worldStatus);
     // Only bother the engine when the player's activity timestamp is getting
     // stale (and the world is actually going to process the input).
     if (
-      me &&
       worldStatus.status !== 'stoppedByDeveloper' &&
       me.lastInput < Date.now() - TOUCH_INTERVAL
     ) {
@@ -871,6 +925,25 @@ function listNames(names: string[]) {
 
 function myMembership(world: WorldDoc, me: WorldPlayer) {
   return myConversation(world, me)?.participants.find((m) => m.playerId === me.id);
+}
+
+// No moving while in a conversation: talking, or walking over to the partner after an accept
+// (town-f08), when the engine walks both towards each other. A pending invite doesn't stop moving.
+async function refuseMoveInConversation(db: DatabaseReader, world: WorldDoc, me: WorldPlayer) {
+  const conversation = myConversation(world, me);
+  if (!conversation) {
+    return;
+  }
+  const mine = myConversationView(conversation, me.id);
+  if (mine.derived?.state === 'accepted') {
+    const info = await loadPlayerInfo(db, world._id, [mine.partner]);
+    throw new ConvexError(
+      `You're walking over to ${info.get(mine.partner)?.name ?? mine.partner}; town leave first.`,
+    );
+  }
+  if (myMembership(world, me)?.status.kind === 'participating') {
+    throw new ConvexError('You are in a conversation; leave it before moving');
+  }
 }
 
 // My side of a live conversation: its derived state (null if invalid, which is logged), my role,

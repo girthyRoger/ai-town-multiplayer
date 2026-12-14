@@ -38,6 +38,10 @@ export const INVITE_TIMEOUT = 60000;
 // When a player leaves while talking, the other can still reply for this long; it then closes.
 export const LEAVE_WINDOW = 20_000;
 
+// The inviter speaks first; if they say nothing for this long after talking starts, the invitee
+// is told they can start (town-l55).
+export const INVITER_QUIET_NUDGE = 15_000;
+
 // Wait for another player to say something before jumping in.
 export const AWKWARD_CONVERSATION_TIMEOUT = 60_000; // more time locally
 // export const AWKWARD_CONVERSATION_TIMEOUT = 20_000;

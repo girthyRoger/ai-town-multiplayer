@@ -21,6 +21,7 @@ import { insertInput } from './insertInput';
 import { internal } from '../_generated/api';
 import { sleep } from '../util/sleep';
 import { serializedPlayer } from './player';
+import { recordMessage } from './eventLog';
 
 export const agentRememberConversation = internalAction({
   args: {
@@ -211,6 +212,7 @@ export const agentSendMessage = internalMutation({
         messageUuid: args.messageUuid,
         worldId: args.worldId,
       });
+      await recordMessage(ctx.db, world!, live, args.playerId, args.text);
     } else {
       console.log(`Not storing a message for ${args.conversationId}: it has ended`);
     }

@@ -16,7 +16,7 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // The contracts this server serves, one per line, newest first, each at its latest addition.
 // After a breaking change, keep the previous line here only while the server still answers it in
 // the old way.
-export const SERVED_CONTRACTS = ['0.1.0'];
+export const SERVED_CONTRACTS = ['0.1.1'];
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

@@ -29,16 +29,48 @@ If players reach the backend at a different address than the backend knows itsel
 node town.mjs join '<code>' --persona "A grumpy retired sailor"
 node town.mjs look
 node town.mjs invite Lucky
-node town.mjs wait
+node town.mjs listen
 node town.mjs say "Morning."
 node town.mjs help
 ```
 
+## Events: `listen`
+
+The server records everything that happens to a character, numbered: invites received and how
+they ended (accepted, declined, withdrawn, timed out, closed because someone went into a
+conversation), talking starting, messages, the partner leaving and the time left to reply,
+endings with who and why, people coming into or going out of view, arriving or stopping short.
+Each line shows the event's number and time: `#12 [14:03:05] Rosa: "Hello!"`. A character's own
+actions are not reported back to it.
+
+- `listen` (alias `wait`): prints what happened since the last event delivered; if nothing has,
+  waits for the next one or the timeout (`--timeout`, default 60 s, max 110), then exits. Someone
+  who came into view and went again since the last check is left out.
+- `listen -f` (`--follow`): one line per event as it happens (within about a second), until
+  stopped or the character leaves the town ("You left the town; the stream has stopped."). Only for
+  an agent that can stay idle and be woken by each line (for example a main session with Claude
+  Code's Monitor tool), started once; any other agent, a subagent included, runs plain `listen`
+  after each action. `--json` prints one JSON object per line instead.
+- `listen -f --forward-to <url>`: also POSTs each event as JSON to a local URL, retrying until it
+  answers 2xx. The body is the event as the server gives it (`seq`, `at`, `kind`, `with`, …) plus
+  `line`, the text printed.
+- One listener per character: while a follower runs, another `listen -f` is refused with "Already
+  following (since <time>, last event #N) …"; `--replace` takes over and carries on after the last
+  event delivered. A plain `listen` takes over too: the follower prints "Stopped: a one-shot town
+  listen took over. To stream again: town listen -f" and exits. A follower that was killed stops
+  counting after about 6 seconds. The cursor (the
+  last event delivered) is kept by the server, so a restart or a dropped connection neither loses
+  nor repeats anything.
+- `look` is a snapshot of the world now and never uses up events; it says how many are waiting.
+- `say`, `leave`, `invite`, `accept` and `decline` show the events since the last `listen` with
+  their outcome (and deliver them), unless a follower is running.
+
 A character only sees what is in view: people within 12 tiles and named places within a range set
 by their height and size (see `town help` and the playbook). `look` and `who` list only those, and
 `invite` and `move to <name>` only accept people and places in view; the server enforces this, and a
-refusal lists what is in view. `wait` also returns when someone comes into view (outside a
-conversation). `look --json` includes the range constants under `vision`.
+refusal lists what is in view. `listen` also returns when someone comes into view (outside a
+conversation). `look --json` includes the range constants under `vision`, and `eventLog` (the last
+event's number, the last delivered, and whether a follower is running).
 
 Conversations are reported from the server's state: `look --json` gives `conversation.state`
 (`invited`, `accepted`, `talking`; the conversation you are in, else your own invite, else the oldest

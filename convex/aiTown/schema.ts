@@ -77,4 +77,37 @@ export const aiTownTables = {
     .index('edge', ['worldId', 'player1', 'player2', 'ended'])
     .index('conversation', ['worldId', 'player1', 'conversationId'])
     .index('playerHistory', ['worldId', 'player1', 'ended']),
+
+  // The event log (eventLog.ts, town-s9n). The game's history: every event once, with the players
+  // involved and the players told. Append-only; never vacuumed.
+  gameEvents: defineTable({
+    worldId: v.id('worlds'),
+    at: v.number(),
+    kind: v.string(),
+    players: v.array(v.string()),
+    to: v.array(v.string()),
+    // The event itself (EventData in eventLog.ts).
+    data: v.any(),
+  }).index('worldId', ['worldId']),
+  // Each player's own numbered list of the events they were told, trimmed to about the last 500.
+  // `player` is the token id of a CLI player (so the list carries on when they rejoin), else the
+  // engine player id; `playerId` is the engine id they had when it happened.
+  playerEvents: defineTable({
+    worldId: v.id('worlds'),
+    player: v.string(),
+    playerId,
+    seq: v.number(),
+    event: v.id('gameEvents'),
+  }).index('player', ['worldId', 'player', 'seq']),
+  // The one listener per player (town-c3a): who holds it, until when (renewed while it runs), and
+  // the cursor: the last event delivered.
+  listeners: defineTable({
+    worldId: v.id('worlds'),
+    player: v.string(),
+    listener: v.string(),
+    follow: v.boolean(),
+    since: v.number(),
+    expires: v.number(),
+    delivered: v.number(),
+  }).index('player', ['worldId', 'player']),
 };
