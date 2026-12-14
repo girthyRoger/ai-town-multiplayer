@@ -16,8 +16,9 @@ terraform {
     }
   }
 
-  # State lives in a private Spaces bucket the host creates by hand once, in atl1 (deploy/README.md).
-  # Backend settings cannot use variables, so its endpoint is fixed here.
+  # State lives in a private Spaces bucket the host creates by hand once, in atl1 (deploy/README.md);
+  # the environment itself is in var.region. Backend settings cannot use variables, so the
+  # endpoint is fixed here.
   # The bucket name comes from `-backend-config="bucket=<name>"` (see backend.hcl.example);
   # credentials only from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY in the environment.
   backend "s3" {

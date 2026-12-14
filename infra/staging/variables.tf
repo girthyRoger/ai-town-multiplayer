@@ -70,9 +70,9 @@ variable "rate_limit_requests_per_10s" {
 }
 
 variable "region" {
-  description = "DigitalOcean region for the droplet, database and Spaces (atl1: Atlanta, nearest the host). The state bucket's endpoint is set separately, in versions.tf."
+  description = "DigitalOcean region for the droplet, database and Spaces. nyc3 rather than atl1 (nearer the host): atl1 sells only the pricier Premium and v5 sizes (about $58/month against $38 for the same spec, December 2026). The state bucket's endpoint is set separately, in versions.tf."
   type        = string
-  default     = "atl1"
+  default     = "nyc3"
 }
 
 variable "name_prefix" {
@@ -88,15 +88,15 @@ variable "repo_url" {
 }
 
 variable "droplet_size" {
-  description = "Droplet size slug for the backend server. atl1 sells only Premium Intel, so this is the Premium Intel 2 vCPU / 2 GiB size (the plan checks it is sold in the region)."
+  description = "Droplet size slug for the backend server (2 vCPU / 2 GiB). The plan checks it is sold in the region and, if not, lists the sizes that are."
   type        = string
-  default     = "s-2vcpu-2gb-intel"
+  default     = "s-2vcpu-2gb"
 }
 
 variable "database_size" {
-  description = "Managed Postgres size slug. atl1 sells only Premium Intel for shared-CPU Postgres, so this is the Premium Intel 1 vCPU / 1 GiB size ($20.30/month, December 2026; update local.monthly_cost if you change it)."
+  description = "Managed Postgres size slug: 1 vCPU / 1 GiB, 22 connections ($15.15/month in nyc3, December 2026; update local.monthly_cost if you change it)."
   type        = string
-  default     = "db-intel-1vcpu-1gb"
+  default     = "db-s-1vcpu-1gb"
 }
 
 variable "ssh_key_fingerprints" {

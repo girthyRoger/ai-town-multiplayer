@@ -11,17 +11,17 @@ locals {
   bucket_kinds = ["exports", "snapshot-imports", "modules", "files", "search"]
 
   # Monthly prices in USD, shown with every plan. The droplet's comes from DigitalOcean's size
-  # list; the others are list prices (Postgres: Premium Intel 1 GiB in atl1, $20.30, December 2026).
+  # list; the others are list prices (December 2026).
   monthly_cost = {
     droplet                  = data.digitalocean_sizes.droplet.sizes[0].price_monthly
-    postgres                 = 20.30
+    postgres                 = 15.15
     spaces_250gb_included    = 5.00
     cloudflare_tunnel_access = 0
   }
 }
 
 # The droplet size as DigitalOcean sells it in the region: its price, and a clear error at plan
-# time if the size is not offered there (atl1 sells only Premium CPUs).
+# time, listing the sizes the region does sell, if it is not offered there.
 data "digitalocean_sizes" "droplet" {
   filter {
     key    = "slug"
