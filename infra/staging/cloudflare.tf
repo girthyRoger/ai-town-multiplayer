@@ -1,10 +1,20 @@
-# The only way in: a Cloudflare tunnel (outbound from the droplet) behind Cloudflare Access.
-# People log in with a one-time PIN sent to an allowed email; CI and test agents use a service
-# token (deploy/access-proxy.mjs adds it). The Convex dashboard is not deployed at all.
+# The only ways in, both through a Cloudflare tunnel (outbound from the droplet) behind
+# Cloudflare Access (deploy/README.md, "Reaching staging"):
+#
+# - Public hostname (var.hostname): the spectator page and only the backend paths the town CLI
+#   and the page use. People log in with a one-time PIN; agents and CI use the service token.
+# - Admin hostname (var.admin_hostname): the whole backend as raw TCP, for deploys and admin
+#   commands with the admin key. Service token only; reached with `cloudflared access tcp`.
+#
+# The Convex dashboard is not deployed.
 
 locals {
-  # Convex backend paths; everything else on the hostname is the spectator page.
-  backend_paths = "^/(api|http|version|instance_name|instance_version|\\.well-known)(/|$)"
+  # Backend paths on the public hostname (sources in deploy/README.md, "The public address"):
+  #   /api/query, /api/mutation           town CLI (town.mjs post())
+  #   /api/<client version>/sync          spectator page's WebSocket (convex npm client)
+  #   /api/storage/<uuid>                 stored files, e.g. the music (ctx.storage.getUrl)
+  # Any other /api path answers 404; everything else is the spectator page.
+  public_backend_paths = "^/api/(query|mutation|[0-9][0-9A-Za-z.+-]*/sync|storage/[0-9a-fA-F-]{36})$"
 }
 
 resource "random_bytes" "tunnel_secret" {
@@ -30,9 +40,18 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "town" {
   config = {
     ingress = [
       {
+        hostname = var.admin_hostname
+        service  = "tcp://backend:3210"
+      },
+      {
         hostname = var.hostname
-        path     = local.backend_paths
+        path     = local.public_backend_paths
         service  = "http://backend:3210"
+      },
+      {
+        hostname = var.hostname
+        path     = "^/api(/|$)"
+        service  = "http_status:404"
       },
       {
         hostname = var.hostname
@@ -46,8 +65,10 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "town" {
 }
 
 resource "cloudflare_dns_record" "town" {
+  for_each = toset([var.hostname, var.admin_hostname])
+
   zone_id = var.cloudflare_zone_id
-  name    = var.hostname
+  name    = each.key
   type    = "CNAME"
   content = "${cloudflare_zero_trust_tunnel_cloudflared.town.id}.cfargotunnel.com"
   proxied = true
@@ -80,15 +101,16 @@ resource "cloudflare_zero_trust_access_policy" "people" {
   session_duration = "24h"
 }
 
-resource "cloudflare_zero_trust_access_policy" "ci" {
+resource "cloudflare_zero_trust_access_policy" "service_token" {
   account_id = var.cloudflare_account_id
-  name       = "town-staging: CI and test agents"
+  name       = "town-staging: CI and test agents (service token)"
   decision   = "non_identity"
   include = [
     { service_token = { token_id = cloudflare_zero_trust_access_service_token.ci.id } },
   ]
 }
 
+# Public hostname: you in a browser (email + one-time PIN), agents and CI with the service token.
 resource "cloudflare_zero_trust_access_application" "town" {
   account_id                = var.cloudflare_account_id
   name                      = "town-staging"
@@ -103,6 +125,53 @@ resource "cloudflare_zero_trust_access_application" "town" {
 
   policies = [
     { id = cloudflare_zero_trust_access_policy.people.id, precedence = 1 },
-    { id = cloudflare_zero_trust_access_policy.ci.id, precedence = 2 },
+    { id = cloudflare_zero_trust_access_policy.service_token.id, precedence = 2 },
+  ]
+}
+
+# Admin hostname: the service token only, no login for people.
+resource "cloudflare_zero_trust_access_application" "admin" {
+  account_id                = var.cloudflare_account_id
+  name                      = "town-staging-admin"
+  type                      = "self_hosted"
+  domain                    = var.admin_hostname
+  destinations              = [{ type = "public", uri = var.admin_hostname }]
+  session_duration          = "24h"
+  app_launcher_visible      = false
+  service_auth_401_redirect = true
+
+  policies = [
+    { id = cloudflare_zero_trust_access_policy.service_token.id, precedence = 1 },
+  ]
+}
+
+# Rate limit per IP on backend API paths. The Free plan allows one rule, a 10 s period, a 10 s
+# block, IP as the only characteristic and the URI path as the only request field (so no host
+# filter: it covers /api/ on every hostname of the zone). Several CLI agents on one machine
+# (1-2 requests/s each) plus the spectator page stay well below the default 150 per 10 s.
+# The zone can have only one rate-limiting ruleset: set create_rate_limit_rule = false if it
+# already has one.
+resource "cloudflare_ruleset" "rate_limit" {
+  count = var.create_rate_limit_rule ? 1 : 0
+
+  zone_id     = var.cloudflare_zone_id
+  name        = "Rate limiting (town staging, Terraform)"
+  description = "Managed by Terraform in ai-town-multiplayer infra/staging"
+  kind        = "zone"
+  phase       = "http_ratelimit"
+
+  rules = [
+    {
+      ref         = "town_api_per_ip"
+      description = "town: block an IP above the limit on /api/ paths"
+      expression  = "(http.request.uri.path wildcard \"/api/*\")"
+      action      = "block"
+      ratelimit = {
+        characteristics     = ["cf.colo.id", "ip.src"]
+        period              = 10
+        requests_per_period = var.rate_limit_requests_per_10s
+        mitigation_timeout  = 10
+      }
+    },
   ]
 }

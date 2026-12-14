@@ -5,7 +5,7 @@
 # Provider credentials come from the environment, not from this file:
 #   DIGITALOCEAN_TOKEN, SPACES_ACCESS_KEY_ID, SPACES_SECRET_ACCESS_KEY, CLOUDFLARE_API_TOKEN
 
-release_branch        = "release/0.1"
+release_branch        = "release/0.2.0"
 instance_secret       = "<openssl rand -hex 32>"
 cloudflare_account_id = "<cloudflare account id>"
 cloudflare_zone_id    = "<zone id of the domain>"
@@ -13,6 +13,9 @@ access_emails         = ["you@example.com"]
 
 # Optional (defaults shown):
 # hostname                     = "staging.newmans.dev"
+# admin_hostname               = "staging-admin.newmans.dev"
+# create_rate_limit_rule       = true
+# rate_limit_requests_per_10s  = 150
 # region                       = "nyc3"
 # name_prefix                  = "newmans-town-staging"
 # create_otp_identity_provider = true

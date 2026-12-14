@@ -2,7 +2,7 @@
 # .github/workflows/terraform.yml; never put real values in this repository.
 
 variable "release_branch" {
-  description = "Release branch the server runs, cut from develop (e.g. release/0.1)."
+  description = "Release branch the server runs, cut from develop (e.g. release/0.2.0)."
   type        = string
 
   validation {
@@ -49,6 +49,24 @@ variable "hostname" {
   description = "Public hostname of the environment, in the Cloudflare zone."
   type        = string
   default     = "staging.newmans.dev"
+}
+
+variable "admin_hostname" {
+  description = "Admin hostname (one level under the zone, so Universal SSL covers it): the backend as TCP, service token only."
+  type        = string
+  default     = "staging-admin.newmans.dev"
+}
+
+variable "create_rate_limit_rule" {
+  description = "Create the zone's rate-limiting rule. Set false if the zone already has a rate-limiting ruleset."
+  type        = bool
+  default     = true
+}
+
+variable "rate_limit_requests_per_10s" {
+  description = "Requests per IP per 10 s to /api/ paths before Cloudflare blocks that IP for 10 s."
+  type        = number
+  default     = 150
 }
 
 variable "region" {

@@ -3,6 +3,11 @@ output "url" {
   value       = "https://${var.hostname}"
 }
 
+output "admin_hostname" {
+  description = "Admin hostname: the backend as TCP behind Access (service token only), via cloudflared access tcp."
+  value       = var.admin_hostname
+}
+
 output "monthly_cost_estimate" {
   description = "Rough monthly cost in USD (list prices, December 2026)."
   value = format(
@@ -25,7 +30,7 @@ output "database_private_host" {
 }
 
 output "access_client_id" {
-  description = "Cloudflare Access service token id, for CI and test agents (CF-Access-Client-Id)."
+  description = "Cloudflare Access service token id, for CI, test agents and admin access (CF-Access-Client-Id)."
   value       = cloudflare_zero_trust_access_service_token.ci.client_id
   sensitive   = true
 }
