@@ -1,8 +1,9 @@
 # Deploys the Convex functions to staging when the staging release branch (repository variable
 # STAGING_RELEASE_BRANCH, e.g. release/0.2.0) moves. The deploy goes over the admin hostname:
-# `cloudflared access tcp` with the Access service token forwards a local port to the backend.
+# `cloudflared access tcp` with the admin service token forwards a local port to the backend.
 # Then, if STAGING_CLI_SMOKE is "true", a short playtest with the CLI from the CLI repository's
-# develop branch, straight against the public hostname with the service token. The spectator page
+# develop branch, straight against the public hostname with the players' service token. Each
+# token opens only its own hostname, and each step reads only the one it needs. The spectator page
 # updates itself on the droplet (town-update-web.timer). Nothing is wiped: the deploy only pushes
 # code and schema.
 name: Deploy (staging)
@@ -67,25 +68,19 @@ jobs:
       - name: Install cloudflared (pinned, checksum verified)
         run: bash .github/scripts/install-cloudflared.sh
 
-      - name: Read the hostnames and the Access service token from the Terraform state
+      - name: Read the hostnames from the Terraform state
         working-directory: infra/staging
         run: |
           for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TF_STATE_BUCKET INSTANCE_SECRET; do
             [ -n "${!name}" ] || { echo "::error::$name is not set (deploy/README.md, one-off setup)."; exit 1; }
           done
           terraform init -no-color -input=false -backend-config="bucket=$TF_STATE_BUCKET" > /dev/null
-          if ! id=$(terraform output -raw access_client_id 2> /dev/null); then
+          if ! url=$(terraform output -raw url 2> /dev/null); then
             echo "::error::No staging environment in the Terraform state: apply infra/staging first."
             exit 1
           fi
-          secret=$(terraform output -raw access_client_secret 2> /dev/null)
-          echo "::add-mask::$id"
-          echo "::add-mask::$secret"
           {
-            # cloudflared reads these; the town CLI reads the TOWN_ACCESS_* pair (smoke test).
-            echo "TUNNEL_SERVICE_TOKEN_ID=$id"
-            echo "TUNNEL_SERVICE_TOKEN_SECRET=$secret"
-            echo "STAGING_URL=$(terraform output -raw url)"
+            echo "STAGING_URL=$url"
             echo "ADMIN_HOSTNAME=$(terraform output -raw admin_hostname)"
           } >> "$GITHUB_ENV"
 
@@ -101,7 +96,13 @@ jobs:
 
       - name: Open the admin connection and wait for the backend
         run: |
-          nohup cloudflared access tcp --hostname "$ADMIN_HOSTNAME" --url "127.0.0.1:$ADMIN_PORT" \
+          # The admin token (admin hostname only), for cloudflared and this step alone.
+          id=$(terraform -chdir=infra/staging output -raw admin_access_client_id)
+          secret=$(terraform -chdir=infra/staging output -raw admin_access_client_secret)
+          echo "::add-mask::$id"
+          echo "::add-mask::$secret"
+          TUNNEL_SERVICE_TOKEN_ID="$id" TUNNEL_SERVICE_TOKEN_SECRET="$secret" \
+            nohup cloudflared access tcp --hostname "$ADMIN_HOSTNAME" --url "127.0.0.1:$ADMIN_PORT" \
             > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
           echo "CONVEX_SELF_HOSTED_URL=http://127.0.0.1:$ADMIN_PORT" >> "$GITHUB_ENV"
           # A droplet that was just created needs several minutes to install Docker and start.
@@ -138,8 +139,12 @@ jobs:
             "$STAGING_URL#"*) ;;
             *) echo "::error::The invite does not point at $STAGING_URL."; exit 1 ;;
           esac
-          export TOWN_HOME="$RUNNER_TEMP/town"
-          export TOWN_ACCESS_CLIENT_ID="$TUNNEL_SERVICE_TOKEN_ID" TOWN_ACCESS_CLIENT_SECRET="$TUNNEL_SERVICE_TOKEN_SECRET"
+          # The players' token (public hostname only), as any test agent uses it.
+          TOWN_ACCESS_CLIENT_ID=$(terraform -chdir=infra/staging output -raw players_access_client_id)
+          TOWN_ACCESS_CLIENT_SECRET=$(terraform -chdir=infra/staging output -raw players_access_client_secret)
+          echo "::add-mask::$TOWN_ACCESS_CLIENT_ID"
+          echo "::add-mask::$TOWN_ACCESS_CLIENT_SECRET"
+          export TOWN_HOME="$RUNNER_TEMP/town" TOWN_ACCESS_CLIENT_ID TOWN_ACCESS_CLIENT_SECRET
           town() { node "$RUNNER_TEMP/cli/town.mjs" "$@"; }
           town join "$code" --persona "A CI check that leaves straight away"
           town look

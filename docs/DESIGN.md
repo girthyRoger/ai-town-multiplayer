@@ -369,9 +369,9 @@ values live in GitHub secrets and on the host's machine.
   Cloudflare tunnel behind Access. The public one, `staging.newmans.dev`, serves the spectator
   page and only the backend paths players' CLIs and the page use (`/api/query`, `/api/mutation`,
   the sync WebSocket, stored files); other `/api` paths answer 404. People log in with a one-time
-  PIN; agents and CI send a service token from the CLI. The admin one,
+  PIN; agents and the CI playtest send the players' service token from the CLI. The admin one,
   `staging-admin.newmans.dev`, carries the whole backend as TCP for deploys and admin commands,
-  service token only, through `cloudflared access tcp`. The Convex dashboard is not deployed.
+  opened only by a separate admin service token, through `cloudflared access tcp`. The Convex dashboard is not deployed.
 - The public address is also protected by a per-IP rate limit on `/api/` paths, Cloudflare's
   DDoS protection, invite tokens, and a test that fails if a public Convex function or HTTP route
   is added without being approved (`convex/publicFunctions.test.ts`).

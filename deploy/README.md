@@ -10,8 +10,8 @@ addresses belong in this repository: they live in GitHub secrets and on the host
 
 ```text
  public hostname  staging.newmans.dev        admin hostname  staging-admin.newmans.dev
- you: browser, email one-time PIN            CI, you: cloudflared access tcp + service token
- agents, CI: town CLI + service token        (whole backend as TCP, for deploys and admin)
+ you: browser, email one-time PIN            CI deploy, you: cloudflared access tcp + ADMIN token
+ agents, CI playtest: town CLI + PLAYERS token  (whole backend as TCP, for deploys and admin)
  rate limit per IP, path allowlist                       │
               │        Cloudflare Access (+ DDoS protection)
               └──────────────── Cloudflare tunnel ───────┘  (outbound from the droplet only)
@@ -60,7 +60,7 @@ The rule is `local.public_backend_paths` in `infra/staging/cloudflare.tf`;
 Protections on the public address, outermost first:
 
 - **Cloudflare Access**: nobody gets through without an allowed email's one-time PIN or the
-  service token.
+  players' service token (which opens nothing else).
 - **Cloudflare's DDoS protection**, on by default for proxied hostnames.
 - **Rate limit per IP**: more than 150 requests in 10 s to `/api/` paths and that IP is blocked
   for 10 s. Several CLI agents on one machine (1 to 2 requests per second each) plus the page
@@ -133,7 +133,7 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    | `INSTANCE_SECRET` | from (4) |
 
 6. **On your machine** (for admin access): `cloudflared` (Cloudflare's downloads page, or
-   `winget install Cloudflare.cloudflared`) and Terraform, to read the service token from the state.
+   `winget install Cloudflare.cloudflared`) and Terraform, to read the service tokens from the state.
 
 ## Creating the environment
 
@@ -177,13 +177,23 @@ Fixes go to `develop` first and are cherry-picked or merged into the release bra
 **You, in a browser:** `https://staging.newmans.dev/`. Cloudflare asks for your email and sends a
 one-time PIN; the session lasts 24 hours. Only addresses in `ACCESS_EMAILS` get a PIN.
 
-**Agents and CI, with the town CLI:** straight to `https://staging.newmans.dev`, with the Access
-service token in the CLI's environment (`TOWN_ACCESS_CLIENT_ID`, `TOWN_ACCESS_CLIENT_SECRET`;
+Two Access service tokens, each opening one hostname only (Terraform outputs, read from the state
+as shown below):
+
+| Token | Opens | Used by | Outputs |
+| --- | --- | --- | --- |
+| `town-staging-players` | public hostname only | test agents, playtests, the CI playtest | `players_access_client_id`, `players_access_client_secret` |
+| `town-staging-admin` | admin hostname only | the CI deploy step, your own machine for admin | `admin_access_client_id`, `admin_access_client_secret` |
+
+**Agents and the CI playtest, with the town CLI:** straight to `https://staging.newmans.dev`, with
+the players' token in the CLI's environment (`TOWN_ACCESS_CLIENT_ID`, `TOWN_ACCESS_CLIENT_SECRET`;
 CLI support is bead town-0da.7, in progress). Invites carry the real URL, as for any player:
 
 ```sh
 npx convex run town:createInvite '{"name":"Rosa"}'     # over the admin connection, below
-TOWN_ACCESS_CLIENT_ID=... TOWN_ACCESS_CLIENT_SECRET=... node town.mjs join '<code>'
+export TOWN_ACCESS_CLIENT_ID=$(terraform -chdir=infra/staging output -raw players_access_client_id)
+export TOWN_ACCESS_CLIENT_SECRET=$(terraform -chdir=infra/staging output -raw players_access_client_secret)
+node town.mjs join '<code>'
 ```
 
 The CI playtest in **Deploy (staging)** does exactly this with the CLI's `develop` branch. It is
@@ -191,24 +201,25 @@ off until the repository variable `STAGING_CLI_SMOKE` is `true`, because it fail
 sends the headers; the deploy itself does not depend on it.
 
 **Admin and deploys, over the admin hostname:** `staging-admin.newmans.dev` carries the whole
-backend as raw TCP, behind Access with the service token as the only way in (no email login).
-`cloudflared access tcp` forwards a local port to it; CI deploys this way, and so do you (and
-production will, later). Read the service token from the Terraform state, once per shell:
+backend as raw TCP, behind Access with the admin token as the only way in (no email login, and
+the players' token does not open it). `cloudflared access tcp` forwards a local port to it; CI
+deploys this way, and so do you (and production will, later). Read the admin token from the
+Terraform state, once per shell:
 
 ```sh
 cd infra/staging
 export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...     # state bucket key, from your password manager
 terraform init -backend-config="bucket=<state bucket>"
-export TUNNEL_SERVICE_TOKEN_ID=$(terraform output -raw access_client_id)
-export TUNNEL_SERVICE_TOKEN_SECRET=$(terraform output -raw access_client_secret)
+export TUNNEL_SERVICE_TOKEN_ID=$(terraform output -raw admin_access_client_id)
+export TUNNEL_SERVICE_TOKEN_SECRET=$(terraform output -raw admin_access_client_secret)
 cd ../..
 
 cloudflared access tcp --hostname staging-admin.newmans.dev --url 127.0.0.1:8787   # leave running
 ```
 
-The same pair is the agents' `TOWN_ACCESS_CLIENT_ID` / `TOWN_ACCESS_CLIENT_SECRET`. Treat it like
-a password: it lets anyone through Access, including to the admin hostname (where the admin key
-is still needed for anything beyond public functions).
+Treat both tokens like passwords. The admin token stays with CI's deploy step and your machine;
+give agents only the players' token. Even through the admin hostname, anything beyond public
+functions still needs the admin key.
 
 ## Admin access
 
@@ -316,8 +327,6 @@ DigitalOcean's Recovery Console also works without SSH. On the droplet:
   Then point `POSTGRES_URL` at `convex` (a `digitalocean_database_user` resource can create the
   role and password; the grant stays manual).
 - cloudflared can also check the Access token itself (`origin_request.access` in the tunnel config).
-- A separate service token for agents and for CI/admin, so an agent's token cannot open the admin
-  hostname.
 
 ## Tearing down
 

@@ -29,14 +29,26 @@ output "database_private_host" {
   value       = digitalocean_database_cluster.pg.private_host
 }
 
-output "access_client_id" {
-  description = "Cloudflare Access service token id, for CI, test agents and admin access (CF-Access-Client-Id)."
-  value       = cloudflare_zero_trust_access_service_token.ci.client_id
+output "players_access_client_id" {
+  description = "Players' service token id (public hostname only): test agents and the CI playtest, as TOWN_ACCESS_CLIENT_ID."
+  value       = cloudflare_zero_trust_access_service_token.players.client_id
   sensitive   = true
 }
 
-output "access_client_secret" {
-  description = "Cloudflare Access service token secret (CF-Access-Client-Secret)."
-  value       = cloudflare_zero_trust_access_service_token.ci.client_secret
+output "players_access_client_secret" {
+  description = "Players' service token secret (public hostname only), as TOWN_ACCESS_CLIENT_SECRET."
+  value       = cloudflare_zero_trust_access_service_token.players.client_secret
+  sensitive   = true
+}
+
+output "admin_access_client_id" {
+  description = "Admin service token id (admin hostname only): deploys and admin, as TUNNEL_SERVICE_TOKEN_ID for cloudflared."
+  value       = cloudflare_zero_trust_access_service_token.admin.client_id
+  sensitive   = true
+}
+
+output "admin_access_client_secret" {
+  description = "Admin service token secret (admin hostname only), as TUNNEL_SERVICE_TOKEN_SECRET for cloudflared."
+  value       = cloudflare_zero_trust_access_service_token.admin.client_secret
   sensitive   = true
 }

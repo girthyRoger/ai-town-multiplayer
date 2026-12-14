@@ -2,9 +2,11 @@
 # Cloudflare Access (deploy/README.md, "Reaching staging"):
 #
 # - Public hostname (var.hostname): the spectator page and only the backend paths the town CLI
-#   and the page use. People log in with a one-time PIN; agents and CI use the service token.
+#   and the page use. People log in with a one-time PIN; test agents and the CI playtest use the
+#   players' service token (town-staging-players), which opens only this hostname.
 # - Admin hostname (var.admin_hostname): the whole backend as raw TCP, for deploys and admin
-#   commands with the admin key. Service token only; reached with `cloudflared access tcp`.
+#   commands with the admin key. Only the admin service token (town-staging-admin) opens it;
+#   reached with `cloudflared access tcp`.
 #
 # The Convex dashboard is not deployed.
 
@@ -87,9 +89,16 @@ resource "cloudflare_zero_trust_access_identity_provider" "otp" {
   config     = {}
 }
 
-resource "cloudflare_zero_trust_access_service_token" "ci" {
+# Two service tokens, each opening one hostname only.
+resource "cloudflare_zero_trust_access_service_token" "players" {
   account_id = var.cloudflare_account_id
-  name       = "town-staging-ci"
+  name       = "town-staging-players"
+  duration   = "8760h"
+}
+
+resource "cloudflare_zero_trust_access_service_token" "admin" {
+  account_id = var.cloudflare_account_id
+  name       = "town-staging-admin"
   duration   = "8760h"
 }
 
@@ -101,16 +110,26 @@ resource "cloudflare_zero_trust_access_policy" "people" {
   session_duration = "24h"
 }
 
-resource "cloudflare_zero_trust_access_policy" "service_token" {
+resource "cloudflare_zero_trust_access_policy" "players_token" {
   account_id = var.cloudflare_account_id
-  name       = "town-staging: CI and test agents (service token)"
+  name       = "town-staging: test agents and CI playtest (players token)"
   decision   = "non_identity"
   include = [
-    { service_token = { token_id = cloudflare_zero_trust_access_service_token.ci.id } },
+    { service_token = { token_id = cloudflare_zero_trust_access_service_token.players.id } },
   ]
 }
 
-# Public hostname: you in a browser (email + one-time PIN), agents and CI with the service token.
+resource "cloudflare_zero_trust_access_policy" "admin_token" {
+  account_id = var.cloudflare_account_id
+  name       = "town-staging: deploys and admin (admin token)"
+  decision   = "non_identity"
+  include = [
+    { service_token = { token_id = cloudflare_zero_trust_access_service_token.admin.id } },
+  ]
+}
+
+# Public hostname: you in a browser (email + one-time PIN), agents and the CI playtest with the
+# players' token.
 resource "cloudflare_zero_trust_access_application" "town" {
   account_id                = var.cloudflare_account_id
   name                      = "town-staging"
@@ -125,11 +144,11 @@ resource "cloudflare_zero_trust_access_application" "town" {
 
   policies = [
     { id = cloudflare_zero_trust_access_policy.people.id, precedence = 1 },
-    { id = cloudflare_zero_trust_access_policy.service_token.id, precedence = 2 },
+    { id = cloudflare_zero_trust_access_policy.players_token.id, precedence = 2 },
   ]
 }
 
-# Admin hostname: the service token only, no login for people.
+# Admin hostname: the admin token only, no login for people.
 resource "cloudflare_zero_trust_access_application" "admin" {
   account_id                = var.cloudflare_account_id
   name                      = "town-staging-admin"
@@ -141,7 +160,7 @@ resource "cloudflare_zero_trust_access_application" "admin" {
   service_auth_401_redirect = true
 
   policies = [
-    { id = cloudflare_zero_trust_access_policy.service_token.id, precedence = 1 },
+    { id = cloudflare_zero_trust_access_policy.admin_token.id, precedence = 1 },
   ]
 }
 
