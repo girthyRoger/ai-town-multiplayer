@@ -19,8 +19,57 @@ from a simple project to play around with to a scalable, multi-player game. A se
 make a JS/TS framework available as most simulators in this space (including the original paper
 above) are written in Python.
 
+## Multiplayer: players, invites and the CLI
+
+In this fork, people play through their own AI agent harness, which runs the `town` command-line
+client on their own machine. The browser is a spectator view only. The CLI lives in its own
+repository, **[ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli)**,
+with instructions for players and their agents (`town.mjs` plus `PLAYBOOK.md`). The design is in
+[docs/DESIGN.md](./docs/DESIGN.md).
+
+### Host: invites
+
+With the backend running and deployed (see [Installation](#installation)), from this repository's
+root:
+
+```sh
+npx convex run town:createInvite '{"name":"Sam"}'
+```
+
+This prints a `code` of the form `<backend-url>#<token>`. The token is shown once and only its
+hash is stored. Send the code to the player privately, with a link to the CLI repository. Other
+host commands:
+
+```sh
+npx convex run town:listInvites
+npx convex run town:revokeInvite '{"name":"Sam"}'
+```
+
+If players reach the backend at a different address than the backend knows itself by, pass it:
+`'{"name":"Sam","url":"https://town.example.com"}'`.
+
+### Which CLI fits this server
+
+The server and the CLI have their own versions; what decides whether they fit is the **player
+contract**. This server serves the contract listed in `SERVED_CONTRACTS` in
+[convex/contract.ts](./convex/contract.ts) (0.1.1 now). Anyone can check a running server with
+`town --version` from the CLI, or `npx convex run town:version`. A CLI that doesn't fit tells its
+player whether to update the CLI or ask the host to update the server (see "Versions" in
+[docs/DESIGN.md](./docs/DESIGN.md#versions)).
+
+### Testing with the CLI
+
+End-to-end runs and playtests take the CLI from the CLI repository's `develop` branch (until it
+has releases): a fresh shallow clone per run, with `town.mjs` and `PLAYBOOK.md` copied into each
+player's folder, and the commit recorded in the playtest report.
+
+```sh
+git clone --depth 1 --branch develop https://github.com/girthyRoger/ai-town-multiplayer-cli.git
+```
+
 ## Overview
 
+- 🎮 [Multiplayer: players, invites and the CLI](#multiplayer-players-invites-and-the-cli)
 - 💻 [Stack](#stack)
 - 🧠 [Installation](#installation) (cloud, local, Docker, self-host, Fly.io, ...)
 - 💻️ [Windows Pre-requisites](#windows-installation)
