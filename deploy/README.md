@@ -335,14 +335,24 @@ in `Dockerfile.web` are pinned the same way and upgraded the same way.
 
 ## Debugging the droplet
 
-The droplet accepts no inbound connections. For a break-glass session, add your address to the
-`ssh_source_addresses` input (e.g. `["203.0.113.7/32"]`) and an SSH key to
-`ssh_key_fingerprints`, apply, and remove both afterwards (adding a key replaces the droplet).
-DigitalOcean's Recovery Console also works without SSH. On the droplet:
+The droplet accepts no inbound connections (DigitalOcean's Droplet Console uses SSH, so it cannot
+connect either). SSH goes through the tunnel instead, on the SSH hostname
+(`staging-ssh.newmans.dev`, behind Access):
 
-- `town-compose ps`, `town-compose logs -f backend` (Compose wrapper for `/opt/town`)
-- first boot: `/var/log/cloud-init-output.log`; page updates: `journalctl -u town-update-web`
-- never print `/opt/town/.env`: it holds the secrets
+- **Diagnose staging** (Actions > Diagnose staging > Run workflow, on the release branch): a
+  read-only report of the containers, their recent logs, the first-boot log, memory and disk. It
+  uses the admin service token and a key that can only run `town-diagnose`, which masks every
+  secret before printing (the Actions logs of this repository are public). Start here.
+- **You, in the browser:** open `https://staging-ssh.newmans.dev`, sign in with your email and
+  PIN, and log in as `town`. Cloudflare issues a short-lived certificate for your sign-in; there
+  is no password or key to keep. `town` can use Docker and read the logs:
+  - `sudo town-diagnose` (the same report), `town-compose ps`, `town-compose logs -f web`
+  - first boot: `/var/log/cloud-init-output.log`; page updates: `journalctl -u town-update-web`
+  - never print `/opt/town/.env`: it holds the secrets
+- **Last resort:** DigitalOcean's **Recovery Console** (Droplet > Access) is a screen and keyboard
+  that needs no network, with the root password DigitalOcean emails when it creates the droplet.
+  The `ssh_source_addresses` and `ssh_key_fingerprints` inputs still open direct SSH for
+  break-glass use (adding a key replaces the droplet); remove them afterwards.
 
 ## Later hardening
 

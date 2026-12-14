@@ -123,6 +123,27 @@ jobs:
       - name: Create the world if it does not exist (no built-in characters)
         run: npx convex run init '{"numAgents":0}'
 
+      # The spectator page, through the public hostname with the players' token (the droplet builds
+      # it itself; a new droplet needs a few minutes). Diagnose staging shows why if it fails.
+      - name: Check the spectator page answers
+        run: |
+          id=$(terraform -chdir=infra/staging output -raw players_access_client_id)
+          secret=$(terraform -chdir=infra/staging output -raw players_access_client_secret)
+          echo "::add-mask::$id"
+          echo "::add-mask::$secret"
+          for _ in $(seq 1 30); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' -m 20 \
+              -H "CF-Access-Client-Id: $id" -H "CF-Access-Client-Secret: $secret" "$STAGING_URL/ai-town/")
+            if [ "$status" = 200 ]; then
+              echo "The spectator page answers (200)."
+              exit 0
+            fi
+            echo "Spectator page: $status, retrying"
+            sleep 10
+          done
+          echo "::error::The spectator page did not answer 200 within 5 minutes (last: $status). Run Actions > Diagnose staging."
+          exit 1
+
       # Needs the CLI's Access support (TOWN_ACCESS_CLIENT_ID / _SECRET, bead town-0da.7): off until
       # the repository variable STAGING_CLI_SMOKE is "true".
       - name: Playtest with the CLI from the CLI repository's develop branch

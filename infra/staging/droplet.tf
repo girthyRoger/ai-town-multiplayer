@@ -43,10 +43,18 @@ locals {
     { path = "/usr/local/sbin/town-update-web", mode = "0755", content = file("${path.module}/files/town-update-web.sh") },
     { path = "/etc/systemd/system/town-update-web.service", mode = "0644", content = file("${path.module}/files/town-update-web.service") },
     { path = "/etc/systemd/system/town-update-web.timer", mode = "0644", content = file("${path.module}/files/town-update-web.timer") },
+    { path = "/usr/local/sbin/town-diagnose", mode = "0755", content = file("${path.module}/files/town-diagnose.sh") },
+    { path = "/etc/ssh/sshd_config.d/10-town.conf", mode = "0644", content = file("${path.module}/files/sshd-town.conf") },
+    { path = "/etc/ssh/town-access-ca.pub", mode = "0644", content = "${cloudflare_zero_trust_access_short_lived_certificate.ssh.public_key}\n" },
+    { path = "/etc/ssh/town-principals/town", mode = "0644", content = local.ssh_principals },
   ]
 
+  # Cloudflare's short-lived certificates name the person by the part of their email before the @.
+  ssh_principals = join("", [for email in var.access_emails : "${split("@", email)[0]}\n"])
+
   cloud_init = templatefile("${path.module}/cloud-init.yaml.tftpl", {
-    files = [for f in local.server_files : merge(f, { content = replace(f.content, "\r\n", "\n") })]
+    files               = [for f in local.server_files : merge(f, { content = replace(f.content, "\r\n", "\n") })]
+    diagnose_public_key = trimspace(tls_private_key.diagnose.public_key_openssh)
   })
 }
 
@@ -71,7 +79,13 @@ resource "digitalocean_droplet" "backend" {
   ]
 }
 
-# No inbound traffic at all: the tunnel connects outwards. ssh_source_addresses is for break-glass
+# CI's key for the "Diagnose staging" workflow. On the droplet it can only run town-diagnose. The
+# private half lives in the Terraform state (a sensitive output), like the other generated secrets.
+resource "tls_private_key" "diagnose" {
+  algorithm = "ED25519"
+}
+
+# No inbound traffic at all: the tunnel connects outwards (SSH too, see cloudflare.tf). ssh_source_addresses is for break-glass
 # debugging only and is empty by default.
 resource "digitalocean_firewall" "backend" {
   name = "town-staging-backend"

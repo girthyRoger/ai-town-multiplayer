@@ -19,6 +19,17 @@ output "monthly_cost_estimate" {
   )
 }
 
+output "ssh_hostname" {
+  description = "SSH hostname (through the tunnel, behind Access): browser SSH for people, the Diagnose workflow for CI."
+  value       = var.ssh_hostname
+}
+
+output "diagnose_ssh_private_key" {
+  description = "CI's SSH key for the Diagnose workflow; on the droplet it can only run town-diagnose."
+  value       = tls_private_key.diagnose.private_key_openssh
+  sensitive   = true
+}
+
 output "droplet_id" {
   description = "The backend droplet."
   value       = digitalocean_droplet.backend.id
