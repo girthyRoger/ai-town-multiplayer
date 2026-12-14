@@ -56,6 +56,36 @@ jobs:
           echo "$out" | tail -n 3
           [ "$status" -ne 0 ] && echo "$out" | grep -q 'refusing to start: S3_STORAGE_FILES_BUCKET is empty'
 
+  cloudflared:
+    name: Admin client (cloudflared access tcp)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cloudflared (pinned, checksum verified)
+        run: bash .github/scripts/install-cloudflared.sh
+      # As far as it goes without an account: the deploy's exact command starts and listens on the
+      # local port with a service token from the environment. Nothing connects, so no request
+      # leaves the runner.
+      - name: cloudflared access tcp listens locally
+        env:
+          TUNNEL_SERVICE_TOKEN_ID: placeholder.access
+          TUNNEL_SERVICE_TOKEN_SECRET: placeholder
+        run: |
+          cloudflared access tcp --hostname staging-admin.example.invalid --url 127.0.0.1:8787 \
+            > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 20); do
+            if ss -ltn | grep -q '127.0.0.1:8787 '; then
+              echo "cloudflared is listening on 127.0.0.1:8787"
+              kill "$pid"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          cat "$RUNNER_TEMP/cloudflared.log"
+          exit 1
+
   terraform:
     name: Terraform format and validate
     runs-on: ubuntu-24.04
