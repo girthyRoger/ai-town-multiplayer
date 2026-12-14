@@ -13,7 +13,10 @@ services:
     networks:
       - ai-town-network
   backend:
-    image: ghcr.io/convex/convex-backend:latest
+    # Pinned to one Convex build (source commit, then the exact image digest) so this machine,
+    # CI and the hosted server all run the same backend. Upgrade on purpose, in its own PR,
+    # changing the backend and dashboard together. Bead town-wpq.
+    image: ghcr.io/convex/convex-backend:4133a70fbe1fb3565c51e806a362d3c11a4afed4@sha256:2b4141b902e6557e4f238f0dd40d2cd5ab77f5094995d4d0339570a186549bf4
     ports:
       - '${PORT:-3210}:3210'
       - '${SITE_PROXY_PORT:-3211}:3211'
@@ -36,7 +39,8 @@ services:
       - ai-town-network
 
   dashboard:
-    image: ghcr.io/convex/convex-dashboard:latest
+    # Same Convex build as the backend.
+    image: ghcr.io/convex/convex-dashboard:4133a70fbe1fb3565c51e806a362d3c11a4afed4@sha256:50be3198ade5c010e4981e3c247645a79d01cfc8b2b386a312ce692b389f80af
     ports:
       - '${DASHBOARD_PORT:-6791}:6791'
     environment:
