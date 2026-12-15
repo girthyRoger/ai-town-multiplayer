@@ -1,4 +1,4 @@
-// Pushing a changed map (e.g. a corrected collision mask in data/gentle.js)
+// Pushing a changed map (e.g. a corrected collision mask in data/town-map.js)
 // into a world that is already running.
 //
 // The engine keeps the world map in memory for the length of each runStep
@@ -88,7 +88,7 @@ export function isWalkable(map: MapShape, position: Point): boolean {
 
 // The town's main walkable area (town-mim): the largest set of walkable cells connected by the
 // engine's steps (one cell east, west, north or south; see findRoute in movement.ts). A cell
-// outside it, such as the top of the knoll inside its rock rim, can't be walked out of, so
+// outside it, such as a bare forest cell walled in by trees, can't be walked out of, so
 // players are never placed there (joining, map refresh). Cached per object layer set.
 const mainAreas = new WeakMap<number[][][], Uint8Array>();
 export function inMainArea(map: MapShape, cell: Point): boolean {

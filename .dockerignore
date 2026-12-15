@@ -44,3 +44,6 @@ fly.toml
 
 **/convex-local*
 **/convex_local*
+
+# Not ignored on purpose: .art-pack/ (the art pack zip on staging) must reach the build context.
+# deploy/Dockerfile.web uses it in its build stage only; the served image gets just dist/.

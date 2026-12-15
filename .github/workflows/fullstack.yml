@@ -119,6 +119,14 @@ jobs:
       - name: Create the world (no built-in characters)
         run: npx convex run init '{"numAgents":0}'
 
+      # Staging's deploy runs this after init on every deploy; on a world init just created it
+      # must find the map unchanged.
+      - name: Push the map to the world (nothing to do on a new world)
+        run: |
+          out=$(npx convex run map:refresh)
+          printf '%s\n' "$out"
+          printf '%s' "$out" | grep -q '"unchanged"' || { echo "::error::map:refresh changed the map of a world init just created."; exit 1; }
+
       - name: Build and serve the spectator page
         run: |
           docker build --quiet -f deploy/Dockerfile.web --build-arg VITE_CONVEX_URL="$CONVEX_SELF_HOSTED_URL" \

@@ -1,5 +1,4 @@
 {
- "//": "Cells kept as they are on the map although their tile class and the sprites over them say otherwise: fixes rejected in the Map tile classes collision review. Written by apply-collision.mjs.",
- "editsSnapshotOf": "2026-12-13T03:06:41Z",
+ "//": "Cells whose walkability (data/town-map.js, from the design) differs from what their tile class and the sprites over them say. Checked by convex/aiTown/tileClasses.test.ts. Empty since bushes block by their drawn art (tools/map/generate.mjs), like trees; record a cell here only with a reason.",
  "cells": []
 }

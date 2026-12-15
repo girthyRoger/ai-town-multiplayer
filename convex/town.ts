@@ -22,7 +22,7 @@ import {
 import { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import { characters, Descriptions } from '../data/characters';
-import { mapheight, mapwidth } from '../data/gentle';
+import { mapheight, mapwidth } from '../data/town-map';
 import { engineInsertInput } from './engine/abstractGame';
 import { InputArgs, InputNames } from './aiTown/inputs';
 import { keepWorldAlive } from './world';
@@ -205,7 +205,7 @@ export const join = mutation({
       args.persona !== undefined ? args.persona.trim() || undefined : tokenDoc.persona;
     let character = args.character ?? tokenDoc.character;
     if (!character || !characters.some((c) => c.name === character)) {
-      character = characters[Math.floor(Math.random() * characters.length)].name;
+      character = await leastUsedLook(ctx.db, worldStatus, world);
     }
     if (persona !== tokenDoc.persona || character !== tokenDoc.character) {
       await ctx.db.patch(tokenDoc._id, { persona, character });
@@ -1107,6 +1107,37 @@ async function wasMyPlayer(
     .withIndex('worldId', (q) => q.eq('worldId', world._id).eq('id', playerId))
     .first();
   return archived?.human === tokenDoc._id;
+}
+
+// For a player with no look of their own: the look the fewest players in the town wear (ties at
+// random), so all looks appear before any repeats. Joins the engine has not processed yet count
+// too, as their players are not in the world yet: players joining in quick succession still get
+// different looks.
+async function leastUsedLook(db: DatabaseReader, worldStatus: Doc<'worldStatus'>, world: WorldDoc) {
+  const uses = new Map(characters.map((c) => [c.name, 0]));
+  const count = (look: unknown) => {
+    if (typeof look === 'string' && uses.has(look)) uses.set(look, uses.get(look)! + 1);
+  };
+  const descriptions = await Promise.all(
+    world.players.map((p) =>
+      db
+        .query('playerDescriptions')
+        .withIndex('worldId', (q) => q.eq('worldId', world._id).eq('playerId', p.id))
+        .first(),
+    ),
+  );
+  for (const d of descriptions) count(d?.character);
+  const engine = await db.get(worldStatus.engineId);
+  const pending = await db
+    .query('inputs')
+    .withIndex('byInputNumber', (q) =>
+      q.eq('engineId', worldStatus.engineId).gt('number', engine?.processedInputNumber ?? -1),
+    )
+    .take(500);
+  for (const input of pending) if (input.name === 'join') count(input.args?.character);
+  const fewest = Math.min(...uses.values());
+  const looks = [...uses].filter(([, n]) => n === fewest).map(([look]) => look);
+  return looks[Math.floor(Math.random() * looks.length)];
 }
 
 async function loadPlayerInfo(db: DatabaseReader, worldId: Id<'worlds'>, playerIds: string[]) {

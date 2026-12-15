@@ -23,8 +23,8 @@ addresses belong in this repository: they live in GitHub secrets and on the host
                          │             └► web :8080      (spectator page, nginx)        │
                          └───────┬───────────────────────────────┬──────────────────────┘
                                  │ private network, TLS          │ HTTPS
-                     Managed Postgres 17 (1 node)        Spaces: 5 private buckets
-                     database firewall: droplet tag only  (files, modules, exports, ...)
+                     Managed Postgres 17 (1 node)        Spaces: 6 private buckets
+                     database firewall: droplet tag only  (files, modules, ..., art)
 ```
 
 | Piece | What it is | Where its data lives |
@@ -32,6 +32,7 @@ addresses belong in this repository: they live in GitHub secrets and on the host
 | Droplet `town-staging-backend` | Docker Compose: `backend`, `web`, `cloudflared` ([docker-compose.prod.yml](docker-compose.prod.yml)) | nothing: can be destroyed and recreated |
 | Managed Postgres `town-staging-pg` | All game data (database `convex_self_hosted`) | DigitalOcean, daily backups kept 7 days, point-in-time recovery |
 | Spaces buckets `<prefix>-{exports,snapshot-imports,modules,files,search}` | Convex's stored files, deployed function code, exports, search indexes | DigitalOcean Spaces |
+| Spaces bucket `<prefix>-art` | The licensed art pack zip, uploaded once by the host ([Art pack](#art-pack)); read by the droplet before each page build | DigitalOcean Spaces |
 | Cloudflare tunnel, two DNS records, two Access applications, a rate-limiting rule | The only ways in | Cloudflare |
 
 The droplet's firewall allows no inbound traffic at all, and no ports are published. The database
@@ -175,6 +176,40 @@ Deeper first-boot check (optional, needs break-glass SSH, see [Debugging](#debug
 prints `--s3-storage` (S3 mode on; the guard should make this always true). The command prints
 only that flag: the backend's full command line contains secrets.
 
+## Art pack
+
+The town is drawn from the licensed Tiny Farm RPG pack, which may never be in the public
+repository, an image registry or a log. Terraform creates a private bucket for it,
+`<name_prefix>-art` (`terraform output -raw art_bucket`), and gives the backend's Spaces key read
+access to it, nothing more. Before every build of the spectator page, `town-fetch-art` on the
+droplet downloads `tiny-farm-rpg.zip` from that bucket into the build context
+(`/opt/town/src/.art-pack/`, git-ignored), with the key from `/opt/town/.env`;
+`deploy/Dockerfile.web` unpacks it in its build stage and runs `npm run art`, and the served image
+gets only the built site. No secret is in GitHub for this.
+
+**Upload once** (and again only when you update the pack), from your machine, after Terraform has
+created the bucket. The zip must hold the pack's `Tileset`, `Objects`, `Character`... folders, either
+at its top or inside one folder: the zip from itch.io, or one made from the folder with
+`tar -a -c -f tiny-farm-rpg.zip -C "<folder holding the pack>" "Farm RPG - Tiny Asset Pack - (All in One)"`
+(Windows' built-in `tar`; PowerShell 5's `Compress-Archive` writes paths Linux can't unpack). Then,
+with your full-access Spaces key from one-off setup (2) and the AWS CLI:
+
+```sh
+export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...   # your full-access Spaces key (2)
+aws s3 cp tiny-farm-rpg.zip "s3://$(terraform -chdir=infra/staging output -raw art_bucket)/tiny-farm-rpg.zip" \
+  --endpoint-url https://nyc3.digitaloceanspaces.com --region us-east-1 --acl private
+```
+
+(With the default `name_prefix` the bucket is `newmans-town-staging-art`. The control panel works
+too: Spaces Object Storage > the `-art` bucket > Upload, keeping the file private and named
+`tiny-farm-rpg.zip`.)
+
+Until the zip is there, the page builds without art: town-update-web stops with "the art pack is
+missing" and retries every 2 minutes, a new droplet's first boot builds the page without art, and
+**Deploy (staging)** fails its spectator page check ("The spectator page has no art"). Within 2
+minutes of the upload the droplet rebuilds the page with the art; re-run Deploy to see it pass.
+The full-stack check in CI always builds without art.
+
 ## How changes reach staging
 
 GitHub flow: `main` is the only long-lived branch. Work happens on short branches, and a pull
@@ -186,7 +221,11 @@ serves. Each merge goes to staging on its own:
   `npx convex deploy`: functions and schema change, data stays. Schema changes must carry
   existing data forward (as in local development).
 - **Spectator page**: a timer on the droplet checks `main` every 2 minutes and, when it moved,
-  pulls it and rebuilds and restarts only the `web` container.
+  pulls it, fetches the [art pack](#art-pack) and rebuilds and restarts only the `web` container.
+  A run that fails (no art pack, a failed build) is retried on the next tick.
+- **Map**: after the functions, Deploy runs `npx convex run map:refresh`, which queues the deployed
+  map and places for the running world (no reset; anyone on a newly blocked cell is moved) and
+  does nothing when the world already has them.
 - **Infrastructure** (`infra/`, `deploy/`): **Terraform (staging)** plans and applies on the merge.
   Changes to the Compose file or the droplet's settings replace the droplet, which loses nothing.
   If the plan would delete or replace a resource that holds data (the Postgres cluster or its
@@ -197,12 +236,15 @@ serves. Each merge goes to staging on its own:
 
 ## Releases
 
-A release is a tag on `main`, not a branch:
+A release is a tag on `main`, not a branch. It marks a checkpoint known to work: a version that
+has run on staging for a while without trouble.
 
-1. A pull request that raises `SERVER_VERSION` in `convex/contract.ts` and adds the release to
-   the Versions section of `docs/DESIGN.md`. Merge it.
-2. Releases > Draft a new release: tag `vX.Y.Z` (the new `SERVER_VERSION`) on `main`, notes
-   generated from the merged pull requests. Publish. **Release check** fails if the tag does not
+1. Every pull request agrees what it does to the versions. If it changes the server's version,
+   it raises `SERVER_VERSION` in `convex/contract.ts` and the Versions table in
+   `docs/DESIGN.md` itself, so `main` (and staging) always says which version it is building.
+2. When a version has proved itself on staging: Releases > Draft a new release, tag `vX.Y.Z`
+   (the `SERVER_VERSION` of the commit to release) on `main`, notes generated from the merged
+   pull requests. Publish. **Release check** fails if the tag does not
    match `SERVER_VERSION` or is not on `main`; delete the release and make it again if so.
 
 The CLI repository releases the same way, with its own versions. Which CLI fits which server is
@@ -380,6 +422,6 @@ connect either). SSH goes through the tunnel instead, on the SSH hostname
 
 The database cluster has `prevent_destroy`, and buckets that still hold files are never deleted,
 so a plain `terraform destroy` stops with an error. To tear down on purpose: take a portable copy
-with `backup.sh`, remove `prevent_destroy` in `infra/staging/database.tf` in a pull request, empty
-the five buckets (control panel), then run `terraform destroy` from your machine. The state bucket
+with `backup.sh`, remove `prevent_destroy` in `infra/staging/database.tf` and `spaces.tf` in a pull request, empty
+the six buckets (Convex's five and the art pack's; control panel), then run `terraform destroy` from your machine. The state bucket
 and the API tokens are yours to delete by hand.

@@ -270,7 +270,7 @@ export class Player {
         x: Math.floor(Math.random() * game.worldMap.width),
         y: Math.floor(Math.random() * game.worldMap.height),
       };
-      // Never somewhere that can't be walked out of, like the top of the knoll (town-mim).
+      // Never somewhere that can't be walked out of, like a bare forest cell walled in by trees (town-mim).
       if (blocked(game, now, candidate) || !inMainArea(game.worldMap, candidate)) {
         continue;
       }

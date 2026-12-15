@@ -123,6 +123,13 @@ jobs:
       - name: Create the world if it does not exist (no built-in characters)
         run: npx convex run init '{"numAgents":0}'
 
+      # A world keeps the map it was created with. This queues the deployed map and places
+      # (data/town-map.js, data/places.ts) for its engine, keeping players and history; anyone on a
+      # cell that became blocked is moved. It does nothing when the world already has this map, so
+      # it runs on every deploy (convex/map.ts, refresh).
+      - name: Push the deployed map to the world
+        run: npx convex run map:refresh
+
       # Replacing the droplet can cut the world engine off mid-step. It stays marked as running,
       # and the restartDeadWorlds cron only restarts it once it has been silent for a minute
       # (checked every minute), so the town would stand still for up to two minutes. Kick it
@@ -141,23 +148,33 @@ jobs:
 
       # The spectator page, through the public hostname with the players' token (the droplet builds
       # it itself; a new droplet needs a few minutes). Diagnose staging shows why if it fails.
-      - name: Check the spectator page answers
+      # The art is built on the droplet from the private art pack (deploy/README.md, "Art pack"); a
+      # missing file falls back to index.html, so the check wants a real PNG.
+      - name: Check the spectator page answers, with its art
         run: |
           id=$(terraform -chdir=infra/staging output -raw players_access_client_id)
           secret=$(terraform -chdir=infra/staging output -raw players_access_client_secret)
           echo "::add-mask::$id"
           echo "::add-mask::$secret"
+          get() {
+            curl -s -o /dev/null -w "$1" -m 20 \
+              -H "CF-Access-Client-Id: $id" -H "CF-Access-Client-Secret: $secret" "$STAGING_URL$2" || true
+          }
           for _ in $(seq 1 30); do
-            status=$(curl -s -o /dev/null -w '%{http_code}' -m 20 \
-              -H "CF-Access-Client-Id: $id" -H "CF-Access-Client-Secret: $secret" "$STAGING_URL/ai-town/" || true)
-            if [ "$status" = 200 ]; then
-              echo "The spectator page answers (200)."
+            status=$(get '%{http_code}' /ai-town/)
+            art=$(get '%{content_type}' /ai-town/assets/tiny/tileset.png)
+            if [ "$status" = 200 ] && [ "$art" = image/png ]; then
+              echo "The spectator page answers (200) and serves the town's art."
               exit 0
             fi
-            echo "Spectator page: $status, retrying"
+            echo "Spectator page: $status, art: ${art:-none}, retrying"
             sleep 10
           done
-          echo "::error::The spectator page did not answer 200 within 5 minutes (last: $status). Run Actions > Diagnose staging."
+          if [ "$status" = 200 ]; then
+            echo "::error::The spectator page has no art (tileset.png: ${art:-none}). Is the art pack in its bucket (deploy/README.md, Art pack)? Run Actions > Diagnose staging."
+          else
+            echo "::error::The spectator page did not answer 200 within 5 minutes (last: $status). Run Actions > Diagnose staging."
+          fi
           exit 1
 
       # Needs the CLI's Access support (TOWN_ACCESS_CLIENT_ID / _SECRET, bead town-0da.7): off until

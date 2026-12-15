@@ -8,9 +8,11 @@
 
 import { ConvexError } from 'convex/values';
 
-// This server's release, MAJOR.MINOR.PATCH. The build (commit or build number) comes from the
+// This server's version, MAJOR.MINOR.PATCH: the version main is at, set by the pull request
+// that changes it (agreed on each pull request); a release later tags a commit at this version
+// once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.2.0';
+export const SERVER_VERSION = '0.3.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.

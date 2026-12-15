@@ -4,8 +4,8 @@
 # - `changes`: "none", or a fingerprint of the changes, so a later job can check it applies the
 #   same plan;
 # - `protected`: "none", or the resources that hold staging's data (the Postgres cluster and its
-#   database, the Spaces buckets, the tunnel and its secret) that the plan would delete or replace.
-#   The workflow then waits for the host's approval before applying.
+#   database, the Spaces buckets: Convex's and the art pack's, the tunnel and its secret) that the
+#   plan would delete or replace. The workflow then waits for the host's approval before applying.
 # Only addresses and actions are printed: the plan's JSON form holds secrets in plain text, so it
 # never reaches the log and is deleted at once.
 #   Usage (in infra/staging): plan-summary.sh tfplan
@@ -27,7 +27,7 @@ fi
 echo "changes=$fingerprint" >> "$GITHUB_OUTPUT"
 
 # Data resources the plan would delete (a replacement includes a delete).
-protected_re='^(digitalocean_database_cluster\.pg|digitalocean_database_db\.convex(\[[0-9]+\])?|digitalocean_spaces_bucket\.convex(\[.*\])?|cloudflare_zero_trust_tunnel_cloudflared\.town|random_bytes\.tunnel_secret)$'
+protected_re='^(digitalocean_database_cluster\.pg|digitalocean_database_db\.convex(\[[0-9]+\])?|digitalocean_spaces_bucket\.(convex(\[.*\])?|art)|cloudflare_zero_trust_tunnel_cloudflared\.town|random_bytes\.tunnel_secret)$'
 protected=$(printf '%s' "$changes" |
   jq -r --arg re "$protected_re" '[.[] | select((.actions | index("delete")) and (.address | test($re))) | .address] | join(" ")')
 echo "protected=${protected:-none}" >> "$GITHUB_OUTPUT"

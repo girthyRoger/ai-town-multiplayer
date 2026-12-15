@@ -66,3 +66,10 @@ crash.log
 
 # Staging compose variables (written by Terraform on the droplet; never commit a real one)
 deploy/.env
+
+# Tiny Farm RPG art built from the licensed pack by npm run art (must never be committed)
+public/assets/tiny/
+
+# The art pack zip, fetched into the web build context on staging (infra/staging/files/town-fetch-art.sh)
+# or put there by hand for a local image build. Licensed: never commit it.
+.art-pack/

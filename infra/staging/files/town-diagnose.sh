@@ -14,7 +14,7 @@ redact() {
       while ((getline line < envfile) > 0) {
         if (match(line, /^[A-Za-z_][A-Za-z0-9_]*=/) == 0) continue
         # Settings that are not secrets stay readable.
-        if (line ~ /^(PUBLIC_HOST|S3_ENDPOINT_URL|S3_BUCKET_PREFIX|WEB_BUILD_CONTEXT|PG_CA_HOST_FILE)=/) continue
+        if (line ~ /^(PUBLIC_HOST|S3_ENDPOINT_URL|S3_BUCKET_PREFIX|ART_BUCKET|WEB_BUILD_CONTEXT|PG_CA_HOST_FILE)=/) continue
         v = substr(line, RLENGTH + 1)
         if (substr(v, 1, 1) == q) v = substr(v, 2)
         if (substr(v, length(v), 1) == q) v = substr(v, 1, length(v) - 1)
@@ -48,6 +48,7 @@ section() { printf '\n== %s\n' "$*"; }
     town-compose logs --no-color --tail 40 "$s" 2>&1
   done
   section "spectator page updates (town-update-web, last 20 lines)"
+  echo "last page built with the art pack: $(cat /opt/town/web-built 2> /dev/null || echo none)"
   journalctl -u town-update-web --no-pager -n 20 2>&1
   section "errors in the first-boot log (last 30)"
   grep -n -i -E 'error|failed|killed|denied' /var/log/cloud-init-output.log 2>/dev/null | tail -n 30

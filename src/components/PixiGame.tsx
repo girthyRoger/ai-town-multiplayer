@@ -28,6 +28,7 @@ export const PixiGame = (props: {
       screenHeight={props.height}
       worldWidth={width * tileDim}
       worldHeight={height * tileDim}
+      tileDim={tileDim}
     >
       <PixiStaticMap map={props.game.worldMap} />
       {(SHOW_PLACES || SHOW_DEBUG_UI) && props.game.worldMap.places.length > 0 && (

@@ -56,6 +56,7 @@ resource "digitalocean_project" "town" {
   resources = concat(
     [digitalocean_droplet.backend.urn, digitalocean_database_cluster.pg.urn],
     [for b in digitalocean_spaces_bucket.convex : b.urn],
+    [digitalocean_spaces_bucket.art.urn],
   )
 }
 

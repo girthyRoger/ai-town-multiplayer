@@ -1,0 +1,359 @@
+{
+  "frames": {
+    "tiny-trees-0.png": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      }
+    },
+    "tiny-trees-1.png": {
+      "frame": {
+        "x": 32,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      }
+    },
+    "tiny-trees-2.png": {
+      "frame": {
+        "x": 64,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      }
+    },
+    "tiny-trees-3.png": {
+      "frame": {
+        "x": 96,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      }
+    },
+    "tiny-trees-4.png": {
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      }
+    },
+    "tiny-trees-5.png": {
+      "frame": {
+        "x": 160,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      }
+    },
+    "tiny-trees-6.png": {
+      "frame": {
+        "x": 192,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 48
+      }
+    }
+  },
+  "animations": {
+    "pine_0": [
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-1.png",
+      "tiny-trees-2.png"
+    ],
+    "pine_1": [
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-1.png",
+      "tiny-trees-2.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png"
+    ],
+    "pine_2": [
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-1.png",
+      "tiny-trees-2.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png"
+    ],
+    "pine_3": [
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-1.png",
+      "tiny-trees-2.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png",
+      "tiny-trees-0.png"
+    ],
+    "maple_0": [
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-4.png",
+      "tiny-trees-5.png"
+    ],
+    "maple_1": [
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-4.png",
+      "tiny-trees-5.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png"
+    ],
+    "maple_2": [
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-4.png",
+      "tiny-trees-5.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png"
+    ],
+    "maple_3": [
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-4.png",
+      "tiny-trees-5.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png",
+      "tiny-trees-3.png"
+    ],
+    "maple2_0": [
+      "tiny-trees-6.png"
+    ],
+    "maple2_1": [
+      "tiny-trees-6.png"
+    ],
+    "maple2_2": [
+      "tiny-trees-6.png"
+    ],
+    "maple2_3": [
+      "tiny-trees-6.png"
+    ]
+  },
+  "meta": {
+    "image": "/ai-town/assets/tiny/tiny-trees.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 224,
+      "h": 48
+    },
+    "scale": "1"
+  }
+}

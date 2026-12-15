@@ -9,6 +9,23 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+# The town's art, built from the licensed Tiny Farm RPG pack when the build context holds it:
+# .art-pack/tiny-farm-rpg.zip, fetched on staging by town-fetch-art (deploy/README.md, "Art pack").
+# Without it, as in CI's full-stack check, the page builds without the art. The zip and its files
+# stay in this build stage: the image gets only dist/ (the site and the PNGs built from the pack).
+RUN set -eu; \
+    zip=.art-pack/tiny-farm-rpg.zip; \
+    if [ -f "$zip" ]; then \
+      mkdir -p /tmp/art-pack; \
+      unzip -q "$zip" -d /tmp/art-pack; \
+      tileset=$(find /tmp/art-pack -maxdepth 2 -type d -name Tileset | head -n 1); \
+      if [ -z "$tileset" ]; then echo "art pack: $zip has no Tileset folder at its top" >&2; exit 1; fi; \
+      TOWN_ART_PACK=$(dirname "$tileset") npm run art; \
+      rm -rf /tmp/art-pack; \
+    else \
+      echo "No art pack in the build context (.art-pack/): building the page without the town's art."; \
+    fi; \
+    rm -rf .art-pack
 # Public URL of the Convex backend, baked into the bundle at build time. On staging it is
 # https://staging.newmans.dev (deploy/docker-compose.prod.yml passes it from PUBLIC_HOST).
 ARG VITE_CONVEX_URL

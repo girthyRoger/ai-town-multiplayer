@@ -1,7 +1,34 @@
-import { BaseTexture, ISpritesheetData, Spritesheet } from 'pixi.js';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { ISpritesheetData, Spritesheet } from 'pixi.js';
+import { useState, useEffect, useCallback } from 'react';
 import { AnimatedSprite, Container, Graphics, Text } from '@pixi/react';
 import * as PIXI from 'pixi.js';
+import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
+import { loadSpritesheet } from './spritesheets.ts';
+
+// Character frames are 32x32 (Tiny Farm RPG pack): the body is about 13 px wide, the feet on row 25
+// and the top of the head near row 6. The anchor puts the feet 6 px below the tile centre (x, y), so
+// a character stands on its tile.
+const FRAME = 32;
+const FEET_ROW = 25;
+const FEET_BELOW_CENTRE = 6;
+const ANCHOR = { x: 0.5, y: (FEET_ROW + 1 - FEET_BELOW_CENTRE) / FRAME };
+// Top of the head relative to (x, y).
+const HEAD_TOP = 6 - (FEET_ROW + 1 - FEET_BELOW_CENTRE);
+// The pack's idle loop: 200 ms a frame at 60 fps.
+const IDLE_SPEED = 1000 / 200 / 60;
+
+// Spritesheets are parsed once per image and shared by every character using them.
+function useSheet(url: string, data: ISpritesheetData) {
+  const [sheet, setSheet] = useState<Spritesheet>();
+  useEffect(() => {
+    let live = true;
+    void loadSpritesheet(url, data).then((s) => live && setSheet(s));
+    return () => {
+      live = false;
+    };
+  }, [url]);
+  return sheet;
+}
 
 export const Character = ({
   textureUrl,
@@ -19,7 +46,7 @@ export const Character = ({
 }: {
   // Path to the texture packed image.
   textureUrl: string;
-  // The data for the spritesheet.
+  // The data for the spritesheet: walk animations down/up/left/right, idle_<direction> idle loops.
   spritesheetData: ISpritesheetData;
   // The pose of the NPC.
   x: number;
@@ -33,86 +60,87 @@ export const Character = ({
   emoji?: string;
   // Highlights the player.
   isViewer?: boolean;
-  // The speed of the animation. Can be tuned depending on the side and speed of the NPC.
+  // The speed of the walk animation.
   speed?: number;
   onClick: () => void;
 }) => {
-  const [spriteSheet, setSpriteSheet] = useState<Spritesheet>();
-  useEffect(() => {
-    const parseSheet = async () => {
-      const sheet = new Spritesheet(
-        BaseTexture.from(textureUrl, {
-          scaleMode: PIXI.SCALE_MODES.NEAREST,
-        }),
-        spritesheetData,
-      );
-      await sheet.parse();
-      setSpriteSheet(sheet);
-    };
-    void parseSheet();
-  }, []);
+  const spriteSheet = useSheet(textureUrl, spritesheetData);
 
-  // The first "left" is "right" but reflected.
-  const roundedOrientation = Math.floor(orientation / 90);
-  const direction = ['right', 'down', 'left', 'up'][roundedOrientation];
-
-  // Prevents the animation from stopping when the texture changes
-  // (see https://github.com/pixijs/pixi-react/issues/359)
-  const ref = useRef<PIXI.AnimatedSprite | null>(null);
-  useEffect(() => {
-    if (isMoving) {
-      ref.current?.play();
-    }
-  }, [direction, isMoving]);
+  // Left frames are the right ones mirrored, baked into the sheet by `npm run art`.
+  const roundedOrientation = Math.floor(orientation / 90) % 4;
+  const direction = ['right', 'down', 'left', 'up'][roundedOrientation] ?? 'down';
+  const animation = isMoving ? direction : `idle_${direction}`;
 
   if (!spriteSheet) return null;
-
-  let blockOffset = { x: 0, y: 0 };
-  switch (roundedOrientation) {
-    case 2:
-      blockOffset = { x: -20, y: 0 };
-      break;
-    case 0:
-      blockOffset = { x: 20, y: 0 };
-      break;
-    case 3:
-      blockOffset = { x: 0, y: -20 };
-      break;
-    case 1:
-      blockOffset = { x: 0, y: 20 };
-      break;
-  }
+  const textures = spriteSheet.animations[animation] ?? spriteSheet.animations[direction];
 
   return (
     <Container x={x} y={y} interactive={true} pointerdown={onClick} cursor="pointer">
-      {isThinking && (
-        // TODO: We'll eventually have separate assets for thinking and speech animations.
-        <Text x={-20} y={-10} scale={{ x: -0.8, y: 0.8 }} text={'💭'} anchor={{ x: 0.5, y: 0.5 }} />
-      )}
-      {isSpeaking && (
-        // TODO: We'll eventually have separate assets for thinking and speech animations.
-        <Text x={18} y={-10} scale={0.8} text={'💬'} anchor={{ x: 0.5, y: 0.5 }} />
-      )}
       {isViewer && <ViewerIndicator />}
+      {/* Keyed by animation, so a change of direction or of walking/standing starts the new loop at
+          its first frame (setting textures on a playing sprite would stop it). */}
       <AnimatedSprite
-        ref={ref}
-        isPlaying={isMoving}
-        textures={spriteSheet.animations[direction]}
-        animationSpeed={speed}
-        anchor={{ x: 0.5, y: 0.5 }}
+        key={animation}
+        isPlaying={true}
+        textures={textures}
+        animationSpeed={isMoving ? speed : IDLE_SPEED}
+        anchor={ANCHOR}
       />
+      {isThinking && <Bubble key="thought" kind="thought" x={-3} y={HEAD_TOP} />}
+      {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={HEAD_TOP} />}
       {emoji && (
-        <Text x={0} y={-24} scale={{ x: -0.8, y: 0.8 }} text={emoji} anchor={{ x: 0.5, y: 0.5 }} />
+        // Above the head, or above the bubble when there is one. Rendered at a high resolution so
+        // it stays sharp when zoomed in.
+        <Text
+          x={0}
+          y={HEAD_TOP - (isThinking || isSpeaking ? 17 : 1)}
+          scale={0.45}
+          resolution={8}
+          text={emoji}
+          anchor={{ x: 0.5, y: 1 }}
+        />
       )}
     </Container>
   );
 };
 
+// The pack's bubbles (UI/dialogue box.png): pop in, then loop the "..." (speech) or the appearing
+// dots (thought). Drawn with the bottom centre at (x, y), so the tail points down at the head.
+const BUBBLE_URL = '/ai-town/assets/tiny/tiny-bubbles.png';
+const POP_IN_SPEED = 0.2; // 4 frames in about a third of a second
+const LOOP_SPEED = { speech: 0.1, thought: 0.07 };
+function Bubble({ kind, x, y }: { kind: 'speech' | 'thought'; x: number; y: number }) {
+  const sheet = useSheet(BUBBLE_URL, bubbleSheetData as unknown as ISpritesheetData);
+  const [popped, setPopped] = useState(false);
+  // The pop-in's end is hooked up on the sprite itself, not as an onComplete prop: @pixi/react
+  // re-applies props on every render (each frame here) and warns for every prop left undefined,
+  // which the looping sprite's onComplete would be.
+  const popIn = useCallback((sprite: PIXI.AnimatedSprite | null) => {
+    if (sprite) sprite.onComplete = () => setPopped(true);
+  }, []);
+  if (!sheet) return null;
+  const name = popped ? kind : `${kind}_in`;
+  return (
+    <AnimatedSprite
+      key={name}
+      ref={popped ? undefined : popIn}
+      x={x}
+      y={y}
+      anchor={{ x: 0.5, y: 1 }}
+      textures={sheet.animations[name]}
+      isPlaying={true}
+      loop={popped}
+      animationSpeed={popped ? LOOP_SPEED[kind] : POP_IN_SPEED}
+    />
+  );
+}
+
 function ViewerIndicator() {
   const draw = useCallback((g: PIXI.Graphics) => {
     g.clear();
     g.beginFill(0xffff0b, 0.5);
-    g.drawRoundedRect(-10, 10, 20, 10, 100);
+    // An ellipse under the feet.
+    g.drawRoundedRect(-7, FEET_BELOW_CENTRE - 2, 14, 5, 100);
     g.endFill();
   }, []);
 

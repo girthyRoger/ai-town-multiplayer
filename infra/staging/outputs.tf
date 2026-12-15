@@ -8,6 +8,11 @@ output "admin_hostname" {
   value       = var.admin_hostname
 }
 
+output "art_bucket" {
+  description = "Private bucket for the art pack zip (deploy/README.md, \"Art pack\"); the droplet reads it on every web build."
+  value       = digitalocean_spaces_bucket.art.name
+}
+
 output "monthly_cost_estimate" {
   description = "Rough monthly cost in USD (the droplet's price from DigitalOcean, the rest list prices)."
   value = format(

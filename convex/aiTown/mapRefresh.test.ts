@@ -156,9 +156,15 @@ test('map refresh helpers handle the edge cases', () => {
   expect(() => validateWorldMap(bad)).toThrow(/rows/);
   expect(() => validateWorldMap(defaultWorldMap())).not.toThrow();
 
-  // The top of the knoll is walkable but can't be walked out of: joining and map refreshes never
-  // place anyone there (town-mim).
+  // The real map is the new town (64x48, 16 px tiles). Plateau tops such as the knoll are blocked.
+  // A bare forest cell on the west edge, walled in by trees, is walkable but can't be walked out of:
+  // joining and map refreshes never place anyone there (town-mim).
   const real = defaultWorldMap();
-  expect(isWalkable(real, { x: 6, y: 33 }) && !inMainArea(real, { x: 6, y: 33 })).toBe(true);
-  expect(inMainArea(real, nearestWalkable(real, { x: 6, y: 33 })!)).toBe(true);
+  expect([real.width, real.height, real.tileDim]).toEqual([64, 48, 16]);
+  expect(isWalkable(real, { x: 5, y: 33 })).toBe(false);
+  expect(isWalkable(real, { x: 0, y: 2 }) && !inMainArea(real, { x: 0, y: 2 })).toBe(true);
+  expect(inMainArea(real, nearestWalkable(real, { x: 0, y: 2 })!)).toBe(true);
+  // The bridge crosses the stream; the stream either side of it is blocked.
+  expect(isWalkable(real, { x: 25, y: 26 }) && isWalkable(real, { x: 25, y: 27 })).toBe(true);
+  expect(isWalkable(real, { x: 25, y: 25 }) || isWalkable(real, { x: 25, y: 28 })).toBe(false);
 });
