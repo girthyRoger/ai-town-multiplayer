@@ -43,6 +43,7 @@ import {
   viewerSide,
 } from './aiTown/conversationState';
 import { eventLogStatus, listen as listenForEvents, recordMessage } from './aiTown/eventLog';
+import { hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import { SERVED_CONTRACTS, SERVER_VERSION, assertContract, serverBuild, verdictFor } from './contract';
 import {
@@ -217,6 +218,8 @@ export const join = mutation({
       character,
       description: persona ?? `${tokenDoc.name} is a player`,
       tokenIdentifier: tokenDoc._id,
+      // Hunger as they left it (town-3xm.1); a new player starts full.
+      ...(tokenDoc.hunger ? { hunger: tokenDoc.hunger } : {}),
     });
     return null;
   },
@@ -361,6 +364,8 @@ export const look = query({
               position: roundPoint(me.position),
               moving: !!me.pathfinding,
               ...(me.pathfinding ? { destination: roundPoint(me.pathfinding.destination) } : {}),
+              // Seen from outside, so in `look`; the meter itself is only in `status` (town-3xm.1).
+              ...(isFainted(me.hunger) ? { fainted: true } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
               ...(!me.pathfinding && me.lastStop
                 ? {
@@ -389,6 +394,27 @@ export const look = query({
       // My event log: the last event's number, the last one delivered to a listener, and whether
       // a listener is following (`town listen -f`).
       eventLog,
+    };
+  },
+});
+
+// My own inner states (town-3xm.1), for `town status`: for now my hunger, as a number 0..100 and
+// a word (fine, hungry, starving, fainted; `wakesIn`: seconds of game time while fainted). More
+// states will be added beside `hunger`. Out of the town: the hunger I left with.
+export const status = query({
+  args: { token: v.string(), contract: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
+    const { world } = await loadDefaultWorld(ctx.db);
+    const me = findMe(world, tokenDoc);
+    const hunger = (me ? me.hunger : tokenDoc.hunger) ?? { value: 100 };
+    return {
+      name: tokenDoc.name,
+      inWorld: !!me,
+      hunger: {
+        ...hungerView(hunger),
+        ...(isFainted(hunger) ? { wakesIn: secondsUntilAwake(hunger) } : {}),
+      },
     };
   },
 });
@@ -483,6 +509,7 @@ export const move = mutation({
     if (args.x < 0 || args.y < 0 || args.x >= width || args.y >= height) {
       throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${width}x${height})`);
     }
+    refuseIfFainted(me, 'move');
     await refuseMoveInConversation(ctx.db, world, me);
     // A spot that can't be reached is said up front, with the nearest one walked to instead
     // (town-5gf).
@@ -512,6 +539,7 @@ export const moveTo = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), target: v.string() },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfFainted(me, 'move');
     await refuseMoveInConversation(ctx.db, world, me);
     const map = await loadMap(ctx.db, world._id);
     const info = await loadPlayerInfo(
@@ -582,6 +610,7 @@ export const invite = mutation({
     if (args.playerId === me.id || (args.name && myName && sameName(args.name.trim(), myName))) {
       throw new ConvexError("You can't invite yourself");
     }
+    refuseIfFainted(me, 'invite anyone');
     const byId = args.playerId !== undefined && world.players.find((p) => p.id === args.playerId);
     const target = findTarget({
       me,
@@ -607,6 +636,9 @@ export const invite = mutation({
     const refuse = (why: string): never => {
       throw new ConvexError(`Your invite to ${w} wasn't sent: ${why}`);
     };
+    if (isFainted(invitee.hunger)) {
+      refuse(`${w} has fainted.`);
+    }
     // Everyone named below is the caller's own partner (always in view), except the invitee's
     // partner, who is named only if in view.
     const check = checkInvite(world.conversations, me.id, invitee.id, !!args.force);
@@ -674,6 +706,7 @@ export const accept = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), name: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfFainted(me, 'accept an invite');
     const conversation = await pendingInviteToMe(ctx.db, world, me, args.name, 'accept');
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'acceptInvite', {
@@ -726,6 +759,7 @@ export const leaveConversation = mutation({
     const text = args.message?.trim();
     if (args.message !== undefined) {
       checkMessage(text ?? '');
+      refuseIfFainted(me, 'talk');
     }
     const sorted = sortConversations(world.conversations, me.id);
     if (!sorted.active && !sorted.outgoing && sorted.incoming.length > 1) {
@@ -775,6 +809,7 @@ export const say = mutation({
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     const text = args.text.trim();
     checkMessage(text);
+    refuseIfFainted(me, 'talk');
     const conversation = myConversation(world, me);
     if (!conversation) {
       return await refuseMessage(ctx.db, world, me);
@@ -906,6 +941,15 @@ async function loadPlayer(ctx: MutationCtx, token: string, contract: string | un
 
 function findMe(world: WorldDoc, tokenDoc: Doc<'playerTokens'>): WorldPlayer | undefined {
   return world.players.find((p) => p.human === tokenDoc._id);
+}
+
+// A fainted player can't move, talk or invite until they wake (town-3xm.1).
+function refuseIfFainted(me: WorldPlayer, what: string) {
+  if (isFainted(me.hunger)) {
+    throw new ConvexError(
+      `You have fainted from hunger and can't ${what} until you wake, in about ${secondsUntilAwake(me.hunger)} s.`,
+    );
+  }
 }
 
 // The conversation I am in, else my own invite, else the oldest invite to me (town-vfd).

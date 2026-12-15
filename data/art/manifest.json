@@ -14,7 +14,9 @@
     "composites: images built from several pack crops before slicing (src rect x,y,w,h drawn at 'at', in order).",
     "sheets: animated sprite sheets; frames are pack rects, each sheet's frames are packed in one row.",
     "uiSheets: like sheets, but for the frontend's own sprites (not placed by the map); npm run art writes both",
-    "the image and data/animations/<name>.json.",
+    "the image and data/animations/<name>.json. A uiSheet frame can instead be drawn from 'layers', in order: a pack",
+    "rect {src, x, y, w, h} or a 'panel' rect cut to 'size' (its four corners joined, no scaling), each drawn 'at'",
+    "a position in the frame; 'recolour' layers take the colour swaps of the sheet's 'variants'.",
     "tileAnimations: atlas groups whose tiles animate; npm run art writes the frames and data/animations/<name>.json.",
     "characters: the player looks; npm run art writes public/assets/tiny/characters/<look>.png and data/spritesheets/<look>.ts."
   ],
@@ -40,7 +42,8 @@
     "pineAnim": "Objects/Tree/Common/Shadow/Pine Tree Animation.png",
     "mapleAnim": "Objects/Tree/Common/Shadow/Maple Tree Animation.png",
     "maple": "Objects/Tree/Common/Shadow/Maple Tree.png",
-    "dialogue": "UI/dialogue box.png"
+    "dialogue": "UI/dialogue box.png",
+    "casserole": "Icons/Food Icons/Casserole.png"
   },
   "composites": {
     "millBody": {
@@ -154,6 +157,50 @@
         "thought_in": [9, 10, 11, 12],
         "thought": [13, 14, 15, 16]
       }
+    },
+    "tiny-hunger": {
+      "_comment": [
+        "The hunger cloud (town-3xm.1): the scalloped panel at the top left of dialogue box.png cut to 24x23 (its",
+        "halves joined, no scaling) round the casserole (Food Icons/Casserole.png, its 14x13 picture), 3 px of padding;",
+        "then the dialogue sheet's 4x4 and 3x3 thought dots leading down to the head. Drawn with the frame's bottom",
+        "centre at the top of the head, the cloud 8 px above it. Frames 0-2: the cloud growing (the panel cut smaller,",
+        "its bottom centre fixed), 3: the cloud, 4-5: the dots appearing one at a time; played once, then held.",
+        "variants: 'starving' swaps the fill and shade colours (layers marked recolour: the cloud and dots, not the",
+        "casserole) for red ones."
+      ],
+      "w": 24,
+      "h": 31,
+      "frames": [
+        { "layers": [
+          { "panel": { "src": "dialogue", "x": 0, "y": 0, "w": 48, "h": 48 }, "size": [10, 9], "at": [7, 14], "recolour": true }
+        ] },
+        { "layers": [
+          { "panel": { "src": "dialogue", "x": 0, "y": 0, "w": 48, "h": 48 }, "size": [16, 15], "at": [4, 8], "recolour": true }
+        ] },
+        { "layers": [
+          { "panel": { "src": "dialogue", "x": 0, "y": 0, "w": 48, "h": 48 }, "size": [20, 19], "at": [2, 4], "recolour": true }
+        ] },
+        { "layers": [
+          { "panel": { "src": "dialogue", "x": 0, "y": 0, "w": 48, "h": 48 }, "size": [24, 23], "at": [0, 0], "recolour": true },
+          { "src": "casserole", "x": 1, "y": 2, "w": 14, "h": 13, "at": [5, 5] }
+        ] },
+        { "layers": [
+          { "panel": { "src": "dialogue", "x": 0, "y": 0, "w": 48, "h": 48 }, "size": [24, 23], "at": [0, 0], "recolour": true },
+          { "src": "casserole", "x": 1, "y": 2, "w": 14, "h": 13, "at": [5, 5] },
+          { "src": "dialogue", "x": 58, "y": 8, "w": 4, "h": 4, "at": [15, 23], "recolour": true }
+        ] },
+        { "layers": [
+          { "panel": { "src": "dialogue", "x": 0, "y": 0, "w": 48, "h": 48 }, "size": [24, 23], "at": [0, 0], "recolour": true },
+          { "src": "casserole", "x": 1, "y": 2, "w": 14, "h": 13, "at": [5, 5] },
+          { "src": "dialogue", "x": 58, "y": 8, "w": 4, "h": 4, "at": [15, 23], "recolour": true },
+          { "src": "dialogue", "x": 61, "y": 12, "w": 3, "h": 3, "at": [13, 27], "recolour": true }
+        ] }
+      ],
+      "variants": {
+        "hungry": [],
+        "starving": [[[255, 210, 161], [246, 120, 120]], [[217, 136, 76], [176, 44, 64]]]
+      },
+      "animations": { "in": [0, 1, 2, 3, 4, 5] }
     }
   },
   "tileAnimations": {
@@ -169,13 +216,36 @@
       "built from the modular layers, drawn in order (skin, clothes, eyes, hair, accessory).",
       "Premade: Walk.png (6 frames) and Idle.png (4 frames), 32x32 frames, rows down, up, right.",
       "Modular: one row per layer file, blocks of frames for down, up, right, left (we mirror right instead).",
-      "Output per look: rows walk down, up, right, left, then idle down, up, right, left; left = right mirrored."
+      "Output per look: rows walk down, up, right, left, then idle, then dead in the same order; left = right mirrored.",
+      "dead: the pack's death animation (falls down, then lies), shown for a player who has fainted (town-3xm.1).",
+      "The modular death layers are named differently: modular.renames.dead maps a look's layer to its death",
+      "layer (skins matched by colour; the death set has only green eyes, which it draws closed)."
     ],
     "size": 32,
     "walkFrames": 6,
     "idleFrames": 4,
-    "premade": { "walk": "Character/Character/Pre-made/{name}/Walk.png", "idle": "Character/Character/Pre-made/{name}/Idle.png", "rows": { "down": 0, "up": 1, "right": 2 } },
-    "modular": { "walk": "Character/Character/Spritesheet/2. Walk/{layer}", "idle": "Character/Character/Spritesheet/1. Idle/{layer}", "blocks": { "down": 0, "up": 1, "right": 2 } },
+    "deadFrames": 4,
+    "premade": { "walk": "Character/Character/Pre-made/{name}/Walk.png", "idle": "Character/Character/Pre-made/{name}/Idle.png", "dead": "Character/Character/Pre-made/{name}/Dead.png", "rows": { "down": 0, "up": 1, "right": 2 } },
+    "modular": {
+      "walk": "Character/Character/Spritesheet/2. Walk/{layer}",
+      "idle": "Character/Character/Spritesheet/1. Idle/{layer}",
+      "dead": "Character/Character/Spritesheet/11. Death/{layer}",
+      "blocks": { "down": 0, "up": 1, "right": 2 },
+      "renames": {
+        "dead": {
+          "Skins/Vanilla.png": "Skins/1.png",
+          "Skins/Honey.png": "Skins/2.png",
+          "Skins/Caramel.png": "Skins/3.png",
+          "Skins/Chocolate.png": "Skins/4.png",
+          "Eyes/Male/Brown.png": "Eyes/Male/Green.png",
+          "Eyes/Male/Black.png": "Eyes/Male/Green.png",
+          "Eyes/Male/Blue.png": "Eyes/Male/Green.png",
+          "Eyes/Female/Blue.png": "Eyes/Female/Green.png",
+          "Eyes/Female/Black.png": "Eyes/Female/Green.png",
+          "Eyes/Female/Brown.png": "Eyes/Female/Green.png"
+        }
+      }
+    },
     "looks": {
       "f1": { "premade": "Alex" },
       "f2": { "premade": "Josh" },

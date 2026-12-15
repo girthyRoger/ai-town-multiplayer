@@ -160,7 +160,12 @@ function pointAhead(path: number[][], position: Point, ahead: number): Point {
 // The view: who and what a player can see
 // ---------------------------------------------------------------------------
 
-type PlayerLike = { id: string; position: Point; pathfinding?: PathfindingLike };
+type PlayerLike = {
+  id: string;
+  position: Point;
+  pathfinding?: PathfindingLike;
+  hunger?: { faintedFor?: number };
+};
 
 /** Ids of the players `me` can see: those in range, plus their conversation partner. */
 export function visiblePlayerIds(
@@ -209,6 +214,8 @@ export type PlayerInView = {
   withName?: string;
   withYou?: boolean;
   movement: Movement;
+  // Fainted from hunger (town-3xm.1): seen from outside, so shown; nobody's hunger itself is.
+  fainted?: boolean;
 };
 
 export type PlaceInView = {
@@ -271,6 +278,7 @@ export function viewFrom(opts: {
         ...(side ? { role: side.role } : {}),
         ...withPart,
         movement: movementOf(p.position, p.pathfinding, me.position),
+        ...(p.hunger?.faintedFor !== undefined ? { fainted: true } : {}),
       };
     });
   players.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));

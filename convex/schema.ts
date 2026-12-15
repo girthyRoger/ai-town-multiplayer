@@ -4,6 +4,7 @@ import { agentTables } from './agent/schema';
 import { aiTownTables } from './aiTown/schema';
 import { conversationId, playerId } from './aiTown/ids';
 import { engineTables } from './engine/schema';
+import { hungerValidator } from './aiTown/hunger';
 
 export default defineSchema({
   music: defineTable({
@@ -22,6 +23,8 @@ export default defineSchema({
     name: v.string(),
     persona: v.optional(v.string()),
     character: v.optional(v.string()),
+    // The player's hunger as they left the town, restored when they come back (town-3xm.1).
+    hunger: v.optional(hungerValidator),
   })
     .index('tokenHash', ['tokenHash'])
     .index('name', ['name']),

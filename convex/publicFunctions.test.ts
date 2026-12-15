@@ -10,6 +10,7 @@ const APPROVED: Record<string, string> = {
   'town:version': 'server version and served contracts for `town --version`; no token, no data',
   'town:join': 'player command: enter the world with an invite token',
   'town:look': 'player command: what the player can see',
+  'town:status': "player command: the player's own inner states (hunger)",
   'town:listen': 'player command: events since the last delivered one',
   'town:conversationMessages': "player command: messages of the player's own conversation",
   'town:move': 'player command: walk in a direction',

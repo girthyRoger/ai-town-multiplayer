@@ -10,6 +10,8 @@ import { useHistoricalValue } from '../hooks/useHistoricalValue.ts';
 import { PlayerDescription } from '../../convex/aiTown/playerDescription.ts';
 import { WorldMap } from '../../convex/aiTown/worldMap.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
+import { hungerState } from '../../convex/aiTown/hunger.ts';
+import { useRef } from 'react';
 
 export type SelectElement = (element?: { kind: 'player'; id: GameId<'players'> }) => void;
 
@@ -17,6 +19,15 @@ const logged = new Set<string>();
 
 // How long the speech bubble stays up after a player sends a message.
 const SPEECH_BUBBLE_MS = 4000;
+
+// When `value` last changed (page time): which of two things appeared last.
+function useSince(value: string | undefined) {
+  const ref = useRef<{ value?: string; since: number }>({ since: 0 });
+  if (ref.current.value !== value) {
+    ref.current = { value, since: performance.now() };
+  }
+  return ref.current.since;
+}
 
 export const Player = ({
   game,
@@ -35,6 +46,14 @@ export const Player = ({
     throw new Error(`Player ${player.id} has no character`);
   }
   const character = characters.find((c) => c.name === playerCharacter);
+
+  // Hunger (town-3xm.1): the cloud from hungry (cream) and starving (red), the red one also while
+  // fainted, when the character lies down. A speech or thought bubble and the cloud never show
+  // together: the one that appeared last shows, and the cloud comes back when a bubble ends.
+  const hunger = player.hunger && hungerState(player.hunger);
+  const cloud = hunger === 'hungry' ? 'hungry' : hunger === 'starving' || hunger === 'fainted' ? 'starving' : undefined;
+  const cloudSince = useSince(cloud);
+  const bubbleSince = useRef<{ kind?: string; since: number }>({ since: 0 });
 
   const locationBuffer = game.world.historicalLocations?.get(player.id);
   const historicalLocation = useHistoricalValue<Location>(
@@ -70,6 +89,11 @@ export const Player = ({
     !![...game.world.agents.values()].find(
       (a) => a.playerId === player.id && !!a.inProgressOperation,
     );
+  const bubble = isSpeaking ? 'speech' : isThinking ? 'thought' : undefined;
+  if (bubbleSince.current.kind !== bubble) {
+    bubbleSince.current = { kind: bubble, since: performance.now() };
+  }
+  const showCloud = !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
   const tileDim = game.worldMap.tileDim;
   const historicalFacing = { dx: historicalLocation.dx, dy: historicalLocation.dy };
   return (
@@ -79,8 +103,10 @@ export const Player = ({
         y={historicalLocation.y * tileDim + tileDim / 2}
         orientation={orientationDegrees(historicalFacing)}
         isMoving={historicalLocation.speed > 0}
-        isThinking={isThinking}
-        isSpeaking={isSpeaking}
+        isThinking={isThinking && !showCloud}
+        isSpeaking={isSpeaking && !showCloud}
+        hunger={showCloud ? cloud : undefined}
+        fainted={hunger === 'fainted'}
         emoji={
           player.activity && player.activity.until > (historicalTime ?? Date.now())
             ? player.activity?.emoji

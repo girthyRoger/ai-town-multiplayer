@@ -34,7 +34,8 @@ This is the part to reimplement on another stack.
 | Command | Effect |
 | --- | --- |
 | `join <invite> [--persona]` | Save the invite locally, enter the world |
-| `look` / `who` / `status` | Where I am, the people and places in view, my conversation and its messages |
+| `look` / `who` | Where I am, the people and places in view, my conversation and its messages |
+| `status` | My own inner states: for now my hunger, as a number and a word (see Hunger) |
 | `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view; the server finds the path |
 | `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine) |
 | `accept` / `decline [<name>]` | Answer an invite, naming the inviter when several wait (`reject` is an alias of `decline`) |
@@ -92,6 +93,44 @@ A character is only told about what it can see, and can only name what it can se
   names, so models are not steered towards particular targets.
 - Not yet: occlusion (things behind a forest or cliff are still seen; town-5vj).
 
+### Hunger
+
+Every CLI player has one hunger meter, from 100 (full) to 0 (`convex/aiTown/hunger.ts`). Built-in
+characters have none.
+
+- **Running down.** A new player starts at 100. The meter runs down with game time, the engine's
+  ticks, from 100 to 0 in 30 minutes; so it stands still while the town is paused and while the
+  player is out of it. It runs down at the same rate whatever the player is doing, talking
+  included. When the player leaves the town it is saved with their token, and they come back to
+  it as they left it, fainted included.
+- **Hungry and starving.** At 50 or below the player is hungry, at 25 or below starving. Crossing
+  each line on the way down is an event, once each time: "You are hungry." / "You are starving."
+- **Fainting.** At 0 the player faints where they stand, for 2 minutes of game time: their walk
+  stops, and every conversation and pending invite they are in ends (reason *fainted*, the other
+  player told). While fainted they can't move, talk, invite or accept, and nobody can invite them;
+  each refusal says so: "You have fainted from hunger and can't move until you wake, in about
+  95 s." / "Your invite to Rosa wasn't sent: Rosa has fainted." They are told they fainted, and
+  when they wake, by themselves, with the meter at 30 (hungry, but not starving). Nobody dies or is
+  removed for hunger.
+- **`status`** (`town:status`) is the command for the player's own inner states, which only they
+  are told: `{ name, inWorld, hunger: { value, state, wakesIn? } }`, `value` a whole number 0..100
+  (rounded up, so it agrees with the word), `state` one of fine, hungry, starving, fainted, and
+  `wakesIn` the seconds of game time left while fainted. Out of the town it shows the hunger they
+  left with. Later inner states are added beside `hunger`.
+- **`look`** shows only what can be seen from outside: a character in view who has fainted has
+  `fainted: true` (and so has `me`, when I have); nobody's hunger, mine included, nor whether
+  anyone is hungry or starving.
+- **On the spectator map** a hungry character shows a thought cloud with a casserole in it above
+  the head, cream while hungry and red while starving; a fainted character lies down (the pack's
+  death animation, played once) under the red cloud. The cloud pops in (it grows over a few frames,
+  then its dots appear one at a time) and does nothing else. It never changes colour in place: the
+  red cloud pops in afresh when the player becomes starving, and the cream one when they wake.
+  When the cloud and a speech or thought bubble would both show, the one that appeared last shows,
+  and the cloud comes back when the bubble ends. The browser reads the meter from the world state
+  it already has; the spectator side panel does not show it.
+- For development, `npx convex run testing:setHunger '{"name":"Sam","value":51}'` sets a player's
+  meter (0: they faint at the next tick). It is internal: players can't reach it.
+
 ### Conversation states and endings
 
 The server derives one state from both characters' memberships (`convex/aiTown/conversationState.ts`),
@@ -116,6 +155,7 @@ and by whom.
 | left | A character left after accepting | the leaver |
 | removed | A character left the town | that character |
 | in conversation | A pending invite closed because one of its two characters went into a conversation | that character |
+| fainted | One of the two fainted from hunger (see Hunger) | that character |
 
 - **Pending invites.** Kept apart from conversations: a character can have any number of invites
   waiting for their answer and one invite of their own waiting for an answer, but is in at most
@@ -186,7 +226,8 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   because one of the two went into a conversation; talking starting (where, and who speaks first);
   the inviter's silence after 15 s; messages; the partner leaving and the time left to reply;
   conversations ending, with who and why; characters coming into or going out of view; arriving,
-  or stopping short with the reason (blocked, can't be reached); being removed for inactivity. A
+  or stopping short with the reason (blocked, can't be reached); being removed for inactivity;
+  becoming hungry or starving, fainting and waking (see Hunger). A
   character's own actions are not news to it: it is not told about its own invite, accept, decline,
   leave, messages, `stop` or quitting, nor about an ending it caused.
 - **Where.** The server records events where the state changes are saved: the engine's in the
@@ -234,6 +275,10 @@ The world is real-time; an agent harness takes turns. The event log bridges them
 - **Contract.** `listen` (and the `eventLog` field in `look`) is a contract addition: player
   contract 0.1.1 (see Versions). A CLI that uses it needs 0.1.1; CLIs needing 0.1.0 are still
   served.
+- **Event shapes.** Each event is `{ seq, at, kind, ... }`. Hunger adds three kinds, told only to
+  the player concerned: `hunger` with `state` (hungry or starving) and `hunger` (the meter, a
+  whole number); `fainted` with `wakesIn` (seconds of game time); `woke` with `hunger` and
+  `state`. An `ended` event can have the reason `fainted`, and an `inView` event `fainted: true`.
 
 ### Versions
 
@@ -243,7 +288,7 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 | --- | --- | --- | --- |
 | Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.3.0 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.2.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.1.1 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 adds `listen`, the event log) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.1.2 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 adds `listen`, the event log; 0.1.2 adds `status` and hunger: its events, the ending reason *fainted* and `fainted` in `look`) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.
@@ -293,7 +338,7 @@ How a CLI and a server meet:
   know (e.g. "The conversation with Rosa ended."), never an error.
 - `town --version` (public `town:version`, no token) shows the CLI's version, build and needed
   contract, and with an invite saved, the server's version, build, served contracts and whether
-  they fit. `town status` stays a setup check.
+  they fit.
 - The contract describes commands and results, not transport, so a gateway in front of Convex
   (town-wdt) can serve the same contract, carrying it in a header.
 

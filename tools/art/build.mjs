@@ -69,11 +69,30 @@ function source(name) {
 function packImage(rel) {
   const key = `file:${rel}`;
   if (cache.has(key)) return cache.get(key);
-  const file = path.join(pack, rel);
-  if (!fs.existsSync(file)) fail(`The pack has no ${rel} (looked in ${pack}).`);
+  const file = packFile(rel);
+  if (!file) fail(`The pack has no ${rel} (looked in ${pack}).`);
   const img = decodePng(fs.readFileSync(file), rel);
   cache.set(key, img);
   return img;
+}
+/**
+ * A pack file's path, matching names without regard to case when the exact name is missing: the pack
+ * is not consistent (Lyria's dead.png beside the others' Dead.png), and Linux file systems care.
+ */
+function packFile(rel) {
+  let dir = pack;
+  for (const part of rel.split('/')) {
+    const exact = path.join(dir, part);
+    if (fs.existsSync(exact)) {
+      dir = exact;
+      continue;
+    }
+    const entries = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+    const found = entries.find((e) => e.toLowerCase() === part.toLowerCase());
+    if (!found) return null;
+    dir = path.join(dir, found);
+  }
+  return dir;
 }
 function composite(c) {
   const img = createImage(c.w, c.h);
@@ -180,8 +199,52 @@ function buildAtlas() {
 }
 function buildSheet(sheet) {
   const img = createImage(sheet.pxw, sheet.pxh);
-  for (const f of sheet.frames) blit(img, source(f.src), f.x, f.y, sheet.w, sheet.h, f.ox, f.oy, { replace: true });
+  for (const f of sheet.frames) {
+    if (!f.layers) {
+      blit(img, source(f.src), f.x, f.y, sheet.w, sheet.h, f.ox, f.oy, { replace: true });
+      continue;
+    }
+    // A frame drawn from layers, in order (see the manifest's comment on uiSheets).
+    const frame = createImage(sheet.w, sheet.h);
+    for (const l of f.layers) {
+      const part = l.panel ? cutPanel(l.panel, l.size[0], l.size[1]) : crop(source(l.src), l.x, l.y, l.w, l.h);
+      if (l.recolour) recolour(part, f.recolour || []);
+      blit(frame, part, 0, 0, part.width, part.height, l.at[0], l.at[1]);
+    }
+    blit(img, frame, 0, 0, sheet.w, sheet.h, f.ox, f.oy, { replace: true });
+  }
   return img;
+}
+function crop(src, x, y, w, h) {
+  const out = createImage(w, h);
+  blit(out, src, x, y, w, h, 0, 0, { replace: true });
+  return out;
+}
+/**
+ * A panel cut to w x h without scaling: its four corners, each half the size, joined (so a
+ * scalloped edge keeps its scallops and the pixels stay crisp).
+ */
+function cutPanel(p, w, h) {
+  const src = source(p.src);
+  const out = createImage(w, h);
+  const [lw, th] = [w - Math.floor(w / 2), h - Math.floor(h / 2)];
+  for (const [sx, dx, cw] of [[p.x, 0, lw], [p.x + p.w - (w - lw), lw, w - lw]]) {
+    for (const [sy, dy, ch] of [[p.y, 0, th], [p.y + p.h - (h - th), th, h - th]]) {
+      blit(out, src, sx, sy, cw, ch, dx, dy, { replace: true });
+    }
+  }
+  return out;
+}
+/** Swaps exact colours: pairs of [from, to] as [r, g, b]. */
+function recolour(img, pairs) {
+  for (let o = 0; o < img.data.length; o += 4) {
+    for (const [from, to] of pairs) {
+      if (img.data[o] === from[0] && img.data[o + 1] === from[1] && img.data[o + 2] === from[2]) {
+        img.data.set(to.slice(0, 3), o);
+        break;
+      }
+    }
+  }
 }
 
 // ---- tile animations ----
@@ -219,23 +282,24 @@ function buildTileAnimation(name, ta) {
 }
 
 // ---- characters ----
-// Output rows: walk down, up, right, left, then idle down, up, right, left; left = right mirrored.
+// Output rows: walk down, up, right, left, then idle, then dead (falling down and lying, played
+// once) in the same order; left = right mirrored.
 const DIRS = ['down', 'up', 'right', 'left'];
-const KINDS = ['walk', 'idle'];
+const KINDS = ['walk', 'idle', 'dead'];
 function characterLayout() {
   const C = manifest.characters;
   const S = C.size;
-  const count = { walk: C.walkFrames, idle: C.idleFrames };
+  const count = { walk: C.walkFrames, idle: C.idleFrames, dead: C.deadFrames };
   const frames = [];
   KINDS.forEach((kind, k) => {
     DIRS.forEach((dir, d) => {
       for (let i = 0; i < count[kind]; i++) {
-        const anim = kind === 'walk' ? dir : `idle_${dir}`;
+        const anim = kind === 'walk' ? dir : `${kind}_${dir}`;
         frames.push({ kind, dir, i, anim, name: `${anim}${i}`, x: i * S, y: (k * DIRS.length + d) * S });
       }
     });
   });
-  return { S, count, frames, pxw: Math.max(C.walkFrames, C.idleFrames) * S, pxh: KINDS.length * DIRS.length * S };
+  return { S, count, frames, pxw: Math.max(...Object.values(count)) * S, pxh: KINDS.length * DIRS.length * S };
 }
 function buildCharacter(look) {
   const C = manifest.characters;
@@ -243,10 +307,12 @@ function buildCharacter(look) {
   const img = createImage(pxw, pxh);
   for (const kind of KINDS) {
     // Where frame i facing dir sits in a pack file: premade files have a row per direction, modular
-    // layer files one row with a block of frames per direction.
+    // layer files one row with a block of frames per direction. Some kinds name a layer differently
+    // (modular.renames).
+    const renamed = (l) => C.modular.renames?.[kind]?.[l] ?? l;
     const files = look.premade
       ? [{ rel: C.premade[kind].replace('{name}', look.premade), at: (dir, i) => [i, C.premade.rows[dir]] }]
-      : look.layers.map((l) => ({ rel: C.modular[kind].replace('{layer}', l), at: (dir, i) => [C.modular.blocks[dir] * count[kind] + i, 0] }));
+      : look.layers.map((l) => ({ rel: C.modular[kind].replace('{layer}', renamed(l)), at: (dir, i) => [C.modular.blocks[dir] * count[kind] + i, 0] }));
     for (const file of files) {
       const src = packImage(file.rel);
       for (const f of frames) {
