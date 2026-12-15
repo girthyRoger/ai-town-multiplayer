@@ -1,6 +1,6 @@
 // Generates data/tileClasses.ts from classes.json, the atlas (data/art/manifest.json) and the map
 // (data/town-map.js). Every atlas tile gets the class of its group; stamp rows that do not block walking
-// (roofs, barrel tops) get a walkable override.
+// (barrel tops) get a walkable override.
 // Usage: node tools/tile-classes/generate.mjs [--check]   (npm run tile-classes)
 // Fails if an atlas group has no class, the class tree is invalid, a tile on the map has no class or a
 // sprite entry is invalid. --check writes nothing and exits 1 if data/tileClasses.ts is out of date.
@@ -69,7 +69,7 @@ lines.push('export const TILE_CLASS: Record<number, string> = {');
 for (const t of tiles) lines.push(`  ${t}: ${q(table[t])},`);
 lines.push('};');
 lines.push('');
-lines.push('/** Per-tile overrides: stamp rows that do not block walking (house and mill roofs, barrel tops). */');
+lines.push('/** Per-tile overrides: stamp rows that do not block walking (barrel tops). */');
 lines.push('export const TILE_OVERRIDES: Record<number, Partial<TileProps>> = {');
 for (const t of Object.keys(overrides).map(Number).sort((a, b) => a - b)) lines.push(`  ${t}: ${props(overrides[t])},`);
 lines.push('};');

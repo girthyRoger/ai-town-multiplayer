@@ -403,7 +403,9 @@ authoritative):
 | Structure: house; windmill (height 4) | no | yes | 2 |
 
 Every atlas group of `data/art/manifest.json` has a class; stamp rows that do not block walking
-(roofs, the upper rows of houses and mills) get a walkable override. A sprite sheet with a class also
+(barrel tops) get a walkable override. Houses and mill bodies block every cell their art covers, roofs
+included: players are drawn above the map, so on a walkable roof they would appear to stand on it
+(the mill's sails, a separate sprite, block nothing). A sprite sheet with a class also
 has two **footprints**, cell rectangles relative to the sprite's top-left cell: *walk* (the cells it
 blocks) and *sight* (the cells where its blocks-sight and height apply). A tree (2 × 3 cells) blocks
 walking on its bottom two rows and sight on all three, so players pass behind the treetops; the
@@ -414,7 +416,7 @@ Tiles and sprites **stack**: a cell holds one visible tile and any number of spr
 server answers with `cellProps(map, x, y)` in `convex/aiTown/tileClasses.ts`:
 
 - **walkable** comes from the cell's collision mask, which is what movement uses. Walkability is
-  per cell so that characters can walk behind tall things (treetops, roofs).
+  per cell so that characters can walk behind tall things (treetops).
 - **tile, classId** are the cell's visible tile (the top background layer, skipping tiles with no
   visible pixels) and its class.
 - **sprites** lists every sprite drawn over the cell (from the map's `animatedSprites`, so a map

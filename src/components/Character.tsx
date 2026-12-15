@@ -1,8 +1,9 @@
-import { BaseTexture, ISpritesheetData, Spritesheet } from 'pixi.js';
+import { ISpritesheetData, Spritesheet } from 'pixi.js';
 import { useState, useEffect, useCallback } from 'react';
 import { AnimatedSprite, Container, Graphics, Text } from '@pixi/react';
 import * as PIXI from 'pixi.js';
 import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
+import { loadSpritesheet } from './spritesheets.ts';
 
 // Character frames are 32x32 (Tiny Farm RPG pack): the body is about 13 px wide, the feet on row 25
 // and the top of the head near row 6. The anchor puts the feet 6 px below the tile centre (x, y), so
@@ -17,21 +18,11 @@ const HEAD_TOP = 6 - (FEET_ROW + 1 - FEET_BELOW_CENTRE);
 const IDLE_SPEED = 1000 / 200 / 60;
 
 // Spritesheets are parsed once per image and shared by every character using them.
-const sheets = new Map<string, Promise<Spritesheet>>();
-function loadSheet(url: string, data: ISpritesheetData): Promise<Spritesheet> {
-  let sheet = sheets.get(url);
-  if (!sheet) {
-    const s = new Spritesheet(BaseTexture.from(url, { scaleMode: PIXI.SCALE_MODES.NEAREST }), data);
-    sheet = s.parse().then(() => s);
-    sheets.set(url, sheet);
-  }
-  return sheet;
-}
 function useSheet(url: string, data: ISpritesheetData) {
   const [sheet, setSheet] = useState<Spritesheet>();
   useEffect(() => {
     let live = true;
-    void loadSheet(url, data).then((s) => live && setSheet(s));
+    void loadSpritesheet(url, data).then((s) => live && setSheet(s));
     return () => {
       live = false;
     };
@@ -121,11 +112,18 @@ const LOOP_SPEED = { speech: 0.1, thought: 0.07 };
 function Bubble({ kind, x, y }: { kind: 'speech' | 'thought'; x: number; y: number }) {
   const sheet = useSheet(BUBBLE_URL, bubbleSheetData as unknown as ISpritesheetData);
   const [popped, setPopped] = useState(false);
+  // The pop-in's end is hooked up on the sprite itself, not as an onComplete prop: @pixi/react
+  // re-applies props on every render (each frame here) and warns for every prop left undefined,
+  // which the looping sprite's onComplete would be.
+  const popIn = useCallback((sprite: PIXI.AnimatedSprite | null) => {
+    if (sprite) sprite.onComplete = () => setPopped(true);
+  }, []);
   if (!sheet) return null;
   const name = popped ? kind : `${kind}_in`;
   return (
     <AnimatedSprite
       key={name}
+      ref={popped ? undefined : popIn}
       x={x}
       y={y}
       anchor={{ x: 0.5, y: 1 }}
@@ -133,7 +131,6 @@ function Bubble({ kind, x, y }: { kind: 'speech' | 'thought'; x: number; y: numb
       isPlaying={true}
       loop={popped}
       animationSpeed={popped ? LOOP_SPEED[kind] : POP_IN_SPEED}
-      onComplete={popped ? undefined : () => setPopped(true)}
     />
   );
 }

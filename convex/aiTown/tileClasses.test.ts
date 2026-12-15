@@ -34,7 +34,6 @@ describe('tile classes', () => {
   });
 
   test('tiles and sprites of the new town have the agreed properties', () => {
-    const at = (x: number, y: number) => tileProps(topTile(map, x, y))!;
     const props = (x: number, y: number) => {
       const { classId, walkable, blocksSight, height } = cellProps(map, x, y);
       return { classId, walkable, blocksSight, height };
@@ -48,14 +47,16 @@ describe('tile classes', () => {
     // A plateau top (the knoll) and the rock face under its south edge: blocked, tall, hide what is behind.
     expect(props(5, 33)).toEqual({ classId: 'rock.cliffTop', walkable: false, blocksSight: true, height: 2 });
     expect(props(7, 37)).toEqual({ classId: 'rock.cliffFace', walkable: false, blocksSight: true, height: 2 });
-    // The east house (top-left cell (43, 4)): its bottom three rows block, its roof does not; all of it hides.
+    // The east house (top-left cell (43, 4)): it blocks wherever it is drawn, roof included (players are
+    // drawn above the map, so they must not stand on a roof); all of it hides.
     expect(props(44, 10 - 1)).toEqual({ classId: 'structure.house', walkable: false, blocksSight: true, height: 2 });
     expect(props(45, 10)).toMatchObject({ classId: 'structure.house', walkable: false });
-    expect(props(45, 6)).toEqual({ classId: 'structure.house', walkable: true, blocksSight: true, height: 2 });
-    expect(at(45, 6)).toMatchObject({ walkable: true }); // a roof tile: walkable override
-    // The east windmill (top-left cell (53, 18)): the tower base blocks, the tower top does not; height 4.
+    expect(props(45, 6)).toEqual({ classId: 'structure.house', walkable: false, blocksSight: true, height: 2 });
+    // The east windmill (top-left cell (53, 18)): the tower blocks, roof to door; a cell only the sails
+    // are drawn over stays walkable; height 4.
     expect(props(55, 23)).toEqual({ classId: 'structure.windmill', walkable: false, blocksSight: true, height: 4 });
-    expect(props(55, 20)).toEqual({ classId: 'structure.windmill', walkable: true, blocksSight: true, height: 4 });
+    expect(props(55, 20)).toEqual({ classId: 'structure.windmill', walkable: false, blocksSight: true, height: 4 });
+    expect(props(55, 18).walkable).toBe(true);
     // A barrel (bottom-left cell (60, 24)): its bottom row blocks; low, see-through.
     expect(props(60, 24)).toMatchObject({ classId: 'prop.barrel', walkable: false, blocksSight: false, height: 1 });
     expect(props(5, 11)).toMatchObject({ classId: 'rock.stone', walkable: false, blocksSight: false, height: 1 });

@@ -1,5 +1,5 @@
 {
- "//": "Feature classes for the town map (data/town-map.js, Tiny Farm RPG atlas). tree: the class tree; each class sets only the properties that differ from its parent. groups: the class of every tile of an atlas group (data/art/manifest.json groups), either a class id or {class, walkableRows: [row0, row1]} for stamps whose upper rows (roofs, barrel tops) do not block walking: tiles in those rows get a walkable override. empty: groups with no visible pixels (ignored; the tile beneath counts). See README.md.",
+ "//": "Feature classes for the town map (data/town-map.js, Tiny Farm RPG atlas). tree: the class tree; each class sets only the properties that differ from its parent. groups: the class of every tile of an atlas group (data/art/manifest.json groups), either a class id or {class, walkableRows: [row0, row1]} for stamps whose upper rows (barrel tops) do not block walking: tiles in those rows get a walkable override. empty: groups with no visible pixels (ignored; the tile beneath counts). See README.md.",
  "sprites//": "Animated sprites (data/town-map.js animatedsprites), keyed by sheet without .json. walk: cells the sprite blocks for walking; sight: cells where its class blocks sight and sets the height. Both are [col0,col1,row0,row1] rectangles of cells relative to the sprite's top-left cell (inclusive). Sheets with no entry (the windmill sails, drawn over the mill body) have no properties. Keep walk in step with tools/map/generate.mjs (trees block their bottom two rows, the waterfall all 4x4 cells).",
  "sprites": {
   "tiny-trees": {"class":"vegetation.tree","walk":[[0,1,1,2]],"sight":[[0,1,0,2]]},
@@ -43,8 +43,8 @@
   "flowers": "ground.flowers",
   "rocks": "rock.stone",
   "bushes": "vegetation.bush",
-  "house10": {"class":"structure.house","walkableRows":[0,3]},
-  "millBody": {"class":"structure.windmill","walkableRows":[0,3]},
+  "house10": "structure.house",
+  "millBody": "structure.windmill",
   "barrels": {"class":"prop.barrel","walkableRows":[0,0]},
   "sign": "prop.sign"
  },

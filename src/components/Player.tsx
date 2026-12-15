@@ -15,6 +15,9 @@ export type SelectElement = (element?: { kind: 'player'; id: GameId<'players'> }
 
 const logged = new Set<string>();
 
+// How long the speech bubble stays up after a player sends a message.
+const SPEECH_BUBBLE_MS = 4000;
+
 export const Player = ({
   game,
   player,
@@ -52,8 +55,15 @@ export const Player = ({
     return null;
   }
 
-  const isSpeaking = !![...game.world.conversations.values()].find(
-    (c) => c.isTyping?.playerId === player.id,
+  // The speech bubble shows while an agent composes a message (isTyping) and for a few seconds after
+  // anyone, human or agent, sends one: the CLI's `say` stores the message at once, with no typing
+  // phase. Both come with the world state the client already has (each conversation's isTyping and
+  // lastMessage), so this needs no query of its own.
+  const now = historicalTime ?? Date.now();
+  const isSpeaking = [...game.world.conversations.values()].some(
+    (c) =>
+      c.isTyping?.playerId === player.id ||
+      (c.lastMessage?.author === player.id && now < c.lastMessage.timestamp + SPEECH_BUBBLE_MS),
   );
   const isThinking =
     !isSpeaking &&

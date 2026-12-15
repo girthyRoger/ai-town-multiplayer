@@ -27,9 +27,16 @@
 //
 // Collision (objmap, one layer: 0 = blocked, drawn as the transparent tile; -1 = walkable):
 //   blocked: water (~) except under the bridge; plateau tops (^) and the rock-face cells right
-//   below a plateau; bushes (see below); the bottom 3 rows of houses and of mill bodies; the
-//   bottom row of barrels; rocks; signs; all 4x4 cells of the waterfall. Within an object's
-//   blocking rows only cells its art covers are blocked.
+//   below a plateau; bushes (see below); houses and windmill bodies wherever they are drawn
+//   (see below); the bottom row of barrels; rocks; signs; all 4x4 cells of the waterfall. Within
+//   an object's blocking rows only cells its art covers are blocked (a fully transparent stamp
+//   tile stays walkable).
+//   Houses block their whole drawn footprint, roof included: every cell of the 5x7 stamp
+//   (Houses/10.png) that has art. Players are drawn above the map, so a walkable roof would
+//   show them standing on it. The stamp's empty cells (the top corners, and the bottom row
+//   either side of the doorstep) stay walkable. A windmill blocks its body: the tower's cells,
+//   roof to door (every cell of the mill body stamp with art, 3x5). The sails are a separate
+//   sprite, and cells only the sails cover stay walkable.
 //   Trees block by what is drawn, not by the forest cells (T) of the design: each 2x3 tree
 //   blocks its bottom two rows (trunk and lower canopy, 2x2 cells), wherever they fall; its top
 //   canopy row stays walkable (players pass behind the treetops). A forest cell with no tree
@@ -86,8 +93,13 @@ function random() {
 const choice = (list) => list[Math.floor(random() * list.length)];
 
 // 47-tile edge sets: pick the tile whose signature best matches the neighbours (weighted
-// Hamming distance; corners count only when both adjoining sides are inside).
+// Hamming distance; corners count only when both adjoining sides are inside). A full set has a
+// tile for each of the 47 neighbourhoods this can ask for, so every pick should match exactly;
+// one that does not means the set's signatures in data/art/tables.json are wrong (a near miss
+// draws edges or corners the neighbours do not have, e.g. stray water corners on grass), so the
+// map fails to generate.
 const WEIGHT = [1, 3, 1, 3, 5, 3, 1, 3, 1];
+const inexact = [];
 function blob(name) {
   const sigs = tables.blobs[name];
   if (!sigs) fail(`data/art/tables.json has no edge set ${name}`);
@@ -97,6 +109,7 @@ function blob(name) {
     const want = [N && Wv && n(-1, -1), N, N && E && n(1, -1), Wv, true, E, S && Wv && n(-1, 1), S, S && E && n(1, 1)];
     const cost = (sig) => want.reduce((sum, w, i) => sum + (w !== (sig[i] === '1') ? WEIGHT[i] : 0), 0);
     const best = Math.min(...sigs.map((s) => cost(s[2])));
+    if (best > 0) inexact.push(`${name} at (${x}, ${y}) wants ${want.map(Number).join('')}`);
     const [c, r] = choice(sigs.filter((s) => cost(s[2]) === best));
     return index(name, c, r);
   };
@@ -142,6 +155,10 @@ for (let y = 0; y < H; y++) {
       bg[L.cliff][x][y] = index('faces', l && r ? 9 : r ? 8 : l ? 11 : 0, 0);
     }
   }
+}
+
+if (inexact.length) {
+  fail(`${inexact.length} edge tile(s) have no exact match in data/art/tables.json (check the set's signatures):\n  ${inexact.slice(0, 10).join('\n  ')}`);
 }
 
 // ---- bridge: top rail on the first path row, bottom rail on the second; posts on the banks ----
@@ -191,10 +208,11 @@ for (let y = 0; y < H; y++) {
     }
   }
 }
-// Objects: art (stamp and/or animation), size in cells, and how many bottom rows block.
+// Objects: art (stamp and/or animation), size in cells, and how many bottom rows block (only the
+// stamp's cells with art block: a house and a mill body block all their rows, so all their art).
 const KINDS = {
-  house10: () => ({ w: 5, h: 7, block: 3, stamp: { group: 'house10', c: 0, r: 0 } }),
-  windmill: () => ({ w: 5, h: 7, block: 3, stamp: { group: 'millBody', c: 0, r: 0 }, anim: { sheet: 'tiny-windmill', animation: 'sails', dy: 6, w: 80, h: 80 } }),
+  house10: () => ({ w: 5, h: 7, block: 7, stamp: { group: 'house10', c: 0, r: 0 } }),
+  windmill: () => ({ w: 5, h: 7, block: 7, stamp: { group: 'millBody', c: 0, r: 0 }, anim: { sheet: 'tiny-windmill', animation: 'sails', dy: 6, w: 80, h: 80 } }),
   waterfall: () => ({ w: 4, h: 4, block: 4, anim: { sheet: 'tiny-waterfall', animation: 'fall' } }),
   rock: () => ({ w: 1, h: 1, block: 1, stamp: { group: 'rocks', c: choice([0, 1]), r: 0 } }),
   barrel: () => ({ w: 2, h: 2, block: 1, stamp: { group: 'barrels', c: choice([0, 2, 4]), r: 0 } }),

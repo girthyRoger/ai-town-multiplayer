@@ -5,6 +5,7 @@ import * as tinyWaterfall from '../../data/animations/tiny-waterfall.json';
 import * as tinyWindmill from '../../data/animations/tiny-windmill.json';
 import * as tinyTrees from '../../data/animations/tiny-trees.json';
 import tinyShore from '../../data/animations/tiny-shore.json';
+import { loadSpritesheet } from './spritesheets.ts';
 
 // The town's art is built from the licensed Tiny Farm RPG pack by `npm run art` into
 // /ai-town/assets/tiny/ (never committed); data/animations/*.json hold only frame positions.
@@ -108,24 +109,14 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
         .sort((a, b) => a.s.y + a.s.h - (b.s.y + b.s.h) || a.i - b.i)
         .map(({ s }, rank) => [s, rank]),
     );
-    const sheets = new Map<string, Promise<PIXI.Spritesheet>>();
     for (const sprite of map.animatedSprites) {
       const animation = animations[sprite.sheet];
       if (!animation) {
         console.error('Could not find animation', sprite.sheet);
         continue;
       }
-      if (!sheets.has(sprite.sheet)) {
-        const texture = PIXI.BaseTexture.from(animation.url, {
-          scaleMode: PIXI.SCALE_MODES.NEAREST,
-        });
-        const spriteSheet = new PIXI.Spritesheet(texture, animation.spritesheet);
-        sheets.set(
-          sprite.sheet,
-          spriteSheet.parse().then(() => spriteSheet),
-        );
-      }
-      void sheets.get(sprite.sheet)!.then((spriteSheet) => {
+      // Each sheet is parsed once, however often the map is created.
+      void loadSpritesheet(animation.url, animation.spritesheet).then((spriteSheet) => {
         const pixiAnimation = spriteSheet.animations[sprite.animation];
         if (!pixiAnimation) {
           console.error('Failed to load animation', sprite);

@@ -6,7 +6,7 @@ None of these tools needs the art pack.
 
 | File | What it is |
 | --- | --- |
-| `classes.json` | Class tree (root `feature`), the class of each atlas group of `data/art/manifest.json` (stamp rows that do not block walking, such as roofs, get a walkable override), and `sprites`: per sprite sheet a class and its `walk` and `sight` footprints (`[col0, col1, row0, row1]` cell rectangles relative to the sprite's top-left cell) |
+| `classes.json` | Class tree (root `feature`), the class of each atlas group of `data/art/manifest.json` (stamp rows that do not block walking, such as barrel tops, get a walkable override), and `sprites`: per sprite sheet a class and its `walk` and `sight` footprints (`[col0, col1, row0, row1]` cell rectangles relative to the sprite's top-left cell) |
 | `generate.mjs` | `npm run tile-classes`: writes `data/tileClasses.ts` (a class for every atlas index). Stops on an atlas group or map tile with no class or an invalid sprite entry. `--check` only verifies |
 | `collision-exceptions.json` | Cells whose walkability differs from what their tile class and sprites say (empty today: trees and bushes block exactly where they are drawn); checked by `convex/aiTown/tileClasses.test.ts` |
 | `places.json` | The named places: name, description and which cells (selectors over the map design), plus the areas deliberately left unnamed |
@@ -20,7 +20,7 @@ Every atlas tile has the class of its group. Trees, the waterfall and the windmi
 not tiles: `sprites` gives the trees and the waterfall a class and footprints; the sails have none (the mill
 body's tiles carry the windmill). Walkability comes from the map's collision layer (`objmap`), which
 `tools/map/generate.mjs` derives from the design; the classes and sprite footprints mirror its rules (a tree
-blocks its bottom two rows, each bush both its rows, the waterfall all its cells, house and mill bodies their bottom three rows, barrels
+blocks its bottom two rows, each bush both its rows, the waterfall all its cells, houses every cell they are drawn on (roofs too), mill bodies their tower (not the sails), barrels
 their bottom row) and the tile-classes test checks they agree, apart from `collision-exceptions.json`.
 
 ## Places
