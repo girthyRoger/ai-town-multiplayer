@@ -439,9 +439,9 @@ and writes the atlas and sprite sheets to `public/assets/tiny/` (git-ignored), p
 without pixels: `data/art/tables.json` (each edge tile's neighbour signature), the character frame
 data (`data/spritesheets/f1.ts`-`f8.ts`) and the UI and tile-animation sheets' JSON. It also writes
 the page's pieces to `public/assets/tiny/ui/` (the manifest's `ui`): the hunger meter's frame and
-fill, a portrait per look, and the meter's casserole, which is our own art, not the pack's: it is
-kept private beside the pack, in an `ai-town-extras` folder (or `TOWN_ART_OWN`), and the page shows
-the meter without it when it is missing. Local
+fill, a portrait per look, and the meter's casserole. The casserole is our own art, drawn by the
+town's host, not the pack's: it is committed in `data/art/own/` and copied as it is, so a fork that
+brings its own copy of the pack gets the whole page. Local
 development builds the art automatically when the pack is found (`npm run art:auto`); staging
 fetches the pack's zip from a private Spaces bucket before every spectator page build
 (`deploy/README.md`, "Art pack").

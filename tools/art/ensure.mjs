@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ROOT } from './manifest.mjs';
-import { PACK_FOLDER, findOwnArt, findPack, packCandidates } from './pack.mjs';
+import { PACK_FOLDER, findPack, packCandidates } from './pack.mjs';
 
 const rootDir = fileURLToPath(ROOT);
 const at = (rel) => path.join(rootDir, rel);
@@ -19,13 +19,13 @@ const mtime = (file) => {
   }
 };
 
-// What npm run art writes (the first and the last image it writes), and what it reads: the repo's
-// files and our own art beside the pack (the meter's icon).
+// What npm run art writes (the first and the last image it writes), and what it reads (the pack
+// aside): the manifest, the build's code and our own art in data/art/own/.
 const outputs = ['public/assets/tiny/tileset.png', 'public/assets/tiny/ui/portrait-f8.png'].map(at);
-const own = findOwnArt(findPack());
+const ownDir = at('data/art/own');
 const inputs = [
-  ...['data/art/manifest.json', 'tools/art/build.mjs', 'tools/art/manifest.mjs', 'tools/art/png.mjs', 'tools/art/pack.mjs'].map(at),
-  ...(own ? fs.readdirSync(own).map((f) => path.join(own, f)) : []),
+  ...['data/art/manifest.json', 'tools/art/build.mjs', 'tools/art/manifest.mjs', 'tools/art/png.mjs'].map(at),
+  ...fs.readdirSync(ownDir).map((f) => path.join(ownDir, f)),
 ];
 const builtAt = Math.min(...outputs.map((f) => mtime(f) ?? -Infinity));
 const sourcesAt = Math.max(...inputs.map((f) => mtime(f) ?? 0));

@@ -218,9 +218,8 @@
       "images: pack rects. meter-frame is the empty bar with an icon socket; its track is columns 4-30, rows 2-4,",
       "and its socket columns 32-41. meter-fill is the pack's green fill, as long as the track: the page shows as",
       "much of it, from the left, as the character is fed.",
-      "own: art of our own, not from the pack, read from the 'ai-town-extras' folder beside the pack (or inside it,",
-      "or $TOWN_ART_OWN); kept private like the pack, never committed. meter-icon is the user's 10x8 casserole,",
-      "drawn on the frame with its left on column 32 and its bottom row on row 6.",
+      "own: our own art, not the pack's, committed in data/art/own/ (the user drew it, 2026-12-15) and copied as it is.",
+      "meter-icon is the 10x8 casserole, drawn on the frame with its left on column 32 and its bottom row on row 6.",
       "portraits: one 64x64 face per look, the first (neutral) of the pack's 8 expressions. Premade looks use their",
       "Portrait.png; built looks draw the portrait layers in order (the portrait set names layers differently",
       "from the walking set: Skins/Male/..., Clothers/Male/..., Eyes/<colour>, Hair/Standart/..., Fx per hair style)."
