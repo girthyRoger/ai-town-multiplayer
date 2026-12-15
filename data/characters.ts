@@ -66,54 +66,59 @@ export const Descriptions = [
   // },
 ];
 
+// The 8 looks (f1-f5 the Tiny Farm RPG pack's premade characters, f6-f8 built from its modular
+// layers; see data/art/manifest.json). Images are built by `npm run art` and not committed.
+// The pack's walk plays 120 ms a frame (at 60 fps).
+const WALK_SPEED = 1000 / 120 / 60;
+
 export const characters = [
   {
     name: 'f1',
-    textureUrl: '/ai-town/assets/32x32folk.png',
+    textureUrl: '/ai-town/assets/tiny/characters/f1.png',
     spritesheetData: f1SpritesheetData,
-    speed: 0.1,
+    speed: WALK_SPEED,
   },
   {
     name: 'f2',
-    textureUrl: '/ai-town/assets/32x32folk.png',
+    textureUrl: '/ai-town/assets/tiny/characters/f2.png',
     spritesheetData: f2SpritesheetData,
-    speed: 0.1,
+    speed: WALK_SPEED,
   },
   {
     name: 'f3',
-    textureUrl: '/ai-town/assets/32x32folk.png',
+    textureUrl: '/ai-town/assets/tiny/characters/f3.png',
     spritesheetData: f3SpritesheetData,
-    speed: 0.1,
+    speed: WALK_SPEED,
   },
   {
     name: 'f4',
-    textureUrl: '/ai-town/assets/32x32folk.png',
+    textureUrl: '/ai-town/assets/tiny/characters/f4.png',
     spritesheetData: f4SpritesheetData,
-    speed: 0.1,
+    speed: WALK_SPEED,
   },
   {
     name: 'f5',
-    textureUrl: '/ai-town/assets/32x32folk.png',
+    textureUrl: '/ai-town/assets/tiny/characters/f5.png',
     spritesheetData: f5SpritesheetData,
-    speed: 0.1,
+    speed: WALK_SPEED,
   },
   {
     name: 'f6',
-    textureUrl: '/ai-town/assets/32x32folk.png',
+    textureUrl: '/ai-town/assets/tiny/characters/f6.png',
     spritesheetData: f6SpritesheetData,
-    speed: 0.1,
+    speed: WALK_SPEED,
   },
   {
     name: 'f7',
-    textureUrl: '/ai-town/assets/32x32folk.png',
+    textureUrl: '/ai-town/assets/tiny/characters/f7.png',
     spritesheetData: f7SpritesheetData,
-    speed: 0.1,
+    speed: WALK_SPEED,
   },
   {
     name: 'f8',
-    textureUrl: '/ai-town/assets/32x32folk.png',
+    textureUrl: '/ai-town/assets/tiny/characters/f8.png',
     spritesheetData: f8SpritesheetData,
-    speed: 0.1,
+    speed: WALK_SPEED,
   },
 ];
 

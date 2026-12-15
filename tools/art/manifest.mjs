@@ -61,10 +61,13 @@ export function layout(manifest) {
   };
 }
 
-/** Each sprite sheet packs its frames in one row; returns frame rects and the animation lists. */
-export function sheetLayouts(manifest) {
+/**
+ * Each sprite sheet packs its frames in one row; returns frame rects and the animation lists.
+ * key: the manifest section, 'sheets' (placed by the map) or 'uiSheets' (the frontend's own).
+ */
+export function sheetLayouts(manifest, key = 'sheets') {
   const out = {};
-  for (const [name, s] of Object.entries(manifest.sheets)) {
+  for (const [name, s] of Object.entries(manifest[key] || {})) {
     const frames = s.frames.map((f, i) => ({ ...f, name: `${name}-${i}`, ox: i * s.w, oy: 0 }));
     const animations = {};
     for (const [anim, seq] of Object.entries(s.animations)) {

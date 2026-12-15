@@ -9,7 +9,11 @@
     "blob: a 12x4 47-tile edge set. 'sample' finds each tile's edge signature from its pixels (npm run art",
     "writes them to data/art/tables.json); 'like' reuses another set's signatures by position.",
     "composites: images built from several pack crops before slicing (src rect x,y,w,h drawn at 'at', in order).",
-    "sheets: animated sprite sheets; frames are pack rects, each sheet's frames are packed in one row."
+    "sheets: animated sprite sheets; frames are pack rects, each sheet's frames are packed in one row.",
+    "uiSheets: like sheets, but for the frontend's own sprites (not placed by the map); npm run art writes both",
+    "the image and data/animations/<name>.json.",
+    "tileAnimations: atlas groups whose tiles animate; npm run art writes the frames and data/animations/<name>.json.",
+    "characters: the player looks; npm run art writes public/assets/tiny/characters/<look>.png and data/spritesheets/<look>.ts."
   ],
   "tileSize": 16,
   "atlasColumns": 32,
@@ -32,7 +36,8 @@
     "waterfall": "Tileset/Summer Waterfall.png",
     "pineAnim": "Objects/Tree/Common/Shadow/Pine Tree Animation.png",
     "mapleAnim": "Objects/Tree/Common/Shadow/Maple Tree Animation.png",
-    "maple": "Objects/Tree/Common/Shadow/Maple Tree.png"
+    "maple": "Objects/Tree/Common/Shadow/Maple Tree.png",
+    "dialogue": "UI/dialogue box.png"
   },
   "composites": {
     "millBody": {
@@ -113,6 +118,70 @@
         "maple": [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 5],
         "maple2": [6]
       }
+    }
+  }
+,
+  "uiSheets": {
+    "tiny-bubbles": {
+      "_comment": "dialogue box.png, the 16x16 cells right of the two big boxes (x >= 48): row 0 a thought cloud whose dots appear one by one (4 frames), row 1 a speech bubble filling with dots (5 frames), row 3 a thought cloud popping in (4 frames, small to full), row 4 a speech bubble popping in (4 frames). Row 2 ('!') is not used.",
+      "w": 16,
+      "h": 16,
+      "frames": [
+        { "src": "dialogue", "x": 48, "y": 64 },
+        { "src": "dialogue", "x": 64, "y": 64 },
+        { "src": "dialogue", "x": 80, "y": 64 },
+        { "src": "dialogue", "x": 96, "y": 64 },
+        { "src": "dialogue", "x": 48, "y": 16 },
+        { "src": "dialogue", "x": 64, "y": 16 },
+        { "src": "dialogue", "x": 80, "y": 16 },
+        { "src": "dialogue", "x": 96, "y": 16 },
+        { "src": "dialogue", "x": 112, "y": 16 },
+        { "src": "dialogue", "x": 48, "y": 48 },
+        { "src": "dialogue", "x": 64, "y": 48 },
+        { "src": "dialogue", "x": 80, "y": 48 },
+        { "src": "dialogue", "x": 96, "y": 48 },
+        { "src": "dialogue", "x": 48, "y": 0 },
+        { "src": "dialogue", "x": 64, "y": 0 },
+        { "src": "dialogue", "x": 80, "y": 0 },
+        { "src": "dialogue", "x": 96, "y": 0 }
+      ],
+      "animations": {
+        "speech_in": [0, 1, 2, 3],
+        "speech": [4, 5, 6, 7, 8],
+        "thought_in": [9, 10, 11, 12],
+        "thought": [13, 14, 15, 16]
+      }
+    }
+  },
+  "tileAnimations": {
+    "tiny-shore": {
+      "_comment": "Tileset Grass Water Summer.png holds 4 frames of its edge sets side by side, 12 tiles apart: the water line along the grass banks rises and falls. The atlas holds frame 0 (the shore group); the open water (Water tile.png) has no animation in the pack. frames: [col, row] of the group's top-left tile in each frame. Only tiles that change are animated.",
+      "group": "shore",
+      "frames": [[0, 0], [12, 0], [24, 0], [36, 0]]
+    }
+  },
+  "characters": {
+    "_comment": [
+      "8 looks, f1..f8 (names stored in the game, keep them). f1-f5 are the pack's premade characters; f6-f8 are",
+      "built from the modular layers, drawn in order (skin, clothes, eyes, hair, accessory).",
+      "Premade: Walk.png (6 frames) and Idle.png (4 frames), 32x32 frames, rows down, up, right.",
+      "Modular: one row per layer file, blocks of frames for down, up, right, left (we mirror right instead).",
+      "Output per look: rows walk down, up, right, left, then idle down, up, right, left; left = right mirrored."
+    ],
+    "size": 32,
+    "walkFrames": 6,
+    "idleFrames": 4,
+    "premade": { "walk": "Character/Character/Pre-made/{name}/Walk.png", "idle": "Character/Character/Pre-made/{name}/Idle.png", "rows": { "down": 0, "up": 1, "right": 2 } },
+    "modular": { "walk": "Character/Character/Spritesheet/2. Walk/{layer}", "idle": "Character/Character/Spritesheet/1. Idle/{layer}", "blocks": { "down": 0, "up": 1, "right": 2 } },
+    "looks": {
+      "f1": { "premade": "Alex" },
+      "f2": { "premade": "Josh" },
+      "f3": { "premade": "Lyria" },
+      "f4": { "premade": "Manu" },
+      "f5": { "premade": "Tori" },
+      "f6": { "_comment": "farmer: straw hat, green overalls", "layers": ["Skins/Caramel.png", "Clothers/Farm/Green.png", "Eyes/Male/Brown.png", "Hair's/Standard/Brown.png", "Acc/Farm.png"] },
+      "f7": { "_comment": "wizard: blue pointed hat, long blonde hair", "layers": ["Skins/Vanilla.png", "Clothers/Farm/Pink.png", "Eyes/Female/Blue.png", "Hair's/Silvermist/Blonde.png", "Acc/Wizard.png"] },
+      "f8": { "_comment": "bearded man, red clothes", "layers": ["Skins/Chocolate.png", "Clothers/Farm/Red.png", "Eyes/Male/Black.png", "Hair's/Sebastian/Black.png", "Acc/Beard/Black.png"] }
     }
   }
 }

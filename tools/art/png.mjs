@@ -225,15 +225,18 @@ export function encodePng({ width, height, data }) {
   ]);
 }
 
-/** Copies a w x h block from src (sx, sy) into dst (dx, dy), alpha-compositing ("over"). */
-export function blit(dst, src, sx, sy, w, h, dx, dy, { replace = false } = {}) {
+/**
+ * Copies a w x h block from src (sx, sy) into dst (dx, dy), alpha-compositing ("over").
+ * flipX mirrors the block left to right (used to make left-facing frames from right-facing ones).
+ */
+export function blit(dst, src, sx, sy, w, h, dx, dy, { replace = false, flipX = false } = {}) {
   for (let y = 0; y < h; y++) {
     const ty = dy + y;
     const fy = sy + y;
     if (ty < 0 || ty >= dst.height || fy < 0 || fy >= src.height) continue;
     for (let x = 0; x < w; x++) {
       const tx = dx + x;
-      const fx = sx + x;
+      const fx = sx + (flipX ? w - 1 - x : x);
       if (tx < 0 || tx >= dst.width || fx < 0 || fx >= src.width) continue;
       const s = (fy * src.width + fx) * 4;
       const t = (ty * dst.width + tx) * 4;

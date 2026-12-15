@@ -14,13 +14,20 @@ export type ViewportProps = {
   screenHeight: number;
   worldWidth: number;
   worldHeight: number;
+  // Map tile size in px; zoom limits are set in tiles so the town looks the same whatever its tile size.
+  tileDim: number;
   children?: ReactNode;
 };
+
+// Zoomed out as far as allowed, the screen shows this many tiles across (the 32 px town showed half
+// its 45-tile width); zoomed in, a tile is at most this many screen px (3x of a 32 px tile).
+const MIN_VISIBLE_TILES = 22.5;
+const MAX_TILE_PX = 96;
 
 // https://davidfig.github.io/pixi-viewport/jsdoc/Viewport.html
 export default PixiComponent('Viewport', {
   create(props: ViewportProps) {
-    const { app, children, viewportRef, ...viewportProps } = props;
+    const { app, children, viewportRef, tileDim, ...viewportProps } = props;
     const viewport = new Viewport({
       // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
       events: app.renderer.events,
@@ -39,14 +46,20 @@ export default PixiComponent('Viewport', {
       .clamp({ direction: 'all', underflow: 'center' })
       .setZoom(-10)
       .clampZoom({
-        minScale: (1.04 * props.screenWidth) / (props.worldWidth / 2),
-        maxScale: 3.0,
+        minScale: (1.04 * props.screenWidth) / (MIN_VISIBLE_TILES * tileDim),
+        maxScale: MAX_TILE_PX / tileDim,
       });
     return viewport;
   },
   applyProps(viewport, oldProps: any, newProps: any) {
     Object.keys(newProps).forEach((p) => {
-      if (p !== 'app' && p !== 'viewportRef' && p !== 'children' && oldProps[p] !== newProps[p]) {
+      if (
+        p !== 'app' &&
+        p !== 'viewportRef' &&
+        p !== 'children' &&
+        p !== 'tileDim' &&
+        oldProps[p] !== newProps[p]
+      ) {
         // @ts-expect-error Ignoring TypeScript here
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         viewport[p] = newProps[p];
