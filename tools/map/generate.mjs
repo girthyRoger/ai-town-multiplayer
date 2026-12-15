@@ -27,10 +27,17 @@
 //
 // Collision (objmap, one layer: 0 = blocked, drawn as the transparent tile; -1 = walkable):
 //   blocked: water (~) except under the bridge; plateau tops (^) and the rock-face cells right
-//   below a plateau; forest (T, so trees block by their forest cells); bushes (b); the bottom
-//   3 rows of houses and of mill bodies; the bottom row of barrels; rocks; signs; all 4x4 cells
-//   of the waterfall. Within an object's blocking rows only cells its art covers are blocked.
-//   walkable: grass, paths, roads, flowers, the bridge, and tree canopies outside forest cells.
+//   below a plateau; bushes (b); the bottom 3 rows of houses and of mill bodies; the bottom row
+//   of barrels; rocks; signs; all 4x4 cells of the waterfall. Within an object's blocking rows
+//   only cells its art covers are blocked.
+//   Trees block by what is drawn, not by the forest cells (T) of the design: each 2x3 tree
+//   blocks its bottom two rows (trunk and lower canopy, 2x2 cells), wherever they fall; its top
+//   canopy row stays walkable (players pass behind the treetops). A forest cell with no tree
+//   trunk or lower canopy over it looks like grass and is walkable. In a dense wood the trees'
+//   bottom rows tile every cell (trees stand on every other row), so woods stay solid.
+//   walkable: grass, paths, roads, flowers, the bridge, bare forest cells and treetops.
+//   tools/tile-classes (npm run tile-classes) mirrors these rules in the tile classes: the tree
+//   sprite's walk footprint and which stamp rows block; keep the two in step.
 import fs from 'node:fs';
 import { ROOT, TABLES_PATH, loadManifest, manifestHash, pixiSheetJson } from '../art/manifest.mjs';
 
@@ -162,7 +169,7 @@ for (let y = 0; y < H; y++) {
     if (ch === 'T' && clear && (x + (Math.floor(y / 2) % 2)) % 2 === 0 && y % 2 === 1 && cell(x + 1, y) === 'T') {
       const t = choice(TREES);
       const phase = Math.floor(random() * PHASES);
-      sprites.push({ kind: 'tree', bottom: y, x, top: y - 2, w: 2, h: 3, anim: { sheet: 'tiny-trees', animation: `${t.animation}_${phase}` } });
+      sprites.push({ kind: 'tree', bottom: y, x, top: y - 2, w: 2, h: 3, block: 2, anim: { sheet: 'tiny-trees', animation: `${t.animation}_${phase}` } });
     }
     if (ch === '*') {
       sprites.push({ kind: 'flower', bottom: y, x, top: y, w: 1, h: 1, stamp: { group: 'flowers', c: choice([1, 2, 3, 5, 6, 7]) - 1, r: choice([0, 1]) } });
@@ -232,7 +239,7 @@ for (let y = 0; y < H; y++) {
   for (let x = 0; x < W; x++) {
     const ch = cell(x, y);
     if (ch === '~' && !underBridge(x, y)) blocked[x][y] = true;
-    if (ch === '^' || ch === 'T' || ch === 'b') blocked[x][y] = true;
+    if (ch === '^' || ch === 'b') blocked[x][y] = true;
     if (ch !== '^' && raised(x, y - 1) && y > 0) blocked[x][y] = true; // rock face below a plateau
   }
 }

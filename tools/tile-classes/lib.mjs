@@ -1,27 +1,57 @@
-// Shared helpers for the tile-class tools (generator, page build, collision fixes).
+// Shared helpers for the tile-class and places generators: the map, the atlas, tile and sprite classes,
+// and per-cell properties (mirrors cellProps in convex/aiTown/tileClasses.ts).
 import fs from 'node:fs';
-import * as map from '../../data/gentle.js';
+import * as map from '../../data/town-map.js';
+import { loadManifest } from '../art/manifest.mjs';
 
 const here = (p) => new URL(p, import.meta.url);
 
+export const ROOT = new URL('../../', import.meta.url);
 export const readJson = (p) => JSON.parse(fs.readFileSync(here(p), 'utf8'));
+export const readRoot = (rel) => fs.readFileSync(new URL(rel, ROOT), 'utf8');
 export const classes = () => readJson('./classes.json');
-export const edits = () => readJson('./edits.json');
 export { map };
 
-/** Class id for a tileset tile, from the authoring rules (later rules win), or null. */
-export function ruleClassifier(cls) {
-  const cols = cls.tilesetColumns;
-  return (tile) => {
-    const c = tile % cols;
-    const r = Math.floor(tile / cols);
-    let k = null;
-    for (const [c0, c1, r0, r1, id] of cls.rules) if (c >= c0 && c <= c1 && r >= r0 && r <= r1) k = id;
-    return k;
-  };
+export const PROPS = ['walkable', 'blocksSight', 'height'];
+
+/** The atlas: groups (name -> {base, w, h, ...}) and tiles (atlas index -> {group}), from data/art/manifest.json. */
+export const atlas = () => loadManifest();
+
+/**
+ * Class and per-tile overrides of every atlas tile, from classes.json "groups".
+ * Returns {table: {index: classId}, overrides: {index: {walkable: true}}, empty: [index...], errors: [...]}.
+ */
+export function classifyAtlas(cls, { groups, tiles }) {
+  const table = {};
+  const overrides = {};
+  const errors = [];
+  const empty = new Set(cls.empty || []);
+  const emptyTiles = [];
+  for (const name of Object.keys(cls.groups)) if (!groups.has(name)) errors.push(`classes.json: no atlas group ${name}`);
+  for (const name of empty) if (!groups.has(name)) errors.push(`classes.json: no atlas group ${name} (empty)`);
+  for (const [name, g] of groups) {
+    const rule = cls.groups[name];
+    if (empty.has(name)) {
+      for (let i = 0; i < g.w * g.h; i++) emptyTiles.push(g.base + i);
+      continue;
+    }
+    if (!rule) {
+      errors.push(`atlas group ${name} has no class: add it to classes.json "groups"`);
+      continue;
+    }
+    const { class: classId, walkableRows } = typeof rule === 'string' ? { class: rule } : rule;
+    for (let r = 0; r < g.h; r++)
+      for (let c = 0; c < g.w; c++) {
+        const t = g.base + r * g.w + c;
+        table[t] = classId;
+        if (walkableRows && r >= walkableRows[0] && r <= walkableRows[1]) overrides[t] = { walkable: true };
+      }
+  }
+  if (Object.keys(table).length + emptyTiles.length !== tiles.length) errors.push('classes.json: not every atlas tile has a class');
+  return { table, overrides, empty: emptyTiles, errors };
 }
 
-/** Resolve a class's properties down the tree. */
+/** Resolve a class's property down the tree. */
 export function classResolver(cls) {
   const byId = new Map(cls.tree.map((n) => [n.id, n]));
   return (id, key) => {
@@ -46,14 +76,7 @@ export function visibleTiles(bgtiles, empty) {
   return [...used].sort((a, b) => a - b);
 }
 
-export const PROPS = ['walkable', 'blocksSight', 'height'];
-
-// Sprites. Edits for a sprite sheet are stored next to the tile edits (db collection `tiles`, so also
-// edits.json's "tiles") under the key "sprite:<sheet>"; tile edits are keyed by the tile number.
-export const SPRITE_KEY = 'sprite:';
-export const isTileKey = (k) => /^\d+$/.test(k);
-
-/** A sprite's sheet name as classes.json keys it: "windmill.json" -> "windmill". */
+/** A sprite's sheet name as classes.json keys it: "tiny-trees.json" -> "tiny-trees". */
 export const sheetKey = (sheet) => sheet.replace(/\.json$/, '');
 
 /** True if (dx, dy) lies in one of the [col0, col1, row0, row1] rectangles. */
@@ -61,11 +84,11 @@ export const inRects = (rects, dx, dy) => rects.some(([c0, c1, r0, r1]) => dx >=
 
 /**
  * Every animated sprite on the map with the cells it is drawn over: x0..x1, y0..y1 (inclusive),
- * its sheet key and its classes.json entry (null for sheets with no entry, such as water effects).
+ * its sheet key and its classes.json entry (null for sheets with no entry).
  */
-export function placedSprites(map, cls) {
-  const T = map.tiledim;
-  return map.animatedsprites.map((s) => {
+export function placedSprites(m, cls) {
+  const T = m.tiledim;
+  return m.animatedsprites.map((s) => {
     const sheet = sheetKey(s.sheet);
     return {
       sheet,
@@ -76,32 +99,39 @@ export function placedSprites(map, cls) {
   });
 }
 
-/** Per-sprite overrides (from edits keyed "sprite:<sheet>") with values that equal the class dropped. */
-export function effectiveSpriteOverrides(cls, ed) {
+/**
+ * Per cell [x][y]: classId of the visible tile, and with the sprites over it stacked: height, blocksSight
+ * (0/1), the class of the tallest thing there (feature: a sprite's class inside its sight footprint wins over
+ * the tile's), and blocked (the collision layer). Mirrors cellProps in convex/aiTown/tileClasses.ts.
+ */
+export function cellGrid(m = map, cls = classes()) {
+  const { table, overrides, empty } = classifyAtlas(cls, atlas());
+  const emptySet = new Set(empty);
   const resolve = classResolver(cls);
-  const out = {};
-  for (const [key, o] of Object.entries(ed.tiles)) {
-    if (!key.startsWith(SPRITE_KEY)) continue;
-    const sheet = key.slice(SPRITE_KEY.length), def = (cls.sprites || {})[sheet];
-    if (!def) continue;
-    const kept = {};
-    for (const p of PROPS) if (p in o && o[p] !== resolve(def.class, p)) kept[p] = o[p];
-    if (Object.keys(kept).length) out[sheet] = kept;
+  const W = m.bgtiles[0].length, H = m.bgtiles[0][0].length;
+  const make = (v) => Array.from({ length: W }, () => new Array(H).fill(v));
+  const classId = make(null), feature = make(null), height = make(0), sight = make(0), blocked = make(0);
+  for (let x = 0; x < W; x++)
+    for (let y = 0; y < H; y++) {
+      blocked[x][y] = m.objmap.some((l) => l[x][y] !== -1) ? 1 : 0;
+      const t = topTile(m.bgtiles, emptySet, x, y);
+      const k = t < 0 ? null : table[t];
+      if (!k) continue;
+      classId[x][y] = feature[x][y] = k;
+      const o = overrides[t] || {};
+      height[x][y] = o.height ?? resolve(k, 'height');
+      sight[x][y] = (o.blocksSight ?? resolve(k, 'blocksSight')) ? 1 : 0;
+    }
+  for (const s of placedSprites(m, cls)) {
+    if (!s.def) continue;
+    const h = resolve(s.def.class, 'height'), b = resolve(s.def.class, 'blocksSight');
+    for (let x = Math.max(0, s.x0); x <= Math.min(W - 1, s.x1); x++)
+      for (let y = Math.max(0, s.y0); y <= Math.min(H - 1, s.y1); y++) {
+        if (!inRects(s.def.sight, x - s.x0, y - s.y0)) continue;
+        if (h >= height[x][y]) feature[x][y] = s.def.class;
+        height[x][y] = Math.max(height[x][y], h);
+        if (b) sight[x][y] = 1;
+      }
   }
-  return out;
-}
-
-/** Per-tile overrides with values that equal the class dropped. */
-export function effectiveOverrides(cls, ed, classOf) {
-  const resolve = classResolver(cls);
-  const out = {};
-  for (const [t, o] of Object.entries(ed.tiles)) {
-    if (!isTileKey(t)) continue;
-    const k = classOf(Number(t));
-    if (!k) continue;
-    const kept = {};
-    for (const p of PROPS) if (p in o && o[p] !== resolve(k, p)) kept[p] = o[p];
-    if (Object.keys(kept).length) out[t] = kept;
-  }
-  return out;
+  return { W, H, classId, feature, height, sight, blocked };
 }

@@ -1,25 +1,90 @@
 import { execFileSync } from 'node:child_process';
-import * as gentle from '../../data/gentle';
+import * as townMap from '../../data/town-map';
 import { IGNORED_AREAS, PLACES } from '../../data/places';
 import { cellProps } from './tileClasses';
-import { placeRange } from './vision';
+import { approachCell, placeRange } from './vision';
+import { inMainArea } from './mapRefresh';
 import labels from '../../tools/tile-classes/places.json';
 
 const map = {
-  width: gentle.mapwidth,
-  height: gentle.mapheight,
-  bgTiles: gentle.bgtiles as number[][][],
-  objectTiles: gentle.objmap as number[][][],
-  animatedSprites: gentle.animatedsprites,
-  tileDim: gentle.tiledim,
+  width: townMap.mapwidth,
+  height: townMap.mapheight,
+  bgTiles: townMap.bgtiles as number[][][],
+  objectTiles: townMap.objmap as number[][][],
+  animatedSprites: townMap.animatedsprites,
+  tileDim: townMap.tiledim,
 };
+const place = (name: string) => PLACES.find((p) => p.name === name)!;
+
+// Agreed with the user 2026-12-14 (bead town-vwx, PLACE NAMES).
+const AGREED = [
+  'the bridge',
+  'the cave',
+  'the cliffs at the falls',
+  'the copse',
+  'the crossroads',
+  'the east green',
+  'the east house',
+  'the east windmill',
+  'the high pool',
+  'the hollow',
+  'the knoll',
+  'the lake',
+  'the meadow',
+  'the north road',
+  'the north-east woods',
+  'the north-west woods',
+  'the oak grove',
+  'the pond',
+  'the south cliffs',
+  'the south road',
+  'the south treeline',
+  'the south windmill',
+  'the south woods',
+  'the south-east woods',
+  'the stream',
+  'the thicket',
+  'the waterfall',
+  'the west cliffs',
+  'the west house',
+  'the west road',
+  'the west windmill',
+  'the west woods',
+];
+const RETIRED = [
+  'the west tent',
+  'the east tent',
+  'the campfire',
+  'the fallen log',
+  'the great oak',
+  'the hollow oak',
+  'the north trail',
+  'the woodland path',
+  'the dirt track',
+];
 
 describe('places', () => {
-  test('data/places.ts is up to date with places.json and every candidate is named or ignored', () => {
-    // --check exits non-zero if the file is stale, a candidate has no name, names clash or a cell is uncovered.
+  test('data/places.ts is up to date with places.json and every blocked cell is in a place or ignored', () => {
+    // --check exits non-zero if the file is stale, an entry is unnamed, names clash, a selector claims
+    // nothing or a blocked cell is in no place and no ignored area.
     expect(() =>
       execFileSync(process.execPath, ['tools/tile-classes/places.mjs', '--check'], { stdio: 'pipe' }),
     ).not.toThrow();
+  });
+
+  test('the town has the agreed place names and none of the retired ones', () => {
+    expect(PLACES.map((p) => p.name).sort()).toEqual([...AGREED].sort());
+    for (const name of RETIRED) expect(PLACES.some((p) => p.name === name)).toBe(false);
+    const cells = (name: string) => place(name).cells.map(([x, y]) => `${x},${y}`).sort();
+    expect(cells('the bridge')).toEqual(
+      [23, 24, 25, 26, 27].flatMap((x) => [`${x},26`, `${x},27`]).sort(),
+    );
+    expect(cells('the crossroads')).toEqual(['34,26', '34,27', '35,26', '35,27']);
+    for (const name of ['the bridge', 'the crossroads'])
+      for (const [x, y] of place(name).cells) expect(cellProps(map, x, y).walkable).toBe(true);
+    // The oak grove is the tree clump just south of the crossroads.
+    for (const [x, y] of place('the oak grove').cells) expect(x >= 29 && x <= 37 && y >= 28 && y <= 33).toBe(true);
+    expect(place('the oak grove')).toMatchObject({ classId: 'vegetation.tree', height: 2, blocksSight: true });
   });
 
   test('unique names, footprints inside the map, every blocked cell covered or ignored, heights from the cells', () => {
@@ -39,7 +104,7 @@ describe('places', () => {
     expect(uncovered).toEqual([]);
     // height: the tallest height on at least a tenth of the cells unless places.json sets one; blocksSight:
     // most cells block sight (tile and sprites stacked, as cellProps reports them).
-    const set = labels.places as Record<string, { height?: number }>;
+    const set = new Map((labels.places as { id: string; height?: number }[]).map((e) => [e.id, e.height]));
     for (const p of PLACES) {
       const cells = p.cells.map(([x, y]) => cellProps(map, x, y));
       const auto = Math.max(
@@ -48,13 +113,41 @@ describe('places', () => {
           .map((c) => c.height)
           .filter((h) => cells.filter((c) => c.height === h).length * 10 >= cells.length),
       );
-      expect([p.id, p.height]).toEqual([p.id, set[p.id]?.height ?? auto]);
+      expect([p.id, p.height]).toEqual([p.id, set.get(p.id) ?? auto]);
       expect([p.id, p.blocksSight]).toEqual([
         p.id,
         cells.filter((c) => c.blocksSight).length * 2 > cells.length,
       ]);
     }
-    expect(PLACES.find((p) => p.name === 'the east windmill')).toMatchObject({ height: 4, blocksSight: true });
+    expect(place('the east windmill')).toMatchObject({ height: 4, blocksSight: true });
+    expect(place('the north-west woods')).toMatchObject({ height: 2, blocksSight: true });
+    expect(place('the lake')).toMatchObject({ height: 0, blocksSight: false });
+  });
+
+  test("'move to' reaches every place; places on a cliff top are reached at the foot of the cliff", () => {
+    const start = { x: 34, y: 26 }; // the crossroads
+    const stranded: string[] = [];
+    for (const p of PLACES) {
+      const cells = p.cells.map(([x, y]) => ({ x, y }));
+      const spot = approachCell(map, start, cells);
+      expect([p.name, spot !== null]).toEqual([p.name, true]);
+      expect(cellProps(map, spot!.x, spot!.y).walkable && inMainArea(map, spot!)).toBe(true);
+      if (spot!.stranded) stranded.push(p.name);
+    }
+    // Every place has a walkable spot on or right next to it, except the high pool: it lies on the cliffs
+    // at the falls, ringed by their plateau, so the walk ends at the foot of those cliffs, 3 cells away.
+    expect(stranded).toEqual(['the high pool']);
+    const pool = approachCell(map, start, place('the high pool').cells.map(([x, y]) => ({ x, y })))!;
+    expect(pool.gap).toBe(3);
+    const cliffs = place('the cliffs at the falls').cells;
+    expect(cliffs.some(([x, y]) => Math.max(Math.abs(x - pool.x), Math.abs(y - pool.y)) === 1)).toBe(true);
+    // Cliff tops are blocked: the walk ends on open ground right next to the cliff.
+    for (const name of ['the knoll', 'the cliffs at the falls', 'the cave', 'the west cliffs', 'the south cliffs']) {
+      const cells = place(name).cells.map(([x, y]) => ({ x, y }));
+      for (const c of cells) expect(cellProps(map, c.x, c.y).walkable).toBe(false);
+      const spot = approachCell(map, start, cells)!;
+      expect([name, spot.gap]).toEqual([name, 1]);
+    }
   });
 
   test('a description names only places seen from at least as far away as the place itself', () => {

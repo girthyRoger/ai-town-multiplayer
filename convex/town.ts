@@ -22,7 +22,7 @@ import {
 import { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import { characters, Descriptions } from '../data/characters';
-import { mapheight, mapwidth } from '../data/gentle';
+import { mapheight, mapwidth } from '../data/town-map';
 import { engineInsertInput } from './engine/abstractGame';
 import { InputArgs, InputNames } from './aiTown/inputs';
 import { keepWorldAlive } from './world';
