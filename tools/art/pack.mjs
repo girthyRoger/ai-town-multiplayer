@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { ROOT } from './manifest.mjs';
 
 export const PACK_FOLDER = 'Farm RPG - Tiny Asset Pack - (All in One)';
+// Our own art (the meter's casserole, town-f51): private like the pack, kept in this folder beside it.
+export const OWN_FOLDER = 'ai-town-extras';
 const rootDir = fileURLToPath(ROOT);
 
 /**
@@ -23,6 +25,17 @@ export function packCandidates() {
 /** The first candidate folder that exists, or null. */
 export function findPack() {
   return packCandidates().find(isDir) ?? null;
+}
+
+/**
+ * The folder of our own art for a pack folder: $TOWN_ART_OWN when set; otherwise 'ai-town-extras'
+ * beside the pack, or inside it (a zip with the pack's folders at its top unpacks that way). Null
+ * when there is none.
+ */
+export function findOwnArt(packDir) {
+  if (process.env.TOWN_ART_OWN) return isDir(process.env.TOWN_ART_OWN) ? path.resolve(process.env.TOWN_ART_OWN) : null;
+  if (!packDir) return null;
+  return [path.resolve(packDir, '..', OWN_FOLDER), path.resolve(packDir, OWN_FOLDER)].find(isDir) ?? null;
 }
 
 function isDir(p) {

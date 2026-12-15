@@ -84,7 +84,7 @@ export const Character = ({
   const textures = spriteSheet.animations[animation] ?? spriteSheet.animations[direction];
 
   return (
-    <Container x={x} y={y} interactive={true} pointerdown={onClick} cursor="pointer">
+    <Container x={x} y={y} interactive={true} pointertap={onClick} cursor="pointer">
       {isViewer && <ViewerIndicator />}
       {/* Keyed by animation, so a change of direction or of walking/standing starts the new loop at
           its first frame (setting textures on a playing sprite would stop it). */}

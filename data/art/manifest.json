@@ -18,7 +18,8 @@
     "rect {src, x, y, w, h} or a 'panel' rect cut to 'size' (its four corners joined, no scaling), each drawn 'at'",
     "a position in the frame; 'recolour' layers take the colour swaps of the sheet's 'variants'.",
     "tileAnimations: atlas groups whose tiles animate; npm run art writes the frames and data/animations/<name>.json.",
-    "characters: the player looks; npm run art writes public/assets/tiny/characters/<look>.png and data/spritesheets/<look>.ts."
+    "characters: the player looks; npm run art writes public/assets/tiny/characters/<look>.png and data/spritesheets/<look>.ts.",
+    "ui: the spectator page's own pieces (the hunger meter, character portraits); npm run art writes public/assets/tiny/ui/."
   ],
   "tileSize": 16,
   "atlasColumns": 32,
@@ -43,7 +44,8 @@
     "mapleAnim": "Objects/Tree/Common/Shadow/Maple Tree Animation.png",
     "maple": "Objects/Tree/Common/Shadow/Maple Tree.png",
     "dialogue": "UI/dialogue box.png",
-    "casserole": "Icons/Food Icons/Casserole.png"
+    "casserole": "Icons/Food Icons/Casserole.png",
+    "bars": "UI/Bars.png"
   },
   "composites": {
     "millBody": {
@@ -208,6 +210,37 @@
       "_comment": "Tileset Grass Water Summer.png holds 4 frames of its edge sets side by side, 12 tiles apart: the water line along the grass banks rises and falls. The atlas holds frame 0 (the shore group); the open water (Water tile.png) has no animation in the pack. frames: [col, row] of the group's top-left tile in each frame. Only tiles that change are animated.",
       "group": "shore",
       "frames": [[0, 0], [12, 0], [24, 0], [36, 0]]
+    }
+  },
+  "ui": {
+    "_comment": [
+      "The spectator page's pieces (town-f51), written to public/assets/tiny/ui/<name>.png.",
+      "images: pack rects. meter-frame is the empty bar with an icon socket; its track is columns 4-30, rows 2-4,",
+      "and its socket columns 32-41. meter-fill is the pack's green fill, as long as the track: the page shows as",
+      "much of it, from the left, as the character is fed.",
+      "own: art of our own, not from the pack, read from the 'ai-town-extras' folder beside the pack (or inside it,",
+      "or $TOWN_ART_OWN); kept private like the pack, never committed. meter-icon is the user's 10x8 casserole,",
+      "drawn on the frame with its left on column 32 and its bottom row on row 6.",
+      "portraits: one 64x64 face per look, the first (neutral) of the pack's 8 expressions. Premade looks use their",
+      "Portrait.png; built looks draw the portrait layers in order (the portrait set names layers differently",
+      "from the walking set: Skins/Male/..., Clothers/Male/..., Eyes/<colour>, Hair/Standart/..., Fx per hair style)."
+    ],
+    "images": {
+      "meter-frame": { "src": "bars", "x": 146, "y": 118, "w": 42, "h": 7 },
+      "meter-fill": { "src": "bars", "x": 54, "y": 104, "w": 27, "h": 3 }
+    },
+    "own": {
+      "meter-icon": "casserole-meter-10x8.png"
+    },
+    "portraits": {
+      "size": 64,
+      "premade": "Character/Character/Pre-made/{name}/Portrait.png",
+      "modular": "Character/Character/Portrait/{layer}",
+      "looks": {
+        "f6": ["Skins/Male/Caramel.png", "Acc/Ears/Human/Caramel.png", "Clothers/Male/Green.png", "Eyes/Brown.png", "Hair/Standart/Brown.png", "Fx/Fx Standart.png", "Acc/Farm.png"],
+        "f7": ["Skins/Female/Vanilla.png", "Acc/Ears/Human/Vanilla.png", "Clothers/Female/Pink.png", "Eyes/Blue.png", "Hair/Silvermist/Blonde.png", "Fx/Fx Silvermist.png", "Acc/Wizard.png"],
+        "f8": ["Skins/Male/Chocolate.png", "Acc/Ears/Human/Chocolate.png", "Clothers/Male/Red.png", "Eyes/Black.png", "Hair/Sebastian/Black.png", "Fx/Fx Sebastian.png", "Acc/Beard/Black.png"]
+      }
     }
   },
   "characters": {

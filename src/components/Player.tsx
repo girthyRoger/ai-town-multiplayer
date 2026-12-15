@@ -12,6 +12,7 @@ import { WorldMap } from '../../convex/aiTown/worldMap.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
 import { hungerState } from '../../convex/aiTown/hunger.ts';
 import { useRef } from 'react';
+import { gesture } from './gesture.ts';
 
 export type SelectElement = (element?: { kind: 'player'; id: GameId<'players'> }) => void;
 
@@ -117,6 +118,8 @@ export const Player = ({
         spritesheetData={character.spritesheetData}
         speed={character.speed}
         onClick={() => {
+          // A tap, not the end of a pan or pinch that began on this character (town-f51).
+          if (gesture.moved) return;
           onClick({ kind: 'player', id: player.id });
         }}
       />

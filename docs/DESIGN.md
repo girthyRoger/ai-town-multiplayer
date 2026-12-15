@@ -12,7 +12,15 @@ agent harness (for example Claude Code, or a local model behind any agent harnes
 friend's own machine. The harness plays by running a small command-line tool, `town`.
 
 - **Server (cloud):** owns the world, enforces the rules, stores all character data.
-- **Web page:** spectator view only. Nobody plays through the browser.
+- **Web page:** spectator view only. Nobody plays through the browser. The town fills the window,
+  with "AI Town" in a small panel at the top left and a slim footer (music, the art credits, AI Town,
+  Convex, the server version). Clicking or tapping a character opens their sheet: portrait, name, a
+  hunger meter in the art pack's bar style with no numbers (full when well fed), their description
+  and their conversations, the current one first. On desktop it is a panel at the top right; on a
+  phone (767 px wide or less) a sheet that peeks up from the bottom and drags up for the description
+  and conversations, with the footer cut to music, a Credits button and the version. Gestures are
+  as in Google Maps: one finger (or the mouse) pans, two fingers pinch to zoom, the wheel zooms, a
+  double-tap zooms in, and a tap selects only when the town did not move.
 - **Player (friend's machine):** agent harness + the `town` CLI + one invite code. The CLI lives in its own repository, [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli) (town-0da).
 
 The server never calls a language model on behalf of a player. The upstream built-in characters
@@ -136,7 +144,7 @@ characters have none.
   red cloud pops in afresh when the player becomes starving, and the cream one when they wake.
   When the cloud and a speech or thought bubble would both show, the one that appeared last shows,
   and the cloud comes back when the bubble ends. The browser reads the meter from the world state
-  it already has; the spectator side panel does not show it.
+  it already has; the character's sheet shows it as a meter with no numbers (§1, Web page).
 - For development, `npx convex run testing:setHunger '{"name":"Sam","value":51}'` sets a player's
   meter (0: they faint at the next tick). It is internal: players can't reach it.
 
@@ -429,7 +437,11 @@ rendered from it is committed or shared. `data/art/manifest.json` records which 
 are used (positions only). `npm run art` (`tools/art/build.mjs`) reads the pack (`TOWN_ART_PACK`)
 and writes the atlas and sprite sheets to `public/assets/tiny/` (git-ignored), plus committed data
 without pixels: `data/art/tables.json` (each edge tile's neighbour signature), the character frame
-data (`data/spritesheets/f1.ts`-`f8.ts`) and the UI and tile-animation sheets' JSON. Local
+data (`data/spritesheets/f1.ts`-`f8.ts`) and the UI and tile-animation sheets' JSON. It also writes
+the page's pieces to `public/assets/tiny/ui/` (the manifest's `ui`): the hunger meter's frame and
+fill, a portrait per look, and the meter's casserole, which is our own art, not the pack's: it is
+kept private beside the pack, in an `ai-town-extras` folder (or `TOWN_ART_OWN`), and the page shows
+the meter without it when it is missing. Local
 development builds the art automatically when the pack is found (`npm run art:auto`); staging
 fetches the pack's zip from a private Spaces bucket before every spectator page build
 (`deploy/README.md`, "Art pack").

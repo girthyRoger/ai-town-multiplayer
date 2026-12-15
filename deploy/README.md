@@ -189,9 +189,12 @@ gets only the built site. No secret is in GitHub for this.
 
 **Upload once** (and again only when you update the pack), from your machine, after Terraform has
 created the bucket. The zip must hold the pack's `Tileset`, `Objects`, `Character`... folders, either
-at its top or inside one folder: the zip from itch.io, or one made from the folder with
-`tar -a -c -f tiny-farm-rpg.zip -C "<folder holding the pack>" "Farm RPG - Tiny Asset Pack - (All in One)"`
-(Windows' built-in `tar`; PowerShell 5's `Compress-Archive` writes paths Linux can't unpack). Then,
+at its top or inside one folder, and beside them (or beside that folder) our own art's
+`ai-town-extras` folder: the hunger meter's casserole, private like the pack (README.md, "The
+town's art"). Make it from the folder that holds both with
+`tar -a -c -f tiny-farm-rpg.zip -C "<folder holding the pack>" "Farm RPG - Tiny Asset Pack - (All in One)" ai-town-extras`
+(Windows' built-in `tar`; PowerShell 5's `Compress-Archive` writes paths Linux can't unpack). A zip
+without `ai-town-extras` still builds the town; only the meter's icon is missing. Then,
 with your full-access Spaces key from one-off setup (2) and the AWS CLI:
 
 ```sh

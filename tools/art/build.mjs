@@ -18,6 +18,9 @@
 //     atlas index -> column of its frames): tiles that animate in place (the shore's water line)
 //   - public/assets/tiny/characters/<look>.png and data/spritesheets/<look>.ts (committed, frame rects
 //     only): the 8 player looks, walk and idle in 4 directions, left mirrored from right
+//   - public/assets/tiny/ui/<name>.png: the spectator page's pieces (manifest "ui"): the hunger meter's
+//     frame, fill and icon, and a portrait per look. The meter's icon is our own art, read from the
+//     'ai-town-extras' folder beside the pack (tools/art/pack.mjs, findOwnArt); private too.
 //   - data/art/tables.json (committed): per edge-set tile, which neighbours it suits (9-region
 //     signature found by sampling colours, as the reference renderer did), and which atlas tiles are
 //     fully transparent. Positions and flags only, so tools/map/generate.mjs needs no pack.
@@ -26,7 +29,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng, createImage, blit } from './png.mjs';
 import { ROOT, TABLES_PATH, loadManifest, manifestHash, pixiSheetJson, sheetLayouts } from './manifest.mjs';
-import { findPack, packCandidates } from './pack.mjs';
+import { OWN_FOLDER, findOwnArt, findPack, packCandidates } from './pack.mjs';
 
 const rootDir = fileURLToPath(ROOT);
 const OUT_DIR = path.join(rootDir, 'public', 'assets', 'tiny');
@@ -352,6 +355,49 @@ function characterTs(name, look) {
   ];
   return lines.join('\n');
 }
+// ---- the page's pieces (manifest "ui") ----
+function buildPortrait(name) {
+  const P = manifest.ui.portraits;
+  const S = P.size;
+  const out = createImage(S, S);
+  const premade = manifest.characters.looks[name]?.premade;
+  const layers = premade ? [P.premade.replace('{name}', premade)] : (P.looks[name] || []).map((l) => P.modular.replace('{layer}', l));
+  if (layers.length === 0) fail(`manifest: look ${name} has no portrait (ui.portraits.looks)`);
+  for (const rel of layers) blit(out, packImage(rel), 0, 0, S, S, 0, 0);
+  return out;
+}
+function writeUi() {
+  const U = manifest.ui;
+  if (!U) return;
+  const dir = path.join(OUT_DIR, 'ui');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [name, r] of Object.entries(U.images || {})) {
+    fs.writeFileSync(path.join(dir, `${name}.png`), encodePng(crop(source(r.src), r.x, r.y, r.w, r.h)));
+  }
+  const own = findOwnArt(pack);
+  const missing = [];
+  for (const [name, file] of Object.entries(U.own || {})) {
+    const from = own && path.join(own, file);
+    if (!from || !fs.existsSync(from)) {
+      missing.push(file);
+      fs.rmSync(path.join(dir, `${name}.png`), { force: true });
+      continue;
+    }
+    const img = decodePng(fs.readFileSync(from), file);
+    fs.writeFileSync(path.join(dir, `${name}.png`), encodePng(img));
+  }
+  for (const name of Object.keys(manifest.characters?.looks || {})) {
+    fs.writeFileSync(path.join(dir, `portrait-${name}.png`), encodePng(buildPortrait(name)));
+  }
+  console.log(`ui: ${Object.keys(U.images || {}).join(' ')}, portraits -> public/assets/tiny/ui/`);
+  if (missing.length) {
+    console.warn(
+      `ui: our own art is missing (${missing.join(', ')}): put it in a '${OWN_FOLDER}' folder beside the pack ` +
+        `(or set TOWN_ART_OWN). The page shows the meter without its icon.`,
+    );
+  }
+}
+
 const writeData = (rel, text) => {
   const file = path.join(rootDir, rel);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -389,6 +435,7 @@ if (!flag('--tables')) {
     writeData(`data/spritesheets/${name}.ts`, characterTs(name, look));
   }
   console.log(`characters: ${Object.keys(manifest.characters?.looks || {}).join(' ')} -> public/assets/tiny/characters/*.png, data/spritesheets/*.ts`);
+  writeUi();
 }
 
 // ---- preview ----
