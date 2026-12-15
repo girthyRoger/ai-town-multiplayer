@@ -1,5 +1,5 @@
-# Read-only health report of the staging droplet (Actions > Diagnose staging > Run workflow, on the
-# staging release branch): containers, recent logs, first-boot log, memory and disk. It connects
+# Read-only health report of the staging droplet (Actions > Diagnose staging > Run workflow, on
+# main): containers, recent logs, first-boot log, memory and disk. It connects
 # over SSH through the tunnel with the admin service token (the SSH hostname, behind Access) and a
 # key that can only run town-diagnose (infra/staging/files/town-diagnose.sh), which masks every
 # secret before printing: this repository's Actions logs are public.

@@ -26,11 +26,17 @@ resource "random_bytes" "tunnel_secret" {
   length = 32
 }
 
+# prevent_destroy: replacing the tunnel changes its token and every route; Terraform applies
+# automatically on merge into main, so a plan that would do that fails instead.
 resource "cloudflare_zero_trust_tunnel_cloudflared" "town" {
   account_id    = var.cloudflare_account_id
   name          = "town-staging"
   config_src    = "cloudflare"
   tunnel_secret = random_bytes.tunnel_secret.base64
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 # The connector's token, built here from the secret Terraform generated rather than fetched:

@@ -59,13 +59,16 @@ player whether to update the CLI or ask the host to update the server (see "Vers
 
 ### Testing with the CLI
 
-End-to-end runs and playtests take the CLI from the CLI repository's `develop` branch (until it
-has releases): a fresh shallow clone per run, with `town.mjs` and `PLAYBOOK.md` copied into each
-player's folder, and the commit recorded in the playtest report.
+End-to-end runs and playtests take the CLI from a CLI release (a `vX.Y.Z` tag), or from its
+`main` to try what is coming: a fresh shallow clone per run, with `town.mjs` and `PLAYBOOK.md`
+copied into each player's folder, and the tag or commit recorded in the playtest report.
 
 ```sh
-git clone --depth 1 --branch develop https://github.com/girthyRoger/ai-town-multiplayer-cli.git
+git clone --depth 1 --branch v0.2.0 https://github.com/girthyRoger/ai-town-multiplayer-cli.git
 ```
+
+CI does the same on every pull request: the **Full stack** check builds a throwaway town from the
+change and plays it with the latest CLI release and the oldest one the server still serves.
 
 ## Overview
 
@@ -486,10 +489,10 @@ At this point, you can follow the instructions [above](#installation).
 ## Deploy the app to production
 
 The multiplayer town's staging environment runs on DigitalOcean behind Cloudflare Access, created
-by Terraform in [infra/staging](./infra/staging) and deployed from a release branch by GitHub
-Actions. [deploy/README.md](./deploy/README.md) is the runbook: the one-off setup, how a release
-goes out, how to reach it (browser, CI, test agents), admin access, backups and restore, upgrades
-and costs. The sections below describe upstream's managed Convex cloud and Vercel route instead.
+by Terraform in [infra/staging](./infra/staging) and deployed from `main` by GitHub Actions on
+every merge (GitHub flow; releases are tags). [deploy/README.md](./deploy/README.md) is the runbook:
+the one-off setup, how changes reach staging, releases, how to reach it (browser, CI, test agents),
+admin access, backups and restore, upgrades and costs. The sections below describe upstream's managed Convex cloud and Vercel route instead.
 
 ### Deploy Convex functions to prod environment
 

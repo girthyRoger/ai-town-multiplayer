@@ -1,5 +1,5 @@
 [Unit]
-Description=Check the town release branch every 2 minutes
+Description=Check the town staging branch every 2 minutes
 
 [Timer]
 OnBootSec=3min

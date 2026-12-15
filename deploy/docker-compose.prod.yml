@@ -84,7 +84,7 @@ services:
     logging: *logging
 
   web:
-    # The spectator page, built from the release branch (/opt/town/src on the droplet) and
+    # The spectator page, built from main (/opt/town/src on the droplet) and
     # rebuilt by town-update-web.timer when the branch moves.
     build:
       context: ${WEB_BUILD_CONTEXT:-..}

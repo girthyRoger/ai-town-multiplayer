@@ -1,0 +1,38 @@
+# Checks a server release as it is published. GitHub flow: a release is a version-bump pull
+# request into main (SERVER_VERSION in convex/contract.ts), then a GitHub Release whose tag,
+# vX.Y.Z, names that version and points at a commit on main. If either is not so, this fails and
+# the release should be deleted and made again (docs/DESIGN.md, Versions).
+name: Release check
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Tag matches the server version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is v + SERVER_VERSION, on main
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(grep -oE "^export const SERVER_VERSION = '[^']+'" convex/contract.ts | cut -d"'" -f2)
+          echo "Release tag: $TAG; SERVER_VERSION at that commit: $version"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The release tag $TAG does not match SERVER_VERSION ($version). Merge the version bump first, then tag v$version."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The release tag $TAG points at a commit that is not on main."
+            exit 1
+          fi
+          echo "Release $TAG is SERVER_VERSION $version, on main."

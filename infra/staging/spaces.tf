@@ -1,5 +1,7 @@
 # Convex's file storage, module storage, exports, imports and search indexes, in private Spaces
 # buckets. force_destroy stays false: Terraform never deletes a bucket that still holds files.
+# prevent_destroy: they hold staging's data, and Terraform applies automatically on merge into
+# main, so a plan that would delete or replace one fails instead (.github/workflows/terraform.yml).
 
 resource "digitalocean_spaces_bucket" "convex" {
   for_each = toset(local.bucket_kinds)
@@ -8,6 +10,10 @@ resource "digitalocean_spaces_bucket" "convex" {
   region        = var.region
   acl           = "private"
   force_destroy = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 # The backend's own key: read and write on exactly these buckets, nothing else.

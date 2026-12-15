@@ -29,14 +29,14 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
 systemctl enable --now docker
 usermod -aG docker town
 
-# The release branch's code. Only the spectator page is built from it here; the Convex
+# The staging branch's code (main). Only the spectator page is built from it here; the Convex
 # functions are deployed by GitHub Actions (.github/workflows/deploy.yml).
 rm -rf /opt/town/src
-git clone --depth 1 --single-branch --branch "$RELEASE_BRANCH" "$REPO_URL" /opt/town/src
+git clone --depth 1 --single-branch --branch "$STAGING_BRANCH" "$REPO_URL" /opt/town/src
 
 /usr/local/sbin/town-compose up -d --build
 
-# From now on, follow the release branch (spectator page only).
+# From now on, follow the staging branch (spectator page only).
 systemctl daemon-reload
 systemctl enable --now town-update-web.timer
 echo "town-bootstrap: done"

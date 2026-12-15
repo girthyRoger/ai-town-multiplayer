@@ -248,6 +248,17 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.
 
+Both repositories use GitHub flow: one long-lived branch, `main`, and pull requests into it. A
+release is a pull request that raises the version, then a GitHub Release tagged `vX.Y.Z` on
+`main` (a check fails if the tag and the version differ). Every pull request is tested against a
+running town:
+
+- A server change must work with the latest CLI release and with the oldest CLI release it still
+  serves (picked from `SERVED_CONTRACTS` and each CLI release's contract). If it would refuse
+  the latest CLI, CI fails: release a CLI for the new contract first, or keep serving the old one.
+- A CLI change must work with the latest server release; the server's `main` is tested too, as
+  an early warning that does not block.
+
 - **Addition** (0.1.0 → 0.1.1; MINOR from 1.0): something a CLI may use is added: a command, a
   field in a result, an optional argument, or a new value in an existing list (a new ending
   reason, say).
@@ -327,10 +338,15 @@ values live in GitHub secrets and on the host's machine.
 - The public address is also protected by a per-IP rate limit on `/api/` paths, Cloudflare's
   DDoS protection, invite tokens, and a test that fails if a public Convex function or HTTP route
   is added without being approved (`convex/publicFunctions.test.ts`).
-- Code follows a release branch cut from `develop`: GitHub Actions deploys the Convex functions
-  over the admin hostname on every push (no wipe) and can run a short CLI playtest; a timer on the droplet rebuilds the
-  spectator page when the branch moves. Infrastructure changes are applied only by a manually
-  started workflow, after the host approves the plan and its monthly cost.
+- GitHub flow: `main` is the only long-lived branch, and staging follows it. Merging a pull
+  request is the approval: GitHub Actions deploys the Convex functions over the admin hostname (no
+  wipe) and can run a short CLI playtest, a timer on the droplet rebuilds the spectator page, and
+  Terraform applies infrastructure changes, all within about 10 minutes. The one exception is a
+  plan that would delete or replace data (Postgres, the Spaces buckets, the tunnel): it waits for
+  the host's approval, and those resources also carry `prevent_destroy`. Pull requests must pass
+  CI, including a full-stack test: a throwaway town built from the change, played by the latest
+  CLI release and the oldest one the server still serves. Releases are tags on `main` (see
+  Versions); production, when it exists, will deploy releases.
 - The backend image is pinned to one build (commit tag and digest), the same locally and on
   staging, and upgraded deliberately.
 - The instance name and secret are fixed, so admin keys generated from them stay valid. The admin
