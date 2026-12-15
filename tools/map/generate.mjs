@@ -27,17 +27,23 @@
 //
 // Collision (objmap, one layer: 0 = blocked, drawn as the transparent tile; -1 = walkable):
 //   blocked: water (~) except under the bridge; plateau tops (^) and the rock-face cells right
-//   below a plateau; bushes (b); the bottom 3 rows of houses and of mill bodies; the bottom row
-//   of barrels; rocks; signs; all 4x4 cells of the waterfall. Within an object's blocking rows
-//   only cells its art covers are blocked.
+//   below a plateau; bushes (see below); the bottom 3 rows of houses and of mill bodies; the
+//   bottom row of barrels; rocks; signs; all 4x4 cells of the waterfall. Within an object's
+//   blocking rows only cells its art covers are blocked.
 //   Trees block by what is drawn, not by the forest cells (T) of the design: each 2x3 tree
 //   blocks its bottom two rows (trunk and lower canopy, 2x2 cells), wherever they fall; its top
 //   canopy row stays walkable (players pass behind the treetops). A forest cell with no tree
 //   trunk or lower canopy over it looks like grass and is walkable. In a dense wood the trees'
 //   bottom rows tile every cell (trees stand on every other row), so woods stay solid.
-//   walkable: grass, paths, roads, flowers, the bridge, bare forest cells and treetops.
+//   Bushes likewise block by what is drawn, not by the bush cells (b) of the design: a 3x2 bush
+//   stands on a bush cell at every third column of every other row, never over a path, road,
+//   water or bridge cell (shifted left one or two columns when that keeps it clear, else left
+//   out). It blocks both of its rows wherever they fall: the same two-row band a tree blocks
+//   (trunk and lower canopy), and a bush is low, with no top for players to pass behind. A bush
+//   cell with no bush art over it looks like grass and is walkable.
+//   walkable: grass, paths, roads, flowers, the bridge, bare forest and bush cells, treetops.
 //   tools/tile-classes (npm run tile-classes) mirrors these rules in the tile classes: the tree
-//   sprite's walk footprint and which stamp rows block; keep the two in step.
+//   sprite's walk footprint and which stamp rows block (all bush rows); keep the two in step.
 import fs from 'node:fs';
 import { ROOT, TABLES_PATH, loadManifest, manifestHash, pixiSheetJson } from '../art/manifest.mjs';
 
@@ -175,7 +181,13 @@ for (let y = 0; y < H; y++) {
       sprites.push({ kind: 'flower', bottom: y, x, top: y, w: 1, h: 1, stamp: { group: 'flowers', c: choice([1, 2, 3, 5, 6, 7]) - 1, r: choice([0, 1]) } });
     }
     if (ch === 'b' && x % 3 === 0 && y % 2 === 1) {
-      sprites.push({ kind: 'bush', bottom: y, x, top: y - 1, w: 3, h: 2, stamp: { group: 'bushes', c: choice([0, 3]), r: choice([0, 2, 4]) } });
+      // Keep bushes off paths, water and the bridge: the 3x2 bush must not cover any. If it would, shift
+      // it left one, then two columns (it still covers this cell); if neither is clear, no bush here.
+      // The variant is chosen either way, so the random sequence (and every later choice) is unchanged.
+      const stamp = { group: 'bushes', c: choice([0, 3]), r: choice([0, 2, 4]) };
+      const clearAt = (bx) => [0, 1, 2].every((dx) => [0, 1].every((dy) => !':=~'.includes(cell(bx + dx, y - dy)) && !underBridge(bx + dx, y - dy)));
+      const bx = [x, x - 1, x - 2].find((c) => c >= 0 && clearAt(c));
+      if (bx !== undefined) sprites.push({ kind: 'bush', bottom: y, x: bx, top: y - 1, w: 3, h: 2, block: 2, stamp });
     }
   }
 }
@@ -239,7 +251,7 @@ for (let y = 0; y < H; y++) {
   for (let x = 0; x < W; x++) {
     const ch = cell(x, y);
     if (ch === '~' && !underBridge(x, y)) blocked[x][y] = true;
-    if (ch === '^' || ch === 'b') blocked[x][y] = true;
+    if (ch === '^') blocked[x][y] = true;
     if (ch !== '^' && raised(x, y - 1) && y > 0) blocked[x][y] = true; // rock face below a plateau
   }
 }

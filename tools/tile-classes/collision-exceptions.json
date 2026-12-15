@@ -1,33 +1,4 @@
 {
- "//": "Cells whose walkability (data/town-map.js, from the design) differs from what their tile class and the sprites over them say. Bushes block by their design cells (b), not by the bush art the 3x2 stamps draw, which is offset from them in places. Checked by convex/aiTown/tileClasses.test.ts. Empty once bushes block by their art (a decision for the user).",
- "cells": [
-  {"x":15,"y":24,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":17,"y":24,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":17,"y":25,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":6,"y":26,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":7,"y":26,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":8,"y":26,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":15,"y":26,"reason":"bush cell (b) with no bush drawn: blocked, looks like grass"},
-  {"x":16,"y":26,"reason":"bush cell (b) with no bush drawn: blocked, looks like grass"},
-  {"x":8,"y":27,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":16,"y":27,"reason":"bush cell (b) with no bush drawn: blocked, looks like grass"},
-  {"x":6,"y":28,"reason":"bush cell (b) with no bush drawn: blocked, looks like grass"},
-  {"x":7,"y":28,"reason":"bush cell (b) with no bush drawn: blocked, looks like grass"},
-  {"x":27,"y":44,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":28,"y":44,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":29,"y":44,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":36,"y":44,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":37,"y":44,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":38,"y":44,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":26,"y":45,"reason":"bush cell (b) with no bush drawn: blocked, looks like grass"},
-  {"x":28,"y":45,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":29,"y":45,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":35,"y":45,"reason":"bush cell (b) with no bush drawn: blocked, looks like grass"},
-  {"x":37,"y":45,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":38,"y":45,"reason":"bush art spilling off its bush cells: drawn, walkable"},
-  {"x":23,"y":46,"reason":"bush cell (b) with no bush drawn: blocked, looks like grass"},
-  {"x":32,"y":46,"reason":"bush cell (b) with no bush drawn: blocked, looks like grass"},
-  {"x":23,"y":47,"reason":"bush cell (b) with no bush drawn: blocked, looks like grass"},
-  {"x":32,"y":47,"reason":"bush cell (b) with no bush drawn: blocked, looks like grass"}
- ]
+ "//": "Cells whose walkability (data/town-map.js, from the design) differs from what their tile class and the sprites over them say. Checked by convex/aiTown/tileClasses.test.ts. Empty since bushes block by their drawn art (tools/map/generate.mjs), like trees; record a cell here only with a reason.",
+ "cells": []
 }

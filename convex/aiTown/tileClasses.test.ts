@@ -86,7 +86,8 @@ describe('tile classes', () => {
         if (design[cy][cx] !== 'T') continue;
         forest++;
         const face = cy > 0 && design[cy - 1][cx] === '^'; // rock face under a plateau: blocked anyway
-        if (!underTree.has(`${cx},${cy}`) && !face) {
+        const bush = cellProps(map, cx, cy).classId === 'vegetation.bush'; // bush art drawn over it: blocks
+        if (!underTree.has(`${cx},${cy}`) && !face && !bush) {
           bare++;
           expect([cx, cy, blocked]).toEqual([cx, cy, false]);
         }
@@ -94,6 +95,14 @@ describe('tile classes', () => {
     expect(forest).toBe(675);
     expect(bare).toBeGreaterThan(100); // e.g. along the edges of the woods
     expect(cellProps(map, 10, 2)).toMatchObject({ classId: 'ground.grass', walkable: true });
+  });
+
+  test('bushes block where their art is drawn, not by their design cells, and stay off paths', () => {
+    // Grass under the bush art at the south treeline: blocked. A bush cell (b) beside it with no bush drawn: open.
+    expect([design[44][28], cellProps(map, 28, 44)]).toMatchObject(['.', { classId: 'vegetation.bush', walkable: false }]);
+    expect([design[46][23], cellProps(map, 23, 46)]).toMatchObject(['b', { classId: 'ground.grass', walkable: true }]);
+    // The path past the thicket shows no bush.
+    expect(cellProps(map, 17, 24)).toMatchObject({ classId: 'ground.path', walkable: true });
   });
 
   test('water, cliffs and plateau tops block; paths, flowers and grass do not', () => {

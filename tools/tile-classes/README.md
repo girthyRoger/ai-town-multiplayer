@@ -8,7 +8,7 @@ None of these tools needs the art pack.
 | --- | --- |
 | `classes.json` | Class tree (root `feature`), the class of each atlas group of `data/art/manifest.json` (stamp rows that do not block walking, such as roofs, get a walkable override), and `sprites`: per sprite sheet a class and its `walk` and `sight` footprints (`[col0, col1, row0, row1]` cell rectangles relative to the sprite's top-left cell) |
 | `generate.mjs` | `npm run tile-classes`: writes `data/tileClasses.ts` (a class for every atlas index). Stops on an atlas group or map tile with no class or an invalid sprite entry. `--check` only verifies |
-| `collision-exceptions.json` | Cells whose walkability differs from what their tile class and sprites say (today: bushes, which block by their design cells rather than by the bush art); checked by `convex/aiTown/tileClasses.test.ts` |
+| `collision-exceptions.json` | Cells whose walkability differs from what their tile class and sprites say (empty today: trees and bushes block exactly where they are drawn); checked by `convex/aiTown/tileClasses.test.ts` |
 | `places.json` | The named places: name, description and which cells (selectors over the map design), plus the areas deliberately left unnamed |
 | `places-lib.mjs` | Resolves `places.json` into cells, class, height and sight |
 | `places.mjs` | `npm run places`: writes `data/places.ts`; `--check` only verifies, `--list` prints every place |
@@ -20,7 +20,7 @@ Every atlas tile has the class of its group. Trees, the waterfall and the windmi
 not tiles: `sprites` gives the trees and the waterfall a class and footprints; the sails have none (the mill
 body's tiles carry the windmill). Walkability comes from the map's collision layer (`objmap`), which
 `tools/map/generate.mjs` derives from the design; the classes and sprite footprints mirror its rules (a tree
-blocks its bottom two rows, the waterfall all its cells, house and mill bodies their bottom three rows, barrels
+blocks its bottom two rows, each bush both its rows, the waterfall all its cells, house and mill bodies their bottom three rows, barrels
 their bottom row) and the tile-classes test checks they agree, apart from `collision-exceptions.json`.
 
 ## Places
