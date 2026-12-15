@@ -1,17 +1,17 @@
-# Deploys the Convex functions to staging when the staging release branch (repository variable
-# STAGING_RELEASE_BRANCH, e.g. release/0.2.0) moves. The deploy goes over the admin hostname:
+# Deploys the Convex functions to staging on every push to main (GitHub flow: a merged pull
+# request reaches staging within minutes). The deploy goes over the admin hostname:
 # `cloudflared access tcp` with the admin service token forwards a local port to the backend.
-# Then, if STAGING_CLI_SMOKE is "true", a short playtest with the CLI from the CLI repository's
-# develop branch, straight against the public hostname with the players' service token. Each
-# token opens only its own hostname, and each step reads only the one it needs. The spectator page
-# updates itself on the droplet (town-update-web.timer). Nothing is wiped: the deploy only pushes
-# code and schema.
+# Then, if STAGING_CLI_SMOKE is "true", a short playtest with the CLI's latest release (the
+# version players install), straight against the public hostname with the players' service token.
+# Each token opens only its own hostname, and each step reads only the one it needs. The spectator
+# page updates itself on the droplet (town-update-web.timer). Nothing is wiped: the deploy only
+# pushes code and schema.
 name: Deploy (staging)
 
 on:
   push:
     branches:
-      - 'release/**'
+      - main
   workflow_dispatch:
 
 permissions:
@@ -24,7 +24,7 @@ concurrency:
 jobs:
   test:
     name: Tests and type checks
-    if: github.ref_name == vars.STAGING_RELEASE_BRANCH
+    if: github.ref_name == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -133,7 +133,7 @@ jobs:
           echo "::add-mask::$secret"
           for _ in $(seq 1 30); do
             status=$(curl -s -o /dev/null -w '%{http_code}' -m 20 \
-              -H "CF-Access-Client-Id: $id" -H "CF-Access-Client-Secret: $secret" "$STAGING_URL/ai-town/")
+              -H "CF-Access-Client-Id: $id" -H "CF-Access-Client-Secret: $secret" "$STAGING_URL/ai-town/" || true)
             if [ "$status" = 200 ]; then
               echo "The spectator page answers (200)."
               exit 0
@@ -146,12 +146,15 @@ jobs:
 
       # Needs the CLI's Access support (TOWN_ACCESS_CLIENT_ID / _SECRET, bead town-0da.7): off until
       # the repository variable STAGING_CLI_SMOKE is "true".
-      - name: Playtest with the CLI from the CLI repository's develop branch
+      - name: Playtest with the CLI's latest release
         id: playtest
         if: vars.STAGING_CLI_SMOKE == 'true'
         run: |
-          git clone --quiet --depth 1 --branch develop \
-            https://github.com/girthyRoger/ai-town-multiplayer-cli.git "$RUNNER_TEMP/cli"
+          cli_repo=https://github.com/girthyRoger/ai-town-multiplayer-cli.git
+          tag=$(git ls-remote --tags --refs --sort=-v:refname "$cli_repo" 'v*' | head -n 1 | sed 's|.*refs/tags/||')
+          [ -n "$tag" ] || { echo "::error::The CLI repository has no release tag."; exit 1; }
+          echo "Playtesting with CLI $tag"
+          git clone --quiet --depth 1 --branch "$tag" "$cli_repo" "$RUNNER_TEMP/cli"
           # Created over the admin connection; the code carries the public URL. Never print it.
           out=$(npx convex run town:createInvite "{\"name\":\"$PLAYER\"}")
           code=$(printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).code))')

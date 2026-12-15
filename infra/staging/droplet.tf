@@ -29,7 +29,7 @@ locals {
   # Read by the bootstrap and update scripts.
   town_conf = <<-EOT
     REPO_URL='${var.repo_url}'
-    RELEASE_BRANCH='${var.release_branch}'
+    STAGING_BRANCH='${var.staging_branch}'
   EOT
 
   # Scripts are stored with LF in git; strip CR in case of a Windows checkout.

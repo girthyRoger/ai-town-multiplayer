@@ -1,8 +1,10 @@
 # Staging environment runbook
 
 The staging town runs on DigitalOcean at `https://staging.newmans.dev`, behind Cloudflare Access.
-Everything in it is created by Terraform in [`infra/staging`](../infra/staging), changed only after
-the host approves a plan, and the code follows a release branch cut from `develop`. Staging has
+Everything in it is created by Terraform in [`infra/staging`](../infra/staging) and follows `main`
+(GitHub flow): merging a pull request is the approval, and the change reaches staging within
+about 10 minutes, infrastructure included. Only a change that would delete or replace data
+(Postgres, the Spaces buckets, the tunnel) waits for the host's approval. Staging has
 production's shape with Cloudflare Access on top. No real credentials, account ids or email
 addresses belong in this repository: they live in GitHub secrets and on the host's own machine.
 
@@ -47,7 +49,7 @@ the page need:
 
 | Path (to the backend) | Who uses it | Where that comes from |
 | --- | --- | --- |
-| `POST /api/query`, `POST /api/mutation` | town CLI | `post()` in the CLI's `town.mjs` (develop): ``fetch(`${url}/api/${kind}`)`` with kind `query` or `mutation`; its `version` command is the query `town:version`, not `/version` |
+| `POST /api/query`, `POST /api/mutation` | town CLI | `post()` in the CLI's `town.mjs` (main): ``fetch(`${url}/api/${kind}`)`` with kind `query` or `mutation`; its `version` command is the query `town:version`, not `/version` |
 | `GET /api/<client version>/sync` (WebSocket) | spectator page | `convex` npm client, `browser/sync/client.js`: ``wss://<origin>/api/${version}/sync``, version = the installed package (1.51.1 today); the page's queries and mutations (e.g. `world:heartbeatWorld`) all go over it |
 | `GET /api/storage/<uuid>` | spectator page (music) | `ctx.storage.getUrl` in `convex/music.ts`; the backend formats `{origin}/api/storage/{storage_id}` |
 
@@ -79,8 +81,8 @@ Protections on the public address, outermost first:
 
 About **$38/month** in nyc3, December 2026: droplet $18 (the plan reads its price from
 DigitalOcean), managed Postgres $15.15, Spaces $5 (250 GB and 1 TB transfer included), Cloudflare Tunnel, Access (up to 50 users) and the rate
-limiting rule $0 on the Free plan. Every Terraform plan shows this estimate in its summary before
-anything is applied.
+limiting rule $0 on the Free plan. Every **Terraform (staging)** run shows this estimate in its
+summary.
 
 ## One-off setup (the host)
 
@@ -113,33 +115,27 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    older layout). Terraform uses the existing one: `create_otp_identity_provider` defaults to false;
    set it true only for an account without one (an account can have only one).
 4. **Instance secret**: `openssl rand -hex 32`. It defines the admin key; never change it.
-5. **Read-only credentials for plans and deploys.** The plan runs automatically on pull requests,
-   with the workflow files of that pull request, so it gets credentials that can only look:
-   anything that changes infrastructure then always goes through the apply and your approval.
-   - a DigitalOcean token with the same resource types as (1) but **read** only;
-   - a Cloudflare token with the same permissions as (3) but **Read** instead of Edit (if a plan
-     reports a missing permission, the error names it);
-   - a Spaces key with **read** on the state bucket only. Plans take existing resources from the
-     state instead of re-reading them (a per-bucket read cannot read bucket settings); the apply
-     re-reads everything with the full credentials and stops if anything changed since approval;
-   - a second Spaces key with **read** on the state bucket only, for code deploys (they only read
-     Terraform outputs).
+5. **A read-only key for code deploys**: a Spaces key with **read** on the state bucket only.
+   Code deploys only read Terraform outputs (hostnames and service tokens). No credentials are
+   used on pull requests: nothing is planned there, and the full-stack test runs a throwaway town
+   on the runner.
 6. **GitHub** (repository Settings):
-   - Environments > New environment, three of them:
-     - `staging-plan` (plans on pull requests): the secrets in the table below, but with the
-       read-only values from (5): `DIGITALOCEAN_TOKEN`, `CLOUDFLARE_API_TOKEN`,
-       `SPACES_ACCESS_KEY_ID`/`SPACES_SECRET_ACCESS_KEY` and `TF_STATE_ACCESS_KEY_ID`/
-       `TF_STATE_SECRET_ACCESS_KEY` all hold the read-only versions (plans never take the state
-       lock, so reading is enough).
-     - `staging` (apply): the secrets in the table below with the full-power values; turn on **Required reviewers** and add yourself, so
-       nothing is applied without your approval; under **Deployment branches** allow only
-       `develop` and `release/*`, so no other branch can apply.
-     - `staging-deploy` (code deploys on the release branch): `INSTANCE_SECRET`, and
+   - Environments > New environment, three of them. Under **Deployment branches** allow only
+     `main` on each, so no other branch can reach staging's secrets:
+     - `staging` (Terraform on merge): the secrets in the table below, with the full-power
+       values. No required reviewers: merging into `main` is the approval.
+     - `staging-data` (the safety stop): no secrets; turn on **Required reviewers** and add
+       yourself. Terraform waits here only when a plan would delete or replace a resource that
+       holds data.
+     - `staging-deploy` (code deploys): `INSTANCE_SECRET`, and
        `TF_STATE_ACCESS_KEY_ID`/`TF_STATE_SECRET_ACCESS_KEY` holding the deploy key from (5)
        (read-only on the state bucket).
    - Secrets and variables > Actions > Variables (repository): `TF_STATE_BUCKET` (the state
-     bucket's name), `STAGING_RELEASE_BRANCH` (e.g. `release/0.2.0`) and, once the town CLI can
-     send the Access headers (bead town-0da.7), `STAGING_CLI_SMOKE` = `true`.
+     bucket's name) and `STAGING_CLI_SMOKE` = `true` to run the CLI playtest after each deploy.
+   - Rules > Rulesets, for `main`: require a pull request before merging, block force pushes and
+     deletion, and require these status checks: **Tests and type checks**, **Staging Compose
+     file**, **Admin client (cloudflared access tcp)**, **Terraform format and validate** and
+     **Full stack**.
 
    | Secret | Value |
    | --- | --- |
@@ -156,22 +152,17 @@ GitHub's secret fields, never into chat, issues or files in the repository.
 
 ## Creating the environment
 
-1. Cut the release branch from `develop` and push it: `git push origin develop:release/0.2.0`
-   (matching `STAGING_RELEASE_BRANCH`), then merge a "Release 0.2.0" pull request into it that
-   raises `SERVER_VERSION` in `convex/contract.ts` and the Versions section of `docs/DESIGN.md`.
-   The deploy workflow fails until step 3 is done; that is expected.
-2. Actions > **Terraform (staging)** > Run workflow (on `develop` or the release branch). The
-   **Plan** job's summary lists every resource to be created and the monthly cost.
-3. Read it, then approve the **Apply** job (it re-plans and stops if anything differs from the
-   plan you read). Creation takes about 10 minutes; the droplet then needs about 5 more to install
-   Docker and build the page.
+1. Actions > **Terraform (staging)** > Run workflow (on `main`). It plans and applies at once;
+   the run's summary lists every resource it created and the monthly cost. Creation takes about
+   10 minutes; the droplet then needs about 5 more to install Docker and build the page.
+   (Creating deletes nothing, so the safety stop does not apply.)
    If an apply is interrupted and something it was changing ends up gone (say a droplet it was
-   deleting), the next apply stops because its fresh plan differs from the approved one. Run the
-   workflow with **Refresh records only** ticked and approve it: it updates Terraform's records to
-   match what exists, changes nothing else, and lists the records it changed. Then run it normally.
-4. Actions > **Deploy (staging)** > Run workflow on the release branch (or push to it): it deploys
-   the Convex functions over the admin hostname and creates the world with no built-in characters
-   (and runs the CLI playtest once `STAGING_CLI_SMOKE` is on).
+   deleting), run the workflow with **Refresh records only** ticked: it updates Terraform's
+   records to match what exists, changes nothing else, and lists the records it changed. Then run
+   it normally.
+2. Actions > **Deploy (staging)** > Run workflow (on `main`): it deploys the Convex functions
+   over the admin hostname and creates the world with no built-in characters (and runs the CLI
+   playtest when `STAGING_CLI_SMOKE` is on). It waits up to 10 minutes for a new droplet.
 5. Open `https://staging.newmans.dev/`, enter your email, then the PIN Cloudflare sends.
 
 Check from the DigitalOcean control panel (no SSH needed): Spaces Object Storage > the bucket
@@ -184,24 +175,39 @@ Deeper first-boot check (optional, needs break-glass SSH, see [Debugging](#debug
 prints `--s3-storage` (S3 mode on; the guard should make this always true). The command prints
 only that flag: the backend's full command line contains secrets.
 
-## How a release goes out
+## How changes reach staging
 
-- **Code** (`convex/`): push to the release branch. **Deploy (staging)** runs the tests, opens
-  the admin connection and runs `npx convex deploy`: functions and schema change, data stays.
-  Schema changes must carry existing data forward (as in local development).
-- **Spectator page**: a timer on the droplet checks the release branch every 2 minutes and, when
-  it moved, pulls it and rebuilds and restarts only the `web` container.
-- **Infrastructure** (`infra/`, `deploy/docker-compose.prod.yml`, `deploy/.env` contents): open a
-  pull request; **Terraform (staging)** posts the plan summary on it. After merging, run the
-  workflow by hand and approve the apply. Changes to the Compose file or the droplet's settings
-  replace the droplet, which loses nothing.
-- **A new release branch**: cut it, set `STAGING_RELEASE_BRANCH` to it, run Terraform (the droplet
-  is replaced to follow the new branch), then run Deploy on the new branch.
+GitHub flow: `main` is the only long-lived branch. Work happens on short branches, and a pull
+request merges into `main` once CI passes. CI includes the full-stack test: a throwaway town
+built from the change, played by the latest CLI release and the oldest one the server still
+serves. Each merge goes to staging on its own:
 
-Releases follow git-flow: one branch per release, `release/X.Y.Z`, cut from `develop`. Fixes found on
-staging go into the release branch by pull request and are then merged back into `develop`, so nothing
-is lost. When the release is good it is merged into `main` (tags and GitHub Releases come later, bead
-town-0da.6).
+- **Code** (`convex/`): **Deploy (staging)** runs the tests, opens the admin connection and runs
+  `npx convex deploy`: functions and schema change, data stays. Schema changes must carry
+  existing data forward (as in local development).
+- **Spectator page**: a timer on the droplet checks `main` every 2 minutes and, when it moved,
+  pulls it and rebuilds and restarts only the `web` container.
+- **Infrastructure** (`infra/`, `deploy/`): **Terraform (staging)** plans and applies on the merge.
+  Changes to the Compose file or the droplet's settings replace the droplet, which loses nothing.
+  If the plan would delete or replace a resource that holds data (the Postgres cluster or its
+  database, a Spaces bucket, the tunnel or its secret), the run stops at **Approve data changes**
+  (environment `staging-data`) and applies only after you approve; it re-plans first and stops
+  if the plan changed. Those resources also carry `prevent_destroy`, so such a plan fails
+  outright until a pull request lifts that on purpose.
+
+## Releases
+
+A release is a tag on `main`, not a branch:
+
+1. A pull request that raises `SERVER_VERSION` in `convex/contract.ts` and adds the release to
+   the Versions section of `docs/DESIGN.md`. Merge it.
+2. Releases > Draft a new release: tag `vX.Y.Z` (the new `SERVER_VERSION`) on `main`, notes
+   generated from the merged pull requests. Publish. **Release check** fails if the tag does not
+   match `SERVER_VERSION` or is not on `main`; delete the release and make it again if so.
+
+The CLI repository releases the same way, with its own versions. Which CLI fits which server is
+decided by the player contract, not the version numbers (docs/DESIGN.md, Versions). Production,
+when it exists, will deploy releases (tags) rather than `main`.
 
 ## Reaching staging
 
@@ -227,9 +233,9 @@ export TOWN_ACCESS_CLIENT_SECRET=$(terraform -chdir=infra/staging output -raw pl
 node town.mjs join '<code>'
 ```
 
-The CI playtest in **Deploy (staging)** does exactly this with the CLI's `develop` branch. It is
-off until the repository variable `STAGING_CLI_SMOKE` is `true`, because it fails until the CLI
-sends the headers; the deploy itself does not depend on it.
+The CI playtest in **Deploy (staging)** does exactly this with the CLI's latest release. It runs
+when the repository variable `STAGING_CLI_SMOKE` is `true`; the deploy itself does not depend
+on it.
 
 **Admin and deploys, over the admin hostname:** `staging-admin.newmans.dev` carries the whole
 backend as raw TCP, behind Access with the admin token as the only way in (no email login, and
@@ -302,9 +308,10 @@ DigitalOcean restores a backup into a **new** cluster; the old one stays until y
    database_restore:      default = { source_cluster_name = "town-staging-pg", backup_created_at = "2026-12-20T03:00:00Z" }
    ```
    Keep both from now on (`backup_restore` only applies when a cluster is created).
-4. Merge, run **Terraform (staging)** and approve. Terraform creates the new cluster from the
-   backup, its firewall rule, and replaces the droplet so the backend points at the new cluster.
-   Run **Deploy (staging)** once.
+4. Merge. **Terraform (staging)** creates the new cluster from the backup and its firewall rule,
+   and replaces the droplet so the backend points at the new cluster. Nothing with data is deleted
+   (the old cluster left Terraform in step 2), so no approval is asked. **Deploy (staging)** runs
+   on the same merge and waits for the new droplet.
 5. Check the town (`town look`, the spectator page). The old cluster is now outside Terraform: keep
    it until you are sure, then delete it in the control panel (it is billed until then).
 
@@ -327,8 +334,8 @@ The backend image is pinned by commit tag and digest, the same build locally (ro
    dashboard's in the root one).
 3. Check the public path allowlist still matches the new client and backend (the WebSocket path
    carries the `convex` npm version; `publicPaths.test.ts` checks the installed one).
-4. The Terraform plan on the pull request shows the droplet being replaced. Merge, run Terraform,
-   approve, then run **Deploy (staging)**.
+4. Merge. **Terraform (staging)** replaces the droplet (its run summary shows it) and
+   **Deploy (staging)** redeploys the functions once the new backend answers.
 
 `cloudflared` (droplet image, and `.github/scripts/install-cloudflared.sh` for CI) and the images
 in `Dockerfile.web` are pinned the same way and upgraded the same way.
@@ -339,7 +346,7 @@ The droplet accepts no inbound connections (DigitalOcean's Droplet Console uses 
 connect either). SSH goes through the tunnel instead, on the SSH hostname
 (`staging-ssh.newmans.dev`, behind Access):
 
-- **Diagnose staging** (Actions > Diagnose staging > Run workflow, on the release branch): a
+- **Diagnose staging** (Actions > Diagnose staging > Run workflow, on `main`): a
   read-only report of the containers, their recent logs, the first-boot log, memory and disk. It
   uses the admin service token and a key that can only run `town-diagnose`, which masks every
   secret before printing (the Actions logs of this repository are public). Start here.

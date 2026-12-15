@@ -1,13 +1,14 @@
 # Inputs. Secrets and account identifiers come from GitHub secrets as TF_VAR_* in
 # .github/workflows/terraform.yml; never put real values in this repository.
 
-variable "release_branch" {
-  description = "Release branch the server runs, cut from develop (e.g. release/0.2.0)."
+variable "staging_branch" {
+  description = "Branch the staging droplet runs and follows (GitHub flow: main)."
   type        = string
+  default     = "main"
 
   validation {
-    condition     = can(regex("^release/[A-Za-z0-9._/-]+$", var.release_branch))
-    error_message = "release_branch must look like release/<name>."
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9._/-]*$", var.staging_branch))
+    error_message = "staging_branch must be a branch name, e.g. main."
   }
 }
 

@@ -1,0 +1,157 @@
+# Full-stack test: a throwaway town built from one server commit (the pinned Convex backend on
+# Postgres, the functions deployed, the world created, the spectator page served), played by one
+# CLI commit. Nothing leaves the runner and the town is thrown away afterwards.
+#
+# Called by this repository's CI on every pull request (the change, against the CLI releases it
+# must serve: .github/scripts/cli-versions.mjs) and by the CLI repository's CI (a CLI change,
+# against the latest server release and, as an early warning, this repository's main).
+name: Full stack
+
+on:
+  workflow_call:
+    inputs:
+      server_ref:
+        description: Commit, branch or tag of this repository to run as the server.
+        type: string
+        required: true
+      cli_ref:
+        description: Commit, branch or tag of the CLI repository to play with.
+        type: string
+        required: true
+      cli_repository:
+        description: The CLI repository.
+        type: string
+        default: girthyRoger/ai-town-multiplayer-cli
+
+permissions:
+  contents: read
+
+jobs:
+  town:
+    name: Town and CLI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        # Same major version as staging's managed Postgres (infra/staging/database.tf). The
+        # database name is the one Convex derives from INSTANCE_NAME (convex-self-hosted).
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        env:
+          POSTGRES_PASSWORD: throwaway
+          POSTGRES_DB: convex_self_hosted
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s
+          --health-retries 20
+    env:
+      CONVEX_SELF_HOSTED_URL: http://127.0.0.1:3210
+      PLAYER: ci-player
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Check out the server
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: girthyRoger/ai-town-multiplayer
+          ref: ${{ inputs.server_ref }}
+          path: server
+          persist-credentials: false
+      - name: Check out the CLI
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.cli_repository }}
+          ref: ${{ inputs.cli_ref }}
+          path: cli
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --no-audit --no-fund
+
+      - name: Versions under test
+        env:
+          SERVER_REF: ${{ inputs.server_ref }}
+          CLI_REF: ${{ inputs.cli_repository }}@${{ inputs.cli_ref }}
+        run: |
+          {
+            echo "### Full stack"
+            echo
+            echo "- Server: \`$SERVER_REF\` ($(git rev-parse --short HEAD))"
+            echo "- CLI: \`$CLI_REF\` ($(git -C ../cli rev-parse --short HEAD))"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The same pinned image as staging, on Postgres as on staging. Convex keeps its files on
+      # the container's disk here: fine for a town that lives a few minutes.
+      - name: Start the backend
+        run: |
+          secret=$(openssl rand -hex 32)
+          echo "::add-mask::$secret"
+          image=$(grep -m1 -oE 'ghcr\.io/convex/convex-backend:[^[:space:]]+' deploy/docker-compose.prod.yml)
+          docker pull --quiet "$image" > /dev/null
+          docker run -d --name backend --network host \
+            -e INSTANCE_NAME=convex-self-hosted -e INSTANCE_SECRET="$secret" \
+            -e CONVEX_CLOUD_ORIGIN=http://127.0.0.1:3210 -e CONVEX_SITE_ORIGIN=http://127.0.0.1:3211 \
+            -e POSTGRES_URL=postgresql://postgres:throwaway@127.0.0.1:5432 -e DO_NOT_REQUIRE_SSL=1 \
+            -e DISABLE_BEACON=true "$image" > /dev/null
+          key=$(docker run --rm --entrypoint ./generate_key "$image" convex-self-hosted "$secret" | tail -n 1)
+          [ -n "$key" ] || { echo "::error::generate_key printed no key"; exit 1; }
+          echo "::add-mask::$key"
+          echo "::add-mask::${key#*|}"
+          echo "CONVEX_SELF_HOSTED_ADMIN_KEY=$key" >> "$GITHUB_ENV"
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null "$CONVEX_SELF_HOSTED_URL/version"; then
+              echo "The backend is answering."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::The backend did not answer /version within 2 minutes."
+          docker logs --tail 50 backend
+          exit 1
+
+      - name: Deploy the Convex functions
+        run: npx convex deploy --message "full stack test ${GITHUB_RUN_ID}"
+
+      - name: Create the world (no built-in characters)
+        run: npx convex run init '{"numAgents":0}'
+
+      - name: Build and serve the spectator page
+        run: |
+          docker build --quiet -f deploy/Dockerfile.web --build-arg VITE_CONVEX_URL="$CONVEX_SELF_HOSTED_URL" \
+            -t town-web:ci . > /dev/null
+          docker run -d --name web -p 8080:8080 town-web:ci > /dev/null
+          for _ in $(seq 1 30); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ai-town/ || true)
+            if [ "$status" = 200 ]; then
+              echo "The spectator page answers (200)."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::The spectator page did not answer 200 within a minute (last: $status)."
+          docker logs --tail 50 web
+          exit 1
+
+      # What every player does first: join with an invite, check versions, look around, quit.
+      # `town --version` fails if the server does not serve the CLI's contract.
+      - name: Play with the CLI
+        run: |
+          out=$(npx convex run town:createInvite "{\"name\":\"$PLAYER\"}")
+          code=$(printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).code))')
+          export TOWN_HOME="$RUNNER_TEMP/town"
+          town() { node "$GITHUB_WORKSPACE/cli/town.mjs" "$@"; }
+          set -x
+          town join "$code" --persona "A CI check that leaves straight away"
+          town --version
+          town look
+          town who
+          town status
+          town quit
+
+      - name: Backend log (on failure)
+        if: failure()
+        run: docker logs --tail 200 backend || true

@@ -1,13 +1,14 @@
-# Tests and type checks for every pull request and for develop and release branches, plus a
-# credential-free check of the staging Terraform (format and validate, no backend, no cloud).
+# Tests and type checks for every pull request and for main (GitHub flow), a credential-free
+# check of the staging Terraform (format and validate, no backend, no cloud), and the full-stack
+# test: a throwaway town built from the change, played by the latest CLI release and the oldest
+# one this server still serves (.github/workflows/fullstack.yml).
 name: CI
 
 on:
   pull_request:
   push:
     branches:
-      - develop
-      - 'release/**'
+      - main
 
 permissions:
   contents: read
@@ -116,3 +117,51 @@ jobs:
             cat .terraform.lock.hcl
             exit 1
           fi
+
+  cli-versions:
+    name: CLI releases to test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Latest CLI release and oldest one this server serves
+        id: pick
+        run: node .github/scripts/cli-versions.mjs
+
+  fullstack:
+    name: Full stack (CLI ${{ matrix.cli.tag }}, ${{ matrix.cli.role }})
+    needs: cli-versions
+    strategy:
+      fail-fast: false
+      matrix:
+        cli: ${{ fromJSON(needs.cli-versions.outputs.matrix) }}
+    uses: ./.github/workflows/fullstack.yml
+    with:
+      server_ref: ${{ github.sha }}
+      cli_ref: ${{ matrix.cli.tag }}
+
+  # One check with a fixed name for branch protection to require, whatever CLI releases the
+  # matrix above picked.
+  fullstack-result:
+    name: Full stack
+    needs: [cli-versions, fullstack]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: All full-stack runs passed
+        env:
+          PICK: ${{ needs.cli-versions.result }}
+          RUNS: ${{ needs.fullstack.result }}
+        run: |
+          echo "CLI releases picked: $PICK; full-stack runs: $RUNS"
+          [ "$PICK" = success ] && [ "$RUNS" = success ]
