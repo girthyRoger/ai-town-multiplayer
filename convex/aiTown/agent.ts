@@ -6,19 +6,15 @@ import {
   ACTION_TIMEOUT,
   AWKWARD_CONVERSATION_TIMEOUT,
   CONVERSATION_COOLDOWN,
-  CONVERSATION_DISTANCE,
   INVITE_ACCEPT_PROBABILITY,
-  INVITE_TIMEOUT,
   MAX_CONVERSATION_DURATION,
   MAX_CONVERSATION_MESSAGES,
   MESSAGE_COOLDOWN,
-  MIDPOINT_THRESHOLD,
 } from '../constants';
 import { FunctionArgs } from 'convex/server';
 import { MutationCtx } from '../_generated/server';
-import { distance } from '../util/geometry';
 import { internal } from '../_generated/api';
-import { movePlayer } from './movement';
+import { canSeePlayer } from './vision';
 
 export class Agent {
   id: GameId<'agents'>;
@@ -59,7 +55,10 @@ export class Agent {
       console.log(`Timing out ${JSON.stringify(this.inProgressOperation)}`);
       delete this.inProgressOperation;
     }
-    const conversation = game.world.playerConversation(player);
+    // Several invites can wait for an agent at once (town-vfd): it answers them one at a time,
+    // oldest first, before its own invite. Accepting one closes the others and its own.
+    const mine = game.world.playerConversations(player.id);
+    const conversation = mine.active ?? mine.incoming[0] ?? mine.outgoing;
     const member = conversation?.participants.get(player.id);
 
     const recentlyAttemptedInvite =
@@ -76,11 +75,12 @@ export class Agent {
       this.startOperation(game, now, 'agentDoSomething', {
         worldId: game.worldId,
         player: player.serialize(),
+        // Only players in view can be invited (town-lx6.2), as for players using the CLI, and
+        // only a conversation blocks: pending invites don't (town-vfd).
         otherFreePlayers: [...game.world.players.values()]
           .filter((p) => p.id !== player.id)
-          .filter(
-            (p) => ![...game.world.conversations.values()].find((c) => c.participants.has(p.id)),
-          )
+          .filter((p) => canSeePlayer(player.position, p.position))
+          .filter((p) => !game.world.playerConversations(p.id).busy)
           .map((p) => p.serialize()),
         agent: this.serialize(),
         map: game.worldMap.serialize(),
@@ -100,6 +100,14 @@ export class Agent {
       delete this.toRemember;
       return;
     }
+    if (conversation && member && conversation.leaving) {
+      // The other player left while talking. Built-in agents don't reply: they close the
+      // conversation at once rather than hold it open. (A message they were already writing
+      // when the other left still arrives, and reaches the leaver.)
+      console.log(`Agent ${player.id} closing the conversation after ${conversation.leaving.leaver} left`);
+      conversation.leave(game, now, player);
+      return;
+    }
     if (conversation && member) {
       const [otherPlayerId, otherMember] = [...conversation.participants.entries()].find(
         ([id]) => id !== player.id,
@@ -110,11 +118,8 @@ export class Agent {
         // a human unconditionally.
         if (otherPlayer.human || Math.random() < INVITE_ACCEPT_PROBABILITY) {
           console.log(`Agent ${player.id} accepting invite from ${otherPlayer.id}`);
-          conversation.acceptInvite(game, player);
-          // Stop moving so we can start walking towards the other player.
-          if (player.pathfinding) {
-            delete player.pathfinding;
-          }
+          // Both stop their own walks, so they walk towards each other.
+          conversation.acceptInvite(game, now, player);
         } else {
           console.log(`Agent ${player.id} rejecting invite from ${otherPlayer.id}`);
           conversation.rejectInvite(game, now, player);
@@ -122,37 +127,7 @@ export class Agent {
         return;
       }
       if (member.status.kind === 'walkingOver') {
-        // Leave a conversation if we've been waiting for too long.
-        if (member.invited + INVITE_TIMEOUT < now) {
-          console.log(`Giving up on invite to ${otherPlayer.id}`);
-          conversation.leave(game, now, player);
-          return;
-        }
-
-        // Don't keep moving around if we're near enough.
-        const playerDistance = distance(player.position, otherPlayer.position);
-        if (playerDistance < CONVERSATION_DISTANCE) {
-          return;
-        }
-
-        // Keep moving towards the other player.
-        // If we're close enough to the player, just walk to them directly.
-        if (!player.pathfinding) {
-          let destination;
-          if (playerDistance < MIDPOINT_THRESHOLD) {
-            destination = {
-              x: Math.floor(otherPlayer.position.x),
-              y: Math.floor(otherPlayer.position.y),
-            };
-          } else {
-            destination = {
-              x: Math.floor((player.position.x + otherPlayer.position.x) / 2),
-              y: Math.floor((player.position.y + otherPlayer.position.y) / 2),
-            };
-          }
-          console.log(`Agent ${player.id} walking towards ${otherPlayer.id}...`, destination);
-          movePlayer(game, now, player, destination);
-        }
+        conversation.tickWalkingOver(game, now, player);
         return;
       }
       if (member.status.kind === 'participating') {

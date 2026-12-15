@@ -1,0 +1,675 @@
+import { jest } from '@jest/globals';
+import { Game } from './game';
+import { HUMAN_IDLE_TOO_LONG, INVITE_TIMEOUT, LEAVE_WINDOW } from '../constants';
+import { SerializedPlayer } from './player';
+import { SerializedConversation } from './conversation';
+import { SerializedAgent } from './agent';
+import { LISTENER_LEASE, appendEvents, eventLogStatus, listen, makeEvent } from './eventLog';
+
+const SIZE = 20;
+const emptyLayer = () => Array.from({ length: SIZE }, () => Array(SIZE).fill(-1));
+
+function player(id: string, x: number, y: number, extra: Partial<SerializedPlayer> = {}) {
+  return {
+    id,
+    lastInput: 0,
+    position: { x, y },
+    facing: { dx: 1, dy: 0 },
+    speed: 0,
+    ...extra,
+  };
+}
+
+function makeGame(opts: {
+  players: SerializedPlayer[];
+  conversations?: SerializedConversation[];
+  agents?: SerializedAgent[];
+  // Cells that can't be walked on, as [x, y].
+  walls?: Array<[number, number]>;
+}) {
+  const objects = emptyLayer();
+  for (const [x, y] of opts.walls ?? []) {
+    objects[x][y] = 1;
+  }
+  const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
+  return new Game(engine, 'world' as any, {
+    world: {
+      nextId: 100,
+      players: opts.players,
+      conversations: opts.conversations ?? [],
+      agents: opts.agents ?? [],
+    },
+    playerDescriptions: [],
+    agentDescriptions: [],
+    worldMap: {
+      width: SIZE,
+      height: SIZE,
+      tileSetUrl: '',
+      tileSetDimX: 32,
+      tileSetDimY: 32,
+      tileDim: 32,
+      bgTiles: [emptyLayer()],
+      objectTiles: [objects],
+      animatedSprites: [],
+    },
+  });
+}
+
+function walkingOverConversation(invited: number): SerializedConversation {
+  return {
+    id: 'c:1',
+    creator: 'p:1',
+    created: invited,
+    numMessages: 0,
+    participants: [
+      { playerId: 'p:1', invited, status: { kind: 'walkingOver' } },
+      { playerId: 'p:2', invited, status: { kind: 'walkingOver' } },
+    ],
+  };
+}
+
+describe('idle kick', () => {
+  const now = 10 * HUMAN_IDLE_TOO_LONG;
+
+  test('kicks a human who has not sent anything for too long', () => {
+    const game = makeGame({ players: [player('p:1', 1, 1, { human: 'h', lastInput: 0 })] });
+    game.tick(now);
+    expect(game.world.players.size).toBe(0);
+  });
+
+  test('any input naming the player refreshes its activity', () => {
+    const game = makeGame({ players: [player('p:1', 1, 1, { human: 'h', lastInput: 0 })] });
+    game.handleInput(now - 1000, 'moveTo', { playerId: 'p:1', destination: null });
+    expect(game.world.players.get('p:1' as any)!.lastInput).toBe(now - 1000);
+    game.tick(now);
+    expect(game.world.players.size).toBe(1);
+  });
+
+  test('the touch input keeps a player active', () => {
+    const game = makeGame({ players: [player('p:1', 1, 1, { human: 'h', lastInput: 0 })] });
+    game.handleInput(now, 'touch', { playerId: 'p:1' });
+    game.tick(now + HUMAN_IDLE_TOO_LONG - 1);
+    expect(game.world.players.size).toBe(1);
+  });
+
+  test('a failing input still counts as activity', () => {
+    const game = makeGame({ players: [player('p:1', 1, 1, { human: 'h', lastInput: 0 })] });
+    expect(() =>
+      game.handleInput(now, 'acceptInvite', { playerId: 'p:1', conversationId: 'c:9' }),
+    ).toThrow();
+    expect(game.world.players.get('p:1' as any)!.lastInput).toBe(now);
+  });
+});
+
+describe('auto-walk for players without an agent', () => {
+  test('walks a human in walkingOver towards the midpoint', () => {
+    const now = 1000;
+    const game = makeGame({
+      players: [player('p:1', 2, 2, { human: 'h', lastInput: now }), player('p:2', 12, 2)],
+      conversations: [walkingOverConversation(now)],
+    });
+    game.tickWalkingOver(now);
+    expect(game.world.players.get('p:1' as any)!.pathfinding?.destination).toEqual({ x: 7, y: 2 });
+    expect(game.world.players.get('p:2' as any)!.pathfinding?.destination).toEqual({ x: 7, y: 2 });
+  });
+
+  test('walks straight to the other player when close', () => {
+    const now = 1000;
+    const game = makeGame({
+      players: [player('p:1', 2, 2), player('p:2', 5, 2)],
+      conversations: [walkingOverConversation(now)],
+    });
+    game.tickWalkingOver(now);
+    expect(game.world.players.get('p:1' as any)!.pathfinding?.destination).toEqual({ x: 5, y: 2 });
+  });
+
+  test('leaves agent-controlled players to their agent', () => {
+    const now = 1000;
+    const game = makeGame({
+      players: [player('p:1', 2, 2), player('p:2', 12, 2)],
+      conversations: [walkingOverConversation(now)],
+      agents: [{ id: 'a:1', playerId: 'p:2' }],
+    });
+    game.tickWalkingOver(now);
+    expect(game.world.players.get('p:1' as any)!.pathfinding).toBeDefined();
+    expect(game.world.players.get('p:2' as any)!.pathfinding).toBeUndefined();
+  });
+
+  test('does not move invited players', () => {
+    const now = 1000;
+    const conversation = walkingOverConversation(now);
+    conversation.participants[1].status = { kind: 'invited' };
+    const game = makeGame({
+      players: [player('p:1', 2, 2), player('p:2', 12, 2)],
+      conversations: [conversation],
+    });
+    game.tickWalkingOver(now);
+    expect(game.world.players.get('p:2' as any)!.pathfinding).toBeUndefined();
+  });
+
+  test('gives up after INVITE_TIMEOUT', () => {
+    const game = makeGame({
+      players: [player('p:1', 2, 2), player('p:2', 12, 2)],
+      conversations: [walkingOverConversation(0)],
+    });
+    game.tickWalkingOver(INVITE_TIMEOUT + 1);
+    expect(game.world.conversations.size).toBe(0);
+  });
+
+  test('after an accept both stop their own walks and meet, the inviter walking elsewhere too; moving is refused until they talk (town-f08)', () => {
+    const now = 1000;
+    const conversation = walkingOverConversation(now);
+    conversation.participants[1].status = { kind: 'invited' };
+    // Both are on walks of their own: the inviter, with the invite pending, far away to the
+    // south-east; the invitee to the north-east corner.
+    const walk = (x: number, y: number) => ({
+      destination: { x, y },
+      started: now,
+      state: { kind: 'needsPath' as const },
+    });
+    const game = makeGame({
+      players: [
+        player('p:1', 2, 2, { pathfinding: walk(18, 18) }),
+        player('p:2', 12, 2, { pathfinding: walk(19, 0) }),
+      ],
+      conversations: [conversation],
+    });
+    let t = now;
+    const step = () => {
+      t += 100;
+      game.beginStep(t);
+      game.tick(t);
+    };
+    for (let i = 0; i < 20; i++) step();
+    game.handleInput(t, 'acceptInvite', { playerId: 'p:2', conversationId: 'c:1' });
+    expect(() =>
+      game.handleInput(t, 'moveTo', { playerId: 'p:1', destination: { x: 18, y: 18 } }),
+    ).toThrow();
+    const accepted = t;
+    while (game.world.conversations.get('c:1' as any)?.state()?.state === 'accepted' && t < accepted + 30_000) {
+      step();
+    }
+    expect(game.world.conversations.get('c:1' as any)?.state()?.state).toBe('talking');
+    // They met on the way, without either having to stop: well within the time a chase took.
+    expect(t - accepted).toBeLessThan(15_000);
+  });
+});
+
+describe('conversation state and endings (town-1oq)', () => {
+  const conversationId = (game: Game) => [...game.world.conversations.keys()][0];
+  const stateOf = (game: Game) => game.world.conversations.get(conversationId(game))?.state();
+
+  test('states, crossed invites, leaving, decline, time-out and removal are all recorded', () => {
+    let now = 1000;
+    const game = makeGame({
+      players: [player('p:1', 2, 2), player('p:2', 3, 2), player('p:3', 6, 2)],
+    });
+    game.handleInput(now, 'startConversation', { playerId: 'p:1', invitee: 'p:2' });
+    expect(stateOf(game)).toMatchObject({ state: 'invited', inviter: 'p:1', invitee: 'p:2' });
+    // Crossed invite (town-vfd): p:2 inviting p:1 back accepts p:1's invite instead.
+    game.handleInput(now, 'startConversation', { playerId: 'p:2', invitee: 'p:1' });
+    expect(game.world.conversations.size).toBe(1);
+    expect(stateOf(game)?.state).toBe('accepted');
+    game.tick(now);
+    expect(stateOf(game)?.state).toBe('talking');
+    game.handleInput(now, 'finishSendingMessage', { playerId: 'p:1', conversationId: 'c:100', timestamp: now });
+
+    // p:1 leaves while talking: free at once, and p:2 can still reply.
+    now += 1000;
+    game.handleInput(now, 'leaveConversation', { playerId: 'p:1', conversationId: 'c:100' });
+    expect(stateOf(game)).toMatchObject({ state: 'talking', leaving: { leaver: 'p:1', remaining: 'p:2' } });
+    expect(game.world.playerConversation(game.world.players.get('p:1' as any)!)).toBeUndefined();
+    game.handleInput(now, 'startConversation', { playerId: 'p:1', invitee: 'p:3' });
+    // p:2 replies twice, then leaves with a goodbye, sent in the same input as the leave: it
+    // ends as left by p:1.
+    game.handleInput(now, 'finishSendingMessage', { playerId: 'p:2', conversationId: 'c:100', timestamp: now });
+    game.handleInput(now, 'finishSendingMessage', { playerId: 'p:2', conversationId: 'c:100', timestamp: now });
+    expect(game.world.conversations.has('c:100' as any)).toBe(true);
+    game.handleInput(now, 'leaveConversation', {
+      playerId: 'p:2',
+      conversationId: 'c:100',
+      message: { text: 'Bye!', messageUuid: 'u1' },
+    });
+    expect(game.world.conversations.has('c:100' as any)).toBe(false);
+    expect(game.newMessages).toEqual([{ conversationId: 'c:100', author: 'p:2', text: 'Bye!', messageUuid: 'u1' }]);
+    // p:3 declines p:1's invite.
+    game.handleInput(now, 'rejectInvite', { playerId: 'p:3', conversationId: 'c:101' });
+
+    // p:2 invites p:3 and nobody answers in time.
+    game.handleInput(now, 'startConversation', { playerId: 'p:2', invitee: 'p:3' });
+    game.tickWalkingOver(now + INVITE_TIMEOUT + 1);
+
+    // p:1 and p:2 talk again; p:2 leaves and p:1 says nothing in time.
+    game.handleInput(now, 'startConversation', { playerId: 'p:1', invitee: 'p:2' });
+    game.handleInput(now, 'acceptInvite', { playerId: 'p:2', conversationId: 'c:103' });
+    game.tick(now);
+    game.handleInput(now, 'leaveConversation', { playerId: 'p:2', conversationId: 'c:103' });
+    game.tick(now + LEAVE_WINDOW + 1);
+
+    // p:1 invites p:3, who accepts; p:1 leaves the town on the way: nobody can reply.
+    game.handleInput(now, 'startConversation', { playerId: 'p:1', invitee: 'p:3' });
+    game.handleInput(now, 'acceptInvite', { playerId: 'p:3', conversationId: 'c:104' });
+    game.handleInput(now, 'leave', { playerId: 'p:1' });
+
+    // p:2 and p:3 talk; p:3 leaves and invites p:2 straight away, which closes what was left of
+    // the conversation (an invite from or to p:2 would do the same).
+    now += LEAVE_WINDOW + 2;
+    game.handleInput(now, 'startConversation', { playerId: 'p:2', invitee: 'p:3' });
+    game.handleInput(now, 'acceptInvite', { playerId: 'p:3', conversationId: 'c:105' });
+    game.world.players.get('p:3' as any)!.position = { x: 4, y: 2 };
+    game.tick(now);
+    game.handleInput(now, 'leaveConversation', { playerId: 'p:3', conversationId: 'c:105' });
+    game.handleInput(now, 'startConversation', { playerId: 'p:3', invitee: 'p:2' });
+    expect(stateOf(game)).toMatchObject({ state: 'invited', inviter: 'p:3', invitee: 'p:2' });
+
+    expect(
+      game.endedConversations.map((c) => [c.id, c.reached, c.endReason, c.endedBy, c.afterLeave]),
+    ).toEqual([
+      ['c:100', 'talking', 'left', 'p:1', { messages: 3, closed: 'left' }],
+      ['c:101', 'invited', 'declined', 'p:3', undefined],
+      ['c:102', 'invited', 'timedOut', undefined, undefined],
+      ['c:103', 'talking', 'left', 'p:2', { messages: 0, closed: 'timedOut' }],
+      ['c:104', 'accepted', 'removed', 'p:1', undefined],
+      ['c:105', 'talking', 'left', 'p:3', { messages: 0, closed: 'invite' }],
+    ]);
+    expect(game.endedConversations[0]).toMatchObject({ numMessages: 4, participants: ['p:2', 'p:1'] });
+  });
+
+  test('several pending invites: only a conversation blocks, --force, and invites closed on accepting (town-vfd)', () => {
+    const now = 1000;
+    const game = makeGame({
+      players: [
+        player('p:1', 2, 2),
+        player('p:2', 4, 2),
+        player('p:3', 6, 2),
+        player('p:4', 8, 2, { human: 'h4' }),
+        player('p:5', 10, 2),
+      ],
+      agents: [{ id: 'a:1', playerId: 'p:5' }],
+    });
+    const invite = (from: string, to: string, force?: boolean) =>
+      game.handleInput(now, 'startConversation', { playerId: from, invitee: to, ...(force ? { force } : {}) });
+    const mine = (id: string) => {
+      const m = game.world.playerConversations(id as any);
+      return { active: m.active?.id, outgoing: m.outgoing?.id, incoming: m.incoming.map((c) => c.id) };
+    };
+    // Pending invites never block the invitee: p:3 gets two at once.
+    invite('p:1', 'p:3'); // c:100
+    invite('p:2', 'p:3'); // c:101
+    expect(mine('p:3')).toEqual({ active: undefined, outgoing: undefined, incoming: ['c:100', 'c:101'] });
+    // An invite to p:3 is waiting: p:3's own invite needs force, and then theirs stay waiting.
+    expect(() => invite('p:3', 'p:4')).toThrow('invitedYou');
+    invite('p:3', 'p:4', true); // c:102
+    expect(mine('p:3')).toEqual({ active: undefined, outgoing: 'c:102', incoming: ['c:100', 'c:101'] });
+    // p:3 invites p:1 back: crossed, so p:1's invite is accepted, and every other pending invite
+    // to or from p:3 closes as "in conversation" by p:3.
+    invite('p:3', 'p:1');
+    expect(mine('p:3')).toEqual({ active: 'c:100', outgoing: undefined, incoming: [] });
+    expect(game.world.conversations.get('c:100' as any)!.state()?.state).toBe('accepted');
+    // Only a conversation blocks.
+    expect(() => invite('p:2', 'p:1')).toThrow('inviteeBusy');
+    expect(() => invite('p:1', 'p:2')).toThrow('busy');
+    // One invite of your own at a time; force replaces it (the old one is withdrawn).
+    invite('p:4', 'p:2'); // c:103
+    expect(() => invite('p:4', 'p:5')).toThrow('waiting');
+    invite('p:4', 'p:5', true); // c:104
+    // A built-in agent with two invites answers the oldest (from a human: accepted), and the
+    // other closes.
+    invite('p:2', 'p:5'); // c:105
+    game.world.agents.get('a:1' as any)!.tick(game, now);
+    expect(mine('p:5')).toEqual({ active: 'c:104', outgoing: undefined, incoming: [] });
+
+    expect(game.endedConversations.map((c) => [c.id, c.reached, c.endReason, c.endedBy])).toEqual([
+      ['c:101', 'invited', 'inConversation', 'p:3'],
+      ['c:102', 'invited', 'inConversation', 'p:3'],
+      ['c:103', 'invited', 'withdrawn', 'p:4'],
+      ['c:105', 'invited', 'inConversation', 'p:5'],
+    ]);
+  });
+
+  test('after a leave, crossing messages are delivered and only the time limit closes it', () => {
+    const now = 1000;
+    const talking = (): SerializedConversation => ({
+      id: 'c:1',
+      creator: 'p:1',
+      created: now,
+      numMessages: 0,
+      participants: [
+        { playerId: 'p:1', invited: now, status: { kind: 'participating', started: now } },
+        { playerId: 'p:2', invited: now, status: { kind: 'participating', started: now } },
+      ],
+    });
+    // p:1 says goodbye and leaves in one input; p:2's reply, written before they knew, comes after
+    // it, and p:2 keeps talking: everything is delivered until the time is up.
+    let game = makeGame({ players: [player('p:1', 2, 2), player('p:2', 3, 2)], conversations: [talking()] });
+    game.handleInput(now, 'leaveConversation', {
+      playerId: 'p:1',
+      conversationId: 'c:1',
+      message: { text: 'Bye', messageUuid: 'u1' },
+    });
+    for (let i = 0; i < 5; i++) {
+      game.handleInput(now + i * 1000, 'finishSendingMessage', { playerId: 'p:2', conversationId: 'c:1', timestamp: now });
+    }
+    game.tick(now + LEAVE_WINDOW);
+    expect(game.world.conversations.has('c:1' as any)).toBe(true);
+    game.tick(now + LEAVE_WINDOW + 1);
+    expect(game.endedConversations).toMatchObject([
+      { id: 'c:1', endReason: 'left', endedBy: 'p:1', numMessages: 6, afterLeave: { messages: 5, closed: 'timedOut' } },
+    ]);
+    // A message that arrives after the end is not counted by the engine (and was never stored).
+    game.handleInput(now + LEAVE_WINDOW + 2, 'finishSendingMessage', { playerId: 'p:2', conversationId: 'c:1', timestamp: now });
+    expect(game.endedConversations).toHaveLength(1);
+
+    // Both leave with a goodbye at the same moment: both goodbyes are delivered, and it ends as
+    // left by whoever was processed first.
+    game = makeGame({ players: [player('p:1', 2, 2), player('p:2', 3, 2)], conversations: [talking()] });
+    game.handleInput(now, 'leaveConversation', { playerId: 'p:2', conversationId: 'c:1', message: { text: 'Bye 2', messageUuid: 'u2' } });
+    game.handleInput(now, 'leaveConversation', { playerId: 'p:1', conversationId: 'c:1', message: { text: 'Bye 1', messageUuid: 'u1' } });
+    expect(game.newMessages.map((m) => m.author)).toEqual(['p:2', 'p:1']);
+    expect(game.endedConversations).toMatchObject([
+      { id: 'c:1', endedBy: 'p:2', numMessages: 2, afterLeave: { messages: 1, closed: 'left' } },
+    ]);
+  });
+
+  test('the archive counts stored messages, even one the engine saw after the end', async () => {
+    const now = 1000;
+    const talking: SerializedConversation = {
+      id: 'c:1',
+      creator: 'p:1',
+      created: now,
+      numMessages: 0,
+      participants: [
+        { playerId: 'p:1', invited: now, status: { kind: 'participating', started: now } },
+        { playerId: 'p:2', invited: now, status: { kind: 'participating', started: now } },
+      ],
+    };
+    const game = makeGame({ players: [player('p:1', 2, 2), player('p:2', 3, 2)], conversations: [talking] });
+    const before = game.world.serialize();
+    // p:1 says something and leaves the town in the same step; their message input comes after.
+    game.handleInput(now, 'finishSendingMessage', { playerId: 'p:2', conversationId: 'c:1', timestamp: now });
+    game.handleInput(now, 'leave', { playerId: 'p:1' });
+    game.handleInput(now, 'finishSendingMessage', { playerId: 'p:1', conversationId: 'c:1', timestamp: now });
+
+    const { db, rows } = memoryDb();
+    await db.insert('worlds', { _id: 'world', ...before });
+    for (const [conversationId, author] of [['c:1', 'p:2'], ['c:1', 'p:1'], ['c:9', 'p:3']]) {
+      await db.insert('messages', { worldId: 'world', conversationId, author });
+    }
+    await Game.saveDiff({ db } as any, 'world' as any, game.takeDiff());
+    expect(rows('archivedConversations')).toEqual([
+      expect.objectContaining({ id: 'c:1', numMessages: 2, reached: 'talking', endReason: 'removed', endedBy: 'p:1' }),
+    ]);
+    expect(rows('participatedTogether')).toHaveLength(2);
+  });
+});
+
+describe('event log (town-s9n, town-c3a)', () => {
+  // A game whose every step is saved, as the engine does, to an in-memory database; players are
+  // told what happens through `listen`, like `town listen`.
+  async function town(players: SerializedPlayer[], names: Record<string, string>) {
+    const game = makeGame({ players });
+    const { db, rows } = memoryDb();
+    await db.insert('worlds', { _id: 'world', ...game.world.serialize() });
+    for (const [playerId, name] of Object.entries(names)) {
+      await db.insert('playerDescriptions', { worldId: 'world', playerId, name, description: '', character: 'f1' });
+    }
+    let now = 1000;
+    const save = () => Game.saveDiff({ db } as any, 'world' as any, game.takeDiff());
+    const input = async (name: any, args: any) => {
+      game.handleInput(now, name, args);
+      await save();
+    };
+    // The game loop for a second at a time (100 ms ticks), saved after each second.
+    const run = async (seconds: number) => {
+      for (let s = 0; s < seconds; s++) {
+        game.beginStep(now);
+        for (let i = 0; i < 10; i++) game.tick((now += 100));
+        await save();
+      }
+    };
+    const walk = async (playerId: string, x: number, y: number) => {
+      await input('moveTo', { playerId, destination: { x, y } });
+      while (game.world.players.get(playerId as any)!.pathfinding) await run(1);
+    };
+    const listenAs = (player: string, opts: Partial<Parameters<typeof listen>[1]> = {}) =>
+      listen(db as any, { worldId: 'world' as any, player, listener: 'once', follow: false, ...opts });
+    // A one-shot check: what's new, which is then delivered.
+    const check = async (player: string) => {
+      const r = await listenAs(player);
+      if (r.status !== 'ok') throw new Error(r.status);
+      await listenAs(player, { after: r.upTo, done: true });
+      return r.events.map(told);
+    };
+    return { game, db, rows, input, run, walk, listenAs, check };
+  }
+  // An event as a short line: number, kind, who, and what.
+  const told = (e: any) =>
+    [e.seq, e.kind, e.with?.name, e.reason ?? e.text, e.kind === 'inView' && e.wakes ? '(wakes)' : undefined]
+      .filter((x) => x !== undefined && x !== null)
+      .join(' ');
+
+  test("each player is told what happens to them once, in order and numbered, nothing lost between checks and never their own actions; the game's history keeps each event once", async () => {
+    // Tess (h1) and Theo (h2) are CLI players; Rosa is not. All three are in view of each other.
+    const t = await town(
+      [player('p:1', 2, 2, { human: 'h1' }), player('p:2', 3, 2, { human: 'h2' }), player('p:3', 4, 4)],
+      { 'p:1': 'Tess', 'p:2': 'Theo', 'p:3': 'Rosa' },
+    );
+    await t.input('startConversation', { playerId: 'p:2', invitee: 'p:1' }); // c:100
+    // Rosa's invite starts and ends before Tess checks.
+    await t.input('startConversation', { playerId: 'p:3', invitee: 'p:1' }); // c:101
+    await t.input('leaveConversation', { playerId: 'p:3', conversationId: 'c:101' });
+    expect(await t.check('h1')).toEqual(['1 invited Theo', '2 invited Rosa', '3 ended Rosa withdrawn']);
+    expect(await t.check('p:3')).toEqual([]);
+
+    await t.input('acceptInvite', { playerId: 'p:1', conversationId: 'c:100' });
+    await t.run(2);
+    await t.input('leaveConversation', {
+      playerId: 'p:2',
+      conversationId: 'c:100',
+      message: { text: 'Bye!', messageUuid: 'u1' },
+    });
+    await t.input('leaveConversation', { playerId: 'p:1', conversationId: 'c:100' });
+    expect(await t.check('h1')).toEqual(['4 talking Theo', '5 message Theo Bye!', '6 partnerLeft Theo']);
+    expect(await t.check('h1')).toEqual([]);
+    expect(await t.check('h2')).toEqual(['1 accepted Tess', '2 talking Tess']);
+
+    // Each event once in the history, with who was told (nobody, for an ending both caused).
+    expect(t.rows('gameEvents').map((e) => [e.kind, e.to])).toEqual([
+      ['invited', ['p:1']],
+      ['invited', ['p:1']],
+      ['ended', ['p:1']],
+      ['accepted', ['p:2']],
+      ['talking', ['p:2', 'p:1']],
+      ['message', ['p:1']],
+      ['partnerLeft', ['p:1']],
+      ['ended', []],
+    ]);
+
+    // A player's own list keeps their last 500 events; the history keeps them all.
+    const many = Array.from({ length: 510 }, () => makeEvent({ kind: 'outOfView', viewer: 'p:3', other: 'p:1' }, ['p:3']));
+    await appendEvents(t.db as any, 'world' as any, many, (id) => id);
+    const rosas = t.rows('playerEvents').filter((r) => r.player === 'p:3');
+    expect([rosas.length, rosas[0].seq, rosas[rosas.length - 1].seq]).toEqual([500, 11, 510]);
+    expect(t.rows('gameEvents')).toHaveLength(518);
+  });
+
+  test('checking now and then, a passer-by who came and went is left out; a follower is told each coming and going', async () => {
+    // Tess stands in a corner; Theo walks into view and stays; Rosa walks past and away again.
+    const t = await town(
+      [player('p:1', 1, 1, { human: 'h1' }), player('p:2', 18, 1), player('p:3', 18, 18)],
+      { 'p:1': 'Tess', 'p:2': 'Theo', 'p:3': 'Rosa' },
+    );
+    await t.walk('p:2', 9, 1);
+    await t.walk('p:3', 5, 5);
+    await t.walk('p:3', 18, 18);
+    const followed = await t.listenAs('h1', { listener: 'f', follow: true });
+    expect(followed.status === 'ok' && followed.events.map(told)).toEqual([
+      '1 inView Theo (wakes)',
+      '2 inView Rosa (wakes)',
+      '3 outOfView Rosa',
+    ]);
+    await t.listenAs('h1', { listener: 'f', follow: true, done: true });
+    expect(await t.check('h1')).toEqual(['1 inView Theo (wakes)']);
+
+    // Rosa comes into view and stays: told; when she goes, she is told about going.
+    await t.walk('p:3', 5, 5);
+    expect(await t.check('h1')).toEqual(['4 inView Rosa (wakes)']);
+    await t.walk('p:3', 18, 18);
+    expect(await t.check('h1')).toEqual(['5 outOfView Rosa']);
+  });
+
+  test('one listener per player: another is refused while it follows, --replace takes over after the last event delivered, and a listener that is gone never blocks', async () => {
+    const { db } = memoryDb();
+    const worldId = 'world' as any;
+    let clock = 1_000_000;
+    const now = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const add = (n: number) =>
+        appendEvents(db as any, worldId, Array.from({ length: n }, () => makeEvent({ kind: 'outOfView', viewer: 'p:1', other: 'p:2' }, ['p:1'])), () => 'h1');
+      const as = (listener: string, opts: any = {}) =>
+        listen(db as any, { worldId, player: 'h1', listener, follow: true, ...opts }) as Promise<any>;
+      const seqs = (r: any) => r.events.map((e: any) => e.seq);
+      await add(3);
+      expect(seqs(await as('A'))).toEqual([1, 2, 3]);
+      // A delivered 1-3 (it says so with its next read).
+      clock += 1000;
+      expect(seqs(await as('A', { renew: true, after: 3 }))).toEqual([]);
+      await add(2);
+      expect(await as('B')).toMatchObject({ status: 'busy', since: 1_000_000, delivered: 3 });
+      expect(await as('C', { follow: false })).toMatchObject({ status: 'busy' });
+      // B takes over and resumes after event 3: nothing is repeated; A learns it was replaced.
+      expect(seqs(await as('B', { replace: true }))).toEqual([4, 5]);
+      expect(await as('A', { renew: true, after: 3 })).toEqual({ status: 'replaced', by: 'follower' });
+      // B is killed after delivering 4 and 5; once its lease runs out it blocks nobody, and the
+      // next listener resumes after event 5.
+      await as('B', { renew: true, after: 5 });
+      await add(1);
+      clock += LISTENER_LEASE + 1;
+      expect(seqs(await as('D'))).toEqual([6]);
+      // A second follower is still refused, but a one-shot `listen` takes over from D
+      // (town-6lf): it carries on after the last event D delivered, and D learns a one-shot took
+      // over.
+      await as('D', { renew: true, after: 6 });
+      await add(1);
+      expect(await as('E')).toMatchObject({ status: 'busy', delivered: 6 });
+      const once = await as('F', { follow: false, replace: true });
+      expect(once).toMatchObject({ status: 'ok', cursor: 6, tookOver: { delivered: 6 } });
+      expect(seqs(once)).toEqual([7]);
+      expect(await as('D', { renew: true, after: 6 })).toEqual({ status: 'replaced', by: 'oneShot' });
+      await as('F', { follow: false, done: true, after: 7 });
+      // A follower whose player has left the town holds nothing (town-bdq): it isn't following
+      // and blocks nobody.
+      await as('G');
+      await as('G', { renew: true, after: 7, release: true });
+      expect(await eventLogStatus(db as any, worldId, 'h1')).toMatchObject({ following: false, delivered: 7 });
+      expect(await as('H')).toMatchObject({ status: 'ok', cursor: 7 });
+    } finally {
+      now.mockRestore();
+    }
+  });
+});
+
+// A small in-memory stand-in for the Convex database, enough for the engine's save and the event
+// log: index ranges are applied as filters, rows come in insertion order (or reversed).
+function memoryDb() {
+  const tables = new Map<string, any[]>();
+  let n = 0;
+  const rows = (table: string) => tables.get(table) ?? [];
+  const find = (id: string) => [...tables.values()].flat().find((d) => d._id === id);
+  const db = {
+    get: async (id: string) => structuredClone(find(id) ?? null),
+    insert: async (table: string, doc: any) => {
+      const row = { _id: `${table}:${++n}`, _creationTime: n, ...doc };
+      tables.set(table, [...rows(table), row]);
+      return row._id;
+    },
+    patch: async (id: string, fields: any) => void Object.assign(find(id), fields),
+    replace: async (id: string, doc: any) => {
+      const row = find(id);
+      for (const key of Object.keys(row)) if (!key.startsWith('_')) delete row[key];
+      Object.assign(row, doc);
+    },
+    delete: async (id: string) => {
+      for (const [table, list] of tables) tables.set(table, list.filter((d) => d._id !== id));
+    },
+    query: (table: string) => {
+      const conditions: Array<(d: any) => boolean> = [];
+      let desc = false;
+      const q: any = {};
+      const ops: Record<string, (a: any, b: any) => boolean> = {
+        eq: (a, b) => a === b,
+        gt: (a, b) => a > b,
+        gte: (a, b) => a >= b,
+        lt: (a, b) => a < b,
+        lte: (a, b) => a <= b,
+      };
+      for (const [op, test] of Object.entries(ops)) {
+        q[op] = (field: string, value: any) => (conditions.push((d) => test(d[field], value)), q);
+      }
+      const result = () => {
+        const list = rows(table).filter((d) => conditions.every((c) => c(d)));
+        return desc ? [...list].reverse() : list;
+      };
+      const chain: any = {
+        withIndex: (_index: string, range?: (q: any) => any) => (range?.(q), chain),
+        order: (order: string) => ((desc = order === 'desc'), chain),
+        first: async () => structuredClone(result()[0] ?? null),
+        unique: async () => structuredClone(result()[0] ?? null),
+        take: async (k: number) => structuredClone(result().slice(0, k)),
+        collect: async () => structuredClone(result()),
+      };
+      return chain;
+    },
+  };
+  return { db, rows };
+}
+
+describe('walking (town-5gf)', () => {
+  // Walls across rows 3, 6 and 9 with one gap each, at alternate ends: a winding way down.
+  const walls: Array<[number, number]> = [];
+  for (let x = 0; x < SIZE; x++) {
+    if (x !== SIZE - 1) walls.push([x, 3], [x, 9]);
+    if (x !== 0) walls.push([x, 6]);
+  }
+  // Run the game loop until p:1 stops walking, as the engine does, in 100 ms ticks.
+  function walk(game: Game, start: number) {
+    const me = () => game.world.players.get('p:1' as any)!;
+    let t = start;
+    let lastMoved = start;
+    let position = me().position;
+    while (me().pathfinding && t < start + 10 * 60 * 1000) {
+      t += 100;
+      game.beginStep(t);
+      game.tick(t);
+      if (me().position.x !== position.x || me().position.y !== position.y) {
+        position = me().position;
+        lastMoved = t;
+      }
+    }
+    return { me: me(), stoppedAt: t, lastMoved };
+  }
+
+  test('a walk that takes well over a minute still arrives', () => {
+    const now = 1000;
+    const game = makeGame({ players: [player('p:1', 0, 0)], walls });
+    game.handleInput(now, 'moveTo', { playerId: 'p:1', destination: { x: 0, y: 11 } });
+    const { me, stoppedAt } = walk(game, now);
+    expect(me.position).toEqual({ x: 0, y: 11 });
+    expect(me.lastStop).toBeUndefined();
+    // 87 steps at 0.75 cells/s.
+    expect(stoppedAt - now).toBeGreaterThan(100_000);
+  });
+
+  test('a walk blocked by another player ends after 20 s without progress, saying why', () => {
+    const now = 1000;
+    // p:2 stands in the only gap on the way.
+    const game = makeGame({ players: [player('p:1', 0, 4), player('p:2', 0, 6)], walls });
+    game.handleInput(now, 'moveTo', { playerId: 'p:1', destination: { x: 0, y: 8 } });
+    const { me, stoppedAt, lastMoved } = walk(game, now);
+    // As near as it gets, then waits for the way to clear before giving up.
+    expect(me.position).toEqual({ x: 0, y: 5 });
+    expect(stoppedAt - lastMoved).toBeGreaterThanOrEqual(20_000);
+    expect(stoppedAt - lastMoved).toBeLessThanOrEqual(21_000);
+    expect(me.lastStop).toEqual({ reason: 'blocked', destination: { x: 0, y: 8 }, at: stoppedAt });
+  });
+});

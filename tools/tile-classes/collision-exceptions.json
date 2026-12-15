@@ -1,0 +1,5 @@
+{
+ "//": "Cells kept as they are on the map although their tile class and the sprites over them say otherwise: fixes rejected in the Map tile classes collision review. Written by apply-collision.mjs.",
+ "editsSnapshotOf": "2026-12-13T03:06:41Z",
+ "cells": []
+}

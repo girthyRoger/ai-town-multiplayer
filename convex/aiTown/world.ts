@@ -4,6 +4,7 @@ import { Player, serializedPlayer } from './player';
 import { Agent, serializedAgent } from './agent';
 import { GameId, parseGameId, playerId } from './ids';
 import { parseMap } from '../util/object';
+import { sortConversations } from './conversationState';
 
 export const historicalLocations = v.array(
   v.object({
@@ -44,8 +45,30 @@ export class World {
     }
   }
 
+  // A player's live conversations sorted out: the one they are in (accepted or talking), their
+  // own pending invite, and the invites waiting for their answer (town-vfd).
+  playerConversations(playerId: GameId<'players'>) {
+    return sortConversations(this.conversations.values(), playerId);
+  }
+
+  activeConversation(playerId: GameId<'players'>): Conversation | undefined {
+    return this.playerConversations(playerId).active;
+  }
+
+  // The one conversation to show for a player: the one they are in, else their own invite, else
+  // the oldest invite to them.
   playerConversation(player: Player): Conversation | undefined {
-    return [...this.conversations.values()].find((c) => c.participants.has(player.id));
+    const { active, outgoing, incoming } = this.playerConversations(player.id);
+    return active ?? outgoing ?? incoming[0];
+  }
+
+  // The conversation a player is being walked in: towards the player they invited, or (after
+  // accepting) towards each other. At most one: a player has one invite of their own, and none
+  // once in a conversation.
+  walkingConversation(player: Player): Conversation | undefined {
+    return [...this.conversations.values()].find(
+      (c) => c.participants.get(player.id)?.status.kind === 'walkingOver',
+    );
   }
 
   serialize(): SerializedWorld {

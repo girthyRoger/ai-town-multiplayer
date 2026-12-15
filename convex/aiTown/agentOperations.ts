@@ -18,9 +18,10 @@ import {
 } from '../constants';
 import { distance } from '../util/geometry';
 import { insertInput } from './insertInput';
-import { api, internal } from '../_generated/api';
+import { internal } from '../_generated/api';
 import { sleep } from '../util/sleep';
 import { serializedPlayer } from './player';
+import { recordMessage } from './eventLog';
 
 export const agentRememberConversation = internalAction({
   args: {
@@ -39,7 +40,7 @@ export const agentRememberConversation = internalAction({
       args.conversationId as GameId<'conversations'>,
     );
     await sleep(Math.random() * 1000);
-    await ctx.runMutation(api.aiTown.main.sendInput, {
+    await ctx.runMutation(internal.aiTown.main.sendInput, {
       worldId: args.worldId,
       name: 'finishRememberConversation',
       args: {
@@ -121,7 +122,7 @@ export const agentDoSomething = internalAction({
     if (!player.pathfinding) {
       if (recentActivity || justLeftConversation) {
         await sleep(Math.random() * 1000);
-        await ctx.runMutation(api.aiTown.main.sendInput, {
+        await ctx.runMutation(internal.aiTown.main.sendInput, {
           worldId: args.worldId,
           name: 'finishDoSomething',
           args: {
@@ -135,7 +136,7 @@ export const agentDoSomething = internalAction({
         // TODO: have LLM choose the activity & emoji
         const activity = ACTIVITIES[Math.floor(Math.random() * ACTIVITIES.length)];
         await sleep(Math.random() * 1000);
-        await ctx.runMutation(api.aiTown.main.sendInput, {
+        await ctx.runMutation(internal.aiTown.main.sendInput, {
           worldId: args.worldId,
           name: 'finishDoSomething',
           args: {
@@ -164,7 +165,7 @@ export const agentDoSomething = internalAction({
     // TODO: We hit a lot of OCC errors on sending inputs in this file. It's
     // easy for them to get scheduled at the same time and line up in time.
     await sleep(Math.random() * 1000);
-    await ctx.runMutation(api.aiTown.main.sendInput, {
+    await ctx.runMutation(internal.aiTown.main.sendInput, {
       worldId: args.worldId,
       name: 'finishDoSomething',
       args: {
@@ -198,13 +199,23 @@ export const agentSendMessage = internalMutation({
     operationId: v.string(),
   },
   handler: async (ctx, args) => {
-    await ctx.db.insert('messages', {
-      conversationId: args.conversationId,
-      author: args.playerId,
-      text: args.text,
-      messageUuid: args.messageUuid,
-      worldId: args.worldId,
-    });
+    // Only store the message while the conversation is live and we are in it, so the archive's
+    // message count (taken in the transaction that ends it) is exact (town-33n). The input is
+    // sent either way, to finish the agent's operation.
+    const world = await ctx.db.get(args.worldId);
+    const live = world?.conversations.find((c) => c.id === args.conversationId);
+    if (live?.participants.some((m) => m.playerId === args.playerId)) {
+      await ctx.db.insert('messages', {
+        conversationId: args.conversationId,
+        author: args.playerId,
+        text: args.text,
+        messageUuid: args.messageUuid,
+        worldId: args.worldId,
+      });
+      await recordMessage(ctx.db, world!, live, args.playerId, args.text);
+    } else {
+      console.log(`Not storing a message for ${args.conversationId}: it has ended`);
+    }
     await insertInput(ctx, args.worldId, 'agentFinishSendingMessage', {
       conversationId: args.conversationId,
       agentId: args.agentId,
@@ -240,7 +251,7 @@ export const findConversationCandidate = internalQuery({
           continue;
         }
       }
-      candidates.push({ id: otherPlayer.id, position });
+      candidates.push({ id: otherPlayer.id, position: otherPlayer.position });
     }
 
     // Sort by distance and take the nearest candidate.

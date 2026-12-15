@@ -24,7 +24,6 @@ export default function Game() {
 
   const worldStatus = useQuery(api.world.defaultWorldStatus);
   const worldId = worldStatus?.worldId;
-  const engineId = worldStatus?.engineId;
 
   const game = useServerGame(worldId);
 
@@ -36,7 +35,7 @@ export default function Game() {
 
   const scrollViewRef = useRef<HTMLDivElement>(null);
 
-  if (!worldId || !engineId || !game) {
+  if (!worldId || !game) {
     return null;
   }
   return (
@@ -53,8 +52,6 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
                 <ConvexProvider client={convex}>
                   <PixiGame
                     game={game}
-                    worldId={worldId}
-                    engineId={engineId}
                     width={width}
                     height={height}
                     historicalTime={historicalTime}
@@ -72,7 +69,6 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
         >
           <PlayerDetails
             worldId={worldId}
-            engineId={engineId}
             game={game}
             playerId={selectedElement?.id}
             setSelectedElement={setSelectedElement}

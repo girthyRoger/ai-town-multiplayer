@@ -42,3 +42,27 @@ dist
 
 convex-local*
 convex_local*
+
+# town CLI local state (contains a player token)
+.town/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
+
+# Terraform (infra/staging): providers, state and real inputs stay local. Examples are committed
+# as *.tfvars.example and backend.hcl.example.
+infra/staging/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+tfplan
+infra/staging/backend.hcl
+crash.log
+
+# Staging compose variables (written by Terraform on the droplet; never commit a real one)
+deploy/.env

@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "town",
+  "project_id": "88663020-5035-4dec-bc76-2ce7eb46b537"
+}

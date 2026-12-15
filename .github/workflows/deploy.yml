@@ -1,0 +1,179 @@
+# Deploys the Convex functions to staging on every push to main (GitHub flow: a merged pull
+# request reaches staging within minutes). The deploy goes over the admin hostname:
+# `cloudflared access tcp` with the admin service token forwards a local port to the backend.
+# Then, if STAGING_CLI_SMOKE is "true", a short playtest with the CLI's latest release (the
+# version players install), straight against the public hostname with the players' service token.
+# Each token opens only its own hostname, and each step reads only the one it needs. The spectator
+# page updates itself on the droplet (town-update-web.timer). Nothing is wiped: the deploy only
+# pushes code and schema.
+name: Deploy (staging)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Tests and type checks
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Tests
+        run: npx jest --ci
+        env:
+          NODE_OPTIONS: --experimental-vm-modules
+      - run: npx tsc --noEmit -p convex
+      - run: npx tsc --noEmit -p .
+
+  deploy:
+    name: Deploy (and playtest)
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: staging-deploy
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_ACCESS_KEY }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      INSTANCE_SECRET: ${{ secrets.INSTANCE_SECRET }}
+      ADMIN_PORT: '8787'
+      PLAYER: ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Install cloudflared (pinned, checksum verified)
+        run: bash .github/scripts/install-cloudflared.sh
+
+      - name: Read the hostnames from the Terraform state
+        working-directory: infra/staging
+        run: |
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TF_STATE_BUCKET INSTANCE_SECRET; do
+            [ -n "${!name}" ] || { echo "::error::$name is not set (deploy/README.md, one-off setup)."; exit 1; }
+          done
+          terraform init -no-color -input=false -backend-config="bucket=$TF_STATE_BUCKET" > /dev/null
+          if ! url=$(terraform output -raw url 2> /dev/null); then
+            echo "::error::No staging environment in the Terraform state: apply infra/staging first."
+            exit 1
+          fi
+          {
+            echo "STAGING_URL=$url"
+            echo "ADMIN_HOSTNAME=$(terraform output -raw admin_hostname)"
+          } >> "$GITHUB_ENV"
+
+      - name: Admin key, from the pinned backend image
+        run: |
+          image=$(grep -m1 -oE 'ghcr\.io/convex/convex-backend:[^[:space:]]+' deploy/docker-compose.prod.yml)
+          docker pull --quiet "$image" > /dev/null
+          key=$(docker run --rm --entrypoint ./generate_key "$image" convex-self-hosted "$INSTANCE_SECRET" | tail -n 1)
+          [ -n "$key" ] || { echo "::error::generate_key printed no key"; exit 1; }
+          echo "::add-mask::$key"
+          echo "::add-mask::${key#*|}"
+          echo "CONVEX_SELF_HOSTED_ADMIN_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Open the admin connection and wait for the backend
+        run: |
+          # The admin token (admin hostname only), for cloudflared and this step alone.
+          id=$(terraform -chdir=infra/staging output -raw admin_access_client_id)
+          secret=$(terraform -chdir=infra/staging output -raw admin_access_client_secret)
+          echo "::add-mask::$id"
+          echo "::add-mask::$secret"
+          TUNNEL_SERVICE_TOKEN_ID="$id" TUNNEL_SERVICE_TOKEN_SECRET="$secret" \
+            nohup cloudflared access tcp --hostname "$ADMIN_HOSTNAME" --url "127.0.0.1:$ADMIN_PORT" \
+            > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
+          echo "CONVEX_SELF_HOSTED_URL=http://127.0.0.1:$ADMIN_PORT" >> "$GITHUB_ENV"
+          # A droplet that was just created needs several minutes to install Docker and start.
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null "http://127.0.0.1:$ADMIN_PORT/version"; then
+              echo "Staging backend is answering on the admin connection."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Staging did not answer /version through the admin hostname within 10 minutes."
+          tail -n 50 "$RUNNER_TEMP/cloudflared.log"
+          exit 1
+
+      - name: Deploy the Convex functions
+        run: npx convex deploy --message "${GITHUB_REF_NAME} ${GITHUB_SHA::7} (GitHub Actions run ${GITHUB_RUN_ID})"
+
+      - name: Create the world if it does not exist (no built-in characters)
+        run: npx convex run init '{"numAgents":0}'
+
+      # The spectator page, through the public hostname with the players' token (the droplet builds
+      # it itself; a new droplet needs a few minutes). Diagnose staging shows why if it fails.
+      - name: Check the spectator page answers
+        run: |
+          id=$(terraform -chdir=infra/staging output -raw players_access_client_id)
+          secret=$(terraform -chdir=infra/staging output -raw players_access_client_secret)
+          echo "::add-mask::$id"
+          echo "::add-mask::$secret"
+          for _ in $(seq 1 30); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' -m 20 \
+              -H "CF-Access-Client-Id: $id" -H "CF-Access-Client-Secret: $secret" "$STAGING_URL/ai-town/" || true)
+            if [ "$status" = 200 ]; then
+              echo "The spectator page answers (200)."
+              exit 0
+            fi
+            echo "Spectator page: $status, retrying"
+            sleep 10
+          done
+          echo "::error::The spectator page did not answer 200 within 5 minutes (last: $status). Run Actions > Diagnose staging."
+          exit 1
+
+      # Needs the CLI's Access support (TOWN_ACCESS_CLIENT_ID / _SECRET, bead town-0da.7): off until
+      # the repository variable STAGING_CLI_SMOKE is "true".
+      - name: Playtest with the CLI's latest release
+        id: playtest
+        if: vars.STAGING_CLI_SMOKE == 'true'
+        run: |
+          cli_repo=https://github.com/girthyRoger/ai-town-multiplayer-cli.git
+          tag=$(git ls-remote --tags --refs --sort=-v:refname "$cli_repo" 'v*' | head -n 1 | sed 's|.*refs/tags/||')
+          [ -n "$tag" ] || { echo "::error::The CLI repository has no release tag."; exit 1; }
+          echo "Playtesting with CLI $tag"
+          git clone --quiet --depth 1 --branch "$tag" "$cli_repo" "$RUNNER_TEMP/cli"
+          # Created over the admin connection; the code carries the public URL. Never print it.
+          out=$(npx convex run town:createInvite "{\"name\":\"$PLAYER\"}")
+          code=$(printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).code))')
+          echo "::add-mask::${code#*#}"
+          case "$code" in
+            "$STAGING_URL#"*) ;;
+            *) echo "::error::The invite does not point at $STAGING_URL."; exit 1 ;;
+          esac
+          # The players' token (public hostname only), as any test agent uses it.
+          TOWN_ACCESS_CLIENT_ID=$(terraform -chdir=infra/staging output -raw players_access_client_id)
+          TOWN_ACCESS_CLIENT_SECRET=$(terraform -chdir=infra/staging output -raw players_access_client_secret)
+          echo "::add-mask::$TOWN_ACCESS_CLIENT_ID"
+          echo "::add-mask::$TOWN_ACCESS_CLIENT_SECRET"
+          export TOWN_HOME="$RUNNER_TEMP/town" TOWN_ACCESS_CLIENT_ID TOWN_ACCESS_CLIENT_SECRET
+          town() { node "$RUNNER_TEMP/cli/town.mjs" "$@"; }
+          town join "$code" --persona "A CI check that leaves straight away"
+          town look
+          town quit
+
+      - name: Revoke the playtest invite
+        if: always() && steps.playtest.outcome != 'skipped' && steps.playtest.outcome != ''
+        run: npx convex run town:revokeInvite "{\"name\":\"$PLAYER\"}" || echo "::warning::Could not revoke invite $PLAYER; revoke it by hand."

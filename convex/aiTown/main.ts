@@ -1,5 +1,11 @@
 import { ConvexError, v } from 'convex/values';
-import { DatabaseReader, MutationCtx, internalAction, mutation, query } from '../_generated/server';
+import {
+  DatabaseReader,
+  MutationCtx,
+  internalAction,
+  internalMutation,
+  internalQuery,
+} from '../_generated/server';
 import { insertInput } from './insertInput';
 import { Game } from './game';
 import { internal } from '../_generated/api';
@@ -129,7 +135,8 @@ export const runStep = internalAction({
   },
 });
 
-export const sendInput = mutation({
+// Internal only: lets server code (agent operations, `npx convex run`) submit any input.
+export const sendInput = internalMutation({
   args: {
     worldId: v.id('worlds'),
     name: v.string(),
@@ -140,7 +147,7 @@ export const sendInput = mutation({
   },
 });
 
-export const inputStatus = query({
+export const inputStatus = internalQuery({
   args: {
     inputId: v.id('inputs'),
   },

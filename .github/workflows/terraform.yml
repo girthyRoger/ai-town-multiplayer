@@ -1,0 +1,219 @@
+# Staging infrastructure (infra/staging), GitHub flow: merging a pull request into main is the
+# approval. A push to main that touches the infrastructure plans and applies at once, with no
+# approval click. One exception: a plan that would delete or replace a resource holding staging's
+# data (the Postgres cluster and its database, the Spaces buckets, the tunnel and its secret) waits
+# for the host's approval on the `staging-data` environment before it is applied. Those resources
+# also carry prevent_destroy, so such a plan fails until a pull request lifts that on purpose.
+# Plan files are never uploaded or printed: they contain secrets.
+#
+# Actions > Terraform (staging) > Run workflow plans and applies the same way, by hand.
+# "Refresh records only" updates Terraform's state to match what exists (for example after an
+# apply was interrupted and something was deleted outside Terraform) and changes no
+# infrastructure; it logs only which records changed.
+name: Terraform (staging)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'infra/**'
+      - 'deploy/**'
+      - '.github/workflows/terraform.yml'
+      - '.github/scripts/plan-summary.sh'
+  workflow_dispatch:
+    inputs:
+      refresh_only:
+        description:
+          'Refresh records only: update the state to match what exists; change nothing else'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  TF_IN_AUTOMATION: '1'
+  TF_INPUT: '0'
+
+jobs:
+  apply:
+    name: Plan and apply
+    if: github.event_name != 'workflow_dispatch' || !inputs.refresh_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: staging
+    # One apply at a time. Deploy (staging) has its own group, so a pending code deploy is never
+    # cancelled by an apply; it waits for the backend to answer if the droplet is being replaced.
+    concurrency:
+      group: terraform-staging
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: infra/staging
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }}
+      protected: ${{ steps.plan.outputs.protected }}
+    env:
+      DIGITALOCEAN_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+      SPACES_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
+      SPACES_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_ACCESS_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_access_emails: ${{ secrets.ACCESS_EMAILS }}
+      TF_VAR_instance_secret: ${{ secrets.INSTANCE_SECRET }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - name: Check the staging secrets are set up
+        working-directory: .
+        run: |
+          missing=""
+          for name in DIGITALOCEAN_TOKEN SPACES_ACCESS_KEY_ID SPACES_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID \
+            AWS_SECRET_ACCESS_KEY CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id \
+            TF_VAR_access_emails TF_VAR_instance_secret TF_STATE_BUCKET; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Staging secrets or variables are not set up (missing:$missing). See deploy/README.md, one-off setup."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: terraform init
+        run: terraform init -no-color -backend-config="bucket=$TF_STATE_BUCKET"
+      - name: terraform plan
+        id: plan
+        run: |
+          terraform plan -no-color -out=tfplan > /dev/null
+          bash ../../.github/scripts/plan-summary.sh tfplan
+      - name: terraform apply
+        if: steps.plan.outputs.changes != 'none' && steps.plan.outputs.protected == 'none'
+        run: terraform apply -no-color -compact-warnings tfplan
+      - name: Waiting for approval of data changes
+        if: steps.plan.outputs.protected != 'none'
+        env:
+          PROTECTED: ${{ steps.plan.outputs.protected }}
+        run: |
+          echo "::notice title=Waiting for approval::This plan deletes or replaces data resources ($PROTECTED). It is applied only after the host approves the 'Approve data changes' job."
+      - name: Delete the plan file
+        if: always()
+        run: rm -f tfplan
+
+  approve-data:
+    name: Approve data changes
+    needs: apply
+    if: needs.apply.outputs.protected != 'none' && needs.apply.outputs.protected != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Holds no secrets: its only purpose is the host's approval (required reviewer).
+    environment: staging-data
+    steps:
+      - name: Approved
+        env:
+          PROTECTED: ${{ needs.apply.outputs.protected }}
+        run: |
+          echo "The host approved deleting or replacing: $PROTECTED"
+
+  apply-data:
+    name: Apply data changes
+    needs: [apply, approve-data]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: staging
+    concurrency:
+      group: terraform-staging
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: infra/staging
+    env:
+      DIGITALOCEAN_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+      SPACES_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
+      SPACES_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_ACCESS_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_access_emails: ${{ secrets.ACCESS_EMAILS }}
+      TF_VAR_instance_secret: ${{ secrets.INSTANCE_SECRET }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: terraform init
+        run: terraform init -no-color -backend-config="bucket=$TF_STATE_BUCKET"
+      - name: terraform plan (must match the approved plan)
+        id: plan
+        run: |
+          terraform plan -no-color -out=tfplan > /dev/null
+          bash ../../.github/scripts/plan-summary.sh tfplan
+      - name: Stop if the plan changed since approval
+        env:
+          APPROVED: ${{ needs.apply.outputs.changes }}
+          NOW: ${{ steps.plan.outputs.changes }}
+        run: |
+          if [ "$APPROVED" != "$NOW" ]; then
+            echo "::error::The plan changed after it was approved (approved $APPROVED, now $NOW). Run the workflow again."
+            exit 1
+          fi
+      - name: terraform apply
+        run: terraform apply -no-color -compact-warnings tfplan
+      - name: Delete the plan file
+        if: always()
+        run: rm -f tfplan
+
+  refresh:
+    name: Refresh records
+    if: github.event_name == 'workflow_dispatch' && inputs.refresh_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: staging
+    concurrency:
+      group: terraform-staging
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: infra/staging
+    env:
+      DIGITALOCEAN_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+      SPACES_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
+      SPACES_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_ACCESS_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_access_emails: ${{ secrets.ACCESS_EMAILS }}
+      TF_VAR_instance_secret: ${{ secrets.INSTANCE_SECRET }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: terraform init
+        run: terraform init -no-color -backend-config="bucket=$TF_STATE_BUCKET"
+      - name: Records that differ from what exists
+        # Only addresses and actions are logged: record contents can hold secrets.
+        run: |
+          terraform plan -refresh-only -no-color -out=refresh.tfplan > /dev/null
+          drift=$(terraform show -json refresh.tfplan |
+            jq -r '.resource_drift[]? | "\(.address): \(.change.actions | join(","))"')
+          { echo "### Records refreshed"; echo; echo "${drift:-none}" | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "Records that differ: ${drift:-none}"
+      - name: terraform apply -refresh-only
+        run: terraform apply -no-color -compact-warnings refresh.tfplan
+      - name: Delete the plan file
+        if: always()
+        run: rm -f refresh.tfplan

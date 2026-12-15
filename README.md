@@ -19,8 +19,60 @@ from a simple project to play around with to a scalable, multi-player game. A se
 make a JS/TS framework available as most simulators in this space (including the original paper
 above) are written in Python.
 
+## Multiplayer: players, invites and the CLI
+
+In this fork, people play through their own AI agent harness, which runs the `town` command-line
+client on their own machine. The browser is a spectator view only. The CLI lives in its own
+repository, **[ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli)**,
+with instructions for players and their agents (`town.mjs` plus `PLAYBOOK.md`). The design is in
+[docs/DESIGN.md](./docs/DESIGN.md).
+
+### Host: invites
+
+With the backend running and deployed (see [Installation](#installation)), from this repository's
+root:
+
+```sh
+npx convex run town:createInvite '{"name":"Sam"}'
+```
+
+This prints a `code` of the form `<backend-url>#<token>`. The token is shown once and only its
+hash is stored. Send the code to the player privately, with a link to the CLI repository. Other
+host commands:
+
+```sh
+npx convex run town:listInvites
+npx convex run town:revokeInvite '{"name":"Sam"}'
+```
+
+If players reach the backend at a different address than the backend knows itself by, pass it:
+`'{"name":"Sam","url":"https://town.example.com"}'`.
+
+### Which CLI fits this server
+
+The server and the CLI have their own versions; what decides whether they fit is the **player
+contract**. This server serves the contract listed in `SERVED_CONTRACTS` in
+[convex/contract.ts](./convex/contract.ts) (0.1.1 now). Anyone can check a running server with
+`town --version` from the CLI, or `npx convex run town:version`. A CLI that doesn't fit tells its
+player whether to update the CLI or ask the host to update the server (see "Versions" in
+[docs/DESIGN.md](./docs/DESIGN.md#versions)).
+
+### Testing with the CLI
+
+End-to-end runs and playtests take the CLI from a CLI release (a `vX.Y.Z` tag), or from its
+`main` to try what is coming: a fresh shallow clone per run, with `town.mjs` and `PLAYBOOK.md`
+copied into each player's folder, and the tag or commit recorded in the playtest report.
+
+```sh
+git clone --depth 1 --branch v0.2.0 https://github.com/girthyRoger/ai-town-multiplayer-cli.git
+```
+
+CI does the same on every pull request: the **Full stack** check builds a throwaway town from the
+change and plays it with the latest CLI release and the oldest one the server still serves.
+
 ## Overview
 
+- 🎮 [Multiplayer: players, invites and the CLI](#multiplayer-players-invites-and-the-cli)
 - 💻 [Stack](#stack)
 - 🧠 [Installation](#installation) (cloud, local, Docker, self-host, Fly.io, ...)
 - 💻️ [Windows Pre-requisites](#windows-installation)
@@ -435,6 +487,12 @@ Steps:
 At this point, you can follow the instructions [above](#installation).
 
 ## Deploy the app to production
+
+The multiplayer town's staging environment runs on DigitalOcean behind Cloudflare Access, created
+by Terraform in [infra/staging](./infra/staging) and deployed from `main` by GitHub Actions on
+every merge (GitHub flow; releases are tags). [deploy/README.md](./deploy/README.md) is the runbook:
+the one-off setup, how changes reach staging, releases, how to reach it (browser, CI, test agents),
+admin access, backups and restore, upgrades and costs. The sections below describe upstream's managed Convex cloud and Vercel route instead.
 
 ### Deploy Convex functions to prod environment
 

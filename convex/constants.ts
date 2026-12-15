@@ -8,7 +8,9 @@ export const MAX_STEP = 10 * 60 * 1000;
 export const TICK = 16;
 export const STEP_INTERVAL = 1000;
 
-export const PATHFINDING_TIMEOUT = 60 * 1000;
+// A walk takes as long as it takes; it is given up only after this long without moving at all,
+// e.g. other players blocking the way (town-5gf).
+export const PATHFINDING_NO_PROGRESS_TIMEOUT = 20 * 1000;
 export const PATHFINDING_BACKOFF = 1000;
 export const CONVERSATION_DISTANCE = 1.3;
 export const MIDPOINT_THRESHOLD = 4;
@@ -16,7 +18,7 @@ export const TYPING_TIMEOUT = 15 * 1000;
 export const COLLISION_THRESHOLD = 0.75;
 
 // How many human players can be in a world at once.
-export const MAX_HUMAN_PLAYERS = 8;
+export const MAX_HUMAN_PLAYERS = 16;
 
 // Don't talk to anyone for 15s after having a conversation.
 export const CONVERSATION_COOLDOWN = 15000;
@@ -32,6 +34,13 @@ export const INVITE_ACCEPT_PROBABILITY = 0.8;
 
 // Wait for 1m for invites to be accepted.
 export const INVITE_TIMEOUT = 60000;
+
+// When a player leaves while talking, the other can still reply for this long; it then closes.
+export const LEAVE_WINDOW = 20_000;
+
+// The inviter speaks first; if they say nothing for this long after talking starts, the invitee
+// is told they can start (town-l55).
+export const INVITER_QUIET_NUDGE = 15_000;
 
 // Wait for another player to say something before jumping in.
 export const AWKWARD_CONVERSATION_TIMEOUT = 60_000; // more time locally
@@ -75,4 +84,19 @@ export const ENGINE_ACTION_DURATION = 30000;
 // Bound the number of pathfinding searches we do per game step.
 export const MAX_PATHFINDS_PER_STEP = 16;
 
-export const DEFAULT_NAME = 'Me';
+// Vision (town-lx6.2): how far things can be seen, in cells. A place of height h whose
+// footprint covers n cells is visible within
+//   baseRange + rangePerHeight * h + rangePerWidth * sqrt(n)
+// measured to its nearest footprint cell. Players are visible within playerRange, set on its own
+// (12, as the formula gives for height 1 and one cell; 16 was tried in V3 round 2 and players clumped).
+// `town look --json` includes these values. Tuned in the V3 playtest.
+export const VISION = {
+  baseRange: 8,
+  rangePerHeight: 3,
+  rangePerWidth: 1,
+  playerRange: 12,
+  // How far ahead along a walking player's path (in cells) their heading is read from, and how
+  // much closer or further that brings them before they count as walking towards or away.
+  headingLookahead: 3,
+  headingMinChange: 0.5,
+};

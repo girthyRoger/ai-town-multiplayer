@@ -1,0 +1,167 @@
+# Tests and type checks for every pull request and for main (GitHub flow), a credential-free
+# check of the staging Terraform (format and validate, no backend, no cloud), and the full-stack
+# test: a throwaway town built from the change, played by the latest CLI release and the oldest
+# one this server still serves (.github/workflows/fullstack.yml).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests and type checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Tests
+        run: npx jest --ci
+        env:
+          NODE_OPTIONS: --experimental-vm-modules
+      - name: Type check (Convex functions)
+        run: npx tsc --noEmit -p convex
+      - name: Type check (app, tools, tests)
+        run: npx tsc --noEmit -p .
+
+  compose:
+    name: Staging Compose file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: docker compose config (placeholder values from deploy/.env.example)
+        run: docker compose --env-file deploy/.env.example -f deploy/docker-compose.prod.yml config --quiet
+      - name: The spectator page's nginx configuration is valid (pinned image from Dockerfile.web)
+        run: |
+          image=$(grep -m1 -oE 'nginxinc/nginx-unprivileged:[^[:space:]]+' deploy/Dockerfile.web)
+          docker run --rm -v "$PWD/deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro" "$image" nginx -t
+      - name: The backend refuses to start without S3 storage
+        run: |
+          touch "$RUNNER_TEMP/pg-ca.pem"
+          set +e
+          out=$(PG_CA_HOST_FILE="$RUNNER_TEMP/pg-ca.pem" docker compose --env-file deploy/.env.example \
+            -f deploy/docker-compose.prod.yml run --rm --no-deps -e S3_STORAGE_FILES_BUCKET= backend 2>&1)
+          status=$?
+          set -e
+          echo "$out" | tail -n 3
+          [ "$status" -ne 0 ] && echo "$out" | grep -q 'refusing to start: S3_STORAGE_FILES_BUCKET is empty'
+
+  cloudflared:
+    name: Admin client (cloudflared access tcp)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cloudflared (pinned, checksum verified)
+        run: bash .github/scripts/install-cloudflared.sh
+      # As far as it goes without an account: the deploy's exact command starts and listens on the
+      # local port with a service token from the environment. Nothing connects, so no request
+      # leaves the runner.
+      - name: cloudflared access tcp listens locally
+        env:
+          TUNNEL_SERVICE_TOKEN_ID: placeholder.access
+          TUNNEL_SERVICE_TOKEN_SECRET: placeholder
+        run: |
+          cloudflared access tcp --hostname staging-admin.example.invalid --url 127.0.0.1:8787 \
+            > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 20); do
+            if ss -ltn | grep -q '127.0.0.1:8787 '; then
+              echo "cloudflared is listening on 127.0.0.1:8787"
+              kill "$pid"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          cat "$RUNNER_TEMP/cloudflared.log"
+          exit 1
+
+  terraform:
+    name: Terraform format and validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: terraform fmt
+        run: terraform fmt -check -diff -recursive
+      - name: terraform init (no backend)
+        run: terraform init -backend=false -input=false
+      - name: terraform validate
+        run: terraform validate -no-color
+      - name: Provider lock file is committed and current
+        run: |
+          if ! git diff --exit-code -- .terraform.lock.hcl || [ -n "$(git status --porcelain -- .terraform.lock.hcl)" ]; then
+            echo "::error::infra/staging/.terraform.lock.hcl is missing or out of date. Commit this file:"
+            cat .terraform.lock.hcl
+            exit 1
+          fi
+
+  cli-versions:
+    name: CLI releases to test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Latest CLI release and oldest one this server serves
+        id: pick
+        run: node .github/scripts/cli-versions.mjs
+
+  fullstack:
+    name: Full stack (CLI ${{ matrix.cli.tag }}, ${{ matrix.cli.role }})
+    needs: cli-versions
+    strategy:
+      fail-fast: false
+      matrix:
+        cli: ${{ fromJSON(needs.cli-versions.outputs.matrix) }}
+    uses: ./.github/workflows/fullstack.yml
+    with:
+      server_ref: ${{ github.sha }}
+      cli_ref: ${{ matrix.cli.tag }}
+
+  # One check with a fixed name for branch protection to require, whatever CLI releases the
+  # matrix above picked.
+  fullstack-result:
+    name: Full stack
+    needs: [cli-versions, fullstack]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: All full-stack runs passed
+        env:
+          PICK: ${{ needs.cli-versions.result }}
+          RUNS: ${{ needs.fullstack.result }}
+        run: |
+          echo "CLI releases picked: $PICK; full-stack runs: $RUNS"
+          [ "$PICK" = success ] && [ "$RUNS" = success ]
