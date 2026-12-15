@@ -1,0 +1,328 @@
+// Generates the town map (data/town-map.js) and its sprite-sheet descriptions
+// (data/animations/tiny-*.json) from the committed design. Needs no art pack: it uses only
+// data/map/design.txt, data/map/objects.json, data/art/manifest.json and data/art/tables.json.
+//
+// Usage: npm run map            (writes the files)
+//        npm run map -- --check (writes nothing; exits 1 if a generated file is out of date)
+//
+// Ported from the reference renderer that produced the agreed look (render.py, Tiny Farm RPG
+// summer art). Random variant choices use a seeded PRNG, so output is stable run to run.
+//
+// Design cells (x = column, y = line): . grass  : dirt path  = paved road  ~ water
+//   ^ raised ground (cliff plateau top)  T forest  * flowers  b bush
+// objects.json: x, y is an object's bottom-left cell; bridge spans x0..x1 by y0..y1.
+//
+// bg layers (bgtiles[layer][x][y], -1 = empty):
+//   0 grass        every cell, a random full-grass tile
+//   1 water        water cells, and land cells next to water (the shoreline is drawn over water)
+//   2 shore        shoreline edge tiles on land next to water; rock face with foam on water
+//                  cells under a plateau
+//   3 path         dirt path (:) and paved road (=) edge tiles
+//   4 cliff        plateau tops (^), and rock faces on land cells under a plateau's south edge
+//   5 bridge       bridge rails and deck
+//   6+ props       flowers, bushes, rocks, signs, barrels, houses and mill bodies as tile
+//                  stamps, drawn back to front by bottom row; one layer per overlap depth
+// Animated sprites (pixel positions): trees (tiny-trees.json), mill sails (tiny-windmill.json),
+// the waterfall (tiny-waterfall.json), listed back to front by bottom row.
+//
+// Collision (objmap, one layer: 0 = blocked, drawn as the transparent tile; -1 = walkable):
+//   blocked: water (~) except under the bridge; plateau tops (^) and the rock-face cells right
+//   below a plateau; forest (T, so trees block by their forest cells); bushes (b); the bottom
+//   3 rows of houses and of mill bodies; the bottom row of barrels; rocks; signs; all 4x4 cells
+//   of the waterfall. Within an object's blocking rows only cells its art covers are blocked.
+//   walkable: grass, paths, roads, flowers, the bridge, and tree canopies outside forest cells.
+import fs from 'node:fs';
+import { ROOT, TABLES_PATH, loadManifest, manifestHash, pixiSheetJson } from '../art/manifest.mjs';
+
+const CHECK = process.argv.includes('--check');
+const read = (rel) => fs.readFileSync(new URL(rel, ROOT), 'utf8');
+
+// ---- inputs ----
+const rows = read('data/map/design.txt').split(/\r?\n/).map((r) => r.trimEnd()).filter((r) => r.length);
+const objects = JSON.parse(read('data/map/objects.json'));
+const { manifest, index, atlas, sheets } = loadManifest();
+const tables = JSON.parse(fs.readFileSync(TABLES_PATH, 'utf8'));
+if (tables.manifestHash !== manifestHash(manifest)) {
+  fail('data/art/tables.json was built from a different data/art/manifest.json: run npm run art (needs the pack).');
+}
+const H = rows.length;
+const W = rows[0].length;
+for (const [y, r] of rows.entries()) {
+  if (r.length !== W) fail(`design.txt line ${y + 1} has ${r.length} cells, expected ${W}`);
+  const bad = r.replace(/[.:=~^T*b]/g, '');
+  if (bad) fail(`design.txt line ${y + 1}: unknown cell characters "${bad}"`);
+}
+const T = manifest.tileSize;
+const transparent = new Set(tables.transparent);
+
+// ---- helpers ----
+// Edges continue past the border, as in the reference renderer.
+const cell = (x, y) => rows[Math.min(Math.max(y, 0), H - 1)][Math.min(Math.max(x, 0), W - 1)];
+const is = (chars) => (x, y) => chars.includes(cell(x, y));
+const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+
+// mulberry32: small seeded PRNG.
+let seed = 7;
+function random() {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = seed;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const choice = (list) => list[Math.floor(random() * list.length)];
+
+// 47-tile edge sets: pick the tile whose signature best matches the neighbours (weighted
+// Hamming distance; corners count only when both adjoining sides are inside).
+const WEIGHT = [1, 3, 1, 3, 5, 3, 1, 3, 1];
+function blob(name) {
+  const sigs = tables.blobs[name];
+  if (!sigs) fail(`data/art/tables.json has no edge set ${name}`);
+  return (inside, x, y) => {
+    const n = (dx, dy) => inside(x + dx, y + dy);
+    const N = n(0, -1), S = n(0, 1), Wv = n(-1, 0), E = n(1, 0);
+    const want = [N && Wv && n(-1, -1), N, N && E && n(1, -1), Wv, true, E, S && Wv && n(-1, 1), S, S && E && n(1, 1)];
+    const cost = (sig) => want.reduce((sum, w, i) => sum + (w !== (sig[i] === '1') ? WEIGHT[i] : 0), 0);
+    const best = Math.min(...sigs.map((s) => cost(s[2])));
+    const [c, r] = choice(sigs.filter((s) => cost(s[2]) === best));
+    return index(name, c, r);
+  };
+}
+const dirt = blob('dirt');
+const shore = blob('shore');
+const cliff = blob('cliff');
+const road = blob('road');
+const fullGrass = tables.blobs.grass.filter((s) => !s[2].includes('0')).map(([c, r]) => index('grass', c, r));
+
+// ---- terrain ----
+const L = { grass: 0, water: 1, shore: 2, path: 3, cliff: 4, bridge: 5, props: 6 };
+const layer = () => Array.from({ length: W }, () => new Array(H).fill(-1));
+const bg = Array.from({ length: L.props }, layer);
+const water = is('~');
+const raised = is('^');
+for (let y = 0; y < H; y++) {
+  for (let x = 0; x < W; x++) {
+    const ch = cell(x, y);
+    bg[L.grass][x][y] = choice(fullGrass);
+    if (ch === '~') {
+      bg[L.water][x][y] = index('water');
+      if (raised(x, y - 1)) {
+        // Rock face dropping into water, with foam (row 4): 1 left end, 2-3 middle, 4 right end.
+        const l = raised(x - 1, y - 1), r = raised(x + 1, y - 1);
+        bg[L.shore][x][y] = index('faces', l && r ? 2 + (x % 2) : r ? 1 : l ? 4 : 2, 0);
+      }
+      continue;
+    }
+    let nearWater = false;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) nearWater ||= water(x + dx, y + dy);
+    if (nearWater) {
+      bg[L.water][x][y] = index('water');
+      bg[L.shore][x][y] = shore((a, b) => !water(a, b), x, y);
+    }
+    if (ch === ':') bg[L.path][x][y] = dirt(is(':'), x, y);
+    if (ch === '=') bg[L.path][x][y] = road(is('='), x, y);
+    if (ch === '^') bg[L.cliff][x][y] = cliff(raised, x, y);
+    else if (raised(x, y - 1)) {
+      // Rock face below a plateau's south edge, ending on grass (row 4):
+      // 8 left end, 9 middle, 11 right end, 0 a face one tile wide.
+      const l = raised(x - 1, y - 1), r = raised(x + 1, y - 1);
+      bg[L.cliff][x][y] = index('faces', l && r ? 9 : r ? 8 : l ? 11 : 0, 0);
+    }
+  }
+}
+
+// ---- bridge: top rail on the first path row, bottom rail on the second; posts on the banks ----
+const bridges = objects.filter((o) => o.kind === 'bridge');
+for (const b of bridges) {
+  for (let x = b.x0; x <= b.x1; x++) {
+    const c = x === b.x0 ? 1 : x === b.x1 ? 4 : 2 + ((x - b.x0 + 1) % 2);
+    bg[L.bridge][x][b.y0] = index('bridge', c - 1, 0);
+    bg[L.bridge][x][b.y1] = index('bridge', c - 1, 2);
+  }
+}
+const underBridge = (x, y) => bridges.some((b) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1);
+
+// ---- sprites ----
+// Each: bottom row, x/top in cells, w/h in cells, and either a stamp (atlas group + its top-left
+// tile inside the group) or an animated sprite.
+const sprites = [];
+const blocked = layer().map((col) => col.map(() => false));
+const TREES = [
+  { animation: 'pine' },
+  { animation: 'maple' },
+  { animation: 'maple2' },
+];
+const PHASES = manifest.sheets['tiny-trees'].phases || 1;
+for (let y = 0; y < H; y++) {
+  for (let x = 0; x < W; x++) {
+    const ch = cell(x, y);
+    // Keep trees off paths and water: the 2x3 tree must not cover any.
+    let clear = true;
+    for (const dx of [0, 1]) for (const dy of [0, 1, 2]) if (':=~'.includes(cell(x + dx, y - dy))) clear = false;
+    if (ch === 'T' && clear && (x + (Math.floor(y / 2) % 2)) % 2 === 0 && y % 2 === 1 && cell(x + 1, y) === 'T') {
+      const t = choice(TREES);
+      const phase = Math.floor(random() * PHASES);
+      sprites.push({ kind: 'tree', bottom: y, x, top: y - 2, w: 2, h: 3, anim: { sheet: 'tiny-trees', animation: `${t.animation}_${phase}` } });
+    }
+    if (ch === '*') {
+      sprites.push({ kind: 'flower', bottom: y, x, top: y, w: 1, h: 1, stamp: { group: 'flowers', c: choice([1, 2, 3, 5, 6, 7]) - 1, r: choice([0, 1]) } });
+    }
+    if (ch === 'b' && x % 3 === 0 && y % 2 === 1) {
+      sprites.push({ kind: 'bush', bottom: y, x, top: y - 1, w: 3, h: 2, stamp: { group: 'bushes', c: choice([0, 3]), r: choice([0, 2, 4]) } });
+    }
+  }
+}
+// Objects: art (stamp and/or animation), size in cells, and how many bottom rows block.
+const KINDS = {
+  house10: () => ({ w: 5, h: 7, block: 3, stamp: { group: 'house10', c: 0, r: 0 } }),
+  windmill: () => ({ w: 5, h: 7, block: 3, stamp: { group: 'millBody', c: 0, r: 0 }, anim: { sheet: 'tiny-windmill', animation: 'sails', dy: 6, w: 80, h: 80 } }),
+  waterfall: () => ({ w: 4, h: 4, block: 4, anim: { sheet: 'tiny-waterfall', animation: 'fall' } }),
+  rock: () => ({ w: 1, h: 1, block: 1, stamp: { group: 'rocks', c: choice([0, 1]), r: 0 } }),
+  barrel: () => ({ w: 2, h: 2, block: 1, stamp: { group: 'barrels', c: choice([0, 2, 4]), r: 0 } }),
+  sign: () => ({ w: 1, h: 1, block: 1, stamp: { group: 'sign', c: 0, r: 0 } }),
+};
+for (const o of objects) {
+  if (o.kind === 'bridge') continue;
+  const make = KINDS[o.kind];
+  if (!make) fail(`objects.json: unknown kind ${o.kind}`);
+  const k = make();
+  sprites.push({ kind: o.kind, bottom: o.y, x: o.x, top: o.y - k.h + 1, w: k.w, h: k.h, stamp: k.stamp, anim: k.anim, block: k.block });
+}
+sprites.sort((a, b) => a.bottom - b.bottom); // stable: ties keep scan order, then objects
+
+// Stamps into per-cell stacks (back to front), then one bg layer per stack depth.
+const stacks = layer().map((col) => col.map(() => []));
+const stampTile = (s, c, r) => index(s.stamp.group, s.stamp.c + c, s.stamp.r + r);
+for (const s of sprites) {
+  if (!s.stamp) continue;
+  for (let r = 0; r < s.h; r++) {
+    for (let c = 0; c < s.w; c++) {
+      const t = stampTile(s, c, r);
+      if (transparent.has(t) || !inMap(s.x + c, s.top + r)) continue;
+      stacks[s.x + c][s.top + r].push(t);
+    }
+  }
+}
+const depth = Math.max(0, ...stacks.flat().map((st) => st.length));
+for (let d = 0; d < depth; d++) {
+  const l = layer();
+  for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) if (stacks[x][y][d] !== undefined) l[x][y] = stacks[x][y][d];
+  bg.push(l);
+}
+
+// Animated sprites, back to front.
+const animatedsprites = [];
+for (const s of sprites) {
+  if (!s.anim) continue;
+  const sheet = sheets[s.anim.sheet];
+  if (!sheet.animations[s.anim.animation]) fail(`sheet ${s.anim.sheet} has no animation ${s.anim.animation}`);
+  animatedsprites.push({
+    x: s.x * T + (s.anim.dx || 0),
+    y: s.top * T + (s.anim.dy || 0),
+    w: sheet.w,
+    h: sheet.h,
+    layer: 1,
+    sheet: `${s.anim.sheet}.json`,
+    animation: s.anim.animation,
+  });
+}
+
+// ---- collision ----
+for (let y = 0; y < H; y++) {
+  for (let x = 0; x < W; x++) {
+    const ch = cell(x, y);
+    if (ch === '~' && !underBridge(x, y)) blocked[x][y] = true;
+    if (ch === '^' || ch === 'T' || ch === 'b') blocked[x][y] = true;
+    if (ch !== '^' && raised(x, y - 1) && y > 0) blocked[x][y] = true; // rock face below a plateau
+  }
+}
+for (const s of sprites) {
+  if (!s.block) continue;
+  for (let r = s.h - s.block; r < s.h; r++) {
+    for (let c = 0; c < s.w; c++) {
+      const x = s.x + c, y = s.top + r;
+      if (!inMap(x, y)) continue;
+      if (s.stamp && transparent.has(stampTile(s, c, r))) continue;
+      blocked[x][y] = true;
+    }
+  }
+}
+const objmap = [blocked.map((col) => col.map((b) => (b ? 0 : -1)))];
+
+// Trees are drawn after every bg layer; report stamps that should cover part of a tree.
+const overlaps = [];
+for (const t of sprites.filter((s) => s.kind === 'tree')) {
+  for (const s of sprites) {
+    if (!s.stamp || s.bottom <= t.bottom) continue;
+    for (let r = 0; r < s.h; r++) for (let c = 0; c < s.w; c++) {
+      const x = s.x + c, y = s.top + r;
+      if (!transparent.has(stampTile(s, c, r)) && x >= t.x && x < t.x + t.w && y >= t.top && y <= t.bottom) {
+        overlaps.push(`${s.kind} at (${s.x}, ${s.bottom}) in front of tree at (${t.x}, ${t.bottom})`);
+        r = s.h;
+        break;
+      }
+    }
+  }
+}
+
+// ---- output ----
+const grid = (layers) =>
+  '[\n' + layers.map((l) => '  [\n' + l.map((col) => `    [${col.join(',')}],`).join('\n') + '\n  ],').join('\n') + '\n]';
+const mapJs = `// Generated by tools/map/generate.mjs (npm run map) from data/map/design.txt,
+// data/map/objects.json, data/art/manifest.json and data/art/tables.json. Do not edit by hand.
+// Art: Tiny Farm RPG by EmanuelleDev (emanuelledev.itch.io); the atlas and sprite sheets are built
+// locally by npm run art and are not in the repo.
+// bgtiles layers: 0 grass, 1 water, 2 shore, 3 path, 4 cliff, 5 bridge, 6+ props (see generate.mjs).
+
+export const tilesetpath = "/ai-town/assets/tiny/tileset.png"
+export const tiledim = ${T}
+export const screenxtiles = ${W}
+export const screenytiles = ${H}
+export const tilesetpxw = ${atlas.pxw}
+export const tilesetpxh = ${atlas.pxh}
+
+export const bgtiles = ${grid(bg)};
+
+export const objmap = ${grid(objmap)};
+
+export const animatedsprites = [
+${animatedsprites.map((s) => `  { x: ${s.x}, y: ${s.y}, w: ${s.w}, h: ${s.h}, layer: ${s.layer}, sheet: "${s.sheet}", animation: "${s.animation}" },`).join('\n')}
+];
+
+export const mapwidth = bgtiles[0].length;
+export const mapheight = bgtiles[0][0].length;
+`;
+const outputs = [['data/town-map.js', mapJs]];
+for (const sheet of Object.values(sheets)) {
+  outputs.push([`data/animations/${sheet.name}.json`, JSON.stringify(pixiSheetJson(sheet), null, 2) + '\n']);
+}
+
+const stale = [];
+for (const [rel, text] of outputs) {
+  const url = new URL(rel, ROOT);
+  const old = fs.existsSync(url) ? fs.readFileSync(url, 'utf8').replace(/\r\n/g, '\n') : null;
+  if (old === text) continue;
+  stale.push(rel);
+  if (!CHECK) fs.writeFileSync(url, text);
+}
+const trees = sprites.filter((s) => s.kind === 'tree').length;
+const blockedCount = blocked.flat().filter(Boolean).length;
+console.log(
+  `map ${W}x${H}: ${bg.length} bg layers (${depth} prop layers), ${trees} trees, ` +
+    `${animatedsprites.length} animated sprites, ${blockedCount} blocked cells`,
+);
+if (overlaps.length) console.log(`note: ${overlaps.length} stamp(s) drawn under a tree they stand in front of:\n  ${overlaps.join('\n  ')}`);
+if (CHECK) {
+  if (stale.length) {
+    console.error(`Out of date: ${stale.join(', ')}. Run npm run map.`);
+    process.exit(1);
+  }
+  console.log('Generated map files are up to date.');
+} else {
+  console.log(stale.length ? `wrote ${stale.join(', ')}` : 'no changes');
+}
+
+function fail(msg) {
+  console.error(msg);
+  process.exit(1);
+}
