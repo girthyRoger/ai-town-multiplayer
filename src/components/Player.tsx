@@ -47,11 +47,12 @@ export const Player = ({
   }
   const character = characters.find((c) => c.name === playerCharacter);
 
-  // Hunger (town-3xm.1): the cloud from hungry (cream) and starving (red), the red one also while
-  // fainted, when the character lies down. A speech or thought bubble and the cloud never show
-  // together: the one that appeared last shows, and the cloud comes back when a bubble ends.
+  // Hunger (town-3xm.1): the cloud from hungry (cream) and starving (red); none while fainted, when
+  // the character lies down, so it pops in afresh when they wake. A speech or thought bubble and
+  // the cloud never show together: the one that appeared last shows, and the cloud comes back when
+  // a bubble ends.
   const hunger = player.hunger && hungerState(player.hunger);
-  const cloud = hunger === 'hungry' ? 'hungry' : hunger === 'starving' || hunger === 'fainted' ? 'starving' : undefined;
+  const cloud = hunger === 'hungry' || hunger === 'starving' ? hunger : undefined;
   const cloudSince = useSince(cloud);
   const bubbleSince = useRef<{ kind?: string; since: number }>({ since: 0 });
 

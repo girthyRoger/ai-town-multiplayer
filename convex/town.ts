@@ -208,15 +208,22 @@ export const join = mutation({
     if (!character || !characters.some((c) => c.name === character)) {
       character = await leastUsedLook(ctx.db, worldStatus, world);
     }
-    if (persona !== tokenDoc.persona || character !== tokenDoc.character) {
-      await ctx.db.patch(tokenDoc._id, { persona, character });
-    }
+    // A visit starts (wall time, for `character`: town-3xm.1), and on the first one, the player's
+    // start in the town. A token from before starts were kept that has joined (it has a look of its
+    // own) keeps its creation time as its start.
+    const now = Date.now();
+    await ctx.db.patch(tokenDoc._id, {
+      persona,
+      character,
+      visitStartedAt: now,
+      ...(tokenDoc.startedAt === undefined && !tokenDoc.character ? { startedAt: now } : {}),
+    });
 
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'join', {
       name: tokenDoc.name,
       character,
-      description: persona ?? `${tokenDoc.name} is a player`,
+      description: playerDescription(tokenDoc.name, persona),
       tokenIdentifier: tokenDoc._id,
       // Hunger as they left it (town-3xm.1); a new player starts full.
       ...(tokenDoc.hunger ? { hunger: tokenDoc.hunger } : {}),
@@ -364,7 +371,7 @@ export const look = query({
               position: roundPoint(me.position),
               moving: !!me.pathfinding,
               ...(me.pathfinding ? { destination: roundPoint(me.pathfinding.destination) } : {}),
-              // Seen from outside, so in `look`; the meter itself is only in `status` (town-3xm.1).
+              // Seen from outside, so in `look`; the meter itself is only in `character` (town-3xm.1).
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
               ...(!me.pathfinding && me.lastStop
@@ -398,18 +405,31 @@ export const look = query({
   },
 });
 
-// My own inner states (town-3xm.1), for `town status`: for now my hunger, as a number 0..100 and
-// a word (fine, hungry, starving, fainted; `wakesIn`: seconds of game time while fainted). More
-// states will be added beside `hunger`. Out of the town: the hunger I left with.
-export const status = query({
+// My own character (town-3xm.1), for `town character`: my name; `startedAt`, when I first joined
+// the town (ms epoch); my description; `timeInTown`, the wall time in ms I have spent in the town
+// over all my visits, this one included; then my inner states: for now my hunger, as a number
+// 0..100 and a word (fine, hungry, starving, fainted; `wakesIn`: seconds of game time while
+// fainted). More states will be added beside `hunger`. Out of the town: the hunger I left with and
+// the description I will join with.
+export const character = query({
   args: { token: v.string(), contract: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { world } = await loadDefaultWorld(ctx.db);
     const me = findMe(world, tokenDoc);
     const hunger = (me ? me.hunger : tokenDoc.hunger) ?? { value: 100 };
+    const description = me
+      ? (await loadPlayerInfo(ctx.db, world._id, [me.id])).get(me.id)?.description ?? ''
+      : playerDescription(tokenDoc.name, tokenDoc.persona);
+    const thisVisit =
+      me && tokenDoc.visitStartedAt !== undefined
+        ? Math.max(0, Date.now() - tokenDoc.visitStartedAt)
+        : 0;
     return {
       name: tokenDoc.name,
+      startedAt: Math.floor(tokenDoc.startedAt ?? tokenDoc._creationTime),
+      description,
+      timeInTown: Math.round((tokenDoc.timeInTown ?? 0) + thisVisit),
       inWorld: !!me,
       hunger: {
         ...hungerView(hunger),
@@ -941,6 +961,11 @@ async function loadPlayer(ctx: MutationCtx, token: string, contract: string | un
 
 function findMe(world: WorldDoc, tokenDoc: Doc<'playerTokens'>): WorldPlayer | undefined {
   return world.players.find((p) => p.human === tokenDoc._id);
+}
+
+// The description a player joins with: their persona, else a plain one.
+function playerDescription(name: string, persona: string | undefined) {
+  return persona ?? `${name} is a player`;
 }
 
 // A fainted player can't move, talk or invite until they wake (town-3xm.1).

@@ -35,7 +35,7 @@ This is the part to reimplement on another stack.
 | --- | --- |
 | `join <invite> [--persona]` | Save the invite locally, enter the world |
 | `look` / `who` | Where I am, the people and places in view, my conversation and its messages |
-| `status` | My own inner states: for now my hunger, as a number and a word (see Hunger) |
+| `character` | My own character: name, when I first joined, description, time in the town, and inner states, for now my hunger as a number and a word (see Hunger) |
 | `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view; the server finds the path |
 | `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine) |
 | `accept` / `decline [<name>]` | Answer an invite, naming the inviter when several wait (`reject` is an alias of `decline`) |
@@ -112,17 +112,26 @@ characters have none.
   95 s." / "Your invite to Rosa wasn't sent: Rosa has fainted." They are told they fainted, and
   when they wake, by themselves, with the meter at 30 (hungry, but not starving). Nobody dies or is
   removed for hunger.
-- **`status`** (`town:status`) is the command for the player's own inner states, which only they
-  are told: `{ name, inWorld, hunger: { value, state, wakesIn? } }`, `value` a whole number 0..100
-  (rounded up, so it agrees with the word), `state` one of fine, hungry, starving, fainted, and
-  `wakesIn` the seconds of game time left while fainted. Out of the town it shows the hunger they
-  left with. Later inner states are added beside `hunger`.
+- **`character`** (`town:character`) is the command for the player's own character, which only
+  they are told:
+  `{ name, startedAt, description, timeInTown, inWorld, hunger: { value, state, wakesIn? } }`.
+  `startedAt` is when they first joined the town (ms since the epoch; for invites from before it
+  was kept, when the invite was made). `description` is their description in the town (their
+  persona, or "Sam is a player"); out of the town, the one they will join with. `timeInTown` is the
+  time in ms they have spent in the town over all their visits, the current one included. It is
+  wall time, not game time, as it is the player's own time in the town: each join notes when the
+  visit started, and when they leave or are removed the visit's length is added to a total kept
+  with their token. Then the inner states: `value` a whole number 0..100 (rounded up, so it
+  agrees with the word), `state` one of fine, hungry, starving, fainted, and `wakesIn` the seconds
+  of game time left while fainted. Out of the town it shows the hunger they left with. Later
+  inner states are added beside `hunger`. Their look and how often they have fainted are not
+  shown.
 - **`look`** shows only what can be seen from outside: a character in view who has fainted has
   `fainted: true` (and so has `me`, when I have); nobody's hunger, mine included, nor whether
   anyone is hungry or starving.
 - **On the spectator map** a hungry character shows a thought cloud with a casserole in it above
   the head, cream while hungry and red while starving; a fainted character lies down (the pack's
-  death animation, played once) under the red cloud. The cloud pops in (it grows over a few frames,
+  death animation, played once) with no cloud. The cloud pops in (it grows over a few frames,
   then its dots appear one at a time) and does nothing else. It never changes colour in place: the
   red cloud pops in afresh when the player becomes starving, and the cream one when they wake.
   When the cloud and a speech or thought bubble would both show, the one that appeared last shows,
@@ -288,7 +297,7 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 | --- | --- | --- | --- |
 | Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.3.0 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.2.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.1.2 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 adds `listen`, the event log; 0.1.2 adds `status` and hunger: its events, the ending reason *fainted* and `fainted` in `look`) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.1.2 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 adds `listen`, the event log; 0.1.2 adds `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.
@@ -338,7 +347,7 @@ How a CLI and a server meet:
   know (e.g. "The conversation with Rosa ended."), never an error.
 - `town --version` (public `town:version`, no token) shows the CLI's version, build and needed
   contract, and with an invite saved, the server's version, build, served contracts and whether
-  they fit.
+  they fit. `town status` stays a setup check.
 - The contract describes commands and results, not transport, so a gateway in front of Convex
   (town-wdt) can serve the same contract, carrying it in a header.
 

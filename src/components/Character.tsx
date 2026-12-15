@@ -15,10 +15,6 @@ const FEET_BELOW_CENTRE = 6;
 const ANCHOR = { x: 0.5, y: (FEET_ROW + 1 - FEET_BELOW_CENTRE) / FRAME };
 // Top of the head relative to (x, y).
 const HEAD_TOP = 6 - (FEET_ROW + 1 - FEET_BELOW_CENTRE);
-// Lying down (the pack's death animation, for a fainted player): the top of the body is near row 15,
-// and lying sideways the body's middle is 6 px towards the way they faced.
-const LYING_TOP = 15 - (FEET_ROW + 1 - FEET_BELOW_CENTRE);
-const LYING_SHIFT: Record<string, number> = { right: 6, left: -6 };
 // The pack's fall (4 frames), played once: about half a second.
 const FALL_SPEED = 0.12;
 // The pack's idle loop: 200 ms a frame at 60 fps.
@@ -67,7 +63,7 @@ export const Character = ({
   // Shows a speech bubble if true.
   isSpeaking?: boolean;
   emoji?: string;
-  // Shows the hunger cloud, cream (hungry) or red (starving) (town-3xm.1).
+  // Shows the hunger cloud, cream (hungry) or red (starving) (town-3xm.1); not while fainted.
   hunger?: 'hungry' | 'starving';
   // Lies down: the player has fainted from hunger.
   fainted?: boolean;
@@ -104,12 +100,7 @@ export const Character = ({
       {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={HEAD_TOP} />}
       {hunger && (
         // Keyed by colour: a player who becomes starving gets the red cloud popping in afresh.
-        <HungerCloud
-          key={hunger}
-          kind={hunger}
-          x={fainted ? LYING_SHIFT[direction] ?? 0 : 0}
-          y={fainted ? LYING_TOP : HEAD_TOP}
-        />
+        <HungerCloud key={hunger} kind={hunger} x={0} y={HEAD_TOP} />
       )}
       {emoji && (
         // Above the head, or above the bubble when there is one. Rendered at a high resolution so

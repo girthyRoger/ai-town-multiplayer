@@ -1,4 +1,6 @@
-import { invite, join, look, move, status } from './town';
+import { jest } from '@jest/globals';
+import { character, invite, join, leaveWorld, look, move } from './town';
+import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { hashToken } from './util/playerToken';
 import { memoryDb } from './util/memoryDb.forTests';
@@ -6,24 +8,32 @@ import { memoryDb } from './util/memoryDb.forTests';
 const contract = SERVED_CONTRACTS[0];
 
 // `town join` against an in-memory database. Joins are inputs for the engine; `engineStep` stands
-// in for the engine taking them in (each pending join becomes a player in the world).
+// in for the engine taking them in (each pending join becomes a player in the world; a leave is
+// saved as the engine saves it).
 async function town(agentLooks: string[]) {
   const { db, rows } = memoryDb();
   const engineId = await db.insert('engines', { running: true, generationNumber: 0 });
   const worldId = await db.insert('worlds', { nextId: 100, players: [], conversations: [], agents: [] });
   await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: Date.now(), status: 'running' });
-  const addPlayer = async (name: string, character: string, human?: string, hunger?: object) => {
+  const addPlayer = async (name: string, character: string, human?: string, hunger?: object, description = '') => {
     const world = await db.get(worldId);
     const id = `p:${world.nextId}`;
     const player = { id, human, ...(human ? { hunger: hunger ?? { value: 100 } } : {}), lastInput: 0, position: { x: 1, y: 1 }, facing: { dx: 1, dy: 0 }, speed: 0 };
     await db.patch(worldId, { nextId: world.nextId + 1, players: [...world.players, player] });
-    await db.insert('playerDescriptions', { worldId, playerId: id, name, description: '', character });
+    await db.insert('playerDescriptions', { worldId, playerId: id, name, description, character });
   };
   for (const [i, look] of agentLooks.entries()) await addPlayer(`Agent ${i}`, look);
   const engineStep = async () => {
     const engine = await db.get(engineId);
     const pending = rows('inputs').filter((i) => i.number > (engine.processedInputNumber ?? -1));
-    for (const input of pending) if (input.name === 'join') await addPlayer(input.args.name, input.args.character, input.args.tokenIdentifier, input.args.hunger);
+    for (const input of pending) {
+      if (input.name === 'join') await addPlayer(input.args.name, input.args.character, input.args.tokenIdentifier, input.args.hunger, input.args.description);
+      if (input.name === 'leave') {
+        const world = await db.get(worldId);
+        const players = world.players.filter((p: any) => p.id !== input.args.playerId);
+        await Game.saveDiff({ db } as any, worldId, { world: { ...world, players }, agentOperations: [], endedConversations: [] } as any);
+      }
+    }
     await db.patch(engineId, { processedInputNumber: Math.max(-1, ...rows('inputs').map((i) => i.number)) });
   };
   // Joins as a new player (an invite with no saved look) and returns the look given.
@@ -57,17 +67,31 @@ describe('join: a player with no look of their own gets the least-worn one', () 
 });
 
 describe('hunger (town-3xm.1)', () => {
-  test('status shows my own hunger, kept from when I left; look shows only that someone in view has fainted', async () => {
+  test('character shows my own character and hunger, kept from when I left; look shows only that someone in view has fainted', async () => {
+    let clock = 1_000_000;
+    const now = jest.spyOn(Date, 'now').mockImplementation(() => clock);
     const { joinAs, engineStep, as, patchPlayer } = await town(['f1']);
     // Tess left the town hungry: she comes back as she left.
     await joinAs('Tess', {}, { hunger: { value: 40.2 } });
     await joinAs('Theo');
     await engineStep();
-    expect(await as('Tess', status)).toEqual({ name: 'Tess', inWorld: true, hunger: { value: 41, state: 'hungry' } });
-    expect(await as('Theo', status)).toMatchObject({ hunger: { value: 100, state: 'fine' } });
+    clock += 60_000;
+    const tess = { name: 'Tess', startedAt: 1_000_000, description: 'Tess is a player', timeInTown: 60_000, inWorld: true, hunger: { value: 41, state: 'hungry' } };
+    expect(await as('Tess', character)).toEqual(tess);
+    expect(await as('Theo', character)).toMatchObject({ hunger: { value: 100, state: 'fine' } });
+    // Time in the town adds up over visits; time out of it doesn't count.
+    await as('Tess', leaveWorld);
+    await engineStep();
+    clock += 5_000;
+    expect(await as('Tess', character)).toEqual({ ...tess, inWorld: false });
+    await as('Tess', join);
+    await engineStep();
+    clock += 10_000;
+    expect(await as('Tess', character)).toEqual({ ...tess, timeInTown: 70_000 });
+    now.mockRestore();
 
     await patchPlayer('Theo', { hunger: { value: 0, faintedFor: 90_000 } });
-    expect(await as('Theo', status)).toMatchObject({ hunger: { value: 0, state: 'fainted', wakesIn: 90 } });
+    expect(await as('Theo', character)).toMatchObject({ hunger: { value: 0, state: 'fainted', wakesIn: 90 } });
     const seen = await as('Tess', look);
     expect(seen.players.find((p: any) => p.name === 'Theo')).toMatchObject({ fainted: true });
     expect(seen.players.find((p: any) => p.name === 'Agent 0').fainted).toBeUndefined();
