@@ -133,7 +133,7 @@ jobs:
           echo "::add-mask::$secret"
           for _ in $(seq 1 30); do
             status=$(curl -s -o /dev/null -w '%{http_code}' -m 20 \
-              -H "CF-Access-Client-Id: $id" -H "CF-Access-Client-Secret: $secret" "$STAGING_URL/ai-town/")
+              -H "CF-Access-Client-Id: $id" -H "CF-Access-Client-Secret: $secret" "$STAGING_URL/ai-town/" || true)
             if [ "$status" = 200 ]; then
               echo "The spectator page answers (200)."
               exit 0

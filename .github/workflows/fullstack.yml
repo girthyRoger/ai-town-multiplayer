@@ -125,7 +125,7 @@ jobs:
             -t town-web:ci . > /dev/null
           docker run -d --name web -p 8080:8080 town-web:ci > /dev/null
           for _ in $(seq 1 30); do
-            status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ai-town/)
+            status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ai-town/ || true)
             if [ "$status" = 200 ]; then
               echo "The spectator page answers (200)."
               exit 0
