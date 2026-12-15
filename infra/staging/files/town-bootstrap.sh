@@ -34,7 +34,19 @@ usermod -aG docker town
 rm -rf /opt/town/src
 git clone --depth 1 --single-branch --branch "$STAGING_BRANCH" "$REPO_URL" /opt/town/src
 
+# The art pack (deploy/README.md, "Art pack"). Without it the backend and tunnel still start and
+# the page is built without art; town-update-web then retries every 2 minutes (no web-built
+# marker) until the pack is in its bucket.
+rm -f /opt/town/web-built
+if /usr/local/sbin/town-fetch-art; then
+  art=yes
+else
+  art=no
+  echo "town-bootstrap: building the spectator page WITHOUT art for now (see the error above)" >&2
+fi
+
 /usr/local/sbin/town-compose up -d --build
+[ "$art" = yes ] && git -C /opt/town/src rev-parse HEAD > /opt/town/web-built
 
 # From now on, follow the staging branch (spectator page only).
 systemctl daemon-reload

@@ -361,46 +361,66 @@ values live in GitHub secrets and on the host's machine.
 
 ## 5. Map and tile classes
 
-The map (`data/gentle.js`) is a 64 × 48 grid of 32 px cells drawn from one tileset sheet
-(`public/assets/gentle-obj.png`). Each cell has background layers (what is drawn) and object layers
-(a collision mask: any non-empty object tile blocks the cell). Animated sprites (windmills, a campfire,
-water effects) are drawn over the tiles. When a world is created the map is copied into its `maps`
-document; movement reads the collision mask from there.
+The map (`data/town-map.js`) is a 64 × 48 grid of 16 px cells drawn from the Tiny Farm RPG pack.
+Each cell has background layers (what is drawn: grass, water, shore, paths, cliffs, the bridge, then
+prop stamps such as houses, mill bodies, barrels and rocks) and one object layer (the collision
+mask: any non-empty object tile blocks the cell). Animated sprites are drawn over the tiles: trees,
+the windmills' sails and the waterfall; the shore's water line animates in place. There is no
+campfire. When a world is created the map is copied into its `maps` document; movement reads the
+collision mask from there.
+
+**Art pipeline.** The pack is licensed for use, not redistribution, so neither it nor anything
+rendered from it is committed or shared. `data/art/manifest.json` records which parts of the pack
+are used (positions only). `npm run art` (`tools/art/build.mjs`) reads the pack (`TOWN_ART_PACK`)
+and writes the atlas and sprite sheets to `public/assets/tiny/` (git-ignored), plus committed data
+without pixels: `data/art/tables.json` (each edge tile's neighbour signature), the character frame
+data (`data/spritesheets/f1.ts`-`f8.ts`) and the UI and tile-animation sheets' JSON. Local
+development builds the art automatically when the pack is found (`npm run art:auto`); staging
+fetches the pack's zip from a private Spaces bucket before every spectator page build
+(`deploy/README.md`, "Art pack").
+
+**Map pipeline.** `npm run map` (`tools/map/generate.mjs`) needs no pack: it generates
+`data/town-map.js` and the map sheets' JSON (`data/animations/tiny-*.json`) from the committed design
+(`data/map/design.txt`, one character per cell, and `data/map/objects.json`) and the art tables,
+choosing edge tiles by their signatures and deriving the collision mask from the design and what is
+drawn (its header lists the rules: trees and bushes block where they are drawn, houses and mills
+their bottom three rows, and so on). Staging's deploy runs `npx convex run map:refresh` after every
+functions deploy, so a running world picks up a changed map and places without a reset.
 
 **Tile classes** describe what is on the map, so the server can reason about it beyond "blocked or
-not". Tiles and sprites are two ways a feature sits on the map, so one class tree covers both. Classes
-form a tree; each class sets only what differs from its parent:
+not". Tiles and sprites are two ways a feature sits on the map, so one class tree covers both. Each
+class sets only what differs from its parent (today's tree; `data/tileClasses.ts` is generated and
+authoritative):
 
 | Class | Walkable | Blocks sight | Height |
 | --- | --- | --- | --- |
 | Feature (root) | yes | no | 0 |
-| Ground: grass, dirt path, flowers, small plants, pebbles | inherited | inherited | inherited |
-| Water: open water, shoreline | no | | |
-| Rock: stones, boulder (height 1); cliff rim, cliff face, cave mouth (height 2, block sight); cliff corner (like cliff face, walkable) | no | | 1 |
-| Vegetation: forest canopy, forest edge, trunk, small tree; great tree (height 3); bush (height 1); forest fringe (walkable) | no | yes | 2 |
-| Prop: crates and barrels, fallen log, stump, sign; campfire (sprite) | no | | 1 |
-| Structure: tent; windmill (sprite, height 4) | no | yes | 2 |
+| Ground: grass, grassy bank, dirt path, paved road, flowers, bridge | inherited | inherited | inherited |
+| Water: open water; waterfall (blocks sight, height 2) | no | | |
+| Rock: stones; cliff top and cliff face (block sight, height 2) | no | | 1 |
+| Vegetation: trees; bushes (height 1) | no | yes | 2 |
+| Prop: barrels, sign | no | | 1 |
+| Structure: house; windmill (height 4) | no | yes | 2 |
 
-Individual tiles can override their class (for example, some shoreline and cave-mouth tiles are
-walkable). A sprite sheet with a class also has two **footprints**, cells relative to the sprite's
-top-left cell: *walk* (the cells it blocks) and *sight* (the cells where its blocks-sight and height
-apply). A windmill (7 × 7 cells) blocks walking on its 2 × 4 base and sight on its 2 × 5 tower with the
-roof; its blades do nothing, and the roof row above the base stays walkable. The campfire's footprints
-are its one cell. Water effects (sparkles, waterfall, splash) have no class: the water beneath counts.
-Sprites can be edited like tiles (walkable, blocks sight, height for the whole sheet).
+Every atlas group of `data/art/manifest.json` has a class; stamp rows that do not block walking
+(roofs, the upper rows of houses and mills) get a walkable override. A sprite sheet with a class also
+has two **footprints**, cell rectangles relative to the sprite's top-left cell: *walk* (the cells it
+blocks) and *sight* (the cells where its blocks-sight and height apply). A tree (2 × 3 cells) blocks
+walking on its bottom two rows and sight on all three, so players pass behind the treetops; the
+waterfall blocks all its 4 × 4 cells. The windmill sails have no class: the mill body's tiles carry
+the windmill.
 
 Tiles and sprites **stack**: a cell holds one visible tile and any number of sprites. For a cell, the
 server answers with `cellProps(map, x, y)` in `convex/aiTown/tileClasses.ts`:
 
 - **walkable** comes from the cell's collision mask, which is what movement uses. Walkability is
-  per cell so that characters can walk behind tall things (a tent's peak, the top of the canopy,
-  a windmill's roof).
-- **tile, classId** are the cell's visible tile (the top background layer, skipping 12 overlay tiles
-  that have no visible pixels) and its class.
+  per cell so that characters can walk behind tall things (treetops, roofs).
+- **tile, classId** are the cell's visible tile (the top background layer, skipping tiles with no
+  visible pixels) and its class.
 - **sprites** lists every sprite drawn over the cell (from the map's `animatedSprites`, so a map
-  refresh carries them), each with its sheet, class (null for water effects) and what it
-  contributes there: blocks sight and height inside its sight footprint, walkable inside its walk
-  footprint, neutral values elsewhere.
+  refresh carries them), each with its sheet, class (null for the sails) and what it contributes
+  there: blocks sight and height inside its sight footprint, walkable inside its walk footprint,
+  neutral values elsewhere.
 - **blocksSight** is true if the tile or any sprite on the cell blocks sight; **height** is the
   tallest of them.
 
@@ -411,40 +431,27 @@ browser does not use them.
 
 **Where things live**
 
-- [Map tile classes](https://claude.ai/artifact/384BXqP61Dfb6JfGNnMtZ2) artifact (private to its
-  owner): the map with sprite footprints, the class tree, a gallery where each tile's and sprite's
-  properties can be edited, and the collision review overlay. Edits are stored in the artifact's
-  database (collection `tiles`: one document per tile, and `sprite:<sheet>` per sprite).
-- `tools/tile-classes/`: `classes.json` (class tree, classification rules, sprite classes and
-  footprints), `edits.json` (snapshot of the artifact's tile and sprite edits), the generator, the
-  artifact page source, and the collision tools. See its README.
+- `tools/tile-classes/`: `classes.json` (class tree, a class per atlas group, walkable overrides,
+  sprite classes and footprints), the generators and `places.json`. See its README. None of it
+  needs the art pack.
 - `data/tileClasses.ts`: generated tile → class table, class tree, overrides and sprite table. Never
   edit by hand.
 - `data/places.ts`: generated named places (`PLACES`: id, name, class, description, height, blocks
-  sight, cells) and the areas deliberately left out (`IGNORED_AREAS`); together they cover every cell. Candidates
-  come from connected areas of one tile class plus the windmills, the campfire and the waterfall; the labels are
-  edited in the artifact's Places overlay (db collection `places`) and kept in `tools/tile-classes/places.json`.
-  `npm run places` regenerates it; `map:refresh` carries places into running worlds. See the tools README.
+  sight, cells) and the areas deliberately left out (`IGNORED_AREAS`); together they account for
+  every blocked cell. The names were agreed with the user (bead `town-vwx`); each entry in
+  `tools/tile-classes/places.json` picks its cells with selectors over the map design.
+  `npm run places` regenerates it; `map:refresh` carries places into running worlds.
 
-### Adding tiles from the tileset
+### Changing the map or its art
 
-1. Use the new tiles on the map (`data/gentle.js`).
-2. Run `npm run tile-classes`. It lists any map tile without a class and stops.
-3. Classify them: add rules to `tools/tile-classes/classes.json` (rectangles on the tileset sheet,
-   later rules win), rebuild the artifact page (`node tools/tile-classes/build.mjs`) and republish
-   it, then check and adjust the tiles in the gallery. A tile's card edits walkable, blocks sight
-   and height.
-4. Ask Claude to pull the edits: it reads the artifact database and updates
-   `tools/tile-classes/edits.json`.
-5. Run `npm run tile-classes` again. It writes `data/tileClasses.ts` and lists every tile that
-   changed. Commit both.
-6. Review collision: in the artifact's collision review, every cell whose walkability disagrees
-   with its class is marked and accepted by default; reject the ones that are wrong. Then
-   ask Claude to apply it: it saves the rejected cells from the artifact database and runs
-   `node tools/tile-classes/apply-collision.mjs --rejected <file>` (add `--dry-run` to preview). This
-   rewrites the collision mask in `data/gentle.js` and records rejected cells, with reasons, in
-   `tools/tile-classes/collision-exceptions.json`. Commit and deploy.
-7. Push the change to running worlds: `npx convex run map:refresh`. It queues the new map for the
-   world's engine, so players, conversations and history are kept, and running it again with
-   nothing changed does nothing. Anyone standing on a cell that became blocked is moved to the
-   nearest walkable cell.
+1. Change the design (`data/map/design.txt`, `data/map/objects.json`) and run `npm run map`. New pack
+   tiles or sheets go into `data/art/manifest.json` first (append groups only, so atlas indices stay
+   stable), then `npm run art`, which needs the pack.
+2. Run `npm run tile-classes`. It stops on an atlas group or map tile without a class, or an invalid
+   sprite entry: classify them in `tools/tile-classes/classes.json` and run it again. If a collision
+   rule changed in `tools/map/generate.mjs`, mirror it there (the tile-classes test checks they agree).
+3. Run `npm run places` (it fails if a blocked cell is in no place and no ignored area) and fix
+   `places.json` if needed. Commit the generated files.
+4. Deploy. Staging's deploy then runs `npx convex run map:refresh`: it queues the new map for the
+   world's engine, so players, conversations and history are kept, and with nothing changed it does
+   nothing. Anyone standing on a cell that became blocked is moved to the nearest walkable cell.

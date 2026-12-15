@@ -19,6 +19,7 @@ locals {
     POSTGRES_URL='${local.postgres_url}'
     S3_ENDPOINT_URL='https://${var.region}.digitaloceanspaces.com'
     S3_BUCKET_PREFIX='${var.name_prefix}'
+    ART_BUCKET='${digitalocean_spaces_bucket.art.name}'
     S3_ACCESS_KEY_ID='${digitalocean_spaces_key.backend.access_key}'
     S3_SECRET_ACCESS_KEY='${digitalocean_spaces_key.backend.secret_key}'
     TUNNEL_TOKEN='${local.tunnel_token}'
@@ -41,6 +42,7 @@ locals {
     { path = "/usr/local/sbin/town-bootstrap", mode = "0755", content = file("${path.module}/files/town-bootstrap.sh") },
     { path = "/usr/local/sbin/town-compose", mode = "0755", content = file("${path.module}/files/town-compose.sh") },
     { path = "/usr/local/sbin/town-update-web", mode = "0755", content = file("${path.module}/files/town-update-web.sh") },
+    { path = "/usr/local/sbin/town-fetch-art", mode = "0755", content = file("${path.module}/files/town-fetch-art.sh") },
     { path = "/etc/systemd/system/town-update-web.service", mode = "0644", content = file("${path.module}/files/town-update-web.service") },
     { path = "/etc/systemd/system/town-update-web.timer", mode = "0644", content = file("${path.module}/files/town-update-web.timer") },
     { path = "/usr/local/sbin/town-diagnose", mode = "0755", content = file("${path.module}/files/town-diagnose.sh") },

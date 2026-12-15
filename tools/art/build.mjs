@@ -6,7 +6,9 @@
 //   npm run art -- --preview <out.png> renders data/town-map.js from the built art (for checking only;
 //                                      write it outside the repo, it holds the pack's pixels)
 //
-// The pack is read from $TOWN_ART_PACK, or <repo root>/../assets/Farm RPG - Tiny Asset Pack - (All in One).
+// The pack is read from $TOWN_ART_PACK, or <repo root>/../assets/Farm RPG - Tiny Asset Pack - (All in One)
+// (in a git worktree, also next to its main checkout; tools/art/pack.mjs). npm run art:auto (run before
+// the frontend starts) calls this when the pack is there and the art is missing or older than its sources.
 // What to take from it is data/art/manifest.json (positions only). Outputs:
 //   - public/assets/tiny/tileset.png: the atlas, every tile of every manifest group (git-ignored)
 //   - public/assets/tiny/<sheet>.png: one image per animated sprite sheet, map sheets and uiSheets
@@ -24,6 +26,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng, createImage, blit } from './png.mjs';
 import { ROOT, TABLES_PATH, loadManifest, manifestHash, pixiSheetJson, sheetLayouts } from './manifest.mjs';
+import { findPack, packCandidates } from './pack.mjs';
 
 const rootDir = fileURLToPath(ROOT);
 const OUT_DIR = path.join(rootDir, 'public', 'assets', 'tiny');
@@ -39,10 +42,10 @@ if (flag('--preview')) {
 
 const { manifest, tiles, groups, atlas, sheets } = loadManifest();
 const T = manifest.tileSize;
-const pack = process.env.TOWN_ART_PACK || path.resolve(rootDir, '..', 'assets', 'Farm RPG - Tiny Asset Pack - (All in One)');
-if (!fs.existsSync(pack) || !fs.statSync(pack).isDirectory()) {
+const pack = findPack();
+if (!pack) {
   fail(
-    `The Tiny Farm RPG pack was not found at:\n  ${pack}\n` +
+    `The Tiny Farm RPG pack was not found at:\n  ${packCandidates().join('\n  ')}\n` +
       'Set TOWN_ART_PACK to the folder that holds the pack\'s "Tileset" and "Objects" folders.\n' +
       '(npm run map does not need the pack; only rebuilding the art does.)',
   );
