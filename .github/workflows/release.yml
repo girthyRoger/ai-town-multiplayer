@@ -1,6 +1,6 @@
-# Checks a server release as it is published. GitHub flow: a release is a version-bump pull
-# request into main (SERVER_VERSION in convex/contract.ts), then a GitHub Release whose tag,
-# vX.Y.Z, names that version and points at a commit on main. If either is not so, this fails and
+# Checks a server release as it is published. GitHub flow: pull requests into main raise
+# SERVER_VERSION (convex/contract.ts) when they change the version; a release is a GitHub Release
+# whose tag, vX.Y.Z, names that version and points at a commit on main that has run well on staging. If either is not so, this fails and
 # the release should be deleted and made again (docs/DESIGN.md, Versions).
 name: Release check
 

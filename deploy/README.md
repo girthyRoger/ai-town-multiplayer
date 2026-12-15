@@ -236,12 +236,15 @@ serves. Each merge goes to staging on its own:
 
 ## Releases
 
-A release is a tag on `main`, not a branch:
+A release is a tag on `main`, not a branch. It marks a checkpoint known to work: a version that
+has run on staging for a while without trouble.
 
-1. A pull request that raises `SERVER_VERSION` in `convex/contract.ts` and adds the release to
-   the Versions section of `docs/DESIGN.md`. Merge it.
-2. Releases > Draft a new release: tag `vX.Y.Z` (the new `SERVER_VERSION`) on `main`, notes
-   generated from the merged pull requests. Publish. **Release check** fails if the tag does not
+1. Every pull request agrees what it does to the versions. If it changes the server's version,
+   it raises `SERVER_VERSION` in `convex/contract.ts` and the Versions table in
+   `docs/DESIGN.md` itself, so `main` (and staging) always says which version it is building.
+2. When a version has proved itself on staging: Releases > Draft a new release, tag `vX.Y.Z`
+   (the `SERVER_VERSION` of the commit to release) on `main`, notes generated from the merged
+   pull requests. Publish. **Release check** fails if the tag does not
    match `SERVER_VERSION` or is not on `main`; delete the release and make it again if so.
 
 The CLI repository releases the same way, with its own versions. Which CLI fits which server is
