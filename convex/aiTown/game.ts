@@ -347,10 +347,10 @@ export class Game extends AbstractGame {
     for (const player of existingWorld.players) {
       if (!newWorld.players.some((p) => p.id === player.id)) {
         await ctx.db.insert('archivedPlayers', { worldId, ...player });
-        // A CLI player's hunger stays with their token, so they find it as they left it when they
+        // A CLI player's hunger stays with their character, so they find it as they left it when they
         // come back (town-3xm.1): the meter as of the save before the step they left in. The visit
         // ends: its wall time is added to their time in the town.
-        const tokenId = player.human && ctx.db.normalizeId('playerTokens', player.human);
+        const tokenId = player.human && ctx.db.normalizeId('characters', player.human);
         const token = tokenId && (await ctx.db.get(tokenId));
         if (token) {
           await ctx.db.patch(token._id, {

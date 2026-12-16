@@ -585,7 +585,7 @@ describe('event log (town-s9n, town-c3a)', () => {
       [player('p:1', 2, 2, { hunger: { value: 100 } }), player('p:2', 3, 2), player('p:3', 4, 4)],
       { 'p:1': 'Tess', 'p:2': 'Theo', 'p:3': 'Rosa' },
     );
-    const tokenId = await t.db.insert('playerTokens', { name: 'Tess' });
+    const tokenId = await t.db.insert('characters', { name: 'Tess', owner: 'tess@example.com' });
     t.game.world.players.get('p:1' as any)!.human = tokenId;
     const tess = () => t.game.world.players.get('p:1' as any)!;
     const told = async (player: string) => {

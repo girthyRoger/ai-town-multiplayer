@@ -2,7 +2,7 @@ import { jest } from '@jest/globals';
 import { character, invite, join, leaveWorld, look, move } from './town';
 import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
-import { hashToken } from './util/playerToken';
+import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
 
 const contract = SERVED_CONTRACTS[0];
@@ -36,15 +36,23 @@ async function town(agentLooks: string[]) {
     }
     await db.patch(engineId, { processedInputNumber: Math.max(-1, ...rows('inputs').map((i) => i.number)) });
   };
-  // Joins as a new player (an invite with no saved look) and returns the look given.
+  // Joins as a new, signed-in character with no saved look and returns the look given.
   const joinAs = async (name: string, args: { character?: string } = {}, saved: object = {}) => {
-    const token = `invite-${name}`;
-    const tokenId = await db.insert('playerTokens', { tokenHash: await hashToken(token), name, ...saved });
+    const token = `tat_${name}`;
+    const characterId = await db.insert('characters', { owner: 'sam@example.com', name, ...saved });
+    await db.insert('sessions', {
+      characterId,
+      accessHash: await hashSecret(token),
+      // Far ahead: some tests move the clock on by hours.
+      accessExpires: 8.64e15,
+      refreshHash: `unused-${name}`,
+      refreshExpires: 8.64e15,
+    });
     await (join as any)._handler({ db }, { token, contract, ...args });
-    return (await db.get(tokenId)).character as string;
+    return (await db.get(characterId)).character as string;
   };
   // A player command as `name` (who joined with joinAs).
-  const as = (name: string, fn: any, args: object = {}) => fn._handler({ db }, { token: `invite-${name}`, contract, ...args });
+  const as = (name: string, fn: any, args: object = {}) => fn._handler({ db }, { token: `tat_${name}`, contract, ...args });
   const patchPlayer = async (name: string, fields: object) => {
     const world = await db.get(worldId);
     const id = rows('playerDescriptions').find((d) => d.name === name).playerId;

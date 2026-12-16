@@ -68,3 +68,19 @@ output "admin_access_client_secret" {
   value       = cloudflare_zero_trust_access_service_token.admin.client_secret
   sensitive   = true
 }
+
+# Sign-in settings the deploy gives the backend (`npx convex env set`, deploy.yml; bead town-3e9).
+output "access_team_domain" {
+  description = "The Cloudflare Access team domain that signs the pages' tokens (ACCESS_TEAM_DOMAIN)."
+  value       = "https://${data.cloudflare_zero_trust_organization.this.auth_domain}"
+}
+
+output "access_aud" {
+  description = "The public hostname's Access application audience tag (ACCESS_AUD)."
+  value       = cloudflare_zero_trust_access_application.town.aud
+}
+
+output "access_list_id" {
+  description = "The Access list of approved players the town keeps in step (ACCESS_LIST_ID)."
+  value       = cloudflare_zero_trust_list.approved.id
+}

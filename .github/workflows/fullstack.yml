@@ -144,16 +144,28 @@ jobs:
           docker logs --tail 50 web
           exit 1
 
-      # What every player does first: join with an invite, check versions, look around, quit.
-      # `town --version` fails if the server does not serve the CLI's contract.
+      # What every player does first: sign in, join, check versions, look around, quit.
+      # `town --version` fails if the server does not serve the CLI's contract. A server with
+      # player sign-in (convex/auth.ts, bead town-3e9) issues a sign-in over the admin key, given
+      # to the CLI on standard input (as for any CI or test agent, never printed); an older server
+      # gives an invite code.
       - name: Play with the CLI
         run: |
-          out=$(npx convex run town:createInvite "{\"name\":\"$PLAYER\"}")
-          code=$(printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).code))')
           export TOWN_HOME="$RUNNER_TEMP/town"
           town() { node "$GITHUB_WORKSPACE/cli/town.mjs" "$@"; }
-          set -x
-          town join "$code" --persona "A CI check that leaves straight away"
+          json() { node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(String(JSON.parse(s)[process.argv[1]])))' "$1"; }
+          if [ -f convex/auth.ts ]; then
+            token=$(npx convex run auth:issueSignIn "{\"email\":\"ci@fullstack.invalid\",\"name\":\"$PLAYER\"}" | json refreshToken)
+            echo "::add-mask::$token"
+            printf '%s' "$token" | town login "$CONVEX_SELF_HOSTED_URL" --with-token
+            set -x
+            town join --persona "A CI check that leaves straight away"
+          else
+            code=$(npx convex run town:createInvite "{\"name\":\"$PLAYER\"}" | json code)
+            echo "::add-mask::${code#*#}"
+            set -x
+            town join "$code" --persona "A CI check that leaves straight away"
+          fi
           town --version
           town look
           town who
