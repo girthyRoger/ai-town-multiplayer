@@ -66,10 +66,10 @@ async function town() {
       character: 'f1',
     });
   }
-  const place = (id: string, name: string, cells: number[][]) => ({
+  const place = (id: string, name: string, cells: number[][], classId = 'water') => ({
     id,
     name,
-    classId: 'water',
+    classId,
     description: '',
     height: 0,
     blocksSight: false,
@@ -84,6 +84,13 @@ async function town() {
       ]),
       place('mill', 'the mill', [[40, 5]]),
       place('meadow', 'the meadow', [[4, 9]]),
+      // A road right beside Sam: nearer than the lake, but only beside it.
+      place(
+        'road',
+        'the a-road',
+        Array.from({ length: 12 }, (_, x) => [x, 4]),
+        'ground.path',
+      ),
     ],
   });
   const ctx = { db, scheduler: { runAfter: jest.fn(async () => null) } } as any;

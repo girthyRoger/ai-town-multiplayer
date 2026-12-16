@@ -368,7 +368,7 @@ stores and finds. What sits in the agent's context window stays the agent's busi
 
 - **Keeping.** `remember` stores the text as written (up to 1000 characters) with an importance
   from 0 to 9 (5 if left out). It stamps when (wall time, and the character's town clock), where
-  (the nearest place in view) and who (the people in view, and a conversation partner who left
+  (the nearest place in view that isn't a road, if one is within 4 tiles; roads pass close to most of the town) and who (the people in view, and a conversation partner who left
   in the last 5 minutes). It is also filed under the town's people and places the text names, so
   "Rosa says Bo fishes at the mill" is found by `recall Bo`. Memories are never edited or
   deleted; a later sleep cycle may consolidate them.

@@ -176,6 +176,23 @@ export function minRelevance() {
   return Number.isFinite(set) && process.env.MEMORY_MIN_RELEVANCE ? set : 0.45;
 }
 
+/**
+ * Where a memory is kept, from the places in view (nearest first): the nearest place that isn't a
+ * road, if it is within NEAR_PLACE tiles or no farther than the nearest road; otherwise the nearest
+ * place. Roads are long and pass close to most of the town, so the nearest place is often a road
+ * the character is only beside (a talk at the oak grove was kept 'at the north road').
+ */
+export const NEAR_PLACE = 4;
+export function memoryPlace(
+  places: Array<{ id: string; name: string; distance: number }>,
+  roads: Set<string>,
+) {
+  const [nearest] = places;
+  const notRoad = places.find((p) => !roads.has(p.id));
+  if (notRoad && notRoad.distance <= Math.max(NEAR_PLACE, nearest.distance)) return notRoad.name;
+  return nearest?.name;
+}
+
 // ---------------------------------------------------------------------------
 // Recalling
 // ---------------------------------------------------------------------------
