@@ -2,9 +2,11 @@
 # Postgres, the functions deployed, the world created, the spectator page served), played by one
 # CLI commit. Nothing leaves the runner and the town is thrown away afterwards.
 #
-# Called by this repository's CI on every pull request (the change, against the CLI releases it
-# must serve: .github/scripts/cli-versions.mjs) and by the CLI repository's CI (a CLI change,
-# against the latest server release and, as an early warning, this repository's main).
+# Called by this repository's CI on every pull request and by its release check (the server,
+# against the CLI releases it must serve: .github/scripts/cli-versions.mjs), and by the CLI
+# repository: on every pull request (a CLI change, against this repository's main: required; and
+# against the latest server release, for information) and by its release check (a CLI release,
+# against the latest server release). Decision bead town-587.
 name: Full stack
 
 on:

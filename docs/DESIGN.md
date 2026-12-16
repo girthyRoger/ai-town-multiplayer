@@ -404,32 +404,51 @@ Server and CLI releases move independently. Only the contract decides whether a 
 server fit.
 
 Both repositories use GitHub flow: one long-lived branch, `main`, and pull requests into it. A
-pull request agrees what it does to the versions and, if it changes one, raises it; a release is
-a GitHub Release tagged `vX.Y.Z` on a `main` commit at that version, cut once it has run well
-on staging, a checkpoint known to work (a check fails if the tag and the version differ). Every pull request is tested against a
-running town:
+pull request agrees what it does to the versions and, if it changes one, raises it. **Merging is
+tested against the other repository's `main`; releasing is tested against the other repository's
+releases** (decision bead town-587):
 
-- A server change must work with the latest CLI release and with the oldest CLI release it still
-  serves (picked from `SERVED_CONTRACTS` and each CLI release's contract). If it would refuse
-  the latest CLI, CI fails: release a CLI for the new contract first, or keep serving the old one.
-- A CLI change must work with the latest server release; the server's `main` is tested too, as
-  an early warning that does not block.
-- A server pull request that changes server code raises `SERVER_VERSION` above `main`'s (CI
-  checks it, so two open pull requests cannot ship the same number). A pull request that will
-  replace the staging droplet (a change to a file in its user_data) is flagged before it is
-  merged, and Terraform stops a plan that would create or replace the droplet in a size the
-  region does not sell (bead town-qmm).
-- Required checks are never bypassed (user, 2026-12-16). Bypassing one to land a breaking change
-  left every later CLI pull request blocked; the three-release order below makes every step pass.
+- **Merge.** Every pull request is tested against a running town.
+  - A server change must work with the latest CLI release and with the oldest CLI release it
+    still serves (picked from `SERVED_CONTRACTS` and each CLI release's contract). This never
+    waits on the CLI: an addition serves older CLIs on the same line, and a breaking change ships
+    expand-then-contract (below).
+  - A CLI change must work with the server's `main` (required). It is also played against the
+    latest server release, for information only: a CLI change may use a server addition that is
+    on `main` but not released yet.
+  - A server pull request that changes server code raises `SERVER_VERSION` above `main`'s (CI
+    checks it, so two open pull requests cannot ship the same number). A pull request that will
+    replace the staging droplet (a change to a file in its user_data) is flagged before it is
+    merged, and Terraform stops a plan that would create or replace the droplet in a size the
+    region does not sell (bead town-qmm).
+- **Staging** runs the server's `main` and is played with the CLI's `main`: the pair that will
+  be released next. The CLI's latest release plays too, as players run it today. The host
+  decides when the pair is ready.
+- **Release, server first, then the CLI.** A release is a GitHub Release tagged `vX.Y.Z` on a
+  `main` commit at that version, cut once the pair has run well on staging. Each release check
+  looks only at the other repository's releases, which already exist, never at a proposed one,
+  so the order never deadlocks:
+  - Server release (`.github/workflows/release.yml`): the tag matches `SERVER_VERSION` and is on
+    `main`, and the full-stack test passes with the latest CLI release and the oldest served.
+  - CLI release (the CLI repository): the latest server release serves every contract the CLI
+    needs, and the full-stack test passes against it. Tagging the CLI first fails with "release
+    the server first": the order doing its job, not a false alarm.
+  - Between the two tags, production has a server addition no released CLI uses yet, which is
+    harmless for additions.
+- **Required checks are never bypassed, and never need an exception** (user, 2026-12-16). With
+  the rules above, a failing check means a real problem. (Bypassing one to land a breaking change
+  left every later CLI pull request blocked; merging against release tags then made a CLI change
+  wait on a server release, town-587.)
 
 **A breaking change ships in three releases** ("expand, then contract"; decision bead town-4f8):
 
 1. **Expand.** The server serves the new contract line and still serves the old one
    (`SERVED_CONTRACTS` lists both): an old CLI keeps working in the old way, a new one in the
-   new. Its CI passes, since the latest CLI release is served. Once it has run well on staging,
-   tag a server release.
-2. **Move.** The CLI needs the new line. Its CI passes, since the latest server release serves
-   it. Tag a CLI release.
+   new. Its CI and its release check pass, since the latest CLI release is served. Tag a server
+   release.
+2. **Move.** The CLI needs the new line. Its CI passes against the server's `main`, and its
+   release check passes, since the server release from step 1 serves the new line. Tag a CLI
+   release.
 3. **Contract.** The server stops serving the old line and removes what only it used. Its CI
    passes, since the latest CLI release needs the new line. Do it soon after step 2 when the old
    way is a security risk (invite codes beside sign-in, say), since both work until then.
