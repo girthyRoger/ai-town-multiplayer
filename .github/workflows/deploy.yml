@@ -1,9 +1,10 @@
 # Deploys the Convex functions to staging on every push to main (GitHub flow: a merged pull
 # request reaches staging within minutes). The deploy goes over the admin hostname:
 # `cloudflared access tcp` with the admin service token forwards a local port to the backend.
-# Then, if STAGING_CLI_SMOKE is "true", a short playtest with the CLI's latest release (the
-# version players install), straight against the public hostname with the players' service token.
-# Each token opens only its own hostname, and each step reads only the one it needs. The spectator
+# It then gives the backend its player sign-in settings (bead town-3e9). If STAGING_CLI_SMOKE is
+# "true", a short playtest follows with the CLI's latest release (the version players install),
+# straight against the public hostname, signed in as a CI player (the CLI's paths need no Access
+# login). Each service token opens only its own hostname, and each step reads only the one it needs. The spectator
 # page updates itself on the droplet (town-update-web.timer). Nothing is wiped: the deploy only
 # pushes code and schema.
 name: Deploy (staging)
@@ -54,6 +55,7 @@ jobs:
       INSTANCE_SECRET: ${{ secrets.INSTANCE_SECRET }}
       ADMIN_PORT: '8787'
       PLAYER: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      PLAYER_EMAIL: ci-${{ github.run_id }}-${{ github.run_attempt }}@deploy.invalid
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -120,6 +122,32 @@ jobs:
       - name: Deploy the Convex functions
         run: npx convex deploy --message "${GITHUB_REF_NAME} ${GITHUB_SHA::7} (GitHub Actions run ${GITHUB_RUN_ID})"
 
+      # Player sign-in (bead town-3e9; deploy/README.md, "Player sign-in"): who the hosts are,
+      # how to check Access's signed token on /login and /host, and the Access list of approved
+      # players that the host page keeps in step. Values go to `convex env set` from the
+      # environment, never on a command line that is echoed.
+      - name: Sign-in settings
+        env:
+          ACCESS_EMAILS: ${{ secrets.ACCESS_EMAILS }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ACCESS_LIST_TOKEN: ${{ secrets.ACCESS_LIST_TOKEN }}
+        run: |
+          hosts=$(printf '%s' "$ACCESS_EMAILS" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).join(",")))')
+          [ -n "$hosts" ] || { echo "::error::The ACCESS_EMAILS secret is empty: the host page would have no host."; exit 1; }
+          echo "::add-mask::$hosts"
+          set_env() { npx convex env set "$1" "$2" > /dev/null; }
+          set_env HOST_EMAILS "$hosts"
+          set_env ACCESS_TEAM_DOMAIN "$(terraform -chdir=infra/staging output -raw access_team_domain)"
+          set_env ACCESS_AUD "$(terraform -chdir=infra/staging output -raw access_aud)"
+          set_env ACCESS_LIST_ID "$(terraform -chdir=infra/staging output -raw access_list_id)"
+          set_env CLOUDFLARE_ACCOUNT_ID "$CLOUDFLARE_ACCOUNT_ID"
+          if [ -n "$ACCESS_LIST_TOKEN" ]; then
+            set_env CLOUDFLARE_API_TOKEN "$ACCESS_LIST_TOKEN"
+            npx convex run auth:syncAccessList > /dev/null || echo "::warning::Could not update the Access list of approved players; see the host page."
+          else
+            echo "::warning::No ACCESS_LIST_TOKEN secret: emails approved on the host page must also be added to the Access list by hand (deploy/README.md, Player sign-in)."
+          fi
+
       - name: Create the world if it does not exist (no built-in characters)
         run: npx convex run init '{"numAgents":0}'
 
@@ -177,8 +205,7 @@ jobs:
           fi
           exit 1
 
-      # Needs the CLI's Access support (TOWN_ACCESS_CLIENT_ID / _SECRET, bead town-0da.7): off until
-      # the repository variable STAGING_CLI_SMOKE is "true".
+      # Off until the repository variable STAGING_CLI_SMOKE is "true".
       - name: Playtest with the CLI's latest release
         id: playtest
         if: vars.STAGING_CLI_SMOKE == 'true'
@@ -188,24 +215,17 @@ jobs:
           [ -n "$tag" ] || { echo "::error::The CLI repository has no release tag."; exit 1; }
           echo "Playtesting with CLI $tag"
           git clone --quiet --depth 1 --branch "$tag" "$cli_repo" "$RUNNER_TEMP/cli"
-          # Created over the admin connection; the code carries the public URL. Never print it.
-          out=$(npx convex run town:createInvite "{\"name\":\"$PLAYER\"}")
-          code=$(printf '%s' "$out" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).code))')
-          echo "::add-mask::${code#*#}"
-          case "$code" in
-            "$STAGING_URL#"*) ;;
-            *) echo "::error::The invite does not point at $STAGING_URL."; exit 1 ;;
-          esac
-          # The players' token (public hostname only), as any test agent uses it.
-          TOWN_ACCESS_CLIENT_ID=$(terraform -chdir=infra/staging output -raw players_access_client_id)
-          TOWN_ACCESS_CLIENT_SECRET=$(terraform -chdir=infra/staging output -raw players_access_client_secret)
-          echo "::add-mask::$TOWN_ACCESS_CLIENT_ID"
-          echo "::add-mask::$TOWN_ACCESS_CLIENT_SECRET"
-          export TOWN_HOME="$RUNNER_TEMP/town" TOWN_ACCESS_CLIENT_ID TOWN_ACCESS_CLIENT_SECRET
+          # A sign-in issued over the admin connection (as for any CI or test agent), given to the
+          # CLI on standard input. Never print it. The CLI reaches the public hostname with no
+          # Access token: its own paths skip Access.
+          token=$(npx convex run auth:issueSignIn "{\"email\":\"$PLAYER_EMAIL\",\"name\":\"$PLAYER\"}" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).refreshToken))')
+          echo "::add-mask::$token"
+          export TOWN_HOME="$RUNNER_TEMP/town"
           town() { node "$RUNNER_TEMP/cli/town.mjs" "$@"; }
+          printf '%s' "$token" | town login "$STAGING_URL" --with-token
           # The CLI waits 8 s for the player to appear. If the engine is still catching up, keep
           # looking for a minute before calling it a failure.
-          if ! town join "$code" --persona "A CI check that leaves straight away"; then
+          if ! town join --persona "A CI check that leaves straight away"; then
             in_world=false
             for _ in $(seq 1 12); do
               sleep 5
@@ -221,6 +241,8 @@ jobs:
           town look
           town quit
 
-      - name: Revoke the playtest invite
+      # Removing the CI player's email signs it out and deletes nothing else; the host page lists it
+      # until a host deletes the character.
+      - name: Sign the playtest player out
         if: always() && steps.playtest.outcome != 'skipped' && steps.playtest.outcome != ''
-        run: npx convex run town:revokeInvite "{\"name\":\"$PLAYER\"}" || echo "::warning::Could not revoke invite $PLAYER; revoke it by hand."
+        run: npx convex run auth:hostDo "{\"host\":\"deploy\",\"action\":\"removeEmail\",\"value\":\"$PLAYER_EMAIL\"}" > /dev/null || echo "::warning::Could not sign out $PLAYER; remove $PLAYER_EMAIL on the host page."

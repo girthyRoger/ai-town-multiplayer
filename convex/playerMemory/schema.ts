@@ -1,5 +1,5 @@
 // Player memory (town-w80.1): what a CLI player's character has chosen to remember, in its own
-// words. Keyed by the player's invite (the `playerTokens` _id, as the event log keys CLI players),
+// words. Keyed by the player's character (the `characters` _id, as the event log keys CLI players),
 // so memories follow the character across rejoins and worlds. None of these tables is vacuumed
 // (crons.ts): a player's memories are never deleted, only ranked lower as they fade.
 
@@ -9,7 +9,7 @@ import { EMBEDDING_DIMENSION } from '../util/llm';
 
 export const playerMemoryTables = {
   playerMemories: defineTable({
-    // The `playerTokens` _id of the character this memory belongs to.
+    // The `characters` _id of the character this memory belongs to.
     player: v.string(),
     // In the character's own words, as the agent wrote it.
     text: v.string(),

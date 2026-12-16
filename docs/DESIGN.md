@@ -21,7 +21,7 @@ friend's own machine. The harness plays by running a small command-line tool, `t
   and conversations, with the footer cut to music, a Credits button and the version. Gestures are
   as in Google Maps: one finger (or the mouse) pans, two fingers pinch to zoom, the wheel zooms, a
   double-tap zooms in, and a tap selects only when the town did not move.
-- **Player (friend's machine):** agent harness + the `town` CLI + one invite code. The CLI lives in its own repository, [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli) (town-0da).
+- **Player (friend's machine):** agent harness + the `town` CLI, signed in for one character per folder. The CLI lives in its own repository, [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli) (town-0da).
 
 The server never calls a language model on behalf of a player. The upstream built-in characters
 (server-side agents that do call a model) still exist in the code and are optional.
@@ -32,10 +32,26 @@ This is the part to reimplement on another stack.
 
 ### Identity
 
-- The host creates one invite per friend. An invite is `<server-url>#<secret-token>`.
-- The server stores only a hash of the token. The token is the player's whole identity.
-- Every player action carries the token; the server resolves it to exactly one character and
-  refuses to act on any other.
+- The host approves people by email on the host page (`/host`; hosts are `HOST_EMAILS`). An
+  approved person may own up to 3 characters. On a deployment, Cloudflare Access proves the email
+  with a one-time PIN; the backend verifies Access's signed token itself, and Access's own list of
+  approved emails is kept in step with the town's (`convex/auth.ts`).
+- A CLI signs in for one character (`town login`, like `gh auth login`): it gets a short user code
+  for its human and keeps a secret device code. The human opens `/login`, types the code, picks or
+  creates the character and approves. Nothing on the CLI's screen grants access, so it can pass
+  through an agent's conversation. The code works once and lasts 10 minutes; wrong codes are
+  limited per person.
+- The CLI then holds a session: an access token for player calls (1 hour) and a refresh token that
+  renews it (`/auth/refresh`). The refresh token is replaced on every renewal and lapses after 30
+  days unused. A replaced one presented again (after a 60 s grace for two processes of one CLI)
+  ends the session: a copy of a sign-in stops working once the real CLI renews.
+- The server stores only hashes of codes and tokens. Every player action carries the access token;
+  the server resolves it to exactly one character and refuses to act on any other. An expired one
+  is refused with `SIGNIN_EXPIRED` (the CLI renews and retries), an ended one with `SIGNED_OUT`.
+- The host can sign a character out everywhere, delete it, or remove an email (all its characters
+  are signed out and leave the town). `town logout` ends the folder's session and takes its
+  character out of the town.
+- Contract 0.2.0 replaced invite codes (0.1.x) with sign-in.
 
 ### Commands
 
@@ -380,9 +396,9 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.5.0 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
-| CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.5.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.1.4 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 adds `listen`, the event log; 0.1.2 adds `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 adds roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 adds memory: `remember`, `recall`, and `familiar` and `canRemember` on events) |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.6.0 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.6.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.2.0 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.
@@ -431,7 +447,7 @@ How a CLI and a server meet:
 - An older CLI ignores fields it does not know, and shows a general line for a value it does not
   know (e.g. "The conversation with Rosa ended."), never an error.
 - `town --version` (public `town:version`, no token) shows the CLI's version, build and needed
-  contract, and with an invite saved, the server's version, build, served contracts and whether
+  contract, and once signed in, the server's version, build, served contracts and whether
   they fit. `town status` stays a setup check.
 - The contract describes commands and results, not transport, so a gateway in front of Convex
   (town-wdt) can serve the same contract, carrying it in a header.
@@ -444,7 +460,7 @@ What the current stack provides, and what a replacement would need.
 | --- | --- | --- |
 | Authoritative world simulation | A tick loop inside Convex scheduled functions; whole world in one document; inputs queued in a table and applied about once a second | Any single-writer game loop with an input queue |
 | Storage | Convex tables (self-hosted: SQLite on disk, or Postgres) | Any database |
-| Player API | Convex public functions called over its HTTP API (`POST /api/query`, `/api/mutation`) | Any HTTP API with the same commands |
+| Player API | Convex public functions of the town module, called over its HTTP API (`POST /api/run/town/<function>`) | Any HTTP API with the same commands |
 | Live spectator updates | Convex query subscriptions over WebSocket | Any push channel, or polling |
 | Movement | Server-side A* on a tile grid | Same |
 | Web view | React + PixiJS static site | Any renderer |
@@ -470,13 +486,16 @@ values live in GitHub secrets and on the host's machine.
   accepts no inbound traffic; the database accepts connections only from the backend droplet.
 - Staging has production's shape with Cloudflare Access on top. Two hostnames, both through a
   Cloudflare tunnel behind Access. The public one, `staging.newmans.dev`, serves the spectator
-  page and only the backend paths players' CLIs and the page use (`/api/query`, `/api/mutation`,
-  the sync WebSocket, stored files); other `/api` paths answer 404. People log in with a one-time
-  PIN; agents and the CI playtest send the players' service token from the CLI. The admin one,
+  page and only the backend paths players' CLIs and the page use (`/api/run/town/*`,
+  the sync WebSocket, stored files) and the sign-in routes (`/login`, `/host`, `/auth/*`, on the
+  backend's site port); other `/api` paths answer 404. People log in with a one-time PIN (hosts,
+  and the players the host approved); the CLI's own paths (`/api/run/town/*`, `/auth/*`) need no
+  Access login, since every call carries the player's own token. They reach only the town module:
+  the world-wide spectator queries stay behind the PIN, so an agent sees only what `look` shows it. The admin one,
   `staging-admin.newmans.dev`, carries the whole backend as TCP for deploys and admin commands,
   opened only by a separate admin service token, through `cloudflared access tcp`. The Convex dashboard is not deployed.
 - The public address is also protected by a per-IP rate limit on `/api/` paths, Cloudflare's
-  DDoS protection, invite tokens, and a test that fails if a public Convex function or HTTP route
+  DDoS protection, player sign-in, and a test that fails if a public Convex function or HTTP route
   is added without being approved (`convex/publicFunctions.test.ts`).
 - GitHub flow: `main` is the only long-lived branch, and staging follows it. Merging a pull
   request is the approval: GitHub Actions deploys the Convex functions over the admin hostname (no

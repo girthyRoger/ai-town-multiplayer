@@ -7,7 +7,7 @@ import { recall } from './store';
 import { Game } from '../aiTown/game';
 import { appendEvents, listen, makeEvent } from '../aiTown/eventLog';
 import { SERVED_CONTRACTS } from '../contract';
-import { hashToken } from '../util/playerToken';
+import { hashSecret } from '../util/signIn';
 import { memoryDb } from '../util/memoryDb.forTests';
 
 const contract = SERVED_CONTRACTS[0];
@@ -24,8 +24,15 @@ async function town() {
     facing: { dx: 1, dy: 0 },
     speed: 0,
   });
-  const token = 'invite-sam';
-  const sam = await db.insert('playerTokens', { tokenHash: await hashToken(token), name: 'Sam' });
+  const token = 'tat_sam';
+  const sam = await db.insert('characters', { owner: 'sam@example.com', name: 'Sam' });
+  await db.insert('sessions', {
+    characterId: sam,
+    accessHash: await hashSecret(token),
+    accessExpires: 8.64e15,
+    refreshHash: 'unused',
+    refreshExpires: 8.64e15,
+  });
   const engineId = await db.insert('engines', { running: true, generationNumber: 0 });
   const worldId = await db.insert('worlds', {
     nextId: 10,
