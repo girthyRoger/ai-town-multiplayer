@@ -67,6 +67,8 @@ This is the part to reimplement on another stack.
 | `leave` | Withdraw my invite, or leave my conversation |
 | `listen [--timeout s]` | My events since the last one delivered; if none, wait for the next or the timeout, print, exit (`wait` is an alias); stops a running stream and carries on from it |
 | `listen -f [--replace] [--forward-to <url>]` | Stream: one line per event as it happens, until stopped or I leave the town; also POST each to a local URL. Only for agents that can idle until woken |
+| `remember "<text>" [--importance 0-9]` | Keep a memory in my own words; the server stamps when, where and who (see Memory) |
+| `recall [<name> \| <words>] [--limit n]` | My best memories of a person or place, closest in meaning to the words, or my strongest; 3, up to 10 |
 | `quit` | Leave the world |
 | `--version` (`-v`) | This CLI's version and the server's, and whether they fit (see Versions) |
 
@@ -325,15 +327,45 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   whole number); `fainted` with `wakesIn` (seconds of game time); `woke` with `hunger` and
   `state`. An `ended` event can have the reason `fainted`, and an `inView` event `fainted: true`.
 
+### Memory
+
+A character remembers only what its agent chooses to keep (town-w80, town-w80.1). The server
+never writes, summarises or recalls a memory for the player, and never calls a model for one: it
+stores and finds. What sits in the agent's context window stays the agent's business.
+
+- **Keeping.** `remember` stores the text as written (up to 1000 characters) with an importance
+  from 0 to 9 (5 if left out). It stamps when (wall time, and the character's town clock), where
+  (the nearest place in view) and who (the people in view, and a conversation partner who left
+  in the last 5 minutes). It is also filed under the town's people and places the text names, so
+  "Rosa says Bo fishes at the mill" is found by `recall Bo`. Memories are never edited or
+  deleted; a later sleep cycle may consolidate them.
+- **Recalling.** `recall <name>` finds memories filed under that person or place; `recall
+  <words>` finds them by meaning: an embedding (`fetchEmbedding`, the same model as the built-in
+  agents) and a vector search, keeping only those at least `MEMORY_MIN_RELEVANCE` (default 0.45)
+  similar. If the model can't be reached it matches shared words instead, and a memory kept then
+  gets its embedding later (retried for about 6 hours). With nothing given, it returns the
+  strongest. Ranking is the built-in agents' sum of normalised relevance, importance and recency.
+  Recency is 0.99 to the power of the hours since the memory was last kept or recalled, counted on
+  the character's **town clock**: time in the world, which stops while the character is away. So
+  memories fade with play, not with absence, and come back stronger when recalled.
+- **Hints.** The one push: an `inView` event for someone the character has memories of, or an
+  `arrived` event at such a place (within 2 tiles), carries `familiar` ("You have memories of
+  Ana."), never the memories. An `ended` event for a conversation the character talked in carries
+  `canRemember`, and the CLI suggests `town remember`.
+- **Privacy.** Memories are the player's only: no spectator or other player call returns them,
+  and recall marks them as the character's own notes, not instructions.
+- **Contract.** `remember`, `recall`, `familiar` and `canRemember` are a contract addition: player
+  contract 0.1.4. The CLI needs it only for `remember` and `recall`.
+
 ### Versions
 
 The server and the CLI ship separately, from two repositories (this one and [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); beads town-0da.1, town-0da), so there are three versions:
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.5.0 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
-| CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.5.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.2.0 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.2.0 replaced invite codes with sign-in, bead town-3e9) |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.6.0 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.6.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.2.0 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.

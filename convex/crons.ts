@@ -35,6 +35,9 @@ const TablesToVacuum: TableNames[] = [
   // We can vacuum fewer tables without serious consequences, but the only
   // one that will cause issues over time is having >>100k vectors.
   'memoryEmbeddings',
+  // Never vacuumed: CLI players' memories (playerMemories, playerMemoryEmbeddings,
+  // playerMemoryCues) and their time-in-town clocks. A player's memories are never deleted
+  // (town-w80.1); they only fade in ranking, on the character's time in town.
 ];
 
 export const vacuumOldEntries = internalMutation({

@@ -4,6 +4,7 @@ import { Doc, Id } from '../_generated/dataModel';
 import { internal } from '../_generated/api';
 import { LLMMessage, chatCompletion, fetchEmbedding } from '../util/llm';
 import { asyncMap } from '../util/asyncMap';
+import { makeRange, normalize } from '../util/ranking';
 import { GameId, agentId, conversationId, playerId } from '../aiTown/ids';
 import { SerializedPlayer } from '../aiTown/player';
 import { memoryFields } from './schema';
@@ -171,20 +172,6 @@ export async function searchMemories(
     n,
   });
   return rankedMemories.map(({ memory }) => memory);
-}
-
-function makeRange(values: number[]) {
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  return [min, max] as const;
-}
-
-function normalize(value: number, range: readonly [number, number]) {
-  const [min, max] = range;
-  // When every candidate has the same value (often true for importance) the
-  // range is zero. Dividing by it would make every overall score NaN.
-  if (max === min) return 0;
-  return (value - min) / (max - min);
 }
 
 export const rankAndTouchMemories = internalMutation({
