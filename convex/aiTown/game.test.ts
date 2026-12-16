@@ -2,7 +2,7 @@ import { jest } from '@jest/globals';
 import { Game } from './game';
 import { HUMAN_IDLE_TOO_LONG, INVITE_TIMEOUT, LEAVE_WINDOW } from '../constants';
 import { SerializedPlayer } from './player';
-import { SerializedConversation } from './conversation';
+import { QUIET_END_TEXT, QUIET_NUDGE_TEXT, SerializedConversation } from './conversation';
 import { SerializedAgent } from './agent';
 import { LISTENER_LEASE, appendEvents, eventLogStatus, listen, makeEvent } from './eventLog';
 import { memoryDb } from '../util/memoryDb.forTests';
@@ -452,7 +452,7 @@ describe('event log (town-s9n, town-c3a)', () => {
         await save();
       }
     };
-    return { game, db, rows, input, run, walk, listenAs, check, advance };
+    return { game, db, rows, input, run, walk, listenAs, check, advance, clock: () => now };
   }
   // An event as a short line: number, kind, who, and what.
   const told = (e: any) =>
@@ -580,6 +580,38 @@ describe('event log (town-s9n, town-c3a)', () => {
     }
   });
 
+  test('a quiet conversation (town-a6y): after a minute of silence both are told, and after another it ends, telling both why', async () => {
+    const t = await town([player('p:1', 2, 2, { human: 'h1' }), player('p:2', 3, 2, { human: 'h2' })], {
+      'p:1': 'Clover',
+      'p:2': 'Rowan',
+    });
+    await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
+    await t.input('acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
+    await t.run(1);
+    // Clover says something that sounds like a goodbye; Rowan doesn't answer.
+    await t.input('finishSendingMessage', { playerId: 'p:1', conversationId: 'c:100', timestamp: t.clock() });
+    await t.check('h1');
+    await t.check('h2');
+    await t.run(58);
+    expect(await t.check('h1')).toEqual([]);
+    await t.run(2);
+    const nudge = `The town ${QUIET_NUDGE_TEXT}`;
+    expect(await t.check('h1')).toEqual([`3 message ${nudge}`]);
+    expect(await t.check('h2')).toEqual([`3 message ${nudge}`]);
+    // Saying something starts the silence over: told again a minute after it, not before.
+    await t.input('finishSendingMessage', { playerId: 'p:2', conversationId: 'c:100', timestamp: t.clock() });
+    await t.run(59);
+    expect(await t.check('h2')).toEqual([]);
+    await t.run(2);
+    expect(await t.check('h2')).toEqual([`4 message ${nudge}`]);
+    // Still quiet a minute later: it ends on its own, and both are told why.
+    await t.run(60);
+    const end = `message The town ${QUIET_END_TEXT}`;
+    expect(await t.check('h1')).toEqual([`4 message ${nudge}`, `5 ${end}`, '6 ended Rowan timedOut']);
+    expect(await t.check('h2')).toEqual([`5 ${end}`, '6 ended Clover timedOut']);
+    expect(t.game.world.conversations.size).toBe(0);
+  });
+
   test('hunger (town-3xm.1): runs down from 100 to 0 in 30 minutes of game time, says hungry and starving once each, faints at 0 ending the conversation, wakes at 30, and is kept with the token when the player leaves', async () => {
     const MIN = 60_000;
     // Tess (a CLI player) talks with Theo; Theo and Rosa are built-in characters, with no hunger.
@@ -596,26 +628,29 @@ describe('event log (town-s9n, town-c3a)', () => {
       await t.listenAs(player, { after: r.upTo, done: true });
       return r.events.map((e: any) => [e.kind, e.state ?? e.reason ?? e.wakesIn, e.hunger].filter((x) => x !== undefined).join(' '));
     };
-    await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
-    await t.input('acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
-    await t.run(2);
-    expect(await told(tokenId)).toEqual(['accepted', 'talking']);
-
-    // Game time since hunger started running down (the first tick, at 1100), both staying active.
-    const at = (ms: number) => t.advance(1100 + ms - t.game.lastTick!, ['p:1']);
+    // Game time since hunger started running down (the first tick), both staying active.
+    await t.run(1);
+    const start = t.game.lastTick!;
+    const at = (ms: number) => t.advance(start + ms - t.game.lastTick!, ['p:1']);
     await at(15 * MIN - 1000);
     expect(await told(tokenId)).toEqual([]);
-    expect(await told('p:2')).toEqual(['invited', 'talking', 'quiet']);
     await at(15 * MIN + 1000);
     await at(22.5 * MIN + 1000);
     expect(await told(tokenId)).toEqual(['hunger hungry 50', 'hunger starving 25']);
     expect(t.game.world.players.get('p:2' as any)!.hunger).toBeUndefined();
 
+    // Tess is talking with Theo when she faints.
+    await at(29 * MIN);
+    await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
+    await t.input('acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
+    await t.run(2);
+    expect(await told(tokenId)).toEqual(['accepted', 'talking']);
+
     // At 0 Tess faints: the conversation ends (Theo is told why), she can't move or be invited.
     await at(30 * MIN);
     expect(tess().hunger).toEqual({ value: 0, faintedFor: 2 * MIN });
     expect(await told(tokenId)).toEqual(['fainted 120']);
-    expect(await told('p:2')).toEqual(['ended fainted']);
+    expect(await told('p:2')).toEqual(['invited', 'talking', 'ended fainted']);
     expect(() => t.game.handleInput(now(), 'moveTo', { playerId: 'p:1', destination: { x: 9, y: 9 } })).toThrow('fainted');
     expect(() => t.game.handleInput(now(), 'startConversation', { playerId: 'p:2', invitee: 'p:1' })).toThrow('fainted');
 

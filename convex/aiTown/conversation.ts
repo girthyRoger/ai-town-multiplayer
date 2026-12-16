@@ -10,6 +10,8 @@ import {
   INVITE_TIMEOUT,
   INVITER_QUIET_NUDGE,
   LEAVE_WINDOW,
+  QUIET_CONVERSATION_END,
+  QUIET_CONVERSATION_NUDGE,
   MIDPOINT_THRESHOLD,
 } from '../constants';
 import { distance, normalize, vector } from '../util/geometry';
@@ -28,6 +30,15 @@ import {
   endReasonValidator,
 } from './conversationState';
 import { messageEvent } from './eventLog';
+
+// Notices from the game itself about a conversation (town-a6y) reach both players as a message
+// from "The town" (a message event whose author is no player): the text says what happened and
+// what they can do, as any client already shows a message.
+export const TOWN_VOICE = 'The town';
+export const QUIET_NUDGE_TEXT =
+  'Nobody has spoken for a minute. Say something (town say), or leave (town leave). ' +
+  'If it stays quiet for another minute, the conversation ends.';
+export const QUIET_END_TEXT = 'Nobody spoke for two minutes, so the conversation has ended.';
 
 export class Conversation {
   id: GameId<'conversations'>;
@@ -56,11 +67,15 @@ export class Conversation {
   };
   // The invitee was told the inviter has said nothing yet (INVITER_QUIET_NUDGE).
   nudged?: boolean;
+  // Both were told the conversation has gone quiet (QUIET_CONVERSATION_NUDGE): when the silence
+  // they were told about started, so a new silence is told again.
+  quietNudged?: number;
 
   constructor(serialized: SerializedConversation) {
     const { id, creator, created, isTyping, lastMessage, numMessages, participants, nudged } =
       serialized;
     this.nudged = nudged;
+    this.quietNudged = serialized.quietNudged;
     // `lastWord` is the older name, read so a world saved by an older version still loads.
     const leaving = serialized.leaving ?? serialized.lastWord;
     this.id = parseGameId('conversations', id);
@@ -184,6 +199,27 @@ export class Conversation {
       );
     }
 
+    // Nobody speaking (town-a6y): after a minute both are told, and after another it ends, so
+    // two players never wait on each other for ever. Someone typing is not silence.
+    if (
+      member1.status.kind === 'participating' &&
+      member2.status.kind === 'participating' &&
+      !this.isTyping
+    ) {
+      const quietSince = Math.max(member1.status.started, this.lastMessage?.timestamp ?? 0);
+      const quietFor = now - quietSince;
+      if (quietFor >= QUIET_CONVERSATION_NUDGE + QUIET_CONVERSATION_END) {
+        console.log(`Conversation ${this.id} ending: nobody spoke for ${quietFor} ms`);
+        this.townSays(game, QUIET_END_TEXT);
+        this.end(game, now, { reason: 'timedOut' });
+        return;
+      }
+      if (quietFor >= QUIET_CONVERSATION_NUDGE && this.quietNudged !== quietSince) {
+        this.quietNudged = quietSince;
+        this.townSays(game, QUIET_NUDGE_TEXT);
+      }
+    }
+
     // Orient the two players towards each other if they're not moving.
     if (member1.status.kind === 'participating' && member2.status.kind === 'participating') {
       const v = normalize(vector(player1.position, player2.position));
@@ -303,6 +339,15 @@ export class Conversation {
       [invitee.id],
     );
     return { conversationId };
+  }
+
+  // A notice from the game to everyone in the conversation (see TOWN_VOICE). Not stored as a
+  // message of the conversation: only told.
+  townSays(game: Game, text: string) {
+    game.recordEvent(
+      { kind: 'message', conversationId: this.id, author: TOWN_VOICE, text },
+      [...this.participants.keys()],
+    );
   }
 
   setIsTyping(now: number, player: Player, messageUuid: string) {
@@ -518,7 +563,8 @@ export class Conversation {
   }
 
   serialize(): SerializedConversation {
-    const { id, creator, created, isTyping, lastMessage, numMessages, leaving, nudged } = this;
+    const { id, creator, created, isTyping, lastMessage, numMessages, leaving, nudged, quietNudged } =
+      this;
     return {
       id,
       creator,
@@ -529,6 +575,7 @@ export class Conversation {
       participants: serializeMap(this.participants),
       ...(leaving ? { leaving } : {}),
       ...(nudged ? { nudged } : {}),
+      ...(quietNudged !== undefined ? { quietNudged } : {}),
     };
   }
 }
@@ -561,6 +608,7 @@ export const serializedConversation = {
     }),
   ),
   nudged: v.optional(v.boolean()),
+  quietNudged: v.optional(v.number()),
   // Older name of `leaving`, read when loading a world saved by an older version; never written.
   lastWord: v.optional(
     v.object({

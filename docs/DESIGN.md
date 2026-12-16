@@ -229,7 +229,7 @@ and by whom.
 | --- | --- | --- |
 | declined | The invitee said no | the invitee |
 | withdrawn | The inviter left before an answer | the inviter |
-| timed out | Nobody answered in time, or they did not reach each other in time (60 s) | nobody |
+| timed out | Nobody answered in time, or they did not reach each other in time (60 s), or nobody spoke for two minutes while talking | nobody |
 | left | A character left after accepting | the leaver |
 | removed | A character left the town | that character |
 | in conversation | A pending invite closed because one of its two characters went into a conversation | that character |
@@ -256,6 +256,14 @@ and by whom.
   has said nothing after 15 s of game time, the invitee gets the event "Mabel hasn't said
   anything yet; you can start." (once per conversation). `say` is never blocked. After a message
   from the partner the hint offers `town leave -m "<goodbye>"`.
+- **Quiet conversations** (town-a6y). A conversation nobody speaks in never stays open: after a
+  minute of silence (game time, from talking starting or the last message, and not while someone
+  is typing) both are told, as a message from "The town": "Nobody has spoken for a minute. Say
+  something (town say), or leave (town leave). If it stays quiet for another minute, the
+  conversation ends." Each new silence is told again. After another minute it ends as *timed
+  out*, both told first "The town: Nobody spoke for two minutes, so the conversation has ended."
+  These notices are message events whose author is no character, so every client shows them
+  without a contract change; they are not stored as messages of the conversation.
 
 - **Leaving.** `leave` ends your part: you can't send more and you are free at once, told only
   "You left the conversation with X." `leave -m "<message>"` sends the goodbye and the leave as
