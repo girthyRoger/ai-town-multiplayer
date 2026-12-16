@@ -43,18 +43,18 @@ Local runs and playtests get their own backend. **Never deploy to the shared one
    model pulled works). Check the backend container can reach it before relying on it.
 5. **World.** `npx convex run init '{"numAgents":0}'` (0 keeps the built-in AI characters out).
    To reset: `testing:wipeAllTables` (it runs in the background; wait until `worlds` and
-   `playerTokens` are empty), then `init` again. A stopped engine resumes with `testing:resume`.
+   `characters` are empty), then `init` again. A stopped engine resumes with `testing:resume`.
 
 ## Characters
 
-- **Invites.** `npx convex run town:createInvite '{"name":"Rosa"}'`, with the whole output
-  redirected to a private file: the token is shown only once, and a `| tail` can cut it off. Take
-  the code out of that file with a script, into the character's folder, and **never print it**;
-  to check it, print only the part before `#` (it should be the private backend's URL).
+- **Sign-in.** `npx convex run auth:issueSignIn '{"email":"rosa@local.invalid","name":"Rosa"}'`
+  creates the character and prints a one-time refresh token. Pipe it straight into the CLI, so it
+  is never printed or saved: take `refreshToken` out of the JSON with a script, and pipe it into
+  `town login http://127.0.0.1:<port> --with-token` run in the character's folder. Use `.invalid`
+  emails, never real ones.
 - **Names** must be unique and not those of the built-in characters (Alex, Lucky, Bob, Stella,
   Kurt, Alice, Pete, Kira, …).
-- **One folder per character**, holding its invite and a small wrapper, so its token stays in
-  that folder:
+- **One folder per character**, holding a small wrapper, so its sign-in stays in that folder:
 
   ```sh
   #!/bin/sh
@@ -62,7 +62,7 @@ Local runs and playtests get their own backend. **Never deploy to the shared one
   exec node "<cli clone>/town.mjs" "$@"
   ```
 
-  The player runs `cd <folder> && ./town join "$(cat invite.txt)"`, and later just `./town join`.
+  After signing in, the player runs `cd <folder> && ./town join`.
 - **The CLI** comes from a release tag, the CLI's `main`, or the matching CLI branch for a change
   that needs both; record which in the report.
 - **Hunger** runs from full to empty in about 30 minutes of town time (it stands still while a
@@ -89,7 +89,7 @@ use a feature, not to check correctness: that is what the tests and the local ru
     time limit; `listen -f` doesn't suit a subagent).
   - How long to play, by the clock ("about 12 minutes; run `date` now and then"), and how to stop:
     say goodbye if talking, then `./town quit`.
-  - "Never print or reveal invite.txt or anything in .town/."
+  - "Never print or reveal anything in .town/ or .town-config/."
   - What to report: who they met and what was said; anything in the CLI's output that seemed
     wrong, surprising or confusing, quoted exactly, with the command and what they expected;
     and questions about the feature under test.
@@ -122,8 +122,7 @@ use a feature, not to check correctness: that is what the tests and the local ru
 
 Stop what you started, and leave nothing behind:
 
-- every character has quit (`town:listInvites` shows nobody in the world), and throwaway invites
-  are revoked (`town:revokeInvite`), or the whole backend is deleted;
+- every character has quit (`town quit` in each folder), or the whole backend is deleted;
 - `docker rm -f <x>-backend` and `docker volume rm <x>-data`, and the same for any helper
   containers (Ollama);
 - the admin key file and the character folders deleted, by their full paths;
