@@ -12,13 +12,13 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.6.1';
+export const SERVER_VERSION = '0.6.2';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
 // After a breaking change, keep the previous line here only while the server still answers it in
 // the old way.
-export const SERVED_CONTRACTS = ['0.2.0'];
+export const SERVED_CONTRACTS = ['0.2.1'];
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

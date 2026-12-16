@@ -202,6 +202,9 @@ for (let y = 0; y < H; y++) {
       // it left one, then two columns (it still covers this cell); if neither is clear, no bush here.
       // The variant is chosen either way, so the random sequence (and every later choice) is unchanged.
       const stamp = { group: 'bushes', c: choice([0, 3]), r: choice([0, 2, 4]) };
+      // The plain green bush is the bare berry bush (town-3xm.2), so scenery never uses it: it becomes
+      // the plain teal one. Remapped after both choices, so the random sequence is unchanged.
+      if (stamp.c === 3 && stamp.r === 0) stamp.c = 0;
       const clearAt = (bx) => [0, 1, 2].every((dx) => [0, 1].every((dy) => !':=~'.includes(cell(bx + dx, y - dy)) && !underBridge(bx + dx, y - dy)));
       const bx = [x, x - 1, x - 2].find((c) => c >= 0 && clearAt(c));
       if (bx !== undefined) sprites.push({ kind: 'bush', bottom: y, x: bx, top: y - 1, w: 3, h: 2, block: 2, stamp });
@@ -217,6 +220,9 @@ const KINDS = {
   rock: () => ({ w: 1, h: 1, block: 1, stamp: { group: 'rocks', c: choice([0, 1]), r: 0 } }),
   barrel: () => ({ w: 2, h: 2, block: 1, stamp: { group: 'barrels', c: choice([0, 2, 4]), r: 0 } }),
   sign: () => ({ w: 1, h: 1, block: 1, stamp: { group: 'sign', c: 0, r: 0 } }),
+  // A berry bush (town-3xm.2) is drawn bare (the plain green bush); the page draws its berries over it
+  // while it has some. It is a thing in the world (exported as `things`), not scenery.
+  berrybush: () => ({ w: 3, h: 2, block: 2, stamp: { group: 'bushes', c: 3, r: 0 } }),
 };
 for (const o of objects) {
   if (o.kind === 'bridge') continue;
@@ -302,6 +308,19 @@ for (const t of sprites.filter((s) => s.kind === 'tree')) {
   }
 }
 
+// Things: each berry bush in objects.json, in order (ids are stable while the order is kept).
+const THING_KINDS = { berrybush: { kind: 'berry bush', prefix: 'bush' } };
+const things = [];
+for (const o of objects) {
+  const t = THING_KINDS[o.kind];
+  if (!t) continue;
+  const n = things.filter((x) => x.kind === t.kind).length + 1;
+  const k = KINDS[o.kind]();
+  const cells = [];
+  for (let c = 0; c < k.w; c++) for (let r = 0; r < k.h; r++) cells.push([o.x + c, o.y - k.h + 1 + r]);
+  things.push({ id: `${t.prefix}:${n}`, kind: t.kind, cells });
+}
+
 // ---- output ----
 const grid = (layers) =>
   '[\n' + layers.map((l) => '  [\n' + l.map((col) => `    [${col.join(',')}],`).join('\n') + '\n  ],').join('\n') + '\n]';
@@ -324,6 +343,11 @@ export const objmap = ${grid(objmap)};
 
 export const animatedsprites = [
 ${animatedsprites.map((s) => `  { x: ${s.x}, y: ${s.y}, w: ${s.w}, h: ${s.h}, layer: ${s.layer}, sheet: "${s.sheet}", animation: "${s.animation}" },`).join('\n')}
+];
+
+// Things in the world (town-3xm.2): objects players act on, by kind; their state lives in the world.
+export const things = [
+${things.map((t) => `  { id: "${t.id}", kind: "${t.kind}", cells: ${JSON.stringify(t.cells)} },`).join('\n')}
 ];
 
 export const mapwidth = bgtiles[0].length;

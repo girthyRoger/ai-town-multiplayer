@@ -177,9 +177,13 @@ export function resolvePlaces(config = placesConfig(), m = map) {
     ignored.push({ id: e.id, note: e.note || '', cells, ...summarize(e, cells) });
   }
 
-  // Every blocked cell belongs to a place or an ignored area, so nothing solid goes unnamed by accident.
+  // Every blocked cell belongs to a place, an ignored area or a thing (a berry bush: things are found by
+  // kind, not named, town-3xm), so nothing solid goes unnamed by accident.
+  const thingCells = new Set((m.things || []).flatMap((t) => t.cells.map(([x, y]) => `${x},${y}`)));
   const orphans = [];
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (grid.blocked[x][y] && !owner.has(`${x},${y}`)) orphans.push(`(${x}, ${y})`);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++)
+      if (grid.blocked[x][y] && !owner.has(`${x},${y}`) && !thingCells.has(`${x},${y}`)) orphans.push(`(${x}, ${y})`);
   if (orphans.length)
     errors.push(`${orphans.length} blocked cells are in no place and no ignored area: ${orphans.slice(0, 16).join(' ')}${orphans.length > 16 ? ' ...' : ''}`);
   return { places, ignored, errors, grid };

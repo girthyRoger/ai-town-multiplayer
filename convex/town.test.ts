@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { character, invite, join, leaveWorld, look, move } from './town';
+import { character, eat, invite, join, leaveWorld, look, move } from './town';
 import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
@@ -58,7 +58,7 @@ async function town(agentLooks: string[]) {
     const id = rows('playerDescriptions').find((d) => d.name === name).playerId;
     await db.patch(worldId, { players: world.players.map((p: any) => (p.id === id ? { ...p, ...fields } : p)) });
   };
-  return { joinAs, engineStep, as, patchPlayer };
+  return { db, worldId, joinAs, engineStep, as, patchPlayer };
 }
 
 describe('join: a player with no look of their own gets the least-worn one', () => {
@@ -107,5 +107,23 @@ describe('hunger (town-3xm.1)', () => {
     expect(JSON.stringify(seen)).not.toMatch(/hunger|hungry|starving/i);
     await expect(as('Tess', invite, { name: 'Theo' })).rejects.toThrow("Your invite to Theo wasn't sent: Theo has fainted.");
     await expect(as('Theo', move, { x: 3, y: 3 })).rejects.toThrow("You have fainted from hunger and can't move until you wake, in about 90 s.");
+  });
+});
+
+describe('berry bushes (town-3xm.2)', () => {
+  test('two players eating at one bush at once: the second is told who eats there, even before the engine has taken the first in', async () => {
+    const { db, worldId, joinAs, engineStep, as, patchPlayer } = await town([]);
+    const bush = { id: 'bush:1', kind: 'berry bush', cells: [[3, 3], [4, 3], [5, 3], [3, 4], [4, 4], [5, 4]] };
+    await db.insert('maps', { worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [], animatedSprites: [], places: [], things: [bush] });
+    await joinAs('Tess', {}, { hunger: { value: 30 } });
+    await joinAs('Theo', {}, { hunger: { value: 30 } });
+    await engineStep();
+    await patchPlayer('Tess', { position: { x: 4, y: 2 } });
+    await patchPlayer('Theo', { position: { x: 6, y: 3 } });
+    expect((await as('Tess', look)).things).toMatchObject([{ id: 'bush:1', kind: 'berry bush', state: 'berries', actions: ['eat'] }]);
+    expect(await as('Tess', eat)).toEqual({ thingId: 'bush:1', kind: 'berry bush', already: false });
+    // Tess's eat is still waiting for the engine.
+    await expect(as('Theo', eat)).rejects.toThrow('Tess is eating at this bush. No other berry bush with berries is in view.');
+    expect(await as('Tess', eat)).toMatchObject({ already: true });
   });
 });
