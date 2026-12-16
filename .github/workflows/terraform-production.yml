@@ -12,9 +12,9 @@
 #   interrupted apply) and change nothing else. Applies without approval: it changes no
 #   infrastructure.
 #
-# Credentials come only from the `production` environment (production's own DigitalOcean team,
-# Spaces keys, Cloudflare token, instance secret) and its own state bucket
-# (PRODUCTION_TF_STATE_BUCKET). Staging's never reach this workflow.
+# Credentials come only from the `production` environment (production's own DigitalOcean token,
+# Spaces keys, Cloudflare token and instance secret; same DigitalOcean team and Cloudflare account
+# as staging) and its own state bucket (PRODUCTION_TF_STATE_BUCKET).
 name: Terraform (production)
 
 on:

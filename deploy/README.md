@@ -310,7 +310,7 @@ built from the same module, by Terraform in [`infra/production`](../infra/produc
 | Database user | the cluster's admin user | its own user, `convex` |
 | Rate limit | owns the zone's one rule | covered by staging's rule (it applies to every hostname of the zone) |
 | Infrastructure changes | applied on merge | **Terraform (production)**, started by the host, applied only after the host approves |
-| Credentials and state | staging's | its own: its own DigitalOcean team, Cloudflare token, instance secret and state bucket |
+| Credentials and state | staging's | its own tokens, keys, instance secret and state bucket, in the same DigitalOcean team and Cloudflare account |
 | Hostnames | `staging`, `staging-admin`, `staging-ssh` | `town`, `town-admin`, `town-ssh` (all `.newmans.dev`) |
 | Cost | about $38/month | about $38/month |
 
@@ -325,15 +325,16 @@ public function, which the open WebSocket can call.
 
 Keep every value in your password manager; paste secrets only into GitHub's secret fields.
 
-1. **A DigitalOcean team for production** (control panel, team menu > Create a team), so that none of
-   staging's tokens or keys can reach production. In that team, as in staging's setup:
+1. **DigitalOcean**, in the same team as staging (decision in bead town-v4u.1: as with Cloudflare,
+   the two environments' credentials are not walled off from each other). Production's own:
    - an API token with the same scopes as staging's (one-off setup, step 1);
    - a full-access Spaces key (`SPACES_ACCESS_KEY_ID` / `SPACES_SECRET_ACCESS_KEY`);
    - the state bucket, created by hand in **nyc3** (e.g. `newmans-town-production-tfstate`), and a
      key with read/write on it only (`TF_STATE_ACCESS_KEY_ID` / `TF_STATE_SECRET_ACCESS_KEY`).
 2. **A Cloudflare API token for production**, with the same permissions as staging's (step 3). Same
-   account and zone: Cloudflare allows only one, so the account id, zone id, one-time PIN login
-   and the 50 Access seats are shared with staging.
+   account and zone, so the account id, zone id, one-time PIN login and the 50 Access seats are
+   shared with staging. Separate tokens and keys per environment mean either can be revoked or
+   replaced without touching the other.
 3. **Production's own instance secret**: `openssl rand -hex 32`. Never staging's.
 4. **GitHub** (repository Settings > Environments):
    - `production`: Deployment branches **main** only. The secrets of staging's table with

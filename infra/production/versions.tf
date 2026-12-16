@@ -21,7 +21,7 @@ terraform {
   }
 
   # Production's own state, in its own private Spaces bucket that the host creates by hand once, in
-  # nyc3 (deploy/README.md, "Production"). Staging's state and credentials never touch it.
+  # nyc3 (deploy/README.md, "Production"), separate from staging's state.
   # The bucket name comes from `-backend-config="bucket=<name>"` (see backend.hcl.example);
   # credentials only from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY in the environment.
   backend "s3" {
