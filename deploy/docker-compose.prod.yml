@@ -1,8 +1,8 @@
-# Staging stack on the backend droplet: Convex backend + spectator page + Cloudflare tunnel.
-# Terraform (infra/staging) copies this file to /opt/town/docker-compose.yml on the droplet and
+# The town's stack on the backend droplet (staging and production): Convex backend + spectator
+# page + Cloudflare tunnel. Terraform (infra/modules/town) copies this file to /opt/town/docker-compose.yml on the droplet and
 # writes the variables to /opt/town/.env (all of them are described in deploy/.env.example).
-# Nothing is published on the host: all traffic arrives through the tunnel, behind Cloudflare
-# Access (public hostname: page + allowlisted backend paths; admin hostname: backend as TCP).
+# Nothing is published on the host: all traffic arrives through the tunnel, with Cloudflare
+# Access in front (public hostname: page + allowlisted backend paths; admin hostname: backend as TCP).
 # The droplet holds no data: the database is managed Postgres, files are in Spaces.
 #
 # On the droplet:  town-compose ps | town-compose logs -f backend   (see deploy/README.md)
@@ -49,7 +49,7 @@ services:
       INSTANCE_NAME: convex-self-hosted
       INSTANCE_SECRET: ${INSTANCE_SECRET:?set INSTANCE_SECRET}
       # The public URL, for stored-file URLs. HTTP actions are served on the site port (3211); the
-      # tunnel routes only the sign-in routes there (/login, /host, /auth/*: infra/staging), at
+      # tunnel routes only the sign-in routes there (/login, /host, /auth/*: infra/modules/town), at
       # the same address, which is where `town login` and the sign-in page point.
       CONVEX_CLOUD_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}
       CONVEX_SITE_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}
@@ -105,7 +105,7 @@ services:
     image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     restart: unless-stopped
     command: ['tunnel', '--no-autoupdate', 'run']
-    # The droplet's own SSH (the SSH hostname's route, infra/staging/cloudflare.tf).
+    # The droplet's own SSH (the SSH hostname's route, infra/modules/town/cloudflare.tf).
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     environment:

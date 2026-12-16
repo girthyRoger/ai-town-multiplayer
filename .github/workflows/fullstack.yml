@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        # Same major version as staging's managed Postgres (infra/staging/database.tf). The
+        # Same major version as staging's managed Postgres (infra/modules/town/database.tf). The
         # database name is the one Convex derives from INSTANCE_NAME (convex-self-hosted).
         image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:

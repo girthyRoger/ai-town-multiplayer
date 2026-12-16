@@ -1,4 +1,9 @@
-# Staging environment runbook
+# Staging and production runbook
+
+Most of this runbook describes staging; [Production](#production) says what differs there. Both
+environments are defined once, in [`infra/modules/town`](../infra/modules/town), and each has a
+thin root holding its values and its state: [`infra/staging`](../infra/staging) and
+[`infra/production`](../infra/production).
 
 The staging town runs on DigitalOcean at `https://staging.newmans.dev`, behind Cloudflare Access.
 Everything in it is created by Terraform in [`infra/staging`](../infra/staging) and follows `main`
@@ -64,8 +69,8 @@ data, exports, imports, the admin API, `/api/action`, `/api/storage/upload`. `/v
 (HTTP actions on the main port) and everything else go to the spectator page. Of the site port's
 HTTP actions only the sign-in routes are routed (not the optional music webhook).
 The rules are `local.public_backend_paths` and `local.public_site_paths` in
-`infra/staging/cloudflare.tf`; `infra/staging/publicPaths.test.ts` checks them against these paths
-and the admin ones.
+`infra/modules/town/cloudflare.tf`; `infra/modules/town/publicPaths.test.ts` checks them against
+these paths and the admin ones.
 
 Protections on the public address, outermost first:
 
@@ -119,6 +124,8 @@ About **$38/month** in nyc3, December 2026: droplet $18 (the plan reads its pric
 DigitalOcean), managed Postgres $15.15, Spaces $5 (250 GB and 1 TB transfer included), Cloudflare Tunnel, Access (up to 50 users) and the rate
 limiting rule $0 on the Free plan. Every **Terraform (staging)** run shows this estimate in its
 summary.
+Production costs the same again (its own droplet, database and Spaces; [Production](#production)),
+and **Terraform (production)** shows its estimate the same way.
 
 ## One-off setup (the host)
 
@@ -286,8 +293,110 @@ has run on staging for a while without trouble.
    match `SERVER_VERSION` or is not on `main`; delete the release and make it again if so.
 
 The CLI repository releases the same way, with its own versions. Which CLI fits which server is
-decided by the player contract, not the version numbers (docs/DESIGN.md, Versions). Production,
-when it exists, will deploy releases (tags) rather than `main`.
+decided by the player contract, not the version numbers (docs/DESIGN.md, Versions). Production
+runs releases (tags), never `main` ([Production](#production)).
+
+## Production
+
+The town for friends, at `https://town.newmans.dev` (epic town-v4u). It has staging's shape and is
+built from the same module, by Terraform in [`infra/production`](../infra/production). What differs:
+
+| | Staging | Production |
+| --- | --- | --- |
+| Runs | `main`, after every merge | releases only (`vX.Y.Z` tags), never `main` |
+| Spectator page | behind Access (email PIN) | public: anyone can watch, like an ant farm |
+| Cloudflare Access | the whole public hostname, except the town CLI's paths | only `/login` and `/host` |
+| Players' service token | yes, for CI's page check | none |
+| Database user | the cluster's admin user | its own user, `convex` |
+| Rate limit | owns the zone's one rule | covered by staging's rule (it applies to every hostname of the zone) |
+| Infrastructure changes | applied on merge | **Terraform (production)**, started by the host, applied only after the host approves |
+| Credentials and state | staging's | its own: its own DigitalOcean team, Cloudflare token, instance secret and state bucket |
+| Hostnames | `staging`, `staging-admin`, `staging-ssh` | `town`, `town-admin`, `town-ssh` (all `.newmans.dev`) |
+| Cost | about $38/month | about $38/month |
+
+**A public page shows the whole town.** The page, its WebSocket (`/api/<client version>/sync`) and
+stored files (`/api/storage/<uuid>`) are open to everyone, so anyone, agents included, can read every
+player, persona and conversation through them (decision in bead town-v4u.1). Everything else stays
+closed as on staging: `/api/query`, `/api/mutation`, every `/api/run` module but `town`, the admin
+API, deploys and the Convex dashboard. `convex/publicFunctions.test.ts` still has to approve every
+public function, which the open WebSocket can call.
+
+### One-off setup (the host, step by step with Claude)
+
+Keep every value in your password manager; paste secrets only into GitHub's secret fields.
+
+1. **A DigitalOcean team for production** (control panel, team menu > Create a team), so that none of
+   staging's tokens or keys can reach production. In that team, as in staging's setup:
+   - an API token with the same scopes as staging's (one-off setup, step 1);
+   - a full-access Spaces key (`SPACES_ACCESS_KEY_ID` / `SPACES_SECRET_ACCESS_KEY`);
+   - the state bucket, created by hand in **nyc3** (e.g. `newmans-town-production-tfstate`), and a
+     key with read/write on it only (`TF_STATE_ACCESS_KEY_ID` / `TF_STATE_SECRET_ACCESS_KEY`).
+2. **A Cloudflare API token for production**, with the same permissions as staging's (step 3). Same
+   account and zone: Cloudflare allows only one, so the account id, zone id, one-time PIN login
+   and the 50 Access seats are shared with staging.
+3. **Production's own instance secret**: `openssl rand -hex 32`. Never staging's.
+4. **GitHub** (repository Settings > Environments):
+   - `production`: Deployment branches **main** only. The secrets of staging's table with
+     production's values (`DIGITALOCEAN_TOKEN`, the Spaces and state keys, `CLOUDFLARE_API_TOKEN`,
+     `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `ACCESS_EMAILS` (the hosts), `INSTANCE_SECRET`),
+     and the environment variable `PRODUCTION_TF_STATE_BUCKET` (the state bucket's name). Every one
+     must be set in this environment: the workflow stops if one is missing.
+   - `production-approval`: no secrets; **Required reviewers**: you. Every production apply waits
+     here.
+5. **Create it**: Actions > **Terraform (production)** > Run workflow, on `main`, with `release_tag`
+   the release production starts from. Read the plan and its cost in the run's summary, then
+   approve. Creation takes about 10 minutes, and the droplet about 5 more.
+6. **The database user's grant**, once: [The backend's database user](#the-backends-database-user).
+7. **The art pack**: upload `tiny-farm-rpg.zip` as in [Art pack](#art-pack), to
+   `newmans-town-production-art` with production's Spaces key
+   (`terraform -chdir=infra/production output -raw art_bucket`).
+8. **The code**: deploying releases to production is bead town-v4u.2 (not built yet).
+
+### The backend's database user
+
+Production's backend connects as `convex`, not as the cluster's admin user `doadmin`. Terraform
+creates the user, but Postgres 17 gives a new user no right to create tables, and only a
+connection from inside the private network can grant it, so the host runs one grant per cluster
+(a cluster restored from a backup keeps it). Until then the backend keeps restarting.
+
+1. Control panel (production's team) > Databases > `town-production-pg` > Connection details:
+   **Private network**, user `doadmin`, database `convex_self_hosted`, as a connection string.
+   Keep it out of chats, issues and files.
+2. Open `https://town-ssh.newmans.dev`, sign in with your email and PIN, log in as `town`, and run:
+   ```sh
+   docker run --rm -it postgres:17-alpine psql '<connection string>'
+   ```
+   ```sql
+   GRANT ALL ON SCHEMA public TO convex;
+   \q
+   ```
+3. `town-compose restart backend`, then `town-compose ps`: the backend stays up.
+
+### Reaching production
+
+- **Watching:** `https://town.newmans.dev/`, no sign-in.
+- **Playing:** `town login https://town.newmans.dev`, as on staging ([Player sign-in](#player-sign-in)).
+- **Hosting:** `https://town.newmans.dev/host`, with your email and PIN.
+- **Admin:** as on staging ([Admin access](#admin-access)), with production's values: the admin
+  token from `infra/production`'s state (production's state key), `cloudflared access tcp
+  --hostname town-admin.newmans.dev`, and the admin key generated from production's instance
+  secret.
+- **Debugging:** `https://town-ssh.newmans.dev` in the browser, as in
+  [Debugging the droplet](#debugging-the-droplet). The Diagnose workflow covers staging only.
+
+### Changing production's infrastructure
+
+A change to `infra/modules/town` (or `deploy/`) reaches staging when it merges, and production only
+when the host runs **Terraform (production)** and approves its plan. Run it with no `release_tag` to
+keep the release production builds its page from. A plan that would delete or replace a resource
+holding data is marked in the summary; those resources also carry `prevent_destroy`, so such a plan
+fails until a pull request lifts that on purpose.
+
+**Restoring production's database** follows staging's procedure in `infra/production` (cluster
+`town-production-pg`), with one more record: the restored cluster already has the user `convex`,
+so also run `terraform state rm 'module.town.digitalocean_database_user.backend[0]'` in step 2 and,
+after the new cluster exists, `terraform import 'module.town.digitalocean_database_user.backend[0]'
+'<new cluster id>,convex'`. Untested, like staging's restore (bead town-q6c).
 
 ## Reaching staging
 
@@ -319,7 +428,7 @@ on it.
 **Admin and deploys, over the admin hostname:** `staging-admin.newmans.dev` carries the whole
 backend as raw TCP, behind Access with the admin token as the only way in (no email login, and
 no other token opens it). `cloudflared access tcp` forwards a local port to it; CI
-deploys this way, and so do you (and production will, later). Read the admin token from the
+deploys this way, and so do you (production too: [Production](#production)). Read the admin token from the
 Terraform state, once per shell:
 
 ```sh
@@ -379,7 +488,7 @@ DigitalOcean restores a backup into a **new** cluster; the old one stays until y
 1. Pick the time: Control panel > Databases > `town-staging-pg` > Backups.
 2. Detach the old cluster from Terraform, on your machine in `infra/staging` (state key exported):
    ```sh
-   terraform state rm digitalocean_database_cluster.pg 'digitalocean_database_db.convex[0]' digitalocean_database_firewall.pg
+   terraform state rm module.town.digitalocean_database_cluster.pg 'module.town.digitalocean_database_db.convex[0]' module.town.digitalocean_database_firewall.pg
    ```
 3. In a pull request, change two defaults in `infra/staging/variables.tf` (they are not secret):
    ```hcl
@@ -442,23 +551,17 @@ connect either). SSH goes through the tunnel instead, on the SSH hostname
 
 ## Later hardening
 
-- **A dedicated database user** instead of the cluster's admin user `doadmin` (only the backend can
-  reach the database either way). The user needs one grant from inside the VPC (from the droplet:
-  `docker run --rm -it postgres:17-alpine psql '<admin connection string>'`):
-  ```sql
-  CREATE ROLE convex LOGIN PASSWORD '<generated>';
-  -- the database convex_self_hosted already exists, owned by doadmin
-  \c convex_self_hosted
-  GRANT ALL ON SCHEMA public TO convex;
-  ```
-  Then point `POSTGRES_URL` at `convex` (a `digitalocean_database_user` resource can create the
-  role and password; the grant stays manual).
+- **A dedicated database user** for staging too, instead of the cluster's admin user `doadmin`
+  (only the backend can reach the database either way). Production has one from the start
+  (`dedicated_database_user` in the module; the grant is in
+  [The backend's database user](#the-backends-database-user)). Staging's tables already exist and
+  are owned by `doadmin`, so moving staging over would also need their owner changed.
 - cloudflared can also check the Access token itself (`origin_request.access` in the tunnel config).
 
 ## Tearing down
 
 The database cluster has `prevent_destroy`, and buckets that still hold files are never deleted,
 so a plain `terraform destroy` stops with an error. To tear down on purpose: take a portable copy
-with `backup.sh`, remove `prevent_destroy` in `infra/staging/database.tf` and `spaces.tf` in a pull request, empty
+with `backup.sh`, remove `prevent_destroy` in `infra/modules/town/database.tf` and `spaces.tf` in a pull request, empty
 the six buckets (Convex's five and the art pack's; control panel), then run `terraform destroy` from your machine. The state bucket
 and the API tokens are yours to delete by hand.

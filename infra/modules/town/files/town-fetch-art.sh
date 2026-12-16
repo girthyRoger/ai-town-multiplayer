@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fetches the Tiny Farm RPG art pack zip from the private art bucket (infra/staging/spaces.tf) into
+# Fetches the Tiny Farm RPG art pack zip from the private art bucket (infra/modules/town/spaces.tf) into
 # the spectator page's build context, /opt/town/src/.art-pack/ (git-ignored), where
 # deploy/Dockerfile.web unpacks it and runs `npm run art`. Run by town-bootstrap and
 # town-update-web before every web build. The pack is licensed for use only: it stays in the
@@ -50,7 +50,7 @@ case "$status" in
     exit 1
     ;;
   403)
-    echo "town-fetch-art: access denied to $url (the backend's Spaces key needs read on $bucket: infra/staging/spaces.tf)" >&2
+    echo "town-fetch-art: access denied to $url (the backend's Spaces key needs read on $bucket: infra/modules/town/spaces.tf)" >&2
     exit 1
     ;;
   *)

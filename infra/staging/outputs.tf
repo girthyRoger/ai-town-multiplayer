@@ -1,86 +1,71 @@
+# Staging's outputs, read by the deploy and diagnose workflows and by the host (deploy/README.md).
+# Descriptions: infra/modules/town/outputs.tf.
+
 output "url" {
-  description = "The environment, behind Cloudflare Access."
-  value       = "https://${var.hostname}"
+  value = module.town.url
 }
 
 output "admin_hostname" {
-  description = "Admin hostname: the backend as TCP behind Access (service token only), via cloudflared access tcp."
-  value       = var.admin_hostname
-}
-
-output "art_bucket" {
-  description = "Private bucket for the art pack zip (deploy/README.md, \"Art pack\"); the droplet reads it on every web build."
-  value       = digitalocean_spaces_bucket.art.name
-}
-
-output "monthly_cost_estimate" {
-  description = "Rough monthly cost in USD (the droplet's price from DigitalOcean, the rest list prices)."
-  value = format(
-    "about $%.2f/month: droplet $%.2f + managed Postgres $%.2f + Spaces $%.2f + Cloudflare Tunnel and Access (free plan, up to 50 users) $0",
-    sum(values(local.monthly_cost)),
-    local.monthly_cost.droplet,
-    local.monthly_cost.postgres,
-    local.monthly_cost.spaces_250gb_included,
-  )
+  value = module.town.admin_hostname
 }
 
 output "ssh_hostname" {
-  description = "SSH hostname (through the tunnel, behind Access): browser SSH for people, the Diagnose workflow for CI."
-  value       = var.ssh_hostname
+  value = module.town.ssh_hostname
+}
+
+output "art_bucket" {
+  value = module.town.art_bucket
+}
+
+output "monthly_cost_estimate" {
+  value = module.town.monthly_cost_estimate
 }
 
 output "diagnose_ssh_private_key" {
-  description = "CI's SSH key for the Diagnose workflow; on the droplet it can only run town-diagnose."
-  value       = tls_private_key.diagnose.private_key_openssh
-  sensitive   = true
+  value     = module.town.diagnose_ssh_private_key
+  sensitive = true
 }
 
 output "droplet_id" {
-  description = "The backend droplet."
-  value       = digitalocean_droplet.backend.id
+  value = module.town.droplet_id
 }
 
 output "database_private_host" {
-  description = "Private hostname of the managed Postgres cluster (reachable only from the backend droplet)."
-  value       = digitalocean_database_cluster.pg.private_host
+  value = module.town.database_private_host
 }
 
 output "players_access_client_id" {
-  description = "Players' service token id (public hostname only): test agents and the CI playtest, as TOWN_ACCESS_CLIENT_ID."
-  value       = cloudflare_zero_trust_access_service_token.players.client_id
-  sensitive   = true
+  value     = module.town.players_access_client_id
+  sensitive = true
 }
 
 output "players_access_client_secret" {
-  description = "Players' service token secret (public hostname only), as TOWN_ACCESS_CLIENT_SECRET."
-  value       = cloudflare_zero_trust_access_service_token.players.client_secret
-  sensitive   = true
+  value     = module.town.players_access_client_secret
+  sensitive = true
 }
 
 output "admin_access_client_id" {
-  description = "Admin service token id (admin hostname only): deploys and admin, as TUNNEL_SERVICE_TOKEN_ID for cloudflared."
-  value       = cloudflare_zero_trust_access_service_token.admin.client_id
-  sensitive   = true
+  value     = module.town.admin_access_client_id
+  sensitive = true
 }
 
 output "admin_access_client_secret" {
-  description = "Admin service token secret (admin hostname only), as TUNNEL_SERVICE_TOKEN_SECRET for cloudflared."
-  value       = cloudflare_zero_trust_access_service_token.admin.client_secret
-  sensitive   = true
+  value     = module.town.admin_access_client_secret
+  sensitive = true
 }
 
-# Sign-in settings the deploy gives the backend (`npx convex env set`, deploy.yml; bead town-3e9).
 output "access_team_domain" {
-  description = "The Cloudflare Access team domain that signs the pages' tokens (ACCESS_TEAM_DOMAIN)."
-  value       = "https://${data.cloudflare_zero_trust_organization.this.auth_domain}"
+  value = module.town.access_team_domain
 }
 
 output "access_aud" {
-  description = "The public hostname's Access application audience tag (ACCESS_AUD)."
-  value       = cloudflare_zero_trust_access_application.town.aud
+  value = module.town.access_aud
 }
 
 output "access_list_id" {
-  description = "The Access list of approved players the town keeps in step (ACCESS_LIST_ID)."
-  value       = cloudflare_zero_trust_list.approved.id
+  value = module.town.access_list_id
+}
+
+output "web_ref" {
+  value = module.town.web_ref
 }
