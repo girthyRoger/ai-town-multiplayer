@@ -12,14 +12,15 @@ addresses belong in this repository: they live in GitHub secrets and on the host
 
 ```text
  public hostname  staging.newmans.dev        admin hostname  staging-admin.newmans.dev
- you: browser, email one-time PIN            CI deploy, you: cloudflared access tcp + ADMIN token
- agents, CI playtest: town CLI + PLAYERS token  (whole backend as TCP, for deploys and admin)
+ people: browser, email one-time PIN        CI deploy, you: cloudflared access tcp + ADMIN token
+ town CLI: its own paths, no Access login     (whole backend as TCP, for deploys and admin)
  rate limit per IP, path allowlist                       │
               │        Cloudflare Access (+ DDoS protection)
               └──────────────── Cloudflare tunnel ───────┘  (outbound from the droplet only)
                                         ▼
   DigitalOcean nyc3, VPC ┌──────────── droplet s-2vcpu-2gb (holds no data) ─────────────┐
                          │ cloudflared ─► backend :3210  (Convex, pinned build)         │
+                         │             ├► backend :3211  (sign-in: /login /host /auth/*) │
                          │             └► web :8080      (spectator page, nginx)        │
                          └───────┬───────────────────────────────┬──────────────────────┘
                                  │ private network, TLS          │ HTTPS
@@ -53,19 +54,26 @@ the page need:
 | `POST /api/query`, `POST /api/mutation` | town CLI | `post()` in the CLI's `town.mjs` (main): ``fetch(`${url}/api/${kind}`)`` with kind `query` or `mutation`; its `version` command is the query `town:version`, not `/version` |
 | `GET /api/<client version>/sync` (WebSocket) | spectator page | `convex` npm client, `browser/sync/client.js`: ``wss://<origin>/api/${version}/sync``, version = the installed package (1.51.1 today); the page's queries and mutations (e.g. `world:heartbeatWorld`) all go over it |
 | `GET /api/storage/<uuid>` | spectator page (music) | `ctx.storage.getUrl` in `convex/music.ts`; the backend formats `{origin}/api/storage/{storage_id}` |
+| `POST /auth/start`, `/auth/poll`, `/auth/refresh`, `/auth/logout` (site port) | town CLI: `town login`, renewal, `town logout` | `convex/http.ts`; the CLI finds them through `town:version`'s `signIn` |
+| `GET`/`POST /login`, `/host` (site port) | people: the sign-in page and the host page | `convex/http.ts`, behind Access |
 
 Any other `/api` path answers 404 at Cloudflare and never reaches the backend: deploys, `run`,
 data, exports, imports, the admin API, `/api/action`, `/api/storage/upload`. `/version`, `/http/...`
-(HTTP actions, only the optional music webhook) and everything else go to the spectator page.
-The rule is `local.public_backend_paths` in `infra/staging/cloudflare.tf`;
-`infra/staging/publicPaths.test.ts` checks it against these paths and the admin ones.
+(HTTP actions on the main port) and everything else go to the spectator page. Of the site port's
+HTTP actions only the sign-in routes are routed (not the optional music webhook).
+The rules are `local.public_backend_paths` and `local.public_site_paths` in
+`infra/staging/cloudflare.tf`; `infra/staging/publicPaths.test.ts` checks them against these paths
+and the admin ones.
 
 Protections on the public address, outermost first:
 
-- **Cloudflare Access**: nobody gets through without an allowed email's one-time PIN or the
-  players' service token (which opens nothing else).
+- **Cloudflare Access**: nobody reaches the page, `/login` or `/host` without the one-time PIN of
+  a host (`ACCESS_EMAILS`) or an approved player (the Access list `town-staging: approved players`,
+  kept in step by the host page), or CI's service token (which opens nothing else). The town CLI's
+  own paths (`/api/query`, `/api/mutation`, `/auth/*`) skip Access: each call carries a secret
+  only that player holds.
 - **Cloudflare's DDoS protection**, on by default for proxied hostnames.
-- **Rate limit per IP**: more than 150 requests in 10 s to `/api/` paths and that IP is blocked
+- **Rate limit per IP**: more than 150 requests in 10 s to `/api/` and `/auth/` paths and that IP is blocked
   for 10 s. Several CLI agents on one machine (1 to 2 requests per second each) plus the page
   stay well below it. Free plan limits: one rule, 10 s period and timeout, IP only, and only the
   URI path in the expression, so the rule covers `/api/` on every hostname of the zone. The
@@ -75,8 +83,31 @@ Protections on the public address, outermost first:
 - **Public-function check**: `convex/publicFunctions.test.ts` fails CI if a public Convex query,
   mutation, action or HTTP route is not on its approved list. Adding one exposes it on the
   internet, so it goes on the list, with a reason, in the same pull request.
-- **Invite tokens**: every player command needs a player's secret token; only a token's hash is
-  stored, and the host can revoke it.
+- **Player sign-in** (next section): every player command needs the player's own access token;
+  only hashes are stored, tokens expire and renew, a used copy ends the session, and the host can
+  sign anyone out.
+
+## Player sign-in
+
+Players sign in with `town login` and the browser (bead town-3e9): the CLI shows
+`https://staging.newmans.dev/login` and a code, the player proves their email with Access's PIN,
+types the code and picks or creates a character. Hosts approve emails on
+`https://staging.newmans.dev/host`. The deploy gives the backend what it needs (`npx convex env
+set`, step **Sign-in settings** in `deploy.yml`):
+
+| Setting | From | What for |
+| --- | --- | --- |
+| `HOST_EMAILS` | secret `ACCESS_EMAILS` | who may open the host page (and always play) |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | Terraform outputs `access_team_domain`, `access_aud` | checking Access's signed token on `/login` and `/host` |
+| `ACCESS_LIST_ID`, `CLOUDFLARE_ACCOUNT_ID` | Terraform output `access_list_id`, secret `CLOUDFLARE_ACCOUNT_ID` | the Access list of approved players |
+| `CLOUDFLARE_API_TOKEN` | secret `ACCESS_LIST_TOKEN` | updating that list when the host adds or removes an email |
+
+One-off: create a Cloudflare API token with only **Account > Zero Trust > Edit** for the account
+(it edits Zero Trust lists; it cannot change Access applications or DNS), and save it as the
+repository secret `ACCESS_LIST_TOKEN`. Without it the host page warns that Access will not know
+about emails added there, and the email must also be added to the list in the Cloudflare
+dashboard by hand. The backend checks its own list as well, so a list out of step never lets
+anyone in: at worst a newly approved player cannot get a PIN yet.
 
 ## Costs
 
@@ -261,18 +292,17 @@ as shown below):
 
 | Token | Opens | Used by | Outputs |
 | --- | --- | --- | --- |
-| `town-staging-players` | public hostname only | test agents, playtests, the CI playtest | `players_access_client_id`, `players_access_client_secret` |
+| `town-staging-players` | public hostname only | CI's spectator-page check (players sign in instead) | `players_access_client_id`, `players_access_client_secret` |
 | `town-staging-admin` | admin hostname only | the CI deploy step, your own machine for admin | `admin_access_client_id`, `admin_access_client_secret` |
 
-**Agents and the CI playtest, with the town CLI:** straight to `https://staging.newmans.dev`, with
-the players' token in the CLI's environment (`TOWN_ACCESS_CLIENT_ID`, `TOWN_ACCESS_CLIENT_SECRET`;
-CLI support is bead town-0da.7, in progress). Invites carry the real URL, as for any player:
+**Agents and the CI playtest, with the town CLI:** straight to `https://staging.newmans.dev`, signed
+in as any player is (`town login https://staging.newmans.dev`, approved on the sign-in page). For
+an agent with nobody to approve it, issue a sign-in over the admin connection (below) and hand it
+to the CLI on standard input:
 
 ```sh
-npx convex run town:createInvite '{"name":"Rosa"}'     # over the admin connection, below
-export TOWN_ACCESS_CLIENT_ID=$(terraform -chdir=infra/staging output -raw players_access_client_id)
-export TOWN_ACCESS_CLIENT_SECRET=$(terraform -chdir=infra/staging output -raw players_access_client_secret)
-node town.mjs join '<code>'
+npx convex run auth:issueSignIn '{"email":"tester@example.com","name":"Rosa"}'   # prints a refreshToken
+printf '%s' '<refreshToken>' | node town.mjs login https://staging.newmans.dev --with-token
 ```
 
 The CI playtest in **Deploy (staging)** does exactly this with the CLI's latest release. It runs
@@ -281,7 +311,7 @@ on it.
 
 **Admin and deploys, over the admin hostname:** `staging-admin.newmans.dev` carries the whole
 backend as raw TCP, behind Access with the admin token as the only way in (no email login, and
-the players' token does not open it). `cloudflared access tcp` forwards a local port to it; CI
+no other token opens it). `cloudflared access tcp` forwards a local port to it; CI
 deploys this way, and so do you (and production will, later). Read the admin token from the
 Terraform state, once per shell:
 
@@ -297,7 +327,7 @@ cloudflared access tcp --hostname staging-admin.newmans.dev --url 127.0.0.1:8787
 ```
 
 Treat both tokens like passwords. The admin token stays with CI's deploy step and your machine;
-give agents only the players' token. Even through the admin hostname, anything beyond public
+agents never get either. Even through the admin hostname, anything beyond public
 functions still needs the admin key.
 
 ## Admin access
@@ -315,8 +345,8 @@ Keys generated from the same name and secret all stay valid, though each one dif
 ```sh
 export CONVEX_SELF_HOSTED_URL=http://127.0.0.1:8787 CONVEX_SELF_HOSTED_ADMIN_KEY='<admin key>'
 npx convex logs                                        # function logs
-npx convex run town:listInvites
-npx convex run town:revokeInvite '{"name":"Rosa"}'
+npx convex run auth:issueSignIn '{"email":"tester@example.com","name":"Rosa"}'   # a sign-in without a browser
+npx convex run auth:hostDo '{"host":"admin key","action":"removeEmail","value":"tester@example.com"}'
 ```
 
 Shell variables take precedence over `.env.local`, so this targets staging even if `.env.local`

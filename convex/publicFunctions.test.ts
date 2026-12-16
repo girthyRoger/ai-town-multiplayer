@@ -8,7 +8,7 @@ import path from 'node:path';
 const APPROVED: Record<string, string> = {
   // Player API for the town CLI, token-authenticated (convex/town.ts).
   'town:version': 'server version and served contracts for `town --version`; no token, no data',
-  'town:join': 'player command: enter the world with an invite token',
+  'town:join': 'player command: enter the world as the signed-in character',
   'town:look': 'player command: what the player can see',
   'town:listen': 'player command: events since the last delivered one',
   'town:conversationMessages': "player command: messages of the player's own conversation",
@@ -32,6 +32,17 @@ const APPROVED: Record<string, string> = {
   'messages:listMessages': 'spectator page: conversation messages',
   'music:getBackgroundMusic': 'spectator page: background music URL',
   // HTTP routes (convex/http.ts).
+  // Player sign-in (convex/auth.ts, bead town-3e9): the CLI's endpoints, reachable without Access
+  // (the CLI has no sign-in yet); each takes a secret it was given and nothing else.
+  'POST /auth/start': 'town login: start a pairing (device code for the CLI, user code for its human)',
+  'POST /auth/poll': 'town login: wait for the human to approve; the device code is the only key',
+  'POST /auth/refresh': 'renew a sign-in with its refresh token (rotated; reuse ends the session)',
+  'POST /auth/logout': 'town logout: end the session the refresh token belongs to',
+  // Pages behind Cloudflare Access; each verifies Access's signed token itself.
+  'GET /login': 'sign-in page: enter the code from town login (approved emails only)',
+  'POST /login': 'sign-in page: approve or deny a code, pick or create a character (form token)',
+  'GET /host': 'host page (HOST_EMAILS only): approved emails, characters, host log',
+  'POST /host': 'host page actions: approve or remove an email, sign out or delete a character (form token)',
   'POST /replicate_webhook':
     'music generation callback from Replicate; not routed on the public hostname (deploy/README.md)',
 };

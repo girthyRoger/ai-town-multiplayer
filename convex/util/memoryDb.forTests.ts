@@ -9,6 +9,7 @@ export function memoryDb() {
   const find = (id: string) => [...tables.values()].flat().find((d) => d._id === id);
   const db = {
     get: async (id: string) => structuredClone(find(id) ?? null),
+    normalizeId: (table: string, id: string) => (id.startsWith(`${table}:`) && find(id) ? id : null),
     insert: async (table: string, doc: any) => {
       const row = { _id: `${table}:${++n}`, _creationTime: n, ...doc };
       tables.set(table, [...rows(table), row]);

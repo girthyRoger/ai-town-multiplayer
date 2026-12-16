@@ -13,18 +13,88 @@ export default defineSchema({
     predictionId: v.optional(v.string()),
   }).index('predictionId', ['predictionId']),
 
-  // Invites for CLI players. Only a hash of each player's secret token is stored;
-  // the raw token is shown once to the host by `town:createInvite`. A player's
-  // engine `tokenIdentifier` (the public `human` field on world players) is this
-  // document's _id, never the token or its hash.
-  playerTokens: defineTable({
-    tokenHash: v.string(),
+  // Player sign-in (convex/auth.ts, bead town-3e9). Only hashes of codes and tokens are stored.
+
+  // Who may play: email addresses the host approved on the host page (hosts, from the HOST_EMAILS
+  // environment variable, may always play). Lower-case.
+  approvedEmails: defineTable({
+    email: v.string(),
+    addedBy: v.string(),
+  }).index('email', ['email']),
+
+  // A CLI player's character, owned by one email. A world player's engine `tokenIdentifier` (the
+  // public `human` field) is this document's _id. `character` is the look (f1..f8).
+  characters: defineTable({
+    owner: v.string(),
     name: v.string(),
     persona: v.optional(v.string()),
     character: v.optional(v.string()),
+    lastPlayed: v.optional(v.number()),
   })
-    .index('tokenHash', ['tokenHash'])
-    .index('name', ['name']),
+    .index('name', ['name'])
+    .index('owner', ['owner']),
+
+  // A signed-in CLI: one character each. The access token authenticates player calls until
+  // accessExpires; the refresh token renews it, is replaced on every use, and lapses at
+  // refreshExpires (30 days after the last renewal).
+  sessions: defineTable({
+    characterId: v.id('characters'),
+    accessHash: v.string(),
+    accessExpires: v.number(),
+    refreshHash: v.string(),
+    refreshExpires: v.number(),
+  })
+    .index('accessHash', ['accessHash'])
+    .index('refreshHash', ['refreshHash'])
+    .index('characterId', ['characterId']),
+
+  // Refresh tokens already replaced. One presented again means a copy is in use: the session ends.
+  retiredRefreshTokens: defineTable({
+    hash: v.string(),
+    sessionId: v.id('sessions'),
+    retiredAt: v.number(),
+  })
+    .index('hash', ['hash'])
+    .index('sessionId', ['sessionId']),
+
+  // A `town login` waiting for its human: the CLI holds the device code, the human types the user
+  // code on the sign-in page.
+  pairings: defineTable({
+    deviceHash: v.string(),
+    userCode: v.string(),
+    expires: v.number(),
+    status: v.union(v.literal('pending'), v.literal('approved'), v.literal('denied')),
+    characterId: v.optional(v.id('characters')),
+    approvedBy: v.optional(v.string()),
+    lastPoll: v.optional(v.number()),
+  })
+    .index('deviceHash', ['deviceHash'])
+    .index('userCode', ['userCode'])
+    .index('expires', ['expires']),
+
+  // Wrong user codes entered on the sign-in page, per person, so codes cannot be guessed.
+  codeAttempts: defineTable({
+    email: v.string(),
+    windowStart: v.number(),
+    count: v.number(),
+  }).index('email', ['email']),
+
+  // What hosts did on the host page.
+  hostLog: defineTable({
+    host: v.string(),
+    action: v.string(),
+    detail: v.string(),
+  }),
+
+  // The key that signs the sign-in and host pages' form tokens (made once, by the first page view).
+  formKeys: defineTable({ key: v.string() }),
+
+  // Whether Cloudflare Access's list of approved emails matches approvedEmails (convex/auth.ts).
+  accessListSync: defineTable({
+    ok: v.boolean(),
+    at: v.number(),
+    error: v.optional(v.string()),
+  }),
 
   messages: defineTable({
     conversationId,

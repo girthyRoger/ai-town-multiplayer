@@ -1,21 +1,15 @@
 // Token-authenticated player API for external (CLI) players.
 //
-// The host creates an invite per player with
-//   npx convex run town:createInvite '{"name":"sam"}'
-// which prints a secret token once. Only its SHA-256 hash is stored. Every
-// public function here takes that token, resolves it to a `playerTokens`
-// document and only ever acts on that document's own player in the default
-// world. A player's engine `tokenIdentifier` (the public `human` field of a
-// world player) is the token document's _id, which is not secret: knowing it
-// grants nothing, since authentication is always by token.
+// A CLI signs in for one character (convex/auth.ts, `town login`) and gets an access token. Every
+// public function here takes that token, resolves it through its session to a `characters`
+// document and only ever acts on that character's own player in the default world. A player's
+// engine `tokenIdentifier` (the public `human` field of a world player) is the character's _id,
+// which is not secret: knowing it grants nothing, since authentication is always by token.
 
 import { ConvexError, v } from 'convex/values';
 import {
   DatabaseReader,
   MutationCtx,
-  internalAction,
-  internalMutation,
-  internalQuery,
   mutation,
   query,
 } from './_generated/server';
@@ -49,7 +43,6 @@ import {
   MAX_MESSAGE_LENGTH,
   MAX_PERSONA_LENGTH,
   MAX_TOKEN_LENGTH,
-  generateToken,
   hashToken,
   round2,
   sameName,
@@ -65,83 +58,32 @@ type WorldPlayer = WorldDoc['players'][number];
 type WorldConversation = WorldDoc['conversations'][number];
 
 // ---------------------------------------------------------------------------
-// Host-only (internal) functions
+// Used by sign-in (convex/auth.ts)
 // ---------------------------------------------------------------------------
 
-export const createInvite = internalAction({
-  args: { name: v.string(), url: v.optional(v.string()) },
-  handler: async (ctx, args): Promise<{ name: string; token: string; code: string }> => {
-    const url = (args.url ?? process.env.CONVEX_CLOUD_URL)?.replace(/\/+$/, '');
-    if (!url) {
-      throw new Error('No deployment URL known: pass one as "url".');
-    }
-    // Real randomness is only available in actions, which is why this is one.
-    const token = generateToken();
-    const tokenHash = await hashToken(token);
-    await ctx.runMutation(internal.town.storeInvite, { name: args.name, tokenHash });
-    return { name: args.name, token, code: `${url}#${token}` };
-  },
-});
+// Whether a character is in the town now.
+export async function inTown(db: DatabaseReader, character: Doc<'characters'>) {
+  const worldStatus = await defaultWorldStatus(db);
+  const world = worldStatus && (await db.get(worldStatus.worldId));
+  return !!(world && findMe(world, character));
+}
 
-export const storeInvite = internalMutation({
-  args: { name: v.string(), tokenHash: v.string() },
-  handler: async (ctx, args) => {
-    const error = validatePlayerName(args.name);
-    if (error) {
-      throw new ConvexError(error);
-    }
-    if (Descriptions.some((d) => sameName(d.name, args.name))) {
-      throw new ConvexError(`"${args.name}" is the name of an AI character`);
-    }
-    const existing = await ctx.db.query('playerTokens').collect();
-    if (existing.some((t) => sameName(t.name, args.name))) {
-      throw new ConvexError(`An invite named "${args.name}" already exists`);
-    }
-    await ctx.db.insert('playerTokens', { name: args.name, tokenHash: args.tokenHash });
-    return null;
-  },
-});
-
-export const revokeInvite = internalMutation({
-  args: { name: v.string() },
-  handler: async (ctx, args) => {
-    const tokenDoc = (await ctx.db.query('playerTokens').collect()).find((t) =>
-      sameName(t.name, args.name),
-    );
-    if (!tokenDoc) {
-      throw new ConvexError(`No invite named "${args.name}"`);
-    }
-    const worldStatus = await defaultWorldStatus(ctx.db);
-    const world = worldStatus && (await ctx.db.get(worldStatus.worldId));
-    const me = world && findMe(world, tokenDoc);
-    if (worldStatus && me) {
-      await sendInput(ctx, worldStatus, 'leave', { playerId: me.id });
-    }
-    // Its listener's hold goes too (a running stream stops on its next read: town-bdq).
-    for (const lease of await ctx.db
-      .query('listeners')
-      .filter((q) => q.eq(q.field('player'), tokenDoc._id))
-      .collect()) {
-      await ctx.db.delete(lease._id);
-    }
-    await ctx.db.delete(tokenDoc._id);
-    return null;
-  },
-});
-
-export const listInvites = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const worldStatus = await defaultWorldStatus(ctx.db);
-    const world = worldStatus && (await ctx.db.get(worldStatus.worldId));
-    const tokens = await ctx.db.query('playerTokens').collect();
-    return tokens.map((t) => ({
-      name: t.name,
-      inWorld: !!(world && findMe(world, t)),
-      character: t.character ?? null,
-    }));
-  },
-});
+// Take a character out of the town (signed out, removed or deleted by the host, or logged out),
+// with its listener's hold (a running stream stops on its next read: town-bdq).
+export async function takeOutOfTown(ctx: MutationCtx, character: Doc<'characters'>) {
+  const worldStatus = await defaultWorldStatus(ctx.db);
+  const world = worldStatus && (await ctx.db.get(worldStatus.worldId));
+  const me = world && findMe(world, character);
+  if (worldStatus && me) {
+    await sendInput(ctx, worldStatus, 'leave', { playerId: me.id });
+  }
+  for (const lease of await ctx.db
+    .query('listeners')
+    .filter((q) => q.eq(q.field('player'), character._id))
+    .collect()) {
+    await ctx.db.delete(lease._id);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Player API (public, token-authenticated)
@@ -152,12 +94,14 @@ export const listInvites = internalQuery({
 // ---------------------------------------------------------------------------
 
 // This server's version and build and the contracts it serves, with a verdict for the contract a
-// CLI needs. Public and without a token, for `town --version`.
+// CLI needs. Public and without a token, for `town --version`. `signIn` is where `town login` finds
+// the sign-in endpoints (/auth/*) and page (/login): on a deployment, the same address.
 export const version = query({
   args: { contract: v.optional(v.string()) },
   handler: async (_ctx, args) => ({
     server: { version: SERVER_VERSION, build: serverBuild() },
     contracts: SERVED_CONTRACTS,
+    signIn: (process.env.TOWN_SITE_URL || process.env.CONVEX_SITE_URL || '').replace(/\/+$/, '') || null,
     ...verdictFor(args.contract),
   }),
 });
@@ -207,9 +151,7 @@ export const join = mutation({
     if (!character || !characters.some((c) => c.name === character)) {
       character = await leastUsedLook(ctx.db, worldStatus, world);
     }
-    if (persona !== tokenDoc.persona || character !== tokenDoc.character) {
-      await ctx.db.patch(tokenDoc._id, { persona, character });
-    }
+    await ctx.db.patch(tokenDoc._id, { persona, character, lastPlayed: Date.now() });
 
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'join', {
@@ -851,20 +793,28 @@ async function authenticate(
   db: DatabaseReader,
   token: string,
   contract: string | undefined,
-): Promise<Doc<'playerTokens'>> {
+): Promise<Doc<'characters'>> {
   assertContract(contract);
   if (token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
-    throw new ConvexError('Invalid token');
+    throw new ConvexError({ code: 'SIGNED_OUT', message: 'Not signed in. Your human signs in with: town login' });
   }
-  const tokenHash = await hashToken(token);
-  const tokenDoc = await db
-    .query('playerTokens')
-    .withIndex('tokenHash', (q) => q.eq('tokenHash', tokenHash))
+  const tokenHashOf = await hashToken(token);
+  const session = await db
+    .query('sessions')
+    .withIndex('accessHash', (q) => q.eq('accessHash', tokenHashOf))
     .first();
-  if (!tokenDoc) {
-    throw new ConvexError('Invalid token');
+  const character = session && (await db.get(session.characterId));
+  if (!session || !character) {
+    throw new ConvexError({
+      code: 'SIGNED_OUT',
+      message:
+        'This sign-in has ended (signed out, removed by the host, or unused for 30 days). Your human signs in again with: town login',
+    });
   }
-  return tokenDoc;
+  if (session.accessExpires < Date.now()) {
+    throw new ConvexError({ code: 'SIGNIN_EXPIRED', message: 'This sign-in needs renewing.' });
+  }
+  return character;
 }
 
 async function defaultWorldStatus(db: DatabaseReader) {
@@ -904,7 +854,7 @@ async function loadPlayer(ctx: MutationCtx, token: string, contract: string | un
   return { tokenDoc, worldStatus, world, me };
 }
 
-function findMe(world: WorldDoc, tokenDoc: Doc<'playerTokens'>): WorldPlayer | undefined {
+function findMe(world: WorldDoc, tokenDoc: Doc<'characters'>): WorldPlayer | undefined {
   return world.players.find((p) => p.human === tokenDoc._id);
 }
 
@@ -1095,7 +1045,7 @@ async function loadEndings(
 async function wasMyPlayer(
   db: DatabaseReader,
   world: WorldDoc,
-  tokenDoc: Doc<'playerTokens'>,
+  tokenDoc: Doc<'characters'>,
   playerId: string,
 ) {
   const current = world.players.find((p) => p.id === playerId);

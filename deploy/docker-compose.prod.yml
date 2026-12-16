@@ -48,11 +48,11 @@ services:
       # Name and secret together define the admin key: keep both fixed.
       INSTANCE_NAME: convex-self-hosted
       INSTANCE_SECRET: ${INSTANCE_SECRET:?set INSTANCE_SECRET}
-      # The public URL: it goes into invite codes (town:createInvite) and stored-file URLs.
-      # HTTP actions (/http, only the optional music webhook) are not routed on the public
-      # hostname; the site origin just names where they would be.
+      # The public URL, for stored-file URLs. HTTP actions are served on the site port (3211); the
+      # tunnel routes only the sign-in routes there (/login, /host, /auth/*: infra/staging), at
+      # the same address, which is where `town login` and the sign-in page point.
       CONVEX_CLOUD_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}
-      CONVEX_SITE_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}/http
+      CONVEX_SITE_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}
       # Managed Postgres over the private network, TLS verified against the cluster's CA.
       POSTGRES_URL: ${POSTGRES_URL:?set POSTGRES_URL}
       PG_CA_FILE: /certs/pg-ca.pem

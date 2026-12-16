@@ -1,6 +1,6 @@
 import { join } from './town';
 import { SERVED_CONTRACTS } from './contract';
-import { hashToken } from './util/playerToken';
+import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
 
 const contract = SERVED_CONTRACTS[0];
@@ -26,12 +26,19 @@ async function town(agentLooks: string[]) {
     for (const input of pending) if (input.name === 'join') await addPlayer(input.args.name, input.args.character, input.args.tokenIdentifier);
     await db.patch(engineId, { processedInputNumber: Math.max(-1, ...rows('inputs').map((i) => i.number)) });
   };
-  // Joins as a new player (an invite with no saved look) and returns the look given.
+  // Joins as a new, signed-in character with no saved look and returns the look given.
   const joinAs = async (name: string, args: { character?: string } = {}) => {
-    const token = `invite-${name}`;
-    const tokenId = await db.insert('playerTokens', { tokenHash: await hashToken(token), name });
+    const token = `tat_${name}`;
+    const characterId = await db.insert('characters', { owner: 'sam@example.com', name });
+    await db.insert('sessions', {
+      characterId,
+      accessHash: await hashSecret(token),
+      accessExpires: Date.now() + 60_000,
+      refreshHash: `unused-${name}`,
+      refreshExpires: Date.now() + 60_000,
+    });
     await (join as any)._handler({ db }, { token, contract, ...args });
-    return (await db.get(tokenId)).character as string;
+    return (await db.get(characterId)).character as string;
   };
   return { joinAs, engineStep };
 }

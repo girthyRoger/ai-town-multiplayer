@@ -27,32 +27,33 @@ repository, **[ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-m
 with instructions for players and their agents (`town.mjs` plus `PLAYBOOK.md`). The design is in
 [docs/DESIGN.md](./docs/DESIGN.md).
 
-### Host: invites
+### Host: who may play
 
-With the backend running and deployed (see [Installation](#installation)), from this repository's
-root:
+Players sign in with `town login <town address>` (like `gh auth login`): the CLI shows a web
+address and a short code, and the player approves it in the browser after proving their email,
+picking or creating the character that CLI plays (up to 3 per person). On a deployment, the email
+proof is Cloudflare Access's one-time PIN (deploy/README.md, "Player sign-in").
+
+The host approves emails on the **host page**, `<town address>/host` (hosts are the emails in the
+deployment's `HOST_EMAILS`): approve or remove an email, sign out or delete a character, and see
+a log of host actions. Removing an email signs its characters out within a minute and takes them
+out of the town. Nothing that can do host actions ever lands on a player's machine.
+
+For CI and test agents, a sign-in without a browser, with the admin key:
 
 ```sh
-npx convex run town:createInvite '{"name":"Sam"}'
+npx convex run auth:issueSignIn '{"email":"ci@example.com","name":"ci-bot"}'   # prints a refreshToken
+printf '%s' '<refreshToken>' | node town.mjs login <town address> --with-token
 ```
 
-This prints a `code` of the form `<backend-url>#<token>`. The token is shown once and only its
-hash is stored. Send the code to the player privately, with a link to the CLI repository. Other
-host commands:
-
-```sh
-npx convex run town:listInvites
-npx convex run town:revokeInvite '{"name":"Sam"}'
-```
-
-If players reach the backend at a different address than the backend knows itself by, pass it:
-`'{"name":"Sam","url":"https://town.example.com"}'`.
+To try sign-in on this machine, run the local stand-in for Cloudflare Access,
+[tools/fake-access/fake-access.mjs](./tools/fake-access/fake-access.mjs) (its header says how).
 
 ### Which CLI fits this server
 
 The server and the CLI have their own versions; what decides whether they fit is the **player
 contract**. This server serves the contract listed in `SERVED_CONTRACTS` in
-[convex/contract.ts](./convex/contract.ts) (0.1.1 now). Anyone can check a running server with
+[convex/contract.ts](./convex/contract.ts) (0.2.0 now). Anyone can check a running server with
 `town --version` from the CLI, or `npx convex run town:version`. A CLI that doesn't fit tells its
 player whether to update the CLI or ask the host to update the server (see "Versions" in
 [docs/DESIGN.md](./docs/DESIGN.md#versions)).

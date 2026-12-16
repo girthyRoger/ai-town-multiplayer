@@ -7,6 +7,8 @@ import path from 'node:path';
 const tf = fs.readFileSync(path.resolve('infra/staging/cloudflare.tf'), 'utf8');
 const match = /public_backend_paths\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(tf);
 const allowlist = new RegExp(JSON.parse(`"${match![1]}"`));
+const siteMatch = /public_site_paths\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(tf);
+const siteAllowlist = new RegExp(JSON.parse(`"${siteMatch![1]}"`));
 const clientVersion = JSON.parse(
   fs.readFileSync(path.resolve('node_modules/convex/package.json'), 'utf8'),
 ).version;
@@ -45,3 +47,18 @@ test.each([
 ])('does not reach the backend: %s', (p) => {
   expect(allowlist.test(p)).toBe(false);
 });
+
+// Sign-in routes go to the backend's site port (HTTP actions); nothing else there does.
+test.each(['/auth/start', '/auth/poll', '/auth/refresh', '/auth/logout', '/login', '/host'])(
+  'reaches the sign-in routes: %s',
+  (p) => {
+    expect(siteAllowlist.test(p)).toBe(true);
+  },
+);
+
+test.each(['/replicate_webhook', '/auth/other', '/login/extra', '/hosts', '/http/login', '/'])(
+  'does not reach the site port: %s',
+  (p) => {
+    expect(siteAllowlist.test(p)).toBe(false);
+  },
+);
