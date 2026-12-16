@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { accept, character, eat, invite, join, leaveWorld, look, move } from './town';
+import { accept, character, eat, invite, join, leaveWorld, listen, look, move } from './town';
 import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
@@ -59,7 +59,31 @@ async function town(agentLooks: string[]) {
     await db.patch(worldId, { players: world.players.map((p: any) => (p.id === id ? { ...p, ...fields } : p)) });
   };
   const idOf = (name: string) => rows('playerDescriptions').find((d) => d.name === name).playerId as string;
-  return { db, rows, worldId, joinAs, engineStep, as, patchPlayer, idOf };
+  // The engine itself taking in the inputs sent since its last step, and saving, as it does.
+  const engineRun = async () => {
+    const { engine, gameState } = await Game.load(db as any, worldId, 0);
+    const game = new Game(engine, worldId, gameState);
+    const now = Date.now();
+    for (const input of rows('inputs').filter((i) => i.number > (engine.processedInputNumber ?? -1))) {
+      try {
+        game.handleInput(now, input.name, input.args);
+      } catch (e) {
+        console.log(`Input ${input.name} failed: ${(e as Error).message}`);
+      }
+    }
+    game.tick(now);
+    await Game.saveDiff({ db } as any, worldId, game.takeDiff());
+    await db.patch(engineId, { processedInputNumber: Math.max(-1, ...rows('inputs').map((i) => i.number)) });
+  };
+  // What `name` is told since they last listened (kind, who, and why), then delivered.
+  const told = async (name: string) => {
+    const r = await as(name, listen, { listener: 'test', follow: false });
+    await as(name, listen, { listener: 'test', follow: false, done: true, after: r.upTo, afterWorld: r.worldId });
+    return r.events
+      .filter((e: any) => e.kind !== 'inView' && e.kind !== 'outOfView')
+      .map((e: any) => [e.kind, e.with?.name, e.reason, e.by].filter(Boolean).join(' '));
+  };
+  return { db, rows, worldId, joinAs, engineStep, engineRun, as, patchPlayer, idOf, told };
 }
 
 describe('join: a player with no look of their own gets the least-worn one', () => {
@@ -130,6 +154,37 @@ describe('berry bushes (town-3xm.2)', () => {
 });
 
 describe('conversations', () => {
+  test('every closed invite is told once to each player, and a command that needed it says what changed, even before the engine has applied the change (town-10c)', async () => {
+    const { db, worldId, joinAs, engineStep, engineRun, as, patchPlayer, told } = await town([]);
+    await db.insert('maps', { worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [], animatedSprites: [], places: [], things: [] });
+    for (const name of ['Mabel', 'Rosa', 'Barnaby', 'Theo']) await joinAs(name);
+    await engineStep();
+    const spots: Record<string, [number, number]> = { Mabel: [5, 5], Rosa: [5, 8], Barnaby: [8, 5], Theo: [2, 2] };
+    for (const [name, [x, y]] of Object.entries(spots)) await patchPlayer(name, { position: { x, y }, lastInput: Date.now() });
+    // Mabel invites Theo; Rosa and Barnaby invite Mabel.
+    await as('Mabel', invite, { name: 'Theo' });
+    await as('Rosa', invite, { name: 'Mabel' });
+    await as('Barnaby', invite, { name: 'Mabel' });
+    await engineRun();
+    for (const name of ['Mabel', 'Rosa', 'Barnaby', 'Theo']) await told(name);
+
+    // Mabel accepts Rosa's invite. Before the engine has applied it, her accept of Barnaby's, and
+    // Theo's invite to her, are refused, saying why.
+    expect(await as('Mabel', accept, { name: 'Rosa' })).toEqual({ id: 'c:105', name: 'Rosa', closed: { myInvite: null, invites: [] } });
+    await expect(as('Mabel', accept, { name: 'Barnaby' })).rejects.toThrow("Barnaby's invite was replaced by your accept of Rosa's invite.");
+    await expect(as('Theo', invite, { name: 'Mabel' })).rejects.toThrow("Your invite to Mabel wasn't sent: Mabel has just gone into a conversation with Rosa.");
+    await engineRun();
+    // Once it is applied too.
+    await expect(as('Mabel', accept, { name: 'Barnaby' })).rejects.toThrow(
+      "Barnaby's invite was replaced by your accept of Rosa's invite. You have no pending invite.",
+    );
+    // Each invite that closed is told once to each of its players, Mabel included.
+    expect(await told('Mabel')).toEqual(['ended Theo inConversation you', 'ended Barnaby inConversation you']);
+    expect(await told('Theo')).toEqual(['ended Mabel inConversation them']);
+    expect(await told('Barnaby')).toEqual(['ended Mabel inConversation them']);
+    expect(await told('Rosa')).toEqual(['accepted Mabel']);
+  });
+
   test("two players who can't walk to each other at all are told so at once, when inviting and when accepting (town-6wn)", async () => {
     const { db, worldId, joinAs, engineStep, as, patchPlayer, idOf } = await town([]);
     // Mabel stands on a rock ringed by water.

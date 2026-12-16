@@ -382,7 +382,8 @@ export class Conversation {
   }
 
   // Accept: both players are now in this conversation, so every other pending invite to or from
-  // either of them closes, recorded as `inConversation` by the player concerned (town-vfd).
+  // either of them closes, recorded as `inConversation` by the player concerned (town-vfd), and
+  // everyone in it is told, the accepting player too (town-10c).
   acceptInvite(game: Game, now: number, player: Player) {
     const member = this.participants.get(player.id);
     if (!member) {
@@ -421,8 +422,9 @@ export class Conversation {
           if (other.leaving) {
             other.closeAfterLeave(game, now, 'invite', player.id);
           } else if (other.state()?.state === 'invited') {
-            // Caused by the player accepting: the inviter is told their own invites closed.
-            other.end(game, now, { reason: 'inConversation', by: playerId }, [player.id]);
+            // Everyone is told, the player accepting too (town-10c): which invites closed is
+            // known only here, as an invite can arrive just before the accept is applied.
+            other.end(game, now, { reason: 'inConversation', by: playerId }, []);
           }
         }
       }

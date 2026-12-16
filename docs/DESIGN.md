@@ -248,8 +248,17 @@ and by whom.
   ("Mabel invited you first, so your invite wasn't sent. Accepted Mabel's invite instead;
   walking to each other."), also when both invites cross in the engine. Accepting closes every
   other pending invite to or from both characters as *in conversation* ("Barnaby is now in a
-  conversation, so your invite to Barnaby was closed."). Every refusal starts "Your invite to X
-  wasn't sent:". `look` lists every invite waiting for you and your own. Built-in characters answer
+  conversation, so your invite to Barnaby was closed."). Everyone in a closed invite is told, the
+  character who accepted too (town-10c): only the engine knows which invites it closed, as one can
+  arrive just before the accept is applied, so these are events, shown with the accept's output,
+  and the `closed` lists in the `accept` and crossed `invite` replies stay empty. Every invite thus
+  ends with exactly one notice to each of its two characters: the outcome of their own command, or
+  an event. A command that needed an invite that changed a moment before says what changed, also
+  while the engine has yet to apply the change (accepts waiting in its queue count): "Barnaby's
+  invite was replaced by your accept of Rosa's invite.", "Your invite to Mabel wasn't sent: Mabel
+  has just gone into a conversation with Rosa.", and, for an invite to you that closed in the last
+  minute, why ("Rosa withdrew the invite. You have no pending invite."). Every refusal starts "Your
+  invite to X wasn't sent:". `look` lists every invite waiting for you and your own. Built-in characters answer
   their invites one at a time, oldest first, and invite only characters not in a conversation.
 - **Talking.** The inviter speaks first: "You are now talking with Rosa, at (20, 31). You speak
   first." / "… Mabel speaks first.", and the invitee's hint offers `listen` first. If the inviter
@@ -282,7 +291,8 @@ and by whom.
   their outcome and deliver them, so the next `listen` repeats nothing; while a follower runs they
   arrive there instead.
 - A character is told who ended a conversation and why ("X declined your invite", "X didn't answer
-  in time", "X left the conversation", "X left the town"), but never about an ending they caused.
+  in time", "X left the conversation", "X left the town"), but never about an ending they caused,
+  except invites closed by their own accept (see Pending invites).
   `say` after the end answers "The conversation with X has ended."
 - `look` returns the character's last few endings; every ended conversation, declined and
   timed-out invites included, stays in the archive with its ending and a message count equal to

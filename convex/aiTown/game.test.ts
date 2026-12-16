@@ -649,6 +649,36 @@ describe('event log (town-s9n, town-c3a)', () => {
     expect(await news('h2')).toEqual(['accepted Rosa', 'talking Rosa']);
   });
 
+  test('crossed invites (town-10c): two players inviting each other at the same moment end up in one conversation, both walk round the lake and meet', async () => {
+    // A lake between Rowan, on its north shore, and Sorrel, on its south shore.
+    const lake: Array<[number, number]> = [];
+    for (let x = 2; x <= 17; x++) for (let y = 6; y <= 13; y++) lake.push([x, y]);
+    const t = await town(
+      [player('p:1', 9, 2, { human: 'h1' }), player('p:2', 9, 17, { human: 'h2' })],
+      { 'p:1': 'Rowan', 'p:2': 'Sorrel' },
+      lake,
+    );
+    // Both invites reach the engine in the same step: Sorrel's first.
+    t.game.handleInput(t.clock(), 'startConversation', { playerId: 'p:2', invitee: 'p:1' });
+    await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
+    expect([...t.game.world.conversations.keys()]).toEqual(['c:100']);
+    const meeting = t.game.world.conversations.get('c:100' as any)!;
+    expect(meeting.state()?.state).toBe('accepted');
+    await t.run(1);
+    for (const id of ['p:1', 'p:2']) {
+      expect(t.game.world.players.get(id as any)!.pathfinding?.meeting).toBe('c:100');
+    }
+    const accepted = t.clock();
+    while (meeting.state()?.state === 'accepted' && t.clock() < accepted + 2 * 60_000) await t.run(1);
+    expect(t.game.world.conversations.get('c:100' as any)?.state()?.state).toBe('talking');
+    const news = async (h: string) =>
+      (await t.check(h)).map((e) => e.replace(/^\d+ /, '')).filter((e) => !/^(inView|outOfView)/.test(e));
+    expect(await news('h1')).toEqual(['invited Sorrel', 'talking Sorrel']);
+    expect(await news('h2')).toEqual(['accepted Rowan', 'talking Rowan']);
+    // Nothing ended on the way: no invite of either was closed or timed out.
+    expect(t.rows('archivedConversations')).toEqual([]);
+  });
+
   test('hunger (town-3xm.1): runs down from 100 to 0 in 30 minutes of game time, says hungry and starving once each, faints at 0 ending the conversation, wakes at 30, and is kept with the token when the player leaves', async () => {
     const MIN = 60_000;
     // Tess (a CLI player) talks with Theo; Theo and Rosa are built-in characters, with no hunger.
