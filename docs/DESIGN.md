@@ -368,10 +368,14 @@ stores and finds. What sits in the agent's context window stays the agent's busi
 
 - **Keeping.** `remember` stores the text as written (up to 1000 characters) with an importance
   from 0 to 9 (5 if left out). It stamps when (wall time, and the character's town clock), where
-  (the nearest place in view) and who (the people in view, and a conversation partner who left
-  in the last 5 minutes). It is also filed under the town's people and places the text names, so
-  "Rosa says Bo fishes at the mill" is found by `recall Bo`. Memories are never edited or
-  deleted; a later sleep cycle may consolidate them.
+  (the nearest place in view that isn't a road, if one is within 4 tiles; roads pass close to
+  most of the town) and who was there (the people in view, and a conversation partner who left
+  in the last 5 minutes). It is filed under its place and under who it is about: the
+  conversation partner (talking now, just left, or a conversation that ended in the last 5
+  minutes) and the town's people and places its text names, so "Rosa says Bo fishes at the
+  mill" is found by `recall Bo`. People only in view stay on the stamp but aren't filed
+  (town-w80.4): a passer-by doesn't pull the memory into `recall <their name>` or their hint.
+  Memories are never edited or deleted; a later sleep cycle may consolidate them.
 - **Recalling.** `recall <name>` finds memories filed under that person or place; `recall
   <words>` finds them by meaning: an embedding (`fetchEmbedding`, the same model as the built-in
   agents) and a vector search, keeping only those at least `MEMORY_MIN_RELEVANCE` (default 0.45)
@@ -396,7 +400,7 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.6.2 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.6.3 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.6.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
 | Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.2.1 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2) |
 

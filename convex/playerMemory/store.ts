@@ -65,8 +65,12 @@ export async function keepMemory(
     text: string;
     importance?: number;
     place?: string;
+    // Who was there: everyone in view, shown with the memory.
     people: string[];
-    // People and places the text names (besides those stamped): it is filed under them too.
+    // Who it is about, besides those its text names: the conversation partner. It is filed under
+    // these, its place and its mentions; not under everyone in view (town-w80.4).
+    partners?: string[];
+    // People and places the text names: it is filed under them too.
     mentions?: Array<[CueKind, string]>;
     now: number;
     clock: number;
@@ -85,7 +89,7 @@ export async function keepMemory(
     recalls: 0,
   };
   const id = await db.insert('playerMemories', doc);
-  const all: Array<[CueKind, string]> = people.map((p) => ['person', p]);
+  const all: Array<[CueKind, string]> = (memory.partners ?? []).map((p) => ['person', p]);
   if (memory.place) all.push(['place', memory.place]);
   all.push(...(memory.mentions ?? []));
   const cues = new Map(
@@ -174,6 +178,23 @@ export function mentioned(text: string, names: string[]) {
 export function minRelevance() {
   const set = Number(process.env.MEMORY_MIN_RELEVANCE);
   return Number.isFinite(set) && process.env.MEMORY_MIN_RELEVANCE ? set : 0.45;
+}
+
+/**
+ * Where a memory is kept, from the places in view (nearest first): the nearest place that isn't a
+ * road, if it is within NEAR_PLACE tiles or no farther than the nearest road; otherwise the nearest
+ * place. Roads are long and pass close to most of the town, so the nearest place is often a road
+ * the character is only beside (a talk at the oak grove was kept 'at the north road').
+ */
+export const NEAR_PLACE = 4;
+export function memoryPlace(
+  places: Array<{ id: string; name: string; distance: number }>,
+  roads: Set<string>,
+) {
+  const [nearest] = places;
+  const notRoad = places.find((p) => !roads.has(p.id));
+  if (notRoad && notRoad.distance <= Math.max(NEAR_PLACE, nearest.distance)) return notRoad.name;
+  return nearest?.name;
 }
 
 // ---------------------------------------------------------------------------

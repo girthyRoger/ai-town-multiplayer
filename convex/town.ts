@@ -31,6 +31,7 @@ import {
   visionRules,
   walkTarget,
 } from './aiTown/vision';
+import { isRoad } from './aiTown/routes';
 import {
   checkInvite,
   deriveConversationState,
@@ -47,6 +48,7 @@ import {
   RecallMode,
   checkMemory,
   keepMemory,
+  memoryPlace,
   mentioned,
   minRelevance,
 } from './playerMemory/store';
@@ -1013,29 +1015,44 @@ export const remember = mutation({
     const me = findMe(world, tokenDoc);
     const now = Date.now();
     const clock = await townClock(ctx.db, tokenDoc._id, !!me, now);
-    // Where and who: the nearest place in view, the people in view, and the partner of a
-    // conversation that has just ended (the partner of one going on is always in view).
+    // Where and who: the nearest place in view, and the people in view plus the partner of a
+    // conversation that has just ended (the partner of one going on is always in view). The memory
+    // is filed only under who it is about (town-w80.4): the partner, talking now, left mid-way, or
+    // just ended; and below, anyone its text names. Passers-by stay on the stamp only.
     let place: string | undefined;
     const people: string[] = [];
+    const partners: string[] = [];
     if (me) {
       const info = await loadPlayerInfo(
         ctx.db,
         world._id,
         world.players.map((p) => p.id),
       );
+      const places = await loadPlaces(ctx.db, world._id);
       const view = viewFrom({
         me,
         players: world.players,
         conversations: world.conversations,
-        places: await loadPlaces(ctx.db, world._id),
+        places,
         info: (playerId) => info.get(playerId),
         agentPlayerIds: new Set(world.agents.map((a) => a.playerId)),
       });
-      place = view.places[0]?.name;
+      place = memoryPlace(view.places, new Set(places.filter(isRoad).map((p) => p.id)));
       people.push(...view.players.map((p) => p.name));
+      const nameOf = (playerId: string) => info.get(playerId)?.name;
+      const conversation = myConversation(world, me);
+      const mine = conversation && myConversationView(conversation, me.id);
+      if (mine?.derived?.state === 'talking') {
+        partners.push(nameOf(mine.partner) ?? '');
+      }
+      const left = leftConversation(world, me);
+      if (left) {
+        partners.push(nameOf(left.partner) ?? '');
+      }
       const [last] = await loadEndings(ctx.db, world._id, me.id, info, 1);
       if (last && last.reached === 'talking' && now - last.ended < JUST_ENDED) {
         people.push(last.with.name);
+        partners.push(last.with.name);
       }
     }
     // Also filed under the people and places of this town that it names ("the lake").
@@ -1052,6 +1069,7 @@ export const remember = mutation({
       importance: args.importance,
       place,
       people,
+      partners: partners.filter((n) => n.length > 0),
       mentions,
       now,
       clock,
