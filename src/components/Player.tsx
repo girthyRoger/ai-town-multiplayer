@@ -95,7 +95,9 @@ export const Player = ({
   if (bubbleSince.current.kind !== bubble) {
     bubbleSince.current = { kind: bubble, since: performance.now() };
   }
-  const showCloud = !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
+  // Eating at a berry bush (town-3xm.2): the eating bubble instead of the hunger cloud.
+  const eating = !!player.eating;
+  const showCloud = !eating && !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
   const tileDim = game.worldMap.tileDim;
   const historicalFacing = { dx: historicalLocation.dx, dy: historicalLocation.dy };
   return (
@@ -109,6 +111,7 @@ export const Player = ({
         isSpeaking={isSpeaking && !showCloud}
         hunger={showCloud ? cloud : undefined}
         fainted={hunger === 'fainted'}
+        eating={eating && !bubble}
         emoji={
           player.activity && player.activity.until > (historicalTime ?? Date.now())
             ? player.activity?.emoji

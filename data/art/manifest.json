@@ -45,7 +45,8 @@
     "maple": "Objects/Tree/Common/Shadow/Maple Tree.png",
     "dialogue": "UI/dialogue box.png",
     "casserole": "Icons/Food Icons/Casserole.png",
-    "bars": "UI/Bars.png"
+    "bars": "UI/Bars.png",
+    "emojis": "UI/speech bubble, emojis, reaction.png"
   },
   "composites": {
     "millBody": {
@@ -226,7 +227,9 @@
     ],
     "images": {
       "meter-frame": { "src": "bars", "x": 146, "y": 118, "w": 42, "h": 7 },
-      "meter-fill": { "src": "bars", "x": 54, "y": 104, "w": 27, "h": 3 }
+      "meter-fill": { "src": "bars", "x": 54, "y": 104, "w": 27, "h": 3 },
+      "berry-bush": { "src": "bushes", "x": 48, "y": 128, "w": 48, "h": 32, "minus": { "x": 48, "y": 0 } },
+      "eating": { "src": "emojis", "x": 128, "y": 112, "w": 16, "h": 16 }
     },
     "own": {
       "meter-icon": "casserole-meter-10x8.png"

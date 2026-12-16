@@ -87,11 +87,12 @@ describe('places', () => {
     expect(place('the oak grove')).toMatchObject({ classId: 'vegetation.tree', height: 2, blocksSight: true });
   });
 
-  test('unique names, footprints inside the map, every blocked cell covered or ignored, heights from the cells', () => {
+  test('unique names, footprints inside the map, every blocked cell covered (by a place, an ignored area or a thing) or ignored, heights from the cells', () => {
     const names = PLACES.map((p) => p.name.toLowerCase());
     expect(new Set(names).size).toBe(names.length);
     const owner = new Map<string, string>();
-    for (const area of [...PLACES, ...IGNORED_AREAS])
+    // Things (berry bushes, town-3xm.2) are found by kind, not named: their cells count as covered.
+    for (const area of [...PLACES, ...IGNORED_AREAS, ...townMap.things])
       for (const [x, y] of area.cells) {
         expect(x >= 0 && y >= 0 && x < map.width && y < map.height).toBe(true);
         expect(owner.get(`${x},${y}`)).toBeUndefined();

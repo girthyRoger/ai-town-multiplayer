@@ -44,7 +44,8 @@ This is the part to reimplement on another stack.
 | `join <invite> [--persona]` | Save the invite locally, enter the world |
 | `look` / `who` | Where I am, the people and places in view, my conversation and its messages |
 | `character` | My own character: name, when I first joined, description, time in the town, and inner states, for now my hunger as a number and a word (see Hunger) |
-| `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view; the server finds the path |
+| `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view, or to a kind of thing in view (`move to berry bush`); the server finds the path. `stop` also stops eating |
+| `eat` | Eat at the berry bush within reach until full (see Berry bushes) |
 | `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine) |
 | `accept` / `decline [<name>]` | Answer an invite, naming the inviter when several wait (`reject` is an alias of `decline`) |
 | `say <text>` | Speak in my current conversation |
@@ -159,6 +160,36 @@ characters have none.
   it already has; the character's sheet shows it as a meter with no numbers (§1, Web page).
 - For development, `npx convex run testing:setHunger '{"name":"Sam","value":51}'` sets a player's
   meter (0: they faint at the next tick). It is internal: players can't reach it.
+
+### Berry bushes
+
+Six berry bushes are the town's food (town-3xm.2; rules and timings in `convex/aiTown/things.ts`).
+They are **things**, the third kind of noun after characters and places: found by kind ("berry
+bush"), never by a name of their own. Where they stand comes from the map (`berrybush` entries in
+`data/map/objects.json`, exported as `things` in `data/town-map.js`, ids `bush:1`..`bush:6` in that
+order); their berries are world state (`things` in the world, only for bushes that are not full).
+
+- **`look`** lists the things in view under `things`, nearest first: `kind`, `state` (`berries` or
+  `bare`), distance and direction (to the nearest cell), `near` (the nearest place, "by the
+  copse"), `actions` (what can be done there now: `eat` while it has berries and nobody else is
+  eating there), `eatenBy` ("you", a name, or "someone" out of view) and `cells`. A bush is seen
+  from about 13 cells (the place formula for something one high and six cells big). `me.eating`
+  says where I am eating.
+- **`move to berry bush`** (also "bush", "berries", with or without "a"/"the") walks to the nearest
+  bush in view that has berries and nobody else eating, else the nearest in view.
+- **`eat`** works on or next to a bush (8 neighbours). A full bush holds one meal: 100 meter
+  points, enough to take a player from empty to full. Eating fills the meter at 5 points a second of
+  game time (empty to full in 20 s), taking what it eats off the bush. It stops when the player is
+  full, the bush is bare, or they move, `stop`, or are in a conversation (inviting someone walks
+  them over); a `stoppedEating` event says which. A bare bush regrows all its berries 10 minutes of
+  game time after it went bare; a part-eaten one keeps what is left until someone finishes it.
+- One player eats at a bush at a time. Refusals point to the nearest bush in view with berries:
+  "There's no berry bush within reach. Nearest: a berry bush 4 cells north-west, by the copse.",
+  "This berry bush is bare. …", "Moss is eating at this bush. …". Fainted players and players in a
+  conversation can't eat; a full player is told "You're full."
+- **On the spectator map** every bush is drawn bare (the plain green bush, which scenery no longer
+  uses), with the pack's bush with berries drawn over it while it has some; a player eating shows the
+  pack's yummy-face speech bubble instead of the hunger cloud.
 
 ### Conversation states and endings
 
@@ -308,6 +339,8 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   the player concerned: `hunger` with `state` (hungry or starving) and `hunger` (the meter, a
   whole number); `fainted` with `wakesIn` (seconds of game time); `woke` with `hunger` and
   `state`. An `ended` event can have the reason `fainted`, and an `inView` event `fainted: true`.
+  Berry bushes add `stoppedEating`, told to the eater: `thingId`, `reason` (full, bare, moved,
+  stopped or talking), `hunger` and `state`.
 
 ### Versions
 

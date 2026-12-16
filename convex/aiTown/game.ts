@@ -245,6 +245,7 @@ export class Game extends AbstractGame {
     for (const player of [...this.world.players.values()]) {
       player.tickHunger(this, now, dt);
     }
+    this.world.tickThings(dt);
     for (const player of this.world.players.values()) {
       player.tickPathfinding(this, now);
     }

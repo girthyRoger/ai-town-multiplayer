@@ -374,7 +374,16 @@ function writeUi() {
   const dir = path.join(OUT_DIR, 'ui');
   fs.mkdirSync(dir, { recursive: true });
   for (const [name, r] of Object.entries(U.images || {})) {
-    fs.writeFileSync(path.join(dir, `${name}.png`), encodePng(crop(source(r.src), r.x, r.y, r.w, r.h)));
+    const img = crop(source(r.src), r.x, r.y, r.w, r.h);
+    // `minus`: only the pixels that differ from another rect of the same size (berries off a bush,
+    // drawn over the bare bush the map already has, so nothing is drawn twice).
+    if (r.minus) {
+      const base = crop(source(r.minus.src ?? r.src), r.minus.x, r.minus.y, r.w, r.h);
+      for (let i = 0; i < img.data.length; i += 4) {
+        if ([0, 1, 2, 3].every((k) => img.data[i + k] === base.data[i + k])) img.data.fill(0, i, i + 4);
+      }
+    }
+    fs.writeFileSync(path.join(dir, `${name}.png`), encodePng(img));
   }
   for (const [name, file] of Object.entries(U.own || {})) {
     const from = path.join(OWN_DIR, file);

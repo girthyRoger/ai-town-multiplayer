@@ -1,6 +1,6 @@
 import { ISpritesheetData, Spritesheet } from 'pixi.js';
-import { useState, useEffect, useCallback } from 'react';
-import { AnimatedSprite, Container, Graphics, Text } from '@pixi/react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { AnimatedSprite, Container, Graphics, Sprite, Text } from '@pixi/react';
 import * as PIXI from 'pixi.js';
 import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
 import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
@@ -45,6 +45,7 @@ export const Character = ({
   emoji = '',
   hunger,
   fainted = false,
+  eating = false,
   isViewer = false,
   speed = 0.1,
   onClick,
@@ -67,6 +68,8 @@ export const Character = ({
   hunger?: 'hungry' | 'starving';
   // Lies down: the player has fainted from hunger.
   fainted?: boolean;
+  // Shows the pack's yummy-face bubble: eating at a berry bush (town-3xm.2).
+  eating?: boolean;
   // Highlights the player.
   isViewer?: boolean;
   // The speed of the walk animation.
@@ -98,6 +101,7 @@ export const Character = ({
       />
       {isThinking && <Bubble key="thought" kind="thought" x={-3} y={HEAD_TOP} />}
       {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={HEAD_TOP} />}
+      {eating && <EatingBubble x={0} y={HEAD_TOP} />}
       {hunger && (
         // Keyed by colour: a player who becomes starving gets the red cloud popping in afresh.
         <HungerCloud key={hunger} kind={hunger} x={0} y={HEAD_TOP} />
@@ -179,4 +183,12 @@ function ViewerIndicator() {
   }, []);
 
   return <Graphics draw={draw} />;
+}
+
+// Eating (town-3xm.2): the pack's speech bubble with the yummy face (UI/speech bubble, emojis,
+// reaction.png, from npm run art's UI pieces), its tail at the top of the head.
+const EATING_URL = '/ai-town/assets/tiny/ui/eating.png';
+function EatingBubble({ x, y }: { x: number; y: number }) {
+  const texture = useMemo(() => PIXI.Texture.from(EATING_URL, { scaleMode: PIXI.SCALE_MODES.NEAREST }), []);
+  return <Sprite texture={texture} x={x} y={y} anchor={{ x: 0.5, y: 1 }} />;
 }
