@@ -585,7 +585,15 @@ export const eat = mutation({
       world._id,
       world.players.map((p) => p.id),
     );
-    const inView = map ? thingsFrom(world, me, map, (id) => info.get(id)?.name ?? id) : [];
+    // An eat sent a moment ago that the engine has not applied yet still claims its bush, so two
+    // players eating at once can't both be told they started (this read makes such mutations
+    // conflict, so one of them runs again and sees the other's claim).
+    const queued = await queuedEats(ctx, worldStatus.engineId);
+    const mine = [...queued].find(([, playerId]) => playerId === me.id);
+    if (mine) {
+      return { thingId: mine[0], kind: BERRY_BUSH, already: true };
+    }
+    const inView = map ? thingsFrom(world, me, map, (id) => info.get(id)?.name ?? id, queued) : [];
     const bushes = inView.filter((t) => t.kind === BERRY_BUSH);
     const reach = bushes.filter((t) => withinReach(me.position, { id: t.id, kind: t.kind, cells: t.cells }));
     const pointTo = (except?: string) => {
@@ -616,15 +624,35 @@ export const eat = mutation({
   },
 });
 
+// Eat inputs sent but not yet applied by the engine (town-3xm.2): thing id to player id, earliest first.
+async function queuedEats(ctx: MutationCtx, engineId: Id<'engines'>) {
+  const engine = await ctx.db.get(engineId);
+  const pending = await ctx.db
+    .query('inputs')
+    .withIndex('byInputNumber', (q) => q.eq('engineId', engineId).gt('number', engine?.processedInputNumber ?? -1))
+    .collect();
+  const queued = new Map<string, string>();
+  for (const input of pending) {
+    const args = input.args as { playerId?: string; thingId?: string };
+    if (input.name === 'eat' && args.thingId && args.playerId && !queued.has(args.thingId)) {
+      queued.set(args.thingId, args.playerId);
+    }
+  }
+  return queued;
+}
+
 // The things `me` can see (town-3xm.2), with who is eating at each.
 function thingsFrom(
   world: WorldDoc,
   me: WorldPlayer,
   map: { things?: Array<{ id: string; kind: string; cells: number[][] }>; places?: Doc<'maps'>['places'] },
   nameOf: (playerId: string) => string,
+  // Eat inputs the engine has not applied yet: thing id to player id (see queuedEats).
+  queued: Map<string, string> = new Map(),
 ): ThingInView[] {
   const visible = visiblePlayerIds(me, world.players, world.conversations);
-  const eaters = new Map(world.players.filter((p) => p.eating).map((p) => [p.eating!.thingId, p.id as string]));
+  const eaters = new Map(queued);
+  for (const p of world.players) if (p.eating) eaters.set(p.eating.thingId, p.id);
   return thingsInView({
     from: me.position,
     meId: me.id,
