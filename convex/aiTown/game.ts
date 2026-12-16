@@ -35,7 +35,7 @@ import {
   recordedEvent,
   visionEvents,
 } from './eventLog';
-import { updateTownClocks } from '../playerMemory/store';
+import { updateTownClocks } from '../playerMemory/core';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
@@ -402,7 +402,7 @@ export class Game extends AbstractGame {
     }
     // Update the world state.
     await ctx.db.replace(worldId, newWorld);
-    // CLI characters' time in town, on which their memories fade (playerMemory/store.ts).
+    // CLI characters' time in town, on which their memories fade (playerMemory/core.ts).
     await updateTownClocks(ctx.db, existingWorld.players, newWorld.players, Date.now());
 
     // The events of this step, then players coming into and going out of view since the last

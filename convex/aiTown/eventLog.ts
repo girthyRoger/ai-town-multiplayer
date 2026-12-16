@@ -21,7 +21,7 @@ import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { Point } from '../util/types';
 import { canSeePlayer, nearestCell, viewFrom } from './vision';
-import { hasMemoriesOf } from '../playerMemory/store';
+import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
