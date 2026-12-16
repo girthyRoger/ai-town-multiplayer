@@ -52,7 +52,7 @@ If players reach the backend at a different address than the backend knows itsel
 
 The server and the CLI have their own versions; what decides whether they fit is the **player
 contract**. This server serves the contract listed in `SERVED_CONTRACTS` in
-[convex/contract.ts](./convex/contract.ts) (0.1.2 now). Anyone can check a running server with
+[convex/contract.ts](./convex/contract.ts) (0.1.4 now). Anyone can check a running server with
 `town --version` from the CLI, or `npx convex run town:version`. A CLI that doesn't fit tells its
 player whether to update the CLI or ask the host to update the server (see "Versions" in
 [docs/DESIGN.md](./docs/DESIGN.md#versions)).
@@ -69,6 +69,9 @@ git clone --depth 1 --branch v0.2.0 https://github.com/girthyRoger/ai-town-multi
 
 CI does the same on every pull request: the **Full stack** check builds a throwaway town from the
 change and plays it with the latest CLI release and the oldest one the server still serves.
+
+[docs/TESTING.md](./docs/TESTING.md) covers the rest: which test for what, running a change on a
+private backend, characters, playtests with AI agents, and cleaning up.
 
 ## Overview
 
