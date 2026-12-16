@@ -30,6 +30,7 @@ import {
   endReasonValidator,
 } from './conversationState';
 import { messageEvent } from './eventLog';
+import { meetingPlan, meetingTime, shortestWalk } from './meeting';
 
 // Notices from the game itself about a conversation (town-a6y) reach both players as a message
 // from "The town" (a message event whose author is no player): the text says what happened and
@@ -70,12 +71,16 @@ export class Conversation {
   // Both were told the conversation has gone quiet (QUIET_CONVERSATION_NUDGE): when the silence
   // they were told about started, so a new silence is told again.
   quietNudged?: number;
+  // After the accept: the time by which they must have met, allowing for the walk chosen
+  // (town-6wn). Before it, the invite waits INVITE_TIMEOUT for an answer.
+  meetBy?: number;
 
   constructor(serialized: SerializedConversation) {
     const { id, creator, created, isTyping, lastMessage, numMessages, participants, nudged } =
       serialized;
     this.nudged = nudged;
     this.quietNudged = serialized.quietNudged;
+    this.meetBy = serialized.meetBy;
     // `lastWord` is the older name, read so a world saved by an older version still loads.
     const leaving = serialized.leaving ?? serialized.lastWord;
     this.id = parseGameId('conversations', id);
@@ -160,8 +165,8 @@ export class Conversation {
           );
           if (p2Candidates.length > 0) {
             const p2Candidate = p2Candidates[0];
-            movePlayer(game, now, player1, p1Candidate, true);
-            movePlayer(game, now, player2, p2Candidate, true);
+            movePlayer(game, now, player1, p1Candidate, true, this.id);
+            movePlayer(game, now, player2, p2Candidate, true, this.id);
           }
         }
         // Both are told, with where they are put and who speaks first (the inviter).
@@ -233,10 +238,10 @@ export class Conversation {
     }
   }
 
-  // Drive a member in the "walkingOver" state towards the other participant: give up
-  // on the conversation after INVITE_TIMEOUT, stay put once close enough, and otherwise
-  // path towards the other player (or the midpoint between the two when far apart).
-  // Used by agents and, from the game loop, by players without an agent.
+  // Drive a member in the "walkingOver" state towards the other participant: give up on the
+  // conversation when nobody answered within INVITE_TIMEOUT or they have not met by `meetBy`,
+  // stay put once close enough, and otherwise walk on the shortest walk between them (see
+  // walkOverTo). Used by agents and, from the game loop, by players without an agent.
   tickWalkingOver(game: Game, now: number, player: Player) {
     const member = this.participants.get(player.id);
     if (!member || member.status.kind !== 'walkingOver') {
@@ -248,7 +253,7 @@ export class Conversation {
       return;
     }
     // Give up if nobody answered, or we didn't reach each other, in time.
-    if (member.invited + INVITE_TIMEOUT < now) {
+    if ((this.meetBy ?? member.invited + INVITE_TIMEOUT) < now) {
       console.log(`${player.id} giving up on invite to ${otherPlayer.id}`);
       this.end(game, now, { reason: 'timedOut' });
       return;
@@ -260,24 +265,40 @@ export class Conversation {
       return;
     }
 
-    // Keep moving towards the other player.
-    // If we're close enough to the player, just walk to them directly.
+    // Keep moving towards the other player: a walk of the player's own goes on (an inviter's
+    // while the invite waits; an accept cancels both players' walks).
     if (!player.pathfinding) {
-      let destination;
-      if (playerDistance < MIDPOINT_THRESHOLD) {
-        destination = {
-          x: Math.floor(otherPlayer.position.x),
-          y: Math.floor(otherPlayer.position.y),
-        };
-      } else {
-        destination = {
-          x: Math.floor((player.position.x + otherPlayer.position.x) / 2),
-          y: Math.floor((player.position.y + otherPlayer.position.y) / 2),
-        };
+      const destination = this.walkOverTo(game, player, otherPlayer);
+      if (destination) {
+        console.log(`${player.id} walking towards ${otherPlayer.id}...`, destination);
+        movePlayer(game, now, player, destination, false, this.id);
       }
-      console.log(`${player.id} walking towards ${otherPlayer.id}...`, destination);
-      movePlayer(game, now, player, destination);
     }
+  }
+
+  // Where a player walking over heads next, on the shortest walk between the two (town-6wn).
+  // After the accept both meet halfway, on cells next to each other; it is planned from the
+  // inviter's side, so both take the same way round an obstacle. Before it, the inviter walks
+  // towards the invitee: halfway when far, else next to them. Null when there is no way.
+  walkOverTo(game: Game, player: Player, other: Player): Point | null {
+    if (this.state()?.state === 'accepted') {
+      const inviter = this.creator === player.id ? player : other;
+      const invitee = inviter === player ? other : player;
+      const plan = meetingPlan(game.worldMap, inviter.position, invitee.position);
+      return plan && (player === inviter ? plan.inviter : plan.invitee);
+    }
+    const walk = shortestWalk(game.worldMap, player.position, other.position);
+    if (!walk || walk.length < 2) {
+      return null;
+    }
+    const last = walk.length - 1;
+    return last >= MIDPOINT_THRESHOLD ? walk[Math.floor(last / 2)] : walk[last - 1];
+  }
+
+  // Whether `player`, invited, and the inviter can walk to each other at all.
+  canMeet(game: Game, player: Player) {
+    const inviter = game.world.players.get(this.creator);
+    return !inviter || !!meetingPlan(game.worldMap, inviter.position, player.position);
   }
 
   // Invite `invitee` (town-vfd). Pending invites never block: only being in a conversation does.
@@ -372,6 +393,14 @@ export class Conversation {
         `Invalid membership status for ${player.id}:${this.id}: ${JSON.stringify(member)}`,
       );
     }
+    // They meet on the shortest walk between them, given the time that walk needs (town-6wn).
+    // Two players who can't reach each other at all can't accept (the player API says so first).
+    const inviter = game.world.players.get(this.creator);
+    const plan = inviter && meetingPlan(game.worldMap, inviter.position, player.position);
+    if (inviter && !plan) {
+      throw new Error(`${player.id} can't reach ${inviter.id}: no way to walk between them`);
+    }
+    this.meetBy = now + meetingTime(plan?.steps ?? 0);
     member.status = { kind: 'walkingOver' };
     // Both head for each other from where they are (town-f08): a walk either was on is
     // cancelled, since walking over only steers a player who isn't already walking. Built-in
@@ -475,6 +504,11 @@ export class Conversation {
         agent.lastConversation = now;
         agent.toRemember = this.id;
       }
+      // A walk to meet the partner stops here, so it never ends later as a walk of their own.
+      const player = game.world.players.get(playerId);
+      if (player?.pathfinding?.meeting === this.id) {
+        stopPlayer(player);
+      }
     }
     game.world.conversations.delete(this.id);
   }
@@ -563,8 +597,8 @@ export class Conversation {
   }
 
   serialize(): SerializedConversation {
-    const { id, creator, created, isTyping, lastMessage, numMessages, leaving, nudged, quietNudged } =
-      this;
+    const { id, creator, created, isTyping, lastMessage, numMessages, leaving, nudged } = this;
+    const { quietNudged, meetBy } = this;
     return {
       id,
       creator,
@@ -576,6 +610,7 @@ export class Conversation {
       ...(leaving ? { leaving } : {}),
       ...(nudged ? { nudged } : {}),
       ...(quietNudged !== undefined ? { quietNudged } : {}),
+      ...(meetBy !== undefined ? { meetBy } : {}),
     };
   }
 }
@@ -609,6 +644,7 @@ export const serializedConversation = {
   ),
   nudged: v.optional(v.boolean()),
   quietNudged: v.optional(v.number()),
+  meetBy: v.optional(v.number()),
   // Older name of `leaving`, read when loading a world saved by an older version; never written.
   lastWord: v.optional(
     v.object({

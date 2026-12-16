@@ -32,6 +32,7 @@ import {
   walkTarget,
 } from './aiTown/vision';
 import { isRoad } from './aiTown/routes';
+import { shortestWalk } from './aiTown/meeting';
 import {
   checkInvite,
   deriveConversationState,
@@ -783,6 +784,10 @@ export const invite = mutation({
         );
       }
     }
+    // Two players who can't walk to each other could never meet (town-6wn).
+    if (!(await canWalkTo(ctx.db, world, me, invitee))) {
+      refuse(`there's no way to walk from here to ${w}.`);
+    }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'startConversation', {
       playerId: me.id,
@@ -821,6 +826,16 @@ export const accept = mutation({
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     refuseIfFainted(me, 'accept an invite');
     const conversation = await pendingInviteToMe(ctx.db, world, me, args.name, 'accept');
+    // Said at once when the two can't walk to each other at all, rather than the meeting timing
+    // out later (town-6wn).
+    const inviter = world.players.find((p) => p.id === conversation.creator);
+    if (inviter && !(await canWalkTo(ctx.db, world, me, inviter))) {
+      const info = await loadPlayerInfo(ctx.db, world._id, [inviter.id]);
+      const w = info.get(inviter.id)?.name ?? inviter.id;
+      throw new ConvexError(
+        `You can't accept ${w}'s invite: there's no way to walk from here to ${w}. town decline ${w}`,
+      );
+    }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'acceptInvite', {
       playerId: me.id,
@@ -1549,6 +1564,13 @@ async function loadPlayerInfo(db: DatabaseReader, worldId: Id<'worlds'>, playerI
     }
   }
   return out;
+}
+
+// Whether two players can walk to each other at all (town-6wn): over the map's walkable cells,
+// other players left out as they move. Without a map, as far as is known, they can.
+async function canWalkTo(db: DatabaseReader, world: WorldDoc, from: WorldPlayer, to: WorldPlayer) {
+  const map = await loadMap(db, world._id);
+  return !map || !!shortestWalk(map, from.position, to.position);
 }
 
 async function loadMap(db: DatabaseReader, worldId: Id<'worlds'>) {

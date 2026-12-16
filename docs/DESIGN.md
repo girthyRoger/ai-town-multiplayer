@@ -229,7 +229,7 @@ and by whom.
 | --- | --- | --- |
 | declined | The invitee said no | the invitee |
 | withdrawn | The inviter left before an answer | the inviter |
-| timed out | Nobody answered in time, or they did not reach each other in time (60 s), or nobody spoke for two minutes while talking | nobody |
+| timed out | Nobody answered in time (60 s), or they did not meet in the time their walk allows, or nobody spoke for two minutes while talking | nobody |
 | left | A character left after accepting | the leaver |
 | removed | A character left the town | that character |
 | in conversation | A pending invite closed because one of its two characters went into a conversation | that character |
@@ -296,6 +296,15 @@ and by whom.
   talk once adjacent. See Conversation states and endings for how it ends.
 - On accepting, both characters' own walks are cancelled, so walking over steers both from where
   they are, agents included.
+- Walking over (town-6wn) follows the shortest walk between the two, round the lake or any other
+  obstacle (other characters left out, as they move), planned from the inviter's side so both go
+  the same way round; they meet halfway, on cells next to each other. The meeting is allowed the
+  time that walk needs (twice the longer half at walking speed, plus 20 s, and at least 60 s).
+  While an invite waits, the inviter is walked towards the invitee the same way. Two characters
+  who can't walk to each other at all can't invite or accept ("You can't accept Mabel's invite:
+  there's no way to walk from here to Mabel. town decline Mabel"). Walks to meet are the
+  engine's, not the character's: they are never reported as arriving or stopping short, and stop
+  when the conversation or invite ends.
 - No moving while talking, nor while walking over after an accept ("You're walking over to Mabel;
   town leave first."). A pending invite doesn't stop either from moving.
 - Characters and map obstacles block movement.

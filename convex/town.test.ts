@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { character, eat, invite, join, leaveWorld, look, move } from './town';
+import { accept, character, eat, invite, join, leaveWorld, look, move } from './town';
 import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
@@ -58,7 +58,8 @@ async function town(agentLooks: string[]) {
     const id = rows('playerDescriptions').find((d) => d.name === name).playerId;
     await db.patch(worldId, { players: world.players.map((p: any) => (p.id === id ? { ...p, ...fields } : p)) });
   };
-  return { db, worldId, joinAs, engineStep, as, patchPlayer };
+  const idOf = (name: string) => rows('playerDescriptions').find((d) => d.name === name).playerId as string;
+  return { db, rows, worldId, joinAs, engineStep, as, patchPlayer, idOf };
 }
 
 describe('join: a player with no look of their own gets the least-worn one', () => {
@@ -125,5 +126,36 @@ describe('berry bushes (town-3xm.2)', () => {
     // Tess's eat is still waiting for the engine.
     await expect(as('Theo', eat)).rejects.toThrow('Tess is eating at this bush. No other berry bush with berries is in view.');
     expect(await as('Tess', eat)).toMatchObject({ already: true });
+  });
+});
+
+describe('conversations', () => {
+  test("two players who can't walk to each other at all are told so at once, when inviting and when accepting (town-6wn)", async () => {
+    const { db, worldId, joinAs, engineStep, as, patchPlayer, idOf } = await town([]);
+    // Mabel stands on a rock ringed by water.
+    const layer = Array.from({ length: 12 }, () => Array(12).fill(-1));
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (dx || dy) layer[7 + dx][7 + dy] = 1;
+    await db.insert('maps', { worldId, width: 12, height: 12, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [layer], animatedSprites: [], places: [], things: [] });
+    await joinAs('Rosa');
+    await joinAs('Mabel');
+    await engineStep();
+    await patchPlayer('Rosa', { position: { x: 2, y: 2 } });
+    await patchPlayer('Mabel', { position: { x: 7, y: 7 } });
+    await expect(as('Mabel', invite, { name: 'Rosa' })).rejects.toThrow(
+      "Your invite to Rosa wasn't sent: there's no way to walk from here to Rosa.",
+    );
+    // An invite sent before Mabel got there.
+    const [rosa, mabel] = [idOf('Rosa'), idOf('Mabel')];
+    await db.patch(worldId, {
+      conversations: [
+        { id: 'c:1', creator: mabel, created: 0, numMessages: 0, participants: [
+          { playerId: mabel, invited: 0, status: { kind: 'walkingOver' } },
+          { playerId: rosa, invited: 0, status: { kind: 'invited' } },
+        ] },
+      ],
+    });
+    await expect(as('Rosa', accept)).rejects.toThrow(
+      "You can't accept Mabel's invite: there's no way to walk from here to Mabel. town decline Mabel",
+    );
   });
 });
