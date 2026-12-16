@@ -102,6 +102,9 @@ A character is only told about what it can see, and can only name what it can se
   "someone"); and standing, or walking in a direction read a few cells
   ahead on its path, "towards you", "moving away" or "passing by". Its destination is never shown.
 - A character's own conversation partner is always in view.
+- Characters are named to a character by name, never by the server's internal id (`p:94`), in
+  `look`, events, command results and refusals alike; one whose name can't be found is "someone"
+  (town-j75; every such name goes through `playerName` in `convex/aiTown/names.ts`).
 - `invite` accepts only characters in view and `move to <name>` only characters and places in view,
   and the places named on the route of a road in view, seen or not (town-db9) ("You can't see X
   from here.", followed by what is in view: places, then characters, nearest first, e.g. "In view:
