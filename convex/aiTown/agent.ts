@@ -81,6 +81,7 @@ export class Agent {
           .filter((p) => p.id !== player.id)
           .filter((p) => canSeePlayer(player.position, p.position))
           .filter((p) => !game.world.playerConversations(p.id).busy)
+          .filter((p) => !p.fainted)
           .map((p) => p.serialize()),
         agent: this.serialize(),
         map: game.worldMap.serialize(),

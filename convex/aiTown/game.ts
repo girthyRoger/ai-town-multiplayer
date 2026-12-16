@@ -101,6 +101,10 @@ export class Game extends AbstractGame {
 
   numPathfinds: number;
 
+  // The time of the last tick simulated, so needs run down by game time (town-3xm.1). It starts at
+  // the engine's clock, which a restart moves to the present: time while stopped never counts.
+  lastTick?: number;
+
   constructor(
     engine: Doc<'engines'>,
     public worldId: Id<'worlds'>,
@@ -123,6 +127,7 @@ export class Game extends AbstractGame {
     this.historicalLocations = new Map();
 
     this.numPathfinds = 0;
+    this.lastTick = engine.currentTime;
   }
 
   static async load(
@@ -232,8 +237,13 @@ export class Game extends AbstractGame {
   }
 
   tick(now: number) {
+    const dt = this.lastTick === undefined ? 0 : Math.max(0, now - this.lastTick);
+    this.lastTick = now;
     for (const player of this.world.players.values()) {
       player.tick(this, now);
+    }
+    for (const player of [...this.world.players.values()]) {
+      player.tickHunger(this, now, dt);
     }
     for (const player of this.world.players.values()) {
       player.tickPathfinding(this, now);
@@ -336,6 +346,22 @@ export class Game extends AbstractGame {
     for (const player of existingWorld.players) {
       if (!newWorld.players.some((p) => p.id === player.id)) {
         await ctx.db.insert('archivedPlayers', { worldId, ...player });
+        // A CLI player's hunger stays with their token, so they find it as they left it when they
+        // come back (town-3xm.1): the meter as of the save before the step they left in. The visit
+        // ends: its wall time is added to their time in the town.
+        const tokenId = player.human && ctx.db.normalizeId('playerTokens', player.human);
+        const token = tokenId && (await ctx.db.get(tokenId));
+        if (token) {
+          await ctx.db.patch(token._id, {
+            ...(player.hunger ? { hunger: player.hunger } : {}),
+            ...(token.visitStartedAt !== undefined
+              ? {
+                  timeInTown: (token.timeInTown ?? 0) + Math.max(0, Date.now() - token.visitStartedAt),
+                  visitStartedAt: undefined,
+                }
+              : {}),
+          });
+        }
       }
     }
     // Messages sent with a leave are stored with the step that made the leave, before archiving,

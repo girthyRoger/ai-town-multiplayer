@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { AnimatedSprite, Container, Graphics, Text } from '@pixi/react';
 import * as PIXI from 'pixi.js';
 import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
+import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
 import { loadSpritesheet } from './spritesheets.ts';
 
 // Character frames are 32x32 (Tiny Farm RPG pack): the body is about 13 px wide, the feet on row 25
@@ -14,6 +15,8 @@ const FEET_BELOW_CENTRE = 6;
 const ANCHOR = { x: 0.5, y: (FEET_ROW + 1 - FEET_BELOW_CENTRE) / FRAME };
 // Top of the head relative to (x, y).
 const HEAD_TOP = 6 - (FEET_ROW + 1 - FEET_BELOW_CENTRE);
+// The pack's fall (4 frames), played once: about half a second.
+const FALL_SPEED = 0.12;
 // The pack's idle loop: 200 ms a frame at 60 fps.
 const IDLE_SPEED = 1000 / 200 / 60;
 
@@ -40,6 +43,8 @@ export const Character = ({
   isThinking = false,
   isSpeaking = false,
   emoji = '',
+  hunger,
+  fainted = false,
   isViewer = false,
   speed = 0.1,
   onClick,
@@ -58,6 +63,10 @@ export const Character = ({
   // Shows a speech bubble if true.
   isSpeaking?: boolean;
   emoji?: string;
+  // Shows the hunger cloud, cream (hungry) or red (starving) (town-3xm.1); not while fainted.
+  hunger?: 'hungry' | 'starving';
+  // Lies down: the player has fainted from hunger.
+  fainted?: boolean;
   // Highlights the player.
   isViewer?: boolean;
   // The speed of the walk animation.
@@ -69,7 +78,7 @@ export const Character = ({
   // Left frames are the right ones mirrored, baked into the sheet by `npm run art`.
   const roundedOrientation = Math.floor(orientation / 90) % 4;
   const direction = ['right', 'down', 'left', 'up'][roundedOrientation] ?? 'down';
-  const animation = isMoving ? direction : `idle_${direction}`;
+  const animation = fainted ? `dead_${direction}` : isMoving ? direction : `idle_${direction}`;
 
   if (!spriteSheet) return null;
   const textures = spriteSheet.animations[animation] ?? spriteSheet.animations[direction];
@@ -83,17 +92,22 @@ export const Character = ({
         key={animation}
         isPlaying={true}
         textures={textures}
-        animationSpeed={isMoving ? speed : IDLE_SPEED}
+        loop={!fainted}
+        animationSpeed={fainted ? FALL_SPEED : isMoving ? speed : IDLE_SPEED}
         anchor={ANCHOR}
       />
       {isThinking && <Bubble key="thought" kind="thought" x={-3} y={HEAD_TOP} />}
       {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={HEAD_TOP} />}
+      {hunger && (
+        // Keyed by colour: a player who becomes starving gets the red cloud popping in afresh.
+        <HungerCloud key={hunger} kind={hunger} x={0} y={HEAD_TOP} />
+      )}
       {emoji && (
         // Above the head, or above the bubble when there is one. Rendered at a high resolution so
         // it stays sharp when zoomed in.
         <Text
           x={0}
-          y={HEAD_TOP - (isThinking || isSpeaking ? 17 : 1)}
+          y={HEAD_TOP - (isThinking || isSpeaking ? 17 : hunger ? 31 : 1)}
           scale={0.45}
           resolution={8}
           text={emoji}
@@ -131,6 +145,26 @@ function Bubble({ kind, x, y }: { kind: 'speech' | 'thought'; x: number; y: numb
       isPlaying={true}
       loop={popped}
       animationSpeed={popped ? LOOP_SPEED[kind] : POP_IN_SPEED}
+    />
+  );
+}
+
+// The hunger cloud (data/art/manifest.json, tiny-hunger): it grows, then its dots appear one at a
+// time, and it stays as it is; nothing else moves. Drawn with the bottom centre of its frame at the top
+// of the head, so the cloud sits 8 px above it.
+const HUNGER_URL = '/ai-town/assets/tiny/tiny-hunger.png';
+function HungerCloud({ kind, x, y }: { kind: 'hungry' | 'starving'; x: number; y: number }) {
+  const sheet = useSheet(HUNGER_URL, hungerSheetData as unknown as ISpritesheetData);
+  if (!sheet) return null;
+  return (
+    <AnimatedSprite
+      x={x}
+      y={y}
+      anchor={{ x: 0.5, y: 1 }}
+      textures={sheet.animations[`${kind}_in`]}
+      isPlaying={true}
+      loop={false}
+      animationSpeed={POP_IN_SPEED}
     />
   );
 }

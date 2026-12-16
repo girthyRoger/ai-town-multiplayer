@@ -23,6 +23,16 @@ import { inputHandler } from './inputHandler';
 import { characters } from '../../data/characters';
 import { PlayerDescription } from './playerDescription';
 import { inMainArea } from './mapRefresh';
+import {
+  FAINT_MS,
+  HUNGER_DRAIN_MS,
+  HUNGRY_AT,
+  Hunger,
+  STARVING_AT,
+  WAKE_HUNGER,
+  hungerValidator,
+  isFainted,
+} from './hunger';
 
 const pathfinding = v.object({
   destination: point,
@@ -67,6 +77,8 @@ export const serializedPlayer = {
   pathfinding: v.optional(pathfinding),
   lastStop: v.optional(lastStop),
   activity: v.optional(activity),
+  // CLI players only (town-3xm.1): built-in characters have no hunger.
+  hunger: v.optional(hungerValidator),
 
   // The last time they did something.
   lastInput: v.number(),
@@ -83,6 +95,7 @@ export class Player {
   pathfinding?: Pathfinding;
   lastStop?: LastStop;
   activity?: Activity;
+  hunger?: Hunger;
 
   lastInput: number;
 
@@ -91,13 +104,14 @@ export class Player {
   speed: number;
 
   constructor(serialized: SerializedPlayer) {
-    const { id, human, pathfinding, lastStop, activity, lastInput, position, facing, speed } =
+    const { id, human, pathfinding, lastStop, activity, hunger, lastInput, position, facing, speed } =
       serialized;
     this.id = parseGameId('players', id);
     this.human = human;
     this.pathfinding = pathfinding;
     this.lastStop = lastStop;
     this.activity = activity;
+    this.hunger = hunger;
     this.lastInput = lastInput;
     this.position = position;
     this.facing = facing;
@@ -109,6 +123,59 @@ export class Player {
       game.recordEvent({ kind: 'removed', playerId: this.id, reason: 'idle' }, [this.id]);
       this.leave(game, now);
     }
+  }
+
+  // The meter runs down by the game time since the last tick (`dt`). Crossing 50 or 25 on the way
+  // down is told once; at 0 the player faints, and wakes by themselves after FAINT_MS.
+  tickHunger(game: Game, now: number, dt: number) {
+    if (!this.hunger && this.human) {
+      // A CLI player who joined before hunger existed.
+      this.hunger = { value: 100 };
+    }
+    const hunger = this.hunger;
+    if (!hunger || dt <= 0) {
+      return;
+    }
+    if (hunger.faintedFor !== undefined) {
+      hunger.faintedFor -= dt;
+      if (hunger.faintedFor <= 0) {
+        this.hunger = { value: WAKE_HUNGER };
+        game.recordEvent({ kind: 'woke', playerId: this.id, hunger: WAKE_HUNGER }, [this.id]);
+      }
+      return;
+    }
+    const before = hunger.value;
+    hunger.value = Math.max(0, before - (dt * 100) / HUNGER_DRAIN_MS);
+    if (hunger.value === 0) {
+      this.faint(game, now);
+      return;
+    }
+    const level = (value: number) => (value <= STARVING_AT ? 2 : value <= HUNGRY_AT ? 1 : 0);
+    if (level(hunger.value) > level(before)) {
+      const state = level(hunger.value) === 2 ? 'starving' : 'hungry';
+      game.recordEvent({ kind: 'hunger', playerId: this.id, state, hunger: hunger.value }, [this.id]);
+    }
+  }
+
+  // Fainted where they stand: no walk, no activity, and every conversation and pending invite
+  // they are in ends, the other player told (reason `fainted`).
+  faint(game: Game, now: number) {
+    this.hunger = { value: 0, faintedFor: FAINT_MS };
+    stopPlayer(this);
+    delete this.activity;
+    for (const conversation of [...game.world.conversations.values()]) {
+      if (conversation.participants.has(this.id)) {
+        conversation.end(game, now, { reason: 'fainted', by: this.id });
+      }
+    }
+    game.recordEvent(
+      { kind: 'fainted', playerId: this.id, wakesIn: Math.ceil(FAINT_MS / 1000) },
+      [this.id],
+    );
+  }
+
+  get fainted() {
+    return isFainted(this.hunger);
   }
 
   tickPathfinding(game: Game, now: number) {
@@ -249,6 +316,7 @@ export class Player {
     character: string,
     description: string,
     tokenIdentifier?: string,
+    hunger?: Hunger,
   ) {
     if (tokenIdentifier) {
       let numHumans = 0;
@@ -296,6 +364,8 @@ export class Player {
       new Player({
         id: playerId,
         human: tokenIdentifier,
+        // A CLI player comes back with the meter as they left it; a new one starts full.
+        ...(tokenIdentifier ? { hunger: hunger ?? { value: 100 } } : {}),
         lastInput: now,
         position,
         facing,
@@ -326,13 +396,15 @@ export class Player {
   }
 
   serialize(): SerializedPlayer {
-    const { id, human, pathfinding, lastStop, activity, lastInput, position, facing, speed } = this;
+    const { id, human, pathfinding, lastStop, activity, hunger, lastInput, position, facing, speed } =
+      this;
     return {
       id,
       human,
       pathfinding,
       ...(lastStop ? { lastStop } : {}),
       activity,
+      ...(hunger ? { hunger } : {}),
       lastInput,
       position,
       facing,
@@ -348,9 +420,19 @@ export const playerInputs = {
       character: v.string(),
       description: v.string(),
       tokenIdentifier: v.optional(v.string()),
+      // A CLI player's meter as saved when they last left (town-3xm.1).
+      hunger: v.optional(hungerValidator),
     },
     handler: (game, now, args) => {
-      Player.join(game, now, args.name, args.character, args.description, args.tokenIdentifier);
+      Player.join(
+        game,
+        now,
+        args.name,
+        args.character,
+        args.description,
+        args.tokenIdentifier,
+        args.hunger,
+      );
       return null;
     },
   }),
@@ -380,6 +462,18 @@ export const playerInputs = {
       return null;
     },
   }),
+  // Host and development only (`npx convex run testing:setHunger`): no player function sends it.
+  setHunger: inputHandler({
+    args: { playerId, value: v.number() },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.hunger) {
+        throw new Error(`No player with hunger: ${args.playerId}`);
+      }
+      player.hunger = { value: Math.min(100, Math.max(0, args.value)) };
+      return null;
+    },
+  }),
   moveTo: inputHandler({
     args: {
       playerId,
@@ -392,6 +486,10 @@ export const playerInputs = {
         throw new Error(`Invalid player ID ${playerId}`);
       }
       if (args.destination) {
+        // The player API refuses first; this covers a faint arriving in between.
+        if (player.fainted) {
+          throw new Error(`Can't move while fainted`);
+        }
         // Walking over to a partner (accepted) is a conversation too: the engine steers the walk
         // (town-f08). The player API refuses first; this covers an accept arriving in between.
         if (game.world.walkingConversation(player)?.state()?.state === 'accepted') {

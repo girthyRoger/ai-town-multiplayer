@@ -23,6 +23,7 @@ import type { Point } from '../util/types';
 import { canSeePlayer, viewFrom } from './vision';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
+import { hungerState } from './hunger';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
 export const PLAYER_EVENTS_KEPT = 500;
@@ -59,6 +60,11 @@ export type EventData =
       afterLeave?: AfterLeave;
     }
   | { kind: 'removed'; playerId: string; reason: 'idle' }
+  // Hunger (town-3xm.1): the meter crossed 50 (hungry) or 25 (starving) on the way down; it reached
+  // 0 and the player fainted (waking in `wakesIn` seconds of game time); they woke.
+  | { kind: 'hunger'; playerId: string; state: 'hungry' | 'starving'; hunger: number }
+  | { kind: 'fainted'; playerId: string; wakesIn: number }
+  | { kind: 'woke'; playerId: string; hunger: number }
   | {
       kind: 'inView';
       viewer: string;
@@ -73,6 +79,7 @@ export type EventData =
       withSomeone?: boolean;
       movement: unknown;
       controlledBy: 'agent' | 'player';
+      fainted?: boolean;
     }
   | { kind: 'outOfView'; viewer: string; other: string }
   | { kind: 'arrived'; playerId: string; position: Point; destination: Point }
@@ -287,6 +294,7 @@ export function visionEvents(before: SerializedWorld, after: SerializedWorld): R
                 : {}),
               movement: p.movement,
               controlledBy: p.controlledBy,
+              ...(p.fainted ? { fainted: true } : {}),
             },
             [me.id],
           ),
@@ -421,6 +429,12 @@ function tellEvent(
     }
     case 'removed':
       return { ...base, reason: data.reason };
+    case 'hunger':
+      return { ...base, state: data.state, hunger: Math.ceil(data.hunger) };
+    case 'fainted':
+      return { ...base, wakesIn: data.wakesIn };
+    case 'woke':
+      return { ...base, hunger: Math.ceil(data.hunger), state: hungerState({ value: data.hunger }) };
     case 'inView':
       return {
         ...base,
@@ -437,6 +451,7 @@ function tellEvent(
           : {}),
         movement: data.movement,
         controlledBy: data.controlledBy,
+        ...(data.fainted ? { fainted: true } : {}),
       };
     case 'outOfView':
       return { ...base, with: named(data.other) };
