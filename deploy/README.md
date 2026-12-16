@@ -391,7 +391,9 @@ A change to `infra/modules/town` (or `deploy/`) reaches staging when it merges, 
 when the host runs **Terraform (production)** and approves its plan. Run it with no `release_tag` to
 keep the release production builds its page from. A plan that would delete or replace a resource
 holding data is marked in the summary; those resources also carry `prevent_destroy`, so such a plan
-fails until a pull request lifts that on purpose.
+fails until a pull request lifts that on purpose. A plan that would create or replace the droplet while
+DigitalOcean does not sell its size in the region stops, as on staging (the check
+`droplet_size_sold`): re-run it when the size is sold again, or change `droplet_size`.
 
 **Restoring production's database** follows staging's procedure in `infra/production` (cluster
 `town-production-pg`), with one more record: the restored cluster already has the user `convex`,

@@ -135,11 +135,22 @@ jobs:
           hosts=$(printf '%s' "$ACCESS_EMAILS" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).join(",")))')
           [ -n "$hosts" ] || { echo "::error::The ACCESS_EMAILS secret is empty: the host page would have no host."; exit 1; }
           echo "::add-mask::$hosts"
+          # Every value first: a missing one stops here, before anything is set (an output is
+          # missing until Terraform (staging) has applied the sign-in resources).
+          output() {
+            terraform -chdir=infra/staging output -raw "$1" 2> /dev/null && return
+            echo "::error::Terraform output $1 is missing: Terraform (staging) has not applied the sign-in resources yet. Run it, then re-run this deploy."
+            return 1
+          }
+          team=$(output access_team_domain)
+          aud=$(output access_aud)
+          list=$(output access_list_id)
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::The CLOUDFLARE_ACCOUNT_ID secret is missing from this environment."; exit 1; }
           set_env() { npx convex env set "$1" "$2" > /dev/null; }
           set_env HOST_EMAILS "$hosts"
-          set_env ACCESS_TEAM_DOMAIN "$(terraform -chdir=infra/staging output -raw access_team_domain)"
-          set_env ACCESS_AUD "$(terraform -chdir=infra/staging output -raw access_aud)"
-          set_env ACCESS_LIST_ID "$(terraform -chdir=infra/staging output -raw access_list_id)"
+          set_env ACCESS_TEAM_DOMAIN "$team"
+          set_env ACCESS_AUD "$aud"
+          set_env ACCESS_LIST_ID "$list"
           set_env CLOUDFLARE_ACCOUNT_ID "$CLOUDFLARE_ACCOUNT_ID"
           if [ -n "$ACCESS_LIST_TOKEN" ]; then
             set_env CLOUDFLARE_API_TOKEN "$ACCESS_LIST_TOKEN"

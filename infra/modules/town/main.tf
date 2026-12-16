@@ -23,8 +23,7 @@ locals {
   }
 }
 
-# The droplet size as DigitalOcean sells it in the region: its price, and a clear error at plan
-# time, listing the sizes the region does sell, if it is not offered there.
+# The droplet size as DigitalOcean sells it in the region: its price.
 data "digitalocean_sizes" "droplet" {
   filter {
     key    = "slug"
@@ -36,10 +35,18 @@ data "digitalocean_sizes" "droplet" {
       condition     = length(self.sizes) == 1
       error_message = "DigitalOcean lists no droplet size ${var.droplet_size} (or the token cannot read sizes)."
     }
-    postcondition {
-      condition     = self.sizes[0].available && contains(self.sizes[0].regions, var.region)
-      error_message = "Droplet size ${var.droplet_size} is not sold in ${var.region} (it is in: ${join(", ", self.sizes[0].regions)}). Sizes with 2-4 GiB sold there: ${join(", ", [for s in data.digitalocean_sizes.in_region.sizes : "${s.slug} (${s.vcpus} vCPU, ${s.memory} MiB, USD ${s.price_monthly}/month)" if s.memory >= 2048 && s.memory <= 4096])}."
-    }
+  }
+}
+
+# Whether DigitalOcean sells that size in the region now, with the sizes it does sell there. A
+# warning, not an error: DigitalOcean stops selling a size in a region from time to time, and an
+# existing droplet keeps running; only creating a new one would fail (DigitalOcean then refuses it).
+# The Terraform workflows stop a plan that would create or replace the droplet while this check
+# fails (.github/scripts/plan-summary.sh).
+check "droplet_size_sold" {
+  assert {
+    condition     = data.digitalocean_sizes.droplet.sizes[0].available && contains(data.digitalocean_sizes.droplet.sizes[0].regions, var.region)
+    error_message = "Droplet size ${var.droplet_size} is not sold in ${var.region} now (it is in: ${join(", ", data.digitalocean_sizes.droplet.sizes[0].regions)}). Sizes with 2-4 GiB sold there: ${join(", ", [for s in data.digitalocean_sizes.in_region.sizes : "${s.slug} (${s.vcpus} vCPU, ${s.memory} MiB, USD ${s.price_monthly}/month)" if s.memory >= 2048 && s.memory <= 4096])}. The existing droplet is unaffected; a new one could not be created there with this size."
   }
 }
 
