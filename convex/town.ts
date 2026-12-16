@@ -257,6 +257,7 @@ export const look = query({
           places,
           info: (playerId) => info.get(playerId),
           agentPlayerIds,
+          map: { width: mapwidth, height: mapheight },
         })
       : { players: [], places: [] };
 
@@ -574,6 +575,7 @@ export const moveTo = mutation({
       places: map?.places ?? [],
       info: (playerId) => info.get(playerId),
       query: args.target,
+      ...(map ? { map: { width: map.width, height: map.height } } : {}),
     });
     if ('error' in target) {
       throw new ConvexError(target.error);

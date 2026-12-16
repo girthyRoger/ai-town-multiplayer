@@ -14,6 +14,7 @@ import { COLLISION_THRESHOLD, VISION } from '../constants';
 import { distance } from '../util/geometry';
 import { Point } from '../util/types';
 import type { Place } from './worldMap';
+import { isRoad, placesOnRoutes, Route, routeOf } from './routes';
 import {
   ConversationLike,
   ConversationRole,
@@ -230,6 +231,8 @@ export type PlaceInView = {
   height: number;
   cells: number;
   range: number;
+  // A road: where it leads each way from the point on it nearest the viewer (town-db9).
+  route?: Route;
 };
 
 /** What `me` can see: players nearest first, then places nearest first. */
@@ -240,6 +243,8 @@ export function viewFrom(opts: {
   places: Place[];
   info: (playerId: string) => { name: string; description: string } | undefined;
   agentPlayerIds: Set<string>;
+  // The map's size, for roads that run off its edge; without it roads get no route.
+  map?: { width: number; height: number };
 }): { players: PlayerInView[]; places: PlaceInView[] } {
   const { me } = opts;
   const visible = visiblePlayerIds(me, opts.players, opts.conversations);
@@ -302,6 +307,7 @@ export function viewFrom(opts: {
         height: place.height,
         cells: place.cells.length,
         range: round2(range),
+        ...(opts.map && isRoad(place) ? { route: routeOf(place, opts.places, me.position, opts.map) } : {}),
       };
     })
     .filter((p): p is PlaceInView => p !== null);
@@ -350,8 +356,9 @@ export type Target =
   | { kind: 'place'; id: string; name: string; place: Place };
 
 /**
- * Resolve a name typed by `me` to a player (or, unless `playersOnly`, a place) they can see.
- * Anything out of view gets the same answer as a name that does not exist.
+ * Resolve a name typed by `me` to a player (or, unless `playersOnly`, a place) they can see, or a
+ * place named on the route of a road they can see (town-db9). Anything else out of view gets the
+ * same answer as a name that does not exist.
  */
 export function findTarget(opts: {
   me: PlayerLike;
@@ -361,16 +368,18 @@ export function findTarget(opts: {
   info: (playerId: string) => { name: string } | undefined;
   query: string;
   playersOnly?: boolean;
+  // The map's size, for roads' routes (see viewFrom).
+  map?: { width: number; height: number };
 }): Target | { error: string } {
   const visible = visiblePlayerIds(opts.me, opts.players, opts.conversations);
   const candidates: Target[] = opts.players
     .filter((p) => visible.has(p.id))
     .map((p) => ({ kind: 'player', id: p.id, name: nameOf(opts.info, p.id), position: p.position }));
   if (!opts.playersOnly) {
-    for (const place of opts.places) {
-      if (canSeePlace(opts.me.position, place)) {
-        candidates.push({ kind: 'place', id: place.id, name: place.name, place });
-      }
+    const inView = opts.places.filter((place) => canSeePlace(opts.me.position, place));
+    const onRoutes = opts.map ? placesOnRoutes(inView, opts.places, opts.me.position, opts.map) : [];
+    for (const place of [...inView, ...onRoutes.filter((p) => !inView.includes(p))]) {
+      candidates.push({ kind: 'place', id: place.id, name: place.name, place });
     }
   }
   const query = opts.query.trim();

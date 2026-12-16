@@ -66,15 +66,27 @@ A character is only told about what it can see, and can only name what it can se
   in one place (`VISION` in `convex/constants.ts`) and `look` returns them.
 - `look` lists the characters in view (nearest first) and the places in view (nearest first). Each
   has a name, what it is, its distance and an 8-way compass direction; places have a description,
-  characters their persona description. Nothing out of view is mentioned, not even as a count.
+  characters their persona description. Nothing out of view is mentioned, not even as a count,
+  except where a road in view leads (below).
+- **Roads as routes** (town-db9, `convex/aiTown/routes.ts`): a road in view also says where it
+  leads, worked out each time from the point on it nearest the viewer (`route`: `onRoad` when they
+  stand on it, `from` that point, and `ways`). Each way gives its compass `direction` towards the
+  road's end, its `length` in cells, the places it passes in order (`past`, ids and names) and
+  where it ends: the place it joins (`to`, the crossroads or the bridge) or the edge of the map
+  (`edge`: north, south, east or west). A place is beside a road within 2.5 cells of it; places
+  beside it only where the viewer is, and other roads, are not "past". Two players at different
+  points on a road get different answers: what one has already passed going south is still ahead
+  for the other. A road is a dirt path place at least 8 cells from end to end; the crossroads is
+  where roads meet, not a road (`ROUTES` in `convex/constants.ts`). Player contract 0.1.3.
 - For a character in view: free, or their conversation state and role (inviting / invited by,
   walking over to, talking with), with whom (a partner who is out of the viewer's view is
   "someone"); and standing, or walking in a direction read a few cells
   ahead on its path, "towards you", "moving away" or "passing by". Its destination is never shown.
 - A character's own conversation partner is always in view.
-- `invite` accepts only characters in view and `move to <name>` only characters and places in view
-  ("You can't see X from here.", followed by what is in view: places, then characters, nearest
-  first, e.g. "In view: the west windmill, the lake, Rosa."). `move <x> <y>` works anywhere.
+- `invite` accepts only characters in view and `move to <name>` only characters and places in view,
+  and the places named on the route of a road in view, seen or not (town-db9) ("You can't see X
+  from here.", followed by what is in view: places, then characters, nearest first, e.g. "In view:
+  the west windmill, the lake, Rosa."). `move <x> <y>` works anywhere.
 - `move to <name>`: being at a place (or person) means standing on it or right next to it (8
   neighbours). Already there: no move, "You're already at the cave." Otherwise the open spot on
   or next to it that is shortest to walk to, measured as the engine walks (A* in

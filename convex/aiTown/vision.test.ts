@@ -1,6 +1,8 @@
+import { PLACES } from '../../data/places';
+import { mapheight, mapwidth } from '../../data/town-map';
 import { Game } from './game';
 import { Place } from './worldMap';
-import { PLAYER_SIGHT_RANGE, approachCell, findTarget, placeRange, viewFrom } from './vision';
+import { PLAYER_SIGHT_RANGE, approachCell, canSeePlace, findTarget, placeRange, viewFrom } from './vision';
 
 const SIZE = 64;
 const emptyLayer = () => Array.from({ length: SIZE }, () => Array(SIZE).fill(-1));
@@ -206,4 +208,44 @@ test('built-in characters only consider players in view when looking for someone
   game.world.agents.get('a:1' as any)!.tick(game, 1000);
   const op = game.pendingOperations.find((o) => o.name === 'agentDoSomething');
   expect(op?.args.otherFreePlayers.map((p: { id: string }) => p.id)).toEqual(['p:2']);
+});
+
+test('look describes a road in view as a route from where the player is, and move to takes its places (town-db9)', () => {
+  const map = { width: mapwidth, height: mapheight };
+  const lookFrom = (x: number, y: number) =>
+    viewFrom({ me: player('p:1', x, y), players: [player('p:1', x, y)], conversations: [], places: PLACES, info, agentPlayerIds: new Set(), map });
+  const routeOf = (x: number, y: number, road: string) => lookFrom(x, y).places.find((p) => p.id === road)?.route;
+  // Each way as "direction: place ids passed in order > where it ends", the way look --json gives it.
+  const ways = (x: number, y: number, road: string) =>
+    routeOf(x, y, road)?.ways.map((w) => `${w.direction}: ${w.past.map((s) => s.id).join(' ')} > ${w.to?.id ?? `${w.edge} edge`}`);
+
+  // On the north road: which road, and where it leads each way from here, to both ends.
+  expect(routeOf(34, 10, 'north-road')).toMatchObject({ onRoad: true, from: { x: 34, y: 10 } });
+  expect(ways(34, 10, 'north-road')).toEqual([
+    'south: copse meadow west-windmill > crossroads',
+    'north: copse north-east-woods cliffs-at-the-falls east-green > north edge',
+  ]);
+  // Further south on the same road: the copse is now behind, to the north.
+  expect(ways(35, 20, 'north-road')).toEqual([
+    'south: meadow west-windmill > crossroads',
+    'north: meadow copse north-east-woods cliffs-at-the-falls east-green > north edge',
+  ]);
+  // Off the road, 3 tiles east of it: the route starts from the point on it nearest the player.
+  expect(routeOf(38, 12, 'north-road')).toMatchObject({ onRoad: false, from: { x: 35, y: 12 } });
+  // Only roads have routes; the crossroads is where roads meet, not a road.
+  const routed = lookFrom(34, 22).places.filter((p) => p.route).map((p) => p.id);
+  expect(routed).toEqual(expect.arrayContaining(['north-road', 'south-road']));
+  expect(lookFrom(34, 22).places.map((p) => p.id)).toContain('crossroads');
+  expect(routed).not.toContain('crossroads');
+
+  // move to takes every place a route names, in sight or not; other places out of sight stay unknown.
+  const moveTo = (x: number, y: number, query: string) =>
+    findTarget({ me: player('p:1', x, y), players: [player('p:1', x, y)], conversations: [], places: PLACES, info, query, map });
+  expect(canSeePlace({ x: 34, y: 10 }, PLACES.find((p) => p.id === 'crossroads')!)).toBe(false);
+  for (const way of routeOf(34, 10, 'north-road')!.ways) {
+    for (const s of [...way.past, ...(way.to ? [way.to] : [])]) {
+      expect(moveTo(34, 10, s.name)).toMatchObject({ kind: 'place', id: s.id });
+    }
+  }
+  expect(moveTo(34, 10, 'the cave')).toMatchObject({ error: expect.stringContaining("can't see") });
 });
