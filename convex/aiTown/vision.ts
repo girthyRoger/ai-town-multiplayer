@@ -382,6 +382,8 @@ export function findTarget(opts: {
       candidates.push({ kind: 'place', id: place.id, name: place.name, place });
     }
   }
+  // A refusal lists only what is in view, not the places that are nameable through a road's route.
+  const seen = candidates.filter((t) => t.kind === 'player' || canSeePlace(opts.me.position, t.place));
   const query = opts.query.trim();
   if (!query) {
     return { error: opts.playersOnly ? 'Give a player name.' : 'Give the name of a player or place.' };
@@ -393,7 +395,7 @@ export function findTarget(opts: {
   if (found.length > 1) {
     return { error: `"${query}" could be ${found.map((t) => t.name).join(', ')}.` };
   }
-  return { error: `You can't see ${query} from here. ${inViewList(opts.me.position, candidates, opts.playersOnly)}` };
+  return { error: `You can't see ${query} from here. ${inViewList(opts.me.position, seen, opts.playersOnly)}` };
 }
 
 // "In view: <places, nearest first>, <players, nearest first>." for a refused name, so the

@@ -247,5 +247,8 @@ test('look describes a road in view as a route from where the player is, and mov
       expect(moveTo(34, 10, s.name)).toMatchObject({ kind: 'place', id: s.id });
     }
   }
-  expect(moveTo(34, 10, 'the cave')).toMatchObject({ error: expect.stringContaining("can't see") });
+  const refused = moveTo(34, 10, 'the cave');
+  expect(refused).toMatchObject({ error: expect.stringContaining("can't see") });
+  // Its list of what is in view leaves out places only named on a route.
+  expect('error' in refused && refused.error).not.toContain('crossroads');
 });
