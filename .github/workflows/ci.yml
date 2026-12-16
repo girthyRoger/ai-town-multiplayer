@@ -48,6 +48,26 @@ jobs:
             exit 1
           fi
 
+  # Pull requests only. A change to server code must raise SERVER_VERSION above main's (so two
+  # open pull requests cannot both ship the same number), and a change that will replace the
+  # staging droplet says so before it is merged (the town is down while the new one starts).
+  release-safety:
+    name: Versions and staging droplet
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Fetch the base branch
+        run: git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF:refs/remotes/origin/$GITHUB_BASE_REF"
+      - name: Server code raises SERVER_VERSION above the base branch's
+        run: node .github/scripts/version-raised.mjs "$GITHUB_BASE_REF"
+      - name: Does merging replace the staging droplet?
+        run: node .github/scripts/droplet-files.mjs "$GITHUB_BASE_REF"
+
   compose:
     name: Staging Compose file
     runs-on: ubuntu-24.04
