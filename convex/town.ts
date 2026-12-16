@@ -53,13 +53,7 @@ import { hasMemoriesOf, memoryKey, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
 import { hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
-import {
-  SERVED_CONTRACTS,
-  SERVER_VERSION,
-  assertContract,
-  serverBuild,
-  verdictFor,
-} from './contract';
+import { SERVED_CONTRACTS, SERVER_VERSION, assertContract, serverBuild, verdictFor } from './contract';
 import {
   MAX_MESSAGE_LENGTH,
   MAX_PERSONA_LENGTH,
@@ -122,8 +116,7 @@ export const version = query({
   handler: async (_ctx, args) => ({
     server: { version: SERVER_VERSION, build: serverBuild() },
     contracts: SERVED_CONTRACTS,
-    signIn:
-      (process.env.TOWN_SITE_URL || process.env.CONVEX_SITE_URL || '').replace(/\/+$/, '') || null,
+    signIn: (process.env.TOWN_SITE_URL || process.env.CONVEX_SITE_URL || '').replace(/\/+$/, '') || null,
     ...verdictFor(args.contract),
   }),
 });
@@ -233,8 +226,7 @@ export const look = query({
     // answer (oldest first) and my own invite waiting for an answer. `conversation` is the one I
     // am in, else my own invite, else the oldest invite to me.
     let invites: Array<{ id: string; with: { playerId: string; name: string }; at: number }> = [];
-    let myInvite: { id: string; with: { playerId: string; name: string }; at: number } | null =
-      null;
+    let myInvite: { id: string; with: { playerId: string; name: string }; at: number } | null = null;
     let endings: Ending[] = [];
     const left: Array<{
       id: string;
@@ -386,7 +378,7 @@ export const character = query({
     const me = findMe(world, tokenDoc);
     const hunger = (me ? me.hunger : tokenDoc.hunger) ?? { value: 100 };
     const description = me
-      ? ((await loadPlayerInfo(ctx.db, world._id, [me.id])).get(me.id)?.description ?? '')
+      ? (await loadPlayerInfo(ctx.db, world._id, [me.id])).get(me.id)?.description ?? ''
       : playerDescription(tokenDoc.name, tokenDoc.persona);
     const thisVisit =
       me && tokenDoc.visitStartedAt !== undefined
@@ -606,20 +598,17 @@ export const invite = mutation({
       conversations: world.conversations,
       places: [],
       info: (playerId) => info.get(playerId),
-      query: args.name ?? (byId ? (info.get(byId.id)?.name ?? byId.id) : (args.playerId ?? '')),
+      query: args.name ?? (byId ? info.get(byId.id)?.name ?? byId.id : args.playerId ?? ''),
       playersOnly: true,
     });
-    const asked =
-      args.name?.trim() || (byId ? (info.get(byId.id)?.name ?? byId.id) : (args.playerId ?? ''));
+    const asked = args.name?.trim() || (byId ? info.get(byId.id)?.name ?? byId.id : args.playerId ?? '');
     if ('error' in target) {
       throw new ConvexError(
         asked ? `Your invite to ${asked} wasn't sent: ${lowerFirst(target.error)}` : target.error,
       );
     }
     if (byId && target.id !== byId.id) {
-      throw new ConvexError(
-        `Your invite to ${asked} wasn't sent: you can't see ${asked} from here.`,
-      );
+      throw new ConvexError(`Your invite to ${asked} wasn't sent: you can't see ${asked} from here.`);
     }
     const invitee = world.players.find((p) => p.id === target.id)!;
     const nameOf = (id: string) => info.get(id)?.name ?? id;
@@ -642,9 +631,7 @@ export const invite = mutation({
       case 'inviteeBusy': {
         const other = partner(check.conversation, invitee.id);
         const seen = visiblePlayerIds(me, world.players, world.conversations).has(other);
-        return refuse(
-          `${w} is already in a conversation with ${seen ? nameOf(other) : 'someone else'}.`,
-        );
+        return refuse(`${w} is already in a conversation with ${seen ? nameOf(other) : 'someone else'}.`);
       }
       case 'alreadyInvited':
         return refuse(`you already invited ${w} and are waiting for ${w}'s answer. town wait`);
@@ -679,9 +666,7 @@ export const invite = mutation({
         crossed: true,
         closed: {
           myInvite: outgoing ? nameOf(partner(outgoing, me.id)) : null,
-          invites: incoming
-            .filter((c) => c.id !== check.conversation.id)
-            .map((c) => nameOf(c.creator)),
+          invites: incoming.filter((c) => c.id !== check.conversation.id).map((c) => nameOf(c.creator)),
         },
       };
     }
@@ -728,15 +713,8 @@ export const accept = mutation({
   },
 });
 
-const declineArgs = {
-  token: v.string(),
-  contract: v.optional(v.string()),
-  name: v.optional(v.string()),
-};
-async function declineHandler(
-  ctx: MutationCtx,
-  args: { token: string; contract?: string; name?: string },
-) {
+const declineArgs = { token: v.string(), contract: v.optional(v.string()), name: v.optional(v.string()) };
+async function declineHandler(ctx: MutationCtx, args: { token: string; contract?: string; name?: string }) {
   const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
   const conversation = await pendingInviteToMe(ctx.db, world, me, args.name, 'decline');
   await keepWorldAlive(ctx, worldStatus);
@@ -745,10 +723,7 @@ async function declineHandler(
     conversationId: conversation.id,
   });
   const info = await loadPlayerInfo(ctx.db, world._id, [conversation.creator]);
-  return {
-    id: conversation.id,
-    name: info.get(conversation.creator)?.name ?? conversation.creator,
-  };
+  return { id: conversation.id, name: info.get(conversation.creator)?.name ?? conversation.creator };
 }
 
 // Decline the pending invite. `reject` is the old name, kept for older CLIs.
@@ -768,11 +743,7 @@ export const leaveConversation = mutation({
     }
     const sorted = sortConversations(world.conversations, me.id);
     if (!sorted.active && !sorted.outgoing && sorted.incoming.length > 1) {
-      const info = await loadPlayerInfo(
-        ctx.db,
-        world._id,
-        sorted.incoming.map((c) => c.creator),
-      );
+      const info = await loadPlayerInfo(ctx.db, world._id, sorted.incoming.map((c) => c.creator));
       throw new ConvexError(
         `Several invites are waiting for your answer (${listNames(
           sorted.incoming.map((c) => info.get(c.creator)?.name ?? c.creator),
@@ -876,7 +847,10 @@ export const heartbeat = mutation({
     await keepWorldAlive(ctx, worldStatus);
     // Only bother the engine when the player's activity timestamp is getting
     // stale (and the world is actually going to process the input).
-    if (worldStatus.status !== 'stoppedByDeveloper' && me.lastInput < Date.now() - TOUCH_INTERVAL) {
+    if (
+      worldStatus.status !== 'stoppedByDeveloper' &&
+      me.lastInput < Date.now() - TOUCH_INTERVAL
+    ) {
       await sendInput(ctx, worldStatus, 'touch', { playerId: me.id });
     }
     return null;
@@ -936,10 +910,9 @@ export const remember = mutation({
     // Also filed under the people and places of this town that it names ("the lake").
     const known = await townNames(ctx.db, world._id);
     const mentions: Array<['person' | 'place', string]> = [
-      ...mentioned(
-        args.text,
-        known.people.filter((n) => !sameName(n, tokenDoc.name)),
-      ).map((n) => ['person', n] as ['person', string]),
+      ...mentioned(args.text, known.people.filter((n) => !sameName(n, tokenDoc.name))).map(
+        (n) => ['person', n] as ['person', string],
+      ),
       ...mentioned(args.text, known.places).map((n) => ['place', n] as ['place', string]),
     ];
     const kept = await keepMemory(ctx.db, ctx.scheduler, {
@@ -1103,10 +1076,7 @@ async function authenticate(
 ): Promise<Doc<'characters'>> {
   assertContract(contract);
   if (token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
-    throw new ConvexError({
-      code: 'SIGNED_OUT',
-      message: 'Not signed in. Your human signs in with: town login',
-    });
+    throw new ConvexError({ code: 'SIGNED_OUT', message: 'Not signed in. Your human signs in with: town login' });
   }
   const tokenHashOf = await hashToken(token);
   const session = await db
@@ -1194,9 +1164,7 @@ function lowerFirst(s: string) {
 
 // "Rosa", "Rosa and Theo", "Rosa, Theo and Tom".
 function listNames(names: string[]) {
-  return names.length <= 1
-    ? names.join('')
-    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 function myMembership(world: WorldDoc, me: WorldPlayer) {
@@ -1267,9 +1235,7 @@ async function refuseMessage(db: DatabaseReader, world: WorldDoc, me: WorldPlaye
   if (ending && ending.reached === 'talking') {
     throw new ConvexError(`The conversation with ${ending.with.name} has ended.`);
   }
-  throw new ConvexError(
-    'You are not talking with anyone. Invite someone first: town invite <name>',
-  );
+  throw new ConvexError('You are not talking with anyone. Invite someone first: town invite <name>');
 }
 
 function notTalkingYet(mine: ReturnType<typeof myConversationView>, w: string) {
