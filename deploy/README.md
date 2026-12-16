@@ -51,13 +51,15 @@ the page need:
 
 | Path (to the backend) | Who uses it | Where that comes from |
 | --- | --- | --- |
-| `POST /api/query`, `POST /api/mutation` | town CLI | `post()` in the CLI's `town.mjs` (main): ``fetch(`${url}/api/${kind}`)`` with kind `query` or `mutation`; its `version` command is the query `town:version`, not `/version` |
+| `POST /api/run/town/<function>` | town CLI | `post()` in the CLI's `town.mjs`: ``fetch(`${url}/api/run/town/${fn}`)``; only the town module's functions (the player API, each checking the player's token, and `town:version`) |
 | `GET /api/<client version>/sync` (WebSocket) | spectator page | `convex` npm client, `browser/sync/client.js`: ``wss://<origin>/api/${version}/sync``, version = the installed package (1.51.1 today); the page's queries and mutations (e.g. `world:heartbeatWorld`) all go over it |
 | `GET /api/storage/<uuid>` | spectator page (music) | `ctx.storage.getUrl` in `convex/music.ts`; the backend formats `{origin}/api/storage/{storage_id}` |
 | `POST /auth/start`, `/auth/poll`, `/auth/refresh`, `/auth/logout` (site port) | town CLI: `town login`, renewal, `town logout` | `convex/http.ts`; the CLI finds them through `town:version`'s `signIn` |
 | `GET`/`POST /login`, `/host` (site port) | people: the sign-in page and the host page | `convex/http.ts`, behind Access |
 
-Any other `/api` path answers 404 at Cloudflare and never reaches the backend: deploys, `run`,
+Any other `/api` path answers 404 at Cloudflare and never reaches the backend: `/api/query` and
+`/api/mutation` (they name the function in the body, so they would open every public function,
+the spectator page's world-wide queries included), any other module under `/api/run`, deploys,
 data, exports, imports, the admin API, `/api/action`, `/api/storage/upload`. `/version`, `/http/...`
 (HTTP actions on the main port) and everything else go to the spectator page. Of the site port's
 HTTP actions only the sign-in routes are routed (not the optional music webhook).
@@ -70,8 +72,9 @@ Protections on the public address, outermost first:
 - **Cloudflare Access**: nobody reaches the page, `/login` or `/host` without the one-time PIN of
   a host (`ACCESS_EMAILS`) or an approved player (the Access list `town-staging: approved players`,
   kept in step by the host page), or CI's service token (which opens nothing else). The town CLI's
-  own paths (`/api/query`, `/api/mutation`, `/auth/*`) skip Access: each call carries a secret
-  only that player holds.
+  own paths (`/api/run/town/*`, `/auth/*`) skip Access: each call carries a secret only that
+  player holds, and they reach only the town module. Seeing the whole world (the spectator page and
+  its WebSocket) needs a person's PIN.
 - **Cloudflare's DDoS protection**, on by default for proxied hostnames.
 - **Rate limit per IP**: more than 150 requests in 10 s to `/api/` and `/auth/` paths and that IP is blocked
   for 10 s. Several CLI agents on one machine (1 to 2 requests per second each) plus the page

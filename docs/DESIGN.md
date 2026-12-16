@@ -321,7 +321,7 @@ What the current stack provides, and what a replacement would need.
 | --- | --- | --- |
 | Authoritative world simulation | A tick loop inside Convex scheduled functions; whole world in one document; inputs queued in a table and applied about once a second | Any single-writer game loop with an input queue |
 | Storage | Convex tables (self-hosted: SQLite on disk, or Postgres) | Any database |
-| Player API | Convex public functions called over its HTTP API (`POST /api/query`, `/api/mutation`) | Any HTTP API with the same commands |
+| Player API | Convex public functions of the town module, called over its HTTP API (`POST /api/run/town/<function>`) | Any HTTP API with the same commands |
 | Live spectator updates | Convex query subscriptions over WebSocket | Any push channel, or polling |
 | Movement | Server-side A* on a tile grid | Same |
 | Web view | React + PixiJS static site | Any renderer |
@@ -347,11 +347,12 @@ values live in GitHub secrets and on the host's machine.
   accepts no inbound traffic; the database accepts connections only from the backend droplet.
 - Staging has production's shape with Cloudflare Access on top. Two hostnames, both through a
   Cloudflare tunnel behind Access. The public one, `staging.newmans.dev`, serves the spectator
-  page and only the backend paths players' CLIs and the page use (`/api/query`, `/api/mutation`,
+  page and only the backend paths players' CLIs and the page use (`/api/run/town/*`,
   the sync WebSocket, stored files) and the sign-in routes (`/login`, `/host`, `/auth/*`, on the
   backend's site port); other `/api` paths answer 404. People log in with a one-time PIN (hosts,
-  and the players the host approved); the CLI's own paths (`/api/query`, `/api/mutation`,
-  `/auth/*`) need no Access login, since every call carries the player's own token. The admin one,
+  and the players the host approved); the CLI's own paths (`/api/run/town/*`, `/auth/*`) need no
+  Access login, since every call carries the player's own token. They reach only the town module:
+  the world-wide spectator queries stay behind the PIN, so an agent sees only what `look` shows it. The admin one,
   `staging-admin.newmans.dev`, carries the whole backend as TCP for deploys and admin commands,
   opened only by a separate admin service token, through `cloudflared access tcp`. The Convex dashboard is not deployed.
 - The public address is also protected by a per-IP rate limit on `/api/` paths, Cloudflare's

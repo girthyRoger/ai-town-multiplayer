@@ -14,8 +14,8 @@ const clientVersion = JSON.parse(
 ).version;
 
 test.each([
-  ['/api/query', 'town CLI queries'],
-  ['/api/mutation', 'town CLI mutations'],
+  ['/api/run/town/look', 'town CLI: a town function'],
+  ['/api/run/town/version', 'town CLI: town:version'],
   [`/api/${clientVersion}/sync`, "spectator page's WebSocket (installed convex client)"],
   ['/api/1.52.0-alpha.1/sync', 'a newer client version'],
   ['/api/storage/0f8fad5b-d9cb-469f-a165-70867728950e', 'a stored file (music)'],
@@ -39,6 +39,16 @@ test.each([
   '/api/sync',
   '/api/1.51.1/sync/extra',
   '/api/query/extra',
+  '/api/query',
+  '/api/mutation',
+  '/api/run/world/worldState',
+  '/api/run/messages/listMessages',
+  '/api/run/town/../world/worldState',
+  '/api/run/town/%2e%2e/world/worldState',
+  '/api/run/town//world/worldState',
+  '/api/run/town/sub/look',
+  '/api/run/town/',
+  '/api/run/town:look',
   '/version',
   '/instance_name',
   '/http/replicate_webhook',

@@ -18,11 +18,14 @@
 
 locals {
   # Backend paths on the public hostname (sources in deploy/README.md, "The public address"):
-  #   /api/query, /api/mutation           town CLI (town.mjs post())
+  #   /api/run/town/<function>            town CLI (town.mjs post()): the town module's functions only
   #   /api/<client version>/sync          spectator page's WebSocket (convex npm client)
   #   /api/storage/<uuid>                 stored files, e.g. the music (ctx.storage.getUrl)
-  # Any other /api path answers 404; everything else is the spectator page.
-  public_backend_paths = "^/api/(query|mutation|[0-9][0-9A-Za-z.+-]*/sync|storage/[0-9a-fA-F-]{36})$"
+  # Any other /api path answers 404; everything else is the spectator page. /api/query and
+  # /api/mutation are not routed: they name the function in the body, so they would reach every
+  # public function, the spectator page's world-wide queries included. Those stay behind Access,
+  # on the page's WebSocket (bead town-3e9).
+  public_backend_paths = "^/api/(run/town/[A-Za-z0-9_]+|[0-9][0-9A-Za-z.+-]*/sync|storage/[0-9a-fA-F-]{36})$"
 
   # Sign-in routes, HTTP actions on the backend's site port (convex/http.ts, bead town-3e9):
   #   /auth/start, /auth/poll, /auth/refresh, /auth/logout   town login / renewal / logout (CLI)
@@ -30,7 +33,8 @@ locals {
   public_site_paths = "^/(auth/(start|poll|refresh|logout)|login|host)$"
 
   # The town CLI's paths: reachable without an Access login (each call carries the player's token).
-  cli_paths = ["/api/query", "/api/mutation", "/auth/start", "/auth/poll", "/auth/refresh", "/auth/logout"]
+  # The town module holds only the player API (its functions check the token) and town:version.
+  cli_paths = ["/api/run/town/*", "/auth/start", "/auth/poll", "/auth/refresh", "/auth/logout"]
 }
 
 resource "random_bytes" "tunnel_secret" {
