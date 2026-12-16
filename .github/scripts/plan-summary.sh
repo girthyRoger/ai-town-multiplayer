@@ -6,6 +6,9 @@
 # - `protected`: "none", or the resources that hold staging's data (the Postgres cluster and its
 #   database, the Spaces buckets: Convex's and the art pack's, the tunnel and its secret) that the
 #   plan would delete or replace. The workflow then waits for the host's approval before applying.
+# It fails the plan when the plan would create or replace the droplet while DigitalOcean does not
+# sell its size in the region (the check droplet_size_sold): the old droplet would be destroyed
+# and the new one refused, leaving the town down (as on 2026-12-16).
 # Only addresses and actions are printed: the plan's JSON form holds secrets in plain text, so it
 # never reaches the log and is deleted at once.
 #   Usage (in infra/staging): plan-summary.sh tfplan
@@ -32,6 +35,12 @@ protected=$(printf '%s' "$changes" |
   jq -r --arg re "$protected_re" '[.[] | select((.actions | index("delete")) and (.address | test($re))) | .address] | join(" ")')
 echo "protected=${protected:-none}" >> "$GITHUB_OUTPUT"
 
+# The droplet, and the check that its size is sold, matched by the end of their addresses so they
+# are found inside a module too (module.town.…).
+droplet_new=$(printf '%s' "$changes" |
+  jq -r '[.[] | select((.actions | index("create")) and (.address | test("(^|\\.)digitalocean_droplet\\.backend$"))) | .address] | join(" ")')
+size_unsold=$(jq -r '[.checks[]? | select((.address.to_display // "" | test("(^|\\.)check\\.droplet_size_sold$")) and (.status == "fail" or .status == "error"))] | length' "$json")
+
 {
   echo "## Terraform plan: staging"
   echo
@@ -41,6 +50,14 @@ echo "protected=${protected:-none}" >> "$GITHUB_OUTPUT"
   if [ -n "$protected" ]; then
     echo
     echo "**Deletes or replaces data resources, so it waits for the host's approval:** $protected"
+  fi
+  if [ -n "$droplet_new" ]; then
+    echo
+    if [ "$size_unsold" != 0 ]; then
+      echo "**Stopped: creates or replaces the droplet ($droplet_new), but DigitalOcean does not sell its size in the region now.** The old droplet would be destroyed and the new one refused. Re-run when the size is sold again (see the warning droplet_size_sold), or change droplet_size."
+    else
+      echo "**Creates or replaces the droplet ($droplet_new):** the town is down for a few minutes while the new one starts."
+    fi
   fi
   echo
   if [ "$fingerprint" != none ]; then
@@ -52,3 +69,7 @@ echo "protected=${protected:-none}" >> "$GITHUB_OUTPUT"
   fi
 } >> "$GITHUB_STEP_SUMMARY"
 echo "Plan: create $(count create), update $(count update), delete $(count delete); fingerprint $fingerprint; data resources deleted or replaced: ${protected:-none}"
+if [ -n "$droplet_new" ] && [ "$size_unsold" != 0 ]; then
+  echo "::error::The plan creates or replaces the droplet ($droplet_new), but DigitalOcean does not sell its size in the region now: the old droplet would be destroyed and the new one refused. Re-run when the size is sold again, or change droplet_size."
+  exit 1
+fi
