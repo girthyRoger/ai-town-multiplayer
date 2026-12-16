@@ -1,0 +1,56 @@
+// Player memory (town-w80.1): what a CLI player's character has chosen to remember, in its own
+// words. Keyed by the player's invite (the `playerTokens` _id, as the event log keys CLI players),
+// so memories follow the character across rejoins and worlds. None of these tables is vacuumed
+// (crons.ts): a player's memories are never deleted, only ranked lower as they fade.
+
+import { defineTable } from 'convex/server';
+import { v } from 'convex/values';
+import { EMBEDDING_DIMENSION } from '../util/llm';
+
+export const playerMemoryTables = {
+  playerMemories: defineTable({
+    // The `playerTokens` _id of the character this memory belongs to.
+    player: v.string(),
+    // In the character's own words, as the agent wrote it.
+    text: v.string(),
+    // 0 (mundane) to 9 (life-changing), given by the agent; 5 when it gave none.
+    importance: v.number(),
+    // When it was kept: wall clock, and the character's time in town (ms) at that moment.
+    keptAt: v.number(),
+    keptClock: v.number(),
+    // Where the character was and who was there, recorded by the server (names as shown then).
+    place: v.optional(v.string()),
+    people: v.array(v.string()),
+    // The character's time in town when it was last recalled (or kept), and how often recalled.
+    lastRecalledClock: v.number(),
+    recalls: v.number(),
+  }).index('player', ['player']),
+
+  // A memory's embedding, written just after it is kept, for recall by meaning.
+  playerMemoryEmbeddings: defineTable({
+    player: v.string(),
+    memory: v.id('playerMemories'),
+    embedding: v.array(v.float64()),
+  }).vectorIndex('embedding', {
+    vectorField: 'embedding',
+    filterFields: ['player'],
+    dimensions: EMBEDDING_DIMENSION,
+  }),
+
+  // Which memories a person or place was part of, by normalised name: recall by name, and the
+  // familiarity hint ("You have memories of Ana."), are one index read.
+  playerMemoryCues: defineTable({
+    player: v.string(),
+    kind: v.union(v.literal('person'), v.literal('place')),
+    key: v.string(),
+    memory: v.id('playerMemories'),
+  }).index('cue', ['player', 'kind', 'key']),
+
+  // Each CLI character's time in town: `banked` ms from past visits, plus now - `since` while it
+  // is in the world. Memories fade on this clock, so time away doesn't count.
+  townClocks: defineTable({
+    player: v.string(),
+    banked: v.number(),
+    since: v.optional(v.number()),
+  }).index('player', ['player']),
+};

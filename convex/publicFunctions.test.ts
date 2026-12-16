@@ -25,6 +25,8 @@ const APPROVED: Record<string, string> = {
   'town:say': 'player command: say something in the conversation',
   'town:leaveWorld': 'player command: quit the world',
   'town:heartbeat': 'player command: keep the player from being removed as idle',
+  'town:remember': "player command: keep a memory in the character's own words",
+  'town:recall': "player command: recall the character's own memories",
   // Spectator page (src/), over the WebSocket.
   'world:worldState': 'spectator page: the world to draw',
   'world:gameDescriptions': 'spectator page: map and character descriptions',
