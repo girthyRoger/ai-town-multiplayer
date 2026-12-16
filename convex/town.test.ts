@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { character, eat, invite, join, leaveWorld, look, move } from './town';
+import { character, eat, invite, join, leaveWorld, look, move, moveTo } from './town';
 import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
@@ -125,5 +125,31 @@ describe('berry bushes (town-3xm.2)', () => {
     // Tess's eat is still waiting for the engine.
     await expect(as('Theo', eat)).rejects.toThrow('Tess is eating at this bush. No other berry bush with berries is in view.');
     expect(await as('Tess', eat)).toMatchObject({ already: true });
+  });
+
+  test('move to berry bush goes to the nearest bush in view with berries, never a bare one, and says so when there is none (town-cxj)', async () => {
+    const { db, worldId, joinAs, engineStep, as, patchPlayer } = await town([]);
+    const at = (x0: number) => [[x0, 3], [x0 + 1, 3], [x0 + 2, 3], [x0, 4], [x0 + 1, 4], [x0 + 2, 4]];
+    const things = [{ id: 'bush:1', kind: 'berry bush', cells: at(3) }, { id: 'bush:2', kind: 'berry bush', cells: at(12) }];
+    await db.insert('maps', { worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [], animatedSprites: [], places: [], things });
+    await joinAs('Tess', {}, { hunger: { value: 30 } });
+    await joinAs('Theo', {}, { hunger: { value: 30 } });
+    await engineStep();
+    await patchPlayer('Tess', { position: { x: 4, y: 2 } });
+    await patchPlayer('Theo', { position: { x: 9, y: 12 } });
+    const bare = (...ids: string[]) => db.patch(worldId, { things: ids.map((id) => ({ id, berries: 0, bareFor: 600_000 })) });
+    const toBush = () => as('Tess', moveTo, { target: 'berry bush' });
+    // At a bush with berries: already there.
+    expect(await toBush()).toMatchObject({ kind: 'thing', thingId: 'bush:1', already: true });
+    // The bush I'm at is bare (stripped before I got here): eat names the other one, and the move goes there.
+    await bare('bush:1');
+    await expect(as('Tess', eat)).rejects.toThrow('This berry bush is bare. Nearest: a berry bush 8 cells east.');
+    expect(await toBush()).toMatchObject({ kind: 'thing', thingId: 'bush:2', already: false });
+    // None in view has berries: said plainly, by move as by eat, pointing further afield.
+    await bare('bush:1', 'bush:2');
+    const none = 'This berry bush is bare. No other berry bush with berries is in view. Try further afield: walk on and look again.';
+    await expect(toBush()).rejects.toThrow(none);
+    await expect(as('Tess', eat)).rejects.toThrow(none);
+    await expect(as('Theo', moveTo, { target: 'bush' })).rejects.toThrow('No berry bush with berries is in view. Try further afield: walk on and look again.');
   });
 });
