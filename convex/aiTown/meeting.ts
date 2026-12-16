@@ -1,0 +1,95 @@
+// Where two players who agreed to talk meet (town-6wn). They meet on the shortest walk between
+// them, round the lake or any other obstacle, each walking about half of it: the inviter to the
+// middle of the walk, the invitee to the cell next to it. Walks are measured as the engine walks
+// (movement.ts: one cell east, west, north or south at a time over walkable cells); other players
+// are left out, as they move. Used by the engine to walk the players, and by the player API to
+// say at once when two players can't reach each other at all.
+import { movementSpeed } from '../../data/characters';
+import { INVITE_TIMEOUT } from '../constants';
+import { Point } from '../util/types';
+
+type GridMap = { width: number; height: number; objectTiles: number[][][] };
+
+// How long a meeting may take: the longer of the two walks, twice over (players in the way,
+// re-planning), plus some slack, and never less than an invite has to be answered.
+const MEETING_SLACK = 20_000;
+export function meetingTime(steps: number) {
+  return Math.max(INVITE_TIMEOUT, (2 * steps * 1000) / movementSpeed + MEETING_SLACK);
+}
+
+function walkable(map: GridMap, x: number, y: number) {
+  return (
+    x >= 0 &&
+    y >= 0 &&
+    x < map.width &&
+    y < map.height &&
+    map.objectTiles.every((layer) => layer[x]?.[y] === -1)
+  );
+}
+
+const cellOf = (map: GridMap, p: Point) => ({
+  x: Math.min(Math.max(Math.round(p.x), 0), map.width - 1),
+  y: Math.min(Math.max(Math.round(p.y), 0), map.height - 1),
+});
+
+/**
+ * The shortest walk from `from` to `to`, as the cells walked through, both ends included (one
+ * cell when they are on the same cell). Null when there is no way at all.
+ */
+export function shortestWalk(map: GridMap, from: Point, to: Point): Point[] | null {
+  const start = cellOf(map, from);
+  const end = cellOf(map, to);
+  const index = (x: number, y: number) => x * map.height + y;
+  const prev = new Int32Array(map.width * map.height).fill(-1);
+  prev[index(start.x, start.y)] = index(start.x, start.y);
+  const queue: Point[] = [start];
+  for (let head = 0; head < queue.length; head++) {
+    const { x, y } = queue[head];
+    if (x === end.x && y === end.y) {
+      const cells: Point[] = [];
+      for (let i = index(x, y); ; i = prev[i]) {
+        cells.push({ x: Math.floor(i / map.height), y: i % map.height });
+        if (i === index(start.x, start.y)) break;
+      }
+      return cells.reverse();
+    }
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const nx = x + dx;
+      const ny = y + dy;
+      // The other player's own cell counts as reachable even if they stand somewhere odd.
+      const open = walkable(map, nx, ny) || (nx === end.x && ny === end.y);
+      if (open && nx >= 0 && ny >= 0 && nx < map.width && ny < map.height && prev[index(nx, ny)] === -1) {
+        prev[index(nx, ny)] = index(x, y);
+        queue.push({ x: nx, y: ny });
+      }
+    }
+  }
+  return null;
+}
+
+export type MeetingPlan = {
+  // Where the inviter and the invitee walk to: next to each other on the shortest walk.
+  inviter: Point;
+  invitee: Point;
+  // The longer of the two walks, in cells.
+  steps: number;
+};
+
+/** Where an inviter and an invitee meet, or null when they can't reach each other at all. */
+export function meetingPlan(map: GridMap, inviter: Point, invitee: Point): MeetingPlan | null {
+  const walk = shortestWalk(map, inviter, invitee);
+  if (!walk) {
+    return null;
+  }
+  if (walk.length === 1) {
+    return { inviter: walk[0], invitee: walk[0], steps: 0 };
+  }
+  const last = walk.length - 1;
+  const k = Math.floor((last - 1) / 2);
+  return { inviter: walk[k], invitee: walk[k + 1], steps: Math.max(k, last - (k + 1)) };
+}

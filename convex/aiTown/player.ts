@@ -49,6 +49,9 @@ const pathfinding = v.object({
   started: v.number(),
   // The last time the player moved on this walk (town-5gf); missing on walks from before it.
   lastProgress: v.optional(v.number()),
+  // A walk the engine does for the player to meet a conversation partner (town-6wn): the
+  // conversation's id. Not reported as the player's own walk, and stopped when it ends.
+  meeting: v.optional(v.string()),
   state: v.union(
     v.object({
       kind: v.literal('needsPath'),
@@ -247,7 +250,11 @@ export class Player {
     // Stop pathfinding if we've reached our destination.
     if (pathfinding.state.kind === 'moving' && pointsEqual(pathfinding.destination, position)) {
       stopPlayer(this);
-      this.walkEnded(game, { kind: 'arrived', position, destination: pathfinding.destination });
+      this.walkEnded(
+        game,
+        { kind: 'arrived', position, destination: pathfinding.destination },
+        pathfinding.meeting,
+      );
       return;
     }
 
@@ -255,13 +262,17 @@ export class Player {
     // e.g. other players in the way (town-5gf).
     if ((pathfinding.lastProgress ?? pathfinding.started) + PATHFINDING_NO_PROGRESS_TIMEOUT < now) {
       console.warn(`Giving up pathfinding for ${this.id}: no progress`);
-      giveUpWalk(this, now, 'blocked');
-      this.walkEnded(game, {
-        kind: 'stopped',
-        position,
-        destination: pathfinding.destination,
-        reason: 'blocked',
-      });
+      if (pathfinding.meeting) {
+        // Walking over looks for a way again; nothing to keep for the player.
+        stopPlayer(this);
+      } else {
+        giveUpWalk(this, now, 'blocked');
+      }
+      this.walkEnded(
+        game,
+        { kind: 'stopped', position, destination: pathfinding.destination, reason: 'blocked' },
+        pathfinding.meeting,
+      );
       return;
     }
 
@@ -297,12 +308,11 @@ export class Player {
       } else if (route === null) {
         console.log(`Failed to route to ${JSON.stringify(pathfinding.destination)}`);
         stopPlayer(this);
-        this.walkEnded(game, {
-          kind: 'stopped',
-          position,
-          destination: pathfinding.destination,
-          reason: 'unreachable',
-        });
+        this.walkEnded(
+          game,
+          { kind: 'stopped', position, destination: pathfinding.destination, reason: 'unreachable' },
+          pathfinding.meeting,
+        );
       } else {
         if (route.newDestination && !waitForWay) {
           console.warn(
@@ -317,19 +327,16 @@ export class Player {
     }
   }
 
-  // The player is told when a walk of their own arrives or stops short (not a walk to a
-  // conversation partner, which the engine does for them, nor their own `stop`).
+  // The player is told when a walk they asked for arrives or stops short: not a walk the engine
+  // does for them to meet a conversation partner (`meeting`, town-6wn), nor their own `stop`.
   walkEnded(
     game: Game,
     end:
       | { kind: 'arrived'; position: Point; destination: Point }
       | { kind: 'stopped'; position: Point; destination: Point; reason: 'blocked' | 'unreachable' },
+    meeting?: string,
   ) {
-    const walkingOver = [...game.world.conversations.values()].some((c) => {
-      const status = c.participants.get(this.id)?.status.kind;
-      return status === 'walkingOver' || status === 'participating';
-    });
-    if (!walkingOver) {
+    if (!meeting) {
       game.recordEvent({ ...end, playerId: this.id }, [this.id]);
     }
   }

@@ -42,6 +42,11 @@ export const LEAVE_WINDOW = 20_000;
 // is told they can start (town-l55).
 export const INVITER_QUIET_NUDGE = 15_000;
 
+// A conversation nobody speaks in (town-a6y): after this long both are told it has gone quiet,
+// and after as long again it ends on its own.
+export const QUIET_CONVERSATION_NUDGE = 60_000;
+export const QUIET_CONVERSATION_END = 60_000;
+
 // Wait for another player to say something before jumping in.
 export const AWKWARD_CONVERSATION_TIMEOUT = 60_000; // more time locally
 // export const AWKWARD_CONVERSATION_TIMEOUT = 20_000;

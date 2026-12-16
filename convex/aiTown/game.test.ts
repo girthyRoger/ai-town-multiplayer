@@ -2,7 +2,7 @@ import { jest } from '@jest/globals';
 import { Game } from './game';
 import { HUMAN_IDLE_TOO_LONG, INVITE_TIMEOUT, LEAVE_WINDOW } from '../constants';
 import { SerializedPlayer } from './player';
-import { SerializedConversation } from './conversation';
+import { QUIET_END_TEXT, QUIET_NUDGE_TEXT, SerializedConversation } from './conversation';
 import { SerializedAgent } from './agent';
 import { LISTENER_LEASE, appendEvents, eventLogStatus, listen, makeEvent } from './eventLog';
 import { memoryDb } from '../util/memoryDb.forTests';
@@ -58,6 +58,13 @@ function makeGame(opts: {
   });
 }
 
+// Walls across rows 3, 6 and 9 with one gap each, at alternate ends: a winding way down.
+const winding: Array<[number, number]> = [];
+for (let x = 0; x < SIZE; x++) {
+  if (x !== SIZE - 1) winding.push([x, 3], [x, 9]);
+  if (x !== 0) winding.push([x, 6]);
+}
+
 function walkingOverConversation(invited: number): SerializedConversation {
   return {
     id: 'c:1',
@@ -105,25 +112,15 @@ describe('idle kick', () => {
 });
 
 describe('auto-walk for players without an agent', () => {
-  test('walks a human in walkingOver towards the midpoint', () => {
+  test('walks both humans in walkingOver to cells next to each other, halfway along the walk between them (town-6wn)', () => {
     const now = 1000;
     const game = makeGame({
       players: [player('p:1', 2, 2, { human: 'h', lastInput: now }), player('p:2', 12, 2)],
       conversations: [walkingOverConversation(now)],
     });
     game.tickWalkingOver(now);
-    expect(game.world.players.get('p:1' as any)!.pathfinding?.destination).toEqual({ x: 7, y: 2 });
+    expect(game.world.players.get('p:1' as any)!.pathfinding?.destination).toEqual({ x: 6, y: 2 });
     expect(game.world.players.get('p:2' as any)!.pathfinding?.destination).toEqual({ x: 7, y: 2 });
-  });
-
-  test('walks straight to the other player when close', () => {
-    const now = 1000;
-    const game = makeGame({
-      players: [player('p:1', 2, 2), player('p:2', 5, 2)],
-      conversations: [walkingOverConversation(now)],
-    });
-    game.tickWalkingOver(now);
-    expect(game.world.players.get('p:1' as any)!.pathfinding?.destination).toEqual({ x: 5, y: 2 });
   });
 
   test('leaves agent-controlled players to their agent', () => {
@@ -409,8 +406,12 @@ describe('conversation state and endings (town-1oq)', () => {
 describe('event log (town-s9n, town-c3a)', () => {
   // A game whose every step is saved, as the engine does, to an in-memory database; players are
   // told what happens through `listen`, like `town listen`.
-  async function town(players: SerializedPlayer[], names: Record<string, string>) {
-    const game = makeGame({ players });
+  async function town(
+    players: SerializedPlayer[],
+    names: Record<string, string>,
+    walls?: Array<[number, number]>,
+  ) {
+    const game = makeGame({ players, walls });
     const { db, rows } = memoryDb();
     await db.insert('worlds', { _id: 'world', ...game.world.serialize() });
     for (const [playerId, name] of Object.entries(names)) {
@@ -452,7 +453,7 @@ describe('event log (town-s9n, town-c3a)', () => {
         await save();
       }
     };
-    return { game, db, rows, input, run, walk, listenAs, check, advance };
+    return { game, db, rows, input, run, walk, listenAs, check, advance, clock: () => now };
   }
   // An event as a short line: number, kind, who, and what.
   const told = (e: any) =>
@@ -580,6 +581,104 @@ describe('event log (town-s9n, town-c3a)', () => {
     }
   });
 
+  test('a quiet conversation (town-a6y): after a minute of silence both are told, and after another it ends, telling both why', async () => {
+    const t = await town([player('p:1', 2, 2, { human: 'h1' }), player('p:2', 3, 2, { human: 'h2' })], {
+      'p:1': 'Clover',
+      'p:2': 'Rowan',
+    });
+    await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
+    await t.input('acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
+    await t.run(1);
+    // Clover says something that sounds like a goodbye; Rowan doesn't answer.
+    await t.input('finishSendingMessage', { playerId: 'p:1', conversationId: 'c:100', timestamp: t.clock() });
+    await t.check('h1');
+    await t.check('h2');
+    await t.run(58);
+    expect(await t.check('h1')).toEqual([]);
+    await t.run(2);
+    const nudge = `The town ${QUIET_NUDGE_TEXT}`;
+    expect(await t.check('h1')).toEqual([`3 message ${nudge}`]);
+    expect(await t.check('h2')).toEqual([`3 message ${nudge}`]);
+    // Saying something starts the silence over: told again a minute after it, not before.
+    await t.input('finishSendingMessage', { playerId: 'p:2', conversationId: 'c:100', timestamp: t.clock() });
+    await t.run(59);
+    expect(await t.check('h2')).toEqual([]);
+    await t.run(2);
+    expect(await t.check('h2')).toEqual([`4 message ${nudge}`]);
+    // Still quiet a minute later: it ends on its own, and both are told why.
+    await t.run(60);
+    const end = `message The town ${QUIET_END_TEXT}`;
+    expect(await t.check('h1')).toEqual([`4 message ${nudge}`, `5 ${end}`, '6 ended Rowan timedOut']);
+    expect(await t.check('h2')).toEqual([`5 ${end}`, '6 ended Clover timedOut']);
+    expect(t.game.world.conversations.size).toBe(0);
+  });
+
+  test('accepted players meet on the shortest walk round obstacles, given the time that walk needs; walks to meet are never reported as their own (town-6wn)', async () => {
+    // Rosa and Mabel are on either side of three walls: the way round is 87 cells long.
+    const t = await town(
+      [player('p:1', 0, 0, { human: 'h1' }), player('p:2', 0, 11, { human: 'h2' }), player('p:3', 19, 0, { human: 'h3' })],
+      { 'p:1': 'Rosa', 'p:2': 'Mabel', 'p:3': 'Theo' },
+      winding,
+    );
+    const rosa = () => t.game.world.players.get('p:1' as any)!;
+    // What each is told about invites, conversations and walks (not who comes into view).
+    const news = async (h: string) =>
+      (await t.check(h)).map((e) => e.replace(/^\d+ /, '')).filter((e) => !/^(inView|outOfView)/.test(e));
+    // Rosa invites Theo and is walked towards him while he decides. He declines: that walk stops
+    // there and then, and she is told only that he declined.
+    await t.input('startConversation', { playerId: 'p:1', invitee: 'p:3' }); // c:100
+    await t.run(3);
+    expect(rosa().pathfinding?.meeting).toBe('c:100');
+    await t.input('rejectInvite', { playerId: 'p:3', conversationId: 'c:100' });
+    expect(rosa().pathfinding).toBeUndefined();
+    await t.run(20);
+    expect(await news('h1')).toEqual(['ended Theo declined']);
+
+    // Mabel invites Rosa, who accepts. The straight line between them crosses the walls; they
+    // meet halfway along the way round, which takes longer than the minute an invite waits.
+    await t.input('startConversation', { playerId: 'p:2', invitee: 'p:1' }); // c:101
+    await t.input('acceptInvite', { playerId: 'p:1', conversationId: 'c:101' });
+    const accepted = t.clock();
+    const meeting = t.game.world.conversations.get('c:101' as any)!;
+    expect(meeting.meetBy! - accepted).toBeGreaterThan(INVITE_TIMEOUT);
+    while (meeting.state()?.state === 'accepted' && t.clock() < accepted + 3 * 60_000) {
+      await t.run(1);
+    }
+    expect(t.game.world.conversations.get('c:101' as any)?.state()?.state).toBe('talking');
+    expect(await news('h1')).toEqual(['invited Mabel', 'talking Mabel']);
+    expect(await news('h2')).toEqual(['accepted Rosa', 'talking Rosa']);
+  });
+
+  test('crossed invites (town-10c): two players inviting each other at the same moment end up in one conversation, both walk round the lake and meet', async () => {
+    // A lake between Rowan, on its north shore, and Sorrel, on its south shore.
+    const lake: Array<[number, number]> = [];
+    for (let x = 2; x <= 17; x++) for (let y = 6; y <= 13; y++) lake.push([x, y]);
+    const t = await town(
+      [player('p:1', 9, 2, { human: 'h1' }), player('p:2', 9, 17, { human: 'h2' })],
+      { 'p:1': 'Rowan', 'p:2': 'Sorrel' },
+      lake,
+    );
+    // Both invites reach the engine in the same step: Sorrel's first.
+    t.game.handleInput(t.clock(), 'startConversation', { playerId: 'p:2', invitee: 'p:1' });
+    await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
+    expect([...t.game.world.conversations.keys()]).toEqual(['c:100']);
+    const meeting = t.game.world.conversations.get('c:100' as any)!;
+    expect(meeting.state()?.state).toBe('accepted');
+    await t.run(1);
+    for (const id of ['p:1', 'p:2']) {
+      expect(t.game.world.players.get(id as any)!.pathfinding?.meeting).toBe('c:100');
+    }
+    const accepted = t.clock();
+    while (meeting.state()?.state === 'accepted' && t.clock() < accepted + 2 * 60_000) await t.run(1);
+    expect(t.game.world.conversations.get('c:100' as any)?.state()?.state).toBe('talking');
+    const news = async (h: string) =>
+      (await t.check(h)).map((e) => e.replace(/^\d+ /, '')).filter((e) => !/^(inView|outOfView)/.test(e));
+    expect(await news('h1')).toEqual(['invited Sorrel', 'talking Sorrel']);
+    expect(await news('h2')).toEqual(['accepted Rowan', 'talking Rowan']);
+    // Nothing ended on the way: no invite of either was closed or timed out.
+    expect(t.rows('archivedConversations')).toEqual([]);
+  });
+
   test('hunger (town-3xm.1): runs down from 100 to 0 in 30 minutes of game time, says hungry and starving once each, faints at 0 ending the conversation, wakes at 30, and is kept with the token when the player leaves', async () => {
     const MIN = 60_000;
     // Tess (a CLI player) talks with Theo; Theo and Rosa are built-in characters, with no hunger.
@@ -596,26 +695,29 @@ describe('event log (town-s9n, town-c3a)', () => {
       await t.listenAs(player, { after: r.upTo, done: true });
       return r.events.map((e: any) => [e.kind, e.state ?? e.reason ?? e.wakesIn, e.hunger].filter((x) => x !== undefined).join(' '));
     };
-    await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
-    await t.input('acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
-    await t.run(2);
-    expect(await told(tokenId)).toEqual(['accepted', 'talking']);
-
-    // Game time since hunger started running down (the first tick, at 1100), both staying active.
-    const at = (ms: number) => t.advance(1100 + ms - t.game.lastTick!, ['p:1']);
+    // Game time since hunger started running down (the first tick), both staying active.
+    await t.run(1);
+    const start = t.game.lastTick!;
+    const at = (ms: number) => t.advance(start + ms - t.game.lastTick!, ['p:1']);
     await at(15 * MIN - 1000);
     expect(await told(tokenId)).toEqual([]);
-    expect(await told('p:2')).toEqual(['invited', 'talking', 'quiet']);
     await at(15 * MIN + 1000);
     await at(22.5 * MIN + 1000);
     expect(await told(tokenId)).toEqual(['hunger hungry 50', 'hunger starving 25']);
     expect(t.game.world.players.get('p:2' as any)!.hunger).toBeUndefined();
 
+    // Tess is talking with Theo when she faints.
+    await at(29 * MIN);
+    await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
+    await t.input('acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
+    await t.run(2);
+    expect(await told(tokenId)).toEqual(['accepted', 'talking']);
+
     // At 0 Tess faints: the conversation ends (Theo is told why), she can't move or be invited.
     await at(30 * MIN);
     expect(tess().hunger).toEqual({ value: 0, faintedFor: 2 * MIN });
     expect(await told(tokenId)).toEqual(['fainted 120']);
-    expect(await told('p:2')).toEqual(['ended fainted']);
+    expect(await told('p:2')).toEqual(['invited', 'talking', 'ended fainted']);
     expect(() => t.game.handleInput(now(), 'moveTo', { playerId: 'p:1', destination: { x: 9, y: 9 } })).toThrow('fainted');
     expect(() => t.game.handleInput(now(), 'startConversation', { playerId: 'p:2', invitee: 'p:1' })).toThrow('fainted');
 
@@ -636,12 +738,7 @@ describe('event log (town-s9n, town-c3a)', () => {
 });
 
 describe('walking (town-5gf)', () => {
-  // Walls across rows 3, 6 and 9 with one gap each, at alternate ends: a winding way down.
-  const walls: Array<[number, number]> = [];
-  for (let x = 0; x < SIZE; x++) {
-    if (x !== SIZE - 1) walls.push([x, 3], [x, 9]);
-    if (x !== 0) walls.push([x, 6]);
-  }
+  const walls = winding;
   // Run the game loop until p:1 stops walking, as the engine does, in 100 ms ticks.
   function walk(game: Game, start: number) {
     const me = () => game.world.players.get('p:1' as any)!;

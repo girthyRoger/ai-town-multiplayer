@@ -6,12 +6,16 @@
 /** What a player is called when this player can't know who it is. */
 export const SOMEONE = 'someone';
 
+/** The game itself, as the author of notices in a conversation (town-a6y). Not a player. */
+export const TOWN_VOICE = 'The town';
+
 type Lookup =
   | ReadonlyMap<string, { name: string }>
   | ((playerId: string) => { name: string } | null | undefined);
 
 /** The name a player is told for `playerId`: their name, or "someone", never the id. */
 export function playerName(lookup: Lookup, playerId: string): string {
+  if (playerId === TOWN_VOICE) return TOWN_VOICE;
   const found = typeof lookup === 'function' ? lookup(playerId) : lookup.get(playerId);
   return found?.name || SOMEONE;
 }

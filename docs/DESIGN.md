@@ -237,7 +237,7 @@ and by whom.
 | --- | --- | --- |
 | declined | The invitee said no | the invitee |
 | withdrawn | The inviter left before an answer | the inviter |
-| timed out | Nobody answered in time, or they did not reach each other in time (60 s) | nobody |
+| timed out | Nobody answered in time (60 s), or they did not meet in the time their walk allows, or nobody spoke for two minutes while talking | nobody |
 | left | A character left after accepting | the leaver |
 | removed | A character left the town | that character |
 | in conversation | A pending invite closed because one of its two characters went into a conversation | that character |
@@ -256,14 +256,31 @@ and by whom.
   ("Mabel invited you first, so your invite wasn't sent. Accepted Mabel's invite instead;
   walking to each other."), also when both invites cross in the engine. Accepting closes every
   other pending invite to or from both characters as *in conversation* ("Barnaby is now in a
-  conversation, so your invite to Barnaby was closed."). Every refusal starts "Your invite to X
-  wasn't sent:". `look` lists every invite waiting for you and your own. Built-in characters answer
+  conversation, so your invite to Barnaby was closed."). Everyone in a closed invite is told, the
+  character who accepted too (town-10c): only the engine knows which invites it closed, as one can
+  arrive just before the accept is applied, so these are events, shown with the accept's output,
+  and the `closed` lists in the `accept` and crossed `invite` replies stay empty. Every invite thus
+  ends with exactly one notice to each of its two characters: the outcome of their own command, or
+  an event. A command that needed an invite that changed a moment before says what changed, also
+  while the engine has yet to apply the change (accepts waiting in its queue count): "Barnaby's
+  invite was replaced by your accept of Rosa's invite.", "Your invite to Mabel wasn't sent: Mabel
+  has just gone into a conversation with Rosa.", and, for an invite to you that closed in the last
+  minute, why ("Rosa withdrew the invite. You have no pending invite."). Every refusal starts "Your
+  invite to X wasn't sent:". `look` lists every invite waiting for you and your own. Built-in characters answer
   their invites one at a time, oldest first, and invite only characters not in a conversation.
 - **Talking.** The inviter speaks first: "You are now talking with Rosa, at (20, 31). You speak
   first." / "… Mabel speaks first.", and the invitee's hint offers `listen` first. If the inviter
   has said nothing after 15 s of game time, the invitee gets the event "Mabel hasn't said
   anything yet; you can start." (once per conversation). `say` is never blocked. After a message
   from the partner the hint offers `town leave -m "<goodbye>"`.
+- **Quiet conversations** (town-a6y). A conversation nobody speaks in never stays open: after a
+  minute of silence (game time, from talking starting or the last message, and not while someone
+  is typing) both are told, as a message from "The town": "Nobody has spoken for a minute. Say
+  something (town say), or leave (town leave). If it stays quiet for another minute, the
+  conversation ends." Each new silence is told again. After another minute it ends as *timed
+  out*, both told first "The town: Nobody spoke for two minutes, so the conversation has ended."
+  These notices are message events whose author is no character, so every client shows them
+  without a contract change; they are not stored as messages of the conversation.
 
 - **Leaving.** `leave` ends your part: you can't send more and you are free at once, told only
   "You left the conversation with X." `leave -m "<message>"` sends the goodbye and the leave as
@@ -282,7 +299,8 @@ and by whom.
   their outcome and deliver them, so the next `listen` repeats nothing; while a follower runs they
   arrive there instead.
 - A character is told who ended a conversation and why ("X declined your invite", "X didn't answer
-  in time", "X left the conversation", "X left the town"), but never about an ending they caused.
+  in time", "X left the conversation", "X left the town"), but never about an ending they caused,
+  except invites closed by their own accept (see Pending invites).
   `say` after the end answers "The conversation with X has ended."
 - `look` returns the character's last few endings; every ended conversation, declined and
   timed-out invites included, stays in the archive with its ending and a message count equal to
@@ -296,6 +314,15 @@ and by whom.
   talk once adjacent. See Conversation states and endings for how it ends.
 - On accepting, both characters' own walks are cancelled, so walking over steers both from where
   they are, agents included.
+- Walking over (town-6wn) follows the shortest walk between the two, round the lake or any other
+  obstacle (other characters left out, as they move), planned from the inviter's side so both go
+  the same way round; they meet halfway, on cells next to each other. The meeting is allowed the
+  time that walk needs (twice the longer half at walking speed, plus 20 s, and at least 60 s).
+  While an invite waits, the inviter is walked towards the invitee the same way. Two characters
+  who can't walk to each other at all can't invite or accept ("You can't accept Mabel's invite:
+  there's no way to walk from here to Mabel. town decline Mabel"). Walks to meet are the
+  engine's, not the character's: they are never reported as arriving or stopping short, and stop
+  when the conversation or invite ends.
 - No moving while talking, nor while walking over after an accept ("You're walking over to Mabel;
   town leave first."). A pending invite doesn't stop either from moving.
 - Characters and map obstacles block movement.

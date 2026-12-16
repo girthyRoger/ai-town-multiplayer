@@ -32,6 +32,7 @@ import {
   walkTarget,
 } from './aiTown/vision';
 import { isRoad } from './aiTown/routes';
+import { shortestWalk } from './aiTown/meeting';
 import {
   checkInvite,
   deriveConversationState,
@@ -802,6 +803,22 @@ export const invite = mutation({
         );
       }
     }
+    // An accept sent a moment ago that the engine has not applied yet (town-10c): the player it
+    // puts in a conversation can't invite or be invited, and the refusal says so at once.
+    const going = await goingIntoConversations(ctx, worldStatus.engineId, world);
+    const mineGoing = going.get(me.id);
+    if (mineGoing && mineGoing.partner !== invitee.id) {
+      refuse(`you have just gone into a conversation with ${nameOf(mineGoing.partner)}. town leave first.`);
+    }
+    const theirsGoing = going.get(invitee.id);
+    if (theirsGoing && theirsGoing.partner !== me.id) {
+      const seen = visiblePlayerIds(me, world.players, world.conversations).has(theirsGoing.partner);
+      refuse(`${w} has just gone into a conversation with ${seen ? nameOf(theirsGoing.partner) : 'someone else'}.`);
+    }
+    // Two players who can't walk to each other could never meet (town-6wn).
+    if (!(await canWalkTo(ctx.db, world, me, invitee))) {
+      refuse(`there's no way to walk from here to ${w}.`);
+    }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'startConversation', {
       playerId: me.id,
@@ -809,17 +826,14 @@ export const invite = mutation({
       ...(args.force ? { force: true } : {}),
     });
     if (check.kind === 'crossed') {
-      // They invited you first: the engine accepts their invite instead of sending yours, and my
-      // other pending invites close.
-      const { outgoing, incoming } = sortConversations(world.conversations, me.id);
+      // They invited you first: the engine accepts their invite instead of sending yours. My
+      // other pending invites close; each closing is an event for me, from the engine, which
+      // knows which ones it closed (town-10c), so none is listed here as well.
       return {
         playerId: invitee.id,
         name: w,
         crossed: true,
-        closed: {
-          myInvite: outgoing ? nameOf(partner(outgoing, me.id)) : null,
-          invites: incoming.filter((c) => c.id !== check.conversation.id).map((c) => nameOf(c.creator)),
-        },
+        closed: { myInvite: null, invites: [] },
       };
     }
     return {
@@ -840,27 +854,47 @@ export const accept = mutation({
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     refuseIfFainted(me, 'accept an invite');
     const conversation = await pendingInviteToMe(ctx.db, world, me, args.name, 'accept');
+    const inviter = world.players.find((p) => p.id === conversation.creator);
+    // An accept sent a moment ago, not yet applied (town-10c), closes this invite: say so now.
+    const going = await goingIntoConversations(ctx, worldStatus.engineId, world);
+    const mineGoing = going.get(me.id);
+    const theirsGoing = going.get(conversation.creator);
+    if (
+      (mineGoing && mineGoing.partner !== conversation.creator) ||
+      (theirsGoing && theirsGoing.partner !== me.id)
+    ) {
+      const ids = [conversation.creator, ...(mineGoing ? [mineGoing.partner] : [])];
+      const info = await loadPlayerInfo(ctx.db, world._id, ids);
+      const nameOf = (id: string) => playerName(info, id);
+      const x = nameOf(conversation.creator);
+      if (mineGoing && mineGoing.partner !== conversation.creator) {
+        const y = nameOf(mineGoing.partner);
+        const by = mineGoing.accepting ? `your accept of ${y}'s invite` : `${y}'s accept of your invite`;
+        throw new ConvexError(`${x}'s invite was replaced by ${by}.`);
+      }
+      throw new ConvexError(`${x} has just gone into another conversation, so ${x}'s invite to you is closing.`);
+    }
+    // Said at once when the two can't walk to each other at all, rather than the meeting timing
+    // out later (town-6wn).
+    if (inviter && !(await canWalkTo(ctx.db, world, me, inviter))) {
+      const info = await loadPlayerInfo(ctx.db, world._id, [inviter.id]);
+      const w = playerName(info, inviter.id);
+      throw new ConvexError(
+        `You can't accept ${w}'s invite: there's no way to walk from here to ${w}. town decline ${w}`,
+      );
+    }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'acceptInvite', {
       playerId: me.id,
       conversationId: conversation.id,
     });
-    // My other pending invites close (I am now in a conversation): say which.
-    const { outgoing, incoming } = sortConversations(world.conversations, me.id);
-    const others = incoming.filter((c) => c.id !== conversation.id);
-    const info = await loadPlayerInfo(ctx.db, world._id, [
-      conversation.creator,
-      ...others.map((c) => c.creator),
-      ...(outgoing ? [partnerIn(outgoing, me.id) ?? outgoing.creator] : []),
-    ]);
-    const nameOf = (id: string) => playerName(info, id);
+    // My other pending invites close (I am now in a conversation). Each closing is an event for
+    // me, from the engine, which knows which ones it closed (town-10c): none is listed here too.
+    const info = await loadPlayerInfo(ctx.db, world._id, [conversation.creator]);
     return {
       id: conversation.id,
-      name: nameOf(conversation.creator),
-      closed: {
-        myInvite: outgoing ? nameOf(partnerIn(outgoing, me.id) ?? outgoing.creator) : null,
-        invites: others.map((c) => nameOf(c.creator)),
-      },
+      name: playerName(info, conversation.creator),
+      closed: { myInvite: null, invites: [] },
     };
   },
 });
@@ -1427,6 +1461,11 @@ async function pendingInviteToMe(
 ) {
   const { outgoing, incoming } = sortConversations(world.conversations, me.id);
   if (incoming.length === 0) {
+    // The invite closed a moment ago (town-10c): say what changed.
+    const closed = await justClosedInvite(db, world, me, name);
+    if (closed) {
+      throw new ConvexError(`${closed}. You have no pending invite.`);
+    }
     const partner = outgoing && partnerIn(outgoing, me.id);
     if (partner) {
       const info = await loadPlayerInfo(db, world._id, [partner]);
@@ -1447,6 +1486,10 @@ async function pendingInviteToMe(
     if (found.length === 1) {
       return found[0].c;
     }
+    const closed = found.length === 0 && (await justClosedInvite(db, world, me, name));
+    if (closed) {
+      throw new ConvexError(`${closed}. Waiting for your answer: ${all}.`);
+    }
     throw new ConvexError(
       found.length > 1
         ? `"${name.trim()}" could be ${listNames(found.map((f) => f.name))}.`
@@ -1462,6 +1505,94 @@ async function pendingInviteToMe(
 }
 
 type Ending = Awaited<ReturnType<typeof loadEndings>>[number];
+
+// How long after an invite to me closed a command that needed it says why (town-10c).
+const JUST_CLOSED = 60_000;
+
+// What happened to an invite to me (from `name`, or any) that closed in the last minute, for a
+// command that needed it (town-10c), e.g. "Rosa's invite was replaced by your accept of Mabel's
+// invite". Null when none did.
+async function justClosedInvite(
+  db: DatabaseReader,
+  world: WorldDoc,
+  me: WorldPlayer,
+  name: string | undefined,
+): Promise<string | null> {
+  const recent = (await loadEndings(db, world._id, me.id, new Map())).filter(
+    (e) => e.reached === 'invited' && e.role === 'invitee' && Date.now() - e.ended <= JUST_CLOSED,
+  );
+  const e = name?.trim() ? matchName(recent.map((r) => ({ ...r, name: r.with.name })), name)[0] : recent[0];
+  if (!e) {
+    return null;
+  }
+  const w = e.with.name;
+  switch (e.reason) {
+    case 'inConversation': {
+      if (e.by !== 'you') {
+        return `${w}'s invite was closed: ${w} went into another conversation`;
+      }
+      const { active } = sortConversations(world.conversations, me.id);
+      const partner = active && partnerIn(active, me.id);
+      if (!active || !partner) {
+        return `${w}'s invite was closed when you went into another conversation`;
+      }
+      const info = await loadPlayerInfo(db, world._id, [partner]);
+      const y = playerName(info, partner);
+      return active.creator === me.id
+        ? `${w}'s invite was replaced by ${y}'s accept of your invite`
+        : `${w}'s invite was replaced by your accept of ${y}'s invite`;
+    }
+    case 'withdrawn':
+      return `${w} withdrew the invite`;
+    case 'declined':
+      return `You already declined ${w}'s invite`;
+    case 'timedOut':
+      return `${w}'s invite timed out`;
+    case 'fainted':
+      return e.by === 'you' ? `${w}'s invite was closed when you fainted` : `${w}'s invite was closed: ${w} fainted`;
+    case 'removed':
+      return `${w}'s invite was closed: ${w} left the town`;
+    default:
+      return `${w}'s invite has closed`;
+  }
+}
+
+// Players about to go into a conversation (town-10c): accepts sent a moment ago that the engine
+// has not applied yet, and invites that will accept one because they cross it. Each of the two
+// players to their partner, and whether they are the one accepting. Reading the queue makes such
+// mutations conflict, so one of two at the same moment runs again and sees the other.
+async function goingIntoConversations(ctx: MutationCtx, engineId: Id<'engines'>, world: WorldDoc) {
+  const engine = await ctx.db.get(engineId);
+  const pending = await ctx.db
+    .query('inputs')
+    .withIndex('byInputNumber', (q) =>
+      q.eq('engineId', engineId).gt('number', engine?.processedInputNumber ?? -1),
+    )
+    .collect();
+  const going = new Map<string, { partner: string; accepting: boolean }>();
+  for (const input of pending) {
+    const args = input.args as { playerId?: string; conversationId?: string; invitee?: string };
+    const invite =
+      input.name === 'acceptInvite'
+        ? world.conversations.find((c) => c.id === args.conversationId)
+        : input.name === 'startConversation'
+        ? world.conversations.find(
+            (c) => c.creator === args.invitee && deriveConversationState(c)?.state === 'invited',
+          )
+        : undefined;
+    const accepter = args.playerId;
+    if (
+      invite &&
+      accepter &&
+      invite.creator !== accepter &&
+      invite.participants.some((m) => m.playerId === accepter && m.status.kind === 'invited')
+    ) {
+      going.set(accepter, { partner: invite.creator, accepting: true });
+      going.set(invite.creator, { partner: accepter, accepting: false });
+    }
+  }
+  return going;
+}
 
 // My most recent ended conversations and invites, newest first.
 async function loadEndings(
@@ -1569,6 +1700,13 @@ async function loadPlayerInfo(db: DatabaseReader, worldId: Id<'worlds'>, playerI
     }
   }
   return out;
+}
+
+// Whether two players can walk to each other at all (town-6wn): over the map's walkable cells,
+// other players left out as they move. Without a map, as far as is known, they can.
+async function canWalkTo(db: DatabaseReader, world: WorldDoc, from: WorldPlayer, to: WorldPlayer) {
+  const map = await loadMap(db, world._id);
+  return !map || !!shortestWalk(map, from.position, to.position);
 }
 
 async function loadMap(db: DatabaseReader, worldId: Id<'worlds'>) {
