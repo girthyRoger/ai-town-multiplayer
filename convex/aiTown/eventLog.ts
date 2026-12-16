@@ -347,6 +347,11 @@ export async function readEvents(
   const ids = new Set<string>();
   for (const doc of docs) {
     doc?.players.forEach((p: string) => ids.add(p));
+    // Who someone coming into view is with: not one of the event's players, but named in it
+    // (town-j75; it showed as 'walking over to p:1').
+    if (typeof doc?.data?.withPlayer === 'string') {
+      ids.add(doc.data.withPlayer);
+    }
   }
   const names = new Map<string, string>();
   await Promise.all(

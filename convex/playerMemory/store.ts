@@ -123,8 +123,12 @@ export async function keepMemory(
     text: string;
     importance?: number;
     place?: string;
+    // Who was there: everyone in view, shown with the memory.
     people: string[];
-    // People and places the text names (besides those stamped): it is filed under them too.
+    // Who it is about, besides those its text names: the conversation partner. It is filed under
+    // these, its place and its mentions; not under everyone in view (town-w80.4).
+    partners?: string[];
+    // People and places the text names: it is filed under them too.
     mentions?: Array<[CueKind, string]>;
     now: number;
     clock: number;
@@ -143,7 +147,7 @@ export async function keepMemory(
     recalls: 0,
   };
   const id = await db.insert('playerMemories', doc);
-  const all: Array<[CueKind, string]> = people.map((p) => ['person', p]);
+  const all: Array<[CueKind, string]> = (memory.partners ?? []).map((p) => ['person', p]);
   if (memory.place) all.push(['place', memory.place]);
   all.push(...(memory.mentions ?? []));
   const cues = new Map(
