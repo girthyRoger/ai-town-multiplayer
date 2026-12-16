@@ -118,7 +118,7 @@ async function town() {
 
 describe('town remember and town recall', () => {
   test('a memory is kept in the character’s words, stamped, and recalled by person, place or not at all', async () => {
-    const { keep, recallAs, ctx } = await town();
+    const { keep, recallAs, ctx, worldId } = await town();
     const kept = await keep('Ana told me the lake freezes in winter.', 7);
     // Stamped by the server: the nearest place in view and the people in view.
     expect(kept).toMatchObject({ importance: 7, place: 'the lake', people: ['Ana', 'Rosa'] });
@@ -128,15 +128,37 @@ describe('town remember and town recall', () => {
     // The memory gets its embedding just after (for recall by meaning).
     expect(ctx.scheduler.runAfter).toHaveBeenCalledTimes(2);
 
+    // Filed under who it is about (the partner, or named), not everyone in view (town-w80.4).
     expect((await recallAs('ana')).map((m) => m.text)).toEqual([
       'Ana told me the lake freezes in winter.',
-      'Quiet afternoon.',
     ]);
+    expect(await recallAs('Rosa')).toEqual([]);
     expect((await recallAs('Lake', 1)).map((m) => m.text)).toEqual([
       'Ana told me the lake freezes in winter.',
     ]);
     expect(await recallAs('the mill')).toEqual([]);
     expect(await recallAs()).toHaveLength(2);
+    // Kept while talking with Rosa: filed under her though the text doesn't name her.
+    const w: any = await ctx.db.get(worldId);
+    const now = Date.now();
+    const talking = { kind: 'participating', started: now };
+    await ctx.db.patch(worldId, {
+      conversations: [
+        {
+          id: 'c:1',
+          creator: 'p:1',
+          created: now,
+          numMessages: 2,
+          participants: [
+            { playerId: 'p:1', invited: now, status: talking },
+            { playerId: 'p:3', invited: now, status: talking },
+          ],
+        },
+      ],
+    });
+    await keep('We talked about the weather.');
+    expect((await recallAs('Rosa')).map((m) => m.text)).toEqual(['We talked about the weather.']);
+    await ctx.db.patch(worldId, { conversations: w.conversations });
     // Also filed under who and where it names: Bo and the mill are out of view.
     await keep('Rosa says Bo fishes at the mill.');
     expect((await recallAs('Bo')).map((m) => m.text)).toEqual(['Rosa says Bo fishes at the mill.']);
@@ -182,7 +204,10 @@ describe('the familiarity hint', () => {
             position: { x: 6, y: 5 },
             distance: 1,
             direction: 'east',
-            status: 'free',
+            // Walking over to Rosa: named, not shown as her raw id (town-j75).
+            status: 'accepted',
+            role: 'invitee',
+            withPlayer: 'p:3',
             movement: 'standing',
             controlledBy: 'agent',
           },
@@ -232,5 +257,6 @@ describe('the familiarity hint', () => {
     // Ana and the lake are on the memory (the meadow, nearer that arrival, is not); Bo and the
     // mill were out of view when it was kept.
     expect(r.events.map((e: any) => e.familiar ?? null)).toEqual(['Ana', null, 'the lake', null]);
+    expect(r.events[0].withName).toBe('Rosa');
   });
 });

@@ -368,10 +368,14 @@ stores and finds. What sits in the agent's context window stays the agent's busi
 
 - **Keeping.** `remember` stores the text as written (up to 1000 characters) with an importance
   from 0 to 9 (5 if left out). It stamps when (wall time, and the character's town clock), where
-  (the nearest place in view that isn't a road, if one is within 4 tiles; roads pass close to most of the town) and who (the people in view, and a conversation partner who left
-  in the last 5 minutes). It is also filed under the town's people and places the text names, so
-  "Rosa says Bo fishes at the mill" is found by `recall Bo`. Memories are never edited or
-  deleted; a later sleep cycle may consolidate them.
+  (the nearest place in view that isn't a road, if one is within 4 tiles; roads pass close to
+  most of the town) and who was there (the people in view, and a conversation partner who left
+  in the last 5 minutes). It is filed under its place and under who it is about: the
+  conversation partner (talking now, just left, or a conversation that ended in the last 5
+  minutes) and the town's people and places its text names, so "Rosa says Bo fishes at the
+  mill" is found by `recall Bo`. People only in view stay on the stamp but aren't filed
+  (town-w80.4): a passer-by doesn't pull the memory into `recall <their name>` or their hint.
+  Memories are never edited or deleted; a later sleep cycle may consolidate them.
 - **Recalling.** `recall <name>` finds memories filed under that person or place; `recall
   <words>` finds them by meaning: an embedding (`fetchEmbedding`, the same model as the built-in
   agents) and a vector search, keeping only those at least `MEMORY_MIN_RELEVANCE` (default 0.45)
