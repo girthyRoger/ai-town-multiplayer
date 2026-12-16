@@ -194,7 +194,11 @@ order); their berries are world state (`things` in the world, only for bushes th
   from about 13 cells (the place formula for something one high and six cells big). `me.eating`
   says where I am eating.
 - **`move to berry bush`** (also "bush", "berries", with or without "a"/"the") walks to the nearest
-  bush in view that has berries and nobody else eating, else the nearest in view.
+  bush in view that has berries and nobody else eating, else the nearest that has berries. Never to
+  a bare one, not even the one the player is at (town-cxj): at a bare bush it walks to another with
+  berries. With none in view that has berries it refuses as `eat` does, pointing further afield:
+  "This berry bush is bare. No other berry bush with berries is in view. Try further afield: walk on
+  and look again." (away from any bush: "No berry bush with berries is in view. …").
 - **`eat`** works on or next to a bush (8 neighbours). A full bush holds one meal: 100 meter
   points, enough to take a player from empty to full. Eating fills the meter at 5 points a second of
   game time (empty to full in 20 s), taking what it eats off the bush. It stops when the player is
@@ -203,7 +207,8 @@ order); their berries are world state (`things` in the world, only for bushes th
   game time after it went bare; a part-eaten one keeps what is left until someone finishes it.
 - One player eats at a bush at a time. Refusals point to the nearest bush in view with berries:
   "There's no berry bush within reach. Nearest: a berry bush 4 cells north-west, by the copse.",
-  "This berry bush is bare. …", "Moss is eating at this bush. …". Fainted players and players in a
+  "This berry bush is bare. …", "Moss is eating at this bush. …"; with none, "No other berry bush with
+  berries is in view. Try further afield: walk on and look again." Fainted players and players in a
   conversation can't eat; a full player is told "You're full."
 - **On the spectator map** every bush is drawn bare (the plain green bush, which scenery no longer
   uses), with the pack's bush with berries drawn over it while it has some; a player eating shows the

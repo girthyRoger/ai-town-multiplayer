@@ -559,7 +559,7 @@ export const eat = mutation({
     const pointTo = (except?: string) => {
       const next = bushes.find((t) => t.id !== except && t.actions.includes('eat'));
       if (next) return ` Nearest: ${describeThing(next)}.`;
-      return except ? ' No other berry bush with berries is in view.' : ' No berry bush with berries is in view.';
+      return ` ${noBushWithBerries(!!except)}`;
     };
     if (me.eating) {
       return { thingId: me.eating.thingId, kind: BERRY_BUSH, already: true };
@@ -584,6 +584,12 @@ export const eat = mutation({
     return { thingId: usable.id, kind: BERRY_BUSH, already: false };
   },
 });
+
+// No berry bush in view has berries (town-cxj): said the same by `eat` and `move to berry bush`.
+const FURTHER_AFIELD = ' Try further afield: walk on and look again.';
+function noBushWithBerries(other: boolean) {
+  return `No ${other ? 'other ' : ''}berry bush with berries is in view.${FURTHER_AFIELD}`;
+}
 
 // Eat inputs sent but not yet applied by the engine (town-3xm.2): thing id to player id, earliest first.
 async function queuedEats(ctx: MutationCtx, engineId: Id<'engines'>) {
@@ -640,15 +646,20 @@ export const moveTo = mutation({
       world._id,
       world.players.map((p) => p.id),
     );
-    // A kind of thing ("berry bush", town-3xm.2): the nearest in view that has berries (and nobody
-    // else eating), else the nearest in view.
+    // A kind of thing ("berry bush", town-3xm.2): the nearest in view that has berries and nobody
+    // else eating, else the nearest that has berries. Never a bare one, not even the one I'm at
+    // (town-cxj): with none that has berries, it says so as `eat` does.
     const kind = kindOf(args.target);
     let target: { kind: 'player' | 'place' | 'thing'; name: string; cells: Array<{ x: number; y: number }>; thingId?: string };
     if (kind) {
       const inView = map ? thingsFrom(world, me, map, (id) => info.get(id)?.name ?? id).filter((t) => t.kind === kind) : [];
-      const thing = inView.find((t) => t.actions.length > 0) ?? inView[0];
+      const thing = inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
       if (!thing) {
-        throw new ConvexError(`You can't see a ${kind} from here.`);
+        if (inView.length === 0) {
+          throw new ConvexError(`You can't see a ${kind} from here.${FURTHER_AFIELD}`);
+        }
+        const here = inView.some((t) => withinReach(me.position, { id: t.id, kind: t.kind, cells: t.cells }));
+        throw new ConvexError(here ? `This ${kind} is bare. ${noBushWithBerries(true)}` : noBushWithBerries(false));
       }
       target = { kind: 'thing', name: `a ${kind}`, thingId: thing.id, cells: thing.cells.map(([x, y]) => ({ x, y })) };
     } else {
