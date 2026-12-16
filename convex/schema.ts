@@ -4,6 +4,7 @@ import { agentTables } from './agent/schema';
 import { aiTownTables } from './aiTown/schema';
 import { conversationId, playerId } from './aiTown/ids';
 import { engineTables } from './engine/schema';
+import { playerMemoryTables } from './playerMemory/schema';
 import { hungerValidator } from './aiTown/hunger';
 
 export default defineSchema({
@@ -48,4 +49,5 @@ export default defineSchema({
   ...agentTables,
   ...aiTownTables,
   ...engineTables,
+  ...playerMemoryTables,
 });

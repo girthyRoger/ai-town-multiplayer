@@ -20,7 +20,8 @@ import { Infer, v } from 'convex/values';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { Point } from '../util/types';
-import { canSeePlayer, viewFrom } from './vision';
+import { canSeePlayer, nearestCell, viewFrom } from './vision';
+import { hasMemoriesOf } from '../playerMemory/store';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
@@ -368,7 +369,52 @@ export async function readEvents(
       events.push(tellEvent(row.seq, doc, row.playerId, named, now));
     }
   });
+  await addFamiliarity(db, worldId, player, events);
   return { events, upTo: rows.length ? rows[rows.length - 1].seq : after, more };
+}
+
+/** How near an arrival point a place must be for the player to be at it (approach spots: 2 out). */
+const AT_PLACE = 2;
+
+/**
+ * The familiarity hint (town-w80.1): someone coming into view, or a place arrived at, that the
+ * player has memories of is marked `familiar` with its name. Nothing of the memories themselves.
+ */
+async function addFamiliarity(
+  db: DatabaseReader,
+  worldId: Id<'worlds'>,
+  player: string,
+  events: PlayerEvent[],
+) {
+  let places: Array<{ name: string; cells: number[][] }> | undefined;
+  for (const e of events) {
+    if (e.kind === 'inView') {
+      const name = (e.with as Named).name;
+      if (await hasMemoriesOf(db, player, 'person', name)) e.familiar = name;
+    } else if (e.kind === 'arrived') {
+      places ??=
+        (
+          await db
+            .query('maps')
+            .withIndex('worldId', (q) => q.eq('worldId', worldId))
+            .first()
+        )?.places ?? [];
+      // Places overlap (the hollow among the cliffs): the nearest one it has memories of.
+      const near = places
+        .map((p) => ({
+          name: p.name,
+          distance: nearestCell(p as any, e.destination as Point).distance,
+        }))
+        .filter((p) => p.distance <= AT_PLACE)
+        .sort((a, b) => a.distance - b.distance);
+      for (const p of near) {
+        if (await hasMemoriesOf(db, player, 'place', p.name)) {
+          e.familiar = p.name;
+          break;
+        }
+      }
+    }
+  }
 }
 
 // An event from the point of view of `me` (the engine id the player had when it happened).
@@ -425,6 +471,8 @@ function tellEvent(
         reason: data.reason,
         by: data.by ? (data.by === me ? 'you' : 'them') : null,
         afterLeave: data.afterLeave ?? null,
+        // A conversation they talked in: the player may keep a memory of it (town remember).
+        ...(data.reached === 'talking' ? { canRemember: true } : {}),
       };
     }
     case 'removed':
