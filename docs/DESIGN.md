@@ -315,9 +315,9 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.4.0 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.4.1 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.2.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.1.2 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 adds `listen`, the event log; 0.1.2 adds `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.1.3 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 adds `listen`, the event log; 0.1.2 adds `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 adds roads as routes: `route` on a road in `look`, and `move to` a place named on one) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.
