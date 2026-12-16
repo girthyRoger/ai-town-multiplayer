@@ -568,7 +568,7 @@ export const listEmails = internalQuery({
 });
 
 // Replace the Access list's items with hosts + approved emails. The Access policy that lets people
-// reach the town refers to this list (infra/modules/town/cloudflare.tf), so a removed email cannot get a
+// reach the town refers to this list (infra/staging/cloudflare.tf), so a removed email cannot get a
 // new PIN. Runs after every change; the host page shows the last result.
 export const syncAccessList = internalAction({
   args: {},
