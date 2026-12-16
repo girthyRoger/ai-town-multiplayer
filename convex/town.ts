@@ -558,7 +558,8 @@ export const eat = mutation({
     const reach = bushes.filter((t) => withinReach(me.position, { id: t.id, kind: t.kind, cells: t.cells }));
     const pointTo = (except?: string) => {
       const next = bushes.find((t) => t.id !== except && t.actions.includes('eat'));
-      return next ? ` Nearest: ${describeThing(next)}.` : ' No other berry bush with berries is in view.';
+      if (next) return ` Nearest: ${describeThing(next)}.`;
+      return except ? ' No other berry bush with berries is in view.' : ' No berry bush with berries is in view.';
     };
     if (me.eating) {
       return { thingId: me.eating.thingId, kind: BERRY_BUSH, already: true };
