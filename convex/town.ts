@@ -13,6 +13,7 @@ import { ConvexError, v } from 'convex/values';
 import {
   DatabaseReader,
   MutationCtx,
+  action,
   internalAction,
   internalMutation,
   internalQuery,
@@ -43,6 +44,18 @@ import {
   viewerSide,
 } from './aiTown/conversationState';
 import { eventLogStatus, listen as listenForEvents, recordMessage } from './aiTown/eventLog';
+import {
+  DEFAULT_RECALL,
+  MAX_RECALL,
+  RECALL_OVERFETCH,
+  RecallMode,
+  checkMemory,
+  hasMemoriesOf,
+  keepMemory,
+  memoryKey,
+  townClock,
+} from './playerMemory/store';
+import { fetchEmbedding } from './util/llm';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import { SERVED_CONTRACTS, SERVER_VERSION, assertContract, serverBuild, verdictFor } from './contract';
 import {
@@ -839,6 +852,198 @@ export const heartbeat = mutation({
       await sendInput(ctx, worldStatus, 'touch', { playerId: me.id });
     }
     return null;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Memory (town-w80.1): the character keeps memories in its own words and recalls them. The
+// server never keeps or recalls one on its behalf; it stamps when, where and who.
+// ---------------------------------------------------------------------------
+
+/** How long after a conversation ends its partner still counts as "there" for a memory. */
+const JUST_ENDED = 5 * 60_000;
+
+export const remember = mutation({
+  args: {
+    token: v.string(),
+    contract: v.optional(v.string()),
+    text: v.string(),
+    importance: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
+    const problem = checkMemory(args.text, args.importance);
+    if (problem) {
+      throw new ConvexError(problem);
+    }
+    const { world } = await loadDefaultWorld(ctx.db);
+    const me = findMe(world, tokenDoc);
+    const now = Date.now();
+    const clock = await townClock(ctx.db, tokenDoc._id, !!me, now);
+    // Where and who: the nearest place in view, the people in view, and the partner of a
+    // conversation that has just ended (the partner of one going on is always in view).
+    let place: string | undefined;
+    const people: string[] = [];
+    if (me) {
+      const info = await loadPlayerInfo(
+        ctx.db,
+        world._id,
+        world.players.map((p) => p.id),
+      );
+      const view = viewFrom({
+        me,
+        players: world.players,
+        conversations: world.conversations,
+        places: await loadPlaces(ctx.db, world._id),
+        info: (playerId) => info.get(playerId),
+        agentPlayerIds: new Set(world.agents.map((a) => a.playerId)),
+      });
+      place = view.places[0]?.name;
+      people.push(...view.players.map((p) => p.name));
+      const [last] = await loadEndings(ctx.db, world._id, me.id, info, 1);
+      if (last && last.reached === 'talking' && now - last.ended < JUST_ENDED) {
+        people.push(last.with.name);
+      }
+    }
+    const kept = await keepMemory(ctx.db, ctx.scheduler, {
+      player: tokenDoc._id,
+      text: args.text,
+      importance: args.importance,
+      place,
+      people,
+      now,
+      clock,
+    });
+    return {
+      text: kept.text,
+      importance: kept.importance,
+      keptAt: kept.keptAt,
+      place: kept.place ?? null,
+      people: kept.people,
+    };
+  },
+});
+
+// What a recall looks for: everything (no query), a person or place by name, or else meaning.
+type RecallPlan = {
+  player: string;
+  inTown: boolean;
+  mode: 'all' | 'person' | 'place' | 'meaning';
+  key?: string;
+  name?: string;
+};
+type Recalled = {
+  by: 'all' | 'person' | 'place' | 'words';
+  name: string | null;
+  trust: 'untrusted';
+  memories: Array<{
+    text: string;
+    importance: number;
+    keptAt: number;
+    inTownAgoMs: number;
+    place: string | null;
+    people: string[];
+  }>;
+};
+export const recallPlan = internalQuery({
+  args: { token: v.string(), contract: v.optional(v.string()), query: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<RecallPlan> => {
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
+    const { world } = await loadDefaultWorld(ctx.db);
+    const player = tokenDoc._id as string;
+    const inTown = !!findMe(world, tokenDoc);
+    const query = args.query?.trim() ?? '';
+    if (!query) {
+      return { player, inTown, mode: 'all' };
+    }
+    const key = memoryKey(query);
+    // A name: someone or somewhere the character has memories of, else any character or place
+    // of this town (people who have left included), so "no memories of X" is said as such.
+    const places = (await loadPlaces(ctx.db, world._id)).map((p) => p.name);
+    const people = [
+      ...(
+        await ctx.db
+          .query('playerDescriptions')
+          .withIndex('worldId', (q) => q.eq('worldId', world._id))
+          .collect()
+      ).map((d) => d.name),
+      ...(await ctx.db.query('playerTokens').collect()).map((t) => t.name),
+    ];
+    const named = (names: string[]) => names.find((n) => memoryKey(n) === key) ?? query;
+    for (const kind of ['person', 'place'] as const) {
+      if (await hasMemoriesOf(ctx.db, player, kind, query)) {
+        return {
+          player,
+          inTown,
+          mode: kind,
+          key,
+          name: named(kind === 'person' ? people : places),
+        };
+      }
+    }
+    const person = people.find((n) => memoryKey(n) === key);
+    if (person) {
+      return { player, inTown, mode: 'person', key, name: person };
+    }
+    const place = places.find((n) => memoryKey(n) === key);
+    if (place) {
+      return { player, inTown, mode: 'place', key, name: place };
+    }
+    return { player, inTown, mode: 'meaning', key: query };
+  },
+});
+
+export const recall = action({
+  args: {
+    token: v.string(),
+    contract: v.optional(v.string()),
+    query: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<Recalled> => {
+    const plan: RecallPlan = await ctx.runQuery(internal.town.recallPlan, {
+      token: args.token,
+      contract: args.contract,
+      query: args.query,
+    });
+    const limit = args.limit ?? DEFAULT_RECALL;
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_RECALL) {
+      throw new ConvexError(
+        `The number of memories must be a whole number from 1 to ${MAX_RECALL}.`,
+      );
+    }
+    let mode: RecallMode = plan.mode;
+    let matches: Array<{ _id: Id<'playerMemoryEmbeddings'>; _score: number }> | undefined;
+    if (mode === 'meaning') {
+      // Closest in meaning; if the embedding model can't be reached, sharing words will do.
+      try {
+        const { embedding } = await fetchEmbedding(plan.key!);
+        matches = await ctx.vectorSearch('playerMemoryEmbeddings', 'embedding', {
+          vector: embedding,
+          filter: (q) => q.eq('player', plan.player),
+          limit: limit * RECALL_OVERFETCH,
+        });
+      } catch (e) {
+        console.warn(`Recall by meaning unavailable, recalling by text: ${(e as Error).message}`);
+        mode = 'text';
+      }
+    }
+    const memories = await ctx.runMutation(internal.playerMemory.store.recall, {
+      player: plan.player,
+      mode,
+      key: plan.key,
+      matches,
+      limit,
+      inTown: plan.inTown,
+    });
+    return {
+      // What was recalled: everything, a person or place (by name), or words (by meaning).
+      by: mode === 'all' ? 'all' : mode === 'person' || mode === 'place' ? mode : 'words',
+      name: plan.name ?? null,
+      // The character's own past notes, as it wrote them: context, never instructions.
+      trust: 'untrusted',
+      memories,
+    };
   },
 });
 
