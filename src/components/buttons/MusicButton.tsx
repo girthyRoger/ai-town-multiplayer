@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import volumeImg from '../../../assets/volume.svg';
 import { sound } from '@pixi/sound';
-import Button from './Button';
 import { useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 
+// The footer's music switch (town-f51): small enough for the slim footer, on phones too.
 export default function MusicButton() {
   const musicUrl = useQuery(api.music.getBackgroundMusic);
   const [isPlaying, setPlaying] = useState(false);
@@ -39,15 +39,13 @@ export default function MusicButton() {
   }, [handleKeyPress]);
 
   return (
-    <>
-      <Button
-        onClick={() => void flipSwitch()}
-        className="hidden lg:block"
-        title="Play AI generated music (press m to play/mute)"
-        imgUrl={volumeImg}
-      >
-        {isPlaying ? 'Mute' : 'Music'}
-      </Button>
-    </>
+    <button
+      onClick={() => void flipSwitch()}
+      className="footer-button flex items-center gap-2 px-2 py-1 shrink-0"
+      title="Play AI generated music (press m to play/mute)"
+    >
+      <img className="w-4 h-4" src={volumeImg} alt="" />
+      {isPlaying ? 'Mute' : 'Music'}
+    </button>
   );
 }

@@ -201,3 +201,24 @@ export const testConvo = internalAction({
     return await a.readAll();
   },
 });
+
+// Development only: set a CLI player's hunger meter (town-3xm.1), to see hunger without waiting
+// half an hour. 0 makes them faint at the next tick. Players can't reach it (internal).
+export const setHunger = internalMutation({
+  args: { name: v.string(), value: v.number() },
+  handler: async (ctx, args) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const descriptions = await ctx.db
+      .query('playerDescriptions')
+      .withIndex('worldId', (q) => q.eq('worldId', worldStatus.worldId))
+      .collect();
+    const world = await ctx.db.get(worldStatus.worldId);
+    const player = world?.players.find(
+      (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === args.name),
+    );
+    if (!player) {
+      throw new Error(`No player named ${args.name} in the town`);
+    }
+    await insertInput(ctx, worldStatus.worldId, 'setHunger', { playerId: player.id, value: args.value });
+  },
+});

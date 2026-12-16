@@ -441,7 +441,16 @@ describe('event log (town-s9n, town-c3a)', () => {
       await listenAs(player, { after: r.upTo, done: true });
       return r.events.map(told);
     };
-    return { game, db, rows, input, run, walk, listenAs, check };
+    // Game time passing in long ticks (needs run down by the time since the last tick), the
+    // players named keeping themselves from being removed as idle.
+    const advance = async (ms: number, active: string[] = []) => {
+      for (let left = ms; left > 0; left -= HUMAN_IDLE_TOO_LONG / 2) {
+        for (const playerId of active) game.handleInput(now, 'touch', { playerId });
+        game.tick((now += Math.min(left, HUMAN_IDLE_TOO_LONG / 2)));
+        await save();
+      }
+    };
+    return { game, db, rows, input, run, walk, listenAs, check, advance };
   }
   // An event as a short line: number, kind, who, and what.
   const told = (e: any) =>
@@ -566,6 +575,60 @@ describe('event log (town-s9n, town-c3a)', () => {
       expect(await as('H')).toMatchObject({ status: 'ok', cursor: 7 });
     } finally {
       now.mockRestore();
+    }
+  });
+
+  test('hunger (town-3xm.1): runs down from 100 to 0 in 30 minutes of game time, says hungry and starving once each, faints at 0 ending the conversation, wakes at 30, and is kept with the token when the player leaves', async () => {
+    const MIN = 60_000;
+    // Tess (a CLI player) talks with Theo; Theo and Rosa are built-in characters, with no hunger.
+    const t = await town(
+      [player('p:1', 2, 2, { hunger: { value: 100 } }), player('p:2', 3, 2), player('p:3', 4, 4)],
+      { 'p:1': 'Tess', 'p:2': 'Theo', 'p:3': 'Rosa' },
+    );
+    const tokenId = await t.db.insert('characters', { name: 'Tess', owner: 'tess@example.com' });
+    t.game.world.players.get('p:1' as any)!.human = tokenId;
+    const tess = () => t.game.world.players.get('p:1' as any)!;
+    const told = async (player: string) => {
+      const r = await t.listenAs(player);
+      if (r.status !== 'ok') throw new Error(r.status);
+      await t.listenAs(player, { after: r.upTo, done: true });
+      return r.events.map((e: any) => [e.kind, e.state ?? e.reason ?? e.wakesIn, e.hunger].filter((x) => x !== undefined).join(' '));
+    };
+    await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
+    await t.input('acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
+    await t.run(2);
+    expect(await told(tokenId)).toEqual(['accepted', 'talking']);
+
+    // Game time since hunger started running down (the first tick, at 1100), both staying active.
+    const at = (ms: number) => t.advance(1100 + ms - t.game.lastTick!, ['p:1']);
+    await at(15 * MIN - 1000);
+    expect(await told(tokenId)).toEqual([]);
+    expect(await told('p:2')).toEqual(['invited', 'talking', 'quiet']);
+    await at(15 * MIN + 1000);
+    await at(22.5 * MIN + 1000);
+    expect(await told(tokenId)).toEqual(['hunger hungry 50', 'hunger starving 25']);
+    expect(t.game.world.players.get('p:2' as any)!.hunger).toBeUndefined();
+
+    // At 0 Tess faints: the conversation ends (Theo is told why), she can't move or be invited.
+    await at(30 * MIN);
+    expect(tess().hunger).toEqual({ value: 0, faintedFor: 2 * MIN });
+    expect(await told(tokenId)).toEqual(['fainted 120']);
+    expect(await told('p:2')).toEqual(['ended fainted']);
+    expect(() => t.game.handleInput(now(), 'moveTo', { playerId: 'p:1', destination: { x: 9, y: 9 } })).toThrow('fainted');
+    expect(() => t.game.handleInput(now(), 'startConversation', { playerId: 'p:2', invitee: 'p:1' })).toThrow('fainted');
+
+    // She wakes by herself after 2 minutes, with the meter at 30.
+    await at(32 * MIN - 1000);
+    expect(tess().fainted).toBe(true);
+    await at(32 * MIN);
+    expect(tess().hunger).toEqual({ value: 30 });
+    expect(await told(tokenId)).toEqual(['woke hungry 30']);
+
+    // Leaving keeps her hunger with her token.
+    await t.input('leave', { playerId: 'p:1' });
+    expect((await t.db.get(tokenId)).hunger).toEqual({ value: 30 });
+    function now() {
+      return t.game.lastTick!;
     }
   });
 });

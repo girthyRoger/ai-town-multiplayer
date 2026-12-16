@@ -64,10 +64,27 @@ export function layout(manifest) {
 /**
  * Each sprite sheet packs its frames in one row; returns frame rects and the animation lists.
  * key: the manifest section, 'sheets' (placed by the map) or 'uiSheets' (the frontend's own).
+ * A sheet with `variants` (name -> colour swaps) holds its frames once per variant, in order, and
+ * each animation once per variant, named <variant>_<animation>.
  */
 export function sheetLayouts(manifest, key = 'sheets') {
   const out = {};
-  for (const [name, s] of Object.entries(manifest[key] || {})) {
+  for (const [name, sheet] of Object.entries(manifest[key] || {})) {
+    const variants = sheet.variants ? Object.entries(sheet.variants).filter(([k]) => !k.startsWith('_')) : null;
+    const s = variants
+      ? {
+          ...sheet,
+          frames: variants.flatMap(([, recolour]) => sheet.frames.map((f) => ({ ...f, recolour }))),
+          animations: Object.fromEntries(
+            variants.flatMap(([variant], v) =>
+              Object.entries(sheet.animations).map(([anim, seq]) => [
+                `${variant}_${anim}`,
+                seq.map((i) => i + v * sheet.frames.length),
+              ]),
+            ),
+          ),
+        }
+      : sheet;
     const frames = s.frames.map((f, i) => ({ ...f, name: `${name}-${i}`, ox: i * s.w, oy: 0 }));
     const animations = {};
     for (const [anim, seq] of Object.entries(s.animations)) {

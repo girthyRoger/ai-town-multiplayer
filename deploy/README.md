@@ -105,9 +105,10 @@ set`, step **Sign-in settings** in `deploy.yml`):
 | `ACCESS_LIST_ID`, `CLOUDFLARE_ACCOUNT_ID` | Terraform output `access_list_id`, secret `CLOUDFLARE_ACCOUNT_ID` | the Access list of approved players |
 | `CLOUDFLARE_API_TOKEN` | secret `ACCESS_LIST_TOKEN` | updating that list when the host adds or removes an email |
 
-One-off: create a Cloudflare API token with only **Account > Zero Trust > Edit** for the account
-(it edits Zero Trust lists; it cannot change Access applications or DNS), and save it as the
-repository secret `ACCESS_LIST_TOKEN`. Without it the host page warns that Access will not know
+One-off: create a Cloudflare API token for this account with only the permission editing a Zero
+Trust list needs (**Account > Zero Trust > Edit**), and save it as the secret `ACCESS_LIST_TOKEN`
+in the `staging-deploy` environment, next to copies of `ACCESS_EMAILS` and `CLOUDFLARE_ACCOUNT_ID`
+(the deploy runs there and cannot read the `staging` environment's secrets). Without it the host page warns that Access will not know
 about emails added there, and the email must also be added to the list in the Cloudflare
 dashboard by hand. The backend checks its own list as well, so a list out of step never lets
 anyone in: at worst a newly approved player cannot get a PIN yet.
@@ -162,9 +163,11 @@ GitHub's secret fields, never into chat, issues or files in the repository.
      - `staging-data` (the safety stop): no secrets; turn on **Required reviewers** and add
        yourself. Terraform waits here only when a plan would delete or replace a resource that
        holds data.
-     - `staging-deploy` (code deploys): `INSTANCE_SECRET`, and
+     - `staging-deploy` (code deploys): `INSTANCE_SECRET`,
        `TF_STATE_ACCESS_KEY_ID`/`TF_STATE_SECRET_ACCESS_KEY` holding the deploy key from (5)
-       (read-only on the state bucket).
+       (read-only on the state bucket), and for player sign-in `ACCESS_EMAILS` and
+       `CLOUDFLARE_ACCOUNT_ID` (the same values as in `staging`) and `ACCESS_LIST_TOKEN`
+       ("Player sign-in", below).
    - Secrets and variables > Actions > Variables (repository): `TF_STATE_BUCKET` (the state
      bucket's name) and `STAGING_CLI_SMOKE` = `true` to run the CLI playtest after each deploy.
    - Rules > Rulesets, for `main`: require a pull request before merging, block force pushes and

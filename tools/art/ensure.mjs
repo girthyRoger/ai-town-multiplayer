@@ -19,9 +19,14 @@ const mtime = (file) => {
   }
 };
 
-// What npm run art writes (the first and the last image it writes), and what it reads.
-const outputs = ['public/assets/tiny/tileset.png', 'public/assets/tiny/characters/f8.png'].map(at);
-const inputs = ['data/art/manifest.json', 'tools/art/build.mjs', 'tools/art/manifest.mjs', 'tools/art/png.mjs'].map(at);
+// What npm run art writes (the first and the last image it writes), and what it reads (the pack
+// aside): the manifest, the build's code and our own art in data/art/own/.
+const outputs = ['public/assets/tiny/tileset.png', 'public/assets/tiny/ui/portrait-f8.png'].map(at);
+const ownDir = at('data/art/own');
+const inputs = [
+  ...['data/art/manifest.json', 'tools/art/build.mjs', 'tools/art/manifest.mjs', 'tools/art/png.mjs'].map(at),
+  ...fs.readdirSync(ownDir).map((f) => path.join(ownDir, f)),
+];
 const builtAt = Math.min(...outputs.map((f) => mtime(f) ?? -Infinity));
 const sourcesAt = Math.max(...inputs.map((f) => mtime(f) ?? 0));
 const missing = builtAt === -Infinity;

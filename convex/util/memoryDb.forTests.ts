@@ -9,13 +9,13 @@ export function memoryDb() {
   const find = (id: string) => [...tables.values()].flat().find((d) => d._id === id);
   const db = {
     get: async (id: string) => structuredClone(find(id) ?? null),
-    normalizeId: (table: string, id: string) => (id.startsWith(`${table}:`) && find(id) ? id : null),
     insert: async (table: string, doc: any) => {
       const row = { _id: `${table}:${++n}`, _creationTime: n, ...doc };
       tables.set(table, [...rows(table), row]);
       return row._id;
     },
     patch: async (id: string, fields: any) => void Object.assign(find(id), fields),
+    normalizeId: (table: string, id: string) => (id.startsWith(`${table}:`) ? id : null),
     replace: async (id: string, doc: any) => {
       const row = find(id);
       for (const key of Object.keys(row)) if (!key.startsWith('_')) delete row[key];

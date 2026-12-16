@@ -261,6 +261,13 @@ export class Conversation {
     if (player.id === invitee.id) {
       throw new Error(`Can't invite yourself to a conversation`);
     }
+    // Nobody fainted invites or is invited (town-3xm.1); the player API says so first.
+    const fainted = [player, invitee].find((p) => p.fainted);
+    if (fainted) {
+      const reason = `Invite from ${player.id} to ${invitee.id} not sent: ${fainted.id} has fainted`;
+      console.log(reason);
+      return { error: reason };
+    }
     const check = checkInvite([...game.world.conversations.values()], player.id, invitee.id, force);
     if (check.kind === 'crossed') {
       console.log(`${invitee.id} invited ${player.id} first: accepting that invite`);

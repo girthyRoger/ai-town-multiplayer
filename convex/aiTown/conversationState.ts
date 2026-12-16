@@ -30,6 +30,7 @@ export const conversationStateValidator = v.union(
 //   removed    a player left the town (by that player)
 //   inConversation  a pending invite closed because one of its two players went into another
 //              conversation (by that player) (town-vfd)
+//   fainted    a player fainted from hunger (by that player) (town-3xm.1)
 export const endReasonValidator = v.union(
   v.literal('declined'),
   v.literal('withdrawn'),
@@ -37,6 +38,7 @@ export const endReasonValidator = v.union(
   v.literal('left'),
   v.literal('removed'),
   v.literal('inConversation'),
+  v.literal('fainted'),
 );
 export type EndReason = Infer<typeof endReasonValidator>;
 

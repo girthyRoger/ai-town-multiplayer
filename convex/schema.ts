@@ -4,6 +4,7 @@ import { agentTables } from './agent/schema';
 import { aiTownTables } from './aiTown/schema';
 import { conversationId, playerId } from './aiTown/ids';
 import { engineTables } from './engine/schema';
+import { hungerValidator } from './aiTown/hunger';
 
 export default defineSchema({
   music: defineTable({
@@ -30,6 +31,14 @@ export default defineSchema({
     persona: v.optional(v.string()),
     character: v.optional(v.string()),
     lastPlayed: v.optional(v.number()),
+    // The player's hunger as they left the town, restored when they come back (town-3xm.1).
+    hunger: v.optional(hungerValidator),
+    // For `town character` (town-3xm.1), all wall time in ms: when the player first joined the
+    // town (absent before the first join: the character's creation time stands in), the time
+    // spent in the town on visits that have ended, and when the current visit started.
+    startedAt: v.optional(v.number()),
+    timeInTown: v.optional(v.number()),
+    visitStartedAt: v.optional(v.number()),
   })
     .index('name', ['name'])
     .index('owner', ['owner']),
