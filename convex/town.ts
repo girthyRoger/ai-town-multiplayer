@@ -40,6 +40,7 @@ import {
   viewerSide,
 } from './aiTown/conversationState';
 import { eventLogStatus, listen as listenForEvents, recordMessage } from './aiTown/eventLog';
+import { playerName, SOMEONE } from './aiTown/names';
 import { BERRY_BUSH, ThingInView, describeThing, kindOf, thingsInView, withinReach } from './aiTown/things';
 import {
   DEFAULT_RECALL,
@@ -205,13 +206,13 @@ export const look = query({
       world._id,
       world.players.map((p) => p.id),
     );
-    const nameOf = (playerId: string) => info.get(playerId)?.name ?? playerId;
+    const nameOf = (playerId: string) => playerName(info, playerId);
     const agentPlayerIds = new Set(world.agents.map((a) => a.playerId));
 
     // Only what this player can see (town-lx6.2): nothing out of view is reported.
     const lookMap = me ? await loadMap(ctx.db, world._id) : null;
     const places = lookMap?.places ?? [];
-    const things = me && lookMap ? thingsFrom(world, me, lookMap, (id) => info.get(id)?.name ?? id) : [];
+    const things = me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id)) : [];
     const view = me
       ? viewFrom({
           me,
@@ -478,7 +479,7 @@ export const conversationMessages = query({
       ctx.db,
       world._id,
       args.conversationId,
-      (id) => info.get(id)?.name ?? id,
+      (id) => playerName(info, id),
     );
     return messages.map(stripUuid);
   },
@@ -553,7 +554,7 @@ export const eat = mutation({
     if (mine) {
       return { thingId: mine[0], kind: BERRY_BUSH, already: true };
     }
-    const inView = map ? thingsFrom(world, me, map, (id) => info.get(id)?.name ?? id, queued) : [];
+    const inView = map ? thingsFrom(world, me, map, (id) => playerName(info, id), queued) : [];
     const bushes = inView.filter((t) => t.kind === BERRY_BUSH);
     const reach = bushes.filter((t) => withinReach(me.position, { id: t.id, kind: t.kind, cells: t.cells }));
     const pointTo = (except?: string) => {
@@ -645,7 +646,7 @@ export const moveTo = mutation({
     const kind = kindOf(args.target);
     let target: { kind: 'player' | 'place' | 'thing'; name: string; cells: Array<{ x: number; y: number }>; thingId?: string };
     if (kind) {
-      const inView = map ? thingsFrom(world, me, map, (id) => info.get(id)?.name ?? id).filter((t) => t.kind === kind) : [];
+      const inView = map ? thingsFrom(world, me, map, (id) => playerName(info, id)).filter((t) => t.kind === kind) : [];
       const thing = inView.find((t) => t.actions.length > 0) ?? inView[0];
       if (!thing) {
         throw new ConvexError(`You can't see a ${kind} from here.`);
@@ -725,16 +726,23 @@ export const invite = mutation({
     }
     refuseIfFainted(me, 'invite anyone');
     const byId = args.playerId !== undefined && world.players.find((p) => p.id === args.playerId);
+    // Invited by id: named only if in view (never by the id itself).
+    const askedById = () =>
+      args.playerId === undefined
+        ? ''
+        : byId && visiblePlayerIds(me, world.players, world.conversations).has(byId.id)
+        ? playerName(info, byId.id)
+        : SOMEONE;
     const target = findTarget({
       me,
       players: world.players,
       conversations: world.conversations,
       places: [],
       info: (playerId) => info.get(playerId),
-      query: args.name ?? (byId ? info.get(byId.id)?.name ?? byId.id : args.playerId ?? ''),
+      query: args.name ?? askedById(),
       playersOnly: true,
     });
-    const asked = args.name?.trim() || (byId ? info.get(byId.id)?.name ?? byId.id : args.playerId ?? '');
+    const asked = args.name?.trim() || askedById();
     if ('error' in target) {
       throw new ConvexError(
         asked ? `Your invite to ${asked} wasn't sent: ${lowerFirst(target.error)}` : target.error,
@@ -744,7 +752,7 @@ export const invite = mutation({
       throw new ConvexError(`Your invite to ${asked} wasn't sent: you can't see ${asked} from here.`);
     }
     const invitee = world.players.find((p) => p.id === target.id)!;
-    const nameOf = (id: string) => info.get(id)?.name ?? id;
+    const nameOf = (id: string) => playerName(info, id);
     const w = target.name;
     const refuse = (why: string): never => {
       throw new ConvexError(`Your invite to ${w} wasn't sent: ${why}`);
@@ -834,7 +842,7 @@ export const accept = mutation({
       ...others.map((c) => c.creator),
       ...(outgoing ? [partnerIn(outgoing, me.id) ?? outgoing.creator] : []),
     ]);
-    const nameOf = (id: string) => info.get(id)?.name ?? id;
+    const nameOf = (id: string) => playerName(info, id);
     return {
       id: conversation.id,
       name: nameOf(conversation.creator),
@@ -856,7 +864,7 @@ async function declineHandler(ctx: MutationCtx, args: { token: string; contract?
     conversationId: conversation.id,
   });
   const info = await loadPlayerInfo(ctx.db, world._id, [conversation.creator]);
-  return { id: conversation.id, name: info.get(conversation.creator)?.name ?? conversation.creator };
+  return { id: conversation.id, name: playerName(info, conversation.creator) };
 }
 
 // Decline the pending invite. `reject` is the old name, kept for older CLIs.
@@ -879,7 +887,7 @@ export const leaveConversation = mutation({
       const info = await loadPlayerInfo(ctx.db, world._id, sorted.incoming.map((c) => c.creator));
       throw new ConvexError(
         `Several invites are waiting for your answer (${listNames(
-          sorted.incoming.map((c) => info.get(c.creator)?.name ?? c.creator),
+          sorted.incoming.map((c) => playerName(info, c.creator)),
         )}): town decline <name>`,
       );
     }
@@ -889,7 +897,7 @@ export const leaveConversation = mutation({
       if (left) {
         const info = await loadPlayerInfo(ctx.db, world._id, [left.partner]);
         throw new ConvexError(
-          `You already left the conversation with ${info.get(left.partner)?.name ?? left.partner}.`,
+          `You already left the conversation with ${playerName(info, left.partner)}.`,
         );
       }
       if (text) {
@@ -902,7 +910,7 @@ export const leaveConversation = mutation({
       if (mine.derived?.state !== 'talking') {
         const info = await loadPlayerInfo(ctx.db, world._id, [mine.partner]);
         throw new ConvexError(
-          `${notTalkingYet(mine, info.get(mine.partner)?.name ?? mine.partner)}; town leave without a message`,
+          `${notTalkingYet(mine, playerName(info, mine.partner))}; town leave without a message`,
         );
       }
     }
@@ -930,7 +938,7 @@ export const say = mutation({
     const mine = myConversationView(conversation, me.id);
     if (mine.derived?.state !== 'talking') {
       const info = await loadPlayerInfo(ctx.db, world._id, [mine.partner]);
-      throw new ConvexError(notTalkingYet(mine, info.get(mine.partner)?.name ?? mine.partner));
+      throw new ConvexError(notTalkingYet(mine, playerName(info, mine.partner)));
     }
     // After the partner left, messages are still delivered until it closes (LEAVE_WINDOW).
     await keepWorldAlive(ctx, worldStatus);
@@ -1068,8 +1076,9 @@ export const remember = mutation({
       text: args.text,
       importance: args.importance,
       place,
-      people,
-      partners: partners.filter((n) => n.length > 0),
+      // Nobody is filed under "someone" (a player whose name wasn't found).
+      people: people.filter((n) => n !== SOMEONE),
+      partners: partners.filter((n) => n.length > 0 && n !== SOMEONE),
       mentions,
       now,
       clock,
@@ -1331,7 +1340,7 @@ async function refuseMoveInConversation(db: DatabaseReader, world: WorldDoc, me:
   if (mine.derived?.state === 'accepted') {
     const info = await loadPlayerInfo(db, world._id, [mine.partner]);
     throw new ConvexError(
-      `You're walking over to ${info.get(mine.partner)?.name ?? mine.partner}; town leave first.`,
+      `You're walking over to ${playerName(info, mine.partner)}; town leave first.`,
     );
   }
   if (myMembership(world, me)?.status.kind === 'participating') {
@@ -1377,7 +1386,7 @@ async function refuseMessage(db: DatabaseReader, world: WorldDoc, me: WorldPlaye
   if (left) {
     const info = await loadPlayerInfo(db, world._id, [left.partner]);
     throw new ConvexError(
-      `You left the conversation with ${info.get(left.partner)?.name ?? left.partner}.`,
+      `You left the conversation with ${playerName(info, left.partner)}.`,
     );
   }
   const [ending] = await loadEndings(db, world._id, me.id, new Map(), 1);
@@ -1410,7 +1419,7 @@ async function pendingInviteToMe(
     const partner = outgoing && partnerIn(outgoing, me.id);
     if (partner) {
       const info = await loadPlayerInfo(db, world._id, [partner]);
-      const w = info.get(partner)?.name ?? partner;
+      const w = playerName(info, partner);
       throw new ConvexError(`You have no pending invite; you invited ${w}, and it is ${w}'s move`);
     }
     throw new ConvexError('You have no pending invite');
@@ -1420,7 +1429,7 @@ async function pendingInviteToMe(
     world._id,
     incoming.map((c) => c.creator),
   );
-  const named = incoming.map((c) => ({ c, name: info.get(c.creator)?.name ?? c.creator }));
+  const named = incoming.map((c) => ({ c, name: playerName(info, c.creator) }));
   const all = listNames(named.map((n) => n.name));
   if (name?.trim()) {
     const found = matchName(named, name);
@@ -1464,7 +1473,7 @@ async function loadEndings(
         .query('archivedConversations')
         .withIndex('worldId', (q) => q.eq('worldId', worldId).eq('id', edge.conversationId))
         .first();
-      const name = info.get(edge.player2)?.name ?? more.get(edge.player2)?.name ?? edge.player2;
+      const name = playerName((id) => info.get(id) ?? more.get(id), edge.player2);
       const endedBy = archived?.endedBy;
       return {
         id: edge.conversationId,

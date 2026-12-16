@@ -20,7 +20,8 @@ import { Infer, v } from 'convex/values';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { Point } from '../util/types';
-import { canSeePlayer, nearestCell, viewFrom } from './vision';
+import { canSeePlayer, nearestCell, shownDoing, viewFrom, visiblePlayerIds } from './vision';
+import { playerName, SOMEONE } from './names';
 import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
@@ -269,20 +270,22 @@ export function visionEvents(before: SerializedWorld, after: SerializedWorld): R
     const now = seen(after, me);
     const arrivals = [...now].filter((id) => !old.has(id));
     if (arrivals.length) {
-      // Details as `look` shows them; `info` gives ids for names, which are looked up when read.
+      // Details as `look` shows them, but players by id: names are looked up when it is read.
       const view = viewFrom({
         me,
         players: after.players,
         conversations: after.conversations,
         places: [],
-        info: (id) => ({ name: id, description: '' }),
+        info: () => undefined,
         agentPlayerIds,
       });
+      const visible = visiblePlayerIds(me, after.players, after.conversations);
       for (const id of arrivals) {
         const p = view.players.find((q) => q.playerId === id);
         if (!p) {
           continue;
         }
+        const { partner } = shownDoing(me, id, after.conversations, visible);
         events.push(
           makeEvent(
             {
@@ -294,13 +297,7 @@ export function visionEvents(before: SerializedWorld, after: SerializedWorld): R
               direction: p.direction,
               status: p.status,
               ...(p.role ? { role: p.role } : {}),
-              ...(p.withYou
-                ? { withPlayer: me.id }
-                : p.withName === 'someone'
-                ? { withSomeone: true }
-                : p.withName
-                ? { withPlayer: p.withName }
-                : {}),
+              ...(partner ? { withPlayer: partner } : partner === null ? { withSomeone: true } : {}),
               movement: p.movement,
               controlledBy: p.controlledBy,
               ...(p.fainted ? { fainted: true } : {}),
@@ -361,7 +358,7 @@ export async function readEvents(
       ids.add(doc.data.withPlayer);
     }
   }
-  const names = new Map<string, string>();
+  const names = new Map<string, { name: string }>();
   await Promise.all(
     [...ids].map(async (playerId) => {
       const d = await db
@@ -369,11 +366,12 @@ export async function readEvents(
         .withIndex('worldId', (q) => q.eq('worldId', worldId).eq('playerId', playerId))
         .first();
       if (d) {
-        names.set(playerId, d.name);
+        names.set(playerId, d);
       }
     }),
   );
-  const named = (playerId: string): Named => ({ playerId, name: names.get(playerId) ?? playerId });
+  // Never the id: a player whose name isn't found is "someone" (names.ts).
+  const named = (playerId: string): Named => ({ playerId, name: playerName(names, playerId) });
   const now = Date.now();
   const events: PlayerEvent[] = [];
   rows.forEach((row, i) => {
@@ -403,7 +401,7 @@ async function addFamiliarity(
   for (const e of events) {
     if (e.kind === 'inView') {
       const name = (e.with as Named).name;
-      if (await hasMemoriesOf(db, player, 'person', name)) e.familiar = name;
+      if (name !== SOMEONE && (await hasMemoriesOf(db, player, 'person', name))) e.familiar = name;
     } else if (e.kind === 'arrived') {
       places ??=
         (
@@ -516,7 +514,7 @@ function tellEvent(
         ...(data.withPlayer
           ? { withName: data.withPlayer === me ? 'you' : named(data.withPlayer).name }
           : data.withSomeone
-          ? { withName: 'someone' }
+          ? { withName: SOMEONE }
           : {}),
         movement: data.movement,
         controlledBy: data.controlledBy,
