@@ -144,6 +144,7 @@ GitHub's secret fields, never into chat, issues or files in the repository.
    - Account > Access: Organizations, Identity Providers, and Groups > Edit
    - Zone > DNS > Edit, for the zone `newmans.dev` only
    - Zone > Zone WAF > Edit, for the zone `newmans.dev` only (the rate-limiting rule)
+   - Account > Zero Trust > Edit (the Access list of approved players, bead town-3e9)
 
    Also note the account id and the zone id (zone overview page, right-hand column). Zero Trust
    must be enabled on the account (free plan; it asks for a team name once), with a **One-time PIN**
