@@ -117,7 +117,11 @@ export class Agent {
       if (member.status.kind === 'invited') {
         // Accept a conversation with another agent with some probability and with
         // a human unconditionally.
-        if (otherPlayer.human || Math.random() < INVITE_ACCEPT_PROBABILITY) {
+        // Not when the two can't walk to each other at all (town-6wn).
+        if (
+          (otherPlayer.human || Math.random() < INVITE_ACCEPT_PROBABILITY) &&
+          conversation.canMeet(game, player)
+        ) {
           console.log(`Agent ${player.id} accepting invite from ${otherPlayer.id}`);
           // Both stop their own walks, so they walk towards each other.
           conversation.acceptInvite(game, now, player);

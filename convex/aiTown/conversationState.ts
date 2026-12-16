@@ -24,7 +24,8 @@ export const conversationStateValidator = v.union(
 // Why a conversation ended. `by` (endedBy) is the player who caused it, if anyone did:
 //   declined   the invitee said no (by the invitee)
 //   withdrawn  the inviter left before the invitee answered (by the inviter)
-//   timedOut   nobody answered in time, or they did not reach each other in time (by nobody)
+//   timedOut   nobody answered in time, they did not reach each other in time, or (talking)
+//              nobody spoke for two minutes (town-a6y) (by nobody)
 //   left       a player left after accepting (by that player); when they were talking, the other
 //              player could still reply for a short time first (see afterLeave)
 //   removed    a player left the town (by that player)

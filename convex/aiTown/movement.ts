@@ -76,6 +76,8 @@ export function movePlayer(
   player: Player,
   destination: Point,
   allowInConversation?: boolean,
+  // The conversation this walk is for, when the engine walks the player to meet their partner.
+  meeting?: string,
 ) {
   if (Math.floor(destination.x) !== destination.x || Math.floor(destination.y) !== destination.y) {
     throw new Error(`Non-integral destination: ${JSON.stringify(destination)}`);
@@ -100,6 +102,7 @@ export function movePlayer(
     state: {
       kind: 'needsPath',
     },
+    ...(meeting ? { meeting } : {}),
   };
   return;
 }

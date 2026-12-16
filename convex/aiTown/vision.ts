@@ -23,6 +23,7 @@ import {
   sortConversations,
   viewerSide,
 } from './conversationState';
+import { playerName, SOMEONE } from './names';
 
 export const DIRECTIONS = [
   'east',
@@ -248,31 +249,25 @@ export function viewFrom(opts: {
 }): { players: PlayerInView[]; places: PlaceInView[] } {
   const { me } = opts;
   const visible = visiblePlayerIds(me, opts.players, opts.conversations);
-  // What a player in view is shown doing: their conversation, else an invite with the viewer,
-  // else their own invite, else the oldest invite to them (town-vfd).
-  const conversationOf = (playerId: string) => {
-    const { active, outgoing, incoming } = sortConversations(opts.conversations, playerId);
-    const withMe = [outgoing, ...incoming].find(
-      (c) => c && c.participants.some((m) => m.playerId === me.id),
-    );
-    return active ?? withMe ?? outgoing ?? incoming[0];
-  };
   const players = opts.players
     .filter((p) => visible.has(p.id))
     .map((p): PlayerInView => {
-      const conversation = conversationOf(p.id);
-      const derived = conversation && deriveConversationState(conversation);
-      const side = derived && viewerSide(derived, p.id);
+      const { conversation, derived, side, partner } = shownDoing(
+        me,
+        p.id,
+        opts.conversations,
+        visible,
+      );
       let withPart = {};
       if (side) {
         withPart =
-          side.partner === me.id
+          partner === me.id
             ? { withName: 'you', withYou: true }
-            : { withName: visible.has(side.partner) ? nameOf(opts.info, side.partner) : 'someone' };
+            : { withName: partner ? playerName(opts.info, partner) : SOMEONE };
       }
       return {
         playerId: p.id,
-        name: nameOf(opts.info, p.id),
+        name: playerName(opts.info, p.id),
         kind: 'player',
         controlledBy: opts.agentPlayerIds.has(p.id) ? 'agent' : 'player',
         description: opts.info(p.id)?.description ?? '',
@@ -315,8 +310,31 @@ export function viewFrom(opts: {
   return { players, places };
 }
 
-function nameOf(info: (id: string) => { name: string } | undefined, playerId: string) {
-  return info(playerId)?.name ?? playerId;
+/**
+ * What `me` is shown a player in view doing (town-vfd): their conversation, else an invite with
+ * `me`, else their own invite, else the oldest invite to them; their side of it; and who it is
+ * with: `me`, another player `me` can see (`visible`), or null for someone out of view. Ids only:
+ * names are for the caller (names.ts).
+ */
+export function shownDoing(
+  me: PlayerLike,
+  playerId: string,
+  conversations: ConversationLike[],
+  visible: Set<string>,
+) {
+  const { active, outgoing, incoming } = sortConversations(conversations, playerId);
+  const withMe = [outgoing, ...incoming].find(
+    (c) => c && c.participants.some((m) => m.playerId === me.id),
+  );
+  const conversation = active ?? withMe ?? outgoing ?? incoming[0];
+  const derived = conversation && deriveConversationState(conversation);
+  const side = derived ? viewerSide(derived, playerId) : undefined;
+  const partner = side
+    ? side.partner === me.id || visible.has(side.partner)
+      ? side.partner
+      : null
+    : undefined;
+  return { conversation, derived, side, partner };
 }
 
 const classNames = new Map(TILE_CLASS_TREE.map((n) => [n.id, n.name.toLowerCase()]));
@@ -374,7 +392,7 @@ export function findTarget(opts: {
   const visible = visiblePlayerIds(opts.me, opts.players, opts.conversations);
   const candidates: Target[] = opts.players
     .filter((p) => visible.has(p.id))
-    .map((p) => ({ kind: 'player', id: p.id, name: nameOf(opts.info, p.id), position: p.position }));
+    .map((p) => ({ kind: 'player', id: p.id, name: playerName(opts.info, p.id), position: p.position }));
   if (!opts.playersOnly) {
     const inView = opts.places.filter((place) => canSeePlace(opts.me.position, place));
     const onRoutes = opts.map ? placesOnRoutes(inView, opts.places, opts.me.position, opts.map) : [];
