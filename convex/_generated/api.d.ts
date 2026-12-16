@@ -45,7 +45,6 @@ import type * as init from "../init.js";
 import type * as map from "../map.js";
 import type * as messages from "../messages.js";
 import type * as music from "../music.js";
-import type * as playerMemory_schema from "../playerMemory/schema.js";
 import type * as playerMemory_store from "../playerMemory/store.js";
 import type * as testing from "../testing.js";
 import type * as town from "../town.js";
@@ -109,7 +108,6 @@ declare const fullApi: ApiFromModules<{
   map: typeof map;
   messages: typeof messages;
   music: typeof music;
-  "playerMemory/schema": typeof playerMemory_schema;
   "playerMemory/store": typeof playerMemory_store;
   testing: typeof testing;
   town: typeof town;

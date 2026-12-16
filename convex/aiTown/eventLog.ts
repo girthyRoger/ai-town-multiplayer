@@ -391,14 +391,20 @@ async function addFamiliarity(
             .withIndex('worldId', (q) => q.eq('worldId', worldId))
             .first()
         )?.places ?? [];
-      const at = places
+      // Places overlap (the hollow among the cliffs): the nearest one it has memories of.
+      const near = places
         .map((p) => ({
           name: p.name,
           distance: nearestCell(p as any, e.destination as Point).distance,
         }))
         .filter((p) => p.distance <= AT_PLACE)
-        .sort((a, b) => a.distance - b.distance)[0];
-      if (at && (await hasMemoriesOf(db, player, 'place', at.name))) e.familiar = at.name;
+        .sort((a, b) => a.distance - b.distance);
+      for (const p of near) {
+        if (await hasMemoriesOf(db, player, 'place', p.name)) {
+          e.familiar = p.name;
+          break;
+        }
+      }
     }
   }
 }

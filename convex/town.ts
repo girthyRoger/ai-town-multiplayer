@@ -53,6 +53,8 @@ import {
   hasMemoriesOf,
   keepMemory,
   memoryKey,
+  mentioned,
+  minRelevance,
   townClock,
 } from './playerMemory/store';
 import { fetchEmbedding } from './util/llm';
@@ -905,12 +907,21 @@ export const remember = mutation({
         people.push(last.with.name);
       }
     }
+    // Also filed under the people and places of this town that it names ("the lake").
+    const known = await townNames(ctx.db, world._id);
+    const mentions: Array<['person' | 'place', string]> = [
+      ...mentioned(args.text, known.people.filter((n) => !sameName(n, tokenDoc.name))).map(
+        (n) => ['person', n] as ['person', string],
+      ),
+      ...mentioned(args.text, known.places).map((n) => ['place', n] as ['place', string]),
+    ];
     const kept = await keepMemory(ctx.db, ctx.scheduler, {
       player: tokenDoc._id,
       text: args.text,
       importance: args.importance,
       place,
       people,
+      mentions,
       now,
       clock,
     });
@@ -959,16 +970,7 @@ export const recallPlan = internalQuery({
     const key = memoryKey(query);
     // A name: someone or somewhere the character has memories of, else any character or place
     // of this town (people who have left included), so "no memories of X" is said as such.
-    const places = (await loadPlaces(ctx.db, world._id)).map((p) => p.name);
-    const people = [
-      ...(
-        await ctx.db
-          .query('playerDescriptions')
-          .withIndex('worldId', (q) => q.eq('worldId', world._id))
-          .collect()
-      ).map((d) => d.name),
-      ...(await ctx.db.query('playerTokens').collect()).map((t) => t.name),
-    ];
+    const { people, places } = await townNames(ctx.db, world._id);
     const named = (names: string[]) => names.find((n) => memoryKey(n) === key) ?? query;
     for (const kind of ['person', 'place'] as const) {
       if (await hasMemoriesOf(ctx.db, player, kind, query)) {
@@ -1018,11 +1020,13 @@ export const recall = action({
       // Closest in meaning; if the embedding model can't be reached, sharing words will do.
       try {
         const { embedding } = await fetchEmbedding(plan.key!);
-        matches = await ctx.vectorSearch('playerMemoryEmbeddings', 'embedding', {
+        const found = await ctx.vectorSearch('playerMemoryEmbeddings', 'embedding', {
           vector: embedding,
           filter: (q) => q.eq('player', plan.player),
           limit: limit * RECALL_OVERFETCH,
         });
+        // Only memories that are about the words at all.
+        matches = found.filter((m) => m._score >= minRelevance());
       } catch (e) {
         console.warn(`Recall by meaning unavailable, recalling by text: ${(e as Error).message}`);
         mode = 'text';
@@ -1050,6 +1054,19 @@ export const recall = action({
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+// The names of this town's people (in the world now or before, built-in and CLI) and places.
+async function townNames(db: DatabaseReader, worldId: Id<'worlds'>) {
+  const descriptions = await db
+    .query('playerDescriptions')
+    .withIndex('worldId', (q) => q.eq('worldId', worldId))
+    .collect();
+  const tokens = await db.query('playerTokens').collect();
+  return {
+    people: [...new Set([...descriptions.map((d) => d.name), ...tokens.map((t) => t.name)])],
+    places: (await loadPlaces(db, worldId)).map((p) => p.name),
+  };
+}
 
 // Every player function starts here: first the contract (convex/contract.ts), then the token.
 async function authenticate(

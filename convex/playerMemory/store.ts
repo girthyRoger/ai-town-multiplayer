@@ -124,6 +124,8 @@ export async function keepMemory(
     importance?: number;
     place?: string;
     people: string[];
+    // People and places the text names (besides those stamped): it is filed under them too.
+    mentions?: Array<[CueKind, string]>;
     now: number;
     clock: number;
   },
@@ -141,9 +143,13 @@ export async function keepMemory(
     recalls: 0,
   };
   const id = await db.insert('playerMemories', doc);
-  const cues: Array<[CueKind, string]> = people.map((p) => ['person', p]);
-  if (memory.place) cues.push(['place', memory.place]);
-  for (const [kind, name] of cues) {
+  const all: Array<[CueKind, string]> = people.map((p) => ['person', p]);
+  if (memory.place) all.push(['place', memory.place]);
+  all.push(...(memory.mentions ?? []));
+  const cues = new Map(
+    all.map(([kind, name]) => [`${kind}:${memoryKey(name)}`, [kind, name] as const]),
+  );
+  for (const [kind, name] of cues.values()) {
     await db.insert('playerMemoryCues', {
       player: memory.player,
       kind,
@@ -172,16 +178,32 @@ export const storeEmbedding = internalMutation({
 
 // The embedding is made just after the memory is kept. If the embedding model can't be reached,
 // the memory is still kept and recalled by person, place or text, only not by meaning.
+// While the embedding model is down a memory is still kept (and found by words); its embedding
+// is tried again after 1, 4, 16, 64 and 256 minutes, so it can be found by meaning later.
+const EMBED_RETRIES = 5;
 export const embedMemory = internalAction({
-  args: { memory: v.id('playerMemories') },
-  handler: async (ctx, args) => {
-    const text = await ctx.runQuery(internal.playerMemory.store.memoryText, args);
+  args: { memory: v.id('playerMemories'), attempt: v.optional(v.number()) },
+  handler: async (ctx, { memory, attempt = 0 }) => {
+    const text = await ctx.runQuery(internal.playerMemory.store.memoryText, { memory });
     if (text === null) return;
     try {
       const { embedding } = await fetchEmbedding(text);
-      await ctx.runMutation(internal.playerMemory.store.storeEmbedding, { ...args, embedding });
+      await ctx.runMutation(internal.playerMemory.store.storeEmbedding, { memory, embedding });
     } catch (e) {
-      console.error(`No embedding for memory ${args.memory}: ${(e as Error).message}`);
+      const retry = attempt < EMBED_RETRIES;
+      console.error(
+        `No embedding for memory ${memory}${retry ? ', trying again' : ''}: ${(e as Error).message}`,
+      );
+      if (retry) {
+        await ctx.scheduler.runAfter(
+          4 ** attempt * 60_000,
+          internal.playerMemory.store.embedMemory,
+          {
+            memory,
+            attempt: attempt + 1,
+          },
+        );
+      }
     }
   },
 });
@@ -189,6 +211,28 @@ export const embedMemory = internalAction({
 // ---------------------------------------------------------------------------
 // Familiarity
 // ---------------------------------------------------------------------------
+
+/** The names in `names` that `text` mentions (as whole words; case and a leading "the" aside). */
+export function mentioned(text: string, names: string[]) {
+  const words = ` ${memoryKey(text).replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+  return names.filter((name) => {
+    const key = memoryKey(name)
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+    return key.length > 0 && words.includes(` ${key} `);
+  });
+}
+
+/**
+ * The least relevance (cosine similarity) a memory needs to be recalled by meaning: without it,
+ * the nearest memory comes back for any words at all. 0.45 suits the default embedding model
+ * (Ollama's mxbai-embed-large: related 0.48-0.67, unrelated 0.31-0.39 in a local run); another
+ * model can set MEMORY_MIN_RELEVANCE.
+ */
+export function minRelevance() {
+  const set = Number(process.env.MEMORY_MIN_RELEVANCE);
+  return Number.isFinite(set) && process.env.MEMORY_MIN_RELEVANCE ? set : 0.45;
+}
 
 /** Whether the character has any memory of this person or place. */
 export async function hasMemoriesOf(

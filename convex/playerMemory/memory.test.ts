@@ -76,6 +76,7 @@ async function town() {
         [6, 7],
       ]),
       place('mill', 'the mill', [[40, 5]]),
+      place('meadow', 'the meadow', [[4, 9]]),
     ],
   });
   const ctx = { db, scheduler: { runAfter: jest.fn(async () => null) } } as any;
@@ -122,6 +123,12 @@ describe('town remember and town recall', () => {
     ]);
     expect(await recallAs('the mill')).toEqual([]);
     expect(await recallAs()).toHaveLength(2);
+    // Also filed under who and where it names: Bo and the mill are out of view.
+    await keep('Rosa says Bo fishes at the mill.');
+    expect((await recallAs('Bo')).map((m) => m.text)).toEqual(['Rosa says Bo fishes at the mill.']);
+    expect((await recallAs('mill')).map((m) => m.text)).toEqual([
+      'Rosa says Bo fishes at the mill.',
+    ]);
   });
 
   test('memories fade only while the character is in the town, and are never deleted', async () => {
@@ -185,8 +192,8 @@ describe('the familiarity hint', () => {
           {
             kind: 'arrived',
             playerId: 'p:1',
-            position: { x: 5, y: 6 },
-            destination: { x: 5, y: 6 },
+            position: { x: 4, y: 8 },
+            destination: { x: 4, y: 8 },
           },
           ['p:1'],
         ),
@@ -208,7 +215,8 @@ describe('the familiarity hint', () => {
       listener: 'once',
       follow: true,
     });
-    // Ana and the lake are on the memory; Bo and the mill were out of view when it was kept.
+    // Ana and the lake are on the memory (the meadow, nearer that arrival, is not); Bo and the
+    // mill were out of view when it was kept.
     expect(r.events.map((e: any) => e.familiar ?? null)).toEqual(['Ana', null, 'the lake', null]);
   });
 });
