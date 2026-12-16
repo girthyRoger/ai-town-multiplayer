@@ -100,3 +100,15 @@ export const VISION = {
   headingLookahead: 3,
   headingMinChange: 0.5,
 };
+
+// Roads as routes (town-db9, convex/aiTown/routes.ts): a ground.path place at least `minLength`
+// cells from end to end is a road (shorter ones, like the crossroads, are where roads meet); a
+// place is beside a road when one of its cells is within `reach` cells of one of the road's.
+// Roads are two cells wide, so up to `here` steps along the road from where a route starts is
+// still where the player is: no way that short, and places beside only that stretch are not
+// "past" either way.
+export const ROUTES = {
+  minLength: 8,
+  reach: 2.5,
+  here: 1,
+};

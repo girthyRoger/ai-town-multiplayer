@@ -58,6 +58,7 @@ import {
   townClock,
 } from './playerMemory/store';
 import { fetchEmbedding } from './util/llm';
+import { hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import { SERVED_CONTRACTS, SERVER_VERSION, assertContract, serverBuild, verdictFor } from './contract';
 import {
@@ -222,16 +223,25 @@ export const join = mutation({
     if (!character || !characters.some((c) => c.name === character)) {
       character = await leastUsedLook(ctx.db, worldStatus, world);
     }
-    if (persona !== tokenDoc.persona || character !== tokenDoc.character) {
-      await ctx.db.patch(tokenDoc._id, { persona, character });
-    }
+    // A visit starts (wall time, for `character`: town-3xm.1), and on the first one, the player's
+    // start in the town. A token from before starts were kept that has joined (it has a look of its
+    // own) keeps its creation time as its start.
+    const now = Date.now();
+    await ctx.db.patch(tokenDoc._id, {
+      persona,
+      character,
+      visitStartedAt: now,
+      ...(tokenDoc.startedAt === undefined && !tokenDoc.character ? { startedAt: now } : {}),
+    });
 
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'join', {
       name: tokenDoc.name,
       character,
-      description: persona ?? `${tokenDoc.name} is a player`,
+      description: playerDescription(tokenDoc.name, persona),
       tokenIdentifier: tokenDoc._id,
+      // Hunger as they left it (town-3xm.1); a new player starts full.
+      ...(tokenDoc.hunger ? { hunger: tokenDoc.hunger } : {}),
     });
     return null;
   },
@@ -262,6 +272,7 @@ export const look = query({
           places,
           info: (playerId) => info.get(playerId),
           agentPlayerIds,
+          map: { width: mapwidth, height: mapheight },
         })
       : { players: [], places: [] };
 
@@ -376,6 +387,8 @@ export const look = query({
               position: roundPoint(me.position),
               moving: !!me.pathfinding,
               ...(me.pathfinding ? { destination: roundPoint(me.pathfinding.destination) } : {}),
+              // Seen from outside, so in `look`; the meter itself is only in `character` (town-3xm.1).
+              ...(isFainted(me.hunger) ? { fainted: true } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
               ...(!me.pathfinding && me.lastStop
                 ? {
@@ -404,6 +417,40 @@ export const look = query({
       // My event log: the last event's number, the last one delivered to a listener, and whether
       // a listener is following (`town listen -f`).
       eventLog,
+    };
+  },
+});
+
+// My own character (town-3xm.1), for `town character`: my name; `startedAt`, when I first joined
+// the town (ms epoch); my description; `timeInTown`, the wall time in ms I have spent in the town
+// over all my visits, this one included; then my inner states: for now my hunger, as a number
+// 0..100 and a word (fine, hungry, starving, fainted; `wakesIn`: seconds of game time while
+// fainted). More states will be added beside `hunger`. Out of the town: the hunger I left with and
+// the description I will join with.
+export const character = query({
+  args: { token: v.string(), contract: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
+    const { world } = await loadDefaultWorld(ctx.db);
+    const me = findMe(world, tokenDoc);
+    const hunger = (me ? me.hunger : tokenDoc.hunger) ?? { value: 100 };
+    const description = me
+      ? (await loadPlayerInfo(ctx.db, world._id, [me.id])).get(me.id)?.description ?? ''
+      : playerDescription(tokenDoc.name, tokenDoc.persona);
+    const thisVisit =
+      me && tokenDoc.visitStartedAt !== undefined
+        ? Math.max(0, Date.now() - tokenDoc.visitStartedAt)
+        : 0;
+    return {
+      name: tokenDoc.name,
+      startedAt: Math.floor(tokenDoc.startedAt ?? tokenDoc._creationTime),
+      description,
+      timeInTown: Math.round((tokenDoc.timeInTown ?? 0) + thisVisit),
+      inWorld: !!me,
+      hunger: {
+        ...hungerView(hunger),
+        ...(isFainted(hunger) ? { wakesIn: secondsUntilAwake(hunger) } : {}),
+      },
     };
   },
 });
@@ -498,6 +545,7 @@ export const move = mutation({
     if (args.x < 0 || args.y < 0 || args.x >= width || args.y >= height) {
       throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${width}x${height})`);
     }
+    refuseIfFainted(me, 'move');
     await refuseMoveInConversation(ctx.db, world, me);
     // A spot that can't be reached is said up front, with the nearest one walked to instead
     // (town-5gf).
@@ -527,6 +575,7 @@ export const moveTo = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), target: v.string() },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfFainted(me, 'move');
     await refuseMoveInConversation(ctx.db, world, me);
     const map = await loadMap(ctx.db, world._id);
     const info = await loadPlayerInfo(
@@ -541,6 +590,7 @@ export const moveTo = mutation({
       places: map?.places ?? [],
       info: (playerId) => info.get(playerId),
       query: args.target,
+      ...(map ? { map: { width: map.width, height: map.height } } : {}),
     });
     if ('error' in target) {
       throw new ConvexError(target.error);
@@ -597,6 +647,7 @@ export const invite = mutation({
     if (args.playerId === me.id || (args.name && myName && sameName(args.name.trim(), myName))) {
       throw new ConvexError("You can't invite yourself");
     }
+    refuseIfFainted(me, 'invite anyone');
     const byId = args.playerId !== undefined && world.players.find((p) => p.id === args.playerId);
     const target = findTarget({
       me,
@@ -622,6 +673,9 @@ export const invite = mutation({
     const refuse = (why: string): never => {
       throw new ConvexError(`Your invite to ${w} wasn't sent: ${why}`);
     };
+    if (isFainted(invitee.hunger)) {
+      refuse(`${w} has fainted.`);
+    }
     // Everyone named below is the caller's own partner (always in view), except the invitee's
     // partner, who is named only if in view.
     const check = checkInvite(world.conversations, me.id, invitee.id, !!args.force);
@@ -689,6 +743,7 @@ export const accept = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), name: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfFainted(me, 'accept an invite');
     const conversation = await pendingInviteToMe(ctx.db, world, me, args.name, 'accept');
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'acceptInvite', {
@@ -741,6 +796,7 @@ export const leaveConversation = mutation({
     const text = args.message?.trim();
     if (args.message !== undefined) {
       checkMessage(text ?? '');
+      refuseIfFainted(me, 'talk');
     }
     const sorted = sortConversations(world.conversations, me.id);
     if (!sorted.active && !sorted.outgoing && sorted.incoming.length > 1) {
@@ -790,6 +846,7 @@ export const say = mutation({
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     const text = args.text.trim();
     checkMessage(text);
+    refuseIfFainted(me, 'talk');
     const conversation = myConversation(world, me);
     if (!conversation) {
       return await refuseMessage(ctx.db, world, me);
@@ -1128,6 +1185,20 @@ async function loadPlayer(ctx: MutationCtx, token: string, contract: string | un
 
 function findMe(world: WorldDoc, tokenDoc: Doc<'playerTokens'>): WorldPlayer | undefined {
   return world.players.find((p) => p.human === tokenDoc._id);
+}
+
+// The description a player joins with: their persona, else a plain one.
+function playerDescription(name: string, persona: string | undefined) {
+  return persona ?? `${name} is a player`;
+}
+
+// A fainted player can't move, talk or invite until they wake (town-3xm.1).
+function refuseIfFainted(me: WorldPlayer, what: string) {
+  if (isFainted(me.hunger)) {
+    throw new ConvexError(
+      `You have fainted from hunger and can't ${what} until you wake, in about ${secondsUntilAwake(me.hunger)} s.`,
+    );
+  }
 }
 
 // The conversation I am in, else my own invite, else the oldest invite to me (town-vfd).

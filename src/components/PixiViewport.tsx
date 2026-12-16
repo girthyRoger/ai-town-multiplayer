@@ -5,6 +5,7 @@ import { PixiComponent, useApp } from '@pixi/react';
 import { Viewport } from 'pixi-viewport';
 import { Application } from 'pixi.js';
 import { MutableRefObject, ReactNode } from 'react';
+import { gesture } from './gesture';
 
 export type ViewportProps = {
   app: Application;
@@ -23,6 +24,9 @@ export type ViewportProps = {
 // its 45-tile width); zoomed in, a tile is at most this many screen px (3x of a 32 px tile).
 const MIN_VISIBLE_TILES = 22.5;
 const MAX_TILE_PX = 96;
+// Two taps this close in time and place zoom in (town-f51).
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_PX = 30;
 
 // https://davidfig.github.io/pixi-viewport/jsdoc/Viewport.html
 export default PixiComponent('Viewport', {
@@ -37,7 +41,8 @@ export default PixiComponent('Viewport', {
     if (viewportRef) {
       viewportRef.current = viewport;
     }
-    // Activate plugins
+    // Activate plugins. Gestures as in Google Maps (town-f51): one finger (or the mouse) drags, two
+    // fingers pinch to zoom, the wheel zooms, a double-tap (or double-click) zooms in.
     viewport
       .drag()
       .pinch({})
@@ -49,6 +54,28 @@ export default PixiComponent('Viewport', {
         minScale: (1.04 * props.screenWidth) / (MIN_VISIBLE_TILES * tileDim),
         maxScale: MAX_TILE_PX / tileDim,
       });
+    // A tap selects a character only if the town didn't move (gesture.ts).
+    viewport.on('pointerdown', () => {
+      gesture.moved = false;
+    });
+    viewport.on('drag-start', () => {
+      gesture.moved = true;
+    });
+    viewport.on('pinch-start', () => {
+      gesture.moved = true;
+    });
+    let lastTap = { at: 0, x: 0, y: 0 };
+    viewport.on('clicked', (e) => {
+      const now = performance.now();
+      const near = Math.hypot(e.screen.x - lastTap.x, e.screen.y - lastTap.y) < DOUBLE_TAP_PX;
+      if (now - lastTap.at < DOUBLE_TAP_MS && near) {
+        lastTap = { at: 0, x: 0, y: 0 };
+        const scale = Math.min(viewport.scale.x * 2, MAX_TILE_PX / tileDim);
+        viewport.animate({ scale, position: e.world, time: 250, ease: 'easeInOutSine' });
+      } else {
+        lastTap = { at: now, x: e.screen.x, y: e.screen.y };
+      }
+    });
     return viewport;
   },
   applyProps(viewport, oldProps: any, newProps: any) {

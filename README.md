@@ -52,7 +52,7 @@ If players reach the backend at a different address than the backend knows itsel
 
 The server and the CLI have their own versions; what decides whether they fit is the **player
 contract**. This server serves the contract listed in `SERVED_CONTRACTS` in
-[convex/contract.ts](./convex/contract.ts) (0.1.1 now). Anyone can check a running server with
+[convex/contract.ts](./convex/contract.ts) (0.1.2 now). Anyone can check a running server with
 `town --version` from the CLI, or `npx convex run town:version`. A CLI that doesn't fit tells its
 player whether to update the CLI or ask the host to update the server (see "Versions" in
 [docs/DESIGN.md](./docs/DESIGN.md#versions)).
@@ -98,7 +98,8 @@ Other credits:
   [Fal.ai](https://serverless.fal.ai/lora)
 - All interactions, background music and rendering on the <Game/> component in the project are
   powered by [PixiJS](https://pixijs.com/).
-- The town's art (map, trees, windmills, waterfall, characters, speech and thought bubbles): the
+- The town's art (map, trees, windmills, waterfall, characters, speech and thought bubbles, the
+  hunger cloud and its casserole): the
   [Tiny Farm RPG asset pack](https://maevedevs.itch.io/farm-rpg) by Maeve Devs, credit to
   EmanuelleDev ([emanuelledev.itch.io](https://emanuelledev.itch.io)). It is licensed for use, not
   redistribution, so it is not in this repository: see [The town's art](#the-towns-art).
@@ -125,6 +126,8 @@ the repository holds only positions (`data/art/manifest.json`) and data derived 
   (`npm run art:auto`); without the pack they print where to put it and the page runs without art.
   `npm run art` rebuilds it by hand. `npm run map` needs no pack. The Docker Compose setup serves
   your checkout as it is, so run `npm run art` on your machine first.
+- **Our own art:** the hunger meter's casserole is not from the pack: it was drawn for this town and
+  is committed in `data/art/own/`. `npm run art` copies it in with the pack's pieces.
 - **Staging:** the pack's zip lives in a private Spaces bucket, uploaded once by the host
   ([deploy/README.md](./deploy/README.md), "Art pack"); the droplet fetches it before every build
   of the spectator page. CI's full-stack check builds the page without art.
@@ -420,6 +423,15 @@ npx convex run testing:resume
 
 ```bash
 npx convex run testing:kick
+```
+
+**To set a player's hunger (development)**
+
+Players' hunger runs down over 30 minutes of game time (see "Hunger" in
+[docs/DESIGN.md](./docs/DESIGN.md)). To see it sooner, set a player's meter; 0 makes them faint:
+
+```bash
+npx convex run testing:setHunger '{"name":"Sam","value":51}'
 ```
 
 **To archive the world**

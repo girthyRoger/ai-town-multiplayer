@@ -15,6 +15,7 @@ export function memoryDb() {
       return row._id;
     },
     patch: async (id: string, fields: any) => void Object.assign(find(id), fields),
+    normalizeId: (table: string, id: string) => (id.startsWith(`${table}:`) ? id : null),
     replace: async (id: string, doc: any) => {
       const row = find(id);
       for (const key of Object.keys(row)) if (!key.startsWith('_')) delete row[key];

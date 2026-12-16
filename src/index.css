@@ -44,29 +44,12 @@ body {
     rgb(var(--background-start-rgb));
 }
 
-.game-background {
-  background: linear-gradient(rgba(41, 41, 41, 0.8), rgba(41, 41, 41, 0.8)),
-    url(../assets/background.webp);
-  background-blend-mode: hard-light;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: cover;
-  background-attachment: fixed;
-}
-
 .game-title {
   background: linear-gradient(to bottom, #fec742, #dd7c42);
   background-clip: text;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   filter: drop-shadow(0px 0.08em 0px #6e2146);
-}
-
-.game-frame {
-  border-width: 36px;
-  border-image-source: url(../assets/ui/frame.svg);
-  border-image-repeat: stretch;
-  border-image-slice: 25%;
 }
 
 .game-progress-bar {
@@ -86,10 +69,50 @@ body {
   animation: moveStripes 0.5s linear infinite;
 }
 
-@media screen and (min-width: 640px) {
-  .game-frame {
-    border-width: 48px;
-  }
+/* The spectator page's floating pieces (town-f51), in the art pack's browns. */
+.town-panel {
+  background: rgba(74, 48, 46, 0.94);
+  border: 4px solid #281a1c;
+  border-radius: 10px;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+
+.town-sheet {
+  background: #4a302e;
+  border-top: 4px solid #281a1c;
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -4px 0 rgba(0, 0, 0, 0.25);
+}
+
+.town-footer {
+  background: rgba(30, 20, 22, 0.82);
+  color: #f0e1c8;
+}
+
+.footer-button {
+  background: #3a4466;
+  border: 2px solid #181425;
+  border-radius: 4px;
+}
+
+.footer-button:hover {
+  opacity: 0.85;
+}
+
+.portrait-box {
+  background: #e9d6b0;
+  border: 3px solid #281a1c;
+  border-radius: 8px;
+}
+
+/* The town takes every touch: one finger pans, two pinch (the browser must not scroll or zoom). */
+canvas {
+  touch-action: none;
+}
+
+html,
+body {
+  overscroll-behavior: none;
 }
 
 .shadow-solid {
