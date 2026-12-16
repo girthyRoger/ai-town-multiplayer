@@ -5,6 +5,7 @@ import { Agent, serializedAgent } from './agent';
 import { GameId, parseGameId, playerId } from './ids';
 import { parseMap } from '../util/object';
 import { sortConversations } from './conversationState';
+import { ThingState, thingState } from './things';
 
 export const historicalLocations = v.array(
   v.object({
@@ -19,6 +20,8 @@ export const serializedWorld = {
   players: v.array(v.object(serializedPlayer)),
   agents: v.array(v.object(serializedAgent)),
   historicalLocations: v.optional(historicalLocations),
+  // State of things that are not as the map starts them (a bush with berries eaten), town-3xm.2.
+  things: v.optional(v.array(thingState)),
 };
 export type SerializedWorld = ObjectType<typeof serializedWorld>;
 
@@ -28,6 +31,7 @@ export class World {
   players: Map<GameId<'players'>, Player>;
   agents: Map<GameId<'agents'>, Agent>;
   historicalLocations?: Map<GameId<'players'>, ArrayBuffer>;
+  things: Map<string, ThingState>;
 
   constructor(serialized: SerializedWorld) {
     const { nextId, historicalLocations } = serialized;
@@ -36,6 +40,7 @@ export class World {
     this.conversations = parseMap(serialized.conversations, Conversation, (c) => c.id);
     this.players = parseMap(serialized.players, Player, (p) => p.id);
     this.agents = parseMap(serialized.agents, Agent, (a) => a.id);
+    this.things = new Map((serialized.things ?? []).map((t) => [t.id, { ...t }]));
 
     if (historicalLocations) {
       this.historicalLocations = new Map();
@@ -71,6 +76,20 @@ export class World {
     );
   }
 
+  // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
+  tickThings(dt: number) {
+    for (const [id, state] of this.things) {
+      if (state.bareFor === undefined) continue;
+      state.bareFor -= dt;
+      if (state.bareFor <= 0) this.things.delete(id);
+    }
+  }
+
+  // Who is eating at a thing, if anyone.
+  eaterOf(thingId: string): Player | undefined {
+    return [...this.players.values()].find((p) => p.eating?.thingId === thingId);
+  }
+
   serialize(): SerializedWorld {
     return {
       nextId: this.nextId,
@@ -83,6 +102,7 @@ export class World {
           playerId,
           location,
         })),
+      ...(this.things.size ? { things: [...this.things.values()] } : {}),
     };
   }
 }

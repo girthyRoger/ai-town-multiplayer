@@ -18,6 +18,7 @@ export function defaultWorldMap(): SerializedWorldMap {
     objectTiles: townMap.objmap,
     animatedSprites: townMap.animatedsprites,
     places: PLACES,
+    things: townMap.things,
   };
 }
 

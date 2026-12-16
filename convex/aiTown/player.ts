@@ -12,6 +12,16 @@ import {
 import { pointsEqual, pathPosition } from '../util/geometry';
 import { Game } from './game';
 import {
+  BUSH_MEAL,
+  EAT_FILL_MS,
+  Eating,
+  REGROW_MS,
+  StopEatingReason,
+  berriesOf,
+  eatingValidator,
+  withinReach,
+} from './things';
+import {
   stopPlayer,
   findRoute,
   blocked,
@@ -79,6 +89,8 @@ export const serializedPlayer = {
   activity: v.optional(activity),
   // CLI players only (town-3xm.1): built-in characters have no hunger.
   hunger: v.optional(hungerValidator),
+  // Eating at a berry bush (town-3xm.2): one activity at a time, ended by moving, stopping or talking.
+  eating: v.optional(eatingValidator),
 
   // The last time they did something.
   lastInput: v.number(),
@@ -96,6 +108,7 @@ export class Player {
   lastStop?: LastStop;
   activity?: Activity;
   hunger?: Hunger;
+  eating?: Eating;
 
   lastInput: number;
 
@@ -104,7 +117,7 @@ export class Player {
   speed: number;
 
   constructor(serialized: SerializedPlayer) {
-    const { id, human, pathfinding, lastStop, activity, hunger, lastInput, position, facing, speed } =
+    const { id, human, pathfinding, lastStop, activity, hunger, eating, lastInput, position, facing, speed } =
       serialized;
     this.id = parseGameId('players', id);
     this.human = human;
@@ -112,6 +125,7 @@ export class Player {
     this.lastStop = lastStop;
     this.activity = activity;
     this.hunger = hunger;
+    this.eating = eating;
     this.lastInput = lastInput;
     this.position = position;
     this.facing = facing;
@@ -144,6 +158,10 @@ export class Player {
       }
       return;
     }
+    if (this.eating) {
+      this.tickEating(game, dt);
+      return;
+    }
     const before = hunger.value;
     hunger.value = Math.max(0, before - (dt * 100) / HUNGER_DRAIN_MS);
     if (hunger.value === 0) {
@@ -155,6 +173,47 @@ export class Player {
       const state = level(hunger.value) === 2 ? 'starving' : 'hungry';
       game.recordEvent({ kind: 'hunger', playerId: this.id, state, hunger: hunger.value }, [this.id]);
     }
+  }
+
+  // Eating (town-3xm.2): the meter rises by 100 over EAT_FILL_MS, the berries eaten coming off the
+  // bush. It ends when the player is full or the bush is bare (which then regrows after REGROW_MS),
+  // or when they walk or are in a conversation (inviting someone walks them over).
+  tickEating(game: Game, dt: number) {
+    const hunger = this.hunger!;
+    const thingId = this.eating!.thingId;
+    if (this.pathfinding) {
+      this.stopEating(game, 'moved');
+      return;
+    }
+    if (game.world.activeConversation(this.id) || game.world.walkingConversation(this)) {
+      this.stopEating(game, 'talking');
+      return;
+    }
+    const berries = berriesOf(game.world.things, thingId);
+    const eaten = Math.min((dt * 100) / EAT_FILL_MS, 100 - hunger.value, berries);
+    hunger.value = Math.min(100, hunger.value + eaten);
+    const left = berries - eaten;
+    if (left <= 1e-6) {
+      game.world.things.set(thingId, { id: thingId, berries: 0, bareFor: REGROW_MS });
+    } else if (left < BUSH_MEAL) {
+      game.world.things.set(thingId, { id: thingId, berries: left });
+    }
+    if (hunger.value >= 100 - 1e-6) {
+      hunger.value = 100;
+      this.stopEating(game, 'full');
+    } else if (left <= 1e-6) {
+      this.stopEating(game, 'bare');
+    }
+  }
+
+  stopEating(game: Game, reason: StopEatingReason) {
+    if (!this.eating) return;
+    const thingId = this.eating.thingId;
+    delete this.eating;
+    game.recordEvent(
+      { kind: 'stoppedEating', playerId: this.id, thingId, reason, hunger: this.hunger?.value ?? 0 },
+      [this.id],
+    );
   }
 
   // Fainted where they stand: no walk, no activity, and every conversation and pending invite
@@ -396,7 +455,7 @@ export class Player {
   }
 
   serialize(): SerializedPlayer {
-    const { id, human, pathfinding, lastStop, activity, hunger, lastInput, position, facing, speed } =
+    const { id, human, pathfinding, lastStop, activity, hunger, eating, lastInput, position, facing, speed } =
       this;
     return {
       id,
@@ -405,6 +464,7 @@ export class Player {
       ...(lastStop ? { lastStop } : {}),
       activity,
       ...(hunger ? { hunger } : {}),
+      ...(eating ? { eating } : {}),
       lastInput,
       position,
       facing,
@@ -474,6 +534,40 @@ export const playerInputs = {
       return null;
     },
   }),
+  // Start eating at a berry bush within reach (town-3xm.2). The player API refuses first with a
+  // pointer to another bush; this covers anything that changed in between.
+  eat: inputHandler({
+    args: { playerId, thingId: v.string() },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.hunger) {
+        throw new Error(`No player with hunger: ${args.playerId}`);
+      }
+      if (player.fainted) {
+        throw new Error(`Can't eat while fainted`);
+      }
+      if (game.world.activeConversation(player.id) || game.world.walkingConversation(player)) {
+        throw new Error(`Can't eat while in a conversation`);
+      }
+      const thing = game.worldMap.things.find((t) => t.id === args.thingId);
+      if (!thing || !withinReach(player.position, thing)) {
+        throw new Error(`Not next to ${args.thingId}`);
+      }
+      if (berriesOf(game.world.things, thing.id) <= 0) {
+        throw new Error(`${args.thingId} is bare`);
+      }
+      const eater = game.world.eaterOf(thing.id);
+      if (eater && eater.id !== player.id) {
+        throw new Error(`Someone else is eating at ${args.thingId}`);
+      }
+      if (player.hunger.value >= 100) {
+        throw new Error(`Already full`);
+      }
+      stopPlayer(player);
+      player.eating = { thingId: thing.id };
+      return null;
+    },
+  }),
   moveTo: inputHandler({
     args: {
       playerId,
@@ -485,6 +579,8 @@ export const playerInputs = {
       if (!player) {
         throw new Error(`Invalid player ID ${playerId}`);
       }
+      // Walking or stopping ends eating (town-3xm.2).
+      player.stopEating(game, args.destination ? 'moved' : 'stopped');
       if (args.destination) {
         // The player API refuses first; this covers a faint arriving in between.
         if (player.fainted) {

@@ -27,6 +27,7 @@ function makeGame(opts: {
   agents?: SerializedAgent[];
   // Cells that can't be walked on, as [x, y].
   walls?: Array<[number, number]>;
+  things?: Array<{ id: string; kind: string; cells: number[][] }>;
 }) {
   const objects = emptyLayer();
   for (const [x, y] of opts.walls ?? []) {
@@ -52,6 +53,7 @@ function makeGame(opts: {
       bgTiles: [emptyLayer()],
       objectTiles: [objects],
       animatedSprites: [],
+      ...(opts.things ? { things: opts.things } : {}),
     },
   });
 }
@@ -680,5 +682,57 @@ describe('walking (town-5gf)', () => {
     expect(stoppedAt - lastMoved).toBeGreaterThanOrEqual(20_000);
     expect(stoppedAt - lastMoved).toBeLessThanOrEqual(21_000);
     expect(me.lastStop).toEqual({ reason: 'blocked', destination: { x: 0, y: 8 }, at: stoppedAt });
+  });
+});
+
+describe('berry bushes (town-3xm.2)', () => {
+  test('eating fills the meter over 20 s until full, one eater at a time; the bush runs out after one meal, goes bare and regrows after 10 minutes; moving stops eating', () => {
+    const MIN = 60_000;
+    const bush = { id: 'bush:1', kind: 'berry bush', cells: [[5, 5], [6, 5], [7, 5], [5, 6], [6, 6], [7, 6]] };
+    const game = makeGame({
+      // Tess at the bush's north side, Una at its east side, Vic far away.
+      players: [player('p:1', 6, 4, { hunger: { value: 10 } }), player('p:2', 8, 5, { hunger: { value: 40 } }), player('p:3', 15, 15, { hunger: { value: 40 } })],
+      walls: bush.cells as Array<[number, number]>,
+      things: [bush],
+    });
+    let now = 1000;
+    game.tick(now);
+    const tick = (ms: number) => {
+      for (let left = ms; left > 0; left -= 100) game.tick((now += Math.min(100, left)));
+    };
+    const input = (name: any, args: any) => game.handleInput(now, name, args);
+    const hunger = (id: string) => Math.round(game.world.players.get(id as any)!.hunger!.value);
+    const told = (id: string) =>
+      game.events.splice(0).filter((e) => e.data.kind === 'stoppedEating' && e.data.playerId === id).map((e: any) => `${e.data.reason} ${Math.round(e.data.hunger)}`);
+
+    // Out of reach: refused. Next to it: eating, 5 points a second.
+    expect(() => input('eat', { playerId: 'p:3', thingId: 'bush:1' })).toThrow('Not next to');
+    input('eat', { playerId: 'p:1', thingId: 'bush:1' });
+    expect(() => input('eat', { playerId: 'p:2', thingId: 'bush:1' })).toThrow('Someone else');
+    tick(10_000);
+    expect(hunger('p:1')).toBe(60);
+    // Full after 18 s (10 to 100): she stops by herself; the bush has 10 left.
+    tick(8_100);
+    expect(hunger('p:1')).toBe(100);
+    expect(told('p:1')).toEqual(['full 100']);
+    expect(game.world.things.get('bush:1')).toMatchObject({ berries: expect.closeTo(10, 0) });
+
+    // Una eats the rest in 2 s: the bush is bare, and stays bare for 10 minutes.
+    input('eat', { playerId: 'p:2', thingId: 'bush:1' });
+    tick(2_100);
+    expect(hunger('p:2')).toBeGreaterThanOrEqual(49);
+    expect(told('p:2')).toEqual([`bare ${hunger('p:2')}`]);
+    expect(() => input('eat', { playerId: 'p:2', thingId: 'bush:1' })).toThrow('bare');
+    tick(10 * MIN - 1_000);
+    expect(game.world.things.get('bush:1')?.berries).toBe(0);
+    tick(1_000);
+    expect(game.world.things.has('bush:1')).toBe(false);
+
+    // Eating again, then walking away: eating stops.
+    input('eat', { playerId: 'p:2', thingId: 'bush:1' });
+    tick(1_000);
+    input('moveTo', { playerId: 'p:2', destination: { x: 12, y: 12 } });
+    expect(told('p:2')).toEqual([expect.stringMatching(/^moved /)]);
+    expect(game.world.players.get('p:2' as any)!.eating).toBeUndefined();
   });
 });

@@ -1,4 +1,5 @@
 import { Infer, ObjectType, v } from 'convex/values';
+import { ThingDef, thingDef } from './things';
 
 // `layer[position.x][position.y]` is the tileIndex or -1 if empty.
 const tileLayer = v.array(v.array(v.number()));
@@ -44,6 +45,8 @@ export const serializedWorldMap = {
   animatedSprites: v.array(v.object(animatedSprite)),
   // Optional so worlds created before Vision still load; map:refresh adds them.
   places: v.optional(v.array(v.object(place))),
+  // Things players act on (town-3xm.2); optional so worlds created before them still load.
+  things: v.optional(v.array(thingDef)),
 };
 export type SerializedWorldMap = ObjectType<typeof serializedWorldMap>;
 
@@ -61,6 +64,7 @@ export class WorldMap {
   objectTiles: TileLayer[];
   animatedSprites: AnimatedSprite[];
   places: Place[];
+  things: ThingDef[];
 
   constructor(serialized: SerializedWorldMap) {
     this.width = serialized.width;
@@ -73,6 +77,7 @@ export class WorldMap {
     this.objectTiles = serialized.objectTiles;
     this.animatedSprites = serialized.animatedSprites;
     this.places = serialized.places ?? [];
+    this.things = serialized.things ?? [];
   }
 
   serialize(): SerializedWorldMap {
@@ -87,6 +92,7 @@ export class WorldMap {
       objectTiles: this.objectTiles,
       animatedSprites: this.animatedSprites,
       places: this.places,
+      things: this.things,
     };
   }
 }

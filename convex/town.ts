@@ -39,19 +39,18 @@ import {
   viewerSide,
 } from './aiTown/conversationState';
 import { eventLogStatus, listen as listenForEvents, recordMessage } from './aiTown/eventLog';
+import { BERRY_BUSH, ThingInView, describeThing, kindOf, thingsInView, withinReach } from './aiTown/things';
 import {
   DEFAULT_RECALL,
   MAX_RECALL,
   RECALL_OVERFETCH,
   RecallMode,
   checkMemory,
-  hasMemoriesOf,
   keepMemory,
-  memoryKey,
   mentioned,
   minRelevance,
-  townClock,
 } from './playerMemory/store';
+import { hasMemoriesOf, memoryKey, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
 import { hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
@@ -208,7 +207,9 @@ export const look = query({
     const agentPlayerIds = new Set(world.agents.map((a) => a.playerId));
 
     // Only what this player can see (town-lx6.2): nothing out of view is reported.
-    const places = me ? await loadPlaces(ctx.db, world._id) : [];
+    const lookMap = me ? await loadMap(ctx.db, world._id) : null;
+    const places = lookMap?.places ?? [];
+    const things = me && lookMap ? thingsFrom(world, me, lookMap, (id) => info.get(id)?.name ?? id) : [];
     const view = me
       ? viewFrom({
           me,
@@ -334,6 +335,8 @@ export const look = query({
               ...(me.pathfinding ? { destination: roundPoint(me.pathfinding.destination) } : {}),
               // Seen from outside, so in `look`; the meter itself is only in `character` (town-3xm.1).
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
+              // Eating at a berry bush (town-3xm.2).
+              ...(me.eating ? { eating: { thingId: me.eating.thingId, kind: BERRY_BUSH } } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
               ...(!me.pathfinding && me.lastStop
                 ? {
@@ -350,6 +353,8 @@ export const look = query({
       vision: visionRules(),
       players: view.players,
       places: view.places,
+      // Things in view (town-3xm.2): berry bushes, by kind, state, nearest place and what can be done.
+      things,
       conversation,
       invites,
       myInvite,
@@ -514,6 +519,111 @@ export const stop = mutation({
   },
 });
 
+// Eat at the berry bush within reach (town-3xm.2): the meter fills over a short time until full, the
+// bush is bare, or the player moves, stops or starts talking (a `stoppedEating` event says which).
+// Refused, pointing to the nearest bush in view with berries, when no bush with berries is within
+// reach or someone else is eating at it.
+export const eat = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfFainted(me, 'eat');
+    const talking = world.conversations.some((c) =>
+      c.participants.some((m) => m.playerId === me.id && (m.status.kind === 'participating' || m.status.kind === 'walkingOver')),
+    );
+    if (talking) {
+      throw new ConvexError("You can't eat while you're in a conversation. Leave it first.");
+    }
+    if (!me.hunger) {
+      throw new ConvexError("You don't need to eat.");
+    }
+    const map = await loadMap(ctx.db, world._id);
+    const info = await loadPlayerInfo(
+      ctx.db,
+      world._id,
+      world.players.map((p) => p.id),
+    );
+    // An eat sent a moment ago that the engine has not applied yet still claims its bush, so two
+    // players eating at once can't both be told they started (this read makes such mutations
+    // conflict, so one of them runs again and sees the other's claim).
+    const queued = await queuedEats(ctx, worldStatus.engineId);
+    const mine = [...queued].find(([, playerId]) => playerId === me.id);
+    if (mine) {
+      return { thingId: mine[0], kind: BERRY_BUSH, already: true };
+    }
+    const inView = map ? thingsFrom(world, me, map, (id) => info.get(id)?.name ?? id, queued) : [];
+    const bushes = inView.filter((t) => t.kind === BERRY_BUSH);
+    const reach = bushes.filter((t) => withinReach(me.position, { id: t.id, kind: t.kind, cells: t.cells }));
+    const pointTo = (except?: string) => {
+      const next = bushes.find((t) => t.id !== except && t.actions.includes('eat'));
+      if (next) return ` Nearest: ${describeThing(next)}.`;
+      return except ? ' No other berry bush with berries is in view.' : ' No berry bush with berries is in view.';
+    };
+    if (me.eating) {
+      return { thingId: me.eating.thingId, kind: BERRY_BUSH, already: true };
+    }
+    if (reach.length === 0) {
+      throw new ConvexError(`There's no berry bush within reach.${pointTo()}`);
+    }
+    // Several within reach: the nearest (ties north first) that has berries and nobody else eating.
+    const usable = reach.find((t) => t.actions.includes('eat'));
+    if (!usable) {
+      const taken = reach.find((t) => t.state === 'berries' && t.eatenBy && t.eatenBy !== 'you');
+      if (taken) {
+        throw new ConvexError(`${taken.eatenBy === 'someone' ? 'Someone' : taken.eatenBy} is eating at this bush.${pointTo(taken.id)}`);
+      }
+      throw new ConvexError(`This berry bush is bare.${pointTo(reach[0].id)}`);
+    }
+    if (me.hunger.value >= 100) {
+      throw new ConvexError("You're full.");
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'eat', { playerId: me.id, thingId: usable.id });
+    return { thingId: usable.id, kind: BERRY_BUSH, already: false };
+  },
+});
+
+// Eat inputs sent but not yet applied by the engine (town-3xm.2): thing id to player id, earliest first.
+async function queuedEats(ctx: MutationCtx, engineId: Id<'engines'>) {
+  const engine = await ctx.db.get(engineId);
+  const pending = await ctx.db
+    .query('inputs')
+    .withIndex('byInputNumber', (q) => q.eq('engineId', engineId).gt('number', engine?.processedInputNumber ?? -1))
+    .collect();
+  const queued = new Map<string, string>();
+  for (const input of pending) {
+    const args = input.args as { playerId?: string; thingId?: string };
+    if (input.name === 'eat' && args.thingId && args.playerId && !queued.has(args.thingId)) {
+      queued.set(args.thingId, args.playerId);
+    }
+  }
+  return queued;
+}
+
+// The things `me` can see (town-3xm.2), with who is eating at each.
+function thingsFrom(
+  world: WorldDoc,
+  me: WorldPlayer,
+  map: { things?: Array<{ id: string; kind: string; cells: number[][] }>; places?: Doc<'maps'>['places'] },
+  nameOf: (playerId: string) => string,
+  // Eat inputs the engine has not applied yet: thing id to player id (see queuedEats).
+  queued: Map<string, string> = new Map(),
+): ThingInView[] {
+  const visible = visiblePlayerIds(me, world.players, world.conversations);
+  const eaters = new Map(queued);
+  for (const p of world.players) if (p.eating) eaters.set(p.eating.thingId, p.id);
+  return thingsInView({
+    from: me.position,
+    meId: me.id,
+    things: map.things ?? [],
+    states: new Map((world.things ?? []).map((t) => [t.id, t])),
+    places: map.places ?? [],
+    eaterOf: (id) => eaters.get(id),
+    nameOf,
+    canSeePlayer: (id) => visible.has(id),
+  });
+}
+
 // Walk to a player or place the caller can see, by name: to the spot on or next to it that is
 // shortest to walk to, or nowhere if already there (see approachCell).
 export const moveTo = mutation({
@@ -528,22 +638,40 @@ export const moveTo = mutation({
       world._id,
       world.players.map((p) => p.id),
     );
-    const target = findTarget({
-      me,
-      players: world.players,
-      conversations: world.conversations,
-      places: map?.places ?? [],
-      info: (playerId) => info.get(playerId),
-      query: args.target,
-      ...(map ? { map: { width: map.width, height: map.height } } : {}),
-    });
-    if ('error' in target) {
-      throw new ConvexError(target.error);
+    // A kind of thing ("berry bush", town-3xm.2): the nearest in view that has berries (and nobody
+    // else eating), else the nearest in view.
+    const kind = kindOf(args.target);
+    let target: { kind: 'player' | 'place' | 'thing'; name: string; cells: Array<{ x: number; y: number }>; thingId?: string };
+    if (kind) {
+      const inView = map ? thingsFrom(world, me, map, (id) => info.get(id)?.name ?? id).filter((t) => t.kind === kind) : [];
+      const thing = inView.find((t) => t.actions.length > 0) ?? inView[0];
+      if (!thing) {
+        throw new ConvexError(`You can't see a ${kind} from here.`);
+      }
+      target = { kind: 'thing', name: `a ${kind}`, thingId: thing.id, cells: thing.cells.map(([x, y]) => ({ x, y })) };
+    } else {
+      const found = findTarget({
+        me,
+        players: world.players,
+        conversations: world.conversations,
+        places: map?.places ?? [],
+        info: (playerId) => info.get(playerId),
+        query: args.target,
+        ...(map ? { map: { width: map.width, height: map.height } } : {}),
+      });
+      if ('error' in found) {
+        throw new ConvexError(found.error);
+      }
+      target = {
+        kind: found.kind,
+        name: found.name,
+        cells:
+          found.kind === 'player'
+            ? [{ x: Math.round(found.position.x), y: Math.round(found.position.y) }]
+            : found.place.cells.map(([x, y]) => ({ x, y })),
+      };
     }
-    const cells =
-      target.kind === 'player'
-        ? [{ x: Math.round(target.position.x), y: Math.round(target.position.y) }]
-        : target.place.cells.map(([x, y]) => ({ x, y }));
+    const cells = target.cells;
     const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
     const spot = map && approachCell(map, me.position, cells, others);
     if (!spot) {
@@ -558,6 +686,7 @@ export const moveTo = mutation({
     return {
       kind: target.kind,
       name: target.name,
+      ...(target.thingId ? { thingId: target.thingId } : {}),
       destination,
       from: roundPoint(me.position),
       already: spot.already,

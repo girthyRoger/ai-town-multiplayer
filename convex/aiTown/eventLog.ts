@@ -21,7 +21,7 @@ import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { Point } from '../util/types';
 import { canSeePlayer, nearestCell, viewFrom } from './vision';
-import { hasMemoriesOf } from '../playerMemory/store';
+import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
@@ -66,6 +66,14 @@ export type EventData =
   | { kind: 'hunger'; playerId: string; state: 'hungry' | 'starving'; hunger: number }
   | { kind: 'fainted'; playerId: string; wakesIn: number }
   | { kind: 'woke'; playerId: string; hunger: number }
+  // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
+  | {
+      kind: 'stoppedEating';
+      playerId: string;
+      thingId: string;
+      reason: 'full' | 'bare' | 'moved' | 'stopped' | 'talking';
+      hunger: number;
+    }
   | {
       kind: 'inView';
       viewer: string;
@@ -483,6 +491,14 @@ function tellEvent(
       return { ...base, wakesIn: data.wakesIn };
     case 'woke':
       return { ...base, hunger: Math.ceil(data.hunger), state: hungerState({ value: data.hunger }) };
+    case 'stoppedEating':
+      return {
+        ...base,
+        thingId: data.thingId,
+        reason: data.reason,
+        hunger: Math.ceil(data.hunger),
+        state: hungerState({ value: data.hunger }),
+      };
     case 'inView':
       return {
         ...base,

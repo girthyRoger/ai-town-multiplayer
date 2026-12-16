@@ -1,6 +1,7 @@
 import { useApp } from '@pixi/react';
 import { Player, SelectElement } from './Player.tsx';
 import { PixiStaticMap } from './PixiStaticMap.tsx';
+import { BerryBushes } from './BerryBushes.tsx';
 import PixiViewport from './PixiViewport.tsx';
 import { DebugPath } from './DebugPath.tsx';
 import { DebugPlaces, SHOW_PLACES } from './DebugPlaces.tsx';
@@ -31,6 +32,7 @@ export const PixiGame = (props: {
       tileDim={tileDim}
     >
       <PixiStaticMap map={props.game.worldMap} />
+      <BerryBushes map={props.game.worldMap} states={props.game.world.things} />
       {(SHOW_PLACES || SHOW_DEBUG_UI) && props.game.worldMap.places.length > 0 && (
         <DebugPlaces places={props.game.worldMap.places} tileDim={tileDim} />
       )}

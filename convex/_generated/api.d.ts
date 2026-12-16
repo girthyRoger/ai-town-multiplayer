@@ -48,6 +48,7 @@ import type * as init from "../init.js";
 import type * as map from "../map.js";
 import type * as messages from "../messages.js";
 import type * as music from "../music.js";
+import type * as playerMemory_core from "../playerMemory/core.js";
 import type * as playerMemory_store from "../playerMemory/store.js";
 import type * as signInPages from "../signInPages.js";
 import type * as testing from "../testing.js";
@@ -117,6 +118,7 @@ declare const fullApi: ApiFromModules<{
   map: typeof map;
   messages: typeof messages;
   music: typeof music;
+  "playerMemory/core": typeof playerMemory_core;
   "playerMemory/store": typeof playerMemory_store;
   signInPages: typeof signInPages;
   testing: typeof testing;
