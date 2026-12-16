@@ -1,7 +1,11 @@
 # Checks a server release as it is published. GitHub flow: pull requests into main raise
 # SERVER_VERSION (convex/contract.ts) when they change the version; a release is a GitHub Release
-# whose tag, vX.Y.Z, names that version and points at a commit on main that has run well on staging. If either is not so, this fails and
-# the release should be deleted and made again (docs/DESIGN.md, Versions).
+# whose tag, vX.Y.Z, names that version and points at a commit on main that has run well on
+# staging (with the CLI's main: the pair to be released). The server is released first, then the
+# CLI (decision bead town-587), so this checks the server only against CLI releases that already
+# exist: the latest, which players run, and the oldest it still serves. That never waits on the
+# CLI: an addition serves older CLIs on its line, and a breaking change ships expand-then-contract.
+# If any check fails, the release should be deleted and made again (docs/DESIGN.md, Versions).
 name: Release check
 
 on:
@@ -36,3 +40,51 @@ jobs:
             exit 1
           fi
           echo "Release $TAG is SERVER_VERSION $version, on main."
+
+  cli-versions:
+    name: CLI releases to test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Latest CLI release and oldest one this release serves
+        id: pick
+        run: node .github/scripts/cli-versions.mjs
+
+  fullstack:
+    name: Full stack (CLI ${{ matrix.cli.tag }}, ${{ matrix.cli.role }})
+    needs: cli-versions
+    strategy:
+      fail-fast: false
+      matrix:
+        cli: ${{ fromJSON(needs.cli-versions.outputs.matrix) }}
+    uses: ./.github/workflows/fullstack.yml
+    with:
+      server_ref: ${{ github.event.release.tag_name }}
+      cli_ref: ${{ matrix.cli.tag }}
+
+  # One result to look for (and for a production deploy to wait on).
+  result:
+    name: Release serves the released CLIs
+    needs: [check, cli-versions, fullstack]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Every release check passed
+        env:
+          CHECK: ${{ needs.check.result }}
+          PICK: ${{ needs.cli-versions.result }}
+          RUNS: ${{ needs.fullstack.result }}
+        run: |
+          echo "Tag: $CHECK; CLI releases picked: $PICK; full-stack runs: $RUNS"
+          [ "$CHECK" = success ] && [ "$PICK" = success ] && [ "$RUNS" = success ]
