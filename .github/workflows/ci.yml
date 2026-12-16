@@ -37,6 +37,16 @@ jobs:
         run: npx tsc --noEmit -p convex
       - name: Type check (app, tools, tests)
         run: npx tsc --noEmit -p .
+      # The page imports the game engine (convex/aiTown), so a server-only import there puts Convex
+      # function code in the browser, where its bare `process.env` throws and the page stays blank
+      # (it did after #31). Build the page as deploy/Dockerfile.web does and check.
+      - name: The spectator page builds without server-only code
+        run: |
+          VITE_CONVEX_URL=http://127.0.0.1:3210 npx vite build --outDir "$RUNNER_TEMP/page"
+          if grep -rl 'process\.env' "$RUNNER_TEMP/page"; then
+            echo "::error::The page bundle reads process.env: server-only code reached the browser (check imports from convex/aiTown)."
+            exit 1
+          fi
 
   compose:
     name: Staging Compose file

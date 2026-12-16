@@ -45,13 +45,11 @@ import {
   RECALL_OVERFETCH,
   RecallMode,
   checkMemory,
-  hasMemoriesOf,
   keepMemory,
-  memoryKey,
   mentioned,
   minRelevance,
-  townClock,
 } from './playerMemory/store';
+import { hasMemoriesOf, memoryKey, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
 import { hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
