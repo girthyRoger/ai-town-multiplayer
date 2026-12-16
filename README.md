@@ -126,6 +126,8 @@ the repository holds only positions (`data/art/manifest.json`) and data derived 
   (`npm run art:auto`); without the pack they print where to put it and the page runs without art.
   `npm run art` rebuilds it by hand. `npm run map` needs no pack. The Docker Compose setup serves
   your checkout as it is, so run `npm run art` on your machine first.
+- **Our own art:** the hunger meter's casserole is not from the pack: it was drawn for this town and
+  is committed in `data/art/own/`. `npm run art` copies it in with the pack's pieces.
 - **Staging:** the pack's zip lives in a private Spaces bucket, uploaded once by the host
   ([deploy/README.md](./deploy/README.md), "Art pack"); the droplet fetches it before every build
   of the spectator page. CI's full-stack check builds the page without art.

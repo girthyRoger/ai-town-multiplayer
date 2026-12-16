@@ -18,6 +18,9 @@
 //     atlas index -> column of its frames): tiles that animate in place (the shore's water line)
 //   - public/assets/tiny/characters/<look>.png and data/spritesheets/<look>.ts (committed, frame rects
 //     only): the 8 player looks, walk and idle in 4 directions, left mirrored from right
+//   - public/assets/tiny/ui/<name>.png: the spectator page's pieces (manifest "ui"): the hunger meter's
+//     frame, fill and icon, and a portrait per look. The meter's icon is our own art, committed in
+//     data/art/own/ and copied as it is.
 //   - data/art/tables.json (committed): per edge-set tile, which neighbours it suits (9-region
 //     signature found by sampling colours, as the reference renderer did), and which atlas tiles are
 //     fully transparent. Positions and flags only, so tools/map/generate.mjs needs no pack.
@@ -30,6 +33,8 @@ import { findPack, packCandidates } from './pack.mjs';
 
 const rootDir = fileURLToPath(ROOT);
 const OUT_DIR = path.join(rootDir, 'public', 'assets', 'tiny');
+// Our own art (not the pack's): committed, copied into OUT_DIR as it is.
+const OWN_DIR = path.join(rootDir, 'data', 'art', 'own');
 const args = process.argv.slice(2);
 const flag = (f) => args.includes(f);
 
@@ -352,6 +357,36 @@ function characterTs(name, look) {
   ];
   return lines.join('\n');
 }
+// ---- the page's pieces (manifest "ui") ----
+function buildPortrait(name) {
+  const P = manifest.ui.portraits;
+  const S = P.size;
+  const out = createImage(S, S);
+  const premade = manifest.characters.looks[name]?.premade;
+  const layers = premade ? [P.premade.replace('{name}', premade)] : (P.looks[name] || []).map((l) => P.modular.replace('{layer}', l));
+  if (layers.length === 0) fail(`manifest: look ${name} has no portrait (ui.portraits.looks)`);
+  for (const rel of layers) blit(out, packImage(rel), 0, 0, S, S, 0, 0);
+  return out;
+}
+function writeUi() {
+  const U = manifest.ui;
+  if (!U) return;
+  const dir = path.join(OUT_DIR, 'ui');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [name, r] of Object.entries(U.images || {})) {
+    fs.writeFileSync(path.join(dir, `${name}.png`), encodePng(crop(source(r.src), r.x, r.y, r.w, r.h)));
+  }
+  for (const [name, file] of Object.entries(U.own || {})) {
+    const from = path.join(OWN_DIR, file);
+    if (!fs.existsSync(from)) fail(`manifest: ui.own.${name} is ${file}, but data/art/own/ has no such file`);
+    fs.copyFileSync(from, path.join(dir, `${name}.png`));
+  }
+  for (const name of Object.keys(manifest.characters?.looks || {})) {
+    fs.writeFileSync(path.join(dir, `portrait-${name}.png`), encodePng(buildPortrait(name)));
+  }
+  console.log(`ui: ${[...Object.keys(U.images || {}), ...Object.keys(U.own || {})].join(' ')}, portraits -> public/assets/tiny/ui/`);
+}
+
 const writeData = (rel, text) => {
   const file = path.join(rootDir, rel);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -389,6 +424,7 @@ if (!flag('--tables')) {
     writeData(`data/spritesheets/${name}.ts`, characterTs(name, look));
   }
   console.log(`characters: ${Object.keys(manifest.characters?.looks || {}).join(' ')} -> public/assets/tiny/characters/*.png, data/spritesheets/*.ts`);
+  writeUi();
 }
 
 // ---- preview ----
