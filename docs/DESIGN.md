@@ -414,6 +414,28 @@ running town:
   the latest CLI, CI fails: release a CLI for the new contract first, or keep serving the old one.
 - A CLI change must work with the latest server release; the server's `main` is tested too, as
   an early warning that does not block.
+- A server pull request that changes server code raises `SERVER_VERSION` above `main`'s (CI
+  checks it, so two open pull requests cannot ship the same number). A pull request that will
+  replace the staging droplet (a change to a file in its user_data) is flagged before it is
+  merged, and Terraform stops a plan that would create or replace the droplet in a size the
+  region does not sell (bead town-qmm).
+- Required checks are never bypassed (user, 2026-12-16). Bypassing one to land a breaking change
+  left every later CLI pull request blocked; the three-release order below makes every step pass.
+
+**A breaking change ships in three releases** ("expand, then contract"; decision bead town-4f8):
+
+1. **Expand.** The server serves the new contract line and still serves the old one
+   (`SERVED_CONTRACTS` lists both): an old CLI keeps working in the old way, a new one in the
+   new. Its CI passes, since the latest CLI release is served. Once it has run well on staging,
+   tag a server release.
+2. **Move.** The CLI needs the new line. Its CI passes, since the latest server release serves
+   it. Tag a CLI release.
+3. **Contract.** The server stops serving the old line and removes what only it used. Its CI
+   passes, since the latest CLI release needs the new line. Do it soon after step 2 when the old
+   way is a security risk (invite codes beside sign-in, say), since both work until then.
+
+Player sign-in (contract 0.2.0, bead town-3e9) shipped in one step instead, with a bypassed
+check; this is the order to follow from now on.
 
 - **Addition** (0.1.0 → 0.1.1; MINOR from 1.0): something a CLI may use is added: a command, a
   field in a result, an optional argument, or a new value in an existing list (a new ending
