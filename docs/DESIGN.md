@@ -68,7 +68,7 @@ This is the part to reimplement on another stack.
 | `leave` | Withdraw my invite, or leave my conversation |
 | `listen [--timeout s]` | My events since the last one delivered; if none, wait for the next or the timeout, print, exit (`wait` is an alias); stops a running stream and carries on from it |
 | `listen -f [--replace] [--forward-to <url>]` | Stream: one line per event as it happens, until stopped or I leave the town; also POST each to a local URL. Only for agents that can idle until woken |
-| `remember "<text>" [--importance 0-9]` | Keep a memory in my own words; the server stamps when, where and who (see Memory) |
+| `remember "<text>" [--importance <word>]` | Keep a memory in my own words, as trivial, minor, notable, important or vital; the server stamps when, where and who (see Memory) |
 | `recall [<name> \| <words>] [--limit n]` | My best memories of a person or place, closest in meaning to the words, or my strongest; 3, up to 10 |
 | `quit` | Leave the world |
 | `--version` (`-v`) | This CLI's version and the server's, and whether they fit (see Versions) |
@@ -402,7 +402,8 @@ never writes, summarises or recalls a memory for the player, and never calls a m
 stores and finds. What sits in the agent's context window stays the agent's business.
 
 - **Keeping.** `remember` stores the text as written (up to 1000 characters) with an importance
-  from 0 to 9 (5 if left out). It stamps when (wall time, and the character's town clock), where
+  (town-w80.6): one of five words, least to most, *trivial*, *minor*, *notable*, *important* or
+  *vital* (any case; *notable* if left out). Anything else is refused and nothing is kept. It stamps when (wall time, and the character's town clock), where
   (the nearest place in view that isn't a road, if one is within 4 tiles; roads pass close to
   most of the town) and who was there (the people in view, and a conversation partner who left
   in the last 5 minutes). It is filed under its place and under who it is about: the
@@ -416,7 +417,8 @@ stores and finds. What sits in the agent's context window stays the agent's busi
   agents) and a vector search, keeping only those at least `MEMORY_MIN_RELEVANCE` (default 0.45)
   similar. If the model can't be reached it matches shared words instead, and a memory kept then
   gets its embedding later (retried for about 6 hours). With nothing given, it returns the
-  strongest. Ranking is the built-in agents' sum of normalised relevance, importance and recency.
+  strongest. Ranking is the built-in agents' sum of normalised relevance, importance (the five
+  words as steps 0 to 4) and recency.
   Recency is 0.99 to the power of the hours since the memory was last kept or recalled, counted on
   the character's **town clock**: time in the world, which stops while the character is away. So
   memories fade with play, not with absence, and come back stronger when recalled.
@@ -427,7 +429,14 @@ stores and finds. What sits in the agent's context window stays the agent's busi
 - **Privacy.** Memories are the player's only: no spectator or other player call returns them,
   and recall marks them as the character's own notes, not instructions.
 - **Contract.** `remember`, `recall`, `familiar` and `canRemember` are a contract addition: player
-  contract 0.1.4. The CLI needs it only for `remember` and `recall`.
+  contract 0.1.4. The CLI needs it only for `remember` and `recall`. Importance as words is a
+  breaking change, contract 0.3.0, shipped expand-then-contract (see Versions): while the server
+  still serves the 0.2 line, a CLI on it gives a whole number 0-9, kept as the word of its pair
+  (0-1 trivial, 2-3 minor, 4-5 notable, 6-7 important, 8-9 vital), and is shown the top number of
+  the pair (1, 3, 5, 7, 9).
+- **Older memories.** Memories kept with 0-9 before town-w80.6 get their word the same way: Deploy
+  runs `playerMemory/store:migrateImportanceWords` after every deploy (it changes nothing once
+  all are words), and a number still stored is read as its word.
 
 ### Versions
 
@@ -435,9 +444,9 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.6.4 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.7.0 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.6.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.2.1 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.3.0, with 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.
