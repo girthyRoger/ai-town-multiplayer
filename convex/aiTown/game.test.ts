@@ -626,11 +626,23 @@ describe('event log (town-s9n, town-c3a)', () => {
       // (town-hld.23): it starts after what the stream was sent, so nothing is told twice.
       await add(1);
       expect(seqs(await as('S', { renew: true, after: 7 }))).toEqual([8]);
-      expect(await once('O5', { replace: true, after: 7 })).toMatchObject({ status: 'ok', cursor: 8, events: [], tookOver: { paused: true } });
+      // It is also told the stream woke the player just now, so it needn't wait for something newer.
+      expect(await once('O5', { replace: true, after: 7 })).toMatchObject({ status: 'ok', cursor: 8, events: [], tookOver: { paused: true, woke: { upTo: 8, at: clock } } });
       await once('O5', { done: true, after: 8 });
+      // Told once: a one-shot moments later isn't told again.
+      expect((await once('O6', { replace: true, after: 8 })).tookOver.woke).toBeUndefined();
+      await once('O6', { done: true, after: 8 });
+      // Nor is one started more than ten seconds after the stream's wake.
+      await add(1);
+      expect(seqs(await as('S', { renew: true, after: 8 }))).toEqual([9]);
+      clock += 5_000;
+      await as('S', { renew: true, after: 9 });
+      clock += 5_500;
+      expect((await once('O7', { replace: true, after: 9 })).tookOver.woke).toBeUndefined();
+      await once('O7', { done: true, after: 9 });
       // An older one-shot (not pausable) still stops the stream, as before.
-      await once('O4', { replace: true, after: 7, pausable: undefined });
-      expect(await as('S', { renew: true, after: 7 })).toEqual({ status: 'replaced', by: 'oneShot' });
+      await once('O4', { replace: true, after: 9, pausable: undefined });
+      expect(await as('S', { renew: true, after: 9 })).toEqual({ status: 'replaced', by: 'oneShot' });
     } finally {
       now.mockRestore();
     }

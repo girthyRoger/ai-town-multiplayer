@@ -159,6 +159,9 @@ export const aiTownTables = {
     // lost reply is read again); a one-shot or a stream taking over starts after this instead,
     // so it doesn't repeat what the stream was just sent (town-hld.23).
     sent: v.optional(v.number()),
+    // When it was sent, and the last of it already pointed out to a one-shot (town-hld.23).
+    sentAt: v.optional(v.number()),
+    noted: v.optional(v.number()),
     // A stream that steps aside for a one-shot observe instead of stopping (town-hld.1).
     pausable: v.optional(v.boolean()),
     // While a one-shot holds delivery: the stream that stepped aside, and when it last asked for
