@@ -8,6 +8,7 @@
 // wakes, always wakes the player). Each activity has a shield: how strong news must be to get
 // through to the player while they do it (town-a4x.4; used by wakes, town-a4x.9).
 import { Infer, v } from 'convex/values';
+import { deriveConversationState, LiveConversationLike, partnerIn, sortConversations } from './conversationState';
 
 /** Longest reason a player can give with --because. */
 export const MAX_BECAUSE = 120;
@@ -157,4 +158,42 @@ export function checkBecause(because: string | undefined): string | undefined | 
   if (!t) return undefined;
   if (t.length > MAX_BECAUSE) return { problem: `A reason (--because) can be at most ${MAX_BECAUSE} characters.` };
   return t;
+}
+
+/**
+ * What a player in a saved world is doing (activityOf), from its conversations and the player:
+ * `look`, `character` and the activity log (town-a4x.11) share it. `queued`: a command sent but
+ * not yet applied by the engine, told as if it had been.
+ */
+export function activityIn(
+  world: { conversations: Iterable<LiveConversationLike & { participants: Array<{ playerId: string }> }> },
+  me: {
+    id: string;
+    hunger?: { faintedFor?: number };
+    pathfinding?: { meeting?: unknown };
+    eating?: unknown;
+    commitment?: Commitment;
+  },
+  nameOf: (id: string) => string,
+  queued?: Commitment,
+) {
+  const walking = queued ? queued.kind === 'walk' : !!me.pathfinding && !me.pathfinding.meeting;
+  const eating = queued ? queued.kind === 'eat' : !!me.eating;
+  const commitment = queued ?? me.commitment;
+  const mine = sortConversations(world.conversations, me.id);
+  const others = (c: { participants: Array<{ playerId: string }> }) =>
+    c.participants.map((m) => m.playerId).filter((id) => id !== me.id);
+  const state = mine.active && deriveConversationState(mine.active as any)?.state;
+  return activityOf({
+    fainted: me.hunger?.faintedFor !== undefined,
+    ...(mine.active && !mine.active.leaving
+      ? state === 'accepted'
+        ? { meeting: others(mine.active).map(nameOf) }
+        : { talkingWith: others(mine.active).map(nameOf) }
+      : {}),
+    ...(mine.outgoing ? { invited: nameOf(partnerIn(mine.outgoing, me.id) ?? '') } : {}),
+    eating,
+    walking,
+    commitment,
+  });
 }

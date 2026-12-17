@@ -1,4 +1,6 @@
 import { perceptionEvents, Snapshot, snapshot } from './perception';
+import { noteConversation, scorer } from './salience';
+import { activityIn } from './commitment';
 import { Infer, v } from 'convex/values';
 import { Doc, Id } from '../_generated/dataModel';
 import {
@@ -8,7 +10,7 @@ import {
   internalMutation,
   internalQuery,
 } from '../_generated/server';
-import { World, serializedWorld } from './world';
+import { SerializedWorld, World, serializedWorld } from './world';
 import { WorldMap, serializedWorldMap } from './worldMap';
 import { PlayerDescription, serializedPlayerDescription } from './playerDescription';
 import { Location, locationFields, playerLocation } from './location';
@@ -446,6 +448,7 @@ export class Game extends AbstractGame {
     }
     for (const conversation of ended) {
       await archiveConversation(ctx, worldId, conversation);
+      await noteConversation(ctx.db, worldId, conversation, [...existingWorld.players, ...newWorld.players], Date.now());
     }
     for (const conversation of existingWorld.agents) {
       if (!newWorld.agents.some((a) => a.id === conversation.id)) {
@@ -468,7 +471,9 @@ export class Game extends AbstractGame {
       worldId,
       [...((diff.events ?? []) as RecordedEvent[]), ...visionEvents(existingWorld, newWorld)],
       (playerId) => keys.get(playerId),
+      scorer(ctx.db, worldId, newWorld, Date.now()),
     );
+    await logActivities(ctx.db, worldId, existingWorld, newWorld, Date.now());
 
     // Update the larger description tables if they changed.
     const { playerDescriptions, agentDescriptions, worldMap } = diff;
@@ -522,6 +527,27 @@ export class Game extends AbstractGame {
 // live in the world document is counted even if the engine saw it only after the ending. Players
 // and agents only store messages for a conversation that is live in the world document, and this
 // runs in the same transaction that takes it out, so the count is exact.
+// What each CLI player is doing, when it changes (town-a4x.11: idle fraction): "away" once they
+// leave the world.
+async function logActivities(
+  db: MutationCtx['db'],
+  worldId: Id<'worlds'>,
+  before: SerializedWorld,
+  after: SerializedWorld,
+  now: number,
+) {
+  const kindIn = (world: SerializedWorld, human: string) => {
+    const p = world.players.find((q) => q.human === human);
+    return p ? activityIn(world, p, () => '').kind : 'away';
+  };
+  const humans = new Set([...before.players, ...after.players].map((p) => p.human).filter((h): h is string => !!h));
+  for (const human of humans) {
+    const was = kindIn(before, human);
+    const is = kindIn(after, human);
+    if (was !== is) await db.insert('activityLog', { worldId, player: human, at: now, activity: is });
+  }
+}
+
 async function archiveConversation(
   ctx: MutationCtx,
   worldId: Id<'worlds'>,

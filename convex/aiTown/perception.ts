@@ -19,6 +19,7 @@ import type { Place } from './worldMap';
 import type { DatabaseWriter } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { appendEvents, listKey, makeEvent, messageEvent, RecordedEvent } from './eventLog';
+import { scorer } from './salience';
 
 /** Every word is heard below this distance (the personal and social zones). */
 export const HEAR_WORDS_BELOW = 5;
@@ -325,8 +326,14 @@ export async function recordMessage(
     text,
     world.players,
   );
-  await appendEvents(db, world._id, events, (playerId) => {
-    const player = world.players.find((p) => p.id === playerId);
-    return player && listKey(player);
-  });
+  await appendEvents(
+    db,
+    world._id,
+    events,
+    (playerId) => {
+      const player = world.players.find((p) => p.id === playerId);
+      return player && listKey(player);
+    },
+    scorer(db, world._id, world, Date.now()),
+  );
 }

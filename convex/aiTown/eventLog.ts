@@ -27,6 +27,7 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { EPIC_CONTRACT, speaksAtLeast } from '../contract';
+import { BaseScore, deliverNovelty } from './salience';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
@@ -224,6 +225,8 @@ export async function appendEvents(
   worldId: Id<'worlds'>,
   events: RecordedEvent[],
   keyOf: (playerId: string) => string | undefined,
+  // Salience (town-a4x.5): the base score of an event for a CLI player told it (salience.scorer).
+  score?: (data: EventData, playerId: string, key: string) => Promise<BaseScore | undefined>,
 ) {
   if (events.length === 0) {
     return;
@@ -269,7 +272,8 @@ export async function appendEvents(
       if (seq === undefined) {
         seq = (await lastSeq(db, worldId, player)) + 1;
       }
-      await db.insert('playerEvents', { worldId, player, playerId, seq, event: eventId });
+      const scored = score && player !== playerId ? await score(event.data, playerId, player) : undefined;
+      await db.insert('playerEvents', { worldId, player, playerId, seq, event: eventId, ...(scored ? { score: scored } : {}) });
       nextSeq.set(player, seq + 1);
     }
   }
@@ -788,14 +792,54 @@ export async function listen(
   }
   const read = await readEvents(db, args.worldId, args.player, cursor, undefined, args.tell);
   const events = args.follow ? read.events : collapsePassersBy(read.events);
+  const told = events.map((e) => ({ ...e, wakes: wakes(e, !!args.busy) }));
+  await recordDelivery(db, args.worldId, args.player, told, now);
   return {
     status: 'ok',
     cursor,
-    events: events.map((e) => ({ ...e, wakes: wakes(e, !!args.busy) })),
+    events: told,
     upTo: read.upTo,
     more: read.more,
     ...(tookOver ? { tookOver } : {}),
   };
+}
+
+/**
+ * Stage 2 of salience (town-a4x.5, a4x.6), in shadow mode: for each event delivered, its novelty
+ * from the player's habituation memory and its final score, kept on its row with whether it woke
+ * the player. An event delivered again (read twice before the cursor moved) is not counted twice.
+ */
+async function recordDelivery(
+  db: DatabaseWriter,
+  worldId: Id<'worlds'>,
+  player: string,
+  told: Array<PlayerEvent & { wakes: boolean }>,
+  now: number,
+) {
+  if (!told.length) return;
+  const rows = await db
+    .query('playerEvents')
+    .withIndex('player', (q) =>
+      q.eq('worldId', worldId).eq('player', player).gte('seq', told[0].seq).lte('seq', told[told.length - 1].seq),
+    )
+    .collect();
+  const bySeq = new Map(rows.map((r) => [r.seq, r]));
+  const fresh: Array<{ row: Doc<'playerEvents'>; data: EventData; woke: boolean }> = [];
+  for (const e of told) {
+    const row = bySeq.get(e.seq);
+    if (!row || row.deliveredAt !== undefined) continue;
+    const doc = await db.get(row.event);
+    if (doc) fresh.push({ row, data: doc.data as EventData, woke: e.wakes });
+  }
+  const novelty = await deliverNovelty(db, player, fresh.map((f) => f.data), now);
+  for (const [i, f] of fresh.entries()) {
+    await db.patch(f.row._id, {
+      novelty: novelty[i],
+      ...(f.row.score ? { final: f.row.score.base * novelty[i] } : {}),
+      deliveredAt: now,
+      woke: f.woke,
+    });
+  }
 }
 
 /** For `look`: the last event number, the last delivered, and whether a follower is alive. */

@@ -21,6 +21,7 @@ import { internal } from '../_generated/api';
 import { fetchEmbedding } from '../util/llm';
 import { makeRange, normalize } from '../util/ranking';
 import { CueKind, memoryKey, townClock } from './core';
+import { memoryWeight, noteFamiliar } from '../aiTown/salience';
 import { DEFAULT_IMPORTANCE, Importance, importanceStep, importanceWord } from './importance';
 
 /** Longest memory, in characters. */
@@ -47,6 +48,22 @@ export function checkMemory(text: string): string | null {
     return `A memory can be at most ${MAX_MEMORY_LENGTH} characters (this one is ${text.length}); nothing was kept.`;
   }
   return null;
+}
+
+/** A memory as a reason the character knows each person who was there (town-a4x.5). */
+async function noteMemory(
+  db: DatabaseWriter,
+  player: string,
+  memory: { _id: Id<'playerMemories'>; people: string[]; importance: number | string },
+  clock: number,
+) {
+  for (const name of memory.people) {
+    await noteFamiliar(db, player, name, {
+      ref: `memory:${memory._id}`,
+      weight: memoryWeight(importanceStep(memory.importance)),
+      clock,
+    });
+  }
 }
 
 /** Keep a memory the character chose to keep, filed under the people and place stamped on it. */
@@ -97,6 +114,8 @@ export async function keepMemory(
     });
   }
   await scheduler.runAfter(0, internal.playerMemory.store.embedMemory, { memory: id });
+  // Everyone there now counts towards how well the character knows them (town-a4x.5).
+  await noteMemory(db, memory.player, { _id: id, ...doc }, memory.clock);
   return doc;
 }
 
@@ -316,6 +335,8 @@ export async function recallMemories(
   ).slice(0, args.limit);
   for (const m of recalled) {
     await db.patch(m._id, { lastRecalledClock: clock, recalls: m.recalls + 1 });
+    // Recalling refreshes how well the character knows the people in it (town-a4x.5).
+    await noteMemory(db, args.player, m, clock);
   }
   return recalled.map((m) => ({
     text: m.text,
@@ -370,5 +391,29 @@ export const migrateImportanceWords = internalMutation({
       });
     }
     return changed;
+  },
+});
+
+/**
+ * Familiarity from the memories kept before it existed (town-a4x.5): each memory a reason the
+ * character knows each person who was there, as of when it was last recalled. Safe to run again
+ * (a memory replaces its own reason). Run once after deploying:
+ * npx convex run playerMemory/store:backfillFamiliarity
+ */
+export const backfillFamiliarity = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args): Promise<number> => {
+    const { page, isDone, continueCursor } = await ctx.db
+      .query('playerMemories')
+      .paginate({ cursor: args.cursor ?? null, numItems: MIGRATE_BATCH });
+    for (const memory of page) {
+      await noteMemory(ctx.db, memory.player, memory, memory.lastRecalledClock);
+    }
+    if (!isDone) {
+      await ctx.scheduler.runAfter(0, internal.playerMemory.store.backfillFamiliarity, {
+        cursor: continueCursor,
+      });
+    }
+    return page.length;
   },
 });

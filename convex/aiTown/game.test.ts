@@ -6,6 +6,8 @@ import { QUIET_END_TEXT, QUIET_NUDGE_TEXT, SerializedConversation } from './conv
 import { SerializedAgent } from './agent';
 import { LISTENER_LEASE, appendEvents, eventLogStatus, listen, makeEvent } from './eventLog';
 import { memoryDb } from '../util/memoryDb.forTests';
+import { clockNow, scorer } from './salience';
+import { keepMemory } from '../playerMemory/store';
 
 const SIZE = 20;
 const emptyLayer = () => Array.from({ length: SIZE }, () => Array(SIZE).fill(-1));
@@ -1068,5 +1070,81 @@ describe('perception (town-a4x.7)', () => {
       'Una walking -> standing (6 north-west)',
       'Rowan talking -> standing with Sorrel (7 north)',
     ]);
+  });
+});
+
+describe('salience in shadow mode (town-a4x.5, town-a4x.6)', () => {
+  test('each event told to a CLI player keeps a base score; each delivery keeps its novelty, halved per repeat down to 0.1, made new by a change and recovering with time, and its final score; familiarity raises relevance; needs never wear down; players are told nothing new', async () => {
+    const { db } = memoryDb();
+    let clock = 10_000_000;
+    const spy = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const worldId = 'world' as any;
+      const tess = await db.insert('characters', { name: 'Tess', owner: 'tess@example.com', contract: '0.4.0' });
+      await db.insert('townClocks', { player: tess, banked: 0, since: clock });
+      for (const [playerId, name] of [['p:2', 'Rowan'], ['p:3', 'Sorrel']]) {
+        await db.insert('playerDescriptions', { worldId, playerId, name, description: '', character: 'f1' });
+      }
+      const world = {
+        players: [
+          { id: 'p:1', human: tess, position: { x: 0, y: 0 }, hunger: { value: 80 }, social: { value: 80 } },
+          { id: 'p:2', position: { x: 3, y: 0 } },
+          { id: 'p:3', position: { x: 3, y: 1 } },
+        ],
+      };
+      const tell = (data: any) =>
+        appendEvents(db as any, worldId, [makeEvent(data, ['p:1'])], (id) => (id === 'p:1' ? tess : undefined), scorer(db as any, worldId, world as any, clock));
+      // One observe; the scores kept on the row of the event it delivered.
+      const observe = async () => {
+        const r = await listen(db as any, { worldId, player: tess, listener: 'l', follow: false, tell: { bandsOnly: true } });
+        if (r.status !== 'ok') throw new Error(r.status);
+        await listen(db as any, { worldId, player: tess, listener: 'l', follow: false, after: r.upTo, done: true });
+        const rows = await db.query('playerEvents').withIndex('player', (q: any) => q.eq('worldId', worldId).eq('player', tess)).collect();
+        const row = rows.find((x: any) => x.seq === r.events[r.events.length - 1].seq);
+        const round = (n: number) => Math.round(n * 1000) / 1000;
+        return { told: r.events, base: round(row.score.base), novelty: round(row.novelty), final: round(row.final) };
+      };
+      const rowan = (status: string) => ({
+        kind: 'inView', viewer: 'p:1', other: 'p:2', position: { x: 3, y: 0 }, distance: 3, direction: 'east', status,
+        movement: { kind: 'standing' }, controlledBy: 'player',
+      });
+
+      // A stranger comes into view 3 cells away: intensity 0.4 x relevance 0.3 x proximity 0.8.
+      await tell(rowan('free'));
+      const first = await observe();
+      expect(first).toMatchObject({ base: 0.096, novelty: 1, final: 0.096 });
+      // Players are told exactly what they were told before: no scores.
+      expect(Object.keys(first.told[0]).sort()).toEqual(
+        ['at', 'controlledBy', 'direction', 'distance', 'kind', 'movement', 'position', 'seq', 'status', 'wakes', 'with'],
+      );
+      // The same again: novelty halves each time, down to 0.1.
+      const novelty = [];
+      for (let i = 0; i < 4; i++) {
+        await tell(rowan('free'));
+        novelty.push((await observe()).novelty);
+      }
+      expect(novelty).toEqual([0.5, 0.25, 0.125, 0.1]);
+      // A change in what they are doing makes it new; then it recovers with time (people: 3 h).
+      await tell(rowan('talking'));
+      expect((await observe()).novelty).toBe(1);
+      clock += 3 * 60 * 60_000;
+      await tell(rowan('talking'));
+      expect((await observe()).novelty).toBe(0.75);
+
+      // A vital memory with Sorrel there: she is someone Tess knows well (relevance ~1, not 0.3).
+      const scheduler = { runAfter: async () => {} };
+      const now = await clockNow(db as any, tess, clock);
+      await keepMemory(db as any, scheduler as any, { player: tess, text: 'Sorrel shared her berries', importance: 'vital', people: ['Sorrel'], now: clock, clock: now });
+      await tell({ ...rowan('free'), other: 'p:3', distance: 3 });
+      expect((await observe()).base).toBe(0.32);
+
+      // Needs never wear down: hungry twice, novelty 1 both times (intensity 0.5, own: 1 x 1).
+      for (let i = 0; i < 2; i++) {
+        await tell({ kind: 'hunger', playerId: 'p:1', state: 'hungry', hunger: 50 });
+        expect(await observe()).toMatchObject({ base: 0.5, novelty: 1, final: 0.5 });
+      }
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

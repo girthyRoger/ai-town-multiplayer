@@ -1,0 +1,162 @@
+// Playtest measurement (town-a4x.11): per CLI player, over a time window, the scores of what they
+// were told (salience, town-a4x.5 and a4x.6) and how they played. Run by tools/playtest-report.
+// Internal: only the host (with the admin key) can run it.
+
+import { v } from 'convex/values';
+import { internalQuery } from './_generated/server';
+import type { Doc } from './_generated/dataModel';
+
+const MIN = 60_000;
+/** The same command and target this many times within REPEAT_WINDOW counts as a repeated action. */
+const REPEATS = 3;
+const REPEAT_WINDOW = 10 * MIN;
+/** Inputs that are not the player's own choice. */
+const NOT_CHOSEN = new Set(['touch', 'join', 'leave', 'setHunger', 'setSocial', 'finishSendingMessage', 'startTyping']);
+
+function quantiles(values: number[]) {
+  if (!values.length) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const at = (q: number) => s[Math.min(s.length - 1, Math.floor(q * s.length))];
+  const r = (n: number) => Math.round(n * 1000) / 1000;
+  return { n: s.length, min: r(s[0]), p50: r(at(0.5)), p90: r(at(0.9)), max: r(s[s.length - 1]) };
+}
+
+export const report = internalQuery({
+  args: { from: v.optional(v.number()), to: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const to = args.to ?? Date.now();
+    const from = args.from ?? to - 24 * 60 * MIN;
+    const worldStatus = await ctx.db
+      .query('worldStatus')
+      .filter((q) => q.eq(q.field('isDefault'), true))
+      .first();
+    if (!worldStatus) return { from, to, players: [] };
+    const worldId = worldStatus.worldId;
+
+    // The window's events, newest first until before it.
+    const events: Doc<'gameEvents'>[] = [];
+    for await (const e of ctx.db.query('gameEvents').withIndex('worldId', (q) => q.eq('worldId', worldId)).order('desc')) {
+      if (e.at < from) break;
+      if (e.at <= to) events.push(e);
+    }
+    events.reverse();
+    const inputs = await ctx.db
+      .query('inputs')
+      .withIndex('by_creation_time', (q) => q.gte('_creationTime', from).lte('_creationTime', to))
+      .collect();
+    const conversations = (
+      await ctx.db
+        .query('archivedConversations')
+        .withIndex('worldId', (q) => q.eq('worldId', worldId))
+        .collect()
+    ).filter((c) => c.ended >= from && c.ended <= to);
+
+    const characters = await ctx.db.query('characters').collect();
+    const players = [];
+    for (const character of characters) {
+      const rows = await ctx.db
+        .query('playerEvents')
+        .withIndex('player', (q) => q.eq('worldId', worldId).eq('player', character._id))
+        .collect();
+      const activity = await ctx.db
+        .query('activityLog')
+        .withIndex('player', (q) => q.eq('worldId', worldId).eq('player', character._id).lte('at', to))
+        .collect();
+      if (!rows.length && !activity.length) continue;
+      const ids = new Set(rows.map((r) => r.playerId as string));
+
+      // What they were told: scores by kind, for deliveries in the window.
+      const delivered = rows.filter((r) => r.deliveredAt !== undefined && r.deliveredAt >= from && r.deliveredAt <= to);
+      const kinds = new Map<string, { base: number[]; novelty: number[]; final: number[]; woke: number }>();
+      for (const r of delivered) {
+        const doc = await ctx.db.get(r.event);
+        const kind = doc?.kind ?? '?';
+        const k = kinds.get(kind) ?? { base: [], novelty: [], final: [], woke: 0 };
+        if (r.score) k.base.push(r.score.base);
+        if (r.novelty !== undefined) k.novelty.push(r.novelty);
+        if (r.final !== undefined) k.final.push(r.final);
+        if (r.woke) k.woke += 1;
+        kinds.set(kind, k);
+      }
+      const scores = Object.fromEntries(
+        [...kinds].map(([kind, k]) => [kind, { base: quantiles(k.base), novelty: quantiles(k.novelty), final: quantiles(k.final), woke: k.woke }]),
+      );
+
+      // Time per activity in the window (idle fraction: doing nothing), away left out.
+      const time: Record<string, number> = {};
+      let current: string | null = null;
+      let since = from;
+      for (const a of activity) {
+        if (a.at > from && current) time[current] = (time[current] ?? 0) + (a.at - since);
+        current = a.activity;
+        since = Math.max(from, a.at);
+      }
+      if (current) time[current] = (time[current] ?? 0) + (to - since);
+      delete time.away;
+      const present = Object.values(time).reduce((a, b) => a + b, 0);
+      const minutes = Object.fromEntries(Object.entries(time).map(([k, ms]) => [k, Math.round(ms / MIN)]));
+
+      // Their own commands: the longest gap between two, and repeats.
+      const mine = inputs.filter((i) => ids.has(i.args?.playerId) && !NOT_CHOSEN.has(i.name));
+      let longestGap = 0;
+      for (let i = 1; i < mine.length; i++) longestGap = Math.max(longestGap, mine[i]._creationTime - mine[i - 1]._creationTime);
+      const byTarget = new Map<string, number[]>();
+      for (const i of mine) {
+        const { playerId: _, because: __, label: ___, ...target } = i.args ?? {};
+        const key = `${i.name} ${JSON.stringify(target)}`;
+        byTarget.set(key, [...(byTarget.get(key) ?? []), i._creationTime]);
+      }
+      const repeated: string[] = [];
+      for (const [key, times] of byTarget) {
+        for (let i = REPEATS - 1; i < times.length; i++) {
+          if (times[i] - times[i - REPEATS + 1] <= REPEAT_WINDOW) {
+            repeated.push(key);
+            break;
+          }
+        }
+      }
+
+      // Conversations and invites.
+      const talks = conversations.filter((c) => c.participants.some((p) => ids.has(p)));
+      const talked = talks.filter((c) => c.reached === 'talking');
+      const partners = new Set<string>();
+      for (const c of talked) for (const p of c.participants) if (!ids.has(p)) partners.add(p);
+      const partnerNames = [];
+      for (const p of partners) {
+        const d = await ctx.db
+          .query('playerDescriptions')
+          .withIndex('worldId', (q) => q.eq('worldId', worldId).eq('playerId', p))
+          .first();
+        partnerNames.push(d?.name ?? p);
+      }
+      const count = (pred: (e: Doc<'gameEvents'>) => boolean) => events.filter(pred).length;
+      players.push({
+        name: character.name,
+        contract: character.contract ?? null,
+        told: delivered.length,
+        woke: delivered.filter((r) => r.woke).length,
+        wakesPerHour: present ? Math.round((delivered.filter((r) => r.woke).length / (present / (60 * MIN))) * 10) / 10 : null,
+        scores,
+        minutes,
+        idleFraction: present ? Math.round(((time.nothing ?? 0) / present) * 100) / 100 : null,
+        longestGapMinutes: Math.round(longestGap / MIN),
+        commands: mine.length,
+        repeated,
+        conversations: {
+          talked: talked.length,
+          turns: talked.reduce((n, c) => n + c.numMessages, 0),
+          partners: partnerNames,
+          invitesSent: count((e) => e.kind === 'invited' && ids.has(e.data.inviter)),
+          invitesAccepted: count((e) => e.kind === 'accepted' && ids.has(e.data.inviter)),
+          invitesDeclined: count((e) => e.kind === 'ended' && e.data.reason === 'declined' && ids.has(e.data.creator)),
+        },
+        needs: {
+          faints: count((e) => e.kind === 'fainted' && ids.has(e.data.playerId)),
+          hungry: count((e) => e.kind === 'hunger' && ids.has(e.data.playerId)),
+          lonely: count((e) => e.kind === 'social' && ids.has(e.data.playerId)),
+        },
+      });
+    }
+    return { from, to, players };
+  },
+});

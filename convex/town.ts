@@ -60,7 +60,7 @@ import { fetchEmbedding } from './util/llm';
 import { freshHunger, hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
 import { storedLevel } from './aiTown/needs';
-import { Commitment, WaitCondition, activityOf, checkBecause, waitText } from './aiTown/commitment';
+import { Commitment, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
   EPIC_CONTRACT,
@@ -733,25 +733,7 @@ async function queuedCommitment(db: DatabaseReader, engineId: Id<'engines'>, me:
 
 // What I am doing (town-a4x.4), as I am told it: "walking to the copse", "doing nothing".
 function myActivity(world: WorldDoc, me: WorldPlayer, nameOf: (id: string) => string, queued?: Commitment) {
-  // Just sent (queuedCommitment): told as if the engine had taken it in.
-  const walking = queued ? queued.kind === 'walk' : !!me.pathfinding && !me.pathfinding.meeting;
-  const eating = queued ? queued.kind === 'eat' : !!me.eating;
-  const commitment = queued ?? me.commitment;
-  const mine = sortConversations(world.conversations, me.id);
-  const others = (c: WorldConversation) => c.participants.map((m) => m.playerId).filter((id) => id !== me.id);
-  const state = mine.active && deriveConversationState(mine.active)?.state;
-  return activityOf({
-    fainted: isFainted(me.hunger),
-    ...(mine.active && !mine.active.leaving
-      ? state === 'accepted'
-        ? { meeting: others(mine.active).map(nameOf) }
-        : { talkingWith: others(mine.active).map(nameOf) }
-      : {}),
-    ...(mine.outgoing ? { invited: nameOf(partnerIn(mine.outgoing, me.id) ?? '') } : {}),
-    eating,
-    walking,
-    commitment,
-  });
+  return activityIn(world, me, nameOf, queued);
 }
 
 async function activityNow(db: DatabaseReader, world: WorldDoc, me: WorldPlayer) {
