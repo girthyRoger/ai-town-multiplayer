@@ -67,6 +67,18 @@ const gameStateDiff = v.object({
 });
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
+// The player's own actions, each of which ends a wait they were in (town-a4x.4).
+const ENDS_A_WAIT = new Set<string>([
+  'moveTo',
+  'eat',
+  'startConversation',
+  'acceptInvite',
+  'rejectInvite',
+  'leaveConversation',
+  'startTyping',
+  'finishSendingMessage',
+]);
+
 export class Game extends AbstractGame {
   tickDuration = 16;
   stepDuration = 1000;
@@ -211,6 +223,12 @@ export class Game extends AbstractGame {
     }
     // Any input naming a player counts as activity for the idle kick.
     this.markPlayerActive(now, args);
+    // Doing anything else ends a wait, untold: the player knows what they did (town-a4x.4).
+    if (ENDS_A_WAIT.has(name)) {
+      const playerId = (args as { playerId?: string }).playerId;
+      const player = playerId && this.world.players.get(playerId as GameId<'players'>);
+      if (player && player.commitment?.kind === 'wait') delete player.commitment;
+    }
     return handler(this, now, args as any);
   }
 
@@ -245,6 +263,7 @@ export class Game extends AbstractGame {
     }
     for (const player of [...this.world.players.values()]) {
       player.tickHunger(this, now, dt);
+      player.tickSocial(this, dt);
     }
     this.world.tickThings(dt);
     for (const player of this.world.players.values()) {
@@ -255,6 +274,9 @@ export class Game extends AbstractGame {
     }
     for (const conversation of this.world.conversations.values()) {
       conversation.tick(this, now);
+    }
+    for (const player of this.world.players.values()) {
+      player.tickWait(this, now);
     }
     for (const agent of this.world.agents.values()) {
       agent.tick(this, now);
@@ -356,6 +378,7 @@ export class Game extends AbstractGame {
         if (token) {
           await ctx.db.patch(token._id, {
             ...(player.hunger ? { hunger: player.hunger } : {}),
+            ...(player.social ? { social: player.social } : {}),
             ...(token.visitStartedAt !== undefined
               ? {
                   timeInTown: (token.timeInTown ?? 0) + Math.max(0, Date.now() - token.visitStartedAt),

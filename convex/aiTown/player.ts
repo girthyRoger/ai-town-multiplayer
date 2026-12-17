@@ -36,13 +36,31 @@ import { inMainArea } from './mapRefresh';
 import {
   FAINT_MS,
   HUNGER_DRAIN_MS,
-  HUNGRY_AT,
+  HUNGER_WORDS,
   Hunger,
-  STARVING_AT,
   WAKE_HUNGER,
+  freshHunger,
   hungerValidator,
   isFainted,
 } from './hunger';
+import { nextLevel, storedLevel } from './needs';
+import {
+  Commitment,
+  WAIT_A_WHILE_MS,
+  WAIT_LONGEST_MS,
+  WaitEndReason,
+  commitmentValidator,
+  waitConditionValidator,
+} from './commitment';
+import { canSeePlayer } from './vision';
+import {
+  SOCIAL_DRAIN_MS,
+  SOCIAL_WORDS,
+  Social,
+  setSocialTo,
+  socialValidator,
+  startingSocial,
+} from './social';
 
 const pathfinding = v.object({
   destination: point,
@@ -92,6 +110,10 @@ export const serializedPlayer = {
   activity: v.optional(activity),
   // CLI players only (town-3xm.1): built-in characters have no hunger.
   hunger: v.optional(hungerValidator),
+  // CLI players only (town-a4x.1): the social need.
+  social: v.optional(socialValidator),
+  // What the player set out to do (town-a4x.4): walk, eat, invite or wait, with their reason.
+  commitment: v.optional(commitmentValidator),
   // Eating at a berry bush (town-3xm.2): one activity at a time, ended by moving, stopping or talking.
   eating: v.optional(eatingValidator),
 
@@ -111,6 +133,8 @@ export class Player {
   lastStop?: LastStop;
   activity?: Activity;
   hunger?: Hunger;
+  social?: Social;
+  commitment?: Commitment;
   eating?: Eating;
 
   lastInput: number;
@@ -120,8 +144,10 @@ export class Player {
   speed: number;
 
   constructor(serialized: SerializedPlayer) {
-    const { id, human, pathfinding, lastStop, activity, hunger, eating, lastInput, position, facing, speed } =
+    const { id, human, pathfinding, lastStop, activity, hunger, social, eating, lastInput, position, facing, speed } =
       serialized;
+    this.social = social;
+    this.commitment = serialized.commitment;
     this.id = parseGameId('players', id);
     this.human = human;
     this.pathfinding = pathfinding;
@@ -142,12 +168,13 @@ export class Player {
     }
   }
 
-  // The meter runs down by the game time since the last tick (`dt`). Crossing 50 or 25 on the way
-  // down is told once; at 0 the player faints, and wakes by themselves after FAINT_MS.
+  // The meter runs down by the game time since the last tick (`dt`). Getting worse (hungry,
+  // starving: needs.ts) is told once each time; at 0 the player faints, and wakes by themselves
+  // after FAINT_MS, still starving.
   tickHunger(game: Game, now: number, dt: number) {
     if (!this.hunger && this.human) {
       // A CLI player who joined before hunger existed.
-      this.hunger = { value: 100 };
+      this.hunger = freshHunger(100);
     }
     const hunger = this.hunger;
     if (!hunger || dt <= 0) {
@@ -156,8 +183,12 @@ export class Player {
     if (hunger.faintedFor !== undefined) {
       hunger.faintedFor -= dt;
       if (hunger.faintedFor <= 0) {
-        this.hunger = { value: WAKE_HUNGER };
-        game.recordEvent({ kind: 'woke', playerId: this.id, hunger: WAKE_HUNGER }, [this.id]);
+        // Still starving (better only at 35): they still need to eat (town-a4x.1).
+        this.hunger = { value: WAKE_HUNGER, level: 2 };
+        game.recordEvent(
+          { kind: 'woke', playerId: this.id, hunger: WAKE_HUNGER, state: HUNGER_WORDS[2] },
+          [this.id],
+        );
       }
       return;
     }
@@ -165,16 +196,78 @@ export class Player {
       this.tickEating(game, dt);
       return;
     }
-    const before = hunger.value;
-    hunger.value = Math.max(0, before - (dt * 100) / HUNGER_DRAIN_MS);
+    const before = storedLevel(hunger);
+    hunger.value = Math.max(0, hunger.value - (dt * 100) / HUNGER_DRAIN_MS);
     if (hunger.value === 0) {
       this.faint(game, now);
       return;
     }
-    const level = (value: number) => (value <= STARVING_AT ? 2 : value <= HUNGRY_AT ? 1 : 0);
-    if (level(hunger.value) > level(before)) {
-      const state = level(hunger.value) === 2 ? 'starving' : 'hungry';
+    hunger.level = nextLevel(before, hunger.value);
+    if (hunger.level > before) {
+      const state = hunger.level === 2 ? 'starving' : 'hungry';
       game.recordEvent({ kind: 'hunger', playerId: this.id, state, hunger: hunger.value }, [this.id]);
+    }
+  }
+
+  // Social (town-a4x.1): runs down like hunger, fainted or not; getting worse (lonely, very lonely)
+  // is told once each time. Messages fill it (Conversation.messageSent).
+  tickSocial(game: Game, dt: number) {
+    if (!this.social && this.human) {
+      // A CLI player who joined before the social need existed.
+      this.social = startingSocial();
+    }
+    const social = this.social;
+    if (!social || dt <= 0) {
+      return;
+    }
+    const before = storedLevel(social);
+    social.value = Math.max(0, social.value - (dt * 100) / SOCIAL_DRAIN_MS);
+    social.level = nextLevel(before, social.value);
+    if (social.level > before) {
+      game.recordEvent(
+        { kind: 'social', playerId: this.id, state: social.level === 2 ? 'very lonely' : 'lonely' },
+        [this.id],
+      );
+    }
+  }
+
+  // A wait (town-a4x.4) ends when its condition is perceived, or when it runs its course; either
+  // is told. (Doing anything else ends it too, untold: Game.handleInput.)
+  tickWait(game: Game, now: number) {
+    const c = this.commitment;
+    if (c?.kind !== 'wait' || !c.condition) return;
+    const met = this.waitConditionMet(game, c);
+    if (met || (c.until !== undefined && now >= c.until)) {
+      this.endWait(game, met ? 'condition' : 'timedOut');
+    }
+  }
+
+  endWait(game: Game, reason: WaitEndReason) {
+    const c = this.commitment;
+    if (c?.kind !== 'wait' || !c.condition) return;
+    delete this.commitment;
+    game.recordEvent({ kind: 'waitEnded', playerId: this.id, reason, condition: c.condition }, [this.id]);
+  }
+
+  private waitConditionMet(game: Game, c: Commitment): boolean {
+    const condition = c.condition!;
+    const sees = (p: Player) => p.id !== this.id && canSeePlayer(this.position, p.position);
+    switch (condition.kind) {
+      case 'someone':
+        return [...game.world.players.values()].some((p) => sees(p) && !condition.seen.includes(p.id));
+      case 'free': {
+        // Perceived only while in view: out of view, the wait holds until they are in view and free.
+        const p = game.world.players.get(condition.playerId as GameId<'players'>);
+        return !!p && sees(p) && !p.fainted && !game.world.activeConversation(p.id);
+      }
+      case 'berries':
+        return berriesOf(game.world.things, condition.thingId) > 0;
+      case 'hungry':
+        return !!this.hunger && storedLevel(this.hunger) >= 1;
+      case 'lonely':
+        return !!this.social && storedLevel(this.social) >= 1;
+      case 'while':
+        return false;
     }
   }
 
@@ -195,6 +288,7 @@ export class Player {
     const berries = berriesOf(game.world.things, thingId);
     const eaten = Math.min((dt * 100) / EAT_FILL_MS, 100 - hunger.value, berries);
     hunger.value = Math.min(100, hunger.value + eaten);
+    hunger.level = nextLevel(storedLevel(hunger), hunger.value);
     const left = berries - eaten;
     if (left <= 1e-6) {
       game.world.things.set(thingId, { id: thingId, berries: 0, bareFor: REGROW_MS });
@@ -213,8 +307,17 @@ export class Player {
     if (!this.eating) return;
     const thingId = this.eating.thingId;
     delete this.eating;
+    if (this.commitment?.kind === 'eat') delete this.commitment;
     game.recordEvent(
-      { kind: 'stoppedEating', playerId: this.id, thingId, reason, hunger: this.hunger?.value ?? 0 },
+      {
+        kind: 'stoppedEating',
+        playerId: this.id,
+        thingId,
+        reason,
+        hunger: this.hunger?.value ?? 0,
+        // The band as it is now (needs.ts): a meal cut short at 55 leaves the player hungry.
+        ...(this.hunger ? { state: HUNGER_WORDS[storedLevel(this.hunger)] } : {}),
+      },
       [this.id],
     );
   }
@@ -222,9 +325,10 @@ export class Player {
   // Fainted where they stand: no walk, no activity, and every conversation and pending invite
   // they are in ends, the other player told (reason `fainted`).
   faint(game: Game, now: number) {
-    this.hunger = { value: 0, faintedFor: FAINT_MS };
+    this.hunger = { value: 0, level: 2, faintedFor: FAINT_MS };
     stopPlayer(this);
     delete this.activity;
+    delete this.commitment;
     for (const conversation of [...game.world.conversations.values()]) {
       if (conversation.participants.has(this.id)) {
         conversation.end(game, now, { reason: 'fainted', by: this.id });
@@ -338,6 +442,7 @@ export class Player {
   ) {
     if (!meeting) {
       game.recordEvent({ ...end, playerId: this.id }, [this.id]);
+      if (this.commitment?.kind === 'walk') delete this.commitment;
     }
   }
 
@@ -383,6 +488,7 @@ export class Player {
     description: string,
     tokenIdentifier?: string,
     hunger?: Hunger,
+    social?: Social,
   ) {
     if (tokenIdentifier) {
       let numHumans = 0;
@@ -431,7 +537,9 @@ export class Player {
         id: playerId,
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
-        ...(tokenIdentifier ? { hunger: hunger ?? { value: 100 } } : {}),
+        ...(tokenIdentifier
+          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial() }
+          : {}),
         lastInput: now,
         position,
         facing,
@@ -462,8 +570,9 @@ export class Player {
   }
 
   serialize(): SerializedPlayer {
-    const { id, human, pathfinding, lastStop, activity, hunger, eating, lastInput, position, facing, speed } =
+    const { id, human, pathfinding, lastStop, activity, hunger, social, eating, lastInput, position, facing, speed } =
       this;
+    const { commitment } = this;
     return {
       id,
       human,
@@ -471,6 +580,8 @@ export class Player {
       ...(lastStop ? { lastStop } : {}),
       activity,
       ...(hunger ? { hunger } : {}),
+      ...(social ? { social } : {}),
+      ...(commitment ? { commitment } : {}),
       ...(eating ? { eating } : {}),
       lastInput,
       position,
@@ -489,6 +600,8 @@ export const playerInputs = {
       tokenIdentifier: v.optional(v.string()),
       // A CLI player's meter as saved when they last left (town-3xm.1).
       hunger: v.optional(hungerValidator),
+      // And their social need (town-a4x.1).
+      social: v.optional(socialValidator),
     },
     handler: (game, now, args) => {
       Player.join(
@@ -499,6 +612,7 @@ export const playerInputs = {
         args.description,
         args.tokenIdentifier,
         args.hunger,
+        args.social,
       );
       return null;
     },
@@ -537,14 +651,52 @@ export const playerInputs = {
       if (!player?.hunger) {
         throw new Error(`No player with hunger: ${args.playerId}`);
       }
-      player.hunger = { value: Math.min(100, Math.max(0, args.value)) };
+      // A reset: the band its value gives, without history (town-a4x.1).
+      player.hunger = freshHunger(Math.min(100, Math.max(0, args.value)));
+      return null;
+    },
+  }),
+  // Host and development only (`testing:setSocial`), as setHunger (town-a4x.1).
+  setSocial: inputHandler({
+    args: { playerId, value: v.number() },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.social) {
+        throw new Error(`No player with a social need: ${args.playerId}`);
+      }
+      player.social = setSocialTo(args.value);
+      return null;
+    },
+  }),
+  // Wait (town-a4x.4): until a condition is perceived, or for a while. Standing still: a walk
+  // stops. The player API refuses a wait that can't apply, with the reason.
+  wait: inputHandler({
+    args: { playerId, condition: waitConditionValidator, because: v.optional(v.string()) },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player) {
+        throw new Error(`Invalid player ID ${args.playerId}`);
+      }
+      if (player.fainted) {
+        throw new Error(`Can't wait while fainted`);
+      }
+      stopPlayer(player);
+      player.stopEating(game, 'stopped');
+      player.commitment = {
+        kind: 'wait',
+        since: now,
+        until: now + (args.condition.kind === 'while' ? WAIT_A_WHILE_MS : WAIT_LONGEST_MS),
+        condition: args.condition,
+        ...(args.because ? { because: args.because } : {}),
+      };
       return null;
     },
   }),
   // Start eating at a berry bush within reach (town-3xm.2). The player API refuses first with a
   // pointer to another bush; this covers anything that changed in between.
   eat: inputHandler({
-    args: { playerId, thingId: v.string() },
+    // `label`: the bush as the player is told it; `because`: their reason (town-a4x.4).
+    args: { playerId, thingId: v.string(), label: v.optional(v.string()), because: v.optional(v.string()) },
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
       if (!player?.hunger) {
@@ -572,6 +724,12 @@ export const playerInputs = {
       }
       stopPlayer(player);
       player.eating = { thingId: thing.id };
+      player.commitment = {
+        kind: 'eat',
+        since: now,
+        ...(args.label ? { label: args.label } : {}),
+        ...(args.because ? { because: args.because } : {}),
+      };
       return null;
     },
   }),
@@ -579,6 +737,9 @@ export const playerInputs = {
     args: {
       playerId,
       destination: v.union(point, v.null()),
+      // Where the walk goes as the player is told it, and their reason (town-a4x.4).
+      label: v.optional(v.string()),
+      because: v.optional(v.string()),
     },
     handler: (game, now, args) => {
       const playerId = parseGameId('players', args.playerId);
@@ -599,8 +760,15 @@ export const playerInputs = {
           throw new Error(`Can't move while walking over to a conversation partner. Leave first!`);
         }
         movePlayer(game, now, player, args.destination);
+        player.commitment = {
+          kind: 'walk',
+          since: now,
+          ...(args.label ? { label: args.label } : {}),
+          ...(args.because ? { because: args.because } : {}),
+        };
       } else {
         stopPlayer(player);
+        if (player.commitment?.kind === 'walk' || player.commitment?.kind === 'eat') delete player.commitment;
       }
       return null;
     },

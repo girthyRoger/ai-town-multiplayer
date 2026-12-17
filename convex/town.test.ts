@@ -1,11 +1,14 @@
 import { jest } from '@jest/globals';
-import { accept, character, eat, invite, join, leaveWorld, listen, look, move, moveTo } from './town';
+import { accept, character, eat, invite, join, leaveWorld, listen, look, move, moveTo, wait } from './town';
 import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
 
-const contract = SERVED_CONTRACTS[0];
+// The tests below check what an older CLI (contract 0.3) is told, exactly as before epic town-a4x;
+// `epic` is the epic's contract (bands, commitment, perception, wakes).
+const contract = '0.3.0';
+const epic = SERVED_CONTRACTS[0];
 
 // `town join` against an in-memory database. Joins are inputs for the engine; `engineStep` stands
 // in for the engine taking them in (each pending join becomes a player in the world; a leave is
@@ -15,10 +18,10 @@ async function town(agentLooks: string[]) {
   const engineId = await db.insert('engines', { running: true, generationNumber: 0 });
   const worldId = await db.insert('worlds', { nextId: 100, players: [], conversations: [], agents: [] });
   await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: Date.now(), status: 'running' });
-  const addPlayer = async (name: string, character: string, human?: string, hunger?: object, description = '') => {
+  const addPlayer = async (name: string, character: string, human?: string, hunger?: object, description = '', social?: object) => {
     const world = await db.get(worldId);
     const id = `p:${world.nextId}`;
-    const player = { id, human, ...(human ? { hunger: hunger ?? { value: 100 } } : {}), lastInput: 0, position: { x: 1, y: 1 }, facing: { dx: 1, dy: 0 }, speed: 0 };
+    const player = { id, human, ...(human ? { hunger: hunger ?? { value: 100 } } : {}), ...(human && social ? { social } : {}), lastInput: 0, position: { x: 1, y: 1 }, facing: { dx: 1, dy: 0 }, speed: 0 };
     await db.patch(worldId, { nextId: world.nextId + 1, players: [...world.players, player] });
     await db.insert('playerDescriptions', { worldId, playerId: id, name, description, character });
   };
@@ -27,7 +30,7 @@ async function town(agentLooks: string[]) {
     const engine = await db.get(engineId);
     const pending = rows('inputs').filter((i) => i.number > (engine.processedInputNumber ?? -1));
     for (const input of pending) {
-      if (input.name === 'join') await addPlayer(input.args.name, input.args.character, input.args.tokenIdentifier, input.args.hunger, input.args.description);
+      if (input.name === 'join') await addPlayer(input.args.name, input.args.character, input.args.tokenIdentifier, input.args.hunger, input.args.description, input.args.social);
       if (input.name === 'leave') {
         const world = await db.get(worldId);
         const players = world.players.filter((p: any) => p.id !== input.args.playerId);
@@ -132,6 +135,57 @@ describe('hunger (town-3xm.1)', () => {
     expect(JSON.stringify(seen)).not.toMatch(/hunger|hungry|starving/i);
     await expect(as('Tess', invite, { name: 'Theo' })).rejects.toThrow("Your invite to Theo wasn't sent: Theo has fainted.");
     await expect(as('Theo', move, { x: 3, y: 3 })).rejects.toThrow("You have fainted from hunger and can't move until you wake, in about 90 s.");
+  });
+});
+
+describe('contract 0.4 (epic town-a4x)', () => {
+  test('character tells needs as bands only, social included; look offers invite on people who could be invited; fainting has no timer', async () => {
+    const { joinAs, engineStep, as, patchPlayer } = await town(['f1']);
+    await joinAs('Tess', {}, { hunger: { value: 40.2, level: 1 }, social: { value: 30, level: 2 } });
+    await joinAs('Theo');
+    await engineStep();
+    const asEpic = (name: string, fn: any, args: object = {}) => as(name, fn, { contract: epic, ...args });
+    expect((await asEpic('Tess', character)).hunger).toEqual({ state: 'hungry' });
+    expect((await asEpic('Tess', character)).social).toEqual({ state: 'very lonely' });
+    // An older CLI sees today's fields: the number, and no social.
+    expect(await as('Tess', character)).toMatchObject({ hunger: { value: 41, state: 'hungry' } });
+    expect((await as('Tess', character)).social).toBeUndefined();
+
+    const people = (seen: any) => Object.fromEntries(seen.players.map((p: any) => [p.name, p.actions]));
+    expect(people(await asEpic('Tess', look))).toEqual({ Theo: ['invite'], 'Agent 0': ['invite'] });
+    expect(people(await as('Tess', look))).toEqual({ Theo: undefined, 'Agent 0': undefined });
+
+    await patchPlayer('Theo', { hunger: { value: 0, level: 2, faintedFor: 90_000 } });
+    expect(people(await asEpic('Tess', look))).toEqual({ Theo: [], 'Agent 0': ['invite'] });
+    expect((await asEpic('Theo', character)).hunger).toEqual({ state: 'fainted' });
+    await expect(asEpic('Theo', move, { x: 3, y: 3 })).rejects.toThrow(
+      "You have fainted from hunger and can't move until you come round, after a while.",
+    );
+  });
+});
+
+describe('commitment (town-a4x.4)', () => {
+  test('look and character say what I am doing and why; a wait that cannot apply is refused, saying why; reasons are at most 120 characters', async () => {
+    const { db, worldId, joinAs, engineStep, engineRun, as } = await town([]);
+    await db.insert('maps', { worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [], animatedSprites: [], places: [], things: [] });
+    await joinAs('Tess', {}, { hunger: { value: 40, level: 1 }, social: { value: 90, level: 0 } });
+    await joinAs('Theo');
+    await engineStep();
+    const asEpic = (name: string, fn: any, args: object = {}) => as(name, fn, { contract: epic, ...args });
+    expect((await asEpic('Tess', look)).me.doing).toEqual({ kind: 'nothing', text: 'doing nothing' });
+    expect((await as('Tess', look)).me.doing).toBeUndefined();
+
+    await expect(asEpic('Tess', wait, { until: 'hungry' })).rejects.toThrow("You're already hungry.");
+    await expect(asEpic('Tess', wait, { until: 'free', name: 'Nobody' })).rejects.toThrow("There's nobody called Nobody in the town.");
+    await expect(asEpic('Tess', wait, { until: 'berries' })).rejects.toThrow('No bare berry bush is in view to wait for.');
+    await expect(asEpic('Tess', wait, { until: 'while', because: 'x'.repeat(121) })).rejects.toThrow('at most 120 characters');
+
+    expect(await asEpic('Tess', wait, { until: 'lonely', because: 'saving my words' })).toEqual({ waiting: 'until you are lonely', because: 'saving my words' });
+    await engineRun();
+    expect((await asEpic('Tess', character)).doing).toEqual({ kind: 'waiting', text: 'waiting until you are lonely', because: 'saving my words' });
+    await asEpic('Tess', move, { x: 9, y: 9, because: 'stretching my legs' });
+    await engineRun();
+    expect((await asEpic('Tess', look)).me.doing).toEqual({ kind: 'walking', text: 'walking to (9, 9)', because: 'stretching my legs' });
   });
 });
 

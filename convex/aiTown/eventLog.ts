@@ -26,6 +26,7 @@ import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
+import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
 export const PLAYER_EVENTS_KEPT = 500;
@@ -66,7 +67,12 @@ export type EventData =
   // 0 and the player fainted (waking in `wakesIn` seconds of game time); they woke.
   | { kind: 'hunger'; playerId: string; state: 'hungry' | 'starving'; hunger: number }
   | { kind: 'fainted'; playerId: string; wakesIn: number }
-  | { kind: 'woke'; playerId: string; hunger: number }
+  // `state`: the band on waking (still starving: town-a4x.1); missing on events from before it.
+  | { kind: 'woke'; playerId: string; hunger: number; state?: string }
+  // A wait ended (town-a4x.4): its condition was perceived, or it ran its course.
+  | { kind: 'waitEnded'; playerId: string; reason: WaitEndReason; condition: WaitCondition }
+  // Social (town-a4x.1): the meter got worse (lonely, very lonely).
+  | { kind: 'social'; playerId: string; state: 'lonely' | 'very lonely' }
   // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
   | {
       kind: 'stoppedEating';
@@ -74,6 +80,8 @@ export type EventData =
       thingId: string;
       reason: 'full' | 'bare' | 'moved' | 'stopped' | 'talking';
       hunger: number;
+      // The band when it stopped (town-a4x.1); missing on events from before it.
+      state?: string;
     }
   | {
       kind: 'inView';
@@ -322,6 +330,20 @@ export function visionEvents(before: SerializedWorld, after: SerializedWorld): R
 
 type Named = { playerId: string; name: string };
 
+/**
+ * Event kinds added by epic town-a4x: told only to players whose CLI speaks contract 0.4 or later;
+ * an older CLI would show each as "Something happened" (town-a4x.10). Withheld events still count
+ * as delivered.
+ */
+export const NEW_KINDS = new Set<string>(['social', 'waitEnded']);
+
+/**
+ * How a player's CLI is told events: `bandsOnly` (contract 0.4 and later, town-a4x.3): needs as
+ * bands, no meter numbers or wake-up times, and the new event kinds.
+ */
+export type TellOptions = { bandsOnly: boolean };
+const OLD_CLI: TellOptions = { bandsOnly: false };
+
 /** An event as one player is told it. */
 export type PlayerEvent = { seq: number; at: number; kind: EventData['kind'] } & Record<string, unknown>;
 
@@ -346,6 +368,7 @@ export async function readEvents(
   player: string,
   after: number,
   limit = READ_LIMIT,
+  tell: TellOptions = OLD_CLI,
 ): Promise<{ events: PlayerEvent[]; upTo: number; more: boolean }> {
   const { rows, more } = await readRows(db, worldId, player, after, limit);
   const docs = await Promise.all(rows.map((r) => db.get(r.event)));
@@ -376,8 +399,8 @@ export async function readEvents(
   const events: PlayerEvent[] = [];
   rows.forEach((row, i) => {
     const doc = docs[i];
-    if (doc) {
-      events.push(tellEvent(row.seq, doc, row.playerId, named, now));
+    if (doc && (tell.bandsOnly || !NEW_KINDS.has(doc.data?.kind))) {
+      events.push(tellEvent(row.seq, doc, row.playerId, named, now, tell));
     }
   });
   await addFamiliarity(db, worldId, player, events);
@@ -435,7 +458,10 @@ function tellEvent(
   me: string,
   named: (playerId: string) => Named,
   now: number,
+  tell: TellOptions = OLD_CLI,
 ): PlayerEvent {
+  // Meter numbers only for CLIs older than contract 0.4 (town-a4x.3).
+  const meter = (value: number) => (tell.bandsOnly ? {} : { hunger: Math.ceil(value) });
   const data = doc.data as EventData;
   const base = { seq, at: doc.at, kind: data.kind };
   switch (data.kind) {
@@ -489,18 +515,28 @@ function tellEvent(
     case 'removed':
       return { ...base, reason: data.reason };
     case 'hunger':
-      return { ...base, state: data.state, hunger: Math.ceil(data.hunger) };
+      return { ...base, state: data.state, ...meter(data.hunger) };
     case 'fainted':
-      return { ...base, wakesIn: data.wakesIn };
+      return { ...base, ...(tell.bandsOnly ? {} : { wakesIn: data.wakesIn }) };
     case 'woke':
-      return { ...base, hunger: Math.ceil(data.hunger), state: hungerState({ value: data.hunger }) };
+      return { ...base, ...meter(data.hunger), state: data.state ?? hungerState({ value: data.hunger }) };
+    case 'social':
+      return { ...base, state: data.state };
+    case 'waitEnded':
+      return {
+        ...base,
+        reason: data.reason,
+        condition: data.condition.kind,
+        waited: waitText(data.condition),
+        text: waitEndedText(data.condition, data.reason),
+      };
     case 'stoppedEating':
       return {
         ...base,
         thingId: data.thingId,
         reason: data.reason,
-        hunger: Math.ceil(data.hunger),
-        state: hungerState({ value: data.hunger }),
+        ...meter(data.hunger),
+        state: data.state ?? hungerState({ value: data.hunger }),
       };
     case 'inView':
       return {
@@ -610,6 +646,7 @@ export async function listen(
     done?: boolean;
     busy?: boolean;
     release?: boolean;
+    tell?: TellOptions;
   },
 ): Promise<ListenResult> {
   const now = Date.now();
@@ -652,7 +689,7 @@ export async function listen(
   if (args.done) {
     return { status: 'ok', cursor, events: [], upTo: cursor, more: false };
   }
-  const read = await readEvents(db, args.worldId, args.player, cursor);
+  const read = await readEvents(db, args.worldId, args.player, cursor, undefined, args.tell);
   const events = args.follow ? read.events : collapsePassersBy(read.events);
   return {
     status: 'ok',

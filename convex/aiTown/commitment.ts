@@ -1,0 +1,160 @@
+// Commitment (town-a4x.4): what a CLI player is doing, always one thing, from what they last did.
+// Walking, eating, inviting and waiting are commitments the player makes; talking and being
+// fainted come from the conversation and the hunger meter. A commitment carries the player's
+// reason (`--because`), shown back with it and cleared when it ends.
+//
+// A wait (`town wait until ...`, `town wait for a while`) ends when its condition is perceived,
+// when the player does anything else, or when it runs its course; its end is told (and, with
+// wakes, always wakes the player). Each activity has a shield: how strong news must be to get
+// through to the player while they do it (town-a4x.4; used by wakes, town-a4x.9).
+import { Infer, v } from 'convex/values';
+
+/** Longest reason a player can give with --because. */
+export const MAX_BECAUSE = 120;
+/** `town wait for a while`: game time. */
+export const WAIT_A_WHILE_MS = 5 * 60_000;
+/** A wait on a condition that never comes ends by itself after this much game time. */
+export const WAIT_LONGEST_MS = 30 * 60_000;
+
+export const waitConditionValidator = v.union(
+  // Someone comes into view who wasn't in view when the wait started.
+  v.object({ kind: v.literal('someone'), seen: v.array(v.string()) }),
+  // That player is in view and free (not in a conversation, not fainted).
+  v.object({ kind: v.literal('free'), playerId: v.string(), name: v.string() }),
+  // That bush (the nearest bare one in view when the wait started) has berries again.
+  v.object({ kind: v.literal('berries'), thingId: v.string() }),
+  // That need gets worse than it was (hungry, lonely).
+  v.object({ kind: v.literal('hungry') }),
+  v.object({ kind: v.literal('lonely') }),
+  // Nothing in particular: `town wait for a while`.
+  v.object({ kind: v.literal('while') }),
+);
+export type WaitCondition = Infer<typeof waitConditionValidator>;
+
+export const commitmentValidator = v.object({
+  kind: v.union(v.literal('walk'), v.literal('eat'), v.literal('invite'), v.literal('wait')),
+  // How it is told: where the walk goes ("the copse", "Rowan", "(30, 26)"), the bush eaten at
+  // ("the berry bush by the copse"), who was invited.
+  label: v.optional(v.string()),
+  because: v.optional(v.string()),
+  // Game time it started, and for a wait, when it runs its course.
+  since: v.number(),
+  until: v.optional(v.number()),
+  condition: v.optional(waitConditionValidator),
+});
+export type Commitment = Infer<typeof commitmentValidator>;
+
+export type WaitEndReason = 'condition' | 'timedOut';
+
+/** "until Rowan is free", "for a while": how a wait is told. */
+export function waitText(condition: WaitCondition): string {
+  switch (condition.kind) {
+    case 'someone':
+      return 'until someone comes';
+    case 'free':
+      return `until ${condition.name} is free`;
+    case 'berries':
+      return 'until the berry bush has berries';
+    case 'hungry':
+      return 'until you are hungry';
+    case 'lonely':
+      return 'until you are lonely';
+    case 'while':
+      return 'for a while';
+  }
+}
+
+/** How the end of a wait is told (town-a4x.4). */
+export function waitEndedText(condition: WaitCondition, reason: WaitEndReason): string {
+  if (condition.kind === 'while') return 'You have waited a while.';
+  if (reason === 'timedOut') return `You have waited a long while ${waitText(condition)}; you stop waiting.`;
+  switch (condition.kind) {
+    case 'someone':
+      return 'Someone came into view: you stop waiting.';
+    case 'free':
+      return `${condition.name} is free now: you stop waiting.`;
+    case 'berries':
+      return 'The berry bush has berries again: you stop waiting.';
+    case 'hungry':
+      return 'You are hungry now: you stop waiting.';
+    case 'lonely':
+      return 'You feel lonely now: you stop waiting.';
+  }
+}
+
+export type ActivityKind = 'fainted' | 'talking' | 'inviting' | 'eating' | 'walking' | 'waiting' | 'nothing';
+
+/**
+ * What the player is doing, as they are told it ("You are: ..."). Fainted and talking come first:
+ * they override whatever the player last set out to do.
+ */
+export function activityOf(opts: {
+  fainted: boolean;
+  talkingWith?: string[];
+  // Accepted, walking over to meet: who with.
+  meeting?: string[];
+  invited?: string;
+  eating: boolean;
+  walking: boolean;
+  commitment?: Commitment;
+}): { kind: ActivityKind; text: string; because?: string } {
+  const c = opts.commitment;
+  const because = c?.because ? { because: c.because } : {};
+  if (opts.fainted) return { kind: 'fainted', text: 'fainted' };
+  if (opts.talkingWith?.length) {
+    // The reason given with the invite carries into the conversation it led to.
+    return {
+      kind: 'talking',
+      text: `talking with ${listOf(opts.talkingWith)}`,
+      ...(c?.kind === 'invite' ? because : {}),
+    };
+  }
+  if (opts.meeting?.length) {
+    return {
+      kind: 'talking',
+      text: `walking over to talk with ${listOf(opts.meeting)}`,
+      ...(c?.kind === 'invite' ? because : {}),
+    };
+  }
+  if (opts.invited) {
+    return { kind: 'inviting', text: `waiting for ${opts.invited}'s answer`, ...(c?.kind === 'invite' ? because : {}) };
+  }
+  if (opts.eating) {
+    return { kind: 'eating', text: `eating at ${c?.kind === 'eat' && c.label ? c.label : 'a berry bush'}`, ...(c?.kind === 'eat' ? because : {}) };
+  }
+  if (opts.walking) {
+    return { kind: 'walking', text: c?.kind === 'walk' && c.label ? `walking to ${c.label}` : 'walking', ...(c?.kind === 'walk' ? because : {}) };
+  }
+  if (c?.kind === 'wait' && c.condition) {
+    return { kind: 'waiting', text: `waiting ${waitText(c.condition)}`, ...because };
+  }
+  return { kind: 'nothing', text: 'doing nothing' };
+}
+
+function listOf(names: string[]) {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * Shields (town-a4x.4): final salience must exceed the shield of what the player is doing for
+ * news to wake them. Activity ends and guaranteed break-throughs (critical needs, fainting,
+ * removal) always wake; fainted players are woken by nothing else.
+ */
+export const SHIELDS: Record<ActivityKind, number> = {
+  nothing: 0.05,
+  waiting: 0.1,
+  walking: 0.2,
+  eating: 0.3,
+  inviting: 0.3,
+  talking: 0.6,
+  fainted: Infinity,
+};
+
+/** A reason as given: trimmed, at most MAX_BECAUSE characters; empty is none. */
+export function checkBecause(because: string | undefined): string | undefined | { problem: string } {
+  if (because === undefined) return undefined;
+  const t = because.trim();
+  if (!t) return undefined;
+  if (t.length > MAX_BECAUSE) return { problem: `A reason (--because) can be at most ${MAX_BECAUSE} characters.` };
+  return t;
+}

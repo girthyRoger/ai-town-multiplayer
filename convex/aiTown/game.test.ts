@@ -715,25 +715,162 @@ describe('event log (town-s9n, town-c3a)', () => {
 
     // At 0 Tess faints: the conversation ends (Theo is told why), she can't move or be invited.
     await at(30 * MIN);
-    expect(tess().hunger).toEqual({ value: 0, faintedFor: 2 * MIN });
+    expect(tess().hunger).toEqual({ value: 0, level: 2, faintedFor: 2 * MIN });
     expect(await told(tokenId)).toEqual(['fainted 120']);
     expect(await told('p:2')).toEqual(['invited', 'talking', 'ended fainted']);
     expect(() => t.game.handleInput(now(), 'moveTo', { playerId: 'p:1', destination: { x: 9, y: 9 } })).toThrow('fainted');
     expect(() => t.game.handleInput(now(), 'startConversation', { playerId: 'p:2', invitee: 'p:1' })).toThrow('fainted');
 
-    // She wakes by herself after 2 minutes, with the meter at 30.
+    // She wakes by herself after 2 minutes, with the meter at 30: still starving, as it gets
+    // better only at 35 (town-a4x.1).
     await at(32 * MIN - 1000);
     expect(tess().fainted).toBe(true);
     await at(32 * MIN);
-    expect(tess().hunger).toEqual({ value: 30 });
-    expect(await told(tokenId)).toEqual(['woke hungry 30']);
+    expect(tess().hunger).toEqual({ value: 30, level: 2 });
+    expect(await told(tokenId)).toEqual(['woke starving 30']);
 
     // Leaving keeps her hunger with her token.
     await t.input('leave', { playerId: 'p:1' });
-    expect((await t.db.get(tokenId)).hunger).toEqual({ value: 30 });
+    expect((await t.db.get(tokenId)).hunger).toEqual({ value: 30, level: 2 });
     function now() {
       return t.game.lastTick!;
     }
+  });
+});
+
+describe('needs (town-a4x.1)', () => {
+  test('social runs down like hunger and is filled by each message in your own conversation; both meters get worse at 50 and 25 and better only at 60 and 35; CLIs on contract 0.4 are told bands only, older ones nothing new', async () => {
+    const MIN = 60_000;
+    const game = makeGame({
+      players: [
+        player('p:1', 2, 2, { hunger: { value: 100 }, social: { value: 70 } }),
+        player('p:2', 3, 2, { hunger: { value: 100 }, social: { value: 100 } }),
+        player('p:3', 4, 4),
+      ],
+    });
+    const { db } = memoryDb();
+    const tess = await db.insert('characters', { name: 'Tess', owner: 'tess@example.com' });
+    const theo = await db.insert('characters', { name: 'Theo', owner: 'theo@example.com' });
+    game.world.players.get('p:1' as any)!.human = tess;
+    game.world.players.get('p:2' as any)!.human = theo;
+    await db.insert('worlds', { _id: 'world', ...game.world.serialize() });
+    let now = 1000;
+    const save = () => Game.saveDiff({ db } as any, 'world' as any, game.takeDiff());
+    const step = async (ms: number) => {
+      for (const playerId of ['p:1', 'p:2']) game.handleInput(now, 'touch', { playerId });
+      game.tick((now += ms));
+      await save();
+    };
+    const input = async (name: any, args: any) => {
+      game.handleInput(now, name, args);
+      await save();
+    };
+    const read = async (key: string, bandsOnly: boolean, deliver: boolean) => {
+      const r = await listen(db as any, { worldId: 'world' as any, player: key, listener: 'l', follow: false, tell: { bandsOnly } });
+      if (r.status !== 'ok') throw new Error(r.status);
+      if (deliver) await listen(db as any, { worldId: 'world' as any, player: key, listener: 'l', follow: false, after: r.upTo, done: true });
+      return r.events
+        .filter((e: any) => ['social', 'hunger', 'fainted', 'woke'].includes(e.kind))
+        .map((e: any) => [e.kind, e.state, e.hunger, e.wakesIn].filter((x) => x !== undefined).join(' '));
+    };
+    const p = (id: string) => game.world.players.get(id as any)!;
+    await step(100);
+
+    // 70 to 50 takes 6 minutes of game time: lonely, told once, as a band.
+    for (let i = 0; i < 12; i++) await step(MIN / 2);
+    await step(1000);
+    expect(p('p:1').social).toMatchObject({ level: 1 });
+    expect(await read(tess, false, false)).toEqual([]); // an older CLI isn't told
+    expect(await read(tess, true, true)).toEqual(['social lonely']);
+    expect(p('p:3').social).toBeUndefined(); // built-in characters have none
+
+    // Talking: each message, sent or received, adds 8 to both; better again only at 60.
+    await input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
+    await input('acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
+    for (let i = 0; i < 5 && p('p:1').pathfinding !== undefined; i++) await step(500);
+    await step(500);
+    const said = (playerId: string) => input('finishSendingMessage', { playerId, conversationId: 'c:100', timestamp: now });
+    await said('p:1'); // about 58: still lonely
+    expect(p('p:1').social).toMatchObject({ level: 1 });
+    await said('p:2'); // about 66: fine again
+    expect(p('p:1').social).toMatchObject({ level: 0 });
+    // Theo, at 80 after the same 6 minutes, got 8 for each line too.
+    expect(p('p:2').social!.value).toBeCloseTo(96, 0);
+
+    // Hunger has the same bands: hungry at 50 and no second notice on the way down while it
+    // stays below 60; on contract 0.4, no numbers.
+    p('p:1').hunger = { value: 50.5, level: 0 };
+    await step(MIN);
+    p('p:1').hunger!.value = 58;
+    await step(MIN);
+    expect(await read(tess, true, true)).toEqual(['hunger hungry']);
+    p('p:1').hunger = { value: 0.01, level: 2 };
+    await step(MIN);
+    expect(await read(tess, true, false)).toEqual(['fainted']);
+    expect(await read(tess, false, true)).toEqual(['fainted 120']);
+
+    // A host sets a meter: the band its value gives, without history.
+    await input('setSocial', { playerId: 'p:2', value: 55 });
+    expect(p('p:2').social).toEqual({ value: 55, level: 0 });
+    await input('setHunger', { playerId: 'p:2', value: 20 });
+    expect(p('p:2').hunger).toEqual({ value: 20, level: 2 });
+
+    // Leaving keeps social with the character, as hunger.
+    await input('leave', { playerId: 'p:2' });
+    expect((await db.get(theo)).social).toMatchObject({ level: 0 });
+  });
+});
+
+describe('commitment (town-a4x.4)', () => {
+  test('a wait ends when its condition is perceived or after a while, told each time; doing anything else ends it untold; a walk or meal carries its reason until it ends', async () => {
+    const MIN = 60_000;
+    // Tess and Theo are CLI players; Theo starts far out of Tess's view.
+    const game = makeGame({ players: [player('p:1', 1, 1, { human: 'h1' }), player('p:2', 18, 18, { human: 'h2' })] });
+    const { db } = memoryDb();
+    await db.insert('worlds', { _id: 'world', ...game.world.serialize() });
+    let now = 1000;
+    const save = () => Game.saveDiff({ db } as any, 'world' as any, game.takeDiff());
+    const input = async (name: any, args: any) => {
+      game.handleInput(now, name, args);
+      await save();
+    };
+    const run = async (ms: number) => {
+      for (let t = 0; t < ms; t += 500) {
+        for (const playerId of ['p:1', 'p:2']) game.handleInput(now, 'touch', { playerId });
+        game.tick((now += 500));
+      }
+      await save();
+    };
+    const told = async () => {
+      const r = await listen(db as any, { worldId: 'world' as any, player: 'h1', listener: 'l', follow: false, tell: { bandsOnly: true } });
+      if (r.status !== 'ok') throw new Error(r.status);
+      await listen(db as any, { worldId: 'world' as any, player: 'h1', listener: 'l', follow: false, after: r.upTo, done: true });
+      return r.events.filter((e: any) => e.kind === 'waitEnded').map((e: any) => `${e.reason} ${e.waited}`);
+    };
+    const tess = () => game.world.players.get('p:1' as any)!;
+
+    // Until someone comes: Theo walks into view.
+    await input('wait', { playerId: 'p:1', condition: { kind: 'someone', seen: [] }, because: 'meeting a friend' });
+    expect(tess().commitment).toMatchObject({ kind: 'wait', because: 'meeting a friend' });
+    await input('moveTo', { playerId: 'p:2', destination: { x: 6, y: 6 } });
+    for (let i = 0; i < 60 && tess().commitment; i++) await run(1000);
+    expect(await told()).toEqual(['condition until someone comes']);
+    expect(tess().commitment).toBeUndefined();
+
+    // For a while: 5 minutes of game time, then it ends by itself.
+    await input('wait', { playerId: 'p:1', condition: { kind: 'while' } });
+    await run(4 * MIN);
+    expect(await told()).toEqual([]);
+    await run(MIN + 1000);
+    expect(await told()).toEqual(['timedOut for a while']);
+
+    // Anything else ends a wait, untold; a walk carries its label and reason until it arrives.
+    await input('wait', { playerId: 'p:1', condition: { kind: 'while' } });
+    await input('moveTo', { playerId: 'p:1', destination: { x: 3, y: 1 }, label: 'the well', because: 'thirsty' });
+    expect(tess().commitment).toMatchObject({ kind: 'walk', label: 'the well', because: 'thirsty' });
+    for (let i = 0; i < 20 && tess().pathfinding; i++) await run(500);
+    expect(tess().commitment).toBeUndefined();
+    expect(await told()).toEqual([]);
   });
 });
 

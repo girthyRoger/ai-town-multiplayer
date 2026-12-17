@@ -30,6 +30,7 @@ import {
   endReasonValidator,
 } from './conversationState';
 import { messageEvent } from './eventLog';
+import { creditMessage } from './social';
 import { meetingPlan, meetingTime, shortestWalk } from './meeting';
 
 // Notices from the game itself about a conversation (town-a6y) reach both players as a message
@@ -512,6 +513,13 @@ export class Conversation {
       if (player?.pathfinding?.meeting === this.id) {
         stopPlayer(player);
       }
+      // The invite and the talk it led to are over (town-a4x.4).
+      if (player?.commitment?.kind === 'invite') {
+        const stillGoing = [...game.world.conversations.values()].some(
+          (c) => c.id !== this.id && c.participants.has(playerId) && (c.creator === playerId || c.state()?.state !== 'invited'),
+        );
+        if (!stillGoing) delete player.commitment;
+      }
     }
     game.world.conversations.delete(this.id);
   }
@@ -594,6 +602,12 @@ export class Conversation {
     }
     this.lastMessage = { author: playerId, timestamp };
     this.numMessages++;
+    // Social (town-a4x.1): the author and every member are credited; the town's own messages never
+    // come through here, nor does someone who has left.
+    for (const memberId of new Set([playerId, ...this.participants.keys()])) {
+      const social = game.world.players.get(memberId)?.social;
+      if (social) creditMessage(social);
+    }
     if (this.leaving && this.participants.has(playerId)) {
       this.leaving.messages++;
     }
@@ -689,6 +703,9 @@ export const conversationInputs = {
       playerId,
       invitee: playerId,
       force: v.optional(v.boolean()),
+      // Who was invited as the player is told it, and their reason (town-a4x.4).
+      label: v.optional(v.string()),
+      because: v.optional(v.string()),
     },
     handler: (game: Game, now: number, args): GameId<'conversations'> => {
       const playerId = parseGameId('players', args.playerId);
@@ -707,6 +724,12 @@ export const conversationInputs = {
         // TODO: pass it back to the client for them to show an error.
         throw new Error(error);
       }
+      player.commitment = {
+        kind: 'invite',
+        since: now,
+        ...(args.label ? { label: args.label } : {}),
+        ...(args.because ? { because: args.because } : {}),
+      };
       return conversationId;
     },
   }),

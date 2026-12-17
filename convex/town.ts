@@ -56,13 +56,18 @@ import {
 } from './playerMemory/store';
 import { hasMemoriesOf, memoryKey, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
-import { hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
+import { freshHunger, hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
+import { socialState } from './aiTown/social';
+import { storedLevel } from './aiTown/needs';
+import { WaitCondition, activityOf, checkBecause, waitText } from './aiTown/commitment';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
+  EPIC_CONTRACT,
   SERVED_CONTRACTS,
   SERVER_VERSION,
   assertContract,
   contractLine,
+  speaksAtLeast,
   serverBuild,
   verdictFor,
 } from './contract';
@@ -185,6 +190,7 @@ export const join = mutation({
     await ctx.db.patch(tokenDoc._id, {
       persona,
       character,
+      ...(args.contract !== undefined ? { contract: args.contract } : {}),
       lastPlayed: now,
       visitStartedAt: now,
       ...(tokenDoc.startedAt === undefined && !tokenDoc.character ? { startedAt: now } : {}),
@@ -198,6 +204,8 @@ export const join = mutation({
       tokenIdentifier: tokenDoc._id,
       // Hunger as they left it (town-3xm.1); a new player starts full.
       ...(tokenDoc.hunger ? { hunger: tokenDoc.hunger } : {}),
+      // And social (town-a4x.1); a new character starts somewhere between 60 and 100.
+      ...(tokenDoc.social ? { social: tokenDoc.social } : {}),
     });
     return null;
   },
@@ -210,6 +218,8 @@ export const look = query({
     const { world, worldStatus } = await loadDefaultWorld(ctx.db);
     const engine = await ctx.db.get(worldStatus.engineId);
     const me = findMe(world, tokenDoc);
+    // Contract 0.4 and later (epic town-a4x): people are smart objects too, with what can be done.
+    const epic = speaksAtLeast(args.contract, EPIC_CONTRACT);
     const info = await loadPlayerInfo(
       ctx.db,
       world._id,
@@ -349,6 +359,8 @@ export const look = query({
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
               // Eating at a berry bush (town-3xm.2).
               ...(me.eating ? { eating: { thingId: me.eating.thingId, kind: BERRY_BUSH } } : {}),
+              // What I am doing, and why (town-a4x.4).
+              ...(epic ? { doing: myActivity(world, me, nameOf) } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
               ...(!me.pathfinding && me.lastStop
                 ? {
@@ -363,7 +375,7 @@ export const look = query({
       },
       map: { width: mapwidth, height: mapheight },
       vision: visionRules(),
-      players: view.players,
+      players: epic && me ? view.players.map((p) => ({ ...p, actions: personActions(world, me, p) })) : view.players,
       places: view.places,
       // Things in view (town-3xm.2): berry bushes, by kind, state, nearest place and what can be done.
       things,
@@ -395,7 +407,10 @@ export const character = query({
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { world } = await loadDefaultWorld(ctx.db);
     const me = findMe(world, tokenDoc);
-    const hunger = (me ? me.hunger : tokenDoc.hunger) ?? { value: 100 };
+    const hunger = (me ? me.hunger : tokenDoc.hunger) ?? freshHunger(100);
+    const social = me ? me.social : tokenDoc.social;
+    // Contract 0.4 and later: needs as bands only, no numbers or timers (town-a4x.3).
+    const bandsOnly = speaksAtLeast(args.contract, EPIC_CONTRACT);
     const description = me
       ? (await loadPlayerInfo(ctx.db, world._id, [me.id])).get(me.id)?.description ?? ''
       : playerDescription(tokenDoc.name, tokenDoc.persona);
@@ -410,9 +425,14 @@ export const character = query({
       timeInTown: Math.round((tokenDoc.timeInTown ?? 0) + thisVisit),
       inWorld: !!me,
       hunger: {
-        ...hungerView(hunger),
-        ...(isFainted(hunger) ? { wakesIn: secondsUntilAwake(hunger) } : {}),
+        ...hungerView(hunger, bandsOnly),
+        ...(isFainted(hunger) && !bandsOnly ? { wakesIn: secondsUntilAwake(hunger) } : {}),
       },
+      // Social (town-a4x.1), for CLIs that know it; a character that has never joined since it
+      // existed has none yet.
+      ...(bandsOnly ? { social: social ? { state: socialState(social) } : null } : {}),
+      // What I am doing, and why (town-a4x.4).
+      ...(bandsOnly && me ? { doing: myActivity(world, me, playerName.bind(null, await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id)))) } : {}),
     };
   },
 });
@@ -440,6 +460,10 @@ export const listen = mutation({
     const me = findMe(world, tokenDoc);
     const mine = me && sortConversations(world.conversations, me.id);
     const busy = !!mine && !!(mine.active || mine.outgoing || mine.incoming.length);
+    // The contract this character's CLI speaks, kept for rules the engine applies (town-a4x.8).
+    if (args.contract !== undefined && tokenDoc.contract !== args.contract) {
+      await ctx.db.patch(tokenDoc._id, { contract: args.contract });
+    }
     const result = await listenForEvents(ctx.db, {
       worldId: world._id,
       player: tokenDoc._id,
@@ -452,6 +476,7 @@ export const listen = mutation({
       busy,
       // Not in the town: the listener's hold lapses at once (town-bdq).
       release: !me,
+      tell: { bandsOnly: speaksAtLeast(args.contract, EPIC_CONTRACT) },
     });
     return { ...result, worldId: world._id, inWorld: !!me };
   },
@@ -495,8 +520,9 @@ export const conversationMessages = query({
 });
 
 export const move = mutation({
-  args: { token: v.string(), contract: v.optional(v.string()), x: v.number(), y: v.number() },
+  args: { token: v.string(), contract: v.optional(v.string()), x: v.number(), y: v.number(), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
+    const because = reasonOf(args.because);
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     if (!Number.isInteger(args.x) || !Number.isInteger(args.y)) {
       throw new ConvexError('Coordinates must be whole numbers');
@@ -507,7 +533,7 @@ export const move = mutation({
     if (args.x < 0 || args.y < 0 || args.x >= width || args.y >= height) {
       throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${width}x${height})`);
     }
-    refuseIfFainted(me, 'move');
+    refuseIfFainted(me, 'move', args.contract);
     await refuseMoveInConversation(ctx.db, world, me);
     // A spot that can't be reached is said up front, with the nearest one walked to instead
     // (town-5gf).
@@ -516,7 +542,7 @@ export const move = mutation({
     const spot = map ? walkTarget(map, me.position, requested, others) : null;
     const destination = spot ? { x: spot.x, y: spot.y } : requested;
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination });
+    await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination, label: `(${destination.x}, ${destination.y})`, ...because });
     return { requested, destination, reachable: spot ? spot.reachable : true };
   },
 });
@@ -531,15 +557,91 @@ export const stop = mutation({
   },
 });
 
+// Wait (town-a4x.4): until someone comes, until <name> is free, until the nearest bare berry bush in
+// view has berries, until hungry or lonely, or for a while. Standing still; anything else the
+// player does ends it, and its end is told. Refused, with the reason, when it can't apply.
+export const wait = mutation({
+  args: {
+    token: v.string(),
+    contract: v.optional(v.string()),
+    until: v.union(
+      v.literal('someone'),
+      v.literal('free'),
+      v.literal('berries'),
+      v.literal('hungry'),
+      v.literal('lonely'),
+      v.literal('while'),
+    ),
+    name: v.optional(v.string()),
+    because: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const because = reasonOf(args.because);
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfFainted(me, 'wait', args.contract);
+    const info = await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id));
+    const nameOf = (id: string) => playerName(info, id);
+    const active = sortConversations(world.conversations, me.id).busy;
+    if (active) {
+      throw new ConvexError("You can't wait while you're in a conversation. town leave first.");
+    }
+    const visible = visiblePlayerIds(me, world.players, world.conversations);
+    let condition: WaitCondition;
+    switch (args.until) {
+      case 'someone':
+        condition = { kind: 'someone', seen: [...visible] };
+        break;
+      case 'free': {
+        const asked = (args.name ?? '').trim();
+        if (!asked) throw new ConvexError('Wait until who is free? town wait until <name> is free');
+        const them = world.players.find((p) => p.id !== me.id && sameName(nameOf(p.id), asked));
+        if (!them) {
+          if (sameName(nameOf(me.id), asked)) throw new ConvexError("You can't wait for yourself.");
+          throw new ConvexError(`There's nobody called ${asked} in the town.`);
+        }
+        const free = !isFainted(them.hunger) && !sortConversations(world.conversations, them.id).busy;
+        if (free && visible.has(them.id)) {
+          throw new ConvexError(`${nameOf(them.id)} is free now. town invite ${nameOf(them.id)}`);
+        }
+        condition = { kind: 'free', playerId: them.id, name: nameOf(them.id) };
+        break;
+      }
+      case 'berries': {
+        const map = await loadMap(ctx.db, world._id);
+        const bare = map ? thingsFrom(world, me, map, nameOf).find((t) => t.kind === BERRY_BUSH && t.state === 'bare') : undefined;
+        if (!bare) throw new ConvexError('No bare berry bush is in view to wait for.');
+        condition = { kind: 'berries', thingId: bare.id };
+        break;
+      }
+      case 'hungry':
+      case 'lonely': {
+        const meter = args.until === 'hungry' ? me.hunger : me.social;
+        if (meter && storedLevel(meter) >= 1) {
+          throw new ConvexError(args.until === 'hungry' ? "You're already hungry." : "You're already lonely.");
+        }
+        condition = { kind: args.until };
+        break;
+      }
+      case 'while':
+        condition = { kind: 'while' };
+        break;
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'wait', { playerId: me.id, condition, ...because });
+    return { waiting: waitText(condition), ...because };
+  },
+});
+
 // Eat at the berry bush within reach (town-3xm.2): the meter fills over a short time until full, the
 // bush is bare, or the player moves, stops or starts talking (a `stoppedEating` event says which).
 // Refused, pointing to the nearest bush in view with berries, when no bush with berries is within
 // reach or someone else is eating at it.
 export const eat = mutation({
-  args: { token: v.string(), contract: v.optional(v.string()) },
+  args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
+    const because = reasonOf(args.because);
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
-    refuseIfFainted(me, 'eat');
+    refuseIfFainted(me, 'eat', args.contract);
     const talking = world.conversations.some((c) =>
       c.participants.some((m) => m.playerId === me.id && (m.status.kind === 'participating' || m.status.kind === 'walkingOver')),
     );
@@ -590,10 +692,49 @@ export const eat = mutation({
       throw new ConvexError("You're full.");
     }
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'eat', { playerId: me.id, thingId: usable.id });
+    await sendInput(ctx, worldStatus, 'eat', {
+      playerId: me.id,
+      thingId: usable.id,
+      label: `the ${usable.kind}${usable.near ? ` by ${usable.near.name}` : ''}`,
+      ...because,
+    });
     return { thingId: usable.id, kind: BERRY_BUSH, already: false };
   },
 });
+
+// A reason given with --because (town-a4x.4), checked; as input args.
+function reasonOf(because: string | undefined): { because?: string } {
+  const r = checkBecause(because);
+  if (r && typeof r === 'object') throw new ConvexError(r.problem);
+  return r ? { because: r } : {};
+}
+
+// What I am doing (town-a4x.4), as I am told it: "walking to the copse", "doing nothing".
+function myActivity(world: WorldDoc, me: WorldPlayer, nameOf: (id: string) => string) {
+  const mine = sortConversations(world.conversations, me.id);
+  const others = (c: WorldConversation) => c.participants.map((m) => m.playerId).filter((id) => id !== me.id);
+  const state = mine.active && deriveConversationState(mine.active)?.state;
+  return activityOf({
+    fainted: isFainted(me.hunger),
+    ...(mine.active && !mine.active.leaving
+      ? state === 'accepted'
+        ? { meeting: others(mine.active).map(nameOf) }
+        : { talkingWith: others(mine.active).map(nameOf) }
+      : {}),
+    ...(mine.outgoing ? { invited: nameOf(partnerIn(mine.outgoing, me.id) ?? '') } : {}),
+    eating: !!me.eating,
+    walking: !!me.pathfinding && !me.pathfinding.meeting,
+    commitment: me.commitment,
+  });
+}
+
+// What can be done with a person in view now (town-a4x.3): invite, unless either of us is fainted
+// or in a conversation (pending invites never block: town-vfd).
+function personActions(world: WorldDoc, me: WorldPlayer, p: { status: string; fainted?: boolean }) {
+  const meBusy = sortConversations(world.conversations, me.id).busy;
+  const theyBusy = p.status === 'accepted' || p.status === 'talking';
+  return !isFainted(me.hunger) && !p.fainted && !meBusy && !theyBusy ? ['invite'] : [];
+}
 
 // No berry bush in view has berries (town-cxj): said the same by `eat` and `move to berry bush`.
 const FURTHER_AFIELD = ' Try further afield: walk on and look again.';
@@ -645,10 +786,11 @@ function thingsFrom(
 // Walk to a player or place the caller can see, by name: to the spot on or next to it that is
 // shortest to walk to, or nowhere if already there (see approachCell).
 export const moveTo = mutation({
-  args: { token: v.string(), contract: v.optional(v.string()), target: v.string() },
+  args: { token: v.string(), contract: v.optional(v.string()), target: v.string(), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
+    const because = reasonOf(args.because);
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
-    refuseIfFainted(me, 'move');
+    refuseIfFainted(me, 'move', args.contract);
     await refuseMoveInConversation(ctx.db, world, me);
     const map = await loadMap(ctx.db, world._id);
     const info = await loadPlayerInfo(
@@ -660,7 +802,7 @@ export const moveTo = mutation({
     // else eating, else the nearest that has berries. Never a bare one, not even the one I'm at
     // (town-cxj): with none that has berries, it says so as `eat` does.
     const kind = kindOf(args.target);
-    let target: { kind: 'player' | 'place' | 'thing'; name: string; cells: Array<{ x: number; y: number }>; thingId?: string };
+    let target: { kind: 'player' | 'place' | 'thing'; name: string; label?: string; cells: Array<{ x: number; y: number }>; thingId?: string };
     if (kind) {
       const inView = map ? thingsFrom(world, me, map, (id) => playerName(info, id)).filter((t) => t.kind === kind) : [];
       const thing = inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
@@ -671,7 +813,13 @@ export const moveTo = mutation({
         const here = inView.some((t) => withinReach(me.position, { id: t.id, kind: t.kind, cells: t.cells }));
         throw new ConvexError(here ? `This ${kind} is bare. ${noBushWithBerries(true)}` : noBushWithBerries(false));
       }
-      target = { kind: 'thing', name: `a ${kind}`, thingId: thing.id, cells: thing.cells.map(([x, y]) => ({ x, y })) };
+      target = {
+        kind: 'thing',
+        name: `a ${kind}`,
+        label: `the ${kind}${thing.near ? ` by ${thing.near.name}` : ''}`,
+        thingId: thing.id,
+        cells: thing.cells.map(([x, y]) => ({ x, y })),
+      };
     } else {
       const found = findTarget({
         me,
@@ -704,7 +852,7 @@ export const moveTo = mutation({
     // Already there (on or right next to it): nothing to do (town-03d).
     if (!spot.already) {
       await keepWorldAlive(ctx, worldStatus);
-      await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination });
+      await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination, label: target.label ?? target.name, ...because });
     }
     return {
       kind: target.kind,
@@ -732,8 +880,10 @@ export const invite = mutation({
     name: v.optional(v.string()),
     playerId: v.optional(v.string()),
     force: v.optional(v.boolean()),
+    because: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    const because = reasonOf(args.because);
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     const info = await loadPlayerInfo(
       ctx.db,
@@ -744,7 +894,7 @@ export const invite = mutation({
     if (args.playerId === me.id || (args.name && myName && sameName(args.name.trim(), myName))) {
       throw new ConvexError("You can't invite yourself");
     }
-    refuseIfFainted(me, 'invite anyone');
+    refuseIfFainted(me, 'invite anyone', args.contract);
     const byId = args.playerId !== undefined && world.players.find((p) => p.id === args.playerId);
     // Invited by id: named only if in view (never by the id itself).
     const askedById = () =>
@@ -832,6 +982,8 @@ export const invite = mutation({
       playerId: me.id,
       invitee: invitee.id,
       ...(args.force ? { force: true } : {}),
+      label: w,
+      ...because,
     });
     if (check.kind === 'crossed') {
       // They invited you first: the engine accepts their invite instead of sending yours. My
@@ -860,7 +1012,7 @@ export const accept = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), name: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
-    refuseIfFainted(me, 'accept an invite');
+    refuseIfFainted(me, 'accept an invite', args.contract);
     const conversation = await pendingInviteToMe(ctx.db, world, me, args.name, 'accept');
     const inviter = world.players.find((p) => p.id === conversation.creator);
     // An accept sent a moment ago, not yet applied (town-10c), closes this invite: say so now.
@@ -933,7 +1085,7 @@ export const leaveConversation = mutation({
     const text = args.message?.trim();
     if (args.message !== undefined) {
       checkMessage(text ?? '');
-      refuseIfFainted(me, 'talk');
+      refuseIfFainted(me, 'talk', args.contract);
     }
     const sorted = sortConversations(world.conversations, me.id);
     if (!sorted.active && !sorted.outgoing && sorted.incoming.length > 1) {
@@ -983,7 +1135,7 @@ export const say = mutation({
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     const text = args.text.trim();
     checkMessage(text);
-    refuseIfFainted(me, 'talk');
+    refuseIfFainted(me, 'talk', args.contract);
     const conversation = myConversation(world, me);
     if (!conversation) {
       return await refuseMessage(ctx.db, world, me);
@@ -1369,10 +1521,13 @@ function playerDescription(name: string, persona: string | undefined) {
 }
 
 // A fainted player can't move, talk or invite until they wake (town-3xm.1).
-function refuseIfFainted(me: WorldPlayer, what: string) {
+function refuseIfFainted(me: WorldPlayer, what: string, contract: string | undefined) {
   if (isFainted(me.hunger)) {
+    // Contract 0.4 and later: no timers a person couldn't judge (town-a4x.3).
     throw new ConvexError(
-      `You have fainted from hunger and can't ${what} until you wake, in about ${secondsUntilAwake(me.hunger)} s.`,
+      speaksAtLeast(contract, EPIC_CONTRACT)
+        ? `You have fainted from hunger and can't ${what} until you come round, after a while.`
+        : `You have fainted from hunger and can't ${what} until you wake, in about ${secondsUntilAwake(me.hunger)} s.`,
     );
   }
 }
