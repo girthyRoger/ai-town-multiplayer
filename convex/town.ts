@@ -40,7 +40,8 @@ import {
   sortConversations,
   viewerSide,
 } from './aiTown/conversationState';
-import { eventLogStatus, listen as listenForEvents, recordMessage } from './aiTown/eventLog';
+import { eventLogStatus, listen as listenForEvents } from './aiTown/eventLog';
+import { recordMessage } from './aiTown/perception';
 import { playerName, SOMEONE } from './aiTown/names';
 import { BERRY_BUSH, ThingInView, describeThing, kindOf, thingsInView, withinReach } from './aiTown/things';
 import {

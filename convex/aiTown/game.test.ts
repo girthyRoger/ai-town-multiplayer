@@ -749,7 +749,8 @@ describe('needs (town-a4x.1)', () => {
       ],
     });
     const { db } = memoryDb();
-    const tess = await db.insert('characters', { name: 'Tess', owner: 'tess@example.com' });
+    // Tess's CLI speaks contract 0.4 (stored by join and listen); Theo's is older.
+    const tess = await db.insert('characters', { name: 'Tess', owner: 'tess@example.com', contract: '0.4.0' });
     const theo = await db.insert('characters', { name: 'Theo', owner: 'theo@example.com' });
     game.world.players.get('p:1' as any)!.human = tess;
     game.world.players.get('p:2' as any)!.human = theo;
@@ -809,6 +810,12 @@ describe('needs (town-a4x.1)', () => {
     expect(await read(tess, true, false)).toEqual(['fainted']);
     expect(await read(tess, false, true)).toEqual(['fainted 120']);
 
+    // An older CLI's list never holds the new kinds, so nothing counts as waiting for it.
+    p('p:2').social = { value: 50.5, level: 0 };
+    await step(MIN);
+    expect(p('p:2').social).toMatchObject({ level: 1 });
+    expect(await read(theo, true, false)).toEqual([]);
+
     // A host sets a meter: the band its value gives, without history.
     await input('setSocial', { playerId: 'p:2', value: 55 });
     expect(p('p:2').social).toEqual({ value: 55, level: 0 });
@@ -828,6 +835,7 @@ describe('commitment (town-a4x.4)', () => {
     const game = makeGame({ players: [player('p:1', 1, 1, { human: 'h1' }), player('p:2', 18, 18, { human: 'h2' })] });
     const { db } = memoryDb();
     await db.insert('worlds', { _id: 'world', ...game.world.serialize() });
+    await db.insert('characters', { _id: 'h1', name: 'Tess', contract: '0.4.0' });
     let now = 1000;
     const save = () => Game.saveDiff({ db } as any, 'world' as any, game.takeDiff());
     const input = async (name: any, args: any) => {
@@ -968,5 +976,97 @@ describe('berry bushes (town-3xm.2)', () => {
     input('moveTo', { playerId: 'p:2', destination: { x: 12, y: 12 } });
     expect(told('p:2')).toEqual([expect.stringMatching(/^moved /)]);
     expect(game.world.players.get('p:2' as any)!.eating).toBeUndefined();
+  });
+});
+
+describe('perception (town-a4x.7)', () => {
+  test('a CLI player overhears lines said near them, is told of a conversation within earshot, of someone in view starting or stopping what they do (heading and what lies ahead, never where they mean to go), and of a bush in view getting its berries back; older CLIs are told none of it', async () => {
+    const now0 = 1000;
+    const talking: SerializedConversation = {
+      id: 'c:1',
+      creator: 'p:2',
+      created: now0,
+      numMessages: 0,
+      participants: [
+        { playerId: 'p:2', invited: now0, status: { kind: 'participating', started: now0 } },
+        { playerId: 'p:3', invited: now0, status: { kind: 'participating', started: now0 } },
+      ],
+    };
+    // Tess listens. Rowan and Sorrel talk 3 cells east of her; Una stands 6 cells south; Vic (a CLI
+    // player) is out of earshot of the talk, 12 cells south of it; a bare bush is near Tess.
+    const bush = { id: 'bush:1', kind: 'berry bush', cells: [[3, 5]] };
+    const game = makeGame({
+      players: [
+        player('p:1', 2, 2, { human: 'h1' }),
+        player('p:2', 5, 2),
+        player('p:3', 6, 2),
+        player('p:4', 2, 8),
+        player('p:5', 5, 14, { human: 'h5' }),
+      ],
+      conversations: [talking],
+      things: [bush],
+      walls: [[3, 5]],
+    });
+    game.world.things.set('bush:1', { id: 'bush:1', berries: 0, bareFor: 3000 });
+    const { db } = memoryDb();
+    await db.insert('worlds', { _id: 'world', ...game.world.serialize() });
+    // Both CLIs speak contract 0.4 (the new kinds are only stored for those that do).
+    await db.insert('characters', { _id: 'h1', name: 'Tess', contract: '0.4.0' });
+    await db.insert('characters', { _id: 'h5', name: 'Vic', contract: '0.4.0' });
+    for (const [id, name] of [['p:1', 'Tess'], ['p:2', 'Rowan'], ['p:3', 'Sorrel'], ['p:4', 'Una'], ['p:5', 'Vic']]) {
+      await db.insert('playerDescriptions', { worldId: 'world', playerId: id, name, description: '', character: 'f1' });
+    }
+    let now = now0;
+    // One engine step: a second of 100 ms ticks, then saved.
+    const step = async (inputs: Array<[string, any]> = []) => {
+      game.beginStep(now);
+      for (const [name, args] of inputs) game.handleInput(now, name as any, args);
+      for (let i = 0; i < 10; i++) game.tick((now += 100));
+      await Game.saveDiff({ db } as any, 'world' as any, game.takeDiff());
+    };
+    const PERCEIVED = ['overheard', 'talkingNearby', 'activityChanged', 'thingChanged'];
+    const told = async (player: string, bandsOnly: boolean) => {
+      const r = await listen(db as any, { worldId: 'world' as any, player, listener: `l${bandsOnly}`, follow: false, tell: { bandsOnly } });
+      if (r.status !== 'ok') throw new Error(r.status);
+      return r.events
+        .filter((e: any) => PERCEIVED.includes(e.kind))
+        .map((e: any) =>
+          e.kind === 'overheard'
+            ? `overheard ${e.speaker.name} (with ${e.members.map((m: any) => m.name).join(', ')}): ${e.text}`
+            : e.kind === 'talkingNearby'
+              ? `talking nearby ${e.members.map((m: any) => m.name).join(', ')} ${e.cells} ${e.direction}`
+              : e.kind === 'thingChanged'
+                ? `${e.thing} ${e.change}`
+                : `${e.with.name} ${e.was} -> ${e.activity}${e.heading ? ` heading ${e.heading}` : ''}${e.towards ? ` towards ${e.towards}` : ''}${e.members ? ` with ${e.members.map((m: any) => m.name).join(', ')}` : ''} (${e.cells} ${e.direction})`,
+        );
+    };
+
+    // Una walks to just south of the bush, heading north towards Tess; Vic walks closer to the talk.
+    await step([
+      ['moveTo', { playerId: 'p:4', destination: { x: 2, y: 4 } }],
+      ['moveTo', { playerId: 'p:5', destination: { x: 5, y: 9 } }],
+    ]);
+    for (let i = 0; i < 12; i++) await step();
+    // Rowan says goodbye and leaves: Tess, 3 cells away, overhears it; Vic, 7 away, does not.
+    await step([['leaveConversation', { playerId: 'p:2', conversationId: 'c:1', message: { text: 'Bye then', messageUuid: 'u1' } }]]);
+    for (let i = 0; i < 25; i++) await step();
+
+    expect(await told('h1', false)).toEqual([]);
+    expect(await told('h1', true)).toEqual([
+      'Una standing -> walking heading north towards you (5 south)',
+      'the berry bush berries',
+      'Una walking -> standing (2 south)',
+      'Vic walking -> standing (8 south-east)',
+      'overheard Rowan (with Sorrel): Bye then',
+      'Rowan talking -> standing with Sorrel (3 east)',
+    ]);
+    // Vic hears only that Rowan and Sorrel are talking, once it is within 9 cells; not the goodbye.
+    expect(await told('h5', true)).toEqual([
+      'Una standing -> walking heading north towards Tess (7 north-west)',
+      'the berry bush berries',
+      'talking nearby Rowan, Sorrel 8 north',
+      'Una walking -> standing (6 north-west)',
+      'Rowan talking -> standing with Sorrel (7 north)',
+    ]);
   });
 });

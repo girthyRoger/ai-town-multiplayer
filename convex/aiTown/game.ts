@@ -1,3 +1,4 @@
+import { perceptionEvents, Snapshot, snapshot } from './perception';
 import { Infer, v } from 'convex/values';
 import { Doc, Id } from '../_generated/dataModel';
 import {
@@ -113,6 +114,8 @@ export class Game extends AbstractGame {
   events: RecordedEvent[] = [];
 
   numPathfinds: number;
+  // The world as perception saw it at the start of this step (perception.ts, town-a4x.7).
+  perceived?: Snapshot;
 
   // The time of the last tick simulated, so needs run down by game time (town-3xm.1). It starts at
   // the engine's clock, which a restart moves to the present: time while stopped never counts.
@@ -253,6 +256,31 @@ export class Game extends AbstractGame {
       );
     }
     this.numPathfinds = 0;
+    this.perceived = this.snapshot();
+  }
+
+  snapshot(): Snapshot {
+    return snapshot(
+      this.world.players.values(),
+      [...this.world.conversations.values()].map((c) => ({ id: c.id, participants: [...c.participants.values()] })),
+      this.worldMap.things,
+      this.world.things,
+    );
+  }
+
+  // What each CLI player noticed this step: changes in view, conversations within earshot.
+  perceive() {
+    if (!this.perceived) return;
+    this.events.push(
+      ...perceptionEvents(this.perceived, {
+        players: [...this.world.players.values()],
+        conversations: [...this.world.conversations.values()].map((c) => ({ id: c.id, participants: [...c.participants.values()] })),
+        things: this.worldMap.things,
+        states: this.world.things,
+        places: this.worldMap.places,
+      }),
+    );
+    this.perceived = undefined;
   }
 
   tick(now: number) {
@@ -339,6 +367,7 @@ export class Game extends AbstractGame {
       );
     }
     this.historicalLocations.clear();
+    this.perceive();
 
     const result: GameStateDiff = {
       world: { ...this.world.serialize(), historicalLocations },

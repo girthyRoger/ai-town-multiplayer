@@ -32,6 +32,7 @@ import type * as aiTown_mapRefresh from "../aiTown/mapRefresh.js";
 import type * as aiTown_meeting from "../aiTown/meeting.js";
 import type * as aiTown_movement from "../aiTown/movement.js";
 import type * as aiTown_needs from "../aiTown/needs.js";
+import type * as aiTown_perception from "../aiTown/perception.js";
 import type * as aiTown_player from "../aiTown/player.js";
 import type * as aiTown_playerDescription from "../aiTown/playerDescription.js";
 import type * as aiTown_routes from "../aiTown/routes.js";
@@ -106,6 +107,7 @@ declare const fullApi: ApiFromModules<{
   "aiTown/meeting": typeof aiTown_meeting;
   "aiTown/movement": typeof aiTown_movement;
   "aiTown/needs": typeof aiTown_needs;
+  "aiTown/perception": typeof aiTown_perception;
   "aiTown/player": typeof aiTown_player;
   "aiTown/playerDescription": typeof aiTown_playerDescription;
   "aiTown/routes": typeof aiTown_routes;

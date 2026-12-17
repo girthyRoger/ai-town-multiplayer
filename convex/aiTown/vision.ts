@@ -120,7 +120,7 @@ export function movementOf(
 
 // The point `ahead` cells further along `path` (a polyline of [x, y, ...] entries) from the
 // point on it nearest to `position`; the path's end if it is closer than that.
-function pointAhead(path: number[][], position: Point, ahead: number): Point {
+export function pointAhead(path: number[][], position: Point, ahead: number): Point {
   let segment = 0;
   let start = { x: path[0][0], y: path[0][1] };
   let bestDistance = Infinity;

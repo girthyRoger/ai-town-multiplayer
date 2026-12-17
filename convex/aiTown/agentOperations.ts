@@ -21,7 +21,7 @@ import { insertInput } from './insertInput';
 import { internal } from '../_generated/api';
 import { sleep } from '../util/sleep';
 import { serializedPlayer } from './player';
-import { recordMessage } from './eventLog';
+import { recordMessage } from './perception';
 
 export const agentRememberConversation = internalAction({
   args: {

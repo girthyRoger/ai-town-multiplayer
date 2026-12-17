@@ -1,0 +1,332 @@
+// Perception (town-a4x.7): what a player notices of others beyond what `look` shows, by zone.
+//
+// Hearing is its own channel: within the social zone (d < 5 cells) a player overhears every
+// line of a conversation they are not in; within the public zone (5 <= d < 9) only that its
+// members are talking. Sight brings changes in view: someone starting or stopping walking,
+// eating or talking, or fainting, with the way they are heading and what lies ahead of them (seen,
+// never intended); a bush in view getting its berries back. Told only to CLI players.
+//
+// Changes in view are found by comparing the world at the start of an engine step with the world
+// at its end (Game.beginStep, Game.takeDiff); lines are overheard as they are said (messageEvents).
+
+import { distance } from '../util/geometry';
+import { Point } from '../util/types';
+import { VISION } from '../constants';
+import { isFainted } from './hunger';
+import { berriesOf, placeBy, thingDistance, thingRange, ThingDef, ThingState } from './things';
+import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead } from './vision';
+import type { Place } from './worldMap';
+import type { DatabaseWriter } from '../_generated/server';
+import type { Doc } from '../_generated/dataModel';
+import { appendEvents, listKey, makeEvent, messageEvent, RecordedEvent } from './eventLog';
+
+/** Every word is heard below this distance (the personal and social zones). */
+export const HEAR_WORDS_BELOW = 5;
+/** That people are talking is heard below this distance (the public zone). */
+export const HEAR_TALKING_BELOW = 9;
+/** Something lies ahead of a walker within this angle of their heading. */
+export const TOWARDS_DEGREES = 22.5;
+
+export type Activity = 'standing' | 'walking' | 'eating' | 'talking' | 'fainted';
+
+type PlayerLike = {
+  id: string;
+  position: Point;
+  human?: string;
+  hunger?: { faintedFor?: number };
+  pathfinding?: { state: { kind: string; path?: number[][] } };
+  eating?: { thingId: string };
+};
+type ConversationLike = {
+  id: string;
+  participants: Array<{ playerId: string; status: { kind: string } }>;
+};
+
+// What others can see someone doing. Waiting looks like standing: it is not perceivable.
+type Outward = { activity: Activity; thingId?: string; with?: string[] };
+
+/** Ids of everyone in a conversation that is under way (every member talking), by conversation. */
+function talkingConversations(conversations: Iterable<ConversationLike>) {
+  const out = new Map<string, string[]>();
+  for (const c of conversations) {
+    const members = c.participants;
+    if (members.length >= 2 && members.every((m) => m.status.kind === 'participating')) {
+      out.set(
+        c.id,
+        members.map((m) => m.playerId),
+      );
+    }
+  }
+  return out;
+}
+
+function outwardOf(p: PlayerLike, talking: Map<string, string[]>): Outward {
+  if (isFainted(p.hunger as any)) return { activity: 'fainted' };
+  for (const members of talking.values()) {
+    if (members.includes(p.id)) return { activity: 'talking', with: members.filter((m) => m !== p.id) };
+  }
+  if (p.eating) return { activity: 'eating', thingId: p.eating.thingId };
+  if (p.pathfinding) return { activity: 'walking' };
+  return { activity: 'standing' };
+}
+
+/** The world as perception compares it: positions, what each player is seen doing, bushes. */
+export type Snapshot = {
+  players: Map<string, { position: Point; outward: Outward }>;
+  talking: Map<string, string[]>;
+  berries: Map<string, boolean>;
+  eaters: Map<string, string>;
+};
+
+export function snapshot(
+  players: Iterable<PlayerLike>,
+  conversations: Iterable<ConversationLike>,
+  things: ThingDef[],
+  states: Map<string, ThingState>,
+): Snapshot {
+  const talking = talkingConversations(conversations);
+  const out: Snapshot = { players: new Map(), talking, berries: new Map(), eaters: new Map() };
+  for (const p of players) {
+    out.players.set(p.id, { position: { ...p.position }, outward: outwardOf(p, talking) });
+    if (p.eating) out.eaters.set(p.eating.thingId, p.id);
+  }
+  for (const t of things) out.berries.set(t.id, berriesOf(states, t.id) > 0);
+  return out;
+}
+
+/** "the berry bush by the copse" */
+export function thingLabel(thing: ThingDef, places: Place[]): string {
+  const near = placeBy(thing, places);
+  return `the ${thing.kind}${near ? ` by ${near.name}` : ''}`;
+}
+
+// What lies ahead of a walker, of what the viewer can see: the nearest named thing, place or
+// person within TOWARDS_DEGREES of their heading. Seen, never their destination.
+type Towards = { name: string } | { playerId: string };
+function aheadOf(opts: {
+  walker: PlayerLike;
+  viewer: PlayerLike;
+  players: PlayerLike[];
+  places: Place[];
+  things: ThingDef[];
+}): { heading: string | null; towards?: Towards } {
+  const { walker, viewer } = opts;
+  const path = walker.pathfinding?.state.kind === 'moving' ? walker.pathfinding.state.path : undefined;
+  if (!path || path.length < 2) return { heading: null };
+  const ahead = pointAhead(path, walker.position, VISION.headingLookahead);
+  const heading = compassDirection(walker.position, ahead);
+  const hx = ahead.x - walker.position.x;
+  const hy = ahead.y - walker.position.y;
+  const hl = Math.hypot(hx, hy);
+  if (!heading || hl < 1e-6) return { heading: null };
+  const cos = Math.cos((TOWARDS_DEGREES * Math.PI) / 180);
+  let best: { d: number; towards: Towards } | null = null;
+  const consider = (at: Point, towards: Towards) => {
+    const dx = at.x - walker.position.x;
+    const dy = at.y - walker.position.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 1) return;
+    if ((dx * hx + dy * hy) / (d * hl) < cos) return;
+    if (!best || d < best.d) best = { d, towards };
+  };
+  for (const q of opts.players) {
+    if (q.id === walker.id) continue;
+    if (q.id === viewer.id || canSeePlayer(viewer.position, q.position)) consider(q.position, { playerId: q.id });
+  }
+  for (const t of opts.things) {
+    if (thingDistance(t, viewer.position).distance <= thingRange(t)) {
+      consider(thingDistance(t, walker.position).cell, { name: thingLabel(t, opts.places) });
+    }
+  }
+  for (const place of opts.places) {
+    if (canSeePlace(viewer.position, place)) consider(nearestCell(place, walker.position).cell, { name: place.name });
+  }
+  return { heading, ...(best ? { towards: (best as { towards: Towards }).towards } : {}) };
+}
+
+const perceives = (p: PlayerLike) => !!p.human && !isFainted(p.hunger as any);
+
+/**
+ * What each CLI player noticed between `before` (the start of an engine step) and the world now:
+ * someone in view changing what they are doing (activityChanged), a conversation coming within
+ * earshot (talkingNearby), and a bush in view getting its berries back, or someone they can't see
+ * starting or stopping eating at it (thingChanged).
+ */
+export function perceptionEvents(
+  before: Snapshot,
+  world: {
+    players: PlayerLike[];
+    conversations: Iterable<ConversationLike>;
+    things: ThingDef[];
+    states: Map<string, ThingState>;
+    places: Place[];
+  },
+): RecordedEvent[] {
+  const after = snapshot(world.players, world.conversations, world.things, world.states);
+  const events: RecordedEvent[] = [];
+  for (const viewer of world.players) {
+    const was = before.players.get(viewer.id);
+    if (!was || !perceives(viewer)) continue;
+    const mine = (s: Snapshot) => [...s.talking.values()].find((m) => m.includes(viewer.id)) ?? [];
+    const partners = new Set([...mine(before), ...mine(after)]);
+
+    // Someone in view (before and after) changing what they are doing. A conversation starting or
+    // ending is told once, by its first member in view, with the others.
+    const toldTalk = new Set<string>();
+    for (const other of world.players) {
+      if (other.id === viewer.id || partners.has(other.id)) continue;
+      const then = before.players.get(other.id);
+      const now = after.players.get(other.id)!;
+      if (!then) continue;
+      if (!canSeePlayer(was.position, then.position) || !canSeePlayer(viewer.position, other.position)) continue;
+      const a = then.outward;
+      const b = now.outward;
+      if (a.activity === b.activity && a.thingId === b.thingId) continue;
+      // Joining a conversation with the viewer is told by the conversation itself.
+      if (b.with?.includes(viewer.id) || a.with?.includes(viewer.id)) continue;
+      const talk = b.activity === 'talking' ? b.with : a.activity === 'talking' && b.activity === 'standing' ? a.with : undefined;
+      if (talk) {
+        const key = `${b.activity}:${[other.id, ...talk].sort().join(',')}`;
+        if (toldTalk.has(key)) continue;
+        toldTalk.add(key);
+      }
+      const thing = b.thingId ? world.things.find((t) => t.id === b.thingId) : undefined;
+      const way = b.activity === 'walking' ? aheadOf({ walker: other, viewer, ...world }) : null;
+      const towards = way?.towards;
+      events.push(
+        makeEvent(
+          {
+            kind: 'activityChanged',
+            viewer: viewer.id,
+            other: other.id,
+            activity: b.activity,
+            was: a.activity,
+            direction: compassDirection(viewer.position, other.position),
+            cells: Math.round(distance(viewer.position, other.position)),
+            ...(way?.heading ? { heading: way.heading } : {}),
+            ...(towards && 'name' in towards ? { towards: towards.name } : {}),
+            ...(towards && 'playerId' in towards ? { towardsPlayer: towards.playerId } : {}),
+            ...(thing ? { thing: thingLabel(thing, world.places) } : {}),
+            ...(talk ? { members: talk } : {}),
+          },
+          [viewer.id],
+        ),
+      );
+    }
+
+    // A conversation coming within earshot: in the public zone now, out of earshot before.
+    const nearest = (members: string[], s: Snapshot, from: Point) =>
+      Math.min(...members.map((m) => (s.players.get(m) ? distance(from, s.players.get(m)!.position) : Infinity)));
+    for (const [id, members] of after.talking) {
+      if (members.includes(viewer.id)) continue;
+      const d = nearest(members, after, viewer.position);
+      if (!(d >= HEAR_WORDS_BELOW && d < HEAR_TALKING_BELOW)) continue;
+      const earlier = before.talking.get(id);
+      if (earlier && nearest(earlier, before, was.position) < HEAR_TALKING_BELOW) continue;
+      const closest = members
+        .map((m) => after.players.get(m)!.position)
+        .sort((p, q) => distance(viewer.position, p) - distance(viewer.position, q))[0];
+      events.push(
+        makeEvent(
+          {
+            kind: 'talkingNearby',
+            viewer: viewer.id,
+            conversationId: id,
+            members,
+            direction: compassDirection(viewer.position, closest),
+            cells: Math.round(d),
+          },
+          [viewer.id],
+        ),
+      );
+    }
+
+    // Bushes in view.
+    for (const thing of world.things) {
+      const { distance: d } = thingDistance(thing, viewer.position);
+      if (!(d <= thingRange(thing))) continue;
+      const label = thingLabel(thing, world.places);
+      const where = { direction: compassDirection(viewer.position, thingDistance(thing, viewer.position).cell), cells: Math.round(d) };
+      if (before.berries.get(thing.id) === false && after.berries.get(thing.id)) {
+        events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: thing.id, thing: label, change: 'berries', ...where }, [viewer.id]));
+      }
+      // Someone eating there whom the viewer can see is told as their activity, above.
+      const eaterThen = before.eaters.get(thing.id);
+      const eaterNow = after.eaters.get(thing.id);
+      if (eaterThen === eaterNow) continue;
+      const unseen = (id: string | undefined) => {
+        const p = id && after.players.get(id);
+        return !!id && id !== viewer.id && (!p || !canSeePlayer(viewer.position, p.position));
+      };
+      if (eaterNow && unseen(eaterNow)) {
+        events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: thing.id, thing: label, change: 'eating', ...where }, [viewer.id]));
+      } else if (eaterThen && !eaterNow && unseen(eaterThen)) {
+        events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: thing.id, thing: label, change: 'stoppedEating', ...where }, [viewer.id]));
+      }
+    }
+  }
+  return events;
+}
+
+/**
+ * A line said in a conversation: told to its members (messageEvent), and overheard by every CLI
+ * player outside it within HEAR_WORDS_BELOW of the speaker. Every path that records a message
+ * goes through here (town:say, a built-in agent, a goodbye with a leave).
+ */
+export function messageEvents(
+  conversation: { id: string; participants: string[]; leaver?: string },
+  author: string,
+  text: string,
+  players: Iterable<PlayerLike>,
+): RecordedEvent[] {
+  const events = [messageEvent(conversation, author, text)];
+  const all = [...players];
+  const speaker = all.find((p) => p.id === author);
+  if (!speaker) return events;
+  for (const p of all) {
+    if (p.id === author || conversation.participants.includes(p.id) || p.id === conversation.leaver) continue;
+    if (!perceives(p)) continue;
+    const d = distance(p.position, speaker.position);
+    if (d >= HEAR_WORDS_BELOW) continue;
+    events.push(
+      makeEvent(
+        {
+          kind: 'overheard',
+          viewer: p.id,
+          author,
+          conversationId: conversation.id,
+          members: conversation.participants,
+          text,
+          direction: compassDirection(p.position, speaker.position),
+          cells: Math.round(d),
+        },
+        [p.id],
+      ),
+    );
+  }
+  return events;
+}
+
+/** A message stored by a mutation (`town:say`, a built-in agent): told to the others, overheard. */
+export async function recordMessage(
+  db: DatabaseWriter,
+  world: Doc<'worlds'>,
+  conversation: Doc<'worlds'>['conversations'][number],
+  author: string,
+  text: string,
+) {
+  const events = messageEvents(
+    {
+      id: conversation.id,
+      participants: conversation.participants.map((m) => m.playerId),
+      leaver: conversation.leaving?.leaver,
+    },
+    author,
+    text,
+    world.players,
+  );
+  await appendEvents(db, world._id, events, (playerId) => {
+    const player = world.players.find((p) => p.id === playerId);
+    return player && listKey(player);
+  });
+}

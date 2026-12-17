@@ -29,7 +29,7 @@ import {
   deriveConversationState,
   endReasonValidator,
 } from './conversationState';
-import { messageEvent } from './eventLog';
+import { messageEvents } from './perception';
 import { creditMessage } from './social';
 import { meetingPlan, meetingTime, shortestWalk } from './meeting';
 
@@ -863,7 +863,7 @@ export const conversationInputs = {
           messageUuid: args.message.messageUuid,
         });
         game.events.push(
-          messageEvent(
+          ...messageEvents(
             {
               id: conversationId,
               participants: [...conversation.participants.keys()],
@@ -871,6 +871,7 @@ export const conversationInputs = {
             },
             playerId,
             args.message.text,
+            game.world.players.values(),
           ),
         );
         conversation.messageSent(game, now, playerId, now);

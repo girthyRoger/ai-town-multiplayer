@@ -26,6 +26,7 @@ import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
+import { EPIC_CONTRACT, speaksAtLeast } from '../contract';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
@@ -100,6 +101,47 @@ export type EventData =
       fainted?: boolean;
     }
   | { kind: 'outOfView'; viewer: string; other: string }
+  // Perception (town-a4x.7, perception.ts). `direction` and `cells`: where it is from the viewer.
+  // A line of a conversation the viewer is not in, said within the social zone.
+  | {
+      kind: 'overheard';
+      viewer: string;
+      author: string;
+      conversationId: string;
+      members: string[];
+      text: string;
+      direction: string | null;
+      cells: number;
+    }
+  // A conversation came within earshot, in the public zone: only that its members are talking.
+  | { kind: 'talkingNearby'; viewer: string; conversationId: string; members: string[]; direction: string | null; cells: number }
+  // Someone in view started or stopped walking, eating or talking, or fainted or came round.
+  | {
+      kind: 'activityChanged';
+      viewer: string;
+      other: string;
+      activity: string;
+      was: string;
+      direction: string | null;
+      cells: number;
+      heading?: string;
+      // What lies ahead of a walker, in the viewer's view: a place or thing, or a player.
+      towards?: string;
+      towardsPlayer?: string;
+      // Where they are eating, and whom they are talking with.
+      thing?: string;
+      members?: string[];
+    }
+  // A bush in view got its berries back, or someone out of view started or stopped eating at it.
+  | {
+      kind: 'thingChanged';
+      viewer: string;
+      thingId: string;
+      thing: string;
+      change: 'berries' | 'eating' | 'stoppedEating';
+      direction: string | null;
+      cells: number;
+    }
   | { kind: 'arrived'; playerId: string; position: Point; destination: Point }
   | {
       kind: 'stopped';
@@ -188,16 +230,37 @@ export async function appendEvents(
   }
   const at = Date.now();
   const nextSeq = new Map<string, number>();
+  // New kinds go only to CLI players whose CLI speaks contract 0.4 (town-a4x.10): an older CLI
+  // would never be shown them, yet `look` would count them as waiting.
+  const speaks = new Map<string, boolean>();
+  const tellsNewKinds = async (playerId: string, key: string) => {
+    if (key === playerId) return false; // not a CLI player
+    if (!speaks.has(key)) {
+      const character = await db.get(key as Id<'characters'>);
+      speaks.set(key, speaksAtLeast(character?.contract, EPIC_CONTRACT));
+    }
+    return speaks.get(key)!;
+  };
   for (const event of events) {
+    let to = event.to;
+    if (NEW_KINDS.has(event.data.kind)) {
+      const kept: string[] = [];
+      for (const playerId of to) {
+        const key = keyOf(playerId);
+        if (key && (await tellsNewKinds(playerId, key))) kept.push(playerId);
+      }
+      if (!kept.length) continue;
+      to = kept;
+    }
     const eventId = await db.insert('gameEvents', {
       worldId,
       at,
       kind: event.data.kind,
       players: event.players,
-      to: event.to,
+      to,
       data: event.data,
     });
-    for (const playerId of event.to) {
+    for (const playerId of to) {
       const player = keyOf(playerId);
       if (!player) {
         continue;
@@ -223,28 +286,6 @@ export async function appendEvents(
   }
 }
 
-/** A message stored by a mutation (`town:say`, a built-in agent), told to the others. */
-export async function recordMessage(
-  db: DatabaseWriter,
-  world: Doc<'worlds'>,
-  conversation: Doc<'worlds'>['conversations'][number],
-  author: string,
-  text: string,
-) {
-  const event = messageEvent(
-    {
-      id: conversation.id,
-      participants: conversation.participants.map((m) => m.playerId),
-      leaver: conversation.leaving?.leaver,
-    },
-    author,
-    text,
-  );
-  await appendEvents(db, world._id, [event], (playerId) => {
-    const player = world.players.find((p) => p.id === playerId);
-    return player && listKey(player);
-  });
-}
 
 async function lastSeq(db: DatabaseReader, worldId: Id<'worlds'>, player: string) {
   const last = await db
@@ -335,7 +376,15 @@ type Named = { playerId: string; name: string };
  * an older CLI would show each as "Something happened" (town-a4x.10). Withheld events still count
  * as delivered.
  */
-export const NEW_KINDS = new Set<string>(['social', 'waitEnded']);
+const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged']);
+export const NEW_KINDS = new Set<string>([
+  'social',
+  'waitEnded',
+  'overheard',
+  'talkingNearby',
+  'activityChanged',
+  'thingChanged',
+]);
 
 /**
  * How a player's CLI is told events: `bandsOnly` (contract 0.4 and later, town-a4x.3): needs as
@@ -380,6 +429,9 @@ export async function readEvents(
     if (typeof doc?.data?.withPlayer === 'string') {
       ids.add(doc.data.withPlayer);
     }
+    // Perception (town-a4x.7): a conversation's members, and a player a walker is heading towards.
+    if (typeof doc?.data?.towardsPlayer === 'string') ids.add(doc.data.towardsPlayer);
+    if (Array.isArray(doc?.data?.members)) doc!.data.members.forEach((m: string) => ids.add(m));
   }
   const names = new Map<string, { name: string }>();
   await Promise.all(
@@ -558,6 +610,50 @@ function tellEvent(
       };
     case 'outOfView':
       return { ...base, with: named(data.other) };
+    case 'overheard':
+      return {
+        ...base,
+        conversationId: data.conversationId,
+        speaker: named(data.author),
+        members: data.members.filter((m) => m !== data.author).map(named),
+        text: data.text,
+        direction: data.direction,
+        cells: data.cells,
+      };
+    case 'talkingNearby':
+      return {
+        ...base,
+        conversationId: data.conversationId,
+        members: data.members.map(named),
+        direction: data.direction,
+        cells: data.cells,
+      };
+    case 'activityChanged':
+      return {
+        ...base,
+        with: named(data.other),
+        activity: data.activity,
+        was: data.was,
+        direction: data.direction,
+        cells: data.cells,
+        ...(data.heading ? { heading: data.heading } : {}),
+        ...(data.towardsPlayer
+          ? { towards: data.towardsPlayer === me ? 'you' : named(data.towardsPlayer).name }
+          : data.towards
+            ? { towards: data.towards }
+            : {}),
+        ...(data.thing ? { thing: data.thing } : {}),
+        ...(data.members ? { members: data.members.map((m) => (m === me ? { playerId: m, name: 'you' } : named(m))) } : {}),
+      };
+    case 'thingChanged':
+      return {
+        ...base,
+        thingId: data.thingId,
+        thing: data.thing,
+        change: data.change,
+        direction: data.direction,
+        cells: data.cells,
+      };
     case 'arrived':
       return { ...base, position: data.position, destination: data.destination };
     case 'stopped':
@@ -598,8 +694,9 @@ function wakes(e: PlayerEvent, busy: boolean) {
   if (e.kind === 'outOfView') {
     return false;
   }
-  // Someone coming into view only matters to a player with no invite or conversation.
-  return !(e.kind === 'inView' && busy);
+  // Someone coming into view, and what a player perceives around them (town-a4x.7), only matter
+  // to a player with no invite or conversation (until wakes are decided by salience: town-a4x.9).
+  return !((e.kind === 'inView' || PERCEIVED_KINDS.has(e.kind)) && busy);
 }
 
 export type ListenResult =
