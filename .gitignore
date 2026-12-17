@@ -53,15 +53,15 @@ convex_local*
 .beads/proxieddb/
 *.gate.lock*
 
-# Terraform (infra/staging): providers, state and real inputs stay local. Examples are committed
+# Terraform (infra/staging, infra/production): providers, state and real inputs stay local. Examples are committed
 # as *.tfvars.example and backend.hcl.example.
-infra/staging/.terraform/
+infra/*/.terraform/
 *.tfstate
 *.tfstate.*
 *.tfvars
 *.tfplan
 tfplan
-infra/staging/backend.hcl
+infra/*/backend.hcl
 crash.log
 
 # Staging compose variables (written by Terraform on the droplet; never commit a real one)
@@ -70,6 +70,6 @@ deploy/.env
 # Tiny Farm RPG art built from the licensed pack by npm run art (must never be committed)
 public/assets/tiny/
 
-# The art pack zip, fetched into the web build context on staging (infra/staging/files/town-fetch-art.sh)
+# The art pack zip, fetched into the web build context on staging (infra/modules/town/files/town-fetch-art.sh)
 # or put there by hand for a local image build. Licensed: never commit it.
 .art-pack/

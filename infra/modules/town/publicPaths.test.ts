@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const tf = fs.readFileSync(path.resolve('infra/staging/cloudflare.tf'), 'utf8');
+const tf = fs.readFileSync(path.resolve('infra/modules/town/cloudflare.tf'), 'utf8');
 const match = /public_backend_paths\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(tf);
 const allowlist = new RegExp(JSON.parse(`"${match![1]}"`));
 const siteMatch = /public_site_paths\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(tf);

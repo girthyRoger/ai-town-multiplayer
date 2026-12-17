@@ -37,6 +37,17 @@ resource "digitalocean_database_db" "convex" {
   name       = "convex_self_hosted"
 }
 
+# The backend's own database user (dedicated_database_user; production). Creating it is all the
+# DigitalOcean API can do: Postgres 15 and later give a new user no right to create tables in the
+# public schema, and only a connection from inside the private network can grant it. The host runs
+# that grant once per cluster (deploy/README.md, "The backend's database user"); a restored cluster
+# keeps it. Until then the backend cannot create its tables and keeps restarting.
+resource "digitalocean_database_user" "backend" {
+  count      = var.dedicated_database_user ? 1 : 0
+  cluster_id = digitalocean_database_cluster.pg.id
+  name       = "convex"
+}
+
 resource "digitalocean_database_firewall" "pg" {
   cluster_id = digitalocean_database_cluster.pg.id
 

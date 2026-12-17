@@ -1,5 +1,5 @@
 #!/bin/sh
-# First boot of the staging backend droplet, run once by cloud-init (infra/staging).
+# First boot of the backend droplet, run once by cloud-init (infra/modules/town).
 # Log: /var/log/cloud-init-output.log
 set -eu
 . /opt/town/town.conf
@@ -29,10 +29,15 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
 systemctl enable --now docker
 usermod -aG docker town
 
-# The staging branch's code (main). Only the spectator page is built from it here; the Convex
-# functions are deployed by GitHub Actions (.github/workflows/deploy.yml).
+# The code the page follows (WEB_REF: main on staging, a release tag on production). Only the
+# spectator page is built from it here; the Convex functions are deployed by GitHub Actions
+# (.github/workflows/deploy.yml).
+remote=$(git ls-remote "$REPO_URL" "$WEB_REF" | awk -v ref="$WEB_REF" '$2 == ref { print $1 }')
 rm -rf /opt/town/src
-git clone --depth 1 --single-branch --branch "$STAGING_BRANCH" "$REPO_URL" /opt/town/src
+git init -q /opt/town/src
+git -C /opt/town/src remote add origin "$REPO_URL"
+git -C /opt/town/src fetch --depth 1 origin "$WEB_REF"
+git -C /opt/town/src checkout -q --detach FETCH_HEAD
 
 # The art pack (deploy/README.md, "Art pack"). Without it the backend and tunnel still start and
 # the page is built without art; town-update-web then retries every 2 minutes (no web-built
@@ -46,9 +51,9 @@ else
 fi
 
 /usr/local/sbin/town-compose up -d --build
-[ "$art" = yes ] && git -C /opt/town/src rev-parse HEAD > /opt/town/web-built
+[ "$art" = yes ] && echo "$remote" > /opt/town/web-built
 
-# From now on, follow the staging branch (spectator page only).
+# From now on, follow WEB_REF (spectator page only).
 systemctl daemon-reload
 systemctl enable --now town-update-web.timer
 echo "town-bootstrap: done"

@@ -1,0 +1,21 @@
+# Inputs for running Terraform on your own machine. CI sets these from the `production` GitHub
+# environment as TF_VAR_* instead (.github/workflows/terraform-production.yml). Copy to
+# terraform.tfvars (gitignored) only on your own machine; never commit real values.
+#
+# Provider credentials come from the environment, not from this file (production's own):
+#   DIGITALOCEAN_TOKEN, SPACES_ACCESS_KEY_ID, SPACES_SECRET_ACCESS_KEY, CLOUDFLARE_API_TOKEN
+
+release_tag           = "v0.6.0"
+instance_secret       = "<openssl rand -hex 32, not staging's>"
+cloudflare_account_id = "<cloudflare account id>"
+cloudflare_zone_id    = "<zone id of the domain>"
+access_emails         = ["you@example.com"]
+
+# Optional (defaults shown):
+# hostname       = "town.newmans.dev"
+# admin_hostname = "town-admin.newmans.dev"
+# ssh_hostname   = "town-ssh.newmans.dev"
+# region         = "nyc3"
+# droplet_size   = "s-2vcpu-2gb"
+# database_size  = "db-s-1vcpu-1gb"
+# name_prefix    = "newmans-town-production"

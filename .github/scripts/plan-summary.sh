@@ -3,17 +3,19 @@
 # sets two step outputs:
 # - `changes`: "none", or a fingerprint of the changes, so a later job can check it applies the
 #   same plan;
-# - `protected`: "none", or the resources that hold staging's data (the Postgres cluster and its
-#   database, the Spaces buckets: Convex's and the art pack's, the tunnel and its secret) that the
-#   plan would delete or replace. The workflow then waits for the host's approval before applying.
+# - `protected`: "none", or the resources that hold the environment's data (the Postgres cluster and its
+#   database, production's database user, the Spaces buckets: Convex's and the art pack's, the
+#   tunnel and its secret) that the plan would delete or replace. Staging's workflow then waits for
+#   the host's approval before applying; production's waits for it on every apply anyway.
 # It fails the plan when the plan would create or replace the droplet while DigitalOcean does not
 # sell its size in the region (the check droplet_size_sold): the old droplet would be destroyed
 # and the new one refused, leaving the town down (as on 2026-12-16).
 # Only addresses and actions are printed: the plan's JSON form holds secrets in plain text, so it
 # never reaches the log and is deleted at once.
-#   Usage (in infra/staging): plan-summary.sh tfplan
+#   Usage (in infra/staging or infra/production): plan-summary.sh tfplan [environment]
 set -euo pipefail
 plan=$1
+environment=${2:-staging}
 json=$(mktemp)
 trap 'rm -f "$json"' EXIT
 terraform show -json "$plan" > "$json"
@@ -29,8 +31,9 @@ else
 fi
 echo "changes=$fingerprint" >> "$GITHUB_OUTPUT"
 
-# Data resources the plan would delete (a replacement includes a delete).
-protected_re='^(digitalocean_database_cluster\.pg|digitalocean_database_db\.convex(\[[0-9]+\])?|digitalocean_spaces_bucket\.(convex(\[.*\])?|art)|cloudflare_zero_trust_tunnel_cloudflared\.town|random_bytes\.tunnel_secret)$'
+# Data resources the plan would delete (a replacement includes a delete), inside the shared module
+# (module.town.) or at the root (staging's addresses before the module).
+protected_re='^(module\.town\.)?(digitalocean_database_cluster\.pg|digitalocean_database_db\.convex(\[[0-9]+\])?|digitalocean_database_user\.backend(\[[0-9]+\])?|digitalocean_spaces_bucket\.(convex(\[.*\])?|art)|cloudflare_zero_trust_tunnel_cloudflared\.town|random_bytes\.tunnel_secret)$'
 protected=$(printf '%s' "$changes" |
   jq -r --arg re "$protected_re" '[.[] | select((.actions | index("delete")) and (.address | test($re))) | .address] | join(" ")')
 echo "protected=${protected:-none}" >> "$GITHUB_OUTPUT"
@@ -42,7 +45,7 @@ droplet_new=$(printf '%s' "$changes" |
 size_unsold=$(jq -r '[.checks[]? | select((.address.to_display // "" | test("(^|\\.)check\\.droplet_size_sold$")) and (.status == "fail" or .status == "error"))] | length' "$json")
 
 {
-  echo "## Terraform plan: staging"
+  echo "## Terraform plan: $environment"
   echo
   echo "**Monthly cost once applied:** $cost"
   echo

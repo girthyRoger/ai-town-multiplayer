@@ -1,5 +1,5 @@
 [Unit]
-Description=Rebuild the town spectator page if the staging branch moved
+Description=Rebuild the town spectator page if the ref it follows moved
 Wants=network-online.target
 After=network-online.target docker.service
 
