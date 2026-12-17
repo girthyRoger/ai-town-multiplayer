@@ -6,6 +6,7 @@
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { EMBEDDING_DIMENSION } from '../util/llm';
+import { storedImportance } from './importance';
 
 export const playerMemoryTables = {
   playerMemories: defineTable({
@@ -13,8 +14,9 @@ export const playerMemoryTables = {
     player: v.string(),
     // In the character's own words, as the agent wrote it.
     text: v.string(),
-    // 0 (mundane) to 9 (life-changing), given by the agent; 5 when it gave none.
-    importance: v.number(),
+    // trivial, minor, notable, important or vital, given by the agent; notable when it gave none
+    // (town-w80.6). Memories kept before then held 0-9 until migrated (importance.ts).
+    importance: storedImportance,
     // When it was kept: wall clock, and the character's time in town (ms) at that moment.
     keptAt: v.number(),
     keptClock: v.number(),

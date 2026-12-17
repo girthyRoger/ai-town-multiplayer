@@ -2,10 +2,14 @@
 # It holds no data, so replacing it (any change to user_data does) loses nothing.
 
 locals {
+  # The backend's own user (production) or the cluster's admin user (staging).
+  database_user     = var.dedicated_database_user ? digitalocean_database_user.backend[0].name : digitalocean_database_cluster.pg.user
+  database_password = var.dedicated_database_user ? digitalocean_database_user.backend[0].password : digitalocean_database_cluster.pg.password
+
   postgres_url = format(
     "postgresql://%s:%s@%s:%d",
-    digitalocean_database_cluster.pg.user,
-    urlencode(digitalocean_database_cluster.pg.password),
+    local.database_user,
+    urlencode(local.database_password),
     digitalocean_database_cluster.pg.private_host,
     digitalocean_database_cluster.pg.port,
   )
@@ -13,7 +17,7 @@ locals {
   # Variables for /opt/town/docker-compose.yml (deploy/docker-compose.prod.yml; see
   # deploy/.env.example). Single quotes: Compose takes the values literally.
   compose_env = <<-EOT
-    # Written by Terraform (infra/staging/droplet.tf). Secrets: never print or copy this file.
+    # Written by Terraform (infra/modules/town/droplet.tf, ${var.environment}). Secrets: never print or copy this file.
     PUBLIC_HOST='${var.hostname}'
     INSTANCE_SECRET='${var.instance_secret}'
     POSTGRES_URL='${local.postgres_url}'
@@ -30,12 +34,12 @@ locals {
   # Read by the bootstrap and update scripts.
   town_conf = <<-EOT
     REPO_URL='${var.repo_url}'
-    STAGING_BRANCH='${var.staging_branch}'
+    WEB_REF='${var.web_ref}'
   EOT
 
   # Scripts are stored with LF in git; strip CR in case of a Windows checkout.
   server_files = [
-    { path = "/opt/town/docker-compose.yml", mode = "0644", content = file("${path.module}/../../deploy/docker-compose.prod.yml") },
+    { path = "/opt/town/docker-compose.yml", mode = "0644", content = file("${path.module}/../../../deploy/docker-compose.prod.yml") },
     { path = "/opt/town/.env", mode = "0600", content = local.compose_env },
     { path = "/opt/town/town.conf", mode = "0644", content = local.town_conf },
     { path = "/opt/town/pg-ca.pem", mode = "0644", content = data.digitalocean_database_ca.pg.certificate },
@@ -61,7 +65,7 @@ locals {
 }
 
 resource "digitalocean_droplet" "backend" {
-  name       = "town-staging-backend"
+  name       = "${local.name}-backend"
   region     = var.region
   size       = var.droplet_size
   image      = "ubuntu-24-04-x64"
@@ -79,12 +83,13 @@ resource "digitalocean_droplet" "backend" {
   # The database, its firewall rule and the tunnel's routes exist before the backend boots.
   depends_on = [
     digitalocean_database_db.convex,
+    digitalocean_database_user.backend,
     digitalocean_database_firewall.pg,
     cloudflare_zero_trust_tunnel_cloudflared_config.town,
   ]
 }
 
-# CI's key for the "Diagnose staging" workflow. On the droplet it can only run town-diagnose. The
+# CI's key for the "Diagnose" workflow. On the droplet it can only run town-diagnose. The
 # private half lives in the Terraform state (a sensitive output), like the other generated secrets.
 resource "tls_private_key" "diagnose" {
   algorithm = "ED25519"
@@ -93,7 +98,7 @@ resource "tls_private_key" "diagnose" {
 # No inbound traffic at all: the tunnel connects outwards (SSH too, see cloudflare.tf). ssh_source_addresses is for break-glass
 # debugging only and is empty by default.
 resource "digitalocean_firewall" "backend" {
-  name = "town-staging-backend"
+  name = "${local.name}-backend"
   tags = [digitalocean_tag.backend.id]
 
   dynamic "inbound_rule" {

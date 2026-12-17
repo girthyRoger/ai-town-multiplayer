@@ -1,6 +1,6 @@
 #!/bin/sh
-# Read-only health report of the staging droplet: containers, recent logs, first-boot log, memory
-# and disk. Run by the "Diagnose staging" workflow (its SSH key can run nothing else) or by hand:
+# Read-only health report of the backend droplet: containers, recent logs, first-boot log, memory
+# and disk. Run by the Diagnose workflow (its SSH key can run nothing else) or by hand:
 #   sudo town-diagnose
 # The output can end up in public CI logs, so every value of /opt/town/.env (the secrets) and the
 # database password are replaced with *** before anything is printed.

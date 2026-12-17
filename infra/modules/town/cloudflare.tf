@@ -1,14 +1,18 @@
-# The only ways in, both through a Cloudflare tunnel (outbound from the droplet) behind
-# Cloudflare Access (deploy/README.md, "Reaching staging"):
+# The only ways in, all through a Cloudflare tunnel (outbound from the droplet), with Cloudflare
+# Access in front (deploy/README.md, "Reaching staging" and "Production"):
 #
 # - Public hostname (var.hostname): the spectator page and only the backend paths the town CLI
-#   and the page use. People log in with a one-time PIN: hosts (var.access_emails) and the players
-#   the host approved on the host page (the town keeps the Access list `approved` in step). The
-#   town CLI's own paths (player commands and sign-in, bead town-3e9) need no Access login: every
-#   call carries the player's own token. The players' service token (town-staging-players) is now
-#   only for CI's spectator-page check.
+#   and the page use. The town CLI's own paths (player commands and sign-in, bead town-3e9) need
+#   no Access login: every call carries the player's own token. The sign-in and host pages (/login,
+#   /host) need a one-time PIN: hosts (var.access_emails) and the players the host approved on the
+#   host page (the town keeps the Access list `approved` in step).
+#   - staging (public_page = false): everything else needs the PIN too, the spectator page and its
+#     WebSocket included (bead town-88g). The players' service token (town-staging-players) is
+#     only for CI's spectator-page check.
+#   - production (public_page = true): everything else is open to anyone, as the spectator page
+#     is public (bead town-v4u.1). Access covers only /login and /host.
 # - Admin hostname (var.admin_hostname): the whole backend as raw TCP, for deploys and admin
-#   commands with the admin key. Only the admin service token (town-staging-admin) opens it;
+#   commands with the admin key. Only the admin service token (town-<environment>-admin) opens it;
 #   reached with `cloudflared access tcp`.
 # - SSH hostname (var.ssh_hostname): the droplet's SSH, for debugging. People sign in in the
 #   browser (email + PIN) and get a short-lived certificate; CI uses the admin service token and
@@ -23,8 +27,8 @@ locals {
   #   /api/storage/<uuid>                 stored files, e.g. the music (ctx.storage.getUrl)
   # Any other /api path answers 404; everything else is the spectator page. /api/query and
   # /api/mutation are not routed: they name the function in the body, so they would reach every
-  # public function, the spectator page's world-wide queries included. Those stay behind Access,
-  # on the page's WebSocket (bead town-3e9).
+  # public function, the spectator page's world-wide queries included. Those go over the page's
+  # WebSocket: behind Access on staging, open to anyone on production (public_page).
   public_backend_paths = "^/api/(run/town/[A-Za-z0-9_]+|[0-9][0-9A-Za-z.+-]*/sync|storage/[0-9a-fA-F-]{36})$"
 
   # Sign-in routes, HTTP actions on the backend's site port (convex/http.ts, bead town-3e9):
@@ -35,17 +39,21 @@ locals {
   # The town CLI's paths: reachable without an Access login (each call carries the player's token).
   # The town module holds only the player API (its functions check the token) and town:version.
   cli_paths = ["/api/run/town/*", "/auth/start", "/auth/poll", "/auth/refresh", "/auth/logout"]
+
+  # Where the public hostname's Access application applies: the whole hostname (staging), or
+  # only the sign-in and host pages (production, where the rest is public).
+  access_paths = var.public_page ? ["/login", "/host"] : [""]
 }
 
 resource "random_bytes" "tunnel_secret" {
   length = 32
 }
 
-# prevent_destroy: replacing the tunnel changes its token and every route; Terraform applies
-# automatically on merge into main, so a plan that would do that fails instead.
+# prevent_destroy: replacing the tunnel changes its token and every route, so a plan that would
+# do that fails instead.
 resource "cloudflare_zero_trust_tunnel_cloudflared" "town" {
   account_id    = var.cloudflare_account_id
-  name          = "town-staging"
+  name          = local.name
   config_src    = "cloudflare"
   tunnel_secret = random_bytes.tunnel_secret.base64
 
@@ -116,7 +124,7 @@ resource "cloudflare_dns_record" "town" {
   content = "${cloudflare_zero_trust_tunnel_cloudflared.town.id}.cfargotunnel.com"
   proxied = true
   ttl     = 1
-  comment = "town staging tunnel (Terraform: infra/staging)"
+  comment = "town ${var.environment} tunnel (Terraform: infra/${var.environment})"
 }
 
 # An account can have only one one-time PIN login method: set create_otp_identity_provider = false
@@ -130,23 +138,26 @@ resource "cloudflare_zero_trust_access_identity_provider" "otp" {
   config     = {}
 }
 
-# Two service tokens, each opening one hostname only. Players no longer use theirs (they sign in
-# with `town login`); it stays for CI's spectator-page check.
+# Service tokens, each opening one hostname only. Players no longer use theirs (they sign in with
+# `town login`); staging keeps it for CI's spectator-page check. Production's page is public, so it
+# has none.
 resource "cloudflare_zero_trust_access_service_token" "players" {
+  count = var.public_page ? 0 : 1
+
   account_id = var.cloudflare_account_id
-  name       = "town-staging-players"
+  name       = "${local.name}-players"
   duration   = "8760h"
 }
 
 resource "cloudflare_zero_trust_access_service_token" "admin" {
   account_id = var.cloudflare_account_id
-  name       = "town-staging-admin"
+  name       = "${local.name}-admin"
   duration   = "8760h"
 }
 
 resource "cloudflare_zero_trust_access_policy" "people" {
   account_id       = var.cloudflare_account_id
-  name             = "town-staging: allowed people"
+  name             = "${local.name}: allowed people"
   decision         = "allow"
   include          = [for email in var.access_emails : { email = { email = email } }]
   session_duration = "24h"
@@ -157,7 +168,7 @@ resource "cloudflare_zero_trust_access_policy" "people" {
 # Terraform sets them only when it creates the list.
 resource "cloudflare_zero_trust_list" "approved" {
   account_id  = var.cloudflare_account_id
-  name        = "town-staging: approved players"
+  name        = "${local.name}: approved players"
   description = "Kept in step by the town's host page (ai-town-multiplayer convex/auth.ts). Do not edit by hand."
   type        = "EMAIL"
   items       = [for email in var.access_emails : { value = email }]
@@ -169,48 +180,54 @@ resource "cloudflare_zero_trust_list" "approved" {
 
 resource "cloudflare_zero_trust_access_policy" "approved_players" {
   account_id       = var.cloudflare_account_id
-  name             = "town-staging: approved players (host page)"
+  name             = "${local.name}: approved players (host page)"
   decision         = "allow"
   include          = [{ email_list = { id = cloudflare_zero_trust_list.approved.id } }]
   session_duration = "24h"
 }
 
 # The town CLI's paths need no Access login: player calls carry the player's token, sign-in calls
-# a secret the CLI was just given (bead town-3e9).
+# a secret the CLI was just given (bead town-3e9). Only needed where Access covers the whole
+# hostname (staging).
 resource "cloudflare_zero_trust_access_policy" "cli_bypass" {
+  count = var.public_page ? 0 : 1
+
   account_id = var.cloudflare_account_id
-  name       = "town-staging: town CLI paths (token-authenticated by the town)"
+  name       = "${local.name}: town CLI paths (token-authenticated by the town)"
   decision   = "bypass"
   include    = [{ everyone = {} }]
 }
 
 resource "cloudflare_zero_trust_access_policy" "players_token" {
+  count = var.public_page ? 0 : 1
+
   account_id = var.cloudflare_account_id
-  name       = "town-staging: test agents and CI playtest (players token)"
+  name       = "${local.name}: test agents and CI playtest (players token)"
   decision   = "non_identity"
   include = [
-    { service_token = { token_id = cloudflare_zero_trust_access_service_token.players.id } },
+    { service_token = { token_id = cloudflare_zero_trust_access_service_token.players[0].id } },
   ]
 }
 
 resource "cloudflare_zero_trust_access_policy" "admin_token" {
   account_id = var.cloudflare_account_id
-  name       = "town-staging: deploys and admin (admin token)"
+  name       = "${local.name}: deploys and admin (admin token)"
   decision   = "non_identity"
   include = [
     { service_token = { token_id = cloudflare_zero_trust_access_service_token.admin.id } },
   ]
 }
 
-# Public hostname: hosts and approved players in a browser (email + one-time PIN), CI's page check
-# with the players' token. Its signed token (the `aud` below) tells the sign-in and host pages
-# who is there. Cookies: HttpOnly, and not sent with forms posted from other sites.
+# Public hostname (staging: all of it; production: /login and /host only): hosts and approved
+# players in a browser (email + one-time PIN), and on staging CI's page check with the players'
+# token. Its signed token (the `aud` below) tells the sign-in and host pages who is there.
+# Cookies: HttpOnly, and not sent with forms posted from other sites.
 resource "cloudflare_zero_trust_access_application" "town" {
   account_id                 = var.cloudflare_account_id
-  name                       = "town-staging"
+  name                       = local.name
   type                       = "self_hosted"
-  domain                     = var.hostname
-  destinations               = [{ type = "public", uri = var.hostname }]
+  domain                     = "${var.hostname}${local.access_paths[0]}"
+  destinations               = [for p in local.access_paths : { type = "public", uri = "${var.hostname}${p}" }]
   session_duration           = "24h"
   app_launcher_visible       = false
   service_auth_401_redirect  = true
@@ -219,25 +236,29 @@ resource "cloudflare_zero_trust_access_application" "town" {
   http_only_cookie_attribute = true
   same_site_cookie_attribute = "lax"
 
-  policies = [
-    { id = cloudflare_zero_trust_access_policy.people.id, precedence = 1 },
-    { id = cloudflare_zero_trust_access_policy.approved_players.id, precedence = 2 },
-    { id = cloudflare_zero_trust_access_policy.players_token.id, precedence = 3 },
-  ]
+  policies = concat(
+    [
+      { id = cloudflare_zero_trust_access_policy.people.id, precedence = 1 },
+      { id = cloudflare_zero_trust_access_policy.approved_players.id, precedence = 2 },
+    ],
+    [for p in cloudflare_zero_trust_access_policy.players_token : { id = p.id, precedence = 3 }],
+  )
 }
 
 # The town CLI's paths on the public hostname (more specific than the hostname, so Access uses
-# this application for them).
+# this application for them). Only where Access covers the whole hostname (staging).
 resource "cloudflare_zero_trust_access_application" "cli" {
+  count = var.public_page ? 0 : 1
+
   account_id           = var.cloudflare_account_id
-  name                 = "town-staging-cli"
+  name                 = "${local.name}-cli"
   type                 = "self_hosted"
   domain               = "${var.hostname}${local.cli_paths[0]}"
   destinations         = [for p in local.cli_paths : { type = "public", uri = "${var.hostname}${p}" }]
   app_launcher_visible = false
 
   policies = [
-    { id = cloudflare_zero_trust_access_policy.cli_bypass.id, precedence = 1 },
+    { id = cloudflare_zero_trust_access_policy.cli_bypass[0].id, precedence = 1 },
   ]
 }
 
@@ -249,7 +270,7 @@ data "cloudflare_zero_trust_organization" "this" {
 # Admin hostname: the admin token only, no login for people.
 resource "cloudflare_zero_trust_access_application" "admin" {
   account_id                = var.cloudflare_account_id
-  name                      = "town-staging-admin"
+  name                      = "${local.name}-admin"
   type                      = "self_hosted"
   domain                    = var.admin_hostname
   destinations              = [{ type = "public", uri = var.admin_hostname }]
@@ -265,7 +286,7 @@ resource "cloudflare_zero_trust_access_application" "admin" {
 # SSH hostname: you (browser SSH, email + PIN) and the admin token (the Diagnose workflow).
 resource "cloudflare_zero_trust_access_application" "ssh" {
   account_id                = var.cloudflare_account_id
-  name                      = "town-staging-ssh"
+  name                      = "${local.name}-ssh"
   type                      = "ssh"
   domain                    = var.ssh_hostname
   destinations              = [{ type = "public", uri = var.ssh_hostname }]
@@ -291,14 +312,14 @@ resource "cloudflare_zero_trust_access_short_lived_certificate" "ssh" {
 # block, IP as the only characteristic and the URI path as the only request field (so no host
 # filter: it covers /api/ on every hostname of the zone). Several CLI agents on one machine
 # (1-2 requests/s each) plus the spectator page stay well below the default 150 per 10 s.
-# The zone can have only one rate-limiting ruleset: set create_rate_limit_rule = false if it
-# already has one.
+# The zone can have only one rate-limiting ruleset, so one environment creates it (staging) and it
+# protects the others' hostnames too (production sets create_rate_limit_rule = false).
 resource "cloudflare_ruleset" "rate_limit" {
   count = var.create_rate_limit_rule ? 1 : 0
 
   zone_id     = var.cloudflare_zone_id
-  name        = "Rate limiting (town staging, Terraform)"
-  description = "Managed by Terraform in ai-town-multiplayer infra/staging"
+  name        = "Rate limiting (town ${var.environment}, Terraform)"
+  description = "Managed by Terraform in ai-town-multiplayer infra/${var.environment}"
   kind        = "zone"
   phase       = "http_ratelimit"
 

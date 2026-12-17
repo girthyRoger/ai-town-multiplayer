@@ -2,8 +2,9 @@
 // and the ranking it hands to), the engine's save (time in town) and `town listen` (the
 // familiarity hint). The recall action itself only adds the embedding model and vector search.
 import { jest } from '@jest/globals';
-import { recallPlan, remember } from '../town';
-import { recall } from './store';
+import { getFunctionName } from 'convex/server';
+import { recall as townRecall, recallPlan, remember } from '../town';
+import { migrateImportanceWords, recall } from './store';
 import { Game } from '../aiTown/game';
 import { appendEvents, listen, makeEvent } from '../aiTown/eventLog';
 import { SERVED_CONTRACTS } from '../contract';
@@ -94,16 +95,30 @@ async function town() {
     ],
   });
   const ctx = { db, scheduler: { runAfter: jest.fn(async () => null) } } as any;
-  const keep = (text: string, importance?: number) =>
-    (remember as any)._handler(ctx, { token, contract, text, importance });
+  const keep = (text: string, importance?: string | number, as = contract) =>
+    (remember as any)._handler(ctx, { token, contract: as, text, importance });
   // What `town recall` returns, without the embedding model (names, or everything).
   const recallAs = async (query?: string, limit = 3) => {
     const plan = await (recallPlan as any)._handler(ctx, { token, contract, query });
     return (await (recall as any)._handler(ctx, { ...plan, limit })) as Array<{
       text: string;
+      importance: string;
       inTownAgoMs: number;
     }>;
   };
+  // `town recall` itself (the action), as a CLI on contract `as` gets it.
+  const handlers: Record<string, any> = {
+    'town:recallPlan': recallPlan,
+    'playerMemory/store:recall': recall,
+  };
+  const call = (ref: any, args: any) => handlers[getFunctionName(ref)]._handler(ctx, args);
+  const recallAction = async (query?: string, as = contract) =>
+    (
+      await (townRecall as any)._handler(
+        { runQuery: call, runMutation: call },
+        { token, contract: as, query },
+      )
+    ).memories as Array<{ text: string; importance: string | number }>;
   // Sam leaves the town, or comes back, as the engine saves it.
   const world = async () => db.get(worldId);
   const setSamInTown = async (inTown: boolean) => {
@@ -113,18 +128,21 @@ async function town() {
       : w.players.filter((p: any) => p.id !== 'p:1');
     await Game.saveDiff(ctx, worldId, { world: { ...w, players }, agentOperations: [] } as any);
   };
-  return { db, rows, ctx, sam, worldId, keep, recallAs, setSamInTown };
+  return { db, rows, ctx, sam, worldId, keep, recallAs, recallAction, setSamInTown };
 }
 
 describe('town remember and town recall', () => {
   test('a memory is kept in the character’s words, stamped, and recalled by person, place or not at all', async () => {
     const { keep, recallAs, ctx, worldId } = await town();
-    const kept = await keep('Ana told me the lake freezes in winter.', 7);
+    const kept = await keep('Ana told me the lake freezes in winter.', 'important');
     // Stamped by the server: the nearest place in view and the people in view.
-    expect(kept).toMatchObject({ importance: 7, place: 'the lake', people: ['Ana', 'Rosa'] });
-    expect((await keep('Quiet afternoon.')).importance).toBe(5);
+    expect(kept).toMatchObject({
+      importance: 'important',
+      place: 'the lake',
+      people: ['Ana', 'Rosa'],
+    });
+    expect((await keep('Quiet afternoon.')).importance).toBe('notable');
     await expect(keep('x'.repeat(1001))).rejects.toThrow(/at most 1000 characters/);
-    await expect(keep('Bad.', 12)).rejects.toThrow(/0 \(mundane\) to 9/);
     // The memory gets its embedding just after (for recall by meaning).
     expect(ctx.scheduler.runAfter).toHaveBeenCalledTimes(2);
 
@@ -184,6 +202,86 @@ describe('town remember and town recall', () => {
       expect(rows('playerMemories')).toHaveLength(1);
     } finally {
       now.mockRestore();
+    }
+  });
+});
+
+describe('importance (town-w80.6)', () => {
+  const WORDS = /one of trivial, minor, notable, important, vital \(least to most important\); nothing was kept/;
+
+  test('is one of five words, shown as the word, and ranks recall', async () => {
+    const { keep, recallAs, recallAction, rows } = await town();
+    expect((await keep('Ana saved my life at the lake.', 'Vital')).importance).toBe('vital');
+    await expect(keep('Ana waved.', 'urgent')).rejects.toThrow(WORDS);
+    await expect(keep('Ana waved.', 7)).rejects.toThrow(WORDS);
+    expect(rows('playerMemories')).toHaveLength(1);
+    // Kept later, so more recent, but trivial: the vital memory comes first.
+    await keep('Ana waved at me.', 'trivial');
+    expect((await recallAs('Ana')).map((m) => [m.text, m.importance])).toEqual([
+      ['Ana saved my life at the lake.', 'vital'],
+      ['Ana waved at me.', 'trivial'],
+    ]);
+    expect((await recallAction('Ana')).map((m) => m.importance)).toEqual(['vital', 'trivial']);
+  });
+
+  test('a CLI on contract 0.2 still gives and sees 0-9', async () => {
+    const { keep, recallAction, rows } = await town();
+    const old = '0.2.1';
+    expect((await keep('Ana told me about the mill.', 7, old)).importance).toBe(7);
+    expect((await keep('Quiet afternoon by the lake.', undefined, old)).importance).toBe(5);
+    // Kept as the word of its pair, and shown back as the top of the pair.
+    expect((await keep('Ana yawned.', 2, old)).importance).toBe(3);
+    expect(rows('playerMemories').map((m: any) => m.importance)).toEqual([
+      'important',
+      'notable',
+      'minor',
+    ]);
+    await expect(keep('Bad.', 12, old)).rejects.toThrow(/0 \(mundane\) to 9/);
+    await expect(keep('Bad.', 'vital', old)).rejects.toThrow(/0 \(mundane\) to 9/);
+    expect((await recallAction('Ana', old)).map((m) => m.importance)).toEqual([7, 3]);
+    expect((await recallAction('Ana')).map((m) => m.importance)).toEqual(['important', 'minor']);
+  });
+
+  test('memories kept with 0-9 get their word, read as it before they are migrated', async () => {
+    const { ctx, db, sam, recallAs, rows } = await town();
+    for (const [text, importance] of [
+      ['Bo fishes at the mill.', 0],
+      ['Bo lent me a rod.', 5],
+      ['Bo pulled me out of the lake.', 9],
+    ] as const) {
+      await db.insert('playerMemories', {
+        player: sam,
+        text,
+        importance,
+        keptAt: 0,
+        keptClock: 0,
+        people: [],
+        lastRecalledClock: 0,
+        recalls: 0,
+      });
+    }
+    expect((await recallAs()).map((m) => m.importance)).toEqual(['vital', 'notable', 'trivial']);
+    const migrate = (cursor?: string) =>
+      (migrateImportanceWords as any)._handler(ctx, { cursor }) as Promise<number>;
+    expect(await migrate()).toBe(3);
+    expect(rows('playerMemories').map((m: any) => m.importance)).toEqual([
+      'trivial',
+      'notable',
+      'vital',
+    ]);
+    expect(await migrate()).toBe(0);
+    for (const [n, word] of [
+      [1, 'trivial'],
+      [2, 'minor'],
+      [3, 'minor'],
+      [4, 'notable'],
+      [6, 'important'],
+      [7, 'important'],
+      [8, 'vital'],
+    ] as const) {
+      const id = await db.insert('playerMemories', { ...rows('playerMemories')[0], importance: n });
+      await migrate();
+      expect((await db.get(id)).importance).toBe(word);
     }
   });
 });
