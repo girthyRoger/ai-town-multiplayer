@@ -124,6 +124,17 @@ export function deriveConversationState(c: ConversationLike): DerivedConversatio
       leaving: { ...c.leaving, remaining: remaining.playerId },
     };
   }
+  // A group (town-a4x.8): more than two, or two of whom neither started it (it grew, and its
+  // creator left). Talking when everyone in it is; the pair rules below are unchanged.
+  const creatorIn = c.participants.some((m) => m.playerId === c.creator);
+  if (c.participants.length > 2 || (c.participants.length === 2 && !creatorIn)) {
+    if (!c.participants.every((m) => m.status.kind === 'participating')) {
+      return invalid();
+    }
+    const first = c.participants.find((m) => m.playerId === c.creator) ?? c.participants[0];
+    const second = c.participants.find((m) => m !== first)!;
+    return { state: 'talking', inviter: first.playerId, invitee: second.playerId };
+  }
   if (c.participants.length !== 2) {
     return invalid();
   }

@@ -6,6 +6,7 @@ import { conversationId, playerId } from './aiTown/ids';
 import { engineTables } from './engine/schema';
 import { playerMemoryTables } from './playerMemory/schema';
 import { hungerValidator } from './aiTown/hunger';
+import { socialValidator } from './aiTown/social';
 
 export default defineSchema({
   music: defineTable({
@@ -34,6 +35,11 @@ export default defineSchema({
     lastPlayed: v.optional(v.number()),
     // The player's hunger as they left the town, restored when they come back (town-3xm.1).
     hunger: v.optional(hungerValidator),
+    // And their social need (town-a4x.1).
+    social: v.optional(socialValidator),
+    // The player contract this character's CLI last spoke (join, listen): the engine can't see a
+    // CLI's contract, and some rules depend on it (town-a4x.8: a group with an older CLI stays two).
+    contract: v.optional(v.string()),
     // For `town character` (town-3xm.1), all wall time in ms: when the player first joined the
     // town (absent before the first join: the character's creation time stands in), the time
     // spent in the town on visits that have ended, and when the current visit started.

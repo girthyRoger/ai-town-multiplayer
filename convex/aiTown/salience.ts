@@ -1,0 +1,502 @@
+// Salience (town-a4x.5) and habituation (town-a4x.6): how much each event matters to the player
+// told it, as a score. Internal to the server: players are never shown a number.
+//
+// Two stages. When an event is recorded, base = intensity x relevance x proximity, from the world
+// at that moment, is stored on each told player's row (playerEvents). When it is delivered (a
+// player observes it), final = base x novelty, where novelty comes from the player's habituation
+// memory, which delivery then updates. Every value is a tunable starting point; every score is
+// kept, to tune against (tools/playtest-report).
+//
+// Shadow mode (milestone 4, town-a4x.15): scores are computed and kept, but nothing a player is
+// told, or when, depends on them yet.
+
+import { Infer, v } from 'convex/values';
+import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
+import type { Doc, Id } from '../_generated/dataModel';
+import { memoryKey } from '../playerMemory/core';
+import { storedLevel } from './needs';
+import type { Commitment } from './commitment';
+import type { EventData } from './eventLog';
+import { TOWN_VOICE } from './names';
+import { distance } from '../util/geometry';
+
+// ---------------------------------------------------------------------------
+// Factors
+// ---------------------------------------------------------------------------
+
+/** Kinds that are an activity's end or a guaranteed break-through: intensity 1, never habituate. */
+const ALWAYS = new Set([
+  'accepted',
+  'talking',
+  'ended',
+  'arrived',
+  'stopped',
+  'stoppedEating',
+  'woke',
+  'waitEnded',
+  'fainted',
+  'removed',
+  // Groups (town-a4x.8): the newcomer is in (their own joinEnded is below).
+  'admitted',
+]);
+
+/** Intensity by event kind (town-a4x.5 notes). */
+export const INTENSITY: Record<string, number> = {
+  message: 0.9,
+  invited: 0.8,
+  joined: 0.8,
+  joining: 0.8,
+  partnerLeft: 0.7,
+  memberLeft: 0.7,
+  // Someone's way into your group ended (declined, stopped, not welcomed): news, not an end.
+  joinEnded: 0.6,
+  quiet: 0.7,
+  overheard: 0.6,
+  hunger: 0.5,
+  social: 0.5,
+  inView: 0.4,
+  thingChanged: 0.4,
+  activityChanged: 0.3,
+  talkingNearby: 0.3,
+  outOfView: 0.1,
+};
+/** The town's own messages in your conversation (the nudge, the ending notice). */
+const TOWN_CUE = 0.7;
+
+/** Proximity by Hall's zones in cells (town-a4x.7): personal, social, public, seen only. */
+export function proximityAt(d: number): number {
+  if (d < 2) return 1;
+  if (d < 5) return 0.8;
+  if (d < 9) return 0.5;
+  if (d <= 12) return 0.25;
+  return 0;
+}
+
+/** A need band that is critical (starving, very lonely) is a guaranteed break-through. */
+const critical = (data: EventData) =>
+  (data.kind === 'hunger' && data.state === 'starving') || (data.kind === 'social' && data.state === 'very lonely');
+
+/** A newcomer's own way into a group ending (town-a4x.8): the end of what they were doing. */
+const ownJoinEnded = (data: EventData) => data.kind === 'joinEnded' && !!data.self;
+
+export function intensityOf(data: EventData): number {
+  if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data)) return 1;
+  if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
+  return INTENSITY[data.kind] ?? 0.3;
+}
+
+/** The player an event is about, other than the viewer (for familiarity). */
+function othersIn(data: EventData, viewer: string): string[] {
+  const d = data as Record<string, any>;
+  switch (data.kind) {
+    case 'invited':
+      return [data.inviter];
+    case 'message':
+    case 'overheard':
+      return data.author === TOWN_VOICE ? [] : [data.author];
+    case 'partnerLeft':
+    case 'memberLeft':
+      return [data.leaver];
+    case 'joining':
+    case 'joined':
+    case 'admitted':
+    case 'joinEnded':
+      return data.joiner === viewer ? [] : [data.joiner];
+    case 'inView':
+    case 'outOfView':
+    case 'activityChanged':
+      return [data.other];
+    case 'talkingNearby':
+      return data.members;
+    default:
+      return ['inviter', 'invitee', 'other', 'author'].map((f) => d[f]).filter((p) => typeof p === 'string' && p !== viewer);
+  }
+}
+
+/** Kinds about the player themselves or their own conversation: relevance and proximity 1. */
+const OWN = new Set([
+  'invited',
+  'accepted',
+  'talking',
+  'quiet',
+  'message',
+  'partnerLeft',
+  'ended',
+  'removed',
+  'hunger',
+  'fainted',
+  'woke',
+  'waitEnded',
+  'social',
+  'stoppedEating',
+  'arrived',
+  'stopped',
+  'joining',
+  'joined',
+  'memberLeft',
+  'joinEnded',
+]);
+
+/** The viewer as the scores need them: where they are, their needs and what they are doing. */
+export type Viewer = {
+  id: string;
+  position: { x: number; y: number };
+  hunger?: { value: number; level?: number };
+  social?: { value: number; level?: number };
+  commitment?: Commitment;
+};
+
+export type BaseScore = { base: number; intensity: number; relevance: number; proximity: number };
+
+/**
+ * Stage 1: intensity x relevance x proximity for one viewer. `familiarity(otherId)`: how well the
+ * viewer knows that player, 0 to 1. `positions`: where players are now, for proximity.
+ */
+export function baseScore(
+  data: EventData,
+  viewer: Viewer,
+  familiarity: (otherId: string) => number,
+  positionOf: (playerId: string) => { x: number; y: number } | undefined,
+): BaseScore {
+  const intensity = intensityOf(data);
+  const d = data as Record<string, any>;
+  let relevance: number;
+  let proximity: number;
+  if (data.kind === 'invited') {
+    // Addressed to you, but from where the inviter stands: 0.64 from 2 to 4 cells (town-a4x.4).
+    relevance = 1;
+    const at = positionOf(data.inviter);
+    proximity = at ? proximityAt(distance(viewer.position, at)) : 0.25;
+  } else if (OWN.has(data.kind)) {
+    relevance = 1;
+    proximity = 1;
+  } else {
+    // Where it is: told distances for perception, else the other player's position.
+    const cells =
+      typeof d.cells === 'number'
+        ? d.cells
+        : typeof d.distance === 'number'
+          ? d.distance
+          : (() => {
+              const at = othersIn(data, viewer.id).map(positionOf).find(Boolean);
+              return at ? distance(viewer.position, at) : Infinity;
+            })();
+    proximity = data.kind === 'outOfView' ? 0 : proximityAt(cells);
+    const sources = [0.3];
+    const others = othersIn(data, viewer.id);
+    // Your current activity's target: the person you wait for, the bush you wait on.
+    const c = viewer.commitment;
+    if (c?.kind === 'wait' && c.condition) {
+      const cond = c.condition as Record<string, any>;
+      if (cond.kind === 'free' && others.includes(cond.playerId)) sources.push(0.9);
+      if (cond.kind === 'berries' && d.thingId === cond.thingId) sources.push(0.9);
+      if (cond.kind === 'someone' && data.kind === 'inView') sources.push(0.9);
+    }
+    // A need in a worse band: food when hungry, company when lonely.
+    const hunger = viewer.hunger ? storedLevel(viewer.hunger) : 0;
+    const social = viewer.social ? storedLevel(viewer.social) : 0;
+    const food = data.kind === 'thingChanged' || (data.kind === 'activityChanged' && data.activity === 'eating');
+    if (hunger > 0 && food) sources.push(hunger >= 2 ? 0.9 : 0.7);
+    const company =
+      data.kind === 'inView' ||
+      data.kind === 'talkingNearby' ||
+      data.kind === 'overheard' ||
+      (data.kind === 'activityChanged' && data.was === 'talking');
+    if (social > 0 && company) sources.push(social >= 2 ? 0.9 : 0.7);
+    for (const other of others) sources.push(familiarity(other));
+    relevance = Math.max(...sources);
+  }
+  return { base: intensity * relevance * proximity, intensity, relevance, proximity };
+}
+
+// ---------------------------------------------------------------------------
+// Habituation
+// ---------------------------------------------------------------------------
+
+/** Each delivery halves a stimulus's novelty, down to this floor. */
+export const NOVELTY_DECREMENT = 0.5;
+export const NOVELTY_FLOOR = 0.1;
+const HOUR = 60 * 60_000;
+/** Novelty recovers towards 1 on these half-lives: people and groups, then things and background. */
+export const PEOPLE_HALF_LIFE = 3 * HOUR;
+export const THINGS_HALF_LIFE = 10 * 60_000;
+
+/**
+ * What counts as the same stimulus (identity: kind and source) and its content, whose change makes
+ * it new again; null: never habituates (needs, activity ends, break-throughs, the town's cues,
+ * messages in your own conversation, whose text is always new).
+ */
+export function stimulusOf(data: EventData): { key: string; content: string; halfLife: number } | null {
+  if (ALWAYS.has(data.kind) || OWN.has(data.kind) && data.kind !== 'invited' && data.kind !== 'partnerLeft') {
+    return null;
+  }
+  switch (data.kind) {
+    case 'invited':
+      return { key: `invited:${data.inviter}`, content: '', halfLife: PEOPLE_HALF_LIFE };
+    case 'partnerLeft':
+      return { key: `partnerLeft:${data.conversationId}`, content: '', halfLife: PEOPLE_HALF_LIFE };
+    case 'inView':
+      return {
+        key: `inView:${data.other}`,
+        content: [data.status, data.withPlayer ?? (data.withSomeone ? 'someone' : ''), (data.movement as any)?.relative ?? (data.movement as any)?.kind ?? '', data.fainted ? 'fainted' : ''].join('|'),
+        halfLife: PEOPLE_HALF_LIFE,
+      };
+    case 'outOfView':
+      return { key: `outOfView:${data.other}`, content: '', halfLife: PEOPLE_HALF_LIFE };
+    case 'activityChanged':
+      return { key: `activity:${data.other}`, content: `${data.activity}|${data.heading ?? ''}`, halfLife: PEOPLE_HALF_LIFE };
+    case 'thingChanged':
+      return { key: `thing:${data.thingId}`, content: data.change, halfLife: THINGS_HALF_LIFE };
+    // Background talk wears down by conversation; a new member makes it new (town-a4x.6 notes).
+    case 'overheard':
+    case 'talkingNearby':
+      return { key: `talk:${data.conversationId}`, content: [...data.members].sort().join(','), halfLife: THINGS_HALF_LIFE };
+    default:
+      return null;
+  }
+}
+
+/** A stimulus's novelty now, from its last value, recovered on its half-life since `at`. */
+export function recovered(novelty: number, at: number, now: number, halfLife: number) {
+  return 1 - (1 - novelty) * Math.pow(0.5, Math.max(0, now - at) / halfLife);
+}
+
+/**
+ * Stage 2, at delivery: each event's novelty from the player's habituation memory, in order (a
+ * batch wears down within itself), and the memory updated. Returns novelty per event.
+ */
+export async function deliverNovelty(
+  db: DatabaseWriter,
+  player: string,
+  events: EventData[],
+  now: number,
+): Promise<number[]> {
+  return await noveltyFor(db, player, events, now, true);
+}
+
+/** The novelty events would have if delivered now, without touching the memory (a wake's decision). */
+export async function peekNovelty(db: DatabaseReader, player: string, events: EventData[], now: number) {
+  return await noveltyFor(db as DatabaseWriter, player, events, now, false);
+}
+
+async function noveltyFor(
+  db: DatabaseWriter,
+  player: string,
+  events: EventData[],
+  now: number,
+  commit: boolean,
+): Promise<number[]> {
+  const rows = new Map<string, Doc<'habituation'> | null>();
+  const out: number[] = [];
+  for (const data of events) {
+    const s = stimulusOf(data);
+    if (!s) {
+      out.push(1);
+      continue;
+    }
+    if (!rows.has(s.key)) {
+      rows.set(
+        s.key,
+        await db
+          .query('habituation')
+          .withIndex('stimulus', (q) => q.eq('player', player).eq('stimulus', s.key))
+          .first(),
+      );
+    }
+    const row = rows.get(s.key);
+    let novelty = 1;
+    if (row && row.content === s.content) novelty = recovered(row.novelty, row.at, now, s.halfLife);
+    out.push(novelty);
+    const next = { novelty: Math.max(NOVELTY_FLOOR, novelty * NOVELTY_DECREMENT), at: now, content: s.content };
+    if (!commit) {
+      rows.set(s.key, { ...(row ?? { player, stimulus: s.key }), ...next } as Doc<'habituation'>);
+    } else if (row?._id) {
+      await db.patch(row._id, next);
+      rows.set(s.key, { ...row, ...next });
+    } else {
+      const id = await db.insert('habituation', { player, stimulus: s.key, ...next });
+      rows.set(s.key, { _id: id, _creationTime: now, player, stimulus: s.key, ...next } as Doc<'habituation'>);
+    }
+  }
+  return out;
+}
+
+/**
+ * Wakes whatever the shield (town-a4x.4, a4x.9): an activity's end (always the player's own),
+ * fainting, coming round, being removed, and a need reaching its critical band.
+ */
+export function guaranteed(data: EventData) {
+  return ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data);
+}
+
+/** The player's own activity ending, as opposed to a break-through. */
+export function endsActivity(data: EventData) {
+  return (ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'removed') || ownJoinEnded(data);
+}
+
+// ---------------------------------------------------------------------------
+// Familiarity (the stand-in for relationships)
+// ---------------------------------------------------------------------------
+
+/** A past conversation's weight; memories weigh (importance step + 1) / 5. */
+export const CONVERSATION_WEIGHT = 0.15;
+/** Each reason halves every 3 hours of the viewer's time in town since it was kept or recalled. */
+export const FAMILIARITY_HALF_LIFE = 3 * HOUR;
+/** Reasons kept per pair: the weakest now are dropped beyond this. */
+const MAX_REASONS = 32;
+
+export const familiarityReason = v.object({ ref: v.string(), weight: v.number(), clock: v.number() });
+export type FamiliarityReason = Infer<typeof familiarityReason>;
+
+/** 1 - product(1 - weight x recency): one strong reason is enough, many weak ones add up. */
+export function familiarityOf(reasons: FamiliarityReason[], clock: number) {
+  let missing = 1;
+  for (const r of reasons) {
+    missing *= 1 - r.weight * Math.pow(0.5, Math.max(0, clock - r.clock) / FAMILIARITY_HALF_LIFE);
+  }
+  return 1 - missing;
+}
+
+/** A character's time in town now, without starting or stopping its clock. */
+export async function clockNow(db: DatabaseReader, player: string, now: number) {
+  const clock = await db
+    .query('townClocks')
+    .withIndex('player', (q) => q.eq('player', player))
+    .first();
+  if (!clock) return 0;
+  return clock.banked + (clock.since !== undefined ? Math.max(0, now - clock.since) : 0);
+}
+
+/** Note a reason `player` knows the person called `name` (a memory kept or recalled, a conversation). */
+export async function noteFamiliar(
+  db: DatabaseWriter,
+  player: string,
+  name: string,
+  reason: FamiliarityReason,
+) {
+  const key = memoryKey(name);
+  const row = await db
+    .query('familiarity')
+    .withIndex('pair', (q) => q.eq('player', player).eq('key', key))
+    .first();
+  const reasons = [...(row?.reasons ?? []).filter((r) => r.ref !== reason.ref), reason];
+  if (reasons.length > MAX_REASONS) {
+    const strength = (r: FamiliarityReason) => r.weight * Math.pow(0.5, Math.max(0, reason.clock - r.clock) / FAMILIARITY_HALF_LIFE);
+    reasons.sort((a, b) => strength(b) - strength(a));
+    reasons.length = MAX_REASONS;
+  }
+  if (row) await db.patch(row._id, { reasons });
+  else await db.insert('familiarity', { player, key, reasons });
+}
+
+/** A memory's weight as a reason: its importance word, trivial 0.2 to vital 1. */
+export function memoryWeight(importanceStep: number) {
+  return (importanceStep + 1) / 5;
+}
+
+/**
+ * Scores, for each CLI player told, the events of one save (stage 1): looks up familiarity once
+ * per (viewer, other) and the viewer's clock once.
+ */
+export function scorer(
+  db: DatabaseReader,
+  worldId: Id<'worlds'>,
+  world: { players: Array<Viewer & { human?: string }> },
+  now: number,
+) {
+  const clocks = new Map<string, number>();
+  const names = new Map<string, string | null>();
+  const known = new Map<string, number>();
+  const nameOf = async (playerId: string) => {
+    if (!names.has(playerId)) {
+      const d = await db
+        .query('playerDescriptions')
+        .withIndex('worldId', (q) => q.eq('worldId', worldId).eq('playerId', playerId))
+        .first();
+      names.set(playerId, d?.name ?? null);
+    }
+    return names.get(playerId)!;
+  };
+  return async (data: EventData, playerId: string, key: string): Promise<BaseScore | undefined> => {
+    const viewer = world.players.find((p) => p.id === playerId);
+    if (!viewer) return undefined;
+    if (!clocks.has(key)) clocks.set(key, await clockNow(db, key, now));
+    const fam = new Map<string, number>();
+    for (const other of othersIn(data, playerId)) {
+      const name = await nameOf(other);
+      if (!name) continue;
+      const k = `${key}|${memoryKey(name)}`;
+      if (!known.has(k)) {
+        const row = await db
+          .query('familiarity')
+          .withIndex('pair', (q) => q.eq('player', key).eq('key', memoryKey(name)))
+          .first();
+        known.set(k, row ? familiarityOf(row.reasons, clocks.get(key)!) : 0);
+      }
+      fam.set(other, known.get(k)!);
+    }
+    return baseScore(
+      data,
+      viewer,
+      (other) => fam.get(other) ?? 0,
+      (id) => world.players.find((p) => p.id === id)?.position,
+    );
+  };
+}
+
+/** A conversation that got as far as talking: each CLI member now knows each other member a little. */
+export async function noteConversation(
+  db: DatabaseWriter,
+  worldId: Id<'worlds'>,
+  conversation: { id: string; participants: string[]; reached?: string },
+  players: Array<{ id: string; human?: string }>,
+  now: number,
+) {
+  if (conversation.reached !== 'talking') return;
+  for (const member of conversation.participants) {
+    const human = players.find((p) => p.id === member)?.human;
+    if (!human) continue;
+    const clock = await clockNow(db, human, now);
+    for (const other of conversation.participants) {
+      if (other === member) continue;
+      const d = await db
+        .query('playerDescriptions')
+        .withIndex('worldId', (q) => q.eq('worldId', worldId).eq('playerId', other))
+        .first();
+      if (d) await noteFamiliar(db, human, d.name, { ref: `conversation:${conversation.id}`, weight: CONVERSATION_WEIGHT, clock });
+    }
+  }
+}
+
+/** Someone came into view and the player was told: "here since" now (a mark, not novelty). */
+export async function noteHere(db: DatabaseWriter, player: string, other: string, now: number) {
+  const stimulus = `here:${other}`;
+  const row = await db
+    .query('habituation')
+    .withIndex('stimulus', (q) => q.eq('player', player).eq('stimulus', stimulus))
+    .first();
+  if (row) await db.patch(row._id, { at: now });
+  else await db.insert('habituation', { player, stimulus, content: '', novelty: 1, at: now });
+}
+
+/** An effect explanation is due when its kind comes into view after this long with none in view. */
+export const EFFECT_GAP = 10 * 60_000;
+
+/**
+ * The kinds in view whose effect the player is due to be told (town-a4x.6): none of that kind
+ * was in view at a delivery for EFFECT_GAP. Every kind in view is noted as seen now.
+ */
+export async function effectsDue(db: DatabaseWriter, player: string, kinds: string[], now: number) {
+  const due: string[] = [];
+  for (const kind of kinds) {
+    const stimulus = `effect:${kind}`;
+    const row = await db
+      .query('habituation')
+      .withIndex('stimulus', (q) => q.eq('player', player).eq('stimulus', stimulus))
+      .first();
+    if (!row || now - row.at > EFFECT_GAP) due.push(kind);
+    if (row) await db.patch(row._id, { at: now });
+    else await db.insert('habituation', { player, stimulus, content: '', novelty: 1, at: now });
+  }
+  return due;
+}

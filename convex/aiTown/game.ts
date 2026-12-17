@@ -1,3 +1,6 @@
+import { perceptionEvents, Snapshot, snapshot } from './perception';
+import { noteConversation, scorer } from './salience';
+import { activityIn } from './commitment';
 import { Infer, v } from 'convex/values';
 import { Doc, Id } from '../_generated/dataModel';
 import {
@@ -7,7 +10,7 @@ import {
   internalMutation,
   internalQuery,
 } from '../_generated/server';
-import { World, serializedWorld } from './world';
+import { SerializedWorld, World, serializedWorld } from './world';
 import { WorldMap, serializedWorldMap } from './worldMap';
 import { PlayerDescription, serializedPlayerDescription } from './playerDescription';
 import { Location, locationFields, playerLocation } from './location';
@@ -36,6 +39,7 @@ import {
   visionEvents,
 } from './eventLog';
 import { updateTownClocks } from '../playerMemory/core';
+import { joiningOf, withdrawArrival } from './group';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
@@ -66,6 +70,19 @@ const gameStateDiff = v.object({
   events: v.optional(v.array(recordedEvent)),
 });
 type GameStateDiff = Infer<typeof gameStateDiff>;
+
+// The player's own actions, each of which ends a wait they were in (town-a4x.4).
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait']);
+const ENDS_A_WAIT = new Set<string>([
+  'moveTo',
+  'eat',
+  'startConversation',
+  'acceptInvite',
+  'rejectInvite',
+  'leaveConversation',
+  'startTyping',
+  'finishSendingMessage',
+]);
 
 export class Game extends AbstractGame {
   tickDuration = 16;
@@ -101,6 +118,8 @@ export class Game extends AbstractGame {
   events: RecordedEvent[] = [];
 
   numPathfinds: number;
+  // The world as perception saw it at the start of this step (perception.ts, town-a4x.7).
+  perceived?: Snapshot;
 
   // The time of the last tick simulated, so needs run down by game time (town-3xm.1). It starts at
   // the engine's clock, which a restart moves to the present: time while stopped never counts.
@@ -211,6 +230,19 @@ export class Game extends AbstractGame {
     }
     // Any input naming a player counts as activity for the idle kick.
     this.markPlayerActive(now, args);
+    // Doing anything else ends a wait, untold: the player knows what they did (town-a4x.4).
+    if (ENDS_A_WAIT.has(name)) {
+      const playerId = (args as { playerId?: string }).playerId;
+      const player = playerId && this.world.players.get(playerId as GameId<'players'>);
+      if (player && player.commitment?.kind === 'wait') delete player.commitment;
+    }
+    // Walking off, eating or waiting stops joining a group (town-a4x.8); its members are told.
+    if (STOPS_A_JOIN.has(name)) {
+      const playerId = (args as { playerId?: string }).playerId;
+      const player = playerId && this.world.players.get(playerId as GameId<'players'>);
+      const joining = player && joiningOf(this, player.id);
+      if (player && joining) withdrawArrival(this, now, joining.conversation, player);
+    }
     return handler(this, now, args as any);
   }
 
@@ -235,6 +267,31 @@ export class Game extends AbstractGame {
       );
     }
     this.numPathfinds = 0;
+    this.perceived = this.snapshot();
+  }
+
+  snapshot(): Snapshot {
+    return snapshot(
+      this.world.players.values(),
+      [...this.world.conversations.values()].map((c) => ({ id: c.id, participants: [...c.participants.values()] })),
+      this.worldMap.things,
+      this.world.things,
+    );
+  }
+
+  // What each CLI player noticed this step: changes in view, conversations within earshot.
+  perceive() {
+    if (!this.perceived) return;
+    this.events.push(
+      ...perceptionEvents(this.perceived, {
+        players: [...this.world.players.values()],
+        conversations: [...this.world.conversations.values()].map((c) => ({ id: c.id, participants: [...c.participants.values()] })),
+        things: this.worldMap.things,
+        states: this.world.things,
+        places: this.worldMap.places,
+      }),
+    );
+    this.perceived = undefined;
   }
 
   tick(now: number) {
@@ -245,6 +302,7 @@ export class Game extends AbstractGame {
     }
     for (const player of [...this.world.players.values()]) {
       player.tickHunger(this, now, dt);
+      player.tickSocial(this, dt);
     }
     this.world.tickThings(dt);
     for (const player of this.world.players.values()) {
@@ -255,6 +313,9 @@ export class Game extends AbstractGame {
     }
     for (const conversation of this.world.conversations.values()) {
       conversation.tick(this, now);
+    }
+    for (const player of this.world.players.values()) {
+      player.tickWait(this, now);
     }
     for (const agent of this.world.agents.values()) {
       agent.tick(this, now);
@@ -317,6 +378,7 @@ export class Game extends AbstractGame {
       );
     }
     this.historicalLocations.clear();
+    this.perceive();
 
     const result: GameStateDiff = {
       world: { ...this.world.serialize(), historicalLocations },
@@ -356,6 +418,7 @@ export class Game extends AbstractGame {
         if (token) {
           await ctx.db.patch(token._id, {
             ...(player.hunger ? { hunger: player.hunger } : {}),
+            ...(player.social ? { social: player.social } : {}),
             ...(token.visitStartedAt !== undefined
               ? {
                   timeInTown: (token.timeInTown ?? 0) + Math.max(0, Date.now() - token.visitStartedAt),
@@ -394,6 +457,7 @@ export class Game extends AbstractGame {
     }
     for (const conversation of ended) {
       await archiveConversation(ctx, worldId, conversation);
+      await noteConversation(ctx.db, worldId, conversation, [...existingWorld.players, ...newWorld.players], Date.now());
     }
     for (const conversation of existingWorld.agents) {
       if (!newWorld.agents.some((a) => a.id === conversation.id)) {
@@ -416,7 +480,9 @@ export class Game extends AbstractGame {
       worldId,
       [...((diff.events ?? []) as RecordedEvent[]), ...visionEvents(existingWorld, newWorld)],
       (playerId) => keys.get(playerId),
+      scorer(ctx.db, worldId, newWorld, Date.now()),
     );
+    await logActivities(ctx.db, worldId, existingWorld, newWorld, Date.now());
 
     // Update the larger description tables if they changed.
     const { playerDescriptions, agentDescriptions, worldMap } = diff;
@@ -470,6 +536,27 @@ export class Game extends AbstractGame {
 // live in the world document is counted even if the engine saw it only after the ending. Players
 // and agents only store messages for a conversation that is live in the world document, and this
 // runs in the same transaction that takes it out, so the count is exact.
+// What each CLI player is doing, when it changes (town-a4x.11: idle fraction): "away" once they
+// leave the world.
+async function logActivities(
+  db: MutationCtx['db'],
+  worldId: Id<'worlds'>,
+  before: SerializedWorld,
+  after: SerializedWorld,
+  now: number,
+) {
+  const kindIn = (world: SerializedWorld, human: string) => {
+    const p = world.players.find((q) => q.human === human);
+    return p ? activityIn(world, p, () => '').kind : 'away';
+  };
+  const humans = new Set([...before.players, ...after.players].map((p) => p.human).filter((h): h is string => !!h));
+  for (const human of humans) {
+    const was = kindIn(before, human);
+    const is = kindIn(after, human);
+    if (was !== is) await db.insert('activityLog', { worldId, player: human, at: now, activity: is });
+  }
+}
+
 async function archiveConversation(
   ctx: MutationCtx,
   worldId: Id<'worlds'>,

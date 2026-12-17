@@ -1,3 +1,4 @@
+import { familiarityReason } from './salience';
 import { v } from 'convex/values';
 import { defineTable } from 'convex/server';
 import { serializedPlayer } from './player';
@@ -98,7 +99,52 @@ export const aiTownTables = {
     playerId,
     seq: v.number(),
     event: v.id('gameEvents'),
+    // Salience (town-a4x.5), for CLI players: the base score when it was recorded, and its factors.
+    score: v.optional(
+      v.object({ base: v.number(), intensity: v.number(), relevance: v.number(), proximity: v.number() }),
+    ),
+    // At delivery: novelty from habituation (town-a4x.6), final = base x novelty, when, and
+    // whether it woke a waiting observe.
+    novelty: v.optional(v.number()),
+    final: v.optional(v.number()),
+    deliveredAt: v.optional(v.number()),
+    woke: v.optional(v.boolean()),
   }).index('player', ['worldId', 'player', 'seq']),
+  // Each player's memory of what they were told (town-a4x.6): one row per stimulus (kind and
+  // source), with its last content, its novelty after the last delivery, and when.
+  habituation: defineTable({
+    player: v.string(),
+    stimulus: v.string(),
+    content: v.string(),
+    novelty: v.number(),
+    at: v.number(),
+  }).index('stimulus', ['player', 'stimulus']),
+  // How well a CLI character knows someone (town-a4x.5), by the other's name (memoryKey): the
+  // reasons, each a memory or a past conversation with its weight and the character's time in
+  // town when it was kept or last recalled.
+  familiarity: defineTable({
+    player: v.string(),
+    key: v.string(),
+    reasons: v.array(familiarityReason),
+  }).index('pair', ['player', 'key']),
+  // Each wake of a player observing on contract 0.4 (town-a4x.9), and each one-shot observe that
+  // gave up waiting (kind timeout): why, how many events it carried, its size in characters.
+  wakeLog: defineTable({
+    worldId: v.id('worlds'),
+    player: v.string(),
+    kind: v.union(v.literal('wake'), v.literal('timeout')),
+    at: v.number(),
+    reasons: v.array(v.string()),
+    events: v.number(),
+    size: v.number(),
+  }).index('player', ['worldId', 'player', 'kind', 'at']),
+  // What each CLI player was doing, when it changed (town-a4x.11: idle fraction).
+  activityLog: defineTable({
+    worldId: v.id('worlds'),
+    player: v.string(),
+    at: v.number(),
+    activity: v.string(),
+  }).index('player', ['worldId', 'player', 'at']),
   // The one listener per player (town-c3a): who holds it, until when (renewed while it runs), and
   // the cursor: the last event delivered.
   listeners: defineTable({
