@@ -36,9 +36,8 @@ const ALWAYS = new Set([
   'waitEnded',
   'fainted',
   'removed',
-  // Groups (town-a4x.8): the newcomer's joining ends, either way.
+  // Groups (town-a4x.8): the newcomer is in (their own joinEnded is below).
   'admitted',
-  'joinEnded',
 ]);
 
 /** Intensity by event kind (town-a4x.5 notes). */
@@ -49,6 +48,8 @@ export const INTENSITY: Record<string, number> = {
   joining: 0.8,
   partnerLeft: 0.7,
   memberLeft: 0.7,
+  // Someone's way into your group ended (declined, stopped, not welcomed): news, not an end.
+  joinEnded: 0.6,
   quiet: 0.7,
   overheard: 0.6,
   hunger: 0.5,
@@ -75,8 +76,11 @@ export function proximityAt(d: number): number {
 const critical = (data: EventData) =>
   (data.kind === 'hunger' && data.state === 'starving') || (data.kind === 'social' && data.state === 'very lonely');
 
+/** A newcomer's own way into a group ending (town-a4x.8): the end of what they were doing. */
+const ownJoinEnded = (data: EventData) => data.kind === 'joinEnded' && !!data.self;
+
 export function intensityOf(data: EventData): number {
-  if (ALWAYS.has(data.kind) || critical(data)) return 1;
+  if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data)) return 1;
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
   return INTENSITY[data.kind] ?? 0.3;
 }
@@ -130,6 +134,7 @@ const OWN = new Set([
   'joining',
   'joined',
   'memberLeft',
+  'joinEnded',
 ]);
 
 /** The viewer as the scores need them: where they are, their needs and what they are doing. */
@@ -321,12 +326,12 @@ async function noveltyFor(
  * fainting, coming round, being removed, and a need reaching its critical band.
  */
 export function guaranteed(data: EventData) {
-  return ALWAYS.has(data.kind) || critical(data);
+  return ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data);
 }
 
 /** The player's own activity ending, as opposed to a break-through. */
 export function endsActivity(data: EventData) {
-  return ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'removed';
+  return (ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'removed') || ownJoinEnded(data);
 }
 
 // ---------------------------------------------------------------------------

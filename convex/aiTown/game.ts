@@ -39,6 +39,7 @@ import {
   visionEvents,
 } from './eventLog';
 import { updateTownClocks } from '../playerMemory/core';
+import { joiningOf, withdrawArrival } from './group';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
@@ -71,6 +72,7 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait']);
 const ENDS_A_WAIT = new Set<string>([
   'moveTo',
   'eat',
@@ -233,6 +235,13 @@ export class Game extends AbstractGame {
       const playerId = (args as { playerId?: string }).playerId;
       const player = playerId && this.world.players.get(playerId as GameId<'players'>);
       if (player && player.commitment?.kind === 'wait') delete player.commitment;
+    }
+    // Walking off, eating or waiting stops joining a group (town-a4x.8); its members are told.
+    if (STOPS_A_JOIN.has(name)) {
+      const playerId = (args as { playerId?: string }).playerId;
+      const player = playerId && this.world.players.get(playerId as GameId<'players'>);
+      const joining = player && joiningOf(this, player.id);
+      if (player && joining) withdrawArrival(this, now, joining.conversation, player);
     }
     return handler(this, now, args as any);
   }

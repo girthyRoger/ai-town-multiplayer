@@ -1201,6 +1201,12 @@ describe('wakes (town-a4x.9)', () => {
       expect(await observe(TALKING)).toBe('held 1');
       await tell({ kind: 'ended', conversationId: 'c:0', creator: 'p:2', participants: ['p:1', 'p:2'], reached: 'talking', reason: 'left', by: 'p:2' });
       expect(await observe(TALKING)).toBe('activityEnded: social, ended');
+      // Groups (town-a4x.8): someone's way into your group ending is news, held while talking;
+      // your own way in ending is the end of what you were doing.
+      await tell({ kind: 'joinEnded', conversationId: 'c:6', joiner: 'p:3', via: 'invite', reason: 'declined', members: ['p:1'] });
+      expect(await observe(TALKING)).toBe('held 1');
+      await tell({ kind: 'joinEnded', conversationId: 'c:7', joiner: 'p:1', via: 'joinIn', reason: 'notWelcomed', members: ['p:2'], self: true });
+      expect(await observe(TALKING)).toBe('activityEnded: joinEnded, joinEnded');
 
       // Idle: lines overheard from Una's talk 3 cells off wear down: 0.144, 0.072 wake, 0.036 held.
       const line = (text: string) => ({ kind: 'overheard', viewer: 'p:1', author: 'p:4', conversationId: 'c:9', members: ['p:4', 'p:5'], text, direction: 'south', cells: 3 });
@@ -1336,6 +1342,28 @@ describe('groups (town-a4x.8)', () => {
     // The archive keeps everyone who was in it.
     const archived = (await db.query('archivedConversations').collect()) as any[];
     expect(archived.find((c) => c.id === 'c:1').participants.sort()).toEqual(['p:1', 'p:2', 'p:3', 'p:4']);
+  });
+
+  test('walking off stops joining: the members are told, and the newcomer is no longer walked in', () => {
+    const game = makeGame({
+      players: [player('p:1', 5, 5, { human: 'h1' }), player('p:2', 6, 5, { human: 'h2' }), player('p:3', 5, 12, { human: 'h3' })],
+      conversations: [
+        {
+          id: 'c:1',
+          creator: 'p:1',
+          created: 0,
+          numMessages: 0,
+          participants: ['p:1', 'p:2'].map((playerId) => ({ playerId, invited: 0, status: { kind: 'participating' as const, started: 1000 } })),
+        },
+      ],
+    });
+    game.handleInput(1000, 'joinIn', { playerId: 'p:3', conversationId: 'c:1' });
+    const c = game.world.conversations.get('c:1' as any)!;
+    expect(c.arrivals.map((a) => a.status)).toEqual(['walking']);
+    game.handleInput(1500, 'moveTo', { playerId: 'p:3', destination: { x: 1, y: 18 } });
+    expect(c.arrivals).toEqual([]);
+    expect(game.world.players.get('p:3' as any)!.pathfinding?.destination).toEqual({ x: 1, y: 18 });
+    expect(game.events.filter((e) => e.data.kind === 'joinEnded').map((e) => [(e.data as any).reason, e.to])).toEqual([['withdrawn', ['p:1', 'p:2']]]);
   });
 
   test('a group of six is full: nobody joins in or is invited into it', () => {

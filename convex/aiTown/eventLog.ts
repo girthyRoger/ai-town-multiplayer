@@ -82,6 +82,8 @@ export type EventData =
       reason: JoinEndReason;
       members: string[];
       by?: string;
+      // The newcomer's own copy: what they were doing has ended.
+      self?: boolean;
     }
   | { kind: 'memberLeft'; conversationId: string; leaver: string; reason: MemberGoneReason; remaining: string[] }
   | { kind: 'removed'; playerId: string; reason: 'idle' }

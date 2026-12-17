@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { accept, character, eat, invite, join, joinIn, leaveWorld, listen, look, move, moveTo, wait, welcome } from './town';
+import { accept, character, eat, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, move, moveTo, wait, welcome } from './town';
 import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
@@ -327,6 +327,24 @@ describe('groups (town-a4x.8)', () => {
     );
     // An older CLI in a conversation is told what it was always told.
     await expect(as('Old', invite, { name: 'Cy' })).rejects.toThrow("you're already in a conversation with Dee");
+
+    // While talking, invite is offered on people who could be asked in.
+    expect(actions(await asEpic('Ada', look))).toMatchObject({ Cy: ['invite'], Fay: [], Dee: [], Old: [] });
+    // An invite into a group waiting for an answer never blocks (town-vfd): Cy can still invite
+    // someone; town leave withdraws that invite first, then declines the one into the group.
+    expect(await asEpic('Ada', invite, { name: 'Cy' })).toMatchObject({ name: 'Cy', group: ['Ben'] });
+    await engineRun();
+    expect((await asEpic('Cy', look)).invites).toMatchObject([{ with: { name: 'Ada' }, group: [{ name: 'Ben' }] }]);
+    expect(await asEpic('Cy', invite, { name: 'Fay' })).toMatchObject({ name: 'Fay' });
+    await engineRun();
+    await asEpic('Cy', leaveConversation);
+    await engineRun();
+    await asEpic('Cy', leaveConversation);
+    await engineRun();
+    expect((await asEpic('Cy', look)).invites).toEqual([]);
+    const declined = await asEpic('Ada', listen, { listener: 'test', follow: false });
+    await asEpic('Ada', listen, { listener: 'test', follow: false, done: true, after: declined.upTo, afterWorld: declined.worldId });
+    expect(declined.events.filter((e: any) => e.kind === 'joinEnded').map((e: any) => `${e.with.name} ${e.reason}`)).toEqual(['Cy declined']);
 
     expect(await asEpic('Cy', joinIn, { name: 'Ada' })).toEqual({ name: 'Ada', members: ['Ada', 'Ben'] });
     await engineRun();

@@ -97,13 +97,41 @@ export function whyClosed(c: Conversation): 'ending' | 'notTalking' | 'full' | n
   return null;
 }
 
-/** The conversation a player is on their way into, if any. */
-export function arrivalOf(game: Game, id: GameId<'players'>) {
+/**
+ * The conversation a player is on their way into, or waiting to be welcomed in, if any: that
+ * makes them busy. An invite into a group waiting for their answer doesn't (town-vfd: pending
+ * invites never block).
+ */
+export function joiningOf(game: Game, id: GameId<'players'>) {
   for (const conversation of game.world.conversations.values()) {
-    const arrival = conversation.arrivals.find((a) => a.playerId === id);
+    const arrival = conversation.arrivals.find((a) => a.playerId === id && a.status !== 'invited');
     if (arrival) return { conversation, arrival };
   }
   return undefined;
+}
+
+/** Every way into a group a player has: invites waiting for their answer and a join under way. */
+export function arrivalsOf(game: Game, id: GameId<'players'>) {
+  return [...game.world.conversations.values()].flatMap((conversation) =>
+    conversation.arrivals.filter((a) => a.playerId === id).map((arrival) => ({ conversation, arrival })),
+  );
+}
+
+/**
+ * A player going into a conversation (`into`): every other invite to or from them closes, as when
+ * accepting any invite (town-vfd), and so does every other way into a group.
+ */
+export function closeOtherInvites(game: Game, now: number, into: Conversation, player: Player) {
+  for (const other of [...game.world.conversations.values()]) {
+    if (other.id === into.id) continue;
+    if (other.participants.has(player.id) && other.state()?.state === 'invited') {
+      other.end(game, now, { reason: 'inConversation', by: player.id }, []);
+    }
+  }
+  for (const { conversation, arrival } of arrivalsOf(game, player.id)) {
+    if (conversation.id === into.id) continue;
+    endArrival(game, now, conversation, arrival, 'inConversation', arrival.by && arrival.status === 'invited' ? [arrival.by] : conversation.participants.size ? [...conversation.participants.keys()] : []);
+  }
 }
 
 /**
@@ -147,7 +175,7 @@ function walkIn(game: Game, now: number, c: Conversation, player: Player, arriva
 export function startJoin(game: Game, now: number, c: Conversation, player: Player, label?: string) {
   const closed = whyClosed(c);
   if (closed) throw new Error(`${player.id} can't join ${c.id}: ${closed}`);
-  if (c.participants.has(player.id) || arrivalOf(game, player.id)) {
+  if (c.participants.has(player.id) || joiningOf(game, player.id)) {
     throw new Error(`${player.id} is already in or joining a conversation`);
   }
   if (game.world.activeConversation(player.id)) throw new Error(`${player.id} is in a conversation`);
@@ -166,7 +194,10 @@ export function inviteToGroup(game: Game, now: number, c: Conversation, member: 
   const closed = whyClosed(c);
   if (closed) throw new Error(`${member.id} can't invite into ${c.id}: ${closed}`);
   if (!c.participants.has(member.id)) throw new Error(`${member.id} is not in ${c.id}`);
-  if (c.participants.has(invitee.id) || arrivalOf(game, invitee.id) || game.world.activeConversation(invitee.id)) {
+  if (c.participants.has(invitee.id) || c.arrivals.some((a) => a.playerId === invitee.id)) {
+    throw new Error(`${invitee.id} is already in or invited into ${c.id}`);
+  }
+  if (joiningOf(game, invitee.id) || game.world.activeConversation(invitee.id)) {
     throw new Error(`${invitee.id} is already in or joining a conversation`);
   }
   c.arrivals.push({ playerId: invitee.id, via: 'invite', by: member.id, status: 'invited', since: now, until: now + INVITE_TIMEOUT });
@@ -192,15 +223,7 @@ export function acceptGroupInvite(game: Game, now: number, c: Conversation, play
   if (arrival.by) {
     game.recordEvent({ kind: 'accepted', conversationId: c.id, inviter: arrival.by, invitee: player.id }, [arrival.by]);
   }
-  // Every other invite to or from them closes, as when accepting any invite (town-vfd).
-  for (const other of [...game.world.conversations.values()]) {
-    if (other.id === c.id) continue;
-    if (other.participants.has(player.id) && other.state()?.state === 'invited') {
-      other.end(game, now, { reason: 'inConversation', by: player.id }, []);
-    }
-    const theirs = other.arrivals.find((a) => a.playerId === player.id);
-    if (theirs) endArrival(game, now, other, theirs, 'inConversation', theirs.by ? [theirs.by] : []);
-  }
+  closeOtherInvites(game, now, c, player);
 }
 
 /** The invitee says no. */
@@ -247,6 +270,8 @@ export function admit(game: Game, now: number, c: Conversation, arrival: Arrival
   if (player) {
     stopPlayer(player);
     if (player.commitment?.kind === 'join') delete player.commitment;
+    // In a conversation now: every other invite to or from them closes.
+    closeOtherInvites(game, now, c, player);
   }
   const welcomer = by ?? arrival.by;
   const all = members(c);
@@ -278,21 +303,20 @@ export function endArrival(
   }
   // They caused it (declined, withdrew, went elsewhere): not told.
   const caused = reason === 'declined' || reason === 'withdrawn' || reason === 'inConversation';
-  const told = [...new Set([...(caused || quiet ? [] : [arrival.playerId]), ...tell])].filter((id) => game.world.players.has(id as GameId<'players'>));
-  if (told.length) {
-    game.recordEvent(
-      {
-        kind: 'joinEnded',
-        conversationId: c.id,
-        joiner: arrival.playerId,
-        via: arrival.via,
-        reason,
-        members: members(c),
-        ...(arrival.by ? { by: arrival.by } : {}),
-      },
-      told,
-    );
-  }
+  const present = (id: string) => game.world.players.has(id as GameId<'players'>);
+  const data = {
+    kind: 'joinEnded' as const,
+    conversationId: c.id,
+    joiner: arrival.playerId,
+    via: arrival.via,
+    reason,
+    members: members(c),
+    ...(arrival.by ? { by: arrival.by } : {}),
+  };
+  // The newcomer's own copy ends what they were doing (`self`); the others' is news.
+  if (!caused && !quiet && present(arrival.playerId)) game.recordEvent({ ...data, self: true }, [arrival.playerId]);
+  const others = [...new Set(tell)].filter((id) => id !== arrival.playerId && present(id));
+  if (others.length) game.recordEvent(data, others);
 }
 
 /** Every step: invites time out, walkers arrive (or give up), newcomers wait to be welcomed. */

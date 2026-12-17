@@ -36,7 +36,8 @@ import {
   Arrival,
   MemberGoneReason,
   acceptGroupInvite,
-  arrivalOf,
+  arrivalsOf,
+  joiningOf,
   declineGroupInvite,
   inviteToGroup,
   startJoin,
@@ -384,7 +385,7 @@ export class Conversation {
       throw new Error(`Can't invite yourself to a conversation`);
     }
     // On the way into a group (town-a4x.8): busy, as in a conversation.
-    const joining = [player, invitee].find((p) => arrivalOf(game, p.id));
+    const joining = [player, invitee].find((p) => joiningOf(game, p.id));
     if (joining) {
       return { error: `Invite from ${player.id} to ${invitee.id} not sent: ${joining.id} is joining a conversation` };
     }
@@ -488,8 +489,9 @@ export class Conversation {
     );
     // An invite into a group waiting for their answer closes too (town-a4x.8).
     for (const playerId of this.participants.keys()) {
-      const theirs = arrivalOf(game, playerId);
-      if (theirs) endArrival(game, now, theirs.conversation, theirs.arrival, 'inConversation', theirs.arrival.by ? [theirs.arrival.by] : []);
+      for (const { conversation, arrival } of arrivalsOf(game, playerId)) {
+        endArrival(game, now, conversation, arrival, 'inConversation', arrival.by && arrival.status === 'invited' ? [arrival.by] : [...conversation.participants.keys()]);
+      }
     }
     for (const playerId of this.participants.keys()) {
       for (const other of [...game.world.conversations.values()]) {
