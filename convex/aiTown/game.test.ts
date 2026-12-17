@@ -4,7 +4,7 @@ import { HUMAN_IDLE_TOO_LONG, INVITE_TIMEOUT, LEAVE_WINDOW } from '../constants'
 import { SerializedPlayer } from './player';
 import { QUIET_END_TEXT, QUIET_NUDGE_TEXT, SerializedConversation } from './conversation';
 import { SerializedAgent } from './agent';
-import { LISTENER_LEASE, appendEvents, eventLogStatus, listen, makeEvent } from './eventLog';
+import { LISTENER_LEASE, appendEvents, eventLogStatus, listen, makeEvent, streamRunning } from './eventLog';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { clockNow, scorer } from './salience';
 import { keepMemory } from '../playerMemory/store';
@@ -578,6 +578,48 @@ describe('event log (town-s9n, town-c3a)', () => {
       await as('G', { renew: true, after: 7, release: true });
       expect(await eventLogStatus(db as any, worldId, 'h1')).toMatchObject({ following: false, delivered: 7 });
       expect(await as('H')).toMatchObject({ status: 'ok', cursor: 7 });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test('a stream that can step aside (town-hld.1): a one-shot pauses it, every event is delivered once, and the stream carries on after', async () => {
+    const { db } = memoryDb();
+    const worldId = 'world' as any;
+    let clock = 1_000_000;
+    const now = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const add = (n: number) =>
+        appendEvents(db as any, worldId, Array.from({ length: n }, () => makeEvent({ kind: 'outOfView', viewer: 'p:1', other: 'p:2' }, ['p:1'])), () => 'h1');
+      const as = (listener: string, opts: any = {}) =>
+        listen(db as any, { worldId, player: 'h1', listener, follow: true, pausable: true, ...opts }) as Promise<any>;
+      const seqs = (r: any) => r.events.map((e: any) => e.seq);
+      const once = (listener: string, opts: any = {}) => as(listener, { follow: false, ...opts });
+      await add(2);
+      expect(seqs(await as('S'))).toEqual([1, 2]);
+      expect(await streamRunning(db as any, worldId, 'h1')).toBe(true);
+      // Two one-shots in a row: each delivers what is new, and the stream only waits meanwhile.
+      for (const [o, first, last] of [['O1', 3, 3], ['O2', 4, 5]] as const) {
+        await add(last - first + 1);
+        clock += 1000;
+        const r = await once(o, { replace: true, after: first - 1 });
+        // (A one-shot collapses passers-by, so it says how far it delivered rather than each event.)
+        expect(r).toMatchObject({ status: 'ok', cursor: first - 1, upTo: last, tookOver: { paused: true } });
+        expect(await as('S', { renew: true, after: first - 1 })).toEqual({ status: 'paused' });
+        expect(await streamRunning(db as any, worldId, 'h1')).toBe(true);
+        await once(o, { done: true, after: last });
+      }
+      // Delivery is back with the stream, after the one-shots' last event: nothing twice, none lost.
+      await add(1);
+      expect(seqs(await as('S', { renew: true, after: 2 }))).toEqual([6]);
+      // A one-shot that dies without letting go: once its lease runs out the stream takes over again.
+      await add(1);
+      await once('O3', { replace: true, after: 6 });
+      clock += LISTENER_LEASE + 1;
+      expect(seqs(await as('S', { renew: true, after: 6 }))).toEqual([7]);
+      // An older one-shot (not pausable) still stops the stream, as before.
+      await once('O4', { replace: true, after: 7, pausable: undefined });
+      expect(await as('S', { renew: true, after: 7 })).toEqual({ status: 'replaced', by: 'oneShot' });
     } finally {
       now.mockRestore();
     }
