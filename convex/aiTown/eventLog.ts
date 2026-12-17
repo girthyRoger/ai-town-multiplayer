@@ -884,7 +884,8 @@ export async function listen(
   const tookOver = live
     ? { since: lease!.since, delivered: lease!.delivered, ...(pauses ? { paused: true as const } : {}) }
     : undefined;
-  const cursor = Math.max(args.after ?? 0, lease?.delivered ?? 0);
+  // Not the listener that was sent them: start after what the stream was sent (town-hld.23).
+  const cursor = Math.max(args.after ?? 0, lease?.delivered ?? 0, !mine ? (lease?.sent ?? 0) : 0);
   // Who waits for delivery back: the stream this one-shot paused, or (kept) one paused earlier by
   // another one-shot this one replaced. A stream taking over (--replace) or resuming clears it.
   const paused = pauses
@@ -907,8 +908,9 @@ export async function listen(
         pausable: args.follow ? !!args.pausable : undefined,
         paused,
       };
+  let leaseId = lease?._id;
   if (!lease) {
-    await db.insert('listeners', { worldId: args.worldId, player: args.player, ...fields });
+    leaseId = await db.insert('listeners', { worldId: args.worldId, player: args.player, ...fields });
   } else if (
     !mine ||
     args.done ||
@@ -929,24 +931,31 @@ export async function listen(
   }
   const read = await readEvents(db, args.worldId, args.player, cursor, undefined, args.tell);
   const events = args.follow ? read.events : collapsePassersBy(read.events);
+  let result: ListenResult;
   if (args.wake) {
-    return await wakeOrHold(db, args, read, events, cursor, now, tookOver);
+    result = await wakeOrHold(db, args, read, events, cursor, now, tookOver, fields.since);
+  } else {
+    const told = events.map((e) => ({ ...e, wakes: wakes(e, !!args.busy) }));
+    await recordDelivery(
+      db,
+      args.player,
+      told.map((e) => ({ ...read.raw.get(e.seq)!, woke: e.wakes })),
+      now,
+    );
+    result = {
+      status: 'ok',
+      cursor,
+      events: told,
+      upTo: read.upTo,
+      more: read.more,
+      ...(tookOver ? { tookOver } : {}),
+    };
   }
-  const told = events.map((e) => ({ ...e, wakes: wakes(e, !!args.busy) }));
-  await recordDelivery(
-    db,
-    args.player,
-    told.map((e) => ({ ...read.raw.get(e.seq)!, woke: e.wakes })),
-    now,
-  );
-  return {
-    status: 'ok',
-    cursor,
-    events: told,
-    upTo: read.upTo,
-    more: read.more,
-    ...(tookOver ? { tookOver } : {}),
-  };
+  // What a stream is sent, so whoever reads next doesn't repeat it (town-hld.23).
+  if (args.follow && result.status === 'ok' && result.upTo > cursor) {
+    await db.patch(leaseId!, { sent: result.upTo });
+  }
+  return result;
 }
 
 /**
@@ -990,6 +999,9 @@ async function wakeOrHold(
   cursor: number,
   now: number,
   tookOver: { since: number; delivered: number } | undefined,
+  // When this listener started: the quiet heartbeat counts from it too, so a player who rejoins
+  // after a long absence isn't told at once that nothing has woken them for ten minutes (town-hld.24).
+  since: number,
 ): Promise<ListenResult> {
   const items: Scored[] = events.map((told) => {
     const r = read.raw.get(told.seq)!;
@@ -1002,7 +1014,7 @@ async function wakeOrHold(
     .withIndex('player', (q) => q.eq('worldId', args.worldId).eq('player', args.player).eq('kind', 'wake'))
     .order('desc')
     .first();
-  const reasons = decideWake({ items, shield: args.wake!.shield, lastWake: last?.at, now, more: read.more });
+  const reasons = decideWake({ items, shield: args.wake!.shield, lastWake: last ? Math.max(last.at, since) : undefined, now, more: read.more });
   if (!reasons.length) {
     return { status: 'ok', cursor, events: [], upTo: cursor, more: false, held: items.length, ...(tookOver ? { tookOver } : {}) };
   }
