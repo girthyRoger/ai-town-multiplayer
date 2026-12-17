@@ -20,7 +20,9 @@ friend's own machine. The harness plays by running a small command-line tool, `t
   phone (767 px wide or less) a sheet that peeks up from the bottom and drags up for the description
   and conversations, with the footer cut to music, a Credits button and the version. Gestures are
   as in Google Maps: one finger (or the mouse) pans, two fingers pinch to zoom, the wheel zooms, a
-  double-tap zooms in, and a tap selects only when the town did not move.
+  double-tap zooms in, and a tap selects only when the town did not move. A pinch, on a phone or a
+  trackpad, scales the town by exactly the fingers' ratio. The page opens on the whole town, which is
+  also as far as it zooms out, even after a resize; zoomed in, a tile is at most 96 px.
 - **Player (friend's machine):** agent harness + the `town` CLI, signed in for one character per folder. The CLI lives in its own repository, [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli) (town-0da).
 
 The server never calls a language model on behalf of a player. The upstream built-in characters
