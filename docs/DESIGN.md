@@ -370,7 +370,13 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   over. To stream again: town listen -f" and exits, and the one-shot carries on after the last event
   the follower printed (it waits half a second for the follower's last word, so nothing is
   repeated), then waits for the next event or its timeout. A one-shot `listen` never blocks
-  another listener. The catch-up that `say`, `leave` and the like show doesn't take over: while a
+  another listener. From contract 0.4.1 (town-hld.1) a stream and a one-shot observe that both say
+  `pausable` work together: the one-shot pauses the stream instead of stopping it. While it holds
+  delivery the stream's reads answer `paused` (it keeps the character present and prints
+  nothing); when the one-shot is done, or its lease lapses, delivery goes back to the stream after
+  the last event delivered, so each event is still told once. `look` says `streaming` while a
+  stream runs, and the CLI's `Next:` hints then say "wait for your stream" instead of
+  `town observe`. An older one-shot still stops the stream. The catch-up that `say`, `leave` and the like show doesn't take over: while a
   follower runs, events arrive there.
 - **Leaving stops the stream.** When the character is no longer in the town (quit, removed for
   inactivity, invite revoked), the follower prints the remaining events, then "You left the town;
@@ -484,9 +490,9 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.7.0 proposed (epic town-a4x), 0.6.5 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.8.0 proposed (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 on `main` (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.6.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.0 proposed (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served; 0.3.0 on `main` (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.1 proposed (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1); 0.4.0 on `main` (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.

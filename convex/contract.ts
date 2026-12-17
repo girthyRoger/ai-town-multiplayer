@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.7.0';
+export const SERVER_VERSION = '0.8.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -21,7 +21,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // 0.4.0 tells needs as bands and adds commitment, perception and server-decided wakes (epic
 // town-a4x); 0.3.0 gives memory importance as five words (town-w80.6); 0.2.1 is still answered
 // with 0-9. Older lines keep today's events and fields.
-export const SERVED_CONTRACTS = ['0.4.0', '0.3.0', '0.2.1'];
+// 0.4.1 adds a stream that steps aside for a one-shot observe, and look's `streaming` (town-hld.1).
+export const SERVED_CONTRACTS = ['0.4.1', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
