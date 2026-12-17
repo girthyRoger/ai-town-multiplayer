@@ -27,7 +27,8 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { EPIC_CONTRACT, speaksAtLeast } from '../contract';
-import { BaseScore, deliverNovelty } from './salience';
+import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
+import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
@@ -397,6 +398,9 @@ export const NEW_KINDS = new Set<string>([
 export type TellOptions = { bandsOnly: boolean };
 const OLD_CLI: TellOptions = { bandsOnly: false };
 
+/** A told event's row (with its scores) and what happened. */
+type Raw = { row: Doc<'playerEvents'>; data: EventData };
+
 /** An event as one player is told it. */
 export type PlayerEvent = { seq: number; at: number; kind: EventData['kind'] } & Record<string, unknown>;
 
@@ -422,8 +426,9 @@ export async function readEvents(
   after: number,
   limit = READ_LIMIT,
   tell: TellOptions = OLD_CLI,
-): Promise<{ events: PlayerEvent[]; upTo: number; more: boolean }> {
+): Promise<{ events: PlayerEvent[]; upTo: number; more: boolean; raw: Map<number, Raw> }> {
   const { rows, more } = await readRows(db, worldId, player, after, limit);
+  const raw = new Map<number, Raw>();
   const docs = await Promise.all(rows.map((r) => db.get(r.event)));
   const ids = new Set<string>();
   for (const doc of docs) {
@@ -457,10 +462,11 @@ export async function readEvents(
     const doc = docs[i];
     if (doc && (tell.bandsOnly || !NEW_KINDS.has(doc.data?.kind))) {
       events.push(tellEvent(row.seq, doc, row.playerId, named, now, tell));
+      raw.set(row.seq, { row, data: doc.data as EventData });
     }
   });
   await addFamiliarity(db, worldId, player, events);
-  return { events, upTo: rows.length ? rows[rows.length - 1].seq : after, more };
+  return { events, upTo: rows.length ? rows[rows.length - 1].seq : after, more, raw };
 }
 
 /** How near an arrival point a place must be for the player to be at it (approach spots: 2 out). */
@@ -715,6 +721,10 @@ export type ListenResult =
       // are waiting beyond it.
       upTo: number;
       more: boolean;
+      // Contract 0.4, observing: the wake, when the player is woken (town-a4x.9); otherwise how
+      // many events are held below the shield.
+      wake?: WakeSummary;
+      held?: number;
       // Set when this listener replaced one that was still following.
       tookOver?: { since: number; delivered: number };
     };
@@ -748,6 +758,10 @@ export async function listen(
     busy?: boolean;
     release?: boolean;
     tell?: TellOptions;
+    // Contract 0.4, observing (town-a4x.9): deliver only in wakes, against this shield.
+    wake?: { shield: number };
+    // A one-shot observe gave up waiting without a wake (logged, town-a4x.11).
+    timedOut?: boolean;
   },
 ): Promise<ListenResult> {
   const now = Date.now();
@@ -788,12 +802,23 @@ export async function listen(
     await db.patch(lease._id, fields);
   }
   if (args.done) {
+    if (args.timedOut) {
+      await db.insert('wakeLog', { worldId: args.worldId, player: args.player, kind: 'timeout', at: now, reasons: [], events: 0, size: 0 });
+    }
     return { status: 'ok', cursor, events: [], upTo: cursor, more: false };
   }
   const read = await readEvents(db, args.worldId, args.player, cursor, undefined, args.tell);
   const events = args.follow ? read.events : collapsePassersBy(read.events);
+  if (args.wake) {
+    return await wakeOrHold(db, args, read, events, cursor, now, tookOver);
+  }
   const told = events.map((e) => ({ ...e, wakes: wakes(e, !!args.busy) }));
-  await recordDelivery(db, args.worldId, args.player, told, now);
+  await recordDelivery(
+    db,
+    args.player,
+    told.map((e) => ({ ...read.raw.get(e.seq)!, woke: e.wakes })),
+    now,
+  );
   return {
     status: 'ok',
     cursor,
@@ -811,27 +836,17 @@ export async function listen(
  */
 async function recordDelivery(
   db: DatabaseWriter,
-  worldId: Id<'worlds'>,
   player: string,
-  told: Array<PlayerEvent & { wakes: boolean }>,
+  told: Array<Raw & { woke: boolean }>,
   now: number,
 ) {
-  if (!told.length) return;
-  const rows = await db
-    .query('playerEvents')
-    .withIndex('player', (q) =>
-      q.eq('worldId', worldId).eq('player', player).gte('seq', told[0].seq).lte('seq', told[told.length - 1].seq),
-    )
-    .collect();
-  const bySeq = new Map(rows.map((r) => [r.seq, r]));
-  const fresh: Array<{ row: Doc<'playerEvents'>; data: EventData; woke: boolean }> = [];
-  for (const e of told) {
-    const row = bySeq.get(e.seq);
-    if (!row || row.deliveredAt !== undefined) continue;
-    const doc = await db.get(row.event);
-    if (doc) fresh.push({ row, data: doc.data as EventData, woke: e.wakes });
-  }
+  const fresh = told.filter((t) => t.row.deliveredAt === undefined);
+  if (!fresh.length) return;
   const novelty = await deliverNovelty(db, player, fresh.map((f) => f.data), now);
+  // Someone delivered as coming into view is "here since" now (town-a4x.6 marks).
+  for (const f of fresh) {
+    if (f.data.kind === 'inView') await noteHere(db, player, f.data.other, now);
+  }
   for (const [i, f] of fresh.entries()) {
     await db.patch(f.row._id, {
       novelty: novelty[i],
@@ -840,6 +855,57 @@ async function recordDelivery(
       woke: f.woke,
     });
   }
+}
+
+/**
+ * Contract 0.4, observing (town-a4x.9): wake the player if something pending beats their shield,
+ * their activity ended, something broke through, or the heartbeat is due; then deliver everything
+ * pending in one wake. Otherwise deliver nothing (the cursor stays), and say how much is held.
+ */
+async function wakeOrHold(
+  db: DatabaseWriter,
+  args: { worldId: Id<'worlds'>; player: string; wake?: { shield: number } },
+  read: Awaited<ReturnType<typeof readEvents>>,
+  events: PlayerEvent[],
+  cursor: number,
+  now: number,
+  tookOver: { since: number; delivered: number } | undefined,
+): Promise<ListenResult> {
+  const items: Scored[] = events.map((told) => {
+    const r = read.raw.get(told.seq)!;
+    return { told, data: r.data, base: r.row.score?.base ?? 0, novelty: 1 };
+  });
+  const novelty = await peekNovelty(db, args.player, items.map((i) => i.data), now);
+  items.forEach((i, n) => (i.novelty = novelty[n]));
+  const last = await db
+    .query('wakeLog')
+    .withIndex('player', (q) => q.eq('worldId', args.worldId).eq('player', args.player).eq('kind', 'wake'))
+    .order('desc')
+    .first();
+  const reasons = decideWake({ items, shield: args.wake!.shield, lastWake: last?.at, now, more: read.more });
+  if (!reasons.length) {
+    return { status: 'ok', cursor, events: [], upTo: cursor, more: false, held: items.length, ...(tookOver ? { tookOver } : {}) };
+  }
+  await recordDelivery(db, args.player, items.map((i) => ({ ...read.raw.get(i.told.seq)!, woke: true })), now);
+  const wake = summarise(reasons, items);
+  await db.insert('wakeLog', {
+    worldId: args.worldId,
+    player: args.player,
+    kind: 'wake',
+    at: now,
+    reasons,
+    events: items.length,
+    size: JSON.stringify(wake).length,
+  });
+  return {
+    status: 'ok',
+    cursor,
+    events: events.map((e) => ({ ...e, wakes: true })),
+    upTo: read.upTo,
+    more: read.more,
+    wake,
+    ...(tookOver ? { tookOver } : {}),
+  };
 }
 
 /** For `look`: the last event number, the last delivered, and whether a follower is alive. */

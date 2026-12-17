@@ -127,6 +127,17 @@ export const aiTownTables = {
     key: v.string(),
     reasons: v.array(familiarityReason),
   }).index('pair', ['player', 'key']),
+  // Each wake of a player observing on contract 0.4 (town-a4x.9), and each one-shot observe that
+  // gave up waiting (kind timeout): why, how many events it carried, its size in characters.
+  wakeLog: defineTable({
+    worldId: v.id('worlds'),
+    player: v.string(),
+    kind: v.union(v.literal('wake'), v.literal('timeout')),
+    at: v.number(),
+    reasons: v.array(v.string()),
+    events: v.number(),
+    size: v.number(),
+  }).index('player', ['worldId', 'player', 'kind', 'at']),
   // What each CLI player was doing, when it changed (town-a4x.11: idle fraction).
   activityLog: defineTable({
     worldId: v.id('worlds'),

@@ -9,6 +9,7 @@
 import { ConvexError, v } from 'convex/values';
 import {
   DatabaseReader,
+  DatabaseWriter,
   MutationCtx,
   action,
   internalQuery,
@@ -24,6 +25,7 @@ import { InputArgs, InputNames } from './aiTown/inputs';
 import { keepWorldAlive } from './world';
 import {
   approachCell,
+  canSeePlayer,
   findTarget,
   matchName,
   viewFrom,
@@ -57,10 +59,11 @@ import {
 } from './playerMemory/store';
 import { hasMemoriesOf, memoryKey, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
-import { freshHunger, hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
+import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
 import { storedLevel } from './aiTown/needs';
-import { Commitment, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
+import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
+import { effectsDue } from './aiTown/salience';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
   EPIC_CONTRACT,
@@ -376,7 +379,16 @@ export const look = query({
       },
       map: { width: mapwidth, height: mapheight },
       vision: visionRules(),
-      players: epic && me ? view.players.map((p) => ({ ...p, actions: personActions(world, me, p) })) : view.players,
+      players:
+        epic && me
+          ? await Promise.all(
+              view.players.map(async (p) => ({
+                ...p,
+                actions: personActions(world, me, p),
+                ...(await knownMarks(ctx.db, world._id, tokenDoc._id, me.id, p.playerId)),
+              })),
+            )
+          : view.players,
       places: view.places,
       // Things in view (town-3xm.2): berry bushes, by kind, state, nearest place and what can be done.
       things,
@@ -454,11 +466,18 @@ export const listen = mutation({
     replace: v.optional(v.boolean()),
     renew: v.optional(v.boolean()),
     done: v.optional(v.boolean()),
+    // Contract 0.4 (town-a4x.9): observing, so deliver only in wakes; a one-shot observe that gave
+    // up waiting without one.
+    observe: v.optional(v.boolean()),
+    timedOut: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { world } = await loadDefaultWorld(ctx.db);
     const me = findMe(world, tokenDoc);
+    const epic = speaksAtLeast(args.contract, EPIC_CONTRACT);
+    // What I am doing (a command sent but not yet applied counts), and so my shield.
+    const doing = epic && args.observe && me ? await activityNow(ctx.db, world, me) : undefined;
     const mine = me && sortConversations(world.conversations, me.id);
     const busy = !!mine && !!(mine.active || mine.outgoing || mine.incoming.length);
     // The contract this character's CLI speaks, kept for rules the engine applies (town-a4x.8).
@@ -477,8 +496,18 @@ export const listen = mutation({
       busy,
       // Not in the town: the listener's hold lapses at once (town-bdq).
       release: !me,
-      tell: { bandsOnly: speaksAtLeast(args.contract, EPIC_CONTRACT) },
+      tell: { bandsOnly: epic },
+      ...(doing ? { wake: { shield: SHIELDS[doing.kind] } } : {}),
+      ...(args.timedOut ? { timedOut: true } : {}),
     });
+    if (result.status === 'ok' && result.wake && me && doing) {
+      return {
+        ...result,
+        wake: { ...result.wake, needs: wakeNeeds(me, doing.kind), effects: await effectsInWake(ctx.db, world, me, tokenDoc._id) },
+        worldId: world._id,
+        inWorld: true,
+      };
+    }
     return { ...result, worldId: world._id, inWorld: !!me };
   },
 });
@@ -741,6 +770,49 @@ async function activityNow(db: DatabaseReader, world: WorldDoc, me: WorldPlayer)
   const worldStatus = await defaultWorldStatus(db);
   const queued = worldStatus ? await queuedCommitment(db, worldStatus.engineId, me) : undefined;
   return myActivity(world, me, (id) => playerName(info, id), queued);
+}
+
+// What a player already knows of someone in view (town-a4x.6): when they were told this person
+// came into view ("here since"), and when they last talked (a server fact).
+async function knownMarks(db: DatabaseReader, worldId: Id<'worlds'>, player: string, meId: string, otherId: string) {
+  const here = await db
+    .query('habituation')
+    .withIndex('stimulus', (q) => q.eq('player', player).eq('stimulus', `here:${otherId}`))
+    .first();
+  const talked = await db
+    .query('participatedTogether')
+    .withIndex('edge', (q) => q.eq('worldId', worldId).eq('player1', meId).eq('player2', otherId))
+    .order('desc')
+    .first();
+  return { ...(here ? { hereSince: here.at } : {}), ...(talked ? { talkedAt: talked.ended } : {}) };
+}
+
+// Needs in a wake, as bands (town-a4x.9): during a conversation only a critical one (starving,
+// very lonely, fainted); they show again when it ends.
+function wakeNeeds(me: WorldPlayer, activity: string) {
+  const hunger = hungerState(me.hunger ?? freshHunger(100));
+  const social = me.social ? socialState(me.social) : undefined;
+  const critical = (s: string | undefined) => s === 'starving' || s === 'fainted' || s === 'very lonely';
+  const talking = activity === 'talking';
+  return {
+    ...(!talking || critical(hunger) ? { hunger } : {}),
+    ...(social && (!talking || critical(social)) ? { social } : {}),
+  };
+}
+
+// What an action does, in plain words, once per kind (town-a4x.3, a4x.6): shown in a wake when
+// that kind comes into view after none has been in view for EFFECT_GAP.
+const EFFECTS: Record<string, string> = {
+  'berry bush':
+    'A berry bush with berries feeds you: next to one, town eat fills your hunger; a bush is bare for a while after a meal.',
+  person: 'Talking with someone keeps loneliness away: town invite <name> asks a person in view to talk.',
+};
+async function effectsInWake(db: DatabaseWriter, world: WorldDoc, me: WorldPlayer, player: string) {
+  const kinds: string[] = [];
+  if (world.players.some((p) => p.id !== me.id && canSeePlayer(me.position, p.position))) kinds.push('person');
+  const map = await loadMap(db, world._id);
+  if (map && thingsFrom(world, me, map, () => '').some((t) => t.kind === BERRY_BUSH)) kinds.push(BERRY_BUSH);
+  return (await effectsDue(db, player, kinds, Date.now())).map((k) => EFFECTS[k]).filter(Boolean);
 }
 
 // What can be done with a person in view now (town-a4x.3): invite, unless either of us is fainted

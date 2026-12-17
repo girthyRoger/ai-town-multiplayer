@@ -1148,3 +1148,82 @@ describe('salience in shadow mode (town-a4x.5, town-a4x.6)', () => {
     }
   });
 });
+
+describe('wakes (town-a4x.9)', () => {
+  test("a player observing on contract 0.4 is woken by what beats their activity's shield, by their activity's end, by a break-through or after 10 minutes; what is held arrives with the next wake", async () => {
+    const { db } = memoryDb();
+    let clock = 50_000_000;
+    const spy = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const worldId = 'world' as any;
+      const tess = await db.insert('characters', { name: 'Tess', owner: 'tess@example.com', contract: '0.4.0' });
+      await db.insert('townClocks', { player: tess, banked: 0, since: clock });
+      for (const [playerId, name] of [['p:2', 'Rowan'], ['p:3', 'Sorrel'], ['p:4', 'Una']]) {
+        await db.insert('playerDescriptions', { worldId, playerId, name, description: '', character: 'f1' });
+      }
+      // Tess with Rowan 3 cells east, Sorrel 6 east, Una 3 south.
+      const world = {
+        players: [
+          { id: 'p:1', human: tess, position: { x: 0, y: 0 }, hunger: { value: 80 }, social: { value: 80 } },
+          { id: 'p:2', position: { x: 3, y: 0 } },
+          { id: 'p:3', position: { x: 6, y: 0 } },
+          { id: 'p:4', position: { x: 0, y: 3 } },
+        ],
+      };
+      const tell = (data: any) =>
+        appendEvents(db as any, worldId, [makeEvent(data, ['p:1'])], (id) => (id === 'p:1' ? tess : undefined), scorer(db as any, worldId, world as any, clock));
+      // Observe once against a shield: the wake's reasons and what it delivered, or how many are held.
+      const observe = async (shield: number) => {
+        const r = await listen(db as any, { worldId, player: tess, listener: 'l', follow: false, tell: { bandsOnly: true }, wake: { shield } });
+        if (r.status !== 'ok') throw new Error(r.status);
+        if (!r.wake) return `held ${r.held}`;
+        await listen(db as any, { worldId, player: tess, listener: 'l', follow: false, after: r.upTo, done: true });
+        return `${r.wake.reasons.join('+')}: ${r.events.map((e: any) => e.kind).join(', ')}`;
+      };
+      const TALKING = 0.6;
+      const IDLE = 0.05;
+      const invite = (inviter: string, c: string) => ({ kind: 'invited', conversationId: c, inviter, invitee: 'p:1' });
+
+      // Talking: an invite from 3 cells gets through (0.64); from 6 cells it doesn't (0.4).
+      await tell(invite('p:2', 'c:1'));
+      expect(await observe(TALKING)).toBe('salient: invited');
+      await tell(invite('p:3', 'c:2'));
+      expect(await observe(TALKING)).toBe('held 1');
+      // A second invite from Rowan has worn down (0.32): held too. Hungry (0.5): held.
+      await tell(invite('p:2', 'c:3'));
+      await tell({ kind: 'hunger', playerId: 'p:1', state: 'hungry', hunger: 50 });
+      expect(await observe(TALKING)).toBe('held 3');
+      // The town's nudge (0.7) reaches a talker, and brings what was held with it.
+      await tell({ kind: 'message', conversationId: 'c:0', author: 'town', text: 'It has gone quiet.' });
+      expect(await observe(TALKING)).toBe('salient: invited, invited, hunger, message');
+      // The conversation's end always wakes.
+      await tell({ kind: 'social', playerId: 'p:1', state: 'lonely' });
+      expect(await observe(TALKING)).toBe('held 1');
+      await tell({ kind: 'ended', conversationId: 'c:0', creator: 'p:2', participants: ['p:1', 'p:2'], reached: 'talking', reason: 'left', by: 'p:2' });
+      expect(await observe(TALKING)).toBe('activityEnded: social, ended');
+
+      // Idle: lines overheard from Una's talk 3 cells off wear down: 0.144, 0.072 wake, 0.036 held.
+      const line = (text: string) => ({ kind: 'overheard', viewer: 'p:1', author: 'p:4', conversationId: 'c:9', members: ['p:4', 'p:5'], text, direction: 'south', cells: 3 });
+      const heard = [];
+      for (const text of ['one', 'two', 'three']) {
+        await tell(line(text));
+        heard.push(await observe(IDLE));
+      }
+      expect(heard).toEqual(['salient: overheard', 'salient: overheard', 'held 1']);
+
+      // Fainted: only a break-through or coming round gets through.
+      await tell({ kind: 'message', conversationId: 'c:5', author: 'p:2', text: 'Are you all right?' });
+      expect(await observe(Infinity)).toBe('held 2');
+      await tell({ kind: 'woke', playerId: 'p:1', hunger: 30, state: 'starving' });
+      expect(await observe(Infinity)).toBe('activityEnded: overheard, message, woke');
+
+      // Nothing for 10 minutes since the last wake: a heartbeat, carrying no events.
+      clock += 9 * 60_000;
+      expect(await observe(IDLE)).toBe('held 0');
+      clock += 60_000;
+      expect(await observe(IDLE)).toBe('heartbeat: ');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

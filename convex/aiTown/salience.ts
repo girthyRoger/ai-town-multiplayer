@@ -143,7 +143,12 @@ export function baseScore(
   const d = data as Record<string, any>;
   let relevance: number;
   let proximity: number;
-  if (OWN.has(data.kind)) {
+  if (data.kind === 'invited') {
+    // Addressed to you, but from where the inviter stands: 0.64 from 2 to 4 cells (town-a4x.4).
+    relevance = 1;
+    const at = positionOf(data.inviter);
+    proximity = at ? proximityAt(distance(viewer.position, at)) : 0.25;
+  } else if (OWN.has(data.kind)) {
     relevance = 1;
     proximity = 1;
   } else {
@@ -247,6 +252,21 @@ export async function deliverNovelty(
   events: EventData[],
   now: number,
 ): Promise<number[]> {
+  return await noveltyFor(db, player, events, now, true);
+}
+
+/** The novelty events would have if delivered now, without touching the memory (a wake's decision). */
+export async function peekNovelty(db: DatabaseReader, player: string, events: EventData[], now: number) {
+  return await noveltyFor(db as DatabaseWriter, player, events, now, false);
+}
+
+async function noveltyFor(
+  db: DatabaseWriter,
+  player: string,
+  events: EventData[],
+  now: number,
+  commit: boolean,
+): Promise<number[]> {
   const rows = new Map<string, Doc<'habituation'> | null>();
   const out: number[] = [];
   for (const data of events) {
@@ -269,7 +289,9 @@ export async function deliverNovelty(
     if (row && row.content === s.content) novelty = recovered(row.novelty, row.at, now, s.halfLife);
     out.push(novelty);
     const next = { novelty: Math.max(NOVELTY_FLOOR, novelty * NOVELTY_DECREMENT), at: now, content: s.content };
-    if (row) {
+    if (!commit) {
+      rows.set(s.key, { ...(row ?? { player, stimulus: s.key }), ...next } as Doc<'habituation'>);
+    } else if (row?._id) {
       await db.patch(row._id, next);
       rows.set(s.key, { ...row, ...next });
     } else {
@@ -278,6 +300,19 @@ export async function deliverNovelty(
     }
   }
   return out;
+}
+
+/**
+ * Wakes whatever the shield (town-a4x.4, a4x.9): an activity's end (always the player's own),
+ * fainting, coming round, being removed, and a need reaching its critical band.
+ */
+export function guaranteed(data: EventData) {
+  return ALWAYS.has(data.kind) || critical(data);
+}
+
+/** The player's own activity ending, as opposed to a break-through. */
+export function endsActivity(data: EventData) {
+  return ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'removed';
 }
 
 // ---------------------------------------------------------------------------
@@ -412,4 +447,37 @@ export async function noteConversation(
       if (d) await noteFamiliar(db, human, d.name, { ref: `conversation:${conversation.id}`, weight: CONVERSATION_WEIGHT, clock });
     }
   }
+}
+
+/** Someone came into view and the player was told: "here since" now (a mark, not novelty). */
+export async function noteHere(db: DatabaseWriter, player: string, other: string, now: number) {
+  const stimulus = `here:${other}`;
+  const row = await db
+    .query('habituation')
+    .withIndex('stimulus', (q) => q.eq('player', player).eq('stimulus', stimulus))
+    .first();
+  if (row) await db.patch(row._id, { at: now });
+  else await db.insert('habituation', { player, stimulus, content: '', novelty: 1, at: now });
+}
+
+/** An effect explanation is due when its kind comes into view after this long with none in view. */
+export const EFFECT_GAP = 10 * 60_000;
+
+/**
+ * The kinds in view whose effect the player is due to be told (town-a4x.6): none of that kind
+ * was in view at a delivery for EFFECT_GAP. Every kind in view is noted as seen now.
+ */
+export async function effectsDue(db: DatabaseWriter, player: string, kinds: string[], now: number) {
+  const due: string[] = [];
+  for (const kind of kinds) {
+    const stimulus = `effect:${kind}`;
+    const row = await db
+      .query('habituation')
+      .withIndex('stimulus', (q) => q.eq('player', player).eq('stimulus', stimulus))
+      .first();
+    if (!row || now - row.at > EFFECT_GAP) due.push(kind);
+    if (row) await db.patch(row._id, { at: now });
+    else await db.insert('habituation', { player, stimulus, content: '', novelty: 1, at: now });
+  }
+  return due;
 }

@@ -39,7 +39,7 @@ for (const p of report.players) {
   const m = p.minutes;
   console.log(`  time (min): ${Object.entries(m).map(([k, v]) => `${k} ${v}`).join(', ') || '-'}`);
   console.log(`  idle fraction: ${p.idleFraction ?? '-'}; longest gap between own commands: ${p.longestGapMinutes} min; commands: ${p.commands}`);
-  console.log(`  told ${p.told}, woken by ${p.woke} (${p.wakesPerHour ?? '-'} per hour in town)`);
+  console.log(`  told ${p.told} events; ${p.wakes} wakes (${p.wakesPerHour ?? '-'} per hour in town, heartbeat only ${p.heartbeatOnlyShare ?? '-'}; ${Object.entries(p.wakeReasons).map(([k, n]) => `${k} ${n}`).join(', ') || '-'}); size ${q(p.wakeSize)} chars; one-shot timeouts ${p.timeouts}`);
   const c = p.conversations;
   console.log(`  conversations: ${c.talked} (${c.turns} turns) with ${c.partners.join(', ') || 'nobody'}; invites sent ${c.invitesSent}, accepted ${c.invitesAccepted}, declined ${c.invitesDeclined}`);
   console.log(`  needs: hungry ${p.needs.hungry}, lonely ${p.needs.lonely}, fainted ${p.needs.faints}`);

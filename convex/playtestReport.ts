@@ -63,6 +63,15 @@ export const report = internalQuery({
         .withIndex('player', (q) => q.eq('worldId', worldId).eq('player', character._id).lte('at', to))
         .collect();
       if (!rows.length && !activity.length) continue;
+      // Wakes (contract 0.4, town-a4x.9) and one-shot observes that gave up waiting.
+      const wakeRows = await ctx.db
+        .query('wakeLog')
+        .withIndex('player', (q) => q.eq('worldId', worldId).eq('player', character._id).eq('kind', 'wake').gte('at', from).lte('at', to))
+        .collect();
+      const timeouts = await ctx.db
+        .query('wakeLog')
+        .withIndex('player', (q) => q.eq('worldId', worldId).eq('player', character._id).eq('kind', 'timeout').gte('at', from).lte('at', to))
+        .collect();
       const ids = new Set(rows.map((r) => r.playerId as string));
 
       // What they were told: scores by kind, for deliveries in the window.
@@ -135,7 +144,17 @@ export const report = internalQuery({
         contract: character.contract ?? null,
         told: delivered.length,
         woke: delivered.filter((r) => r.woke).length,
-        wakesPerHour: present ? Math.round((delivered.filter((r) => r.woke).length / (present / (60 * MIN))) * 10) / 10 : null,
+        wakes: wakeRows.length,
+        wakesPerHour: present ? Math.round((wakeRows.length / (present / (60 * MIN))) * 10) / 10 : null,
+        heartbeatOnlyShare: wakeRows.length
+          ? Math.round((wakeRows.filter((w) => w.reasons.length === 1 && w.reasons[0] === 'heartbeat').length / wakeRows.length) * 100) / 100
+          : null,
+        wakeReasons: wakeRows.reduce<Record<string, number>>((acc, w) => {
+          for (const r of w.reasons) acc[r] = (acc[r] ?? 0) + 1;
+          return acc;
+        }, {}),
+        wakeSize: quantiles(wakeRows.map((w) => w.size)),
+        timeouts: timeouts.length,
         scores,
         minutes,
         idleFraction: present ? Math.round(((time.nothing ?? 0) / present) * 100) / 100 : null,
