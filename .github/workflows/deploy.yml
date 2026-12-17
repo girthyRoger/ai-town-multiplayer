@@ -170,6 +170,10 @@ jobs:
       - name: Push the deployed map to the world
         run: npx convex run map:refresh
 
+      # Memories kept with importance 0-9 get its word (town-w80.6). Does nothing once all are words.
+      - name: Give older memories their importance word
+        run: npx convex run playerMemory/store:migrateImportanceWords
+
       # Replacing the droplet can cut the world engine off mid-step. It stays marked as running,
       # and the restartDeadWorlds cron only restarts it once it has been silent for a minute
       # (checked every minute), so the town would stand still for up to two minutes. Kick it

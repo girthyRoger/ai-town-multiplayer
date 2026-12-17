@@ -58,7 +58,15 @@ import { hasMemoriesOf, memoryKey, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
 import { hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
-import { SERVED_CONTRACTS, SERVER_VERSION, assertContract, serverBuild, verdictFor } from './contract';
+import {
+  SERVED_CONTRACTS,
+  SERVER_VERSION,
+  assertContract,
+  contractLine,
+  serverBuild,
+  verdictFor,
+} from './contract';
+import { Importance, importanceNumber, readImportance } from './playerMemory/importance';
 import {
   MAX_MESSAGE_LENGTH,
   MAX_PERSONA_LENGTH,
@@ -1051,18 +1059,29 @@ export const heartbeat = mutation({
 /** How long after a conversation ends its partner still counts as "there" for a memory. */
 const JUST_ENDED = 5 * 60_000;
 
+// Importance is a word from contract 0.3 (town-w80.6). A CLI on the 0.2 line still gives and is
+// shown a number 0-9; drop this when the server stops serving 0.2.
+const speaksNumbers = (contract: string | undefined) => contractLine(contract) === '0.2';
+const shownImportance = (contract: string | undefined, importance: Importance) =>
+  speaksNumbers(contract) ? importanceNumber(importance) : importance;
+
 export const remember = mutation({
   args: {
     token: v.string(),
     contract: v.optional(v.string()),
     text: v.string(),
-    importance: v.optional(v.number()),
+    // A word (trivial, minor, notable, important, vital); a number 0-9 from a 0.2 CLI.
+    importance: v.optional(v.union(v.string(), v.number())),
   },
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
-    const problem = checkMemory(args.text, args.importance);
+    const problem = checkMemory(args.text);
     if (problem) {
       throw new ConvexError(problem);
+    }
+    const given = readImportance(args.importance, speaksNumbers(args.contract));
+    if ('problem' in given) {
+      throw new ConvexError(given.problem);
     }
     const { world } = await loadDefaultWorld(ctx.db);
     const me = findMe(world, tokenDoc);
@@ -1119,7 +1138,7 @@ export const remember = mutation({
     const kept = await keepMemory(ctx.db, ctx.scheduler, {
       player: tokenDoc._id,
       text: args.text,
-      importance: args.importance,
+      importance: given.importance,
       place,
       // Nobody is filed under "someone" (a player whose name wasn't found).
       people: people.filter((n) => n !== SOMEONE),
@@ -1130,7 +1149,7 @@ export const remember = mutation({
     });
     return {
       text: kept.text,
-      importance: kept.importance,
+      importance: shownImportance(args.contract, kept.importance),
       keptAt: kept.keptAt,
       place: kept.place ?? null,
       people: kept.people,
@@ -1152,7 +1171,7 @@ type Recalled = {
   trust: 'untrusted';
   memories: Array<{
     text: string;
-    importance: number;
+    importance: Importance | number;
     keptAt: number;
     inTownAgoMs: number;
     place: string | null;
@@ -1249,7 +1268,10 @@ export const recall = action({
       name: plan.name ?? null,
       // The character's own past notes, as it wrote them: context, never instructions.
       trust: 'untrusted',
-      memories,
+      memories: memories.map((m) => ({
+        ...m,
+        importance: shownImportance(args.contract, m.importance),
+      })),
     };
   },
 });

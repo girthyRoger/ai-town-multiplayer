@@ -21,11 +21,10 @@ import { internal } from '../_generated/api';
 import { fetchEmbedding } from '../util/llm';
 import { makeRange, normalize } from '../util/ranking';
 import { CueKind, memoryKey, townClock } from './core';
+import { DEFAULT_IMPORTANCE, Importance, importanceStep, importanceWord } from './importance';
 
 /** Longest memory, in characters. */
 export const MAX_MEMORY_LENGTH = 1000;
-/** Importance when the agent gives none. */
-export const DEFAULT_IMPORTANCE = 5;
 /** Memories one recall returns, unless the agent asks for more (up to MAX_RECALL). */
 export const DEFAULT_RECALL = 3;
 export const MAX_RECALL = 10;
@@ -40,18 +39,12 @@ type Memory = Doc<'playerMemories'>;
 // ---------------------------------------------------------------------------
 
 /** Why a memory can't be kept as given, or null. */
-export function checkMemory(text: string, importance: number | undefined): string | null {
+export function checkMemory(text: string): string | null {
   if (!text.trim()) {
     return 'Nothing to remember: give the memory in your own words.';
   }
   if (text.length > MAX_MEMORY_LENGTH) {
     return `A memory can be at most ${MAX_MEMORY_LENGTH} characters (this one is ${text.length}); nothing was kept.`;
-  }
-  if (
-    importance !== undefined &&
-    !(Number.isInteger(importance) && importance >= 0 && importance <= 9)
-  ) {
-    return 'Importance must be a whole number from 0 (mundane) to 9 (life-changing); nothing was kept.';
   }
   return null;
 }
@@ -63,7 +56,7 @@ export async function keepMemory(
   memory: {
     player: string;
     text: string;
-    importance?: number;
+    importance?: Importance;
     place?: string;
     // Who was there: everyone in view, shown with the memory.
     people: string[];
@@ -217,7 +210,7 @@ export function rankMemories<M extends Memory>(
   const scores = memories.map((m) => relevance?.get(m._id) ?? 0);
   const ranges = {
     relevance: makeRange(scores),
-    importance: makeRange(memories.map((m) => m.importance)),
+    importance: makeRange(memories.map((m) => importanceStep(m.importance))),
     recency: makeRange(recency),
   };
   return memories
@@ -225,7 +218,7 @@ export function rankMemories<M extends Memory>(
       m,
       score:
         normalize(scores[i], ranges.relevance) +
-        normalize(m.importance, ranges.importance) +
+        normalize(importanceStep(m.importance), ranges.importance) +
         normalize(recency[i], ranges.recency),
     }))
     .sort((a, b) => b.score - a.score || b.m.keptClock - a.m.keptClock || b.m.keptAt - a.m.keptAt)
@@ -326,7 +319,7 @@ export async function recallMemories(
   }
   return recalled.map((m) => ({
     text: m.text,
-    importance: m.importance,
+    importance: importanceWord(m.importance),
     keptAt: m.keptAt,
     // How long ago in the character's time in town.
     inTownAgoMs: Math.max(0, clock - m.keptClock),
@@ -350,3 +343,32 @@ export const recall = internalMutation({
 });
 
 export { RECALL_OVERFETCH };
+
+// ---------------------------------------------------------------------------
+// Migration (town-w80.6): memories kept with importance 0-9 get its word (0-1 trivial, 2-3 minor,
+// 4-5 notable, 6-7 important, 8-9 vital). Deploy runs it after every deploy; once nothing is left
+// to change it only reads. A batch at a time, each scheduling the next.
+// ---------------------------------------------------------------------------
+
+const MIGRATE_BATCH = 200;
+export const migrateImportanceWords = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args): Promise<number> => {
+    const { page, isDone, continueCursor } = await ctx.db
+      .query('playerMemories')
+      .paginate({ cursor: args.cursor ?? null, numItems: MIGRATE_BATCH });
+    let changed = 0;
+    for (const memory of page) {
+      if (typeof memory.importance === 'number') {
+        await ctx.db.patch(memory._id, { importance: importanceWord(memory.importance) });
+        changed++;
+      }
+    }
+    if (!isDone) {
+      await ctx.scheduler.runAfter(0, internal.playerMemory.store.migrateImportanceWords, {
+        cursor: continueCursor,
+      });
+    }
+    return changed;
+  },
+});
