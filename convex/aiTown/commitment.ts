@@ -33,7 +33,8 @@ export const waitConditionValidator = v.union(
 export type WaitCondition = Infer<typeof waitConditionValidator>;
 
 export const commitmentValidator = v.object({
-  kind: v.union(v.literal('walk'), v.literal('eat'), v.literal('invite'), v.literal('wait')),
+  // join: on the way into a group, or waiting there to be welcomed (town-a4x.8).
+  kind: v.union(v.literal('walk'), v.literal('eat'), v.literal('invite'), v.literal('wait'), v.literal('join')),
   // How it is told: where the walk goes ("the copse", "Rowan", "(30, 26)"), the bush eaten at
   // ("the berry bush by the copse"), who was invited.
   label: v.optional(v.string()),
@@ -83,7 +84,7 @@ export function waitEndedText(condition: WaitCondition, reason: WaitEndReason): 
   }
 }
 
-export type ActivityKind = 'fainted' | 'talking' | 'inviting' | 'eating' | 'walking' | 'waiting' | 'nothing';
+export type ActivityKind = 'fainted' | 'talking' | 'joining' | 'inviting' | 'eating' | 'walking' | 'waiting' | 'nothing';
 
 /**
  * What the player is doing, as they are told it ("You are: ..."). Fainted and talking come first:
@@ -95,6 +96,8 @@ export function activityOf(opts: {
   // Accepted, walking over to meet: who with.
   meeting?: string[];
   invited?: string;
+  // On the way into a group (town-a4x.8): whose, and whether waiting there to be welcomed.
+  joining?: { names: string[]; waiting: boolean; invited: boolean };
   eating: boolean;
   walking: boolean;
   commitment?: Commitment;
@@ -115,6 +118,15 @@ export function activityOf(opts: {
       kind: 'talking',
       text: `walking over to talk with ${listOf(opts.meeting)}`,
       ...(c?.kind === 'invite' ? because : {}),
+    };
+  }
+  if (opts.joining) {
+    const j = opts.joining;
+    const group = `${listOf(j.names)}`;
+    return {
+      kind: j.invited ? 'talking' : 'joining',
+      text: j.waiting ? `waiting for ${group} to welcome you` : j.invited ? `walking over to talk with ${group}` : `joining ${group}`,
+      ...(c?.kind === 'join' ? because : {}),
     };
   }
   if (opts.invited) {
@@ -147,6 +159,7 @@ export const SHIELDS: Record<ActivityKind, number> = {
   walking: 0.2,
   eating: 0.3,
   inviting: 0.3,
+  joining: 0.3,
   talking: 0.6,
   fainted: Infinity,
 };
@@ -184,6 +197,14 @@ export function activityIn(
   const others = (c: { participants: Array<{ playerId: string }> }) =>
     c.participants.map((m) => m.playerId).filter((id) => id !== me.id);
   const state = mine.active && deriveConversationState(mine.active as any)?.state;
+  // On the way into a group (town-a4x.8), or waiting there.
+  let joining: { names: string[]; waiting: boolean; invited: boolean } | undefined;
+  for (const c of world.conversations) {
+    const a = (c as { arrivals?: Array<{ playerId: string; status: string; via: string }> }).arrivals?.find(
+      (x) => x.playerId === me.id && x.status !== 'invited',
+    );
+    if (a) joining = { names: others(c).map(nameOf), waiting: a.status === 'waiting', invited: a.via === 'invite' };
+  }
   return activityOf({
     fainted: me.hunger?.faintedFor !== undefined,
     ...(mine.active && !mine.active.leaving
@@ -192,6 +213,7 @@ export function activityIn(
         : { talkingWith: others(mine.active).map(nameOf) }
       : {}),
     ...(mine.outgoing ? { invited: nameOf(partnerIn(mine.outgoing, me.id) ?? '') } : {}),
+    ...(joining ? { joining } : {}),
     eating,
     walking,
     commitment,

@@ -30,6 +30,7 @@ import { EPIC_CONTRACT, speaksAtLeast } from '../contract';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
+import type { JoinEndReason, MemberGoneReason } from './group';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
 export const PLAYER_EVENTS_KEPT = 500;
@@ -40,7 +41,8 @@ const READ_LIMIT = 100;
 
 // What happened, in terms of engine player ids. Names are looked up when it is read.
 export type EventData =
-  | { kind: 'invited'; conversationId: string; inviter: string; invitee: string }
+  // `members`: an invite into a group (town-a4x.8), who is in it.
+  | { kind: 'invited'; conversationId: string; inviter: string; invitee: string; members?: string[] }
   | { kind: 'accepted'; conversationId: string; inviter: string; invitee: string }
   | {
       kind: 'talking';
@@ -64,7 +66,24 @@ export type EventData =
       reason: EndReason;
       by?: string;
       afterLeave?: AfterLeave;
+      // A group that grew (town-a4x.8): the last one in it is told everyone else left.
+      group?: boolean;
     }
+  // Groups (town-a4x.8): someone joining in (to the members), someone admitted (to the members:
+  // joined; to the newcomer: admitted), a newcomer's way in ending (to them, and whoever invited
+  // them), a member leaving a group that goes on (to the rest).
+  | { kind: 'joining'; conversationId: string; joiner: string; members: string[] }
+  | { kind: 'joined' | 'admitted'; conversationId: string; joiner: string; members: string[]; by?: string }
+  | {
+      kind: 'joinEnded';
+      conversationId: string;
+      joiner: string;
+      via: 'invite' | 'joinIn';
+      reason: JoinEndReason;
+      members: string[];
+      by?: string;
+    }
+  | { kind: 'memberLeft'; conversationId: string; leaver: string; reason: MemberGoneReason; remaining: string[] }
   | { kind: 'removed'; playerId: string; reason: 'idle' }
   // Hunger (town-3xm.1): the meter crossed 50 (hungry) or 25 (starving) on the way down; it reached
   // 0 and the player fainted (waking in `wakesIn` seconds of game time); they woke.
@@ -172,7 +191,10 @@ const PLAYER_FIELDS = [
   'playerId',
   'viewer',
   'other',
+  'joiner',
 ] as const;
+// Fields holding several players: a group's members (town-a4x.8), those still talking.
+const PLAYER_LIST_FIELDS = ['members', 'remaining'] as const;
 
 /** An event told to `to`; the players involved are read from its fields. */
 export function makeEvent(data: EventData, to: string[]): RecordedEvent {
@@ -185,6 +207,10 @@ export function makeEvent(data: EventData, to: string[]): RecordedEvent {
   }
   if (data.kind === 'ended') {
     data.participants.forEach((p) => players.add(p));
+  }
+  for (const field of PLAYER_LIST_FIELDS) {
+    const list = fields[field];
+    if (Array.isArray(list)) list.forEach((p) => typeof p === 'string' && players.add(p));
   }
   to.forEach((p) => players.add(p));
   return { data, players: [...players], to: [...new Set(to)] };
@@ -389,6 +415,11 @@ export const NEW_KINDS = new Set<string>([
   'talkingNearby',
   'activityChanged',
   'thingChanged',
+  'joining',
+  'joined',
+  'admitted',
+  'joinEnded',
+  'memberLeft',
 ]);
 
 /**
@@ -528,7 +559,12 @@ function tellEvent(
   const base = { seq, at: doc.at, kind: data.kind };
   switch (data.kind) {
     case 'invited':
-      return { ...base, conversationId: data.conversationId, with: named(data.inviter) };
+      return {
+        ...base,
+        conversationId: data.conversationId,
+        with: named(data.inviter),
+        ...(data.members ? { group: data.members.filter((m) => m !== data.inviter).map(named) } : {}),
+      };
     case 'accepted':
       return { ...base, conversationId: data.conversationId, with: named(data.invitee) };
     case 'talking': {
@@ -570,6 +606,7 @@ function tellEvent(
         reason: data.reason,
         by: data.by ? (data.by === me ? 'you' : 'them') : null,
         afterLeave: data.afterLeave ?? null,
+        ...(data.group ? { group: true } : {}),
         // A conversation they talked in: the player may keep a memory of it (town remember).
         ...(data.reached === 'talking' ? { canRemember: true } : {}),
       };
@@ -663,6 +700,37 @@ function tellEvent(
         change: data.change,
         direction: data.direction,
         cells: data.cells,
+      };
+    case 'joining':
+      return { ...base, conversationId: data.conversationId, with: named(data.joiner) };
+    case 'joined':
+    case 'admitted': {
+      const others = data.members.filter((m) => m !== me && m !== data.joiner).map(named);
+      return {
+        ...base,
+        conversationId: data.conversationId,
+        with: named(data.joiner),
+        members: others,
+        ...(data.by ? { by: data.by === me ? 'you' : named(data.by).name } : {}),
+      };
+    }
+    case 'joinEnded':
+      return {
+        ...base,
+        conversationId: data.conversationId,
+        with: named(data.joiner),
+        you: data.joiner === me,
+        via: data.via,
+        reason: data.reason,
+        members: data.members.filter((m) => m !== me).map(named),
+      };
+    case 'memberLeft':
+      return {
+        ...base,
+        conversationId: data.conversationId,
+        with: named(data.leaver),
+        reason: data.reason,
+        members: data.remaining.filter((m) => m !== me).map(named),
       };
     case 'arrived':
       return { ...base, position: data.position, destination: data.destination };

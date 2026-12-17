@@ -36,6 +36,9 @@ const ALWAYS = new Set([
   'waitEnded',
   'fainted',
   'removed',
+  // Groups (town-a4x.8): the newcomer's joining ends, either way.
+  'admitted',
+  'joinEnded',
 ]);
 
 /** Intensity by event kind (town-a4x.5 notes). */
@@ -43,7 +46,9 @@ export const INTENSITY: Record<string, number> = {
   message: 0.9,
   invited: 0.8,
   joined: 0.8,
+  joining: 0.8,
   partnerLeft: 0.7,
+  memberLeft: 0.7,
   quiet: 0.7,
   overheard: 0.6,
   hunger: 0.5,
@@ -86,7 +91,13 @@ function othersIn(data: EventData, viewer: string): string[] {
     case 'overheard':
       return data.author === TOWN_VOICE ? [] : [data.author];
     case 'partnerLeft':
+    case 'memberLeft':
       return [data.leaver];
+    case 'joining':
+    case 'joined':
+    case 'admitted':
+    case 'joinEnded':
+      return data.joiner === viewer ? [] : [data.joiner];
     case 'inView':
     case 'outOfView':
     case 'activityChanged':
@@ -116,6 +127,9 @@ const OWN = new Set([
   'stoppedEating',
   'arrived',
   'stopped',
+  'joining',
+  'joined',
+  'memberLeft',
 ]);
 
 /** The viewer as the scores need them: where they are, their needs and what they are doing. */

@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { accept, character, eat, invite, join, leaveWorld, listen, look, move, moveTo, wait } from './town';
+import { accept, character, eat, invite, join, joinIn, leaveWorld, listen, look, move, moveTo, wait, welcome } from './town';
 import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
@@ -292,5 +292,49 @@ describe('conversations', () => {
     await expect(as('Rosa', accept)).rejects.toThrow(
       "You can't accept Mabel's invite: there's no way to walk from here to Mabel. town decline Mabel",
     );
+  });
+});
+
+describe('groups (town-a4x.8)', () => {
+  test('join-in is offered on people in a conversation that can grow, and refused, saying why, when someone in it or the newcomer has a CLI older than 0.4 or it is full', async () => {
+    const { db, rows, worldId, joinAs, engineStep, engineRun, as, patchPlayer, idOf } = await town([]);
+    const open = Array.from({ length: 20 }, () => Array(20).fill(-1));
+    await db.insert('maps', { worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [open], animatedSprites: [], places: [], things: [] });
+    for (const name of ['Ada', 'Ben', 'Cy', 'Dee', 'Old', 'Fay']) await joinAs(name);
+    // Everyone but Old and Fay joined with a CLI on contract 0.4.
+    for (const c of rows('characters').filter((c) => c.name !== 'Old' && c.name !== 'Fay')) await db.patch(c._id, { contract: epic });
+    await engineStep();
+    const at: Record<string, [number, number]> = { Ada: [5, 5], Ben: [6, 5], Cy: [5, 8], Dee: [5, 11], Old: [6, 11], Fay: [8, 6] };
+    for (const [name, [x, y]] of Object.entries(at)) await patchPlayer(name, { position: { x, y }, lastInput: Date.now() });
+    const pair = (id: string, a: string, b: string) => ({
+      id,
+      creator: idOf(a),
+      created: 0,
+      numMessages: 0,
+      participants: [a, b].map((n) => ({ playerId: idOf(n), invited: 0, status: { kind: 'participating', started: Date.now() } })),
+    });
+    // Ada and Ben talk; so do Dee and Old.
+    await db.patch(worldId, { conversations: [pair('c:1', 'Ada', 'Ben'), pair('c:2', 'Dee', 'Old')] });
+    const asEpic = (name: string, fn: any, args: object = {}) => as(name, fn, { contract: epic, ...args });
+
+    const actions = (seen: any) => Object.fromEntries(seen.players.map((p: any) => [p.name, p.actions]));
+    expect(actions(await asEpic('Cy', look))).toMatchObject({ Ada: ['join-in'], Ben: ['join-in'], Dee: [], Old: [] });
+    await expect(asEpic('Cy', joinIn, { name: 'Dee' })).rejects.toThrow(
+      "You can't join Dee: Old's town CLI is older than 0.4.0 and knows one partner only, so it stays a conversation of two.",
+    );
+    await expect(asEpic('Ada', invite, { name: 'Fay' })).rejects.toThrow(
+      "Your invite to Fay wasn't sent: your conversation can't take Fay: Fay's town CLI is older than 0.4.0 and knows one partner only, so it stays a conversation of two.",
+    );
+    // An older CLI in a conversation is told what it was always told.
+    await expect(as('Old', invite, { name: 'Cy' })).rejects.toThrow("you're already in a conversation with Dee");
+
+    expect(await asEpic('Cy', joinIn, { name: 'Ada' })).toEqual({ name: 'Ada', members: ['Ada', 'Ben'] });
+    await engineRun();
+    const heard = await asEpic('Ada', listen, { listener: 'test', follow: false });
+    expect(heard.events.filter((e: any) => e.kind === 'joining').map((e: any) => e.with.name)).toEqual(['Cy']);
+    const mine = (await asEpic('Ada', look)).conversation;
+    expect(mine).toMatchObject({ members: [{ name: 'Ben' }], open: true, joining: [{ name: 'Cy', invited: false }] });
+    expect((await asEpic('Cy', look)).me.doing.text).toBe('joining Ada and Ben');
+    expect(await asEpic('Ben', welcome, { name: 'Cy' })).toMatchObject({ name: 'Cy' });
   });
 });

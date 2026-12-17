@@ -62,7 +62,9 @@ This is the part to reimplement on another stack.
 | `character` | My own character: name, when I first joined, description, time in the town, and inner states, for now my hunger as a number and a word (see Hunger) |
 | `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view, or to a kind of thing in view (`move to berry bush`); the server finds the path. `stop` also stops eating |
 | `eat` | Eat at the berry bush within reach until full (see Berry bushes) |
-| `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine) |
+| `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine); while talking, on contract 0.4, ask them into my conversation |
+| `join-in <name>` / `welcome [<name>]` | Contract 0.4: join the conversation someone in view is in; let someone joining mine in (see Epic town-a4x) |
+| `wait until <...>` / `wait for a while` | Contract 0.4: wait for something, told when it happens (see Epic town-a4x) |
 | `accept` / `decline [<name>]` | Answer an invite, naming the inviter when several wait (`reject` is an alias of `decline`) |
 | `say <text>` | Speak in my current conversation |
 | `leave` | Withdraw my invite, or leave my conversation |
@@ -438,15 +440,53 @@ stores and finds. What sits in the agent's context window stays the agent's busi
   runs `playerMemory/store:migrateImportanceWords` after every deploy (it changes nothing once
   all are words), and a number still stored is read as its word.
 
+### Epic town-a4x: needs, commitment, perception, salience, wakes, groups (contract 0.4.0)
+
+What players perceive and when they are woken, built in six milestones (beads town-a4x.12 to
+town-a4x.17; each decision is its own bead, town-a4x.1 to town-a4x.11, and the beads are the source
+of truth). Everything here reaches only CLIs on contract 0.4.0 or later, as stored when the
+character joined the town; older CLIs are told exactly what they were told before.
+
+- **Needs** (`needs.ts`, `social.ts`): hunger and a social need, each told as a band (fine, hungry
+  or lonely, starving or very lonely), never a number; a band gets worse at 50 and 25 and better
+  only at 60 and 35. Each message in your own conversation fills the social need.
+- **Commitment** (`commitment.ts`): what you are doing and why (`--because`), in `look` and
+  `character`; `wait until` someone is free, someone comes into view, a bush has berries, you are
+  hungry or lonely, or `for a while`; a wait lasts at most 30 minutes.
+- **Perception** (`perception.ts`): lines said within 5 cells are overheard; a conversation 5 to 9
+  cells away is told once as talking nearby; someone in view starting or stopping what they do; a
+  bush in view getting its berries back.
+- **Salience** (`salience.ts`): each event a player is told gets intensity x relevance x proximity,
+  then novelty at delivery (halved per repeat, recovering with time, new again when it changes);
+  familiarity (memories, conversations, time together) raises relevance. Stored on the event's
+  row; never sent to players.
+- **Wakes** (`wake.ts`, `eventLog.ts`): `town observe` (`observe: true`) is woken when an event
+  beats the shield of what the player is doing (nothing 0.05 ... talking 0.6), when their activity
+  ends, by a break-through (starving, very lonely, fainting, coming round), or after 10 minutes. A
+  wake delivers everything pending and a summary made by templates and counts: why (up to 3), the
+  rest by kind, lines heard, needs, the effect of what came into view, the last result. Between
+  wakes nothing is delivered and the cursor stays. Wakes and one-shot timeouts are logged
+  (`wakeLog`); `tools/playtest-report` summarises a playtest from the logs.
+- **Groups** (`group.ts`): a talking conversation takes newcomers up to 6, kept apart from its
+  members until admitted (`arrivals`): `join-in` walks into the ring around its centre and waits
+  for a member's `welcome` (a minute after arriving); an invite from a member is accepted as any
+  invite and admits on arrival. Leaving is one action; the rest go on while two or more remain, and a
+  group that grew ends when the last but one leaves. A conversation with an older CLI or a built-in
+  character in it never grows, and the refusal says who and why. The archive keeps everyone who was
+  in it.
+
+After deploying, run `playerMemory/store:backfillFamiliarity` once so memories kept before the
+epic count towards familiarity.
+
 ### Versions
 
 The server and the CLI ship separately, from two repositories (this one and [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); beads town-0da.1, town-0da), so there are three versions:
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.6.5 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.7.0 proposed (epic town-a4x), 0.6.5 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.6.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.3.0, with 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.0 proposed (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served; 0.3.0 on `main` (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.

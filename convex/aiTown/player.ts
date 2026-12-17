@@ -331,8 +331,9 @@ export class Player {
     delete this.commitment;
     for (const conversation of [...game.world.conversations.values()]) {
       if (conversation.participants.has(this.id)) {
-        conversation.end(game, now, { reason: 'fainted', by: this.id });
+        conversation.memberGone(game, now, this, 'fainted');
       }
+      conversation.arrivalGone(game, now, this.id, 'fainted');
     }
     game.recordEvent(
       { kind: 'fainted', playerId: this.id, wakesIn: Math.ceil(FAINT_MS / 1000) },
@@ -565,6 +566,7 @@ export class Player {
       if (conversation.participants.has(this.id)) {
         conversation.remove(game, now, this);
       }
+      conversation.arrivalGone(game, now, this.id, 'removed');
     }
     game.world.players.delete(this.id);
   }

@@ -20,6 +20,8 @@ const APPROVED: Record<string, string> = {
   'town:moveTo': 'player command: walk to a person or place in view',
   'town:invite': 'player command: invite someone in view to talk',
   'town:accept': 'player command: accept an invite',
+  'town:joinIn': "player command: join in on the conversation someone in view is in (town-a4x.8)",
+  'town:welcome': 'player command: welcome someone joining your conversation (town-a4x.8)',
   'town:decline': 'player command: decline an invite',
   'town:reject': 'player command: old name of decline, kept for older CLIs',
   'town:leaveConversation': 'player command: leave the conversation',

@@ -1227,3 +1227,134 @@ describe('wakes (town-a4x.9)', () => {
     }
   });
 });
+
+describe('groups (town-a4x.8)', () => {
+  test('a talking pair takes newcomers: one joining in is welcomed by a member, one invited by a member walks in and is admitted, one not welcomed is told; every member hears every line; leaving lets the rest go on, and the last one is told everyone else left; the whole group is nudged when quiet', async () => {
+    const now0 = 1000;
+    const names: Record<string, string> = { 'p:1': 'Ada', 'p:2': 'Ben', 'p:3': 'Cy', 'p:4': 'Dee', 'p:5': 'Eve' };
+    const game = makeGame({
+      players: [
+        player('p:1', 5, 5, { human: 'h1' }),
+        player('p:2', 6, 5, { human: 'h2' }),
+        player('p:3', 5, 10, { human: 'h3' }),
+        player('p:4', 12, 5, { human: 'h4' }),
+        player('p:5', 1, 1, { human: 'h5' }),
+      ],
+      conversations: [
+        {
+          id: 'c:1',
+          creator: 'p:1',
+          created: now0,
+          numMessages: 0,
+          participants: [
+            { playerId: 'p:1', invited: now0, status: { kind: 'participating', started: now0 } },
+            { playerId: 'p:2', invited: now0, status: { kind: 'participating', started: now0 } },
+          ],
+        },
+      ],
+    });
+    const { db } = memoryDb();
+    await db.insert('worlds', { _id: 'world', ...game.world.serialize() });
+    for (const [id, name] of Object.entries(names)) {
+      await db.insert('characters', { _id: `h${id.slice(2)}`, name, contract: '0.4.0' });
+      await db.insert('playerDescriptions', { worldId: 'world', playerId: id, name, description: '', character: 'f1' });
+    }
+    let now = now0;
+    const step = async (inputs: Array<[string, any]> = [], seconds = 1) => {
+      for (let s = 0; s < seconds; s++) {
+        game.beginStep(now);
+        for (const [name, args] of s === 0 ? inputs : []) game.handleInput(now, name as any, args);
+        for (let i = 0; i < 10; i++) game.tick((now += 100));
+        await Game.saveDiff({ db } as any, 'world' as any, game.takeDiff());
+      }
+    };
+    const GROUP = ['joining', 'joined', 'admitted', 'joinEnded', 'memberLeft', 'invited', 'accepted', 'message', 'ended'];
+    const told = async (h: string) => {
+      const r = await listen(db as any, { worldId: 'world' as any, player: h, listener: 'l', follow: false, tell: { bandsOnly: true } });
+      if (r.status !== 'ok') throw new Error(r.status);
+      await listen(db as any, { worldId: 'world' as any, player: h, listener: 'l', follow: false, after: r.upTo, done: true });
+      return r.events
+        .filter((e: any) => GROUP.includes(e.kind))
+        .map((e: any) =>
+          [e.kind, e.with?.name, e.reason, e.text, e.by, e.members?.length ? `(${e.members.map((m: any) => m.name).join(', ')})` : undefined, e.group?.length ? `[${e.group.map((m: any) => m.name).join(', ')}]` : undefined]
+            .filter((x) => x !== undefined && x !== null)
+            .join(' '),
+        );
+    };
+    const members = () => [...game.world.conversations.get('c:1' as any)!.participants.keys()].map((id) => names[id]).sort();
+
+    // Cy joins in: Ada and Ben are told; Cy walks into the ring and waits; Ben welcomes her.
+    await step([['joinIn', { playerId: 'p:3', conversationId: 'c:1', label: 'Ada' }]]);
+    expect(await told('h1')).toEqual(['joining Cy']);
+    expect(await told('h2')).toEqual(['joining Cy']);
+    await step([], 8);
+    const cy = game.world.players.get('p:3' as any)!;
+    expect(cy.pathfinding).toBeUndefined();
+    expect(Math.hypot(cy.position.x - 5.5, cy.position.y - 5)).toBeLessThanOrEqual(2.5);
+    expect(members()).toEqual(['Ada', 'Ben']);
+    await step([['welcome', { playerId: 'p:2', conversationId: 'c:1', joiner: 'p:3' }]]);
+    expect(members()).toEqual(['Ada', 'Ben', 'Cy']);
+    expect(await told('h1')).toEqual(['joined Cy Ben (Ben)']);
+    expect(await told('h3')).toEqual(['admitted Cy Ben (Ada, Ben)']);
+
+    // Ada invites Dee into it: Dee is told who is in it, accepts, walks in and is admitted.
+    await step([['inviteToGroup', { playerId: 'p:1', conversationId: 'c:1', invitee: 'p:4' }]]);
+    expect(await told('h4')).toEqual(['invited Ada [Ben, Cy]']);
+    await step([['answerGroupInvite', { playerId: 'p:4', conversationId: 'c:1', accept: true }]]);
+    expect(await told('h1')).toEqual(['accepted Dee']);
+    await step([], 10);
+    expect(members()).toEqual(['Ada', 'Ben', 'Cy', 'Dee']);
+    expect(await told('h4')).toEqual(['admitted Dee Ada (Ada, Ben, Cy)']);
+    expect(await told('h2')).toEqual(['joined Cy you (Ada)', 'joined Dee Ada (Ada, Cy)']);
+
+    // Eve joins in and nobody welcomes her: after a minute in the ring she is told.
+    await step([['joinIn', { playerId: 'p:5', conversationId: 'c:1' }]]);
+    await step([], 75);
+    expect(members()).toEqual(['Ada', 'Ben', 'Cy', 'Dee']);
+    expect(await told('h5')).toEqual(['joinEnded Eve notWelcomed (Ada, Ben, Cy, Dee)']);
+    // The members were told she was joining; and, after a minute of quiet, the whole group is nudged.
+    const nudge = `message The town ${QUIET_NUDGE_TEXT}`;
+    expect(await told('h3')).toEqual(['joined Dee Ada (Ada, Ben)', 'joining Eve', nudge]);
+    expect(await told('h1')).toEqual(['joined Dee you (Ben, Cy)', 'joining Eve', nudge]);
+    await told('h2');
+
+    // Dee leaves with a goodbye: everyone hears it and the group goes on without her.
+    await step([['leaveConversation', { playerId: 'p:4', conversationId: 'c:1', message: { text: 'Bye all', messageUuid: 'u1' } }]]);
+    expect(members()).toEqual(['Ada', 'Ben', 'Cy']);
+    expect(await told('h1')).toEqual(['message Dee Bye all', 'memberLeft Dee left (Ben, Cy)']);
+    expect(await told('h3')).toEqual(['message Dee Bye all', 'memberLeft Dee left (Ada, Ben)']);
+    // Ben, then Cy: the group that grew ends with the last leave; Ada is told everyone else left.
+    await step([['leaveConversation', { playerId: 'p:2', conversationId: 'c:1' }]]);
+    await step([['leaveConversation', { playerId: 'p:3', conversationId: 'c:1' }]]);
+    expect(game.world.conversations.size).toBe(0);
+    const ada = await listen(db as any, { worldId: 'world' as any, player: 'h1', listener: 'l', follow: false, tell: { bandsOnly: true } });
+    if (ada.status !== 'ok') throw new Error(ada.status);
+    expect(ada.events.map((e: any) => `${e.kind} ${e.with?.name} ${e.reason ?? ''}${e.group ? ' group' : ''}`)).toEqual([
+      'memberLeft Ben left',
+      'ended Cy left group',
+    ]);
+    // The archive keeps everyone who was in it.
+    const archived = (await db.query('archivedConversations').collect()) as any[];
+    expect(archived.find((c) => c.id === 'c:1').participants.sort()).toEqual(['p:1', 'p:2', 'p:3', 'p:4']);
+  });
+
+  test('a group of six is full: nobody joins in or is invited into it', () => {
+    const now0 = 1000;
+    const six = ['p:1', 'p:2', 'p:3', 'p:4', 'p:5', 'p:6'];
+    const game = makeGame({
+      players: [...six.map((id, i) => player(id, 5 + (i % 3), 5 + Math.floor(i / 3), { human: `h${i}` })), player('p:7', 12, 12, { human: 'h7' })],
+      conversations: [
+        {
+          id: 'c:1',
+          creator: 'p:1',
+          created: now0,
+          numMessages: 0,
+          grown: true,
+          participants: six.map((playerId) => ({ playerId, invited: now0, status: { kind: 'participating' as const, started: now0 } })),
+        },
+      ],
+    });
+    expect(() => game.handleInput(now0, 'joinIn', { playerId: 'p:7', conversationId: 'c:1' })).toThrow(/full/);
+    expect(() => game.handleInput(now0, 'inviteToGroup', { playerId: 'p:1', conversationId: 'c:1', invitee: 'p:7' })).toThrow(/full/);
+  });
+});

@@ -32,6 +32,25 @@ import {
 import { messageEvents } from './perception';
 import { creditMessage } from './social';
 import { meetingPlan, meetingTime, shortestWalk } from './meeting';
+import {
+  Arrival,
+  MemberGoneReason,
+  acceptGroupInvite,
+  arrivalOf,
+  declineGroupInvite,
+  inviteToGroup,
+  startJoin,
+  welcome,
+  withdrawArrival,
+  centreOf,
+  dropMember,
+  endAllArrivals,
+  endArrival,
+  isGroup,
+  parseArrival,
+  serializedArrival,
+  tickArrivals,
+} from './group';
 
 // Notices from the game itself about a conversation (town-a6y) reach both players as a message
 // from "The town" (a message event whose author is no player): the text says what happened and
@@ -76,6 +95,11 @@ export class Conversation {
   // After the accept: the time by which they must have met, allowing for the walk chosen
   // (town-6wn). Before it, the invite waits INVITE_TIMEOUT for an answer.
   meetBy?: number;
+  // Groups (town-a4x.8, group.ts): newcomers on their way in, not yet members; whether it ever
+  // grew past two; members who left while it went on (archived with it).
+  arrivals: Arrival[];
+  grown?: boolean;
+  formerMembers: GameId<'players'>[];
 
   constructor(serialized: SerializedConversation) {
     const { id, creator, created, isTyping, lastMessage, numMessages, participants, nudged } =
@@ -83,6 +107,9 @@ export class Conversation {
     this.nudged = nudged;
     this.quietNudged = serialized.quietNudged;
     this.meetBy = serialized.meetBy;
+    this.arrivals = (serialized.arrivals ?? []).map(parseArrival);
+    this.grown = serialized.grown;
+    this.formerMembers = (serialized.formerMembers ?? []).map((id) => parseGameId('players', id));
     // `lastWord` is the older name, read so a world saved by an older version still loads.
     const leaving = serialized.leaving ?? serialized.lastWord;
     this.id = parseGameId('conversations', id);
@@ -116,6 +143,12 @@ export class Conversation {
       if (this.leaving.until < now) {
         this.closeAfterLeave(game, now, 'timedOut');
       }
+      return;
+    }
+    // Newcomers on their way in (town-a4x.8); a group goes by its own rules.
+    tickArrivals(game, now, this);
+    if (isGroup(this)) {
+      this.tickGroup(game, now);
       return;
     }
     if (this.participants.size !== 2) {
@@ -240,6 +273,36 @@ export class Conversation {
     }
   }
 
+  // A group (town-a4x.8): members stand where they are, facing its centre; the quiet rules are the
+  // pair's, for the whole group, counted from when the first of them started talking (a newcomer
+  // does not reset them).
+  tickGroup(game: Game, now: number) {
+    const memberships = [...this.participants.values()];
+    const started = Math.min(
+      ...memberships.map((m) => (m.status.kind === 'participating' ? m.status.started : now)),
+    );
+    if (!this.isTyping) {
+      const quietSince = Math.max(started, this.lastMessage?.timestamp ?? 0);
+      const quietFor = now - quietSince;
+      if (quietFor >= QUIET_CONVERSATION_NUDGE + QUIET_CONVERSATION_END) {
+        console.log(`Conversation ${this.id} ending: nobody spoke for ${quietFor} ms`);
+        this.townSays(game, QUIET_END_TEXT);
+        this.end(game, now, { reason: 'timedOut' });
+        return;
+      }
+      if (quietFor >= QUIET_CONVERSATION_NUDGE && this.quietNudged !== quietSince) {
+        this.quietNudged = quietSince;
+        this.townSays(game, QUIET_NUDGE_TEXT);
+      }
+    }
+    const centre = centreOf(game, this);
+    for (const id of this.participants.keys()) {
+      const p = game.world.players.get(id);
+      const v = p && normalize(vector(p.position, centre));
+      if (p && !p.pathfinding && v) p.facing = v;
+    }
+  }
+
   // Drive a member in the "walkingOver" state towards the other participant: give up on the
   // conversation when nobody answered within INVITE_TIMEOUT or they have not met by `meetBy`,
   // stay put once close enough, and otherwise walk on the shortest walk between them (see
@@ -319,6 +382,11 @@ export class Conversation {
     | { conversationId?: undefined; error: string } {
     if (player.id === invitee.id) {
       throw new Error(`Can't invite yourself to a conversation`);
+    }
+    // On the way into a group (town-a4x.8): busy, as in a conversation.
+    const joining = [player, invitee].find((p) => arrivalOf(game, p.id));
+    if (joining) {
+      return { error: `Invite from ${player.id} to ${invitee.id} not sent: ${joining.id} is joining a conversation` };
     }
     // Nobody fainted invites or is invited (town-3xm.1); the player API says so first.
     const fainted = [player, invitee].find((p) => p.fainted);
@@ -418,6 +486,11 @@ export class Conversation {
       { kind: 'accepted', conversationId: this.id, inviter: this.creator, invitee: player.id },
       [this.creator],
     );
+    // An invite into a group waiting for their answer closes too (town-a4x.8).
+    for (const playerId of this.participants.keys()) {
+      const theirs = arrivalOf(game, playerId);
+      if (theirs) endArrival(game, now, theirs.conversation, theirs.arrival, 'inConversation', theirs.arrival.by ? [theirs.arrival.by] : []);
+    }
     for (const playerId of this.participants.keys()) {
       for (const other of [...game.world.conversations.values()]) {
         if (other.id !== this.id && other.participants.has(playerId)) {
@@ -469,10 +542,14 @@ export class Conversation {
     causedBy: string[] = ending.by ? [ending.by] : [],
   ) {
     const derived = this.state();
-    const players = [...this.participants.keys()];
+    // Newcomers on their way in are told it ended (town-a4x.8).
+    endAllArrivals(game, now, this);
+    const told = [...this.participants.keys()];
     if (this.leaving) {
-      players.push(this.leaving.leaver);
+      told.push(this.leaving.leaver);
     }
+    // Archived with everyone who was in it; told to those still in it.
+    const players = [...told, ...this.formerMembers.filter((id) => !told.includes(id))];
     game.recordEvent(
       {
         kind: 'ended',
@@ -483,8 +560,9 @@ export class Conversation {
         reason: ending.reason,
         ...(ending.by ? { by: ending.by } : {}),
         ...(ending.afterLeave ? { afterLeave: ending.afterLeave } : {}),
+        ...(this.grown ? { group: true } : {}),
       },
-      players.filter((p) => !causedBy.includes(p)),
+      told.filter((p) => !causedBy.includes(p)),
     );
     delete this.isTyping;
     game.endedConversations.push({
@@ -558,8 +636,17 @@ export class Conversation {
       this.end(game, now, { reason: inviter ? 'withdrawn' : 'declined', by: player.id });
       return;
     }
+    // A group (town-a4x.8): from three or more, the leaver goes and the rest go on; a group that
+    // grew and is down to two ends at once, so the last one is told everyone else left.
+    if (derived?.state === 'talking' && isGroup(this)) {
+      if (this.participants.size > 2) dropMember(game, now, this, player, 'left');
+      else this.end(game, now, { reason: 'left', by: player.id });
+      return;
+    }
     const other = [...this.participants.keys()].find((id) => id !== player.id);
     if (derived?.state === 'talking' && other && game.world.players.has(other)) {
+      // Nobody joins a conversation that is closing.
+      endAllArrivals(game, now, this);
       // The leaver is free now; the other can still reply for a short time.
       this.participants.delete(player.id);
       if (this.isTyping?.playerId === player.id) {
@@ -585,8 +672,29 @@ export class Conversation {
     this.end(game, now, { reason: 'left', by: player.id });
   }
 
+  // A member fainted or left the town (town-a4x.8): a group of three or more goes on without them;
+  // otherwise it ends (reason `fainted` or `removed`).
+  memberGone(game: Game, now: number, player: Player, reason: MemberGoneReason) {
+    if (this.participants.size > 2 && this.state()?.state === 'talking') {
+      dropMember(game, now, this, player, reason);
+      return;
+    }
+    if (reason === 'fainted') this.end(game, now, { reason: 'fainted', by: player.id });
+    else this.remove(game, now, player);
+  }
+
+  // A player on their way in fainted or left the town: they don't join.
+  arrivalGone(game: Game, now: number, id: GameId<'players'>, reason: 'fainted' | 'removed') {
+    const arrival = this.arrivals.find((a) => a.playerId === id);
+    if (arrival) endArrival(game, now, this, arrival, reason, [...this.participants.keys()], true);
+  }
+
   // A player left the town: nobody can reply any more.
   remove(game: Game, now: number, player: Player) {
+    if (this.participants.size > 2 && this.state()?.state === 'talking') {
+      dropMember(game, now, this, player, 'removed');
+      return;
+    }
     if (this.leaving && this.participants.has(player.id)) {
       this.closeAfterLeave(game, now, 'removed', player.id);
       return;
@@ -628,6 +736,9 @@ export class Conversation {
       ...(nudged ? { nudged } : {}),
       ...(quietNudged !== undefined ? { quietNudged } : {}),
       ...(meetBy !== undefined ? { meetBy } : {}),
+      ...(this.arrivals.length ? { arrivals: this.arrivals } : {}),
+      ...(this.grown ? { grown: true } : {}),
+      ...(this.formerMembers.length ? { formerMembers: this.formerMembers } : {}),
     };
   }
 }
@@ -662,6 +773,10 @@ export const serializedConversation = {
   nudged: v.optional(v.boolean()),
   quietNudged: v.optional(v.number()),
   meetBy: v.optional(v.number()),
+  // Groups (town-a4x.8).
+  arrivals: v.optional(v.array(v.object(serializedArrival))),
+  grown: v.optional(v.boolean()),
+  formerMembers: v.optional(v.array(playerId)),
   // Older name of `leaving`, read when loading a world saved by an older version; never written.
   lastWord: v.optional(
     v.object({
@@ -681,7 +796,8 @@ export const endedConversationFields = {
   ended: v.number(),
   lastMessage: serializedConversation.lastMessage,
   numMessages: v.number(),
-  // Both players, including one who left first while the other could still reply.
+  // Everyone in it: both players, including one who left first while the other could still
+  // reply; for a group (town-a4x.8), members who left while it went on too.
   participants: v.array(playerId),
   // How far it got, why it ended, and who ended it (absent for a time-out).
   reached: conversationStateValidator,
@@ -691,6 +807,14 @@ export const endedConversationFields = {
   afterLeave: v.optional(afterLeaveValidator),
 };
 export type EndedConversation = ObjectType<typeof endedConversationFields>;
+
+function groupInput(game: Game, args: { playerId: string; conversationId: string }) {
+  const player = game.world.players.get(parseGameId('players', args.playerId));
+  if (!player) throw new Error(`Invalid player ID ${args.playerId}`);
+  const conversation = game.world.conversations.get(parseGameId('conversations', args.conversationId));
+  if (!conversation) throw new Error(`Invalid conversation ID ${args.conversationId}`);
+  return { player, conversation };
+}
 
 export const conversationInputs = {
   // Start a conversation, inviting the specified player.
@@ -829,6 +953,46 @@ export const conversationInputs = {
       return null;
     },
   }),
+  // Groups (town-a4x.8, group.ts). The player API has checked every CLI's contract and that no
+  // built-in character is involved; the engine checks the rest.
+  joinIn: inputHandler({
+    args: { playerId, conversationId, label: v.optional(v.string()), because: v.optional(v.string()) },
+    handler: (game: Game, now: number, args): null => {
+      const { player, conversation } = groupInput(game, args);
+      startJoin(game, now, conversation, player, args.label);
+      if (args.because && player.commitment) player.commitment.because = args.because;
+      return null;
+    },
+  }),
+  welcome: inputHandler({
+    args: { playerId, conversationId, joiner: playerId },
+    handler: (game: Game, now: number, args): null => {
+      const { player, conversation } = groupInput(game, args);
+      welcome(game, now, conversation, player, parseGameId('players', args.joiner));
+      return null;
+    },
+  }),
+  inviteToGroup: inputHandler({
+    args: { playerId, conversationId, invitee: playerId },
+    handler: (game: Game, now: number, args): null => {
+      const { player, conversation } = groupInput(game, args);
+      const invitee = game.world.players.get(parseGameId('players', args.invitee));
+      if (!invitee) throw new Error(`Invalid player ID ${args.invitee}`);
+      if (invitee.fainted) throw new Error(`${invitee.id} has fainted`);
+      inviteToGroup(game, now, conversation, player, invitee);
+      return null;
+    },
+  }),
+  answerGroupInvite: inputHandler({
+    args: { playerId, conversationId, accept: v.boolean() },
+    handler: (game: Game, now: number, args): null => {
+      const { player, conversation } = groupInput(game, args);
+      if (args.accept) acceptGroupInvite(game, now, conversation, player);
+      else declineGroupInvite(game, now, conversation, player);
+      return null;
+    },
+  }),
+
   // Leave a conversation, optionally with a parting message. The message and the leave happen in
   // this one input: the message is stored in the same save as the leave (Game.saveDiff), so the
   // partner sees both at once. Returns whether the message was delivered.
@@ -846,6 +1010,11 @@ export const conversationInputs = {
       }
       const conversationId = parseGameId('conversations', args.conversationId);
       const conversation = game.world.conversations.get(conversationId);
+      // On the way into a group (town-a4x.8): leaving stops that.
+      if (conversation && !conversation.participants.has(playerId) && conversation.arrivals.some((a) => a.playerId === playerId)) {
+        withdrawArrival(game, now, conversation, player);
+        return false;
+      }
       if (!conversation) {
         if (args.message) {
           // It ended before this input was processed: nothing to leave, and nobody to tell.
