@@ -56,17 +56,6 @@ export function memoryDb() {
         first: async () => structuredClone(result()[0] ?? null),
         unique: async () => structuredClone(result()[0] ?? null),
         take: async (k: number) => structuredClone(result().slice(0, k)),
-        // The cursor is just the offset reached.
-        paginate: async ({ cursor, numItems }: { cursor: string | null; numItems: number }) => {
-          const from = Number(cursor ?? 0);
-          const list = result();
-          const to = Math.min(list.length, from + numItems);
-          return {
-            page: structuredClone(list.slice(from, to)),
-            isDone: to >= list.length,
-            continueCursor: String(to),
-          };
-        },
         collect: async () => structuredClone(result()),
       };
       return chain;

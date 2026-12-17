@@ -430,13 +430,9 @@ stores and finds. What sits in the agent's context window stays the agent's busi
   and recall marks them as the character's own notes, not instructions.
 - **Contract.** `remember`, `recall`, `familiar` and `canRemember` are a contract addition: player
   contract 0.1.4. The CLI needs it only for `remember` and `recall`. Importance as words is a
-  breaking change, contract 0.3.0, shipped expand-then-contract (see Versions): while the server
-  still serves the 0.2 line, a CLI on it gives a whole number 0-9, kept as the word of its pair
-  (0-1 trivial, 2-3 minor, 4-5 notable, 6-7 important, 8-9 vital), and is shown the top number of
-  the pair (1, 3, 5, 7, 9).
-- **Older memories.** Memories kept with 0-9 before town-w80.6 get their word the same way: Deploy
-  runs `playerMemory/store:migrateImportanceWords` after every deploy (it changes nothing once
-  all are words), and a number still stored is read as its word.
+  breaking change, contract 0.3.0, shipped expand-then-contract (see Versions; town-w80.6, then
+  town-w80.7). Memories kept with 0-9 before it were given the word of their pair (0-1 trivial,
+  2-3 minor, 4-5 notable, 6-7 important, 8-9 vital), and the server no longer serves the 0.2 line.
 
 ### Versions
 
@@ -444,9 +440,9 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.6.5 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.6.6 on `main` (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.6.0 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.3.0, with 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.3.0 (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6; the server stopped serving 0.2 in 0.6.6, bead town-w80.7) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.

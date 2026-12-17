@@ -12,14 +12,13 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.6.5';
+export const SERVER_VERSION = '0.6.6';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
 // After a breaking change, keep the previous line here only while the server still answers it in
 // the old way.
-// 0.3.0 gives memory importance as five words (town-w80.6); 0.2.1 is still answered with 0-9.
-export const SERVED_CONTRACTS = ['0.3.0', '0.2.1'];
+export const SERVED_CONTRACTS = ['0.3.0'];
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';
@@ -34,11 +33,6 @@ function parse(version: string): Parsed | null {
   return major === 0
     ? { line: `0.${second}`, major, breaking: second, addition: third }
     : { line: `${major}`, major, breaking: 0, addition: second };
-}
-
-/** The line of a contract a CLI needs ("0.2" for 0.2.1), for answering an older line its own way. */
-export function contractLine(needed: string | undefined): string | undefined {
-  return parse(needed ?? UNVERSIONED_CLI_CONTRACT)?.line;
 }
 
 // Which line is newer: by major, then (in 0.x) by the breaking number.

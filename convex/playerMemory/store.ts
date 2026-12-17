@@ -21,7 +21,7 @@ import { internal } from '../_generated/api';
 import { fetchEmbedding } from '../util/llm';
 import { makeRange, normalize } from '../util/ranking';
 import { CueKind, memoryKey, townClock } from './core';
-import { DEFAULT_IMPORTANCE, Importance, importanceStep, importanceWord } from './importance';
+import { DEFAULT_IMPORTANCE, Importance, importanceStep } from './importance';
 
 /** Longest memory, in characters. */
 export const MAX_MEMORY_LENGTH = 1000;
@@ -319,7 +319,7 @@ export async function recallMemories(
   }
   return recalled.map((m) => ({
     text: m.text,
-    importance: importanceWord(m.importance),
+    importance: m.importance,
     keptAt: m.keptAt,
     // How long ago in the character's time in town.
     inTownAgoMs: Math.max(0, clock - m.keptClock),
@@ -344,31 +344,3 @@ export const recall = internalMutation({
 
 export { RECALL_OVERFETCH };
 
-// ---------------------------------------------------------------------------
-// Migration (town-w80.6): memories kept with importance 0-9 get its word (0-1 trivial, 2-3 minor,
-// 4-5 notable, 6-7 important, 8-9 vital). Deploy runs it after every deploy; once nothing is left
-// to change it only reads. A batch at a time, each scheduling the next.
-// ---------------------------------------------------------------------------
-
-const MIGRATE_BATCH = 200;
-export const migrateImportanceWords = internalMutation({
-  args: { cursor: v.optional(v.union(v.string(), v.null())) },
-  handler: async (ctx, args): Promise<number> => {
-    const { page, isDone, continueCursor } = await ctx.db
-      .query('playerMemories')
-      .paginate({ cursor: args.cursor ?? null, numItems: MIGRATE_BATCH });
-    let changed = 0;
-    for (const memory of page) {
-      if (typeof memory.importance === 'number') {
-        await ctx.db.patch(memory._id, { importance: importanceWord(memory.importance) });
-        changed++;
-      }
-    }
-    if (!isDone) {
-      await ctx.scheduler.runAfter(0, internal.playerMemory.store.migrateImportanceWords, {
-        cursor: continueCursor,
-      });
-    }
-    return changed;
-  },
-});

@@ -4,7 +4,7 @@
 import { jest } from '@jest/globals';
 import { getFunctionName } from 'convex/server';
 import { recall as townRecall, recallPlan, remember } from '../town';
-import { migrateImportanceWords, recall } from './store';
+import { recall } from './store';
 import { Game } from '../aiTown/game';
 import { appendEvents, listen, makeEvent } from '../aiTown/eventLog';
 import { SERVED_CONTRACTS } from '../contract';
@@ -224,65 +224,11 @@ describe('importance (town-w80.6)', () => {
     expect((await recallAction('Ana')).map((m) => m.importance)).toEqual(['vital', 'trivial']);
   });
 
-  test('a CLI on contract 0.2 still gives and sees 0-9', async () => {
+  test('a CLI on contract 0.2 is told to update, and nothing is kept', async () => {
     const { keep, recallAction, rows } = await town();
-    const old = '0.2.1';
-    expect((await keep('Ana told me about the mill.', 7, old)).importance).toBe(7);
-    expect((await keep('Quiet afternoon by the lake.', undefined, old)).importance).toBe(5);
-    // Kept as the word of its pair, and shown back as the top of the pair.
-    expect((await keep('Ana yawned.', 2, old)).importance).toBe(3);
-    expect(rows('playerMemories').map((m: any) => m.importance)).toEqual([
-      'important',
-      'notable',
-      'minor',
-    ]);
-    await expect(keep('Bad.', 12, old)).rejects.toThrow(/0 \(mundane\) to 9/);
-    await expect(keep('Bad.', 'vital', old)).rejects.toThrow(/0 \(mundane\) to 9/);
-    expect((await recallAction('Ana', old)).map((m) => m.importance)).toEqual([7, 3]);
-    expect((await recallAction('Ana')).map((m) => m.importance)).toEqual(['important', 'minor']);
-  });
-
-  test('memories kept with 0-9 get their word, read as it before they are migrated', async () => {
-    const { ctx, db, sam, recallAs, rows } = await town();
-    for (const [text, importance] of [
-      ['Bo fishes at the mill.', 0],
-      ['Bo lent me a rod.', 5],
-      ['Bo pulled me out of the lake.', 9],
-    ] as const) {
-      await db.insert('playerMemories', {
-        player: sam,
-        text,
-        importance,
-        keptAt: 0,
-        keptClock: 0,
-        people: [],
-        lastRecalledClock: 0,
-        recalls: 0,
-      });
-    }
-    expect((await recallAs()).map((m) => m.importance)).toEqual(['vital', 'notable', 'trivial']);
-    const migrate = (cursor?: string) =>
-      (migrateImportanceWords as any)._handler(ctx, { cursor }) as Promise<number>;
-    expect(await migrate()).toBe(3);
-    expect(rows('playerMemories').map((m: any) => m.importance)).toEqual([
-      'trivial',
-      'notable',
-      'vital',
-    ]);
-    expect(await migrate()).toBe(0);
-    for (const [n, word] of [
-      [1, 'trivial'],
-      [2, 'minor'],
-      [3, 'minor'],
-      [4, 'notable'],
-      [6, 'important'],
-      [7, 'important'],
-      [8, 'vital'],
-    ] as const) {
-      const id = await db.insert('playerMemories', { ...rows('playerMemories')[0], importance: n });
-      await migrate();
-      expect((await db.get(id)).importance).toBe(word);
-    }
+    await expect(keep('Ana told me about the mill.', 7, '0.2.1')).rejects.toThrow(/Update the town CLI/);
+    await expect(recallAction('Ana', '0.2.1')).rejects.toThrow(/Update the town CLI/);
+    expect(rows('playerMemories')).toHaveLength(0);
   });
 });
 
