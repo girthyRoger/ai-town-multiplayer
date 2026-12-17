@@ -24,9 +24,9 @@ export type ViewportProps = {
 // most this many screen px (3x of a 32 px tile).
 const MAX_TILE_PX = 96;
 // Chromium sends a trackpad pinch as ctrl+wheel events whose deltaY is -100 * ln(scale), a few px
-// each. Capping each event keeps a ctrl+mouse-wheel notch (deltaY 100) near a plain wheel step.
+// each. A ctrl+mouse-wheel notch (deltaY about 100, or in lines) zooms like a plain wheel notch.
 const PINCH_DELTA_PER_E = 100;
-const PINCH_MAX_DELTA = 20;
+const WHEEL_NOTCH_DELTA = 50;
 // Two taps this close in time and place zoom in (town-f51).
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_PX = 30;
@@ -44,15 +44,14 @@ function zoomLimits(p: Size & { tileDim: number }) {
 // (town-wh5): pixi-viewport damps it like a wheel step, several times slower than the fingers.
 class PinchWheel extends Wheel {
   wheel(e: WheelEvent): boolean {
-    if (!e.ctrlKey || this.paused) {
+    const notch = e.deltaMode !== 0 || Math.abs(e.deltaY) >= WHEEL_NOTCH_DELTA;
+    if (!e.ctrlKey || notch || this.paused) {
       return super.wheel(e);
     }
     const viewport = this.parent;
     const point = viewport.input.getPointerPosition(e);
     const anchor = viewport.toLocal(point);
-    const raw = e.deltaY * (e.deltaMode ? this.options.lineHeight : 1);
-    const delta = Math.max(-PINCH_MAX_DELTA, Math.min(PINCH_MAX_DELTA, raw));
-    viewport.scale.set(viewport.scale.x * Math.exp(-delta / PINCH_DELTA_PER_E));
+    viewport.scale.set(viewport.scale.x * Math.exp(-e.deltaY / PINCH_DELTA_PER_E));
     viewport.emit('zoomed', { viewport, type: 'wheel' });
     viewport.plugins.get('clamp-zoom', true)?.clamp();
     const moved = viewport.toGlobal(anchor);
@@ -131,7 +130,7 @@ class ProportionalPinch extends Pinch {
     };
   }
 
-  // A pinch (re)starts from wherever the first two fingers are now.
+  // A pinch (re)starts from wherever the first two fingers are now; with fewer, it ends.
   private begin() {
     const viewport = this.parent;
     if (this.fingers.size < 2) {
@@ -144,16 +143,18 @@ class ProportionalPinch extends Pinch {
     }
     const { mid, dist } = this.pair();
     this.start = { dist, scale: viewport.scale.x, anchor: viewport.toLocal(mid) };
-    if (!this.pinching) {
-      this.pinching = true;
-      viewport.emit('pinch-start', viewport);
-    }
   }
 
   private zoom() {
     const viewport = this.parent;
     const start = this.start;
     if (!start || this.fingers.size < 2) return;
+    // Announced on the first move, after pixi has handled the fingers' own pointerdowns, so a pinch
+    // never counts as a tap on a character (gesture.ts).
+    if (!this.pinching) {
+      this.pinching = true;
+      viewport.emit('pinch-start', viewport);
+    }
     const { mid, dist } = this.pair();
     viewport.scale.set((start.scale * dist) / start.dist);
     viewport.emit('zoomed', { viewport, type: 'pinch', center: mid });
