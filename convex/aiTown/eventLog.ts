@@ -783,6 +783,9 @@ export type ListenResult =
   | { status: 'busy'; since: number; delivered: number }
   // Another listener took over: a follower (`--replace`) or a one-shot `listen` (town-6lf).
   | { status: 'replaced'; by: 'follower' | 'oneShot' }
+  // A stream that stepped aside for a one-shot observe, which still holds delivery (town-hld.1):
+  // keep asking, and delivery comes back when the one-shot ends.
+  | { status: 'paused' }
   | {
       status: 'ok';
       cursor: number;
@@ -795,9 +798,20 @@ export type ListenResult =
       // many events are held below the shield.
       wake?: WakeSummary;
       held?: number;
-      // Set when this listener replaced one that was still following.
-      tookOver?: { since: number; delivered: number };
+      // Set when this listener replaced one that was still following, or (`paused`) when that
+      // stream stepped aside and will carry on after this one (town-hld.1).
+      tookOver?: { since: number; delivered: number; paused?: true };
     };
+
+/** Whether the player has a stream running (following, or stepped aside for a one-shot). */
+export async function streamRunning(db: DatabaseReader, worldId: Id<'worlds'>, player: string) {
+  const lease = await db
+    .query('listeners')
+    .withIndex('player', (q) => q.eq('worldId', worldId).eq('player', player))
+    .first();
+  const now = Date.now();
+  return !!lease && ((lease.follow && lease.expires > now) || (!!lease.paused && lease.paused.seen > now - LISTENER_LEASE));
+}
 
 /**
  * Listen for a player's events. One listener at a time: a listener that follows holds a lease
@@ -813,6 +827,10 @@ export type ListenResult =
  * - `busy` (the player has an invite or a conversation): someone coming into view doesn't wake.
  * - `release` (the player is not in the town): the lease is let go at once, so a stream left
  *   running after its player left never counts as following or blocks a later listen (town-bdq).
+ * - `pausable` (town-hld.1): a stream that says so steps aside for a one-shot that says so,
+ *   instead of being replaced. While the one-shot holds delivery the stream's reads are `paused`;
+ *   when the one-shot is done (or gone), delivery goes back to the stream after the last event
+ *   delivered. Each event is still delivered once.
  */
 export async function listen(
   db: DatabaseWriter,
@@ -832,6 +850,8 @@ export async function listen(
     wake?: { shield: number };
     // A one-shot observe gave up waiting without a wake (logged, town-a4x.11).
     timedOut?: boolean;
+    // Steps aside for a one-shot instead of stopping, or (one-shot) pauses such a stream.
+    pausable?: boolean;
   },
 ): Promise<ListenResult> {
   const now = Date.now();
@@ -839,7 +859,18 @@ export async function listen(
     .query('listeners')
     .withIndex('player', (q) => q.eq('worldId', args.worldId).eq('player', args.player))
     .first();
-  const mine = lease?.listener === args.listener;
+  let mine = lease?.listener === args.listener;
+  // A stream that stepped aside (town-hld.1): wait while the one-shot holds delivery; take it
+  // back once the one-shot has let go or gone.
+  let resumed: { since: number } | undefined;
+  if (!mine && lease?.paused?.listener === args.listener && !args.replace) {
+    if (lease.expires > now && !args.release) {
+      if (now - lease.paused.seen > LISTENER_LEASE / 2) await db.patch(lease._id, { paused: { ...lease.paused, seen: now } });
+      return { status: 'paused' };
+    }
+    resumed = { since: lease.paused.since };
+    mine = true;
+  }
   if (args.renew || args.done) {
     if (!mine) {
       return { status: 'replaced', by: lease && !lease.follow ? 'oneShot' : 'follower' };
@@ -847,26 +878,45 @@ export async function listen(
   } else if (lease && !mine && lease.follow && lease.expires > now && !args.replace) {
     return { status: 'busy', since: lease.since, delivered: lease.delivered };
   }
-  const tookOver =
-    lease && !mine && lease.follow && lease.expires > now
-      ? { since: lease.since, delivered: lease.delivered }
-      : undefined;
+  const live = !!lease && !mine && lease.follow && lease.expires > now;
+  // A one-shot that can pause a stream that can step aside: the stream waits, not stops.
+  const pauses = live && !args.follow && !!args.pausable && !!lease!.pausable;
+  const tookOver = live
+    ? { since: lease!.since, delivered: lease!.delivered, ...(pauses ? { paused: true as const } : {}) }
+    : undefined;
   const cursor = Math.max(args.after ?? 0, lease?.delivered ?? 0);
-  const fields = {
-    listener: args.listener,
-    follow: args.follow,
-    since: mine && lease ? lease.since : now,
-    expires: args.done || args.release ? 0 : now + LISTENER_LEASE,
-    delivered: cursor,
-  };
+  // Who waits for delivery back: the stream this one-shot paused, or (kept) one paused earlier by
+  // another one-shot this one replaced. A stream taking over (--replace) or resuming clears it.
+  const paused = pauses
+    ? { listener: lease!.listener, since: lease!.since, seen: now }
+    : !args.follow && !mine && lease?.paused
+      ? lease.paused
+      : mine && !resumed && lease?.paused
+        ? lease.paused
+        : undefined;
+  // A one-shot that is done hands delivery back to the stream it paused.
+  const handBack = args.done && !args.follow && paused && paused.seen > now - LISTENER_LEASE;
+  const fields = handBack
+    ? { listener: paused!.listener, follow: true, since: paused!.since, expires: now + LISTENER_LEASE, delivered: cursor, pausable: true, paused: undefined }
+    : {
+        listener: args.listener,
+        follow: args.follow,
+        since: resumed ? resumed.since : mine && lease ? lease.since : now,
+        expires: args.done || args.release ? 0 : now + LISTENER_LEASE,
+        delivered: cursor,
+        pausable: args.follow ? !!args.pausable : undefined,
+        paused,
+      };
   if (!lease) {
     await db.insert('listeners', { worldId: args.worldId, player: args.player, ...fields });
   } else if (
     !mine ||
     args.done ||
+    resumed ||
     (args.release && lease.expires !== 0) ||
     lease.delivered !== cursor ||
     lease.follow !== args.follow ||
+    !!lease.pausable !== !!fields.pausable ||
     lease.expires - now < LISTENER_LEASE / 2
   ) {
     await db.patch(lease._id, fields);

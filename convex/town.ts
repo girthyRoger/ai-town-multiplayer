@@ -42,7 +42,7 @@ import {
   sortConversations,
   viewerSide,
 } from './aiTown/conversationState';
-import { eventLogStatus, listen as listenForEvents } from './aiTown/eventLog';
+import { eventLogStatus, listen as listenForEvents, streamRunning } from './aiTown/eventLog';
 import { recordMessage } from './aiTown/perception';
 import { playerName, SOMEONE } from './aiTown/names';
 import { BERRY_BUSH, ThingInView, describeThing, kindOf, thingsInView, withinReach } from './aiTown/things';
@@ -385,6 +385,8 @@ export const look = query({
               ...(me.eating ? { eating: { thingId: me.eating.thingId, kind: BERRY_BUSH } } : {}),
               // What I am doing, and why (town-a4x.4).
               ...(epic ? { doing: myActivity(world, me, nameOf, await queuedCommitment(ctx.db, worldStatus.engineId, me)) } : {}),
+              // A stream (observe -f) is running for me, so it tells me what happens (town-hld.1).
+              ...(epic && (await streamRunning(ctx.db, world._id, tokenDoc._id)) ? { streaming: true } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
               ...(!me.pathfinding && me.lastStop
                 ? {
@@ -495,6 +497,8 @@ export const listen = mutation({
     // up waiting without one.
     observe: v.optional(v.boolean()),
     timedOut: v.optional(v.boolean()),
+    // Contract 0.4.1 (town-hld.1): a stream steps aside for a one-shot observe, which pauses it.
+    pausable: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
@@ -524,6 +528,7 @@ export const listen = mutation({
       tell: { bandsOnly: epic },
       ...(doing ? { wake: { shield: SHIELDS[doing.kind] } } : {}),
       ...(args.timedOut ? { timedOut: true } : {}),
+      ...(args.pausable ? { pausable: true } : {}),
     });
     if (result.status === 'ok' && result.wake && me && doing) {
       return {
