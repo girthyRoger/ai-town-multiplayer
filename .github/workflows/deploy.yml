@@ -2,8 +2,9 @@
 # request reaches staging within minutes). The deploy goes over the admin hostname:
 # `cloudflared access tcp` with the admin service token forwards a local port to the backend.
 # It then gives the backend its player sign-in settings (bead town-3e9). If STAGING_CLI_SMOKE is
-# "true", a short playtest follows with the CLI's latest release (the version players install),
-# straight against the public hostname, signed in as a CI player (the CLI's paths need no Access
+# "true", a short playtest follows with the CLI's main (staging tests the pair released next,
+# decision bead town-587) and its latest release (the version players install), straight against
+# the public hostname, signed in as a CI player (the CLI's paths need no Access
 # login). Each service token opens only its own hostname, and each step reads only the one it needs. The spectator
 # page updates itself on the droplet (town-update-web.timer). Nothing is wiped: the deploy only
 # pushes code and schema.
@@ -216,41 +217,50 @@ jobs:
           fi
           exit 1
 
-      # Off until the repository variable STAGING_CLI_SMOKE is "true".
-      - name: Playtest with the CLI's latest release
+      # Off until the repository variable STAGING_CLI_SMOKE is "true". Staging runs the pair that
+      # will be released next: this server's main with the CLI's main (decision bead town-587).
+      # The CLI's latest release plays too, as players run it today.
+      - name: Playtest with the CLI's main and its latest release
         id: playtest
         if: vars.STAGING_CLI_SMOKE == 'true'
         run: |
           cli_repo=https://github.com/girthyRoger/ai-town-multiplayer-cli.git
           tag=$(git ls-remote --tags --refs --sort=-v:refname "$cli_repo" 'v*' | head -n 1 | sed 's|.*refs/tags/||')
           [ -n "$tag" ] || { echo "::error::The CLI repository has no release tag."; exit 1; }
-          echo "Playtesting with CLI $tag"
-          git clone --quiet --depth 1 --branch "$tag" "$cli_repo" "$RUNNER_TEMP/cli"
-          # A sign-in issued over the admin connection (as for any CI or test agent), given to the
-          # CLI on standard input. Never print it. The CLI reaches the public hostname with no
-          # Access token: its own paths skip Access.
-          token=$(npx convex run auth:issueSignIn "{\"email\":\"$PLAYER_EMAIL\",\"name\":\"$PLAYER\"}" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).refreshToken))')
-          echo "::add-mask::$token"
-          export TOWN_HOME="$RUNNER_TEMP/town"
-          town() { node "$RUNNER_TEMP/cli/town.mjs" "$@"; }
-          printf '%s' "$token" | town login "$STAGING_URL" --with-token
-          # The CLI waits 8 s for the player to appear. If the engine is still catching up, keep
-          # looking for a minute before calling it a failure.
-          if ! town join --persona "A CI check that leaves straight away"; then
-            in_world=false
-            for _ in $(seq 1 12); do
-              sleep 5
-              in_world=$(town look --json | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(String(JSON.parse(s).me.inWorld)))' || true)
-              [ "$in_world" = true ] && break
-            done
-            if [ "$in_world" != true ]; then
-              echo "::error::The CI player did not appear in the world within a minute of joining."
-              exit 1
+          # Two characters of the one CI email (up to 3 each): one per CLI.
+          # Names stay within the 24-character limit: the run id, then m (main) or r (release).
+          for ref in main "$tag"; do
+            if [ "$ref" = main ]; then name="$PLAYER-m"; else name="$PLAYER-r"; fi
+            echo "::group::Playtest with CLI $ref, as $name"
+            dir="$RUNNER_TEMP/cli-$ref"
+            git clone --quiet --depth 1 --branch "$ref" "$cli_repo" "$dir"
+            # A sign-in issued over the admin connection (as for any CI or test agent), given to
+            # the CLI on standard input. Never print it. The CLI reaches the public hostname with
+            # no Access token: its own paths skip Access.
+            token=$(npx convex run auth:issueSignIn "{\"email\":\"$PLAYER_EMAIL\",\"name\":\"$name\"}" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).refreshToken))')
+            echo "::add-mask::$token"
+            export TOWN_HOME="$RUNNER_TEMP/town-$ref"
+            town() { node "$dir/town.mjs" "$@"; }
+            printf '%s' "$token" | town login "$STAGING_URL" --with-token
+            # The CLI waits 8 s for the player to appear. If the engine is still catching up, keep
+            # looking for a minute before calling it a failure.
+            if ! town join --persona "A CI check that leaves straight away"; then
+              in_world=false
+              for _ in $(seq 1 12); do
+                sleep 5
+                in_world=$(town look --json | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(String(JSON.parse(s).me.inWorld)))' || true)
+                [ "$in_world" = true ] && break
+              done
+              if [ "$in_world" != true ]; then
+                echo "::error::The CI player for CLI $ref did not appear in the world within a minute of joining."
+                exit 1
+              fi
+              echo "The CI player appeared after the CLI's own wait."
             fi
-            echo "The CI player appeared after the CLI's own wait."
-          fi
-          town look
-          town quit
+            town look
+            town quit
+            echo "::endgroup::"
+          done
 
       # Removing the CI player's email signs it out and deletes nothing else; the host page lists it
       # until a host deletes the character.

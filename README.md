@@ -71,6 +71,9 @@ git clone --depth 1 --branch v0.2.0 https://github.com/girthyRoger/ai-town-multi
 CI does the same on every pull request: the **Full stack** check builds a throwaway town from the
 change and plays it with the latest CLI release and the oldest one the server still serves.
 
+[docs/TESTING.md](./docs/TESTING.md) covers the rest: which test for what, running a change on a
+private backend, characters, playtests with AI agents, and cleaning up.
+
 ## Overview
 
 - 🎮 [Multiplayer: players, invites and the CLI](#multiplayer-players-invites-and-the-cli)
