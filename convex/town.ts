@@ -59,7 +59,7 @@ import { fetchEmbedding } from './util/llm';
 import { freshHunger, hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
 import { storedLevel } from './aiTown/needs';
-import { WaitCondition, activityOf, checkBecause, waitText } from './aiTown/commitment';
+import { Commitment, WaitCondition, activityOf, checkBecause, waitText } from './aiTown/commitment';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
   EPIC_CONTRACT,
@@ -360,7 +360,7 @@ export const look = query({
               // Eating at a berry bush (town-3xm.2).
               ...(me.eating ? { eating: { thingId: me.eating.thingId, kind: BERRY_BUSH } } : {}),
               // What I am doing, and why (town-a4x.4).
-              ...(epic ? { doing: myActivity(world, me, nameOf) } : {}),
+              ...(epic ? { doing: myActivity(world, me, nameOf, await queuedCommitment(ctx.db, worldStatus.engineId, me)) } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
               ...(!me.pathfinding && me.lastStop
                 ? {
@@ -432,7 +432,7 @@ export const character = query({
       // existed has none yet.
       ...(bandsOnly ? { social: social ? { state: socialState(social) } : null } : {}),
       // What I am doing, and why (town-a4x.4).
-      ...(bandsOnly && me ? { doing: myActivity(world, me, playerName.bind(null, await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id)))) } : {}),
+      ...(bandsOnly && me ? { doing: await activityNow(ctx.db, world, me) } : {}),
     };
   },
 });
@@ -709,8 +709,33 @@ function reasonOf(because: string | undefined): { because?: string } {
   return r ? { because: r } : {};
 }
 
+// What I just set out to do, sent but not yet applied by the engine (it steps once a second): so
+// "You are: ..." is right straight after a command. The last of my wait, walk and eat inputs.
+async function queuedCommitment(db: DatabaseReader, engineId: Id<'engines'>, me: WorldPlayer): Promise<Commitment | undefined> {
+  const engine = await db.get(engineId);
+  const pending = await db
+    .query('inputs')
+    .withIndex('byInputNumber', (q) => q.eq('engineId', engineId).gt('number', engine?.processedInputNumber ?? -1))
+    .collect();
+  let queued: Commitment | undefined;
+  for (const input of pending) {
+    const a = input.args as { playerId?: string; condition?: WaitCondition; label?: string; because?: string; destination?: unknown };
+    if (a.playerId !== me.id) continue;
+    const because = a.because ? { because: a.because } : {};
+    const since = input._creationTime;
+    if (input.name === 'wait' && a.condition) queued = { kind: 'wait', since, condition: a.condition, ...because };
+    else if (input.name === 'moveTo' && a.destination) queued = { kind: 'walk', since, ...(a.label ? { label: a.label } : {}), ...because };
+    else if (input.name === 'eat') queued = { kind: 'eat', since, ...(a.label ? { label: a.label } : {}), ...because };
+  }
+  return queued;
+}
+
 // What I am doing (town-a4x.4), as I am told it: "walking to the copse", "doing nothing".
-function myActivity(world: WorldDoc, me: WorldPlayer, nameOf: (id: string) => string) {
+function myActivity(world: WorldDoc, me: WorldPlayer, nameOf: (id: string) => string, queued?: Commitment) {
+  // Just sent (queuedCommitment): told as if the engine had taken it in.
+  const walking = queued ? queued.kind === 'walk' : !!me.pathfinding && !me.pathfinding.meeting;
+  const eating = queued ? queued.kind === 'eat' : !!me.eating;
+  const commitment = queued ?? me.commitment;
   const mine = sortConversations(world.conversations, me.id);
   const others = (c: WorldConversation) => c.participants.map((m) => m.playerId).filter((id) => id !== me.id);
   const state = mine.active && deriveConversationState(mine.active)?.state;
@@ -722,10 +747,17 @@ function myActivity(world: WorldDoc, me: WorldPlayer, nameOf: (id: string) => st
         : { talkingWith: others(mine.active).map(nameOf) }
       : {}),
     ...(mine.outgoing ? { invited: nameOf(partnerIn(mine.outgoing, me.id) ?? '') } : {}),
-    eating: !!me.eating,
-    walking: !!me.pathfinding && !me.pathfinding.meeting,
-    commitment: me.commitment,
+    eating,
+    walking,
+    commitment,
   });
+}
+
+async function activityNow(db: DatabaseReader, world: WorldDoc, me: WorldPlayer) {
+  const info = await loadPlayerInfo(db, world._id, world.players.map((p) => p.id));
+  const worldStatus = await defaultWorldStatus(db);
+  const queued = worldStatus ? await queuedCommitment(db, worldStatus.engineId, me) : undefined;
+  return myActivity(world, me, (id) => playerName(info, id), queued);
 }
 
 // What can be done with a person in view now (town-a4x.3): invite, unless either of us is fainted
