@@ -303,7 +303,7 @@ built from the same module, by Terraform in [`infra/production`](../infra/produc
 
 | | Staging | Production |
 | --- | --- | --- |
-| Runs | `main`, after every merge | releases only (`vX.Y.Z` tags), never `main`: publishing a release deploys it ([Releasing to production](#releasing-to-production)) |
+| Runs | `main`, after every merge | releases only (`vX.Y.Z` tags): publishing a release deploys it ([Releasing to production](#releasing-to-production)); `main` only for a new droplet's first page, until it sees the release |
 | Spectator page | behind Access (email PIN) | public: anyone can watch, like an ant farm |
 | Cloudflare Access | the whole public hostname, except the town CLI's paths | only `/login` and `/host` |
 | Players' service token | yes, for CI's page check | none |
@@ -424,8 +424,9 @@ publish a patch release from that branch (for example `v0.8.2` from `v0.8.1`): t
 accepts a patch tag on a branch from an earlier release of the same line, and nothing else off
 `main` (`.github/scripts/release-branch.sh`). Merge the same fix into `main` too.
 
-**A new droplet** (created, or replaced by an infrastructure change) first builds its page from
-`main`, for the minute or two until its page updater sees which release the backend runs.
+**A new droplet** first builds its page from `main`. A replacement (an infrastructure change)
+switches to the release the backend runs within a few minutes; a brand-new production stays on
+`main`'s page until the first release is deployed.
 
 ### Changing production's infrastructure
 

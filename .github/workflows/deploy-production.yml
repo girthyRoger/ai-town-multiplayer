@@ -127,7 +127,7 @@ jobs:
           before=$(curl -s -m 20 -X POST -H 'content-type: application/json' -d '{"args":{},"format":"json"}' \
             "$PRODUCTION_URL/api/run/town/version" | grep -oE '"server":\{[^}]*\}' | grep -oE '"version":"[0-9]+\.[0-9]+\.[0-9]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)
           echo "BEFORE=${before:+v$before}" >> "$GITHUB_ENV"
-          echo "Production runs ${before:+v$before}${before:-no release yet}; deploying $TAG."
+          if [ -n "$before" ]; then echo "Production runs v$before; deploying $TAG."; else echo "Production runs no release yet; deploying $TAG."; fi
 
       - name: Admin key, from the pinned backend image
         run: |
@@ -271,10 +271,11 @@ jobs:
           JOB: ${{ job.status }}
         run: |
           before="${BEFORE:-no release}"
+          if [ -n "$BEFORE" ]; then back="To put $BEFORE back, run Deploy (production) with that tag."; else back="It ran no release before."; fi
           if [ "$JOB" = success ]; then
             msg="Production runs $TAG (before: $before)."
           elif [ "$FUNCTIONS" = success ]; then
-            msg="Production runs $TAG's functions (before: $before), but a later step failed (above). To put $before back, run Deploy (production) with its tag."
+            msg="Production runs $TAG's functions, but a later step failed (above). $back"
           else
             msg="Production still runs $before: $TAG was not deployed (the step that failed says why)."
           fi

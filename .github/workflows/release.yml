@@ -95,3 +95,6 @@ jobs:
     uses: ./.github/workflows/deploy-production.yml
     with:
       tag: ${{ github.event.release.tag_name }}
+    # The deploy job reads production-deploy's environment secrets itself; inherit as well, so it
+    # sees the same secrets however GitHub resolves them for a called workflow.
+    secrets: inherit
