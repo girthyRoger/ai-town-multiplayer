@@ -36,6 +36,9 @@ import type { JoinEndReason, MemberGoneReason } from './group';
 export const PLAYER_EVENTS_KEPT = 500;
 /** A listener that has not renewed its lease for this long is gone. */
 export const LISTENER_LEASE = 6_000;
+// A one-shot started this soon after the stream woke the player is told so, rather than waiting
+// for something newer: the player may not have seen that wake yet (town-hld.23).
+export const STREAM_JUST_WOKE = 10_000;
 /** Most events returned by one read. */
 const READ_LIMIT = 100;
 
@@ -800,7 +803,8 @@ export type ListenResult =
       held?: number;
       // Set when this listener replaced one that was still following, or (`paused`) when that
       // stream stepped aside and will carry on after this one (town-hld.1).
-      tookOver?: { since: number; delivered: number; paused?: true };
+      // woke: the stream woke the player just before this one-shot (town-hld.23).
+      tookOver?: { since: number; delivered: number; paused?: true; woke?: { upTo: number; at: number } };
     };
 
 /** Whether the player has a stream running (following, or stepped aside for a one-shot). */
@@ -881,10 +885,17 @@ export async function listen(
   const live = !!lease && !mine && lease.follow && lease.expires > now;
   // A one-shot that can pause a stream that can step aside: the stream waits, not stops.
   const pauses = live && !args.follow && !!args.pausable && !!lease!.pausable;
+  // The stream woke the player moments ago, and no one-shot has been told yet: say so, once.
+  const justWoke =
+    live && !args.follow && !args.done && lease!.sent !== undefined && lease!.sent > (lease!.noted ?? 0) &&
+    (lease!.sentAt ?? 0) > now - STREAM_JUST_WOKE
+      ? { upTo: lease!.sent, at: lease!.sentAt! }
+      : undefined;
   const tookOver = live
-    ? { since: lease!.since, delivered: lease!.delivered, ...(pauses ? { paused: true as const } : {}) }
+    ? { since: lease!.since, delivered: lease!.delivered, ...(pauses ? { paused: true as const } : {}), ...(justWoke ? { woke: justWoke } : {}) }
     : undefined;
-  const cursor = Math.max(args.after ?? 0, lease?.delivered ?? 0);
+  // Not the listener that was sent them: start after what the stream was sent (town-hld.23).
+  const cursor = Math.max(args.after ?? 0, lease?.delivered ?? 0, !mine ? (lease?.sent ?? 0) : 0);
   // Who waits for delivery back: the stream this one-shot paused, or (kept) one paused earlier by
   // another one-shot this one replaced. A stream taking over (--replace) or resuming clears it.
   const paused = pauses
@@ -906,9 +917,11 @@ export async function listen(
         delivered: cursor,
         pausable: args.follow ? !!args.pausable : undefined,
         paused,
+        ...(justWoke ? { noted: justWoke.upTo } : {}),
       };
+  let leaseId = lease?._id;
   if (!lease) {
-    await db.insert('listeners', { worldId: args.worldId, player: args.player, ...fields });
+    leaseId = await db.insert('listeners', { worldId: args.worldId, player: args.player, ...fields });
   } else if (
     !mine ||
     args.done ||
@@ -929,24 +942,31 @@ export async function listen(
   }
   const read = await readEvents(db, args.worldId, args.player, cursor, undefined, args.tell);
   const events = args.follow ? read.events : collapsePassersBy(read.events);
+  let result: ListenResult;
   if (args.wake) {
-    return await wakeOrHold(db, args, read, events, cursor, now, tookOver);
+    result = await wakeOrHold(db, args, read, events, cursor, now, tookOver, fields.since);
+  } else {
+    const told = events.map((e) => ({ ...e, wakes: wakes(e, !!args.busy) }));
+    await recordDelivery(
+      db,
+      args.player,
+      told.map((e) => ({ ...read.raw.get(e.seq)!, woke: e.wakes })),
+      now,
+    );
+    result = {
+      status: 'ok',
+      cursor,
+      events: told,
+      upTo: read.upTo,
+      more: read.more,
+      ...(tookOver ? { tookOver } : {}),
+    };
   }
-  const told = events.map((e) => ({ ...e, wakes: wakes(e, !!args.busy) }));
-  await recordDelivery(
-    db,
-    args.player,
-    told.map((e) => ({ ...read.raw.get(e.seq)!, woke: e.wakes })),
-    now,
-  );
-  return {
-    status: 'ok',
-    cursor,
-    events: told,
-    upTo: read.upTo,
-    more: read.more,
-    ...(tookOver ? { tookOver } : {}),
-  };
+  // What a stream is sent, so whoever reads next doesn't repeat it (town-hld.23).
+  if (args.follow && result.status === 'ok' && result.upTo > cursor) {
+    await db.patch(leaseId!, { sent: result.upTo, sentAt: now });
+  }
+  return result;
 }
 
 /**
@@ -990,6 +1010,9 @@ async function wakeOrHold(
   cursor: number,
   now: number,
   tookOver: { since: number; delivered: number } | undefined,
+  // When this listener started: the quiet heartbeat counts from it too, so a player who rejoins
+  // after a long absence isn't told at once that nothing has woken them for ten minutes (town-hld.24).
+  since: number,
 ): Promise<ListenResult> {
   const items: Scored[] = events.map((told) => {
     const r = read.raw.get(told.seq)!;
@@ -1002,7 +1025,7 @@ async function wakeOrHold(
     .withIndex('player', (q) => q.eq('worldId', args.worldId).eq('player', args.player).eq('kind', 'wake'))
     .order('desc')
     .first();
-  const reasons = decideWake({ items, shield: args.wake!.shield, lastWake: last?.at, now, more: read.more });
+  const reasons = decideWake({ items, shield: args.wake!.shield, lastWake: last ? Math.max(last.at, since) : undefined, now, more: read.more });
   if (!reasons.length) {
     return { status: 'ok', cursor, events: [], upTo: cursor, more: false, held: items.length, ...(tookOver ? { tookOver } : {}) };
   }

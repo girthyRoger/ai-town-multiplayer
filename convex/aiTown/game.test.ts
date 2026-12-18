@@ -517,6 +517,10 @@ describe('event log (town-s9n, town-c3a)', () => {
     await t.walk('p:2', 9, 1);
     await t.walk('p:3', 5, 5);
     await t.walk('p:3', 18, 18);
+    // Checking now and then (read without moving on, so the follower sees the same history).
+    const once = await t.listenAs('h1');
+    expect(once.status === 'ok' && once.events.map(told)).toEqual(['1 inView Theo (wakes)']);
+    await t.listenAs('h1', { done: true });
     const followed = await t.listenAs('h1', { listener: 'f', follow: true });
     expect(followed.status === 'ok' && followed.events.map(told)).toEqual([
       '1 inView Theo (wakes)',
@@ -524,7 +528,8 @@ describe('event log (town-s9n, town-c3a)', () => {
       '3 outOfView Rosa',
     ]);
     await t.listenAs('h1', { listener: 'f', follow: true, done: true });
-    expect(await t.check('h1')).toEqual(['1 inView Theo (wakes)']);
+    // What the follower was sent isn't told again to a check after it (town-hld.23).
+    expect(await t.check('h1')).toEqual([]);
 
     // Rosa comes into view and stays: told; when she goes, she is told about going.
     await t.walk('p:3', 5, 5);
@@ -617,9 +622,27 @@ describe('event log (town-s9n, town-c3a)', () => {
       await once('O3', { replace: true, after: 6 });
       clock += LISTENER_LEASE + 1;
       expect(seqs(await as('S', { renew: true, after: 6 }))).toEqual([7]);
+      // A one-shot started just after the stream was sent something, before the stream next asks
+      // (town-hld.23): it starts after what the stream was sent, so nothing is told twice.
+      await add(1);
+      expect(seqs(await as('S', { renew: true, after: 7 }))).toEqual([8]);
+      // It is also told the stream woke the player just now, so it needn't wait for something newer.
+      expect(await once('O5', { replace: true, after: 7 })).toMatchObject({ status: 'ok', cursor: 8, events: [], tookOver: { paused: true, woke: { upTo: 8, at: clock } } });
+      await once('O5', { done: true, after: 8 });
+      // Told once: a one-shot moments later isn't told again.
+      expect((await once('O6', { replace: true, after: 8 })).tookOver.woke).toBeUndefined();
+      await once('O6', { done: true, after: 8 });
+      // Nor is one started more than ten seconds after the stream's wake.
+      await add(1);
+      expect(seqs(await as('S', { renew: true, after: 8 }))).toEqual([9]);
+      clock += 5_000;
+      await as('S', { renew: true, after: 9 });
+      clock += 5_500;
+      expect((await once('O7', { replace: true, after: 9 })).tookOver.woke).toBeUndefined();
+      await once('O7', { done: true, after: 9 });
       // An older one-shot (not pausable) still stops the stream, as before.
-      await once('O4', { replace: true, after: 7, pausable: undefined });
-      expect(await as('S', { renew: true, after: 7 })).toEqual({ status: 'replaced', by: 'oneShot' });
+      await once('O4', { replace: true, after: 9, pausable: undefined });
+      expect(await as('S', { renew: true, after: 9 })).toEqual({ status: 'replaced', by: 'oneShot' });
     } finally {
       now.mockRestore();
     }
@@ -1270,6 +1293,14 @@ describe('wakes (town-a4x.9)', () => {
       expect(await observe(IDLE)).toBe('held 0');
       clock += 60_000;
       expect(await observe(IDLE)).toBe('heartbeat: ');
+
+      // Back after half an hour away (town-hld.24): a new stream doesn't open with the heartbeat;
+      // it comes ten minutes after the stream started.
+      clock += 30 * 60_000;
+      const stream = () => listen(db as any, { worldId, player: tess, listener: 'S', follow: true, tell: { bandsOnly: true }, wake: { shield: IDLE } }) as Promise<any>;
+      expect(await stream()).toMatchObject({ status: 'ok', held: 0 });
+      clock += 10 * 60_000;
+      expect((await stream()).wake.reasons).toEqual(['heartbeat']);
     } finally {
       spy.mockRestore();
     }
