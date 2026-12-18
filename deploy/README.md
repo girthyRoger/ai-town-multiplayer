@@ -299,7 +299,9 @@ runs releases (tags), never `main` ([Production](#production)).
 ## Production
 
 The town for friends, at `https://town.newmans.dev` (epic town-v4u). It has staging's shape and is
-built from the same module, by Terraform in [`infra/production`](../infra/production). What differs:
+built from the same module, by Terraform in [`infra/production`](../infra/production). Production
+and staging differ only where it is deliberate, and every difference is in this table: anything else
+that differs is a bug, since staging can't test a path production takes alone. What differs:
 
 | | Staging | Production |
 | --- | --- | --- |
@@ -307,7 +309,6 @@ built from the same module, by Terraform in [`infra/production`](../infra/produc
 | Spectator page | behind Access (email PIN) | public: anyone can watch, like an ant farm |
 | Cloudflare Access | the whole public hostname, except the town CLI's paths | only `/login` and `/host` |
 | Players' service token | yes, for CI's page check | none |
-| Database user | the cluster's admin user | its own user, `convex` |
 | Rate limit | owns the zone's one rule | covered by staging's rule (it applies to every hostname of the zone) |
 | Infrastructure changes | applied on merge | **Terraform (production)**, started by the host, applied only after the host approves |
 | Credentials and state | staging's | its own tokens, keys, instance secret and state bucket, in the same DigitalOcean team and Cloudflare account |
@@ -354,33 +355,12 @@ Keep every value in your password manager; paste secrets only into GitHub's secr
      staging, [Player sign-in](#player-sign-in)); and the variable `PRODUCTION_TF_STATE_BUCKET`.
 5. **Create it**: Actions > **Terraform (production)** > Run workflow, on `main`. Read the plan and
    its cost in the run's summary, then approve. Creation takes about 10 minutes, and the droplet
-   about 5 more. The town has no code yet: that comes with the first release (8).
-6. **The database user's grant**, once: [The backend's database user](#the-backends-database-user).
-7. **The art pack**: upload `tiny-farm-rpg.zip` as in [Art pack](#art-pack), to
+   about 5 more. The town has no code yet: that comes with the first release (7).
+6. **The art pack**: upload `tiny-farm-rpg.zip` as in [Art pack](#art-pack), to
    `newmans-town-production-art` with production's Spaces key
    (`terraform -chdir=infra/production output -raw art_bucket`).
-8. **The code**: publish a release ([Releasing to production](#releasing-to-production)). If the
+7. **The code**: publish a release ([Releasing to production](#releasing-to-production)). If the
    release was published before production existed, run **Deploy (production)** with its tag.
-
-### The backend's database user
-
-Production's backend connects as `convex`, not as the cluster's admin user `doadmin`. Terraform
-creates the user, but Postgres 17 gives a new user no right to create tables, and only a
-connection from inside the private network can grant it, so the host runs one grant per cluster
-(a cluster restored from a backup keeps it). Until then the backend keeps restarting.
-
-1. Control panel (production's team) > Databases > `town-production-pg` > Connection details:
-   **Private network**, user `doadmin`, database `convex_self_hosted`, as a connection string.
-   Keep it out of chats, issues and files.
-2. Open `https://town-ssh.newmans.dev`, sign in with your email and PIN, log in as `town`, and run:
-   ```sh
-   docker run --rm -it postgres:17-alpine psql '<connection string>'
-   ```
-   ```sql
-   GRANT ALL ON SCHEMA public TO convex;
-   \q
-   ```
-3. `town-compose restart backend`, then `town-compose ps`: the backend stays up.
 
 ### Reaching production
 
@@ -439,10 +419,7 @@ DigitalOcean does not sell its size in the region stops, as on staging (the chec
 `droplet_size_sold`): re-run it when the size is sold again, or change `droplet_size`.
 
 **Restoring production's database** follows staging's procedure in `infra/production` (cluster
-`town-production-pg`), with one more record: the restored cluster already has the user `convex`,
-so also run `terraform state rm 'module.town.digitalocean_database_user.backend[0]'` in step 2 and,
-after the new cluster exists, `terraform import 'module.town.digitalocean_database_user.backend[0]'
-'<new cluster id>,convex'`. Untested, like staging's restore (bead town-q6c).
+`town-production-pg`). Untested, like staging's restore (bead town-q6c).
 
 ## Reaching staging
 
@@ -597,11 +574,6 @@ connect either). SSH goes through the tunnel instead, on the SSH hostname
 
 ## Later hardening
 
-- **A dedicated database user** for staging too, instead of the cluster's admin user `doadmin`
-  (only the backend can reach the database either way). Production has one from the start
-  (`dedicated_database_user` in the module; the grant is in
-  [The backend's database user](#the-backends-database-user)). Staging's tables already exist and
-  are owned by `doadmin`, so moving staging over would also need their owner changed.
 - cloudflared can also check the Access token itself (`origin_request.access` in the tunnel config).
 
 ## Tearing down

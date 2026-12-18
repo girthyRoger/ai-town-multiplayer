@@ -8,7 +8,6 @@
 # - The page follows the release the backend runs (town-v4u.2): Deploy (production) pushes a
 #   release's functions, and the droplet builds the page from that release's tag within minutes.
 #   Only a droplet's very first build uses web_ref (main), for the minute or two until then.
-# - The backend connects as its own database user, not the cluster's admin user.
 # - No rate-limiting rule of its own: the zone's one Free-plan rule, created by staging, covers
 #   every hostname of the zone, this one included.
 
@@ -37,11 +36,21 @@ module "town" {
   droplet_size  = var.droplet_size
   database_size = var.database_size
 
-  database_cluster_name   = var.database_cluster_name
-  database_restore        = var.database_restore
-  dedicated_database_user = true
+  database_cluster_name = var.database_cluster_name
+  database_restore      = var.database_restore
 
   ssh_key_fingerprints         = var.ssh_key_fingerprints
   ssh_source_addresses         = var.ssh_source_addresses
   create_otp_identity_provider = false
+}
+
+# The backend's own database user `convex` (dropped 18 Dec 2026: production connects as the
+# cluster's admin user, like staging). Terraform forgets it rather than deleting it: it may own
+# tables made after its grant, and nothing uses it. Delete it in the control panel when convenient.
+removed {
+  from = module.town.digitalocean_database_user.backend
+
+  lifecycle {
+    destroy = false
+  }
 }

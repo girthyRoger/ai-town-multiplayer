@@ -2,9 +2,10 @@
 # It holds no data, so replacing it (any change to user_data does) loses nothing.
 
 locals {
-  # The backend's own user (production) or the cluster's admin user (staging).
-  database_user     = var.dedicated_database_user ? digitalocean_database_user.backend[0].name : digitalocean_database_cluster.pg.user
-  database_password = var.dedicated_database_user ? digitalocean_database_user.backend[0].password : digitalocean_database_cluster.pg.password
+  # The backend connects as the cluster's admin user, the same in every environment (production's
+  # own user, which needed a grant by hand, was dropped 18 Dec 2026 to keep the two alike).
+  database_user     = digitalocean_database_cluster.pg.user
+  database_password = digitalocean_database_cluster.pg.password
 
   postgres_url = format(
     "postgresql://%s:%s@%s:%d",
@@ -86,7 +87,6 @@ resource "digitalocean_droplet" "backend" {
   # The database, its firewall rule and the tunnel's routes exist before the backend boots.
   depends_on = [
     digitalocean_database_db.convex,
-    digitalocean_database_user.backend,
     digitalocean_database_firewall.pg,
     cloudflare_zero_trust_tunnel_cloudflared_config.town,
   ]
