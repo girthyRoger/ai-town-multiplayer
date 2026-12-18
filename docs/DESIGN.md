@@ -640,7 +640,9 @@ values live in GitHub secrets and on the host's machine.
   the host's approval, and those resources also carry `prevent_destroy`. Pull requests must pass
   CI, including a full-stack test: a throwaway town built from the change, played by the latest
   CLI release and the oldest one the server still serves. Releases are tags on `main` (see
-  Versions); production, when it exists, will deploy releases.
+  Versions); production deploys each published release by itself once its checks pass, and an
+  earlier release can be put back in one run (deploy/README.md, Releasing to production;
+  town-v4u.2).
 - The backend image is pinned to one build (commit tag and digest), the same locally and on
   staging, and upgraded deliberately.
 - The instance name and secret are fixed, so admin keys generated from them stay valid. The admin

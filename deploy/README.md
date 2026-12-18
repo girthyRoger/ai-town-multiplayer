@@ -303,7 +303,7 @@ built from the same module, by Terraform in [`infra/production`](../infra/produc
 
 | | Staging | Production |
 | --- | --- | --- |
-| Runs | `main`, after every merge | releases only (`vX.Y.Z` tags), never `main` |
+| Runs | `main`, after every merge | releases only (`vX.Y.Z` tags), never `main`: publishing a release deploys it ([Releasing to production](#releasing-to-production)) |
 | Spectator page | behind Access (email PIN) | public: anyone can watch, like an ant farm |
 | Cloudflare Access | the whole public hostname, except the town CLI's paths | only `/login` and `/host` |
 | Players' service token | yes, for CI's page check | none |
@@ -330,7 +330,9 @@ Keep every value in your password manager; paste secrets only into GitHub's secr
    - an API token with the same scopes as staging's (one-off setup, step 1);
    - a full-access Spaces key (`SPACES_ACCESS_KEY_ID` / `SPACES_SECRET_ACCESS_KEY`);
    - the state bucket, created by hand in **nyc3** (e.g. `newmans-town-production-tfstate`), and a
-     key with read/write on it only (`TF_STATE_ACCESS_KEY_ID` / `TF_STATE_SECRET_ACCESS_KEY`).
+     key with read/write on it only (`TF_STATE_ACCESS_KEY_ID` / `TF_STATE_SECRET_ACCESS_KEY`);
+   - a second key, **read-only** on that bucket, for releases' code deploys (the deploy reads
+     production's hostnames and admin token from the state, and never changes it).
 2. **A Cloudflare API token for production**, with the same permissions as staging's (step 3). Same
    account and zone, so the account id, zone id, one-time PIN login and the 50 Access seats are
    shared with staging. Separate tokens and keys per environment mean either can be revoked or
@@ -344,14 +346,21 @@ Keep every value in your password manager; paste secrets only into GitHub's secr
      must be set in this environment: the workflow stops if one is missing.
    - `production-approval`: no secrets; **Required reviewers**: you. Every production apply waits
      here.
-5. **Create it**: Actions > **Terraform (production)** > Run workflow, on `main`, with `release_tag`
-   the release production starts from. Read the plan and its cost in the run's summary, then
-   approve. Creation takes about 10 minutes, and the droplet about 5 more.
+   - `production-deploy` (releases' code deploys, no reviewers: publishing a release is the
+     approval): Deployment branches and tags **`main`** and the tag pattern **`v*`** (a release's
+     deploy runs on its tag). Secrets: `TF_STATE_ACCESS_KEY_ID` / `TF_STATE_SECRET_ACCESS_KEY` with
+     the read-only key from (1), `INSTANCE_SECRET`, and for player sign-in `ACCESS_EMAILS`,
+     `CLOUDFLARE_ACCOUNT_ID` (the same values as in `production`) and `ACCESS_LIST_TOKEN` (as on
+     staging, [Player sign-in](#player-sign-in)); and the variable `PRODUCTION_TF_STATE_BUCKET`.
+5. **Create it**: Actions > **Terraform (production)** > Run workflow, on `main`. Read the plan and
+   its cost in the run's summary, then approve. Creation takes about 10 minutes, and the droplet
+   about 5 more. The town has no code yet: that comes with the first release (8).
 6. **The database user's grant**, once: [The backend's database user](#the-backends-database-user).
 7. **The art pack**: upload `tiny-farm-rpg.zip` as in [Art pack](#art-pack), to
    `newmans-town-production-art` with production's Spaces key
    (`terraform -chdir=infra/production output -raw art_bucket`).
-8. **The code**: deploying releases to production is bead town-v4u.2 (not built yet).
+8. **The code**: publish a release ([Releasing to production](#releasing-to-production)). If the
+   release was published before production existed, run **Deploy (production)** with its tag.
 
 ### The backend's database user
 
@@ -385,11 +394,44 @@ connection from inside the private network can grant it, so the host runs one gr
 - **Debugging:** `https://town-ssh.newmans.dev` in the browser, as in
   [Debugging the droplet](#debugging-the-droplet). The Diagnose workflow covers staging only.
 
+### Releasing to production
+
+Releases go to production by themselves (bead town-v4u.2); merging into `main` never does.
+
+1. Once `main` has run well on staging, publish a GitHub Release whose tag is `v` +
+   `SERVER_VERSION` (for example `v0.8.1`), not marked as a pre-release.
+2. **Release check** (`release.yml`) checks the tag against `SERVER_VERSION`, and plays the release
+   against the CLI releases players run. If every check passes, it calls **Deploy (production)**.
+3. **Deploy (production)** pushes the release's Convex functions over the admin connection, then
+   the sign-in settings, the world, the map and the release's data steps, as staging's deploy does.
+   The droplet sees the backend's new version and rebuilds the spectator page from that tag within
+   a few minutes. The run then checks that players' address reports the new version and the page
+   loads with its art. No test player joins.
+4. Release the CLI next (decision bead town-587), from the CLI repository.
+
+**If a deploy fails.** When the backend refuses the release's functions (for example a schema that
+doesn't fit the stored data), nothing changes: production keeps the release it ran, code and page,
+and the run's summary says so. When a later step fails, production already runs the new functions;
+the summary names the step and the release to go back to.
+
+**Putting an earlier release back.** Actions > **Deploy (production)** > Run workflow, on `main`,
+with the earlier tag. The page follows the code back. The backend refuses a release whose schema no
+longer fits the data a newer release stored; the run then says why, and the fix is a new release.
+
+**Urgent fixes** go through `main` and a normal release almost always. When `main` can't be released
+yet, cut a branch from the released tag, raise `SERVER_VERSION`'s patch number there, fix, and
+publish a patch release from that branch (for example `v0.8.2` from `v0.8.1`): the release check
+accepts a patch tag on a branch from an earlier release of the same line, and nothing else off
+`main` (`.github/scripts/release-branch.sh`). Merge the same fix into `main` too.
+
+**A new droplet** (created, or replaced by an infrastructure change) first builds its page from
+`main`, for the minute or two until its page updater sees which release the backend runs.
+
 ### Changing production's infrastructure
 
 A change to `infra/modules/town` (or `deploy/`) reaches staging when it merges, and production only
-when the host runs **Terraform (production)** and approves its plan. Run it with no `release_tag` to
-keep the release production builds its page from. A plan that would delete or replace a resource
+when the host runs **Terraform (production)** and approves its plan. It names no release: the code
+and page stay on the release the backend runs. A plan that would delete or replace a resource
 holding data is marked in the summary; those resources also carry `prevent_destroy`, so such a plan
 fails until a pull request lifts that on purpose. A plan that would create or replace the droplet while
 DigitalOcean does not sell its size in the region stops, as on staging (the check

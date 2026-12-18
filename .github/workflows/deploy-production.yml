@@ -1,0 +1,282 @@
+# Deploys a release to production (bead town-v4u.2; deploy/README.md, "Releasing to production").
+# Merging into main never runs this. Publishing a release does: the Release check (release.yml)
+# checks the tag and plays the release against the released CLIs, then calls this with the tag.
+# The host can also run it by hand (Actions > Deploy (production) > Run workflow, on main) with an
+# earlier release's tag to put that release back, or with the current one to deploy it again.
+#
+# Pushing the release's Convex functions is the switch: the droplet's page follows the release the
+# backend reports (town-update-web-release.sh). If the backend refuses the release (for example an
+# older release whose schema no longer fits the stored data), nothing changes and production keeps
+# serving the release it ran. Infrastructure is not touched here: it changes only through
+# Terraform (production), after the host approves its plan.
+#
+# Credentials come from the `production-deploy` environment (main and v* tags only, no reviewers):
+# the state read key and bucket, the instance secret, and the sign-in settings. After the deploy a
+# check confirms the server reports the release and the page loads with its art. No test player
+# is created: releases are played on staging first.
+name: Deploy (production)
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag to deploy (vX.Y.Z)'
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release to deploy (vX.Y.Z): an earlier one to put it back, or the current one again'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.tag }} to production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production-deploy
+    env:
+      TAG: ${{ inputs.tag }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_ACCESS_KEY }}
+      TF_STATE_BUCKET: ${{ vars.PRODUCTION_TF_STATE_BUCKET }}
+      INSTANCE_SECRET: ${{ secrets.INSTANCE_SECRET }}
+      ADMIN_PORT: '8787'
+    steps:
+      # This workflow's own files (scripts, infra/production) at the commit it runs from; the
+      # release's code alone goes to ./release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The tag is a published release of this server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::The tag must look like vX.Y.Z (got '$TAG')."
+            exit 1
+          fi
+          if ! state=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+            -q 'if .isDraft then "draft" elif .isPrerelease then "pre-release" else "published" end' 2> /dev/null); then
+            echo "::error::There is no release $TAG. Publish the release first (deploy/README.md, Releasing to production)."
+            exit 1
+          fi
+          if [ "$state" != published ]; then
+            echo "::error::Release $TAG is a $state: only published releases go to production."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: release
+          persist-credentials: false
+
+      - name: The release's SERVER_VERSION matches its tag
+        run: |
+          version=$(grep -oE "^export const SERVER_VERSION = '[^']+'" release/convex/contract.ts | cut -d"'" -f2)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Release $TAG has SERVER_VERSION $version: the backend would report another version, and the page would follow that."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: release/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: release
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Install cloudflared (pinned, checksum verified)
+        run: bash .github/scripts/install-cloudflared.sh
+
+      - name: Read the hostnames from the Terraform state
+        working-directory: infra/production
+        run: |
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TF_STATE_BUCKET INSTANCE_SECRET; do
+            [ -n "${!name}" ] || { echo "::error::$name is not set in the production-deploy environment (deploy/README.md, Production)."; exit 1; }
+          done
+          terraform init -no-color -input=false -backend-config="bucket=$TF_STATE_BUCKET" > /dev/null
+          if ! url=$(terraform output -raw url 2> /dev/null); then
+            echo "::error::No production environment in the Terraform state: run Terraform (production) first."
+            exit 1
+          fi
+          {
+            echo "PRODUCTION_URL=$url"
+            echo "ADMIN_HOSTNAME=$(terraform output -raw admin_hostname)"
+          } >> "$GITHUB_ENV"
+
+      # What production runs now, through the public hostname as players reach it (the town
+      # module's paths need no Access login): reported at the end, and named if this run fails.
+      - name: The release production runs now
+        run: |
+          before=$(curl -s -m 20 -X POST -H 'content-type: application/json' -d '{"args":{},"format":"json"}' \
+            "$PRODUCTION_URL/api/run/town/version" | grep -oE '"server":\{[^}]*\}' | grep -oE '"version":"[0-9]+\.[0-9]+\.[0-9]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)
+          echo "BEFORE=${before:+v$before}" >> "$GITHUB_ENV"
+          echo "Production runs ${before:+v$before}${before:-no release yet}; deploying $TAG."
+
+      - name: Admin key, from the pinned backend image
+        run: |
+          image=$(grep -m1 -oE 'ghcr\.io/convex/convex-backend:[^[:space:]]+' deploy/docker-compose.prod.yml)
+          docker pull --quiet "$image" > /dev/null
+          key=$(docker run --rm --entrypoint ./generate_key "$image" convex-self-hosted "$INSTANCE_SECRET" | tail -n 1)
+          [ -n "$key" ] || { echo "::error::generate_key printed no key"; exit 1; }
+          echo "::add-mask::$key"
+          echo "::add-mask::${key#*|}"
+          echo "CONVEX_SELF_HOSTED_ADMIN_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Open the admin connection and wait for the backend
+        run: |
+          id=$(terraform -chdir=infra/production output -raw admin_access_client_id)
+          secret=$(terraform -chdir=infra/production output -raw admin_access_client_secret)
+          echo "::add-mask::$id"
+          echo "::add-mask::$secret"
+          TUNNEL_SERVICE_TOKEN_ID="$id" TUNNEL_SERVICE_TOKEN_SECRET="$secret" \
+            nohup cloudflared access tcp --hostname "$ADMIN_HOSTNAME" --url "127.0.0.1:$ADMIN_PORT" \
+            > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
+          echo "CONVEX_SELF_HOSTED_URL=http://127.0.0.1:$ADMIN_PORT" >> "$GITHUB_ENV"
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null "http://127.0.0.1:$ADMIN_PORT/version"; then
+              echo "Production backend is answering on the admin connection."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Production did not answer /version through the admin hostname within 10 minutes."
+          tail -n 50 "$RUNNER_TEMP/cloudflared.log"
+          exit 1
+
+      # The switch. The backend checks the release's schema against the stored data and refuses a
+      # release that doesn't fit, changing nothing.
+      - name: Deploy the release's Convex functions
+        id: functions
+        working-directory: release
+        run: npx convex deploy --message "$TAG (GitHub Actions run ${GITHUB_RUN_ID})"
+
+      # Player sign-in (bead town-3e9), as on staging: the hosts, Access's signed token on /login
+      # and /host, and the Access list of approved players that the host page keeps in step.
+      - name: Sign-in settings
+        working-directory: release
+        env:
+          ACCESS_EMAILS: ${{ secrets.ACCESS_EMAILS }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ACCESS_LIST_TOKEN: ${{ secrets.ACCESS_LIST_TOKEN }}
+        run: |
+          hosts=$(printf '%s' "$ACCESS_EMAILS" | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).join(",")))')
+          [ -n "$hosts" ] || { echo "::error::The ACCESS_EMAILS secret is empty: the host page would have no host."; exit 1; }
+          echo "::add-mask::$hosts"
+          output() {
+            terraform -chdir=../infra/production output -raw "$1" 2> /dev/null && return
+            echo "::error::Terraform output $1 is missing: run Terraform (production), then this deploy again."
+            return 1
+          }
+          team=$(output access_team_domain)
+          aud=$(output access_aud)
+          list=$(output access_list_id)
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::The CLOUDFLARE_ACCOUNT_ID secret is missing from production-deploy."; exit 1; }
+          set_env() { npx convex env set "$1" "$2" > /dev/null; }
+          set_env HOST_EMAILS "$hosts"
+          set_env ACCESS_TEAM_DOMAIN "$team"
+          set_env ACCESS_AUD "$aud"
+          set_env ACCESS_LIST_ID "$list"
+          set_env CLOUDFLARE_ACCOUNT_ID "$CLOUDFLARE_ACCOUNT_ID"
+          if [ -n "$ACCESS_LIST_TOKEN" ]; then
+            set_env CLOUDFLARE_API_TOKEN "$ACCESS_LIST_TOKEN"
+            npx convex run auth:syncAccessList > /dev/null || echo "::warning::Could not update the Access list of approved players; see the host page."
+          else
+            echo "::warning::No ACCESS_LIST_TOKEN secret: emails approved on the host page must also be added to the Access list by hand (deploy/README.md, Player sign-in)."
+          fi
+
+      - name: Create the world if it does not exist (no built-in characters)
+        working-directory: release
+        run: npx convex run init '{"numAgents":0}'
+
+      - name: Push the release's map to the world
+        working-directory: release
+        run: npx convex run map:refresh
+
+      # Data steps of the release. Each does nothing once done; an earlier release without one
+      # skips it.
+      - name: Give older memories their importance word
+        working-directory: release
+        run: |
+          if out=$(npx convex run playerMemory/store:migrateImportanceWords 2>&1); then
+            echo "Done."
+          elif printf '%s' "$out" | grep -qi "could not find"; then
+            echo "This release has no such step."
+          else
+            printf '%s\n' "$out"
+            exit 1
+          fi
+
+      - name: Restart the world engine
+        working-directory: release
+        run: |
+          if out=$(npx convex run testing:kick 2>&1); then
+            echo "Engine restarted."
+          elif printf '%s' "$out" | grep -q "isn't currently running"; then
+            echo "The world is inactive; the first player's call starts it."
+          else
+            printf '%s\n' "$out"
+            exit 1
+          fi
+
+      # Live: the server reports the release to players, and the page answers with its art. The
+      # droplet rebuilds the page from the release within a few minutes of the functions changing.
+      - name: Check the release is live
+        run: |
+          version() {
+            curl -s -m 20 -X POST -H 'content-type: application/json' -d '{"args":{},"format":"json"}' \
+              "$PRODUCTION_URL/api/run/town/version" | grep -oE '"server":\{[^}]*\}' | grep -oE '"version":"[0-9]+\.[0-9]+\.[0-9]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true
+          }
+          get() { curl -s -o /dev/null -w "$1" -m 20 "$PRODUCTION_URL$2" || true; }
+          for _ in $(seq 1 60); do
+            now=$(version)
+            status=$(get '%{http_code}' /ai-town/)
+            art=$(get '%{content_type}' /ai-town/assets/tiny/tileset.png)
+            if [ "$now" = "$VERSION" ] && [ "$status" = 200 ] && [ "$art" = image/png ]; then
+              echo "Production reports $VERSION, and the spectator page answers (200) with the town's art."
+              exit 0
+            fi
+            echo "Server: ${now:-no answer}, page: $status, art: ${art:-none}; retrying"
+            sleep 10
+          done
+          if [ "$now" != "$VERSION" ]; then
+            echo "::error::Players' address reports ${now:-nothing}, not $VERSION, 10 minutes after the deploy."
+          elif [ "$status" = 200 ]; then
+            echo "::error::The spectator page has no art (tileset.png: ${art:-none}). Is the art pack in production's bucket (deploy/README.md, Art pack)?"
+          else
+            echo "::error::The spectator page did not answer 200 within 10 minutes (last: $status). Look on the droplet: journalctl -u town-update-web (deploy/README.md, Debugging the droplet)."
+          fi
+          exit 1
+
+      - name: Summary
+        if: always()
+        env:
+          FUNCTIONS: ${{ steps.functions.outcome }}
+          JOB: ${{ job.status }}
+        run: |
+          before="${BEFORE:-no release}"
+          if [ "$JOB" = success ]; then
+            msg="Production runs $TAG (before: $before)."
+          elif [ "$FUNCTIONS" = success ]; then
+            msg="Production runs $TAG's functions (before: $before), but a later step failed (above). To put $before back, run Deploy (production) with its tag."
+          else
+            msg="Production still runs $before: $TAG was not deployed (the step that failed says why)."
+          fi
+          echo "$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"

@@ -60,11 +60,6 @@ output "web_ref" {
   value = module.town.web_ref
 }
 
-output "release_tag" {
-  description = "The release the spectator page is built from; the Terraform (production) workflow keeps it when given no new one."
-  value       = var.release_tag
-}
-
 output "database_user" {
   value = module.town.database_user
 }

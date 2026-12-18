@@ -5,9 +5,10 @@
 # The apply re-plans first and stops if the plan changed since it was approved.
 # Plan files are never uploaded or printed: they contain secrets.
 #
-# Inputs:
-# - release_tag: the release the spectator page is built from (vX.Y.Z). Empty keeps the one
-#   production runs now (from the state); the first run needs one.
+# Infrastructure only: releases reach production through Deploy (production), and the droplet's
+# page follows the release the backend runs (town-v4u.2), so nothing here names a release.
+#
+# Input:
 # - refresh_only: update Terraform's records to match what exists (for example after an
 #   interrupted apply) and change nothing else. Applies without approval: it changes no
 #   infrastructure.
@@ -20,10 +21,6 @@ name: Terraform (production)
 on:
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: 'Release for the spectator page (vX.Y.Z); empty keeps the current one'
-        type: string
-        default: ''
       refresh_only:
         description:
           'Refresh records only: update the state to match what exists; change nothing else'
@@ -53,7 +50,6 @@ jobs:
     outputs:
       changes: ${{ steps.plan.outputs.changes }}
       protected: ${{ steps.plan.outputs.protected }}
-      release_tag: ${{ steps.release.outputs.tag }}
     env: &tf-env
       DIGITALOCEAN_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
       SPACES_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
@@ -87,33 +83,8 @@ jobs:
           terraform_wrapper: false
       - name: terraform init
         run: terraform init -no-color -backend-config="bucket=$TF_STATE_BUCKET"
-      - name: The release to build the page from
-        id: release
-        env:
-          REQUESTED: ${{ inputs.release_tag }}
-        run: |
-          tag="$REQUESTED"
-          if [ -z "$tag" ]; then
-            tag=$(terraform output -raw release_tag 2> /dev/null || true)
-            if [ -z "$tag" ]; then
-              echo "::error::Production has no release yet: run the workflow again with release_tag (vX.Y.Z)."
-              exit 1
-            fi
-          fi
-          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::release_tag must look like vX.Y.Z (got '$tag')."
-            exit 1
-          fi
-          if [ -z "$(git ls-remote --tags "https://github.com/${GITHUB_REPOSITORY}" "refs/tags/$tag")" ]; then
-            echo "::error::There is no tag $tag in this repository. Publish the release first."
-            exit 1
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Release for the spectator page: $tag" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: terraform plan
         id: plan
-        env:
-          TF_VAR_release_tag: ${{ steps.release.outputs.tag }}
         run: |
           terraform plan -no-color -out=tfplan > /dev/null
           bash ../../.github/scripts/plan-summary.sh tfplan production
@@ -163,8 +134,6 @@ jobs:
         run: terraform init -no-color -backend-config="bucket=$TF_STATE_BUCKET"
       - name: terraform plan (must match the approved plan)
         id: plan
-        env:
-          TF_VAR_release_tag: ${{ needs.plan.outputs.release_tag }}
         run: |
           terraform plan -no-color -out=tfplan > /dev/null
           bash ../../.github/scripts/plan-summary.sh tfplan production
@@ -206,12 +175,7 @@ jobs:
         run: terraform init -no-color -backend-config="bucket=$TF_STATE_BUCKET"
       - name: Records that differ from what exists
         # Only addresses and actions are logged: record contents can hold secrets.
-        env:
-          REQUESTED: ${{ inputs.release_tag }}
         run: |
-          tag="$REQUESTED"
-          [ -n "$tag" ] || tag=$(terraform output -raw release_tag)
-          export TF_VAR_release_tag="$tag"
           terraform plan -refresh-only -no-color -out=refresh.tfplan > /dev/null
           drift=$(terraform show -json refresh.tfplan |
             jq -r '.resource_drift[]? | "\(.address): \(.change.actions | join(","))"')

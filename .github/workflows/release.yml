@@ -6,6 +6,9 @@
 # exist: the latest, which players run, and the oldest it still serves. That never waits on the
 # CLI: an addition serves older CLIs on its line, and a breaking change ships expand-then-contract.
 # If any check fails, the release should be deleted and made again (docs/DESIGN.md, Versions).
+# Once every check passes, a published release (not a pre-release) is deployed to production
+# (deploy-production.yml, bead town-v4u.2). A patch release may come from a fix branch cut from an
+# earlier release, when main can't be released yet (.github/scripts/release-branch.sh).
 name: Release check
 
 on:
@@ -25,7 +28,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: The tag is v + SERVER_VERSION, on main
+      - name: The tag is v + SERVER_VERSION, on main or a fix branch from a release
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
@@ -35,11 +38,7 @@ jobs:
             echo "::error::The release tag $TAG does not match SERVER_VERSION ($version). Merge the version bump first, then tag v$version."
             exit 1
           fi
-          if ! git merge-base --is-ancestor HEAD origin/main; then
-            echo "::error::The release tag $TAG points at a commit that is not on main."
-            exit 1
-          fi
-          echo "Release $TAG is SERVER_VERSION $version, on main."
+          bash .github/scripts/release-branch.sh "$TAG" origin/main
 
   cli-versions:
     name: CLI releases to test
@@ -88,3 +87,11 @@ jobs:
         run: |
           echo "Tag: $CHECK; CLI releases picked: $PICK; full-stack runs: $RUNS"
           [ "$CHECK" = success ] && [ "$PICK" = success ] && [ "$RUNS" = success ]
+
+  deploy:
+    name: Deploy to production
+    needs: result
+    if: ${{ !github.event.release.prerelease }}
+    uses: ./.github/workflows/deploy-production.yml
+    with:
+      tag: ${{ github.event.release.tag_name }}

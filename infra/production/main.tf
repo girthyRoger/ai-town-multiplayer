@@ -5,7 +5,9 @@
 # Differences from staging:
 # - The spectator page is public: anyone can watch the town without signing in (an ant farm).
 #   Access covers only the sign-in and host pages; players use their own sign-in (town-3e9).
-# - The page is built from a release tag, never from main (release_tag).
+# - The page follows the release the backend runs (town-v4u.2): Deploy (production) pushes a
+#   release's functions, and the droplet builds the page from that release's tag within minutes.
+#   Only a droplet's very first build uses web_ref (main), for the minute or two until then.
 # - The backend connects as its own database user, not the cluster's admin user.
 # - No rate-limiting rule of its own: the zone's one Free-plan rule, created by staging, covers
 #   every hostname of the zone, this one included.
@@ -13,9 +15,10 @@
 module "town" {
   source = "../modules/town"
 
-  environment = "production"
-  public_page = true
-  web_ref     = "refs/tags/${var.release_tag}"
+  environment          = "production"
+  public_page          = true
+  web_ref              = "refs/heads/main"
+  page_follows_release = true
 
   instance_secret       = var.instance_secret
   cloudflare_account_id = var.cloudflare_account_id
