@@ -132,12 +132,6 @@ variable "database_restore" {
   default = null
 }
 
-variable "dedicated_database_user" {
-  description = "true: the backend connects as its own database user (convex), not the cluster's admin user. The user needs one grant, run once per cluster by the host (deploy/README.md, 'The backend's database user')."
-  type        = bool
-  default     = false
-}
-
 variable "ssh_key_fingerprints" {
   description = "SSH keys (fingerprints or ids in the DigitalOcean account) installed for root. Optional."
   type        = list(string)
