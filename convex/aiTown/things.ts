@@ -28,6 +28,9 @@ export const thingDef = v.object({
   id: v.string(),
   kind: v.string(),
   cells: v.array(v.array(v.number())),
+  // The id of the place it is said to be by, set in the map when that is not simply the nearest
+  // one (town-hld.42: the copse bush stands a cell nearer the pond).
+  near: v.optional(v.string()),
 });
 export type ThingDef = Infer<typeof thingDef>;
 
@@ -72,6 +75,8 @@ export function thingDistance(thing: ThingDef, from: Point) {
 
 /** The named place nearest the thing ("by the copse"). */
 export function placeBy(thing: ThingDef, places: Place[]): { id: string; name: string } | null {
+  const named = thing.near && places.find((p) => p.id === thing.near);
+  if (named) return { id: named.id, name: named.name };
   let best: { place: Place; d: number } | null = null;
   for (const place of places) {
     for (const [x, y] of thing.cells) {

@@ -38,5 +38,5 @@
   {"kind":"berrybush","x":21,"y":40},
   {"kind":"berrybush","x":43,"y":45},
   {"kind":"berrybush","x":59,"y":29},
-  {"kind":"berrybush","x":30,"y":16}
+  {"kind":"berrybush","x":30,"y":17,"near":"copse"}
 ]
