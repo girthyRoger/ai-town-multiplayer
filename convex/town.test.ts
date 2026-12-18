@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { accept, character, eat, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, move, moveTo, wait, welcome } from './town';
+import { accept, character, eat, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, move, moveTo, say, wait, welcome } from './town';
 import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
@@ -354,5 +354,55 @@ describe('groups (town-a4x.8)', () => {
     expect(mine).toMatchObject({ members: [{ name: 'Ben' }], open: true, joining: [{ name: 'Cy', invited: false }] });
     expect((await asEpic('Cy', look)).me.doing.text).toBe('joining Ada and Ben');
     expect(await asEpic('Ben', welcome, { name: 'Cy' })).toMatchObject({ name: 'Cy' });
+  });
+  test('one way of saying it (town-hld.38): a pair walking to each other is described the same to an inviter and a joiner; a late welcome says who welcomed them; after a leave the one still there is told they can reply, not that they are doing nothing; an ending names everyone and who left; "you talked at" needs a talk', async () => {
+    const { db, worldId, joinAs, engineStep, as, patchPlayer, idOf, rows } = await town([]);
+    const open = Array.from({ length: 20 }, () => Array(20).fill(-1));
+    await db.insert('maps', { worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [open], animatedSprites: [], places: [], things: [] });
+    const everyone = ['Ada', 'Ben', 'Cy', 'Dee', 'Fay', 'Gus', 'Hal', 'Ivy'];
+    for (const name of everyone) await joinAs(name);
+    for (const c of rows('characters')) await db.patch(c._id, { contract: epic });
+    await engineStep();
+    for (const [i, name] of everyone.entries()) await patchPlayer(name, { position: { x: 4 + i, y: 5 }, lastInput: Date.now() });
+    const talking = (n: string, extra: object = {}) => ({ playerId: idOf(n), invited: 0, status: { kind: 'participating', started: Date.now() }, ...extra });
+    const walking = (n: string) => ({ playerId: idOf(n), invited: 0, status: { kind: 'walkingOver' } });
+    await db.patch(worldId, {
+      conversations: [
+        // Ada, Ben and Cy talk; Cy joined in and Ben welcomed her.
+        { id: 'c:1', creator: idOf('Ada'), created: 0, numMessages: 0, grown: true, participants: [talking('Ada'), talking('Ben'), talking('Cy', { welcomedBy: idOf('Ben') })] },
+        // Dee and Fay have accepted and are walking to each other.
+        { id: 'c:2', creator: idOf('Dee'), created: 0, numMessages: 0, participants: [walking('Dee'), walking('Fay')] },
+        // Ivy left Hal, who can still reply.
+        { id: 'c:3', creator: idOf('Hal'), created: 0, numMessages: 0, participants: [talking('Hal')], leaving: { leaver: idOf('Ivy'), since: Date.now(), until: Date.now() + 20_000, messages: 0 } },
+      ],
+    });
+    const asEpic = (name: string, fn: any, args: object = {}) => as(name, fn, { contract: epic, ...args });
+
+    const pair = 'Dee is walking over to talk with Fay. Once they are talking you can join them: town join-in Dee';
+    await expect(asEpic('Gus', invite, { name: 'Dee' })).rejects.toThrow(`Your invite to Dee wasn't sent: ${pair}`);
+    await expect(asEpic('Gus', joinIn, { name: 'Dee' })).rejects.toThrow(`You can't join Dee: ${pair}`);
+    await expect(asEpic('Gus', invite, { name: 'Ada' })).rejects.toThrow("Your invite to Ada wasn't sent: Ada is already in a conversation with Ben and Cy.");
+
+    await expect(asEpic('Ada', welcome, { name: 'Cy' })).rejects.toThrow('Cy has already joined (welcomed by Ben).');
+    await expect(asEpic('Ben', welcome)).rejects.toThrow('Cy has already joined (welcomed by you).');
+    await expect(asEpic('Hal', welcome)).rejects.toThrow('Nobody is joining your conversation.');
+
+    expect((await asEpic('Hal', look)).me.doing).toMatchObject({ kind: 'talking', text: 'finishing a conversation: Ivy has left, and you can still reply' });
+    await expect(asEpic('Hal', move, { x: 2, y: 2 })).rejects.toThrow('Ivy has left and you can still reply for a few seconds; town leave ends the conversation now, then you can move.');
+
+    // The three stop talking when Ben leaves last (Cy had left earlier); Gus's invite to Ada
+    // before it only timed out.
+    const archive = async (id: string, participants: string[], fields: object) => {
+      await db.insert('archivedConversations', { worldId, id, creator: idOf(participants[0]), created: 0, ended: 50, numMessages: 0, participants: participants.map(idOf), ...fields });
+      for (const a of participants) for (const b of participants) if (a !== b) await db.insert('participatedTogether', { worldId, conversationId: id, player1: idOf(a), player2: idOf(b), ended: 50 });
+    };
+    await db.patch(worldId, { conversations: [] });
+    await archive('c:0', ['Gus', 'Ada'], { reached: 'invited', endReason: 'timedOut' });
+    await archive('c:1', ['Ada', 'Cy', 'Ben'], { reached: 'talking', endReason: 'left', endedBy: idOf('Ben') });
+    await expect(asEpic('Ada', say, { text: 'One more thing' })).rejects.toThrow('The conversation with Ben and Cy has ended: Ben left. Nobody heard that.');
+    const seen = Object.fromEntries((await asEpic('Ada', look)).players.map((p: any) => [p.name, p.talkedAt]));
+    expect(seen).toMatchObject({ Ben: 50, Cy: 50 });
+    expect(seen.Gus).toBeUndefined();
+    expect((await asEpic('Ada', look)).endings.find((e: any) => e.id === 'c:1')).toMatchObject({ with: { name: 'Ben' }, byName: 'Ben', members: [{ name: 'Ben' }, { name: 'Cy' }] });
   });
 });

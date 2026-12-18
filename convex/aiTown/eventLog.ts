@@ -65,6 +65,9 @@ export type EventData =
       conversationId: string;
       creator: string;
       participants: string[];
+      // Those in it when it ended, the one who had just left included (town-hld.8); `participants`
+      // also holds members who left a group earlier. Missing on events from before it.
+      members?: string[];
       reached: ConversationState;
       reason: EndReason;
       by?: string;
@@ -601,11 +604,17 @@ function tellEvent(
         secondsLeft: Math.max(0, Math.ceil((data.until - now) / 1000)),
       };
     case 'ended': {
-      const other = data.participants.find((p) => p !== me) ?? data.creator;
+      // Everyone else in it at the end (town-hld.8). `with` is one of them for a CLI that shows
+      // one name: whoever ended it, else the first other member.
+      const others = (data.members ?? data.participants).filter((p) => p !== me);
+      const ender = data.by && data.by !== me ? data.by : undefined;
+      const other = ender ?? others[0] ?? data.participants.find((p) => p !== me) ?? data.creator;
       return {
         ...base,
         conversationId: data.conversationId,
         with: named(other),
+        members: others.map(named),
+        ...(ender ? { byName: named(ender).name } : {}),
         role: data.creator === me ? 'inviter' : 'invitee',
         reached: data.reached,
         reason: data.reason,

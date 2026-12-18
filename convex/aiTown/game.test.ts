@@ -1402,19 +1402,93 @@ describe('groups (town-a4x.8)', () => {
     expect(members()).toEqual(['Ada', 'Ben', 'Cy']);
     expect(await told('h1')).toEqual(['message Dee Bye all', 'memberLeft Dee left (Ben, Cy)']);
     expect(await told('h3')).toEqual(['message Dee Bye all', 'memberLeft Dee left (Ada, Ben)']);
-    // Ben, then Cy: the group that grew ends with the last leave; Ada is told everyone else left.
+    // Ben, then Cy: down to two, Ada can still reply for a short time, as in any conversation of
+    // two (town-hld.38); then it ends, and she is told who was in it at the end and who left.
     await step([['leaveConversation', { playerId: 'p:2', conversationId: 'c:1' }]]);
     await step([['leaveConversation', { playerId: 'p:3', conversationId: 'c:1' }]]);
+    const c1 = game.world.conversations.get('c:1' as any)!;
+    expect(c1.leaving?.leaver).toBe('p:3');
+    expect(c1.state()).toMatchObject({ state: 'talking', leaving: { remaining: 'p:1' } });
+    await step([], 22);
     expect(game.world.conversations.size).toBe(0);
     const ada = await listen(db as any, { worldId: 'world' as any, player: 'h1', listener: 'l', follow: false, tell: { bandsOnly: true } });
     if (ada.status !== 'ok') throw new Error(ada.status);
-    expect(ada.events.map((e: any) => `${e.kind} ${e.with?.name} ${e.reason ?? ''}${e.group ? ' group' : ''}`)).toEqual([
-      'memberLeft Ben left',
-      'ended Cy left group',
-    ]);
+    expect(
+      ada.events.map((e: any) => `${e.kind} ${e.with?.name} ${e.reason ?? ''}${e.group ? ' group' : ''}${e.kind === 'ended' ? ` (${e.members.map((m: any) => m.name)}) by ${e.byName}` : ''}`),
+    ).toEqual(['memberLeft Ben left', 'partnerLeft Cy ', 'ended Cy left group (Cy) by Cy']);
     // The archive keeps everyone who was in it.
     const archived = (await db.query('archivedConversations').collect()) as any[];
     expect(archived.find((c) => c.id === 'c:1').participants.sort()).toEqual(['p:1', 'p:2', 'p:3', 'p:4']);
+  });
+
+  test('the first welcome is the one credited, a later one changes nothing; someone welcomed still joins after one of the two leaves, and it is a conversation again (town-hld.9, town-hld.39, town-hld.2)', () => {
+    const game = makeGame({
+      players: [player('p:1', 5, 5, { human: 'h1' }), player('p:2', 6, 5, { human: 'h2' }), player('p:3', 5, 14, { human: 'h3' })],
+      conversations: [
+        {
+          id: 'c:1',
+          creator: 'p:1',
+          created: 1000,
+          numMessages: 0,
+          participants: [
+            { playerId: 'p:1', invited: 1000, status: { kind: 'participating', started: 1000 } },
+            { playerId: 'p:2', invited: 1000, status: { kind: 'participating', started: 1000 } },
+          ],
+        },
+      ],
+    });
+    let now = 1000;
+    const step = (inputs: Array<[string, any]> = [], seconds = 1) => {
+      for (let s = 0; s < seconds; s++) {
+        game.beginStep(now);
+        for (const [name, args] of s === 0 ? inputs : []) game.handleInput(now, name as any, args);
+        for (let i = 0; i < 10; i++) game.tick((now += 100));
+      }
+    };
+    const c = game.world.conversations.get('c:1' as any)!;
+    // Cy joins in from 9 cells away; Ben welcomes her while she walks, then Ada does too.
+    step([['joinIn', { playerId: 'p:3', conversationId: 'c:1' }]]);
+    step([['welcome', { playerId: 'p:2', conversationId: 'c:1', joiner: 'p:3' }]]);
+    step([['welcome', { playerId: 'p:1', conversationId: 'c:1', joiner: 'p:3' }]]);
+    expect(c.arrivals[0]).toMatchObject({ status: 'walking', welcomed: true, welcomedBy: 'p:2' });
+    // Ada leaves before Cy arrives: Ben can still reply, and Cy is still on her way in.
+    step([['leaveConversation', { playerId: 'p:1', conversationId: 'c:1' }]]);
+    expect(c.leaving?.leaver).toBe('p:1');
+    expect(c.arrivals.map((a) => a.playerId)).toEqual(['p:3']);
+    // Cy arrives within the time to reply: she and Ben are talking, credited to Ben's welcome.
+    step([], 12);
+    expect(game.world.conversations.get('c:1' as any)).toBe(c);
+    expect(c.leaving).toBeUndefined();
+    expect([...c.participants.keys()]).toEqual(['p:2', 'p:3']);
+    expect(c.participants.get('p:3' as any)!.welcomedBy).toBe('p:2');
+    expect(c.formerMembers).toEqual(['p:1']);
+    expect(c.state()?.state).toBe('talking');
+    // A welcome for someone already in is not an error.
+    step([['welcome', { playerId: 'p:2', conversationId: 'c:1', joiner: 'p:3' }]]);
+    // It goes on past the time to reply.
+    step([], 15);
+    expect(game.world.conversations.has('c:1' as any)).toBe(true);
+  });
+
+  test('two players left diagonally next to each other start talking (town-hld.41)', () => {
+    const game = makeGame({
+      players: [player('p:1', 5, 5, { human: 'h1' }), player('p:2', 6, 6, { human: 'h2' })],
+      conversations: [
+        {
+          id: 'c:1',
+          creator: 'p:1',
+          created: 1000,
+          numMessages: 0,
+          participants: [
+            { playerId: 'p:1', invited: 1000, status: { kind: 'walkingOver' } },
+            { playerId: 'p:2', invited: 1000, status: { kind: 'walkingOver' } },
+          ],
+        },
+      ],
+    });
+    game.beginStep(1000);
+    game.tick(1100);
+    expect(game.world.conversations.get('c:1' as any)!.state()?.state).toBe('talking');
   });
 
   test('walking off stops joining: the members are told, and the newcomer is no longer walked in', () => {

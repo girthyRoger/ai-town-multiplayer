@@ -93,6 +93,8 @@ export type ActivityKind = 'fainted' | 'talking' | 'joining' | 'inviting' | 'eat
 export function activityOf(opts: {
   fainted: boolean;
   talkingWith?: string[];
+  // The other left while talking: they can still be answered for a short time (town-hld.13).
+  canReplyTo?: string;
   // Accepted, walking over to meet: who with.
   meeting?: string[];
   invited?: string;
@@ -112,6 +114,9 @@ export function activityOf(opts: {
       text: `talking with ${listOf(opts.talkingWith)}`,
       ...(c?.kind === 'invite' ? because : {}),
     };
+  }
+  if (opts.canReplyTo) {
+    return { kind: 'talking', text: `finishing a conversation: ${opts.canReplyTo} has left, and you can still reply` };
   }
   if (opts.meeting?.length) {
     return {
@@ -211,7 +216,9 @@ export function activityIn(
       ? state === 'accepted'
         ? { meeting: others(mine.active).map(nameOf) }
         : { talkingWith: others(mine.active).map(nameOf) }
-      : {}),
+      : mine.active?.leaving && mine.active.leaving.leaver !== me.id
+        ? { canReplyTo: nameOf(mine.active.leaving.leaver) }
+        : {}),
     ...(mine.outgoing ? { invited: nameOf(partnerIn(mine.outgoing, me.id) ?? '') } : {}),
     ...(joining ? { joining } : {}),
     eating,

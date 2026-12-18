@@ -9,8 +9,9 @@
 //   - an invite from a member: the invitee answers as to any invite; accepting walks them into
 //     the ring, where they are admitted without a welcome.
 // At GROUP_MAX members a group is full. Leaving is one action: the group goes on while two or more
-// remain. A group that grew and is down to two ends when either leaves ("everyone else left"); a
-// pair that never grew keeps today's short time to reply after the other leaves.
+// remain. When one of the last two leaves, the other can still reply for a short time, whether
+// the conversation ever grew or not (town-hld.38); a newcomer already let in still joins them
+// (town-hld.2).
 //
 // Older CLIs (contract below 0.4.0) know one partner only, and built-in characters talk in pairs:
 // a conversation with either in it never grows, and neither joins one. The player API checks the
@@ -41,6 +42,8 @@ export const serializedArrival = {
   via: v.union(v.literal('invite'), v.literal('joinIn')),
   // The member who invited them (via invite).
   by: v.optional(playerId),
+  // The member who welcomed them first (via joinIn): the one credited (town-hld.9).
+  welcomedBy: v.optional(playerId),
   // invited: the invite waits for an answer; walking: on the way to the ring; waiting: in the
   // ring, not yet welcomed.
   status: v.union(v.literal('invited'), v.literal('walking'), v.literal('waiting')),
@@ -51,15 +54,20 @@ export const serializedArrival = {
   spot: v.optional(v.object({ x: v.number(), y: v.number() })),
 };
 export type SerializedArrival = ObjectType<typeof serializedArrival>;
-export type Arrival = Omit<SerializedArrival, 'playerId' | 'by'> & {
+export type Arrival = Omit<SerializedArrival, 'playerId' | 'by' | 'welcomedBy'> & {
   playerId: GameId<'players'>;
   by?: GameId<'players'>;
+  welcomedBy?: GameId<'players'>;
 };
-export const parseArrival = ({ by, ...a }: SerializedArrival): Arrival => ({
+export const parseArrival = ({ by, welcomedBy, ...a }: SerializedArrival): Arrival => ({
   ...a,
   playerId: parseGameId('players', a.playerId),
   ...(by ? { by: parseGameId('players', by) } : {}),
+  ...(welcomedBy ? { welcomedBy: parseGameId('players', welcomedBy) } : {}),
 });
+
+/** Let in already: walking over on a member's invite, or welcomed. Admitted on arriving. */
+export const letIn = (a: Arrival) => a.status === 'walking' && (a.via === 'invite' || !!a.welcomed);
 
 export const joinEndReasonValidator = v.union(
   v.literal('declined'),
@@ -244,13 +252,14 @@ export function withdrawArrival(game: Game, now: number, c: Conversation, player
 /** A member welcomes someone joining in: admitted now if they are in the ring, else on arriving. */
 export function welcome(game: Game, now: number, c: Conversation, member: Player, joiner: GameId<'players'>) {
   if (!c.participants.has(member.id)) throw new Error(`${member.id} is not in ${c.id}`);
+  // Someone else's welcome got there first and they are in already: nothing to do (town-hld.39).
+  if (c.participants.has(joiner)) return;
   const arrival = c.arrivals.find((a) => a.playerId === joiner && a.status !== 'invited');
   if (!arrival) throw new Error(`${joiner} is not joining ${c.id}`);
-  if (arrival.status === 'waiting') admit(game, now, c, arrival, member.id);
-  else {
-    arrival.welcomed = true;
-    arrival.by = member.id;
-  }
+  // The first welcome is the one credited (town-hld.9); a later one changes nothing.
+  arrival.welcomedBy ??= member.id;
+  if (arrival.status === 'waiting') admit(game, now, c, arrival);
+  else arrival.welcomed = true;
 }
 
 /** Into the group: a member from now on. Everyone in it is told. */
@@ -260,10 +269,24 @@ export function admit(game: Game, now: number, c: Conversation, arrival: Arrival
     return;
   }
   c.arrivals = c.arrivals.filter((a) => a !== arrival);
+  // They arrive in the time to reply after a leave (town-hld.2): the one still there has
+  // company, so it is a conversation again, and the one who left is a former member.
+  if (c.leaving) {
+    if (!c.formerMembers.includes(c.leaving.leaver)) c.formerMembers.push(c.leaving.leaver);
+    delete c.leaving;
+  }
+  // Who let them in: the first to welcome them, or the member who invited them. (`by` on a
+  // join-in is the welcomer in worlds saved before `welcomedBy`.)
+  const welcomer = by ?? arrival.welcomedBy ?? arrival.by;
   const before = members(c);
   c.participants.set(
     arrival.playerId,
-    new ConversationMembership({ playerId: arrival.playerId, invited: arrival.since, status: { kind: 'participating', started: now } }),
+    new ConversationMembership({
+      playerId: arrival.playerId,
+      invited: arrival.since,
+      status: { kind: 'participating', started: now },
+      ...(arrival.via === 'joinIn' && welcomer ? { welcomedBy: welcomer } : {}),
+    }),
   );
   c.grown = true;
   const player = game.world.players.get(arrival.playerId);
@@ -273,7 +296,6 @@ export function admit(game: Game, now: number, c: Conversation, arrival: Arrival
     // In a conversation now: every other invite to or from them closes.
     closeOtherInvites(game, now, c, player);
   }
-  const welcomer = by ?? arrival.by;
   const all = members(c);
   game.recordEvent(
     { kind: 'joined', conversationId: c.id, joiner: arrival.playerId, members: all, ...(welcomer ? { by: welcomer } : {}) },
