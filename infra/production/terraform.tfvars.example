@@ -5,7 +5,6 @@
 # Provider credentials come from the environment, not from this file (production's own):
 #   DIGITALOCEAN_TOKEN, SPACES_ACCESS_KEY_ID, SPACES_SECRET_ACCESS_KEY, CLOUDFLARE_API_TOKEN
 
-release_tag           = "v0.6.0"
 instance_secret       = "<openssl rand -hex 32, not staging's>"
 cloudflare_account_id = "<cloudflare account id>"
 cloudflare_zone_id    = "<zone id of the domain>"

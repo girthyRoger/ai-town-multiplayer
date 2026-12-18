@@ -37,6 +37,9 @@ locals {
     WEB_REF='${var.web_ref}'
   EOT
 
+  # Staging's page follows web_ref; production's follows the release the backend runs (town-v4u.2).
+  update_web = var.page_follows_release ? file("${path.module}/files/town-update-web-release.sh") : file("${path.module}/files/town-update-web.sh")
+
   # Scripts are stored with LF in git; strip CR in case of a Windows checkout.
   server_files = [
     { path = "/opt/town/docker-compose.yml", mode = "0644", content = file("${path.module}/../../../deploy/docker-compose.prod.yml") },
@@ -45,7 +48,7 @@ locals {
     { path = "/opt/town/pg-ca.pem", mode = "0644", content = data.digitalocean_database_ca.pg.certificate },
     { path = "/usr/local/sbin/town-bootstrap", mode = "0755", content = file("${path.module}/files/town-bootstrap.sh") },
     { path = "/usr/local/sbin/town-compose", mode = "0755", content = file("${path.module}/files/town-compose.sh") },
-    { path = "/usr/local/sbin/town-update-web", mode = "0755", content = file("${path.module}/files/town-update-web.sh") },
+    { path = "/usr/local/sbin/town-update-web", mode = "0755", content = local.update_web },
     { path = "/usr/local/sbin/town-fetch-art", mode = "0755", content = file("${path.module}/files/town-fetch-art.sh") },
     { path = "/etc/systemd/system/town-update-web.service", mode = "0644", content = file("${path.module}/files/town-update-web.service") },
     { path = "/etc/systemd/system/town-update-web.timer", mode = "0644", content = file("${path.module}/files/town-update-web.timer") },

@@ -27,6 +27,12 @@ variable "web_ref" {
   }
 }
 
+variable "page_follows_release" {
+  description = "Production (town-v4u.2): after the droplet's first build from web_ref, the spectator page follows the release the backend runs (tag v<SERVER_VERSION>) instead of web_ref."
+  type        = bool
+  default     = false
+}
+
 variable "instance_secret" {
   description = "Convex INSTANCE_SECRET (openssl rand -hex 32). Defines the admin key; keep it fixed."
   type        = string

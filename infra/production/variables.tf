@@ -2,16 +2,6 @@
 # environment as TF_VAR_* in .github/workflows/terraform-production.yml; never put real values in
 # this repository. What each setting does: infra/modules/town/variables.tf.
 
-variable "release_tag" {
-  description = "The release production's spectator page is built from (vX.Y.Z, a tag on main or on a fix branch from a released tag). The Terraform (production) workflow passes it; with no input it keeps the one production runs now."
-  type        = string
-
-  validation {
-    condition     = can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+$", var.release_tag))
-    error_message = "release_tag must be a release tag, vX.Y.Z."
-  }
-}
-
 variable "instance_secret" {
   description = "Production's own Convex INSTANCE_SECRET (openssl rand -hex 32, never staging's). Defines the admin key; keep it fixed."
   type        = string
