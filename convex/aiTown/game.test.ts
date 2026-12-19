@@ -1,3 +1,4 @@
+import { perceptionEvents, snapshot } from './perception';
 import { jest } from '@jest/globals';
 import { Game } from './game';
 import { HUMAN_IDLE_TOO_LONG, INVITE_TIMEOUT, LEAVE_WINDOW } from '../constants';
@@ -1468,6 +1469,30 @@ describe('groups (town-a4x.8)', () => {
     // It goes on past the time to reply.
     step([], 15);
     expect(game.world.conversations.has('c:1' as any)).toBe(true);
+  });
+
+  test('someone walking in to join my conversation is not told to me as walking towards something; a bystander still sees the walk (town-hld.11)', () => {
+    const at = (id: string, x: number, y: number, extra: object = {}) => ({ id, position: { x, y }, human: `h${id}`, ...extra });
+    const path = [[5, 12, 0, -1, 0], [5, 8, 0, -1, 4000]];
+    const conversations = [
+      {
+        id: 'c:1',
+        participants: ['p:1', 'p:2'].map((playerId) => ({ playerId, status: { kind: 'participating' } })),
+        arrivals: [{ playerId: 'p:3', status: 'walking' }],
+      },
+    ];
+    const world = (walking: boolean) => ({
+      players: [at('p:1', 5, 5), at('p:2', 6, 5), at('p:3', 5, 12, walking ? { pathfinding: { state: { kind: 'moving', path } } } : {}), at('p:4', 8, 12)],
+      conversations,
+      things: [],
+      states: new Map(),
+      places: [],
+    });
+    const before = snapshot(world(false).players, conversations, [], new Map());
+    const seen = perceptionEvents(before, world(true) as any)
+      .filter((e) => e.data.kind === 'activityChanged')
+      .map((e) => e.to[0]);
+    expect(seen).toEqual(['p:4']);
   });
 
   test('two players left diagonally next to each other start talking (town-hld.41)', () => {

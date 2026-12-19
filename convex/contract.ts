@@ -23,7 +23,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // with 0-9. Older lines keep today's events and fields.
 // 0.4.1 adds a stream that steps aside for a one-shot observe, and look's `streaming` (town-hld.1).
 // 0.4.2 names everyone in an ending (`members`, `byName` on the `ended` event and in look's
-// `endings`) and who welcomed a joiner first (`welcomedBy` from `welcome`) (town-hld.38).
+// `endings`) and who welcomed a joiner first (`welcomedBy` from `welcome`, and `welcomed` and
+// `welcomedBy` on someone joining, in look) (town-hld.38).
 export const SERVED_CONTRACTS = ['0.4.2', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

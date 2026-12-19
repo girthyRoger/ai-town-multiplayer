@@ -1337,7 +1337,16 @@ async function groupView(db: DatabaseReader, world: WorldDoc, c: WorldConversati
     members: others.map((m) => ({ playerId: m.playerId, name: nameOf(m.playerId) })),
     open: !full,
     ...(coming.length
-      ? { joining: coming.map((a) => ({ playerId: a.playerId, name: nameOf(a.playerId), waiting: a.status === 'waiting', invited: a.via === 'invite' })) }
+      ? {
+          joining: coming.map((a) => ({
+            playerId: a.playerId,
+            name: nameOf(a.playerId),
+            waiting: a.status === 'waiting',
+            invited: a.via === 'invite',
+            // Welcomed already, and by whom: they join on arriving (town-hld.33).
+            ...(a.welcomed ? { welcomed: true, ...(a.welcomedBy ? { welcomedBy: a.welcomedBy === myId ? 'you' : nameOf(a.welcomedBy) } : {}) } : {}),
+          })),
+        }
       : {}),
   };
 }
