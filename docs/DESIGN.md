@@ -64,7 +64,8 @@ This is the part to reimplement on another stack.
 | `character` | My own character: name, when I first joined, description, time in the town, and inner states, for now my hunger as a number and a word (see Hunger) |
 | `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view, or to a kind of thing in view (`move to berry bush`); the server finds the path. `stop` also stops eating |
 | `eat` | Eat at the berry bush within reach until full (see Berry bushes) |
-| `sleep` | Contract 0.4.4: go to sleep where I stand; `stop` gets me up (see Day, night and rest) |
+| `sleep` | Contract 0.4.4: go to sleep where I stand, in the bed next to me if it is free; `stop` gets me up (see Day, night and rest) |
+| `door` | Contract 0.4.4: go through the door next to me, into a building's room or back out (see Rooms inside the houses) |
 | `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine); while talking, on contract 0.4, ask them into my conversation |
 | `join-in <name>` / `welcome [<name>]` | Contract 0.4: join the conversation someone in view is in; let someone joining mine in (see Epic town-a4x) |
 | `wait until <...>` / `wait for a while` | Contract 0.4: wait for something, told when it happens (see Epic town-a4x) |
@@ -209,8 +210,8 @@ sleeping on the ground. Rooms inside the houses, with beds, come next (town-4rn.
   `energy: { state, asleep? }`, and `me.needs` and wakes carry `energy` by the rule of the others.
 - **Sleeping** (`rest.ts`). `sleep` puts a tired or exhausted player to sleep where they stand, on
   the ground ("You're not tired." otherwise; not while fainted or in a conversation). Asleep,
-  energy fills: empty to full in 30 game-minutes on the ground (15 in a bed, once there are beds;
-  `SLEEP_SPOTS`). A sleeper can't move, eat, wait, talk, invite, accept or join, and each refusal
+  energy fills: empty to full in 30 game-minutes on the ground, 15 in a bed (`SLEEP_SPOTS`). Next
+  to a free bed, `sleep` is in that bed (see Rooms inside the houses). A sleeper can't move, eat, wait, talk, invite, accept or join, and each refusal
   says so and how to wake ("You are asleep and can't move. town stop wakes you."). Nobody can
   invite them ("Your invite to Tess wasn't sent: Tess is asleep."), and nobody can wake them yet.
   They notice nothing: no one coming into view, no speech, not the time of day. Pending invites
@@ -232,10 +233,50 @@ sleeping on the ground. Rooms inside the houses, with beds, come next (town-4rn.
 - **Older CLIs.** A player has energy only once their CLI asks for contract 0.4.4 or later, when
   it joins or first listens (input `startEnergy`): a need the player cannot be told of or act on
   would only be a trap. A player on an older CLI never tires or falls asleep, and is told none of
-  the four new event kinds (`KIND_SINCE` in `eventLog.ts`), which it would show as "Something
+  the new event kinds (`KIND_SINCE` in `eventLog.ts`), which it would show as "Something
   happened". Their saved energy is kept for when they update.
 - For development: `npx convex run testing:setEnergy '{"name":"Sam","value":26}'` (0: asleep at
   the next tick) and `npx convex run testing:setClock '{"phase":"night"}'`.
+
+### Rooms inside the houses
+
+Each house has an inside (town-4rn.4): a small bedroom with three beds, two nightstands and a way
+out, the same layout in both for now.
+
+- **A room is a pocket of the town's own grid.** The rooms sit in a strip east of the town
+  (`data/map/interiors.json`, placed by `npm run map`): the town is the cells with x below
+  `townWidth` (64), the grid is wider. So a position stays x and y, and walking, talking, groups
+  and eating work indoors as they do outside. Every cell of the strip that is not a room's floor
+  is blocked, so no walk leads between the town and a room.
+- **Areas** (`areas.ts`). A player is in one area: `inside` on the player is the room's id (the
+  building's place id), absent out in the town. Only a door changes it. Nothing is seen or heard
+  between areas: not players, not things, not named places (all of which are out in the town), not
+  speech. Indoors is private. As a second guard the map keeps every room further from the town
+  and from other rooms than anyone can see or hear, so code that only measures distance is right
+  as well; `areas.test.ts` checks the generated map.
+- **Doors** are things of the kind `door` (the things pattern): one on a building's doorstep,
+  leading in, and one at the room's way out, leading to the cell in front of the doorstep.
+  `move to door` walks to the nearest in view; next to one, `door` goes through. The player
+  arrives on the door's far cell, or the free cell nearest it. Going through ends a walk, a meal,
+  a wait and any pending invite; in a conversation it is refused ("Leave it first."). Those who
+  see them go, and those who see them arrive, are told (event `door`: "Ada goes into the west
+  house.", "Ada comes in.", "Ada goes out.", "Ada comes out of the west house.").
+- **Beds** are things of the kind `bed`, three to a room. A bed is furniture: its cells are
+  blocked. Next to a free bed, `sleep` is in it, at twice the ground's rate; one sleeper to a
+  bed, so beside a taken bed it is the floor. The sleeper stays on the cell beside the bed (the
+  page draws them in it). In `look` a bed is `free` or `taken`, with the sleeper's name.
+- **`look` indoors.** `me.inside` is `{ id, name }`; people, beds and the door of that room are
+  in view, and nothing else. `move <x> <y>` to a cell of another area is refused, with the way
+  there ("town move door, then town door").
+- **The page** shows the town: it stops at the town's east edge and does not draw a character who
+  is in a room. Showing a room, on the dark colour around it (`void`), is the page's next step.
+- **Defining a room.** A layout in `data/map/interiors.json` is the one definition: its tiles cell
+  by cell, its sprites (furniture, pictures), its blocked cells, beds, entry and exit. A building
+  in `data/map/objects.json` names its layout (`"inside"`), with an `id` and a `name`. The art
+  manifest builds the room's image from the layout (a composite that names it), so a room is one
+  stamp on the map. Another room for another building is one line in `objects.json`; another
+  layout is one entry in `interiors.json`, a composite and a group in the manifest, and a class in
+  `tools/tile-classes/classes.json`.
 
 ### Berry bushes
 
@@ -557,9 +598,9 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.10.0 proposed (day, night and rest, first milestone: the town's clock, energy and sleeping on the ground, epic town-4rn), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.10.0 proposed (day, night and rest: the town's clock, energy and sleeping on the ground; then rooms inside the houses, doors and beds; epic town-4rn), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.10.0 proposed (the agent-facing redesign, epic town-ol3: `town status` as the one screen, one layout with `Next:`, help in three layers, errors with `hint:`, exit codes 0 to 4, new names with every old one kept); before it 0.9.2 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.4 proposed (additions: `sleep`, `energy` in `character` and in needs, `time` in `look`, `asleep` on people and on `me`, `wait` until tired, the event kinds `energy`, `fellAsleep`, `wokeUp` and `timeOfDay`, each with its sentence in `text`, and the ending reason `asleep`; the new kinds go only to a CLI that asks for 0.4.4, epic town-4rn); 0.4.3 (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.4 proposed (additions: `sleep`, `energy` in `character` and in needs, `time` in `look`, `asleep` on people and on `me`, `wait` until tired, the event kinds `energy`, `fellAsleep`, `wokeUp` and `timeOfDay`, each with its sentence in `text`, and the ending reason `asleep`; then `door`, the thing kinds `bed` and `door` with `sleeper` and `leadsTo`, `me.inside` in `look`, and the event kind `door`; the new kinds go only to a CLI that asks for 0.4.4, epic town-4rn); 0.4.3 (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.
@@ -821,6 +862,10 @@ browser does not use them.
    rule changed in `tools/map/generate.mjs`, mirror it there (the tile-classes test checks they agree).
 3. Run `npm run places` (it fails if a blocked cell is in no place and no ignored area) and fix
    `places.json` if needed. Commit the generated files.
+   A change to rooms only (`data/map/interiors.json`, or a room's composite and group) needs no
+   pack for the tables: `npm run art:interiors` updates `data/art/tables.json` from the layout.
+   The atlas image itself still comes from `npm run art` on a machine with the pack, which must
+   write the same tables.
 4. Deploy. Staging's deploy then runs `npx convex run map:refresh`: it queues the new map for the
    world's engine, so players, conversations and history are kept, and with nothing changed it does
    nothing. Anyone standing on a cell that became blocked is moved to the nearest walkable cell.

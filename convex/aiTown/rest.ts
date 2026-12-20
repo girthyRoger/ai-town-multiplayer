@@ -3,8 +3,8 @@
 // and nobody can wake them yet. They wake by themselves when rested or when they become starving,
 // or when they choose to (`town stop`).
 //
-// SLEEP_SPOTS is the one table of where a player can sleep. Beds come with the rooms inside the
-// houses (town-4rn.4); until then everyone sleeps on the ground.
+// SLEEP_SPOTS is the one table of where a player can sleep: in a bed, when they are next to a
+// free one (the rooms inside the houses, town-4rn.4), else on the ground where they stand.
 //
 // Out cold (`outCold`): fainted (hunger.ts) or asleep. One rule for everything a player who is
 // out cold can't do, and for what others are told of them.
