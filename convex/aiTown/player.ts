@@ -241,12 +241,9 @@ export class Player {
   // Energy (town-4rn.2): runs down over a day awake; getting worse (tired, exhausted) is told once
   // each time, and at 0 the player falls asleep where they stand. Asleep it fills, at the rate of
   // where they sleep (rest.ts), and they wake by themselves when it is full. It stands still
-  // while they are fainted.
+  // while they are fainted. Only a player whose CLI knows about rest has it (input `startEnergy`):
+  // a need nobody can be told of, or act on, would only be a trap.
   tickEnergy(game: Game, now: number, dt: number) {
-    if (!this.energy && this.human) {
-      // A CLI player who joined before energy existed.
-      this.energy = freshEnergy();
-    }
     const energy = this.energy;
     if (!energy || dt <= 0 || this.fainted) {
       return;
@@ -632,7 +629,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial(), energy: energy ?? freshEnergy() }
+          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial(), ...(energy ? { energy } : {}) }
           : {}),
         lastInput: now,
         position,
@@ -765,6 +762,18 @@ export const playerInputs = {
         throw new Error(`No player with a social need: ${args.playerId}`);
       }
       player.social = setSocialTo(args.value);
+      return null;
+    },
+  }),
+  // A player in the town whose CLI turns out to know about rest (contract 0.4.4) gets energy: as
+  // saved when they last left, or rested (town-4rn.2). Nothing if they already have it.
+  startEnergy: inputHandler({
+    args: { playerId, energy: v.optional(energyValidator) },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (player?.human && !player.energy) {
+        player.energy = args.energy ?? freshEnergy();
+      }
       return null;
     },
   }),

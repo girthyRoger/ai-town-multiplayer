@@ -5,6 +5,7 @@ import { listen } from './eventLog';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { DAY_MS, PHASES, advance, newClock, phaseStart, timeOfDay } from './clock';
 import { NEEDS, drain, fill, meterAt } from './needs';
+import { freshEnergy } from './energy';
 import { COLLAPSE_WAKE_AT, SLEEP_SPOTS, outCold } from './rest';
 import { activityIn, SHIELDS } from './commitment';
 import { viewFrom } from './vision';
@@ -49,6 +50,8 @@ async function town(players: SerializedPlayer[], contracts: Record<string, strin
   for (const [id, contract] of Object.entries(contracts)) {
     keys[id] = await db.insert('characters', { name: id, owner: `${id}@example.com`, ...(contract ? { contract } : {}) });
     game.world.players.get(id as any)!.human = keys[id];
+    // Energy only for a CLI that knows about rest, as `join` and `listen` give it (town-4rn.2).
+    if (knows(contract, REST_CONTRACT)) game.world.players.get(id as any)!.energy ??= freshEnergy();
     await db.insert('playerDescriptions', { worldId: 'world', playerId: id, name: id, description: '', character: 'f1' });
   }
   await db.insert('worlds', { _id: 'world', ...game.world.serialize() });
@@ -150,7 +153,7 @@ describe('energy and sleep (town-4rn.2, town-4rn.3)', () => {
       { 'p:1': REST_CONTRACT },
     );
     const needs = async () => (await t.told('p:1')).filter((l) => /^(energy|fellAsleep|wokeUp)/.test(l));
-    expect(t.p('p:1').energy).toMatchObject({ value: 100, level: 0 }); // a character from before energy starts rested
+    expect(t.p('p:1').energy).toMatchObject({ value: 100, level: 0 }); // a new character starts rested
     expect(t.p('p:2').energy).toBeUndefined(); // built-in characters have none
     // Keep her fed and in company, so only energy is in play.
     const fed = () => {
@@ -199,11 +202,11 @@ describe('energy and sleep (town-4rn.2, town-4rn.3)', () => {
     expect((await t.db.get(t.keys['p:1'])).energy.value).toBeGreaterThanOrEqual(COLLAPSE_WAKE_AT);
   });
 
-  test('sleeping by choice: only when tired; energy fills, hunger runs at a third, nothing is noticed; she wakes rested by herself, told the time of day; starving wakes a sleeper; a CLI from before energy is told none of it', async () => {
+  test('sleeping by choice: only when tired; energy fills, hunger runs at a third, nothing is noticed; she wakes rested by herself, told the time of day; starving wakes a sleeper; a player whose CLI is from before energy has none and is told none of it', async () => {
     const t = await town(
       [
         player('p:1', 2, 2, { hunger: { value: 100 }, social: { value: 100 }, energy: { value: 70 } }),
-        player('p:2', 3, 3, { hunger: { value: 100 }, social: { value: 100 }, energy: { value: 26 } }),
+        player('p:2', 3, 3, { hunger: { value: 100 }, social: { value: 100 } }),
         player('p:3', 5, 5, { hunger: { value: 100 }, social: { value: 100 }, energy: { value: 100 } }),
       ],
       { 'p:1': REST_CONTRACT, 'p:2': '0.4.3', 'p:3': REST_CONTRACT },
@@ -245,8 +248,9 @@ describe('energy and sleep (town-4rn.2, town-4rn.3)', () => {
     expect(t.p('p:1').commitment).toBeUndefined();
     expect(await lines('p:1')).toEqual(['wokeUp rested']);
 
-    // Theo's CLI is from before energy: he became exhausted and collapsed untold (his refusals say why).
-    expect(t.p('p:2').sleep ?? t.p('p:2').energy).toBeDefined();
+    // Theo's CLI is from before energy: he has none, so he never tires or falls asleep, and is told nothing.
+    expect(t.p('p:2').energy).toBeUndefined();
+    expect(t.p('p:2').sleep).toBeUndefined();
     expect((await t.told('p:2')).filter((l) => /^(energy|fellAsleep|wokeUp|timeOfDay)/.test(l))).toEqual([]);
 
     // Starving wakes a sleeper; fainting ends a sleep.

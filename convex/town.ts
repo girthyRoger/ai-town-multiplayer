@@ -74,7 +74,9 @@ import {
   SERVED_CONTRACTS,
   SERVER_VERSION,
   assertContract,
+  REST_CONTRACT,
   contractLine,
+  knows,
   speaksAtLeast,
   serverBuild,
   verdictFor,
@@ -214,8 +216,9 @@ export const join = mutation({
       ...(tokenDoc.hunger ? { hunger: tokenDoc.hunger } : {}),
       // And social (town-a4x.1); a new character starts somewhere between 60 and 100.
       ...(tokenDoc.social ? { social: tokenDoc.social } : {}),
-      // And energy (town-4rn.2); a new character starts rested.
-      ...(tokenDoc.energy ? { energy: tokenDoc.energy } : {}),
+      // And energy (town-4rn.2), for a CLI that knows about rest only; a new character starts
+      // rested.
+      ...(knows(args.contract, REST_CONTRACT) ? { energy: tokenDoc.energy ?? freshEnergy() } : {}),
     });
     return null;
   },
@@ -521,7 +524,7 @@ export const listen = mutation({
   },
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
-    const { world } = await loadDefaultWorld(ctx.db);
+    const { world, worldStatus } = await loadDefaultWorld(ctx.db);
     const me = findMe(world, tokenDoc);
     const epic = speaksAtLeast(args.contract, EPIC_CONTRACT);
     // What I am doing (a command sent but not yet applied counts), and so my shield.
@@ -531,6 +534,13 @@ export const listen = mutation({
     // The contract this character's CLI speaks, kept for rules the engine applies (town-a4x.8).
     if (args.contract !== undefined && tokenDoc.contract !== args.contract) {
       await ctx.db.patch(tokenDoc._id, { contract: args.contract });
+    }
+    // A player whose CLI listens for rest's events has energy from then on (town-4rn.2).
+    if (me && !me.energy && knows(args.contract, REST_CONTRACT)) {
+      await sendInput(ctx, worldStatus, 'startEnergy', {
+        playerId: me.id,
+        ...(tokenDoc.energy ? { energy: tokenDoc.energy } : {}),
+      });
     }
     const result = await listenForEvents(ctx.db, {
       worldId: world._id,

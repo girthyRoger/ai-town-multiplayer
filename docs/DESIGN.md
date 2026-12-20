@@ -229,10 +229,11 @@ sleeping on the ground. Rooms inside the houses, with beds, come next (town-4rn.
 - **Waiting and wakes.** `wait until tired` joins hungry and lonely. Asleep is an activity with
   an infinite shield, like fainted: an observing player is woken only when the sleep ends or by a
   break-through, never by the 10-minute heartbeat.
-- **Older CLIs.** Every CLI player has energy. The four new event kinds are told only to a CLI
-  that asks for contract 0.4.4 or later (`KIND_SINCE` in `eventLog.ts`); an older one would show
-  them as "Something happened". An older CLI's player still tires and falls asleep; its refusals
-  say why in plain words, and `town stop` gets it up.
+- **Older CLIs.** A player has energy only once their CLI asks for contract 0.4.4 or later, when
+  it joins or first listens (input `startEnergy`): a need the player cannot be told of or act on
+  would only be a trap. A player on an older CLI never tires or falls asleep, and is told none of
+  the four new event kinds (`KIND_SINCE` in `eventLog.ts`), which it would show as "Something
+  happened". Their saved energy is kept for when they update.
 - For development: `npx convex run testing:setEnergy '{"name":"Sam","value":26}'` (0: asleep at
   the next tick) and `npx convex run testing:setClock '{"phase":"night"}'`.
 
