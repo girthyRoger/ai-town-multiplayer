@@ -467,6 +467,54 @@ export async function readEvents(
   tell: TellOptions = OLD_CLI,
 ): Promise<{ events: PlayerEvent[]; upTo: number; more: boolean; raw: Map<number, Raw> }> {
   const { rows, more } = await readRows(db, worldId, player, after, limit);
+  const { events, raw } = await tellRows(db, worldId, rows, tell);
+  await addFamiliarity(db, worldId, player, events);
+  return { events, upTo: rows.length ? rows[rows.length - 1].seq : after, more, raw };
+}
+
+/** How far back `readDelivered` looks for events that were delivered. */
+const LOG_SCAN = 300;
+
+/**
+ * The last `limit` events this player has been told, oldest first (town-ol3.7): those a wake or
+ * an action delivered, each with when it was told. Events still held below the player's shield
+ * are left out, and reading changes nothing: not the cursor, not habituation.
+ */
+export async function readDelivered(
+  db: DatabaseReader,
+  worldId: Id<'worlds'>,
+  player: string,
+  limit: number,
+  tell: TellOptions = OLD_CLI,
+): Promise<Array<PlayerEvent & { toldAt: number }>> {
+  // Newest first, a batch that usually holds `limit` delivered ones; the whole scan if it did not.
+  const newest = (count: number) =>
+    db
+      .query('playerEvents')
+      .withIndex('player', (q) => q.eq('worldId', worldId).eq('player', player))
+      .order('desc')
+      .take(count);
+  const told = (list: Doc<'playerEvents'>[]) => list.filter((r) => r.deliveredAt !== undefined).slice(0, limit);
+  const first = Math.min(LOG_SCAN, limit * 4 + 20);
+  let batch = await newest(first);
+  let rows = told(batch);
+  if (rows.length < limit && batch.length === first && first < LOG_SCAN) {
+    batch = await newest(LOG_SCAN);
+    rows = told(batch);
+  }
+  rows.reverse();
+  const { events } = await tellRows(db, worldId, rows, tell);
+  const toldAt = new Map(rows.map((r) => [r.seq, r.deliveredAt!]));
+  return events.map((e) => ({ ...e, toldAt: toldAt.get(e.seq)! }));
+}
+
+/** Rows of a player's list as the events they are told. */
+async function tellRows(
+  db: DatabaseReader,
+  worldId: Id<'worlds'>,
+  rows: Doc<'playerEvents'>[],
+  tell: TellOptions,
+): Promise<{ events: PlayerEvent[]; raw: Map<number, Raw> }> {
   const raw = new Map<number, Raw>();
   const docs = await Promise.all(rows.map((r) => db.get(r.event)));
   const ids = new Set<string>();
@@ -504,8 +552,7 @@ export async function readEvents(
       raw.set(row.seq, { row, data: doc.data as EventData });
     }
   });
-  await addFamiliarity(db, worldId, player, events);
-  return { events, upTo: rows.length ? rows[rows.length - 1].seq : after, more, raw };
+  return { events, raw };
 }
 
 /** How near an arrival point a place must be for the player to be at it (approach spots: 2 out). */

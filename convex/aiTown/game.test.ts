@@ -5,7 +5,7 @@ import { HUMAN_IDLE_TOO_LONG, INVITE_TIMEOUT, LEAVE_WINDOW } from '../constants'
 import { SerializedPlayer } from './player';
 import { QUIET_END_TEXT, QUIET_NUDGE_TEXT, SerializedConversation } from './conversation';
 import { SerializedAgent } from './agent';
-import { LISTENER_LEASE, appendEvents, eventLogStatus, listen, makeEvent, streamRunning } from './eventLog';
+import { LISTENER_LEASE, appendEvents, eventLogStatus, listen, makeEvent, readDelivered, streamRunning } from './eventLog';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { clockNow, scorer } from './salience';
 import { keepMemory } from '../playerMemory/store';
@@ -1216,6 +1216,77 @@ describe('salience in shadow mode (town-a4x.5, town-a4x.6)', () => {
 });
 
 describe('wakes (town-a4x.9)', () => {
+  test('the log reads again what a player was told, never what is still held, and changes nothing (town-ol3.7)', async () => {
+    // The same script twice, once reading the log between every step: the wakes must be the same.
+    const script = async (readLog: boolean) => {
+      const { db } = memoryDb();
+      let clock = 50_000_000;
+      const spy = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+      try {
+        const worldId = 'world' as any;
+        const tess = await db.insert('characters', { name: 'Tess', owner: 'tess@example.com', contract: '0.4.3' });
+        await db.insert('townClocks', { player: tess, banked: 0, since: clock });
+        for (const [playerId, name] of [['p:2', 'Rowan'], ['p:3', 'Sorrel']]) {
+          await db.insert('playerDescriptions', { worldId, playerId, name, description: '', character: 'f1' });
+        }
+        const world = {
+          players: [
+            { id: 'p:1', human: tess, position: { x: 0, y: 0 }, hunger: { value: 80 }, social: { value: 80 } },
+            { id: 'p:2', position: { x: 3, y: 0 } },
+            { id: 'p:3', position: { x: 6, y: 0 } },
+          ],
+        };
+        const tell = (data: any) =>
+          appendEvents(db as any, worldId, [makeEvent(data, ['p:1'])], (id) => (id === 'p:1' ? tess : undefined), scorer(db as any, worldId, world as any, clock));
+        const wakes: string[] = [];
+        const logs: string[] = [];
+        const log = async (limit = 10) => {
+          const events = await readDelivered(db as any, worldId, tess, limit, { bandsOnly: true });
+          logs.push(events.map((e) => `#${e.seq} ${e.kind}`).join(', '));
+          return events;
+        };
+        const observe = async (shield: number) => {
+          if (readLog) await log();
+          const r = await listen(db as any, { worldId, player: tess, listener: 'l', follow: false, tell: { bandsOnly: true }, wake: { shield } });
+          if (r.status !== 'ok') throw new Error(r.status);
+          if (r.wake) await listen(db as any, { worldId, player: tess, listener: 'l', follow: false, after: r.upTo, done: true });
+          wakes.push(r.wake ? `${r.wake.reasons.join('+')}: ${r.events.map((e: any) => e.kind).join(', ')}` : `held ${r.held}`);
+          if (readLog) await log();
+        };
+        const invite = (inviter: string, c: string) => ({ kind: 'invited', conversationId: c, inviter, invitee: 'p:1' });
+        // Talking: Rowan's invite from 3 cells wakes; Sorrel's from 6 and being hungry are held.
+        await tell(invite('p:2', 'c:1'));
+        await observe(0.6);
+        clock += 1000;
+        await tell(invite('p:3', 'c:2'));
+        await tell({ kind: 'hunger', playerId: 'p:1', state: 'hungry', hunger: 50 });
+        await observe(0.6);
+        const held = await log();
+        // The town's nudge gets through, and brings what was held with it.
+        clock += 1000;
+        await tell({ kind: 'message', conversationId: 'c:0', author: 'town', text: 'It has gone quiet.' });
+        await observe(0.6);
+        const all = await log();
+        const lastTwo = await log(2);
+        return { wakes, held, all, lastTwo, logs };
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    const read = await script(true);
+    const unread = await script(false);
+    expect(read.wakes).toEqual(['salient: invited', 'held 2', 'salient: invited, hunger, message']);
+    expect(unread.wakes).toEqual(read.wakes);
+    // While two events are held, the log has only the one that was told, with when it was told.
+    expect(read.held.map((e) => [e.seq, e.kind, e.toldAt])).toEqual([[1, 'invited', 50_000_000]]);
+    // Once told, they are in it, oldest first, in the words they were told in (bands, no numbers).
+    expect(read.all.map((e) => `#${e.seq} ${e.kind}`)).toEqual(['#1 invited', '#2 invited', '#3 hunger', '#4 message']);
+    expect(read.all[2]).toMatchObject({ kind: 'hunger', state: 'hungry' });
+    expect(read.all[2]).not.toHaveProperty('hunger');
+    expect((read.all[0] as any).with.name).toBe('Rowan');
+    expect(read.lastTwo.map((e) => e.seq)).toEqual([3, 4]);
+  });
+
   test("a player observing on contract 0.4 is woken by what beats their activity's shield, by their activity's end, by a break-through or after 10 minutes; what is held arrives with the next wake", async () => {
     const { db } = memoryDb();
     let clock = 50_000_000;

@@ -42,7 +42,7 @@ import {
   sortConversations,
   viewerSide,
 } from './aiTown/conversationState';
-import { eventLogStatus, listen as listenForEvents, streamRunning } from './aiTown/eventLog';
+import { eventLogStatus, listen as listenForEvents, readDelivered, streamRunning } from './aiTown/eventLog';
 import { recordMessage } from './aiTown/perception';
 import { playerName, SOMEONE } from './aiTown/names';
 import { BERRY_BUSH, ThingInView, describeThing, kindOf, thingsInView, withinReach } from './aiTown/things';
@@ -367,6 +367,10 @@ export const look = query({
     }
     // Reading `look` never uses up events: it only says how many are waiting (town-s9n).
     const eventLog = await eventLogStatus(ctx.db, world._id, tokenDoc._id);
+    // What I am doing, and why (town-a4x.4).
+    const doing = epic && me
+      ? myActivity(world, me, nameOf, await queuedCommitment(ctx.db, worldStatus.engineId, me))
+      : undefined;
 
     return {
       serverTime: Date.now(),
@@ -384,7 +388,10 @@ export const look = query({
               // Eating at a berry bush (town-3xm.2).
               ...(me.eating ? { eating: { thingId: me.eating.thingId, kind: BERRY_BUSH } } : {}),
               // What I am doing, and why (town-a4x.4).
-              ...(epic ? { doing: myActivity(world, me, nameOf, await queuedCommitment(ctx.db, worldStatus.engineId, me)) } : {}),
+              ...(doing ? { doing } : {}),
+              // My needs as a wake tells them (contract 0.4.3, town-ol3.7): bands, and during a
+              // conversation only a critical one. One rule for every place a player reads them.
+              ...(doing ? { needs: wakeNeeds(me, doing.kind) } : {}),
               // A stream (observe -f) is running for me, so it tells me what happens (town-hld.1).
               ...(epic && (await streamRunning(ctx.db, world._id, tokenDoc._id)) ? { streaming: true } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
@@ -539,6 +546,24 @@ export const listen = mutation({
       };
     }
     return { ...result, worldId: world._id, inWorld: !!me };
+  },
+});
+
+// What I have been told, to read again (contract 0.4.3, town-ol3.7): my last `limit` delivered
+// events, oldest first, each as it was told and with when (`toldAt`). Events still held below my
+// shield are not in it. Read-only: nothing is delivered and habituation is untouched.
+const LOG_DEFAULT = 10;
+const LOG_MAX = 50;
+export const log = query({
+  args: { token: v.string(), contract: v.optional(v.string()), limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
+    const { world } = await loadDefaultWorld(ctx.db);
+    const limit = Math.min(LOG_MAX, Math.max(1, Math.floor(args.limit ?? LOG_DEFAULT)));
+    const events = await readDelivered(ctx.db, world._id, tokenDoc._id, limit, {
+      bandsOnly: speaksAtLeast(args.contract, EPIC_CONTRACT),
+    });
+    return { worldId: world._id, events, inWorld: !!findMe(world, tokenDoc) };
   },
 });
 

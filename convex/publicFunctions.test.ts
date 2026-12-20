@@ -12,6 +12,7 @@ const APPROVED: Record<string, string> = {
   'town:look': 'player command: what the player can see',
   'town:character': "player command: the player's own character (name, start, description, time in town, hunger)",
   'town:listen': 'player command: events since the last delivered one',
+  'town:log': "player command: the player's own events already told to them, to read again; changes nothing (town-ol3.7)",
   'town:conversationMessages': "player command: messages of the player's own conversation",
   'town:move': 'player command: walk in a direction',
   'town:stop': 'player command: stop walking (or eating)',

@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.8.3';
+export const SERVER_VERSION = '0.9.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -25,7 +25,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // 0.4.2 names everyone in an ending (`members`, `byName` on the `ended` event and in look's
 // `endings`) and who welcomed a joiner first (`welcomedBy` from `welcome`, and `welcomed` and
 // `welcomedBy` on someone joining, in look) (town-hld.38).
-export const SERVED_CONTRACTS = ['0.4.2', '0.3.0', '0.2.1'];
+// 0.4.3 adds `log`, a read-only list of the events a player has been told, and `needs` on
+// look's `me`, told by the rule a wake uses (town-ol3.7).
+export const SERVED_CONTRACTS = ['0.4.3', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
