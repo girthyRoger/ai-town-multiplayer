@@ -134,8 +134,11 @@ GitHub's secret fields, never into chat, issues or files in the repository.
 
 1. **DigitalOcean API token** (Control panel > API > Tokens > Generate). Custom scopes: create,
    read, update and delete for droplet, vpc, database, firewall, project, tag and spaces key, plus
-   read for regions, sizes, images, actions and ssh key. Set an expiry and note it. If a plan
-   fails with 403, the error names the missing scope.
+   **view_credentials** for database (the backend connects with the cluster's admin password, which
+   Terraform reads), and read for regions, sizes, images, actions and ssh key. Tick **read**
+   explicitly for each: it is a box of its own. Scopes can't be edited later, so a missing one means
+   a new token. Set an expiry and note it. If a plan fails with 403, the error names the resource
+   whose scope is missing.
 2. **Spaces keys** (Control panel > Spaces Object Storage > Access Keys):
    - a full-access key for Terraform to create buckets (`SPACES_ACCESS_KEY_ID` /
      `SPACES_SECRET_ACCESS_KEY`);
