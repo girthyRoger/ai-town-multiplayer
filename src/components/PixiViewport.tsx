@@ -20,8 +20,8 @@ export type ViewportProps = {
   children?: ReactNode;
 };
 
-// Zoomed out as far as allowed, the whole town fits the window (town-wh5); zoomed in, a tile is at
-// most this many screen px (3x of a 32 px tile).
+// Zoomed out as far as allowed, the town just fills the window, so nothing outside the map ever
+// shows (town-45z); zoomed in, a tile is at most this many screen px (3x of a 32 px tile).
 const MAX_TILE_PX = 96;
 // Chromium sends a trackpad pinch as ctrl+wheel events whose deltaY is -100 * ln(scale), a few px
 // each. A ctrl+mouse-wheel notch (deltaY about 100, or in lines) zooms like a plain wheel notch.
@@ -35,7 +35,7 @@ type Size = { screenWidth: number; screenHeight: number; worldWidth: number; wor
 
 function zoomLimits(p: Size & { tileDim: number }) {
   return {
-    minScale: Math.min(p.screenWidth / p.worldWidth, p.screenHeight / p.worldHeight),
+    minScale: Math.max(p.screenWidth / p.worldWidth, p.screenHeight / p.worldHeight),
     maxScale: MAX_TILE_PX / p.tileDim,
   };
 }
@@ -57,6 +57,7 @@ class PinchWheel extends Wheel {
     const moved = viewport.toGlobal(anchor);
     viewport.x += point.x - moved.x;
     viewport.y += point.y - moved.y;
+    viewport.plugins.get('clamp', true)?.update();
     viewport.emit('moved', { viewport, type: 'wheel' });
     return !viewport.options.passiveWheel;
   }
@@ -162,6 +163,7 @@ class ProportionalPinch extends Pinch {
     const moved = viewport.toGlobal(start.anchor);
     viewport.x += mid.x - moved.x;
     viewport.y += mid.y - moved.y;
+    viewport.plugins.get('clamp', true)?.update();
     viewport.emit('moved', { viewport, type: 'pinch' });
   }
 }
@@ -186,10 +188,11 @@ export default PixiComponent('Viewport', {
     viewport.plugins.add('wheel', new PinchWheel(viewport));
     viewport
       .decelerate()
-      .clamp({ direction: 'all', underflow: 'center' })
+      .clamp({ direction: 'all' })
       .clampZoom(zoomLimits(props))
-      // Opens fully zoomed out: the whole town.
-      .setZoom(zoomLimits(props).minScale, true);
+      // Opens fully zoomed out, on the middle of the town.
+      .setZoom(zoomLimits(props).minScale, true)
+      .moveCenter(props.worldWidth / 2, props.worldHeight / 2);
     // A tap selects a character only if the town didn't move (gesture.ts).
     viewport.on('pointerdown', () => {
       gesture.moved = false;
@@ -220,7 +223,7 @@ export default PixiComponent('Viewport', {
       return;
     }
     // On a resize or a phone rotation the limits follow the window; a viewer who was fully zoomed
-    // out stays on the whole town.
+    // out stays fully zoomed out.
     const wasFullyOut = viewport.scale.x <= zoomLimits(oldProps).minScale * 1.001;
     viewport.resize(
       newProps.screenWidth,
