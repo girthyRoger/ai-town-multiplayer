@@ -14,14 +14,27 @@ import type { Place } from './worldMap';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
 export const BERRY_BUSH = 'berry bush';
+// A bed (town-4rn.3): next to a free one, `sleep` is in it, and rest comes twice as fast as on
+// the ground (rest.ts). One sleeper to a bed. A door (town-4rn.4): next to one, `door` takes the
+// player through it, into a building's room or back out to its doorstep.
+export const BED = 'bed';
+export const DOOR = 'door';
+
+// Every kind of thing: the names players may call it by, and how tall it counts as, for how far
+// away it can be seen (vision.ts, sightRange). A new kind is a row here, its state and actions in
+// thingsInView, and its verb in the player API.
+export const THING_KINDS: Record<string, { names: string[]; height: number }> = {
+  [BERRY_BUSH]: { names: ['berry bush', 'berry bushes', 'bush', 'bushes', 'berries'], height: 1 },
+  [BED]: { names: ['bed', 'beds'], height: 1 },
+  [DOOR]: { names: ['door', 'doors', 'doorway', 'way in', 'way out'], height: 1 },
+};
 // Berries in a full bush, in meter points: one meal from empty to full.
 export const BUSH_MEAL = 100;
 // Game time to fill the meter from 0 to 100 while eating.
 export const EAT_FILL_MS = 20_000;
 // Game time from a bush going bare to its berries being back.
 export const REGROW_MS = 10 * 60_000;
-// How tall a bush counts as, for how far away it can be seen (vision.ts, sightRange).
-const BUSH_HEIGHT = 1;
+const heightOf = (thing: { kind: string }) => THING_KINDS[thing.kind]?.height ?? 1;
 
 // Where a thing is: from the map.
 export const thingDef = v.object({
@@ -31,6 +44,11 @@ export const thingDef = v.object({
   // The id of the place it is said to be by, set in the map when that is not simply the nearest
   // one (town-hld.42: the copse bush stands a cell nearer the pond).
   near: v.optional(v.string()),
+  // The area it is in (areas.ts): a room's id. Absent: out in the town.
+  area: v.optional(v.string()),
+  // A door: the cell a player arrives on, and the area that cell is in when it is a room.
+  to: v.optional(v.array(v.number())),
+  leads: v.optional(v.string()),
 });
 export type ThingDef = Infer<typeof thingDef>;
 
@@ -60,12 +78,27 @@ export function withinReach(position: Point, thing: ThingDef): boolean {
   return thing.cells.some(([cx, cy]) => Math.abs(cx - x) <= 1 && Math.abs(cy - y) <= 1);
 }
 
+/**
+ * The thing of `kind` in the player's area that is within their reach, nearest first; `skip`
+ * leaves some out (a bed someone is asleep in).
+ */
+export function thingWithinReach(
+  things: ThingDef[],
+  kind: string,
+  player: { position: Point; inside?: string },
+  skip: (thing: ThingDef) => boolean = () => false,
+): ThingDef | undefined {
+  return things
+    .filter((t) => t.kind === kind && t.area === player.inside && withinReach(player.position, t) && !skip(t))
+    .sort((a, b) => thingDistance(a, player.position).distance - thingDistance(b, player.position).distance || a.id.localeCompare(b.id))[0];
+}
+
 function asPlace(thing: ThingDef): Place {
-  return { id: thing.id, name: thing.kind, classId: '', description: '', height: BUSH_HEIGHT, blocksSight: false, cells: thing.cells };
+  return { id: thing.id, name: thing.kind, classId: '', description: '', height: heightOf(thing), blocksSight: false, cells: thing.cells };
 }
 
 export function thingRange(thing: ThingDef): number {
-  return sightRange(BUSH_HEIGHT, thing.cells.length);
+  return sightRange(heightOf(thing), thing.cells.length);
 }
 
 /** The thing's cell nearest `from`, and the distance to it. */
@@ -73,8 +106,9 @@ export function thingDistance(thing: ThingDef, from: Point) {
   return nearestCell(asPlace(thing), from);
 }
 
-/** The named place nearest the thing ("by the copse"). */
+/** The named place nearest the thing ("by the copse"); none for a thing indoors. */
 export function placeBy(thing: ThingDef, places: Place[]): { id: string; name: string } | null {
+  if (thing.area) return null;
   const named = thing.near && places.find((p) => p.id === thing.near);
   if (named) return { id: named.id, name: named.name };
   let best: { place: Place; d: number } | null = null;
@@ -90,15 +124,20 @@ export function placeBy(thing: ThingDef, places: Place[]): { id: string; name: s
 export type ThingInView = {
   id: string;
   kind: string;
-  // A bush: whether it has berries.
-  state: 'berries' | 'bare';
+  // A bush: whether it has berries. A bed: whether someone is asleep in it. A door: which way
+  // it leads.
+  state: 'berries' | 'bare' | 'free' | 'taken' | 'in' | 'out';
   // Someone eating at it: "you", their name, or "someone" out of view.
   eatenBy?: string;
+  // Someone asleep in it: "you" or their name.
+  sleeper?: string;
+  // A door: the name of where it leads ("the west house", "the town").
+  leadsTo?: string;
   distance: number;
   direction: Direction | null;
   nearest: Point;
   near: { id: string; name: string } | null;
-  // What can be done there now (the verbs: eat).
+  // What can be done there now (the verbs: eat, sleep, door).
   actions: string[];
   cells: number[][];
 };
@@ -113,31 +152,44 @@ export function thingsInView(opts: {
   eaterOf: (thingId: string) => string | undefined;
   nameOf: (playerId: string) => string;
   canSeePlayer: (playerId: string) => boolean;
+  // The area the viewer is in (a room's id; absent: the town): only its things are seen.
+  inside?: string;
+  // Who is asleep in a bed, and the name of an area (for a door); absent: nobody, no name.
+  sleeperOf?: (thingId: string) => string | undefined;
+  areaName?: (areaId: string | undefined) => string | undefined;
 }): ThingInView[] {
   const out: ThingInView[] = [];
   for (const thing of opts.things) {
+    if (thing.area !== opts.inside) continue;
     const { cell, distance: d } = thingDistance(thing, opts.from);
     if (!(d <= thingRange(thing))) continue;
-    const berries = berriesOf(opts.states, thing.id) > 0;
-    const eater = opts.eaterOf(thing.id);
-    const eatenBy =
-      eater === undefined
-        ? undefined
-        : eater === opts.meId
-          ? 'you'
-          : opts.canSeePlayer(eater)
-            ? opts.nameOf(eater)
-            : 'someone';
+    const who = (id: string | undefined) =>
+      id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
+    let own: Pick<ThingInView, 'state' | 'eatenBy' | 'sleeper' | 'leadsTo' | 'actions'>;
+    if (thing.kind === BED) {
+      const sleeper = opts.sleeperOf?.(thing.id);
+      own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), actions: sleeper ? [] : ['sleep'] };
+    } else if (thing.kind === DOOR) {
+      const leadsTo = opts.areaName?.(thing.leads);
+      own = { state: thing.area ? 'out' : 'in', ...(leadsTo ? { leadsTo } : {}), actions: ['door'] };
+    } else {
+      const berries = berriesOf(opts.states, thing.id) > 0;
+      const eater = opts.eaterOf(thing.id);
+      const eatenBy = who(eater);
+      own = {
+        state: berries ? 'berries' : 'bare',
+        ...(eatenBy ? { eatenBy } : {}),
+        actions: berries && (eater === undefined || eater === opts.meId) ? ['eat'] : [],
+      };
+    }
     out.push({
       id: thing.id,
       kind: thing.kind,
-      state: berries ? 'berries' : 'bare',
-      ...(eatenBy ? { eatenBy } : {}),
+      ...own,
       distance: Math.round(d * 100) / 100,
       direction: compassDirection(opts.from, cell),
       nearest: cell,
       near: placeBy(thing, opts.places),
-      actions: berries && (eater === undefined || eater === opts.meId) ? ['eat'] : [],
       cells: thing.cells,
     });
   }
@@ -152,8 +204,9 @@ export function describeThing(t: ThingInView): string {
   return `a ${t.kind} ${where}${t.near ? `, by ${t.near.name}` : ''}`;
 }
 
-/** Is `query` a kind of thing ("berry bush", "the berry bushes", "bush")? Returns the kind. */
+/** Is `query` a kind of thing ("berry bush", "the berry bushes", "bed", "the door")? Returns the kind. */
 export function kindOf(query: string): string | null {
   const q = query.trim().toLowerCase().replace(/^(a|an|the)\s+/, '').replace(/\s+/g, ' ');
-  return ['berry bush', 'berry bushes', 'bush', 'bushes', 'berries'].includes(q) ? BERRY_BUSH : null;
+  for (const [kind, def] of Object.entries(THING_KINDS)) if (def.names.includes(q)) return kind;
+  return null;
 }

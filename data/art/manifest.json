@@ -33,6 +33,11 @@
     "props": "Tileset/ALL props seasons.png",
     "bushes": "Objects/Tree/Deep Forest/bushes.png",
     "house10": "Objects/Exterior/Houses/10.png",
+    "houseTiles": "Tileset/Tileset House.png",
+    "beds": "Objects/Interior/Beds.png",
+    "dressers": "Objects/Interior/Dressers.png",
+    "interiorDecor": "Objects/Interior/Part 1 copiar.png",
+    "rugs": "Objects/Interior/Part 11 copiar.png",
     "bigMill": "Objects/Exterior/Houses/Farm Buildings/Mill/Big Mill.png",
     "millSails": "Objects/Exterior/Houses/Farm Buildings/Mill/1.png",
     "millWindow": "Objects/Exterior/Houses/Farm Buildings/Mill/Window3.png",
@@ -49,6 +54,10 @@
     "emojis": "UI/speech bubble, emojis, reaction.png"
   },
   "composites": {
+    "bedroom": {
+      "_comment": "The room inside a house (town-4rn.4), drawn as one image from its layout in data/map/interiors.json: tiles from Tileset House.png, then the beds, nightstands, pictures and doormat. tools/art/manifest.mjs builds the layers.",
+      "interior": "bedroom"
+    },
     "millBody": {
       "_comment": "Big Mill.png's first 5x7 mill has its sails painted on, and the sails turn as a sprite, so rebuild the mill without them from parts of the same set: the red body and navy roof (Big Mill.png), the tall window (Window3.png) and the door (Door.png). Offsets found by matching the parts against the painted mill.",
       "w": 80,
@@ -77,7 +86,8 @@
     { "name": "house10", "src": "house10", "col": 0, "row": 0, "w": 5, "h": 7 },
     { "name": "millBody", "src": "millBody", "col": 0, "row": 0, "w": 5, "h": 7 },
     { "name": "barrels", "src": "barrels", "col": 0, "row": 0, "w": 6, "h": 2 },
-    { "name": "sign", "src": "signs", "col": 0, "row": 0, "w": 1, "h": 1 }
+    { "name": "sign", "src": "signs", "col": 0, "row": 0, "w": 1, "h": 1 },
+    { "name": "bedroom", "src": "bedroom", "col": 0, "row": 0, "w": 13, "h": 12 }
   ],
   "sheets": {
     "tiny-waterfall": {

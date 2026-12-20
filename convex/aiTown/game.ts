@@ -72,11 +72,12 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep']);
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor']);
 const ENDS_A_WAIT = new Set<string>([
   'moveTo',
   'eat',
   'sleep',
+  'useDoor',
   'startConversation',
   'acceptInvite',
   'rejectInvite',

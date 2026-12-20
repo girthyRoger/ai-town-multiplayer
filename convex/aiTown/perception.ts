@@ -14,7 +14,7 @@ import { Point } from '../util/types';
 import { VISION } from '../constants';
 import { outCold } from './rest';
 import { berriesOf, placeBy, thingDistance, thingRange, ThingDef, ThingState } from './things';
-import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead } from './vision';
+import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea } from './vision';
 import type { Place } from './worldMap';
 import type { DatabaseWriter } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
@@ -36,6 +36,7 @@ type PlayerLike = {
   human?: string;
   hunger?: { faintedFor?: number };
   sleep?: unknown;
+  inside?: string;
   pathfinding?: { state: { kind: string; path?: number[][] } };
   eating?: { thingId: string };
 };
@@ -136,14 +137,14 @@ function aheadOf(opts: {
   };
   for (const q of opts.players) {
     if (q.id === walker.id) continue;
-    if (q.id === viewer.id || canSeePlayer(viewer.position, q.position)) consider(q.position, { playerId: q.id });
+    if (q.id === viewer.id || (sameArea(viewer, q) && canSeePlayer(viewer.position, q.position))) consider(q.position, { playerId: q.id });
   }
   for (const t of opts.things) {
-    if (thingDistance(t, viewer.position).distance <= thingRange(t)) {
+    if (t.area === viewer.inside && thingDistance(t, viewer.position).distance <= thingRange(t)) {
       consider(thingDistance(t, walker.position).cell, { name: thingLabel(t, opts.places) });
     }
   }
-  for (const place of opts.places) {
+  for (const place of viewer.inside ? [] : opts.places) {
     if (canSeePlace(viewer.position, place)) consider(nearestCell(place, walker.position).cell, { name: place.name });
   }
   return { heading, ...(best ? { towards: (best as { towards: Towards }).towards } : {}) };
@@ -192,7 +193,7 @@ export function perceptionEvents(
       if (other.id === viewer.id || partners.has(other.id)) continue;
       const then = before.players.get(other.id);
       const now = after.players.get(other.id)!;
-      if (!then) continue;
+      if (!then || !sameArea(viewer, other)) continue;
       if (!canSeePlayer(was.position, then.position) || !canSeePlayer(viewer.position, other.position)) continue;
       const a = then.outward;
       const b = now.outward;
@@ -259,6 +260,7 @@ export function perceptionEvents(
 
     // Bushes in view.
     for (const thing of world.things) {
+      if (thing.area !== viewer.inside) continue;
       const { distance: d } = thingDistance(thing, viewer.position);
       if (!(d <= thingRange(thing))) continue;
       const label = thingLabel(thing, world.places);
@@ -301,7 +303,7 @@ export function messageEvents(
   if (!speaker) return events;
   for (const p of all) {
     if (p.id === author || conversation.participants.includes(p.id) || p.id === conversation.leaver) continue;
-    if (!perceives(p)) continue;
+    if (!perceives(p) || !sameArea(p, speaker)) continue;
     const d = distance(p.position, speaker.position);
     if (d >= HEAR_WORDS_BELOW) continue;
     events.push(

@@ -61,6 +61,12 @@ export class World {
     return sortConversations(this.conversations.values(), playerId);
   }
 
+  /** Who is asleep in a bed (town-4rn.4): one sleeper to a bed. */
+  sleeperIn(thingId: string): Player | undefined {
+    for (const p of this.players.values()) if (p.sleep?.thingId === thingId) return p;
+    return undefined;
+  }
+
   activeConversation(playerId: GameId<'players'>): Conversation | undefined {
     return this.playerConversations(playerId).active;
   }

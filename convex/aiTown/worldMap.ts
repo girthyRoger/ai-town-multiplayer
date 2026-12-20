@@ -29,6 +29,16 @@ const place = {
 };
 export type Place = ObjectType<typeof place>;
 
+// An area besides the town itself (town-4rn.4, areas.ts): a room inside a building, a pocket of
+// the same grid. rect: x0, y0, x1, y1. void: the colour the page draws around it.
+const area = {
+  id: v.string(),
+  name: v.string(),
+  rect: v.array(v.number()),
+  void: v.optional(v.string()),
+};
+export type AreaDef = ObjectType<typeof area>;
+
 export const serializedWorldMap = {
   width: v.number(),
   height: v.number(),
@@ -47,6 +57,10 @@ export const serializedWorldMap = {
   places: v.optional(v.array(v.object(place))),
   // Things players act on (town-3xm.2); optional so worlds created before them still load.
   things: v.optional(v.array(thingDef)),
+  // The rooms, and how wide the town itself is (the rest of the grid holds the rooms); optional
+  // so worlds created before rooms still load: no rooms, and the town is the whole grid.
+  areas: v.optional(v.array(v.object(area))),
+  townWidth: v.optional(v.number()),
 };
 export type SerializedWorldMap = ObjectType<typeof serializedWorldMap>;
 
@@ -65,6 +79,8 @@ export class WorldMap {
   animatedSprites: AnimatedSprite[];
   places: Place[];
   things: ThingDef[];
+  areas: AreaDef[];
+  townWidth: number;
 
   constructor(serialized: SerializedWorldMap) {
     this.width = serialized.width;
@@ -78,6 +94,8 @@ export class WorldMap {
     this.animatedSprites = serialized.animatedSprites;
     this.places = serialized.places ?? [];
     this.things = serialized.things ?? [];
+    this.areas = serialized.areas ?? [];
+    this.townWidth = serialized.townWidth ?? serialized.width;
   }
 
   serialize(): SerializedWorldMap {
@@ -93,6 +111,8 @@ export class WorldMap {
       animatedSprites: this.animatedSprites,
       places: this.places,
       things: this.things,
+      areas: this.areas,
+      townWidth: this.townWidth,
     };
   }
 }

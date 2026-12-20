@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 export const ROOT = new URL('../../', import.meta.url);
 export const MANIFEST_PATH = new URL('data/art/manifest.json', ROOT);
 export const TABLES_PATH = new URL('data/art/tables.json', ROOT);
+export const INTERIORS_PATH = new URL('data/map/interiors.json', ROOT);
 
 /**
  * Hash of the manifest parts data/art/tables.json depends on (tile size, sources, composites,
@@ -25,7 +26,51 @@ export function manifestHash(manifest) {
 
 export function loadManifest() {
   const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
+  expandInteriors(manifest, loadInteriors());
   return { manifest, ...layout(manifest) };
+}
+
+/** data/map/interiors.json: the rooms inside buildings (town-4rn.4). */
+export function loadInteriors() {
+  return JSON.parse(fs.readFileSync(INTERIORS_PATH, 'utf8'));
+}
+
+/**
+ * A composite that names a room layout (`{ "interior": "bedroom" }`) becomes that room drawn as
+ * one image: its tiles cell by cell, then its sprites, as layers. So a room is defined once, in
+ * data/map/interiors.json, and the hash of the manifest covers it. A cell of the image is empty
+ * exactly when its tile has no art (`interiorEmptyCells`): every other cell has a whole tile.
+ */
+export function expandInteriors(manifest, interiors) {
+  const T = manifest.tileSize;
+  for (const [name, c] of Object.entries(manifest.composites || {})) {
+    if (!c.interior) continue;
+    const room = interiors.layouts[c.interior];
+    if (!room) throw new Error(`manifest: composite ${name} names the room ${c.interior}, which data/map/interiors.json does not have`);
+    const layers = [];
+    room.rows.forEach((row, y) => {
+      if (row.length !== room.rows[0].length) throw new Error(`interiors: ${c.interior} row ${y} has ${row.length} cells`);
+      [...row].forEach((ch, x) => {
+        const t = room.tiles[ch];
+        if (!t) throw new Error(`interiors: ${c.interior} has no tile "${ch}"`);
+        if (t.tile) layers.push({ src: room.tileSource, x: t.tile[0] * T, y: t.tile[1] * T, w: T, h: T, at: [x * T, y * T] });
+        for (const l of t.layers || []) layers.push({ src: room.tileSource, x: l.x, y: l.y, w: l.w, h: l.h, at: [x * T + l.at[0], y * T + l.at[1]] });
+      });
+    });
+    for (const s of room.sprites || []) layers.push({ src: s.src, x: s.x, y: s.y, w: s.w, h: s.h, at: s.at });
+    manifest.composites[name] = { w: room.rows[0].length * T, h: room.rows.length * T, layers };
+  }
+  return manifest;
+}
+
+/** The cells of a room layout with no art, as [x, y]: drawn as the void around the room. */
+export function interiorEmptyCells(room) {
+  const out = [];
+  room.rows.forEach((row, y) => [...row].forEach((ch, x) => {
+    const t = room.tiles[ch];
+    if (!t.tile && !(t.layers || []).length) out.push([x, y]);
+  }));
+  return out;
 }
 
 export function layout(manifest) {

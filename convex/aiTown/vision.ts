@@ -169,7 +169,15 @@ type PlayerLike = {
   pathfinding?: PathfindingLike;
   hunger?: { faintedFor?: number };
   sleep?: unknown;
+  // The room they are in (areas.ts); absent: out in the town.
+  inside?: string;
 };
+
+/**
+ * In the same area (town-4rn.4): both out in the town, or both in the same room. Nothing is seen
+ * or heard between areas. (The map also keeps rooms out of range of everything else.)
+ */
+export const sameArea = (a: { inside?: string }, b: { inside?: string }) => a.inside === b.inside;
 
 /** Ids of the players `me` can see: those in range, plus their conversation partner. */
 export function visiblePlayerIds(
@@ -179,7 +187,7 @@ export function visiblePlayerIds(
 ): Set<string> {
   const visible = new Set<string>();
   for (const p of players) {
-    if (p.id !== me.id && canSeePlayer(me.position, p.position)) {
+    if (p.id !== me.id && sameArea(me, p) && canSeePlayer(me.position, p.position)) {
       visible.add(p.id);
     }
   }
@@ -288,7 +296,8 @@ export function viewFrom(opts: {
     });
   players.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
 
-  const places = opts.places
+  // Named places are out in the town: from inside a room none is seen.
+  const places = (me.inside ? [] : opts.places)
     .map((place): PlaceInView | null => {
       const { cell, distance: d } = nearestCell(place, me.position);
       const range = placeRange(place);
@@ -399,7 +408,7 @@ export function findTarget(opts: {
     .filter((p) => visible.has(p.id))
     .map((p) => ({ kind: 'player', id: p.id, name: playerName(opts.info, p.id), position: p.position }));
   if (!opts.playersOnly) {
-    const inView = opts.places.filter((place) => canSeePlace(opts.me.position, place));
+    const inView = opts.me.inside ? [] : opts.places.filter((place) => canSeePlace(opts.me.position, place));
     const onRoutes = opts.map ? placesOnRoutes(inView, opts.places, opts.me.position, opts.map) : [];
     for (const place of [...inView, ...onRoutes.filter((p) => !inView.includes(p))]) {
       candidates.push({ kind: 'place', id: place.id, name: place.name, place });

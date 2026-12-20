@@ -29,7 +29,8 @@
   {"id":"prop.sign","parent":"prop","name":"Sign","props":{}},
   {"id":"structure","parent":"feature","name":"Structure","props":{"walkable":false,"blocksSight":true,"height":2}},
   {"id":"structure.house","parent":"structure","name":"House","props":{}},
-  {"id":"structure.windmill","parent":"structure","name":"Windmill","props":{"height":4}}
+  {"id":"structure.windmill","parent":"structure","name":"Windmill","props":{"height":4}},
+  {"id":"interior","parent":"feature","name":"Room","props":{}}
  ],
  "groups": {
   "grass": "ground.grass",
@@ -46,7 +47,8 @@
   "house10": "structure.house",
   "millBody": "structure.windmill",
   "barrels": {"class":"prop.barrel","walkableRows":[0,0]},
-  "sign": "prop.sign"
+  "sign": "prop.sign",
+  "bedroom": "interior"
  },
  "empty": ["empty"]
 }

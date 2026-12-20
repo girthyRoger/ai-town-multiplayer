@@ -109,7 +109,7 @@ describe('tile classes', () => {
   test('water, cliffs and plateau tops block; paths, flowers and grass do not', () => {
     const bridge = (x: number, y: number) => x >= 23 && x <= 27 && y >= 26 && y <= 27;
     for (let y = 0; y < map.height; y++)
-      for (let x = 0; x < map.width; x++) {
+      for (let x = 0; x < townMap.townwidth; x++) {
         const ch = design[y][x];
         const { walkable } = cellProps(map, x, y);
         const face = ch !== '^' && ch !== '~' && y > 0 && design[y - 1][x] === '^';
@@ -119,7 +119,7 @@ describe('tile classes', () => {
   });
 
   test('cellProps: walkability from the collision layers; the tile and the sprites over it stack', () => {
-    for (let x = 0; x < map.width; x++)
+    for (let x = 0; x < townMap.townwidth; x++)
       for (let y = 0; y < map.height; y++) {
         const c = cellProps(map, x, y);
         expect(c.walkable).toBe(map.objectTiles.every((l) => l[x][y] === -1));
@@ -135,7 +135,7 @@ describe('tile classes', () => {
   test("the map's walkability agrees with the tile classes and sprites, apart from recorded exceptions", () => {
     // Expected: the tile's class says walkable and no sprite's walk footprint blocks the cell.
     const disagree: string[] = [];
-    for (let x = 0; x < map.width; x++)
+    for (let x = 0; x < townMap.townwidth; x++)
       for (let y = 0; y < map.height; y++) {
         const c = cellProps(map, x, y);
         const expected = tileProps(topTile(map, x, y))!.walkable && c.sprites.every((s) => s.walkable);

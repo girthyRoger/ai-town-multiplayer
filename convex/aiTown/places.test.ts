@@ -92,14 +92,19 @@ describe('places', () => {
     expect(new Set(names).size).toBe(names.length);
     const owner = new Map<string, string>();
     // Things (berry bushes, town-3xm.2) are found by kind, not named: their cells count as covered.
-    for (const area of [...PLACES, ...IGNORED_AREAS, ...townMap.things])
+    // The town only: the rooms inside buildings are beyond it (areas.test.ts), and a door into one
+    // stands on its building's doorstep, a cell of that place.
+    const townThings = (townMap.things as Array<{ id: string; kind: string; cells: number[][]; area?: string }>).filter(
+      (t) => !t.area && t.kind !== 'door',
+    );
+    for (const area of [...PLACES, ...IGNORED_AREAS, ...townThings])
       for (const [x, y] of area.cells) {
         expect(x >= 0 && y >= 0 && x < map.width && y < map.height).toBe(true);
         expect(owner.get(`${x},${y}`)).toBeUndefined();
         owner.set(`${x},${y}`, area.id);
       }
     const uncovered: string[] = [];
-    for (let x = 0; x < map.width; x++)
+    for (let x = 0; x < townMap.townwidth; x++)
       for (let y = 0; y < map.height; y++)
         if (!cellProps(map, x, y).walkable && !owner.has(`${x},${y}`)) uncovered.push(`${x},${y}`);
     expect(uncovered).toEqual([]);

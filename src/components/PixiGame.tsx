@@ -19,8 +19,11 @@ export const PixiGame = (props: {
   // PIXI setup.
   const pixiApp = useApp();
 
-  const { width, height, tileDim } = props.game.worldMap;
-  const players = [...props.game.world.players.values()];
+  // The page shows the town. The grid goes on east of it, for the rooms inside buildings
+  // (town-4rn.4): the view stops at the town's edge, and a character in a room is not drawn in
+  // the town (showing a room is the page's next step).
+  const { townWidth: width, height, tileDim } = props.game.worldMap;
+  const players = [...props.game.world.players.values()].filter((p) => !p.inside);
 
   return (
     <PixiViewport

@@ -19,6 +19,7 @@
     "places": "node tools/tile-classes/places.mjs",
     "art": "node tools/art/build.mjs",
     "art:auto": "node tools/art/ensure.mjs",
+    "art:interiors": "node tools/art/interior-tables.mjs",
     "map": "node tools/map/generate.mjs"
   },
   "dependencies": {

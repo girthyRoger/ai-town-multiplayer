@@ -28,8 +28,8 @@ type MapShape = Pick<WorldMap, 'width' | 'height' | 'objectTiles'>;
 // Maps saved before places (or things) existed have no such field; treat that as none.
 export function worldMapsEqual(a: SerializedWorldMap, b: SerializedWorldMap): boolean {
   return valuesEqual(
-    { ...a, places: a.places ?? [], things: a.things ?? [] },
-    { ...b, places: b.places ?? [], things: b.things ?? [] },
+    { ...a, places: a.places ?? [], things: a.things ?? [], areas: a.areas ?? [], townWidth: a.townWidth ?? a.width },
+    { ...b, places: b.places ?? [], things: b.things ?? [], areas: b.areas ?? [], townWidth: b.townWidth ?? b.width },
   );
 }
 

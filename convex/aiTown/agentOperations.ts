@@ -180,7 +180,7 @@ export const agentDoSomething = internalAction({
 function wanderDestination(worldMap: WorldMap) {
   // Wander someonewhere at least one tile away from the edge.
   return {
-    x: 1 + Math.floor(Math.random() * (worldMap.width - 2)),
+    x: 1 + Math.floor(Math.random() * (worldMap.townWidth - 2)),
     y: 1 + Math.floor(Math.random() * (worldMap.height - 2)),
   };
 }

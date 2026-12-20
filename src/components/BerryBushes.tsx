@@ -2,7 +2,7 @@ import * as PIXI from 'pixi.js';
 import { Container, Sprite } from '@pixi/react';
 import { useMemo } from 'react';
 import { WorldMap } from '../../convex/aiTown/worldMap.ts';
-import { ThingState, berriesOf } from '../../convex/aiTown/things.ts';
+import { BERRY_BUSH, ThingState, berriesOf } from '../../convex/aiTown/things.ts';
 
 // Berry bushes (town-3xm.2): the map draws every bush bare; a bush that has berries gets the pack's
 // bush with berries drawn over it (the same 3x2 frame with berries, from npm run art's UI pieces).
@@ -14,7 +14,7 @@ export function BerryBushes({ map, states }: { map: WorldMap; states: Map<string
   return (
     <Container>
       {map.things
-        .filter((t) => berriesOf(states, t.id) > 0)
+        .filter((t) => t.kind === BERRY_BUSH && berriesOf(states, t.id) > 0)
         .map((t) => (
           <Sprite
             key={t.id}

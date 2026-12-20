@@ -63,6 +63,8 @@ export const INTENSITY: Record<string, number> = {
   inView: 0.4,
   thingChanged: 0.4,
   activityChanged: 0.3,
+  // Someone in view going through a door (town-4rn.4).
+  door: 0.4,
   talkingNearby: 0.3,
   outOfView: 0.1,
 };
@@ -253,6 +255,8 @@ export function stimulusOf(data: EventData): { key: string; content: string; hal
       };
     case 'outOfView':
       return { key: `outOfView:${data.other}`, content: '', halfLife: PEOPLE_HALF_LIFE };
+    case 'door':
+      return { key: `door:${data.other}`, content: `${data.way}|${data.seen}`, halfLife: PEOPLE_HALF_LIFE };
     case 'activityChanged':
       return { key: `activity:${data.other}`, content: `${data.activity}|${data.heading ?? ''}`, halfLife: PEOPLE_HALF_LIFE };
     case 'thingChanged':

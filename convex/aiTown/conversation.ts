@@ -696,7 +696,7 @@ export class Conversation {
   }
 
   // A player on their way in fainted or left the town: they don't join.
-  arrivalGone(game: Game, now: number, id: GameId<'players'>, reason: 'fainted' | 'asleep' | 'removed') {
+  arrivalGone(game: Game, now: number, id: GameId<'players'>, reason: 'fainted' | 'asleep' | 'removed' | 'withdrawn') {
     const arrival = this.arrivals.find((a) => a.playerId === id);
     if (arrival) endArrival(game, now, this, arrival, reason, [...this.participants.keys()], true);
   }

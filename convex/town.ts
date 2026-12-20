@@ -19,7 +19,9 @@ import {
 import { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import { characters, Descriptions } from '../data/characters';
-import { mapheight, mapwidth } from '../data/town-map';
+// The town's own size: the grid is wider, for the rooms inside buildings (areas.ts).
+import { mapheight, townwidth as mapwidth } from '../data/town-map';
+import { areaAt, areaName } from './aiTown/areas';
 import { engineInsertInput } from './engine/abstractGame';
 import { InputArgs, InputNames } from './aiTown/inputs';
 import { keepWorldAlive } from './world';
@@ -45,7 +47,7 @@ import {
 import { eventLogStatus, listen as listenForEvents, readDelivered, streamRunning } from './aiTown/eventLog';
 import { recordMessage } from './aiTown/perception';
 import { playerName, SOMEONE } from './aiTown/names';
-import { BERRY_BUSH, ThingInView, describeThing, kindOf, thingsInView, withinReach } from './aiTown/things';
+import { BED, BERRY_BUSH, DOOR, ThingDef, ThingInView, describeThing, kindOf, thingWithinReach, thingsInView, withinReach } from './aiTown/things';
 import {
   DEFAULT_RECALL,
   MAX_RECALL,
@@ -393,6 +395,8 @@ export const look = query({
               ...(me.pathfinding ? { destination: roundPoint(me.pathfinding.destination) } : {}),
               // Seen from outside, so in `look`; the meter itself is only in `character` (town-3xm.1).
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
+              // In a room (town-4rn.4): which building's.
+              ...(me.inside ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside) } } : {}),
               // Asleep, and where (town-4rn.3).
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: me.sleep!.on } : {}),
               // Eating at a berry bush (town-3xm.2).
@@ -639,8 +643,19 @@ export const move = mutation({
     const map = await loadMap(ctx.db, world._id);
     const width = map?.width ?? mapwidth;
     const height = map?.height ?? mapheight;
-    if (args.x < 0 || args.y < 0 || args.x >= width || args.y >= height) {
-      throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${width}x${height})`);
+    // Out in the town the map is the town; in a room, the room (town-4rn.4). No walk leads from
+    // one to the other: that takes a door.
+    const there = areaAt(map?.areas, { x: args.x, y: args.y })?.id;
+    const inTown = args.x < (map?.townWidth ?? width);
+    if (args.x < 0 || args.y < 0 || args.x >= width || args.y >= height || (!there && !inTown)) {
+      throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${map?.townWidth ?? width}x${height})`);
+    }
+    if (there !== me.inside) {
+      throw new ConvexError(
+        me.inside
+          ? `(${args.x}, ${args.y}) is outside this room. The door leads out: town move door, then town door.`
+          : `(${args.x}, ${args.y}) is inside ${areaName(map?.areas, there)}. Its door leads in: town move door, then town door.`,
+      );
     }
     refuseIfFainted(me, 'move', args.contract);
     await refuseMoveInConversation(ctx.db, world, me);
@@ -841,9 +856,39 @@ export const sleep = mutation({
     if (storedLevel(me.energy) < 1) {
       throw new ConvexError("You're not tired.");
     }
+    // In the free bed within reach (town-4rn.4), else on the ground; the engine decides the same way.
+    const map = await loadMap(ctx.db, world._id);
+    const taken = new Set(world.players.map((p) => p.sleep?.thingId));
+    const bed = thingWithinReach(map?.things ?? [], BED, me, (t) => taken.has(t.id));
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'sleep', { playerId: me.id, ...because });
-    return { on: 'ground' as const, where: SLEEP_SPOTS.ground.told, already: false };
+    const on = bed ? ('bed' as const) : ('ground' as const);
+    return { on, where: SLEEP_SPOTS[on].told, already: false };
+  },
+});
+
+// Go through the door next to me (town-4rn.4): into a building's room, or back out to its
+// doorstep. Refused in a conversation: leaving it is the player's to do first.
+export const door = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfFainted(me, 'use a door', args.contract);
+    const talking = world.conversations.some((c) =>
+      c.participants.some((m) => m.playerId === me.id && (m.status.kind === 'participating' || m.status.kind === 'walkingOver')),
+    );
+    if (talking) {
+      throw new ConvexError("You can't go through a door while you're in a conversation. Leave it first.");
+    }
+    const map = await loadMap(ctx.db, world._id);
+    const through = thingWithinReach(map?.things ?? [], DOOR, me);
+    if (!through) {
+      throw new ConvexError("You're not next to a door. town move door walks to the nearest one in view.");
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'useDoor', { playerId: me.id });
+    const way = through.area ? ('out' as const) : ('in' as const);
+    return { way, place: areaName(map?.areas, through.area ?? through.leads) };
   },
 });
 
@@ -938,14 +983,17 @@ function wakeNeeds(me: WorldPlayer, activity: string) {
 const EFFECTS: Record<string, string> = {
   'berry bush':
     'A berry bush with berries feeds you: next to one, town eat fills your hunger; a bush is bare for a while after a meal.',
+  bed: 'A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.',
+  door: 'A door leads into a building, or back out: next to one, town door goes through it.',
   person:
     'Talking with someone keeps loneliness away: town invite <name> asks a person in view to talk; town join-in <name> joins a conversation already going.',
 };
 async function effectsInWake(db: DatabaseWriter, world: WorldDoc, me: WorldPlayer, player: string) {
   const kinds: string[] = [];
-  if (world.players.some((p) => p.id !== me.id && canSeePlayer(me.position, p.position))) kinds.push('person');
+  if (world.players.some((p) => p.id !== me.id && p.inside === me.inside && canSeePlayer(me.position, p.position))) kinds.push('person');
   const map = await loadMap(db, world._id);
-  if (map && thingsFrom(world, me, map, () => '').some((t) => t.kind === BERRY_BUSH)) kinds.push(BERRY_BUSH);
+  const seen = map ? thingsFrom(world, me, map, () => '') : [];
+  for (const kind of [BERRY_BUSH, BED, DOOR]) if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   return (await effectsDue(db, player, kinds, Date.now())).map((k) => EFFECTS[k]).filter(Boolean);
 }
 
@@ -984,7 +1032,7 @@ async function queuedEats(ctx: MutationCtx, engineId: Id<'engines'>) {
 function thingsFrom(
   world: WorldDoc,
   me: WorldPlayer,
-  map: { things?: Array<{ id: string; kind: string; cells: number[][] }>; places?: Doc<'maps'>['places'] },
+  map: { things?: ThingDef[]; places?: Doc<'maps'>['places']; areas?: Doc<'maps'>['areas'] },
   nameOf: (playerId: string) => string,
   // Eat inputs the engine has not applied yet: thing id to player id (see queuedEats).
   queued: Map<string, string> = new Map(),
@@ -1001,6 +1049,10 @@ function thingsFrom(
     eaterOf: (id) => eaters.get(id),
     nameOf,
     canSeePlayer: (id) => visible.has(id),
+    inside: me.inside,
+    sleeperOf: (id) => world.players.find((p) => p.sleep?.thingId === id)?.id,
+    // A door leads into a building, or out to the town.
+    areaName: (id) => areaName(map.areas, id),
   });
 }
 
@@ -1049,7 +1101,7 @@ export const moveTo = mutation({
         places: map?.places ?? [],
         info: (playerId) => info.get(playerId),
         query: args.target,
-        ...(map ? { map: { width: map.width, height: map.height } } : {}),
+        ...(map ? { map: { width: map.townWidth ?? map.width, height: map.height } } : {}),
       });
       if ('error' in found) {
         throw new ConvexError(found.error);

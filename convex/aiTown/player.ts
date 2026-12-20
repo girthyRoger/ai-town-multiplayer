@@ -9,7 +9,7 @@ import {
   MAX_HUMAN_PLAYERS,
   MAX_PATHFINDS_PER_STEP,
 } from '../constants';
-import { pointsEqual, pathPosition } from '../util/geometry';
+import { distance, pointsEqual, pathPosition } from '../util/geometry';
 import { Game } from './game';
 import {
   BUSH_MEAL,
@@ -20,6 +20,9 @@ import {
   berriesOf,
   eatingValidator,
   withinReach,
+  BED,
+  DOOR,
+  thingWithinReach,
 } from './things';
 import {
   stopPlayer,
@@ -28,6 +31,7 @@ import {
   movePlayer,
   giveUpWalk,
   reachableIgnoringPlayers,
+  blockedWithPositions,
 } from './movement';
 import { inputHandler } from './inputHandler';
 import { characters } from '../../data/characters';
@@ -54,7 +58,7 @@ import {
   commitmentValidator,
   waitConditionValidator,
 } from './commitment';
-import { canSeePlayer } from './vision';
+import { canSeePlayer, compassDirection, sameArea } from './vision';
 import {
   SOCIAL_WORDS,
   Social,
@@ -116,6 +120,9 @@ export const serializedPlayer = {
   // CLI players only (town-4rn.2): energy, and while they sleep, where and since when (town-4rn.3).
   energy: v.optional(energyValidator),
   sleep: v.optional(sleepValidator),
+  // The room they are in (town-4rn.4, an area's id); absent: out in the town. Set and cleared
+  // only by going through a door.
+  inside: v.optional(v.string()),
   // What the player set out to do (town-a4x.4): walk, eat, invite or wait, with their reason.
   commitment: v.optional(commitmentValidator),
   // Eating at a berry bush (town-3xm.2): one activity at a time, ended by moving, stopping or talking.
@@ -140,6 +147,7 @@ export class Player {
   social?: Social;
   energy?: Energy;
   sleep?: Sleep;
+  inside?: string;
   commitment?: Commitment;
   eating?: Eating;
 
@@ -155,6 +163,7 @@ export class Player {
     this.social = social;
     this.energy = serialized.energy;
     this.sleep = serialized.sleep;
+    this.inside = serialized.inside;
     this.commitment = serialized.commitment;
     this.id = parseGameId('players', id);
     this.human = human;
@@ -675,6 +684,7 @@ export class Player {
       ...(social ? { social } : {}),
       ...(energy ? { energy } : {}),
       ...(sleep ? { sleep } : {}),
+      ...(this.inside ? { inside: this.inside } : {}),
       ...(commitment ? { commitment } : {}),
       ...(eating ? { eating } : {}),
       lastInput,
@@ -790,8 +800,8 @@ export const playerInputs = {
       return null;
     },
   }),
-  // Go to sleep (town-4rn.3): in the bed within reach once there are beds (town-4rn.4), else on
-  // the ground where they stand. The player API refuses first, with the reason; this covers
+  // Go to sleep (town-4rn.3): in the free bed within reach (town-4rn.4), else on the ground where
+  // they stand. In a bed they stay on the cell beside it; the page draws them in it. The player API refuses first, with the reason; this covers
   // anything that changed in between.
   sleep: inputHandler({
     args: { playerId, because: v.optional(v.string()) },
@@ -809,7 +819,76 @@ export const playerInputs = {
       if (storedLevel(player.energy) < 1) {
         throw new Error(`Not tired`);
       }
-      player.fallAsleep(game, now, { on: 'ground', ...(args.because ? { because: args.because } : {}) });
+      const bed = thingWithinReach(game.worldMap.things, BED, player, (t) => !!game.world.sleeperIn(t.id));
+      player.fallAsleep(game, now, {
+        ...(bed ? { on: 'bed' as const, thingId: bed.id } : { on: 'ground' as const }),
+        ...(args.because ? { because: args.because } : {}),
+      });
+      return null;
+    },
+  }),
+  // Go through the door within reach (town-4rn.4): into a building's room, or back out to its
+  // doorstep. They arrive on the door's far cell, or the free cell nearest it; a walk, a meal and
+  // a wait end, and so does every conversation and invite they are in (the others are told they
+  // left). Those who saw them go, and those who see them arrive, are told (`door`).
+  useDoor: inputHandler({
+    args: { playerId },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player) {
+        throw new Error(`Invalid player ID ${args.playerId}`);
+      }
+      if (player.outCold) {
+        throw new Error(`Can't use a door while ${player.outCold}`);
+      }
+      const door = thingWithinReach(game.worldMap.things, DOOR, player);
+      if (!door?.to) {
+        throw new Error(`No door within reach`);
+      }
+      const others = [...game.world.players.values()].filter((p) => p.id !== player.id);
+      const [tx, ty] = door.to;
+      const to = [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]
+        .map(([dx, dy]) => ({ x: tx + dx, y: ty + dy }))
+        .find((cell) => blockedWithPositions(cell, others.map((p) => p.position), game.worldMap) === null);
+      if (!to) {
+        throw new Error(`The doorway is crowded`);
+      }
+      const way = door.area ? ('out' as const) : ('in' as const);
+      const areaId = door.area ?? door.leads;
+      const place = game.worldMap.areas.find((a) => a.id === areaId)?.name ?? 'the building';
+      const tell = (seen: 'leaving' | 'arriving') => {
+        for (const viewer of others) {
+          if (!viewer.human || viewer.outCold || !sameArea(viewer, player) || !canSeePlayer(viewer.position, player.position)) continue;
+          game.recordEvent(
+            {
+              kind: 'door',
+              viewer: viewer.id,
+              other: player.id,
+              way,
+              seen,
+              place,
+              direction: compassDirection(viewer.position, player.position),
+              cells: Math.round(distance(viewer.position, player.position)),
+            },
+            [viewer.id],
+          );
+        }
+      };
+      stopPlayer(player);
+      player.stopEating(game, 'moved');
+      delete player.commitment;
+      for (const conversation of [...game.world.conversations.values()]) {
+        if (conversation.participants.has(player.id)) {
+          conversation.memberGone(game, now, player, 'left');
+        }
+        conversation.arrivalGone(game, now, player.id, 'withdrawn');
+      }
+      tell('leaving');
+      player.position = to;
+      player.facing = way === 'in' ? { dx: 0, dy: -1 } : { dx: 0, dy: 1 };
+      if (door.leads) player.inside = door.leads;
+      else delete player.inside;
+      tell('arriving');
       return null;
     },
   }),

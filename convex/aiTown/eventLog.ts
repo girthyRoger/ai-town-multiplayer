@@ -154,6 +154,18 @@ export type EventData =
     }
   // A conversation came within earshot, in the public zone: only that its members are talking.
   | { kind: 'talkingNearby'; viewer: string; conversationId: string; members: string[]; direction: string | null; cells: number }
+  // Someone in view went through a door (town-4rn.4): `seen` leaving the viewer's area, or
+  // arriving in it; `way`: into the building `place`, or out of it.
+  | {
+      kind: 'door';
+      viewer: string;
+      other: string;
+      way: 'in' | 'out';
+      seen: 'leaving' | 'arriving';
+      place: string;
+      direction: string | null;
+      cells: number;
+    }
   // Someone in view started or stopped walking, eating or talking, or fainted or came round.
   | {
       kind: 'activityChanged';
@@ -426,9 +438,9 @@ type Named = { playerId: string; name: string };
  * an older CLI would show each as "Something happened" (town-a4x.10). Withheld events still count
  * as delivered.
  */
-const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged']);
+const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door']);
 const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
-const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay'];
+const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -611,7 +623,7 @@ async function addFamiliarity(
 }
 
 // An event from the point of view of `me` (the engine id the player had when it happened).
-function tellEvent(
+export function tellEvent(
   seq: number,
   doc: Doc<'gameEvents'>,
   me: string,
@@ -768,6 +780,24 @@ function tellEvent(
         direction: data.direction,
         cells: data.cells,
       };
+    case 'door': {
+      const who = named(data.other);
+      // Seen from outside: into or out of the building. Seen from inside: in, or out.
+      const did =
+        data.way === 'in'
+          ? data.seen === 'leaving' ? `goes into ${data.place}` : 'comes in'
+          : data.seen === 'leaving' ? 'goes out' : `comes out of ${data.place}`;
+      return {
+        ...base,
+        with: who,
+        way: data.way,
+        seen: data.seen,
+        place: data.place,
+        direction: data.direction,
+        cells: data.cells,
+        text: `${who.name} ${did}.`,
+      };
+    }
     case 'activityChanged':
       return {
         ...base,
