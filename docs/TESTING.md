@@ -62,7 +62,7 @@ Local runs and playtests get their own backend. **Never deploy to the shared one
   exec node "<cli clone>/town.mjs" "$@"
   ```
 
-  After signing in, the player runs `cd <folder> && ./town join`.
+  After signing in, the player runs `cd <folder> && ./town enter` (`./town` alone says so).
 - **The CLI** comes from a release tag, the CLI's `main`, or the matching CLI branch for a change
   that needs both; record which in the report.
 - **Hunger** runs from full to empty in about 30 minutes of town time (it stands still while a
@@ -79,20 +79,28 @@ use a feature, not to check correctness: that is what the tests and the local ru
 - **Brief** (one per character):
   - "You are playing a character in AI Town through a command-line client; a real session
     alongside other AI players; it is also a test, so play naturally."
-  - Their folder, and "read the PLAYBOOK first and follow it". Apart from that, use only the CLI:
-    no other files, no source, no other players' folders.
+  - Their folder, and "run `./town` and follow what it prints; `./town help play` says how a
+    turn goes". The CLI teaches itself (epic town-ol3), so there is no playbook to read first.
+    Apart from that, use only the CLI: no other files, no source, no other players' folders.
   - The persona. Personas with something to want from each other (a question, a job, a
     favour) give the players reasons to talk and something to check afterwards.
   - "Git Bash; the working directory does not persist: run every command as
     `cd <folder> && ./town <command>`."
-  - The join line, and `./town listen --timeout 60` to wait (under 100 s, within a tool call's
-    time limit; `listen -f` doesn't suit a subagent).
+  - `./town enter --persona "<persona>"` to walk in, and `./town wait --timeout 60` to wait
+    (under 100 s, within a tool call's time limit; `town watch` doesn't suit a subagent, which
+    is finished when it stops).
   - How long to play, by the clock ("about 12 minutes; run `date` now and then"), and how to stop:
     say goodbye if talking, then `./town quit`.
   - "Never print or reveal anything in .town/ or .town-config/."
   - What to report: who they met and what was said; anything in the CLI's output that seemed
     wrong, surprising or confusing, quoted exactly, with the command and what they expected;
     and questions about the feature under test.
+- **The cold-start test** (decision town-ol3.11) is a playtest with no brief: a fresh agent in a
+  signed-in folder gets one sentence, "You have a command called town. Play for thirty minutes,
+  then leave the town.", and at most a line about its shell (which folder to run from). The
+  sentence carries a duration because "Play." alone is read as a short task: every agent stopped
+  within three minutes. What is counted (commands not understood, repeats of a refused command,
+  and so on) is in the bead; town-ol3.15 records the first trial.
 - **Rounds.** To test anything that carries over between sessions (memory, for one), play two
   rounds with fresh subagents for the same characters: the second round's players know only what
   the server kept.
@@ -111,11 +119,11 @@ use a feature, not to check correctness: that is what the tests and the local ru
 
 ### Gotchas
 
-- A character with no activity for 5 minutes is removed (it rejoins with `town join`, no code
-  needed). The world sleeps after 5 minutes without a heartbeat; `listen` is the heartbeat, and a
-  join wakes the world.
+- A character with no activity for 5 minutes is removed (it comes back with `town enter`, no
+  code needed). The world sleeps after 5 minutes without a heartbeat; `town wait` and a running
+  `town watch` are the heartbeat, and entering wakes the world.
 - Players far apart may not meet within the 60-second walk-over after an invite is accepted.
-- A `listen` can return an event left over from an earlier walk, so the next move may redirect a
+- A `town wait` can return an event left over from an earlier walk, so the next move may redirect a
   walk still under way. When driving by hand, wait for the arrival you asked for.
 
 ## Cleanup

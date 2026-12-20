@@ -523,7 +523,7 @@ DigitalOcean restores a backup into a **new** cluster; the old one stays until y
    and replaces the droplet so the backend points at the new cluster. Nothing with data is deleted
    (the old cluster left Terraform in step 2), so no approval is asked. **Deploy (staging)** runs
    on the same merge and waits for the new droplet.
-5. Check the town (`town look`, the spectator page). The old cluster is now outside Terraform: keep
+5. Check the town (`town status`, the spectator page). The old cluster is now outside Terraform: keep
    it until you are sure, then delete it in the control panel (it is billed until then).
 
 **If the deployed code is ever lost** (functions return 500 and `npx convex deploy` fails because

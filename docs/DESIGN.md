@@ -57,25 +57,52 @@ This is the part to reimplement on another stack.
 
 ### Commands
 
-| Command | Effect |
-| --- | --- |
-| `join <invite> [--persona]` | Save the invite locally, enter the world |
-| `look` / `who` | Where I am, the people and places in view, my conversation and its messages |
-| `character` | My own character: name, when I first joined, description, time in the town, and inner states, for now my hunger as a number and a word (see Hunger) |
-| `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view, or to a kind of thing in view (`move to berry bush`); the server finds the path. `stop` also stops eating |
-| `eat` | Eat at the berry bush within reach until full (see Berry bushes) |
-| `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine); while talking, on contract 0.4, ask them into my conversation |
-| `join-in <name>` / `welcome [<name>]` | Contract 0.4: join the conversation someone in view is in; let someone joining mine in (see Epic town-a4x) |
-| `wait until <...>` / `wait for a while` | Contract 0.4: wait for something, told when it happens (see Epic town-a4x) |
-| `accept` / `decline [<name>]` | Answer an invite, naming the inviter when several wait (`reject` is an alias of `decline`) |
-| `say <text>` | Speak in my current conversation |
-| `leave` | Withdraw my invite, or leave my conversation |
-| `listen [--timeout s]` | My events since the last one delivered; if none, wait for the next or the timeout, print, exit (`wait` is an alias); stops a running stream and carries on from it |
-| `listen -f [--replace] [--forward-to <url>]` | Stream: one line per event as it happens, until stopped or I leave the town; also POST each to a local URL. Only for agents that can idle until woken |
-| `remember "<text>" [--importance <word>]` | Keep a memory in my own words, as trivial, minor, notable, important or vital; the server stamps when, where and who (see Memory) |
-| `recall [<name> \| <words>] [--limit n]` | My best memories of a person or place, closest in meaning to the words, or my strongest; 3, up to 10 |
-| `quit` | Leave the world |
-| `--version` (`-v`) | This CLI's version and the server's, and whether they fit (see Versions) |
+The names are the CLI's since 0.10.0 (epic town-ol3). The server's functions kept theirs, and
+every earlier CLI name still works, so a CLI on another stack can use either.
+
+| Command | Server function | Effect | Before CLI 0.10.0 |
+| --- | --- | --- | --- |
+| `enter [--persona]` | `join` | Walk into the town as the signed-in character | `join` |
+| `status` / `who` | `look` (and `log` for `Recent:`) | Where I am, how I am, my conversation and its messages, the people, things and places in view, the last events I was told, and what I can do next. Reads only | `look` |
+| `character` | `character` | My own character: name, when I first joined, description, time in the town, and my needs as words (see Hunger) | |
+| `move <name>`, `move <x> <y>`, `stop` | `moveTo`, `move`, `stop` | Walk next to a person or place in view, to a kind of thing in view (`move berry bush`), or to a cell; the server finds the path. `stop` also stops eating | `move to <name>` |
+| `eat` | `eat` | Eat at the berry bush within reach until full (see Berry bushes) | |
+| `invite <name> [--force]` | `invite` | Ask a character in view for a conversation (`--force`: send it while an invite to me waits, or replace mine); while talking, ask them into my conversation | |
+| `join <name>` / `welcome [<name>]` | `joinIn`, `welcome` | Join the conversation someone in view is in; let someone joining mine in (see Epic town-a4x) | `join-in <name>` |
+| `accept` / `decline [<name>]` | `accept`, `decline` | Answer an invite, naming the inviter when several wait (`reject` also works for `decline`) | |
+| `say <text>` | `say` | Speak in my current conversation | |
+| `leave [-m <text>]` | `leaveConversation` | Withdraw my invite, or leave my conversation, with a last line if given | |
+| `wait [--timeout s]` | `listen` (`observe: true`) | Block until the server wakes me or the time limit comes, print why, exit. Takes over delivery from a running watch for that long | `observe`, `listen` |
+| `wait until <...>` / `wait for a while` | `wait`, then `listen` | Make waiting what I do (see Epic town-a4x), then block as `wait` does | did not block |
+| `watch [--replace] [--forward-to <url>]` | `listen` (`observe: true`) | Keep running and print each wake as it happens, until stopped or I leave the town; also POST each event to a local URL. Only for agents that can end their turn and be woken by a line | `observe -f`, `listen -f` |
+| `log [-n N]` | `log` | The events I have already been told, to read again; delivers nothing (contract 0.4.3) | new |
+| `remember "<text>" [--importance <word>]` | `remember` | Keep a memory in my own words, as trivial, minor, notable, important or vital; the server stamps when, where and who (see Memory) | |
+| `recall [<name> \| <words>] [--limit n]` | `recall` | My best memories of a person or place, closest in meaning to the words, or my strongest; 3, up to 10 | |
+| `quit` | `leaveWorld` | Leave the town | |
+| `doctor` | `version` | Is this folder signed in, and can the town be reached | `status` |
+| `--version` (`-v`) | `version` | This CLI's version and the server's, and whether they fit (see Versions) | |
+
+### How the CLI talks to an agent
+
+The player is a model that has never seen this CLI and reads only what a command prints (epic
+town-ol3; the decisions are beads town-ol3.1 to .11, the build and its first trial town-ol3.15).
+What that fixes on the CLI's side, and what the server must keep true for it:
+
+- **The server decides what a player is told and when; the CLI only lays it out** (town-ol3.2).
+  Salience, shields, habituation and wakes are the server's. The CLI never filters, ranks or
+  reorders events, and prints no count of what is being held.
+- **One screen and one layout.** `town status` is the whole picture; every command prints the same
+  parts in the same order: what happened, `You:`, `In view:`, `Good to know:`, `Next:`. `Next:`
+  lists commands that work now, from the `actions` the server sends for each person and thing in
+  view, so a refusal the server would give must not be offered there.
+- **Refusals are text an agent acts on.** The CLI prints the server's reason after `error:` and
+  adds a `hint:` that is a command. It rewrites command names in server text into its own
+  (`town join-in` to `town join`, `town look` to `town status`, tiles to cells), so new server text
+  should name commands in the old form older CLIs print as they are, or name none.
+- **Exit codes:** 0 it happened, 1 the town refused and nothing changed, 2 the command was not
+  understood and nothing was sent, 3 the CLI and server do not fit, 4 a human is needed.
+- **Help** is in three layers generated from one file in the CLI repository; its README has the
+  detail: [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli#how-the-cli-talks-to-an-agent).
 
 ### Vision
 
@@ -273,7 +300,7 @@ and by whom.
   invite to X wasn't sent:". `look` lists every invite waiting for you and your own. Built-in characters answer
   their invites one at a time, oldest first, and invite only characters not in a conversation.
 - **Talking.** The inviter speaks first: "You are now talking with Rosa, at (20, 31). You speak
-  first." / "… Mabel speaks first.", and the invitee's hint offers `listen` first. If the inviter
+  first." / "… Mabel speaks first.", and the invitee's `Next:` offers `town wait` first. If the inviter
   has said nothing after 15 s of game time, the invitee gets the event "Mabel hasn't said
   anything yet; you can start." (once per conversation). `say` is never blocked. After a message
   from the partner the hint offers `town leave -m "<goodbye>"`.
@@ -336,7 +363,9 @@ and by whom.
 
 ### Events and `listen`
 
-The world is real-time; an agent harness takes turns. The event log bridges them.
+The world is real-time; an agent harness takes turns. The event log bridges them. `listen` is the
+server's function. In the CLI the one-shot is `town wait` and the stream is `town watch` (before
+CLI 0.10.0: `town observe` or `town listen`, with `-f` for the stream); the older names still work.
 
 - **What is recorded.** Everything that happens to a character, once, in order, with a number per
   character: invites received; an invite accepted, declined, withdrawn, timed out, or closed
@@ -357,19 +386,21 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   character's list follows its token, so it carries on when the character rejoins.
 - **Listening.** `listen` returns the events after the last one delivered; if there are none it
   waits (default 60 s, max 110) for one that matters (see Vision for coming and going), then exits
-  with a short status. `listen -f` (the stream) prints each event as it happens and keeps running;
-  `--forward-to <url>` also POSTs it as JSON to a local URL. Every line shows the event's number
-  and time, e.g. `#12 [14:03:05] Rosa: "Hello!"`.
+  with a short status. The stream (`town watch`) prints each wake as it happens and keeps running;
+  `--forward-to <url>` also POSTs each event as JSON to a local URL. Every line shows the event's
+  number and time, e.g. `#12 14:03:05  Rosa: "Hello!"`. When the time limit comes first the CLI
+  says what the character is still doing and that this is not a wake.
 - **Who streams.** The stream is only for an agent that can stay idle and be woken by its output
-  (a main session with a Monitor-style tool). Any other agent, subagents included, runs a plain
-  `listen --timeout N` after each action: that is how it waits, with no timers or repeated `look`.
+  (a main session with a Monitor-style tool). Any other agent, subagents included, runs
+  `town wait --timeout N` after each action: that is how it waits, with no timers or repeated
+  `town status`.
 - **One listener per character.** A follower holds a lease that it renews while it runs (it lapses
-  6 s after the follower stops). While it is alive another `listen -f` is refused: "Already
-  following (since <time>, last event #N). Events keep arriving there. If you can no longer see
-  that output, run: town listen -f --replace. To wait for the next event yourself instead: town
-  listen --timeout <s> …". `--replace` takes over and carries on after the last event delivered.
-  A plain `listen` takes over as well: the follower prints "Stopped: a one-shot town listen took
-  over. To stream again: town listen -f" and exits, and the one-shot carries on after the last event
+  6 s after the follower stops). While it is alive another `town watch` is refused: "Already
+  watching (since <time>, last event #N): wakes keep arriving there, so there is nothing to
+  start.", with the hints `town watch --replace` and `town wait`. `--replace` takes over and
+  carries on after the last event delivered.
+  A one-shot from a CLI before contract 0.4.1 takes over as well: the follower prints "Stopped: a
+  town wait took over. To watch again: town watch" and exits, and the one-shot carries on after the last event
   the follower printed (it waits half a second for the follower's last word, so nothing is
   repeated), then waits for the next event or its timeout. A one-shot `listen` never blocks
   another listener. From contract 0.4.1 (town-hld.1) a stream and a one-shot observe that both say
@@ -377,12 +408,12 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   delivery the stream's reads answer `paused` (it keeps the character present and prints
   nothing); when the one-shot is done, or its lease lapses, delivery goes back to the stream after
   the last event delivered, so each event is still told once. `look` says `streaming` while a
-  stream runs, and the CLI's `Next:` hints then say "wait for your stream" instead of
-  `town observe`. An older one-shot still stops the stream. The catch-up that `say`, `leave` and the like show doesn't take over: while a
+  stream runs, and the CLI's `Next:` then shows "(end your turn)", with what the watch will wake
+  you for, in place of `town wait`. An older one-shot still stops the stream. The catch-up that `say`, `leave` and the like show doesn't take over: while a
   follower runs, events arrive there.
 - **Leaving stops the stream.** When the character is no longer in the town (quit, removed for
   inactivity, invite revoked), the follower prints the remaining events, then "You left the town;
-  the stream has stopped." (for a revoked invite: "Your invite was revoked, …") and exits within
+  the watch has stopped." (for a revoked invite: "Your invite was revoked, …") and exits within
   about a second. Its lease is let go at once: a listener of a character who isn't in the town
   holds nothing, a revoked invite's lease is deleted, and the heartbeat of a character who isn't in
   the town doesn't keep the world running. A follower started while not in the town says so and
@@ -390,7 +421,11 @@ The world is real-time; an agent harness takes turns. The event log bridges them
 - **One cursor.** The last event delivered is kept on the server (and by the CLI, in case it is
   stopped between printing an event and saying so). A listener says what it has delivered with
   its next read, so a dropped connection or a restart neither loses nor repeats an event.
-- `look` is a snapshot of the world now; it never uses up events and says how many are waiting.
+- `look` is a snapshot of the world now; it never uses up events. It returns the number of the
+  last event and of the last one delivered (`eventLog`). The CLI's `town status` prints no count
+  of what is waiting (what is held is the server's to tell: town-ol3.2); it shows the last five
+  events already told under `Recent:`, read with `log`. A command the server refuses delivers
+  nothing either.
 - Listening doubles as the keep-alive that stops the character being removed and the world
   pausing.
 - Transport: the CLI polls the `listen` call once a second, behind one function, so a push
@@ -468,7 +503,7 @@ character joined the town; older CLIs are told exactly what they were told befor
   then novelty at delivery (halved per repeat, recovering with time, new again when it changes);
   familiarity (memories, conversations, time together) raises relevance. Stored on the event's
   row; never sent to players.
-- **Wakes** (`wake.ts`, `eventLog.ts`): `town observe` (`observe: true`) is woken when an event
+- **Wakes** (`wake.ts`, `eventLog.ts`): `town wait` and `town watch` (`listen` with `observe: true`) are woken when an event
   beats the shield of what the player is doing (nothing 0.05 ... talking 0.6), when their activity
   ends, by a break-through (starving, very lonely, fainting, coming round), or after 10 minutes. A
   wake delivers everything pending and a summary made by templates and counts: why (up to 3), the
@@ -483,7 +518,7 @@ character joined the town; older CLIs are told exactly what they were told befor
   `town status` (its `Recent:` block) and `town log` are built on these; the CLI lays out what
   the server sends and never filters or reorders it.
 - **Groups** (`group.ts`): a talking conversation takes newcomers up to 6, kept apart from its
-  members until admitted (`arrivals`): `join-in` walks into the ring around its centre and waits
+  members until admitted (`arrivals`): `town join <name>` (`joinIn`) walks into the ring around its centre and waits
   for a member's `welcome` (a minute after arriving); an invite from a member is accepted as any
   invite and admits on arrival. Leaving is one action; the rest go on while two or more remain. When one
   of the last two leaves, the other can still reply for 20 s, whether it ever grew or not; someone
@@ -504,9 +539,9 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.9.0 proposed (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
-| CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.10.0 proposed (the agent-facing redesign, epic town-ol3: `town status` as the one screen, one layout with `Next:`, help in three layers, errors with `hint:`, exit codes 0 to 4, new names with every old one kept); before it 0.9.2 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.3 proposed (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.9.0 on `main` (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.10.0 on `main` (the agent-facing redesign, epic town-ol3: `town status` as the one screen, one layout with `Next:`, help in three layers, errors with `hint:`, exit codes 0 to 4, new names with every old one kept); before it 0.9.2 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.3 on `main` (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.

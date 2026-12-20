@@ -53,7 +53,7 @@ To try sign-in on this machine, run the local stand-in for Cloudflare Access,
 
 The server and the CLI have their own versions; what decides whether they fit is the **player
 contract**. This server serves the contract listed in `SERVED_CONTRACTS` in
-[convex/contract.ts](./convex/contract.ts) (0.2.0 now). Anyone can check a running server with
+[convex/contract.ts](./convex/contract.ts) (0.4.3, 0.3.0 and 0.2.1 now). Anyone can check a running server with
 `town --version` from the CLI, or `npx convex run town:version`. A CLI that doesn't fit tells its
 player whether to update the CLI or ask the host to update the server (see "Versions" in
 [docs/DESIGN.md](./docs/DESIGN.md#versions)).
@@ -61,11 +61,13 @@ player whether to update the CLI or ask the host to update the server (see "Vers
 ### Testing with the CLI
 
 End-to-end runs and playtests take the CLI from a CLI release (a `vX.Y.Z` tag), or from its
-`main` to try what is coming: a fresh shallow clone per run, with `town.mjs` and `PLAYBOOK.md`
-copied into each player's folder, and the tag or commit recorded in the playtest report.
+`main` to try what is coming: a fresh shallow clone per run, and the tag or commit recorded in
+the playtest report. Each player's folder holds a small wrapper that runs the clone's `town.mjs`
+(see [docs/TESTING.md](./docs/TESTING.md)); nothing is copied out of the clone, because
+`town.mjs` needs `help.mjs` beside it.
 
 ```sh
-git clone --depth 1 --branch v0.2.0 https://github.com/girthyRoger/ai-town-multiplayer-cli.git
+git clone --depth 1 --branch <vX.Y.Z> https://github.com/girthyRoger/ai-town-multiplayer-cli.git
 ```
 
 CI does the same on every pull request: the **Full stack** check builds a throwaway town from the
