@@ -318,7 +318,8 @@ for (const o of objects) {
   const k = KINDS[o.kind]();
   const cells = [];
   for (let c = 0; c < k.w; c++) for (let r = 0; r < k.h; r++) cells.push([o.x + c, o.y - k.h + 1 + r]);
-  things.push({ id: `${t.prefix}:${n}`, kind: t.kind, cells });
+  // `near`: the place it is said to be by, when that is not simply the nearest one (town-hld.42).
+  things.push({ id: `${t.prefix}:${n}`, kind: t.kind, cells, ...(o.near ? { near: o.near } : {}) });
 }
 
 // ---- output ----
@@ -347,7 +348,7 @@ ${animatedsprites.map((s) => `  { x: ${s.x}, y: ${s.y}, w: ${s.w}, h: ${s.h}, la
 
 // Things in the world (town-3xm.2): objects players act on, by kind; their state lives in the world.
 export const things = [
-${things.map((t) => `  { id: "${t.id}", kind: "${t.kind}", cells: ${JSON.stringify(t.cells)} },`).join('\n')}
+${things.map((t) => `  { id: "${t.id}", kind: "${t.kind}", cells: ${JSON.stringify(t.cells)}${t.near ? `, near: "${t.near}"` : ''} },`).join('\n')}
 ];
 
 export const mapwidth = bgtiles[0].length;

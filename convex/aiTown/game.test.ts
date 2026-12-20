@@ -1,10 +1,11 @@
+import { perceptionEvents, snapshot } from './perception';
 import { jest } from '@jest/globals';
 import { Game } from './game';
 import { HUMAN_IDLE_TOO_LONG, INVITE_TIMEOUT, LEAVE_WINDOW } from '../constants';
 import { SerializedPlayer } from './player';
 import { QUIET_END_TEXT, QUIET_NUDGE_TEXT, SerializedConversation } from './conversation';
 import { SerializedAgent } from './agent';
-import { LISTENER_LEASE, appendEvents, eventLogStatus, listen, makeEvent, streamRunning } from './eventLog';
+import { LISTENER_LEASE, appendEvents, eventLogStatus, listen, makeEvent, readDelivered, streamRunning } from './eventLog';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { clockNow, scorer } from './salience';
 import { keepMemory } from '../playerMemory/store';
@@ -1215,6 +1216,77 @@ describe('salience in shadow mode (town-a4x.5, town-a4x.6)', () => {
 });
 
 describe('wakes (town-a4x.9)', () => {
+  test('the log reads again what a player was told, never what is still held, and changes nothing (town-ol3.7)', async () => {
+    // The same script twice, once reading the log between every step: the wakes must be the same.
+    const script = async (readLog: boolean) => {
+      const { db } = memoryDb();
+      let clock = 50_000_000;
+      const spy = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+      try {
+        const worldId = 'world' as any;
+        const tess = await db.insert('characters', { name: 'Tess', owner: 'tess@example.com', contract: '0.4.3' });
+        await db.insert('townClocks', { player: tess, banked: 0, since: clock });
+        for (const [playerId, name] of [['p:2', 'Rowan'], ['p:3', 'Sorrel']]) {
+          await db.insert('playerDescriptions', { worldId, playerId, name, description: '', character: 'f1' });
+        }
+        const world = {
+          players: [
+            { id: 'p:1', human: tess, position: { x: 0, y: 0 }, hunger: { value: 80 }, social: { value: 80 } },
+            { id: 'p:2', position: { x: 3, y: 0 } },
+            { id: 'p:3', position: { x: 6, y: 0 } },
+          ],
+        };
+        const tell = (data: any) =>
+          appendEvents(db as any, worldId, [makeEvent(data, ['p:1'])], (id) => (id === 'p:1' ? tess : undefined), scorer(db as any, worldId, world as any, clock));
+        const wakes: string[] = [];
+        const logs: string[] = [];
+        const log = async (limit = 10) => {
+          const events = await readDelivered(db as any, worldId, tess, limit, { bandsOnly: true });
+          logs.push(events.map((e) => `#${e.seq} ${e.kind}`).join(', '));
+          return events;
+        };
+        const observe = async (shield: number) => {
+          if (readLog) await log();
+          const r = await listen(db as any, { worldId, player: tess, listener: 'l', follow: false, tell: { bandsOnly: true }, wake: { shield } });
+          if (r.status !== 'ok') throw new Error(r.status);
+          if (r.wake) await listen(db as any, { worldId, player: tess, listener: 'l', follow: false, after: r.upTo, done: true });
+          wakes.push(r.wake ? `${r.wake.reasons.join('+')}: ${r.events.map((e: any) => e.kind).join(', ')}` : `held ${r.held}`);
+          if (readLog) await log();
+        };
+        const invite = (inviter: string, c: string) => ({ kind: 'invited', conversationId: c, inviter, invitee: 'p:1' });
+        // Talking: Rowan's invite from 3 cells wakes; Sorrel's from 6 and being hungry are held.
+        await tell(invite('p:2', 'c:1'));
+        await observe(0.6);
+        clock += 1000;
+        await tell(invite('p:3', 'c:2'));
+        await tell({ kind: 'hunger', playerId: 'p:1', state: 'hungry', hunger: 50 });
+        await observe(0.6);
+        const held = await log();
+        // The town's nudge gets through, and brings what was held with it.
+        clock += 1000;
+        await tell({ kind: 'message', conversationId: 'c:0', author: 'town', text: 'It has gone quiet.' });
+        await observe(0.6);
+        const all = await log();
+        const lastTwo = await log(2);
+        return { wakes, held, all, lastTwo, logs };
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    const read = await script(true);
+    const unread = await script(false);
+    expect(read.wakes).toEqual(['salient: invited', 'held 2', 'salient: invited, hunger, message']);
+    expect(unread.wakes).toEqual(read.wakes);
+    // While two events are held, the log has only the one that was told, with when it was told.
+    expect(read.held.map((e) => [e.seq, e.kind, e.toldAt])).toEqual([[1, 'invited', 50_000_000]]);
+    // Once told, they are in it, oldest first, in the words they were told in (bands, no numbers).
+    expect(read.all.map((e) => `#${e.seq} ${e.kind}`)).toEqual(['#1 invited', '#2 invited', '#3 hunger', '#4 message']);
+    expect(read.all[2]).toMatchObject({ kind: 'hunger', state: 'hungry' });
+    expect(read.all[2]).not.toHaveProperty('hunger');
+    expect((read.all[0] as any).with.name).toBe('Rowan');
+    expect(read.lastTwo.map((e) => e.seq)).toEqual([3, 4]);
+  });
+
   test("a player observing on contract 0.4 is woken by what beats their activity's shield, by their activity's end, by a break-through or after 10 minutes; what is held arrives with the next wake", async () => {
     const { db } = memoryDb();
     let clock = 50_000_000;
@@ -1402,19 +1474,117 @@ describe('groups (town-a4x.8)', () => {
     expect(members()).toEqual(['Ada', 'Ben', 'Cy']);
     expect(await told('h1')).toEqual(['message Dee Bye all', 'memberLeft Dee left (Ben, Cy)']);
     expect(await told('h3')).toEqual(['message Dee Bye all', 'memberLeft Dee left (Ada, Ben)']);
-    // Ben, then Cy: the group that grew ends with the last leave; Ada is told everyone else left.
+    // Ben, then Cy: down to two, Ada can still reply for a short time, as in any conversation of
+    // two (town-hld.38); then it ends, and she is told who was in it at the end and who left.
     await step([['leaveConversation', { playerId: 'p:2', conversationId: 'c:1' }]]);
     await step([['leaveConversation', { playerId: 'p:3', conversationId: 'c:1' }]]);
+    const c1 = game.world.conversations.get('c:1' as any)!;
+    expect(c1.leaving?.leaver).toBe('p:3');
+    expect(c1.state()).toMatchObject({ state: 'talking', leaving: { remaining: 'p:1' } });
+    await step([], 22);
     expect(game.world.conversations.size).toBe(0);
     const ada = await listen(db as any, { worldId: 'world' as any, player: 'h1', listener: 'l', follow: false, tell: { bandsOnly: true } });
     if (ada.status !== 'ok') throw new Error(ada.status);
-    expect(ada.events.map((e: any) => `${e.kind} ${e.with?.name} ${e.reason ?? ''}${e.group ? ' group' : ''}`)).toEqual([
-      'memberLeft Ben left',
-      'ended Cy left group',
-    ]);
+    expect(
+      ada.events.map((e: any) => `${e.kind} ${e.with?.name} ${e.reason ?? ''}${e.group ? ' group' : ''}${e.kind === 'ended' ? ` (${e.members.map((m: any) => m.name)}) by ${e.byName}` : ''}`),
+    ).toEqual(['memberLeft Ben left', 'partnerLeft Cy ', 'ended Cy left group (Cy) by Cy']);
     // The archive keeps everyone who was in it.
     const archived = (await db.query('archivedConversations').collect()) as any[];
     expect(archived.find((c) => c.id === 'c:1').participants.sort()).toEqual(['p:1', 'p:2', 'p:3', 'p:4']);
+  });
+
+  test('the first welcome is the one credited, a later one changes nothing; someone welcomed still joins after one of the two leaves, and it is a conversation again (town-hld.9, town-hld.39, town-hld.2)', () => {
+    const game = makeGame({
+      players: [player('p:1', 5, 5, { human: 'h1' }), player('p:2', 6, 5, { human: 'h2' }), player('p:3', 5, 14, { human: 'h3' })],
+      conversations: [
+        {
+          id: 'c:1',
+          creator: 'p:1',
+          created: 1000,
+          numMessages: 0,
+          participants: [
+            { playerId: 'p:1', invited: 1000, status: { kind: 'participating', started: 1000 } },
+            { playerId: 'p:2', invited: 1000, status: { kind: 'participating', started: 1000 } },
+          ],
+        },
+      ],
+    });
+    let now = 1000;
+    const step = (inputs: Array<[string, any]> = [], seconds = 1) => {
+      for (let s = 0; s < seconds; s++) {
+        game.beginStep(now);
+        for (const [name, args] of s === 0 ? inputs : []) game.handleInput(now, name as any, args);
+        for (let i = 0; i < 10; i++) game.tick((now += 100));
+      }
+    };
+    const c = game.world.conversations.get('c:1' as any)!;
+    // Cy joins in from 9 cells away; Ben welcomes her while she walks, then Ada does too.
+    step([['joinIn', { playerId: 'p:3', conversationId: 'c:1' }]]);
+    step([['welcome', { playerId: 'p:2', conversationId: 'c:1', joiner: 'p:3' }]]);
+    step([['welcome', { playerId: 'p:1', conversationId: 'c:1', joiner: 'p:3' }]]);
+    expect(c.arrivals[0]).toMatchObject({ status: 'walking', welcomed: true, welcomedBy: 'p:2' });
+    // Ada leaves before Cy arrives: Ben can still reply, and Cy is still on her way in.
+    step([['leaveConversation', { playerId: 'p:1', conversationId: 'c:1' }]]);
+    expect(c.leaving?.leaver).toBe('p:1');
+    expect(c.arrivals.map((a) => a.playerId)).toEqual(['p:3']);
+    // Cy arrives within the time to reply: she and Ben are talking, credited to Ben's welcome.
+    step([], 12);
+    expect(game.world.conversations.get('c:1' as any)).toBe(c);
+    expect(c.leaving).toBeUndefined();
+    expect([...c.participants.keys()]).toEqual(['p:2', 'p:3']);
+    expect(c.participants.get('p:3' as any)!.welcomedBy).toBe('p:2');
+    expect(c.formerMembers).toEqual(['p:1']);
+    expect(c.state()?.state).toBe('talking');
+    // A welcome for someone already in is not an error.
+    step([['welcome', { playerId: 'p:2', conversationId: 'c:1', joiner: 'p:3' }]]);
+    // It goes on past the time to reply.
+    step([], 15);
+    expect(game.world.conversations.has('c:1' as any)).toBe(true);
+  });
+
+  test('someone walking in to join my conversation is not told to me as walking towards something; a bystander still sees the walk (town-hld.11)', () => {
+    const at = (id: string, x: number, y: number, extra: object = {}) => ({ id, position: { x, y }, human: `h${id}`, ...extra });
+    const path = [[5, 12, 0, -1, 0], [5, 8, 0, -1, 4000]];
+    const conversations = [
+      {
+        id: 'c:1',
+        participants: ['p:1', 'p:2'].map((playerId) => ({ playerId, status: { kind: 'participating' } })),
+        arrivals: [{ playerId: 'p:3', status: 'walking' }],
+      },
+    ];
+    const world = (walking: boolean) => ({
+      players: [at('p:1', 5, 5), at('p:2', 6, 5), at('p:3', 5, 12, walking ? { pathfinding: { state: { kind: 'moving', path } } } : {}), at('p:4', 8, 12)],
+      conversations,
+      things: [],
+      states: new Map(),
+      places: [],
+    });
+    const before = snapshot(world(false).players, conversations, [], new Map());
+    const seen = perceptionEvents(before, world(true) as any)
+      .filter((e) => e.data.kind === 'activityChanged')
+      .map((e) => e.to[0]);
+    expect(seen).toEqual(['p:4']);
+  });
+
+  test('two players left diagonally next to each other start talking (town-hld.41)', () => {
+    const game = makeGame({
+      players: [player('p:1', 5, 5, { human: 'h1' }), player('p:2', 6, 6, { human: 'h2' })],
+      conversations: [
+        {
+          id: 'c:1',
+          creator: 'p:1',
+          created: 1000,
+          numMessages: 0,
+          participants: [
+            { playerId: 'p:1', invited: 1000, status: { kind: 'walkingOver' } },
+            { playerId: 'p:2', invited: 1000, status: { kind: 'walkingOver' } },
+          ],
+        },
+      ],
+    });
+    game.beginStep(1000);
+    game.tick(1100);
+    expect(game.world.conversations.get('c:1' as any)!.state()?.state).toBe('talking');
   });
 
   test('walking off stops joining: the members are told, and the newcomer is no longer walked in', () => {

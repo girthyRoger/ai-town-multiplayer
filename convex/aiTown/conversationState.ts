@@ -111,15 +111,17 @@ export function deriveConversationState(c: ConversationLike): DerivedConversatio
     if (
       c.participants.length !== 1 ||
       remaining.status.kind !== 'participating' ||
-      remaining.playerId === c.leaving.leaver ||
-      (c.creator !== remaining.playerId && c.creator !== c.leaving.leaver)
+      remaining.playerId === c.leaving.leaver
     ) {
       return invalid();
     }
-    const other = c.creator === remaining.playerId ? c.leaving.leaver : remaining.playerId;
+    // The last two of a group that grew may both have come in later (its creator left earlier):
+    // then the one who left stands as the inviter.
+    const inviter = c.creator === remaining.playerId ? remaining.playerId : c.leaving.leaver;
+    const other = inviter === remaining.playerId ? c.leaving.leaver : remaining.playerId;
     return {
       state: 'talking',
-      inviter: c.creator,
+      inviter,
       invitee: other,
       leaving: { ...c.leaving, remaining: remaining.playerId },
     };

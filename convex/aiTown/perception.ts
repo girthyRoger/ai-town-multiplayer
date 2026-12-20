@@ -41,6 +41,8 @@ type PlayerLike = {
 type ConversationLike = {
   id: string;
   participants: Array<{ playerId: string; status: { kind: string } }>;
+  // Newcomers on their way into a group (town-a4x.8).
+  arrivals?: Array<{ playerId: string; status: string }>;
 };
 
 // What others can see someone doing. Waiting looks like standing: it is not perceivable.
@@ -170,6 +172,15 @@ export function perceptionEvents(
     if (!was || !perceives(viewer)) continue;
     const mine = (s: Snapshot) => [...s.talking.values()].find((m) => m.includes(viewer.id)) ?? [];
     const partners = new Set([...mine(before), ...mine(after)]);
+    // Someone walking over to the viewer's own conversation (after an accept, or joining in) is
+    // told by the conversation itself ("Cy is joining"), not as a walk towards whatever lies
+    // ahead of them (town-hld.11).
+    const comingToMe = new Set<string>();
+    for (const c of world.conversations) {
+      if (!c.participants.some((m) => m.playerId === viewer.id && m.status.kind !== 'invited')) continue;
+      for (const m of c.participants) if (m.status.kind === 'walkingOver') comingToMe.add(m.playerId);
+      for (const a of c.arrivals ?? []) if (a.status !== 'invited') comingToMe.add(a.playerId);
+    }
 
     // Someone in view (before and after) changing what they are doing. A conversation starting or
     // ending is told once, by its first member in view, with the others.
@@ -183,6 +194,7 @@ export function perceptionEvents(
       const a = then.outward;
       const b = now.outward;
       if (a.activity === b.activity && a.thingId === b.thingId) continue;
+      if (b.activity === 'walking' && comingToMe.has(other.id)) continue;
       // Joining a conversation with the viewer is told by the conversation itself.
       if (b.with?.includes(viewer.id) || a.with?.includes(viewer.id)) continue;
       const talk = b.activity === 'talking' ? b.with : a.activity === 'talking' && b.activity === 'standing' ? a.with : undefined;

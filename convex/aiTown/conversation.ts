@@ -48,6 +48,7 @@ import {
   endAllArrivals,
   endArrival,
   isGroup,
+  letIn,
   parseArrival,
   serializedArrival,
   tickArrivals,
@@ -143,7 +144,11 @@ export class Conversation {
       // The time after a leave is the only limit: it closes even if the other is still talking.
       if (this.leaving.until < now) {
         this.closeAfterLeave(game, now, 'timedOut');
+        return;
       }
+      // Someone already let in (welcomed, or invited and on their way) still joins whoever is
+      // there (town-hld.2); admitting them makes it a conversation again (group.ts admit).
+      tickArrivals(game, now, this);
       return;
     }
     // Newcomers on their way in (town-a4x.8); a group goes by its own rules.
@@ -558,6 +563,7 @@ export class Conversation {
         conversationId: this.id,
         creator: this.creator,
         participants: players,
+        members: told,
         reached: derived?.state ?? 'invited',
         reason: ending.reason,
         ...(ending.by ? { by: ending.by } : {}),
@@ -638,17 +644,21 @@ export class Conversation {
       this.end(game, now, { reason: inviter ? 'withdrawn' : 'declined', by: player.id });
       return;
     }
-    // A group (town-a4x.8): from three or more, the leaver goes and the rest go on; a group that
-    // grew and is down to two ends at once, so the last one is told everyone else left.
-    if (derived?.state === 'talking' && isGroup(this)) {
-      if (this.participants.size > 2) dropMember(game, now, this, player, 'left');
-      else this.end(game, now, { reason: 'left', by: player.id });
+    // From three or more, the leaver goes and the rest go on (town-a4x.8). Down to two, whether
+    // it ever grew or not, one rule (town-hld.38): the other can still reply for a short time.
+    if (derived?.state === 'talking' && this.participants.size > 2) {
+      dropMember(game, now, this, player, 'left');
       return;
     }
     const other = [...this.participants.keys()].find((id) => id !== player.id);
     if (derived?.state === 'talking' && other && game.world.players.has(other)) {
-      // Nobody joins a conversation that is closing.
-      endAllArrivals(game, now, this);
+      // Nobody new joins a conversation that is closing; someone already let in still does
+      // (town-hld.2), and talks with whoever is there.
+      for (const arrival of [...this.arrivals]) {
+        if (!letIn(arrival)) {
+          endArrival(game, now, this, arrival, 'ended', arrival.via === 'invite' && arrival.by ? [arrival.by] : []);
+        }
+      }
       // The leaver is free now; the other can still reply for a short time.
       this.participants.delete(player.id);
       if (this.isTyping?.playerId === player.id) {

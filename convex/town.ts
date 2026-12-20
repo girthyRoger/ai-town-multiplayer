@@ -42,7 +42,7 @@ import {
   sortConversations,
   viewerSide,
 } from './aiTown/conversationState';
-import { eventLogStatus, listen as listenForEvents, streamRunning } from './aiTown/eventLog';
+import { eventLogStatus, listen as listenForEvents, readDelivered, streamRunning } from './aiTown/eventLog';
 import { recordMessage } from './aiTown/perception';
 import { playerName, SOMEONE } from './aiTown/names';
 import { BERRY_BUSH, ThingInView, describeThing, kindOf, thingsInView, withinReach } from './aiTown/things';
@@ -367,6 +367,10 @@ export const look = query({
     }
     // Reading `look` never uses up events: it only says how many are waiting (town-s9n).
     const eventLog = await eventLogStatus(ctx.db, world._id, tokenDoc._id);
+    // What I am doing, and why (town-a4x.4).
+    const doing = epic && me
+      ? myActivity(world, me, nameOf, await queuedCommitment(ctx.db, worldStatus.engineId, me))
+      : undefined;
 
     return {
       serverTime: Date.now(),
@@ -384,7 +388,10 @@ export const look = query({
               // Eating at a berry bush (town-3xm.2).
               ...(me.eating ? { eating: { thingId: me.eating.thingId, kind: BERRY_BUSH } } : {}),
               // What I am doing, and why (town-a4x.4).
-              ...(epic ? { doing: myActivity(world, me, nameOf, await queuedCommitment(ctx.db, worldStatus.engineId, me)) } : {}),
+              ...(doing ? { doing } : {}),
+              // My needs as a wake tells them (contract 0.4.3, town-ol3.7): bands, and during a
+              // conversation only a critical one. One rule for every place a player reads them.
+              ...(doing ? { needs: wakeNeeds(me, doing.kind) } : {}),
               // A stream (observe -f) is running for me, so it tells me what happens (town-hld.1).
               ...(epic && (await streamRunning(ctx.db, world._id, tokenDoc._id)) ? { streaming: true } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
@@ -539,6 +546,24 @@ export const listen = mutation({
       };
     }
     return { ...result, worldId: world._id, inWorld: !!me };
+  },
+});
+
+// What I have been told, to read again (contract 0.4.3, town-ol3.7): my last `limit` delivered
+// events, oldest first, each as it was told and with when (`toldAt`). Events still held below my
+// shield are not in it. Read-only: nothing is delivered and habituation is untouched.
+const LOG_DEFAULT = 10;
+const LOG_MAX = 50;
+export const log = query({
+  args: { token: v.string(), contract: v.optional(v.string()), limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
+    const { world } = await loadDefaultWorld(ctx.db);
+    const limit = Math.min(LOG_MAX, Math.max(1, Math.floor(args.limit ?? LOG_DEFAULT)));
+    const events = await readDelivered(ctx.db, world._id, tokenDoc._id, limit, {
+      bandsOnly: speaksAtLeast(args.contract, EPIC_CONTRACT),
+    });
+    return { worldId: world._id, events, inWorld: !!findMe(world, tokenDoc) };
   },
 });
 
@@ -811,11 +836,25 @@ async function knownMarks(db: DatabaseReader, worldId: Id<'worlds'>, player: str
     .query('habituation')
     .withIndex('stimulus', (q) => q.eq('player', player).eq('stimulus', `here:${otherId}`))
     .first();
-  const talked = await db
+  // The table also records invites that never got to talking (declined, timed out): only a
+  // conversation in which they talked counts (town-hld.28).
+  const together = await db
     .query('participatedTogether')
     .withIndex('edge', (q) => q.eq('worldId', worldId).eq('player1', meId).eq('player2', otherId))
     .order('desc')
-    .first();
+    .take(10);
+  let talked: (typeof together)[number] | undefined;
+  for (const edge of together) {
+    const archived = await db
+      .query('archivedConversations')
+      .withIndex('worldId', (q) => q.eq('worldId', worldId).eq('id', edge.conversationId))
+      .first();
+    // Records from before endings were recorded have no `reached`: they count, as before.
+    if (!archived || (archived.reached ?? 'talking') === 'talking') {
+      talked = edge;
+      break;
+    }
+  }
   return { ...(here ? { hereSince: here.at } : {}), ...(talked ? { talkedAt: talked.ended } : {}) };
 }
 
@@ -1061,11 +1100,7 @@ export const invite = mutation({
         refuse(`you already invited ${w} into your conversation. town observe`);
       }
       const theirs = sortConversations(world.conversations, invitee.id).active;
-      if (theirs) {
-        const other = partnerIn(theirs, invitee.id) ?? theirs.creator;
-        const seen = visiblePlayerIds(me, world.players, world.conversations).has(other);
-        refuse(`${w} is already in a conversation with ${seen ? nameOf(other) : 'someone else'}.`);
-      }
+      if (theirs) refuse(inConversationWith(world, me, theirs, invitee.id, w, nameOf, true));
       const why = await groupRefusal(ctx.db, world, myActive, invitee.id, nameOf, me.id);
       if (why) refuse(`your conversation can't take ${w}: ${why}.`);
       if (!(await canWalkTo(ctx.db, world, me, invitee))) refuse(`there's no way to walk from here to ${w}.`);
@@ -1087,11 +1122,10 @@ export const invite = mutation({
         return refuse(
           `you're already in a conversation with ${nameOf(partner(check.conversation, me.id))}. town leave first.`,
         );
-      case 'inviteeBusy': {
-        const other = partner(check.conversation, invitee.id);
-        const seen = visiblePlayerIds(me, world.players, world.conversations).has(other);
-        return refuse(`${w} is already in a conversation with ${seen ? nameOf(other) : 'someone else'}.`);
-      }
+      case 'inviteeBusy':
+        return refuse(
+          inConversationWith(world, me, check.conversation, invitee.id, w, nameOf, speaksAtLeast(args.contract, EPIC_CONTRACT)),
+        );
       case 'alreadyInvited':
         return refuse(`you already invited ${w} and are waiting for ${w}'s answer. town wait`);
       case 'waiting': {
@@ -1263,6 +1297,31 @@ const groupInvitesTo = (world: WorldDoc, playerId: string) =>
   world.conversations.filter((c) => (c.arrivals ?? []).some((a) => a.playerId === playerId && a.status === 'invited'));
 
 /**
+ * `w` is in a conversation: said the same way to someone inviting them and to someone joining in
+ * (town-hld.40). The others are named only if the viewer can see them. A pair that has accepted
+ * and is still walking to each other is not talking yet: it can be joined once it is.
+ */
+function inConversationWith(
+  world: WorldDoc,
+  me: WorldPlayer,
+  conversation: WorldConversation,
+  who: string,
+  w: string,
+  nameOf: (id: string) => string,
+  canJoin: boolean,
+) {
+  const visible = visiblePlayerIds(me, world.players, world.conversations);
+  const ids = conversation.participants.map((m) => m.playerId).filter((id) => id !== who);
+  if (!ids.length) ids.push(partnerIn(conversation, who) ?? conversation.creator);
+  const seen = ids.filter((id) => visible.has(id)).map(nameOf);
+  const others = seen.length === ids.length ? listNames(seen) : seen.length ? `${listNames(seen)} and others` : 'someone else';
+  if (deriveConversationState(conversation)?.state === 'accepted') {
+    return `${w} is walking over to talk with ${others}.${canJoin ? ` Once they are talking you can join them: town join-in ${w}` : ''}`;
+  }
+  return `${w} is already in a conversation with ${others}.`;
+}
+
+/**
  * Why `conversation` can't take `newcomer`, as said to `viewer`; null when it can. Everyone in it
  * and the newcomer must be people on contract 0.4 or later (as they joined the town): older CLIs
  * know one partner only, and built-in characters talk in pairs.
@@ -1303,7 +1362,16 @@ async function groupView(db: DatabaseReader, world: WorldDoc, c: WorldConversati
     members: others.map((m) => ({ playerId: m.playerId, name: nameOf(m.playerId) })),
     open: !full,
     ...(coming.length
-      ? { joining: coming.map((a) => ({ playerId: a.playerId, name: nameOf(a.playerId), waiting: a.status === 'waiting', invited: a.via === 'invite' })) }
+      ? {
+          joining: coming.map((a) => ({
+            playerId: a.playerId,
+            name: nameOf(a.playerId),
+            waiting: a.status === 'waiting',
+            invited: a.via === 'invite',
+            // Welcomed already, and by whom: they join on arriving (town-hld.33).
+            ...(a.welcomed ? { welcomed: true, ...(a.welcomedBy ? { welcomedBy: a.welcomedBy === myId ? 'you' : nameOf(a.welcomedBy) } : {}) } : {}),
+          })),
+        }
       : {}),
   };
 }
@@ -1396,6 +1464,9 @@ export const joinIn = mutation({
     if (arrivalIn(world, me.id)) refuse(`you're already joining a conversation. town leave stops that.`);
     const theirs = sortConversations(world.conversations, target.id).active;
     if (!theirs) refuse(`${w} isn't in a conversation. town invite ${w}`);
+    if (deriveConversationState(theirs!)?.state === 'accepted') {
+      refuse(inConversationWith(world, me, theirs!, target.id, w, nameOf, true));
+    }
     const why = await groupRefusal(ctx.db, world, theirs!, me.id, nameOf, me.id);
     if (why) refuse(`${why}.`);
     const person = world.players.find((p) => p.id === target.id)!;
@@ -1415,13 +1486,28 @@ export const welcome = mutation({
     const conversation = sortConversations(world.conversations, me.id).active;
     if (!conversation) throw new ConvexError("You're not in a conversation, so there is nobody to welcome.");
     const joining = (conversation.arrivals ?? []).filter((a) => a.via === 'joinIn');
-    if (!joining.length) throw new ConvexError('Nobody is joining your conversation.');
-    const info = await loadPlayerInfo(ctx.db, world._id, joining.map((a) => a.playerId));
+    const info = await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id));
+    // Someone else's welcome got there first (town-hld.39): say who is in already and who
+    // welcomed them, the one asked for, or else whoever joined last.
+    const joined = conversation.participants
+      .filter((m) => m.playerId !== me.id && m.welcomedBy && m.status.kind === 'participating')
+      .map((m) => ({ m, name: playerName(info, m.playerId), started: m.status.kind === 'participating' ? m.status.started : 0 }))
+      .sort((a, b) => b.started - a.started);
+    const alreadyIn = (j: (typeof joined)[number]) =>
+      new ConvexError(
+        `${j.name} has already joined (welcomed by ${j.m.welcomedBy === me.id ? 'you' : playerName(info, j.m.welcomedBy!)}).`,
+      );
+    if (!joining.length) {
+      const j = args.name?.trim() ? matchName(joined, args.name)[0] : joined[0];
+      throw j ? alreadyIn(j) : new ConvexError('Nobody is joining your conversation.');
+    }
     const named = joining.map((a) => ({ a, name: playerName(info, a.playerId) }));
     let pick = named[0];
     if (args.name?.trim()) {
       const found = matchName(named, args.name);
       if (found.length !== 1) {
+        const j = matchName(joined, args.name);
+        if (j.length === 1) throw alreadyIn(j[0]);
         throw new ConvexError(`${args.name.trim()} isn't joining your conversation. Joining: ${listNames(named.map((n) => n.name))}.`);
       }
       pick = found[0];
@@ -1430,7 +1516,9 @@ export const welcome = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'welcome', { playerId: me.id, conversationId: conversation.id, joiner: pick.a.playerId });
-    return { name: pick.name, arrived: pick.a.status === 'waiting' };
+    // Already welcomed by someone else, who stays the one credited (town-hld.9).
+    const first = pick.a.welcomedBy && pick.a.welcomedBy !== me.id ? { welcomedBy: playerName(info, pick.a.welcomedBy) } : {};
+    return { name: pick.name, arrived: pick.a.status === 'waiting', ...first };
   },
 });
 
@@ -1939,6 +2027,12 @@ async function refuseMoveInConversation(db: DatabaseReader, world: WorldDoc, me:
       `You're walking over to ${playerName(info, mine.partner)}; town leave first.`,
     );
   }
+  if (conversation.leaving && conversation.leaving.leaver !== me.id) {
+    const info = await loadPlayerInfo(db, world._id, [conversation.leaving.leaver]);
+    throw new ConvexError(
+      `${playerName(info, conversation.leaving.leaver)} has left and you can still reply for a few seconds; town leave ends the conversation now, then you can move.`,
+    );
+  }
   if (myMembership(world, me)?.status.kind === 'participating') {
     throw new ConvexError('You are in a conversation; leave it before moving');
   }
@@ -1987,7 +2081,21 @@ async function refuseMessage(db: DatabaseReader, world: WorldDoc, me: WorldPlaye
   }
   const [ending] = await loadEndings(db, world._id, me.id, new Map(), 1);
   if (ending && ending.reached === 'talking') {
-    throw new ConvexError(`The conversation with ${ending.with.name} has ended.`);
+    // Everyone who was in it, and who left or why (town-hld.8, town-hld.10).
+    const names = listNames(ending.members.map((m) => m.name));
+    const why =
+      ending.reason === 'left' || ending.reason === 'removed'
+        ? ending.by === 'you'
+          ? ': you left'
+          : ending.byName
+            ? `: ${ending.byName} left`
+            : ''
+        : ending.reason === 'fainted' && ending.byName
+          ? `: ${ending.byName} fainted`
+          : ending.reason === 'timedOut'
+            ? ': nobody spoke for two minutes'
+            : '';
+    throw new ConvexError(`The conversation with ${names} has ended${why}. Nobody heard that.`);
   }
   throw new ConvexError('You are not talking with anyone. Invite someone first: town invite <name>');
 }
@@ -2153,24 +2261,35 @@ async function loadEndings(
   info: Map<string, { name: string; description: string }>,
   limit = 5,
 ) {
-  const edges = await db
+  // One record per other player: a group (town-a4x.8) has one for each of up to five others, so
+  // read enough of them and keep one per conversation (town-hld.8).
+  const all = await db
     .query('participatedTogether')
     .withIndex('playerHistory', (q) => q.eq('worldId', worldId).eq('player1', myId))
     .order('desc')
-    .take(limit);
-  const missing = edges.map((e) => e.player2).filter((id) => !info.has(id));
+    .take(limit * (GROUP_MAX - 1));
+  const others = new Map<string, string[]>();
+  for (const e of all) others.set(e.conversationId, [...(others.get(e.conversationId) ?? []), e.player2]);
+  const edges = all.filter((e, i) => all.findIndex((x) => x.conversationId === e.conversationId) === i).slice(0, limit);
+  const missing = [...new Set(edges.flatMap((e) => others.get(e.conversationId)!))].filter((id) => !info.has(id));
   const more = missing.length ? await loadPlayerInfo(db, worldId, missing) : new Map();
+  const nameOf = (id: string) => playerName((x) => info.get(x) ?? more.get(x), id);
   return await Promise.all(
     edges.map(async (edge) => {
       const archived = await db
         .query('archivedConversations')
         .withIndex('worldId', (q) => q.eq('worldId', worldId).eq('id', edge.conversationId))
         .first();
-      const name = playerName((id) => info.get(id) ?? more.get(id), edge.player2);
       const endedBy = archived?.endedBy;
+      const everyone = others.get(edge.conversationId)!;
+      // The one name for a CLI that shows one: whoever ended it, else another member.
+      const partner = endedBy && endedBy !== myId && everyone.includes(endedBy) ? endedBy : edge.player2;
       return {
         id: edge.conversationId,
-        with: { playerId: edge.player2, name },
+        with: { playerId: partner, name: nameOf(partner) },
+        // Everyone else who was in it, and who ended it when someone else did.
+        members: everyone.map((id) => ({ playerId: id, name: nameOf(id) })),
+        ...(endedBy && endedBy !== myId ? { byName: nameOf(endedBy) } : {}),
         role: archived?.creator === myId ? ('inviter' as const) : ('invitee' as const),
         // How far it got and why it ended; null for records from before endings were recorded.
         reached: archived?.reached ?? null,
