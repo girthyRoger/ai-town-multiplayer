@@ -11,7 +11,8 @@ export type Energy = Infer<typeof energyValidator>;
 export const ENERGY_WORDS = NEEDS.energy.words as readonly ['fine', 'tired', 'exhausted'];
 export type EnergyState = (typeof ENERGY_WORDS)[number];
 
-export const energyState = (energy: Meter): EnergyState => needWord('energy', energy) as EnergyState;
+export const energyState = (energy: Meter): EnergyState =>
+  needWord('energy', energy) as EnergyState;
 
 /** A new character's meter, and one for a character from before energy existed: full. */
 export const freshEnergy = (value = 100): Energy => meterAt(value);

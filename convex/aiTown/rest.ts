@@ -54,7 +54,8 @@ export function outCold(p: MaybeOut | undefined): OutCold | undefined {
 export const isAsleep = (p: MaybeOut | undefined) => outCold(p) === 'asleep';
 
 /** "Rosa has fainted." / "Rosa is asleep.": why someone can't be invited, joined or waited for. */
-export const outColdText = (name: string, out: OutCold) => (out === 'fainted' ? `${name} has fainted.` : `${name} is asleep.`);
+export const outColdText = (name: string, out: OutCold) =>
+  out === 'fainted' ? `${name} has fainted.` : `${name} is asleep.`;
 
 /** Whether a sleeper may get up by choice (`town stop`): not while still spent after collapsing. */
 export const canGetUp = (sleep: Sleep, energy: { value: number } | undefined) =>

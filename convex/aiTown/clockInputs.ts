@@ -9,7 +9,9 @@ export const clockInputs = {
     args: { phase: v.string() },
     handler: (game, now, args) => {
       if (!PHASES.some((p) => p.id === args.phase)) {
-        throw new Error(`No such time of day: ${args.phase}. One of: ${PHASES.map((p) => p.id).join(', ')}`);
+        throw new Error(
+          `No such time of day: ${args.phase}. One of: ${PHASES.map((p) => p.id).join(', ')}`,
+        );
       }
       const clock = game.world.clock;
       const before = timeOfDay(clock).phase;
@@ -18,8 +20,11 @@ export const clockInputs = {
       if (time <= clock.time) time += DAY_MS;
       clock.time = time;
       if (before !== args.phase) {
-        const awake = [...game.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
-        if (awake.length) game.recordEvent({ kind: 'timeOfDay', phase: args.phase as PhaseId }, awake);
+        const awake = [...game.world.players.values()]
+          .filter((p) => p.human && !p.outCold)
+          .map((p) => p.id);
+        if (awake.length)
+          game.recordEvent({ kind: 'timeOfDay', phase: args.phase as PhaseId }, awake);
       }
       return null;
     },

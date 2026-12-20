@@ -62,7 +62,13 @@ export function timeOfDay(clock: Clock | undefined): TimeOfDay {
     start += p.ms;
   }
   // Not reached: the phases cover the day.
-  return { phase: PHASES[0].id, dark: PHASES[0].dark, day: Math.floor(time / DAY_MS) + 1, dayProgress: 0, phaseProgress: 0 };
+  return {
+    phase: PHASES[0].id,
+    dark: PHASES[0].dark,
+    day: Math.floor(time / DAY_MS) + 1,
+    dayProgress: 0,
+    phaseProgress: 0,
+  };
 }
 
 export const phaseDef = (id: string): PhaseDef | undefined => PHASES.find((p) => p.id === id);
