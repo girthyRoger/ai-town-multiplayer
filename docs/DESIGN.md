@@ -263,8 +263,9 @@ out, the same layout in both for now.
   house.", "Ada comes in.", "Ada goes out.", "Ada comes out of the west house.").
 - **Beds** are things of the kind `bed`, three to a room. A bed is furniture: its cells are
   blocked. Next to a free bed, `sleep` is in it, at twice the ground's rate; one sleeper to a
-  bed, so beside a taken bed it is the floor. The sleeper stays on the cell beside the bed (the
-  page draws them in it). In `look` a bed is `free` or `taken`, with the sleeper's name.
+  bed, so beside a taken bed it is the floor. The sleeper lies on the bed's own cell, so the
+  floor beside it stays free; on waking they stand on the cell they got in from, or the free
+  cell nearest it. A map refresh leaves a sleeper in their bed. In `look` a bed is `free` or `taken`, with the sleeper's name.
 - **`look` indoors.** `me.inside` is `{ id, name }`; people, beds and the door of that room are
   in view, and nothing else. `move <x> <y>` to a cell of another area is refused, with the way
   there ("town move door, then town door").

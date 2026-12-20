@@ -287,12 +287,16 @@ export class Player {
     stopPlayer(this);
     this.stopEating(game, 'stopped');
     delete this.activity;
+    // In a bed they lie on the bed's own cell, head end (town-4rn.4): the floor beside it stays
+    // free. A bed is furniture, so the cell is blocked for walking; only its sleeper is on it.
+    const bed = opts.thingId ? game.worldMap.things.find((t) => t.id === opts.thingId) : undefined;
     this.sleep = {
       on: opts.on,
       since: now,
-      ...(opts.thingId ? { thingId: opts.thingId } : {}),
+      ...(bed ? { thingId: bed.id, from: { ...this.position } } : {}),
       ...(opts.collapsed ? { collapsed: true } : {}),
     };
+    if (bed) this.position = { x: bed.cells[0][0], y: bed.cells[0][1] };
     if (opts.collapsed) delete this.commitment;
     else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };
     for (const conversation of [...game.world.conversations.values()]) {
@@ -310,6 +314,7 @@ export class Player {
   // wake to; getting up by choice (`town stop`) is their own act.
   wakeUp(game: Game, reason?: WokeUpReason) {
     if (!this.sleep) return;
+    this.leaveBed(game);
     delete this.sleep;
     if (this.commitment?.kind === 'sleep') delete this.commitment;
     if (reason) {
@@ -318,6 +323,19 @@ export class Player {
         [this.id],
       );
     }
+  }
+
+  // Out of bed: back on the cell they got in from, or the free cell nearest it if someone stands
+  // there now.
+  leaveBed(game: Game) {
+    const from = this.sleep?.from;
+    if (!from) return;
+    const others = [...game.world.players.values()].filter((p) => p.id !== this.id).map((p) => p.position);
+    const steps = [[0, 0], [0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [0, 2], [2, 0], [-2, 0]];
+    const free = steps
+      .map(([dx, dy]) => ({ x: Math.round(from.x) + dx, y: Math.round(from.y) + dy }))
+      .find((cell) => blockedWithPositions(cell, others, game.worldMap) === null);
+    this.position = free ?? from;
   }
 
   /** Fainted or asleep (rest.ts): can't act, and can't be invited. */
@@ -422,7 +440,8 @@ export class Player {
   // they are in ends, the other player told (reason `fainted`).
   faint(game: Game, now: number) {
     this.hunger = { value: 0, level: 2, faintedFor: FAINT_MS };
-    // A sleeper who faints is fainted: the sleep is over, untold.
+    // A sleeper who faints is fainted: the sleep is over, untold (out of bed, on the floor).
+    this.leaveBed(game);
     delete this.sleep;
     stopPlayer(this);
     delete this.activity;

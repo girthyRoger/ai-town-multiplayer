@@ -203,8 +203,9 @@ describe('doors, rooms and beds (town-4rn.4)', () => {
     ]);
     t.pass(100);
     t.input('sleep', { playerId: 'p:1' });
-    expect(t.p('p:1').sleep).toMatchObject({ on: 'bed', thingId: bed1.id });
-    expect(t.p('p:1').position).toEqual(beside);
+    // She lies on the bed's own cell; the floor beside it is free for others.
+    expect(t.p('p:1').sleep).toMatchObject({ on: 'bed', thingId: bed1.id, from: beside });
+    expect(t.p('p:1').position).toEqual({ x: bed1.cells[0][0], y: bed1.cells[0][1] });
     expect(t.sees('p:2').things.find((x) => x.id === bed1.id)).toMatchObject({ state: 'taken', sleeper: 'p:1', actions: [] });
     // The bed is taken: the next one to sleep beside it is on the floor. Outdoors it is the ground.
     t.input('sleep', { playerId: 'p:2' });
@@ -214,7 +215,20 @@ describe('doors, rooms and beds (town-4rn.4)', () => {
     // 60 points take 9 minutes in a bed, 18 on the ground.
     expect(SLEEP_SPOTS.bed.fillMs * 2).toBe(SLEEP_SPOTS.ground.fillMs);
     t.pass(9 * MIN + 30_000);
+    // Awake, she stands where she got in from.
     expect(t.p('p:1').sleep).toBeUndefined();
+    expect(t.p('p:1').position).toEqual(beside);
+    // With someone standing there, on the free cell nearest it.
+    t.p('p:1').energy!.value = 40;
+    t.p('p:1').energy!.level = 1;
+    t.input('sleep', { playerId: 'p:1' });
+    t.p('p:3').position = { ...beside };
+    t.p('p:3').inside = 'west-house';
+    t.input('moveTo', { playerId: 'p:1', destination: null });
+    expect(t.p('p:1').sleep).toBeUndefined();
+    expect(t.p('p:1').position).not.toEqual(beside);
+    expect(isWalkable(map, t.p('p:1').position)).toBe(true);
+    expect(Math.hypot(t.p('p:1').position.x - beside.x, t.p('p:1').position.y - beside.y)).toBeLessThan(1.5);
     expect(t.p('p:2').sleep).toBeDefined();
     expect(t.p('p:2').energy!.value).toBeLessThan(75);
     expect(t.sees('p:1').things.find((x) => x.id === bed1.id)).toMatchObject({ state: 'free', actions: ['sleep'] });

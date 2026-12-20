@@ -9,6 +9,7 @@
 // Out cold (`outCold`): fainted (hunger.ts) or asleep. One rule for everything a player who is
 // out cold can't do, and for what others are told of them.
 import { Infer, v } from 'convex/values';
+import { point } from '../util/types';
 
 const MINUTE = 60_000;
 
@@ -29,10 +30,12 @@ export const SLEEP_SPOTS: Record<SleepSpotId, SleepSpot> = {
 export const COLLAPSE_WAKE_AT = 25;
 
 // `on`: where (SLEEP_SPOTS); `thingId`: the bed; `since`: game time it started; `collapsed`: they
-// fell asleep where they stood, with their energy at 0.
+// fell asleep where they stood, with their energy at 0; `from`: in a bed, the cell they got in
+// from, where they stand again on waking.
 export const sleepValidator = v.object({
   on: v.union(v.literal('ground'), v.literal('bed')),
   thingId: v.optional(v.string()),
+  from: v.optional(point),
   since: v.number(),
   collapsed: v.optional(v.boolean()),
 });

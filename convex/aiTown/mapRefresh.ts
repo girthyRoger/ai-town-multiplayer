@@ -310,7 +310,8 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
   }
   validateWorldMap(serialized);
   const map = new WorldMap(serialized);
-  const players = [...game.world.players.values()];
+  // A sleeper in a bed lies on the bed's cell, which is blocked like any furniture: they stay.
+  const players = [...game.world.players.values()].filter((p) => !p.sleep?.thingId);
   const plan = planMapRefresh(map, players, now);
 
   game.worldMap = map;
