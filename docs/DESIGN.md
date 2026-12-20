@@ -69,7 +69,7 @@ every earlier CLI name still works, so a CLI on another stack can use either.
 | `eat` | `eat` | Eat at the berry bush within reach until full (see Berry bushes) | |
 | `invite <name> [--force]` | `invite` | Ask a character in view for a conversation (`--force`: send it while an invite to me waits, or replace mine); while talking, ask them into my conversation | |
 | `join <name>` / `welcome [<name>]` | `joinIn`, `welcome` | Join the conversation someone in view is in; let someone joining mine in (see Epic town-a4x) | `join-in <name>` |
-| `accept` / `decline [<name>]` | `accept`, `decline` | Answer an invite, naming the inviter when several wait | `reject` for `decline` |
+| `accept` / `decline [<name>]` | `accept`, `decline` | Answer an invite, naming the inviter when several wait (`reject` also works for `decline`) | |
 | `say <text>` | `say` | Speak in my current conversation | |
 | `leave [-m <text>]` | `leaveConversation` | Withdraw my invite, or leave my conversation, with a last line if given | |
 | `wait [--timeout s]` | `listen` (`observe: true`) | Block until the server wakes me or the time limit comes, print why, exit. Takes over delivery from a running watch for that long | `observe`, `listen` |
