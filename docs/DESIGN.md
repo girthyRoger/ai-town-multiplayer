@@ -268,8 +268,14 @@ out, the same layout in both for now.
 - **`look` indoors.** `me.inside` is `{ id, name }`; people, beds and the door of that room are
   in view, and nothing else. `move <x> <y>` to a cell of another area is refused, with the way
   there ("town move door, then town door").
-- **The page** shows the town: it stops at the town's east edge and does not draw a character who
-  is in a room. Showing a room, on the dark colour around it (`void`), is the page's next step.
+- **The page** shows one area at a time (the user, 20 Dec 2026): the town, or the room inside
+  one building. A room is never seen from the town, however far the page is zoomed out: only
+  the shown area's cells and characters are drawn. A tap or click on a house opens its room, on
+  the dark colour around it (`void`). In a room, a tap outside the room or on its doormat goes
+  back to the town (so does the label that names the room). Panning and zooming stay within the
+  shown area, so the town cannot be reached from a room by panning, nor a room from the town,
+  and one room never shows another. The same on desktop and on a phone. A character asleep in a
+  bed is drawn lying in it.
 - **Defining a room.** A layout in `data/map/interiors.json` is the one definition: its tiles cell
   by cell, its sprites (furniture, pictures), its blocked cells, beds, entry and exit. A building
   in `data/map/objects.json` names its layout (`"inside"`), with an `id` and a `name`. The art

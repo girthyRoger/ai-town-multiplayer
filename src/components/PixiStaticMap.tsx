@@ -44,9 +44,16 @@ function tileAnimationTextures(): Map<number, { textures: PIXI.Texture[]; speed:
   return out;
 }
 
+// A rectangle of the map's cells, edges included. The grid holds the town and, east of it, the
+// rooms inside buildings (town-4rn.4); only one of them is ever drawn, so no zoom or pan can show
+// another: remount (a new `key`) to draw a different region.
+export type Region = { x0: number; y0: number; x1: number; y1: number };
+
 export const PixiStaticMap = PixiComponent('StaticMap', {
-  create: (props: { map: WorldMap; [k: string]: any }) => {
+  create: (props: { map: WorldMap; region: Region; [k: string]: any }) => {
     const map = props.map;
+    const region = props.region;
+    const inRegion = (x: number, y: number) => x >= region.x0 && x <= region.x1 && y >= region.y0 && y <= region.y1;
     const numxtiles = Math.floor(map.tileSetDimX / map.tileDim);
     const numytiles = Math.floor(map.tileSetDimY / map.tileDim);
     const bt = PIXI.BaseTexture.from(map.tileSetUrl, {
@@ -73,6 +80,7 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
     for (let i = 0; i < screenxtiles * screenytiles; i++) {
       const x = i % screenxtiles;
       const y = Math.floor(i / screenxtiles);
+      if (!inRegion(x, y)) continue;
       const xPx = x * map.tileDim;
       const yPx = y * map.tileDim;
 
@@ -110,6 +118,7 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
         .map(({ s }, rank) => [s, rank]),
     );
     for (const sprite of map.animatedSprites) {
+      if (!inRegion(Math.floor(sprite.x / map.tileDim), Math.floor((sprite.y + sprite.h - 1) / map.tileDim))) continue;
       const animation = animations[sprite.sheet];
       if (!animation) {
         console.error('Could not find animation', sprite.sheet);
@@ -141,10 +150,10 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
     // Set the hit area manually to ensure `pointerdown` events are delivered to this container.
     container.interactive = true;
     container.hitArea = new PIXI.Rectangle(
-      0,
-      0,
-      screenxtiles * map.tileDim,
-      screenytiles * map.tileDim,
+      region.x0 * map.tileDim,
+      region.y0 * map.tileDim,
+      (region.x1 - region.x0 + 1) * map.tileDim,
+      (region.y1 - region.y0 + 1) * map.tileDim,
     );
 
     return container;

@@ -26,6 +26,8 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
     kind: 'player';
     id: GameId<'players'>;
   }>();
+  // Which area the page shows (town-4rn.4): the town, or the room inside one building.
+  const [viewing, setViewing] = useState<string>();
   const [gameWrapperRef, { width, height }] = useElementSize();
   const phone = useMediaQuery(PHONE_QUERY);
 
@@ -49,6 +51,7 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   const selectedId =
     selectedElement && game.world.players.has(selectedElement.id) ? selectedElement.id : undefined;
   const close = () => setSelectedElement(undefined);
+  const room = game.worldMap.areas.find((a) => a.id === viewing);
   return (
     <>
       {SHOW_DEBUG_UI && <DebugTimeManager timeManager={timeManager} width={200} height={100} />}
@@ -63,10 +66,23 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
               height={height}
               historicalTime={historicalTime}
               setSelectedElement={setSelectedElement}
+              viewing={room?.id}
+              setViewing={setViewing}
             />
           </ConvexProvider>
         </Stage>
       </div>
+      {room && (
+        // Says where the page is; like a tap outside the room, it goes back to the town.
+        <button
+          type="button"
+          className="town-panel absolute left-1/2 z-10 -translate-x-1/2 whitespace-nowrap px-3 py-2 text-sm text-brown-100"
+          style={{ bottom: footerHeight + 16 }}
+          onClick={() => setViewing(undefined)}
+        >
+          Inside {room.name}: tap outside to leave
+        </button>
+      )}
       {selectedId && !phone && (
         <div
           className="town-panel absolute right-4 top-4 z-10 w-96 flex flex-col text-brown-100"

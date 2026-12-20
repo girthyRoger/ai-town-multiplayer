@@ -102,12 +102,20 @@ export const Player = ({
   const asleep = !!player.sleep;
   const showCloud = !asleep && !eating && !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
   const tileDim = game.worldMap.tileDim;
+  // Asleep in a bed (town-4rn.4): drawn lying in it. The server keeps them on the cell beside it.
+  const bed = player.sleep?.thingId ? game.worldMap.things.find((t) => t.id === player.sleep!.thingId) : undefined;
+  const at = bed
+    ? {
+        x: bed.cells.reduce((sum, [x]) => sum + x, 0) / bed.cells.length,
+        y: bed.cells.reduce((sum, [, y]) => sum + y, 0) / bed.cells.length,
+      }
+    : historicalLocation;
   const historicalFacing = { dx: historicalLocation.dx, dy: historicalLocation.dy };
   return (
     <>
       <Character
-        x={historicalLocation.x * tileDim + tileDim / 2}
-        y={historicalLocation.y * tileDim + tileDim / 2}
+        x={at.x * tileDim + tileDim / 2}
+        y={at.y * tileDim + tileDim / 2}
         orientation={orientationDegrees(historicalFacing)}
         isMoving={historicalLocation.speed > 0}
         isThinking={isThinking && !showCloud}
@@ -126,6 +134,7 @@ export const Player = ({
         onClick={() => {
           // A tap, not the end of a pan or pinch that began on this character (town-f51).
           if (gesture.moved) return;
+          gesture.characterTapAt = performance.now();
           onClick({ kind: 'player', id: player.id });
         }}
       />
