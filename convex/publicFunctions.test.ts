@@ -18,6 +18,7 @@ const APPROVED: Record<string, string> = {
   'town:stop': 'player command: stop walking (or eating)',
   'town:eat': 'player command: eat at the berry bush within reach (town-3xm.2)',
   'town:wait': 'player command: wait until something happens, or for a while (town-a4x.4)',
+  'town:sleep': 'player command: go to sleep where I stand (town-4rn.3)',
   'town:moveTo': 'player command: walk to a person or place in view',
   'town:invite': 'player command: invite someone in view to talk',
   'town:accept': 'player command: accept an invite',

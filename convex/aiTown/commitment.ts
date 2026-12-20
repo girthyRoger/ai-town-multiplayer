@@ -8,6 +8,7 @@
 // wakes, always wakes the player). Each activity has a shield: how strong news must be to get
 // through to the player while they do it (town-a4x.4; used by wakes, town-a4x.9).
 import { Infer, v } from 'convex/values';
+import { SLEEP_SPOTS, SleepSpotId } from './rest';
 import { deriveConversationState, LiveConversationLike, partnerIn, sortConversations } from './conversationState';
 
 /** Longest reason a player can give with --because. */
@@ -27,6 +28,7 @@ export const waitConditionValidator = v.union(
   // That need gets worse than it was (hungry, lonely).
   v.object({ kind: v.literal('hungry') }),
   v.object({ kind: v.literal('lonely') }),
+  v.object({ kind: v.literal('tired') }),
   // Nothing in particular: `town wait for a while`.
   v.object({ kind: v.literal('while') }),
 );
@@ -34,7 +36,8 @@ export type WaitCondition = Infer<typeof waitConditionValidator>;
 
 export const commitmentValidator = v.object({
   // join: on the way into a group, or waiting there to be welcomed (town-a4x.8).
-  kind: v.union(v.literal('walk'), v.literal('eat'), v.literal('invite'), v.literal('wait'), v.literal('join')),
+  // sleep: asleep by choice (town-4rn.3); its label is where ("on the ground").
+  kind: v.union(v.literal('walk'), v.literal('eat'), v.literal('invite'), v.literal('wait'), v.literal('join'), v.literal('sleep')),
   // How it is told: where the walk goes ("the copse", "Rowan", "(30, 26)"), the bush eaten at
   // ("the berry bush by the copse"), who was invited.
   label: v.optional(v.string()),
@@ -61,6 +64,8 @@ export function waitText(condition: WaitCondition): string {
       return 'until you are hungry';
     case 'lonely':
       return 'until you are lonely';
+    case 'tired':
+      return 'until you are tired';
     case 'while':
       return 'for a while';
   }
@@ -81,10 +86,12 @@ export function waitEndedText(condition: WaitCondition, reason: WaitEndReason): 
       return 'You are hungry now: you stop waiting.';
     case 'lonely':
       return 'You feel lonely now: you stop waiting.';
+    case 'tired':
+      return 'You are tired now: you stop waiting.';
   }
 }
 
-export type ActivityKind = 'fainted' | 'talking' | 'joining' | 'inviting' | 'eating' | 'walking' | 'waiting' | 'nothing';
+export type ActivityKind = 'fainted' | 'asleep' | 'talking' | 'joining' | 'inviting' | 'eating' | 'walking' | 'waiting' | 'nothing';
 
 /**
  * What the player is doing, as they are told it ("You are: ..."). Fainted and talking come first:
@@ -92,6 +99,8 @@ export type ActivityKind = 'fainted' | 'talking' | 'joining' | 'inviting' | 'eat
  */
 export function activityOf(opts: {
   fainted: boolean;
+  // Asleep (town-4rn.3): where, as it is told ("on the ground").
+  asleep?: string;
   talkingWith?: string[];
   // The other left while talking: they can still be answered for a short time (town-hld.13).
   canReplyTo?: string;
@@ -107,6 +116,7 @@ export function activityOf(opts: {
   const c = opts.commitment;
   const because = c?.because ? { because: c.because } : {};
   if (opts.fainted) return { kind: 'fainted', text: 'fainted' };
+  if (opts.asleep) return { kind: 'asleep', text: `asleep ${opts.asleep}`, ...(c?.kind === 'sleep' ? because : {}) };
   if (opts.talkingWith?.length) {
     // The reason given with the invite carries into the conversation it led to.
     return {
@@ -156,7 +166,7 @@ function listOf(names: string[]) {
 /**
  * Shields (town-a4x.4): final salience must exceed the shield of what the player is doing for
  * news to wake them. Activity ends and guaranteed break-throughs (critical needs, fainting,
- * removal) always wake; fainted players are woken by nothing else.
+ * removal) always wake; fainted and sleeping players are woken by nothing else.
  */
 export const SHIELDS: Record<ActivityKind, number> = {
   nothing: 0.05,
@@ -167,6 +177,7 @@ export const SHIELDS: Record<ActivityKind, number> = {
   joining: 0.3,
   talking: 0.6,
   fainted: Infinity,
+  asleep: Infinity,
 };
 
 /** A reason as given: trimmed, at most MAX_BECAUSE characters; empty is none. */
@@ -188,6 +199,7 @@ export function activityIn(
   me: {
     id: string;
     hunger?: { faintedFor?: number };
+    sleep?: { on: string };
     pathfinding?: { meeting?: unknown };
     eating?: unknown;
     commitment?: Commitment;
@@ -198,6 +210,7 @@ export function activityIn(
   const walking = queued ? queued.kind === 'walk' : !!me.pathfinding && !me.pathfinding.meeting;
   const eating = queued ? queued.kind === 'eat' : !!me.eating;
   const commitment = queued ?? me.commitment;
+  const asleep = queued ? queued.kind === 'sleep' : !!me.sleep;
   const mine = sortConversations(world.conversations, me.id);
   const others = (c: { participants: Array<{ playerId: string }> }) =>
     c.participants.map((m) => m.playerId).filter((id) => id !== me.id);
@@ -212,6 +225,7 @@ export function activityIn(
   }
   return activityOf({
     fainted: me.hunger?.faintedFor !== undefined,
+    ...(asleep ? { asleep: SLEEP_SPOTS[(me.sleep?.on ?? 'ground') as SleepSpotId]?.told ?? 'on the ground' } : {}),
     ...(mine.active && !mine.active.leaving
       ? state === 'accepted'
         ? { meeting: others(mine.active).map(nameOf) }

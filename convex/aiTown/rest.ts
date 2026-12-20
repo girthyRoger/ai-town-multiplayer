@@ -1,0 +1,61 @@
+// Rest (town-4rn.3): sleep is the night. A sleeping player's energy fills, faster in a bed than
+// on the ground; their other needs run down more slowly (NEEDS[..].asleepRate); they can't act
+// and nobody can wake them yet. They wake by themselves when rested or when they become starving,
+// or when they choose to (`town stop`).
+//
+// SLEEP_SPOTS is the one table of where a player can sleep. Beds come with the rooms inside the
+// houses (town-4rn.4); until then everyone sleeps on the ground.
+//
+// Out cold (`outCold`): fainted (hunger.ts) or asleep. One rule for everything a player who is
+// out cold can't do, and for what others are told of them.
+import { Infer, v } from 'convex/values';
+
+const MINUTE = 60_000;
+
+export type SleepSpotId = 'ground' | 'bed';
+export type SleepSpot = {
+  id: SleepSpotId;
+  /** Game time for energy to fill from 0 to 100 there. */
+  fillMs: number;
+  /** "on the ground", "in a bed": how it is told. */
+  told: string;
+};
+export const SLEEP_SPOTS: Record<SleepSpotId, SleepSpot> = {
+  ground: { id: 'ground', fillMs: 30 * MINUTE, told: 'on the ground' },
+  bed: { id: 'bed', fillMs: 15 * MINUTE, told: 'in a bed' },
+};
+
+/** A player who fell asleep from exhaustion can't get up until their energy is back to this. */
+export const COLLAPSE_WAKE_AT = 25;
+
+// `on`: where (SLEEP_SPOTS); `thingId`: the bed; `since`: game time it started; `collapsed`: they
+// fell asleep where they stood, with their energy at 0.
+export const sleepValidator = v.object({
+  on: v.union(v.literal('ground'), v.literal('bed')),
+  thingId: v.optional(v.string()),
+  since: v.number(),
+  collapsed: v.optional(v.boolean()),
+});
+export type Sleep = Infer<typeof sleepValidator>;
+
+/** Why a sleeper woke by themselves: rested (energy full), or hungry (they became starving). */
+export type WokeUpReason = 'rested' | 'hungry';
+
+export type OutCold = 'fainted' | 'asleep';
+type MaybeOut = { hunger?: { faintedFor?: number }; sleep?: unknown };
+
+/** Fainted or asleep, else undefined. Fainting comes first: a sleeper who faints is fainted. */
+export function outCold(p: MaybeOut | undefined): OutCold | undefined {
+  if (p?.hunger?.faintedFor !== undefined) return 'fainted';
+  if (p?.sleep) return 'asleep';
+  return undefined;
+}
+
+export const isAsleep = (p: MaybeOut | undefined) => outCold(p) === 'asleep';
+
+/** "Rosa has fainted." / "Rosa is asleep.": why someone can't be invited, joined or waited for. */
+export const outColdText = (name: string, out: OutCold) => (out === 'fainted' ? `${name} has fainted.` : `${name} is asleep.`);
+
+/** Whether a sleeper may get up by choice (`town stop`): not while still spent after collapsing. */
+export const canGetUp = (sleep: Sleep, energy: { value: number } | undefined) =>
+  !sleep.collapsed || (energy?.value ?? 100) >= COLLAPSE_WAKE_AT;

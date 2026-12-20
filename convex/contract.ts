@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.9.0';
+export const SERVER_VERSION = '0.10.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -27,10 +27,15 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `welcomedBy` on someone joining, in look) (town-hld.38).
 // 0.4.3 adds `log`, a read-only list of the events a player has been told, and `needs` on
 // look's `me`, told by the rule a wake uses (town-ol3.7).
-export const SERVED_CONTRACTS = ['0.4.3', '0.3.0', '0.2.1'];
+// 0.4.4 adds day, night and rest (epic town-4rn): `sleep`, energy in `character` and in needs, the
+// time of day in `look`, `asleep` on people, `wait` until tired, the event kinds `energy`,
+// `fellAsleep`, `wokeUp` and `timeOfDay`, and the ending reason `asleep`.
+export const SERVED_CONTRACTS = ['0.4.4', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
+/** The contract that adds day, night and rest (epic town-4rn). */
+export const REST_CONTRACT = '0.4.4';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';
@@ -55,6 +60,19 @@ export function speaksAtLeast(needed: string | undefined, version: string): bool
   const want = parse(needed ?? UNVERSIONED_CLI_CONTRACT);
   const line = parse(version);
   return !!want && !!line && lineOrder(want, line) >= 0;
+}
+
+/**
+ * Whether a CLI that needs `needed` knows what `version` added: a newer line, or the same line at
+ * that addition or a later one. For what an older CLI on the same line would show badly (an event
+ * kind it has no words for); fields it would simply ignore need no check.
+ */
+export function knows(needed: string | undefined, version: string): boolean {
+  const want = parse(needed ?? UNVERSIONED_CLI_CONTRACT);
+  const since = parse(version);
+  if (!want || !since) return false;
+  const order = lineOrder(want, since);
+  return order > 0 || (order === 0 && want.addition >= since.addition);
 }
 
 /** The line of a contract a CLI needs ("0.2" for 0.2.1), for answering an older line its own way. */

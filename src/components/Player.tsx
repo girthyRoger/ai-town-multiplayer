@@ -97,7 +97,10 @@ export const Player = ({
   }
   // Eating at a berry bush (town-3xm.2): the eating bubble instead of the hunger cloud.
   const eating = !!player.eating;
-  const showCloud = !eating && !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
+  // Asleep (town-4rn.3): lying down, with no cloud. Until the pack's sleep art is in, a sleeper
+  // lies as a fainted character does.
+  const asleep = !!player.sleep;
+  const showCloud = !asleep && !eating && !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
   const tileDim = game.worldMap.tileDim;
   const historicalFacing = { dx: historicalLocation.dx, dy: historicalLocation.dy };
   return (
@@ -110,7 +113,7 @@ export const Player = ({
         isThinking={isThinking && !showCloud}
         isSpeaking={isSpeaking && !showCloud}
         hunger={showCloud ? cloud : undefined}
-        fainted={hunger === 'fainted'}
+        fainted={hunger === 'fainted' || asleep}
         eating={eating && !bubble}
         emoji={
           player.activity && player.activity.until > (historicalTime ?? Date.now())

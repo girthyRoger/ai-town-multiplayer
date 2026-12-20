@@ -3,6 +3,7 @@ import { playerInputs } from './player';
 import { conversationInputs } from './conversation';
 import { agentInputs } from './agentInputs';
 import { mapInputs } from './mapRefresh';
+import { clockInputs } from './clockInputs';
 
 // It's easy to hit circular dependencies with these imports,
 // so assert at module scope so we hit errors when analyzing.
@@ -22,6 +23,8 @@ export const inputs = {
   ...agentInputs,
   // Operator input: push a changed map into the running world (convex/map.ts).
   ...mapInputs,
+  // Host input: set the town's clock (town-4rn.1).
+  ...clockInputs,
 };
 export type Inputs = typeof inputs;
 export type InputNames = keyof Inputs;

@@ -5,9 +5,9 @@
 // lonely at 25, better at 60 and 35. Nothing happens at 0. A new character starts somewhere
 // between 60 and 100, so players don't all get lonely at once.
 import { Infer, v } from 'convex/values';
-import { levelOf, levelValidator, nextLevel, storedLevel } from './needs';
+import { NEEDS, levelOf, levelValidator, nextLevel, storedLevel } from './needs';
 
-export const SOCIAL_DRAIN_MS = 30 * 60 * 1000;
+export const SOCIAL_DRAIN_MS = NEEDS.social.drainMs;
 export const SOCIAL_PER_MESSAGE = 8;
 export const SOCIAL_START_MIN = 60;
 export const SOCIAL_START_MAX = 100;
@@ -15,7 +15,7 @@ export const SOCIAL_START_MAX = 100;
 export const socialValidator = v.object({ value: v.number(), level: levelValidator });
 export type Social = Infer<typeof socialValidator>;
 
-export const SOCIAL_WORDS = ['fine', 'lonely', 'very lonely'] as const;
+export const SOCIAL_WORDS = NEEDS.social.words as readonly ['fine', 'lonely', 'very lonely'];
 export type SocialState = (typeof SOCIAL_WORDS)[number];
 
 export const socialState = (social: Social): SocialState => SOCIAL_WORDS[storedLevel(social)];

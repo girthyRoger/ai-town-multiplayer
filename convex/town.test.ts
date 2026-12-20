@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { accept, character, eat, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, move, moveTo, say, wait, welcome } from './town';
+import { accept, character, eat, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, move, moveTo, say, sleep, stop, wait, welcome } from './town';
 import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
@@ -404,5 +404,58 @@ describe('groups (town-a4x.8)', () => {
     expect(seen).toMatchObject({ Ben: 50, Cy: 50 });
     expect(seen.Gus).toBeUndefined();
     expect((await asEpic('Ada', look)).endings.find((e: any) => e.id === 'c:1')).toMatchObject({ with: { name: 'Ben' }, byName: 'Ben', members: [{ name: 'Ben' }, { name: 'Cy' }] });
+  });
+});
+
+describe('day, night and rest (epic town-4rn)', () => {
+  test('look tells the time of day as a word; character and needs tell energy as a band; sleep is refused unless tired, and a sleeper is told why they cannot act, is seen asleep, cannot be invited, and gets up with stop', async () => {
+    const { db, worldId, joinAs, engineStep, engineRun, as, patchPlayer } = await town([]);
+    await db.insert('maps', { worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [], animatedSprites: [], places: [], things: [] });
+    await joinAs('Tess');
+    await joinAs('Theo');
+    await engineStep();
+    const asEpic = (name: string, fn: any, args: object = {}) => as(name, fn, { contract: epic, ...args });
+
+    // The time of day: a word, and night after 40 game-minutes of the day.
+    expect((await asEpic('Tess', look)).time).toEqual({ phase: 'morning' });
+    await db.patch(worldId, { clock: { time: 45 * 60_000 } });
+    expect((await asEpic('Tess', look)).time).toEqual({ phase: 'night' });
+
+    // Energy as a band, beside hunger and social; an older CLI is shown none.
+    await patchPlayer('Tess', { energy: { value: 80, level: 0 } });
+    expect((await asEpic('Tess', character)).energy).toEqual({ state: 'fine' });
+    expect((await as('Tess', character)).energy).toBeUndefined();
+    expect((await asEpic('Tess', look)).me.needs).toMatchObject({ energy: 'fine' });
+    await expect(asEpic('Tess', sleep)).rejects.toThrow("You're not tired.");
+    await expect(asEpic('Tess', wait, { until: 'tired' })).resolves.toMatchObject({ waiting: 'until you are tired' });
+
+    // Tired: she goes to sleep, on the ground until there are beds.
+    await patchPlayer('Tess', { energy: { value: 40, level: 1 } });
+    await expect(asEpic('Tess', wait, { until: 'tired' })).rejects.toThrow("You're already tired.");
+    expect(await asEpic('Tess', sleep, { because: 'it is night' })).toEqual({ on: 'ground', where: 'on the ground', already: false });
+    // (Theo stays active, so the engine's step does not remove him as idle.)
+    await patchPlayer('Theo', { lastInput: Date.now() + 3_600_000 });
+    // Told as asleep at once, before the engine has taken it in.
+    expect((await asEpic('Tess', look)).me.doing).toEqual({ kind: 'asleep', text: 'asleep on the ground', because: 'it is night' });
+    await engineRun();
+    const seen = await asEpic('Tess', look);
+    expect(seen.me).toMatchObject({ asleep: true, sleepingOn: 'ground', needs: { energy: 'tired' } });
+    expect((await asEpic('Tess', character)).energy).toEqual({ state: 'tired', asleep: true });
+    expect(await asEpic('Tess', sleep)).toMatchObject({ already: true });
+
+    // Asleep: every action says why not, and how to wake; others see her asleep and can't invite her.
+    await expect(asEpic('Tess', move, { x: 3, y: 3 })).rejects.toThrow("You are asleep and can't move. town stop wakes you.");
+    await expect(asEpic('Tess', invite, { name: 'Theo' })).rejects.toThrow('You are asleep');
+    const theoSees = (await asEpic('Theo', look)).players.find((p: any) => p.name === 'Tess');
+    expect(theoSees).toMatchObject({ asleep: true, actions: [] });
+    await expect(asEpic('Theo', invite, { name: 'Tess' })).rejects.toThrow("Your invite to Tess wasn't sent: Tess is asleep.");
+
+    // Stop gets her up; not yet for someone who collapsed and is still spent.
+    await asEpic('Tess', stop);
+    await engineRun();
+    expect((await asEpic('Tess', look)).me.asleep).toBeUndefined();
+    await patchPlayer('Theo', { energy: { value: 3, level: 2 }, sleep: { on: 'ground', since: 0, collapsed: true } });
+    await expect(asEpic('Theo', stop)).rejects.toThrow("You fell asleep from exhaustion and can't get up yet.");
+    await expect(asEpic('Theo', move, { x: 3, y: 3 })).rejects.toThrow("can't move until you have slept a while");
   });
 });

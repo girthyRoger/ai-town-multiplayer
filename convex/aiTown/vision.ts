@@ -9,6 +9,7 @@
 // Plain functions over serialized world data, so the player API (convex/town.ts), the built-in
 // agents (agent.ts) and tests share one implementation.
 
+import { outCold } from './rest';
 import { TILE_CLASS_TREE } from '../../data/tileClasses';
 import { COLLISION_THRESHOLD, VISION } from '../constants';
 import { distance } from '../util/geometry';
@@ -167,6 +168,7 @@ type PlayerLike = {
   position: Point;
   pathfinding?: PathfindingLike;
   hunger?: { faintedFor?: number };
+  sleep?: unknown;
 };
 
 /** Ids of the players `me` can see: those in range, plus their conversation partner. */
@@ -218,6 +220,8 @@ export type PlayerInView = {
   movement: Movement;
   // Fainted from hunger (town-3xm.1): seen from outside, so shown; nobody's hunger itself is.
   fainted?: boolean;
+  // Asleep (town-4rn.3): seen from outside too.
+  asleep?: boolean;
 };
 
 export type PlaceInView = {
@@ -279,6 +283,7 @@ export function viewFrom(opts: {
         ...withPart,
         movement: movementOf(p.position, p.pathfinding, me.position),
         ...(p.hunger?.faintedFor !== undefined ? { fainted: true } : {}),
+        ...(outCold(p) === 'asleep' ? { asleep: true } : {}),
       };
     });
   players.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));

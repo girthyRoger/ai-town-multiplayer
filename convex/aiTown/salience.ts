@@ -14,7 +14,7 @@ import { Infer, v } from 'convex/values';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import { memoryKey } from '../playerMemory/core';
-import { storedLevel } from './needs';
+import { CRITICAL_WORDS, storedLevel } from './needs';
 import type { Commitment } from './commitment';
 import type { EventData } from './eventLog';
 import { TOWN_VOICE } from './names';
@@ -36,6 +36,9 @@ const ALWAYS = new Set([
   'waitEnded',
   'fainted',
   'removed',
+  // Rest (town-4rn.3): falling asleep where you stand, and waking by yourself.
+  'fellAsleep',
+  'wokeUp',
   // Groups (town-a4x.8): the newcomer is in (their own joinEnded is below).
   'admitted',
 ]);
@@ -54,6 +57,9 @@ export const INTENSITY: Record<string, number> = {
   overheard: 0.6,
   hunger: 0.5,
   social: 0.5,
+  energy: 0.5,
+  // The time of day changing (town-4rn.1): noticed when doing little, never while eating or talking.
+  timeOfDay: 0.25,
   inView: 0.4,
   thingChanged: 0.4,
   activityChanged: 0.3,
@@ -74,7 +80,7 @@ export function proximityAt(d: number): number {
 
 /** A need band that is critical (starving, very lonely) is a guaranteed break-through. */
 const critical = (data: EventData) =>
-  (data.kind === 'hunger' && data.state === 'starving') || (data.kind === 'social' && data.state === 'very lonely');
+  (data.kind === 'hunger' || data.kind === 'social' || data.kind === 'energy') && CRITICAL_WORDS.has(data.state);
 
 /** A newcomer's own way into a group ending (town-a4x.8): the end of what they were doing. */
 const ownJoinEnded = (data: EventData) => data.kind === 'joinEnded' && !!data.self;
@@ -128,6 +134,10 @@ const OWN = new Set([
   'woke',
   'waitEnded',
   'social',
+  'energy',
+  'fellAsleep',
+  'wokeUp',
+  'timeOfDay',
   'stoppedEating',
   'arrived',
   'stopped',
@@ -331,7 +341,7 @@ export function guaranteed(data: EventData) {
 
 /** The player's own activity ending, as opposed to a break-through. */
 export function endsActivity(data: EventData) {
-  return (ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'removed') || ownJoinEnded(data);
+  return (ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'fellAsleep' && data.kind !== 'removed') || ownJoinEnded(data);
 }
 
 // ---------------------------------------------------------------------------

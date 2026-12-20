@@ -11,7 +11,7 @@ const MIN = 60_000;
 const REPEATS = 3;
 const REPEAT_WINDOW = 10 * MIN;
 /** Inputs that are not the player's own choice. */
-const NOT_CHOSEN = new Set(['touch', 'join', 'leave', 'setHunger', 'setSocial', 'finishSendingMessage', 'startTyping']);
+const NOT_CHOSEN = new Set(['touch', 'join', 'leave', 'setHunger', 'setSocial', 'setEnergy', 'setClock', 'finishSendingMessage', 'startTyping']);
 
 function quantiles(values: number[]) {
   if (!values.length) return null;
@@ -173,6 +173,9 @@ export const report = internalQuery({
           faints: count((e) => e.kind === 'fainted' && ids.has(e.data.playerId)),
           hungry: count((e) => e.kind === 'hunger' && ids.has(e.data.playerId)),
           lonely: count((e) => e.kind === 'social' && ids.has(e.data.playerId)),
+          // Rest (town-4rn): recorded only for CLIs that know these kinds.
+          tired: count((e) => e.kind === 'energy' && ids.has(e.data.playerId)),
+          collapses: count((e) => e.kind === 'fellAsleep' && ids.has(e.data.playerId)),
         },
       });
     }

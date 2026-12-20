@@ -438,6 +438,17 @@ Players' hunger runs down over 30 minutes of game time (see "Hunger" in
 npx convex run testing:setHunger '{"name":"Sam","value":51}'
 ```
 
+**To set a player's energy, or the time of day (development)**
+
+Energy runs down over 60 minutes of game time and the day is as long (see "Day, night and rest" in
+[docs/DESIGN.md](./docs/DESIGN.md)). To see them sooner: 0 energy makes a player fall asleep where
+they stand; the clock moves on to the next start of that time of day.
+
+```bash
+npx convex run testing:setEnergy '{"name":"Sam","value":26}'
+npx convex run testing:setClock '{"phase":"night"}'
+```
+
 **To archive the world**
 
 If you'd like to reset the world and start from scratch, you can archive the current world:

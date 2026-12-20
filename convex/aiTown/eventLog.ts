@@ -26,7 +26,9 @@ import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { EPIC_CONTRACT, speaksAtLeast } from '../contract';
+import { EPIC_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { PhaseId, phaseDef } from './clock';
+import type { SleepSpotId, WokeUpReason } from './rest';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
@@ -103,6 +105,13 @@ export type EventData =
   | { kind: 'waitEnded'; playerId: string; reason: WaitEndReason; condition: WaitCondition }
   // Social (town-a4x.1): the meter got worse (lonely, very lonely).
   | { kind: 'social'; playerId: string; state: 'lonely' | 'very lonely' }
+  // Day, night and rest (epic town-4rn). Energy got worse (tired, exhausted); the player fell
+  // asleep where they stood, their energy gone; they woke by themselves (rested, or because they
+  // became starving), to this time of day; the time of day changed.
+  | { kind: 'energy'; playerId: string; state: 'tired' | 'exhausted' }
+  | { kind: 'fellAsleep'; playerId: string; on: SleepSpotId }
+  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId }
+  | { kind: 'timeOfDay'; phase: PhaseId }
   // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
   | {
       kind: 'stoppedEating';
@@ -128,6 +137,7 @@ export type EventData =
       movement: unknown;
       controlledBy: 'agent' | 'player';
       fainted?: boolean;
+      asleep?: boolean;
     }
   | { kind: 'outOfView'; viewer: string; other: string }
   // Perception (town-a4x.7, perception.ts). `direction` and `cells`: where it is from the viewer.
@@ -270,22 +280,22 @@ export async function appendEvents(
   const nextSeq = new Map<string, number>();
   // New kinds go only to CLI players whose CLI speaks contract 0.4 (town-a4x.10): an older CLI
   // would never be shown them, yet `look` would count them as waiting.
-  const speaks = new Map<string, boolean>();
-  const tellsNewKinds = async (playerId: string, key: string) => {
+  const contracts = new Map<string, string | undefined>();
+  const tellsKind = async (playerId: string, key: string, kind: string) => {
     if (key === playerId) return false; // not a CLI player
-    if (!speaks.has(key)) {
+    if (!contracts.has(key)) {
       const character = await db.get(key as Id<'characters'>);
-      speaks.set(key, speaksAtLeast(character?.contract, EPIC_CONTRACT));
+      contracts.set(key, character?.contract);
     }
-    return speaks.get(key)!;
+    return knowsKind(contracts.get(key), kind);
   };
   for (const event of events) {
     let to = event.to;
-    if (NEW_KINDS.has(event.data.kind)) {
+    if (KIND_SINCE[event.data.kind]) {
       const kept: string[] = [];
       for (const playerId of to) {
         const key = keyOf(playerId);
-        if (key && (await tellsNewKinds(playerId, key))) kept.push(playerId);
+        if (key && (await tellsKind(playerId, key, event.data.kind))) kept.push(playerId);
       }
       if (!kept.length) continue;
       to = kept;
@@ -389,6 +399,7 @@ export function visionEvents(before: SerializedWorld, after: SerializedWorld): R
               movement: p.movement,
               controlledBy: p.controlledBy,
               ...(p.fainted ? { fainted: true } : {}),
+              ...(p.asleep ? { asleep: true } : {}),
             },
             [me.id],
           ),
@@ -416,25 +427,25 @@ type Named = { playerId: string; name: string };
  * as delivered.
  */
 const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged']);
-export const NEW_KINDS = new Set<string>([
-  'social',
-  'waitEnded',
-  'overheard',
-  'talkingNearby',
-  'activityChanged',
-  'thingChanged',
-  'joining',
-  'joined',
-  'admitted',
-  'joinEnded',
-  'memberLeft',
+const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
+const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay'];
+/**
+ * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
+ * older one would show it as "Something happened". A new kind is one line here.
+ */
+export const KIND_SINCE: Record<string, string> = Object.fromEntries([
+  ...SINCE_EPIC.map((k) => [k, EPIC_CONTRACT]),
+  ...SINCE_REST.map((k) => [k, REST_CONTRACT]),
 ]);
+/** Whether a CLI that needs `contract` is told events of this kind. */
+export const knowsKind = (contract: string | undefined, kind: string) =>
+  !KIND_SINCE[kind] || knows(contract, KIND_SINCE[kind]);
 
 /**
  * How a player's CLI is told events: `bandsOnly` (contract 0.4 and later, town-a4x.3): needs as
  * bands, no meter numbers or wake-up times, and the new event kinds.
  */
-export type TellOptions = { bandsOnly: boolean };
+export type TellOptions = { bandsOnly: boolean; contract?: string };
 const OLD_CLI: TellOptions = { bandsOnly: false };
 
 /** A told event's row (with its scores) and what happened. */
@@ -547,7 +558,7 @@ async function tellRows(
   const events: PlayerEvent[] = [];
   rows.forEach((row, i) => {
     const doc = docs[i];
-    if (doc && (tell.bandsOnly || !NEW_KINDS.has(doc.data?.kind))) {
+    if (doc && knowsKind(tell.contract ?? (tell.bandsOnly ? EPIC_CONTRACT : undefined), doc.data?.kind)) {
       events.push(tellEvent(row.seq, doc, row.playerId, named, now, tell));
       raw.set(row.seq, { row, data: doc.data as EventData });
     }
@@ -682,6 +693,26 @@ function tellEvent(
       return { ...base, ...meter(data.hunger), state: data.state ?? hungerState({ value: data.hunger }) };
     case 'social':
       return { ...base, state: data.state };
+    // Day, night and rest (town-4rn): each carries its sentence, so a CLI can show it as it is.
+    case 'energy':
+      return {
+        ...base,
+        state: data.state,
+        text: data.state === 'exhausted' ? 'You are exhausted: sleep soon (town sleep), or you will fall asleep where you stand.' : 'You are tired. Sleeping restores you: town sleep.',
+      };
+    case 'fellAsleep':
+      return { ...base, on: data.on, text: 'You are exhausted and fall asleep where you stand.' };
+    case 'wokeUp': {
+      const time = phaseDef(data.phase)?.id === 'night' ? 'It is still night.' : `It is ${data.phase}.`;
+      return {
+        ...base,
+        reason: data.reason,
+        phase: data.phase,
+        text: data.reason === 'rested' ? `You wake up rested. ${time}` : `Hunger wakes you: you are starving. ${time}`,
+      };
+    }
+    case 'timeOfDay':
+      return { ...base, phase: data.phase, text: phaseDef(data.phase)?.starts ?? `It is ${data.phase}.` };
     case 'waitEnded':
       return {
         ...base,
@@ -715,6 +746,7 @@ function tellEvent(
         movement: data.movement,
         controlledBy: data.controlledBy,
         ...(data.fainted ? { fainted: true } : {}),
+        ...(data.asleep ? { asleep: true } : {}),
       };
     case 'outOfView':
       return { ...base, with: named(data.other) };
