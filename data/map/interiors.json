@@ -64,7 +64,7 @@
         { "what": "nightstand", "src": "dressers", "x": 96, "y": 8, "w": 16, "h": 12, "at": [128, 62] },
         { "what": "landscape painting", "src": "interiorDecor", "x": 37, "y": 0, "w": 20, "h": 16, "at": [94, 34] },
         { "what": "framed flowers", "src": "interiorDecor", "x": 18, "y": 17, "w": 12, "h": 15, "at": [74, 34] },
-        { "what": "small framed picture", "src": "interiorDecor", "x": 1, "y": 35, "w": 13, "h": 13, "at": [122, 35] },
+        { "what": "small framed picture", "src": "interiorDecor", "x": 1, "y": 35, "w": 13, "h": 13, "at": [121, 35] },
         { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [108, 131] }
       ],
       "blocked": [[4, 4], [8, 4]],
