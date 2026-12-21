@@ -19,6 +19,14 @@ const HEAD_TOP = 6 - (FEET_ROW + 1 - FEET_BELOW_CENTRE);
 const FALL_SPEED = 0.12;
 // The pack's idle loop: 200 ms a frame at 60 fps.
 const IDLE_SPEED = 1000 / 200 / 60;
+// The pack's sleep pose (town-4rn.8): two frames, a slow breathing bob, about 650 ms each. It is
+// only a head and hands, made to lie over a bed's blanket: its frame is centred on the bed's top
+// cell (x, y) and starts 4 px above that cell (the pack's own placement, checked on a render).
+const SLEEP_SPEED = 1000 / 650 / 60;
+const SLEEP_ANCHOR = { x: 0.5, y: 0 };
+const SLEEP_TOP = -12;
+// Where the z's start: above the head of someone standing, and beside the pillow in a bed.
+const ZS_AT = { ground: { x: 4, y: HEAD_TOP }, bed: { x: 6, y: SLEEP_TOP + 6 } };
 
 // Spritesheets are parsed once per image and shared by every character using them.
 function useSheet(url: string, data: ISpritesheetData) {
@@ -45,6 +53,7 @@ export const Character = ({
   emoji = '',
   hunger,
   fainted = false,
+  asleep,
   eating = false,
   isViewer = false,
   speed = 0.1,
@@ -68,6 +77,9 @@ export const Character = ({
   hunger?: 'hungry' | 'starving';
   // Lies down: the player has fainted from hunger.
   fainted?: boolean;
+  // Asleep (town-4rn.8), with z's above the head. In a bed: the pack's sleep pose, laid over the
+  // bed whose top cell is (x, y). On the ground: standing still, as the pack has no lying pose.
+  asleep?: 'bed' | 'ground';
   // Shows the pack's yummy-face bubble: eating at a berry bush (town-3xm.2).
   eating?: boolean;
   // Highlights the player.
@@ -81,7 +93,9 @@ export const Character = ({
   // Left frames are the right ones mirrored, baked into the sheet by `npm run art`.
   const roundedOrientation = Math.floor(orientation / 90) % 4;
   const direction = ['right', 'down', 'left', 'up'][roundedOrientation] ?? 'down';
-  const animation = fainted ? `dead_${direction}` : isMoving ? direction : `idle_${direction}`;
+  const inBed = asleep === 'bed' && !fainted;
+  const still = asleep === 'ground' && !fainted;
+  const animation = fainted ? `dead_${direction}` : inBed ? 'sleep' : isMoving && !still ? direction : `idle_${direction}`;
 
   if (!spriteSheet) return null;
   const textures = spriteSheet.animations[animation] ?? spriteSheet.animations[direction];
@@ -93,12 +107,14 @@ export const Character = ({
           its first frame (setting textures on a playing sprite would stop it). */}
       <AnimatedSprite
         key={animation}
-        isPlaying={true}
+        isPlaying={!still}
         textures={textures}
         loop={!fainted}
-        animationSpeed={fainted ? FALL_SPEED : isMoving ? speed : IDLE_SPEED}
-        anchor={ANCHOR}
+        animationSpeed={fainted ? FALL_SPEED : inBed ? SLEEP_SPEED : isMoving ? speed : IDLE_SPEED}
+        anchor={inBed ? SLEEP_ANCHOR : ANCHOR}
+        y={inBed ? SLEEP_TOP : 0}
       />
+      {asleep && !fainted && <Zs {...ZS_AT[asleep]} />}
       {isThinking && <Bubble key="thought" kind="thought" x={-3} y={HEAD_TOP} />}
       {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={HEAD_TOP} />}
       {eating && <EatingBubble x={0} y={HEAD_TOP} />}
@@ -170,6 +186,37 @@ function HungerCloud({ kind, x, y }: { kind: 'hungry' | 'starving'; x: number; y
       loop={false}
       animationSpeed={POP_IN_SPEED}
     />
+  );
+}
+
+// Asleep (town-4rn.8): z's rising from the head, one more every beat, then none. Drawn here, as
+// the pack has none. Rendered at a high resolution so they stay sharp when zoomed in.
+const Z_BEAT_MS = 600;
+const Z_STEPS = [
+  { x: 0, y: 0, scale: 0.3 },
+  { x: 4, y: -5, scale: 0.38 },
+  { x: 9, y: -11, scale: 0.46 },
+];
+const Z_STYLE = new PIXI.TextStyle({
+  fontFamily: 'VCR OSD Mono, monospace',
+  fontSize: 16,
+  fontWeight: 'bold',
+  fill: 0xffffff,
+  stroke: 0x281a1c,
+  strokeThickness: 4,
+});
+function Zs({ x, y }: { x: number; y: number }) {
+  const [beat, setBeat] = useState(1);
+  useEffect(() => {
+    const timer = setInterval(() => setBeat((b) => (b + 1) % (Z_STEPS.length + 1)), Z_BEAT_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <Container x={x} y={y}>
+      {Z_STEPS.slice(0, beat).map((z, i) => (
+        <Text key={i} x={z.x} y={z.y} scale={z.scale} resolution={8} text="z" style={Z_STYLE} anchor={{ x: 0.5, y: 1 }} />
+      ))}
+    </Container>
   );
 }
 

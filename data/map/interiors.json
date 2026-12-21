@@ -1,0 +1,80 @@
+{
+  "_comment": [
+    "The rooms inside buildings (town-4rn.4): positions only, never pixels. One layout can serve many buildings:",
+    "a house in objects.json names its layout (\"inside\") and gets its own copy of the room.",
+    "Rooms are pockets on the town's own grid, in a strip east of the town: `gap` empty columns, then the rooms one",
+    "below the other, `spacing` rows apart. Every cell of the strip outside a room's floor is blocked. The gap and the",
+    "spacing keep every room further from the town and from each other than anyone can see or hear, so nothing",
+    "carries between indoors and outdoors (convex/aiTown/areas.test.ts checks the generated map).",
+    "void: the colour the page draws around a room (the wall tops' own dark fill).",
+    "A layout: `rows` is the room cell by cell, each character a key of `tiles`. A tile is drawn from `tileSource`",
+    "(`tile`: column, row in 16 px tiles) or built from `layers` (pixel rects, as composites in data/art/manifest.json),",
+    "or is empty (drawn as the void). `walk`: players can stand there. Everything else blocks.",
+    "sprites: pack rects drawn over the tiles at room pixel positions, in order (furniture, pictures).",
+    "blocked: floor cells furniture stands on. beds: each bed's cells; a bed is a thing players sleep in.",
+    "entry: the cell a player arrives on. exit: the cell of the way out (a door, as a thing).",
+    "tools/art/manifest.mjs turns a layout into the composite image the atlas takes the room's tiles from."
+  ],
+  "gap": 9,
+  "spacing": 24,
+  "void": "#1c0a18",
+  "layouts": {
+    "bedroom": {
+      "_comment": "Approved by the user on 20 Dec 2026 (town-4rn.4): plain wooden floor, three red single beds, two nightstands, three pictures, a doormat. The way out is one cell right of centre, as the door of Houses/10.png.",
+      "tileSource": "houseTiles",
+      "rows": [
+        ".............",
+        ".............",
+        "..lWWWWWWWr..",
+        "..lwwwwwwwr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..LbbbEoSbR..",
+        ".............",
+        "............."
+      ],
+      "tiles": {
+        ".": { "what": "outside the room" },
+        "f": { "what": "floor, horizontal planks", "tile": [26, 2], "walk": true },
+        "W": { "what": "back wall, face", "tile": [38, 2] },
+        "w": { "what": "back wall, wainscot", "tile": [38, 3] },
+        "l": { "what": "left wall", "tile": [11, 2] },
+        "r": { "what": "right wall", "tile": [8, 1] },
+        "b": { "what": "bottom wall", "tile": [10, 0] },
+        "L": { "what": "bottom-left corner", "tile": [6, 1] },
+        "R": { "what": "bottom-right corner", "tile": [5, 1] },
+        "E": { "what": "bottom wall ending left of the way out (tile 9,0 is the pack's break in a wall lip)", "layers": [
+          { "x": 160, "y": 0, "w": 11, "h": 16, "at": [0, 0] },
+          { "x": 144, "y": 0, "w": 5, "h": 16, "at": [11, 0] }
+        ] },
+        "S": { "what": "bottom wall starting right of the way out", "layers": [
+          { "x": 155, "y": 0, "w": 5, "h": 16, "at": [0, 0] },
+          { "x": 165, "y": 0, "w": 11, "h": 16, "at": [5, 0] }
+        ] },
+        "o": { "what": "the way out: an opening in the bottom wall", "walk": true }
+      },
+      "sprites": [
+        { "what": "red single bed", "src": "beds", "x": 7, "y": 50, "w": 18, "h": 34, "at": [47, 62] },
+        { "what": "red single bed", "src": "beds", "x": 7, "y": 50, "w": 18, "h": 34, "at": [95, 62] },
+        { "what": "red single bed", "src": "beds", "x": 7, "y": 50, "w": 18, "h": 34, "at": [143, 62] },
+        { "what": "nightstand", "src": "dressers", "x": 96, "y": 8, "w": 16, "h": 12, "at": [64, 62] },
+        { "what": "nightstand", "src": "dressers", "x": 96, "y": 8, "w": 16, "h": 12, "at": [128, 62] },
+        { "what": "landscape painting", "src": "interiorDecor", "x": 37, "y": 0, "w": 20, "h": 16, "at": [94, 34] },
+        { "what": "framed flowers", "src": "interiorDecor", "x": 18, "y": 17, "w": 12, "h": 15, "at": [74, 34] },
+        { "what": "small framed picture", "src": "interiorDecor", "x": 1, "y": 35, "w": 13, "h": 13, "at": [121, 35] },
+        { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [108, 131] }
+      ],
+      "blocked": [[4, 4], [8, 4]],
+      "beds": [
+        [[3, 4], [3, 5]],
+        [[6, 4], [6, 5]],
+        [[9, 4], [9, 5]]
+      ],
+      "entry": [7, 8],
+      "exit": [7, 9]
+    }
+  }
+}

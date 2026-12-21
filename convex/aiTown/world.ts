@@ -6,6 +6,7 @@ import { GameId, parseGameId, playerId } from './ids';
 import { parseMap } from '../util/object';
 import { sortConversations } from './conversationState';
 import { ThingState, thingState } from './things';
+import { Clock, PhaseId, advance, clockValidator, newClock } from './clock';
 
 export const historicalLocations = v.array(
   v.object({
@@ -22,6 +23,8 @@ export const serializedWorld = {
   historicalLocations: v.optional(historicalLocations),
   // State of things that are not as the map starts them (a bush with berries eaten), town-3xm.2.
   things: v.optional(v.array(thingState)),
+  // The town's clock (town-4rn.1); a world from before it starts at the first morning.
+  clock: v.optional(clockValidator),
 };
 export type SerializedWorld = ObjectType<typeof serializedWorld>;
 
@@ -32,6 +35,7 @@ export class World {
   agents: Map<GameId<'agents'>, Agent>;
   historicalLocations?: Map<GameId<'players'>, ArrayBuffer>;
   things: Map<string, ThingState>;
+  clock: Clock;
 
   constructor(serialized: SerializedWorld) {
     const { nextId, historicalLocations } = serialized;
@@ -41,6 +45,7 @@ export class World {
     this.players = parseMap(serialized.players, Player, (p) => p.id);
     this.agents = parseMap(serialized.agents, Agent, (a) => a.id);
     this.things = new Map((serialized.things ?? []).map((t) => [t.id, { ...t }]));
+    this.clock = serialized.clock ? { ...serialized.clock } : newClock();
 
     if (historicalLocations) {
       this.historicalLocations = new Map();
@@ -54,6 +59,12 @@ export class World {
   // own pending invite, and the invites waiting for their answer (town-vfd).
   playerConversations(playerId: GameId<'players'>) {
     return sortConversations(this.conversations.values(), playerId);
+  }
+
+  /** Who is asleep in a bed (town-4rn.4): one sleeper to a bed. */
+  sleeperIn(thingId: string): Player | undefined {
+    for (const p of this.players.values()) if (p.sleep?.thingId === thingId) return p;
+    return undefined;
   }
 
   activeConversation(playerId: GameId<'players'>): Conversation | undefined {
@@ -85,6 +96,11 @@ export class World {
     }
   }
 
+  // The clock moves on with game time; returns the time of day it has become, if it changed.
+  tickClock(dt: number): PhaseId | undefined {
+    return advance(this.clock, dt);
+  }
+
   // Who is eating at a thing, if anyone.
   eaterOf(thingId: string): Player | undefined {
     return [...this.players.values()].find((p) => p.eating?.thingId === thingId);
@@ -103,6 +119,7 @@ export class World {
           location,
         })),
       ...(this.things.size ? { things: [...this.things.values()] } : {}),
+      clock: this.clock,
     };
   }
 }

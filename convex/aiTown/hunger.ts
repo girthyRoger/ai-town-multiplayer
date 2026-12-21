@@ -4,10 +4,10 @@
 // (the bands of needs.ts, town-a4x.1); at 0 they faint where they stand for a while and wake with
 // the meter at WAKE_HUNGER, still starving until they eat. Built-in characters have no meter.
 import { Infer, v } from 'convex/values';
-import { CRITICAL_AT, LOW_AT, levelOf, levelValidator, storedLevel } from './needs';
+import { CRITICAL_AT, LOW_AT, NEEDS, levelOf, levelValidator, storedLevel } from './needs';
 
 /** Game time for the meter to run from 100 to 0. */
-export const HUNGER_DRAIN_MS = 30 * 60 * 1000;
+export const HUNGER_DRAIN_MS = NEEDS.hunger.drainMs;
 export const HUNGRY_AT = LOW_AT;
 export const STARVING_AT = CRITICAL_AT;
 /** Game time a fainted player stays down. */
@@ -26,7 +26,7 @@ export const hungerValidator = v.object({
 export type Hunger = Infer<typeof hungerValidator>;
 
 export type HungerState = 'fine' | 'hungry' | 'starving' | 'fainted';
-export const HUNGER_WORDS = ['fine', 'hungry', 'starving'] as const;
+export const HUNGER_WORDS = NEEDS.hunger.words as readonly ['fine', 'hungry', 'starving'];
 
 export const isFainted = (hunger: Hunger | undefined) => hunger?.faintedFor !== undefined;
 

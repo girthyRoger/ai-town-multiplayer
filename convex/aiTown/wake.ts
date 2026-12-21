@@ -46,7 +46,9 @@ export function decideWake(opts: {
   }
   if (opts.more) reasons.add('backlog');
   if (!reasons.size && opts.lastWake === undefined) reasons.add('start');
-  else if (!reasons.size && opts.now - opts.lastWake! >= HEARTBEAT_MS) reasons.add('heartbeat');
+  // Out cold (fainted, asleep: an infinite shield), nothing wakes a player but the above: a
+  // sleep is one unbroken wait (town-4rn.3).
+  else if (!reasons.size && opts.shield !== Infinity && opts.now - opts.lastWake! >= HEARTBEAT_MS) reasons.add('heartbeat');
   return [...reasons];
 }
 

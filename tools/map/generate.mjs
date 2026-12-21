@@ -49,10 +49,15 @@
 //   (trunk and lower canopy), and a bush is low, with no top for players to pass behind. A bush
 //   cell with no bush art over it looks like grass and is walkable.
 //   walkable: grass, paths, roads, flowers, the bridge, bare forest and bush cells, treetops.
+//   Rooms (town-4rn.4): a building in objects.json with "inside" has a room, laid out in
+//   data/map/interiors.json and placed in a strip east of the town on the same grid (see that
+//   file). In the strip only a room's walkable tiles are walkable, less its furniture and beds.
+//   The town's own cells are x < the design's width; `areas` lists each room's cells, and its
+//   doors are things: one on the building's doorstep leading in, one at the room's way out.
 //   tools/tile-classes (npm run tile-classes) mirrors these rules in the tile classes: the tree
 //   sprite's walk footprint and which stamp rows block (all bush rows); keep the two in step.
 import fs from 'node:fs';
-import { ROOT, TABLES_PATH, loadManifest, manifestHash, pixiSheetJson } from '../art/manifest.mjs';
+import { ROOT, TABLES_PATH, loadInteriors, loadManifest, manifestHash, pixiSheetJson } from '../art/manifest.mjs';
 
 const CHECK = process.argv.includes('--check');
 const read = (rel) => fs.readFileSync(new URL(rel, ROOT), 'utf8');
@@ -73,13 +78,29 @@ for (const [y, r] of rows.entries()) {
   if (bad) fail(`design.txt line ${y + 1}: unknown cell characters "${bad}"`);
 }
 const T = manifest.tileSize;
+
+// ---- rooms: where each building's inside sits in the strip east of the town ----
+const interiors = loadInteriors();
+const rooms = objects
+  .filter((o) => o.inside)
+  .map((o, i) => {
+    const room = interiors.layouts[o.inside];
+    if (!room) fail(`objects.json: ${o.id} has the inside ${o.inside}, which data/map/interiors.json does not have`);
+    if (!o.id || !o.name) fail(`objects.json: a ${o.kind} with an inside needs an id and a name`);
+    const w = room.rows[0].length, h = room.rows.length;
+    const x0 = W + interiors.gap, y0 = i * interiors.spacing;
+    if (y0 + h > H) fail(`no space in the strip for the inside of ${o.id}: widen it (tools/map/generate.mjs places one column of rooms)`);
+    return { object: o, layout: o.inside, room, w, h, x0, y0 };
+  });
+// The whole grid: the town, then the strip.
+const GW = rooms.length ? W + interiors.gap + Math.max(...rooms.map((r) => r.w)) : W;
 const transparent = new Set(tables.transparent);
 
 // ---- helpers ----
 // Edges continue past the border, as in the reference renderer.
 const cell = (x, y) => rows[Math.min(Math.max(y, 0), H - 1)][Math.min(Math.max(x, 0), W - 1)];
 const is = (chars) => (x, y) => chars.includes(cell(x, y));
-const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+const inMap = (x, y) => x >= 0 && y >= 0 && x < GW && y < H;
 
 // mulberry32: small seeded PRNG.
 let seed = 7;
@@ -122,7 +143,7 @@ const fullGrass = tables.blobs.grass.filter((s) => !s[2].includes('0')).map(([c,
 
 // ---- terrain ----
 const L = { grass: 0, water: 1, shore: 2, path: 3, cliff: 4, bridge: 5, props: 6 };
-const layer = () => Array.from({ length: W }, () => new Array(H).fill(-1));
+const layer = () => Array.from({ length: GW }, () => new Array(H).fill(-1));
 const bg = Array.from({ length: L.props }, layer);
 const water = is('~');
 const raised = is('^');
@@ -214,7 +235,8 @@ for (let y = 0; y < H; y++) {
 // Objects: art (stamp and/or animation), size in cells, and how many bottom rows block (only the
 // stamp's cells with art block: a house and a mill body block all their rows, so all their art).
 const KINDS = {
-  house10: () => ({ w: 5, h: 7, block: 7, stamp: { group: 'house10', c: 0, r: 0 } }),
+  // door: the stamp's column with the door, in its bottom row (the doorstep).
+  house10: () => ({ w: 5, h: 7, block: 7, door: 3, stamp: { group: 'house10', c: 0, r: 0 } }),
   windmill: () => ({ w: 5, h: 7, block: 7, stamp: { group: 'millBody', c: 0, r: 0 }, anim: { sheet: 'tiny-windmill', animation: 'sails', dy: 6, w: 80, h: 80 } }),
   waterfall: () => ({ w: 4, h: 4, block: 4, anim: { sheet: 'tiny-waterfall', animation: 'fall' } }),
   rock: () => ({ w: 1, h: 1, block: 1, stamp: { group: 'rocks', c: choice([0, 1]), r: 0 } }),
@@ -230,6 +252,10 @@ for (const o of objects) {
   if (!make) fail(`objects.json: unknown kind ${o.kind}`);
   const k = make();
   sprites.push({ kind: o.kind, bottom: o.y, x: o.x, top: o.y - k.h + 1, w: k.w, h: k.h, stamp: k.stamp, anim: k.anim, block: k.block });
+}
+// A room is one stamp: its image is a group named after its layout.
+for (const r of rooms) {
+  sprites.push({ kind: 'interior', bottom: r.y0 + r.h - 1, x: r.x0, top: r.y0, w: r.w, h: r.h, stamp: { group: r.layout, c: 0, r: 0 } });
 }
 sprites.sort((a, b) => a.bottom - b.bottom); // stable: ties keep scan order, then objects
 
@@ -249,7 +275,7 @@ for (const s of sprites) {
 const depth = Math.max(0, ...stacks.flat().map((st) => st.length));
 for (let d = 0; d < depth; d++) {
   const l = layer();
-  for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) if (stacks[x][y][d] !== undefined) l[x][y] = stacks[x][y][d];
+  for (let x = 0; x < GW; x++) for (let y = 0; y < H; y++) if (stacks[x][y][d] !== undefined) l[x][y] = stacks[x][y][d];
   bg.push(l);
 }
 
@@ -290,6 +316,17 @@ for (const s of sprites) {
     }
   }
 }
+// The strip: blocked, except a room's walkable tiles without furniture or a bed on them.
+for (let x = W; x < GW; x++) for (let y = 0; y < H; y++) blocked[x][y] = true;
+for (const r of rooms) {
+  const taken = new Set([...(r.room.blocked || []), ...(r.room.beds || []).flat()].map(([x, y]) => `${x},${y}`));
+  r.room.rows.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (r.room.tiles[ch].walk && !taken.has(`${x},${y}`)) blocked[r.x0 + x][r.y0 + y] = false;
+  }));
+  for (const [x, y] of [r.room.entry, r.room.exit]) {
+    if (blocked[r.x0 + x][r.y0 + y]) fail(`interiors.json: ${r.layout}'s entry and exit must be walkable`);
+  }
+}
 const objmap = [blocked.map((col) => col.map((b) => (b ? 0 : -1)))];
 
 // Trees are drawn after every bg layer; report stamps that should cover part of a tree.
@@ -322,6 +359,24 @@ for (const o of objects) {
   things.push({ id: `${t.prefix}:${n}`, kind: t.kind, cells, ...(o.near ? { near: o.near } : {}) });
 }
 
+// Rooms: their beds and doors are things, and each room is an area of its own.
+const areas = [];
+for (const r of rooms) {
+  const o = r.object;
+  const k = KINDS[o.kind]();
+  if (k.door === undefined) fail(`objects.json: a ${o.kind} has no door, so no inside`);
+  const at = ([x, y]) => [r.x0 + x, r.y0 + y];
+  const doorstep = [o.x + k.door, o.y];
+  const outside = [o.x + k.door, o.y + 1];
+  if (blocked[outside[0]][outside[1]]) fail(`objects.json: the cell in front of ${o.id}'s door is blocked`);
+  areas.push({ id: o.id, name: o.name, rect: [r.x0, r.y0, r.x0 + r.w - 1, r.y0 + r.h - 1], void: interiors.void });
+  // The way in: on the doorstep, leading to the room's entry. The way out: leading to the cell
+  // in front of the doorstep.
+  things.push({ id: `door:${o.id}:in`, kind: 'door', cells: [doorstep], to: at(r.room.entry), leads: o.id });
+  things.push({ id: `door:${o.id}:out`, kind: "door", cells: [at(r.room.exit)], to: outside, area: o.id });
+  (r.room.beds || []).forEach((cells, i) => things.push({ id: `bed:${o.id}:${i + 1}`, kind: "bed", cells: cells.map(at), area: o.id }));
+}
+
 // ---- output ----
 const grid = (layers) =>
   '[\n' + layers.map((l) => '  [\n' + l.map((col) => `    [${col.join(',')}],`).join('\n') + '\n  ],').join('\n') + '\n]';
@@ -333,7 +388,7 @@ const mapJs = `// Generated by tools/map/generate.mjs (npm run map) from data/ma
 
 export const tilesetpath = "/ai-town/assets/tiny/tileset.png"
 export const tiledim = ${T}
-export const screenxtiles = ${W}
+export const screenxtiles = ${GW}
 export const screenytiles = ${H}
 export const tilesetpxw = ${atlas.pxw}
 export const tilesetpxh = ${atlas.pxh}
@@ -348,7 +403,14 @@ ${animatedsprites.map((s) => `  { x: ${s.x}, y: ${s.y}, w: ${s.w}, h: ${s.h}, la
 
 // Things in the world (town-3xm.2): objects players act on, by kind; their state lives in the world.
 export const things = [
-${things.map((t) => `  { id: "${t.id}", kind: "${t.kind}", cells: ${JSON.stringify(t.cells)}${t.near ? `, near: "${t.near}"` : ''} },`).join('\n')}
+${things.map((t) => `  { id: "${t.id}", kind: "${t.kind}", cells: ${JSON.stringify(t.cells)}${t.near ? `, near: "${t.near}"` : ''}${t.to ? `, to: ${JSON.stringify(t.to)}` : ''}${t.leads ? `, leads: "${t.leads}"` : ""}${t.area ? `, area: "${t.area}"` : ""} },`).join('\n')}
+];
+
+// Areas besides the town itself (town-4rn.4): the rooms inside buildings, each a pocket of this
+// grid (rect: x0, y0, x1, y1). The town is every cell with x < townwidth.
+export const townwidth = ${W}
+export const areas = [
+${areas.map((a) => `  { id: "${a.id}", name: "${a.name}", rect: ${JSON.stringify(a.rect)}, void: "${a.void}" },`).join('\n')}
 ];
 
 export const mapwidth = bgtiles[0].length;
@@ -370,7 +432,7 @@ for (const [rel, text] of outputs) {
 const trees = sprites.filter((s) => s.kind === 'tree').length;
 const blockedCount = blocked.flat().filter(Boolean).length;
 console.log(
-  `map ${W}x${H}: ${bg.length} bg layers (${depth} prop layers), ${trees} trees, ` +
+  `map ${GW}x${H} (town ${W}x${H}, ${rooms.length} rooms): ${bg.length} bg layers (${depth} prop layers), ${trees} trees, ` +
     `${animatedsprites.length} animated sprites, ${blockedCount} blocked cells`,
 );
 if (overlaps.length) console.log(`note: ${overlaps.length} stamp(s) drawn under a tree they stand in front of:\n  ${overlaps.join('\n  ')}`);

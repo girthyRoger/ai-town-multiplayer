@@ -9,7 +9,7 @@ import {
   MAX_HUMAN_PLAYERS,
   MAX_PATHFINDS_PER_STEP,
 } from '../constants';
-import { pointsEqual, pathPosition } from '../util/geometry';
+import { distance, pointsEqual, pathPosition } from '../util/geometry';
 import { Game } from './game';
 import {
   BUSH_MEAL,
@@ -20,6 +20,9 @@ import {
   berriesOf,
   eatingValidator,
   withinReach,
+  BED,
+  DOOR,
+  thingWithinReach,
 } from './things';
 import {
   stopPlayer,
@@ -28,6 +31,7 @@ import {
   movePlayer,
   giveUpWalk,
   reachableIgnoringPlayers,
+  blockedWithPositions,
 } from './movement';
 import { inputHandler } from './inputHandler';
 import { characters } from '../../data/characters';
@@ -35,7 +39,6 @@ import { PlayerDescription } from './playerDescription';
 import { inMainArea } from './mapRefresh';
 import {
   FAINT_MS,
-  HUNGER_DRAIN_MS,
   HUNGER_WORDS,
   Hunger,
   WAKE_HUNGER,
@@ -43,7 +46,10 @@ import {
   hungerValidator,
   isFainted,
 } from './hunger';
-import { nextLevel, storedLevel } from './needs';
+import { NEEDS, drain, fill, nextLevel, storedLevel } from './needs';
+import { Energy, energyValidator, freshEnergy } from './energy';
+import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, outCold, sleepValidator } from './rest';
+import { timeOfDay } from './clock';
 import {
   Commitment,
   WAIT_A_WHILE_MS,
@@ -52,9 +58,8 @@ import {
   commitmentValidator,
   waitConditionValidator,
 } from './commitment';
-import { canSeePlayer } from './vision';
+import { canSeePlayer, compassDirection, sameArea } from './vision';
 import {
-  SOCIAL_DRAIN_MS,
   SOCIAL_WORDS,
   Social,
   setSocialTo,
@@ -112,6 +117,12 @@ export const serializedPlayer = {
   hunger: v.optional(hungerValidator),
   // CLI players only (town-a4x.1): the social need.
   social: v.optional(socialValidator),
+  // CLI players only (town-4rn.2): energy, and while they sleep, where and since when (town-4rn.3).
+  energy: v.optional(energyValidator),
+  sleep: v.optional(sleepValidator),
+  // The room they are in (town-4rn.4, an area's id); absent: out in the town. Set and cleared
+  // only by going through a door.
+  inside: v.optional(v.string()),
   // What the player set out to do (town-a4x.4): walk, eat, invite or wait, with their reason.
   commitment: v.optional(commitmentValidator),
   // Eating at a berry bush (town-3xm.2): one activity at a time, ended by moving, stopping or talking.
@@ -134,6 +145,9 @@ export class Player {
   activity?: Activity;
   hunger?: Hunger;
   social?: Social;
+  energy?: Energy;
+  sleep?: Sleep;
+  inside?: string;
   commitment?: Commitment;
   eating?: Eating;
 
@@ -147,6 +161,9 @@ export class Player {
     const { id, human, pathfinding, lastStop, activity, hunger, social, eating, lastInput, position, facing, speed } =
       serialized;
     this.social = social;
+    this.energy = serialized.energy;
+    this.sleep = serialized.sleep;
+    this.inside = serialized.inside;
     this.commitment = serialized.commitment;
     this.id = parseGameId('players', id);
     this.human = human;
@@ -196,16 +213,17 @@ export class Player {
       this.tickEating(game, dt);
       return;
     }
-    const before = storedLevel(hunger);
-    hunger.value = Math.max(0, hunger.value - (dt * 100) / HUNGER_DRAIN_MS);
+    // Asleep, it runs down more slowly (town-4rn.3).
+    const worse = drain(hunger, NEEDS.hunger, dt, !!this.sleep);
     if (hunger.value === 0) {
       this.faint(game, now);
       return;
     }
-    hunger.level = nextLevel(before, hunger.value);
-    if (hunger.level > before) {
-      const state = hunger.level === 2 ? 'starving' : 'hungry';
+    if (worse) {
+      const state = worse === 2 ? 'starving' : 'hungry';
       game.recordEvent({ kind: 'hunger', playerId: this.id, state, hunger: hunger.value }, [this.id]);
+      // Starving wakes a sleeper.
+      if (worse === 2 && this.sleep) this.wakeUp(game, 'hungry');
     }
   }
 
@@ -220,15 +238,109 @@ export class Player {
     if (!social || dt <= 0) {
       return;
     }
-    const before = storedLevel(social);
-    social.value = Math.max(0, social.value - (dt * 100) / SOCIAL_DRAIN_MS);
-    social.level = nextLevel(before, social.value);
-    if (social.level > before) {
+    const worse = drain(social, NEEDS.social, dt, !!this.sleep);
+    if (worse) {
       game.recordEvent(
-        { kind: 'social', playerId: this.id, state: social.level === 2 ? 'very lonely' : 'lonely' },
+        { kind: 'social', playerId: this.id, state: worse === 2 ? 'very lonely' : 'lonely' },
         [this.id],
       );
     }
+  }
+
+  // Energy (town-4rn.2): runs down over a day awake; getting worse (tired, exhausted) is told once
+  // each time, and at 0 the player falls asleep where they stand. Asleep it fills, at the rate of
+  // where they sleep (rest.ts), and they wake by themselves when it is full. It stands still
+  // while they are fainted. Only a player whose CLI knows about rest has it (input `startEnergy`):
+  // a need nobody can be told of, or act on, would only be a trap.
+  tickEnergy(game: Game, now: number, dt: number) {
+    const energy = this.energy;
+    if (!energy || dt <= 0 || this.fainted) {
+      return;
+    }
+    if (this.sleep) {
+      fill(energy, (dt * 100) / SLEEP_SPOTS[this.sleep.on].fillMs);
+      if (energy.value >= 100 - 1e-6) {
+        energy.value = 100;
+        this.wakeUp(game, 'rested');
+      }
+      return;
+    }
+    const worse = drain(energy, NEEDS.energy, dt);
+    if (energy.value === 0) {
+      this.fallAsleep(game, now, { on: 'ground', collapsed: true });
+    } else if (worse) {
+      game.recordEvent(
+        { kind: 'energy', playerId: this.id, state: worse === 2 ? 'exhausted' : 'tired' },
+        [this.id],
+      );
+    }
+  }
+
+  // Asleep (town-4rn.3): no walk, no meal, no wait, and every conversation and pending invite they
+  // are in ends, the others told (reason `asleep`). Going to sleep by choice is the player's own
+  // act, so not news to them; falling asleep from exhaustion (`collapsed`) is told.
+  fallAsleep(
+    game: Game,
+    now: number,
+    opts: { on: SleepSpotId; thingId?: string; collapsed?: boolean; because?: string },
+  ) {
+    stopPlayer(this);
+    this.stopEating(game, 'stopped');
+    delete this.activity;
+    // In a bed they lie on the bed's own cell, head end (town-4rn.4): the floor beside it stays
+    // free. A bed is furniture, so the cell is blocked for walking; only its sleeper is on it.
+    const bed = opts.thingId ? game.worldMap.things.find((t) => t.id === opts.thingId) : undefined;
+    this.sleep = {
+      on: opts.on,
+      since: now,
+      ...(bed ? { thingId: bed.id, from: { ...this.position } } : {}),
+      ...(opts.collapsed ? { collapsed: true } : {}),
+    };
+    if (bed) this.position = { x: bed.cells[0][0], y: bed.cells[0][1] };
+    if (opts.collapsed) delete this.commitment;
+    else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };
+    for (const conversation of [...game.world.conversations.values()]) {
+      if (conversation.participants.has(this.id)) {
+        conversation.memberGone(game, now, this, 'asleep');
+      }
+      conversation.arrivalGone(game, now, this.id, 'asleep');
+    }
+    if (opts.collapsed) {
+      game.recordEvent({ kind: 'fellAsleep', playerId: this.id, on: opts.on }, [this.id]);
+    }
+  }
+
+  // Awake again. By themselves (`reason`: rested, or hungry) it is told, with the time of day they
+  // wake to; getting up by choice (`town stop`) is their own act.
+  wakeUp(game: Game, reason?: WokeUpReason) {
+    if (!this.sleep) return;
+    this.leaveBed(game);
+    delete this.sleep;
+    if (this.commitment?.kind === 'sleep') delete this.commitment;
+    if (reason) {
+      game.recordEvent(
+        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase },
+        [this.id],
+      );
+    }
+  }
+
+  // Out of bed: back on the cell they got in from, or the free cell nearest it if someone stands
+  // there now.
+  leaveBed(game: Game) {
+    const from = this.sleep?.from;
+    if (!from) return;
+    const others = [...game.world.players.values()].filter((p) => p.id !== this.id).map((p) => p.position);
+    const steps = [[0, 0], [0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [0, 2], [2, 0], [-2, 0]];
+    const free = steps
+      .map(([dx, dy]) => ({ x: Math.round(from.x) + dx, y: Math.round(from.y) + dy }))
+      .find((cell) => blockedWithPositions(cell, others, game.worldMap) === null);
+    this.position = free ?? from;
+  }
+
+  /** Fainted or asleep (rest.ts): can't act, and can't be invited. */
+  get outCold() {
+    return outCold(this);
   }
 
   // A wait (town-a4x.4) ends when its condition is perceived, or when it runs its course; either
@@ -258,7 +370,7 @@ export class Player {
       case 'free': {
         // Perceived only while in view: out of view, the wait holds until they are in view and free.
         const p = game.world.players.get(condition.playerId as GameId<'players'>);
-        return !!p && sees(p) && !p.fainted && !game.world.activeConversation(p.id);
+        return !!p && sees(p) && !p.outCold && !game.world.activeConversation(p.id);
       }
       case 'berries':
         return berriesOf(game.world.things, condition.thingId) > 0;
@@ -266,6 +378,8 @@ export class Player {
         return !!this.hunger && storedLevel(this.hunger) >= 1;
       case 'lonely':
         return !!this.social && storedLevel(this.social) >= 1;
+      case 'tired':
+        return !!this.energy && storedLevel(this.energy) >= 1;
       case 'while':
         return false;
     }
@@ -326,6 +440,9 @@ export class Player {
   // they are in ends, the other player told (reason `fainted`).
   faint(game: Game, now: number) {
     this.hunger = { value: 0, level: 2, faintedFor: FAINT_MS };
+    // A sleeper who faints is fainted: the sleep is over, untold (out of bed, on the floor).
+    this.leaveBed(game);
+    delete this.sleep;
     stopPlayer(this);
     delete this.activity;
     delete this.commitment;
@@ -490,6 +607,7 @@ export class Player {
     tokenIdentifier?: string,
     hunger?: Hunger,
     social?: Social,
+    energy?: Energy,
   ) {
     if (tokenIdentifier) {
       let numHumans = 0;
@@ -539,7 +657,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial() }
+          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial(), ...(energy ? { energy } : {}) }
           : {}),
         lastInput: now,
         position,
@@ -574,7 +692,7 @@ export class Player {
   serialize(): SerializedPlayer {
     const { id, human, pathfinding, lastStop, activity, hunger, social, eating, lastInput, position, facing, speed } =
       this;
-    const { commitment } = this;
+    const { commitment, energy, sleep } = this;
     return {
       id,
       human,
@@ -583,6 +701,9 @@ export class Player {
       activity,
       ...(hunger ? { hunger } : {}),
       ...(social ? { social } : {}),
+      ...(energy ? { energy } : {}),
+      ...(sleep ? { sleep } : {}),
+      ...(this.inside ? { inside: this.inside } : {}),
       ...(commitment ? { commitment } : {}),
       ...(eating ? { eating } : {}),
       lastInput,
@@ -604,6 +725,8 @@ export const playerInputs = {
       hunger: v.optional(hungerValidator),
       // And their social need (town-a4x.1).
       social: v.optional(socialValidator),
+      // And their energy (town-4rn.2).
+      energy: v.optional(energyValidator),
     },
     handler: (game, now, args) => {
       Player.join(
@@ -615,6 +738,7 @@ export const playerInputs = {
         args.tokenIdentifier,
         args.hunger,
         args.social,
+        args.energy,
       );
       return null;
     },
@@ -670,6 +794,123 @@ export const playerInputs = {
       return null;
     },
   }),
+  // A player in the town whose CLI turns out to know about rest (contract 0.4.4) gets energy: as
+  // saved when they last left, or rested (town-4rn.2). Nothing if they already have it.
+  startEnergy: inputHandler({
+    args: { playerId, energy: v.optional(energyValidator) },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (player?.human && !player.energy) {
+        player.energy = args.energy ?? freshEnergy();
+      }
+      return null;
+    },
+  }),
+  // Host and development only (`testing:setEnergy`), as setHunger (town-4rn.2). 0: they fall
+  // asleep at the next tick.
+  setEnergy: inputHandler({
+    args: { playerId, value: v.number() },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.energy) {
+        throw new Error(`No player with energy: ${args.playerId}`);
+      }
+      player.energy = freshEnergy(args.value);
+      return null;
+    },
+  }),
+  // Go to sleep (town-4rn.3): in the free bed within reach (town-4rn.4), else on the ground where
+  // they stand. In a bed they stay on the cell beside it; the page draws them in it. The player API refuses first, with the reason; this covers
+  // anything that changed in between.
+  sleep: inputHandler({
+    args: { playerId, because: v.optional(v.string()) },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.energy) {
+        throw new Error(`No player with energy: ${args.playerId}`);
+      }
+      if (player.outCold) {
+        throw new Error(`Can't go to sleep while ${player.outCold}`);
+      }
+      if (game.world.activeConversation(player.id) || game.world.walkingConversation(player)) {
+        throw new Error(`Can't sleep while in a conversation`);
+      }
+      if (storedLevel(player.energy) < 1) {
+        throw new Error(`Not tired`);
+      }
+      const bed = thingWithinReach(game.worldMap.things, BED, player, (t) => !!game.world.sleeperIn(t.id));
+      player.fallAsleep(game, now, {
+        ...(bed ? { on: 'bed' as const, thingId: bed.id } : { on: 'ground' as const }),
+        ...(args.because ? { because: args.because } : {}),
+      });
+      return null;
+    },
+  }),
+  // Go through the door within reach (town-4rn.4): into a building's room, or back out to its
+  // doorstep. They arrive on the door's far cell, or the free cell nearest it; a walk, a meal and
+  // a wait end, and so does every conversation and invite they are in (the others are told they
+  // left). Those who saw them go, and those who see them arrive, are told (`door`).
+  useDoor: inputHandler({
+    args: { playerId },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player) {
+        throw new Error(`Invalid player ID ${args.playerId}`);
+      }
+      if (player.outCold) {
+        throw new Error(`Can't use a door while ${player.outCold}`);
+      }
+      const door = thingWithinReach(game.worldMap.things, DOOR, player);
+      if (!door?.to) {
+        throw new Error(`No door within reach`);
+      }
+      const others = [...game.world.players.values()].filter((p) => p.id !== player.id);
+      const [tx, ty] = door.to;
+      const to = [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]
+        .map(([dx, dy]) => ({ x: tx + dx, y: ty + dy }))
+        .find((cell) => blockedWithPositions(cell, others.map((p) => p.position), game.worldMap) === null);
+      if (!to) {
+        throw new Error(`The doorway is crowded`);
+      }
+      const way = door.area ? ('out' as const) : ('in' as const);
+      const areaId = door.area ?? door.leads;
+      const place = game.worldMap.areas.find((a) => a.id === areaId)?.name ?? 'the building';
+      const tell = (seen: 'leaving' | 'arriving') => {
+        for (const viewer of others) {
+          if (!viewer.human || viewer.outCold || !sameArea(viewer, player) || !canSeePlayer(viewer.position, player.position)) continue;
+          game.recordEvent(
+            {
+              kind: 'door',
+              viewer: viewer.id,
+              other: player.id,
+              way,
+              seen,
+              place,
+              direction: compassDirection(viewer.position, player.position),
+              cells: Math.round(distance(viewer.position, player.position)),
+            },
+            [viewer.id],
+          );
+        }
+      };
+      stopPlayer(player);
+      player.stopEating(game, 'moved');
+      delete player.commitment;
+      for (const conversation of [...game.world.conversations.values()]) {
+        if (conversation.participants.has(player.id)) {
+          conversation.memberGone(game, now, player, 'left');
+        }
+        conversation.arrivalGone(game, now, player.id, 'withdrawn');
+      }
+      tell('leaving');
+      player.position = to;
+      player.facing = way === 'in' ? { dx: 0, dy: -1 } : { dx: 0, dy: 1 };
+      if (door.leads) player.inside = door.leads;
+      else delete player.inside;
+      tell('arriving');
+      return null;
+    },
+  }),
   // Wait (town-a4x.4): until a condition is perceived, or for a while. Standing still: a walk
   // stops. The player API refuses a wait that can't apply, with the reason.
   wait: inputHandler({
@@ -679,8 +920,8 @@ export const playerInputs = {
       if (!player) {
         throw new Error(`Invalid player ID ${args.playerId}`);
       }
-      if (player.fainted) {
-        throw new Error(`Can't wait while fainted`);
+      if (player.outCold) {
+        throw new Error(`Can't wait while ${player.outCold}`);
       }
       stopPlayer(player);
       player.stopEating(game, 'stopped');
@@ -704,8 +945,8 @@ export const playerInputs = {
       if (!player?.hunger) {
         throw new Error(`No player with hunger: ${args.playerId}`);
       }
-      if (player.fainted) {
-        throw new Error(`Can't eat while fainted`);
+      if (player.outCold) {
+        throw new Error(`Can't eat while ${player.outCold}`);
       }
       if (game.world.activeConversation(player.id) || game.world.walkingConversation(player)) {
         throw new Error(`Can't eat while in a conversation`);
@@ -748,6 +989,18 @@ export const playerInputs = {
       const player = game.world.players.get(playerId);
       if (!player) {
         throw new Error(`Invalid player ID ${playerId}`);
+      }
+      // A sleeper can only get up (`town stop`), and not yet if they collapsed and are still spent
+      // (town-4rn.3). The player API refuses first.
+      if (player.sleep) {
+        if (args.destination) {
+          throw new Error(`Can't move while asleep`);
+        }
+        if (!canGetUp(player.sleep, player.energy)) {
+          throw new Error(`Can't get up yet: still exhausted`);
+        }
+        player.wakeUp(game);
+        return null;
       }
       // Walking or stopping ends eating (town-3xm.2).
       player.stopEating(game, args.destination ? 'moved' : 'stopped');

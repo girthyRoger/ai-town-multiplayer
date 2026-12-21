@@ -17,11 +17,20 @@ export type ViewportProps = {
   worldHeight: number;
   // Map tile size in px; zoom limits are set in tiles so the town looks the same whatever its tile size.
   tileDim: number;
+  // How the area sits in the window when fully zoomed out; 'fill' unless given.
+  fit?: Fit;
+  // A tap or click that did not pan, pinch or zoom, in world px (it may lie outside the world).
+  onTap?: (world: IPointData) => void;
   children?: ReactNode;
 };
 
-// Zoomed out as far as allowed, the town just fills the window, so nothing outside the map ever
-// shows (town-45z); zoomed in, a tile is at most this many screen px (3x of a 32 px tile).
+type Tappable = Viewport & { onTap?: (world: IPointData) => void };
+
+// How an area sits in the window when zoomed out as far as allowed. 'fill' (the town): it just
+// fills the window, so nothing outside the map ever shows (town-45z). 'contain' (a room, town-4rn.4):
+// the whole of it shows, centred, on whatever is drawn round it. Zoomed in, a tile is at most
+// this many screen px (3x of a 32 px tile).
+export type Fit = 'fill' | 'contain';
 const MAX_TILE_PX = 96;
 // Chromium sends a trackpad pinch as ctrl+wheel events whose deltaY is -100 * ln(scale), a few px
 // each. A ctrl+mouse-wheel notch (deltaY about 100, or in lines) zooms like a plain wheel notch.
@@ -33,7 +42,13 @@ const DOUBLE_TAP_PX = 30;
 
 type Size = { screenWidth: number; screenHeight: number; worldWidth: number; worldHeight: number };
 
-function zoomLimits(p: Size & { tileDim: number }) {
+function zoomLimits(p: Size & { tileDim: number; fit?: Fit }) {
+  if (p.fit === 'contain') {
+    // A small area on a big screen fits at more than the usual closest zoom: then it stays at
+    // the size that fits.
+    const minScale = Math.min(p.screenWidth / p.worldWidth, p.screenHeight / p.worldHeight);
+    return { minScale, maxScale: Math.max(MAX_TILE_PX / p.tileDim, minScale) };
+  }
   return {
     minScale: Math.max(p.screenWidth / p.worldWidth, p.screenHeight / p.worldHeight),
     maxScale: MAX_TILE_PX / p.tileDim,
@@ -171,13 +186,14 @@ class ProportionalPinch extends Pinch {
 // https://davidfig.github.io/pixi-viewport/jsdoc/Viewport.html
 export default PixiComponent('Viewport', {
   create(props: ViewportProps) {
-    const { app, children, viewportRef, tileDim, ...viewportProps } = props;
-    const viewport = new Viewport({
+    const { app, children, viewportRef, tileDim, onTap, ...viewportProps } = props;
+    const viewport: Tappable = new Viewport({
       // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
       events: app.renderer.events,
       passiveWheel: false,
       ...viewportProps,
     });
+    viewport.onTap = onTap;
     if (viewportRef) {
       viewportRef.current = viewport;
     }
@@ -188,7 +204,7 @@ export default PixiComponent('Viewport', {
     viewport.plugins.add('wheel', new PinchWheel(viewport));
     viewport
       .decelerate()
-      .clamp({ direction: 'all' })
+      .clamp(props.fit === 'contain' ? { direction: 'all', underflow: 'center' } : { direction: 'all' })
       .clampZoom(zoomLimits(props))
       // Opens fully zoomed out, on the middle of the town.
       .setZoom(zoomLimits(props).minScale, true)
@@ -205,11 +221,12 @@ export default PixiComponent('Viewport', {
     });
     let lastTap = { at: 0, x: 0, y: 0 };
     viewport.on('clicked', (e) => {
+      viewport.onTap?.({ x: e.world.x, y: e.world.y });
       const now = performance.now();
       const near = Math.hypot(e.screen.x - lastTap.x, e.screen.y - lastTap.y) < DOUBLE_TAP_PX;
       if (now - lastTap.at < DOUBLE_TAP_MS && near) {
         lastTap = { at: 0, x: 0, y: 0 };
-        const scale = Math.min(viewport.scale.x * 2, MAX_TILE_PX / tileDim);
+        const scale = Math.min(viewport.scale.x * 2, Math.max(MAX_TILE_PX / tileDim, viewport.scale.x));
         viewport.animate({ scale, position: e.world, time: 250, ease: 'easeInOutSine' });
       } else {
         lastTap = { at: now, x: e.screen.x, y: e.screen.y };
@@ -217,7 +234,8 @@ export default PixiComponent('Viewport', {
     });
     return viewport;
   },
-  applyProps(viewport, oldProps: ViewportProps, newProps: ViewportProps) {
+  applyProps(viewport: Tappable, oldProps: ViewportProps, newProps: ViewportProps) {
+    viewport.onTap = newProps.onTap;
     const sizeKeys = ['screenWidth', 'screenHeight', 'worldWidth', 'worldHeight', 'tileDim'] as const;
     if (!sizeKeys.some((k) => oldProps[k] !== newProps[k])) {
       return;

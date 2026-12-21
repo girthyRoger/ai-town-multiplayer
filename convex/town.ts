@@ -19,7 +19,9 @@ import {
 import { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import { characters, Descriptions } from '../data/characters';
-import { mapheight, mapwidth } from '../data/town-map';
+// The town's own size: the grid is wider, for the rooms inside buildings (areas.ts).
+import { mapheight, townwidth as mapwidth } from '../data/town-map';
+import { areaAt, areaName } from './aiTown/areas';
 import { engineInsertInput } from './engine/abstractGame';
 import { InputArgs, InputNames } from './aiTown/inputs';
 import { keepWorldAlive } from './world';
@@ -45,7 +47,7 @@ import {
 import { eventLogStatus, listen as listenForEvents, readDelivered, streamRunning } from './aiTown/eventLog';
 import { recordMessage } from './aiTown/perception';
 import { playerName, SOMEONE } from './aiTown/names';
-import { BERRY_BUSH, ThingInView, describeThing, kindOf, thingsInView, withinReach } from './aiTown/things';
+import { BED, BERRY_BUSH, DOOR, ThingDef, ThingInView, describeThing, kindOf, thingWithinReach, thingsInView, withinReach } from './aiTown/things';
 import {
   DEFAULT_RECALL,
   MAX_RECALL,
@@ -61,7 +63,10 @@ import { hasMemoriesOf, memoryKey, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
 import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
-import { storedLevel } from './aiTown/needs';
+import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
+import { energyState, freshEnergy } from './aiTown/energy';
+import { SLEEP_SPOTS, canGetUp, outCold, outColdText } from './aiTown/rest';
+import { timeView } from './aiTown/clock';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
 import { GROUP_MAX } from './aiTown/group';
@@ -71,7 +76,9 @@ import {
   SERVED_CONTRACTS,
   SERVER_VERSION,
   assertContract,
+  REST_CONTRACT,
   contractLine,
+  knows,
   speaksAtLeast,
   serverBuild,
   verdictFor,
@@ -211,6 +218,9 @@ export const join = mutation({
       ...(tokenDoc.hunger ? { hunger: tokenDoc.hunger } : {}),
       // And social (town-a4x.1); a new character starts somewhere between 60 and 100.
       ...(tokenDoc.social ? { social: tokenDoc.social } : {}),
+      // And energy (town-4rn.2), for a CLI that knows about rest only; a new character starts
+      // rested.
+      ...(knows(args.contract, REST_CONTRACT) ? { energy: tokenDoc.energy ?? freshEnergy() } : {}),
     });
     return null;
   },
@@ -385,6 +395,11 @@ export const look = query({
               ...(me.pathfinding ? { destination: roundPoint(me.pathfinding.destination) } : {}),
               // Seen from outside, so in `look`; the meter itself is only in `character` (town-3xm.1).
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
+              // In a room (town-4rn.4): which building's.
+              ...(me.inside ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside) } } : {}),
+              // Asleep, and where (town-4rn.3).
+              // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
+              ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: me.sleep!.on, canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
               // Eating at a berry bush (town-3xm.2).
               ...(me.eating ? { eating: { thingId: me.eating.thingId, kind: BERRY_BUSH } } : {}),
               // What I am doing, and why (town-a4x.4).
@@ -407,6 +422,8 @@ export const look = query({
           : { moving: false }),
       },
       map: { width: mapwidth, height: mapheight },
+      // The time of day, as a word (town-4rn.1).
+      time: timeView(world.clock),
       vision: visionRules(),
       players:
         epic && me
@@ -456,6 +473,7 @@ export const character = query({
     const me = findMe(world, tokenDoc);
     const hunger = (me ? me.hunger : tokenDoc.hunger) ?? freshHunger(100);
     const social = me ? me.social : tokenDoc.social;
+    const energy = me ? me.energy : tokenDoc.energy;
     // Contract 0.4 and later: needs as bands only, no numbers or timers (town-a4x.3).
     const bandsOnly = speaksAtLeast(args.contract, EPIC_CONTRACT);
     const description = me
@@ -478,6 +496,8 @@ export const character = query({
       // Social (town-a4x.1), for CLIs that know it; a character that has never joined since it
       // existed has none yet.
       ...(bandsOnly ? { social: social ? { state: socialState(social) } : null } : {}),
+      // Energy (town-4rn.2), likewise; `asleep` while I sleep.
+      ...(bandsOnly ? { energy: energy ? { state: energyState(energy), ...(me && outCold(me) === 'asleep' ? { asleep: true } : {}) } : null } : {}),
       // What I am doing, and why (town-a4x.4).
       ...(bandsOnly && me ? { doing: await activityNow(ctx.db, world, me) } : {}),
     };
@@ -509,7 +529,7 @@ export const listen = mutation({
   },
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
-    const { world } = await loadDefaultWorld(ctx.db);
+    const { world, worldStatus } = await loadDefaultWorld(ctx.db);
     const me = findMe(world, tokenDoc);
     const epic = speaksAtLeast(args.contract, EPIC_CONTRACT);
     // What I am doing (a command sent but not yet applied counts), and so my shield.
@@ -519,6 +539,13 @@ export const listen = mutation({
     // The contract this character's CLI speaks, kept for rules the engine applies (town-a4x.8).
     if (args.contract !== undefined && tokenDoc.contract !== args.contract) {
       await ctx.db.patch(tokenDoc._id, { contract: args.contract });
+    }
+    // A player whose CLI listens for rest's events has energy from then on (town-4rn.2).
+    if (me && !me.energy && knows(args.contract, REST_CONTRACT)) {
+      await sendInput(ctx, worldStatus, 'startEnergy', {
+        playerId: me.id,
+        ...(tokenDoc.energy ? { energy: tokenDoc.energy } : {}),
+      });
     }
     const result = await listenForEvents(ctx.db, {
       worldId: world._id,
@@ -532,7 +559,7 @@ export const listen = mutation({
       busy,
       // Not in the town: the listener's hold lapses at once (town-bdq).
       release: !me,
-      tell: { bandsOnly: epic },
+      tell: { bandsOnly: epic, contract: args.contract },
       ...(doing ? { wake: { shield: SHIELDS[doing.kind] } } : {}),
       ...(args.timedOut ? { timedOut: true } : {}),
       ...(args.pausable ? { pausable: true } : {}),
@@ -562,6 +589,7 @@ export const log = query({
     const limit = Math.min(LOG_MAX, Math.max(1, Math.floor(args.limit ?? LOG_DEFAULT)));
     const events = await readDelivered(ctx.db, world._id, tokenDoc._id, limit, {
       bandsOnly: speaksAtLeast(args.contract, EPIC_CONTRACT),
+      contract: args.contract,
     });
     return { worldId: world._id, events, inWorld: !!findMe(world, tokenDoc) };
   },
@@ -616,8 +644,19 @@ export const move = mutation({
     const map = await loadMap(ctx.db, world._id);
     const width = map?.width ?? mapwidth;
     const height = map?.height ?? mapheight;
-    if (args.x < 0 || args.y < 0 || args.x >= width || args.y >= height) {
-      throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${width}x${height})`);
+    // Out in the town the map is the town; in a room, the room (town-4rn.4). No walk leads from
+    // one to the other: that takes a door.
+    const there = areaAt(map?.areas, { x: args.x, y: args.y })?.id;
+    const inTown = args.x < (map?.townWidth ?? width);
+    if (args.x < 0 || args.y < 0 || args.x >= width || args.y >= height || (!there && !inTown)) {
+      throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${map?.townWidth ?? width}x${height})`);
+    }
+    if (there !== me.inside) {
+      throw new ConvexError(
+        me.inside
+          ? `(${args.x}, ${args.y}) is outside this room. The door leads out: town move door, then town door.`
+          : `(${args.x}, ${args.y}) is inside ${areaName(map?.areas, there)}. Its door leads in: town move door, then town door.`,
+      );
     }
     refuseIfFainted(me, 'move', args.contract);
     await refuseMoveInConversation(ctx.db, world, me);
@@ -637,6 +676,10 @@ export const stop = mutation({
   args: { token: v.string(), contract: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { worldStatus, me } = await loadPlayer(ctx, args.token, args.contract);
+    // Stop also gets a sleeper up (town-4rn.3), unless they collapsed and are still spent.
+    if (me.sleep && !canGetUp(me.sleep, me.energy)) {
+      throw new ConvexError("You fell asleep from exhaustion and can't get up yet. You will be able to after a while.");
+    }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination: null });
     return null;
@@ -656,6 +699,7 @@ export const wait = mutation({
       v.literal('berries'),
       v.literal('hungry'),
       v.literal('lonely'),
+      v.literal('tired'),
       v.literal('while'),
     ),
     name: v.optional(v.string()),
@@ -685,7 +729,7 @@ export const wait = mutation({
           if (sameName(nameOf(me.id), asked)) throw new ConvexError("You can't wait for yourself.");
           throw new ConvexError(`There's nobody called ${asked} in the town.`);
         }
-        const free = !isFainted(them.hunger) && !sortConversations(world.conversations, them.id).busy;
+        const free = !outCold(them) && !sortConversations(world.conversations, them.id).busy;
         if (free && visible.has(them.id)) {
           throw new ConvexError(`${nameOf(them.id)} is free now. town invite ${nameOf(them.id)}`);
         }
@@ -700,10 +744,11 @@ export const wait = mutation({
         break;
       }
       case 'hungry':
-      case 'lonely': {
-        const meter = args.until === 'hungry' ? me.hunger : me.social;
+      case 'lonely':
+      case 'tired': {
+        const meter = { hungry: me.hunger, lonely: me.social, tired: me.energy }[args.until];
         if (meter && storedLevel(meter) >= 1) {
-          throw new ConvexError(args.until === 'hungry' ? "You're already hungry." : "You're already lonely.");
+          throw new ConvexError(`You're already ${args.until}.`);
         }
         condition = { kind: args.until };
         break;
@@ -788,6 +833,66 @@ export const eat = mutation({
   },
 });
 
+// Go to sleep (town-4rn.3): where I stand, on the ground, until there are beds (town-4rn.4). Energy
+// fills while I sleep; I wake by myself when rested or when I become starving, and `stop` gets me
+// up. Refused, with the reason, when I am not tired, fainted, or in a conversation.
+export const sleep = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const because = reasonOf(args.because);
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    if (me.sleep) {
+      return { on: me.sleep.on, where: SLEEP_SPOTS[me.sleep.on].told, already: true };
+    }
+    refuseIfFainted(me, 'sleep', args.contract);
+    const talking = world.conversations.some((c) =>
+      c.participants.some((m) => m.playerId === me.id && (m.status.kind === 'participating' || m.status.kind === 'walkingOver')),
+    );
+    if (talking) {
+      throw new ConvexError("You can't sleep while you're in a conversation. Leave it first.");
+    }
+    if (!me.energy) {
+      throw new ConvexError("You don't need to sleep.");
+    }
+    if (storedLevel(me.energy) < 1) {
+      throw new ConvexError("You're not tired.");
+    }
+    // In the free bed within reach (town-4rn.4), else on the ground; the engine decides the same way.
+    const map = await loadMap(ctx.db, world._id);
+    const taken = new Set(world.players.map((p) => p.sleep?.thingId));
+    const bed = thingWithinReach(map?.things ?? [], BED, me, (t) => taken.has(t.id));
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'sleep', { playerId: me.id, ...because });
+    const on = bed ? ('bed' as const) : ('ground' as const);
+    return { on, where: SLEEP_SPOTS[on].told, already: false };
+  },
+});
+
+// Go through the door next to me (town-4rn.4): into a building's room, or back out to its
+// doorstep. Refused in a conversation: leaving it is the player's to do first.
+export const door = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfFainted(me, 'use a door', args.contract);
+    const talking = world.conversations.some((c) =>
+      c.participants.some((m) => m.playerId === me.id && (m.status.kind === 'participating' || m.status.kind === 'walkingOver')),
+    );
+    if (talking) {
+      throw new ConvexError("You can't go through a door while you're in a conversation. Leave it first.");
+    }
+    const map = await loadMap(ctx.db, world._id);
+    const through = thingWithinReach(map?.things ?? [], DOOR, me);
+    if (!through) {
+      throw new ConvexError("You're not next to a door. town move door walks to the nearest one in view.");
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'useDoor', { playerId: me.id });
+    const way = through.area ? ('out' as const) : ('in' as const);
+    return { way, place: areaName(map?.areas, through.area ?? through.leads) };
+  },
+});
+
 // A reason given with --because (town-a4x.4), checked; as input args.
 function reasonOf(because: string | undefined): { because?: string } {
   const r = checkBecause(because);
@@ -812,6 +917,7 @@ async function queuedCommitment(db: DatabaseReader, engineId: Id<'engines'>, me:
     if (input.name === 'wait' && a.condition) queued = { kind: 'wait', since, condition: a.condition, ...because };
     else if (input.name === 'moveTo' && a.destination) queued = { kind: 'walk', since, ...(a.label ? { label: a.label } : {}), ...because };
     else if (input.name === 'eat') queued = { kind: 'eat', since, ...(a.label ? { label: a.label } : {}), ...because };
+    else if (input.name === 'sleep') queued = { kind: 'sleep', since, ...because };
     else if (input.name === 'joinIn') queued = { kind: 'join', since, ...(a.label ? { label: a.label } : {}), ...because };
   }
   return queued;
@@ -863,11 +969,13 @@ async function knownMarks(db: DatabaseReader, worldId: Id<'worlds'>, player: str
 function wakeNeeds(me: WorldPlayer, activity: string) {
   const hunger = hungerState(me.hunger ?? freshHunger(100));
   const social = me.social ? socialState(me.social) : undefined;
-  const critical = (s: string | undefined) => s === 'starving' || s === 'fainted' || s === 'very lonely';
+  const energy = me.energy ? energyState(me.energy) : undefined;
+  const critical = (s: string | undefined) => s === 'fainted' || (!!s && CRITICAL_WORDS.has(s));
   const talking = activity === 'talking';
   return {
     ...(!talking || critical(hunger) ? { hunger } : {}),
     ...(social && (!talking || critical(social)) ? { social } : {}),
+    ...(energy && (!talking || critical(energy)) ? { energy } : {}),
   };
 }
 
@@ -876,23 +984,26 @@ function wakeNeeds(me: WorldPlayer, activity: string) {
 const EFFECTS: Record<string, string> = {
   'berry bush':
     'A berry bush with berries feeds you: next to one, town eat fills your hunger; a bush is bare for a while after a meal.',
+  bed: 'A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.',
+  door: 'A door leads into a building, or back out: next to one, town door goes through it.',
   person:
     'Talking with someone keeps loneliness away: town invite <name> asks a person in view to talk; town join-in <name> joins a conversation already going.',
 };
 async function effectsInWake(db: DatabaseWriter, world: WorldDoc, me: WorldPlayer, player: string) {
   const kinds: string[] = [];
-  if (world.players.some((p) => p.id !== me.id && canSeePlayer(me.position, p.position))) kinds.push('person');
+  if (world.players.some((p) => p.id !== me.id && p.inside === me.inside && canSeePlayer(me.position, p.position))) kinds.push('person');
   const map = await loadMap(db, world._id);
-  if (map && thingsFrom(world, me, map, () => '').some((t) => t.kind === BERRY_BUSH)) kinds.push(BERRY_BUSH);
+  const seen = map ? thingsFrom(world, me, map, () => '') : [];
+  for (const kind of [BERRY_BUSH, BED, DOOR]) if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   return (await effectsDue(db, player, kinds, Date.now())).map((k) => EFFECTS[k]).filter(Boolean);
 }
 
 // What can be done with a person in view now (town-a4x.3): invite, unless either of us is fainted
 // or in a conversation (pending invites never block: town-vfd).
-function personActions(world: WorldDoc, me: WorldPlayer, p: { status: string; fainted?: boolean }) {
+function personActions(world: WorldDoc, me: WorldPlayer, p: { status: string; fainted?: boolean; asleep?: boolean }) {
   const meBusy = sortConversations(world.conversations, me.id).busy;
   const theyBusy = p.status === 'accepted' || p.status === 'talking';
-  return !isFainted(me.hunger) && !p.fainted && !meBusy && !theyBusy ? ['invite'] : [];
+  return !outCold(me) && !p.fainted && !p.asleep && !meBusy && !theyBusy ? ['invite'] : [];
 }
 
 // No berry bush in view has berries (town-cxj): said the same by `eat` and `move to berry bush`.
@@ -922,7 +1033,7 @@ async function queuedEats(ctx: MutationCtx, engineId: Id<'engines'>) {
 function thingsFrom(
   world: WorldDoc,
   me: WorldPlayer,
-  map: { things?: Array<{ id: string; kind: string; cells: number[][] }>; places?: Doc<'maps'>['places'] },
+  map: { things?: ThingDef[]; places?: Doc<'maps'>['places']; areas?: Doc<'maps'>['areas'] },
   nameOf: (playerId: string) => string,
   // Eat inputs the engine has not applied yet: thing id to player id (see queuedEats).
   queued: Map<string, string> = new Map(),
@@ -939,6 +1050,10 @@ function thingsFrom(
     eaterOf: (id) => eaters.get(id),
     nameOf,
     canSeePlayer: (id) => visible.has(id),
+    inside: me.inside,
+    sleeperOf: (id) => world.players.find((p) => p.sleep?.thingId === id)?.id,
+    // A door leads into a building, or out to the town.
+    areaName: (id) => areaName(map.areas, id),
   });
 }
 
@@ -987,7 +1102,7 @@ export const moveTo = mutation({
         places: map?.places ?? [],
         info: (playerId) => info.get(playerId),
         query: args.target,
-        ...(map ? { map: { width: map.width, height: map.height } } : {}),
+        ...(map ? { map: { width: map.townWidth ?? map.width, height: map.height } } : {}),
       });
       if ('error' in found) {
         throw new ConvexError(found.error);
@@ -1086,8 +1201,9 @@ export const invite = mutation({
     const refuse = (why: string): never => {
       throw new ConvexError(`Your invite to ${w} wasn't sent: ${why}`);
     };
-    if (isFainted(invitee.hunger)) {
-      refuse(`${w} has fainted.`);
+    const out = outCold(invitee);
+    if (out) {
+      refuse(outColdText(w, out));
     }
     // On the way into a group (town-a4x.8): busy, as in a conversation.
     if (arrivalIn(world, me.id)) refuse(`you're joining a conversation. town leave stops that.`);
@@ -1389,8 +1505,8 @@ async function groupOf(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, pla
 }
 
 /** ['invite'] while I am talking, for someone free I could ask into my conversation. */
-async function canInviteIn(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, p: { playerId: string; status: string; fainted?: boolean }, nameOf: (id: string) => string) {
-  if (isFainted(me.hunger) || p.fainted || p.status !== 'free' || arrivalIn(world, p.playerId)) return [];
+async function canInviteIn(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, p: { playerId: string; status: string; fainted?: boolean; asleep?: boolean }, nameOf: (id: string) => string) {
+  if (outCold(me) || p.fainted || p.asleep || p.status !== 'free' || arrivalIn(world, p.playerId)) return [];
   const mine = sortConversations(world.conversations, me.id).active;
   if (!mine || mine.leaving || (mine.arrivals ?? []).some((a) => a.playerId === p.playerId)) return [];
   return (await groupRefusal(db, world, mine, p.playerId, nameOf, me.id)) ? [] : ['invite'];
@@ -1398,7 +1514,7 @@ async function canInviteIn(db: DatabaseReader, world: WorldDoc, me: WorldPlayer,
 
 /** ['join-in'] when I could join the conversation this person is in now. */
 async function canJoinIn(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, playerId: string, nameOf: (id: string) => string) {
-  if (isFainted(me.hunger) || arrivalIn(world, me.id)) return [];
+  if (outCold(me) || arrivalIn(world, me.id)) return [];
   const mine = sortConversations(world.conversations, me.id);
   if (mine.active || mine.outgoing) return [];
   const theirs = sortConversations(world.conversations, playerId).active;
@@ -1982,8 +2098,16 @@ function playerDescription(name: string, persona: string | undefined) {
   return persona ?? `${name} is a player`;
 }
 
-// A fainted player can't move, talk or invite until they wake (town-3xm.1).
+// A fainted player can't move, talk or invite until they wake (town-3xm.1), nor can a sleeping one
+// until they wake or get up (town-4rn.3).
 function refuseIfFainted(me: WorldPlayer, what: string, contract: string | undefined) {
+  if (outCold(me) === 'asleep') {
+    throw new ConvexError(
+      canGetUp(me.sleep!, me.energy)
+        ? `You are asleep and can't ${what}. town stop wakes you.`
+        : `You fell asleep from exhaustion and can't ${what} until you have slept a while.`,
+    );
+  }
   if (isFainted(me.hunger)) {
     // Contract 0.4 and later: no timers a person couldn't judge (town-a4x.3).
     throw new ConvexError(
@@ -2092,6 +2216,8 @@ async function refuseMessage(db: DatabaseReader, world: WorldDoc, me: WorldPlaye
             : ''
         : ending.reason === 'fainted' && ending.byName
           ? `: ${ending.byName} fainted`
+          : ending.reason === 'asleep' && ending.byName
+            ? `: ${ending.byName} fell asleep`
           : ending.reason === 'timedOut'
             ? ': nobody spoke for two minutes'
             : '';
@@ -2209,6 +2335,8 @@ async function justClosedInvite(
       return `${w}'s invite timed out`;
     case 'fainted':
       return e.by === 'you' ? `${w}'s invite was closed when you fainted` : `${w}'s invite was closed: ${w} fainted`;
+    case 'asleep':
+      return e.by === 'you' ? `${w}'s invite was closed when you fell asleep` : `${w}'s invite was closed: ${w} fell asleep`;
     case 'removed':
       return `${w}'s invite was closed: ${w} left the town`;
     default:

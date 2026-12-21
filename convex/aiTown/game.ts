@@ -72,10 +72,12 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait']);
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor']);
 const ENDS_A_WAIT = new Set<string>([
   'moveTo',
   'eat',
+  'sleep',
+  'useDoor',
   'startConversation',
   'acceptInvite',
   'rejectInvite',
@@ -303,8 +305,15 @@ export class Game extends AbstractGame {
     for (const player of [...this.world.players.values()]) {
       player.tickHunger(this, now, dt);
       player.tickSocial(this, dt);
+      player.tickEnergy(this, now, dt);
     }
     this.world.tickThings(dt);
+    // The time of day changing is told to every CLI player who can notice it (town-4rn.1).
+    const phase = this.world.tickClock(dt);
+    if (phase) {
+      const awake = [...this.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
+      if (awake.length) this.recordEvent({ kind: 'timeOfDay', phase }, awake);
+    }
     for (const player of this.world.players.values()) {
       player.tickPathfinding(this, now);
     }
@@ -419,6 +428,7 @@ export class Game extends AbstractGame {
           await ctx.db.patch(token._id, {
             ...(player.hunger ? { hunger: player.hunger } : {}),
             ...(player.social ? { social: player.social } : {}),
+            ...(player.energy ? { energy: player.energy } : {}),
             ...(token.visitStartedAt !== undefined
               ? {
                   timeInTown: (token.timeInTown ?? 0) + Math.max(0, Date.now() - token.visitStartedAt),

@@ -97,20 +97,29 @@ export const Player = ({
   }
   // Eating at a berry bush (town-3xm.2): the eating bubble instead of the hunger cloud.
   const eating = !!player.eating;
-  const showCloud = !eating && !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
+  // Asleep (town-4rn.3): no cloud and no bubble; z's above the head (Character).
+  const asleep = !!player.sleep;
+  const showCloud = !asleep && !eating && !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
   const tileDim = game.worldMap.tileDim;
+  // Asleep in a bed (town-4rn.4): the pack's sleep pose, placed from the bed's top cell (its
+  // pillow end), whatever cell of the bed the server keeps the sleeper on.
+  const bed = player.sleep?.thingId ? game.worldMap.things.find((t) => t.id === player.sleep!.thingId) : undefined;
+  const at = bed
+    ? { x: Math.min(...bed.cells.map(([x]) => x)), y: Math.min(...bed.cells.map(([, y]) => y)) }
+    : historicalLocation;
   const historicalFacing = { dx: historicalLocation.dx, dy: historicalLocation.dy };
   return (
     <>
       <Character
-        x={historicalLocation.x * tileDim + tileDim / 2}
-        y={historicalLocation.y * tileDim + tileDim / 2}
+        x={at.x * tileDim + tileDim / 2}
+        y={at.y * tileDim + tileDim / 2}
         orientation={orientationDegrees(historicalFacing)}
         isMoving={historicalLocation.speed > 0}
-        isThinking={isThinking && !showCloud}
-        isSpeaking={isSpeaking && !showCloud}
+        isThinking={isThinking && !showCloud && !asleep}
+        isSpeaking={isSpeaking && !showCloud && !asleep}
         hunger={showCloud ? cloud : undefined}
         fainted={hunger === 'fainted'}
+        asleep={asleep ? (bed ? 'bed' : 'ground') : undefined}
         eating={eating && !bubble}
         emoji={
           player.activity && player.activity.until > (historicalTime ?? Date.now())
@@ -123,6 +132,7 @@ export const Player = ({
         onClick={() => {
           // A tap, not the end of a pan or pinch that began on this character (town-f51).
           if (gesture.moved) return;
+          gesture.characterTapAt = performance.now();
           onClick({ kind: 'player', id: player.id });
         }}
       />

@@ -395,9 +395,9 @@ export class Conversation {
       return { error: `Invite from ${player.id} to ${invitee.id} not sent: ${joining.id} is joining a conversation` };
     }
     // Nobody fainted invites or is invited (town-3xm.1); the player API says so first.
-    const fainted = [player, invitee].find((p) => p.fainted);
+    const fainted = [player, invitee].find((p) => p.outCold);
     if (fainted) {
-      const reason = `Invite from ${player.id} to ${invitee.id} not sent: ${fainted.id} has fainted`;
+      const reason = `Invite from ${player.id} to ${invitee.id} not sent: ${fainted.id} is ${fainted.outCold}`;
       console.log(reason);
       return { error: reason };
     }
@@ -691,12 +691,12 @@ export class Conversation {
       dropMember(game, now, this, player, reason);
       return;
     }
-    if (reason === 'fainted') this.end(game, now, { reason: 'fainted', by: player.id });
+    if (reason === 'fainted' || reason === 'asleep') this.end(game, now, { reason, by: player.id });
     else this.remove(game, now, player);
   }
 
   // A player on their way in fainted or left the town: they don't join.
-  arrivalGone(game: Game, now: number, id: GameId<'players'>, reason: 'fainted' | 'removed') {
+  arrivalGone(game: Game, now: number, id: GameId<'players'>, reason: 'fainted' | 'asleep' | 'removed' | 'withdrawn') {
     const arrival = this.arrivals.find((a) => a.playerId === id);
     if (arrival) endArrival(game, now, this, arrival, reason, [...this.participants.keys()], true);
   }
@@ -990,7 +990,7 @@ export const conversationInputs = {
       const { player, conversation } = groupInput(game, args);
       const invitee = game.world.players.get(parseGameId('players', args.invitee));
       if (!invitee) throw new Error(`Invalid player ID ${args.invitee}`);
-      if (invitee.fainted) throw new Error(`${invitee.id} has fainted`);
+      if (invitee.outCold) throw new Error(`${invitee.id} is ${invitee.outCold}`);
       inviteToGroup(game, now, conversation, player, invitee);
       return null;
     },
