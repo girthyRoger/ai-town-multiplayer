@@ -107,6 +107,7 @@ export const PixiGame = (props: {
       worldWidth={worldWidth}
       worldHeight={worldHeight}
       tileDim={tileDim}
+      fit={room ? 'contain' : 'fill'}
       onTap={onTap}
     >
       {room && <Graphics draw={drawVoid} />}

@@ -17,6 +17,8 @@ export type ViewportProps = {
   worldHeight: number;
   // Map tile size in px; zoom limits are set in tiles so the town looks the same whatever its tile size.
   tileDim: number;
+  // How the area sits in the window when fully zoomed out; 'fill' unless given.
+  fit?: Fit;
   // A tap or click that did not pan, pinch or zoom, in world px (it may lie outside the world).
   onTap?: (world: IPointData) => void;
   children?: ReactNode;
@@ -24,8 +26,11 @@ export type ViewportProps = {
 
 type Tappable = Viewport & { onTap?: (world: IPointData) => void };
 
-// Zoomed out as far as allowed, the whole town fits the window (town-wh5); zoomed in, a tile is at
-// most this many screen px (3x of a 32 px tile).
+// How an area sits in the window when zoomed out as far as allowed. 'fill' (the town): it just
+// fills the window, so nothing outside the map ever shows (town-45z). 'contain' (a room, town-4rn.4):
+// the whole of it shows, centred, on whatever is drawn round it. Zoomed in, a tile is at most
+// this many screen px (3x of a 32 px tile).
+export type Fit = 'fill' | 'contain';
 const MAX_TILE_PX = 96;
 // Chromium sends a trackpad pinch as ctrl+wheel events whose deltaY is -100 * ln(scale), a few px
 // each. A ctrl+mouse-wheel notch (deltaY about 100, or in lines) zooms like a plain wheel notch.
@@ -37,11 +42,17 @@ const DOUBLE_TAP_PX = 30;
 
 type Size = { screenWidth: number; screenHeight: number; worldWidth: number; worldHeight: number };
 
-function zoomLimits(p: Size & { tileDim: number }) {
-  // A small area (a room) on a big screen fits at more than the usual closest zoom: then it
-  // stays at the size that fits.
-  const minScale = Math.min(p.screenWidth / p.worldWidth, p.screenHeight / p.worldHeight);
-  return { minScale, maxScale: Math.max(MAX_TILE_PX / p.tileDim, minScale) };
+function zoomLimits(p: Size & { tileDim: number; fit?: Fit }) {
+  if (p.fit === 'contain') {
+    // A small area on a big screen fits at more than the usual closest zoom: then it stays at
+    // the size that fits.
+    const minScale = Math.min(p.screenWidth / p.worldWidth, p.screenHeight / p.worldHeight);
+    return { minScale, maxScale: Math.max(MAX_TILE_PX / p.tileDim, minScale) };
+  }
+  return {
+    minScale: Math.max(p.screenWidth / p.worldWidth, p.screenHeight / p.worldHeight),
+    maxScale: MAX_TILE_PX / p.tileDim,
+  };
 }
 
 // The wheel zooms as before, but a trackpad pinch scales the town by exactly the fingers' ratio
@@ -61,6 +72,7 @@ class PinchWheel extends Wheel {
     const moved = viewport.toGlobal(anchor);
     viewport.x += point.x - moved.x;
     viewport.y += point.y - moved.y;
+    viewport.plugins.get('clamp', true)?.update();
     viewport.emit('moved', { viewport, type: 'wheel' });
     return !viewport.options.passiveWheel;
   }
@@ -166,6 +178,7 @@ class ProportionalPinch extends Pinch {
     const moved = viewport.toGlobal(start.anchor);
     viewport.x += mid.x - moved.x;
     viewport.y += mid.y - moved.y;
+    viewport.plugins.get('clamp', true)?.update();
     viewport.emit('moved', { viewport, type: 'pinch' });
   }
 }
@@ -191,10 +204,11 @@ export default PixiComponent('Viewport', {
     viewport.plugins.add('wheel', new PinchWheel(viewport));
     viewport
       .decelerate()
-      .clamp({ direction: 'all', underflow: 'center' })
+      .clamp(props.fit === 'contain' ? { direction: 'all', underflow: 'center' } : { direction: 'all' })
       .clampZoom(zoomLimits(props))
-      // Opens fully zoomed out: the whole town.
-      .setZoom(zoomLimits(props).minScale, true);
+      // Opens fully zoomed out, on the middle of the town.
+      .setZoom(zoomLimits(props).minScale, true)
+      .moveCenter(props.worldWidth / 2, props.worldHeight / 2);
     // A tap selects a character only if the town didn't move (gesture.ts).
     viewport.on('pointerdown', () => {
       gesture.moved = false;
@@ -227,7 +241,7 @@ export default PixiComponent('Viewport', {
       return;
     }
     // On a resize or a phone rotation the limits follow the window; a viewer who was fully zoomed
-    // out stays on the whole town.
+    // out stays fully zoomed out.
     const wasFullyOut = viewport.scale.x <= zoomLimits(oldProps).minScale * 1.001;
     viewport.resize(
       newProps.screenWidth,
