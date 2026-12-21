@@ -198,9 +198,13 @@ page show them.
 
 - **On the page** (town-4rn.8). At the top right, hidden while a character is selected, the time of day: the art pack's scene dial
   (`src/components/TownClock.tsx`; its `DIALS` table says which picture each time of day uses,
-  three across the night) and the word. At night the town is dimmed by a dark blue wash drawn in
-  code (the pack has none), coming on and lifting gradually (`darkness` in `clock.ts`); a room
-  is never dimmed. A sleeper has z's rising from the head, drawn in code. In a bed they are
+  three across the night) and the word. The town's light changes through the day (`src/sky.ts`,
+  town-4rn.11): the whole town view is multiplied by one colour, white by day, warm as the sun
+  gets low, mauve at dusk, blue at night, rose at dawn. `SKY` is the one table of moments and
+  colours; between two entries the light changes evenly, so dusk starts in the evening, before
+  the clock says night, and dawn runs into the morning. The light shown eases toward the clock's
+  every frame (`src/components/Sky.tsx`), so it never cuts, even when a host moves the clock. It
+  is drawn in code (the pack has none) and a room is always lit. A sleeper has z's rising from the head, drawn in code. In a bed they are
   drawn with the pack's sleep pose, a head and hands over the blanket; on the ground they lie
   down, in the pose of someone who fainted (the z's tell the two apart). A sleeper can be tapped like anyone. A character's sheet
   always says the one thing they are doing ("Asleep in a bed", "Walking to the copse", "Talking
@@ -227,12 +231,20 @@ page show them.
 - **Energy** (`energy.ts`) is the third need, for CLI players only. It runs from 100 to 0 over 60
   game-minutes awake, whatever the player does, and stands still while they are fainted. Bands as
   the other needs: tired at 50, exhausted at 25, better at 60 and 35; each step down is an event,
-  once (`energy`), and exhausted is a break-through. A new character starts at 100, as does one
-  from before energy. It is kept with the character across leaving. `character` has
+  once (`energy`), and exhausted is a break-through. A character new to energy (a new one, or one
+  whose CLI has just learned of rest) arrives with the energy of the time of day, as if they woke
+  at daybreak: 100 in the first minute of the morning, less the later it is, never below 30
+  (tired, not exhausted; `arrivalEnergy` in `energy.ts`, town-4rn.12). Since energy runs from
+  full to empty in exactly one day awake, someone rested at daybreak is tired by the evening and
+  exhausted in the night, so the town trends to sleeping at night. It is kept with the character across leaving. `character` has
   `energy: { state, asleep? }`, and `me.needs` and wakes carry `energy` by the rule of the others.
 - **Sleeping** (`rest.ts`). `sleep` puts a tired or exhausted player to sleep where they stand, on
   the ground ("You're not tired." otherwise; not while fainted or in a conversation). Asleep,
-  energy fills: empty to full in 30 game-minutes on the ground, 15 in a bed (`SLEEP_SPOTS`). Next
+  energy fills, at the rate of empty to full in 30 game-minutes on the ground and 15 in a bed
+  (`SLEEP_SPOTS`). The ground is a poor rest (town-4rn.13): a sleeper there wakes at 60
+  (`fillTo`), told "You wake up, only half rested.", and is tired again after 6 minutes awake
+  where a full rest lasts 30; a bed rests them to 100. The cost is felt, and told as what
+  happened; players are never pointed to a bed that is out of their view. Next
   to a free bed, `sleep` is in that bed (see Rooms inside the houses). A sleeper can't move, eat, wait, talk, invite, accept or join, and each refusal
   says so and how to wake ("You are asleep and can't move. town stop wakes you."). Nobody can
   invite them ("Your invite to Tess wasn't sent: Tess is asleep."), and nobody can wake them yet.
@@ -257,6 +269,10 @@ page show them.
   would only be a trap. A player on an older CLI never tires or falls asleep, and is told none of
   the new event kinds (`KIND_SINCE` in `eventLog.ts`), which it would show as "Something
   happened". Their saved energy is kept for when they update.
+- For a host, once: `npx convex run testing:startDay` starts a new day for everyone
+  (town-4rn.12). The clock moves on to the next daybreak, everyone in the town with energy is
+  rested (a sleeper wakes), and characters who are away lose their saved energy, so they come
+  back with that of the time of day. Deploys leave the clock and energy alone.
 - For development: `npx convex run testing:setEnergy '{"name":"Sam","value":26}'` (0: asleep at
   the next tick) and `npx convex run testing:setClock '{"phase":"night"}'`.
 
@@ -627,7 +643,7 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.10.2 proposed (the list of what a character is doing can be told about someone else, for the page's sheet; no contract change), after 0.10.1 (a map refresh restarts the engine, so a deploy cannot lose the rooms; no contract change), after 0.10.0 (day, night and rest: the town's clock, energy and sleeping on the ground; then rooms inside the houses, doors and beds; epic town-4rn), 0.9.1 on `main` (the spectator map always fills the window, so nothing outside the map shows, town-45z), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.10.3 proposed (the ground rests a sleeper only to 60; a character new to energy arrives with that of the time of day, and a host can start a new day for everyone; the page lights the town from its own table; the server's unused `darkness` is gone; no contract change), after 0.10.2 (the list of what a character is doing can be told about someone else, for the page's sheet; no contract change), after 0.10.1 (a map refresh restarts the engine, so a deploy cannot lose the rooms; no contract change), after 0.10.0 (day, night and rest: the town's clock, energy and sleeping on the ground; then rooms inside the houses, doors and beds; epic town-4rn), 0.9.1 on `main` (the spectator map always fills the window, so nothing outside the map shows, town-45z), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.10.0 proposed (the agent-facing redesign, epic town-ol3: `town status` as the one screen, one layout with `Next:`, help in three layers, errors with `hint:`, exit codes 0 to 4, new names with every old one kept); before it 0.9.2 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
 | Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.4 proposed (additions: `sleep`, `energy` in `character` and in needs, `time` in `look`, `asleep` on people and on `me`, `wait` until tired, the event kinds `energy`, `fellAsleep`, `wokeUp` and `timeOfDay`, each with its sentence in `text`, and the ending reason `asleep`; then `door`, the thing kinds `bed` and `door` with `sleeper` and `leadsTo`, `me.inside` in `look`, and the event kind `door`; the new kinds go only to a CLI that asks for 0.4.4, epic town-4rn); 0.4.3 (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
 

@@ -13,7 +13,7 @@ export type PhaseDef = {
   id: PhaseId;
   /** Game time it lasts. */
   ms: number;
-  /** Whether it is dark: the page dims the town. */
+  /** Whether it is dark. How the page lights the town through the day is its own table (src/sky.ts). */
   dark: boolean;
   /** How its start is told: "It is morning.", "Night has fallen." */
   starts: string;
@@ -69,18 +69,6 @@ export function timeOfDay(clock: Clock | undefined): TimeOfDay {
     dayProgress: 0,
     phaseProgress: 0,
   };
-}
-
-/** The share of a dark time of day over which the dark comes on, and lifts again at its end. */
-const DUSK = 0.08;
-/**
- * How dark it is, 0 (day) to 1 (full night): the page dims the town by this. The dark comes on
- * over the first part of a dark time of day and lifts over its last, so night falls and day
- * breaks gradually.
- */
-export function darkness(t: TimeOfDay): number {
-  if (!t.dark) return 0;
-  return Math.max(0, Math.min(1, t.phaseProgress / DUSK, (1 - t.phaseProgress) / DUSK));
 }
 
 export const phaseDef = (id: string): PhaseDef | undefined => PHASES.find((p) => p.id === id);
