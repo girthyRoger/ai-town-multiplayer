@@ -195,7 +195,7 @@ Epic town-4rn (decisions town-4rn.1 to .4, the page and CLI town-4rn.8; contract
 clock, energy, sleep on the ground and in beds, rooms inside the houses, and how the CLI and the
 page show them.
 
-- **On the page** (town-4rn.8). Under the title, the time of day: the art pack's scene dial
+- **On the page** (town-4rn.8). At the top right, hidden while a character is selected, the time of day: the art pack's scene dial
   (`src/components/TownClock.tsx`; its `DIALS` table says which picture each time of day uses,
   three across the night) and the word. At night the town is dimmed by a dark blue wash drawn in
   code (the pack has none), coming on and lifting gradually (`darkness` in `clock.ts`); a room

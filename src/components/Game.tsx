@@ -73,7 +73,8 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           </ConvexProvider>
         </Stage>
       </div>
-      <TownClock clock={game.world.clock} />
+      {/* At the top right, where a selected character's panel goes: hidden while one is selected. */}
+      {!selectedId && <TownClock clock={game.world.clock} />}
       {room && (
         // Says where the page is; like a tap outside the room, it goes back to the town.
         <button

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Clock, PhaseId, timeOfDay } from '../../convex/aiTown/clock.ts';
 
-// The time of day (town-4rn.8), under the title: the art pack's scene dial (a little landscape
+// The time of day (town-4rn.8), at the top right of the page (hidden while a character is
+// selected: Game.tsx): the art pack's scene dial (a little landscape
 // under the sky of that hour) and the word players are told. No numbers. The dials are built by
 // npm run art into one strip, ui/clock.png, six 32x32 pictures side by side: sunrise, midday, late
 // day, nightfall, midnight, before dawn.
@@ -27,7 +28,7 @@ export default function TownClock({ clock }: { clock: Clock | undefined }) {
   const k = 2;
   return (
     <div
-      className="town-panel absolute left-3 top-[60px] sm:left-4 sm:top-[88px] z-10 flex items-center gap-2 px-2 py-1 pointer-events-none"
+      className="town-panel absolute right-3 top-3 sm:right-4 sm:top-4 z-10 flex items-center gap-2 px-2 py-1 pointer-events-none"
       role="status"
       aria-label={`Time of day: ${time.phase}`}
     >
