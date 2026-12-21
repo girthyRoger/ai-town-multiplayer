@@ -201,8 +201,8 @@ page show them.
   three across the night) and the word. At night the town is dimmed by a dark blue wash drawn in
   code (the pack has none), coming on and lifting gradually (`darkness` in `clock.ts`); a room
   is never dimmed. A sleeper has z's rising from the head, drawn in code. In a bed they are
-  drawn with the pack's sleep pose, a head and hands over the blanket; on the ground they stand
-  still, as the pack has no lying pose. A sleeper can be tapped like anyone, and their sheet
+  drawn with the pack's sleep pose, a head and hands over the blanket; on the ground they lie
+  down, in the pose of someone who fainted (the z's tell the two apart). A sleeper can be tapped like anyone, and their sheet
   says "Asleep in a bed" or "Asleep on the ground". The sheet shows a meter per need
   (`NEED_METERS` in `src/components/NeedMeter.tsx`): hunger, and energy for players who rest.
   Energy's icon is a letter z until it has a picture of its own.

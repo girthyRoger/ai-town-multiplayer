@@ -26,8 +26,9 @@ const IDLE_SPEED = 1000 / 200 / 60;
 const SLEEP_SPEED = 1000 / 650 / 60;
 const SLEEP_ANCHOR = { x: 0.5, y: 0 };
 const SLEEP_TOP = -12;
-// Where the z's start: above the head of someone standing, and beside the pillow in a bed.
-const ZS_AT = { ground: { x: 4, y: HEAD_TOP }, bed: { x: 6, y: SLEEP_TOP + 6 } };
+// Where the z's start: over someone lying on the ground (lower than a standing head), and beside
+// the pillow in a bed.
+const ZS_AT = { ground: { x: 4, y: HEAD_TOP + 8 }, bed: { x: 6, y: SLEEP_TOP + 6 } };
 
 // Spritesheets are parsed once per image and shared by every character using them.
 function useSheet(url: string, data: ISpritesheetData) {
@@ -79,7 +80,8 @@ export const Character = ({
   // Lies down: the player has fainted from hunger.
   fainted?: boolean;
   // Asleep (town-4rn.8), with z's above the head. In a bed: the pack's sleep pose, laid over the
-  // bed whose top cell is (x, y). On the ground: standing still, as the pack has no lying pose.
+  // bed whose top cell is (x, y). On the ground: lying down, the pose of someone who fainted (the
+  // z's tell the two apart: a fainted character has none).
   asleep?: 'bed' | 'ground';
   // Shows the pack's yummy-face bubble: eating at a berry bush (town-3xm.2).
   eating?: boolean;
@@ -95,8 +97,9 @@ export const Character = ({
   const roundedOrientation = Math.floor(orientation / 90) % 4;
   const direction = ['right', 'down', 'left', 'up'][roundedOrientation] ?? 'down';
   const inBed = asleep === 'bed' && !fainted;
-  const still = asleep === 'ground' && !fainted;
-  const animation = fainted ? `dead_${direction}` : inBed ? 'sleep' : isMoving && !still ? direction : `idle_${direction}`;
+  // Lying on the ground: fainted, or asleep there. The pack's fall plays once and its last frame stays.
+  const lying = fainted || asleep === 'ground';
+  const animation = lying ? `dead_${direction}` : inBed ? 'sleep' : isMoving ? direction : `idle_${direction}`;
 
   if (!spriteSheet) return null;
   const textures = spriteSheet.animations[animation] ?? spriteSheet.animations[direction];
@@ -108,10 +111,10 @@ export const Character = ({
           its first frame (setting textures on a playing sprite would stop it). */}
       <AnimatedSprite
         key={animation}
-        isPlaying={!still}
+        isPlaying
         textures={textures}
-        loop={!fainted}
-        animationSpeed={fainted ? FALL_SPEED : inBed ? SLEEP_SPEED : isMoving ? speed : IDLE_SPEED}
+        loop={!lying}
+        animationSpeed={lying ? FALL_SPEED : inBed ? SLEEP_SPEED : isMoving ? speed : IDLE_SPEED}
         anchor={inBed ? SLEEP_ANCHOR : ANCHOR}
         y={inBed ? SLEEP_TOP : 0}
       />
@@ -163,7 +166,7 @@ function Bubble({ kind, x, y }: { kind: 'speech' | 'thought'; x: number; y: numb
       y={y}
       anchor={{ x: 0.5, y: 1 }}
       textures={sheet.animations[name]}
-      isPlaying={true}
+      isPlaying
       loop={popped}
       animationSpeed={popped ? LOOP_SPEED[kind] : POP_IN_SPEED}
     />
@@ -183,7 +186,7 @@ function HungerCloud({ kind, x, y }: { kind: 'hungry' | 'starving'; x: number; y
       y={y}
       anchor={{ x: 0.5, y: 1 }}
       textures={sheet.animations[`${kind}_in`]}
-      isPlaying={true}
+      isPlaying
       loop={false}
       animationSpeed={POP_IN_SPEED}
     />
