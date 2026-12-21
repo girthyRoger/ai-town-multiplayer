@@ -89,10 +89,12 @@ export const PixiGame = (props: {
     (g: { clear(): void; beginFill(c: number, a: number): void; drawRect(x: number, y: number, w: number, h: number): void; endFill(): void }) => {
       g.clear();
       g.beginFill(NIGHT.colour, NIGHT.alpha * dark);
-      g.drawRect(0, 0, worldWidth, worldHeight);
+      // Far beyond any screen, as the dark round a room is: trees that hang over the map's edge
+      // and the sky round the town get dark with it.
+      g.drawRect(-20000, -20000, 40000, 40000);
       g.endFill();
     },
-    [dark, worldWidth, worldHeight],
+    [dark],
   );
 
   return (
