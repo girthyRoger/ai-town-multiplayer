@@ -7,6 +7,7 @@ import { GameId } from '../../convex/aiTown/ids';
 import { ServerGame } from '../hooks/serverGame';
 import NeedMeter, { NEED_METERS } from './NeedMeter';
 import { SLEEP_SPOTS } from '../../convex/aiTown/rest';
+import { artUrl } from '../art.ts';
 
 // A character's sheet (town-f51): the top (portrait, name, needs) and the body (what they are
 // doing, their description, their conversations: the current one first, then the last one).
@@ -40,7 +41,7 @@ export function CharacterTop({
     >
       {look && (
         <img
-          src={`${UI}/portrait-${look}.png`}
+          src={artUrl(`${UI}/portrait-${look}.png`)}
           alt=""
           style={{ imageRendering: 'pixelated', width: compact ? 96 : 192, height: compact ? 96 : 192 }}
         />

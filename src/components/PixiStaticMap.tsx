@@ -6,6 +6,7 @@ import * as tinyWindmill from '../../data/animations/tiny-windmill.json';
 import * as tinyTrees from '../../data/animations/tiny-trees.json';
 import tinyShore from '../../data/animations/tiny-shore.json';
 import { loadSpritesheet } from './spritesheets.ts';
+import { artUrl } from '../art.ts';
 
 // The town's art is built from the licensed Tiny Farm RPG pack by `npm run art` into
 // /ai-town/assets/tiny/ (never committed); data/animations/*.json hold only frame positions.
@@ -31,7 +32,7 @@ const TILE_ANIMATIONS = [{ data: tinyShore, speed: 0.055 }];
 function tileAnimationTextures(): Map<number, { textures: PIXI.Texture[]; speed: number }> {
   const out = new Map<number, { textures: PIXI.Texture[]; speed: number }>();
   for (const { data, speed } of TILE_ANIMATIONS) {
-    const bt = PIXI.BaseTexture.from(data.image, { scaleMode: PIXI.SCALE_MODES.NEAREST });
+    const bt = PIXI.BaseTexture.from(artUrl(data.image), { scaleMode: PIXI.SCALE_MODES.NEAREST });
     const T = data.tileSize;
     for (const [index, column] of Object.entries(data.tiles as Record<string, number>)) {
       const textures = [];
@@ -56,7 +57,7 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
     const inRegion = (x: number, y: number) => x >= region.x0 && x <= region.x1 && y >= region.y0 && y <= region.y1;
     const numxtiles = Math.floor(map.tileSetDimX / map.tileDim);
     const numytiles = Math.floor(map.tileSetDimY / map.tileDim);
-    const bt = PIXI.BaseTexture.from(map.tileSetUrl, {
+    const bt = PIXI.BaseTexture.from(artUrl(map.tileSetUrl), {
       scaleMode: PIXI.SCALE_MODES.NEAREST,
     });
 

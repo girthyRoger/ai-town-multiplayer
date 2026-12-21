@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Clock, PhaseId, timeOfDay } from '../../convex/aiTown/clock.ts';
+import { artUrl } from '../art.ts';
 
 // The time of day (town-4rn.8), at the top right of the page (hidden while a character is
 // selected: Game.tsx): the art pack's scene dial (a little landscape
@@ -35,7 +36,7 @@ export default function TownClock({ clock }: { clock: Clock | undefined }) {
       {art && (
         <div className="overflow-hidden shrink-0" style={{ width: FRAME * k, height: FRAME * k }}>
           <img
-            src={STRIP}
+            src={artUrl(STRIP)}
             alt=""
             onError={() => setArt(false)}
             style={{

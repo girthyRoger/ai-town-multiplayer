@@ -2,6 +2,7 @@ import { internalMutation } from './_generated/server';
 import * as townMap from '../data/town-map';
 import { PLACES } from '../data/places';
 import { insertInput } from './aiTown/insertInput';
+import { kickEngine } from './aiTown/main';
 import { SerializedWorldMap } from './aiTown/worldMap';
 import { validateWorldMap, worldMapsEqual } from './aiTown/mapRefresh';
 
@@ -78,7 +79,14 @@ export const refresh = internalMutation({
 
     const changedCells = countChangedCells(current, map);
     const inputId = await insertInput(ctx, worldId, 'refreshMap', { map });
-    if (!engine.running) {
+    if (engine.running) {
+      // Right after a deploy, the engine step in flight still runs the previous code for up to
+      // ENGINE_ACTION_DURATION. If it applied this input it would keep only the map fields it
+      // knows, and the world would lose what the new code added (rooms, when they arrived). So the
+      // engine is restarted in this same mutation: the old step's save is refused (its generation
+      // number is stale) and a fresh step, on the deployed code, applies the map.
+      await kickEngine(ctx, worldId);
+    } else {
       console.warn(
         `Engine ${engineId} is not running; the map will be applied when it resumes ("npx convex run testing:resume").`,
       );

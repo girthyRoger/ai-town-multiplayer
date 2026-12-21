@@ -5,6 +5,7 @@ import * as PIXI from 'pixi.js';
 import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
 import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
 import { loadSpritesheet } from './spritesheets.ts';
+import { artUrl } from '../art.ts';
 
 // Character frames are 32x32 (Tiny Farm RPG pack): the body is about 13 px wide, the feet on row 25
 // and the top of the head near row 6. The anchor puts the feet 6 px below the tile centre (x, y), so
@@ -236,6 +237,6 @@ function ViewerIndicator() {
 // reaction.png, from npm run art's UI pieces), its tail at the top of the head.
 const EATING_URL = '/ai-town/assets/tiny/ui/eating.png';
 function EatingBubble({ x, y }: { x: number; y: number }) {
-  const texture = useMemo(() => PIXI.Texture.from(EATING_URL, { scaleMode: PIXI.SCALE_MODES.NEAREST }), []);
+  const texture = useMemo(() => PIXI.Texture.from(artUrl(EATING_URL), { scaleMode: PIXI.SCALE_MODES.NEAREST }), []);
   return <Sprite texture={texture} x={x} y={y} anchor={{ x: 0.5, y: 1 }} />;
 }

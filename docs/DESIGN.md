@@ -807,9 +807,11 @@ without pixels: `data/art/tables.json` (each edge tile's neighbour signature), t
 data (`data/spritesheets/f1.ts`-`f8.ts`; `npm run art:characters` writes these alone, without the
 pack, from the sheet layout in `tools/art/characters.mjs`) and the UI and tile-animation sheets' JSON. It also writes
 the page's pieces to `public/assets/tiny/ui/` (the manifest's `ui`): the need meters' frame and
-fill, the clock's six dials, a portrait per look, and the hunger meter's casserole. The casserole is our own art, drawn by the
+fill, the clock's six dials, a portrait per look, the energy meter's lightning bolt (the pack's) and the hunger meter's casserole. The casserole is our own art, drawn by the
 town's host, not the pack's: it is committed in `data/art/own/` and copied as it is, so a fork that
-brings its own copy of the pack gets the whole page. Local
+brings its own copy of the pack gets the whole page. The art files keep their names from build
+to build, so the page asks for each with its build's version (`?v=`, `src/art.ts`): a browser or
+CDN copy of an older build's image is never drawn by newer code. Local
 development builds the art automatically when the pack is found (`npm run art:auto`); staging
 fetches the pack's zip from a private Spaces bucket before every spectator page build
 (`deploy/README.md`, "Art pack").
@@ -896,3 +898,6 @@ browser does not use them.
 4. Deploy. Staging's deploy then runs `npx convex run map:refresh`: it queues the new map for the
    world's engine, so players, conversations and history are kept, and with nothing changed it does
    nothing. Anyone standing on a cell that became blocked is moved to the nearest walkable cell.
+   The refresh restarts the engine as it queues the map: right after a deploy the engine step in
+   flight still runs the previous code, which would keep only the map fields it knows (it dropped
+   the rooms when they first shipped), and a restarted engine applies the map on the new code.
