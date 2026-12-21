@@ -398,7 +398,8 @@ export const look = query({
               // In a room (town-4rn.4): which building's.
               ...(me.inside ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside) } } : {}),
               // Asleep, and where (town-4rn.3).
-              ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: me.sleep!.on } : {}),
+              // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
+              ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: me.sleep!.on, canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
               // Eating at a berry bush (town-3xm.2).
               ...(me.eating ? { eating: { thingId: me.eating.thingId, kind: BERRY_BUSH } } : {}),
               // What I am doing, and why (town-a4x.4).
