@@ -47,7 +47,7 @@ import {
   isFainted,
 } from './hunger';
 import { NEEDS, drain, fill, nextLevel, storedLevel } from './needs';
-import { Energy, energyValidator, freshEnergy } from './energy';
+import { Energy, arrivalEnergy, energyValidator, freshEnergy } from './energy';
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, outCold, sleepValidator } from './rest';
 import { timeOfDay } from './clock';
 import {
@@ -608,7 +608,11 @@ export class Player {
     hunger?: Hunger,
     social?: Social,
     energy?: Energy,
+    // Their CLI knows about rest (town-4rn.2): they have energy, as saved or, new to it, that of
+    // the time of day.
+    rests?: boolean,
   ) {
+    if (rests) energy ??= arrivalEnergy(game.world.clock);
     if (tokenIdentifier) {
       let numHumans = 0;
       for (const player of game.world.players.values()) {
@@ -725,8 +729,10 @@ export const playerInputs = {
       hunger: v.optional(hungerValidator),
       // And their social need (town-a4x.1).
       social: v.optional(socialValidator),
-      // And their energy (town-4rn.2).
+      // And their energy (town-4rn.2), when saved; `rests`: their CLI knows about rest, so without
+      // a saved meter they get the energy of the time of day.
       energy: v.optional(energyValidator),
+      rests: v.optional(v.boolean()),
     },
     handler: (game, now, args) => {
       Player.join(
@@ -739,6 +745,7 @@ export const playerInputs = {
         args.hunger,
         args.social,
         args.energy,
+        args.rests,
       );
       return null;
     },
@@ -795,13 +802,13 @@ export const playerInputs = {
     },
   }),
   // A player in the town whose CLI turns out to know about rest (contract 0.4.4) gets energy: as
-  // saved when they last left, or rested (town-4rn.2). Nothing if they already have it.
+  // saved when they last left, or that of the time of day (town-4rn.12). Nothing if they already have it.
   startEnergy: inputHandler({
     args: { playerId, energy: v.optional(energyValidator) },
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
       if (player?.human && !player.energy) {
-        player.energy = args.energy ?? freshEnergy();
+        player.energy = args.energy ?? arrivalEnergy(game.world.clock);
       }
       return null;
     },

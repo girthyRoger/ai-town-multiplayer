@@ -64,7 +64,7 @@ import { fetchEmbedding } from './util/llm';
 import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
-import { energyState, freshEnergy } from './aiTown/energy';
+import { energyState } from './aiTown/energy';
 import { SLEEP_SPOTS, canGetUp, outCold, outColdText } from './aiTown/rest';
 import { timeView } from './aiTown/clock';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
@@ -218,9 +218,9 @@ export const join = mutation({
       ...(tokenDoc.hunger ? { hunger: tokenDoc.hunger } : {}),
       // And social (town-a4x.1); a new character starts somewhere between 60 and 100.
       ...(tokenDoc.social ? { social: tokenDoc.social } : {}),
-      // And energy (town-4rn.2), for a CLI that knows about rest only; a new character starts
-      // rested.
-      ...(knows(args.contract, REST_CONTRACT) ? { energy: tokenDoc.energy ?? freshEnergy() } : {}),
+      // And energy (town-4rn.2), for a CLI that knows about rest only; a character new to it
+      // starts with the energy of the time of day (town-4rn.12).
+      ...(knows(args.contract, REST_CONTRACT) ? { rests: true, ...(tokenDoc.energy ? { energy: tokenDoc.energy } : {}) } : {}),
     });
     return null;
   },

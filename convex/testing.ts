@@ -264,6 +264,26 @@ export const setEnergy = internalMutation({
   },
 });
 
+// For a host, once (town-4rn.12): `npx convex run testing:startDay`. Starts a new day for
+// everyone: the clock moves on to the next daybreak, everyone in the town with energy is rested,
+// and characters who are away lose their saved energy, so they come back with that of the time of
+// day. From then on the town gets tired together as night comes; sleep keeps it so.
+export const startDay = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const inputId = await insertInput(ctx, worldStatus.worldId, 'startDay', {});
+    let away = 0;
+    for (const character of await ctx.db.query('characters').collect()) {
+      if (character.energy) {
+        await ctx.db.patch(character._id, { energy: undefined });
+        away++;
+      }
+    }
+    return { status: 'queued' as const, inputId, savedEnergyCleared: away };
+  },
+});
+
 // Development only: move the town's clock on to the next morning, afternoon, evening or night
 // (town-4rn.1): `npx convex run testing:setClock '{"phase":"night"}'`.
 export const setClock = internalMutation({
