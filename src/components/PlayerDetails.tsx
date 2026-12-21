@@ -6,7 +6,7 @@ import { Messages } from './Messages';
 import { GameId } from '../../convex/aiTown/ids';
 import { ServerGame } from '../hooks/serverGame';
 import NeedMeter, { NEED_METERS } from './NeedMeter';
-import { SLEEP_SPOTS } from '../../convex/aiTown/rest';
+import { doingLine } from '../doing.ts';
 import { artUrl } from '../art.ts';
 
 // A character's sheet (town-f51): the top (portrait, name, needs) and the body (what they are
@@ -128,21 +128,22 @@ export function CharacterBody({
   if (!player) return null;
   const playerStatus = playerConversation && playerConversation.participants.get(playerId)?.status;
   const current = playerConversation && playerStatus?.kind === 'participating';
+  // A built-in character's own activity ("reading a book"), while it lasts; otherwise the town's list.
+  const own = !playerConversation && player.activity && player.activity.until > Date.now();
+  const doing = own
+    ? player.activity!.description
+    : doingLine(
+        { conversations: [...game.world.conversations.values()].map((c) => c.serialize()) },
+        player,
+        (id) => game.playerDescriptions.get(id as GameId<'players'>)?.name ?? 'someone',
+        (id) => game.worldMap.areas.find((a) => a.id === id)?.name,
+      );
   return (
     <>
-      {player.sleep && (
-        // Asleep (town-4rn.8), and where.
-        <div className="box flex-grow mt-2">
-          <h2 className="bg-brown-700 text-base sm:text-lg text-center">Asleep {SLEEP_SPOTS[player.sleep.on].told}</h2>
-        </div>
-      )}
-      {!playerConversation && player.activity && player.activity.until > Date.now() && (
-        <div className="box flex-grow mt-2">
-          <h2 className="bg-brown-700 text-base sm:text-lg text-center">
-            {player.activity.description}
-          </h2>
-        </div>
-      )}
+      {/* What they are doing (town-4rn.10): always one line. */}
+      <div className="box flex-grow mt-2">
+        <h2 className="bg-brown-700 text-base sm:text-lg text-center">{doing}</h2>
+      </div>
       <div className="desc my-6">
         <p className="leading-tight -m-4 bg-brown-700 text-base sm:text-sm">
           {playerDescription?.description}

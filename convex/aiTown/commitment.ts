@@ -51,8 +51,15 @@ export type Commitment = Infer<typeof commitmentValidator>;
 
 export type WaitEndReason = 'condition' | 'timedOut';
 
+/**
+ * Who a line is told to: the player themselves ("until you are hungry"), or someone watching them
+ * (the spectator page's sheet, town-4rn.10: "until they are hungry").
+ */
+export type Told = 'you' | 'they';
+const ARE = { you: 'you are', they: 'they are' };
+
 /** "until Rowan is free", "for a while": how a wait is told. */
-export function waitText(condition: WaitCondition): string {
+export function waitText(condition: WaitCondition, told: Told = 'you'): string {
   switch (condition.kind) {
     case 'someone':
       return 'until someone comes';
@@ -61,11 +68,11 @@ export function waitText(condition: WaitCondition): string {
     case 'berries':
       return 'until the berry bush has berries';
     case 'hungry':
-      return 'until you are hungry';
+      return `until ${ARE[told]} hungry`;
     case 'lonely':
-      return 'until you are lonely';
+      return `until ${ARE[told]} lonely`;
     case 'tired':
-      return 'until you are tired';
+      return `until ${ARE[told]} tired`;
     case 'while':
       return 'for a while';
   }
@@ -95,7 +102,9 @@ export type ActivityKind = 'fainted' | 'asleep' | 'talking' | 'joining' | 'invit
 
 /**
  * What the player is doing, as they are told it ("You are: ..."). Fainted and talking come first:
- * they override whatever the player last set out to do.
+ * they override whatever the player last set out to do. This is the one ordered list of what a
+ * character can be doing: the CLI's status line and the spectator page's sheet (`told: 'they'`)
+ * both read it, so a new activity is added here.
  */
 export function activityOf(opts: {
   fainted: boolean;
@@ -112,8 +121,10 @@ export function activityOf(opts: {
   eating: boolean;
   walking: boolean;
   commitment?: Commitment;
+  told?: Told;
 }): { kind: ActivityKind; text: string; because?: string } {
   const c = opts.commitment;
+  const told = opts.told ?? 'you';
   const because = c?.because ? { because: c.because } : {};
   if (opts.fainted) return { kind: 'fainted', text: 'fainted' };
   if (opts.asleep) return { kind: 'asleep', text: `asleep ${opts.asleep}`, ...(c?.kind === 'sleep' ? because : {}) };
@@ -126,7 +137,13 @@ export function activityOf(opts: {
     };
   }
   if (opts.canReplyTo) {
-    return { kind: 'talking', text: `finishing a conversation: ${opts.canReplyTo} has left, and you can still reply` };
+    return {
+      kind: 'talking',
+      text:
+        told === 'you'
+          ? `finishing a conversation: ${opts.canReplyTo} has left, and you can still reply`
+          : `finishing a conversation with ${opts.canReplyTo}`,
+    };
   }
   if (opts.meeting?.length) {
     return {
@@ -140,7 +157,7 @@ export function activityOf(opts: {
     const group = `${listOf(j.names)}`;
     return {
       kind: j.invited ? 'talking' : 'joining',
-      text: j.waiting ? `waiting for ${group} to welcome you` : j.invited ? `walking over to talk with ${group}` : `joining ${group}`,
+      text: j.waiting ? `waiting for ${group} to welcome ${told === 'you' ? 'you' : 'them'}` : j.invited ? `walking over to talk with ${group}` : `joining ${group}`,
       ...(c?.kind === 'join' ? because : {}),
     };
   }
@@ -154,7 +171,7 @@ export function activityOf(opts: {
     return { kind: 'walking', text: c?.kind === 'walk' && c.label ? `walking to ${c.label}` : 'walking', ...(c?.kind === 'walk' ? because : {}) };
   }
   if (c?.kind === 'wait' && c.condition) {
-    return { kind: 'waiting', text: `waiting ${waitText(c.condition)}`, ...because };
+    return { kind: 'waiting', text: `waiting ${waitText(c.condition, told)}`, ...because };
   }
   return { kind: 'nothing', text: 'doing nothing' };
 }
@@ -206,6 +223,7 @@ export function activityIn(
   },
   nameOf: (id: string) => string,
   queued?: Commitment,
+  told: Told = 'you',
 ) {
   const walking = queued ? queued.kind === 'walk' : !!me.pathfinding && !me.pathfinding.meeting;
   const eating = queued ? queued.kind === 'eat' : !!me.eating;
@@ -238,5 +256,6 @@ export function activityIn(
     eating,
     walking,
     commitment,
+    told,
   });
 }
