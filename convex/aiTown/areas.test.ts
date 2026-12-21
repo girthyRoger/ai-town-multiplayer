@@ -198,8 +198,8 @@ describe('doors, rooms and beds (town-4rn.4)', () => {
     const beside = { x: bed1.cells[1][0] + 1, y: bed1.cells[1][1] };
     const t = town([
       player('p:1', beside.x, beside.y, { inside: 'west-house', energy: { value: 40 } }),
-      player('p:2', beside.x, beside.y + 1, { inside: 'west-house', energy: { value: 40 } }),
-      player('p:3', dx, dy + 1, { energy: { value: 40 } }),
+      player('p:2', beside.x, beside.y + 1, { inside: 'west-house', energy: { value: 20 } }),
+      player('p:3', dx, dy + 1, { energy: { value: 20 } }),
     ]);
     t.pass(100);
     t.input('sleep', { playerId: 'p:1' });
@@ -212,7 +212,8 @@ describe('doors, rooms and beds (town-4rn.4)', () => {
     expect(t.p('p:2').sleep).toMatchObject({ on: 'ground' });
     t.input('sleep', { playerId: 'p:3' });
     expect(t.p('p:3').sleep).toMatchObject({ on: 'ground' });
-    // 60 points take 9 minutes in a bed, 18 on the ground.
+    // 60 points take 9 minutes in a bed; on the ground they would take 18, and the ground only
+    // rests a sleeper to 60 (town-4rn.13): from 20 that is 12 minutes.
     expect(SLEEP_SPOTS.bed.fillMs * 2).toBe(SLEEP_SPOTS.ground.fillMs);
     t.pass(9 * MIN + 30_000);
     // Awake, she stands where she got in from.

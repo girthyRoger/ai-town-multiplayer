@@ -258,9 +258,13 @@ export class Player {
       return;
     }
     if (this.sleep) {
-      fill(energy, (dt * 100) / SLEEP_SPOTS[this.sleep.on].fillMs);
-      if (energy.value >= 100 - 1e-6) {
-        energy.value = 100;
+      // Up to as rested as one gets there (a bed: fully; the ground: not, town-4rn.13). Energy
+      // above that already (a host started a new day) is kept, and they wake.
+      const spot = SLEEP_SPOTS[this.sleep.on];
+      const short = spot.fillTo - energy.value;
+      if (short > 0) fill(energy, Math.min(short, (dt * 100) / spot.fillMs));
+      if (energy.value >= spot.fillTo - 1e-6) {
+        if (short > 0) fill(energy, spot.fillTo - energy.value);
         this.wakeUp(game, 'rested');
       }
       return;
@@ -314,12 +318,14 @@ export class Player {
   // wake to; getting up by choice (`town stop`) is their own act.
   wakeUp(game: Game, reason?: WokeUpReason) {
     if (!this.sleep) return;
+    // A poor rest: woken by having slept as much as one can where the rest is not a full one.
+    const half = reason === 'rested' && SLEEP_SPOTS[this.sleep.on].fillTo < 100;
     this.leaveBed(game);
     delete this.sleep;
     if (this.commitment?.kind === 'sleep') delete this.commitment;
     if (reason) {
       game.recordEvent(
-        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase },
+        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase, ...(half ? { half } : {}) },
         [this.id],
       );
     }

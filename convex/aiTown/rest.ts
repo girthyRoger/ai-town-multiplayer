@@ -16,14 +16,19 @@ const MINUTE = 60_000;
 export type SleepSpotId = 'ground' | 'bed';
 export type SleepSpot = {
   id: SleepSpotId;
-  /** Game time for energy to fill from 0 to 100 there. */
+  /** The rate energy fills there: the game time it would take from 0 to 100. */
   fillMs: number;
+  /**
+   * How rested a sleeper gets there, 0 to 100: they wake by themselves when their energy reaches
+   * it. Below 100 it is a poor rest (town-4rn.13): they are tired again well before the day is out.
+   */
+  fillTo: number;
   /** "on the ground", "in a bed": how it is told. */
   told: string;
 };
 export const SLEEP_SPOTS: Record<SleepSpotId, SleepSpot> = {
-  ground: { id: 'ground', fillMs: 30 * MINUTE, told: 'on the ground' },
-  bed: { id: 'bed', fillMs: 15 * MINUTE, told: 'in a bed' },
+  ground: { id: 'ground', fillMs: 30 * MINUTE, fillTo: 60, told: 'on the ground' },
+  bed: { id: 'bed', fillMs: 15 * MINUTE, fillTo: 100, told: 'in a bed' },
 };
 
 /** A player who fell asleep from exhaustion can't get up until their energy is back to this. */
