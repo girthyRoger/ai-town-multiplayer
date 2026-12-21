@@ -232,6 +232,8 @@
       "much of it, from the left, as the character is fed.",
       "own: our own art, not the pack's, committed in data/art/own/ (the user drew it, 2026-12-15) and copied as it is.",
       "meter-icon is the 10x8 casserole, drawn on the frame with its left on column 32 and its bottom row on row 6.",
+      "energy-icon is the lightning bolt of the pack's own energy bar (the row above meter-frame's), 10x9: it fills the",
+      "socket and stands one row above the frame and one below (src/components/NeedMeter.tsx).",
       "portraits: one 64x64 face per look, the first (neutral) of the pack's 8 expressions. Premade looks use their",
       "Portrait.png; built looks draw the portrait layers in order (the portrait set names layers differently",
       "from the walking set: Skins/Male/..., Clothers/Male/..., Eyes/<colour>, Hair/Standart/..., Fx per hair style).",
@@ -242,6 +244,7 @@
     "images": {
       "meter-frame": { "src": "bars", "x": 146, "y": 118, "w": 42, "h": 7 },
       "meter-fill": { "src": "bars", "x": 54, "y": 104, "w": 27, "h": 3 },
+      "energy-icon": { "src": "bars", "x": 178, "y": 101, "w": 10, "h": 9 },
       "berry-bush": { "src": "bushes", "x": 48, "y": 128, "w": 48, "h": 32, "minus": { "x": 48, "y": 0 } },
       "eating": { "src": "emojis", "x": 128, "y": 112, "w": 16, "h": 16 },
       "clock": { "src": "clock", "x": 0, "y": 0, "w": 192, "h": 32 }

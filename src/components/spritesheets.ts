@@ -1,4 +1,5 @@
 import * as PIXI from 'pixi.js';
+import { artUrl } from '../art.ts';
 
 // Sprite sheets are parsed once per image and shared by everything that draws from them (the map's
 // animated sprites, every character with the same look, every bubble). Parsing adds each frame's
@@ -16,7 +17,7 @@ export function loadSpritesheet(url: string, data: PIXI.ISpritesheetData): Promi
       data.animations &&
       Object.fromEntries(Object.entries(data.animations).map(([name, list]) => [name, list.map(key)]));
     const s = new PIXI.Spritesheet(
-      PIXI.BaseTexture.from(url, { scaleMode: PIXI.SCALE_MODES.NEAREST }),
+      PIXI.BaseTexture.from(artUrl(url), { scaleMode: PIXI.SCALE_MODES.NEAREST }),
       { ...data, frames, animations },
     );
     sheet = s.parse().then(() => s);

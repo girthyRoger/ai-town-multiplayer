@@ -3,22 +3,25 @@
 // npm run art (data/art/manifest.json, "ui"); the pixels are scaled by whole numbers so they stay
 // crisp. NEED_METERS is the one list of the needs the page shows: a new one is a line there.
 import { Player } from '../../convex/aiTown/player.ts';
+import { artUrl } from '../art.ts';
 const UI = '/ai-town/assets/tiny/ui';
 
-// Pixel positions on the 42x7 frame: the track the fill runs along, and where the icon sits (its
-// left on the socket's first column, its bottom row on the frame's bottom row, one pixel lower
-// than the pack's own heart: decided with the user).
+// Pixel positions on the 42x7 frame: the track the fill runs along, and the socket an icon sits in
+// (columns 32-41). An icon may stand out of the frame by a row above and a row below, as the
+// pack's own do, so every meter is that much taller than the frame and they all line up.
 const FRAME = { w: 42, h: 7 };
 const TRACK = { x: 4, y: 2, w: 27, h: 3 };
-const ICON = { x: 32, w: 10, h: 8, bottom: 6 };
-// The icon rises one pixel above the frame, so the meter is one pixel taller than the frame.
-const TOP = ICON.h - 1 - ICON.bottom;
+const SOCKET = { x: 32, w: 10 };
+const OVERHANG = 1;
+// The frame's top row, in meter rows.
+const TOP = OVERHANG;
 
 const pixelated = { imageRendering: 'pixelated' as const };
 
-// What goes in the socket: a picture built by npm run art, or a letter drawn in the page's font
-// while a need has no picture of its own.
-type Icon = { image: string } | { glyph: string };
+// What goes in the socket: a picture built by npm run art (data/art/manifest.json, "ui"), with its
+// size in pixels and the frame row its top sits on (-1: one row above the frame); or a letter
+// drawn in the page's font while a need has no picture of its own.
+type Icon = { image: string; w: number; h: number; top: number } | { glyph: string };
 export type NeedMeterDef = {
   id: string;
   label: string;
@@ -29,8 +32,8 @@ export type NeedMeterDef = {
   value: (player: Player) => number | undefined;
 };
 export const NEED_METERS: NeedMeterDef[] = [
-  { id: 'hunger', label: 'Hunger', icon: { image: 'meter-icon' }, empty: 'Fainted', value: (p) => p.hunger?.value },
-  { id: 'energy', label: 'Energy', icon: { glyph: 'z' }, empty: 'Exhausted', value: (p) => p.energy?.value },
+  { id: 'hunger', label: 'Hunger', icon: { image: 'meter-icon', w: 10, h: 8, top: -1 }, empty: 'Fainted', value: (p) => p.hunger?.value },
+  { id: 'energy', label: 'Energy', icon: { image: 'energy-icon', w: 10, h: 9, top: -1 }, empty: 'Exhausted', value: (p) => p.energy?.value },
 ];
 
 export default function NeedMeter({ need, value, scale }: { need: NeedMeterDef; value: number; scale: number }) {
@@ -39,7 +42,7 @@ export default function NeedMeter({ need, value, scale }: { need: NeedMeterDef; 
   return (
     <div
       className="relative shrink-0"
-      style={{ width: FRAME.w * k, height: (FRAME.h + TOP) * k }}
+      style={{ width: FRAME.w * k, height: (FRAME.h + 2 * OVERHANG) * k }}
       role="meter"
       aria-label={need.label}
       aria-valuemin={0}
@@ -48,7 +51,7 @@ export default function NeedMeter({ need, value, scale }: { need: NeedMeterDef; 
       title={value <= 0 ? need.empty : undefined}
     >
       <img
-        src={`${UI}/meter-frame.png`}
+        src={artUrl(`${UI}/meter-frame.png`)}
         alt=""
         className="absolute"
         style={{ ...pixelated, left: 0, top: TOP * k, width: FRAME.w * k, height: FRAME.h * k }}
@@ -58,23 +61,29 @@ export default function NeedMeter({ need, value, scale }: { need: NeedMeterDef; 
         style={{ left: TRACK.x * k, top: (TOP + TRACK.y) * k, width: filled * k, height: TRACK.h * k }}
       >
         <img
-          src={`${UI}/meter-fill.png`}
+          src={artUrl(`${UI}/meter-fill.png`)}
           alt=""
           style={{ ...pixelated, width: TRACK.w * k, height: TRACK.h * k, maxWidth: 'none' }}
         />
       </div>
       {'image' in need.icon ? (
         <img
-          src={`${UI}/${need.icon.image}.png`}
+          src={artUrl(`${UI}/${need.icon.image}.png`)}
           alt=""
           className="absolute"
-          style={{ ...pixelated, left: ICON.x * k, top: 0, width: ICON.w * k, height: ICON.h * k }}
+          style={{
+            ...pixelated,
+            left: (SOCKET.x + Math.floor((SOCKET.w - need.icon.w) / 2)) * k,
+            top: (TOP + need.icon.top) * k,
+            width: need.icon.w * k,
+            height: need.icon.h * k,
+          }}
         />
       ) : (
         <span
           aria-hidden
           className="absolute font-display text-brown-100 flex items-center justify-center"
-          style={{ left: ICON.x * k, top: TOP * k, width: ICON.w * k, height: FRAME.h * k, fontSize: FRAME.h * k, lineHeight: 1, paddingTop: k }}
+          style={{ left: SOCKET.x * k, top: TOP * k, width: SOCKET.w * k, height: FRAME.h * k, fontSize: FRAME.h * k, lineHeight: 1, paddingTop: k }}
         >
           {need.icon.glyph}
         </span>

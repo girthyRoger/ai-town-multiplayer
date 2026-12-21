@@ -270,7 +270,8 @@ serves. Each merge goes to staging on its own:
   A run that fails (no art pack, a failed build) is retried on the next tick.
 - **Map**: after the functions, Deploy runs `npx convex run map:refresh`, which queues the deployed
   map and places for the running world (no reset; anyone on a newly blocked cell is moved) and
-  does nothing when the world already has them.
+  does nothing when the world already has them. It restarts the engine itself, so the map is
+  applied by the deployed code and not by a step still running the previous release.
 - **Infrastructure** (`infra/`, `deploy/`): **Terraform (staging)** plans and applies on the merge.
   Changes to the Compose file or the droplet's settings replace the droplet, which loses nothing.
   If the plan would delete or replace a resource that holds data (the Postgres cluster or its
