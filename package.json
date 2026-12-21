@@ -20,6 +20,7 @@
     "art": "node tools/art/build.mjs",
     "art:auto": "node tools/art/ensure.mjs",
     "art:interiors": "node tools/art/interior-tables.mjs",
+    "art:characters": "node tools/art/character-data.mjs",
     "map": "node tools/map/generate.mjs"
   },
   "dependencies": {

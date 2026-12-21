@@ -61,6 +61,8 @@ export const data: SpritesheetData = {
     dead_left1: { frame: { x: 32, y: 352, w: 32, h: 32 }, sourceSize: { w: 32, h: 32 }, spriteSourceSize: { x: 0, y: 0 } },
     dead_left2: { frame: { x: 64, y: 352, w: 32, h: 32 }, sourceSize: { w: 32, h: 32 }, spriteSourceSize: { x: 0, y: 0 } },
     dead_left3: { frame: { x: 96, y: 352, w: 32, h: 32 }, sourceSize: { w: 32, h: 32 }, spriteSourceSize: { x: 0, y: 0 } },
+    sleep0: { frame: { x: 0, y: 384, w: 32, h: 32 }, sourceSize: { w: 32, h: 32 }, spriteSourceSize: { x: 0, y: 0 } },
+    sleep1: { frame: { x: 32, y: 384, w: 32, h: 32 }, sourceSize: { w: 32, h: 32 }, spriteSourceSize: { x: 0, y: 0 } },
   },
   meta: { scale: '1' },
   animations: {
@@ -76,5 +78,6 @@ export const data: SpritesheetData = {
     dead_up: ['dead_up0', 'dead_up1', 'dead_up2', 'dead_up3'],
     dead_right: ['dead_right0', 'dead_right1', 'dead_right2', 'dead_right3'],
     dead_left: ['dead_left0', 'dead_left1', 'dead_left2', 'dead_left3'],
+    sleep: ['sleep0', 'sleep1'],
   },
 };

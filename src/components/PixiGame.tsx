@@ -9,11 +9,14 @@ import { DebugPlaces, SHOW_PLACES } from './DebugPlaces.tsx';
 import { SHOW_DEBUG_UI } from './Game.tsx';
 import { gesture } from './gesture.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
+import { darkness, timeOfDay } from '../../convex/aiTown/clock.ts';
 
 // A tap that selected a character this recently is not also a tap on the house behind them.
 const CHARACTER_TAP_MS = 100;
 // The dark around a room when the map does not say (data/map/interiors.json `void`).
 const VOID = '#1c0a18';
+// Night (town-4rn.8): the town is dimmed by a dark blue wash, at most this opaque; rooms are lit.
+const NIGHT = { colour: 0x0a1238, alpha: 0.5 };
 
 // Spectator-only view of the town: players are controlled from the CLI.
 //
@@ -80,6 +83,18 @@ export const PixiGame = (props: {
     [room?.void],
   );
 
+  // How dark the town is now (0 by day), in steps so the wash is redrawn only as it changes.
+  const dark = room ? 0 : Math.round(darkness(timeOfDay(props.game.world.clock)) * 20) / 20;
+  const drawNight = useCallback(
+    (g: { clear(): void; beginFill(c: number, a: number): void; drawRect(x: number, y: number, w: number, h: number): void; endFill(): void }) => {
+      g.clear();
+      g.beginFill(NIGHT.colour, NIGHT.alpha * dark);
+      g.drawRect(0, 0, worldWidth, worldHeight);
+      g.endFill();
+    },
+    [dark, worldWidth, worldHeight],
+  );
+
   return (
     // A new viewport for each area: the zoom and position of one never carry into another.
     <PixiViewport
@@ -112,6 +127,9 @@ export const PixiGame = (props: {
           />
         ))}
       </Container>
+      {/* Over the town and everyone in it. It must take no taps: left to the default, it would be
+          hit before the characters under it, and nobody could be selected at night. */}
+      {dark > 0 && <Graphics draw={drawNight} eventMode="none" />}
     </PixiViewport>
   );
 };

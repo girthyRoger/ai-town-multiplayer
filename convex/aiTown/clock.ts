@@ -71,6 +71,18 @@ export function timeOfDay(clock: Clock | undefined): TimeOfDay {
   };
 }
 
+/** The share of a dark time of day over which the dark comes on, and lifts again at its end. */
+const DUSK = 0.08;
+/**
+ * How dark it is, 0 (day) to 1 (full night): the page dims the town by this. The dark comes on
+ * over the first part of a dark time of day and lifts over its last, so night falls and day
+ * breaks gradually.
+ */
+export function darkness(t: TimeOfDay): number {
+  if (!t.dark) return 0;
+  return Math.max(0, Math.min(1, t.phaseProgress / DUSK, (1 - t.phaseProgress) / DUSK));
+}
+
 export const phaseDef = (id: string): PhaseDef | undefined => PHASES.find((p) => p.id === id);
 
 /** Game time from the start of a day to the start of a time of day (for a host setting the clock). */

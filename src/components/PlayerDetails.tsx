@@ -5,9 +5,10 @@ import closeImg from '../../assets/close.svg';
 import { Messages } from './Messages';
 import { GameId } from '../../convex/aiTown/ids';
 import { ServerGame } from '../hooks/serverGame';
-import HungerMeter from './HungerMeter';
+import NeedMeter, { NEED_METERS } from './NeedMeter';
+import { SLEEP_SPOTS } from '../../convex/aiTown/rest';
 
-// A character's sheet (town-f51): the top (portrait, name, hunger) and the body (what they are
+// A character's sheet (town-f51): the top (portrait, name, needs) and the body (what they are
 // doing, their description, their conversations: the current one first, then the last one).
 // Desktop shows both in the panel at the top right; a phone shows the top in the bottom sheet's
 // peek and the body when the sheet is dragged up.
@@ -67,12 +68,11 @@ export function CharacterTop({
       </span>
     </button>
   );
-  const hunger = player.hunger && (
-    <div className="flex items-center gap-4">
-      {!compact && <span className="text-lg">HUNGER</span>}
-      <HungerMeter value={player.hunger.value} scale={compact ? 3 : 6} />
-    </div>
-  );
+  // One meter per need the character has (hunger; energy for players who rest, town-4rn.8).
+  const needs = NEED_METERS.flatMap((need) => {
+    const value = need.value(player);
+    return value === undefined ? [] : [{ need, value }];
+  });
   if (compact) {
     return (
       <div className="flex gap-4 items-start">
@@ -82,12 +82,12 @@ export function CharacterTop({
             <div className="flex-grow min-w-0">{name}</div>
             {close}
           </div>
-          {hunger && (
-            <div className="flex flex-col gap-1">
-              <span className="text-sm">HUNGER</span>
-              {hunger}
+          {needs.map(({ need, value }) => (
+            <div key={need.id} className="flex items-center gap-2">
+              <NeedMeter need={need} value={value} scale={3} />
+              <span className="text-sm uppercase">{need.label}</span>
             </div>
-          )}
+          ))}
         </div>
       </div>
     );
@@ -99,7 +99,12 @@ export function CharacterTop({
         {close}
       </div>
       {portrait}
-      {hunger && <div className="flex justify-between items-center">{hunger}</div>}
+      {needs.map(({ need, value }) => (
+        <div key={need.id} className="flex justify-between items-center">
+          <span className="text-lg uppercase">{need.label}</span>
+          <NeedMeter need={need} value={value} scale={6} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -124,6 +129,12 @@ export function CharacterBody({
   const current = playerConversation && playerStatus?.kind === 'participating';
   return (
     <>
+      {player.sleep && (
+        // Asleep (town-4rn.8), and where.
+        <div className="box flex-grow mt-2">
+          <h2 className="bg-brown-700 text-base sm:text-lg text-center">Asleep {SLEEP_SPOTS[player.sleep.on].told}</h2>
+        </div>
+      )}
       {!playerConversation && player.activity && player.activity.until > Date.now() && (
         <div className="box flex-grow mt-2">
           <h2 className="bg-brown-700 text-base sm:text-lg text-center">

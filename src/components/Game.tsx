@@ -12,6 +12,7 @@ import { useHistoricalTime } from '../hooks/useHistoricalTime.ts';
 import { DebugTimeManager } from './DebugTimeManager.tsx';
 import { GameId } from '../../convex/aiTown/ids.ts';
 import { useServerGame } from '../hooks/serverGame.ts';
+import TownClock from './TownClock.tsx';
 
 export const SHOW_DEBUG_UI = !!import.meta.env.VITE_SHOW_DEBUG_UI;
 
@@ -72,6 +73,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           </ConvexProvider>
         </Stage>
       </div>
+      <TownClock clock={game.world.clock} />
       {room && (
         // Says where the page is; like a tap outside the room, it goes back to the town.
         <button

@@ -3,7 +3,7 @@ import { Game } from './game';
 import { SerializedPlayer } from './player';
 import { listen } from './eventLog';
 import { memoryDb } from '../util/memoryDb.forTests';
-import { DAY_MS, PHASES, advance, newClock, phaseStart, timeOfDay } from './clock';
+import { DAY_MS, PHASES, advance, darkness, newClock, phaseStart, timeOfDay } from './clock';
 import { NEEDS, drain, fill, meterAt } from './needs';
 import { freshEnergy } from './energy';
 import { COLLAPSE_WAKE_AT, SLEEP_SPOTS, outCold } from './rest';
@@ -100,6 +100,13 @@ describe('the clock (town-4rn.1)', () => {
     expect(timeOfDay({ time: 40 * MIN })).toMatchObject({ phase: 'night', dark: true, day: 1 });
     expect(timeOfDay({ time: 60 * MIN })).toMatchObject({ phase: 'morning', day: 2 });
     expect(timeOfDay({ time: 50 * MIN }).phaseProgress).toBeCloseTo(0.5);
+    // How dark the page draws the town: not at all by day, fully in the night, and gradually at
+    // nightfall and before morning.
+    expect(darkness(timeOfDay({ time: 30 * MIN }))).toBe(0);
+    expect(darkness(timeOfDay({ time: 40 * MIN }))).toBe(0);
+    expect(darkness(timeOfDay({ time: 40.8 * MIN }))).toBeCloseTo(0.5);
+    expect(darkness(timeOfDay({ time: 50 * MIN }))).toBe(1);
+    expect(darkness(timeOfDay({ time: 59.2 * MIN }))).toBeCloseTo(0.5);
     expect(phaseStart('night')).toBe(40 * MIN);
     const clock = newClock();
     expect(advance(clock, 13 * MIN)).toBeUndefined();

@@ -97,18 +97,15 @@ export const Player = ({
   }
   // Eating at a berry bush (town-3xm.2): the eating bubble instead of the hunger cloud.
   const eating = !!player.eating;
-  // Asleep (town-4rn.3): lying down, with no cloud. Until the pack's sleep art is in, a sleeper
-  // lies as a fainted character does.
+  // Asleep (town-4rn.3): no cloud and no bubble; z's above the head (Character).
   const asleep = !!player.sleep;
   const showCloud = !asleep && !eating && !!cloud && (!bubble || cloudSince > bubbleSince.current.since);
   const tileDim = game.worldMap.tileDim;
-  // Asleep in a bed (town-4rn.4): drawn lying in it. The server keeps them on the cell beside it.
+  // Asleep in a bed (town-4rn.4): the pack's sleep pose, placed from the bed's top cell (its
+  // pillow end), whatever cell of the bed the server keeps the sleeper on.
   const bed = player.sleep?.thingId ? game.worldMap.things.find((t) => t.id === player.sleep!.thingId) : undefined;
   const at = bed
-    ? {
-        x: bed.cells.reduce((sum, [x]) => sum + x, 0) / bed.cells.length,
-        y: bed.cells.reduce((sum, [, y]) => sum + y, 0) / bed.cells.length,
-      }
+    ? { x: Math.min(...bed.cells.map(([x]) => x)), y: Math.min(...bed.cells.map(([, y]) => y)) }
     : historicalLocation;
   const historicalFacing = { dx: historicalLocation.dx, dy: historicalLocation.dy };
   return (
@@ -118,10 +115,11 @@ export const Player = ({
         y={at.y * tileDim + tileDim / 2}
         orientation={orientationDegrees(historicalFacing)}
         isMoving={historicalLocation.speed > 0}
-        isThinking={isThinking && !showCloud}
-        isSpeaking={isSpeaking && !showCloud}
+        isThinking={isThinking && !showCloud && !asleep}
+        isSpeaking={isSpeaking && !showCloud && !asleep}
         hunger={showCloud ? cloud : undefined}
-        fainted={hunger === 'fainted' || asleep}
+        fainted={hunger === 'fainted'}
+        asleep={asleep ? (bed ? 'bed' : 'ground') : undefined}
         eating={eating && !bubble}
         emoji={
           player.activity && player.activity.until > (historicalTime ?? Date.now())

@@ -15,7 +15,8 @@ friend's own machine. The harness plays by running a small command-line tool, `t
 - **Web page:** spectator view only. Nobody plays through the browser. The town fills the window,
   with "AI Town" in a small panel at the top left and a slim footer (music, the art credits, AI Town,
   Convex, the server version). Clicking or tapping a character opens their sheet: portrait, name, a
-  hunger meter in the art pack's bar style with no numbers (full when well fed), their description
+  hunger meter in the art pack's bar style with no numbers (full when well fed) and an energy meter
+  like it for players who rest, their description
   and their conversations, the current one first. On desktop it is a panel at the top right; on a
   phone (767 px wide or less) a sheet that peeks up from the bottom and drags up for the description
   and conversations, with the footer cut to music, a Credits button and the version. Gestures are
@@ -190,8 +191,25 @@ characters have none.
 
 ### Day, night and rest
 
-Epic town-4rn (decisions town-4rn.1 to .4; contract 0.4.4). Built so far: the clock, energy, and
-sleeping on the ground. Rooms inside the houses, with beds, come next (town-4rn.4).
+Epic town-4rn (decisions town-4rn.1 to .4, the page and CLI town-4rn.8; contract 0.4.4): the
+clock, energy, sleep on the ground and in beds, rooms inside the houses, and how the CLI and the
+page show them.
+
+- **On the page** (town-4rn.8). Under the title, the time of day: the art pack's scene dial
+  (`src/components/TownClock.tsx`; its `DIALS` table says which picture each time of day uses,
+  three across the night) and the word. At night the town is dimmed by a dark blue wash drawn in
+  code (the pack has none), coming on and lifting gradually (`darkness` in `clock.ts`); a room
+  is never dimmed. A sleeper has z's rising from the head, drawn in code. In a bed they are
+  drawn with the pack's sleep pose, a head and hands over the blanket; on the ground they stand
+  still, as the pack has no lying pose. A sleeper can be tapped like anyone, and their sheet
+  says "Asleep in a bed" or "Asleep on the ground". The sheet shows a meter per need
+  (`NEED_METERS` in `src/components/NeedMeter.tsx`): hunger, and energy for players who rest.
+  Energy's icon is a letter z until it has a picture of its own.
+- **In the CLI** (0.11.0). `town sleep` and `town door`; `town stop` gets a sleeper up. The You
+  line says tired or exhausted and, in a room, which house; status shows the time of day and,
+  indoors, leaves the town's map size out. `Next:` offers `town door` at a door and `town sleep`
+  once tired. `town door` then shows who and what is in view on the other side. `look` tells a
+  sleeper whether `town stop` works (`me.canGetUp`).
 
 - **The clock** (`convex/aiTown/clock.ts`). The town has one clock, on game time: it stands still
   while the town is paused or empty. A day is 60 game-minutes: morning 14, afternoon 14, evening 12,
@@ -785,9 +803,10 @@ rendered from it is committed or shared. `data/art/manifest.json` records which 
 are used (positions only). `npm run art` (`tools/art/build.mjs`) reads the pack (`TOWN_ART_PACK`)
 and writes the atlas and sprite sheets to `public/assets/tiny/` (git-ignored), plus committed data
 without pixels: `data/art/tables.json` (each edge tile's neighbour signature), the character frame
-data (`data/spritesheets/f1.ts`-`f8.ts`) and the UI and tile-animation sheets' JSON. It also writes
-the page's pieces to `public/assets/tiny/ui/` (the manifest's `ui`): the hunger meter's frame and
-fill, a portrait per look, and the meter's casserole. The casserole is our own art, drawn by the
+data (`data/spritesheets/f1.ts`-`f8.ts`; `npm run art:characters` writes these alone, without the
+pack, from the sheet layout in `tools/art/characters.mjs`) and the UI and tile-animation sheets' JSON. It also writes
+the page's pieces to `public/assets/tiny/ui/` (the manifest's `ui`): the need meters' frame and
+fill, the clock's six dials, a portrait per look, and the hunger meter's casserole. The casserole is our own art, drawn by the
 town's host, not the pack's: it is committed in `data/art/own/` and copied as it is, so a fork that
 brings its own copy of the pack gets the whole page. Local
 development builds the art automatically when the pack is found (`npm run art:auto`); staging

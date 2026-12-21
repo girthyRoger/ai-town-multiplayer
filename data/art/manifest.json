@@ -51,7 +51,8 @@
     "dialogue": "UI/dialogue box.png",
     "casserole": "Icons/Food Icons/Casserole.png",
     "bars": "UI/Bars.png",
-    "emojis": "UI/speech bubble, emojis, reaction.png"
+    "emojis": "UI/speech bubble, emojis, reaction.png",
+    "clock": "UI/Clock/Others/clock.png"
   },
   "composites": {
     "bedroom": {
@@ -233,13 +234,17 @@
       "meter-icon is the 10x8 casserole, drawn on the frame with its left on column 32 and its bottom row on row 6.",
       "portraits: one 64x64 face per look, the first (neutral) of the pack's 8 expressions. Premade looks use their",
       "Portrait.png; built looks draw the portrait layers in order (the portrait set names layers differently",
-      "from the walking set: Skins/Male/..., Clothers/Male/..., Eyes/<colour>, Hair/Standart/..., Fx per hair style)."
+      "from the walking set: Skins/Male/..., Clothers/Male/..., Eyes/<colour>, Hair/Standart/..., Fx per hair style).",
+      "clock: the six scene dials of the summer row of UI/Clock/Others/clock.png, 32x32 each, side by side: sunrise,",
+      "midday, late day, nightfall, midnight, before dawn (town-4rn.8). The page shows the one for the time of day",
+      "(src/components/TownClock.tsx)."
     ],
     "images": {
       "meter-frame": { "src": "bars", "x": 146, "y": 118, "w": 42, "h": 7 },
       "meter-fill": { "src": "bars", "x": 54, "y": 104, "w": 27, "h": 3 },
       "berry-bush": { "src": "bushes", "x": 48, "y": 128, "w": 48, "h": 32, "minus": { "x": 48, "y": 0 } },
-      "eating": { "src": "emojis", "x": 128, "y": 112, "w": 16, "h": 16 }
+      "eating": { "src": "emojis", "x": 128, "y": 112, "w": 16, "h": 16 },
+      "clock": { "src": "clock", "x": 0, "y": 0, "w": 192, "h": 32 }
     },
     "own": {
       "meter-icon": "casserole-meter-10x8.png"
@@ -264,17 +269,23 @@
       "Output per look: rows walk down, up, right, left, then idle, then dead in the same order; left = right mirrored.",
       "dead: the pack's death animation (falls down, then lies), shown for a player who has fainted (town-3xm.1).",
       "The modular death layers are named differently: modular.renames.dead maps a look's layer to its death",
-      "layer (skins matched by colour; the death set has only green eyes, which it draws closed)."
+      "layer (skins matched by colour; the death set has only green eyes, which it draws closed).",
+      "sleep: the pack's sleep pose (town-4rn.8), 2 frames (a slow breathing bob), one direction only: on the back,",
+      "head towards the top, only the head and hands drawn, to lie over a bed's blanket. Its row comes after the",
+      "dead rows. The modular sleep set names skins and eyes as the death set does and has no clothes, ears or",
+      "beard (modular.without.sleep: layers left out, by the start of their path)."
     ],
     "size": 32,
     "walkFrames": 6,
     "idleFrames": 4,
     "deadFrames": 4,
-    "premade": { "walk": "Character/Character/Pre-made/{name}/Walk.png", "idle": "Character/Character/Pre-made/{name}/Idle.png", "dead": "Character/Character/Pre-made/{name}/Dead.png", "rows": { "down": 0, "up": 1, "right": 2 } },
+    "sleepFrames": 2,
+    "premade": { "walk": "Character/Character/Pre-made/{name}/Walk.png", "idle": "Character/Character/Pre-made/{name}/Idle.png", "dead": "Character/Character/Pre-made/{name}/Dead.png", "sleep": "Character/Character/Pre-made/{name}/Sleep.png", "rows": { "down": 0, "up": 1, "right": 2 } },
     "modular": {
       "walk": "Character/Character/Spritesheet/2. Walk/{layer}",
       "idle": "Character/Character/Spritesheet/1. Idle/{layer}",
       "dead": "Character/Character/Spritesheet/11. Death/{layer}",
+      "sleep": "Character/Character/Spritesheet/19. Sleep/{layer}",
       "blocks": { "down": 0, "up": 1, "right": 2 },
       "renames": {
         "dead": {
@@ -288,8 +299,21 @@
           "Eyes/Female/Blue.png": "Eyes/Female/Green.png",
           "Eyes/Female/Black.png": "Eyes/Female/Green.png",
           "Eyes/Female/Brown.png": "Eyes/Female/Green.png"
+        },
+        "sleep": {
+          "Skins/Vanilla.png": "Skins/1.png",
+          "Skins/Honey.png": "Skins/2.png",
+          "Skins/Caramel.png": "Skins/3.png",
+          "Skins/Chocolate.png": "Skins/4.png",
+          "Eyes/Male/Brown.png": "Eyes/Male/Green.png",
+          "Eyes/Male/Black.png": "Eyes/Male/Green.png",
+          "Eyes/Male/Blue.png": "Eyes/Male/Green.png",
+          "Eyes/Female/Blue.png": "Eyes/Female/Green.png",
+          "Eyes/Female/Black.png": "Eyes/Female/Green.png",
+          "Eyes/Female/Brown.png": "Eyes/Female/Green.png"
         }
-      }
+      },
+      "without": { "sleep": ["Clothers/", "Acc/Ears/", "Acc/Beard/"] }
     },
     "looks": {
       "f1": { "premade": "Alex" },
