@@ -8,10 +8,10 @@ import { ServerGame } from '../hooks/serverGame';
 import NeedMeter, { NEED_METERS } from './NeedMeter';
 import { doingLine } from '../doing.ts';
 import { artUrl } from '../art.ts';
-import { moodWord } from '../../convex/aiTown/mood.ts';
+import { feelingsView, lowers, moodWord } from '../../convex/aiTown/mood.ts';
 
-// A character's sheet (town-f51): the top (portrait, name, needs) and the body (what they are
-// doing, their description, their conversations: the current one first, then the last one).
+// A character's sheet (town-f51): the top (portrait, name, needs, mood) and the body (their feelings,
+// right under the word for their mood; what they are doing, their description, their conversations: the current one first, then the last one).
 // Desktop shows both in the panel at the top right; a phone shows the top in the bottom sheet's
 // peek and the body when the sheet is dragged up.
 
@@ -153,8 +153,20 @@ export function CharacterBody({
         (id) => game.playerDescriptions.get(id as GameId<'players'>)?.name ?? 'someone',
         (id) => game.worldMap.areas.find((a) => a.id === id)?.name,
       );
+  // What their mood is made of (town-eno.6), in the server's words and order. Here, not in the top, so
+  // that a long list scrolls with the body and leaves the phone's peek its height.
+  const feelings = player.mood ? feelingsView(player.mood) : [];
   return (
     <>
+      {feelings.length > 0 && (
+        <ul className="flex flex-col gap-1 mb-2 text-sm leading-tight" aria-label="Feelings">
+          {feelings.map(({ id, text }) => (
+            <li key={id} className={lowers(id) ? 'text-brown-300' : 'text-brown-200'}>
+              {text}
+            </li>
+          ))}
+        </ul>
+      )}
       {/* What they are doing (town-4rn.10): always one line. */}
       <div className="box flex-grow mt-2">
         <h2 className="bg-brown-700 text-base sm:text-lg text-center">{doing}</h2>
