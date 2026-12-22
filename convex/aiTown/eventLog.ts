@@ -26,7 +26,7 @@ import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { DRAUGHTS_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
 import { Carrying, droppedText } from './stacks';
 import { CraftEndReason, ateText, bakedText, cameWithFarming, milledText } from './crafting';
 import type { StopEatingReason } from './things';
@@ -36,6 +36,7 @@ import type { SleepSpotId, WokeUpReason } from './rest';
 import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
+import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
 import type { JoinEndReason, MemberGoneReason } from './group';
 
@@ -230,6 +231,9 @@ export type EventData =
       direction: string | null;
       cells: number;
     }
+  // Draughts (town-7lw.2): told to one of the two players, and to someone who can see the table.
+  | ({ kind: 'draughts'; playerId: string; other: string } & DraughtsTold)
+  | ({ kind: 'draughtsNews'; viewer: string; members: string[]; direction: string | null; cells: number } & DraughtsNews)
   | { kind: 'arrived'; playerId: string; position: Point; destination: Point }
   | {
       kind: 'stopped';
@@ -481,6 +485,7 @@ const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
 const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ateBread', 'spoiled'];
 const SINCE_MOOD = ['mood'];
 const SINCE_FEELINGS = ['feeling'];
+const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -491,6 +496,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_FARMING.map((k) => [k, FARMING_CONTRACT]),
   ...SINCE_MOOD.map((k) => [k, MOOD_CONTRACT]),
   ...SINCE_FEELINGS.map((k) => [k, FEELINGS_CONTRACT]),
+  ...SINCE_DRAUGHTS.map((k) => [k, DRAUGHTS_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -930,6 +936,25 @@ export function tellEvent(
         ...(data.thing ? { thing: data.thing } : {}),
         ...(data.members ? { members: data.members.map((m) => (m === me ? { playerId: m, name: 'you' } : named(m))) } : {}),
       };
+    case 'draughts': {
+      const { kind: _, playerId: __, other, ...told } = data;
+      const them = named(other);
+      return { ...base, ...told, with: them, text: draughtsText(data, them.name) };
+    }
+    case 'draughtsNews': {
+      const members = data.members.map(named);
+      const winner = data.what === 'over' && data.winner ? named(data.winner).name : undefined;
+      const at = data.direction ? `${data.cells} ${data.cells === 1 ? 'cell' : 'cells'} ${data.direction}` : 'right here';
+      return {
+        ...base,
+        what: data.what,
+        members,
+        ...(winner ? { winner } : {}),
+        direction: data.direction,
+        cells: data.cells,
+        text: draughtsNewsText(data, members.map((m) => m.name), winner, at),
+      };
+    }
     case 'thingChanged':
       return {
         ...base,

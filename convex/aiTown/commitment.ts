@@ -10,6 +10,7 @@
 import { Infer, v } from 'convex/values';
 import { SLEEP_SPOTS, SleepSpotId } from './rest';
 import { Farming } from './farming';
+import { DraughtsTable, gameOf } from './draughts';
 import { Craft, Work, workOf } from './crafting';
 import { BREAD } from './stacks';
 import { deriveConversationState, LiveConversationLike, partnerIn, sortConversations } from './conversationState';
@@ -129,7 +130,7 @@ export function waitEndedText(condition: WaitCondition, reason: WaitEndReason): 
   }
 }
 
-export type ActivityKind = 'fainted' | 'asleep' | 'talking' | 'joining' | 'inviting' | 'eating' | Work | 'walking' | 'waiting' | 'sitting' | 'nothing';
+export type ActivityKind = 'fainted' | 'asleep' | 'talking' | 'joining' | 'inviting' | 'eating' | Work | 'walking' | 'waiting' | 'sitting' | 'playing' | 'nothing';
 
 /**
  * What the player is doing, as they are told it ("You are: ..."). Fainted and talking come first:
@@ -153,8 +154,9 @@ export function activityOf(opts: {
   // Tilling, planting or harvesting (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6).
   working?: Work;
   walking: boolean;
-  // On a chair at the draughts table (town-7lw.1).
+  // On a chair at the draughts table (town-7lw.1), and who they play there (town-7lw.2).
   sitting?: boolean;
+  playing?: string;
   commitment?: Commitment;
   told?: Told;
 }): { kind: ActivityKind; text: string; because?: string } {
@@ -163,6 +165,8 @@ export function activityOf(opts: {
   const because = c?.because ? { because: c.because } : {};
   if (opts.fainted) return { kind: 'fainted', text: 'fainted' };
   if (opts.asleep) return { kind: 'asleep', text: `asleep ${opts.asleep}`, ...(c?.kind === 'sleep' ? because : {}) };
+  // A talk across the board is told beside it, as the conversation.
+  if (opts.playing) return { kind: 'playing', text: `playing draughts with ${opts.playing}` };
   if (opts.talkingWith?.length) {
     // The reason given with the invite carries into the conversation it led to.
     return {
@@ -239,6 +243,7 @@ export const SHIELDS: Record<ActivityKind, number> = {
   inviting: 0.3,
   joining: 0.3,
   talking: 0.6,
+  playing: 0.6,
   fainted: Infinity,
   asleep: Infinity,
 };
@@ -258,7 +263,7 @@ export function checkBecause(because: string | undefined): string | undefined | 
  * not yet applied by the engine, told as if it had been.
  */
 export function activityIn(
-  world: { conversations: Iterable<LiveConversationLike & { participants: Array<{ playerId: string }> }> },
+  world: { conversations: Iterable<LiveConversationLike & { participants: Array<{ playerId: string }> }>; draughts?: Iterable<DraughtsTable> },
   me: {
     id: string;
     hunger?: { faintedFor?: number };
@@ -282,6 +287,7 @@ export function activityIn(
     : workOf(me);
   const commitment = queued ?? me.commitment;
   const asleep = queued ? queued.kind === 'sleep' : !!me.sleep;
+  const playing = gameOf(world.draughts, me.id);
   const mine = sortConversations(world.conversations, me.id);
   const others = (c: { participants: Array<{ playerId: string }> }) =>
     c.participants.map((m) => m.playerId).filter((id) => id !== me.id);
@@ -308,6 +314,7 @@ export function activityIn(
     ...(joining ? { joining } : {}),
     eating,
     sitting: !!me.seat,
+    ...(playing ? { playing: nameOf(playing.other) } : {}),
     working,
     walking,
     commitment,

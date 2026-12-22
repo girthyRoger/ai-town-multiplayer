@@ -91,6 +91,7 @@ import {
 } from './hunger';
 import { Level, NEEDS, drain, fill, nextLevel, spend, storedLevel } from './needs';
 import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from './energy';
+import { askInGame, askToPlay, leftTable, lose, makeMove, savedGameValidator } from './draughts';
 import { DRAUGHTS_TABLE, Seat, chairAt, freeChair, seatValidator, sittersAt } from './seating';
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
 import { timeOfDay } from './clock';
@@ -506,11 +507,13 @@ export class Player {
     if (this.sleep?.from) this.stepOffTo(game, this.sleep.from);
   }
 
-  // Off a chair (town-7lw.1), if on one: onto the floor beside it.
+  // Off a chair (town-7lw.1), if on one: onto the floor beside it. It loses them a game they are in
+  // (town-7lw.2).
   standUp(game: Game) {
     const beside = this.seat?.beside;
     if (!beside) return;
     delete this.seat;
+    leftTable(game, this, 'left');
     this.stepOffTo(game, beside);
   }
 
@@ -997,6 +1000,7 @@ export class Player {
 
   leave(game: Game, now: number) {
     this.dropCarried(game);
+    leftTable(game, this, 'gone');
     // End our conversation and every pending invite to or from us if we're leaving the game.
     for (const conversation of [...game.world.conversations.values()]) {
       if (conversation.participants.has(this.id)) {
@@ -1082,6 +1086,41 @@ function startWork(
   player.stopWork(game, 'stopped');
   Object.assign(player, work);
   player.commitment = { kind: WORK_COMMITMENTS[doing], since: now, ...(args.because ? { because: args.because } : {}) };
+}
+
+/** Onto a chair at the table within reach: the one chosen, or the other when someone has just taken it. */
+function sitDown(game: Game, player: Player, thingId: string, chosen: number) {
+  if (player.outCold) {
+    throw new Error(`Can't sit down while ${player.outCold}`);
+  }
+  if (player.seat) return;
+  if (game.world.walkingConversation(player)?.state()?.state === 'accepted') {
+    throw new Error(`Can't sit down while walking over to a conversation partner`);
+  }
+  const table = thingWithinReach(game.worldMap.things, DRAUGHTS_TABLE, player, (t) => t.id !== thingId);
+  if (!table) {
+    throw new Error(`No table within reach: ${thingId}`);
+  }
+  const sitters = sittersAt(game.world.players.values(), table.id);
+  const chair = chosen in sitters && !sitters[chosen] ? chosen : freeChair(table, sitters, player.position);
+  if (chair === undefined) {
+    throw new Error(`Both chairs are taken: ${table.id}`);
+  }
+  stopPlayer(player);
+  player.stopWork(game, 'stopped');
+  if (player.commitment?.kind === 'walk') delete player.commitment;
+  const { position, facing } = chairAt(table, chair);
+  const beside = cellsAround(position).find((cell) => blockedWithPositions(cell, [], game.worldMap) === null);
+  player.seat = { thingId: table.id, chair, beside: beside ?? { ...player.position } };
+  player.position = position;
+  player.facing = facing;
+}
+
+/** The player an input names, on a chair unless it doesn't matter. */
+function seated(game: Game, id: string, must = true): Player {
+  const player = game.world.players.get(parseGameId('players', id));
+  if (!player || player.outCold || (must && !player.seat)) throw new Error(`${id} can't play draughts now`);
+  return player;
 }
 
 export const playerInputs = {
@@ -1273,30 +1312,41 @@ export const playerInputs = {
       if (!player) {
         throw new Error(`Invalid player ID ${args.playerId}`);
       }
-      if (player.outCold) {
-        throw new Error(`Can't sit down while ${player.outCold}`);
-      }
-      if (player.seat) return null;
-      if (game.world.walkingConversation(player)?.state()?.state === 'accepted') {
-        throw new Error(`Can't sit down while walking over to a conversation partner`);
-      }
-      const table = thingWithinReach(game.worldMap.things, DRAUGHTS_TABLE, player, (t) => t.id !== args.thingId);
-      if (!table) {
-        throw new Error(`No table within reach: ${args.thingId}`);
-      }
-      const sitters = sittersAt(game.world.players.values(), table.id);
-      const chair = args.chair in sitters && !sitters[args.chair] ? args.chair : freeChair(table, sitters, player.position);
-      if (chair === undefined) {
-        throw new Error(`Both chairs are taken: ${table.id}`);
-      }
-      stopPlayer(player);
-      player.stopWork(game, 'stopped');
-      if (player.commitment?.kind === 'walk') delete player.commitment;
-      const { position, facing } = chairAt(table, chair);
-      const beside = cellsAround(position).find((cell) => blockedWithPositions(cell, [], game.worldMap) === null);
-      player.seat = { thingId: table.id, chair, beside: beside ?? { ...player.position } };
-      player.position = position;
-      player.facing = facing;
+      sitDown(game, player, args.thingId, args.chair);
+      return null;
+    },
+  }),
+  // Draughts (town-7lw.2, draughts.ts). Ask someone to play, or agree when they have asked; `sit`: the
+  // chair to take first, when the player isn't on one.
+  askToPlay: inputHandler({
+    args: { playerId, to: playerId, sit: v.optional(v.object({ thingId: v.string(), chair: v.number() })), saved: v.optional(savedGameValidator) },
+    handler: (game, now, args) => {
+      const player = seated(game, args.playerId, false);
+      const to = game.world.players.get(parseGameId('players', args.to));
+      if (!to || to.outCold) throw new Error(`Can't ask ${args.to} to play`);
+      if (args.sit) sitDown(game, player, args.sit.thingId, args.sit.chair);
+      askToPlay(game, player, to, args.saved);
+      return null;
+    },
+  }),
+  draughtsMove: inputHandler({
+    args: { playerId, move: v.string(), at: v.number() },
+    handler: (game, now, args) => {
+      makeMove(game, seated(game, args.playerId), args.move, args.at);
+      return null;
+    },
+  }),
+  draughtsAsk: inputHandler({
+    args: { playerId, what: v.union(v.literal('draw'), v.literal('pause')) },
+    handler: (game, now, args) => {
+      askInGame(game, seated(game, args.playerId), args.what);
+      return null;
+    },
+  }),
+  draughtsResign: inputHandler({
+    args: { playerId },
+    handler: (game, now, args) => {
+      lose(game, seated(game, args.playerId), 'resigned');
       return null;
     },
   }),

@@ -17,7 +17,7 @@ const SAID: Partial<Record<ActivityKind, string>> = {
 };
 // What reads naturally with "in the east house" after it. Sleep says where itself, and there is no
 // soil to work (town-ryd.2) or windmill (town-ryd.5) in a room.
-const WITH_ROOM: ActivityKind[] = ['nothing', 'sitting', 'walking', 'waiting', 'eating', 'baking'];
+const WITH_ROOM: ActivityKind[] = ['nothing', 'sitting', 'playing', 'walking', 'waiting', 'eating', 'baking'];
 
 type Doer = {
   id: string;
@@ -41,7 +41,7 @@ function carried(c: Carrying): string {
 }
 
 export function doingLine(
-  world: { conversations: Parameters<typeof activityIn>[0]['conversations'] },
+  world: { conversations: Parameters<typeof activityIn>[0]['conversations']; draughts?: Parameters<typeof activityIn>[0]['draughts'] },
   player: Doer,
   nameOf: (id: string) => string,
   // The name of an area, as it is told ("the east house").

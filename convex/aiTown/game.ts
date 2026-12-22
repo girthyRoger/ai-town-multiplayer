@@ -1,3 +1,4 @@
+import { SavedGame, savedGameValidator, tickDraughts } from './draughts';
 import { perceptionEvents, Snapshot, snapshot } from './perception';
 import { noteConversation, scorer } from './salience';
 import { activityIn } from './commitment';
@@ -66,6 +67,8 @@ const gameStateDiff = v.object({
       }),
     ),
   ),
+  // Games of draughts paused or finished in the step: saved for the pair, or no longer (draughts.ts).
+  savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
   // Events recorded during the step (eventLog.ts), written with it.
   events: v.optional(v.array(recordedEvent)),
 });
@@ -90,6 +93,8 @@ const ENDS_A_WAIT = new Set<string>([
   'leaveConversation',
   'startTyping',
   'finishSendingMessage',
+  'askToPlay',
+  'draughtsMove',
 ]);
 
 export class Game extends AbstractGame {
@@ -124,6 +129,9 @@ export class Game extends AbstractGame {
   // What happened to players during this step (eventLog.ts), written by saveDiff in the same
   // transaction as the state it describes.
   events: RecordedEvent[] = [];
+
+  // Games of draughts paused or finished since the last save (draughts.ts).
+  savedDraughts: Array<{ pair: string; saved?: SavedGame }> = [];
 
   numPathfinds: number;
   // The world as perception saw it at the start of this step (perception.ts, town-a4x.7).
@@ -318,6 +326,7 @@ export class Game extends AbstractGame {
       player.tickEnergy(this, now, dt);
     }
     this.world.tickThings(dt);
+    tickDraughts(this, dt);
     // After the soil's and the bread's own time, so what is tilled, sown or baked now starts whole.
     for (const player of this.world.players.values()) {
       player.tickCarried(this, dt);
@@ -413,8 +422,10 @@ export class Game extends AbstractGame {
       agentOperations: this.pendingOperations,
       endedConversations: this.endedConversations,
       ...(this.newMessages.length ? { messages: this.newMessages } : {}),
+      ...(this.savedDraughts.length ? { savedDraughts: this.savedDraughts } : {}),
       ...(this.events.length ? { events: this.events } : {}),
     };
+    this.savedDraughts = [];
     this.pendingOperations = [];
     this.endedConversations = [];
     this.newMessages = [];
@@ -493,6 +504,15 @@ export class Game extends AbstractGame {
       if (!newWorld.agents.some((a) => a.id === conversation.id)) {
         await ctx.db.insert('archivedAgents', { worldId, ...conversation });
       }
+    }
+    for (const { pair, saved } of diff.savedDraughts ?? []) {
+      const row = await ctx.db
+        .query('draughtsGames')
+        .withIndex('pair', (q) => q.eq('worldId', worldId).eq('pair', pair))
+        .unique();
+      if (saved && row) await ctx.db.patch(row._id, { saved });
+      else if (saved) await ctx.db.insert('draughtsGames', { worldId, pair, saved });
+      else if (row) await ctx.db.delete(row._id);
     }
     // Update the world state.
     await ctx.db.replace(worldId, newWorld);

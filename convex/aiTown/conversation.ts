@@ -33,6 +33,7 @@ import { messageEvents } from './perception';
 import { creditMessage } from './social';
 import { meetingPlan, meetingTime, shortestWalk } from './meeting';
 import { tablemates } from './seating';
+import { mustStaySeated } from './draughts';
 import {
   Arrival,
   MemberGoneReason,
@@ -66,7 +67,7 @@ export const QUIET_NUDGE_TEXT =
 export const QUIET_END_TEXT = 'Nobody spoke for two minutes, so the conversation has ended.';
 
 /** Near enough to talk without walking: next to each other, or at the same table (town-7lw.1). */
-const closeEnough = (a: Player, b: Player) => distance(a.position, b.position) < CONVERSATION_DISTANCE || tablemates(a, b);
+export const closeEnough = (a: Pick<Player, 'position' | 'seat'>, b: Pick<Player, 'position' | 'seat'>) => distance(a.position, b.position) < CONVERSATION_DISTANCE || tablemates(a, b);
 
 /** Someone who stopped between two cells steps onto the nearest free one. */
 function stepOntoCell(game: Game, now: number, player: Player, conversationId: string) {
@@ -494,6 +495,9 @@ export class Conversation {
     // Someone on a chair gets up for it, unless the two can talk from where they are (town-7lw.1).
     const here = !!inviter && closeEnough(inviter, player);
     if (inviter && !here) {
+      // Nobody is got up from a game of draughts (town-7lw.2).
+      const playing = mustStaySeated(game.world.draughts.values(), inviter.id, player.id);
+      if (playing) throw new Error(`${playing} is playing draughts and can't walk over`);
       inviter.standUp(game);
       player.standUp(game);
     }

@@ -149,7 +149,7 @@ export function CharacterBody({
   const doing = own
     ? player.activity!.description
     : doingLine(
-        { conversations: [...game.world.conversations.values()].map((c) => c.serialize()) },
+        { conversations: [...game.world.conversations.values()].map((c) => c.serialize()), draughts: [...game.world.draughts.values()] },
         player,
         (id) => game.playerDescriptions.get(id as GameId<'players'>)?.name ?? 'someone',
         (id) => game.worldMap.areas.find((a) => a.id === id)?.name,

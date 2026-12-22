@@ -25,6 +25,7 @@ import { areaAt } from './areas';
 import { CONTAINERS } from './containers';
 import { settle } from './stacks';
 import { chairAt } from './seating';
+import { gameOf, pause } from './draughts';
 import { pointsEqual } from '../util/geometry';
 import { groundProblem } from './farming';
 
@@ -324,7 +325,12 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
   // A table that is gone or has moved: whoever sits at it gets up, back to the floor (town-7lw.1).
   for (const p of game.world.players.values()) {
     const table = p.seat && map.things.find((t) => t.id === p.seat!.thingId);
-    if (p.seat && !(table && pointsEqual(chairAt(table, p.seat.chair).position, p.position))) p.standUp(game);
+    if (p.seat && !(table && pointsEqual(chairAt(table, p.seat.chair).position, p.position))) {
+      // Nobody's doing: their game is saved (town-7lw.2).
+      const playing = gameOf(game.world.draughts.values(), p.id);
+      if (playing) pause(game, playing.table);
+      p.standUp(game);
+    }
   }
   // A sleeper in a bed lies on the bed's cell, which is blocked like any furniture: they stay. So
   // does someone on a chair.

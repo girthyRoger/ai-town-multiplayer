@@ -8,6 +8,7 @@ import { sortConversations } from './conversationState';
 import { ThingState, thingState } from './things';
 import { Stack, stackValidator, tickStacks } from './stacks';
 import { Soil, plotValidator, tickSoil } from './farming';
+import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Clock, PhaseId, advance, clockValidator, newClock } from './clock';
 
 export const historicalLocations = v.array(
@@ -30,6 +31,8 @@ export const serializedWorld = {
   stacks: v.optional(v.array(stackValidator)),
   // The tilled soil and what grows in it, by tile (town-ryd.2, town-ryd.3).
   soil: v.optional(v.array(plotValidator)),
+  // The games at the draughts tables (town-7lw.2).
+  draughts: v.optional(v.array(draughtsTableValidator)),
   // The town's clock (town-4rn.1); a world from before it starts at the first morning.
   clock: v.optional(clockValidator),
 };
@@ -44,6 +47,7 @@ export class World {
   things: Map<string, ThingState>;
   stacks: Map<string, Stack>;
   soil: Soil;
+  draughts: Map<string, DraughtsTable>;
   clock: Clock;
 
   constructor(serialized: SerializedWorld) {
@@ -56,6 +60,7 @@ export class World {
     this.things = new Map((serialized.things ?? []).map((t) => [t.id, { ...t }]));
     this.stacks = new Map((serialized.stacks ?? []).map((s) => [s.id, { ...s }]));
     this.soil = new Map((serialized.soil ?? []).map((p) => [p.id, { ...p, ...(p.crop ? { crop: { ...p.crop } } : {}) }]));
+    this.draughts = new Map((serialized.draughts ?? []).map((t) => [t.id, structuredClone(t)]));
     this.clock = serialized.clock ? { ...serialized.clock } : newClock();
 
     if (historicalLocations) {
@@ -140,6 +145,7 @@ export class World {
       ...(this.things.size ? { things: [...this.things.values()] } : {}),
       ...(this.stacks.size ? { stacks: [...this.stacks.values()] } : {}),
       ...(this.soil.size ? { soil: [...this.soil.values()] } : {}),
+      ...(this.draughts.size ? { draughts: structuredClone([...this.draughts.values()]) } : {}),
       clock: this.clock,
     };
   }

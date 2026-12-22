@@ -202,7 +202,8 @@ export function thingsInView(opts: {
   inside?: string;
   // Who is asleep in a bed, and the name of an area (for a door); absent: nobody, no name.
   sleeperOf?: (thingId: string) => string | undefined;
-  // Who sits at a table, by chair.
+  // The game being played at a table, in words; and who sits there, by chair.
+  playingAt?: (thingId: string) => string | undefined;
   sittersOf?: (thingId: string) => Array<string | undefined>;
   areaName?: (areaId: string | undefined) => string | undefined;
   // The stacks on the ground (town-ryd.1), what the viewer carries, and whether they can use
@@ -275,7 +276,7 @@ export function thingsInView(opts: {
         state: seated.length === 0 ? 'free' : free ? 'one chair free' : 'taken',
         ...(sitters.length ? { sitters } : {}),
         freeChairs: chairs.length - seated.length,
-        text: tableText(sitters),
+        text: opts.playingAt?.(thing.id) ?? tableText(sitters),
         actions: free && hands && !seated.includes(opts.meId ?? '') ? ['sit'] : [],
       };
     } else if (thing.kind === DOOR) {
