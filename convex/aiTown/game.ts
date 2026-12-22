@@ -315,6 +315,8 @@ export class Game extends AbstractGame {
   tick(now: number) {
     const dt = this.lastTick === undefined ? 0 : Math.max(0, now - this.lastTick);
     this.lastTick = now;
+    // Before anyone is removed for idling: when both have gone quiet, the one to move loses (town-7lw.2).
+    tickDraughts(this, dt);
     for (const player of this.world.players.values()) {
       player.tick(this, now);
     }
@@ -326,7 +328,6 @@ export class Game extends AbstractGame {
       player.tickEnergy(this, now, dt);
     }
     this.world.tickThings(dt);
-    tickDraughts(this, dt);
     // After the soil's and the bread's own time, so what is tilled, sown or baked now starts whole.
     for (const player of this.world.players.values()) {
       player.tickCarried(this, dt);

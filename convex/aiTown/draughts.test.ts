@@ -51,9 +51,9 @@ function town() {
     game.beginStep(now);
     return game.handleInput(now, name, { playerId: `p:${n}`, ...args });
   };
-  const pass = (ms: number) => {
+  const pass = (ms: number, quiet = false) => {
     for (let left = ms; left > 0; left -= 1000) {
-      for (const id of game.world.players.keys()) game.handleInput(now, 'touch', { playerId: id });
+      if (!quiet) for (const id of game.world.players.keys()) game.handleInput(now, 'touch', { playerId: id });
       game.tick((now += 1000));
     }
   };
@@ -143,10 +143,21 @@ test('two who agree to pause get up, and pick the game up in either chair, whoev
   expect(t.told().at(-1)).toBe("Clover: Sorrel and Rowan's game of draughts ended unfinished.");
   for (const n of [1, 2]) t.input('moveTo', n, { destination: null });
   expect(t.told()).toEqual([]);
+  // Rowan plays Clover in between, and Sorrel leaves the town and comes back under a new id.
+  t.input('askToPlay', 1, { to: 'p:3', sit: { thingId: table.id, chair: 0 } });
+  t.input('askToPlay', 3, { to: 'p:1', sit: { thingId: table.id, chair: 1 } });
+  t.input('draughtsResign', 3);
+  for (const n of [1, 3]) t.input('moveTo', n, { destination: null });
+  const sorrel = t.game.world.players.get('p:2' as any)!;
+  t.game.world.players.delete('p:2' as any);
+  sorrel.id = 'p:9' as any;
+  t.game.world.players.set('p:9' as any, sorrel);
+  t.game.playerDescriptions.set('p:9' as any, t.game.playerDescriptions.get('p:2' as any)!);
+  t.told();
   // The other way round: Sorrel asks, from the other chair.
-  t.input('askToPlay', 2, { to: 'p:1', sit: { thingId: table.id, chair: 0 }, saved: saved.saved });
+  t.input('askToPlay', 9, { to: 'p:1', sit: { thingId: table.id, chair: 0 }, saved: saved.saved });
   expect(t.told()).toEqual(['Rowan: Sorrel asks you to pick up your saved game of draughts.']);
-  t.input('askToPlay', 1, { to: 'p:2', sit: { thingId: table.id, chair: 1 }, saved: saved.saved });
+  t.input('askToPlay', 1, { to: 'p:9', sit: { thingId: table.id, chair: 1 }, saved: saved.saved });
   expect(t.told()).toEqual([
     'Sorrel: You and Rowan pick up your saved game of draughts. You are red, and Rowan moves next.',
     'Rowan: You and Sorrel pick up your saved game of draughts. You are black, and you move next.',
@@ -191,7 +202,7 @@ test('leaving the table or the town loses the game; nothing another player does 
   expect(t.state()!.game).toBeDefined();
 });
 
-test('a reminder at 2 minutes, a loss at 5; an ask nobody answers lapses', () => {
+test('a reminder at 2 minutes, a loss at 5', () => {
   const t = town();
   t.start();
   t.told();
@@ -203,6 +214,17 @@ test('a reminder at 2 minutes, a loss at 5; an ask nobody answers lapses', () =>
   t.told();
   t.pass(300_000);
   expect(t.told()).toEqual(expect.arrayContaining(['Rowan: Sorrel beat you at draughts: you made no move for 5 minutes.']));
+  // Both gone quiet after a move: the one to move loses, not the one who waits.
+  t.start();
+  t.move(2);
+  t.told();
+  t.pass(310_000, true);
+  expect(t.told()).toContain('Sorrel: You beat Rowan at draughts: Rowan made no move for 5 minutes.');
+  expect(t.game.world.players.size).toBe(0);
+});
+
+test('an ask nobody answers lapses', () => {
+  const t = town();
   t.ask(1, 2);
   t.pass(120_000);
   expect(t.told().at(-1)).toBe("Rowan: Sorrel hasn't answered: you are no longer asking them to play draughts.");
