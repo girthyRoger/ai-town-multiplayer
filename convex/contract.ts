@@ -46,7 +46,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `ended`, `hunger`, `social`), the event kind `feeling` for one that no other event tells of, and
 // in the `text` of `mood` the feeling whose end moved it.
 // 0.4.8 adds the draughts table (town-7lw.1): `sit`, the thing kind `draughts table` with `sitters`,
-// `freeChairs` and `text`, `seated` on me and people in `look`, and the activity `sitting`.
+// `freeChairs` and `text`, `seated` on me and people in `look`, the activity
+// `sitting`, and `here` on the `accepted` event when nobody has to walk.
 export const SERVED_CONTRACTS = ['0.4.8', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

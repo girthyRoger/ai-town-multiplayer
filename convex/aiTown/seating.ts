@@ -2,10 +2,9 @@
 // and right (data/map/objects.json). Its cells run from one chair to the other, table in between, and
 // are blocked like any furniture, so only who sits there is ever on them.
 //
-// A seated player is awake: they can talk, eat and carry. They keep the cell they sat down from
-// (`from`), and whatever takes them off the chair (a walk, a door, sleep, `town stop`) puts them back
-// there first (Player.standUp). Who sits where is read from the players, so a chair is free as soon as
-// its player has left it or the town.
+// A seated player is awake: they can talk, eat and carry. Whatever takes them off the chair (a walk, a
+// door, sleep, `town stop`) first puts them on the floor beside it (Player.standUp). Who sits where is
+// read from the players, so a chair is free as soon as its player has left it or the town.
 import { Infer, v } from 'convex/values';
 import { Point, point } from '../util/types';
 import type { ThingDef } from './things';
@@ -16,7 +15,8 @@ export const seatValidator = v.object({
   thingId: v.string(),
   // Which chair: 0 on the left, facing right; 1 on the right, facing left.
   chair: v.number(),
-  from: point,
+  // The floor beside it: where they get up to, and put down what they carry.
+  beside: point,
 });
 export type Seat = Infer<typeof seatValidator>;
 type Sitter = { id: string; seat?: Seat };

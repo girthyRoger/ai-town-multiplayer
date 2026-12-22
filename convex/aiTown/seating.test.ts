@@ -84,14 +84,22 @@ test('whatever takes a player off the chair puts them on the floor and frees it'
   for (const [way, off] of ways) {
     const t = town([player('p:1', floor(0)), player('p:2', floor(2))]);
     t.sit('p:1');
-    // Someone stands where they sat down from.
+    // Someone stands beside the chair.
     t.p('p:2').position = floor(0);
     off(t);
     expect([way, t.chairs()]).toEqual([way, [undefined, undefined]]);
     const { x, y } = t.p('p:1').position;
     expect([way, isWalkable(t.game.worldMap, { x: Math.round(x), y: Math.round(y) })]).toEqual([way, true]);
     expect(t.p('p:1').position).not.toEqual(floor(0));
+    expect([way, Math.abs(x - left.x) <= 1]).toEqual([way, true]);
   }
+});
+
+test('what a seated player puts down lies on the floor beside the chair', () => {
+  const t = town([player('p:1', floor(0), { carrying: { kind: 'wheat', count: 3 } })]);
+  t.sit('p:1', 1);
+  t.input('drop', { playerId: 'p:1' });
+  expect([...t.game.world.stacks.values()]).toMatchObject([{ kind: 'wheat', count: 3, x: right.x + 1, y: right.y }]);
 });
 
 test('two at the table talk without getting up; someone further off is walked over to', () => {

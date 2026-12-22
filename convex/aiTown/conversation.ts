@@ -513,7 +513,7 @@ export class Conversation {
       }
     }
     game.recordEvent(
-      { kind: 'accepted', conversationId: this.id, inviter: this.creator, invitee: player.id },
+      { kind: 'accepted', conversationId: this.id, inviter: this.creator, invitee: player.id, ...(here ? { here: true } : {}) },
       [this.creator],
     );
     // An invite into a group waiting for their answer closes too (town-a4x.8).

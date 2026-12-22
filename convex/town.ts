@@ -1146,15 +1146,17 @@ export const drop = mutation({
     refuseIfFainted(me, 'drop anything', args.contract);
     const count = countOf(args.count);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const plan = planDrop(carry.stacks, meAfter(carry, me, 'drop anything', args.contract), count);
+    const after = meAfter(carry, me, 'drop anything', args.contract);
+    const plan = planDrop(carry.stacks, after, count);
+    const where = after.seat ? 'beside your chair' : 'where you stand';
     if (!plan.ok) {
       switch (plan.reason) {
         case 'empty':
           throw new ConvexError("You're not carrying anything.");
         case 'otherKind':
-          throw new ConvexError(`There's a stack of ${told(plan.there)} where you stand, and a tile holds only one kind of thing.`);
+          throw new ConvexError(`There's a stack of ${told(plan.there)} ${where}, and a tile holds only one kind of thing.`);
         case 'tileFull':
-          throw new ConvexError(`The stack where you stand is full: ${told(plan.there)} is as much as a tile holds.`);
+          throw new ConvexError(`The stack ${where} is full: ${told(plan.there)} is as much as a tile holds.`);
         case 'tooMany':
           throw new ConvexError(`You're carrying only ${told(plan.holding)}.`);
       }
@@ -1164,7 +1166,7 @@ export const drop = mutation({
     if (plan.spilled) {
       return { kind: plan.onTile.kind, put: plan.put, onTile: 0, holding: null, spilled: true, text: `You tipped out ${told({ kind: plan.onTile.kind, count: plan.put })}: it is gone.` };
     }
-    return { kind: plan.onTile.kind, put: plan.put, onTile: plan.onTile.count, holding: plan.holding ? shown(plan.holding) : null };
+    return { kind: plan.onTile.kind, put: plan.put, onTile: plan.onTile.count, holding: plan.holding ? shown(plan.holding) : null, ...(after.seat ? { beside: true } : {}) };
   },
 });
 

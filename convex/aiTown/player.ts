@@ -215,6 +215,10 @@ export const serializedPlayer = {
 };
 export type SerializedPlayer = ObjectType<typeof serializedPlayer>;
 
+// A cell and those around it, nearest first.
+const STEPS = [[0, 0], [0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [0, 2], [2, 0], [-2, 0]];
+const cellsAround = ({ x, y }: Point) => STEPS.map(([dx, dy]) => ({ x: Math.round(x) + dx, y: Math.round(y) + dy }));
+
 export class Player {
   id: GameId<'players'>;
   human?: string;
@@ -502,20 +506,18 @@ export class Player {
     if (this.sleep?.from) this.stepOffTo(game, this.sleep.from);
   }
 
-  // Off a chair (town-7lw.1), if on one: likewise.
+  // Off a chair (town-7lw.1), if on one: onto the floor beside it.
   standUp(game: Game) {
-    const from = this.seat?.from;
-    if (!from) return;
+    const beside = this.seat?.beside;
+    if (!beside) return;
     delete this.seat;
-    this.stepOffTo(game, from);
+    this.stepOffTo(game, beside);
   }
 
   // Off furniture, whose cells are blocked: onto `from`, or the free cell nearest it.
   private stepOffTo(game: Game, from: Point) {
     const others = [...game.world.players.values()].filter((p) => p.id !== this.id).map((p) => p.position);
-    const steps = [[0, 0], [0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [0, 2], [2, 0], [-2, 0]];
-    const free = steps
-      .map(([dx, dy]) => ({ x: Math.round(from.x) + dx, y: Math.round(from.y) + dy }))
+    const free = cellsAround(from)
       .find((cell) => blockedWithPositions(cell, others, game.worldMap) === null);
     this.position = free ?? from;
   }
@@ -1290,8 +1292,9 @@ export const playerInputs = {
       stopPlayer(player);
       player.stopWork(game, 'stopped');
       if (player.commitment?.kind === 'walk') delete player.commitment;
-      player.seat = { thingId: table.id, chair, from: { ...player.position } };
       const { position, facing } = chairAt(table, chair);
+      const beside = cellsAround(position).find((cell) => blockedWithPositions(cell, [], game.worldMap) === null);
+      player.seat = { thingId: table.id, chair, beside: beside ?? { ...player.position } };
       player.position = position;
       player.facing = facing;
       return null;

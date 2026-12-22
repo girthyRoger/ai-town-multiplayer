@@ -104,7 +104,7 @@ export function tickStacks(stacks: Map<string, Stack>, dt: number) {
   }
 }
 
-type Carrier = { position: Point; inside?: string; carrying?: Carrying };
+type Carrier = { position: Point; inside?: string; carrying?: Carrying; seat?: { beside: Point } };
 const cellOf = (p: Point) => ({ x: Math.round(p.x), y: Math.round(p.y) });
 
 /** The stacks within a player's reach (their tile and the 8 around it, same area), nearest first, ties north first. */
@@ -164,7 +164,8 @@ export type DropPlan =
 export function planDrop(stacks: Map<string, Stack>, who: Carrier, count?: number): DropPlan {
   const holding = who.carrying;
   if (!holding) return { ok: false, reason: 'empty' };
-  const { x, y } = cellOf(who.position);
+  // From a chair (town-7lw.1), onto the floor beside it.
+  const { x, y } = cellOf(who.seat?.beside ?? who.position);
   const id = stackId(x, y);
   // Tipped out, all of it, whatever lies there.
   if (spills(holding.kind)) return { ok: true, id, x, y, put: holding.count, onTile: { kind: holding.kind, count: 0 }, spilled: true };

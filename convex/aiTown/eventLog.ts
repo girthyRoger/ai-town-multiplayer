@@ -53,7 +53,8 @@ const READ_LIMIT = 100;
 export type EventData =
   // `members`: an invite into a group (town-a4x.8), who is in it.
   | { kind: 'invited'; conversationId: string; inviter: string; invitee: string; members?: string[] }
-  | { kind: 'accepted'; conversationId: string; inviter: string; invitee: string }
+  // `here`: near enough to talk from where they are, so nobody walks over (town-7lw.1).
+  | { kind: 'accepted'; conversationId: string; inviter: string; invitee: string; here?: boolean }
   | {
       kind: 'talking';
       conversationId: string;
@@ -716,7 +717,7 @@ export function tellEvent(
         ...(data.members ? { group: data.members.filter((m) => m !== data.inviter).map(named) } : {}),
       };
     case 'accepted':
-      return { ...base, conversationId: data.conversationId, with: named(data.invitee) };
+      return { ...base, conversationId: data.conversationId, with: named(data.invitee), ...(data.here ? { here: true } : {}) };
     case 'talking': {
       const inviter = data.inviter === me;
       return {
