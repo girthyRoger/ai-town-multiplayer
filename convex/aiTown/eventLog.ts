@@ -119,7 +119,8 @@ export type EventData =
   | { kind: 'fellAsleep'; playerId: string; on: SleepSpotId; dropped?: Carrying }
   // `mood`, here and on ateBread: what of it moved their mood (MOOD_MOVES, town-eno.1).
   // `half`: rested, but only as far as one gets where they slept (the ground, town-4rn.13). It
-  // is told in the sentence only: what happened to them, and nothing of where to sleep instead.
+  // is told in the sentence only, with why (town-4rn.14): what happened to them, and nothing of
+  // where to sleep instead. Only the ground rests a sleeper less than fully.
   | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; mood?: MoodMove }
   | { kind: 'timeOfDay'; phase: PhaseId }
   // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
@@ -781,7 +782,7 @@ export function tellEvent(
           data.reason !== 'rested'
             ? `Hunger wakes you: you are starving. ${time}`
             : data.half
-              ? `You wake up, only half rested. ${time}`
+              ? `You wake up, only half rested due to sleeping on the ground. ${time}`
               : `You wake up rested. ${time}`,
           data.mood,
         ),

@@ -196,7 +196,7 @@ describe('what moves it, and how it is told (criteria 4 to 6, 9 to 11)', () => {
   test('waking after sleeping on the ground lowers it, and a second sleep there soon after makes miserable', async () => {
     const t = await town([{ id: 'p:1', at: [3, 3], mood: freshMood(), ...tired }], { 'p:1': MOOD_CONTRACT });
     expect(await sleepOut(t)).toBe('ground');
-    expect(await t.texts('p:1')).toEqual(['You wake up, only half rested. It is morning. Sleeping on the ground has lowered your spirits.', 'You feel low.']);
+    expect(await t.texts('p:1')).toEqual(['You wake up, only half rested due to sleeping on the ground. It is morning. Sleeping on the ground has lowered your spirits.', 'You feel low.']);
     await t.pass(6 * MIN);
     await sleepOut(t);
     expect((await t.texts('p:1'))[1]).toBe('You feel miserable.');
@@ -308,7 +308,7 @@ describe('whose it is, and when it moves (criteria 3, 14, 15)', () => {
     const told = async (id: string) => (await t.told(id)).map(({ seq: _seq, at: _at, ...e }) => e);
     const [with_, without] = [await told('p:1'), await told('p:2')];
     expect(with_).toEqual(without);
-    expect(with_.map((e) => e.text)).toEqual(['You ate a bread, and you are full.', 'You wake up, only half rested. It is morning.']);
+    expect(with_.map((e) => e.text)).toEqual(['You ate a bread, and you are full.', 'You wake up, only half rested due to sleeping on the ground. It is morning.']);
     expect(KIND_SINCE.mood).toBe(MOOD_CONTRACT);
     await t.input('startMood', { playerId: 'p:9' });
     expect([t.p('p:2').mood, t.p('p:9').mood]).toEqual([undefined, undefined]);
