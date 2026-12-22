@@ -1,7 +1,7 @@
 // Day, night and rest (epic town-4rn): the clock, energy, and sleeping on the ground.
 import { Game } from './game';
 import { SerializedPlayer } from './player';
-import { listen } from './eventLog';
+import { listen, tellEvent } from './eventLog';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { DAY_MS, PHASES, advance, newClock, phaseStart, timeOfDay } from './clock';
 import { NEEDS, drain, fill, meterAt } from './needs';
@@ -162,7 +162,7 @@ describe('the ground is a poor rest (town-4rn.13)', () => {
     expect(SLEEP_SPOTS.ground.fillTo).toBe(60);
   });
 
-  test('on the ground she wakes at 60, told she is only half rested and nothing of beds; a day later she is tired sooner than after a full rest', async () => {
+  test('on the ground she wakes at 60, told she is only half rested because she slept on the ground, and nothing of beds; a day later she is tired sooner than after a full rest', async () => {
     const t = await town([player('p:1', 2, 2, { energy: { value: 30 } })], { 'p:1': REST_CONTRACT });
     await t.input('sleep', { playerId: 'p:1' });
     expect(t.p('p:1').sleep).toMatchObject({ on: 'ground' });
@@ -171,8 +171,14 @@ describe('the ground is a poor rest (town-4rn.13)', () => {
     expect(t.p('p:1').energy!.value).toBeCloseTo(60, 0);
     const told = await t.sentences('p:1', 'wokeUp');
     expect(told).toHaveLength(1);
-    expect(told[0]).toMatch(/^You wake up, only half rested\. /);
+    expect(told[0]).toMatch(/^You wake up, only half rested due to sleeping on the ground\. /);
     expect(told[0]).not.toMatch(/bed|house/i);
+    // Why is told only for the ground (town-4rn.14): a bed, and hunger, read as before.
+    const wakeLine = (data: object) =>
+      (tellEvent(0, { _id: 'e', at: 0, data: { kind: 'wokeUp', playerId: 'p:1', phase: 'night', ...data } } as any, 'p:1', (id: string) => ({ playerId: id, name: id }), 0, { bandsOnly: true }) as any).text;
+    expect(wakeLine({ reason: 'rested', half: true })).toBe('You wake up, only half rested due to sleeping on the ground. It is still night.');
+    expect(wakeLine({ reason: 'rested' })).toBe('You wake up rested. It is still night.');
+    expect(wakeLine({ reason: 'hungry' })).toBe('Hunger wakes you: you are starving. It is still night.');
     // Tired again (50) after 6 minutes awake; from a full rest it takes 30.
     await t.pass(7 * MIN);
     expect(energyWord(t.p('p:1').energy!)).toBe('tired');
