@@ -16,6 +16,7 @@ import { BREAD, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isSta
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
 import { WINDMILL, planBake, planMill } from './crafting';
 import { SOIL_WORDS, Soil, SoilWord, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
+import { DRAUGHTS_TABLE, freeChair, tableText } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
 export const BERRY_BUSH = 'berry bush';
@@ -38,6 +39,8 @@ export const isFarmThing = (thing: { kind: string }) => FARM_THINGS.includes(thi
 export const THING_KINDS: Record<string, { names: string[]; height: number }> = {
   [BERRY_BUSH]: { names: ['berry bush', 'berry bushes', 'bush', 'bushes', 'berries'], height: 1 },
   [BED]: { names: ['bed', 'beds'], height: 1 },
+  // Two sit at it (town-7lw.1, seating.ts).
+  [DRAUGHTS_TABLE]: { names: ['draughts table', 'draughts', 'draughts board', 'table', 'games table', 'checkers', 'chair', 'chairs'], height: 1 },
   [DOOR]: { names: ['door', 'doors', 'doorway', 'way in', 'way out'], height: 1 },
   [BARREL]: { names: ['barrel', 'barrels'], height: 1 },
   [OVEN]: { names: ['oven', 'ovens'], height: 1 },
@@ -155,7 +158,8 @@ export type ThingInView = {
   // A bush: whether it has berries. A bed: whether someone is asleep in it. A door: which way
   // it leads. A stack: that it lies on the ground. A field: that it is tilled (`states` says more).
   // A barrel: how full it looks. An oven: what is in it. Open water and a windmill have none.
-  state?: 'berries' | 'bare' | 'free' | 'taken' | 'in' | 'out' | 'on the ground' | 'tilled' | BarrelWord | OvenWord;
+  // A draughts table: whether there is a chair to sit on.
+  state?: 'berries' | 'bare' | 'free' | 'taken' | 'one chair free' | 'in' | 'out' | 'on the ground' | 'tilled' | BarrelWord | OvenWord;
   // A stack: how many there are.
   count?: number;
   // A stack of what spoils (town-ryd.6): how it looks.
@@ -168,6 +172,10 @@ export type ThingInView = {
   eatenBy?: string;
   // Someone asleep in it: "you" or their name.
   sleeper?: string;
+  // A draughts table: who sits at it, how many chairs are free, and that in words.
+  sitters?: string[];
+  freeChairs?: number;
+  text?: string;
   // A door: the name of where it leads ("the west house", "the town").
   leadsTo?: string;
   distance: number;
@@ -194,6 +202,8 @@ export function thingsInView(opts: {
   inside?: string;
   // Who is asleep in a bed, and the name of an area (for a door); absent: nobody, no name.
   sleeperOf?: (thingId: string) => string | undefined;
+  // Who sits at a table, by chair.
+  sittersOf?: (thingId: string) => Array<string | undefined>;
   areaName?: (areaId: string | undefined) => string | undefined;
   // The stacks on the ground (town-ryd.1), what the viewer carries, and whether they can use
   // their hands (not while out cold): which stacks they could grab from now.
@@ -229,7 +239,7 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const who = (id: string | undefined) =>
       id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
-    let own: Pick<ThingInView, 'state' | 'count' | 'freshness' | 'eatenBy' | 'sleeper' | 'leadsTo' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'count' | 'freshness' | 'eatenBy' | 'sleeper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -255,6 +265,19 @@ export function thingsInView(opts: {
     } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
       own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), actions: sleeper ? [] : ['sleep'] };
+    } else if (thing.kind === DRAUGHTS_TABLE) {
+      const chairs = opts.sittersOf?.(thing.id) ?? [undefined, undefined];
+      const seated = chairs.filter((id): id is string => id !== undefined);
+      // "you" first.
+      const sitters = seated.map((id) => who(id)!).sort((a, b) => Number(b === 'you') - Number(a === 'you'));
+      const free = freeChair(thing, chairs, opts.from) !== undefined;
+      own = {
+        state: seated.length === 0 ? 'free' : free ? 'one chair free' : 'taken',
+        ...(sitters.length ? { sitters } : {}),
+        freeChairs: chairs.length - seated.length,
+        text: tableText(sitters),
+        actions: free && hands && !seated.includes(opts.meId ?? '') ? ['sit'] : [],
+      };
     } else if (thing.kind === DOOR) {
       const leadsTo = opts.areaName?.(thing.leads);
       own = { state: thing.area ? 'out' : 'in', ...(leadsTo ? { leadsTo } : {}), actions: ['door'] };

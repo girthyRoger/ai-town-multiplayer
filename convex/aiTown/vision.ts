@@ -169,6 +169,7 @@ type PlayerLike = {
   pathfinding?: PathfindingLike;
   hunger?: { faintedFor?: number };
   sleep?: unknown;
+  seat?: unknown;
   // The room they are in (areas.ts); absent: out in the town.
   inside?: string;
 };
@@ -230,6 +231,8 @@ export type PlayerInView = {
   fainted?: boolean;
   // Asleep (town-4rn.3): seen from outside too.
   asleep?: boolean;
+  // On a chair (town-7lw.1).
+  seated?: boolean;
 };
 
 export type PlaceInView = {
@@ -292,6 +295,7 @@ export function viewFrom(opts: {
         movement: movementOf(p.position, p.pathfinding, me.position),
         ...(p.hunger?.faintedFor !== undefined ? { fainted: true } : {}),
         ...(outCold(p) === 'asleep' ? { asleep: true } : {}),
+        ...(p.seat ? { seated: true } : {}),
       };
     });
   players.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));

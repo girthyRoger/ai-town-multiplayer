@@ -32,6 +32,7 @@ import {
 import { messageEvents } from './perception';
 import { creditMessage } from './social';
 import { meetingPlan, meetingTime, shortestWalk } from './meeting';
+import { tablemates } from './seating';
 import {
   Arrival,
   MemberGoneReason,
@@ -63,6 +64,19 @@ export const QUIET_NUDGE_TEXT =
   'Nobody has spoken for a minute. Say something (town say), or leave (town leave). ' +
   'If it stays quiet for another minute, the conversation ends.';
 export const QUIET_END_TEXT = 'Nobody spoke for two minutes, so the conversation has ended.';
+
+/** Near enough to talk without walking: next to each other, or at the same table (town-7lw.1). */
+const closeEnough = (a: Player, b: Player) => distance(a.position, b.position) < CONVERSATION_DISTANCE || tablemates(a, b);
+
+/** Someone who stopped between two cells steps onto the nearest free one. */
+function stepOntoCell(game: Game, now: number, player: Player, conversationId: string) {
+  const { x, y } = player.position;
+  const cell = [Math.floor(x), Math.ceil(x)]
+    .flatMap((cx) => [Math.floor(y), Math.ceil(y)].map((cy) => ({ x: cx, y: cy })))
+    .filter((p) => !blocked(game, now, p, player.id))
+    .sort((a, b) => distance(a, player.position) - distance(b, player.position))[0];
+  if (cell) movePlayer(game, now, player, cell, true, conversationId);
+}
 
 export class Conversation {
   id: GameId<'conversations'>;
@@ -168,12 +182,10 @@ export class Conversation {
     const player1 = game.world.players.get(playerId1)!;
     const player2 = game.world.players.get(playerId2)!;
 
-    const playerDistance = distance(player1?.position, player2?.position);
-
     // If the players are both in the "walkingOver" state and they're sufficiently close, transition both
     // of them to "participating" and stop their paths.
     if (member1.status.kind === 'walkingOver' && member2.status.kind === 'walkingOver') {
-      if (playerDistance < CONVERSATION_DISTANCE) {
+      if (closeEnough(player1, player2)) {
         console.log(`Starting conversation between ${player1.id} and ${player2.id}`);
 
         // First, stop the two players from moving.
@@ -193,7 +205,10 @@ export class Conversation {
         const floorPos1 = { x: Math.floor(player1.position.x), y: Math.floor(player1.position.y) };
         const p1Candidates = neighbors(floorPos1).filter((p) => !blocked(game, now, p, player1.id));
         p1Candidates.sort((a, b) => distance(a, player2.position) - distance(b, player2.position));
-        if (p1Candidates.length > 0) {
+        // Someone on a chair stays on it (town-7lw.1): only one who stands beside it steps onto a cell.
+        if (player1.seat || player2.seat) {
+          for (const p of [player1, player2]) if (!p.seat) stepOntoCell(game, now, p, this.id);
+        } else if (p1Candidates.length > 0) {
           const p1Candidate = p1Candidates[0];
 
           // Try to move the second player to the grid point nearest the first player's
@@ -269,10 +284,10 @@ export class Conversation {
     // Orient the two players towards each other if they're not moving.
     if (member1.status.kind === 'participating' && member2.status.kind === 'participating') {
       const v = normalize(vector(player1.position, player2.position));
-      if (!player1.pathfinding && v) {
+      if (!player1.pathfinding && !player1.seat && v) {
         player1.facing = v;
       }
-      if (!player2.pathfinding && v) {
+      if (!player2.pathfinding && !player2.seat && v) {
         player2.facing.dx = -v.dx;
         player2.facing.dy = -v.dy;
       }
@@ -305,7 +320,7 @@ export class Conversation {
     for (const id of this.participants.keys()) {
       const p = game.world.players.get(id);
       const v = p && normalize(vector(p.position, centre));
-      if (p && !p.pathfinding && v) p.facing = v;
+      if (p && !p.pathfinding && !p.seat && v) p.facing = v;
     }
   }
 
@@ -331,8 +346,11 @@ export class Conversation {
     }
 
     // Don't keep moving around if we're near enough.
-    const playerDistance = distance(player.position, otherPlayer.position);
-    if (playerDistance < CONVERSATION_DISTANCE) {
+    if (closeEnough(player, otherPlayer)) {
+      return;
+    }
+    // Someone on a chair waits for the answer there; an accept gets them up (town-7lw.1).
+    if (player.seat && this.state()?.state !== 'accepted') {
       return;
     }
 
@@ -473,8 +491,14 @@ export class Conversation {
     // They meet on the shortest walk between them, given the time that walk needs (town-6wn).
     // Two players who can't reach each other at all can't accept (the player API says so first).
     const inviter = game.world.players.get(this.creator);
-    const plan = inviter && meetingPlan(game.worldMap, inviter.position, player.position);
-    if (inviter && !plan) {
+    // Someone on a chair gets up for it, unless the two can talk from where they are (town-7lw.1).
+    const here = !!inviter && closeEnough(inviter, player);
+    if (inviter && !here) {
+      inviter.standUp(game);
+      player.standUp(game);
+    }
+    const plan = inviter && !here ? meetingPlan(game.worldMap, inviter.position, player.position) : undefined;
+    if (inviter && !here && !plan) {
       throw new Error(`${player.id} can't reach ${inviter.id}: no way to walk between them`);
     }
     this.meetBy = now + meetingTime(plan?.steps ?? 0);

@@ -332,11 +332,14 @@ for (const s of sprites) {
   }
 }
 // The furniture of a room that players use: its list in the layout, and the kind of thing it is.
-const FURNITURE = { beds: 'bed', barrels: 'barrel', ovens: 'oven' };
+const FURNITURE = { beds: 'bed', barrels: 'barrel', ovens: 'oven', draughtsTables: 'draughts table' };
+// A room's own furniture: its layout's, and what this building alone has (`furniture` in
+// objects.json, cells counted as the layout's), which the page draws over the shared room.
+const furnitureOf = (r, list) => [...(r.room[list] || []), ...(r.object.furniture?.[list] || [])];
 // The strip: blocked, except a room's walkable tiles without furniture on them.
 for (let x = W; x < GW; x++) for (let y = 0; y < H; y++) blocked[x][y] = true;
 for (const r of rooms) {
-  const furniture = Object.keys(FURNITURE).flatMap((f) => (r.room[f] || []).flat());
+  const furniture = Object.keys(FURNITURE).flatMap((f) => furnitureOf(r, f).flat());
   const taken = new Set([...(r.room.blocked || []), ...furniture].map(([x, y]) => `${x},${y}`));
   r.room.rows.forEach((row, y) => [...row].forEach((ch, x) => {
     if (r.room.tiles[ch].walk && !taken.has(`${x},${y}`)) blocked[r.x0 + x][r.y0 + y] = false;
@@ -393,7 +396,7 @@ for (const r of rooms) {
   things.push({ id: `door:${o.id}:in`, kind: 'door', cells: doorstep, to: at(r.room.entry), leads: o.id });
   things.push({ id: `door:${o.id}:out`, kind: "door", cells: [at(r.room.exit)], to: outside, area: o.id });
   for (const [list, kind] of Object.entries(FURNITURE)) {
-    (r.room[list] || []).forEach((cells, i) => things.push({ id: `${kind}:${o.id}:${i + 1}`, kind, cells: cells.map(at), area: o.id }));
+    furnitureOf(r, list).forEach((cells, i) => things.push({ id: `${kind.replace(' ', '-')}:${o.id}:${i + 1}`, kind, cells: cells.map(at), area: o.id }));
   }
 }
 

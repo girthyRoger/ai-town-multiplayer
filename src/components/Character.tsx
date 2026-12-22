@@ -61,6 +61,9 @@ const IDLE_SPEED = 1000 / 200 / 60;
 const SLEEP_SPEED = 1000 / 650 / 60;
 const SLEEP_ANCHOR = { x: 0.5, y: 0 };
 const SLEEP_TOP = -12;
+// Sitting: how far the frame is moved from the cell's middle, towards the chair's back and up, so the
+// sitter's back is against it (the user's choice of 22 Dec 2026).
+const SEAT_AT = { back: 1, y: -1 };
 // Where the z's start: over someone lying on the ground (lower than a standing head), and beside
 // the pillow in a bed.
 const ZS_AT = { ground: { x: 4, y: HEAD_TOP + 8 }, bed: { x: 6, y: SLEEP_TOP + 6 } };
@@ -91,6 +94,7 @@ export const Character = ({
   hunger,
   fainted = false,
   asleep,
+  seated = false,
   eating = false,
   carrying,
   working,
@@ -120,6 +124,8 @@ export const Character = ({
   // bed whose top cell is (x, y). On the ground: lying down, the pose of someone who fainted (the
   // z's tell the two apart: a fainted character has none).
   asleep?: 'bed' | 'ground';
+  // Sitting on a chair whose cell is (x, y) (town-7lw.1).
+  seated?: boolean;
   // Shows the pack's yummy-face bubble: eating at a berry bush (town-3xm.2) or eating bread (town-ryd.6).
   eating?: boolean;
   // What is carried, drawn above the head as the pack does (town-ryd.1); no count. Water is in
@@ -143,7 +149,8 @@ export const Character = ({
   const lying = fainted || asleep === 'ground';
   const work = working && !lying && !inBed ? WORK_ANIMATIONS[working] : undefined;
   const overhead = carrying?.kind === WATER ? undefined : carrying;
-  const kind = work ? work.kind : overhead ? (isMoving ? 'carrywalk' : 'carry') : isMoving ? 'walk' : 'idle';
+  const sitting = seated && !lying && !inBed;
+  const kind = sitting ? 'sit' : work ? work.kind : overhead ? (isMoving ? 'carrywalk' : 'carry') : isMoving ? 'walk' : 'idle';
   const animation = lying ? `dead_${direction}` : inBed ? 'sleep' : kind === 'walk' ? direction : `${kind}_${direction}`;
 
   // The frame showing, so what is carried moves with the body.
@@ -190,7 +197,8 @@ export const Character = ({
         }
         onFrameChange={onFrame}
         anchor={inBed ? SLEEP_ANCHOR : ANCHOR}
-        y={inBed ? SLEEP_TOP : 0}
+        x={sitting ? -mirror * SEAT_AT.back : 0}
+        y={inBed ? SLEEP_TOP : sitting ? SEAT_AT.y : 0}
       />
       {asleep && !fainted && <Zs {...ZS_AT[asleep]} />}
       {overhead && <StackItem item={overhead} x={0} y={HELD_AT + drop} />}

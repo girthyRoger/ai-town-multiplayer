@@ -139,6 +139,8 @@ export function movePlayer(
   if (inConversation && !allowInConversation) {
     throw new Error(`Can't move when in a conversation. Leave the conversation first!`);
   }
+  // Someone on a chair gets up first (town-7lw.1).
+  player.standUp(game);
   delete player.lastStop;
   player.pathfinding = {
     destination: destination,

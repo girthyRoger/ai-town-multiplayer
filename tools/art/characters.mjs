@@ -6,7 +6,7 @@
 // hands over a bed's blanket, head towards the top). A new kind or pose is one name here and its
 // frame count and files in data/art/manifest.json ("characters").
 export const DIRS = ['down', 'up', 'right', 'left'];
-export const KINDS = ['walk', 'idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle'];
+export const KINDS = ['walk', 'idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle', 'sit'];
 export const POSES = ['sleep'];
 
 export function characterLayout(manifest) {
@@ -36,8 +36,9 @@ export function characterLayout(manifest) {
  * direction. `modular.renames[kind]` names a layer differently for that kind, and
  * `modular.without[kind]` lists the layers (by the start of their path) that kind has no art for,
  * and `modular.with[kind]` the layers drawn last for that kind alone (a tool). Some premade files
- * have bigger frames with the character in the middle (`premade.frame[kind]`), and a look can name
- * a file of its own (`files[kind]`).
+ * have bigger frames with the character in the middle (`premade.frame[kind]`), some have the
+ * directions side by side instead of below each other (`premade.across`), and a look can name a file
+ * of its own (`files[kind]`).
  */
 export function characterFiles(manifest, look, kind) {
   const C = manifest.characters;
@@ -47,7 +48,8 @@ export function characterFiles(manifest, look, kind) {
     // In frames of the sheet's size: a frame twice as big is two apart, its middle half a frame in.
     const big = (C.premade.frame?.[kind] ?? C.size) / C.size;
     const at = (n) => n * big + (big - 1) / 2;
-    return [{ rel, at: (dir, i) => [at(i), at(dir ? C.premade.rows[dir] : 0)] }];
+    const across = C.premade.across?.includes(kind);
+    return [{ rel, at: (dir, i) => (across ? [at(C.premade.rows[dir] * count[kind] + i), 0] : [at(i), at(dir ? C.premade.rows[dir] : 0)]) }];
   }
   const renames = C.modular.renames?.[kind] ?? {};
   const without = C.modular.without?.[kind] ?? [];

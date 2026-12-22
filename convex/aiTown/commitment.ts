@@ -129,7 +129,7 @@ export function waitEndedText(condition: WaitCondition, reason: WaitEndReason): 
   }
 }
 
-export type ActivityKind = 'fainted' | 'asleep' | 'talking' | 'joining' | 'inviting' | 'eating' | Work | 'walking' | 'waiting' | 'nothing';
+export type ActivityKind = 'fainted' | 'asleep' | 'talking' | 'joining' | 'inviting' | 'eating' | Work | 'walking' | 'waiting' | 'sitting' | 'nothing';
 
 /**
  * What the player is doing, as they are told it ("You are: ..."). Fainted and talking come first:
@@ -153,6 +153,8 @@ export function activityOf(opts: {
   // Tilling, planting or harvesting (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6).
   working?: Work;
   walking: boolean;
+  // On a chair at the draughts table (town-7lw.1).
+  sitting?: boolean;
   commitment?: Commitment;
   told?: Told;
 }): { kind: ActivityKind; text: string; because?: string } {
@@ -210,6 +212,7 @@ export function activityOf(opts: {
   if (c?.kind === 'wait' && c.condition) {
     return { kind: 'waiting', text: `waiting ${waitText(c.condition, told)}`, ...because };
   }
+  if (opts.sitting) return { kind: 'sitting', text: 'sitting at the draughts table' };
   return { kind: 'nothing', text: 'doing nothing' };
 }
 
@@ -224,6 +227,7 @@ function listOf(names: string[]) {
  */
 export const SHIELDS: Record<ActivityKind, number> = {
   nothing: 0.05,
+  sitting: 0.05,
   waiting: 0.1,
   walking: 0.2,
   eating: 0.3,
@@ -259,6 +263,7 @@ export function activityIn(
     id: string;
     hunger?: { faintedFor?: number };
     sleep?: { on: string };
+    seat?: unknown;
     pathfinding?: { meeting?: unknown };
     eating?: unknown;
     tilling?: unknown;
@@ -302,6 +307,7 @@ export function activityIn(
     ...(mine.outgoing ? { invited: nameOf(partnerIn(mine.outgoing, me.id) ?? '') } : {}),
     ...(joining ? { joining } : {}),
     eating,
+    sitting: !!me.seat,
     working,
     walking,
     commitment,

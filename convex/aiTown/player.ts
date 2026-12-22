@@ -91,6 +91,7 @@ import {
 } from './hunger';
 import { Level, NEEDS, drain, fill, nextLevel, spend, storedLevel } from './needs';
 import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from './energy';
+import { DRAUGHTS_TABLE, Seat, chairAt, freeChair, seatValidator, sittersAt } from './seating';
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
 import { timeOfDay } from './clock';
 import {
@@ -184,6 +185,8 @@ export const serializedPlayer = {
   // CLI players only (town-4rn.2): energy, and while they sleep, where and since when (town-4rn.3).
   energy: v.optional(energyValidator),
   sleep: v.optional(sleepValidator),
+  // Sitting on a chair (town-7lw.1, seating.ts).
+  seat: v.optional(seatValidator),
   // CLI players only (town-eno.2): their feelings, whose sum is their mood. It has no effect on anything.
   mood: v.optional(moodValidator),
   // The room they are in (town-4rn.4, an area's id); absent: out in the town. Set and cleared
@@ -222,6 +225,7 @@ export class Player {
   social?: Social;
   energy?: Energy;
   sleep?: Sleep;
+  seat?: Seat;
   mood?: Mood;
   // Within a step only, so not saved (town-eno.5): the feelings held when the last one ended, those
   // that something happening started since, and those whose start an event already tells of.
@@ -248,6 +252,7 @@ export class Player {
     this.social = social;
     this.energy = serialized.energy;
     this.sleep = serialized.sleep;
+    this.seat = serialized.seat;
     this.mood = serialized.mood && loadMood(serialized.mood);
     this.feltBefore = kindsHeld(this.mood);
     this.inside = serialized.inside;
@@ -441,6 +446,7 @@ export class Player {
     opts: { on: SleepSpotId; thingId?: string; collapsed?: boolean; because?: string },
   ) {
     stopPlayer(this);
+    this.standUp(game);
     this.stopEating(game, 'stopped');
     this.stopWork(game, 'asleep');
     delete this.activity;
@@ -493,8 +499,19 @@ export class Player {
   // Out of bed: back on the cell they got in from, or the free cell nearest it if someone stands
   // there now.
   leaveBed(game: Game) {
-    const from = this.sleep?.from;
+    if (this.sleep?.from) this.stepOffTo(game, this.sleep.from);
+  }
+
+  // Off a chair (town-7lw.1), if on one: likewise.
+  standUp(game: Game) {
+    const from = this.seat?.from;
     if (!from) return;
+    delete this.seat;
+    this.stepOffTo(game, from);
+  }
+
+  // Off furniture, whose cells are blocked: onto `from`, or the free cell nearest it.
+  private stepOffTo(game: Game, from: Point) {
     const others = [...game.world.players.values()].filter((p) => p.id !== this.id).map((p) => p.position);
     const steps = [[0, 0], [0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [0, 2], [2, 0], [-2, 0]];
     const free = steps
@@ -1002,6 +1019,7 @@ export class Player {
       ...(social ? { social } : {}),
       ...(energy ? { energy } : {}),
       ...(sleep ? { sleep } : {}),
+      ...(this.seat ? { seat: this.seat } : {}),
       ...(mood ? { mood } : {}),
       ...(this.inside ? { inside: this.inside } : {}),
       ...(commitment ? { commitment } : {}),
@@ -1241,6 +1259,41 @@ export const playerInputs = {
         ...(bed ? { on: 'bed' as const, thingId: bed.id } : { on: 'ground' as const }),
         ...(args.because ? { because: args.because } : {}),
       });
+      return null;
+    },
+  }),
+  // Sit down at the draughts table within reach (town-7lw.1), on the chair asked for, or the other one
+  // when someone has just taken it. A walk and work end; a conversation goes on.
+  sit: inputHandler({
+    args: { playerId, thingId: v.string(), chair: v.number() },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player) {
+        throw new Error(`Invalid player ID ${args.playerId}`);
+      }
+      if (player.outCold) {
+        throw new Error(`Can't sit down while ${player.outCold}`);
+      }
+      if (player.seat) return null;
+      if (game.world.walkingConversation(player)?.state()?.state === 'accepted') {
+        throw new Error(`Can't sit down while walking over to a conversation partner`);
+      }
+      const table = thingWithinReach(game.worldMap.things, DRAUGHTS_TABLE, player, (t) => t.id !== args.thingId);
+      if (!table) {
+        throw new Error(`No table within reach: ${args.thingId}`);
+      }
+      const sitters = sittersAt(game.world.players.values(), table.id);
+      const chair = args.chair in sitters && !sitters[args.chair] ? args.chair : freeChair(table, sitters, player.position);
+      if (chair === undefined) {
+        throw new Error(`Both chairs are taken: ${table.id}`);
+      }
+      stopPlayer(player);
+      player.stopWork(game, 'stopped');
+      if (player.commitment?.kind === 'walk') delete player.commitment;
+      player.seat = { thingId: table.id, chair, from: { ...player.position } };
+      const { position, facing } = chairAt(table, chair);
+      player.position = position;
+      player.facing = facing;
       return null;
     },
   }),
@@ -1589,6 +1642,8 @@ export const playerInputs = {
         player.wakeUp(game);
         return null;
       }
+      // Stopping gets a seated player up (town-7lw.1); a walk does when it starts (movePlayer).
+      if (!args.destination) player.standUp(game);
       // Walking or stopping ends eating (town-3xm.2) and work (town-ryd.2).
       player.stopEating(game, args.destination ? 'moved' : 'stopped');
       player.stopWork(game, args.destination ? 'moved' : 'stopped');
