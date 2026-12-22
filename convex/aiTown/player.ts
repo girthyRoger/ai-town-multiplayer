@@ -90,8 +90,8 @@ import {
   upFromFaint,
 } from './hunger';
 import { Level, NEEDS, drain, fill, nextLevel, spend, storedLevel } from './needs';
-import { Energy, arrivalEnergy, energyValidator, freshEnergy } from './energy';
-import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, outCold, sleepValidator } from './rest';
+import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from './energy';
+import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
 import { timeOfDay } from './clock';
 import {
   Mood,
@@ -340,7 +340,7 @@ export class Player {
     }
   }
 
-  // Energy (town-4rn.2): runs down over a day awake; getting worse (tired, exhausted) is told once
+  // Energy (town-4rn.2): runs down awake, with the day (energy.ts); getting worse (tired, exhausted) is told once
   // each time, and at 0 the player falls asleep where they stand. Asleep it fills, at the rate of
   // where they sleep (rest.ts), and they wake by themselves when it is full. Only a
   // player whose CLI knows about rest has it (input `startEnergy`): a need nobody can be told of, or
@@ -358,11 +358,11 @@ export class Player {
       if (short > 0) fill(energy, Math.min(short, (dt * 100) / spot.fillMs));
       if (energy.value >= spot.fillTo - 1e-6) {
         if (short > 0) fill(energy, spot.fillTo - energy.value);
-        this.wakeUp(game, 'rested');
+        if (!sleepsOn(this.sleep.on, game.world.clock)) this.wakeUp(game, 'rested');
       }
       return;
     }
-    const worse = drain(energy, NEEDS.energy, dt);
+    const worse = drainEnergy(energy, game.world.clock, dt);
     if (energy.value === 0) {
       this.fallAsleep(game, now, { on: 'ground', collapsed: true });
     } else {
@@ -1233,10 +1233,10 @@ export const playerInputs = {
       if (game.world.activeConversation(player.id) || game.world.walkingConversation(player)) {
         throw new Error(`Can't sleep while in a conversation`);
       }
-      if (storedLevel(player.energy) < 1) {
+      const bed = thingWithinReach(game.worldMap.things, BED, player, (t) => !!game.world.sleeperIn(t.id));
+      if (!maySleep(player.energy, bed ? 'bed' : 'ground')) {
         throw new Error(`Not tired`);
       }
-      const bed = thingWithinReach(game.worldMap.things, BED, player, (t) => !!game.world.sleeperIn(t.id));
       player.fallAsleep(game, now, {
         ...(bed ? { on: 'bed' as const, thingId: bed.id } : { on: 'ground' as const }),
         ...(args.because ? { because: args.because } : {}),

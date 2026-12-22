@@ -139,7 +139,7 @@ import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
 import { energyState } from './aiTown/energy';
 import { SavedMood, feelingsView, moodWord } from './aiTown/mood';
-import { SLEEP_SPOTS, canGetUp, outCold, outColdText } from './aiTown/rest';
+import { SLEEP_SPOTS, canGetUp, maySleep, outCold, outColdText } from './aiTown/rest';
 import { timeView } from './aiTown/clock';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
@@ -1342,7 +1342,8 @@ export const bake = mutation({
 
 // Go to sleep (town-4rn.3): where I stand, on the ground, until there are beds (town-4rn.4). Energy
 // fills while I sleep; I wake by myself when rested or when I become starving, and `stop` gets me
-// up. Refused, with the reason, when I am not tired, fainted, or in a conversation.
+// up. Refused, with the reason, when I am not tired (half rested will do for a free bed next to me,
+// town-4rn.17), fainted, or in a conversation.
 export const sleep = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -1361,13 +1362,13 @@ export const sleep = mutation({
     if (!me.energy) {
       throw new ConvexError("You don't need to sleep.");
     }
-    if (storedLevel(me.energy) < 1) {
-      throw new ConvexError("You're not tired.");
-    }
     // In the free bed within reach (town-4rn.4), else on the ground; the engine decides the same way.
     const map = await loadMap(ctx.db, world._id);
     const taken = new Set(world.players.map((p) => p.sleep?.thingId));
     const bed = thingWithinReach(map?.things ?? [], BED, me, (t) => taken.has(t.id));
+    if (!maySleep(me.energy, bed ? 'bed' : 'ground')) {
+      throw new ConvexError("You're not tired.");
+    }
     await keepWorldAlive(ctx, worldStatus);
     // Before the sleep is sent: from then on my arms count as empty (carryState).
     const dropping = await willDrop(ctx, worldStatus, world, me, args.contract);
@@ -1639,10 +1640,11 @@ async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: Wo
       delete who.eating;
     }
     if (input.name === 'sleep') {
-      // As the engine refuses it. Where they sleep is not asked of a projection, so no bed is looked for.
-      if (!who.energy || storedLevel(who.energy) < 1 || inTalk(world, who)) continue;
+      // As the engine refuses it: half rested will do beside a free bed (town-4rn.17).
+      const bed = thingWithinReach(things, BED, who, (t) => [...carriers.values()].some((p) => p.sleep?.thingId === t.id));
+      if (!who.energy || !maySleep(who.energy, bed ? 'bed' : 'ground') || inTalk(world, who)) continue;
       dropAll(stacks, who, canLie(who));
-      who.sleep = { on: 'ground', since: input._creationTime };
+      who.sleep = { ...(bed ? { on: 'bed', thingId: bed.id } : { on: 'ground' }), since: input._creationTime };
     } else if (input.name === 'grab' && args.kind === WATER) {
       const plan = planFill(states, who, map ? waterSource(things, states, who, waterInReach(map, who)) : undefined, args.count);
       if (plan.ok) applyFill(states, who, plan);

@@ -268,7 +268,7 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
   test('waking after a full sleep in a bed or on the ground: the event of the waking says so', async () => {
     const t = await town([{ id: 'p:1', at: BY_BED, mood: freshMood(), ...tired }, { id: 'p:2', at: [3, 3], mood: freshMood(), ...tired }], both);
     expect(await sleepOut(t)).toBe('bed');
-    expect(await t.texts('p:1')).toEqual(['You wake up rested. It is morning. Sleeping in a bed has lifted your spirits.']);
+    expect((await t.texts('p:1')).map((x) => x.replace(/It is \w+\./, 'It is morning.'))).toEqual(['You wake up rested. It is morning. Sleeping in a bed has lifted your spirits.']);
     expect(kindsOf(t.p('p:1').mood)).toEqual(['sleptInBed']);
     expect(await sleepOut(t, 'p:2')).toBe('ground');
     expect((await t.texts('p:2')).map((x) => x.replace(/It is \w+\./, 'It is morning.'))).toEqual([
@@ -579,6 +579,7 @@ describe('kept, and carried over from the probe (criteria 8 to 10, 12 to 14)', (
       [bread(5, 3, 4), bread(5, 6, 4)],
     );
     for (const id of ['p:1', 'p:2']) {
+      t.game.world.clock.time = 0; // the same time of day for both
       await eat(t, id);
       await sleepOut(t, id);
     }
@@ -753,7 +754,9 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     expect(mood).toMatchObject({ kind: 'mood', state: 'content', text: 'You feel content.' });
     expect(Object.keys(mood).sort()).toEqual(['at', 'kind', 'seq', 'state', 'text', 'wakes']);
     await sleepOut(t);
-    expect((await news(t, 'p:1'))[0]).toEqual(['wokeUp', 'You slept in a bed: it lifts your mood somewhat.', 'You wake up rested. It is morning. You slept in a bed: it lifts your mood somewhat.']);
+    // A night in a bed outlasts the bread (town-4rn.15), so the bread's ending is told first.
+    const wokeInBed = (await news(t, 'p:1')).find((n) => n[0] === 'wokeUp')!;
+    expect([wokeInBed[0], wokeInBed[1], String(wokeInBed[2]).replace(/It is \w+\./, 'It is morning.')]).toEqual(['wokeUp', 'You slept in a bed: it lifts your mood somewhat.', 'You wake up rested. It is morning. You slept in a bed: it lifts your mood somewhat.']);
     await sleepOut(t, 'p:2');
     const drop = 'You slept on the ground: it lowers your mood a lot.';
     const [woke, low, ...more] = await news(t, 'p:2');

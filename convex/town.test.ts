@@ -1,7 +1,7 @@
 import { jest } from '@jest/globals';
 import { accept, bake, character, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, mill, move, moveTo, plant, put, say, sleep, stop, till, wait, welcome } from './town';
 import { Game } from './aiTown/game';
-import { placeStack, clearFeelings, setContents, setFeeling, setSoil } from './testing';
+import { deletePage, placeStack, clearFeelings, setContents, setFeeling, setSoil, startOver, startedOver } from './testing';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
@@ -104,6 +104,39 @@ describe('join: a player with no look of their own gets the least-worn one', () 
       if (i % 2 === 1) await engineStep();
     }
     expect(given.sort()).toEqual(['f3', 'f4', 'f5', 'f6', 'f7', 'f8']);
+  });
+});
+
+describe('starting over (town-4rn.18)', () => {
+  test('refused while a CLI player is in the town; then the first morning again, nothing remembered, and characters keep their names and sign-ins', async () => {
+    const { db, rows, worldId, joinAs, engineStep, engineRun, as } = await town(['f1']);
+    const scheduler = { runAfter: async (_ms: number, _fn: unknown, args: any) => void (await (deletePage as any)._handler({ db, scheduler }, args)) };
+    const over = () => (startOver as any)._handler({ db, scheduler }, { confirm: 'forget everything' });
+    const state = () => (startedOver as any)._handler({ db }, {});
+    await db.insert('maps', { worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [], animatedSprites: [], places: [], things: [] });
+    await joinAs('Tess', { character: 'f3' });
+    await engineStep();
+    const tess = rows('characters')[0]._id;
+    const memory = await db.insert('playerMemories', { player: tess, text: 'The copse has berries.', importance: 'minor', keptAt: 0, keptClock: 0, people: [] });
+    await db.insert('playerMemoryCues', { player: tess, kind: 'place', key: 'copse', memory });
+    await db.insert('familiarity', { player: tess, key: 'theo', reasons: [] });
+    await db.insert('playerEvents', { worldId, player: tess, playerId: 'p:9', seq: 7, event: 'e' });
+    await db.patch(worldId, { clock: { time: 200 * 60_000 } });
+
+    await expect(over()).rejects.toThrow('1 CLI player(s) are still in the town');
+    expect(rows('playerMemories')).toHaveLength(1);
+
+    await as('Tess', leaveWorld);
+    await engineStep();
+    await db.patch(tess, { hunger: { value: 10, level: 2 }, energy: { value: 30, level: 1 }, timeInTown: 9_000_000, startedAt: 5 });
+    expect(await over()).toEqual({ status: 'queued', characters: 1 });
+    await engineRun();
+    expect(await state()).toMatchObject({ done: true, left: [], time: { phase: 'morning', day: 1 } });
+    const after = await db.get(tess);
+    expect(after).toMatchObject({ name: 'Tess', character: 'f3', owner: 'sam@example.com' });
+    expect([after.hunger, after.energy, after.timeInTown]).toEqual([undefined, undefined, undefined]);
+    expect(after.startedAt).toBeGreaterThan(5);
+    expect(rows('sessions')).toHaveLength(1);
   });
 });
 
