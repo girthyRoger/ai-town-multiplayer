@@ -21,6 +21,8 @@ import { inputHandler } from './inputHandler';
 import { SerializedWorldMap, WorldMap, serializedWorldMap } from './worldMap';
 import type { Game } from './game';
 import type { Pathfinding } from './player';
+import { areaAt } from './areas';
+import { settle } from './stacks';
 
 type MapShape = Pick<WorldMap, 'width' | 'height' | 'objectTiles'>;
 
@@ -87,6 +89,11 @@ export function validateWorldMap(map: SerializedWorldMap) {
 // engine uses for collisions (`blockedWithPositions`), minus other players.
 export function isWalkable(map: MapShape, position: Point): boolean {
   return blockedWithPositions(position, [], map as WorldMap) === null;
+}
+
+/** Where a stack can lie in an area (town-ryd.1): on any walkable cell of it; players don't block one. */
+export function groundOf(map: MapShape & Pick<SerializedWorldMap, 'areas'>, area: string | undefined) {
+  return (x: number, y: number) => isWalkable(map, { x, y }) && areaAt(map.areas, { x, y })?.id === area;
 }
 
 // The town's main walkable area (town-mim): the largest set of walkable cells connected by the
@@ -330,6 +337,17 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
       // Keep the destination and route again from the current position.
       player.pathfinding.state = { kind: 'needsPath' };
     }
+  }
+  // A stack on a tile that is now blocked goes to the nearest ground that can take it, where
+  // players can get to it (town-ryd.1).
+  const { stacks } = game.world;
+  for (const stack of [...stacks.values()]) {
+    const ground = groundOf(map, stack.area);
+    if (ground(stack.x, stack.y)) continue;
+    const reachable = (x: number, y: number) => ground(x, y) && (!!stack.area || inMainArea(map, { x, y }));
+    const left = stack.count - settle(stacks, stack, stack, stack.area, reachable);
+    if (left > 0) stacks.set(stack.id, { ...stack, count: left });
+    else stacks.delete(stack.id);
   }
   return { changed: true, relocated: plan.relocations, replanned: plan.replan };
 }

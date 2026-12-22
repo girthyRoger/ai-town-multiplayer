@@ -46,6 +46,19 @@ import {
 } from './aiTown/conversationState';
 import { eventLogStatus, listen as listenForEvents, readDelivered, streamRunning } from './aiTown/eventLog';
 import { recordMessage } from './aiTown/perception';
+import {
+  Carrying,
+  STACK_KINDS,
+  Stack,
+  applyDrop,
+  applyGrab,
+  checkCount,
+  isStackKind,
+  planDrop,
+  planGrab,
+  stackKindOf,
+  told,
+} from './aiTown/stacks';
 import { playerName, SOMEONE } from './aiTown/names';
 import { BED, BERRY_BUSH, DOOR, ThingDef, ThingInView, describeThing, kindOf, thingWithinReach, thingsInView, withinReach } from './aiTown/things';
 import {
@@ -72,6 +85,7 @@ import { effectsDue } from './aiTown/salience';
 import { GROUP_MAX } from './aiTown/group';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
+  CARRY_CONTRACT,
   EPIC_CONTRACT,
   SERVED_CONTRACTS,
   SERVER_VERSION,
@@ -246,7 +260,13 @@ export const look = query({
     // Only what this player can see (town-lx6.2): nothing out of view is reported.
     const lookMap = me ? await loadMap(ctx.db, world._id) : null;
     const places = lookMap?.places ?? [];
-    const things = me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id)) : [];
+    // Stacks and what people carry (town-ryd.1), for a CLI that knows about them.
+    const carry = knows(args.contract, CARRY_CONTRACT) ? await carryState(ctx.db, worldStatus.engineId, world) : undefined;
+    const carried = (playerId: string) => {
+      const carrying = carry?.carrierOf(playerId)?.carrying;
+      return carrying ? { carrying } : {};
+    };
+    const things = me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry) : [];
     const view = me
       ? viewFrom({
           me,
@@ -402,6 +422,8 @@ export const look = query({
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: me.sleep!.on, canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
               // Eating at a berry bush (town-3xm.2).
               ...(me.eating ? { eating: { thingId: me.eating.thingId, kind: BERRY_BUSH } } : {}),
+              // The stack in my arms (town-ryd.1).
+              ...carried(me.id),
               // What I am doing, and why (town-a4x.4).
               ...(doing ? { doing } : {}),
               // My needs as a wake tells them (contract 0.4.3, town-ol3.7): bands, and during a
@@ -430,6 +452,7 @@ export const look = query({
           ? await Promise.all(
               view.players.map(async (p) => ({
                 ...p,
+                ...carried(p.playerId),
                 ...(await groupOf(ctx.db, world, me, p.playerId, nameOf)),
                 actions: [
                   ...personActions(world, me, p),
@@ -441,7 +464,8 @@ export const look = query({
             )
           : view.players,
       places: view.places,
-      // Things in view (town-3xm.2): berry bushes, by kind, state, nearest place and what can be done.
+      // Things in view (town-3xm.2): berry bushes, by kind, state, nearest place and what can be done;
+      // and stacks on the ground, with how many there are (town-ryd.1).
       things,
       conversation,
       invites,
@@ -469,7 +493,7 @@ export const character = query({
   args: { token: v.string(), contract: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
-    const { world } = await loadDefaultWorld(ctx.db);
+    const { world, worldStatus } = await loadDefaultWorld(ctx.db);
     const me = findMe(world, tokenDoc);
     const hunger = (me ? me.hunger : tokenDoc.hunger) ?? freshHunger(100);
     const social = me ? me.social : tokenDoc.social;
@@ -498,6 +522,10 @@ export const character = query({
       ...(bandsOnly ? { social: social ? { state: socialState(social) } : null } : {}),
       // Energy (town-4rn.2), likewise; `asleep` while I sleep.
       ...(bandsOnly ? { energy: energy ? { state: energyState(energy), ...(me && outCold(me) === 'asleep' ? { asleep: true } : {}) } : null } : {}),
+      // What I carry (town-ryd.1): nothing while out of the town, as it is dropped on leaving.
+      ...(knows(args.contract, CARRY_CONTRACT)
+        ? { carrying: (me && (await carryState(ctx.db, worldStatus.engineId, world)).carrierOf(me.id)?.carrying) ?? null }
+        : {}),
       // What I am doing, and why (town-a4x.4).
       ...(bandsOnly && me ? { doing: await activityNow(ctx.db, world, me) } : {}),
     };
@@ -567,7 +595,7 @@ export const listen = mutation({
     if (result.status === 'ok' && result.wake && me && doing) {
       return {
         ...result,
-        wake: { ...result.wake, needs: wakeNeeds(me, doing.kind), effects: await effectsInWake(ctx.db, world, me, tokenDoc._id) },
+        wake: { ...result.wake, needs: wakeNeeds(me, doing.kind), effects: await effectsInWake(ctx.db, worldStatus.engineId, world, me, tokenDoc._id, args.contract) },
         worldId: world._id,
         inWorld: true,
       };
@@ -833,6 +861,75 @@ export const eat = mutation({
   },
 });
 
+// Take from the stack within reach into my arms (town-ryd.1): the whole of it, or `count`, up to
+// what fits; the nearest, or the nearest of `kind`. It takes no time and ends nothing I am doing.
+// Refused, with the reason; with no stack within reach, pointing to the nearest in view.
+export const grab = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()), kind: v.optional(v.string()), count: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfNoCarrying(args.contract);
+    refuseIfFainted(me, 'grab anything', args.contract);
+    const count = countOf(args.count);
+    const kind = args.kind === undefined ? undefined : stackKindOf(args.kind);
+    if (kind === null) {
+      throw new ConvexError(`You can't grab "${args.kind!.trim()}". What can be grabbed: ${Object.keys(STACK_KINDS).join(', ')}.`);
+    }
+    const carry = await carryState(ctx.db, worldStatus.engineId, world);
+    const plan = planGrab(carry.stacks.values(), carry.carrierOf(me.id)!, kind, count);
+    if (!plan.ok) {
+      switch (plan.reason) {
+        case 'otherKind':
+          throw new ConvexError(`You're carrying ${told(plan.holding)}, and you can carry only one kind of thing at a time. town drop puts it down.`);
+        case 'full':
+          throw new ConvexError(`Your arms are full: ${told(plan.holding)} is as much as you can carry.`);
+        case 'tooMany':
+          throw new ConvexError(`This stack has only ${told({ kind: plan.kind, count: plan.there })}.`);
+        case 'none': {
+          const map = await loadMap(ctx.db, world._id);
+          const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => (kind ? t.kind === kind : isStackKind(t.kind)));
+          throw new ConvexError(
+            `There's no ${kind ?? 'stack'} within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and none in view.'}`,
+          );
+        }
+      }
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    // The kind they are told, so that the engine can't take another if the stacks change in between.
+    await sendInput(ctx, worldStatus, 'grab', { playerId: me.id, kind: plan.stack.kind, ...(count === undefined ? {} : { count }) });
+    return { kind: plan.stack.kind, taken: plan.taken, left: plan.left, holding: plan.holding };
+  },
+});
+
+// Put what I carry, or `count` of it, on the tile I stand on (town-ryd.1), added to a stack of the
+// same kind there; what doesn't fit stays in my arms. Like grab, it takes no time.
+export const drop = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()), count: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfNoCarrying(args.contract);
+    refuseIfFainted(me, 'drop anything', args.contract);
+    const count = countOf(args.count);
+    const carry = await carryState(ctx.db, worldStatus.engineId, world);
+    const plan = planDrop(carry.stacks, carry.carrierOf(me.id)!, count);
+    if (!plan.ok) {
+      switch (plan.reason) {
+        case 'empty':
+          throw new ConvexError("You're not carrying anything.");
+        case 'otherKind':
+          throw new ConvexError(`There's a stack of ${told(plan.there)} where you stand, and a tile holds only one kind of thing.`);
+        case 'tileFull':
+          throw new ConvexError(`The stack where you stand is full: ${told(plan.there)} is as much as a tile holds.`);
+        case 'tooMany':
+          throw new ConvexError(`You're carrying only ${told(plan.holding)}.`);
+      }
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'drop', { playerId: me.id, ...(count === undefined ? {} : { count }) });
+    return { kind: plan.onTile.kind, put: plan.put, onTile: plan.onTile.count, holding: plan.holding ?? null };
+  },
+});
+
 // Go to sleep (town-4rn.3): where I stand, on the ground, until there are beds (town-4rn.4). Energy
 // fills while I sleep; I wake by myself when rested or when I become starving, and `stop` gets me
 // up. Refused, with the reason, when I am not tired, fainted, or in a conversation.
@@ -864,7 +961,7 @@ export const sleep = mutation({
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'sleep', { playerId: me.id, ...because });
     const on = bed ? ('bed' as const) : ('ground' as const);
-    return { on, where: SLEEP_SPOTS[on].told, already: false };
+    return { on, where: SLEEP_SPOTS[on].told, already: false, ...(await willDrop(ctx, worldStatus, world, me, args.contract)) };
   },
 });
 
@@ -988,13 +1085,27 @@ const EFFECTS: Record<string, string> = {
   door: 'A door leads into a building, or back out: next to one, town door goes through it.',
   person:
     'Talking with someone keeps loneliness away: town invite <name> asks a person in view to talk; town join-in <name> joins a conversation already going.',
+  wheat: stackEffect('Wheat'),
+  flour: stackEffect('Flour'),
+  bread: stackEffect('Bread'),
 };
-async function effectsInWake(db: DatabaseWriter, world: WorldDoc, me: WorldPlayer, player: string) {
+function stackEffect(kind: string) {
+  return `${kind} lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down.`;
+}
+async function effectsInWake(
+  db: DatabaseWriter,
+  engineId: Id<'engines'>,
+  world: WorldDoc,
+  me: WorldPlayer,
+  player: string,
+  contract: string | undefined,
+) {
   const kinds: string[] = [];
   if (world.players.some((p) => p.id !== me.id && p.inside === me.inside && canSeePlayer(me.position, p.position))) kinds.push('person');
   const map = await loadMap(db, world._id);
-  const seen = map ? thingsFrom(world, me, map, () => '') : [];
-  for (const kind of [BERRY_BUSH, BED, DOOR]) if (seen.some((t) => t.kind === kind)) kinds.push(kind);
+  const carry = knows(contract, CARRY_CONTRACT) ? await carryState(db, engineId, world) : undefined;
+  const seen = map ? thingsFrom(world, me, map, () => '', undefined, carry) : [];
+  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(STACK_KINDS)]) if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   return (await effectsDue(db, player, kinds, Date.now())).map((k) => EFFECTS[k]).filter(Boolean);
 }
 
@@ -1029,6 +1140,65 @@ async function queuedEats(ctx: MutationCtx, engineId: Id<'engines'>) {
   return queued;
 }
 
+// The stacks on the ground and what each player carries (town-ryd.1), as they will be once the
+// engine has applied the grabs and drops sent but not yet applied, in the order it will. So a
+// command is answered on what the ones before it leave, and two players at one stack can't both be
+// told they took all of it (this read makes such mutations conflict, as in queuedEats).
+type CarryState = {
+  stacks: Map<string, Stack>;
+  carrierOf: (playerId: string) => { position: { x: number; y: number }; inside?: string; carrying?: Carrying } | undefined;
+};
+async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: WorldDoc): Promise<CarryState> {
+  const engine = await db.get(engineId);
+  const pending = await db
+    .query('inputs')
+    .withIndex('byInputNumber', (q) => q.eq('engineId', engineId).gt('number', engine?.processedInputNumber ?? -1))
+    .collect();
+  const stacks = new Map((world.stacks ?? []).map((s) => [s.id, s]));
+  // Copies: applying a plan changes only the copy's `carrying`.
+  const carriers = new Map(world.players.map((p) => [p.id as string, { ...p }]));
+  for (const input of pending) {
+    if (input.name !== 'grab' && input.name !== 'drop') continue;
+    const args = input.args as { playerId: string; kind?: string; count?: number };
+    const who = carriers.get(args.playerId);
+    if (!who || outCold(who)) continue;
+    if (input.name === 'grab') {
+      const plan = planGrab(stacks.values(), who, args.kind, args.count);
+      if (plan.ok) applyGrab(stacks, who, plan);
+    } else {
+      const plan = planDrop(stacks, who, args.count);
+      if (plan.ok) applyDrop(stacks, who, plan);
+    }
+  }
+  return { stacks, carrierOf: (playerId) => carriers.get(playerId) };
+}
+
+// What I will drop by going to sleep or leaving (town-ryd.1), for a CLI that knows about carrying.
+async function willDrop(
+  ctx: MutationCtx,
+  worldStatus: Doc<'worldStatus'>,
+  world: WorldDoc,
+  me: WorldPlayer,
+  contract: string | undefined,
+): Promise<{ dropped?: Carrying }> {
+  if (!knows(contract, CARRY_CONTRACT)) return {};
+  const dropped = (await carryState(ctx.db, worldStatus.engineId, world)).carrierOf(me.id)?.carrying;
+  return dropped ? { dropped } : {};
+}
+
+function refuseIfNoCarrying(contract: string | undefined) {
+  if (!knows(contract, CARRY_CONTRACT)) {
+    throw new ConvexError('Carrying things needs a newer town CLI. Update the town CLI.');
+  }
+}
+
+// How many to grab or drop, checked; undefined: all of it.
+function countOf(given: number | undefined): number | undefined {
+  const count = checkCount(given);
+  if (typeof count === 'object') throw new ConvexError(count.problem);
+  return count;
+}
+
 // The things `me` can see (town-3xm.2), with who is eating at each.
 function thingsFrom(
   world: WorldDoc,
@@ -1037,6 +1207,8 @@ function thingsFrom(
   nameOf: (playerId: string) => string,
   // Eat inputs the engine has not applied yet: thing id to player id (see queuedEats).
   queued: Map<string, string> = new Map(),
+  // Stacks on the ground, for a CLI that knows about carrying (town-ryd.1); absent: none are listed.
+  carry?: CarryState,
 ): ThingInView[] {
   const visible = visiblePlayerIds(me, world.players, world.conversations);
   const eaters = new Map(queued);
@@ -1054,6 +1226,9 @@ function thingsFrom(
     sleeperOf: (id) => world.players.find((p) => p.sleep?.thingId === id)?.id,
     // A door leads into a building, or out to the town.
     areaName: (id) => areaName(map.areas, id),
+    stacks: carry?.stacks.values(),
+    carrying: carry?.carrierOf(me.id)?.carrying,
+    outCold: !!outCold(me),
   });
 }
 
@@ -1075,11 +1250,18 @@ export const moveTo = mutation({
     // A kind of thing ("berry bush", town-3xm.2): the nearest in view that has berries and nobody
     // else eating, else the nearest that has berries. Never a bare one, not even the one I'm at
     // (town-cxj): with none that has berries, it says so as `eat` does.
-    const kind = kindOf(args.target);
+    // A kind of stack (town-ryd.1): the nearest in view. An older CLI knows none.
+    const carry = knows(args.contract, CARRY_CONTRACT) ? await carryState(ctx.db, worldStatus.engineId, world) : undefined;
+    const named = stackKindOf(args.target) ?? kindOf(args.target);
+    const kind = named && isStackKind(named) && !carry ? null : named;
     let target: { kind: 'player' | 'place' | 'thing'; name: string; label?: string; cells: Array<{ x: number; y: number }>; thingId?: string };
     if (kind) {
-      const inView = map ? thingsFrom(world, me, map, (id) => playerName(info, id)).filter((t) => t.kind === kind) : [];
-      const thing = inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
+      const inView = map ? thingsFrom(world, me, map, (id) => playerName(info, id), undefined, carry).filter((t) => t.kind === kind) : [];
+      const stack = isStackKind(kind);
+      if (stack && inView.length === 0) {
+        throw new ConvexError(`You can't see any ${kind} from here.`);
+      }
+      const thing = stack ? inView[0] : inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
       if (!thing) {
         if (inView.length === 0) {
           throw new ConvexError(`You can't see a ${kind} from here.${FURTHER_AFIELD}`);
@@ -1089,7 +1271,7 @@ export const moveTo = mutation({
       }
       target = {
         kind: 'thing',
-        name: `a ${kind}`,
+        name: `${stack ? 'the' : 'a'} ${kind}`,
         label: `the ${kind}${thing.near ? ` by ${thing.near.name}` : ''}`,
         thingId: thing.id,
         cells: thing.cells.map(([x, y]) => ({ x, y })),
@@ -1750,8 +1932,10 @@ export const leaveWorld = mutation({
       throw new ConvexError('You are not in the town');
     }
     await keepWorldAlive(ctx, worldStatus);
+    const { dropped } = await willDrop(ctx, worldStatus, world, me, args.contract);
     await sendInput(ctx, worldStatus, 'leave', { playerId: me.id });
-    return null;
+    // What I carried is on the ground now (town-ryd.1); nothing else to say.
+    return dropped ? { dropped } : null;
   },
 });
 

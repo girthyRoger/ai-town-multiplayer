@@ -1,9 +1,11 @@
-// The line on a character's sheet that says what they are doing (town-4rn.10): always one thing.
+// The line on a character's sheet that says what they are doing (town-4rn.10): always one thing,
+// and after it what they carry, if anything (town-ryd.1).
 //
 // The order and the cases are the server's, the same list the CLI's "You are: ..." line reads
 // (activityIn, convex/aiTown/commitment.ts), told about someone else. The page only adds its own
 // wording where a watcher is better served: the words in SAID, and the room the character is in.
 import { ActivityKind, Commitment, activityIn } from '../convex/aiTown/commitment';
+import { Carrying, told } from '../convex/aiTown/stacks';
 
 // Said in place of the server's words.
 const SAID: Partial<Record<ActivityKind, string>> = {
@@ -21,6 +23,7 @@ type Doer = {
   eating?: unknown;
   commitment?: Commitment;
   inside?: string;
+  carrying?: Carrying;
 };
 
 export function doingLine(
@@ -32,6 +35,6 @@ export function doingLine(
 ): string {
   const activity = activityIn(world, player, nameOf, undefined, 'they');
   const room = player.inside && WITH_ROOM.includes(activity.kind) ? areaName(player.inside) : undefined;
-  const text = (SAID[activity.kind] ?? activity.text) + (room ? ` in ${room}` : '');
+  const text = (SAID[activity.kind] ?? activity.text) + (room ? ` in ${room}` : '') + (player.carrying ? `, carrying ${told(player.carrying)}` : '');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

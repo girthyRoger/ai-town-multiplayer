@@ -11,6 +11,7 @@
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
 import type { Place } from './worldMap';
+import { Carrying, STACK_KINDS, Stack, isStackKind, planGrab } from './stacks';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
 export const BERRY_BUSH = 'berry bush';
@@ -27,6 +28,8 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   [BERRY_BUSH]: { names: ['berry bush', 'berry bushes', 'bush', 'bushes', 'berries'], height: 1 },
   [BED]: { names: ['bed', 'beds'], height: 1 },
   [DOOR]: { names: ['door', 'doors', 'doorway', 'way in', 'way out'], height: 1 },
+  // Stacks on the ground (town-ryd.1, stacks.ts), each by the kind of thing in it. They lie flat.
+  ...Object.fromEntries(Object.entries(STACK_KINDS).map(([kind, { names }]) => [kind, { names, height: 0 }])),
 };
 // Berries in a full bush, in meter points: one meal from empty to full.
 export const BUSH_MEAL = 100;
@@ -125,8 +128,10 @@ export type ThingInView = {
   id: string;
   kind: string;
   // A bush: whether it has berries. A bed: whether someone is asleep in it. A door: which way
-  // it leads.
-  state: 'berries' | 'bare' | 'free' | 'taken' | 'in' | 'out';
+  // it leads. A stack: that it lies on the ground.
+  state: 'berries' | 'bare' | 'free' | 'taken' | 'in' | 'out' | 'on the ground';
+  // A stack: how many there are.
+  count?: number;
   // Someone eating at it: "you", their name, or "someone" out of view.
   eatenBy?: string;
   // Someone asleep in it: "you" or their name.
@@ -137,7 +142,7 @@ export type ThingInView = {
   direction: Direction | null;
   nearest: Point;
   near: { id: string; name: string } | null;
-  // What can be done there now (the verbs: eat, sleep, door).
+  // What can be done there now (the verbs: eat, sleep, door, grab).
   actions: string[];
   cells: number[][];
 };
@@ -157,16 +162,28 @@ export function thingsInView(opts: {
   // Who is asleep in a bed, and the name of an area (for a door); absent: nobody, no name.
   sleeperOf?: (thingId: string) => string | undefined;
   areaName?: (areaId: string | undefined) => string | undefined;
+  // The stacks on the ground (town-ryd.1), what the viewer carries, and whether they can use
+  // their hands (not while out cold): which stacks they could grab from now.
+  stacks?: Iterable<Stack>;
+  carrying?: Carrying;
+  outCold?: boolean;
 }): ThingInView[] {
   const out: ThingInView[] = [];
-  for (const thing of opts.things) {
+  const stacks = new Map([...(opts.stacks ?? [])].map((s) => [s.id, s]));
+  const lying = [...stacks.values()].map((s): ThingDef => ({ id: s.id, kind: s.kind, cells: [[s.x, s.y]], area: s.area }));
+  for (const thing of [...opts.things, ...lying]) {
     if (thing.area !== opts.inside) continue;
     const { cell, distance: d } = thingDistance(thing, opts.from);
     if (!(d <= thingRange(thing))) continue;
     const who = (id: string | undefined) =>
       id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
-    let own: Pick<ThingInView, 'state' | 'eatenBy' | 'sleeper' | 'leadsTo' | 'actions'>;
-    if (thing.kind === BED) {
+    let own: Pick<ThingInView, 'state' | 'count' | 'eatenBy' | 'sleeper' | 'leadsTo' | 'actions'>;
+    const stack = stacks.get(thing.id);
+    if (stack) {
+      const viewer = { position: opts.from, inside: opts.inside, carrying: opts.carrying };
+      const canGrab = !opts.outCold && planGrab([stack], viewer, stack.kind).ok;
+      own = { state: 'on the ground', count: stack.count, actions: canGrab ? ['grab'] : [] };
+    } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
       own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), actions: sleeper ? [] : ['sleep'] };
     } else if (thing.kind === DOOR) {
@@ -197,11 +214,11 @@ export function thingsInView(opts: {
   return out;
 }
 
-/** "a berry bush 4 cells north-west, by the copse" */
+/** "a berry bush 4 cells north-west, by the copse"; "a stack of 12 wheat 3 cells north, by the mill" */
 export function describeThing(t: ThingInView): string {
   const cells = Math.round(t.distance);
   const where = cells === 0 || !t.direction ? 'right here' : `${cells} cell${cells === 1 ? '' : 's'} ${t.direction}`;
-  return `a ${t.kind} ${where}${t.near ? `, by ${t.near.name}` : ''}`;
+  return `a ${isStackKind(t.kind) ? `stack of ${t.count} ` : ''}${t.kind} ${where}${t.near ? `, by ${t.near.name}` : ''}`;
 }
 
 /** Is `query` a kind of thing ("berry bush", "the berry bushes", "bed", "the door")? Returns the kind. */

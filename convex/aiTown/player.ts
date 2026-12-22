@@ -36,7 +36,9 @@ import {
 import { inputHandler } from './inputHandler';
 import { characters } from '../../data/characters';
 import { PlayerDescription } from './playerDescription';
-import { inMainArea } from './mapRefresh';
+import { groundOf, inMainArea } from './mapRefresh';
+import { Carrying, applyDrop, applyGrab, carryingValidator, planDrop, planGrab, settle, stackId } from './stacks';
+import { areaAt } from './areas';
 import {
   FAINT_MS,
   HUNGER_WORDS,
@@ -127,6 +129,8 @@ export const serializedPlayer = {
   commitment: v.optional(commitmentValidator),
   // Eating at a berry bush (town-3xm.2): one activity at a time, ended by moving, stopping or talking.
   eating: v.optional(eatingValidator),
+  // CLI players only (town-ryd.1): the stack in their arms.
+  carrying: v.optional(carryingValidator),
 
   // The last time they did something.
   lastInput: v.number(),
@@ -150,6 +154,7 @@ export class Player {
   inside?: string;
   commitment?: Commitment;
   eating?: Eating;
+  carrying?: Carrying;
 
   lastInput: number;
 
@@ -165,6 +170,7 @@ export class Player {
     this.sleep = serialized.sleep;
     this.inside = serialized.inside;
     this.commitment = serialized.commitment;
+    this.carrying = serialized.carrying;
     this.id = parseGameId('players', id);
     this.human = human;
     this.pathfinding = pathfinding;
@@ -180,7 +186,8 @@ export class Player {
 
   tick(game: Game, now: number) {
     if (this.human && this.lastInput < now - HUMAN_IDLE_TOO_LONG) {
-      game.recordEvent({ kind: 'removed', playerId: this.id, reason: 'idle' }, [this.id]);
+      const dropped = this.dropCarried(game);
+      game.recordEvent({ kind: 'removed', playerId: this.id, reason: 'idle', ...(dropped ? { dropped } : {}) }, [this.id]);
       this.leave(game, now);
     }
   }
@@ -291,6 +298,8 @@ export class Player {
     stopPlayer(this);
     this.stopEating(game, 'stopped');
     delete this.activity;
+    // Where they stood, so before they lie down in a bed.
+    const dropped = this.dropCarried(game);
     // In a bed they lie on the bed's own cell, head end (town-4rn.4): the floor beside it stays
     // free. A bed is furniture, so the cell is blocked for walking; only its sleeper is on it.
     const bed = opts.thingId ? game.worldMap.things.find((t) => t.id === opts.thingId) : undefined;
@@ -310,7 +319,7 @@ export class Player {
       conversation.arrivalGone(game, now, this.id, 'asleep');
     }
     if (opts.collapsed) {
-      game.recordEvent({ kind: 'fellAsleep', playerId: this.id, on: opts.on }, [this.id]);
+      game.recordEvent({ kind: 'fellAsleep', playerId: this.id, on: opts.on, ...(dropped ? { dropped } : {}) }, [this.id]);
     }
   }
 
@@ -452,6 +461,7 @@ export class Player {
     stopPlayer(this);
     delete this.activity;
     delete this.commitment;
+    const dropped = this.dropCarried(game);
     for (const conversation of [...game.world.conversations.values()]) {
       if (conversation.participants.has(this.id)) {
         conversation.memberGone(game, now, this, 'fainted');
@@ -459,9 +469,21 @@ export class Player {
       conversation.arrivalGone(game, now, this.id, 'fainted');
     }
     game.recordEvent(
-      { kind: 'fainted', playerId: this.id, wakesIn: Math.ceil(FAINT_MS / 1000) },
+      { kind: 'fainted', playerId: this.id, wakesIn: Math.ceil(FAINT_MS / 1000), ...(dropped ? { dropped } : {}) },
       [this.id],
     );
+  }
+
+  // What they carry goes on the ground where they are, without their choosing (town-ryd.1): they
+  // faint, fall asleep or leave. Returns what was dropped. Nothing is destroyed: what no ground
+  // around can take (every tile near is taken) stays in their arms.
+  dropCarried(game: Game): Carrying | undefined {
+    const carried = this.carrying;
+    if (!carried) return undefined;
+    const count = settle(game.world.stacks, carried, this.position, this.inside, groundOf(game.worldMap, this.inside));
+    if (count < carried.count) this.carrying = { kind: carried.kind, count: carried.count - count };
+    else delete this.carrying;
+    return count > 0 ? { kind: carried.kind, count } : undefined;
   }
 
   get fainted() {
@@ -689,6 +711,7 @@ export class Player {
   }
 
   leave(game: Game, now: number) {
+    this.dropCarried(game);
     // End our conversation and every pending invite to or from us if we're leaving the game.
     for (const conversation of [...game.world.conversations.values()]) {
       if (conversation.participants.has(this.id)) {
@@ -716,12 +739,25 @@ export class Player {
       ...(this.inside ? { inside: this.inside } : {}),
       ...(commitment ? { commitment } : {}),
       ...(eating ? { eating } : {}),
+      ...(this.carrying ? { carrying: this.carrying } : {}),
       lastInput,
       position,
       facing,
       speed,
     };
   }
+}
+
+// The player of a grab or a drop: CLI players only, and not while out cold.
+function carrier(game: Game, id: string): Player {
+  const player = game.world.players.get(parseGameId('players', id));
+  if (!player?.human) {
+    throw new Error(`No CLI player ${id}`);
+  }
+  if (player.outCold) {
+    throw new Error(`Can't carry while ${player.outCold}`);
+  }
+  return player;
 }
 
 export const playerInputs = {
@@ -986,6 +1022,52 @@ export const playerInputs = {
         ...(args.label ? { label: args.label } : {}),
         ...(args.because ? { because: args.because } : {}),
       };
+      return null;
+    },
+  }),
+  // Take from the stack within reach, and put what is carried on the ground (town-ryd.1). They
+  // take no time, and end nothing the player is doing. The player API refuses first, with the
+  // reason; this covers what changed in between.
+  grab: inputHandler({
+    args: { playerId, kind: v.optional(v.string()), count: v.optional(v.number()) },
+    handler: (game, now, args) => {
+      const player = carrier(game, args.playerId);
+      const plan = planGrab(game.world.stacks.values(), player, args.kind, args.count);
+      if (!plan.ok) {
+        throw new Error(`Can't grab: ${plan.reason}`);
+      }
+      applyGrab(game.world.stacks, player, plan);
+      return null;
+    },
+  }),
+  drop: inputHandler({
+    args: { playerId, count: v.optional(v.number()) },
+    handler: (game, now, args) => {
+      const player = carrier(game, args.playerId);
+      const plan = planDrop(game.world.stacks, player, args.count);
+      if (!plan.ok) {
+        throw new Error(`Can't drop: ${plan.reason}`);
+      }
+      applyDrop(game.world.stacks, player, plan);
+      return null;
+    },
+  }),
+  // Host and development only (`testing:placeStack`, which checks it first): a stack in a CLI
+  // player's arms, or on a tile, in place of what is there (town-ryd.1).
+  placeStack: inputHandler({
+    args: {
+      kind: v.string(),
+      count: v.number(),
+      to: v.union(v.object({ playerId }), point),
+    },
+    handler: (game, now, { kind, count, to }) => {
+      if ('playerId' in to) {
+        carrier(game, to.playerId).carrying = { kind, count };
+      } else {
+        const id = stackId(to.x, to.y);
+        const area = areaAt(game.worldMap.areas, to)?.id;
+        game.world.stacks.set(id, { id, kind, count, x: to.x, y: to.y, ...(area ? { area } : {}) });
+      }
       return null;
     },
   }),

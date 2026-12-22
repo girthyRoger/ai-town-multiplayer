@@ -66,6 +66,8 @@ This is the part to reimplement on another stack.
 | `character` | My own character: name, when I first joined, description, time in the town, and inner states, for now my hunger as a number and a word (see Hunger) |
 | `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view, or to a kind of thing in view (`move to berry bush`); the server finds the path. `stop` also stops eating |
 | `eat` | Eat at the berry bush within reach until full (see Berry bushes) |
+| `grab [<kind>] [<count>]` | Contract 0.4.5: take from the stack within reach into my arms (see Carrying) |
+| `drop [<count>]` | Contract 0.4.5: put what I carry on the ground where I stand (see Carrying) |
 | `sleep` | Contract 0.4.4: go to sleep where I stand, in the bed next to me if it is free; `stop` gets me up (see Day, night and rest) |
 | `door` | Contract 0.4.4: go through the door next to me, into a building's room or back out (see Rooms inside the houses) |
 | `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine); while talking, on contract 0.4, ask them into my conversation |
@@ -358,6 +360,58 @@ order); their berries are world state (`things` in the world, only for bushes th
   uses), with the pack's bush with berries drawn over it while it has some; a player eating shows the
   pack's yummy-face speech bubble instead of the hunger cloud.
 
+### Carrying
+
+A player carries one stack of one kind of thing in their arms (town-ryd.1; the rules are plain
+functions in `convex/aiTown/stacks.ts`, which the engine and the player API both decide with).
+There is no unseen inventory: others see what is carried, and nothing of it is kept with the
+character when they leave.
+
+- **A stack** is a number of one kind. `STACK_KINDS` is the one table of kinds and limits: wheat
+  25, flour 25, bread 5. It is in one player's arms (`carrying` on the player) or on one tile
+  (`stacks` in the world), and a tile holds one stack. On a tile it blocks nobody and belongs to
+  nobody. It is a thing like a berry bush, found by kind, but made and unmade while the town
+  runs; it stays where it is while the town is empty.
+- **`grab [<kind>] [<count>]`** takes from the stack within reach: the player's tile or one of the
+  8 around it, in the same area; the nearest, ties north first, of the kind if one is named. With
+  no kind named, a player who carries something takes more of the same. They take all of it, or
+  `count`, up to the limit; the rest stays. The reply is `{ kind, taken, left, holding }`.
+- **`drop [<count>]`** puts what is carried, or `count` of it, on the player's own tile, added to
+  a stack of the same kind there up to the limit; the rest stays in the arms. The reply is
+  `{ kind, put, onTile, holding }`: `onTile` how many lie there now, `holding` null with empty
+  arms. Splitting a stack is a grab or a drop with a count.
+- Both take no time and end nothing: not a walk, a meal, a wait or a conversation. One who
+  carries can do all that others can. Fainted players and sleepers can do neither. Built-in
+  characters do not carry.
+- **Refusals** give the reason: another kind in the arms, full arms, more asked for than there is,
+  nothing carried, another kind or a full stack on the tile. With no stack in reach, the nearest
+  in view: "There's no wheat within reach. Nearest: a stack of 12 wheat 3 cells north, by the
+  mill.", else "There's no wheat within reach, and none in view." Nothing out of view is
+  mentioned.
+- **Before the engine has caught up.** Commands and `look` answer on the stacks as they will be
+  once the grabs and drops already sent are applied (`carryState` in `convex/town.ts`). So of two
+  players at one stack the first gets theirs, and the second gets what is left or is refused.
+- **Dropped without choosing.** A player who faints, falls asleep or leaves the town drops the
+  stack where they are; what the tile can't take goes to the nearest tiles that can, never through
+  a wall (`settle`). They are told with what happened: `dropped: { kind, count }` on the `fainted`
+  and `removed` events, with the sentence in `droppedText` ("You dropped 12 wheat."), and on
+  `fellAsleep`, whose `text` ends with it; and in the replies to `sleep` and to leaving the town.
+- **`look`** lists the stacks in view under `things`: `kind`, `state` (`on the ground`), `count`,
+  distance, direction, `near`, `cells`, and the action `grab` only when this player can do it now.
+  They lie flat, so they are seen from less far than a bush. `carrying: { kind, count }` is on me
+  and on each person in view who carries; `character` has it too, null with empty arms.
+- **`move to wheat`** walks to the nearest stack of that kind in view ("You can't see any wheat
+  from here." with none).
+- A kind of stack is explained once when it comes into view, as a bush is. A stack appearing or
+  changing, or someone grabbing or dropping, is no event and wakes nobody.
+- **Older CLIs.** A player whose CLI asks for less than contract 0.4.5 can't carry, and is told
+  nothing of stacks or of what others carry.
+- A map refresh moves a stack off a tile it blocks to the nearest walkable one.
+- For tests and playtests, `npx convex run testing:placeStack` puts a stack on a tile
+  (`'{"kind":"wheat","count":12,"x":30,"y":20}'`) or in a player's arms
+  (`'{"kind":"wheat","count":12,"name":"Sam"}'`), in place of what is there. It is internal:
+  players can't reach it.
+
 ### Conversation states and endings
 
 The server derives one state from both characters' memberships (`convex/aiTown/conversationState.ts`),
@@ -643,9 +697,9 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.10.3 proposed (the ground rests a sleeper only to 60; a character new to energy arrives with that of the time of day, and a host can start a new day for everyone; the page lights the town from its own table; the server's unused `darkness` is gone; no contract change), after 0.10.2 (the list of what a character is doing can be told about someone else, for the page's sheet; no contract change), after 0.10.1 (a map refresh restarts the engine, so a deploy cannot lose the rooms; no contract change), after 0.10.0 (day, night and rest: the town's clock, energy and sleeping on the ground; then rooms inside the houses, doors and beds; epic town-4rn), 0.9.1 on `main` (the spectator map always fills the window, so nothing outside the map shows, town-45z), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.11.0 proposed (carrying: a player carries one stack of one thing, and stacks lie on the ground, town-ryd.1), after 0.10.3 (the ground rests a sleeper only to 60; a character new to energy arrives with that of the time of day, and a host can start a new day for everyone; the page lights the town from its own table; the server's unused `darkness` is gone; no contract change), after 0.10.2 (the list of what a character is doing can be told about someone else, for the page's sheet; no contract change), after 0.10.1 (a map refresh restarts the engine, so a deploy cannot lose the rooms; no contract change), after 0.10.0 (day, night and rest: the town's clock, energy and sleeping on the ground; then rooms inside the houses, doors and beds; epic town-4rn), 0.9.1 on `main` (the spectator map always fills the window, so nothing outside the map shows, town-45z), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.10.0 proposed (the agent-facing redesign, epic town-ol3: `town status` as the one screen, one layout with `Next:`, help in three layers, errors with `hint:`, exit codes 0 to 4, new names with every old one kept); before it 0.9.2 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.4 proposed (additions: `sleep`, `energy` in `character` and in needs, `time` in `look`, `asleep` on people and on `me`, `wait` until tired, the event kinds `energy`, `fellAsleep`, `wokeUp` and `timeOfDay`, each with its sentence in `text`, and the ending reason `asleep`; then `door`, the thing kinds `bed` and `door` with `sleeper` and `leadsTo`, `me.inside` in `look`, and the event kind `door`; the new kinds go only to a CLI that asks for 0.4.4, epic town-4rn); 0.4.3 (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.5 proposed (additions: `grab` and `drop`, stacks among `things` in `look` with `count` and the state `on the ground`, `carrying` on `me` and on people in `look` and in `character`, `dropped` on the `fainted`, `fellAsleep` and `removed` events and in the replies to `sleep` and leaving, `move to` a kind of stack; all of it only for a CLI that asks for 0.4.5, town-ryd.1); 0.4.4 (additions: `sleep`, `energy` in `character` and in needs, `time` in `look`, `asleep` on people and on `me`, `wait` until tired, the event kinds `energy`, `fellAsleep`, `wokeUp` and `timeOfDay`, each with its sentence in `text`, and the ending reason `asleep`; then `door`, the thing kinds `bed` and `door` with `sleeper` and `leadsTo`, `me.inside` in `look`, and the event kind `door`; the new kinds go only to a CLI that asks for 0.4.4, epic town-4rn); 0.4.3 (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.

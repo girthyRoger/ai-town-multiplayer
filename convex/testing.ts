@@ -15,6 +15,10 @@ import { fetchEmbedding } from './util/llm';
 import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
+import { STACK_KINDS, isStackKind, stackLimit } from './aiTown/stacks';
+import { groundOf } from './aiTown/mapRefresh';
+import { areaAt } from './aiTown/areas';
+import { outCold } from './aiTown/rest';
 
 // Clear all of the tables except for the embeddings cache.
 const excludedTables: Array<TableNames> = ['embeddingsCache'];
@@ -261,6 +265,59 @@ export const setEnergy = internalMutation({
       throw new Error(`No player named ${args.name} in the town`);
     }
     await insertInput(ctx, worldStatus.worldId, 'setEnergy', { playerId: player.id, value: args.value });
+  },
+});
+
+// For tests and playtests (town-ryd.1): put a stack on a tile, or in a CLI player's arms, in place
+// of what is there: `npx convex run testing:placeStack '{"kind":"wheat","count":12,"x":30,"y":20}'`,
+// or with "name":"Sam" for the tile.
+export const placeStack = internalMutation({
+  args: {
+    kind: v.string(),
+    count: v.number(),
+    x: v.optional(v.number()),
+    y: v.optional(v.number()),
+    name: v.optional(v.string()),
+  },
+  handler: async (ctx, { kind, count, x, y, name }) => {
+    if (!isStackKind(kind)) {
+      throw new Error(`No such kind of stack: ${kind}. Kinds: ${Object.keys(STACK_KINDS).join(', ')}`);
+    }
+    if (!Number.isInteger(count) || count < 1 || count > stackLimit(kind)) {
+      throw new Error(`A stack of ${kind} is 1 to ${stackLimit(kind)}`);
+    }
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    if (name !== undefined) {
+      const descriptions = await ctx.db
+        .query('playerDescriptions')
+        .withIndex('worldId', (q) => q.eq('worldId', worldId))
+        .collect();
+      const world = await ctx.db.get(worldId);
+      const player = world?.players.find(
+        (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === name),
+      );
+      if (!player) {
+        throw new Error(`No player named ${name} in the town`);
+      }
+      if (outCold(player)) {
+        throw new Error(`${name} is ${outCold(player)} and can't carry`);
+      }
+      await insertInput(ctx, worldId, 'placeStack', { kind, count, to: { playerId: player.id } });
+      return;
+    }
+    if (x === undefined || y === undefined) {
+      throw new Error('Give a tile (x and y) or a player (name)');
+    }
+    const map = await ctx.db
+      .query('maps')
+      .withIndex('worldId', (q) => q.eq('worldId', worldId))
+      .unique();
+    const onGrid = Number.isInteger(x) && Number.isInteger(y);
+    if (!map || !onGrid || !groundOf(map, areaAt(map.areas, { x, y })?.id)(x, y)) {
+      throw new Error(`Nothing can lie on (${x}, ${y})`);
+    }
+    await insertInput(ctx, worldId, 'placeStack', { kind, count, to: { x, y } });
   },
 });
 

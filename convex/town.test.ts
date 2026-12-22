@@ -1,7 +1,10 @@
 import { jest } from '@jest/globals';
-import { accept, character, eat, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, move, moveTo, say, sleep, stop, wait, welcome } from './town';
+import { accept, character, drop, eat, grab, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, move, moveTo, say, sleep, stop, wait, welcome } from './town';
 import { Game } from './aiTown/game';
-import { SERVED_CONTRACTS } from './contract';
+import { placeStack } from './testing';
+import { appendEvents, makeEvent } from './aiTown/eventLog';
+import { scorer } from './aiTown/salience';
+import { CARRY_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
 
@@ -457,5 +460,159 @@ describe('day, night and rest (epic town-4rn)', () => {
     await patchPlayer('Theo', { energy: { value: 3, level: 2 }, sleep: { on: 'ground', since: 0, collapsed: true } });
     await expect(asEpic('Theo', stop)).rejects.toThrow("You fell asleep from exhaustion and can't get up yet.");
     await expect(asEpic('Theo', move, { x: 3, y: 3 })).rejects.toThrow("can't move until you have slept a while");
+  });
+});
+
+describe('carrying (town-ryd.1)', () => {
+  const stack = (kind: string, count: number, x: number, y: number) => ({ id: `stack:${x},${y}`, kind, count, x, y });
+  // Tess and Theo in an open town, on the contract that knows about carrying; `on` is any other.
+  const carriers = async (stacks: object[], at: Record<string, [number, number]> = { Tess: [5, 5], Theo: [7, 5] }) => {
+    const t = await town([]);
+    const open = Array.from({ length: 40 }, () => Array(40).fill(-1));
+    const places = [{ id: 'mill', name: 'the mill', classId: '', description: '', height: 3, blocksSight: false, cells: [[5, 1]] }];
+    await t.db.insert('maps', { worldId: t.worldId, width: 40, height: 40, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [open], animatedSprites: [], places, things: [] });
+    for (const name of Object.keys(at)) await t.joinAs(name);
+    await t.engineStep();
+    for (const [name, [x, y]] of Object.entries(at)) await t.patchPlayer(name, { position: { x, y }, lastInput: Date.now() + 3_600_000 });
+    await t.db.patch(t.worldId, { stacks });
+    const on = (contract: string) => (name: string, fn: any, args: object = {}) => t.as(name, fn, { contract, ...args });
+    return { ...t, on, now: on(CARRY_CONTRACT) };
+  };
+
+  test('look lists a stack in view with its count, and offers grab only when it can be done now (criteria 3a, 14, 17)', async () => {
+    const t = await carriers([stack('wheat', 12, 5, 4), stack('bread', 5, 5, 8), stack('flour', 1, 35, 35)]);
+    const seen = async () => (await t.now('Tess', look)).things;
+    expect(await seen()).toEqual([
+      { id: 'stack:5,4', kind: 'wheat', state: 'on the ground', count: 12, distance: 1, direction: 'north', nearest: { x: 5, y: 4 }, near: { id: 'mill', name: 'the mill' }, actions: ['grab'], cells: [[5, 4]] },
+      // In view but out of reach; the flour is out of view.
+      expect.objectContaining({ id: 'stack:5,8', kind: 'bread', count: 5, actions: [] }),
+    ]);
+    const grabWith = async (fields: object) => (await t.patchPlayer('Tess', { carrying: undefined, ...fields }), (await seen())[0].actions);
+    expect(await grabWith({ carrying: { kind: 'wheat', count: 24 } })).toEqual(['grab']);
+    expect(await grabWith({ carrying: { kind: 'wheat', count: 25 } })).toEqual([]);
+    expect(await grabWith({ carrying: { kind: 'bread', count: 1 } })).toEqual([]);
+    expect(await grabWith({ hunger: { value: 0, level: 2, faintedFor: 90_000 } })).toEqual([]);
+  });
+
+  test('grab and drop say what was taken and what is left; look and character say what I and others carry (criteria 5, 7, 9, 15)', async () => {
+    const t = await carriers([stack('wheat', 20, 5, 4)]);
+    expect((await t.now('Tess', character)).carrying).toBeNull();
+    expect(await t.now('Tess', grab, { kind: 'wheat', count: 12 })).toEqual({ kind: 'wheat', taken: 12, left: 8, holding: { kind: 'wheat', count: 12 } });
+    const told = async () => {
+      expect((await t.now('Tess', look)).me.carrying).toEqual({ kind: 'wheat', count: 12 });
+      expect((await t.now('Tess', character)).carrying).toEqual({ kind: 'wheat', count: 12 });
+      const seen = await t.now('Theo', look);
+      expect(seen.players[0]).toMatchObject({ name: 'Tess', carrying: { kind: 'wheat', count: 12 } });
+      expect(seen.me.carrying).toBeUndefined();
+      expect(seen.things).toMatchObject([{ kind: 'wheat', count: 8 }]);
+    };
+    // The same before the engine has applied it, and after.
+    await told();
+    await t.engineRun();
+    await told();
+    expect(await t.now('Tess', drop, { count: 5 })).toEqual({ kind: 'wheat', put: 5, onTile: 5, holding: { kind: 'wheat', count: 7 } });
+    expect(await t.now('Tess', drop)).toEqual({ kind: 'wheat', put: 7, onTile: 12, holding: null });
+    await t.engineRun();
+    expect((await t.db.get(t.worldId)).stacks).toEqual([stack('wheat', 8, 5, 4), stack('wheat', 12, 5, 5)]);
+  });
+
+  test('two players at one stack before the engine has applied the first: the second gets what is left, or is refused (criterion 20)', async () => {
+    const t = await carriers([stack('wheat', 12, 6, 5)]);
+    expect(await t.now('Tess', grab, { count: 9 })).toMatchObject({ taken: 9, left: 3 });
+    await expect(t.now('Theo', grab, { count: 9 })).rejects.toThrow('This stack has only 3 wheat.');
+    expect(await t.now('Theo', grab)).toMatchObject({ taken: 3, left: 0 });
+    await expect(t.now('Tess', grab)).rejects.toThrow("There's no stack within reach, and none in view.");
+    await t.engineRun();
+    expect((await t.db.get(t.worldId)).players.map((p: any) => p.carrying?.count)).toEqual([9, 3]);
+  });
+
+  test('refusals give the reason, and point only at what is in view (criteria 6, 8, 17)', async () => {
+    const t = await carriers([stack('wheat', 12, 5, 2), stack('flour', 25, 35, 35)]);
+    const refused = (fn: any, args: object = {}) => t.now('Tess', fn, args).then(() => 'done', (e: any) => e.data);
+    const nearest = 'Nearest: a stack of 12 wheat 3 cells north, by the mill.';
+    expect(await refused(grab)).toBe(`There's no stack within reach. ${nearest}`);
+    expect(await refused(grab, { kind: 'wheat' })).toBe(`There's no wheat within reach. ${nearest}`);
+    // There is flour in the town, out of view: not a word of it.
+    expect(await refused(grab, { kind: 'flour' })).toBe("There's no flour within reach, and none in view.");
+    expect(await refused(grab, { kind: 'rocks' })).toBe('You can\'t grab "rocks". What can be grabbed: wheat, flour, bread.');
+    expect(await refused(grab, { count: 0 })).toBe('Give a whole number of at least 1, or none for all of it.');
+    expect(await refused(drop)).toBe("You're not carrying anything.");
+
+    await t.patchPlayer('Tess', { position: { x: 5, y: 2 }, carrying: { kind: 'bread', count: 2 } });
+    expect(await refused(grab)).toBe("You're carrying 2 bread, and you can carry only one kind of thing at a time. town drop puts it down.");
+    expect(await refused(drop)).toBe("There's a stack of 12 wheat where you stand, and a tile holds only one kind of thing.");
+    await t.patchPlayer('Tess', { carrying: { kind: 'wheat', count: 25 } });
+    expect(await refused(grab)).toBe('Your arms are full: 25 wheat is as much as you can carry.');
+    expect(await refused(drop, { count: 26 })).toBe("You're carrying only 25 wheat.");
+    await t.db.patch(t.worldId, { stacks: [stack('wheat', 25, 5, 2)] });
+    expect(await refused(drop)).toBe('The stack where you stand is full: 25 wheat is as much as a tile holds.');
+    await t.patchPlayer('Tess', { hunger: { value: 0, level: 2, faintedFor: 90_000 } });
+    expect(await refused(grab)).toBe("You have fainted from hunger and can't grab anything until you come round, after a while.");
+  });
+
+  test('move to a kind of stack walks to the nearest in view, or says there is none in view (criterion 16)', async () => {
+    const t = await carriers([stack('wheat', 3, 5, 12), stack('wheat', 12, 9, 5), stack('flour', 5, 35, 35)]);
+    expect(await t.now('Tess', moveTo, { target: 'the wheat' })).toMatchObject({ kind: 'thing', name: 'the wheat', thingId: 'stack:9,5', already: false });
+    await expect(t.now('Tess', moveTo, { target: 'flour' })).rejects.toThrow(/^You can't see any flour from here\.$/);
+  });
+
+  test('sleeping and leaving by choice say what will be dropped; nothing is kept with the character (criteria 12, 13)', async () => {
+    const t = await carriers([]);
+    await t.patchPlayer('Tess', { carrying: { kind: 'wheat', count: 12 }, energy: { value: 30, level: 1 } });
+    await t.patchPlayer('Theo', { carrying: { kind: 'bread', count: 2 } });
+    expect(await t.now('Tess', sleep)).toEqual({ on: 'ground', where: 'on the ground', already: false, dropped: { kind: 'wheat', count: 12 } });
+    expect(await t.now('Theo', leaveWorld)).toEqual({ dropped: { kind: 'bread', count: 2 } });
+    await t.engineRun();
+    expect((await t.db.get(t.worldId)).stacks).toEqual([stack('wheat', 12, 5, 5), stack('bread', 2, 7, 5)]);
+    expect(JSON.stringify(t.rows('characters'))).not.toMatch(/carrying|bread/);
+    expect((await t.now('Theo', character)).carrying).toBeNull();
+  });
+
+  test('a kind of stack is explained once, when it first comes into view (criterion 17)', async () => {
+    const t = await carriers([stack('wheat', 12, 5, 2), stack('flour', 5, 35, 35)], { Tess: [5, 5] });
+    const id = t.idOf('Tess');
+    const world = await t.db.get(t.worldId);
+    const effects = async (contract: string) => {
+      // Something to be woken for.
+      const fainted = makeEvent({ kind: 'fainted', playerId: id, wakesIn: 1 }, [id]);
+      await appendEvents(t.db as any, t.worldId, [fainted], () => world.players[0].human, scorer(t.db as any, t.worldId, world, Date.now()));
+      const r = await t.on(contract)('Tess', listen, { listener: 'w', follow: false, observe: true });
+      await t.on(contract)('Tess', listen, { listener: 'w', follow: false, observe: true, done: true, after: r.upTo, afterWorld: r.worldId });
+      return r.wake.effects;
+    };
+    expect(await effects(REST_CONTRACT)).toEqual([]);
+    expect(await effects(CARRY_CONTRACT)).toEqual([
+      'Wheat lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down.',
+    ]);
+    expect(await effects(CARRY_CONTRACT)).toEqual([]);
+  });
+
+  test('a CLI from before carrying is told nothing of it, and cannot carry (criterion 22)', async () => {
+    const t = await carriers([stack('wheat', 12, 5, 4)]);
+    await t.patchPlayer('Theo', { carrying: { kind: 'bread', count: 2 } });
+    for (const old of [REST_CONTRACT, contract]) {
+      const as = t.on(old);
+      const seen = await as('Tess', look);
+      expect(seen.things).toEqual([]);
+      expect(seen.players.map((p: any) => p.name)).toEqual(['Theo']);
+      expect(JSON.stringify([seen, await as('Tess', character), await as('Theo', look)])).not.toMatch(/carrying|wheat|bread/);
+      for (const fn of [grab, drop]) await expect(as('Tess', fn)).rejects.toThrow('Carrying things needs a newer town CLI. Update the town CLI.');
+      // Not a kind it knows: a name like any other.
+      await expect(as('Tess', moveTo, { target: 'wheat' })).rejects.toThrow("You can't see wheat from here. In view:");
+    }
+    expect(await t.on(REST_CONTRACT)('Theo', leaveWorld)).toBeNull();
+  });
+
+  test('a host places a stack on a tile or in the arms of a player, in place of what is there (criterion 23)', async () => {
+    const t = await carriers([stack('bread', 1, 5, 4)]);
+    const place = (args: object) => (placeStack as any)._handler({ db: t.db }, args);
+    await place({ kind: 'wheat', count: 12, x: 5, y: 4 });
+    await place({ kind: 'flour', count: 3, name: 'Theo' });
+    await t.engineRun();
+    const world = await t.db.get(t.worldId);
+    expect(world.stacks).toEqual([stack('wheat', 12, 5, 4)]);
+    expect(world.players[1].carrying).toEqual({ kind: 'flour', count: 3 });
+    await expect(place({ kind: 'bread', count: 6, x: 5, y: 4 })).rejects.toThrow('A stack of bread is 1 to 5');
+    await expect(place({ kind: 'bread', count: 1, x: 99, y: 4 })).rejects.toThrow('Nothing can lie on (99, 4)');
   });
 });

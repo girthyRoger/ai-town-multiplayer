@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { Player, SelectElement } from './Player.tsx';
 import { PixiStaticMap, Region } from './PixiStaticMap.tsx';
 import { BerryBushes } from './BerryBushes.tsx';
+import { Stacks } from './Stacks.tsx';
 import PixiViewport from './PixiViewport.tsx';
 import { DebugPath } from './DebugPath.tsx';
 import { DebugPlaces, SHOW_PLACES } from './DebugPlaces.tsx';
@@ -99,6 +100,7 @@ export const PixiGame = (props: {
       <Container x={-region.x0 * tileDim} y={-region.y0 * tileDim}>
         <PixiStaticMap map={map} region={region} />
         {!room && <BerryBushes map={map} states={props.game.world.things} />}
+        <Stacks stacks={props.game.world.stacks} area={room?.id} tileDim={tileDim} />
         {!room && (SHOW_PLACES || SHOW_DEBUG_UI) && map.places.length > 0 && (
           <DebugPlaces places={map.places} tileDim={tileDim} />
         )}

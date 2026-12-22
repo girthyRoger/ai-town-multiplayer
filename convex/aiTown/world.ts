@@ -6,6 +6,7 @@ import { GameId, parseGameId, playerId } from './ids';
 import { parseMap } from '../util/object';
 import { sortConversations } from './conversationState';
 import { ThingState, thingState } from './things';
+import { Stack, stackValidator } from './stacks';
 import { Clock, PhaseId, advance, clockValidator, newClock } from './clock';
 
 export const historicalLocations = v.array(
@@ -23,6 +24,8 @@ export const serializedWorld = {
   historicalLocations: v.optional(historicalLocations),
   // State of things that are not as the map starts them (a bush with berries eaten), town-3xm.2.
   things: v.optional(v.array(thingState)),
+  // The stacks lying on the ground (town-ryd.1).
+  stacks: v.optional(v.array(stackValidator)),
   // The town's clock (town-4rn.1); a world from before it starts at the first morning.
   clock: v.optional(clockValidator),
 };
@@ -35,6 +38,7 @@ export class World {
   agents: Map<GameId<'agents'>, Agent>;
   historicalLocations?: Map<GameId<'players'>, ArrayBuffer>;
   things: Map<string, ThingState>;
+  stacks: Map<string, Stack>;
   clock: Clock;
 
   constructor(serialized: SerializedWorld) {
@@ -45,6 +49,7 @@ export class World {
     this.players = parseMap(serialized.players, Player, (p) => p.id);
     this.agents = parseMap(serialized.agents, Agent, (a) => a.id);
     this.things = new Map((serialized.things ?? []).map((t) => [t.id, { ...t }]));
+    this.stacks = new Map((serialized.stacks ?? []).map((s) => [s.id, { ...s }]));
     this.clock = serialized.clock ? { ...serialized.clock } : newClock();
 
     if (historicalLocations) {
@@ -119,6 +124,7 @@ export class World {
           location,
         })),
       ...(this.things.size ? { things: [...this.things.values()] } : {}),
+      ...(this.stacks.size ? { stacks: [...this.stacks.values()] } : {}),
       clock: this.clock,
     };
   }

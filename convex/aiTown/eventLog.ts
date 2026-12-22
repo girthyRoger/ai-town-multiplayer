@@ -26,7 +26,8 @@ import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { EPIC_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { CARRY_CONTRACT, EPIC_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { Carrying, told } from './stacks';
 import { PhaseId, phaseDef } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
@@ -94,11 +95,12 @@ export type EventData =
       self?: boolean;
     }
   | { kind: 'memberLeft'; conversationId: string; leaver: string; reason: MemberGoneReason; remaining: string[] }
-  | { kind: 'removed'; playerId: string; reason: 'idle' }
+  // `dropped`, here and on fainted and fellAsleep: what they carried, now on the ground (town-ryd.1).
+  | { kind: 'removed'; playerId: string; reason: 'idle'; dropped?: Carrying }
   // Hunger (town-3xm.1): the meter crossed 50 (hungry) or 25 (starving) on the way down; it reached
   // 0 and the player fainted (waking in `wakesIn` seconds of game time); they woke.
   | { kind: 'hunger'; playerId: string; state: 'hungry' | 'starving'; hunger: number }
-  | { kind: 'fainted'; playerId: string; wakesIn: number }
+  | { kind: 'fainted'; playerId: string; wakesIn: number; dropped?: Carrying }
   // `state`: the band on waking (still starving: town-a4x.1); missing on events from before it.
   | { kind: 'woke'; playerId: string; hunger: number; state?: string }
   // A wait ended (town-a4x.4): its condition was perceived, or it ran its course.
@@ -109,7 +111,7 @@ export type EventData =
   // asleep where they stood, their energy gone; they woke by themselves (rested, or because they
   // became starving), to this time of day; the time of day changed.
   | { kind: 'energy'; playerId: string; state: 'tired' | 'exhausted' }
-  | { kind: 'fellAsleep'; playerId: string; on: SleepSpotId }
+  | { kind: 'fellAsleep'; playerId: string; on: SleepSpotId; dropped?: Carrying }
   // `half`: rested, but only as far as one gets where they slept (the ground, town-4rn.13). It
   // is told in the sentence only: what happened to them, and nothing of where to sleep instead.
   | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean }
@@ -635,6 +637,9 @@ export function tellEvent(
 ): PlayerEvent {
   // Meter numbers only for CLIs older than contract 0.4 (town-a4x.3).
   const meter = (value: number) => (tell.bandsOnly ? {} : { hunger: Math.ceil(value) });
+  // What they dropped, and its sentence, for a CLI that knows about carrying (town-ryd.1).
+  const dropping = (dropped: Carrying | undefined) =>
+    dropped && knows(tell.contract, CARRY_CONTRACT) ? { dropped, droppedText: `You dropped ${told(dropped)}.` } : undefined;
   const data = doc.data as EventData;
   const base = { seq, at: doc.at, kind: data.kind };
   switch (data.kind) {
@@ -698,11 +703,11 @@ export function tellEvent(
       };
     }
     case 'removed':
-      return { ...base, reason: data.reason };
+      return { ...base, reason: data.reason, ...dropping(data.dropped) };
     case 'hunger':
       return { ...base, state: data.state, ...meter(data.hunger) };
     case 'fainted':
-      return { ...base, ...(tell.bandsOnly ? {} : { wakesIn: data.wakesIn }) };
+      return { ...base, ...(tell.bandsOnly ? {} : { wakesIn: data.wakesIn }), ...dropping(data.dropped) };
     case 'woke':
       return { ...base, ...meter(data.hunger), state: data.state ?? hungerState({ value: data.hunger }) };
     case 'social':
@@ -714,8 +719,15 @@ export function tellEvent(
         state: data.state,
         text: data.state === 'exhausted' ? 'You are exhausted: sleep soon (town sleep), or you will fall asleep where you stand.' : 'You are tired. Sleeping restores you: town sleep.',
       };
-    case 'fellAsleep':
-      return { ...base, on: data.on, text: 'You are exhausted and fall asleep where you stand.' };
+    case 'fellAsleep': {
+      const drop = dropping(data.dropped);
+      return {
+        ...base,
+        on: data.on,
+        ...(drop ? { dropped: drop.dropped } : {}),
+        text: `You are exhausted and fall asleep where you stand.${drop ? ` ${drop.droppedText}` : ''}`,
+      };
+    }
     case 'wokeUp': {
       const time = phaseDef(data.phase)?.id === 'night' ? 'It is still night.' : `It is ${data.phase}.`;
       return {

@@ -6,6 +6,7 @@ import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
 import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
 import { loadSpritesheet } from './spritesheets.ts';
 import { artUrl } from '../art.ts';
+import { CARRIED_HEIGHT, StackItem } from './Stacks.tsx';
 
 // Character frames are 32x32 (Tiny Farm RPG pack): the body is about 13 px wide, the feet on row 25
 // and the top of the head near row 6. The anchor puts the feet 6 px below the tile centre (x, y), so
@@ -57,6 +58,7 @@ export const Character = ({
   fainted = false,
   asleep,
   eating = false,
+  carrying,
   isViewer = false,
   speed = 0.1,
   onClick,
@@ -85,6 +87,8 @@ export const Character = ({
   asleep?: 'bed' | 'ground';
   // Shows the pack's yummy-face bubble: eating at a berry bush (town-3xm.2).
   eating?: boolean;
+  // The kind of thing carried, drawn above the head as the pack does (town-ryd.1); no count.
+  carrying?: string;
   // Highlights the player.
   isViewer?: boolean;
   // The speed of the walk animation.
@@ -100,6 +104,9 @@ export const Character = ({
   // Lying on the ground: fainted, or asleep there. The pack's fall plays once and its last frame stays.
   const lying = fainted || asleep === 'ground';
   const animation = lying ? `dead_${direction}` : inBed ? 'sleep' : isMoving ? direction : `idle_${direction}`;
+
+  // Bubbles, the hunger cloud and the emoji start above what is carried, so neither hides the other.
+  const top = HEAD_TOP - (carrying ? CARRIED_HEIGHT : 0);
 
   if (!spriteSheet) return null;
   const textures = spriteSheet.animations[animation] ?? spriteSheet.animations[direction];
@@ -119,19 +126,20 @@ export const Character = ({
         y={inBed ? SLEEP_TOP : 0}
       />
       {asleep && !fainted && <Zs {...ZS_AT[asleep]} />}
-      {isThinking && <Bubble key="thought" kind="thought" x={-3} y={HEAD_TOP} />}
-      {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={HEAD_TOP} />}
-      {eating && <EatingBubble x={0} y={HEAD_TOP} />}
+      {carrying && <StackItem kind={carrying} x={0} y={HEAD_TOP} />}
+      {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top} />}
+      {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top} />}
+      {eating && <EatingBubble x={0} y={top} />}
       {hunger && (
         // Keyed by colour: a player who becomes starving gets the red cloud popping in afresh.
-        <HungerCloud key={hunger} kind={hunger} x={0} y={HEAD_TOP} />
+        <HungerCloud key={hunger} kind={hunger} x={0} y={top} />
       )}
       {emoji && (
         // Above the head, or above the bubble when there is one. Rendered at a high resolution so
         // it stays sharp when zoomed in.
         <Text
           x={0}
-          y={HEAD_TOP - (isThinking || isSpeaking ? 17 : hunger ? 31 : 1)}
+          y={top - (isThinking || isSpeaking ? 17 : hunger ? 31 : 1)}
           scale={0.45}
           resolution={8}
           text={emoji}

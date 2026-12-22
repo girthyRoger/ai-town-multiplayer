@@ -121,6 +121,7 @@ export const Player = ({
         fainted={hunger === 'fainted'}
         asleep={asleep ? (bed ? 'bed' : 'ground') : undefined}
         eating={eating && !bubble}
+        carrying={player.carrying?.kind}
         emoji={
           player.activity && player.activity.until > (historicalTime ?? Date.now())
             ? player.activity?.emoji
