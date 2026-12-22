@@ -1,34 +1,47 @@
 import * as PIXI from 'pixi.js';
 import { Container, Graphics, Text } from '@pixi/react';
 import { useCallback } from 'react';
-import { Stack } from '../../convex/aiTown/stacks.ts';
+import { Stack, WATER, freshness } from '../../convex/aiTown/stacks.ts';
 
 // Stacks of things (town-ryd.1). However many there are, a stack is drawn as one item: on the
 // ground with its count in the tile's bottom-right corner, above a carrier's head without one
-// (town-ryd.7).
+// (town-ryd.7). Water is only ever carried, one item for each bucket (town-ryd.4).
 
 // A plain marker, coloured by kind, until town-ryd.7 brings the pack's art; only StackItem changes
 // then.
 const ITEM = { w: 8, h: 6 };
 const COLOURS: Record<string, number> = { wheat: 0xe3b83f, flour: 0xf4eedd, bread: 0x9c6233 };
+// Bread that will soon spoil (town-ryd.6): grey-green, as chosen in town-ryd.7.
+const STALE_COLOUR = 0x7f8a6a;
 // A kind this build of the page does not know yet still shows.
 const OTHER_COLOUR = 0xb0b0b0;
+const BUCKET_WOOD = 0xa8713a;
+const BUCKET_WATER = 0x3fa9f5;
 const OUTLINE = 0x281a1c;
 
 // How much room a carried item takes above the head: what else is drawn there starts above it.
 export const CARRIED_HEIGHT = ITEM.h + 2;
 
-/** One item of a kind, with its bottom centre at (x, y). */
-export function StackItem({ kind, x, y }: { kind: string; x: number; y: number }) {
+function drawBucket(g: PIXI.Graphics) {
+  g.lineStyle(1, OUTLINE).arc(0, -5.5, 3, Math.PI, 0);
+  g.beginFill(BUCKET_WOOD).drawPolygon([-3, -5.5, 3, -5.5, 2, -0.5, -2, -0.5]).endFill();
+  g.lineStyle(0).beginFill(BUCKET_WATER).drawRect(-2.5, -5, 5, 2).endFill();
+}
+
+/** One item of what is stacked or carried, with its bottom centre at (x, y). */
+export function StackItem({ item, x, y }: { item: { kind: string; age?: number }; x: number; y: number }) {
+  const { kind } = item;
+  const stale = freshness(item) === 'stale';
   const draw = useCallback(
     (g: PIXI.Graphics) => {
       g.clear();
+      if (kind === WATER) return drawBucket(g);
       g.lineStyle(1, OUTLINE);
-      g.beginFill(COLOURS[kind] ?? OTHER_COLOUR);
+      g.beginFill(stale ? STALE_COLOUR : COLOURS[kind] ?? OTHER_COLOUR);
       g.drawRoundedRect(-ITEM.w / 2, -ITEM.h, ITEM.w, ITEM.h, 2);
       g.endFill();
     },
-    [kind],
+    [kind, stale],
   );
   return <Graphics draw={draw} x={x} y={y} />;
 }
@@ -52,7 +65,7 @@ export function Stacks({ stacks, area, tileDim }: { stacks: Map<string, Stack>; 
         .map((s) => (
           <Container key={s.id} x={s.x * tileDim} y={s.y * tileDim}>
             {/* A little above the middle, so the count leaves most of it in sight. */}
-            <StackItem kind={s.kind} x={tileDim / 2} y={tileDim / 2 + 2} />
+            <StackItem item={s} x={tileDim / 2} y={tileDim / 2 + 2} />
             <Text x={tileDim} y={tileDim} scale={0.4} resolution={8} text={`${s.count}`} style={COUNT_STYLE} anchor={{ x: 1, y: 1 }} />
           </Container>
         ))}

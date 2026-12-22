@@ -7,7 +7,8 @@ import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
 import { loadSpritesheet } from './spritesheets.ts';
 import { artUrl } from '../art.ts';
 import { CARRIED_HEIGHT, StackItem } from './Stacks.tsx';
-import { FarmWork } from '../../convex/aiTown/farming.ts';
+import { Work } from '../../convex/aiTown/crafting.ts';
+import { Carrying, WATER } from '../../convex/aiTown/stacks.ts';
 import { ToolMarker } from './Farming.tsx';
 
 // Character frames are 32x32 (Tiny Farm RPG pack): the body is about 13 px wide, the feet on row 25
@@ -21,6 +22,11 @@ const ANCHOR = { x: 0.5, y: (FEET_ROW + 1 - FEET_BELOW_CENTRE) / FRAME };
 const HEAD_TOP = 6 - (FEET_ROW + 1 - FEET_BELOW_CENTRE);
 // Where a tool is held, relative to (x, y): beside the body, below everything drawn over the head.
 const TOOL_AT = { x: 9, y: 0 };
+// Where the bottom of a bucket hangs from each hand, relative to (x, y); one bucket is in the first.
+const BUCKETS_AT = [
+  { x: -7, y: 7 },
+  { x: 7, y: 7 },
+];
 // The pack's fall (4 frames), played once: about half a second.
 const FALL_SPEED = 0.12;
 // The pack's idle loop: 200 ms a frame at 60 fps.
@@ -90,13 +96,14 @@ export const Character = ({
   // bed whose top cell is (x, y). On the ground: lying down, the pose of someone who fainted (the
   // z's tell the two apart: a fainted character has none).
   asleep?: 'bed' | 'ground';
-  // Shows the pack's yummy-face bubble: eating at a berry bush (town-3xm.2).
+  // Shows the pack's yummy-face bubble: eating at a berry bush (town-3xm.2) or eating bread (town-ryd.6).
   eating?: boolean;
-  // The kind of thing carried, drawn above the head as the pack does (town-ryd.1); no count.
-  carrying?: string;
-  // Tilling, planting or harvesting (town-ryd.2, town-ryd.3): shows the tool beside the body, on the
-  // side faced. The pack's hoe and sickle animations take its place in town-ryd.7.
-  working?: FarmWork;
+  // What is carried, drawn above the head as the pack does (town-ryd.1); no count. Water is in
+  // buckets at hand level, one in each hand (town-ryd.4).
+  carrying?: Carrying;
+  // Working the soil (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6): shows the
+  // tool beside the body, on the side faced. The pack's animations take its place in town-ryd.7.
+  working?: Work;
   // Highlights the player.
   isViewer?: boolean;
   // The speed of the walk animation.
@@ -113,8 +120,10 @@ export const Character = ({
   const lying = fainted || asleep === 'ground';
   const animation = lying ? `dead_${direction}` : inBed ? 'sleep' : isMoving ? direction : `idle_${direction}`;
 
+  const buckets = carrying?.kind === WATER ? BUCKETS_AT.slice(0, carrying.count) : [];
+  const overhead = carrying?.kind === WATER ? undefined : carrying;
   // Bubbles, the hunger cloud and the emoji start above what is carried, so neither hides the other.
-  const top = HEAD_TOP - (carrying ? CARRIED_HEIGHT : 0);
+  const top = HEAD_TOP - (overhead ? CARRIED_HEIGHT : 0);
 
   if (!spriteSheet) return null;
   const textures = spriteSheet.animations[animation] ?? spriteSheet.animations[direction];
@@ -134,7 +143,8 @@ export const Character = ({
         y={inBed ? SLEEP_TOP : 0}
       />
       {asleep && !fainted && <Zs {...ZS_AT[asleep]} />}
-      {carrying && <StackItem kind={carrying} x={0} y={HEAD_TOP} />}
+      {overhead && <StackItem item={overhead} x={0} y={HEAD_TOP} />}
+      {carrying && buckets.map((at, i) => <StackItem key={i} item={carrying} x={at.x} y={at.y} />)}
       {working && (
         <ToolMarker work={working} x={direction === 'left' ? -TOOL_AT.x : TOOL_AT.x} y={TOOL_AT.y} flipped={direction === 'left'} />
       )}

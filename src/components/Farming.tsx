@@ -1,9 +1,11 @@
 import * as PIXI from 'pixi.js';
 import { Container, Graphics } from '@pixi/react';
 import { useCallback } from 'react';
-import { CROPS, CropStage, FarmWork, Plot, growingOver, stageOf } from '../../convex/aiTown/farming.ts';
+import { Work } from '../../convex/aiTown/crafting.ts';
+import { CROPS, CropStage, Plot, growingOver, stageOf } from '../../convex/aiTown/farming.ts';
 
-// Tilled soil (town-ryd.2), the crops in it (town-ryd.3) and what a character works it with.
+// Tilled soil (town-ryd.2), the crops in it (town-ryd.3) and what a character works with, also
+// at a windmill (town-ryd.5) or an oven (town-ryd.6).
 // Plain markers until town-ryd.7 brings the pack's art; only SoilTile, CropMarker and ToolMarker
 // change then.
 
@@ -133,7 +135,9 @@ export function Soil({ soil, tileDim }: { soil: Map<string, Plot>; tileDim: numb
 
 const WOOD = 0xa8713a;
 const METAL = 0xd5dbe0;
-const TOOL_DRAWINGS: Record<FarmWork, (g: PIXI.Graphics) => void> = {
+const SACKING = 0xe6d6ae;
+const CRUST = 0xc98a45;
+const TOOL_DRAWINGS: Record<Work, (g: PIXI.Graphics) => void> = {
   // A hoe: a long handle, its blade at the top pointing away.
   tilling: (g) => {
     g.lineStyle(3, OUTLINE).moveTo(0, 6).lineTo(0, -6).lineTo(5, -4);
@@ -154,10 +158,23 @@ const TOOL_DRAWINGS: Record<FarmWork, (g: PIXI.Graphics) => void> = {
     g.lineStyle(1.5, METAL);
     blade();
   },
+  // A full sack, tied at the neck.
+  milling: (g) => {
+    g.lineStyle(1, OUTLINE).beginFill(SACKING);
+    g.drawPolygon([-1, -6, 4, -6, 2.5, -3]).drawRoundedRect(-3, -3, 9, 9, 3).endFill();
+    g.lineStyle(1, WOOD).moveTo(0, -3).lineTo(3, -3);
+  },
+  // A baker's peel: a long handle, a loaf on the flat blade at its top.
+  baking: (g) => {
+    g.lineStyle(3, OUTLINE).moveTo(1, 7).lineTo(1, -4);
+    g.lineStyle(1.5, WOOD).moveTo(1, 6.5).lineTo(1, -4);
+    g.lineStyle(1, OUTLINE).beginFill(WOOD).drawRoundedRect(-3, -11, 8, 8, 2).endFill();
+    g.lineStyle(0).beginFill(CRUST).drawEllipse(1, -7, 3, 2).endFill();
+  },
 };
 
-/** The tool of a character working the soil, held at (x, y); `flipped` when held to the left. */
-export function ToolMarker({ work, x, y, flipped }: { work: FarmWork; x: number; y: number; flipped: boolean }) {
+/** The tool of a character at work, held at (x, y); `flipped` when held to the left. */
+export function ToolMarker({ work, x, y, flipped }: { work: Work; x: number; y: number; flipped: boolean }) {
   const draw = useCallback(
     (g: PIXI.Graphics) => {
       g.clear();

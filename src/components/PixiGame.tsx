@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { Player, SelectElement } from './Player.tsx';
 import { PixiStaticMap, Region } from './PixiStaticMap.tsx';
 import { BerryBushes } from './BerryBushes.tsx';
+import { Containers } from './Containers.tsx';
 import { Stacks } from './Stacks.tsx';
 import { Soil } from './Farming.tsx';
 import PixiViewport from './PixiViewport.tsx';
@@ -102,6 +103,13 @@ export const PixiGame = (props: {
         <PixiStaticMap map={map} region={region} />
         {!room && <Soil soil={props.game.world.soil} tileDim={tileDim} />}
         {!room && <BerryBushes map={map} states={props.game.world.things} />}
+        <Containers
+          things={map.things}
+          states={props.game.world.things}
+          area={room?.id}
+          isBaking={(id) => !!props.game.world.bakerAt(id)}
+          tileDim={tileDim}
+        />
         <Stacks stacks={props.game.world.stacks} area={room?.id} tileDim={tileDim} />
         {!room && (SHOW_PLACES || SHOW_DEBUG_UI) && map.places.length > 0 && (
           <DebugPlaces places={map.places} tileDim={tileDim} />

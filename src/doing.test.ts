@@ -1,5 +1,6 @@
-// What a character carries (town-ryd.1) and their work on the soil (town-ryd.2, town-ryd.3), on the
-// sheet's "what they are doing" line. The rest of the line is tested in convex/aiTown/doing.test.ts.
+// What a character carries (town-ryd.1, town-ryd.4), their work on the soil (town-ryd.2, town-ryd.3)
+// and milling, baking and eating bread (town-ryd.5, town-ryd.6), on the sheet's "what they are doing" line. The rest of the line is tested in convex/aiTown/doing.test.ts.
+import { STACK_KINDS, STALE_FROM } from '../convex/aiTown/stacks';
 import { doingLine } from './doing';
 
 const line = (player: Record<string, unknown>) =>
@@ -11,6 +12,17 @@ describe('what a character carries, on the sheet', () => {
     expect(line({ pathfinding: {}, inside: 'east-house', carrying: { kind: 'bread', count: 1 } })).toBe(
       'Walking in the east house, carrying 1 bread',
     );
+  });
+
+  test('water by the bucket', () => {
+    expect(line({ carrying: { kind: 'water', count: 1 } })).toBe('Standing around, carrying a bucket of water');
+    expect(line({ pathfinding: {}, carrying: { kind: 'water', count: 2 } })).toBe('Walking, carrying 2 buckets of water');
+  });
+
+  test('bread is said to be stale once it is', () => {
+    const staleAt = STALE_FROM * STACK_KINDS.bread.keepsMs!;
+    expect(line({ carrying: { kind: 'bread', count: 3, age: staleAt - 1 } })).toBe('Standing around, carrying 3 bread');
+    expect(line({ carrying: { kind: 'bread', count: 3, age: staleAt } })).toBe('Standing around, carrying 3 stale bread');
   });
 
   test('nothing said with empty arms', () => {
@@ -29,5 +41,27 @@ describe('working the soil, on the sheet', () => {
     expect(line({ farming: { doing: 'harvesting' }, carrying: { kind: 'wheat', count: 3 } })).toBe(
       'Harvesting, carrying 3 wheat',
     );
+  });
+});
+
+describe('milling, baking and eating bread, on the sheet', () => {
+  const room = (player: Record<string, unknown>) =>
+    doingLine({ conversations: [] }, { id: 'p:1', inside: 'bakery', ...player }, () => 'someone', () => 'the bakery');
+
+  test('milling, with the wheat in their arms', () => {
+    expect(line({ crafting: { doing: 'milling' }, carrying: { kind: 'wheat', count: 5 } })).toBe('Milling, carrying 5 wheat');
+  });
+
+  test('baking, and in which room', () => {
+    expect(room({ crafting: { doing: 'baking' } })).toBe('Baking in the bakery');
+    expect(room({ crafting: { doing: 'baking' }, carrying: { kind: 'bread', count: 2 } })).toBe(
+      'Baking in the bakery, carrying 2 bread',
+    );
+  });
+
+  test('eating bread, in the town or a room', () => {
+    const eating = { eating: { breadLeft: 1 }, commitment: { kind: 'eat', label: 'bread', since: 0 } };
+    expect(line(eating)).toBe('Eating bread');
+    expect(room(eating)).toBe('Eating bread in the bakery');
   });
 });
