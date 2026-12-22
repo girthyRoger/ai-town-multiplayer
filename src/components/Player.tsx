@@ -11,6 +11,7 @@ import { PlayerDescription } from '../../convex/aiTown/playerDescription.ts';
 import { WorldMap } from '../../convex/aiTown/worldMap.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
 import { hungerState } from '../../convex/aiTown/hunger.ts';
+import { workOf } from '../../convex/aiTown/crafting.ts';
 import { useRef } from 'react';
 import { gesture } from './gesture.ts';
 
@@ -95,7 +96,7 @@ export const Player = ({
   if (bubbleSince.current.kind !== bubble) {
     bubbleSince.current = { kind: bubble, since: performance.now() };
   }
-  // Eating at a berry bush (town-3xm.2): the eating bubble instead of the hunger cloud.
+  // Eating at a berry bush (town-3xm.2) or eating bread (town-ryd.6): the eating bubble instead of the hunger cloud.
   const eating = !!player.eating;
   // Asleep (town-4rn.3): no cloud and no bubble; z's above the head (Character).
   const asleep = !!player.sleep;
@@ -121,6 +122,8 @@ export const Player = ({
         fainted={hunger === 'fainted'}
         asleep={asleep ? (bed ? 'bed' : 'ground') : undefined}
         eating={eating && !bubble}
+        carrying={player.carrying}
+        working={workOf(player)}
         emoji={
           player.activity && player.activity.until > (historicalTime ?? Date.now())
             ? player.activity?.emoji

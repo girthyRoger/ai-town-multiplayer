@@ -1,5 +1,5 @@
 // Social (town-a4x.1): a second need beside hunger, for CLI players only. It runs down from 100 to
-// 0 over SOCIAL_DRAIN_MS of game time, fainted or not, and fills by SOCIAL_PER_MESSAGE for each
+// 0 over SOCIAL_DRAIN_MS of game time and fills by SOCIAL_PER_MESSAGE for each
 // message a player sends and each they receive as a member of their own conversation (not lines
 // overheard, nor the town's own messages). Same bands as hunger (needs.ts): lonely at 50, very
 // lonely at 25, better at 60 and 35. Nothing happens at 0. A new character starts somewhere

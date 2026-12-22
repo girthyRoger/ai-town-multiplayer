@@ -33,19 +33,15 @@ export function giveUpWalk(player: Player, now: number, reason: 'blocked') {
   }
 }
 
-// Whether `destination` is somewhere `player` could walk to if no other player were in the way:
-// a free cell connected to theirs on the map. When it is, a route cut off by other players
-// waits for the way to clear instead of settling for the nearest point (town-5gf).
-export function reachableIgnoringPlayers(
-  game: Game,
-  now: number,
-  player: Player,
-  destination: Point,
-) {
-  if (blocked(game, now, destination, player.id)) {
+// Whether `destination` is somewhere `player` could walk to if no other player were in the way or
+// on it: a walkable cell connected to theirs on the map. When it is, and nobody is on it, a route
+// cut off by other players waits for the way to clear instead of settling for the nearest point
+// (town-5gf).
+export function reachableIgnoringPlayers(game: Game, player: Player, destination: Point) {
+  const map = game.worldMap;
+  if (blockedWithPositions(destination, [], map)) {
     return false;
   }
-  const map = game.worldMap;
   const start = { x: Math.round(player.position.x), y: Math.round(player.position.y) };
   const seen = new Set<number>([start.x * map.height + start.y]);
   const queue: Point[] = [start];
@@ -68,6 +64,55 @@ export function reachableIgnoringPlayers(
     }
   }
   return false;
+}
+
+// The other players on `spot`, or so near it that `player` can't stand there.
+export function playersOn(game: Game, spot: Point, player: Player) {
+  return [...game.world.players.values()].filter(
+    (p) => p.id !== player.id && distance(p.position, spot) < COLLISION_THRESHOLD,
+  );
+}
+
+// What `player`, as near their spot as they can get, does about the players on it (town-hda):
+// - 'end' the walk there: someone stands on it, or they are in each other's way for good;
+// - 'wait': whoever is on it is walking, so moves on, or gets there first;
+// - a cell to step back to: they keep each other off their spots, and the other one is nearer
+//   theirs (so gets it), as when two walk to the same one.
+export function atTakenSpot(
+  game: Game,
+  now: number,
+  player: Player,
+  spot: Point,
+  on: Player[],
+): 'end' | 'wait' | Point {
+  if (on.some((p) => !p.pathfinding)) {
+    return 'end';
+  }
+  const { x, y } = player.position;
+  const mine = distance(player.position, spot);
+  const first = on.filter((p) => {
+    const theirs = p.pathfinding!.destination;
+    if (distance(player.position, theirs) >= COLLISION_THRESHOLD) return false;
+    // A walk to meet a partner is the engine's and never steps back.
+    if (p.pathfinding!.meeting) return true;
+    const left = distance(p.position, theirs);
+    return left < mine || (left === mine && p.id < player.id);
+  });
+  if (first.length === 0) {
+    return 'wait';
+  }
+  // The cells either side of them, on the line they walk along.
+  const cells = [
+    { x: Math.floor(x), y: Math.floor(y) },
+    { x: Math.ceil(x), y: Math.ceil(y) },
+  ];
+  const back = cells.find(
+    (cell) =>
+      !pointsEqual(cell, player.position) &&
+      !blocked(game, now, cell, player.id) &&
+      first.every((p) => distance(cell, p.pathfinding!.destination) >= COLLISION_THRESHOLD),
+  );
+  return back ?? 'end';
 }
 
 export function movePlayer(

@@ -6,6 +6,9 @@ import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
 import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
 import { loadSpritesheet } from './spritesheets.ts';
 import { artUrl } from '../art.ts';
+import { CARRIED_HEIGHT, StackItem } from './Stacks.tsx';
+import { Work } from '../../convex/aiTown/crafting.ts';
+import { Carrying, WATER } from '../../convex/aiTown/stacks.ts';
 
 // Character frames are 32x32 (Tiny Farm RPG pack): the body is about 13 px wide, the feet on row 25
 // and the top of the head near row 6. The anchor puts the feet 6 px below the tile centre (x, y), so
@@ -16,6 +19,38 @@ const FEET_BELOW_CENTRE = 6;
 const ANCHOR = { x: 0.5, y: (FEET_ROW + 1 - FEET_BELOW_CENTRE) / FRAME };
 // Top of the head relative to (x, y).
 const HEAD_TOP = 6 - (FEET_ROW + 1 - FEET_BELOW_CENTRE);
+// Where the bottom of what is held above the head is, relative to (x, y): on the raised hands.
+const HELD_AT = -7;
+// Where the bottom of a bucket hangs from each hand, relative to (x, y); one bucket is in the first.
+// Seen from the side (facing right; mirrored for left) the first is in the near hand.
+const BUCKETS_AT = {
+  front: [{ x: -5.5, y: 7 }, { x: 6.5, y: 7 }],
+  side: [{ x: -3.5, y: 7 }, { x: 5.5, y: 6 }],
+};
+// The near hand of the side views, in the frame facing right: drawn again over the near bucket, so
+// the hand holds the handle.
+const NEAR_HAND = { x: 11, y: 19, w: 4, h: 3 };
+// How far each frame of an animation drops the head and hands, px; what is carried goes with them.
+const WALK_DROP = [1, 1, 0, 1, 1, 0];
+const DROPS: Record<string, number[]> = {
+  walk: WALK_DROP,
+  idle: [0, 1, 1, 1],
+  carry: [0, 1, 0, 1],
+  carrywalk: WALK_DROP,
+  lift: [4, 3, 1, 1],
+};
+// The pack's animation for each work (town-ryd.7). It has none for planting, milling or baking:
+// bending down to the ground, and lifting, stand in for them.
+const WORK_ANIMATIONS: Record<Work, { kind: string; frames?: number }> = {
+  tilling: { kind: 'hoe' },
+  planting: { kind: 'lift', frames: 2 },
+  harvesting: { kind: 'sickle' },
+  milling: { kind: 'lift' },
+  baking: { kind: 'lift' },
+};
+const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05 } as Record<string, number>;
+// The sack that fills beside a miller, relative to (x, y).
+const SACK_AT = { x: 12, y: 7 };
 // The pack's fall (4 frames), played once: about half a second.
 const FALL_SPEED = 0.12;
 // The pack's idle loop: 200 ms a frame at 60 fps.
@@ -57,6 +92,8 @@ export const Character = ({
   fainted = false,
   asleep,
   eating = false,
+  carrying,
+  working,
   isViewer = false,
   speed = 0.1,
   onClick,
@@ -83,8 +120,13 @@ export const Character = ({
   // bed whose top cell is (x, y). On the ground: lying down, the pose of someone who fainted (the
   // z's tell the two apart: a fainted character has none).
   asleep?: 'bed' | 'ground';
-  // Shows the pack's yummy-face bubble: eating at a berry bush (town-3xm.2).
+  // Shows the pack's yummy-face bubble: eating at a berry bush (town-3xm.2) or eating bread (town-ryd.6).
   eating?: boolean;
+  // What is carried, drawn above the head as the pack does (town-ryd.1); no count. Water is in
+  // buckets at hand level, one in each hand (town-ryd.4).
+  carrying?: Carrying;
+  // Working the soil (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6).
+  working?: Work;
   // Highlights the player.
   isViewer?: boolean;
   // The speed of the walk animation.
@@ -99,14 +141,43 @@ export const Character = ({
   const inBed = asleep === 'bed' && !fainted;
   // Lying on the ground: fainted, or asleep there. The pack's fall plays once and its last frame stays.
   const lying = fainted || asleep === 'ground';
-  const animation = lying ? `dead_${direction}` : inBed ? 'sleep' : isMoving ? direction : `idle_${direction}`;
+  const work = working && !lying && !inBed ? WORK_ANIMATIONS[working] : undefined;
+  const overhead = carrying?.kind === WATER ? undefined : carrying;
+  const kind = work ? work.kind : overhead ? (isMoving ? 'carrywalk' : 'carry') : isMoving ? 'walk' : 'idle';
+  const animation = lying ? `dead_${direction}` : inBed ? 'sleep' : kind === 'walk' ? direction : `${kind}_${direction}`;
 
-  if (!spriteSheet) return null;
-  const textures = spriteSheet.animations[animation] ?? spriteSheet.animations[direction];
+  // The frame showing, so what is carried moves with the body.
+  const [shown, setShown] = useState({ animation, frame: 0 });
+  const frame = shown.animation === animation ? shown.frame : 0;
+  const onFrame = useCallback(
+    (frame: number) => setShown((was) => (was.animation === animation && was.frame === frame ? was : { animation, frame })),
+    [animation],
+  );
+  const drop = lying || inBed ? 0 : DROPS[kind]?.[frame] ?? 0;
+
+  const side = direction === 'left' || direction === 'right';
+  const mirror = direction === 'left' ? -1 : 1;
+  const buckets = carrying?.kind === WATER ? BUCKETS_AT[side ? 'side' : 'front'].slice(0, carrying.count) : [];
+  // Only the near bucket of a side view hangs in front of the body.
+  const bucket = (i: number) =>
+    carrying && buckets[i] && <StackItem key={i} item={carrying} x={buckets[i].x * mirror} y={buckets[i].y + drop} />;
+  // Bubbles, the hunger cloud and the emoji start above what is carried, so neither hides the other.
+  const top = HEAD_TOP - (overhead ? CARRIED_HEIGHT : 0);
+
+  // The same list on every render: a new one would start the animation again, and so render again.
+  const frames = work?.frames;
+  const textures = useMemo(() => {
+    const all = spriteSheet?.animations[animation] ?? spriteSheet?.animations[direction];
+    return frames ? all?.slice(0, frames) : all;
+  }, [spriteSheet, animation, direction, frames]);
+
+  if (!textures) return null;
 
   return (
     <Container x={x} y={y} interactive={true} pointertap={onClick} cursor="pointer">
       {isViewer && <ViewerIndicator />}
+      {!side && bucket(0)}
+      {bucket(1)}
       {/* Keyed by animation, so a change of direction or of walking/standing starts the new loop at
           its first frame (setting textures on a playing sprite would stop it). */}
       <AnimatedSprite
@@ -114,24 +185,35 @@ export const Character = ({
         isPlaying
         textures={textures}
         loop={!lying}
-        animationSpeed={lying ? FALL_SPEED : inBed ? SLEEP_SPEED : isMoving ? speed : IDLE_SPEED}
+        animationSpeed={
+          lying ? FALL_SPEED : inBed ? SLEEP_SPEED : work ? WORK_SPEED[work.kind] : isMoving ? speed : IDLE_SPEED
+        }
+        onFrameChange={onFrame}
         anchor={inBed ? SLEEP_ANCHOR : ANCHOR}
         y={inBed ? SLEEP_TOP : 0}
       />
       {asleep && !fainted && <Zs {...ZS_AT[asleep]} />}
-      {isThinking && <Bubble key="thought" kind="thought" x={-3} y={HEAD_TOP} />}
-      {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={HEAD_TOP} />}
-      {eating && <EatingBubble x={0} y={HEAD_TOP} />}
+      {overhead && <StackItem item={overhead} x={0} y={HELD_AT + drop} />}
+      {side && buckets.length > 0 && (
+        <>
+          {bucket(0)}
+          <NearHand body={textures[frame] ?? textures[0]} drop={drop} mirrored={mirror < 0} />
+        </>
+      )}
+      {working === 'milling' && work && <StackItem item={{ kind: 'flour' }} x={SACK_AT.x * mirror} y={SACK_AT.y} />}
+      {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top} />}
+      {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top} />}
+      {eating && <EatingBubble x={0} y={top} />}
       {hunger && (
         // Keyed by colour: a player who becomes starving gets the red cloud popping in afresh.
-        <HungerCloud key={hunger} kind={hunger} x={0} y={HEAD_TOP} />
+        <HungerCloud key={hunger} kind={hunger} x={0} y={top} />
       )}
       {emoji && (
         // Above the head, or above the bubble when there is one. Rendered at a high resolution so
         // it stays sharp when zoomed in.
         <Text
           x={0}
-          y={HEAD_TOP - (isThinking || isSpeaking ? 17 : hunger ? 31 : 1)}
+          y={top - (isThinking || isSpeaking ? 17 : hunger ? 31 : 1)}
           scale={0.45}
           resolution={8}
           text={emoji}
@@ -141,6 +223,17 @@ export const Character = ({
     </Container>
   );
 };
+
+/** The piece of a side view's frame that has the near hand in it, over the bucket it holds. */
+function NearHand({ body, drop, mirrored }: { body: PIXI.Texture; drop: number; mirrored: boolean }) {
+  const x = mirrored ? FRAME - NEAR_HAND.x - NEAR_HAND.w : NEAR_HAND.x;
+  const y = NEAR_HAND.y + drop;
+  const texture = useMemo(
+    () => new PIXI.Texture(body.baseTexture, new PIXI.Rectangle(body.frame.x + x, body.frame.y + y, NEAR_HAND.w, NEAR_HAND.h)),
+    [body, x, y],
+  );
+  return <Sprite texture={texture} x={x - FRAME * ANCHOR.x} y={y - FRAME * ANCHOR.y} />;
+}
 
 // The pack's bubbles (UI/dialogue box.png): pop in, then loop the "..." (speech) or the appearing
 // dots (thought). Drawn with the bottom centre at (x, y), so the tail points down at the head.

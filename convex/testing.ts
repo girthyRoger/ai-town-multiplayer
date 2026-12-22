@@ -2,6 +2,7 @@ import { Id, TableNames } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import {
   DatabaseReader,
+  MutationCtx,
   internalAction,
   internalMutation,
   internalQuery,
@@ -15,6 +16,14 @@ import { fetchEmbedding } from './util/llm';
 import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
+import { STACK_KINDS, isStackKind, spills, stackLimit } from './aiTown/stacks';
+import { CONTAINERS, capacityOf } from './aiTown/containers';
+import { CROPS, groundProblem } from './aiTown/farming';
+import { groundOf } from './aiTown/mapRefresh';
+import { areaAt } from './aiTown/areas';
+import { outCold } from './aiTown/rest';
+import { cantGive } from './aiTown/mood';
+import { timeOfDay } from './aiTown/clock';
 
 // Clear all of the tables except for the embeddings cache.
 const excludedTables: Array<TableNames> = ['embeddingsCache'];
@@ -223,7 +232,7 @@ export const setSocial = internalMutation({
 });
 
 // Development only: set a CLI player's hunger meter (town-3xm.1), to see hunger without waiting
-// half an hour. 0 makes them faint at the next tick. Players can't reach it (internal).
+// half an hour. 0 is starving, and nothing more. Players can't reach it (internal).
 export const setHunger = internalMutation({
   args: { name: v.string(), value: v.number() },
   handler: async (ctx, args) => {
@@ -264,6 +273,187 @@ export const setEnergy = internalMutation({
   },
 });
 
+// The player of this name whose CLI knows about mood, for the two tools below.
+async function playerWithMood(ctx: MutationCtx, name: string) {
+  const { worldStatus } = await getDefaultWorld(ctx.db);
+  const { worldId } = worldStatus;
+  const descriptions = await ctx.db
+    .query('playerDescriptions')
+    .withIndex('worldId', (q) => q.eq('worldId', worldId))
+    .collect();
+  const world = await ctx.db.get(worldId);
+  const player = world?.players.find(
+    (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === name),
+  );
+  if (!player) {
+    throw new Error(`No player named ${name} in the town`);
+  }
+  if (!player.mood) {
+    throw new Error(`${name} has no mood: their CLI is older than it`);
+  }
+  return { worldId, playerId: player.id };
+}
+
+// Development only: give a CLI player a feeling (town-eno.2), or start its time afresh:
+// `npx convex run testing:setFeeling '{"name":"Sam","kind":"sleptOnGround"}'`. `left`: the game time
+// it has left in ms, instead of its own (FEELINGS in aiTown/mood.ts, which has the kinds). One held
+// under a condition can't be given: set the need it comes from (setHunger, setSocial).
+export const setFeeling = internalMutation({
+  args: { name: v.string(), kind: v.string(), left: v.optional(v.number()) },
+  handler: async (ctx, { name, kind, left }) => {
+    const problem = cantGive(kind);
+    if (problem) {
+      throw new Error(problem);
+    }
+    if (left !== undefined && !(left > 0)) {
+      throw new Error('The time left is more than 0 ms');
+    }
+    const { worldId, playerId } = await playerWithMood(ctx, name);
+    await insertInput(ctx, worldId, 'setFeeling', { playerId, kind, ...(left !== undefined ? { left } : {}) });
+  },
+});
+
+// Development only: take away a CLI player's feelings (town-eno.2). One held under a condition
+// comes back at once while it holds.
+export const clearFeelings = internalMutation({
+  args: { name: v.string() },
+  handler: async (ctx, { name }) => {
+    const { worldId, playerId } = await playerWithMood(ctx, name);
+    await insertInput(ctx, worldId, 'clearFeelings', { playerId });
+  },
+});
+
+// For tests and playtests (town-ryd.1): put a stack on a tile, or in a CLI player's arms, in place
+// of what is there: `npx convex run testing:placeStack '{"kind":"wheat","count":12,"x":30,"y":20}'`,
+// or with "name":"Sam" for the tile. `age`, for bread (town-ryd.6): the share of the time it keeps
+// that has gone, from 0 (just baked) to just under 1 (about to spoil).
+export const placeStack = internalMutation({
+  args: {
+    kind: v.string(),
+    count: v.number(),
+    x: v.optional(v.number()),
+    y: v.optional(v.number()),
+    name: v.optional(v.string()),
+    age: v.optional(v.number()),
+  },
+  handler: async (ctx, { kind, count, x, y, name, age }) => {
+    if (!isStackKind(kind)) {
+      throw new Error(`No such kind of stack: ${kind}. Kinds: ${Object.keys(STACK_KINDS).join(', ')}`);
+    }
+    if (!Number.isInteger(count) || count < 1 || count > stackLimit(kind)) {
+      throw new Error(`A stack of ${kind} is 1 to ${stackLimit(kind)}`);
+    }
+    const { keepsMs } = STACK_KINDS[kind];
+    if (age !== undefined && (keepsMs === undefined || !(age >= 0 && age < 1))) {
+      throw new Error(keepsMs === undefined ? `${kind} never spoils, so it has no age` : 'An age is from 0 to just under 1');
+    }
+    const stack = { kind, count, ...(age ? { age: age * keepsMs! } : {}) };
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    if (name !== undefined) {
+      const descriptions = await ctx.db
+        .query('playerDescriptions')
+        .withIndex('worldId', (q) => q.eq('worldId', worldId))
+        .collect();
+      const world = await ctx.db.get(worldId);
+      const player = world?.players.find(
+        (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === name),
+      );
+      if (!player) {
+        throw new Error(`No player named ${name} in the town`);
+      }
+      if (outCold(player)) {
+        throw new Error(`${name} is ${outCold(player)} and can't carry`);
+      }
+      await insertInput(ctx, worldId, 'placeStack', { ...stack, to: { playerId: player.id } });
+      return;
+    }
+    if (x === undefined || y === undefined) {
+      throw new Error('Give a tile (x and y) or a player (name)');
+    }
+    if (spills(kind)) {
+      throw new Error(`${kind} can't lie on the ground: give a player (name)`);
+    }
+    const map = await ctx.db
+      .query('maps')
+      .withIndex('worldId', (q) => q.eq('worldId', worldId))
+      .unique();
+    const onGrid = Number.isInteger(x) && Number.isInteger(y);
+    if (!map || !onGrid || !groundOf(map, areaAt(map.areas, { x, y })?.id)(x, y)) {
+      throw new Error(`Nothing can lie on (${x}, ${y})`);
+    }
+    await insertInput(ctx, worldId, 'placeStack', { ...stack, to: { x, y } });
+  },
+});
+
+// For tests and playtests (town-ryd.4, town-ryd.6): how much a barrel or an oven holds, in place of
+// what is in it: `npx convex run testing:setContents '{"id":"oven:bakery:1","flour":10,"water":10}'`.
+// What is not given stays as it is; 0 empties it.
+export const setContents = internalMutation({
+  args: { id: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()) },
+  handler: async (ctx, { id, ...held }) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const map = await ctx.db
+      .query('maps')
+      .withIndex('worldId', (q) => q.eq('worldId', worldId))
+      .unique();
+    const holders = (map?.things ?? []).filter((t) => t.kind in CONTAINERS);
+    const thing = holders.find((t) => t.id === id);
+    if (!thing) {
+      throw new Error(`Nothing called ${id} holds anything. What does: ${holders.map((t) => t.id).join(', ')}`);
+    }
+    for (const [kind, count] of Object.entries(held)) {
+      const most = capacityOf(thing.kind, kind);
+      if (count !== undefined && !(Number.isInteger(count) && count >= 0 && count <= most)) {
+        throw new Error(`${id} holds ${most ? `0 to ${most}` : 'no'} ${kind}`);
+      }
+    }
+    await insertInput(ctx, worldId, 'setContents', { thingId: id, ...held });
+  },
+});
+
+// For tests and playtests (town-ryd.2, town-ryd.3): make a tile soil in a state, or grass again
+// ("none"), in place of what is there: `npx convex run testing:setSoil '{"x":30,"y":20,"state":"ripe"}'`.
+// With x1 and y1, every tile of the rectangle from (x, y) to (x1, y1) that can be tilled; the others
+// are left as they are. Returns how many tiles that is.
+export const setSoil = internalMutation({
+  args: {
+    x: v.number(),
+    y: v.number(),
+    x1: v.optional(v.number()),
+    y1: v.optional(v.number()),
+    state: v.union(v.literal('none'), v.literal('bare'), v.literal('sown'), v.literal('growing'), v.literal('ripe')),
+    crop: v.optional(v.string()),
+  },
+  handler: async (ctx, { x, y, x1 = x, y1 = y, state, crop = 'wheat' }) => {
+    if (!CROPS[crop]) {
+      throw new Error(`No such crop: ${crop}. Crops: ${Object.keys(CROPS).join(', ')}`);
+    }
+    if (![x, y, x1, y1].every(Number.isInteger) || x1 < x || y1 < y) {
+      throw new Error('Give whole numbers, with (x, y) the north-west corner and (x1, y1) the south-east one');
+    }
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const map = await ctx.db
+      .query('maps')
+      .withIndex('worldId', (q) => q.eq('worldId', worldId))
+      .unique();
+    if (!map) {
+      throw new Error('The world has no map');
+    }
+    let tiles = 0;
+    for (let cx = x; cx <= x1; cx++) {
+      for (let cy = y; cy <= y1; cy++) if (!groundProblem(map, cx, cy)) tiles++;
+    }
+    if (!tiles) {
+      throw new Error(`Nothing from (${x}, ${y}) to (${x1}, ${y1}) is plain grass that can be tilled`);
+    }
+    await insertInput(ctx, worldId, 'setSoil', { x, y, x1, y1, state, crop });
+    return { tiles };
+  },
+});
+
 // For a host, once (town-4rn.12): `npx convex run testing:startDay`. Starts a new day for
 // everyone: the clock moves on to the next daybreak, everyone in the town with energy is rested,
 // and characters who are away lose their saved energy, so they come back with that of the time of
@@ -281,6 +471,65 @@ export const startDay = internalMutation({
       }
     }
     return { status: 'queued' as const, inputId, savedEnergyCleared: away };
+  },
+});
+
+// What CLI characters remember and know, and what they were told: their memories (playerMemory),
+// how well they know each other and what is no longer news to them (salience), and their own event
+// lists with who is reading them, which go together (a reader's place is an event's number).
+const REMEMBERED: Array<TableNames> = [
+  'playerMemories',
+  'playerMemoryEmbeddings',
+  'playerMemoryCues',
+  'townClocks',
+  'familiarity',
+  'habituation',
+  'playerEvents',
+  'listeners',
+];
+
+// For a host, to start from scratch (town-4rn.18): `npx convex run testing:startOver
+// '{"confirm":"forget everything"}'`. The town's time starts again at the first morning, and every
+// CLI character comes back as if new: nothing remembered, no needs or time in town saved. They keep
+// their name, description, look and sign-in; the town's own history (gameEvents, conversations) and
+// what lies on the map stay. Refused while any of them is in the town, as they would go on
+// remembering. It deletes in the background: wait until `testing:startedOver` says done.
+export const startOver = internalMutation({
+  args: { confirm: v.literal('forget everything') },
+  handler: async (ctx) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const world = await ctx.db.get(worldStatus.worldId);
+    const inTown = world?.players.filter((p) => p.human).length ?? 0;
+    if (inTown) throw new Error(`${inTown} CLI player(s) are still in the town: have them leave first (town quit)`);
+    await insertInput(ctx, worldStatus.worldId, 'startDay', { first: true });
+    const characters = await ctx.db.query('characters').collect();
+    for (const character of characters) {
+      await ctx.db.patch(character._id, {
+        hunger: undefined,
+        social: undefined,
+        energy: undefined,
+        mood: undefined,
+        startedAt: Date.now(),
+        timeInTown: undefined,
+        visitStartedAt: undefined,
+      });
+    }
+    for (const tableName of REMEMBERED) {
+      await ctx.scheduler.runAfter(0, internal.testing.deletePage, { tableName, cursor: null });
+    }
+    return { status: 'queued' as const, characters: characters.length };
+  },
+});
+
+// Whether startOver has finished: nothing remembered is left, and the town's time.
+export const startedOver = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const left: string[] = [];
+    for (const table of REMEMBERED) if (await ctx.db.query(table).first()) left.push(table);
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const world = await ctx.db.get(worldStatus.worldId);
+    return { done: !left.length, left, time: timeOfDay(world?.clock) };
   },
 });
 

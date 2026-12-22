@@ -1,17 +1,23 @@
-// The line on a character's sheet that says what they are doing (town-4rn.10): always one thing.
+// The line on a character's sheet that says what they are doing (town-4rn.10): always one thing,
+// and after it what they carry, if anything (town-ryd.1).
 //
 // The order and the cases are the server's, the same list the CLI's "You are: ..." line reads
 // (activityIn, convex/aiTown/commitment.ts), told about someone else. The page only adds its own
-// wording where a watcher is better served: the words in SAID, and the room the character is in.
+// wording where a watcher is better served: the words in SAID, the room the character is in, and
+// what they carry.
 import { ActivityKind, Commitment, activityIn } from '../convex/aiTown/commitment';
+import { Craft } from '../convex/aiTown/crafting';
+import { Farming } from '../convex/aiTown/farming';
+import { Carrying, WATER, freshness, told } from '../convex/aiTown/stacks';
 
 // Said in place of the server's words.
 const SAID: Partial<Record<ActivityKind, string>> = {
   fainted: 'fainted from hunger',
   nothing: 'standing around',
 };
-// What reads naturally with "in the east house" after it. Sleep says where itself.
-const WITH_ROOM: ActivityKind[] = ['nothing', 'walking', 'waiting', 'eating'];
+// What reads naturally with "in the east house" after it. Sleep says where itself, and there is no
+// soil to work (town-ryd.2) or windmill (town-ryd.5) in a room.
+const WITH_ROOM: ActivityKind[] = ['nothing', 'walking', 'waiting', 'eating', 'baking'];
 
 type Doer = {
   id: string;
@@ -19,9 +25,19 @@ type Doer = {
   sleep?: { on: string };
   pathfinding?: { meeting?: unknown };
   eating?: unknown;
+  tilling?: unknown;
+  farming?: { doing: Farming['doing'] };
+  crafting?: { doing: Craft };
   commitment?: Commitment;
   inside?: string;
+  carrying?: Carrying;
 };
+
+// "12 wheat", "3 stale bread" (town-ryd.6); water by the bucket, as it is drawn (town-ryd.4).
+function carried(c: Carrying): string {
+  if (c.kind === WATER) return c.count === 1 ? 'a bucket of water' : `${c.count} buckets of water`;
+  return told(freshness(c) === 'stale' ? { ...c, kind: `stale ${c.kind}` } : c);
+}
 
 export function doingLine(
   world: { conversations: Parameters<typeof activityIn>[0]['conversations'] },
@@ -32,6 +48,6 @@ export function doingLine(
 ): string {
   const activity = activityIn(world, player, nameOf, undefined, 'they');
   const room = player.inside && WITH_ROOM.includes(activity.kind) ? areaName(player.inside) : undefined;
-  const text = (SAID[activity.kind] ?? activity.text) + (room ? ` in ${room}` : '');
+  const text = (SAID[activity.kind] ?? activity.text) + (room ? ` in ${room}` : '') + (player.carrying ? `, carrying ${carried(player.carrying)}` : '');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

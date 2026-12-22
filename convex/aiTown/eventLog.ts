@@ -26,9 +26,14 @@ import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { EPIC_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { Carrying, droppedText } from './stacks';
+import { CraftEndReason, ateText, bakedText, cameWithFarming, milledText } from './crafting';
+import type { StopEatingReason } from './things';
+import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
 import { PhaseId, phaseDef } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
+import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
@@ -76,6 +81,9 @@ export type EventData =
       afterLeave?: AfterLeave;
       // A group that grew (town-a4x.8): the last one in it is told everyone else left.
       group?: boolean;
+      // Those told this whom it leaves with the feeling of a good talk (town-eno.5); each is told of
+      // their own only.
+      goodTalkFor?: string[];
     }
   // Groups (town-a4x.8): someone joining in (to the members), someone admitted (to the members:
   // joined; to the newcomer: admitted), a newcomer's way in ending (to them, and whoever invited
@@ -94,36 +102,61 @@ export type EventData =
       self?: boolean;
     }
   | { kind: 'memberLeft'; conversationId: string; leaver: string; reason: MemberGoneReason; remaining: string[] }
-  | { kind: 'removed'; playerId: string; reason: 'idle' }
+  // `dropped`, here and on fainted and fellAsleep: what they carried, now on the ground (town-ryd.1),
+  // or, being water, spilled (town-ryd.4).
+  | { kind: 'removed'; playerId: string; reason: 'idle'; dropped?: Carrying }
   // Hunger (town-3xm.1): the meter crossed 50 (hungry) or 25 (starving) on the way down; it reached
-  // 0 and the player fainted (waking in `wakesIn` seconds of game time); they woke.
-  | { kind: 'hunger'; playerId: string; state: 'hungry' | 'starving'; hunger: number }
-  | { kind: 'fainted'; playerId: string; wakesIn: number }
+  // 0 and the player fainted (waking in `wakesIn` seconds of game time); they woke. Nobody faints
+  // since town-eno.2: `fainted` is only in older logs, `woke` for someone saved as fainted.
+  // `mood`, here and on social: the feeling that starts with the band (town-eno.5).
+  | { kind: 'hunger'; playerId: string; state: 'hungry' | 'starving'; hunger: number; mood?: FeelingKind }
+  | { kind: 'fainted'; playerId: string; wakesIn: number; dropped?: Carrying }
   // `state`: the band on waking (still starving: town-a4x.1); missing on events from before it.
   | { kind: 'woke'; playerId: string; hunger: number; state?: string }
   // A wait ended (town-a4x.4): its condition was perceived, or it ran its course.
   | { kind: 'waitEnded'; playerId: string; reason: WaitEndReason; condition: WaitCondition }
   // Social (town-a4x.1): the meter got worse (lonely, very lonely).
-  | { kind: 'social'; playerId: string; state: 'lonely' | 'very lonely' }
+  | { kind: 'social'; playerId: string; state: 'lonely' | 'very lonely'; mood?: FeelingKind }
   // Day, night and rest (epic town-4rn). Energy got worse (tired, exhausted); the player fell
   // asleep where they stood, their energy gone; they woke by themselves (rested, or because they
   // became starving), to this time of day; the time of day changed.
   | { kind: 'energy'; playerId: string; state: 'tired' | 'exhausted' }
-  | { kind: 'fellAsleep'; playerId: string; on: SleepSpotId }
+  | { kind: 'fellAsleep'; playerId: string; on: SleepSpotId; dropped?: Carrying }
+  // `mood`, here and on ateBread: the feeling it left (FEELINGS, town-eno.2).
   // `half`: rested, but only as far as one gets where they slept (the ground, town-4rn.13). It
-  // is told in the sentence only: what happened to them, and nothing of where to sleep instead.
-  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean }
+  // is told in the sentence only, with why (town-4rn.14): what happened to them, and nothing of
+  // where to sleep instead. Only the ground rests a sleeper less than fully.
+  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; mood?: FeelingKind }
   | { kind: 'timeOfDay'; phase: PhaseId }
   // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
   | {
       kind: 'stoppedEating';
       playerId: string;
       thingId: string;
-      reason: 'full' | 'bare' | 'moved' | 'stopped' | 'talking';
+      reason: StopEatingReason;
       hunger: number;
       // The band when it stopped (town-a4x.1); missing on events from before it.
       state?: string;
     }
+  // Farm work ended: the tile being tilled (town-ryd.2), or the tiles within reach sown or reaped,
+  // `tiles` of them (town-ryd.3); `reason`: done, or what cut it short.
+  | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason }
+  | { kind: 'planted'; playerId: string; crop: string; tiles: number; reason: FarmEndReason }
+  | { kind: 'harvested'; playerId: string; crop: string; tiles: number; gained: number; reason: FarmEndReason }
+  // Milling ended (town-ryd.5): `count` wheat carried, milled when `reason` is done. Baking ended
+  // (town-ryd.6): `count` bread baked, and why it stopped.
+  | { kind: 'milled' | 'baked'; playerId: string; count: number; reason: CraftEndReason }
+  // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
+  | { kind: 'ateBread'; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind }
+  // The word for their mood changed (town-eno.1), up or down. `moved`: the feeling that moved it, by
+  // starting or ending (town-eno.5); missing on events from before it.
+  | { kind: 'mood'; playerId: string; state: MoodWord; was: MoodWord; moved?: Moved }
+  // A feeling started that no other event tells them of (town-eno.5): a good talk they ended
+  // themselves, say. `noWorse`: their mood is no lower for it, as when lonely takes the place of very
+  // lonely, so it wakes nobody.
+  | { kind: 'feeling'; playerId: string; feeling: FeelingKind; noWorse?: boolean }
+  // What they carried has spoiled, all of it (town-ryd.6): only bread does.
+  | { kind: 'spoiled'; playerId: string; what: string }
   | {
       kind: 'inView';
       viewer: string;
@@ -168,7 +201,7 @@ export type EventData =
       direction: string | null;
       cells: number;
     }
-  // Someone in view started or stopped walking, eating or talking, or fainted or came round.
+  // Someone in view started or stopped walking, eating, working, or talking, or fainted or came round.
   | {
       kind: 'activityChanged';
       viewer: string;
@@ -185,13 +218,14 @@ export type EventData =
       thing?: string;
       members?: string[];
     }
-  // A bush in view got its berries back, or someone out of view started or stopped eating at it.
+  // A bush in view got its berries back, or someone out of view started or stopped eating at it; or
+  // a crop in view ripened (town-ryd.3), `thingId` then the field's.
   | {
       kind: 'thingChanged';
       viewer: string;
       thingId: string;
       thing: string;
-      change: 'berries' | 'eating' | 'stoppedEating';
+      change: 'berries' | 'eating' | 'stoppedEating' | 'ripe';
       direction: string | null;
       cells: number;
     }
@@ -295,13 +329,13 @@ export async function appendEvents(
   // New kinds go only to CLI players whose CLI speaks contract 0.4 (town-a4x.10): an older CLI
   // would never be shown them, yet `look` would count them as waiting.
   const contracts = new Map<string, string | undefined>();
-  const tellsKind = async (playerId: string, key: string, kind: string) => {
+  const tells = async (playerId: string, key: string, data: EventData) => {
     if (key === playerId) return false; // not a CLI player
     if (!contracts.has(key)) {
       const character = await db.get(key as Id<'characters'>);
       contracts.set(key, character?.contract);
     }
-    return knowsKind(contracts.get(key), kind);
+    return knowsEvent(contracts.get(key), data);
   };
   for (const event of events) {
     let to = event.to;
@@ -309,7 +343,7 @@ export async function appendEvents(
       const kept: string[] = [];
       for (const playerId of to) {
         const key = keyOf(playerId);
-        if (key && (await tellsKind(playerId, key, event.data.kind))) kept.push(playerId);
+        if (key && (await tells(playerId, key, event.data))) kept.push(playerId);
       }
       if (!kept.length) continue;
       to = kept;
@@ -443,6 +477,9 @@ type Named = { playerId: string; name: string };
 const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door']);
 const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
 const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
+const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ateBread', 'spoiled'];
+const SINCE_MOOD = ['mood'];
+const SINCE_FEELINGS = ['feeling'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -450,10 +487,28 @@ const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
 export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_EPIC.map((k) => [k, EPIC_CONTRACT]),
   ...SINCE_REST.map((k) => [k, REST_CONTRACT]),
+  ...SINCE_FARMING.map((k) => [k, FARMING_CONTRACT]),
+  ...SINCE_MOOD.map((k) => [k, MOOD_CONTRACT]),
+  ...SINCE_FEELINGS.map((k) => [k, FEELINGS_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
   !KIND_SINCE[kind] || knows(contract, KIND_SINCE[kind]);
+
+// For a CLI from before farming, someone working the soil, milling, baking or eating a bread is
+// standing there, as anyone was whose activity it had no word for (town-ryd.2).
+const seenDoing = (contract: string | undefined, activity: string) =>
+  cameWithFarming(activity) && !knows(contract, FARMING_CONTRACT) ? 'standing' : activity;
+/** Whether a CLI is told this event: it knows the kind, and what happened is news in its words. */
+function knowsEvent(contract: string | undefined, data: EventData) {
+  if (!knowsKind(contract, data.kind)) return false;
+  if (data.kind === 'thingChanged' && data.change === 'ripe') return knows(contract, FARMING_CONTRACT);
+  // From standing to tilling, say, nothing changed for an older CLI.
+  if (data.kind === 'activityChanged' && (cameWithFarming(data.activity) || cameWithFarming(data.was))) {
+    return seenDoing(contract, data.activity) !== seenDoing(contract, data.was);
+  }
+  return true;
+}
 
 /**
  * How a player's CLI is told events: `bandsOnly` (contract 0.4 and later, town-a4x.3): needs as
@@ -572,7 +627,7 @@ async function tellRows(
   const events: PlayerEvent[] = [];
   rows.forEach((row, i) => {
     const doc = docs[i];
-    if (doc && knowsKind(tell.contract ?? (tell.bandsOnly ? EPIC_CONTRACT : undefined), doc.data?.kind)) {
+    if (doc && knowsEvent(tell.contract ?? (tell.bandsOnly ? EPIC_CONTRACT : undefined), doc.data as EventData)) {
       events.push(tellEvent(row.seq, doc, row.playerId, named, now, tell));
       raw.set(row.seq, { row, data: doc.data as EventData });
     }
@@ -635,6 +690,21 @@ export function tellEvent(
 ): PlayerEvent {
   // Meter numbers only for CLIs older than contract 0.4 (town-a4x.3).
   const meter = (value: number) => (tell.bandsOnly ? {} : { hunger: Math.ceil(value) });
+  // What they dropped or spilled, and its sentence, for a CLI that knows about carrying (town-ryd.1).
+  const dropping = (dropped: Carrying | undefined) =>
+    dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count }, droppedText: droppedText(dropped) } : undefined;
+  // The feeling an event started, in one sentence, for a CLI that knows of feelings (town-eno.5).
+  const tellsFeelings = knows(tell.contract, FEELINGS_CONTRACT);
+  const withFeeling = (feeling: FeelingKind | undefined) => {
+    const told = feeling && tellsFeelings ? feelingText(feeling) : undefined;
+    return told ? { feelingText: told } : {};
+  };
+  // An event's sentence, and after it the feeling it started, also alone: in `feelingText`, and in
+  // `moodText`, which is all a CLI on 0.4.6 knows, in the words it came with (town-eno.1).
+  const withMood = (text: string, feeling: FeelingKind | undefined) => {
+    const told = feeling && knows(tell.contract, MOOD_CONTRACT) ? (tellsFeelings ? feelingText : oldFeelingText)(feeling) : undefined;
+    return told ? { text: `${text} ${told}`, moodText: told, ...withFeeling(feeling) } : { text };
+  };
   const data = doc.data as EventData;
   const base = { seq, at: doc.at, kind: data.kind };
   switch (data.kind) {
@@ -695,18 +765,19 @@ export function tellEvent(
         ...(data.group ? { group: true } : {}),
         // A conversation they talked in: the player may keep a memory of it (town remember).
         ...(data.reached === 'talking' ? { canRemember: true } : {}),
+        ...(data.goodTalkFor?.includes(me) ? withFeeling('goodTalk') : {}),
       };
     }
     case 'removed':
-      return { ...base, reason: data.reason };
+      return { ...base, reason: data.reason, ...dropping(data.dropped) };
     case 'hunger':
-      return { ...base, state: data.state, ...meter(data.hunger) };
+      return { ...base, state: data.state, ...meter(data.hunger), ...withFeeling(data.mood) };
     case 'fainted':
-      return { ...base, ...(tell.bandsOnly ? {} : { wakesIn: data.wakesIn }) };
+      return { ...base, ...(tell.bandsOnly ? {} : { wakesIn: data.wakesIn }), ...dropping(data.dropped) };
     case 'woke':
       return { ...base, ...meter(data.hunger), state: data.state ?? hungerState({ value: data.hunger }) };
     case 'social':
-      return { ...base, state: data.state };
+      return { ...base, state: data.state, ...withFeeling(data.mood) };
     // Day, night and rest (town-4rn): each carries its sentence, so a CLI can show it as it is.
     case 'energy':
       return {
@@ -714,20 +785,29 @@ export function tellEvent(
         state: data.state,
         text: data.state === 'exhausted' ? 'You are exhausted: sleep soon (town sleep), or you will fall asleep where you stand.' : 'You are tired. Sleeping restores you: town sleep.',
       };
-    case 'fellAsleep':
-      return { ...base, on: data.on, text: 'You are exhausted and fall asleep where you stand.' };
+    case 'fellAsleep': {
+      const drop = dropping(data.dropped);
+      return {
+        ...base,
+        on: data.on,
+        ...(drop ? { dropped: drop.dropped } : {}),
+        text: `You are exhausted and fall asleep where you stand.${drop ? ` ${drop.droppedText}` : ''}`,
+      };
+    }
     case 'wokeUp': {
       const time = phaseDef(data.phase)?.id === 'night' ? 'It is still night.' : `It is ${data.phase}.`;
       return {
         ...base,
         reason: data.reason,
         phase: data.phase,
-        text:
+        ...withMood(
           data.reason !== 'rested'
             ? `Hunger wakes you: you are starving. ${time}`
             : data.half
-              ? `You wake up, only half rested. ${time}`
+              ? `You wake up, only half rested due to sleeping on the ground. ${time}`
               : `You wake up rested. ${time}`,
+          data.mood,
+        ),
       };
     }
     case 'timeOfDay':
@@ -748,6 +828,33 @@ export function tellEvent(
         ...meter(data.hunger),
         state: data.state ?? hungerState({ value: data.hunger }),
       };
+    // Farm work (town-ryd.2, town-ryd.3): each carries its sentence.
+    case 'tilled':
+      return { ...base, position: { x: data.x, y: data.y }, reason: data.reason, text: tilledText(data.reason) };
+    case 'planted':
+      return { ...base, crop: data.crop, tiles: data.tiles, reason: data.reason, text: plantedText(data.tiles, data.reason) };
+    case 'harvested':
+      return {
+        ...base,
+        crop: data.crop,
+        tiles: data.tiles,
+        gained: data.gained,
+        reason: data.reason,
+        text: harvestedText(data.tiles, data.gained, data.crop, data.reason),
+      };
+    case 'milled':
+    case 'baked':
+      return { ...base, count: data.count, reason: data.reason, text: (data.kind === 'milled' ? milledText : bakedText)(data.count, data.reason) };
+    case 'ateBread':
+      return { ...base, reason: data.reason, state: data.state, ...withMood(ateText(data.reason), data.mood) };
+    case 'mood':
+      return { ...base, state: data.state, text: tellsFeelings ? moodMovedText(data.state, data.moved) : moodText(data.state) };
+    case 'feeling': {
+      const told = withFeeling(data.feeling);
+      return { ...base, text: told.feelingText, ...told };
+    }
+    case 'spoiled':
+      return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };
     case 'inView':
       return {
         ...base,
@@ -809,8 +916,8 @@ export function tellEvent(
       return {
         ...base,
         with: named(data.other),
-        activity: data.activity,
-        was: data.was,
+        activity: seenDoing(tell.contract, data.activity),
+        was: seenDoing(tell.contract, data.was),
         direction: data.direction,
         cells: data.cells,
         ...(data.heading ? { heading: data.heading } : {}),
@@ -830,6 +937,7 @@ export function tellEvent(
         change: data.change,
         direction: data.direction,
         cells: data.cells,
+        ...(data.change === 'ripe' ? { text: `${data.thing.charAt(0).toUpperCase()}${data.thing.slice(1)} is ripe.` } : {}),
       };
     case 'joining':
       return { ...base, conversationId: data.conversationId, with: named(data.joiner) };
@@ -898,10 +1006,13 @@ function collapsePassersBy(events: PlayerEvent[]): PlayerEvent[] {
 }
 
 /** Whether an event should wake a player who is waiting for news (not just going out of view). */
-function wakes(e: PlayerEvent, busy: boolean) {
+function wakes(e: PlayerEvent, data: EventData, busy: boolean) {
   if (e.kind === 'outOfView') {
     return false;
   }
+  // Feeling better is told with whatever comes next (town-eno.1).
+  if (data.kind === 'mood' && !moodFell(data.was, data.state)) return false;
+  if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return false;
   // Someone coming into view, and what a player perceives around them (town-a4x.7), only matter
   // to a player with no invite or conversation (until wakes are decided by salience: town-a4x.9).
   return !((e.kind === 'inView' || PERCEIVED_KINDS.has(e.kind)) && busy);
@@ -1071,7 +1182,7 @@ export async function listen(
   if (args.wake) {
     result = await wakeOrHold(db, args, read, events, cursor, now, tookOver, fields.since);
   } else {
-    const told = events.map((e) => ({ ...e, wakes: wakes(e, !!args.busy) }));
+    const told = events.map((e) => ({ ...e, wakes: wakes(e, read.raw.get(e.seq)!.data, !!args.busy) }));
     await recordDelivery(
       db,
       args.player,

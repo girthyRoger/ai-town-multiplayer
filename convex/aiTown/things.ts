@@ -2,7 +2,8 @@
 // ("berry bush"), never by a name of their own. The map defines where they are (data/town-map.js
 // `things`, from data/map/objects.json); their state (a bush's berries) lives in the world.
 //
-// Berry bushes (town-3xm.2): a full bush holds one meal, enough to take a player from empty to full.
+// Berry bushes (town-3xm.2): a full bush holds half a meal, enough to take a player from empty to half
+// full (town-ryd.6: it was a whole one, which is a bread now).
 // Next to a bush with berries, `eat` fills the meter over EAT_FILL_MS of game time, taking the berries
 // it eats from the bush. Eating stops when the player is full, the bush is bare, they move, stop,
 // start a conversation or leave. A bare bush regrows all its berries REGROW_MS after it went bare.
@@ -11,6 +12,10 @@
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
 import type { Place } from './worldMap';
+import { BREAD, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, planGrab } from './stacks';
+import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
+import { WINDMILL, planBake, planMill } from './crafting';
+import { SOIL_WORDS, Soil, SoilWord, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
 export const BERRY_BUSH = 'berry bush';
@@ -19,6 +24,13 @@ export const BERRY_BUSH = 'berry bush';
 // player through it, into a building's room or back out to its doorstep.
 export const BED = 'bed';
 export const DOOR = 'door';
+// A field of tilled soil (town-ryd.2, farming.ts), made and unmade while the town runs, as stacks are.
+export const SOIL = 'tilled soil';
+// The things on the map that came with farming (epic town-ryd): barrels and ovens hold something
+// (containers.ts), and wheat is milled at a windmill (crafting.ts). A CLI from before farming is
+// told nothing of them.
+const FARM_THINGS = [BARREL, OVEN, WINDMILL];
+export const isFarmThing = (thing: { kind: string }) => FARM_THINGS.includes(thing.kind);
 
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
 // away it can be seen (vision.ts, sightRange). A new kind is a row here, its state and actions in
@@ -27,11 +39,21 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   [BERRY_BUSH]: { names: ['berry bush', 'berry bushes', 'bush', 'bushes', 'berries'], height: 1 },
   [BED]: { names: ['bed', 'beds'], height: 1 },
   [DOOR]: { names: ['door', 'doors', 'doorway', 'way in', 'way out'], height: 1 },
+  [BARREL]: { names: ['barrel', 'barrels'], height: 1 },
+  [OVEN]: { names: ['oven', 'ovens'], height: 1 },
+  // As tall as the building, which is seen from as far (its place, "the west windmill").
+  [WINDMILL]: { names: ['windmill', 'windmills'], height: 4 },
+  // Stacks on the ground (town-ryd.1, stacks.ts), each by the kind of thing in it. They lie flat.
+  // Among them open water (town-ryd.4, water.ts), which is no stack but is carried as one.
+  ...Object.fromEntries(Object.entries(STACK_KINDS).map(([kind, { names }]) => [kind, { names, height: 0 }])),
+  [SOIL]: { names: ['tilled soil', 'soil', 'field', 'fields'], height: 0 },
 };
-// Berries in a full bush, in meter points: one meal from empty to full.
-export const BUSH_MEAL = 100;
-// Game time to fill the meter from 0 to 100 while eating.
+// Berries in a full bush, in meter points: half a meal.
+export const BUSH_MEAL = 50;
+// Game time in which berries would fill the meter from 0 to 100.
 export const EAT_FILL_MS = 20_000;
+// Game time to eat one bread, whole or not at all; it fills the meter (town-ryd.6).
+export const EAT_BREAD_MS = 5_000;
 // Game time from a bush going bare to its berries being back.
 export const REGROW_MS = 10 * 60_000;
 const heightOf = (thing: { kind: string }) => THING_KINDS[thing.kind]?.height ?? 1;
@@ -52,23 +74,29 @@ export const thingDef = v.object({
 });
 export type ThingDef = Infer<typeof thingDef>;
 
-// A thing's state in the world. Only bushes that are not full have one.
+// A thing's state in the world. Only bushes that are not full, and barrels and ovens that are not
+// empty, have one.
 export const thingState = v.object({
   id: v.string(),
-  berries: v.number(),
+  berries: v.optional(v.number()),
   // Game time left until a bare bush regrows.
   bareFor: v.optional(v.number()),
+  // Units in a barrel or an oven (containers.ts).
+  water: v.optional(v.number()),
+  flour: v.optional(v.number()),
 });
 export type ThingState = Infer<typeof thingState>;
 
-// What a player is eating at.
-export const eatingValidator = v.object({ thingId: v.string() });
+// What a player is eating: at a bush, `thingId`; a bread, `breadLeft`, the game time left on it.
+export const eatingValidator = v.object({ thingId: v.optional(v.string()), breadLeft: v.optional(v.number()) });
 export type Eating = Infer<typeof eatingValidator>;
 
-export type StopEatingReason = 'full' | 'bare' | 'moved' | 'stopped' | 'talking';
+// `gone`: the bread is no longer there.
+export type StopEatingReason = 'full' | 'bare' | 'moved' | 'stopped' | 'talking' | 'gone';
 
 export function berriesOf(states: Map<string, ThingState>, id: string): number {
-  return states.get(id)?.berries ?? BUSH_MEAL;
+  // A bush saved when a full one held more (100, before town-ryd.6) is a full one.
+  return Math.min(BUSH_MEAL, states.get(id)?.berries ?? BUSH_MEAL);
 }
 
 /** On or next to (8 neighbours) one of the thing's cells. */
@@ -107,7 +135,7 @@ export function thingDistance(thing: ThingDef, from: Point) {
 }
 
 /** The named place nearest the thing ("by the copse"); none for a thing indoors. */
-export function placeBy(thing: ThingDef, places: Place[]): { id: string; name: string } | null {
+export function placeBy(thing: Pick<ThingDef, 'cells' | 'near' | 'area'>, places: Place[]): { id: string; name: string } | null {
   if (thing.area) return null;
   const named = thing.near && places.find((p) => p.id === thing.near);
   if (named) return { id: named.id, name: named.name };
@@ -125,8 +153,17 @@ export type ThingInView = {
   id: string;
   kind: string;
   // A bush: whether it has berries. A bed: whether someone is asleep in it. A door: which way
-  // it leads.
-  state: 'berries' | 'bare' | 'free' | 'taken' | 'in' | 'out';
+  // it leads. A stack: that it lies on the ground. A field: that it is tilled (`states` says more).
+  // A barrel: how full it looks. An oven: what is in it. Open water and a windmill have none.
+  state?: 'berries' | 'bare' | 'free' | 'taken' | 'in' | 'out' | 'on the ground' | 'tilled' | BarrelWord | OvenWord;
+  // A stack: how many there are.
+  count?: number;
+  // A stack of what spoils (town-ryd.6): how it looks.
+  freshness?: Freshness;
+  // A field (town-ryd.2): how many of its tiles are in view, how many are in each state, and each.
+  tiles?: number;
+  states?: Partial<Record<SoilWord, number>>;
+  plots?: Array<{ x: number; y: number; state: SoilWord; crop?: string }>;
   // Someone eating at it: "you", their name, or "someone" out of view.
   eatenBy?: string;
   // Someone asleep in it: "you" or their name.
@@ -137,7 +174,8 @@ export type ThingInView = {
   direction: Direction | null;
   nearest: Point;
   near: { id: string; name: string } | null;
-  // What can be done there now (the verbs: eat, sleep, door).
+  // What can be done there now, as the words after `town`: a verb, or a whole command where the
+  // verb alone would be refused ("eat berries", "put oven").
   actions: string[];
   cells: number[][];
 };
@@ -157,16 +195,64 @@ export function thingsInView(opts: {
   // Who is asleep in a bed, and the name of an area (for a door); absent: nobody, no name.
   sleeperOf?: (thingId: string) => string | undefined;
   areaName?: (areaId: string | undefined) => string | undefined;
+  // The stacks on the ground (town-ryd.1), what the viewer carries, and whether they can use
+  // their hands (not while out cold): which stacks they could grab from now.
+  stacks?: Iterable<Stack>;
+  carrying?: Carrying;
+  outCold?: boolean;
+  // The tilled soil (town-ryd.2), and whether the viewer is in a conversation, when it can't be worked.
+  soil?: Soil;
+  talking?: boolean;
+  // Open water (town-ryd.4, water.ts): its nearest edge in view, and the nearest within reach.
+  water?: { inView?: Point; inReach?: Point };
+  // Who is baking at an oven (town-ryd.6).
+  bakerOf?: (thingId: string) => string | undefined;
+  // The viewer's CLI names what is eaten (town-ryd.6), so the action on a bush is "eat berries".
+  namesFood?: boolean;
 }): ThingInView[] {
   const out: ThingInView[] = [];
-  for (const thing of opts.things) {
+  const viewer = { position: opts.from, inside: opts.inside, carrying: opts.carrying };
+  const stacks = new Map([...(opts.stacks ?? [])].map((s) => [s.id, s]));
+  const lying = [...stacks.values()].map((s): ThingDef => ({ id: s.id, kind: s.kind, cells: [[s.x, s.y]], area: s.area }));
+  // Water's edge is told once, however long it is, and only where it is in view (water.ts).
+  const edge = opts.water?.inView;
+  const water: ThingDef[] = edge ? [{ id: `${WATER}:${edge.x},${edge.y}`, kind: WATER, cells: [[edge.x, edge.y]] }] : [];
+  // Their hands, and whether they could start on something that takes time.
+  const hands = !opts.outCold;
+  const free = hands && !opts.talking;
+  const put = planPut(opts.things, opts.states, viewer);
+  const putHere = (thing: ThingDef) =>
+    hands && planPut([thing], opts.states, viewer).ok ? [!put.ok && put.reason === 'which' ? `put ${thing.kind}` : 'put'] : [];
+  for (const thing of [...opts.things, ...lying, ...water]) {
     if (thing.area !== opts.inside) continue;
     const { cell, distance: d } = thingDistance(thing, opts.from);
-    if (!(d <= thingRange(thing))) continue;
+    if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const who = (id: string | undefined) =>
       id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
-    let own: Pick<ThingInView, 'state' | 'eatenBy' | 'sleeper' | 'leadsTo' | 'actions'>;
-    if (thing.kind === BED) {
+    let own: Pick<ThingInView, 'state' | 'count' | 'freshness' | 'eatenBy' | 'sleeper' | 'leadsTo' | 'actions'>;
+    const stack = stacks.get(thing.id);
+    if (stack) {
+      const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
+      const canEat = free && stack.kind === BREAD && withinReach(opts.from, thing);
+      const looks = freshness(stack);
+      own = {
+        state: 'on the ground',
+        count: stack.count,
+        ...(looks ? { freshness: looks } : {}),
+        actions: [...(canGrab ? ['grab'] : []), ...(canEat ? [`eat ${BREAD}`] : [])],
+      };
+    } else if (thing.kind === WATER) {
+      own = { actions: hands && opts.water?.inReach && planFill(opts.states, viewer, {}).ok ? ['grab'] : [] };
+    } else if (thing.kind === BARREL) {
+      const canFill = hands && planFill(opts.states, viewer, waterSource([thing], opts.states, viewer, undefined)).ok;
+      own = { state: barrelWord(opts.states, thing.id), actions: [...(canFill ? ['grab'] : []), ...putHere(thing)] };
+    } else if (thing.kind === OVEN) {
+      const baker = opts.bakerOf?.(thing.id);
+      const canBake = free && planBake([thing], opts.states, viewer, () => baker).ok;
+      own = { state: ovenWord(opts.states, thing.id, !!baker), actions: [...putHere(thing), ...(canBake ? ['bake'] : [])] };
+    } else if (thing.kind === WINDMILL) {
+      own = { actions: free && planMill([thing], viewer).ok ? ['mill'] : [] };
+    } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
       own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), actions: sleeper ? [] : ['sleep'] };
     } else if (thing.kind === DOOR) {
@@ -179,7 +265,7 @@ export function thingsInView(opts: {
       own = {
         state: berries ? 'berries' : 'bare',
         ...(eatenBy ? { eatenBy } : {}),
-        actions: berries && (eater === undefined || eater === opts.meId) ? ['eat'] : [],
+        actions: berries && (eater === undefined || eater === opts.meId) ? [opts.namesFood ? 'eat berries' : 'eat'] : [],
       };
     }
     out.push({
@@ -193,15 +279,60 @@ export function thingsInView(opts: {
       cells: thing.cells,
     });
   }
+  // Each field once, not tile by tile. An action is offered when the player could do it now.
+  const soil: Soil = opts.soil ?? new Map();
+  const reach = free ? soilInReach(soil, viewer) : [];
+  const canSow = free && planSow(soil, viewer).ok;
+  const reap = free ? planReap(soil, viewer) : undefined;
+  for (const { id, plots } of fieldsInView(soil, viewer)) {
+    const cells = plots.map((p) => [p.x, p.y]);
+    const { cell, distance: d } = nearestCell({ cells }, opts.from);
+    const mine = reach.filter((p) => plots.includes(p));
+    const words = plots.map(soilWord);
+    out.push({
+      id,
+      kind: SOIL,
+      state: 'tilled',
+      tiles: plots.length,
+      states: Object.fromEntries(SOIL_WORDS.filter((w) => words.includes(w)).map((w) => [w, words.filter((x) => x === w).length])),
+      distance: Math.round(d * 100) / 100,
+      direction: compassDirection(opts.from, cell),
+      nearest: cell,
+      near: placeBy({ cells }, opts.places),
+      actions: [
+        ...(canSow && mine.some(isBare) ? ['plant'] : []),
+        ...(reap?.ok && mine.some((p) => isRipe(p) && p.crop!.kind === reap.holding.kind) ? ['harvest'] : []),
+      ],
+      cells,
+      plots: plots.map((p, i) => ({ x: p.x, y: p.y, state: words[i], ...(p.crop ? { crop: p.crop.kind } : {}) })),
+    });
+  }
   out.sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id));
   return out;
 }
 
-/** "a berry bush 4 cells north-west, by the copse" */
-export function describeThing(t: ThingInView): string {
+/** "4 cells north-west, by the copse" */
+export function whereIs(t: Pick<ThingInView, 'distance' | 'direction' | 'near'>): string {
   const cells = Math.round(t.distance);
   const where = cells === 0 || !t.direction ? 'right here' : `${cells} cell${cells === 1 ? '' : 's'} ${t.direction}`;
-  return `a ${t.kind} ${where}${t.near ? `, by ${t.near.name}` : ''}`;
+  return `${where}${t.near ? `, by ${t.near.name}` : ''}`;
+}
+
+/** "a barrel", "an oven" */
+export const aThing = (kind: string) => `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`;
+
+/** "the berry bush by the copse"; a windmill is a place of its own: "the west windmill" */
+export const theThing = (t: Pick<ThingInView, 'kind' | 'near'>) =>
+  t.kind === WINDMILL && t.near ? t.near.name : `the ${t.kind}${t.near ? ` by ${t.near.name}` : ''}`;
+
+/**
+ * "a berry bush 4 cells north-west, by the copse"; "a stack of 12 wheat 3 cells north, by the mill";
+ * "water 3 cells east, by the pond"; "the west windmill 6 cells north"
+ */
+export function describeThing(t: ThingInView): string {
+  if (t.kind === WINDMILL && t.near) return `${theThing(t)} ${whereIs({ ...t, near: null })}`;
+  if (t.kind === WATER) return `${t.kind} ${whereIs(t)}`;
+  return `${isStackKind(t.kind) ? `a stack of ${t.count} ${t.kind}` : aThing(t.kind)} ${whereIs(t)}`;
 }
 
 /** Is `query` a kind of thing ("berry bush", "the berry bushes", "bed", "the door")? Returns the kind. */

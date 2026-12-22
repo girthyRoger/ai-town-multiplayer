@@ -1,12 +1,12 @@
 // The layout of a character's sprite sheet (one per look), shared by npm run art (which needs the
 // art pack) and npm run art:characters (which writes only the frame rects, and needs no pack).
 //
-// Rows: each directed kind (walk, idle, dead) has a row per direction (down, up, right, left;
+// Rows: each directed kind (KINDS below) has a row per direction (down, up, right, left;
 // left = right mirrored); then one row per pose, which has one direction only (sleep: the head and
 // hands over a bed's blanket, head towards the top). A new kind or pose is one name here and its
 // frame count and files in data/art/manifest.json ("characters").
 export const DIRS = ['down', 'up', 'right', 'left'];
-export const KINDS = ['walk', 'idle', 'dead'];
+export const KINDS = ['walk', 'idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle'];
 export const POSES = ['sleep'];
 
 export function characterLayout(manifest) {
@@ -34,17 +34,24 @@ export function characterLayout(manifest) {
  * or a pose's one direction when dir is null) sits in it as [column, row]. Premade looks have one
  * file per kind, a row per direction; modular looks one file per layer, a block of frames per
  * direction. `modular.renames[kind]` names a layer differently for that kind, and
- * `modular.without[kind]` lists the layers (by the start of their path) that kind has no art for.
+ * `modular.without[kind]` lists the layers (by the start of their path) that kind has no art for,
+ * and `modular.with[kind]` the layers drawn last for that kind alone (a tool). Some premade files
+ * have bigger frames with the character in the middle (`premade.frame[kind]`), and a look can name
+ * a file of its own (`files[kind]`).
  */
 export function characterFiles(manifest, look, kind) {
   const C = manifest.characters;
   const { count } = characterLayout(manifest);
   if (look.premade) {
-    return [{ rel: C.premade[kind].replace('{name}', look.premade), at: (dir, i) => [i, dir ? C.premade.rows[dir] : 0] }];
+    const rel = look.files?.[kind] ?? C.premade[kind].replace('{name}', look.premade);
+    // In frames of the sheet's size: a frame twice as big is two apart, its middle half a frame in.
+    const big = (C.premade.frame?.[kind] ?? C.size) / C.size;
+    const at = (n) => n * big + (big - 1) / 2;
+    return [{ rel, at: (dir, i) => [at(i), at(dir ? C.premade.rows[dir] : 0)] }];
   }
   const renames = C.modular.renames?.[kind] ?? {};
   const without = C.modular.without?.[kind] ?? [];
-  return look.layers
+  return [...look.layers, ...(C.modular.with?.[kind] ?? [])]
     .filter((l) => !without.some((start) => l.startsWith(start)))
     .map((l) => ({
       rel: C.modular[kind].replace('{layer}', renames[l] ?? l),

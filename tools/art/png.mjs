@@ -260,3 +260,47 @@ export function blit(dst, src, sx, sy, w, h, dx, dy, { replace = false, flipX = 
     }
   }
 }
+
+/** The w x h block of src at (x, y), as an image of its own. */
+export function crop(src, x, y, w, h) {
+  const out = createImage(w, h);
+  blit(out, src, x, y, w, h, 0, 0, { replace: true });
+  return out;
+}
+
+/**
+ * src scaled down to w x h, still pixel art (town-ryd.7: the loaf on the bakery's sign). Each new
+ * pixel is the average of the box of src it covers, colours weighted by their alpha; the average is
+ * then snapped to the nearest of src's own opaque colours, and drawn only if at least half of the
+ * box is covered, so no new colour and no soft edge appears.
+ */
+export function shrink(src, w, h) {
+  const colours = new Map();
+  for (let o = 0; o < src.data.length; o += 4) {
+    const c = [...src.data.subarray(o, o + 3)];
+    if (src.data[o + 3] === 255) colours.set(c.join(), c);
+  }
+  const out = createImage(w, h);
+  const [bw, bh] = [src.width / w, src.height / h];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const sum = [0, 0, 0];
+      let covered = 0;
+      for (let sy = Math.floor(y * bh); sy < Math.min(src.height, (y + 1) * bh); sy++) {
+        for (let sx = Math.floor(x * bw); sx < Math.min(src.width, (x + 1) * bw); sx++) {
+          const share = (Math.min(sx + 1, (x + 1) * bw) - Math.max(sx, x * bw)) * (Math.min(sy + 1, (y + 1) * bh) - Math.max(sy, y * bh));
+          const o = (sy * src.width + sx) * 4;
+          const a = (share * src.data[o + 3]) / 255;
+          covered += a;
+          for (let k = 0; k < 3; k++) sum[k] += src.data[o + k] * a;
+        }
+      }
+      // A hair under half, so that rounding never drops a box that is exactly half covered.
+      if (covered < (bw * bh) / 2 - 1e-9) continue;
+      const off = (c) => c.reduce((d, v, k) => d + (v - sum[k] / covered) ** 2, 0);
+      const best = [...colours.values()].reduce((a, b) => (off(b) < off(a) ? b : a));
+      out.data.set([...best, 255], (y * w + x) * 4);
+    }
+  }
+  return out;
+}

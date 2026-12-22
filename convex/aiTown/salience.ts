@@ -15,7 +15,9 @@ import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import { memoryKey } from '../playerMemory/core';
 import { CRITICAL_WORDS, storedLevel } from './needs';
+import { lowers, moodFell } from './mood';
 import type { Commitment } from './commitment';
+import { EATING_BREAD } from './crafting';
 import type { EventData } from './eventLog';
 import { TOWN_VOICE } from './names';
 import { distance } from '../util/geometry';
@@ -32,6 +34,14 @@ const ALWAYS = new Set([
   'arrived',
   'stopped',
   'stoppedEating',
+  // Farm work ending (town-ryd.2, town-ryd.3).
+  'tilled',
+  'planted',
+  'harvested',
+  // Milling, baking and eating a bread ending (town-ryd.5, town-ryd.6).
+  'milled',
+  'baked',
+  'ateBread',
   'woke',
   'waitEnded',
   'fainted',
@@ -58,6 +68,12 @@ export const INTENSITY: Record<string, number> = {
   hunger: 0.5,
   social: 0.5,
   energy: 0.5,
+  // Mood going down (town-eno.1); going up wakes nobody (intensityOf).
+  mood: 0.5,
+  // A feeling that lowers it starting (town-eno.5); one that lifts it wakes nobody either.
+  feeling: 0.5,
+  // What I carried has spoiled (town-ryd.6).
+  spoiled: 0.5,
   // The time of day changing (town-4rn.1): noticed when doing little, never while eating or talking.
   timeOfDay: 0.25,
   inView: 0.4,
@@ -90,6 +106,8 @@ const ownJoinEnded = (data: EventData) => data.kind === 'joinEnded' && !!data.se
 export function intensityOf(data: EventData): number {
   if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data)) return 1;
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
+  if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
+  if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return 0;
   return INTENSITY[data.kind] ?? 0.3;
 }
 
@@ -137,10 +155,19 @@ const OWN = new Set([
   'waitEnded',
   'social',
   'energy',
+  'mood',
+  'feeling',
   'fellAsleep',
   'wokeUp',
   'timeOfDay',
   'stoppedEating',
+  'tilled',
+  'planted',
+  'harvested',
+  'milled',
+  'baked',
+  'ateBread',
+  'spoiled',
   'arrived',
   'stopped',
   'joining',
@@ -202,12 +229,14 @@ export function baseScore(
       const cond = c.condition as Record<string, any>;
       if (cond.kind === 'free' && others.includes(cond.playerId)) sources.push(0.9);
       if (cond.kind === 'berries' && d.thingId === cond.thingId) sources.push(0.9);
+      if (cond.kind === 'wheat' && d.change === 'ripe') sources.push(0.9);
       if (cond.kind === 'someone' && data.kind === 'inView') sources.push(0.9);
     }
     // A need in a worse band: food when hungry, company when lonely.
     const hunger = viewer.hunger ? storedLevel(viewer.hunger) : 0;
     const social = viewer.social ? storedLevel(viewer.social) : 0;
-    const food = data.kind === 'thingChanged' || (data.kind === 'activityChanged' && data.activity === 'eating');
+    // A ripe crop is not food yet.
+    const food = (data.kind === 'thingChanged' && data.change !== 'ripe') || (data.kind === 'activityChanged' && (data.activity === 'eating' || data.activity === EATING_BREAD));
     if (hunger > 0 && food) sources.push(hunger >= 2 ? 0.9 : 0.7);
     const company =
       data.kind === 'inView' ||

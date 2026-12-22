@@ -84,15 +84,15 @@ function town(players: SerializedPlayer[]) {
 }
 
 describe('the map: rooms beside the town (town-4rn.4)', () => {
-  test('each house has a room of its own: an area, a door in on its doorstep, a door out, three beds', () => {
+  test('each house has a room of its own: an area, a door in on its doorstep, a door out, three beds; the bakery (town-ryd.7) the same without beds', () => {
     expect(map.townWidth).toBe(64);
-    expect(areas.map((a) => a.id).sort()).toEqual(['east-house', 'west-house']);
+    expect(areas.map((a) => a.id).sort()).toEqual(['bakery', 'east-house', 'west-house']);
     for (const a of areas) {
       const [x0, y0, x1, y1] = a.rect;
       expect([x1 - x0 + 1, y1 - y0 + 1]).toEqual([13, 12]);
       expect(x0).toBeGreaterThanOrEqual(map.townWidth!);
       const mine = things.filter((t) => t.area === a.id);
-      expect(mine.filter((t) => t.kind === BED).length).toBe(3);
+      expect(mine.filter((t) => t.kind === BED).length).toBe(a.id === 'bakery' ? 0 : 3);
       const out = door(`door:${a.id}:out`);
       const into = door(`door:${a.id}:in`);
       // The way in stands on the doorstep, in the town; it leads to a walkable cell of the room.
@@ -212,10 +212,10 @@ describe('doors, rooms and beds (town-4rn.4)', () => {
     expect(t.p('p:2').sleep).toMatchObject({ on: 'ground' });
     t.input('sleep', { playerId: 'p:3' });
     expect(t.p('p:3').sleep).toMatchObject({ on: 'ground' });
-    // 60 points take 9 minutes in a bed; on the ground they would take 18, and the ground only
-    // rests a sleeper to 60 (town-4rn.13): from 20 that is 12 minutes.
+    // 60 points take 20.4 minutes in a bed; on the ground they would take 40.8, and the ground only
+    // rests a sleeper to 60 (town-4rn.13): from 20 that is 27.2 minutes.
     expect(SLEEP_SPOTS.bed.fillMs * 2).toBe(SLEEP_SPOTS.ground.fillMs);
-    t.pass(9 * MIN + 30_000);
+    t.pass(21 * MIN);
     // Awake, she stands where she got in from.
     expect(t.p('p:1').sleep).toBeUndefined();
     expect(t.p('p:1').position).toEqual(beside);
@@ -235,5 +235,31 @@ describe('doors, rooms and beds (town-4rn.4)', () => {
     expect(t.sees('p:1').things.find((x) => x.id === bed1.id)).toMatchObject({ state: 'free', actions: ['sleep'] });
     // Asleep, nobody goes through a door.
     expect(() => t.input('useDoor', { playerId: 'p:2' })).toThrow("Can't use a door while asleep");
+  });
+
+  test('a night in a bed lasts until morning, and a half rested player may go to one at once (town-4rn.15, town-4rn.17)', () => {
+    const beside = { x: bed1.cells[1][0] + 1, y: bed1.cells[1][1] };
+    const t = town([
+      player('p:1', beside.x, beside.y, { inside: 'west-house', energy: { value: 60 } }),
+      player('p:2', dx, dy + 1, { energy: { value: 60 } }),
+    ]);
+    t.pass(100); // the first tick only starts the clock
+    t.input('setClock', { phase: 'night' });
+    // Half rested: a bed, but not the ground again; well rested, neither.
+    expect(() => t.input('sleep', { playerId: 'p:2' })).toThrow('Not tired');
+    t.p('p:1').energy!.value = 61;
+    expect(() => t.input('sleep', { playerId: 'p:1' })).toThrow('Not tired');
+    t.p('p:1').energy!.value = 60;
+    t.input('sleep', { playerId: 'p:1' });
+    expect(t.p('p:1').sleep).toMatchObject({ on: 'bed' });
+    // Rested after 13.6 minutes, with the night 20 long: she sleeps on, still full, until morning.
+    t.pass(19 * MIN);
+    expect(t.p('p:1').energy!.value).toBe(100);
+    expect(t.p('p:1').sleep).toBeDefined();
+    t.pass(MIN + 1000);
+    expect(t.p('p:1').sleep).toBeUndefined();
+    expect(t.p('p:1').energy!.value).toBeGreaterThan(98);
+    const woke = t.game.events.filter((e) => e.data.kind === 'wokeUp').map((e) => e.data);
+    expect(woke).toMatchObject([{ playerId: 'p:1', reason: 'rested', phase: 'morning' }]);
   });
 });

@@ -13,6 +13,7 @@ import { DebugTimeManager } from './DebugTimeManager.tsx';
 import { GameId } from '../../convex/aiTown/ids.ts';
 import { useServerGame } from '../hooks/serverGame.ts';
 import TownClock from './TownClock.tsx';
+import { SCROLL_BAR } from '../scrollBar.ts';
 
 export const SHOW_DEBUG_UI = !!import.meta.env.VITE_SHOW_DEBUG_UI;
 
@@ -94,7 +95,11 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           <div className="shrink-0 p-4 pb-2">
             <CharacterTop game={game} playerId={selectedId} onClose={close} />
           </div>
-          <div className="flex flex-col overflow-y-auto px-4 pb-4 min-h-0" ref={scrollViewRef}>
+          <div
+            className="town-scroll flex flex-col overflow-y-auto px-4 pb-4 min-h-0"
+            style={SCROLL_BAR}
+            ref={scrollViewRef}
+          >
             <CharacterBody
               worldId={worldId}
               game={game}

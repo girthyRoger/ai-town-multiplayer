@@ -6,6 +6,8 @@ import { GameId, parseGameId, playerId } from './ids';
 import { parseMap } from '../util/object';
 import { sortConversations } from './conversationState';
 import { ThingState, thingState } from './things';
+import { Stack, stackValidator, tickStacks } from './stacks';
+import { Soil, plotValidator, tickSoil } from './farming';
 import { Clock, PhaseId, advance, clockValidator, newClock } from './clock';
 
 export const historicalLocations = v.array(
@@ -21,8 +23,13 @@ export const serializedWorld = {
   players: v.array(v.object(serializedPlayer)),
   agents: v.array(v.object(serializedAgent)),
   historicalLocations: v.optional(historicalLocations),
-  // State of things that are not as the map starts them (a bush with berries eaten), town-3xm.2.
+  // State of things that are not as the map starts them: a bush with berries eaten (town-3xm.2),
+  // a barrel or an oven with something in it (town-ryd.4, town-ryd.6).
   things: v.optional(v.array(thingState)),
+  // The stacks lying on the ground (town-ryd.1).
+  stacks: v.optional(v.array(stackValidator)),
+  // The tilled soil and what grows in it, by tile (town-ryd.2, town-ryd.3).
+  soil: v.optional(v.array(plotValidator)),
   // The town's clock (town-4rn.1); a world from before it starts at the first morning.
   clock: v.optional(clockValidator),
 };
@@ -35,6 +42,8 @@ export class World {
   agents: Map<GameId<'agents'>, Agent>;
   historicalLocations?: Map<GameId<'players'>, ArrayBuffer>;
   things: Map<string, ThingState>;
+  stacks: Map<string, Stack>;
+  soil: Soil;
   clock: Clock;
 
   constructor(serialized: SerializedWorld) {
@@ -45,6 +54,8 @@ export class World {
     this.players = parseMap(serialized.players, Player, (p) => p.id);
     this.agents = parseMap(serialized.agents, Agent, (a) => a.id);
     this.things = new Map((serialized.things ?? []).map((t) => [t.id, { ...t }]));
+    this.stacks = new Map((serialized.stacks ?? []).map((s) => [s.id, { ...s }]));
+    this.soil = new Map((serialized.soil ?? []).map((p) => [p.id, { ...p, ...(p.crop ? { crop: { ...p.crop } } : {}) }]));
     this.clock = serialized.clock ? { ...serialized.clock } : newClock();
 
     if (historicalLocations) {
@@ -88,12 +99,15 @@ export class World {
   }
 
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
+  // Bare soil counts down to being grass again, and crops grow (farming.ts). Bread ages (stacks.ts).
   tickThings(dt: number) {
     for (const [id, state] of this.things) {
       if (state.bareFor === undefined) continue;
       state.bareFor -= dt;
       if (state.bareFor <= 0) this.things.delete(id);
     }
+    tickSoil(this.soil, dt);
+    tickStacks(this.stacks, dt);
   }
 
   // The clock moves on with game time; returns the time of day it has become, if it changed.
@@ -104,6 +118,11 @@ export class World {
   // Who is eating at a thing, if anyone.
   eaterOf(thingId: string): Player | undefined {
     return [...this.players.values()].find((p) => p.eating?.thingId === thingId);
+  }
+
+  /** Who is baking at an oven, if anyone (town-ryd.6): one baker to an oven. */
+  bakerAt(thingId: string): Player | undefined {
+    return [...this.players.values()].find((p) => p.crafting?.doing === 'baking' && p.crafting.thingId === thingId);
   }
 
   serialize(): SerializedWorld {
@@ -119,6 +138,8 @@ export class World {
           location,
         })),
       ...(this.things.size ? { things: [...this.things.values()] } : {}),
+      ...(this.stacks.size ? { stacks: [...this.stacks.values()] } : {}),
+      ...(this.soil.size ? { soil: [...this.soil.values()] } : {}),
       clock: this.clock,
     };
   }

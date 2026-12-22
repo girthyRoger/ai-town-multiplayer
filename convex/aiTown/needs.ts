@@ -56,9 +56,10 @@ const MINUTE = 60_000;
 export const NEEDS: Record<NeedId, NeedDef> = {
   hunger: { id: 'hunger', words: ['fine', 'hungry', 'starving'], drainMs: 30 * MINUTE, asleepRate: 1 / 3, event: 'hunger' },
   social: { id: 'social', words: ['fine', 'lonely', 'very lonely'], drainMs: 30 * MINUTE, asleepRate: 1 / 3, event: 'social' },
-  // One day awake (clock.ts): tired after half of it, exhausted after three quarters. Sleeping
-  // fills it (rest.ts), so it never runs down asleep.
-  energy: { id: 'energy', words: ['fine', 'tired', 'exhausted'], drainMs: 60 * MINUTE, asleepRate: 0, event: 'energy' },
+  // By day, while fine: a point a minute. At night, and once tired, it runs at another pace
+  // (energy.ts), so tiredness comes with nightfall. Sleeping fills it (rest.ts), so it never runs
+  // down asleep.
+  energy: { id: 'energy', words: ['fine', 'tired', 'exhausted'], drainMs: 100 * MINUTE, asleepRate: 0, event: 'energy' },
 };
 
 /** The band's word of a need's meter: "hungry", "very lonely", "tired". */
@@ -79,8 +80,13 @@ export const meterAt = (value: number): Meter => {
  * level if the band got worse, which is told once each time.
  */
 export function drain(meter: Meter, def: NeedDef, dt: number, asleep = false): Level | undefined {
+  return spend(meter, ((dt * 100) / def.drainMs) * (asleep ? def.asleepRate : 1));
+}
+
+/** Takes `points` off a meter at once (tilling, town-ryd.2), down to 0; returns as `drain` does. */
+export function spend(meter: Meter, points: number): Level | undefined {
   const before = storedLevel(meter);
-  meter.value = Math.max(0, meter.value - ((dt * 100) / def.drainMs) * (asleep ? def.asleepRate : 1));
+  meter.value = Math.max(0, meter.value - points);
   meter.level = nextLevel(before, meter.value);
   return meter.level > before ? (meter.level as Level) : undefined;
 }

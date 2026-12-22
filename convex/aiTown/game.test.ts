@@ -747,7 +747,7 @@ describe('event log (town-s9n, town-c3a)', () => {
     expect(t.rows('archivedConversations')).toEqual([]);
   });
 
-  test('hunger (town-3xm.1): runs down from 100 to 0 in 30 minutes of game time, says hungry and starving once each, faints at 0 ending the conversation, wakes at 30, and is kept with the token when the player leaves', async () => {
+  test('hunger (town-3xm.1): runs down from 100 to 0 in 30 minutes of game time, says hungry and starving once each, at 0 does nothing more (town-eno.2), and is kept with the token when the player leaves', async () => {
     const MIN = 60_000;
     // Tess (a CLI player) talks with Theo; Theo and Rosa are built-in characters, with no hunger.
     const t = await town(
@@ -774,35 +774,29 @@ describe('event log (town-s9n, town-c3a)', () => {
     expect(await told(tokenId)).toEqual(['hunger hungry 50', 'hunger starving 25']);
     expect(t.game.world.players.get('p:2' as any)!.hunger).toBeUndefined();
 
-    // Tess is talking with Theo when she faints.
+    // Tess is talking with Theo when it runs out.
     await at(29 * MIN);
     await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
     await t.input('acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
     await t.run(2);
     expect(await told(tokenId)).toEqual(['accepted', 'talking']);
 
-    // At 0 Tess faints: the conversation ends (Theo is told why), she can't move or be invited.
-    await at(30 * MIN);
-    expect(tess().hunger).toEqual({ value: 0, level: 2, faintedFor: 2 * MIN });
-    expect(await told(tokenId)).toEqual(['fainted 120']);
-    expect(await told('p:2')).toEqual(['invited', 'talking', 'ended fainted']);
-    expect(() => t.game.handleInput(now(), 'moveTo', { playerId: 'p:1', destination: { x: 9, y: 9 } })).toThrow('fainted');
-    expect(() => t.game.handleInput(now(), 'startConversation', { playerId: 'p:2', invitee: 'p:1' })).toThrow('fainted');
-
-    // She wakes by herself after 2 minutes, with the meter at 30: still starving, as it gets
-    // better only at 35 (town-a4x.1).
-    await at(32 * MIN - 1000);
-    expect(tess().fainted).toBe(true);
-    await at(32 * MIN);
-    expect(tess().hunger).toEqual({ value: 30, level: 2 });
-    expect(await told(tokenId)).toEqual(['woke starving 30']);
+    // At 0 nothing happens to her: she talks on, can move, and stays starving, told nothing more.
+    await at(30 * MIN + 1000);
+    expect(tess().hunger).toEqual({ value: 0, level: 2 });
+    // (The quiet and the message are the town's own: nobody has spoken for a minute.)
+    expect(await told(tokenId)).toEqual(['message']);
+    expect(await told('p:2')).toEqual(['invited', 'talking', 'quiet', 'message']);
+    expect(t.game.world.activeConversation('p:1' as any)?.state()?.state).toBe('talking');
+    await t.input('leaveConversation', { playerId: 'p:1', conversationId: 'c:100' });
+    await t.input('moveTo', { playerId: 'p:1', destination: { x: 9, y: 9 } });
+    expect(tess().pathfinding).toBeDefined();
+    await at(35 * MIN);
+    expect(tess().fainted).toBe(false);
 
     // Leaving keeps her hunger with her token.
     await t.input('leave', { playerId: 'p:1' });
-    expect((await t.db.get(tokenId)).hunger).toEqual({ value: 30, level: 2 });
-    function now() {
-      return t.game.lastTick!;
-    }
+    expect((await t.db.get(tokenId)).hunger).toEqual({ value: 0, level: 2 });
   });
 });
 
@@ -875,8 +869,10 @@ describe('needs (town-a4x.1)', () => {
     expect(await read(tess, true, true)).toEqual(['hunger hungry']);
     p('p:1').hunger = { value: 0.01, level: 2 };
     await step(MIN);
-    expect(await read(tess, true, false)).toEqual(['fainted']);
-    expect(await read(tess, false, true)).toEqual(['fainted 120']);
+    // At 0 nothing more is told: nobody faints (town-eno.2).
+    expect(p('p:1').hunger).toEqual({ value: 0, level: 2 });
+    expect(await read(tess, true, false)).toEqual([]);
+    expect(await read(tess, false, true)).toEqual([]);
 
     // An older CLI's list never holds the new kinds, so nothing counts as waiting for it.
     p('p:2').social = { value: 50.5, level: 0 };
@@ -996,12 +992,12 @@ describe('walking (town-5gf)', () => {
 });
 
 describe('berry bushes (town-3xm.2)', () => {
-  test('eating fills the meter over 20 s until full, one eater at a time; the bush runs out after one meal, goes bare and regrows after 10 minutes; moving stops eating', () => {
+  test('eating fills the meter by 5 a second until full, one eater at a time; the bush runs out after half a meal (town-ryd.6), goes bare and regrows after 10 minutes; moving stops eating', () => {
     const MIN = 60_000;
     const bush = { id: 'bush:1', kind: 'berry bush', cells: [[5, 5], [6, 5], [7, 5], [5, 6], [6, 6], [7, 6]] };
     const game = makeGame({
       // Tess at the bush's north side, Una at its east side, Vic far away.
-      players: [player('p:1', 6, 4, { hunger: { value: 10 } }), player('p:2', 8, 5, { hunger: { value: 40 } }), player('p:3', 15, 15, { hunger: { value: 40 } })],
+      players: [player('p:1', 6, 4, { hunger: { value: 70 } }), player('p:2', 8, 5, { hunger: { value: 40 } }), player('p:3', 15, 15, { hunger: { value: 40 } })],
       walls: bush.cells as Array<[number, number]>,
       things: [bush],
     });
@@ -1019,18 +1015,18 @@ describe('berry bushes (town-3xm.2)', () => {
     expect(() => input('eat', { playerId: 'p:3', thingId: 'bush:1' })).toThrow('Not next to');
     input('eat', { playerId: 'p:1', thingId: 'bush:1' });
     expect(() => input('eat', { playerId: 'p:2', thingId: 'bush:1' })).toThrow('Someone else');
-    tick(10_000);
-    expect(hunger('p:1')).toBe(60);
-    // Full after 18 s (10 to 100): she stops by herself; the bush has 10 left.
-    tick(8_100);
+    tick(4_000);
+    expect(hunger('p:1')).toBe(90);
+    // Full after 6 s (70 to 100): she stops by herself; the bush has 20 left.
+    tick(2_100);
     expect(hunger('p:1')).toBe(100);
     expect(told('p:1')).toEqual(['full 100']);
-    expect(game.world.things.get('bush:1')).toMatchObject({ berries: expect.closeTo(10, 0) });
+    expect(game.world.things.get('bush:1')).toMatchObject({ berries: expect.closeTo(20, 0) });
 
-    // Una eats the rest in 2 s: the bush is bare, and stays bare for 10 minutes.
+    // Una eats the rest in 4 s: the bush is bare, and stays bare for 10 minutes.
     input('eat', { playerId: 'p:2', thingId: 'bush:1' });
-    tick(2_100);
-    expect(hunger('p:2')).toBeGreaterThanOrEqual(49);
+    tick(4_100);
+    expect(hunger('p:2')).toBeGreaterThanOrEqual(59);
     expect(told('p:2')).toEqual([`bare ${hunger('p:2')}`]);
     expect(() => input('eat', { playerId: 'p:2', thingId: 'bush:1' })).toThrow('bare');
     tick(10 * MIN - 1_000);
@@ -1044,6 +1040,21 @@ describe('berry bushes (town-3xm.2)', () => {
     input('moveTo', { playerId: 'p:2', destination: { x: 12, y: 12 } });
     expect(told('p:2')).toEqual([expect.stringMatching(/^moved /)]);
     expect(game.world.players.get('p:2' as any)!.eating).toBeUndefined();
+  });
+
+  test('a bush saved with more berries than a full one holds now is eaten down and goes bare like any other (town-ryd.6)', () => {
+    const game = makeGame({
+      players: [player('p:1', 6, 4, { hunger: { value: 20 } })],
+      things: [{ id: 'bush:1', kind: 'berry bush', cells: [[6, 5]] }],
+    });
+    game.world.things.set('bush:1', { id: 'bush:1', berries: 70 });
+    let now = 1000;
+    game.tick(now);
+    game.handleInput(now, 'eat', { playerId: 'p:1', thingId: 'bush:1' });
+    for (let i = 0; i < 101; i++) game.tick((now += 100));
+    expect(game.world.things.get('bush:1')).toMatchObject({ berries: 0, bareFor: expect.any(Number) });
+    expect(Math.round(game.world.players.get('p:1' as any)!.hunger!.value)).toBe(70);
+    expect(game.events.filter((e) => e.data.kind === 'stoppedEating')).toMatchObject([{ data: { reason: 'bare' } }]);
   });
 });
 

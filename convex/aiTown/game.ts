@@ -72,12 +72,17 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor']);
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake']);
 const ENDS_A_WAIT = new Set<string>([
   'moveTo',
   'eat',
   'sleep',
   'useDoor',
+  'till',
+  'plant',
+  'harvest',
+  'mill',
+  'bake',
   'startConversation',
   'acceptInvite',
   'rejectInvite',
@@ -278,6 +283,7 @@ export class Game extends AbstractGame {
       [...this.world.conversations.values()].map((c) => ({ id: c.id, participants: [...c.participants.values()] })),
       this.worldMap.things,
       this.world.things,
+      this.world.soil,
     );
   }
 
@@ -290,6 +296,7 @@ export class Game extends AbstractGame {
         conversations: [...this.world.conversations.values()].map((c) => ({ id: c.id, participants: [...c.participants.values()] })),
         things: this.worldMap.things,
         states: this.world.things,
+        soil: this.world.soil,
         places: this.worldMap.places,
       }),
     );
@@ -303,11 +310,18 @@ export class Game extends AbstractGame {
       player.tick(this, now);
     }
     for (const player of [...this.world.players.values()]) {
-      player.tickHunger(this, now, dt);
+      // First, so that a feeling that starts now is not worn down by the time before it.
+      player.tickFeelings(dt);
+      player.tickHunger(this, dt);
       player.tickSocial(this, dt);
       player.tickEnergy(this, now, dt);
     }
     this.world.tickThings(dt);
+    // After the soil's and the bread's own time, so what is tilled, sown or baked now starts whole.
+    for (const player of this.world.players.values()) {
+      player.tickCarried(this, dt);
+      player.tickWork(this, dt);
+    }
     // The time of day changing is told to every CLI player who can notice it (town-4rn.1).
     const phase = this.world.tickClock(dt);
     if (phase) {
@@ -330,6 +344,10 @@ export class Game extends AbstractGame {
       agent.tick(this, now);
     }
     this.tickWalkingOver(now);
+    // Last, after everything that starts or ends a feeling (town-eno.2).
+    for (const player of this.world.players.values()) {
+      player.settleMood(this);
+    }
 
     // Save each player's location into the history buffer at the end of
     // each tick.
@@ -429,6 +447,7 @@ export class Game extends AbstractGame {
             ...(player.hunger ? { hunger: player.hunger } : {}),
             ...(player.social ? { social: player.social } : {}),
             ...(player.energy ? { energy: player.energy } : {}),
+            ...(player.mood ? { mood: player.mood } : {}),
             ...(token.visitStartedAt !== undefined
               ? {
                   timeInTown: (token.timeInTown ?? 0) + Math.max(0, Date.now() - token.visitStartedAt),

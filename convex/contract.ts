@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.10.3';
+export const SERVER_VERSION = '0.12.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -30,12 +30,33 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // 0.4.4 adds day, night and rest (epic town-4rn): `sleep`, energy in `character` and in needs, the
 // time of day in `look`, `asleep` on people, `wait` until tired, the event kinds `energy`,
 // `fellAsleep`, `wokeUp` and `timeOfDay`, and the ending reason `asleep`.
-export const SERVED_CONTRACTS = ['0.4.4', '0.3.0', '0.2.1'];
+// 0.4.5 adds carrying (town-ryd.1): `grab` and `drop`, stacks among look's `things`, `carrying` on
+// me and people in `look` and in `character`, and `dropped` where a player drops what they carry.
+// With it, farming (town-ryd.2, town-ryd.3): `till`, `plant` and `harvest`, the thing kind
+// `tilled soil` with `tiles`, `states` and `plots`, `activity` on people in `look` who work the soil,
+// `wait` until wheat, the event kinds `tilled`, `planted` and `harvested`, and the change `ripe`.
+// And water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6): `put`, `mill` and `bake`, `grab`
+// of water, `eat` naming its food, the thing kinds `water`, `barrel`, `windmill` and `oven`,
+// `freshness` on bread, the event kinds `milled`, `baked`, `ateBread` and `spoiled`, and the
+// activities `milling`, `baking` and `eating bread`.
+// 0.4.6 adds mood (town-eno.1): `mood` in `character` and in needs, the event kind `mood`, and
+// `moodText` on `ateBread` and `wokeUp`, already part of their `text`.
+// 0.4.7 adds what a player is told of their feelings (town-eno.5): `feelings` in `character` and on
+// look's `me`, each in words, `feelingText` on the event that started one (`ateBread`, `wokeUp`,
+// `ended`, `hunger`, `social`), the event kind `feeling` for one that no other event tells of, and
+// in the `text` of `mood` the feeling whose end moved it.
+export const SERVED_CONTRACTS = ['0.4.7', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
 /** The contract that adds day, night and rest (epic town-4rn). */
 export const REST_CONTRACT = '0.4.4';
+/** The contract that adds carrying and farming: all of epic town-ryd. */
+export const FARMING_CONTRACT = '0.4.5';
+/** The contract that adds mood (town-eno.1). */
+export const MOOD_CONTRACT = '0.4.6';
+/** The contract that tells a player their feelings (town-eno.5). */
+export const FEELINGS_CONTRACT = '0.4.7';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';
