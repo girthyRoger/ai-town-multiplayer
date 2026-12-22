@@ -7,6 +7,8 @@ import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
 import { loadSpritesheet } from './spritesheets.ts';
 import { artUrl } from '../art.ts';
 import { CARRIED_HEIGHT, StackItem } from './Stacks.tsx';
+import { FarmWork } from '../../convex/aiTown/farming.ts';
+import { ToolMarker } from './Farming.tsx';
 
 // Character frames are 32x32 (Tiny Farm RPG pack): the body is about 13 px wide, the feet on row 25
 // and the top of the head near row 6. The anchor puts the feet 6 px below the tile centre (x, y), so
@@ -17,6 +19,8 @@ const FEET_BELOW_CENTRE = 6;
 const ANCHOR = { x: 0.5, y: (FEET_ROW + 1 - FEET_BELOW_CENTRE) / FRAME };
 // Top of the head relative to (x, y).
 const HEAD_TOP = 6 - (FEET_ROW + 1 - FEET_BELOW_CENTRE);
+// Where a tool is held, relative to (x, y): beside the body, below everything drawn over the head.
+const TOOL_AT = { x: 9, y: 0 };
 // The pack's fall (4 frames), played once: about half a second.
 const FALL_SPEED = 0.12;
 // The pack's idle loop: 200 ms a frame at 60 fps.
@@ -59,6 +63,7 @@ export const Character = ({
   asleep,
   eating = false,
   carrying,
+  working,
   isViewer = false,
   speed = 0.1,
   onClick,
@@ -89,6 +94,9 @@ export const Character = ({
   eating?: boolean;
   // The kind of thing carried, drawn above the head as the pack does (town-ryd.1); no count.
   carrying?: string;
+  // Tilling, planting or harvesting (town-ryd.2, town-ryd.3): shows the tool beside the body, on the
+  // side faced. The pack's hoe and sickle animations take its place in town-ryd.7.
+  working?: FarmWork;
   // Highlights the player.
   isViewer?: boolean;
   // The speed of the walk animation.
@@ -127,6 +135,9 @@ export const Character = ({
       />
       {asleep && !fainted && <Zs {...ZS_AT[asleep]} />}
       {carrying && <StackItem kind={carrying} x={0} y={HEAD_TOP} />}
+      {working && (
+        <ToolMarker work={working} x={direction === 'left' ? -TOOL_AT.x : TOOL_AT.x} y={TOOL_AT.y} flipped={direction === 'left'} />
+      )}
       {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top} />}
       {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top} />}
       {eating && <EatingBubble x={0} y={top} />}

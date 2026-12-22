@@ -4,6 +4,7 @@ import { Player, SelectElement } from './Player.tsx';
 import { PixiStaticMap, Region } from './PixiStaticMap.tsx';
 import { BerryBushes } from './BerryBushes.tsx';
 import { Stacks } from './Stacks.tsx';
+import { Soil } from './Farming.tsx';
 import PixiViewport from './PixiViewport.tsx';
 import { DebugPath } from './DebugPath.tsx';
 import { DebugPlaces, SHOW_PLACES } from './DebugPlaces.tsx';
@@ -99,6 +100,7 @@ export const PixiGame = (props: {
       {/* Everything is placed by its position on the grid; the area's corner is the view's. */}
       <Container x={-region.x0 * tileDim} y={-region.y0 * tileDim}>
         <PixiStaticMap map={map} region={region} />
+        {!room && <Soil soil={props.game.world.soil} tileDim={tileDim} />}
         {!room && <BerryBushes map={map} states={props.game.world.things} />}
         <Stacks stacks={props.game.world.stacks} area={room?.id} tileDim={tileDim} />
         {!room && (SHOW_PLACES || SHOW_DEBUG_UI) && map.places.length > 0 && (

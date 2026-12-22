@@ -5,6 +5,7 @@
 // (activityIn, convex/aiTown/commitment.ts), told about someone else. The page only adds its own
 // wording where a watcher is better served: the words in SAID, and the room the character is in.
 import { ActivityKind, Commitment, activityIn } from '../convex/aiTown/commitment';
+import { Farming } from '../convex/aiTown/farming';
 import { Carrying, told } from '../convex/aiTown/stacks';
 
 // Said in place of the server's words.
@@ -12,7 +13,8 @@ const SAID: Partial<Record<ActivityKind, string>> = {
   fainted: 'fainted from hunger',
   nothing: 'standing around',
 };
-// What reads naturally with "in the east house" after it. Sleep says where itself.
+// What reads naturally with "in the east house" after it. Sleep says where itself, and there is no
+// soil to work in a room (town-ryd.2).
 const WITH_ROOM: ActivityKind[] = ['nothing', 'walking', 'waiting', 'eating'];
 
 type Doer = {
@@ -21,6 +23,8 @@ type Doer = {
   sleep?: { on: string };
   pathfinding?: { meeting?: unknown };
   eating?: unknown;
+  tilling?: unknown;
+  farming?: { doing: Farming['doing'] };
   commitment?: Commitment;
   inside?: string;
   carrying?: Carrying;

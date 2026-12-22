@@ -11,6 +11,7 @@ import { PlayerDescription } from '../../convex/aiTown/playerDescription.ts';
 import { WorldMap } from '../../convex/aiTown/worldMap.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
 import { hungerState } from '../../convex/aiTown/hunger.ts';
+import { farmWorkOf } from '../../convex/aiTown/farming.ts';
 import { useRef } from 'react';
 import { gesture } from './gesture.ts';
 
@@ -122,6 +123,7 @@ export const Player = ({
         asleep={asleep ? (bed ? 'bed' : 'ground') : undefined}
         eating={eating && !bubble}
         carrying={player.carrying?.kind}
+        working={farmWorkOf(player)}
         emoji={
           player.activity && player.activity.until > (historicalTime ?? Date.now())
             ? player.activity?.emoji
