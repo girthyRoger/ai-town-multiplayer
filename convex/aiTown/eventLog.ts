@@ -26,14 +26,14 @@ import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { EPIC_CONTRACT, FARMING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
 import { Carrying, droppedText } from './stacks';
 import { CraftEndReason, ateText, bakedText, cameWithFarming, milledText } from './crafting';
 import type { StopEatingReason } from './things';
 import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
 import { PhaseId, phaseDef } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
-import { FeelingKind, MoodWord, feelingText, moodFell, moodText } from './mood';
+import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
@@ -81,6 +81,9 @@ export type EventData =
       afterLeave?: AfterLeave;
       // A group that grew (town-a4x.8): the last one in it is told everyone else left.
       group?: boolean;
+      // Those told this whom it leaves with the feeling of a good talk (town-eno.5); each is told of
+      // their own only.
+      goodTalkFor?: string[];
     }
   // Groups (town-a4x.8): someone joining in (to the members), someone admitted (to the members:
   // joined; to the newcomer: admitted), a newcomer's way in ending (to them, and whoever invited
@@ -105,14 +108,15 @@ export type EventData =
   // Hunger (town-3xm.1): the meter crossed 50 (hungry) or 25 (starving) on the way down; it reached
   // 0 and the player fainted (waking in `wakesIn` seconds of game time); they woke. Nobody faints
   // since town-eno.2: `fainted` is only in older logs, `woke` for someone saved as fainted.
-  | { kind: 'hunger'; playerId: string; state: 'hungry' | 'starving'; hunger: number }
+  // `mood`, here and on social: the feeling that starts with the band (town-eno.5).
+  | { kind: 'hunger'; playerId: string; state: 'hungry' | 'starving'; hunger: number; mood?: FeelingKind }
   | { kind: 'fainted'; playerId: string; wakesIn: number; dropped?: Carrying }
   // `state`: the band on waking (still starving: town-a4x.1); missing on events from before it.
   | { kind: 'woke'; playerId: string; hunger: number; state?: string }
   // A wait ended (town-a4x.4): its condition was perceived, or it ran its course.
   | { kind: 'waitEnded'; playerId: string; reason: WaitEndReason; condition: WaitCondition }
   // Social (town-a4x.1): the meter got worse (lonely, very lonely).
-  | { kind: 'social'; playerId: string; state: 'lonely' | 'very lonely' }
+  | { kind: 'social'; playerId: string; state: 'lonely' | 'very lonely'; mood?: FeelingKind }
   // Day, night and rest (epic town-4rn). Energy got worse (tired, exhausted); the player fell
   // asleep where they stood, their energy gone; they woke by themselves (rested, or because they
   // became starving), to this time of day; the time of day changed.
@@ -144,8 +148,13 @@ export type EventData =
   | { kind: 'milled' | 'baked'; playerId: string; count: number; reason: CraftEndReason }
   // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
   | { kind: 'ateBread'; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind }
-  // The word for their mood changed (town-eno.1), up or down.
-  | { kind: 'mood'; playerId: string; state: MoodWord; was: MoodWord }
+  // The word for their mood changed (town-eno.1), up or down. `moved`: the feeling that moved it, by
+  // starting or ending (town-eno.5); missing on events from before it.
+  | { kind: 'mood'; playerId: string; state: MoodWord; was: MoodWord; moved?: Moved }
+  // A feeling started that no other event tells them of (town-eno.5): a good talk they ended
+  // themselves, say. `noWorse`: their mood is no lower for it, as when lonely takes the place of very
+  // lonely, so it wakes nobody.
+  | { kind: 'feeling'; playerId: string; feeling: FeelingKind; noWorse?: boolean }
   // What they carried has spoiled, all of it (town-ryd.6): only bread does.
   | { kind: 'spoiled'; playerId: string; what: string }
   | {
@@ -470,6 +479,7 @@ const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activi
 const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
 const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ateBread', 'spoiled'];
 const SINCE_MOOD = ['mood'];
+const SINCE_FEELINGS = ['feeling'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -479,6 +489,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_REST.map((k) => [k, REST_CONTRACT]),
   ...SINCE_FARMING.map((k) => [k, FARMING_CONTRACT]),
   ...SINCE_MOOD.map((k) => [k, MOOD_CONTRACT]),
+  ...SINCE_FEELINGS.map((k) => [k, FEELINGS_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -682,10 +693,17 @@ export function tellEvent(
   // What they dropped or spilled, and its sentence, for a CLI that knows about carrying (town-ryd.1).
   const dropping = (dropped: Carrying | undefined) =>
     dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count }, droppedText: droppedText(dropped) } : undefined;
-  // An event's sentence, and after it what the event did to their mood, for a CLI that knows (town-eno.1).
+  // The feeling an event started, in one sentence, for a CLI that knows of feelings (town-eno.5).
+  const tellsFeelings = knows(tell.contract, FEELINGS_CONTRACT);
+  const withFeeling = (feeling: FeelingKind | undefined) => {
+    const told = feeling && tellsFeelings ? feelingText(feeling) : undefined;
+    return told ? { feelingText: told } : {};
+  };
+  // An event's sentence, and after it the feeling it started, also alone: in `feelingText`, and in
+  // `moodText`, which is all a CLI on 0.4.6 knows, in the words it came with (town-eno.1).
   const withMood = (text: string, feeling: FeelingKind | undefined) => {
-    const told = feeling && knows(tell.contract, MOOD_CONTRACT) ? feelingText(feeling) : undefined;
-    return told ? { text: `${text} ${told}`, moodText: told } : { text };
+    const told = feeling && knows(tell.contract, MOOD_CONTRACT) ? (tellsFeelings ? feelingText : oldFeelingText)(feeling) : undefined;
+    return told ? { text: `${text} ${told}`, moodText: told, ...withFeeling(feeling) } : { text };
   };
   const data = doc.data as EventData;
   const base = { seq, at: doc.at, kind: data.kind };
@@ -747,18 +765,19 @@ export function tellEvent(
         ...(data.group ? { group: true } : {}),
         // A conversation they talked in: the player may keep a memory of it (town remember).
         ...(data.reached === 'talking' ? { canRemember: true } : {}),
+        ...(data.goodTalkFor?.includes(me) ? withFeeling('goodTalk') : {}),
       };
     }
     case 'removed':
       return { ...base, reason: data.reason, ...dropping(data.dropped) };
     case 'hunger':
-      return { ...base, state: data.state, ...meter(data.hunger) };
+      return { ...base, state: data.state, ...meter(data.hunger), ...withFeeling(data.mood) };
     case 'fainted':
       return { ...base, ...(tell.bandsOnly ? {} : { wakesIn: data.wakesIn }), ...dropping(data.dropped) };
     case 'woke':
       return { ...base, ...meter(data.hunger), state: data.state ?? hungerState({ value: data.hunger }) };
     case 'social':
-      return { ...base, state: data.state };
+      return { ...base, state: data.state, ...withFeeling(data.mood) };
     // Day, night and rest (town-4rn): each carries its sentence, so a CLI can show it as it is.
     case 'energy':
       return {
@@ -829,7 +848,11 @@ export function tellEvent(
     case 'ateBread':
       return { ...base, reason: data.reason, state: data.state, ...withMood(ateText(data.reason), data.mood) };
     case 'mood':
-      return { ...base, state: data.state, text: moodText(data.state) };
+      return { ...base, state: data.state, text: tellsFeelings ? moodMovedText(data.state, data.moved) : moodText(data.state) };
+    case 'feeling': {
+      const told = withFeeling(data.feeling);
+      return { ...base, text: told.feelingText, ...told };
+    }
     case 'spoiled':
       return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };
     case 'inView':
@@ -989,6 +1012,7 @@ function wakes(e: PlayerEvent, data: EventData, busy: boolean) {
   }
   // Feeling better is told with whatever comes next (town-eno.1).
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return false;
+  if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return false;
   // Someone coming into view, and what a player perceives around them (town-a4x.7), only matter
   // to a player with no invite or conversation (until wakes are decided by salience: town-a4x.9).
   return !((e.kind === 'inView' || PERCEIVED_KINDS.has(e.kind)) && busy);

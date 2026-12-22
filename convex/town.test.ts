@@ -5,7 +5,7 @@ import { placeStack, clearFeelings, setContents, setFeeling, setSoil } from './t
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { FARMING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
+import { FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
@@ -543,6 +543,70 @@ describe('mood (town-eno.1, town-eno.2)', () => {
 
   test('wait cannot wait on it (criterion 13)', () => {
     expect(JSON.stringify((wait as any).exportArgs())).not.toMatch(/mood|miserable|"low"|neutral|content|happy/);
+  });
+});
+
+describe('feelings, as a player is told them (town-eno.5)', () => {
+  const setup = async () => {
+    const t = await town(['f1']);
+    await t.db.insert('maps', { worldId: t.worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [], animatedSprites: [], places: [], things: [] });
+    await t.joinAs('Tess');
+    await t.joinAs('Theo');
+    await t.engineStep();
+    for (const name of ['Tess', 'Theo']) await t.patchPlayer(name, { lastInput: Date.now() + 3_600_000 });
+    const on = (contract: string) => (name: string, fn: any, args: object = {}) => t.as(name, fn, { contract, ...args });
+    return { ...t, now: on(FEELINGS_CONTRACT), before: on(MOOD_CONTRACT) };
+  };
+  const ground = { id: 'sleptOnGround', cause: 'slept on the ground', effect: 'lowers your mood a lot', lasts: 'for about a day', text: 'Slept on the ground: lowers your mood a lot, for about a day.' };
+  const lonely = { id: 'lonely', cause: 'lonely', effect: 'lowers your mood somewhat', lasts: 'while you are lonely', text: 'Lonely: lowers your mood somewhat, while you are lonely.' };
+  const ate = { id: 'ateBread', cause: 'ate a bread', effect: 'lifts your mood somewhat', lasts: 'for a few hours', text: 'Ate a bread: lifts your mood somewhat, for a few hours.' };
+  const mood = { feelings: [{ kind: 'ateBread', left: 60_000 }, { kind: 'lonely' }, { kind: 'sleptOnGround', left: 60_000 }], level: 1 };
+
+  test('look and character list what I feel, in words, to a CLI that knows it; an older one sees none of it (criteria 1, 5, 6, 13)', async () => {
+    const { now, before, patchPlayer } = await setup();
+    // Before there is a mood, no feelings.
+    expect([(await now('Tess', look)).me.feelings, (await now('Tess', character)).feelings]).toEqual([[], []]);
+    await patchPlayer('Tess', { mood, social: { value: 45, level: 1 } });
+    const [seen, sheet] = [await now('Tess', look), await now('Tess', character)];
+    expect(seen.me.feelings).toEqual([ground, lonely, ate]);
+    expect(sheet.feelings).toEqual([ground, lonely, ate]);
+    expect(JSON.stringify(seen.me.feelings)).not.toMatch(/\d/);
+    // Company is still told as a need, to every CLI (criteria 12, 13).
+    expect(seen.me.needs).toMatchObject({ social: 'lonely', mood: 'low' });
+    expect(sheet.social).toEqual({ state: 'lonely' });
+    const [oldSeen, oldSheet] = [await before('Tess', look), await before('Tess', character)];
+    expect(JSON.stringify([oldSeen, oldSheet])).not.toMatch(/feeling|slept|ate a bread/i);
+    expect(oldSeen.me.needs).toEqual(seen.me.needs);
+    const { feelings: _feelings, ...rest } = sheet;
+    expect({ ...oldSheet, timeInTown: 0 }).toEqual({ ...rest, timeInTown: 0 });
+  });
+
+  test('not during a conversation, as with the needs; there again when it is over (criterion 5)', async () => {
+    const { db, worldId, now, patchPlayer, idOf } = await setup();
+    await patchPlayer('Tess', { mood });
+    const participants = ['Tess', 'Theo'].map((n) => ({ playerId: idOf(n), invited: 0, status: { kind: 'participating', started: 0 } }));
+    await db.patch(worldId, { conversations: [{ id: 'c:900', creator: idOf('Tess'), created: 0, numMessages: 0, participants }] });
+    expect((await now('Tess', look)).me).not.toHaveProperty('feelings');
+    expect(await now('Tess', character)).not.toHaveProperty('feelings');
+    await db.patch(worldId, { conversations: [] });
+    expect((await now('Tess', look)).me.feelings).toHaveLength(3);
+  });
+
+  test('out of the town, character lists those I left with (criterion 5)', async () => {
+    const { db, rows, now, engineStep } = await setup();
+    await now('Tess', leaveWorld);
+    await engineStep();
+    await db.patch(rows('characters').find((c) => c.name === 'Tess')._id, { mood });
+    expect((await now('Tess', character)).feelings).toEqual([ground, lonely, ate]);
+  });
+
+  test('others see nothing of what I feel (criterion 15)', async () => {
+    const { now, patchPlayer } = await setup();
+    await patchPlayer('Tess', { mood });
+    const seen = await now('Theo', look);
+    expect(seen.players.map((p: any) => p.name)).toContain('Tess');
+    expect(seen.me.feelings).toEqual([]);
+    expect(JSON.stringify({ ...seen, me: null })).not.toMatch(/mood|feeling|slept|ate a bread|lonely/i);
   });
 });
 

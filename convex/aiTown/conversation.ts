@@ -540,11 +540,11 @@ export class Conversation {
 
   // The conversation is over for a member (town-eno.2): it ends, or they leave it. They had a good
   // talk if they were talking in it and anyone, they included, spoke while they were: not after an
-  // invite that came to nothing, nor after standing there in silence.
-  goodTalk(game: Game, id: GameId<'players'>) {
+  // invite that came to nothing, nor after standing there in silence. Returns whether they did.
+  goodTalk(game: Game, id: GameId<'players'>): boolean {
     const status = this.participants.get(id)?.status;
-    if (status?.kind !== 'participating' || !this.lastMessage || this.lastMessage.timestamp < status.started) return;
-    game.world.players.get(id)?.feel('goodTalk');
+    if (status?.kind !== 'participating' || !this.lastMessage || this.lastMessage.timestamp < status.started) return false;
+    return !!game.world.players.get(id)?.feel('goodTalk');
   }
 
   // End the conversation: record how far it got, why and by whom (archived from this record by
@@ -558,7 +558,7 @@ export class Conversation {
     causedBy: string[] = ending.by ? [ending.by] : [],
   ) {
     const derived = this.state();
-    for (const id of this.participants.keys()) this.goodTalk(game, id);
+    const talked = [...this.participants.keys()].filter((id) => this.goodTalk(game, id));
     // Newcomers on their way in are told it ended (town-a4x.8).
     endAllArrivals(game, now, this);
     const told = [...this.participants.keys()];
@@ -567,6 +567,11 @@ export class Conversation {
     }
     // Archived with everyone who was in it; told to those still in it.
     const players = [...told, ...this.formerMembers.filter((id) => !told.includes(id))];
+    const to = told.filter((p) => !causedBy.includes(p));
+    // This event tells of their good talk too (town-eno.5); one who is not told it is over, having
+    // ended it or left before, gets an event of their own (Player.settleMood).
+    const goodTalkFor = talked.filter((id) => to.includes(id));
+    for (const id of goodTalkFor) game.world.players.get(id)?.tellsOf('goodTalk');
     game.recordEvent(
       {
         kind: 'ended',
@@ -579,8 +584,9 @@ export class Conversation {
         ...(ending.by ? { by: ending.by } : {}),
         ...(ending.afterLeave ? { afterLeave: ending.afterLeave } : {}),
         ...(this.grown ? { group: true } : {}),
+        ...(goodTalkFor.length ? { goodTalkFor } : {}),
       },
-      told.filter((p) => !causedBy.includes(p)),
+      to,
     );
     delete this.isTyping;
     game.endedConversations.push({

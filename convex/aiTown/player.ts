@@ -99,13 +99,19 @@ import {
   TimedKind,
   ageFeelings,
   cantGive,
+  FeelingKind,
   freshMood,
   holdFeelings,
+  kindsHeld,
   loadMood,
+  moodFell,
   moodValidator,
+  moodValue,
   moodWord,
   settleWord,
   startFeeling,
+  strengthOf,
+  whatMoved,
 } from './mood';
 import {
   Commitment,
@@ -217,6 +223,11 @@ export class Player {
   energy?: Energy;
   sleep?: Sleep;
   mood?: Mood;
+  // Within a step only, so not saved (town-eno.5): the feelings held when the last one ended, those
+  // that something happening started since, and those whose start an event already tells of.
+  private feltBefore: FeelingKind[];
+  private begun = new Set<FeelingKind>();
+  private startTold = new Set<FeelingKind>();
   inside?: string;
   commitment?: Commitment;
   eating?: Eating;
@@ -238,6 +249,7 @@ export class Player {
     this.energy = serialized.energy;
     this.sleep = serialized.sleep;
     this.mood = serialized.mood && loadMood(serialized.mood);
+    this.feltBefore = kindsHeld(this.mood);
     this.inside = serialized.inside;
     this.commitment = serialized.commitment;
     this.carrying = serialized.carrying;
@@ -294,7 +306,10 @@ export class Player {
     const worse = drain(hunger, NEEDS.hunger, dt, !!this.sleep);
     if (worse) {
       const state = worse === 2 ? 'starving' : 'hungry';
-      game.recordEvent({ kind: 'hunger', playerId: this.id, state, hunger: hunger.value }, [this.id]);
+      game.recordEvent(
+        { kind: 'hunger', playerId: this.id, state, hunger: hunger.value, ...(worse === 2 ? this.tellsOf('malnourished') : {}) },
+        [this.id],
+      );
       // Starving wakes a sleeper.
       if (worse === 2 && this.sleep) this.wakeUp(game, 'hungry');
     }
@@ -314,7 +329,12 @@ export class Player {
     const worse = drain(social, NEEDS.social, dt, !!this.sleep);
     if (worse) {
       game.recordEvent(
-        { kind: 'social', playerId: this.id, state: worse === 2 ? 'very lonely' : 'lonely' },
+        {
+          kind: 'social',
+          playerId: this.id,
+          state: worse === 2 ? 'very lonely' : 'lonely',
+          ...this.tellsOf(worse === 2 ? 'veryLonely' : 'lonely'),
+        },
         [this.id],
       );
     }
@@ -362,10 +382,25 @@ export class Player {
   // Something happened that leaves a feeling (town-eno.2): it starts, or starts afresh. Returns whether
   // it did: only a player whose CLI knows about mood has feelings (input `startMood`), as with energy.
   // The word for their mood follows at the end of the step (settleMood).
-  feel(kind: TimedKind): boolean {
+  feel(kind: TimedKind, left?: number): boolean {
     if (!this.mood) return false;
-    startFeeling(this.mood, kind);
+    startFeeling(this.mood, kind, left);
+    this.begun.add(kind);
     return true;
+  }
+
+  // For the event that tells this player of what started a feeling: it carries the feeling too
+  // (town-eno.5), so no event of its own follows. Nothing for a player without a mood.
+  tellsOf<K extends FeelingKind>(kind: K): { mood?: K } {
+    if (!this.mood) return {};
+    this.startTold.add(kind);
+    return { mood: kind };
+  }
+
+  // Their CLI turns out to know about mood: as saved, or neutral. What they come with is not news.
+  startMood(saved?: SavedMood) {
+    this.mood = saved ? loadMood(saved) : freshMood();
+    this.feltBefore = kindsHeld(this.mood);
   }
 
   // Game time passes for their feelings, whatever they are doing.
@@ -374,12 +409,27 @@ export class Player {
   }
 
   // The end of a step: the feelings held under a condition start and end with it, and if all that
-  // started and ended has changed the word for their mood, either way, it is told, once.
+  // started and ended has changed the word for their mood, either way, it is told, once, with what
+  // moved it. Before it, any feeling that started and that no other event told them of (town-eno.5).
   settleMood(game: Game) {
     if (!this.mood) return;
     holdFeelings(this.mood, this);
+    for (const feeling of kindsHeld(this.mood)) {
+      const started = this.begun.has(feeling) || !this.feltBefore.includes(feeling);
+      if (started && !this.startTold.has(feeling)) {
+        const noWorse = moodValue(this.mood) >= strengthOf(this.feltBefore);
+        game.recordEvent({ kind: 'feeling', playerId: this.id, feeling, ...(noWorse ? { noWorse } : {}) }, [this.id]);
+      }
+    }
     const was = settleWord(this.mood);
-    if (was) game.recordEvent({ kind: 'mood', playerId: this.id, state: moodWord(this.mood), was }, [this.id]);
+    if (was) {
+      const state = moodWord(this.mood);
+      const moved = whatMoved(this.feltBefore, this.mood, moodFell(was, state));
+      game.recordEvent({ kind: 'mood', playerId: this.id, state, was, ...(moved ? { moved } : {}) }, [this.id]);
+    }
+    this.feltBefore = kindsHeld(this.mood);
+    this.begun.clear();
+    this.startTold.clear();
   }
 
   // Asleep (town-4rn.3): no walk, no meal, no wait, and every conversation and pending invite they
@@ -434,7 +484,7 @@ export class Player {
     if (this.commitment?.kind === 'sleep') delete this.commitment;
     if (reason) {
       game.recordEvent(
-        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase, ...(half ? { half } : {}), ...(felt ? { mood: feeling } : {}) },
+        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase, ...(half ? { half } : {}), ...(felt ? this.tellsOf(feeling) : {}) },
         [this.id],
       );
     }
@@ -561,7 +611,7 @@ export class Player {
       const state = HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
       // Eaten, it leaves a feeling (town-eno.2); cut short, it is untouched and so are they.
       const felt = reason === 'full' && this.feel('ateBread');
-      game.recordEvent({ kind: 'ateBread', playerId: this.id, reason, state, ...(felt ? { mood: 'ateBread' as const } : {}) }, [this.id]);
+      game.recordEvent({ kind: 'ateBread', playerId: this.id, reason, state, ...(felt ? this.tellsOf('ateBread') : {}) }, [this.id]);
       return;
     }
     game.recordEvent(
@@ -1133,7 +1183,7 @@ export const playerInputs = {
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
       if (player?.human && !player.mood) {
-        player.mood = args.mood ? loadMood(args.mood) : freshMood();
+        player.startMood(args.mood);
       }
       return null;
     },
@@ -1151,7 +1201,7 @@ export const playerInputs = {
       if (problem) {
         throw new Error(problem);
       }
-      startFeeling(player.mood, args.kind as TimedKind, args.left);
+      player.feel(args.kind as TimedKind, args.left);
       return null;
     },
   }),

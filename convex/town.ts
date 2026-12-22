@@ -138,7 +138,7 @@ import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake, upF
 import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
 import { energyState } from './aiTown/energy';
-import { moodWord } from './aiTown/mood';
+import { SavedMood, feelingsView, moodWord } from './aiTown/mood';
 import { SLEEP_SPOTS, canGetUp, outCold, outColdText } from './aiTown/rest';
 import { timeView } from './aiTown/clock';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
@@ -147,6 +147,7 @@ import { GROUP_MAX } from './aiTown/group';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
   FARMING_CONTRACT,
+  FEELINGS_CONTRACT,
   MOOD_CONTRACT,
   EPIC_CONTRACT,
   SERVED_CONTRACTS,
@@ -499,6 +500,8 @@ export const look = query({
               // My needs as a wake tells them (contract 0.4.3, town-ol3.7): bands, and during a
               // conversation only a critical one. One rule for every place a player reads them.
               ...(doing ? { needs: wakeNeeds(me, doing.kind, args.contract) } : {}),
+              // What I feel and why, in words (contract 0.4.7, town-eno.5); not during a conversation.
+              ...(doing ? feelingsNow(me.mood, doing.kind, args.contract) : {}),
               // A stream (observe -f) is running for me, so it tells me what happens (town-hld.1).
               ...(epic && (await streamRunning(ctx.db, world._id, tokenDoc._id)) ? { streaming: true } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
@@ -577,6 +580,8 @@ export const character = query({
     const description = me
       ? (await loadPlayerInfo(ctx.db, world._id, [me.id])).get(me.id)?.description ?? ''
       : playerDescription(tokenDoc.name, tokenDoc.persona);
+    // What I am doing, and why (town-a4x.4).
+    const doing = bandsOnly && me ? await activityNow(ctx.db, world, me) : undefined;
     const thisVisit =
       me && tokenDoc.visitStartedAt !== undefined
         ? Math.max(0, Date.now() - tokenDoc.visitStartedAt)
@@ -598,12 +603,13 @@ export const character = query({
       ...(bandsOnly ? { energy: energy ? { state: energyState(energy), ...(me && outCold(me) === 'asleep' ? { asleep: true } : {}) } : null } : {}),
       // Mood (town-eno.1), as a word, likewise.
       ...(knows(args.contract, MOOD_CONTRACT) ? { mood: mood ? { state: moodWord(mood) } : null } : {}),
+      // What I feel and why, in words (town-eno.5): as in `look`, not during a conversation.
+      ...feelingsNow(mood, doing?.kind, args.contract),
       // What I carry (town-ryd.1): nothing while out of the town, as it is dropped on leaving.
       ...(knows(args.contract, FARMING_CONTRACT)
         ? { carrying: (me && myCarrying(world, me, await carryState(ctx.db, worldStatus.engineId, world)).carrying) ?? null }
         : {}),
-      // What I am doing, and why (town-a4x.4).
-      ...(bandsOnly && me ? { doing: await activityNow(ctx.db, world, me) } : {}),
+      ...(doing ? { doing } : {}),
     };
   },
 });
@@ -1484,6 +1490,13 @@ function wakeNeeds(me: WorldPlayer, activity: string, contract: string | undefin
     ...(energy && (!talking || critical(energy)) ? { energy } : {}),
     ...(me.mood && !talking && knows(contract, MOOD_CONTRACT) ? { mood: moodWord(me.mood) } : {}),
   };
+}
+
+// A player's feelings (contract 0.4.7, town-eno.5), each in words: left out during a conversation, as
+// mood is from the needs above. Theirs alone: nothing told of another player goes through here.
+function feelingsNow(mood: SavedMood | undefined, activity: string | undefined, contract: string | undefined) {
+  if (!knows(contract, FEELINGS_CONTRACT) || activity === 'talking') return {};
+  return { feelings: mood ? feelingsView(mood) : [] };
 }
 
 // What an action does, in plain words, once per kind (town-a4x.3, a4x.6): shown in a wake when
