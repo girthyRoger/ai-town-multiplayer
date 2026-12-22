@@ -161,7 +161,7 @@ test('map refresh helpers handle the edge cases', () => {
   // joining and map refreshes never place anyone there (town-mim).
   const real = defaultWorldMap();
   // The town is 64 wide; the grid goes on east of it, for the rooms inside buildings (town-4rn.4).
-  expect([real.townWidth, real.width, real.height, real.tileDim]).toEqual([64, 86, 48, 16]);
+  expect([real.townWidth, real.width, real.height, real.tileDim]).toEqual([64, 108, 48, 16]);
   expect(isWalkable(real, { x: 5, y: 33 })).toBe(false);
   expect(isWalkable(real, { x: 0, y: 2 }) && !inMainArea(real, { x: 0, y: 2 })).toBe(true);
   expect(inMainArea(real, nearestWalkable(real, { x: 0, y: 2 })!)).toBe(true);

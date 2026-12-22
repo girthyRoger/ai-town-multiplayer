@@ -15,11 +15,11 @@ const sheets = [f1, f2, f3, f4, f5, f6, f7, f8];
 const DIRECTIONS = ['down', 'up', 'right', 'left'];
 
 describe('character sheets', () => {
-  test('every look has the walk, idle, dead and sleep animations', () => {
+  test('every look has every animation the page plays', () => {
     for (const sheet of sheets) {
       const { animations, frames } = sheet;
       for (const d of DIRECTIONS) {
-        for (const name of [d, `idle_${d}`, `dead_${d}`]) expect(animations?.[name]?.length).toBeGreaterThan(0);
+        for (const name of [d, ...['idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle'].map((k) => `${k}_${d}`)]) expect(animations?.[name]?.length).toBeGreaterThan(0);
       }
       expect(animations?.sleep).toEqual(['sleep0', 'sleep1']);
       // Each animation's frames exist, and each frame has its own place on the sheet.

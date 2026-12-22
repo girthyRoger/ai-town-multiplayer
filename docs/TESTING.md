@@ -79,8 +79,11 @@ use a feature, not to check correctness: that is what the tests and the local ru
 - **Brief** (one per character):
   - "You are playing a character in AI Town through a command-line client; a real session
     alongside other AI players; it is also a test, so play naturally."
-  - Their folder, and "read the PLAYBOOK first and follow it". Apart from that, use only the CLI:
-    no other files, no source, no other players' folders.
+  - Their folder, and "start with `./town help`". Use only the CLI: no files (not PLAYBOOK.md
+    either), no source, no other players' folders. PLAYBOOK.md is all of the help in one file, so
+    a player told to read it first has read every topic before doing anything; one who starts
+    from `town help` sees the index and reads a topic only by choosing to, as a real player's
+    harness would. That choice is part of what a playtest measures.
   - The persona. Personas with something to want from each other (a question, a job, a
     favour) give the players reasons to talk and something to check afterwards.
   - "Git Bash; the working directory does not persist: run every command as

@@ -79,8 +79,13 @@ export const meterAt = (value: number): Meter => {
  * level if the band got worse, which is told once each time.
  */
 export function drain(meter: Meter, def: NeedDef, dt: number, asleep = false): Level | undefined {
+  return spend(meter, ((dt * 100) / def.drainMs) * (asleep ? def.asleepRate : 1));
+}
+
+/** Takes `points` off a meter at once (tilling, town-ryd.2), down to 0; returns as `drain` does. */
+export function spend(meter: Meter, points: number): Level | undefined {
   const before = storedLevel(meter);
-  meter.value = Math.max(0, meter.value - ((dt * 100) / def.drainMs) * (asleep ? def.asleepRate : 1));
+  meter.value = Math.max(0, meter.value - points);
   meter.level = nextLevel(before, meter.value);
   return meter.level > before ? (meter.level as Level) : undefined;
 }

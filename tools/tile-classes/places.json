@@ -6,6 +6,7 @@
   {"id": "crossroads", "name": "the crossroads", "description": "Where the north road meets the road across the middle of the map, just north of the oak grove.", "select": [{"rect": [34, 26, 35, 27]}]},
   {"id": "west-house", "name": "the west house", "description": "A small orange house in a clearing at the edge of the north-west woods.", "select": [{"rect": [9, 4, 13, 10], "art": ["house10"]}]},
   {"id": "east-house", "name": "the east house", "description": "A small orange house in the north-east of the map, just east of the copse.", "select": [{"rect": [43, 4, 47, 10], "art": ["house10"]}]},
+  {"id": "bakery", "name": "the bakery", "description": "A small bakery in open grass, north-east of the west windmill, with a loaf on its hanging sign.", "select": [{"rect": [42, 14, 46, 19], "art": ["bakery"]}]},
   {"id": "west-windmill", "name": "the west windmill", "description": "The westernmost of the three windmills, near the middle of the map.", "select": [{"rect": [36, 19, 40, 25], "art": ["millBody"]}]},
   {"id": "south-windmill", "name": "the south windmill", "description": "The southernmost of the three windmills, between the other two.", "select": [{"rect": [46, 24, 50, 30], "art": ["millBody"]}]},
   {"id": "east-windmill", "name": "the east windmill", "description": "The easternmost of the three windmills, on the east side of the map.", "select": [{"rect": [53, 18, 57, 24], "art": ["millBody"]}]},
@@ -31,11 +32,11 @@
   {"id": "north-road", "name": "the north road", "description": "A dirt road running south from the north edge of the map through the north-east woods, past the copse, to the middle of the map.", "select": [{"rect": [32, 0, 39, 25], "chars": ":"}]},
   {"id": "south-road", "name": "the south road", "description": "A dirt road running from the middle of the map south-east, then south through the south woods to the south edge.", "select": [{"rect": [36, 26, 47, 47], "chars": ":"}]},
   {"id": "west-road", "name": "the west road", "description": "A dirt road running east from the west edge of the map, between the north-west woods and the west woods.", "select": [{"rect": [0, 21, 22, 27], "chars": ":"}]},
-  {"id": "east-green", "name": "the east green", "description": "Open grass around the east house, in the north-east of the map.", "height": 0, "note": "Open grass: its scattered barrels, rocks and sign (12% of its cells) would make it height 1.", "select": [{"rect": [41, 4, 52, 14], "chars": ".*"}]},
+  {"id": "east-green", "name": "the east green", "description": "Open grass around the east house, in the north-east of the map.", "select": [{"rect": [41, 4, 52, 14], "chars": ".*"}]},
   {"id": "meadow", "name": "the meadow", "description": "Open grass in the middle of the map, just north of the west windmill.", "select": [{"rect": [36, 15, 52, 21], "chars": ".*"}]}
  ],
  "ignored": [
   {"id": "boulders", "note": "The two boulders (2x2 rocks) by the west road and below the knoll: landmarks too small to tell players about.", "select": [{"rect": [20, 23, 21, 24]}, {"rect": [1, 37, 2, 38]}]},
-  {"id": "lone-props", "note": "Lone rocks, signs and barrels in the open: too small to tell players about.", "select": [{"cells": ["5,5", "6,9", "7,9", "5,11", "14,11", "8,12", "60,24", "61,24", "60,26", "61,26", "28,28", "56,28", "57,28", "53,36", "10,39", "58,42"]}]}
+  {"id": "lone-props", "note": "Lone rocks and signs in the open: too small to tell players about.", "select": [{"cells": ["5,5", "5,11", "14,11", "8,12", "28,28", "53,36", "10,39", "58,42"]}]}
  ]
 }

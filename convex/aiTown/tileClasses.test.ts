@@ -57,8 +57,8 @@ describe('tile classes', () => {
     expect(props(55, 23)).toEqual({ classId: 'structure.windmill', walkable: false, blocksSight: true, height: 4 });
     expect(props(55, 20)).toEqual({ classId: 'structure.windmill', walkable: false, blocksSight: true, height: 4 });
     expect(props(55, 18).walkable).toBe(true);
-    // A barrel (bottom-left cell (60, 24)): its bottom row blocks; low, see-through.
-    expect(props(60, 24)).toMatchObject({ classId: 'prop.barrel', walkable: false, blocksSight: false, height: 1 });
+    // A sign: it blocks; low, see-through.
+    expect(props(8, 12)).toMatchObject({ classId: 'prop.sign', walkable: false, blocksSight: false, height: 1 });
     expect(props(5, 11)).toMatchObject({ classId: 'rock.stone', walkable: false, blocksSight: false, height: 1 });
     // The waterfall: water falling over the cliffs, blocked and tall.
     expect(cellProps(map, 24, 12)).toMatchObject({ walkable: false, blocksSight: true, height: 2 });

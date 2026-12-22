@@ -8,6 +8,7 @@ import { playerMemoryTables } from './playerMemory/schema';
 import { hungerValidator } from './aiTown/hunger';
 import { socialValidator } from './aiTown/social';
 import { energyValidator } from './aiTown/energy';
+import { moodValidator } from './aiTown/mood';
 
 export default defineSchema({
   music: defineTable({
@@ -40,6 +41,8 @@ export default defineSchema({
     social: v.optional(socialValidator),
     // And their energy (town-4rn.2).
     energy: v.optional(energyValidator),
+    // And their mood (town-eno.1).
+    mood: v.optional(moodValidator),
     // The player contract this character's CLI last spoke (join, listen): the engine can't see a
     // CLI's contract, and some rules depend on it (town-a4x.8: a group with an older CLI stays two).
     contract: v.optional(v.string()),

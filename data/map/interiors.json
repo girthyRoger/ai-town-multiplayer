@@ -3,7 +3,8 @@
     "The rooms inside buildings (town-4rn.4): positions only, never pixels. One layout can serve many buildings:",
     "a house in objects.json names its layout (\"inside\") and gets its own copy of the room.",
     "Rooms are pockets on the town's own grid, in a strip east of the town: `gap` empty columns, then the rooms one",
-    "below the other, `spacing` rows apart. Every cell of the strip outside a room's floor is blocked. The gap and the",
+    "below the other, `spacing` rows apart; when a column is full, `gap` empty columns and the next. They are placed in",
+    "the order of objects.json. Every cell of the strip outside a room's floor is blocked. The gap and the",
     "spacing keep every room further from the town and from each other than anyone can see or hear, so nothing",
     "carries between indoors and outdoors (convex/aiTown/areas.test.ts checks the generated map).",
     "void: the colour the page draws around a room (the wall tops' own dark fill).",
@@ -12,6 +13,7 @@
     "or is empty (drawn as the void). `walk`: players can stand there. Everything else blocks.",
     "sprites: pack rects drawn over the tiles at room pixel positions, in order (furniture, pictures).",
     "blocked: floor cells furniture stands on. beds: each bed's cells; a bed is a thing players sleep in.",
+    "barrels, ovens: likewise, the things players store water in and bake at (town-ryd.4, town-ryd.6).",
     "entry: the cell a player arrives on. exit: the cell of the way out (a door, as a thing).",
     "tools/art/manifest.mjs turns a layout into the composite image the atlas takes the room's tiles from."
   ],
@@ -75,6 +77,56 @@
       ],
       "entry": [7, 8],
       "exit": [7, 9]
+    },
+    "bakeryRoom": {
+      "_comment": "The user's choices of 22 Dec 2026 (town-ryd.7): the bedroom's shell with a stone furnace, two barrels and a counter without a sink. The way out is one cell left of centre, as the bakery's door. The furnace is the oven.",
+      "tileSource": "houseTiles",
+      "rows": [
+        ".............",
+        ".............",
+        "..lWWWWWWWr..",
+        "..lwwwwwwwr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..LbEoSbbbR..",
+        ".............",
+        "............."
+      ],
+      "tiles": {
+        ".": { "what": "outside the room" },
+        "f": { "what": "floor, horizontal planks", "tile": [26, 2], "walk": true },
+        "W": { "what": "back wall, face", "tile": [38, 2] },
+        "w": { "what": "back wall, wainscot", "tile": [38, 3] },
+        "l": { "what": "left wall", "tile": [11, 2] },
+        "r": { "what": "right wall", "tile": [8, 1] },
+        "b": { "what": "bottom wall", "tile": [10, 0] },
+        "L": { "what": "bottom-left corner", "tile": [6, 1] },
+        "R": { "what": "bottom-right corner", "tile": [5, 1] },
+        "E": { "what": "bottom wall ending left of the way out (tile 9,0 is the pack's break in a wall lip)", "layers": [
+          { "x": 160, "y": 0, "w": 11, "h": 16, "at": [0, 0] },
+          { "x": 144, "y": 0, "w": 5, "h": 16, "at": [11, 0] }
+        ] },
+        "S": { "what": "bottom wall starting right of the way out", "layers": [
+          { "x": 155, "y": 0, "w": 5, "h": 16, "at": [0, 0] },
+          { "x": 165, "y": 0, "w": 11, "h": 16, "at": [5, 0] }
+        ] },
+        "o": { "what": "the way out: an opening in the bottom wall", "walk": true }
+      },
+      "sprites": [
+        { "what": "stone furnace, not lit", "src": "furnace", "x": 0, "y": 0, "w": 32, "h": 32, "at": [88, 46] },
+        { "what": "barrel, empty", "src": "barrels", "x": 8, "y": 8, "w": 16, "h": 18, "at": [48, 60] },
+        { "what": "barrel, empty", "src": "barrels", "x": 8, "y": 8, "w": 16, "h": 18, "at": [64, 60] },
+        { "what": "counter", "src": "counters", "x": 64, "y": 32, "w": 32, "h": 16, "at": [128, 62] },
+        { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [76, 131] }
+      ],
+      "blocked": [[8, 4], [9, 4]],
+      "barrels": [[[3, 4]], [[4, 4]]],
+      "ovens": [[[6, 4]]],
+      "entry": [5, 8],
+      "exit": [5, 9]
     }
   }
 }

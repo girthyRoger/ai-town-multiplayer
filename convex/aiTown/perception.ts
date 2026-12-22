@@ -4,7 +4,8 @@
 // line of a conversation they are not in; within the public zone (5 <= d < 9) only that its
 // members are talking. Sight brings changes in view: someone starting or stopping walking,
 // eating or talking, or fainting, with the way they are heading and what lies ahead of them (seen,
-// never intended); a bush in view getting its berries back. Told only to CLI players.
+// never intended); a bush in view getting its berries back, a crop in view ripening. Told only to
+// CLI players.
 //
 // Changes in view are found by comparing the world at the start of an engine step with the world
 // at its end (Game.beginStep, Game.takeDiff); lines are overheard as they are said (messageEvents).
@@ -13,7 +14,9 @@ import { distance } from '../util/geometry';
 import { Point } from '../util/types';
 import { VISION } from '../constants';
 import { outCold } from './rest';
-import { berriesOf, placeBy, thingDistance, thingRange, ThingDef, ThingState } from './things';
+import { berriesOf, isFarmThing, placeBy, thingDistance, thingRange, ThingDef, ThingState } from './things';
+import { Craft, EATING_BREAD, Work, seenAt } from './crafting';
+import { Farming, Soil, fieldsInView, isRipe } from './farming';
 import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea } from './vision';
 import type { Place } from './worldMap';
 import type { DatabaseWriter } from '../_generated/server';
@@ -28,7 +31,7 @@ export const HEAR_TALKING_BELOW = 9;
 /** Something lies ahead of a walker within this angle of their heading. */
 export const TOWARDS_DEGREES = 22.5;
 
-export type Activity = 'standing' | 'walking' | 'eating' | 'talking' | 'fainted' | 'asleep';
+export type Activity = 'standing' | 'walking' | 'eating' | typeof EATING_BREAD | Work | 'talking' | 'fainted' | 'asleep';
 
 type PlayerLike = {
   id: string;
@@ -38,7 +41,10 @@ type PlayerLike = {
   sleep?: unknown;
   inside?: string;
   pathfinding?: { state: { kind: string; path?: number[][] } };
-  eating?: { thingId: string };
+  eating?: { thingId?: string; breadLeft?: number };
+  tilling?: unknown;
+  farming?: { doing: Farming['doing'] };
+  crafting?: { doing: Craft };
 };
 type ConversationLike = {
   id: string;
@@ -71,17 +77,22 @@ function outwardOf(p: PlayerLike, talking: Map<string, string[]>): Outward {
   for (const members of talking.values()) {
     if (members.includes(p.id)) return { activity: 'talking', with: members.filter((m) => m !== p.id) };
   }
-  if (p.eating) return { activity: 'eating', thingId: p.eating.thingId };
+  if (p.eating?.thingId) return { activity: 'eating', thingId: p.eating.thingId };
+  const at = seenAt(p);
+  if (at) return { activity: at };
   if (p.pathfinding) return { activity: 'walking' };
   return { activity: 'standing' };
 }
 
-/** The world as perception compares it: positions, what each player is seen doing, bushes. */
+/** The world as perception compares it: positions, what each player is seen doing, bushes, crops. */
 export type Snapshot = {
   players: Map<string, { position: Point; outward: Outward }>;
   talking: Map<string, string[]>;
   berries: Map<string, boolean>;
   eaters: Map<string, string>;
+  // The tiles whose crop is not ripe yet, and the crop on those where it is (town-ryd.3).
+  unripe: Set<string>;
+  ripe: Map<string, string>;
 };
 
 export function snapshot(
@@ -89,19 +100,25 @@ export function snapshot(
   conversations: Iterable<ConversationLike>,
   things: ThingDef[],
   states: Map<string, ThingState>,
+  soil: Soil = new Map(),
 ): Snapshot {
   const talking = talkingConversations(conversations);
-  const out: Snapshot = { players: new Map(), talking, berries: new Map(), eaters: new Map() };
+  const out: Snapshot = { players: new Map(), talking, berries: new Map(), eaters: new Map(), unripe: new Set(), ripe: new Map() };
   for (const p of players) {
     out.players.set(p.id, { position: { ...p.position }, outward: outwardOf(p, talking) });
-    if (p.eating) out.eaters.set(p.eating.thingId, p.id);
+    if (p.eating?.thingId) out.eaters.set(p.eating.thingId, p.id);
   }
   for (const t of things) out.berries.set(t.id, berriesOf(states, t.id) > 0);
+  for (const p of soil.values()) {
+    if (!p.crop) continue;
+    if (isRipe(p)) out.ripe.set(p.id, p.crop.kind);
+    else out.unripe.add(p.id);
+  }
   return out;
 }
 
 /** "the berry bush by the copse" */
-export function thingLabel(thing: ThingDef, places: Place[]): string {
+export function thingLabel(thing: Pick<ThingDef, 'kind' | 'cells' | 'near' | 'area'>, places: Place[]): string {
   const near = placeBy(thing, places);
   return `the ${thing.kind}${near ? ` by ${near.name}` : ''}`;
 }
@@ -140,6 +157,8 @@ function aheadOf(opts: {
     if (q.id === viewer.id || (sameArea(viewer, q) && canSeePlayer(viewer.position, q.position))) consider(q.position, { playerId: q.id });
   }
   for (const t of opts.things) {
+    // One line for every CLI, so no farm thing in it; a windmill is named as a place, below.
+    if (isFarmThing(t)) continue;
     if (t.area === viewer.inside && thingDistance(t, viewer.position).distance <= thingRange(t)) {
       consider(thingDistance(t, walker.position).cell, { name: thingLabel(t, opts.places) });
     }
@@ -156,8 +175,8 @@ const perceives = (p: PlayerLike) => !!p.human && !outCold(p);
 /**
  * What each CLI player noticed between `before` (the start of an engine step) and the world now:
  * someone in view changing what they are doing (activityChanged), a conversation coming within
- * earshot (talkingNearby), and a bush in view getting its berries back, or someone they can't see
- * starting or stopping eating at it (thingChanged).
+ * earshot (talkingNearby), and a bush in view getting its berries back, someone they can't see
+ * starting or stopping eating at it, or a crop in view ripening (thingChanged).
  */
 export function perceptionEvents(
   before: Snapshot,
@@ -166,10 +185,13 @@ export function perceptionEvents(
     conversations: Iterable<ConversationLike>;
     things: ThingDef[];
     states: Map<string, ThingState>;
+    soil?: Soil;
     places: Place[];
   },
 ): RecordedEvent[] {
   const after = snapshot(world.players, world.conversations, world.things, world.states);
+  const soil = world.soil ?? new Map();
+  const ripened = new Set([...before.unripe].filter((id) => soil.has(id) && isRipe(soil.get(id)!)));
   const events: RecordedEvent[] = [];
   for (const viewer of world.players) {
     const was = before.players.get(viewer.id);
@@ -280,6 +302,23 @@ export function perceptionEvents(
         events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: thing.id, thing: label, change: 'eating', ...where }, [viewer.id]));
       } else if (eaterThen && !eaterNow && unseen(eaterThen)) {
         events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: thing.id, thing: label, change: 'stoppedEating', ...where }, [viewer.id]));
+      }
+    }
+
+    // Crops ripening in view: once for each field and crop, however many of its tiles did. Tiles
+    // ripen as far apart as they were sown, so while the viewer sees one ripe in the field already,
+    // the next is no news (town-ryd.3).
+    for (const field of ripened.size ? fieldsInView(soil, viewer) : []) {
+      const ripe = field.plots.filter((p) => ripened.has(p.id));
+      for (const crop of new Set(ripe.map((p) => p.crop!.kind))) {
+        if (field.plots.some((p) => before.ripe.get(p.id) === crop)) continue;
+        const { cell, distance: d } = nearestCell(
+          { cells: ripe.filter((p) => p.crop!.kind === crop).map((p) => [p.x, p.y]) },
+          viewer.position,
+        );
+        const label = thingLabel({ kind: crop, cells: field.plots.map((p) => [p.x, p.y]) }, world.places);
+        const where = { direction: compassDirection(viewer.position, cell), cells: Math.round(d) };
+        events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: field.id, thing: label, change: 'ripe', ...where }, [viewer.id]));
       }
     }
   }
