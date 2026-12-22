@@ -9,7 +9,9 @@
 // through to the player while they do it (town-a4x.4; used by wakes, town-a4x.9).
 import { Infer, v } from 'convex/values';
 import { SLEEP_SPOTS, SleepSpotId } from './rest';
-import { FarmWork, Farming, farmWorkOf } from './farming';
+import { Farming } from './farming';
+import { Craft, Work, workOf } from './crafting';
+import { BREAD } from './stacks';
 import { deriveConversationState, LiveConversationLike, partnerIn, sortConversations } from './conversationState';
 
 /** Longest reason a player can give with --because. */
@@ -40,7 +42,7 @@ export type WaitCondition = Infer<typeof waitConditionValidator>;
 export const commitmentValidator = v.object({
   // join: on the way into a group, or waiting there to be welcomed (town-a4x.8).
   // sleep: asleep by choice (town-4rn.3); its label is where ("on the ground").
-  // till, plant, harvest: working the soil (town-ryd.2, town-ryd.3).
+  // till, plant, harvest: working the soil (town-ryd.2, town-ryd.3); mill, bake (town-ryd.5, town-ryd.6).
   kind: v.union(
     v.literal('walk'),
     v.literal('eat'),
@@ -51,9 +53,11 @@ export const commitmentValidator = v.object({
     v.literal('till'),
     v.literal('plant'),
     v.literal('harvest'),
+    v.literal('mill'),
+    v.literal('bake'),
   ),
   // How it is told: where the walk goes ("the copse", "Rowan", "(30, 26)"), the bush eaten at
-  // ("the berry bush by the copse"), who was invited.
+  // ("the berry bush by the copse") or "bread", who was invited.
   label: v.optional(v.string()),
   because: v.optional(v.string()),
   // Game time it started, and for a wait, when it runs its course.
@@ -63,8 +67,14 @@ export const commitmentValidator = v.object({
 });
 export type Commitment = Infer<typeof commitmentValidator>;
 
-/** The commitment of each kind of farm work. */
-export const FARM_COMMITMENTS = { tilling: 'till', planting: 'plant', harvesting: 'harvest' } as const satisfies Record<FarmWork, Commitment['kind']>;
+/** The commitment of each kind of work. */
+export const WORK_COMMITMENTS = {
+  tilling: 'till',
+  planting: 'plant',
+  harvesting: 'harvest',
+  milling: 'mill',
+  baking: 'bake',
+} as const satisfies Record<Work, Commitment['kind']>;
 
 export type WaitEndReason = 'condition' | 'timedOut';
 
@@ -119,7 +129,7 @@ export function waitEndedText(condition: WaitCondition, reason: WaitEndReason): 
   }
 }
 
-export type ActivityKind = 'fainted' | 'asleep' | 'talking' | 'joining' | 'inviting' | 'eating' | FarmWork | 'walking' | 'waiting' | 'nothing';
+export type ActivityKind = 'fainted' | 'asleep' | 'talking' | 'joining' | 'inviting' | 'eating' | Work | 'walking' | 'waiting' | 'nothing';
 
 /**
  * What the player is doing, as they are told it ("You are: ..."). Fainted and talking come first:
@@ -140,8 +150,8 @@ export function activityOf(opts: {
   // On the way into a group (town-a4x.8): whose, and whether waiting there to be welcomed.
   joining?: { names: string[]; waiting: boolean; invited: boolean };
   eating: boolean;
-  // Tilling, planting or harvesting (town-ryd.2, town-ryd.3).
-  farming?: FarmWork;
+  // Tilling, planting or harvesting (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6).
+  working?: Work;
   walking: boolean;
   commitment?: Commitment;
   told?: Told;
@@ -188,10 +198,11 @@ export function activityOf(opts: {
     return { kind: 'inviting', text: `waiting for ${opts.invited}'s answer`, ...(c?.kind === 'invite' ? because : {}) };
   }
   if (opts.eating) {
-    return { kind: 'eating', text: `eating at ${c?.kind === 'eat' && c.label ? c.label : 'a berry bush'}`, ...(c?.kind === 'eat' ? because : {}) };
+    const what = c?.kind === 'eat' && c.label ? c.label : 'a berry bush';
+    return { kind: 'eating', text: `eating ${what === BREAD ? what : `at ${what}`}`, ...(c?.kind === 'eat' ? because : {}) };
   }
-  if (opts.farming) {
-    return { kind: opts.farming, text: opts.farming, ...(c?.kind === FARM_COMMITMENTS[opts.farming] ? because : {}) };
+  if (opts.working) {
+    return { kind: opts.working, text: opts.working, ...(c?.kind === WORK_COMMITMENTS[opts.working] ? because : {}) };
   }
   if (opts.walking) {
     return { kind: 'walking', text: c?.kind === 'walk' && c.label ? `walking to ${c.label}` : 'walking', ...(c?.kind === 'walk' ? because : {}) };
@@ -219,6 +230,8 @@ export const SHIELDS: Record<ActivityKind, number> = {
   tilling: 0.3,
   planting: 0.3,
   harvesting: 0.3,
+  milling: 0.3,
+  baking: 0.3,
   inviting: 0.3,
   joining: 0.3,
   talking: 0.6,
@@ -250,6 +263,7 @@ export function activityIn(
     eating?: unknown;
     tilling?: unknown;
     farming?: { doing: Farming['doing'] };
+    crafting?: { doing: Craft };
     commitment?: Commitment;
   },
   nameOf: (id: string) => string,
@@ -258,9 +272,9 @@ export function activityIn(
 ) {
   const walking = queued ? queued.kind === 'walk' : !!me.pathfinding && !me.pathfinding.meeting;
   const eating = queued ? queued.kind === 'eat' : !!me.eating;
-  const farming = queued
-    ? (Object.keys(FARM_COMMITMENTS) as FarmWork[]).find((w) => FARM_COMMITMENTS[w] === queued.kind)
-    : farmWorkOf(me);
+  const working = queued
+    ? (Object.keys(WORK_COMMITMENTS) as Work[]).find((w) => WORK_COMMITMENTS[w] === queued.kind)
+    : workOf(me);
   const commitment = queued ?? me.commitment;
   const asleep = queued ? queued.kind === 'sleep' : !!me.sleep;
   const mine = sortConversations(world.conversations, me.id);
@@ -288,7 +302,7 @@ export function activityIn(
     ...(mine.outgoing ? { invited: nameOf(partnerIn(mine.outgoing, me.id) ?? '') } : {}),
     ...(joining ? { joining } : {}),
     eating,
-    farming,
+    working,
     walking,
     commitment,
     told,

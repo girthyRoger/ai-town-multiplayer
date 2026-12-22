@@ -27,8 +27,10 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { EPIC_CONTRACT, FARMING_CONTRACT, REST_CONTRACT, knows } from '../contract';
-import { Carrying, told } from './stacks';
-import { FARM_WORK, FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
+import { Carrying, droppedText } from './stacks';
+import { CraftEndReason, ateText, bakedText, cameWithFarming, milledText } from './crafting';
+import type { StopEatingReason } from './things';
+import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
 import { PhaseId, phaseDef } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
@@ -96,7 +98,8 @@ export type EventData =
       self?: boolean;
     }
   | { kind: 'memberLeft'; conversationId: string; leaver: string; reason: MemberGoneReason; remaining: string[] }
-  // `dropped`, here and on fainted and fellAsleep: what they carried, now on the ground (town-ryd.1).
+  // `dropped`, here and on fainted and fellAsleep: what they carried, now on the ground (town-ryd.1),
+  // or, being water, spilled (town-ryd.4).
   | { kind: 'removed'; playerId: string; reason: 'idle'; dropped?: Carrying }
   // Hunger (town-3xm.1): the meter crossed 50 (hungry) or 25 (starving) on the way down; it reached
   // 0 and the player fainted (waking in `wakesIn` seconds of game time); they woke.
@@ -122,7 +125,7 @@ export type EventData =
       kind: 'stoppedEating';
       playerId: string;
       thingId: string;
-      reason: 'full' | 'bare' | 'moved' | 'stopped' | 'talking';
+      reason: StopEatingReason;
       hunger: number;
       // The band when it stopped (town-a4x.1); missing on events from before it.
       state?: string;
@@ -132,6 +135,13 @@ export type EventData =
   | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason }
   | { kind: 'planted'; playerId: string; crop: string; tiles: number; reason: FarmEndReason }
   | { kind: 'harvested'; playerId: string; crop: string; tiles: number; gained: number; reason: FarmEndReason }
+  // Milling ended (town-ryd.5): `count` wheat carried, milled when `reason` is done. Baking ended
+  // (town-ryd.6): `count` bread baked, and why it stopped.
+  | { kind: 'milled' | 'baked'; playerId: string; count: number; reason: CraftEndReason }
+  // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
+  | { kind: 'ateBread'; playerId: string; reason: StopEatingReason; state: string }
+  // What they carried has spoiled, all of it (town-ryd.6): only bread does.
+  | { kind: 'spoiled'; playerId: string; what: string }
   | {
       kind: 'inView';
       viewer: string;
@@ -176,7 +186,7 @@ export type EventData =
       direction: string | null;
       cells: number;
     }
-  // Someone in view started or stopped walking, eating, working the soil or talking, or fainted or came round.
+  // Someone in view started or stopped walking, eating, working, or talking, or fainted or came round.
   | {
       kind: 'activityChanged';
       viewer: string;
@@ -452,7 +462,7 @@ type Named = { playerId: string; name: string };
 const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door']);
 const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
 const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
-const SINCE_FARMING = ['tilled', 'planted', 'harvested'];
+const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ateBread', 'spoiled'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -466,16 +476,16 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
 export const knowsKind = (contract: string | undefined, kind: string) =>
   !KIND_SINCE[kind] || knows(contract, KIND_SINCE[kind]);
 
-// For a CLI from before farming, someone working the soil is standing there, as anyone was whose
-// activity it had no word for (town-ryd.2).
+// For a CLI from before farming, someone working the soil, milling, baking or eating a bread is
+// standing there, as anyone was whose activity it had no word for (town-ryd.2).
 const seenDoing = (contract: string | undefined, activity: string) =>
-  FARM_WORK.has(activity) && !knows(contract, FARMING_CONTRACT) ? 'standing' : activity;
+  cameWithFarming(activity) && !knows(contract, FARMING_CONTRACT) ? 'standing' : activity;
 /** Whether a CLI is told this event: it knows the kind, and what happened is news in its words. */
 function knowsEvent(contract: string | undefined, data: EventData) {
   if (!knowsKind(contract, data.kind)) return false;
   if (data.kind === 'thingChanged' && data.change === 'ripe') return knows(contract, FARMING_CONTRACT);
   // From standing to tilling, say, nothing changed for an older CLI.
-  if (data.kind === 'activityChanged' && (FARM_WORK.has(data.activity) || FARM_WORK.has(data.was))) {
+  if (data.kind === 'activityChanged' && (cameWithFarming(data.activity) || cameWithFarming(data.was))) {
     return seenDoing(contract, data.activity) !== seenDoing(contract, data.was);
   }
   return true;
@@ -661,9 +671,9 @@ export function tellEvent(
 ): PlayerEvent {
   // Meter numbers only for CLIs older than contract 0.4 (town-a4x.3).
   const meter = (value: number) => (tell.bandsOnly ? {} : { hunger: Math.ceil(value) });
-  // What they dropped, and its sentence, for a CLI that knows about carrying (town-ryd.1).
+  // What they dropped or spilled, and its sentence, for a CLI that knows about carrying (town-ryd.1).
   const dropping = (dropped: Carrying | undefined) =>
-    dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped, droppedText: `You dropped ${told(dropped)}.` } : undefined;
+    dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count }, droppedText: droppedText(dropped) } : undefined;
   const data = doc.data as EventData;
   const base = { seq, at: doc.at, kind: data.kind };
   switch (data.kind) {
@@ -798,6 +808,13 @@ export function tellEvent(
         reason: data.reason,
         text: harvestedText(data.tiles, data.gained, data.crop, data.reason),
       };
+    case 'milled':
+    case 'baked':
+      return { ...base, count: data.count, reason: data.reason, text: (data.kind === 'milled' ? milledText : bakedText)(data.count, data.reason) };
+    case 'ateBread':
+      return { ...base, reason: data.reason, state: data.state, text: ateText(data.reason) };
+    case 'spoiled':
+      return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };
     case 'inView':
       return {
         ...base,

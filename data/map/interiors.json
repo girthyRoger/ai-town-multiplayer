@@ -13,6 +13,7 @@
     "or is empty (drawn as the void). `walk`: players can stand there. Everything else blocks.",
     "sprites: pack rects drawn over the tiles at room pixel positions, in order (furniture, pictures).",
     "blocked: floor cells furniture stands on. beds: each bed's cells; a bed is a thing players sleep in.",
+    "barrels, ovens: likewise, the things players store water in and bake at (town-ryd.4, town-ryd.6).",
     "entry: the cell a player arrives on. exit: the cell of the way out (a door, as a thing).",
     "tools/art/manifest.mjs turns a layout into the composite image the atlas takes the room's tiles from."
   ],
@@ -78,7 +79,7 @@
       "exit": [7, 9]
     },
     "bakeryRoom": {
-      "_comment": "The user's choices of 22 Dec 2026 (town-ryd.7): the bedroom's shell with a stone furnace, two barrels and a counter without a sink. The way out is one cell left of centre, as the bakery's door. The furnace and the barrels are only drawn and block walking; they become things players use in later stories.",
+      "_comment": "The user's choices of 22 Dec 2026 (town-ryd.7): the bedroom's shell with a stone furnace, two barrels and a counter without a sink. The way out is one cell left of centre, as the bakery's door. The furnace is the oven.",
       "tileSource": "houseTiles",
       "rows": [
         ".............",
@@ -121,7 +122,9 @@
         { "what": "counter", "src": "counters", "x": 64, "y": 32, "w": 32, "h": 16, "at": [128, 62] },
         { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [76, 131] }
       ],
-      "blocked": [[3, 4], [4, 4], [6, 4], [8, 4], [9, 4]],
+      "blocked": [[8, 4], [9, 4]],
+      "barrels": [[[3, 4]], [[4, 4]]],
+      "ovens": [[[6, 4]]],
       "entry": [5, 8],
       "exit": [5, 9]
     }

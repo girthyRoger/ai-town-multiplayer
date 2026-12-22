@@ -143,6 +143,7 @@ const touching = (soil: Soil, { x, y }: { x: number; y: number }): Plot[] =>
 export const yieldOf = (soil: Soil, plot: Plot) => CROPS[plot.crop!.kind].yields(touching(soil, plot).length);
 
 // Its id is that of its northernmost tile, of those the westernmost.
+// To a player a field is the tiles of it they see (fieldsInView), and so is its id.
 export type Field = { id: string; plots: Plot[] };
 
 /** The fields: tilled tiles that touch side by side, not corner to corner. */
@@ -170,17 +171,18 @@ type Viewer = { position: Point; inside?: string };
 const distanceTo = (from: Point, p: Plot) => Math.hypot(p.x - from.x, p.y - from.y);
 
 /**
- * The fields a player can see, each with only its tiles within sight: a long field reaches out of
- * view, and nothing out of view is told. Soil lies flat, so it is seen from as far as a stack, and
- * a larger field from further. There is none in a room.
+ * The fields a player can see. Soil lies flat, so it is seen from as far as a stack, and a larger
+ * field from further. A long field reaches out of view, and nothing out of view is told: what they
+ * see is put together from the tiles within sight alone, its id included, and two ends of a field
+ * joined out of sight are two fields to them. There is none in a room.
  */
 export function fieldsInView(soil: Soil, who: Viewer): Field[] {
   if (who.inside) return [];
-  return fieldsOf(soil).flatMap(({ id, plots }) => {
+  const seen = fieldsOf(soil).flatMap(({ plots }) => {
     const range = sightRange(0, plots.length);
-    const seen = plots.filter((p) => distanceTo(who.position, p) <= range);
-    return seen.length ? [{ id, plots: seen }] : [];
+    return plots.filter((p) => distanceTo(who.position, p) <= range);
   });
+  return fieldsOf(new Map(seen.map((p) => [p.id, p])));
 }
 
 /** Whether a ripe crop of a kind is in a player's view. */
@@ -309,7 +311,8 @@ export function planReap(soil: Soil, who: Farmer): ReapPlan {
 
 // Why farm work ended: done (the tile; or no such tile left in reach), the arms too full for it,
 // or cut short by something else. `spoiled`: the tile being tilled can't be soil any more.
-export type FarmEndReason = 'done' | 'armsFull' | 'spoiled' | 'moved' | 'stopped' | 'talking' | 'fainted' | 'asleep';
+export type CutShort = 'moved' | 'stopped' | 'talking' | 'fainted' | 'asleep';
+export type FarmEndReason = 'done' | 'armsFull' | 'spoiled' | CutShort;
 
 /**
  * Works through the tiles within reach for `dt` of game time, choosing each from the soil as it is
@@ -354,22 +357,26 @@ export function cropToPlant(query: string | undefined, crops: Record<string, Pic
 // How the end of the work is told
 // ---------------------------------------------------------------------------
 
-const CUT_SHORT: Record<Exclude<FarmEndReason, 'done'>, string> = {
-  armsFull: 'Your arms are full.',
-  spoiled: "That tile can't be tilled any more.",
+/** How any work a player does with their hands is cut short, told. */
+export const CUT_SHORT: Record<CutShort, string> = {
   moved: 'You moved away.',
   stopped: 'You stopped.',
   talking: 'A conversation started.',
   fainted: 'You fainted.',
   asleep: 'You fell asleep.',
 };
+const WHY: Record<Exclude<FarmEndReason, 'done'>, string> = {
+  ...CUT_SHORT,
+  armsFull: 'Your arms are full.',
+  spoiled: "That tile can't be tilled any more.",
+};
 const tiles = (n: number) => (n === 0 ? 'no tiles' : n === 1 ? '1 tile' : `${n} tiles`);
 
 export const tilledText = (reason: FarmEndReason) =>
-  reason === 'done' ? 'You tilled the soil.' : `You didn't finish tilling, and no soil was made. ${CUT_SHORT[reason]}`;
+  reason === 'done' ? 'You tilled the soil.' : `You didn't finish tilling, and no soil was made. ${WHY[reason]}`;
 
 export const plantedText = (done: number, reason: FarmEndReason) =>
-  `You sowed ${tiles(done)}. ${reason === 'done' ? 'No bare soil is left within reach.' : CUT_SHORT[reason]}`;
+  `You sowed ${tiles(done)}. ${reason === 'done' ? 'No bare soil is left within reach.' : WHY[reason]}`;
 
 export const harvestedText = (done: number, gained: number, crop: string, reason: FarmEndReason) =>
-  `You harvested ${tiles(done)}${done ? `: ${gained} ${crop}` : ''}. ${reason === 'done' ? `No ripe ${crop} is left within reach.` : CUT_SHORT[reason]}`;
+  `You harvested ${tiles(done)}${done ? `: ${gained} ${crop}` : ''}. ${reason === 'done' ? `No ripe ${crop} is left within reach.` : reason === 'armsFull' ? 'Your arms have no room for more.' : WHY[reason]}`;

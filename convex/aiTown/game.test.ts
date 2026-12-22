@@ -996,12 +996,12 @@ describe('walking (town-5gf)', () => {
 });
 
 describe('berry bushes (town-3xm.2)', () => {
-  test('eating fills the meter over 20 s until full, one eater at a time; the bush runs out after one meal, goes bare and regrows after 10 minutes; moving stops eating', () => {
+  test('eating fills the meter by 5 a second until full, one eater at a time; the bush runs out after half a meal (town-ryd.6), goes bare and regrows after 10 minutes; moving stops eating', () => {
     const MIN = 60_000;
     const bush = { id: 'bush:1', kind: 'berry bush', cells: [[5, 5], [6, 5], [7, 5], [5, 6], [6, 6], [7, 6]] };
     const game = makeGame({
       // Tess at the bush's north side, Una at its east side, Vic far away.
-      players: [player('p:1', 6, 4, { hunger: { value: 10 } }), player('p:2', 8, 5, { hunger: { value: 40 } }), player('p:3', 15, 15, { hunger: { value: 40 } })],
+      players: [player('p:1', 6, 4, { hunger: { value: 70 } }), player('p:2', 8, 5, { hunger: { value: 40 } }), player('p:3', 15, 15, { hunger: { value: 40 } })],
       walls: bush.cells as Array<[number, number]>,
       things: [bush],
     });
@@ -1019,18 +1019,18 @@ describe('berry bushes (town-3xm.2)', () => {
     expect(() => input('eat', { playerId: 'p:3', thingId: 'bush:1' })).toThrow('Not next to');
     input('eat', { playerId: 'p:1', thingId: 'bush:1' });
     expect(() => input('eat', { playerId: 'p:2', thingId: 'bush:1' })).toThrow('Someone else');
-    tick(10_000);
-    expect(hunger('p:1')).toBe(60);
-    // Full after 18 s (10 to 100): she stops by herself; the bush has 10 left.
-    tick(8_100);
+    tick(4_000);
+    expect(hunger('p:1')).toBe(90);
+    // Full after 6 s (70 to 100): she stops by herself; the bush has 20 left.
+    tick(2_100);
     expect(hunger('p:1')).toBe(100);
     expect(told('p:1')).toEqual(['full 100']);
-    expect(game.world.things.get('bush:1')).toMatchObject({ berries: expect.closeTo(10, 0) });
+    expect(game.world.things.get('bush:1')).toMatchObject({ berries: expect.closeTo(20, 0) });
 
-    // Una eats the rest in 2 s: the bush is bare, and stays bare for 10 minutes.
+    // Una eats the rest in 4 s: the bush is bare, and stays bare for 10 minutes.
     input('eat', { playerId: 'p:2', thingId: 'bush:1' });
-    tick(2_100);
-    expect(hunger('p:2')).toBeGreaterThanOrEqual(49);
+    tick(4_100);
+    expect(hunger('p:2')).toBeGreaterThanOrEqual(59);
     expect(told('p:2')).toEqual([`bare ${hunger('p:2')}`]);
     expect(() => input('eat', { playerId: 'p:2', thingId: 'bush:1' })).toThrow('bare');
     tick(10 * MIN - 1_000);

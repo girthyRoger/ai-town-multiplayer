@@ -35,13 +35,17 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // With it, farming (town-ryd.2, town-ryd.3): `till`, `plant` and `harvest`, the thing kind
 // `tilled soil` with `tiles`, `states` and `plots`, `activity` on people in `look` who work the soil,
 // `wait` until wheat, the event kinds `tilled`, `planted` and `harvested`, and the change `ripe`.
+// And water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6): `put`, `mill` and `bake`, `grab`
+// of water, `eat` naming its food, the thing kinds `water`, `barrel`, `windmill` and `oven`,
+// `freshness` on bread, the event kinds `milled`, `baked`, `ateBread` and `spoiled`, and the
+// activities `milling`, `baking` and `eating bread`.
 export const SERVED_CONTRACTS = ['0.4.5', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
 /** The contract that adds day, night and rest (epic town-4rn). */
 export const REST_CONTRACT = '0.4.4';
-/** The contract that adds carrying (town-ryd.1) and farming (town-ryd.2, town-ryd.3). */
+/** The contract that adds carrying and farming: all of epic town-ryd. */
 export const FARMING_CONTRACT = '0.4.5';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.

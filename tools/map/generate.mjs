@@ -331,10 +331,13 @@ for (const s of sprites) {
     }
   }
 }
-// The strip: blocked, except a room's walkable tiles without furniture or a bed on them.
+// The furniture of a room that players use: its list in the layout, and the kind of thing it is.
+const FURNITURE = { beds: 'bed', barrels: 'barrel', ovens: 'oven' };
+// The strip: blocked, except a room's walkable tiles without furniture on them.
 for (let x = W; x < GW; x++) for (let y = 0; y < H; y++) blocked[x][y] = true;
 for (const r of rooms) {
-  const taken = new Set([...(r.room.blocked || []), ...(r.room.beds || []).flat()].map(([x, y]) => `${x},${y}`));
+  const furniture = Object.keys(FURNITURE).flatMap((f) => (r.room[f] || []).flat());
+  const taken = new Set([...(r.room.blocked || []), ...furniture].map(([x, y]) => `${x},${y}`));
   r.room.rows.forEach((row, y) => [...row].forEach((ch, x) => {
     if (r.room.tiles[ch].walk && !taken.has(`${x},${y}`)) blocked[r.x0 + x][r.y0 + y] = false;
   }));
@@ -374,7 +377,7 @@ for (const o of objects) {
   things.push({ id: `${t.prefix}:${n}`, kind: t.kind, cells, ...(o.near ? { near: o.near } : {}) });
 }
 
-// Rooms: their beds and doors are things, and each room is an area of its own.
+// Rooms: their furniture and doors are things, and each room is an area of its own.
 const areas = [];
 for (const r of rooms) {
   const o = r.object;
@@ -389,7 +392,19 @@ for (const r of rooms) {
   // in front of the doorstep.
   things.push({ id: `door:${o.id}:in`, kind: 'door', cells: doorstep, to: at(r.room.entry), leads: o.id });
   things.push({ id: `door:${o.id}:out`, kind: "door", cells: [at(r.room.exit)], to: outside, area: o.id });
-  (r.room.beds || []).forEach((cells, i) => things.push({ id: `bed:${o.id}:${i + 1}`, kind: "bed", cells: cells.map(at), area: o.id }));
+  for (const [list, kind] of Object.entries(FURNITURE)) {
+    (r.room[list] || []).forEach((cells, i) => things.push({ id: `${kind}:${o.id}:${i + 1}`, kind, cells: cells.map(at), area: o.id }));
+  }
+}
+
+// Windmills (town-ryd.5): each is a named place and a thing, whose cells are its body, so a player
+// next to any side of it is within reach. `id`: that of its place (tools/tile-classes/places.json).
+for (const s of sprites.filter((s) => s.kind === 'windmill')) {
+  const { id } = objects.find((o) => o.kind === 'windmill' && o.x === s.x && o.y === s.bottom);
+  if (!id) fail('objects.json: a windmill needs an id');
+  const cells = [];
+  for (let c = 0; c < s.w; c++) for (let r = 0; r < s.h; r++) if (!transparent.has(stampTile(s, c, r))) cells.push([s.x + c, s.top + r]);
+  things.push({ id: `windmill:${id}`, kind: 'windmill', cells });
 }
 
 // ---- output ----

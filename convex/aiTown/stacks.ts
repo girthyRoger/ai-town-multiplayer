@@ -9,21 +9,38 @@
 // the player stands on. Both take no time. A player who faints, falls asleep or leaves the town
 // drops their stack where they are (`settle`).
 //
+// Water is carried in buckets, one in each hand, and is the one kind that cannot lie on the ground
+// (town-ryd.4): dropped, it is tipped out and gone. Where it comes from and goes is containers.ts.
+//
+// Bread keeps for a time and then spoils (town-ryd.6). A stack has one age, which runs faster out in
+// the town than in a room; put together, stacks are as old as the older of them.
+//
 // The rules here work on plain data, so the engine (the inputs `grab` and `drop`) and the player
 // API (which answers before the engine has applied the command) decide in the same way.
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
+import { DAY_MS } from './clock';
 
 // Every kind of stack: how many fit in the arms or on a tile, and the names players may call it
-// by. A new kind is a row here and its line in the player API's EFFECTS.
-export const STACK_KINDS: Record<string, { limit: number; names: string[] }> = {
+// by. `spills`: it can't lie on the ground. `keepsMs`: the game time it lasts in a room; absent, it
+// never spoils. A new kind is a row here and its line in the player API's EFFECTS.
+export const WATER = 'water';
+export const BREAD = 'bread';
+export const STACK_KINDS: Record<string, { limit: number; names: string[]; spills?: true; keepsMs?: number }> = {
   wheat: { limit: 25, names: ['wheat'] },
   flour: { limit: 25, names: ['flour'] },
-  bread: { limit: 5, names: ['bread', 'loaf', 'loaves'] },
+  [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], keepsMs: 7 * DAY_MS },
+  // One unit is a bucket, one in each hand.
+  [WATER]: { limit: 2, names: ['water'], spills: true },
 };
+/** How many times faster what spoils ages out in the town than in a room: a day there, not a week. */
+export const OUTDOORS_AGEING = 7;
+/** It is stale from this share of the time it keeps. */
+export const STALE_FROM = 0.75;
 export const isStackKind = (kind: string) => Object.prototype.hasOwnProperty.call(STACK_KINDS, kind);
 export const stackLimit = (kind: string) => STACK_KINDS[kind]?.limit ?? 0;
+export const spills = (kind: string) => !!STACK_KINDS[kind]?.spills;
 
 // A stack on a tile. Its id is its tile's, since a tile holds one stack.
 export const stackValidator = v.object({
@@ -34,17 +51,58 @@ export const stackValidator = v.object({
   y: v.number(),
   // The room it is in (an area's id); absent: out in the town.
   area: v.optional(v.string()),
+  // Of a kind that spoils: its age, as game time in a room. Absent: just made.
+  age: v.optional(v.number()),
 });
 export type Stack = Infer<typeof stackValidator>;
 
-// What a player carries.
-export const carryingValidator = v.object({ kind: v.string(), count: v.number() });
+// What a player carries; `age` as on a stack.
+export const carryingValidator = v.object({ kind: v.string(), count: v.number(), age: v.optional(v.number()) });
 export type Carrying = Infer<typeof carryingValidator>;
 
 export const stackId = (x: number, y: number) => `stack:${x},${y}`;
 
 /** "12 wheat", "1 bread" */
 export const told = (c: { kind: string; count: number }) => `${c.count} ${c.kind}`;
+
+/** How a player is told that they no longer hold it, without their choosing. */
+export const droppedText = (c: Carrying) => `You ${spills(c.kind) ? 'spilled' : 'dropped'} ${told(c)}.`;
+
+export type Freshness = 'fresh' | 'stale';
+/** Whether something that spoils is still fresh; undefined for what never spoils. */
+export function freshness({ kind, age = 0 }: { kind: string; age?: number }): Freshness | undefined {
+  const { keepsMs } = STACK_KINDS[kind] ?? {};
+  return keepsMs === undefined ? undefined : age >= STALE_FROM * keepsMs ? 'stale' : 'fresh';
+}
+
+/** What is carried as players are told it: never its age, only whether it is fresh. */
+export function shown(c: Carrying): { kind: string; count: number; freshness?: Freshness } {
+  const state = freshness(c);
+  return { kind: c.kind, count: c.count, ...(state ? { freshness: state } : {}) };
+}
+
+/** `count` of a kind put together from what had these ages: as old as the oldest. */
+export function together(kind: string, count: number, ...ages: Array<number | undefined>): Carrying {
+  const age = Math.max(...ages.map((a) => a ?? 0));
+  return { kind, count, ...(age > 0 ? { age } : {}) };
+}
+
+/** Something `dt` of game time older; undefined: it has spoiled. */
+export function aged<T extends { kind: string; age?: number }>(item: T, dt: number, indoors: boolean): T | undefined {
+  const { keepsMs } = STACK_KINDS[item.kind] ?? {};
+  if (keepsMs === undefined || dt <= 0) return item;
+  const age = (item.age ?? 0) + dt * (indoors ? 1 : OUTDOORS_AGEING);
+  return age < keepsMs ? { ...item, age } : undefined;
+}
+
+/** Game time passing for the stacks on the ground: what has spoiled is gone. */
+export function tickStacks(stacks: Map<string, Stack>, dt: number) {
+  for (const stack of stacks.values()) {
+    const older = aged(stack, dt, !!stack.area);
+    if (older) stacks.set(stack.id, older);
+    else stacks.delete(stack.id);
+  }
+}
 
 type Carrier = { position: Point; inside?: string; carrying?: Carrying };
 const cellOf = (p: Point) => ({ x: Math.round(p.x), y: Math.round(p.y) });
@@ -89,12 +147,12 @@ export function planGrab(stacks: Iterable<Stack>, who: Carrier, kind?: string, c
     stack,
     taken,
     left: stack.count - taken,
-    holding: { kind: stack.kind, count: (holding?.count ?? 0) + taken },
+    holding: together(stack.kind, (holding?.count ?? 0) + taken, holding?.age, stack.age),
   };
 }
 
 export type DropPlan =
-  | { ok: true; id: string; x: number; y: number; put: number; onTile: Carrying; holding?: Carrying }
+  | { ok: true; id: string; x: number; y: number; put: number; onTile: Carrying; holding?: Carrying; spilled?: true }
   // Why not: nothing carried; the tile holds another kind; the tile's stack is full; more was
   // asked for than is carried.
   | { ok: false; reason: 'empty' }
@@ -108,6 +166,8 @@ export function planDrop(stacks: Map<string, Stack>, who: Carrier, count?: numbe
   if (!holding) return { ok: false, reason: 'empty' };
   const { x, y } = cellOf(who.position);
   const id = stackId(x, y);
+  // Tipped out, all of it, whatever lies there.
+  if (spills(holding.kind)) return { ok: true, id, x, y, put: holding.count, onTile: { kind: holding.kind, count: 0 }, spilled: true };
   const there = stacks.get(id);
   if (there && there.kind !== holding.kind) return { ok: false, reason: 'otherKind', there: { kind: there.kind, count: there.count } };
   const room = stackLimit(holding.kind) - (there?.count ?? 0);
@@ -121,8 +181,8 @@ export function planDrop(stacks: Map<string, Stack>, who: Carrier, count?: numbe
     x,
     y,
     put,
-    onTile: { kind: holding.kind, count: (there?.count ?? 0) + put },
-    ...(kept > 0 ? { holding: { kind: holding.kind, count: kept } } : {}),
+    onTile: together(holding.kind, (there?.count ?? 0) + put, there?.age, holding.age),
+    ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}),
   };
 }
 
@@ -133,16 +193,11 @@ export function applyGrab(stacks: Map<string, Stack>, who: Carrier, plan: GrabPl
   who.carrying = plan.holding;
 }
 
-/** Does the drop: the tile's stack is made or grows, the arms empty by as much. */
+/** Does the drop: the tile's stack is made or grows (or the water is gone), the arms empty by as much. */
 export function applyDrop(stacks: Map<string, Stack>, who: Carrier, plan: DropPlan & { ok: true }) {
-  stacks.set(plan.id, {
-    id: plan.id,
-    kind: plan.onTile.kind,
-    count: plan.onTile.count,
-    x: plan.x,
-    y: plan.y,
-    ...(who.inside ? { area: who.inside } : {}),
-  });
+  if (!plan.spilled) {
+    stacks.set(plan.id, { id: plan.id, ...plan.onTile, x: plan.x, y: plan.y, ...(who.inside ? { area: who.inside } : {}) });
+  }
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;
 }
@@ -195,7 +250,8 @@ export function settle(
       const room = there ? (there.kind === item.kind ? limit - there.count : 0) : limit;
       if (left > 0 && room > 0) {
         const put = Math.min(left, room);
-        stacks.set(id, { id, kind: item.kind, count: (there?.count ?? 0) + put, x: cell.x, y: cell.y, ...(area ? { area } : {}) });
+        const onTile = together(item.kind, (there?.count ?? 0) + put, there?.age, item.age);
+        stacks.set(id, { id, ...onTile, x: cell.x, y: cell.y, ...(area ? { area } : {}) });
         left -= put;
       }
       for (const [dx, dy] of AROUND) {
@@ -211,6 +267,25 @@ export function settle(
     ring = next.sort(nearestFirst(at));
   }
   return item.count - left;
+}
+
+/** The bread a player would eat (town-ryd.6): what they carry, else the nearest stack within reach. */
+export function breadFor(stacks: Iterable<Stack>, who: Carrier): 'arms' | Stack | undefined {
+  if (who.carrying?.kind === BREAD) return 'arms';
+  return stacksInReach(stacks, who).find((s) => s.kind === BREAD);
+}
+
+/** Takes the bread a player has eaten, whole; false if there is none any more. */
+export function eatBread(stacks: Map<string, Stack>, who: Carrier): boolean {
+  const from = breadFor(stacks.values(), who);
+  if (!from) return false;
+  if (from === 'arms') {
+    const { count } = who.carrying!;
+    if (count > 1) who.carrying = { ...who.carrying!, count: count - 1 };
+    else delete who.carrying;
+  } else if (from.count > 1) stacks.set(from.id, { ...from, count: from.count - 1 });
+  else stacks.delete(from.id);
+  return true;
 }
 
 /** A whole number of at least one, or undefined when none was given; anything else is a problem. */

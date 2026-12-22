@@ -22,6 +22,7 @@ import { SerializedWorldMap, WorldMap, serializedWorldMap } from './worldMap';
 import type { Game } from './game';
 import type { Pathfinding } from './player';
 import { areaAt } from './areas';
+import { CONTAINERS } from './containers';
 import { settle } from './stacks';
 import { groundProblem } from './farming';
 
@@ -353,6 +354,12 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
   // Soil on a tile that is no longer plain grass is gone, with what grew in it (town-ryd.2).
   for (const { id, x, y } of [...game.world.soil.values()]) {
     if (groundProblem(map, x, y)) game.world.soil.delete(id);
+  }
+  // A barrel or an oven keeps what is in it by its id, wherever it stands now; one that is no
+  // longer on the map is gone, with what was in it (town-ryd.4, town-ryd.6).
+  const kinds = new Map(map.things.map((t) => [t.id, t.kind]));
+  for (const { id, water, flour } of [...game.world.things.values()]) {
+    if ((water || flour) && !((kinds.get(id) ?? '') in CONTAINERS)) game.world.things.delete(id);
   }
   return { changed: true, relocated: plan.relocations, replanned: plan.replan };
 }

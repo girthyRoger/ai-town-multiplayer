@@ -15,7 +15,8 @@ import { fetchEmbedding } from './util/llm';
 import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
-import { STACK_KINDS, isStackKind, stackLimit } from './aiTown/stacks';
+import { STACK_KINDS, isStackKind, spills, stackLimit } from './aiTown/stacks';
+import { CONTAINERS, capacityOf } from './aiTown/containers';
 import { CROPS, groundProblem } from './aiTown/farming';
 import { groundOf } from './aiTown/mapRefresh';
 import { areaAt } from './aiTown/areas';
@@ -271,7 +272,8 @@ export const setEnergy = internalMutation({
 
 // For tests and playtests (town-ryd.1): put a stack on a tile, or in a CLI player's arms, in place
 // of what is there: `npx convex run testing:placeStack '{"kind":"wheat","count":12,"x":30,"y":20}'`,
-// or with "name":"Sam" for the tile.
+// or with "name":"Sam" for the tile. `age`, for bread (town-ryd.6): the share of the time it keeps
+// that has gone, from 0 (just baked) to just under 1 (about to spoil).
 export const placeStack = internalMutation({
   args: {
     kind: v.string(),
@@ -279,14 +281,20 @@ export const placeStack = internalMutation({
     x: v.optional(v.number()),
     y: v.optional(v.number()),
     name: v.optional(v.string()),
+    age: v.optional(v.number()),
   },
-  handler: async (ctx, { kind, count, x, y, name }) => {
+  handler: async (ctx, { kind, count, x, y, name, age }) => {
     if (!isStackKind(kind)) {
       throw new Error(`No such kind of stack: ${kind}. Kinds: ${Object.keys(STACK_KINDS).join(', ')}`);
     }
     if (!Number.isInteger(count) || count < 1 || count > stackLimit(kind)) {
       throw new Error(`A stack of ${kind} is 1 to ${stackLimit(kind)}`);
     }
+    const { keepsMs } = STACK_KINDS[kind];
+    if (age !== undefined && (keepsMs === undefined || !(age >= 0 && age < 1))) {
+      throw new Error(keepsMs === undefined ? `${kind} never spoils, so it has no age` : 'An age is from 0 to just under 1');
+    }
+    const stack = { kind, count, ...(age ? { age: age * keepsMs! } : {}) };
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const { worldId } = worldStatus;
     if (name !== undefined) {
@@ -304,11 +312,14 @@ export const placeStack = internalMutation({
       if (outCold(player)) {
         throw new Error(`${name} is ${outCold(player)} and can't carry`);
       }
-      await insertInput(ctx, worldId, 'placeStack', { kind, count, to: { playerId: player.id } });
+      await insertInput(ctx, worldId, 'placeStack', { ...stack, to: { playerId: player.id } });
       return;
     }
     if (x === undefined || y === undefined) {
       throw new Error('Give a tile (x and y) or a player (name)');
+    }
+    if (spills(kind)) {
+      throw new Error(`${kind} can't lie on the ground: give a player (name)`);
     }
     const map = await ctx.db
       .query('maps')
@@ -318,7 +329,34 @@ export const placeStack = internalMutation({
     if (!map || !onGrid || !groundOf(map, areaAt(map.areas, { x, y })?.id)(x, y)) {
       throw new Error(`Nothing can lie on (${x}, ${y})`);
     }
-    await insertInput(ctx, worldId, 'placeStack', { kind, count, to: { x, y } });
+    await insertInput(ctx, worldId, 'placeStack', { ...stack, to: { x, y } });
+  },
+});
+
+// For tests and playtests (town-ryd.4, town-ryd.6): how much a barrel or an oven holds, in place of
+// what is in it: `npx convex run testing:setContents '{"id":"oven:bakery:1","flour":10,"water":10}'`.
+// What is not given stays as it is; 0 empties it.
+export const setContents = internalMutation({
+  args: { id: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()) },
+  handler: async (ctx, { id, ...held }) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const map = await ctx.db
+      .query('maps')
+      .withIndex('worldId', (q) => q.eq('worldId', worldId))
+      .unique();
+    const holders = (map?.things ?? []).filter((t) => t.kind in CONTAINERS);
+    const thing = holders.find((t) => t.id === id);
+    if (!thing) {
+      throw new Error(`Nothing called ${id} holds anything. What does: ${holders.map((t) => t.id).join(', ')}`);
+    }
+    for (const [kind, count] of Object.entries(held)) {
+      const most = capacityOf(thing.kind, kind);
+      if (count !== undefined && !(Number.isInteger(count) && count >= 0 && count <= most)) {
+        throw new Error(`${id} holds ${most ? `0 to ${most}` : 'no'} ${kind}`);
+      }
+    }
+    await insertInput(ctx, worldId, 'setContents', { thingId: id, ...held });
   },
 });
 

@@ -1056,6 +1056,12 @@ export const things = [
   { id: "bed:west-house:3", kind: "bed", cells: [[82,28],[82,29]], area: "west-house" },
   { id: "door:bakery:in", kind: "door", cells: [[43,19],[44,19]], to: [100,8], leads: "bakery" },
   { id: "door:bakery:out", kind: "door", cells: [[100,9]], to: [43,20], area: "bakery" },
+  { id: "barrel:bakery:1", kind: "barrel", cells: [[98,4]], area: "bakery" },
+  { id: "barrel:bakery:2", kind: "barrel", cells: [[99,4]], area: "bakery" },
+  { id: "oven:bakery:1", kind: "oven", cells: [[101,4]], area: "bakery" },
+  { id: "windmill:east-windmill", kind: "windmill", cells: [[54,20],[54,21],[54,22],[54,23],[54,24],[55,20],[55,21],[55,22],[55,23],[55,24],[56,20],[56,21],[56,22],[56,23],[56,24]] },
+  { id: "windmill:west-windmill", kind: "windmill", cells: [[37,21],[37,22],[37,23],[37,24],[37,25],[38,21],[38,22],[38,23],[38,24],[38,25],[39,21],[39,22],[39,23],[39,24],[39,25]] },
+  { id: "windmill:south-windmill", kind: "windmill", cells: [[47,26],[47,27],[47,28],[47,29],[47,30],[48,26],[48,27],[48,28],[48,29],[48,30],[49,26],[49,27],[49,28],[49,29],[49,30]] },
 ];
 
 // Areas besides the town itself (town-4rn.4): the rooms inside buildings, each a pocket of this

@@ -6,7 +6,7 @@ import { GameId, parseGameId, playerId } from './ids';
 import { parseMap } from '../util/object';
 import { sortConversations } from './conversationState';
 import { ThingState, thingState } from './things';
-import { Stack, stackValidator } from './stacks';
+import { Stack, stackValidator, tickStacks } from './stacks';
 import { Soil, plotValidator, tickSoil } from './farming';
 import { Clock, PhaseId, advance, clockValidator, newClock } from './clock';
 
@@ -23,7 +23,8 @@ export const serializedWorld = {
   players: v.array(v.object(serializedPlayer)),
   agents: v.array(v.object(serializedAgent)),
   historicalLocations: v.optional(historicalLocations),
-  // State of things that are not as the map starts them (a bush with berries eaten), town-3xm.2.
+  // State of things that are not as the map starts them: a bush with berries eaten (town-3xm.2),
+  // a barrel or an oven with something in it (town-ryd.4, town-ryd.6).
   things: v.optional(v.array(thingState)),
   // The stacks lying on the ground (town-ryd.1).
   stacks: v.optional(v.array(stackValidator)),
@@ -98,7 +99,7 @@ export class World {
   }
 
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
-  // Bare soil counts down to being grass again, and crops grow (farming.ts).
+  // Bare soil counts down to being grass again, and crops grow (farming.ts). Bread ages (stacks.ts).
   tickThings(dt: number) {
     for (const [id, state] of this.things) {
       if (state.bareFor === undefined) continue;
@@ -106,6 +107,7 @@ export class World {
       if (state.bareFor <= 0) this.things.delete(id);
     }
     tickSoil(this.soil, dt);
+    tickStacks(this.stacks, dt);
   }
 
   // The clock moves on with game time; returns the time of day it has become, if it changed.
@@ -116,6 +118,11 @@ export class World {
   // Who is eating at a thing, if anyone.
   eaterOf(thingId: string): Player | undefined {
     return [...this.players.values()].find((p) => p.eating?.thingId === thingId);
+  }
+
+  /** Who is baking at an oven, if anyone (town-ryd.6): one baker to an oven. */
+  bakerAt(thingId: string): Player | undefined {
+    return [...this.players.values()].find((p) => p.crafting?.doing === 'baking' && p.crafting.thingId === thingId);
   }
 
   serialize(): SerializedWorld {

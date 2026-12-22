@@ -189,7 +189,7 @@ describe('tilling (town-ryd.2)', () => {
     expect(refused('p:1', 6, 5)).toBeUndefined();
     expect(refused('p:2', 6, 5)).toBe("Can't till: taken");
     expect(refused('p:3', 15, 5)).toBe("Can't till: armsFull");
-    expect(refused('p:4', 15, 15)).toBe("Can't work the soil while fainted");
+    expect(refused('p:4', 15, 15)).toBe("Can't work while fainted");
     expect(refused('p:9', 20, 5)).toBe('No CLI player p:9');
   });
 });
@@ -237,6 +237,14 @@ describe('soil (town-ryd.2)', () => {
     const [field] = fieldsInView(soil, { position: { x: 1, y: 5 } });
     expect(field.id).toBe('soil:5,5');
     expect(Math.max(...field.plots.map((p) => p.x))).toBe(14);
+    // From the middle, it is told by the tiles in view alone: nothing says that it goes on.
+    const [middle] = fieldsInView(soil, { position: { x: 20, y: 5 } });
+    expect(middle.id).toBe(middle.plots[0].id);
+    expect(middle.id).toBe('soil:7,5');
+    // Two rows joined only at their far end, out of view, are two fields.
+    const rows: Array<[number, number]> = Array.from({ length: 30 }, (_, i) => i + 5).flatMap((x) => [[x, 4], [x, 6]]);
+    const joined = new Map([...rows, [34, 5] as const].map(([x, y]) => [`soil:${x},${y}`, { id: `soil:${x},${y}`, x, y }]));
+    expect(fieldsInView(joined, { position: { x: 5, y: 5 } }).map((f) => f.id)).toEqual(['soil:5,4', 'soil:5,6']);
     expect(fieldsInView(soil, { position: { x: 5, y: 30 } })).toEqual([]);
     expect(fieldsInView(soil, { position: { x: 5, y: 5 }, inside: 'house' })).toEqual([]);
   });
@@ -335,7 +343,7 @@ describe('wheat (town-ryd.3)', () => {
     t.input('harvest', { playerId: 'p:1' });
     t.pass(60_000);
     // The middle (3), north and west (2 each: three neighbours); 25 is as much as they carry.
-    expect(t.told()).toEqual(['You harvested 3 tiles: 7 wheat. Your arms are full.']);
+    expect(t.told()).toEqual(['You harvested 3 tiles: 7 wheat. Your arms have no room for more.']);
     expect(t.p('p:1').carrying).toEqual({ kind: 'wheat', count: 25 });
     expect(Object.values(t.soil()).filter((w) => w === 'ripe')).toHaveLength(6);
     const refused = (carrying: SerializedPlayer['carrying'], soil: Plot[]) => {

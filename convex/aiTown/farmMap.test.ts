@@ -4,8 +4,11 @@
 import { defaultWorldMap } from '../map';
 import { areaAt } from './areas';
 import { inMainArea, isWalkable } from './mapRefresh';
-import { DOOR, placeBy, withinReach } from './things';
+import { BARREL, OVEN } from './containers';
+import { WINDMILL } from './crafting';
+import { DOOR, placeBy, thingRange, withinReach } from './things';
 import { cellProps } from './tileClasses';
+import { placeRange } from './vision';
 
 const map = defaultWorldMap();
 const things = map.things!;
@@ -83,6 +86,31 @@ describe('the town around it (town-ryd.7)', () => {
       return [id, cell];
     });
     expect(Object.fromEntries(front)).toEqual({ 'west-windmill': [38, 26], 'south-windmill': [48, 31], 'east-windmill': [55, 25] });
+  });
+
+  test('each windmill, barrel and oven is a thing on its blocked cells, with a walkable tile in reach (town-ryd.7 criterion 6; town-ryd.5 criteria 1 and 3)', () => {
+    const farm = things.filter((t) => [WINDMILL, BARREL, OVEN].includes(t.kind));
+    expect(farm.map((t) => t.id).sort()).toEqual([
+      'barrel:bakery:1', 'barrel:bakery:2', 'oven:bakery:1',
+      'windmill:east-windmill', 'windmill:south-windmill', 'windmill:west-windmill',
+    ]);
+    for (const t of farm) {
+      for (const [x, y] of t.cells) expect([t.id, isWalkable(map, { x, y })]).toEqual([t.id, false]);
+      const beside = t.cells.flatMap(around).filter(([x, y]) => (t.area ? isWalkable(map, { x, y }) : open([x, y])));
+      expect([t.id, beside.length > 0]).toEqual([t.id, true]);
+      expect(areaAt(map.areas, { x: t.cells[0][0], y: t.cells[0][1] })?.id).toBe(t.area);
+    }
+    const cells = Object.fromEntries(farm.map((t) => [t.id, t.cells]));
+    expect(cells).toMatchObject({ 'barrel:bakery:1': [[98, 4]], 'barrel:bakery:2': [[99, 4]], 'oven:bakery:1': [[101, 4]] });
+    // A windmill is its body, which is also a named place; in front of its door is in reach, and so is its side.
+    for (const [id, front, side] of [['west-windmill', [38, 26], [36, 22]], ['south-windmill', [48, 31], [46, 27]], ['east-windmill', [55, 25], [53, 21]]] as const) {
+      const mill = farm.find((t) => t.id === `windmill:${id}`)!;
+      expect(mill.cells.map(String).sort()).toEqual(place(id).cells.map(String).sort());
+      for (const [x, y] of [front, side]) expect([id, open([x, y]), withinReach({ x, y }, mill)]).toEqual([id, true, true]);
+      expect(placeBy(mill, map.places!)?.id).toBe(id);
+      // Seen as a thing from exactly as far as it is seen as a place.
+      expect(thingRange(mill)).toBe(placeRange(place(id)));
+    }
   });
 
   test('the pond, the stream and the lake each have walkable bank next to open water', () => {

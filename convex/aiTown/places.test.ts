@@ -94,9 +94,9 @@ describe('places', () => {
     const owner = new Map<string, string>();
     // Things (berry bushes, town-3xm.2) are found by kind, not named: their cells count as covered.
     // The town only: the rooms inside buildings are beyond it (areas.test.ts), and a door into one
-    // stands on its building's doorstep, a cell of that place.
+    // stands on its building's doorstep, a cell of that place. A windmill is a place and a thing (town-ryd.5).
     const townThings = (townMap.things as Array<{ id: string; kind: string; cells: number[][]; area?: string }>).filter(
-      (t) => !t.area && t.kind !== 'door',
+      (t) => !t.area && t.kind !== 'door' && t.kind !== 'windmill',
     );
     for (const area of [...PLACES, ...IGNORED_AREAS, ...townThings])
       for (const [x, y] of area.cells) {

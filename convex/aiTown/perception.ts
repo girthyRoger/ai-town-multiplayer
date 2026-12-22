@@ -14,8 +14,9 @@ import { distance } from '../util/geometry';
 import { Point } from '../util/types';
 import { VISION } from '../constants';
 import { outCold } from './rest';
-import { berriesOf, placeBy, thingDistance, thingRange, ThingDef, ThingState } from './things';
-import { FarmWork, Farming, Soil, fieldsInView, farmWorkOf, isRipe } from './farming';
+import { berriesOf, isFarmThing, placeBy, thingDistance, thingRange, ThingDef, ThingState } from './things';
+import { Craft, EATING_BREAD, Work, seenAt } from './crafting';
+import { Farming, Soil, fieldsInView, isRipe } from './farming';
 import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea } from './vision';
 import type { Place } from './worldMap';
 import type { DatabaseWriter } from '../_generated/server';
@@ -30,7 +31,7 @@ export const HEAR_TALKING_BELOW = 9;
 /** Something lies ahead of a walker within this angle of their heading. */
 export const TOWARDS_DEGREES = 22.5;
 
-export type Activity = 'standing' | 'walking' | 'eating' | FarmWork | 'talking' | 'fainted' | 'asleep';
+export type Activity = 'standing' | 'walking' | 'eating' | typeof EATING_BREAD | Work | 'talking' | 'fainted' | 'asleep';
 
 type PlayerLike = {
   id: string;
@@ -40,9 +41,10 @@ type PlayerLike = {
   sleep?: unknown;
   inside?: string;
   pathfinding?: { state: { kind: string; path?: number[][] } };
-  eating?: { thingId: string };
+  eating?: { thingId?: string; breadLeft?: number };
   tilling?: unknown;
   farming?: { doing: Farming['doing'] };
+  crafting?: { doing: Craft };
 };
 type ConversationLike = {
   id: string;
@@ -75,9 +77,9 @@ function outwardOf(p: PlayerLike, talking: Map<string, string[]>): Outward {
   for (const members of talking.values()) {
     if (members.includes(p.id)) return { activity: 'talking', with: members.filter((m) => m !== p.id) };
   }
-  if (p.eating) return { activity: 'eating', thingId: p.eating.thingId };
-  const work = farmWorkOf(p);
-  if (work) return { activity: work };
+  if (p.eating?.thingId) return { activity: 'eating', thingId: p.eating.thingId };
+  const at = seenAt(p);
+  if (at) return { activity: at };
   if (p.pathfinding) return { activity: 'walking' };
   return { activity: 'standing' };
 }
@@ -103,7 +105,7 @@ export function snapshot(
   const out: Snapshot = { players: new Map(), talking, berries: new Map(), eaters: new Map(), unripe: new Set() };
   for (const p of players) {
     out.players.set(p.id, { position: { ...p.position }, outward: outwardOf(p, talking) });
-    if (p.eating) out.eaters.set(p.eating.thingId, p.id);
+    if (p.eating?.thingId) out.eaters.set(p.eating.thingId, p.id);
   }
   for (const t of things) out.berries.set(t.id, berriesOf(states, t.id) > 0);
   for (const p of soil.values()) if (p.crop && !isRipe(p)) out.unripe.add(p.id);
@@ -150,6 +152,8 @@ function aheadOf(opts: {
     if (q.id === viewer.id || (sameArea(viewer, q) && canSeePlayer(viewer.position, q.position))) consider(q.position, { playerId: q.id });
   }
   for (const t of opts.things) {
+    // One line for every CLI, so no farm thing in it; a windmill is named as a place, below.
+    if (isFarmThing(t)) continue;
     if (t.area === viewer.inside && thingDistance(t, viewer.position).distance <= thingRange(t)) {
       consider(thingDistance(t, walker.position).cell, { name: thingLabel(t, opts.places) });
     }

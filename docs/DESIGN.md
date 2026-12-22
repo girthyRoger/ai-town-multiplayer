@@ -65,12 +65,15 @@ This is the part to reimplement on another stack.
 | `look` / `who` | Where I am, the people and places in view, my conversation and its messages |
 | `character` | My own character: name, when I first joined, description, time in the town, and inner states, for now my hunger as a number and a word (see Hunger) |
 | `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view, or to a kind of thing in view (`move to berry bush`); the server finds the path. `stop` also stops eating |
-| `eat` | Eat at the berry bush within reach until full (see Berry bushes) |
-| `grab [<kind>] [<count>]` | Contract 0.4.5: take from the stack within reach into my arms (see Carrying) |
+| `eat <food>` | `eat berries`: eat at the berry bush within reach until full (see Berry bushes); `eat bread`: eat a bread, carried or within reach (see Oven and bread). Before contract 0.4.5, `eat` alone: berries |
+| `grab [<kind>] [<count>]` | Contract 0.4.5: take from the stack within reach into my arms (see Carrying), or fill my buckets with `water` (see Water and barrels) |
 | `drop [<count>]` | Contract 0.4.5: put what I carry on the ground where I stand (see Carrying) |
 | `till [<direction>]` | Contract 0.4.5: turn the grass tile I stand on, or the one next to me that way, into soil (see Tilling) |
 | `plant [<crop>]` | Contract 0.4.5: sow the bare soil within reach (see Wheat) |
 | `harvest` | Contract 0.4.5: reap the ripe wheat within reach into my arms (see Wheat) |
+| `put [<kind>] [<count>]` | Contract 0.4.5: put what I carry into the barrel or oven within reach (see Water and barrels) |
+| `mill` | Contract 0.4.5: mill the wheat I carry into flour at the windmill within reach (see Milling) |
+| `bake [<count>]` | Contract 0.4.5: bake bread at the oven within reach (see Oven and bread) |
 | `sleep` | Contract 0.4.4: go to sleep where I stand, in the bed next to me if it is free; `stop` gets me up (see Day, night and rest) |
 | `door` | Contract 0.4.4: go through the door next to me, into a building's room or back out (see Rooms inside the houses) |
 | `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine); while talking, on contract 0.4, ask them into my conversation |
@@ -284,10 +287,12 @@ page show them.
 ### Rooms inside the houses
 
 Each house has an inside (town-4rn.4): a small bedroom with three beds, two nightstands and a way
-out, the same layout in both for now.
+out, the same layout in both for now. The bakery's (town-ryd.7) has an oven, two barrels and a
+counter, and no bed.
 
 - **A room is a pocket of the town's own grid.** The rooms sit in a strip east of the town
-  (`data/map/interiors.json`, placed by `npm run map`): the town is the cells with x below
+  (`data/map/interiors.json`, placed by `npm run map`), one below the other, and in a further column
+  when the first is full (the bakery's is in the second): the town is the cells with x below
   `townWidth` (64), the grid is wider. So a position stays x and y, and walking, talking, groups
   and eating work indoors as they do outside. Every cell of the strip that is not a room's floor
   is blocked, so no walk leads between the town and a room.
@@ -321,7 +326,7 @@ out, the same layout in both for now.
   and one room never shows another. The same on desktop and on a phone. A character asleep in a
   bed is drawn lying in it.
 - **Defining a room.** A layout in `data/map/interiors.json` is the one definition: its tiles cell
-  by cell, its sprites (furniture, pictures), its blocked cells, beds, entry and exit. A building
+  by cell, its sprites (furniture, pictures), its blocked cells, beds, barrels, ovens, entry and exit. A building
   in `data/map/objects.json` names its layout (`"inside"`), with an `id` and a `name`. The art
   manifest builds the room's image from the layout (a composite that names it), so a room is one
   stamp on the map. Another room for another building is one line in `objects.json`; another
@@ -338,7 +343,7 @@ order); their berries are world state (`things` in the world, only for bushes th
 
 - **`look`** lists the things in view under `things`, nearest first: `kind`, `state` (`berries` or
   `bare`), distance and direction (to the nearest cell), `near` (the nearest place, "by the
-  copse"), `actions` (what can be done there now: `eat` while it has berries and nobody else is
+  copse"), `actions` (what can be done there now: `eat berries`, before contract 0.4.5 `eat`, while it has berries and nobody else is
   eating there), `eatenBy` ("you", a name, or "someone" out of view) and `cells`. A bush is seen
   from about 13 cells (the place formula for something one high and six cells big). `me.eating`
   says where I am eating.
@@ -348,9 +353,9 @@ order); their berries are world state (`things` in the world, only for bushes th
   berries. With none in view that has berries it refuses as `eat` does, pointing further afield:
   "This berry bush is bare. No other berry bush with berries is in view. Try further afield: walk on
   and look again." (away from any bush: "No berry bush with berries is in view. …").
-- **`eat`** works on or next to a bush (8 neighbours). A full bush holds one meal: 100 meter
-  points, enough to take a player from empty to full. Eating fills the meter at 5 points a second of
-  game time (empty to full in 20 s), taking what it eats off the bush. It stops when the player is
+- **`eat`** works on or next to a bush (8 neighbours). A full bush holds half a meal: 50 meter
+  points (`BUSH_MEAL`), enough to take a player from empty to half full (town-ryd.6; it was a whole
+  meal). Eating fills the meter at 5 points a second of game time (a full bush in 10 s), taking what it eats off the bush. It stops when the player is
   full, the bush is bare, or they move, `stop`, or are in a conversation (inviting someone walks
   them over); a `stoppedEating` event says which. A bare bush regrows all its berries 10 minutes of
   game time after it went bare; a part-eaten one keeps what is left until someone finishes it.
@@ -371,7 +376,8 @@ There is no unseen inventory: others see what is carried, and nothing of it is k
 character when they leave.
 
 - **A stack** is a number of one kind. `STACK_KINDS` is the one table of kinds and limits: wheat
-  25, flour 25, bread 5. It is in one player's arms (`carrying` on the player) or on one tile
+  25, flour 25, bread 5 (and water, which is carried but cannot lie on the ground: see Water and
+  barrels). It is in one player's arms (`carrying` on the player) or on one tile
   (`stacks` in the world), and a tile holds one stack. On a tile it blocks nobody and belongs to
   nobody. It is a thing like a berry bush, found by kind, but made and unmade while the town
   runs; it stays where it is while the town is empty.
@@ -442,11 +448,11 @@ plain functions in `convex/aiTown/farming.ts`, which the engine and the player A
 - **A field** is the tilled tiles that touch side by side, not corner to corner. `look` lists each
   field once under `things`, never tile by tile: `kind` `tilled soil`, `tiles` (how many), `states`
   (how many in each state: `bare`, `growing over`, `sown`, `growing`, `ripe`), distance, direction and
-  `nearest` to its nearest tile, `near`, `actions`, `cells`, and `plots` with each tile's state. Its
-  `id` is that of its northernmost tile (the westernmost of those), so it changes only when the
-  field grows or shrinks there. A field is seen by the rule of flat things, and only its tiles within
-  that range are listed and counted: what reaches out of view is not told
-  (only its `id` can be that of a tile out of view).
+  `nearest` to its nearest tile, `near`, `actions`, `cells`, and `plots` with each tile's state. A
+  field is seen by the rule of flat things, and only its tiles within that range are listed and
+  counted: all that is told of it comes from the tiles in view, so nothing says that it reaches further.
+  Its `id` is that of the northernmost tile in view (the westernmost of those), so it can change as the
+  player walks; two ends joined out of view are two fields.
 - **`move to tilled soil`** (also "soil", "field") walks to the nearest field in view ("You can't see
   any tilled soil from here." with none).
 - People in view who work the soil have `activity` in `look` (`tilling`, `planting`, `harvesting`),
@@ -486,10 +492,10 @@ the only row; what is reaped is a stack of the same kind, with its limit in `STA
   short is kept. Each tile is chosen when it is its turn, so of two players at the same tiles each
   goes on to what the other leaves. The end is told by a `planted` or `harvested` event with `tiles`,
   `gained` (harvest), `reason` and `text`: "You sowed 6 tiles. No bare soil is left within reach.",
-  "You harvested 4 tiles: 7 wheat. Your arms are full."
+  "You harvested 4 tiles: 7 wheat. Your arms have no room for more."
 - **`look`** offers `plant` and `harvest` on a field when this player could do it now.
 - **Refusals** give the reason: arms not empty (to harvest: holding something else, full, or without
-  room for the next tile), fainted, asleep, in a conversation. With none in reach they point to the
+  room for more), fainted, asleep, in a conversation. With none in reach they point to the
   nearest tile in view: "There's no bare soil within reach. Nearest: bare soil 4 cells north, by the
   copse.", else "There's no bare soil within reach, and none in view."
 - **Ripening in view** is told as a bush getting its berries back is: `thingChanged` with the change
@@ -497,6 +503,101 @@ the only row; what is reaped is a stack of the same kind, with its limit in `STA
   ends when ripe wheat is in view, and is refused with none growing in view, or some ripe already.
 - The numbers here and under Tilling are placeholders for the playtest (town-ryd.9), named constants at
   the top of `farming.ts`.
+
+### Water and barrels
+
+Water is carried in buckets, one in each hand (town-ryd.4; the rules are plain functions in
+`convex/aiTown/containers.ts`, and where open water is in `convex/aiTown/water.ts`). The buckets are
+implied: there is none to find.
+
+- **`grab water`** next to open water (the pond, the stream, the lake or the high pool, from the
+  banks or the bridge) fills both buckets, or the one that is empty. It takes no time, and the water
+  never runs out. Water is a row of `STACK_KINDS` with the limit 2, marked `spills`: it cannot lie on
+  the ground. `grab` with no kind means water when the player carries water already, or has empty
+  arms and no stack within reach.
+- **`drop`** tips all of it out, and the reply says so (`spilled`, `text`). One who faints, falls asleep
+  or leaves the town spills it and is told where dropping a stack is told: "You spilled 2 water."
+- **Barrels** are things of the kind `barrel`, from the map. One holds up to 25 water and nothing
+  else, for anyone to use; it never leaks. What is in it is world state (`things` in the world, by the
+  barrel's id: `{ id, water }`), kept while the town is empty and through a map refresh; a barrel that
+  leaves the map loses it.
+- **`put [<kind>] [<count>]`** moves what is carried into a thing within reach that takes it.
+  `CONTAINERS` is the one table of what takes what, and how much. What does not fit stays in the
+  arms. Of several of a kind it is the nearest with room, ties north first. `kind` names the receiving
+  thing and is only needed when things of more than one kind could take it: then `put` alone is
+  refused, with each command that works ("Say which: town put barrel, town put oven."). It takes no
+  time. The reply is `{ kind, put, into, state, holding }`.
+- **`grab water` at a barrel** fills the buckets from it, as far as it goes. Next to a barrel and open
+  water it is the nearest, ties north first. The reply is `{ kind, taken, holding }`, and from a barrel
+  also `{ from, state }`.
+- **How full a barrel is** is told in words, from anywhere in view and in those replies: `empty`,
+  `some water`, `half full` (from two fifths), `nearly full` (from four fifths), `full`. Never a number.
+- **`look`** lists the nearest water's edge in view once, as a thing of the kind `water`, seen from as far
+  as the pond, stream or lake it is part of; and each barrel. `grab` and `put` are among the `actions`
+  only when this player can do them now; where `put` alone would be refused it is `put barrel`.
+  `move to water` and `move to barrel` walk to the nearest in view.
+- **Refusals** give the reason, and point only to what is in view: the nearest water, open or in a
+  barrel ("There's no water within reach. Nearest: water 4 cells north, by the pond."); for one who
+  carries water, the nearest barrel.
+- Two players at one barrel are served in the order the town receives them, also before the engine
+  has caught up. A barrel filling or emptying is no event and wakes nobody. Water and barrels are
+  each explained once, as a bush is.
+- For tests and playtests, `npx convex run testing:setContents` sets what a barrel or an oven holds
+  (`'{"id":"barrel:bakery:1","water":12}'`), and `testing:placeStack` puts water in a player's hands.
+
+### Milling
+
+Wheat is ground into flour at a windmill (town-ryd.5; `convex/aiTown/crafting.ts`).
+
+- **The three windmills** are things of the kind `windmill` as well as named places. A windmill's
+  cells are its body, so next to any side of it is within reach. It has no state, and `look` offers
+  `mill` on it when this player is in reach with wheat. `move to windmill` walks to the nearest in view.
+- **`mill`** turns all the wheat carried into as much flour, one game-second for each (`MILL_MS`), at no
+  energy. It is an activity as tilling is ("milling"), and any number of players can mill at one
+  windmill at once. The reply is `{ count, already }`.
+- **Cut short**, nothing is milled and the wheat is still carried (or dropped, by one who faints or
+  falls asleep). The end is told by a `milled` event with `count`, `reason` and `text`: "You milled 12
+  wheat into 12 flour.", "You didn't finish milling, and no flour was made. You moved away."
+- **Refusals**: no windmill within reach ("Nearest: the west windmill 5 cells east." or "none in
+  view"), no wheat in the arms, fainted, asleep, in a conversation. No reply says what flour is for.
+
+### Oven and bread
+
+Bread is baked at an oven, one flour and one water each, and is a whole meal (town-ryd.6).
+
+- **An oven** is a thing of the kind `oven`, from the map. It holds up to 25 flour and 25 water, loaded
+  with `put`, one kind at a time; they cannot be taken out again, never spoil, and anyone may bake
+  with them. Its state is told in words: `empty`, `has flour, no water`, `has water, no flour`, `ready to
+  bake`, `baking`.
+- **`bake [<count>]`** bakes one bread after another into the arms, 20 game-seconds each (`LOAF_MS`),
+  until `count`, until the flour or the water runs out, or until 5 are carried. Each uses its flour and
+  water when it is done, so what is cut short uses nothing, and what is baked is kept. It is an
+  activity as tilling is ("baking"), one baker to an oven. The reply is `{ count, already }`; the end is
+  told by a `baked` event with `count`, `reason` and `text`: "You baked 3 bread. The water ran out."
+- **Refusals**: no oven within reach, no flour or no water in it, someone else baking there, arms that
+  hold something else or 5 bread, fainted, asleep, in a conversation.
+- **`eat bread`** eats one: of those carried, else from the nearest stack within reach. It takes 5
+  game-seconds (`EAT_BREAD_MS`) and fills hunger completely; cut short, the bread is untouched. It is
+  refused only when full. An `ateBread` event tells the end.
+- **`eat` names its food**: `eat bread`, `eat berries`. Without it, a CLI on contract 0.4.5 is refused
+  with each command that works for what is in reach or carried, and no other; with nothing to eat in
+  reach, it points to the nearest food in view. An older CLI, which names nothing, eats at a bush as
+  ever. `look` offers each in full, on a bush, on a stack of bread within reach, and on
+  `me.carrying` (`actions`).
+- **Keeping bread.** It lasts 7 town days in a room and 1 out in the town, carried or on the ground. A
+  stack has one `age`, in game time as it passes in a room; out in the town it ages 7 times as fast
+  (`OUTDOORS_AGEING`). Stacks put together take the older age; a split keeps it on both. Players are
+  told only `freshness`: `fresh`, then `stale` from three quarters of its time (`STALE_FROM`); stale
+  bread feeds as well. Spoiled bread is gone: one who carries it is told ("Your bread has spoiled.",
+  event `spoiled`), nobody is told of a stack on the ground. It does not age while the town is empty.
+  Wheat and flour never spoil.
+- **Seen by others**, `milling`, `baking` and `eating bread` are the `activity` of people in `look`, and
+  starting and stopping are told as tilling is.
+- **Older CLIs** are told nothing of water, barrels, windmills as things, ovens or bread, and can do
+  none of this; to them, someone baking is standing there. Built-in characters do none of it.
+- For tests and playtests, `testing:setContents` loads an oven
+  (`'{"id":"oven:bakery:1","flour":10,"water":10}'`), and `testing:placeStack` takes an `age` for bread,
+  the share of its time that has gone (`'{"kind":"bread","count":3,"x":30,"y":20,"age":0.8}'`).
 
 ### Conversation states and endings
 
@@ -623,8 +724,8 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   conversations ending, with who and why; characters coming into or going out of view; arriving,
   or stopping short with the reason (blocked, can't be reached); being removed for inactivity;
   becoming hungry or starving, fainting and waking (see Hunger); becoming tired or exhausted,
-  falling asleep, waking up, and the time of day changing (see Day, night and rest); farm work
-  ending (see Tilling and Wheat). A
+  falling asleep, waking up, and the time of day changing (see Day, night and rest); farm work,
+  milling, baking and eating a bread ending, and carried bread spoiling (see Tilling to Oven and bread). A
   character's own actions are not news to it: it is not told about its own invite, accept, decline,
   leave, messages, `stop` or quitting, nor about an ending it caused.
 - **Where.** The server records events where the state changes are saved: the engine's in the
@@ -784,9 +885,9 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.11.0 proposed (carrying: a player carries one stack of one thing, and stacks lie on the ground, town-ryd.1; tilling: grass into soil, and soil back to grass, town-ryd.2; wheat: plant, grow and harvest, town-ryd.3), after 0.10.3 (the ground rests a sleeper only to 60; a character new to energy arrives with that of the time of day, and a host can start a new day for everyone; the page lights the town from its own table; the server's unused `darkness` is gone; no contract change), after 0.10.2 (the list of what a character is doing can be told about someone else, for the page's sheet; no contract change), after 0.10.1 (a map refresh restarts the engine, so a deploy cannot lose the rooms; no contract change), after 0.10.0 (day, night and rest: the town's clock, energy and sleeping on the ground; then rooms inside the houses, doors and beds; epic town-4rn), 0.9.1 on `main` (the spectator map always fills the window, so nothing outside the map shows, town-45z), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.11.0 proposed (carrying: a player carries one stack of one thing, and stacks lie on the ground, town-ryd.1; tilling: grass into soil, and soil back to grass, town-ryd.2; wheat: plant, grow and harvest, town-ryd.3; water and barrels, town-ryd.4; milling, town-ryd.5; the oven and bread, and a berry bush is half a meal for every player on any CLI, town-ryd.6), after 0.10.3 (the ground rests a sleeper only to 60; a character new to energy arrives with that of the time of day, and a host can start a new day for everyone; the page lights the town from its own table; the server's unused `darkness` is gone; no contract change), after 0.10.2 (the list of what a character is doing can be told about someone else, for the page's sheet; no contract change), after 0.10.1 (a map refresh restarts the engine, so a deploy cannot lose the rooms; no contract change), after 0.10.0 (day, night and rest: the town's clock, energy and sleeping on the ground; then rooms inside the houses, doors and beds; epic town-4rn), 0.9.1 on `main` (the spectator map always fills the window, so nothing outside the map shows, town-45z), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.10.0 proposed (the agent-facing redesign, epic town-ol3: `town status` as the one screen, one layout with `Next:`, help in three layers, errors with `hint:`, exit codes 0 to 4, new names with every old one kept); before it 0.9.2 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.5 proposed (additions: `grab` and `drop`, stacks among `things` in `look` with `count` and the state `on the ground`, `carrying` on `me` and on people in `look` and in `character`, `dropped` on the `fainted`, `fellAsleep` and `removed` events and in the replies to `sleep` and leaving, `move to` a kind of stack; all of it only for a CLI that asks for 0.4.5, town-ryd.1; likewise farming: `till`, `plant` and `harvest`, the thing kind `tilled soil` with `tiles`, `states` and `plots`, `activity` on people in `look` who work the soil, `wait` until wheat, the event kinds `tilled`, `planted` and `harvested`, each with its sentence in `text`, the activities `tilling`, `planting` and `harvesting`, and the change `ripe` on `thingChanged`, town-ryd.2, town-ryd.3); 0.4.4 (additions: `sleep`, `energy` in `character` and in needs, `time` in `look`, `asleep` on people and on `me`, `wait` until tired, the event kinds `energy`, `fellAsleep`, `wokeUp` and `timeOfDay`, each with its sentence in `text`, and the ending reason `asleep`; then `door`, the thing kinds `bed` and `door` with `sleeper` and `leadsTo`, `me.inside` in `look`, and the event kind `door`; the new kinds go only to a CLI that asks for 0.4.4, epic town-4rn); 0.4.3 (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.5 proposed (additions: `grab` and `drop`, stacks among `things` in `look` with `count` and the state `on the ground`, `carrying` on `me` and on people in `look` and in `character`, `dropped` on the `fainted`, `fellAsleep` and `removed` events and in the replies to `sleep` and leaving, `move to` a kind of stack; all of it only for a CLI that asks for 0.4.5, town-ryd.1; likewise farming: `till`, `plant` and `harvest`, the thing kind `tilled soil` with `tiles`, `states` and `plots`, `activity` on people in `look` who work the soil, `wait` until wheat, the event kinds `tilled`, `planted` and `harvested`, each with its sentence in `text`, the activities `tilling`, `planting` and `harvesting`, and the change `ripe` on `thingChanged`, town-ryd.2, town-ryd.3; and `put`, `mill` and `bake`, `grab` of water, the word for the food in `eat`, without which a CLI on 0.4.5 is refused, the thing kinds `water`, `barrel`, `windmill` and `oven`, `state` absent on water and windmills, `freshness` on bread, whole commands such as `eat berries` among `actions`, also on `me.carrying`, `spilled` and `droppedText` in the replies to `sleep` and leaving with water, the event kinds `milled`, `baked`, `ateBread` and `spoiled`, and the activities `milling`, `baking` and `eating bread`, town-ryd.4, town-ryd.5, town-ryd.6); 0.4.4 (additions: `sleep`, `energy` in `character` and in needs, `time` in `look`, `asleep` on people and on `me`, `wait` until tired, the event kinds `energy`, `fellAsleep`, `wokeUp` and `timeOfDay`, each with its sentence in `text`, and the ending reason `asleep`; then `door`, the thing kinds `bed` and `door` with `sleeper` and `leadsTo`, `me.inside` in `look`, and the event kind `door`; the new kinds go only to a CLI that asks for 0.4.4, epic town-4rn); 0.4.3 (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.
@@ -953,7 +1054,7 @@ values live in GitHub secrets and on the host's machine.
 
 The map (`data/town-map.js`) is a 64 × 48 grid of 16 px cells drawn from the Tiny Farm RPG pack.
 Each cell has background layers (what is drawn: grass, water, shore, paths, cliffs, the bridge, then
-prop stamps such as houses, mill bodies, barrels and rocks) and one object layer (the collision
+prop stamps such as houses, mill bodies and rocks) and one object layer (the collision
 mask: any non-empty object tile blocks the cell). Animated sprites are drawn over the tiles: trees,
 the windmills' sails and the waterfall; the shore's water line animates in place. There is no
 campfire. When a world is created the map is copied into its `maps` document; movement reads the

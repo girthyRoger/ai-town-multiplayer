@@ -16,6 +16,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { memoryKey } from '../playerMemory/core';
 import { CRITICAL_WORDS, storedLevel } from './needs';
 import type { Commitment } from './commitment';
+import { EATING_BREAD } from './crafting';
 import type { EventData } from './eventLog';
 import { TOWN_VOICE } from './names';
 import { distance } from '../util/geometry';
@@ -36,6 +37,10 @@ const ALWAYS = new Set([
   'tilled',
   'planted',
   'harvested',
+  // Milling, baking and eating a bread ending (town-ryd.5, town-ryd.6).
+  'milled',
+  'baked',
+  'ateBread',
   'woke',
   'waitEnded',
   'fainted',
@@ -62,6 +67,8 @@ export const INTENSITY: Record<string, number> = {
   hunger: 0.5,
   social: 0.5,
   energy: 0.5,
+  // What I carried has spoiled (town-ryd.6).
+  spoiled: 0.5,
   // The time of day changing (town-4rn.1): noticed when doing little, never while eating or talking.
   timeOfDay: 0.25,
   inView: 0.4,
@@ -148,6 +155,10 @@ const OWN = new Set([
   'tilled',
   'planted',
   'harvested',
+  'milled',
+  'baked',
+  'ateBread',
+  'spoiled',
   'arrived',
   'stopped',
   'joining',
@@ -216,7 +227,7 @@ export function baseScore(
     const hunger = viewer.hunger ? storedLevel(viewer.hunger) : 0;
     const social = viewer.social ? storedLevel(viewer.social) : 0;
     // A ripe crop is not food yet.
-    const food = (data.kind === 'thingChanged' && data.change !== 'ripe') || (data.kind === 'activityChanged' && data.activity === 'eating');
+    const food = (data.kind === 'thingChanged' && data.change !== 'ripe') || (data.kind === 'activityChanged' && (data.activity === 'eating' || data.activity === EATING_BREAD));
     if (hunger > 0 && food) sources.push(hunger >= 2 ? 0.9 : 0.7);
     const company =
       data.kind === 'inView' ||
