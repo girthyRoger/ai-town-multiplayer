@@ -44,7 +44,7 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // 0.4.7 adds what a player is told of their feelings (town-eno.5): `feelings` in `character` and on
 // look's `me`, each in words, `feelingText` on the event that started one (`ateBread`, `wokeUp`,
 // `ended`, `hunger`, `social`), the event kind `feeling` for one that no other event tells of, and
-// in the `text` of `mood` what moved it.
+// in the `text` of `mood` the feeling whose end moved it.
 export const SERVED_CONTRACTS = ['0.4.7', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

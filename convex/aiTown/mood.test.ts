@@ -718,6 +718,8 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
       'The night in a bed is behind you. You feel neutral.',
       'The bread you ate is behind you. You feel neutral.',
     ]);
+    // A start is told by its own event, just before: here only the word (never the same news twice).
+    expect(KINDS.map((feeling) => moodMovedText('low', { feeling }))).toEqual(KINDS.map(() => 'You feel low.'));
     // An event from before what moved it was kept.
     expect(moodMovedText('low', undefined)).toBe('You feel low.');
   });
@@ -748,7 +750,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     const [ate, mood] = await t.told('p:1', EVERY);
     const lift = 'You ate a bread: it lifts your mood somewhat.';
     expect(ate).toMatchObject({ kind: 'ateBread', text: `You ate a bread, and you are full. ${lift}`, feelingText: lift, moodText: lift });
-    expect(mood).toMatchObject({ kind: 'mood', state: 'content', text: 'You ate a bread. You feel content.' });
+    expect(mood).toMatchObject({ kind: 'mood', state: 'content', text: 'You feel content.' });
     expect(Object.keys(mood).sort()).toEqual(['at', 'kind', 'seq', 'state', 'text', 'wakes']);
     await sleepOut(t);
     expect((await news(t, 'p:1'))[0]).toEqual(['wokeUp', 'You slept in a bed: it lifts your mood somewhat.', 'You wake up rested. It is morning. You slept in a bed: it lifts your mood somewhat.']);
@@ -756,7 +758,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     const drop = 'You slept on the ground: it lowers your mood a lot.';
     const [woke, low, ...more] = await news(t, 'p:2');
     expect([woke[1], (woke[2] as string).endsWith(` ${drop}`)]).toEqual([drop, true]);
-    expect([low, more]).toEqual([['mood', undefined, 'You slept on the ground. You feel low.'], []]);
+    expect([low, more]).toEqual([['mood', undefined, 'You feel low.'], []]);
   });
 
   test('becoming starving, lonely and very lonely: the event of the need tells of it, and no other does (criteria 7, 12)', async () => {
@@ -768,13 +770,13 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     await t.pass(MIN, true);
     expect(await news(t, 'p:1')).toEqual([
       ['hunger', 'You are malnourished: it lowers your mood a lot.', undefined],
-      ['mood', undefined, 'You are malnourished. You feel low.'],
+      ['mood', undefined, 'You feel low.'],
     ]);
     t.p('p:2').social = { value: 51, level: 0 };
     await t.pass(MIN, true);
     const [social, mood] = await t.told('p:2', EVERY);
     expect(social).toMatchObject({ kind: 'social', state: 'lonely', feelingText: 'You are lonely: it lowers your mood somewhat.' });
-    expect(mood.text).toBe('You are lonely. You feel low.');
+    expect(mood.text).toBe('You feel low.');
     t.p('p:2').social!.value = 26;
     await t.pass(MIN, true);
     expect(await news(t, 'p:2')).toEqual([['social', 'You are very lonely: it lowers your mood a lot.', undefined]]);
@@ -819,6 +821,16 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     const u = await town([{ id: 'p:1', at: [3, 3], mood: ending('sleptOnGround', 'goodTalk') }], { 'p:1': FEELINGS_CONTRACT });
     await u.pass(2 * MIN);
     expect(await u.texts('p:1')).toEqual(['The night on the ground is behind you. You feel neutral.']);
+  });
+
+  test('a feeling that starts and moves the word is told once; one whose ending moves it is told with the word', async () => {
+    const t = await town([{ id: 'p:1', at: [3, 3], mood: freshMood(), ...fine }, { id: 'p:2', at: [6, 3], mood: ending('sleptOnGround') }], knows);
+    // Given by a host, so told by an event `feeling`, not by a cause's own.
+    await t.input('setFeeling', { playerId: 'p:1', kind: 'sleptOnGround' });
+    await t.pass(2 * MIN);
+    const drop = 'You slept on the ground: it lowers your mood a lot.';
+    expect(await news(t, 'p:1')).toEqual([['feeling', drop, drop], ['mood', undefined, 'You feel low.']]);
+    expect(await news(t, 'p:2')).toEqual([['mood', undefined, 'The night on the ground is behind you. You feel neutral.']]);
   });
 
   test('one that ends without changing the word is not told, and is gone from the list (criterion 9)', async () => {

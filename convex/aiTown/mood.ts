@@ -40,7 +40,7 @@ export type Condition = keyof typeof CONDITIONS;
 export type FeelingDef = {
   /** What it comes from, as the player reads it: what happened to them, or their state. */
   cause: string;
-  /** The same, said to them as it starts; the effect, or the word it moved, follows. No full stop. */
+  /** The same, said to them as it starts; the effect follows. No full stop. */
   starts: string;
   /** The sentence for when it is over, told only if that changes the word for their mood. */
   ends: string;
@@ -192,11 +192,14 @@ export function feelingText(kind: string): string | undefined {
 /** The feeling whose start or end moved the word for a mood. */
 export type Moved = { feeling: FeelingKind; ended?: boolean };
 
-/** "The night on the ground is behind you. You feel neutral." `moved`: missing on older events. */
+/**
+ * "The night on the ground is behind you. You feel neutral." Only an ending is named: a start is
+ * always told by an event of the same step, so there it is "You feel low." alone. `moved`: missing
+ * on older events.
+ */
 export function moodMovedText(state: MoodWord, moved: Moved | undefined): string {
-  if (!moved || !isFeelingKind(moved.feeling)) return moodText(state);
-  const { starts, ends } = feelingDef(moved.feeling);
-  return `${moved.ended ? ends : `${starts}.`} ${moodText(state)}`;
+  if (!moved?.ended || !isFeelingKind(moved.feeling)) return moodText(state);
+  return `${feelingDef(moved.feeling).ends} ${moodText(state)}`;
 }
 
 /** The kinds held now. */
