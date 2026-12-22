@@ -90,8 +90,9 @@ export type Snapshot = {
   talking: Map<string, string[]>;
   berries: Map<string, boolean>;
   eaters: Map<string, string>;
-  // The tiles whose crop is not ripe yet (town-ryd.3).
+  // The tiles whose crop is not ripe yet, and the crop on those where it is (town-ryd.3).
   unripe: Set<string>;
+  ripe: Map<string, string>;
 };
 
 export function snapshot(
@@ -102,13 +103,17 @@ export function snapshot(
   soil: Soil = new Map(),
 ): Snapshot {
   const talking = talkingConversations(conversations);
-  const out: Snapshot = { players: new Map(), talking, berries: new Map(), eaters: new Map(), unripe: new Set() };
+  const out: Snapshot = { players: new Map(), talking, berries: new Map(), eaters: new Map(), unripe: new Set(), ripe: new Map() };
   for (const p of players) {
     out.players.set(p.id, { position: { ...p.position }, outward: outwardOf(p, talking) });
     if (p.eating?.thingId) out.eaters.set(p.eating.thingId, p.id);
   }
   for (const t of things) out.berries.set(t.id, berriesOf(states, t.id) > 0);
-  for (const p of soil.values()) if (p.crop && !isRipe(p)) out.unripe.add(p.id);
+  for (const p of soil.values()) {
+    if (!p.crop) continue;
+    if (isRipe(p)) out.ripe.set(p.id, p.crop.kind);
+    else out.unripe.add(p.id);
+  }
   return out;
 }
 
@@ -300,10 +305,13 @@ export function perceptionEvents(
       }
     }
 
-    // Crops ripening in view: once for each field and crop, however many of its tiles did.
+    // Crops ripening in view: once for each field and crop, however many of its tiles did. Tiles
+    // ripen as far apart as they were sown, so while the viewer sees one ripe in the field already,
+    // the next is no news (town-ryd.3).
     for (const field of ripened.size ? fieldsInView(soil, viewer) : []) {
       const ripe = field.plots.filter((p) => ripened.has(p.id));
       for (const crop of new Set(ripe.map((p) => p.crop!.kind))) {
+        if (field.plots.some((p) => before.ripe.get(p.id) === crop)) continue;
         const { cell, distance: d } = nearestCell(
           { cells: ripe.filter((p) => p.crop!.kind === crop).map((p) => [p.x, p.y]) },
           viewer.position,

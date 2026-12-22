@@ -188,8 +188,10 @@ export function fieldsInView(soil: Soil, who: Viewer): Field[] {
 /** Whether a ripe crop of a kind is in a player's view. */
 export const seesRipe = (soil: Soil, who: Viewer, kind: string) => {
   const ripe = (p: Plot) => p.crop?.kind === kind && isRipe(p);
-  // Asked every tick of a wait: the fields are worked out only when there is something to see.
-  return [...soil.values()].some(ripe) && fieldsInView(soil, who).some((f) => f.plots.some(ripe));
+  // Asked every tick of a wait (town-ryd.3): the fields are worked out only when something ripe is
+  // as near as it could be seen from, were all the soil in the town one field.
+  const furthest = sightRange(0, soil.size);
+  return [...soil.values()].some((p) => ripe(p) && distanceTo(who.position, p) <= furthest) && fieldsInView(soil, who).some((f) => f.plots.some(ripe));
 };
 
 // ---------------------------------------------------------------------------

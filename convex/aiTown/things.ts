@@ -95,7 +95,8 @@ export type Eating = Infer<typeof eatingValidator>;
 export type StopEatingReason = 'full' | 'bare' | 'moved' | 'stopped' | 'talking' | 'gone';
 
 export function berriesOf(states: Map<string, ThingState>, id: string): number {
-  return states.get(id)?.berries ?? BUSH_MEAL;
+  // A bush saved when a full one held more (100, before town-ryd.6) is a full one.
+  return Math.min(BUSH_MEAL, states.get(id)?.berries ?? BUSH_MEAL);
 }
 
 /** On or next to (8 neighbours) one of the thing's cells. */

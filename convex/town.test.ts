@@ -570,6 +570,37 @@ describe('carrying (town-ryd.1)', () => {
     expect((await t.now('Theo', character)).carrying).toBeNull();
   });
 
+  test('what is sent just after a sleep or a leave is refused, not answered as done and then refused by the engine (criteria 12, 13)', async () => {
+    const t = await carriers([stack('wheat', 5, 5, 4)]);
+    const refused = (name: string, fn: any, args: object = {}) => t.now(name, fn, args).then(() => 'done', (e: any) => e.data);
+    await t.patchPlayer('Tess', { carrying: { kind: 'wheat', count: 12 }, energy: { value: 30, level: 1 } });
+    await t.patchPlayer('Theo', { carrying: { kind: 'bread', count: 2 } });
+    expect(await t.now('Tess', sleep)).toMatchObject({ dropped: { kind: 'wheat', count: 12 } });
+    expect(await t.now('Theo', leaveWorld)).toMatchObject({ dropped: { kind: 'bread', count: 2 } });
+    const answers = async () => [await refused('Tess', grab), await refused('Tess', drop), await refused('Tess', put), await refused('Tess', till)];
+    const queued = await answers();
+    expect(queued).toEqual(['grab anything', 'drop anything', 'put anything down', 'till'].map((what) => `You are asleep and can't ${what}. town stop wakes you.`));
+    for (const fn of [grab, drop, put, till]) expect(await refused('Theo', fn)).toBe('You are not in the town; join first');
+    // What they dropped is seen on the ground already, and not in my arms.
+    const seen = await t.now('Tess', look);
+    expect(seen.me.carrying).toBeUndefined();
+    expect(seen.things.map((x: any) => [x.id, x.count, x.actions])).toEqual([['stack:5,5', 12, []], ['stack:5,4', 5, []], ['stack:7,5', 2, []]]);
+    // The engine agrees, and gives a sleeper the same answers.
+    await t.engineRun();
+    expect((await t.db.get(t.worldId)).stacks).toEqual([stack('wheat', 5, 5, 4), stack('wheat', 12, 5, 5), stack('bread', 2, 7, 5)]);
+    expect(await answers()).toEqual(queued);
+  });
+
+  test('a stop sent just after a sleep gives me my hands back (criterion 12)', async () => {
+    const t = await carriers([]);
+    await t.patchPlayer('Tess', { carrying: { kind: 'wheat', count: 12 }, energy: { value: 30, level: 1 } });
+    await t.now('Tess', sleep);
+    await t.now('Tess', stop);
+    expect(await t.now('Tess', grab)).toMatchObject({ taken: 12, left: 0 });
+    await t.engineRun();
+    expect((await t.db.get(t.worldId)).players[0].carrying).toEqual({ kind: 'wheat', count: 12 });
+  });
+
   test('a kind of stack is explained once, when it first comes into view (criterion 17)', async () => {
     const t = await carriers([stack('wheat', 12, 5, 2), stack('flour', 5, 35, 35)], { Tess: [5, 5] });
     const id = t.idOf('Tess');

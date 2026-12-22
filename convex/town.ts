@@ -39,6 +39,7 @@ import {
   visionRules,
   walkTarget,
 } from './aiTown/vision';
+import { groundOf } from './aiTown/mapRefresh';
 import { isRoad } from './aiTown/routes';
 import { shortestWalk } from './aiTown/meeting';
 import {
@@ -60,6 +61,7 @@ import {
   applyGrab,
   breadFor,
   checkCount,
+  dropAll,
   droppedText,
   isStackKind,
   planDrop,
@@ -908,7 +910,7 @@ export const eat = mutation({
     const hasFood = (t: ThingInView) => t.kind === BERRY_BUSH && t.actions.length > 0;
     if (carry) {
       const food = args.food === undefined ? undefined : (stackKindOf(args.food) ?? kindOf(args.food));
-      const eater = carry.carrierOf(me.id)!;
+      const eater = meAfter(carry, me, 'eat', args.contract);
       const bread = breadFor(carry.stacks.values(), eater);
       if (food !== BREAD && food !== BERRY_BUSH) {
         // Every command that works here and now, and no other.
@@ -989,7 +991,7 @@ export const grab = mutation({
       throw new ConvexError(`You can't grab "${args.kind!.trim()}". What can be grabbed: ${Object.keys(STACK_KINDS).join(', ')}.`);
     }
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const mine = carry.carrierOf(me.id)!;
+    const mine = meAfter(carry, me, 'grab anything', args.contract);
     const map = await loadMap(ctx.db, world._id);
     const source = map ? waterSource(map.things ?? [], carry.states, mine, waterInReach(map, me)) : undefined;
     if (meansWater(kind, carry.stacks.values(), mine, source)) {
@@ -1058,7 +1060,7 @@ export const put = mutation({
       throw new ConvexError(`"${args.kind!.trim()}" is nothing you can put things into. town drop puts what you carry on the ground.`);
     }
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const mine = carry.carrierOf(me.id)!;
+    const mine = meAfter(carry, me, 'put anything down', args.contract);
     const map = await loadMap(ctx.db, world._id);
     const plan = planPut(map?.things ?? [], carry.states, mine, into, count);
     if (!plan.ok) {
@@ -1118,7 +1120,7 @@ export const drop = mutation({
     refuseIfFainted(me, 'drop anything', args.contract);
     const count = countOf(args.count);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const plan = planDrop(carry.stacks, carry.carrierOf(me.id)!, count);
+    const plan = planDrop(carry.stacks, meAfter(carry, me, 'drop anything', args.contract), count);
     if (!plan.ok) {
       switch (plan.reason) {
         case 'empty':
@@ -1154,7 +1156,7 @@ export const till = mutation({
       throw new ConvexError(`"${args.direction.trim()}" is no direction. Directions: ${DIRECTIONS.join(', ')}; none for the tile you stand on.`);
     }
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const mine = carry.carrierOf(me.id)!;
+    const mine = meAfter(carry, me, 'till', args.contract);
     const { x, y } = tileAt(me.position, direction);
     const started = { x, y, direction: direction ?? null };
     if (mine.tilling) {
@@ -1164,7 +1166,7 @@ export const till = mutation({
     refuseIfHandsFull(mine.carrying, 'till');
     const map = await loadMap(ctx.db, world._id);
     if (!map) throw new ConvexError("There's nothing to till here.");
-    const others = world.players.filter((p) => p.id !== me.id).map((p) => carry.carrierOf(p.id)!);
+    const others = world.players.filter((p) => p.id !== me.id).flatMap((p) => carry.carrierOf(p.id) ?? []);
     const problem = tillProblem(map, carry.soil, carry.stacks, others, x, y);
     if (problem) {
       const tile = direction ? `the tile to the ${direction}` : 'the tile you stand on';
@@ -1208,7 +1210,7 @@ export const plant = mutation({
     const crop = cropToPlant(args.crop);
     if (typeof crop === 'object') throw new ConvexError(crop.problem);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const mine = carry.carrierOf(me.id)!;
+    const mine = meAfter(carry, me, 'plant', args.contract);
     const tiles = soilInReach(carry.soil, me).filter(isBare).length;
     if (workOf(mine) === 'planting') return { crop: mine.farming!.crop!, tiles, already: true };
     const plan = planSow(carry.soil, mine);
@@ -1232,7 +1234,7 @@ export const harvest = mutation({
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     refuseIfCantFarm(world, me, 'harvest', args.contract);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const mine = carry.carrierOf(me.id)!;
+    const mine = meAfter(carry, me, 'harvest', args.contract);
     const ripe = soilInReach(carry.soil, me).filter(isRipe);
     if (workOf(mine) === 'harvesting') return { tiles: ripe.length, already: true };
     const plan = planReap(carry.soil, mine);
@@ -1264,7 +1266,7 @@ export const mill = mutation({
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     refuseIfCantFarm(world, me, 'mill', args.contract);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const mine = carry.carrierOf(me.id)!;
+    const mine = meAfter(carry, me, 'mill', args.contract);
     if (workOf(mine) === 'milling') return { count: mine.carrying?.count ?? 0, already: true };
     const map = await loadMap(ctx.db, world._id);
     const plan = planMill(map?.things ?? [], mine);
@@ -1291,7 +1293,7 @@ export const bake = mutation({
     refuseIfCantFarm(world, me, 'bake', args.contract);
     const count = countOf(args.count);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const mine = carry.carrierOf(me.id)!;
+    const mine = meAfter(carry, me, 'bake', args.contract);
     if (mine.crafting?.doing === 'baking') return { count: mine.crafting.count ?? null, already: true };
     const map = await loadMap(ctx.db, world._id);
     const plan = planBake(map?.things ?? [], carry.states, mine, carry.bakerOf);
@@ -1346,9 +1348,11 @@ export const sleep = mutation({
     const taken = new Set(world.players.map((p) => p.sleep?.thingId));
     const bed = thingWithinReach(map?.things ?? [], BED, me, (t) => taken.has(t.id));
     await keepWorldAlive(ctx, worldStatus);
+    // Before the sleep is sent: from then on my arms count as empty (carryState).
+    const dropping = await willDrop(ctx, worldStatus, world, me, args.contract);
     await sendInput(ctx, worldStatus, 'sleep', { playerId: me.id, ...because });
     const on = bed ? ('bed' as const) : ('ground' as const);
-    return { on, where: SLEEP_SPOTS[on].told, already: false, ...(await willDrop(ctx, worldStatus, world, me, args.contract)) };
+    return { on, where: SLEEP_SPOTS[on].told, already: false, ...dropping };
   },
 });
 
@@ -1547,10 +1551,12 @@ async function queuedEats(ctx: MutationCtx, engineId: Id<'engines'>) {
 // told they took all of it (this read makes such mutations conflict, as in queuedEats). So too for
 // who is working the soil (town-ryd.2): two players can't both be told they are tilling one tile.
 // And for barrels and ovens (town-ryd.4, town-ryd.6): what is in each, and who is baking.
+// Someone going to sleep or leaving drops what they carry, and does nothing after it (town-ryd.1).
 type CarryState = {
   stacks: Map<string, Stack>;
   soil: Soil;
   states: Map<string, ThingState>;
+  // undefined: not in the town, or leaving it.
   carrierOf: (playerId: string) => WorldPlayer | undefined;
   bakerOf: (thingId: string) => string | undefined;
 };
@@ -1565,10 +1571,11 @@ async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: Wo
   const stacks = new Map((world.stacks ?? []).map((s) => [s.id, s]));
   const soil: Soil = new Map((world.soil ?? []).map((p) => [p.id, p]));
   const states = new Map((world.things ?? []).map((t) => [t.id, t]));
-  // Where barrels, ovens, windmills and water are, when a command needs it.
+  // Where barrels, ovens, windmills, water and open ground are, when a command needs it.
   const map = pending.some((i) => USES_THINGS.has(i.name)) ? await loadMap(db, world._id) : null;
   const things = map?.things ?? [];
-  // Copies: applying a command changes only the copy's `carrying`, `eating` and work.
+  const canLie = (who: WorldPlayer) => (map ? groundOf(map, who.inside) : () => true);
+  // Copies: applying a command changes only the copy's `carrying`, `eating`, `sleep` and work.
   const carriers = new Map(world.players.map((p) => [p.id as string, { ...p }]));
   const bakerOf = (thingId: string) =>
     [...carriers.values()].find((p) => p.crafting?.doing === 'baking' && p.crafting.thingId === thingId)?.id;
@@ -1582,8 +1589,16 @@ async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: Wo
       x: number;
       y: number;
       crop?: string;
+      destination?: unknown;
     };
     const who = carriers.get(args.playerId);
+    // Stopping gets a sleeper up, so a stop sent after a sleep gives them their hands back.
+    if (who?.sleep && input.name === 'moveTo' && !args.destination && canGetUp(who.sleep, who.energy)) delete who.sleep;
+    if (who && input.name === 'leave') {
+      dropAll(stacks, who, canLie(who));
+      carriers.delete(args.playerId);
+      continue;
+    }
     if (!who || outCold(who)) continue;
     if (ENDS_WORK.has(input.name)) {
       delete who.tilling;
@@ -1591,7 +1606,12 @@ async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: Wo
       delete who.crafting;
       delete who.eating;
     }
-    if (input.name === 'grab' && args.kind === WATER) {
+    if (input.name === 'sleep') {
+      // As the engine refuses it. Where they sleep is not asked of a projection, so no bed is looked for.
+      if (!who.energy || storedLevel(who.energy) < 1 || inTalk(world, who)) continue;
+      dropAll(stacks, who, canLie(who));
+      who.sleep = { on: 'ground', since: input._creationTime };
+    } else if (input.name === 'grab' && args.kind === WATER) {
       const plan = planFill(states, who, map ? waterSource(things, states, who, waterInReach(map, who)) : undefined, args.count);
       if (plan.ok) applyFill(states, who, plan);
     } else if (input.name === 'put') {
@@ -1623,7 +1643,16 @@ async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: Wo
   }
   return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), bakerOf };
 }
-const USES_THINGS = new Set<string>(['grab', 'put', 'mill', 'bake']);
+const USES_THINGS = new Set<string>(['grab', 'put', 'mill', 'bake', 'sleep', 'leave']);
+
+// Me as the commands I sent before this one leave me, to do something with my hands. Refused when a
+// sleep or a leave among them comes first: the engine would refuse it, after I was told it is done.
+function meAfter(carry: CarryState, me: WorldPlayer, what: string, contract: string | undefined): WorldPlayer {
+  const mine = carry.carrierOf(me.id);
+  if (!mine) throw new ConvexError(NOT_IN_TOWN);
+  refuseIfFainted(mine, what, contract);
+  return mine;
+}
 
 // What I carry, and what I could do with it now (town-ryd.6): eat a bread, as a whole command.
 function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined) {
@@ -1740,7 +1769,8 @@ function thingsFrom(
     areaName: (id) => areaName(map.areas, id),
     stacks: carry?.stacks.values(),
     carrying: carry?.carrierOf(me.id)?.carrying,
-    outCold: !!outCold(me),
+    // Also once a sleep I sent is applied.
+    outCold: !!(outCold(me) ?? outCold(carry?.carrierOf(me.id))),
     soil: carry?.soil,
     talking: inTalk(world, me),
     ...(carry
@@ -2781,13 +2811,14 @@ function assertNotPaused(worldStatus: Doc<'worldStatus'>) {
 }
 
 // Authenticate and load the caller's player, which must be in the world.
+const NOT_IN_TOWN = 'You are not in the town; join first';
 async function loadPlayer(ctx: MutationCtx, token: string, contract: string | undefined) {
   const tokenDoc = await authenticate(ctx.db, token, contract);
   const { worldStatus, world } = await loadDefaultWorld(ctx.db);
   assertNotPaused(worldStatus);
   const me = findMe(world, tokenDoc);
   if (!me) {
-    throw new ConvexError('You are not in the town; join first');
+    throw new ConvexError(NOT_IN_TOWN);
   }
   return { tokenDoc, worldStatus, world, me };
 }

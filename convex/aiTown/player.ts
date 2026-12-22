@@ -46,11 +46,10 @@ import {
   applyGrab,
   breadFor,
   carryingValidator,
+  dropAll,
   eatBread,
   planDrop,
   planGrab,
-  settle,
-  spills,
   stackId,
 } from './stacks';
 import { applyFill, applyPut, planFill, planPut, setHeld, waterSource } from './containers';
@@ -638,21 +637,9 @@ export class Player {
     );
   }
 
-  // What they carry goes on the ground where they are, without their choosing (town-ryd.1): they
-  // faint, fall asleep or leave. Returns what was dropped. Nothing is destroyed: what no ground
-  // around can take (every tile near is taken) stays in their arms. Only water is: it is spilled
-  // (town-ryd.4).
+  // What they carry goes on the ground where they are, without their choosing (town-ryd.1, stacks.ts).
   dropCarried(game: Game): Carrying | undefined {
-    const carried = this.carrying;
-    if (!carried) return undefined;
-    if (spills(carried.kind)) {
-      delete this.carrying;
-      return carried;
-    }
-    const count = settle(game.world.stacks, carried, this.position, this.inside, groundOf(game.worldMap, this.inside));
-    if (count < carried.count) this.carrying = { ...carried, count: carried.count - count };
-    else delete this.carrying;
-    return count > 0 ? { ...carried, count } : undefined;
+    return dropAll(game.world.stacks, this, groundOf(game.worldMap, this.inside));
   }
 
   // What they carry ages where they are (town-ryd.6); when it has spoiled it is gone, and they are told.

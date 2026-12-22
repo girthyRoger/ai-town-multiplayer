@@ -269,6 +269,24 @@ export function settle(
   return item.count - left;
 }
 
+/**
+ * What a player carries goes on the ground where they are, without their choosing: they faint, fall
+ * asleep or leave. Returns what was dropped. Nothing is destroyed: what no ground around can take
+ * (every tile near is taken) stays in their arms. Only water is: it is spilled (town-ryd.4).
+ */
+export function dropAll(stacks: Map<string, Stack>, who: Carrier, canLie: (x: number, y: number) => boolean): Carrying | undefined {
+  const carried = who.carrying;
+  if (!carried) return undefined;
+  if (spills(carried.kind)) {
+    delete who.carrying;
+    return carried;
+  }
+  const count = settle(stacks, carried, who.position, who.inside, canLie);
+  if (count < carried.count) who.carrying = { ...carried, count: carried.count - count };
+  else delete who.carrying;
+  return count > 0 ? { ...carried, count } : undefined;
+}
+
 /** The bread a player would eat (town-ryd.6): what they carry, else the nearest stack within reach. */
 export function breadFor(stacks: Iterable<Stack>, who: Carrier): 'arms' | Stack | undefined {
   if (who.carrying?.kind === BREAD) return 'arms';

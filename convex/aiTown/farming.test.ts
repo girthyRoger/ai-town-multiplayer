@@ -418,6 +418,32 @@ describe('what others notice of farming', () => {
     expect(step(t, () => t.pass(200))).toEqual([]);
   });
 
+  test('a field sown tile by tile is told ripe once, and again only after none in it was ripe (criterion 21)', () => {
+    const sown = block(4, 7, 6, 9).map((p, i) => ({ ...p, bareFor: undefined, crop: { kind: 'wheat', age: CROPS.wheat.ripensMs - 1000 - i * SOW_MS } }));
+    const t = town([{ id: 'p:1', at: [5, 5] }], { soil: sown });
+    const ripe = (ms: number) => step(t, () => t.pass(ms)).filter((e) => e.data.kind === 'thingChanged').length;
+    const told = [];
+    for (let s = 0; s < 50; s++) told.push(ripe(1000));
+    expect(Object.values(t.soil())).toEqual(Array(9).fill('ripe'));
+    expect(told.reduce((a, b) => a + b)).toBe(1);
+    expect(told[0]).toBe(1);
+    // All reaped but one tile that is sown again: its ripening is news.
+    for (const p of sown) t.game.world.soil.set(p.id, plot(p.x, p.y));
+    t.game.world.soil.set(plotId(5, 8), nearlyRipe(5, 8));
+    expect(ripe(200)).toBe(1);
+  });
+
+  test('ripe wheat out of view does not end a wait, however near a larger field could be seen from (criterion 21)', () => {
+    // A lone tile is seen from 9 cells; one of a field as large as all this soil, from 14.
+    const t = town([{ id: 'p:1', at: [5, 5] }], { soil: [plot(5, 17, 'ripe'), ...block(30, 30, 35, 35), plot(39, 5, 'ripe')] });
+    t.input('wait', { playerId: 'p:1', condition: { kind: 'wheat' } });
+    t.pass(1000);
+    expect(t.doing('p:1').kind).toBe('waiting');
+    t.p('p:1').position = { x: 5, y: 8 };
+    t.pass(1000);
+    expect(t.p('p:1').commitment).toBeUndefined();
+  });
+
   test('wait until wheat ends when ripe wheat is in view (criterion 21)', () => {
     const t = town([{ id: 'p:1', at: [5, 5] }], { soil: [nearlyRipe(5, 8), plot(35, 35, 'ripe')] });
     t.input('wait', { playerId: 'p:1', condition: { kind: 'wheat' } });

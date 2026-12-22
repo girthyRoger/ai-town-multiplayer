@@ -1045,6 +1045,21 @@ describe('berry bushes (town-3xm.2)', () => {
     expect(told('p:2')).toEqual([expect.stringMatching(/^moved /)]);
     expect(game.world.players.get('p:2' as any)!.eating).toBeUndefined();
   });
+
+  test('a bush saved with more berries than a full one holds now is eaten down and goes bare like any other (town-ryd.6)', () => {
+    const game = makeGame({
+      players: [player('p:1', 6, 4, { hunger: { value: 20 } })],
+      things: [{ id: 'bush:1', kind: 'berry bush', cells: [[6, 5]] }],
+    });
+    game.world.things.set('bush:1', { id: 'bush:1', berries: 70 });
+    let now = 1000;
+    game.tick(now);
+    game.handleInput(now, 'eat', { playerId: 'p:1', thingId: 'bush:1' });
+    for (let i = 0; i < 101; i++) game.tick((now += 100));
+    expect(game.world.things.get('bush:1')).toMatchObject({ berries: 0, bareFor: expect.any(Number) });
+    expect(Math.round(game.world.players.get('p:1' as any)!.hunger!.value)).toBe(70);
+    expect(game.events.filter((e) => e.data.kind === 'stoppedEating')).toMatchObject([{ data: { reason: 'bare' } }]);
+  });
 });
 
 describe('perception (town-a4x.7)', () => {
