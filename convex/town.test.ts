@@ -1,11 +1,11 @@
 import { jest } from '@jest/globals';
 import { accept, bake, character, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, mill, move, moveTo, plant, put, say, sleep, stop, till, wait, welcome } from './town';
 import { Game } from './aiTown/game';
-import { placeStack, setContents, setSoil } from './testing';
+import { placeStack, setContents, setMood, setSoil } from './testing';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { FARMING_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
+import { FARMING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
@@ -462,6 +462,66 @@ describe('day, night and rest (epic town-4rn)', () => {
     await patchPlayer('Theo', { energy: { value: 3, level: 2 }, sleep: { on: 'ground', since: 0, collapsed: true } });
     await expect(asEpic('Theo', stop)).rejects.toThrow("You fell asleep from exhaustion and can't get up yet.");
     await expect(asEpic('Theo', move, { x: 3, y: 3 })).rejects.toThrow("can't move until you have slept a while");
+  });
+});
+
+describe('mood (town-eno.1)', () => {
+  test('character and needs tell my mood as a word, only to a CLI that knows it; nobody else sees it; a host sets it (criteria 1, 2, 14, 17)', async () => {
+    const { db, rows, worldId, joinAs, engineStep, engineRun, as, idOf, patchPlayer } = await town(['f1']);
+    await db.insert('maps', { worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [], animatedSprites: [], places: [], things: [] });
+    await joinAs('Tess');
+    await joinAs('Theo');
+    await engineStep();
+    for (const name of ['Tess', 'Theo']) await patchPlayer(name, { lastInput: Date.now() + 3_600_000 });
+    const on = (contract: string) => (name: string, fn: any, args: object = {}) => as(name, fn, { contract, ...args });
+    const now = on(MOOD_CONTRACT);
+    const before = on(FARMING_CONTRACT);
+
+    // Listening with a CLI that knows it gives a mood, neutral to start with; an older one does not.
+    expect((await now('Tess', character)).mood).toBeNull();
+    await now('Tess', listen, { listener: 'l' });
+    await before('Theo', listen, { listener: 'l' });
+    await engineRun();
+    expect((await now('Tess', character)).mood).toEqual({ state: 'neutral' });
+    expect((await now('Theo', character)).mood).toBeNull();
+
+    await (setMood as any)._handler({ db }, { name: 'Tess', value: 20 });
+    await engineRun();
+    expect((await now('Tess', character)).mood).toEqual({ state: 'low' });
+    expect((await now('Tess', look)).me.needs).toMatchObject({ hunger: 'fine', mood: 'low' });
+    await expect((setMood as any)._handler({ db }, { name: 'Nobody', value: 20 })).rejects.toThrow('No player named Nobody');
+
+    // Theo sees Tess, and nothing of how she feels; nor does an older CLI of her own tell her.
+    const seen = await now('Theo', look);
+    expect(seen.players.map((p: any) => p.name)).toContain('Tess');
+    expect(JSON.stringify(seen)).not.toMatch(/mood/i);
+    expect(JSON.stringify([await before('Tess', character), await before('Tess', look)])).not.toMatch(/mood/i);
+
+    // While talking, only a critical need is told with a wake, and no mood is one.
+    const world = await db.get(worldId);
+    const participants = ['Tess', 'Theo'].map((n) => ({ playerId: idOf(n), invited: 0, status: { kind: 'participating', started: 0 } }));
+    await db.patch(worldId, { conversations: [{ id: 'c:900', creator: idOf('Tess'), created: 0, numMessages: 0, participants }] });
+    expect((await now('Tess', look)).me.needs).toEqual({});
+    await db.patch(worldId, { conversations: world.conversations });
+
+    // Kept while she is away, and sent back with her only by a CLI that knows it.
+    await now('Tess', leaveWorld);
+    await engineRun();
+    expect((await now('Tess', character)).mood).toEqual({ state: 'low' });
+    const sent = async (call: typeof now) => {
+      await call('Tess', join);
+      return rows('inputs').at(-1)!.args;
+    };
+    expect(await sent(now)).toMatchObject({ moods: true, mood: { level: 1 } });
+    await engineRun();
+    await now('Tess', leaveWorld);
+    await engineRun();
+    const old = await sent(before);
+    expect([old.moods, old.mood]).toEqual([undefined, undefined]);
+  });
+
+  test('wait cannot wait on it (criterion 13)', () => {
+    expect(JSON.stringify((wait as any).exportArgs())).not.toMatch(/mood|miserable|"low"|neutral|content|happy/);
   });
 });
 

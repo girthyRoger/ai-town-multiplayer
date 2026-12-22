@@ -15,6 +15,7 @@ import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import { memoryKey } from '../playerMemory/core';
 import { CRITICAL_WORDS, storedLevel } from './needs';
+import { moodFell } from './mood';
 import type { Commitment } from './commitment';
 import { EATING_BREAD } from './crafting';
 import type { EventData } from './eventLog';
@@ -67,6 +68,8 @@ export const INTENSITY: Record<string, number> = {
   hunger: 0.5,
   social: 0.5,
   energy: 0.5,
+  // Mood going down (town-eno.1); going up wakes nobody (intensityOf).
+  mood: 0.5,
   // What I carried has spoiled (town-ryd.6).
   spoiled: 0.5,
   // The time of day changing (town-4rn.1): noticed when doing little, never while eating or talking.
@@ -101,6 +104,7 @@ const ownJoinEnded = (data: EventData) => data.kind === 'joinEnded' && !!data.se
 export function intensityOf(data: EventData): number {
   if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data)) return 1;
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
+  if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
   return INTENSITY[data.kind] ?? 0.3;
 }
 
@@ -148,6 +152,7 @@ const OWN = new Set([
   'waitEnded',
   'social',
   'energy',
+  'mood',
   'fellAsleep',
   'wokeUp',
   'timeOfDay',

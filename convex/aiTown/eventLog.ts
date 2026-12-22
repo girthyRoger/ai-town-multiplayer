@@ -26,13 +26,14 @@ import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { EPIC_CONTRACT, FARMING_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { EPIC_CONTRACT, FARMING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
 import { Carrying, droppedText } from './stacks';
 import { CraftEndReason, ateText, bakedText, cameWithFarming, milledText } from './crafting';
 import type { StopEatingReason } from './things';
 import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
 import { PhaseId, phaseDef } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
+import { MOOD_MOVES, MoodMove, MoodWord, moodFell, moodText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
@@ -116,9 +117,10 @@ export type EventData =
   // became starving), to this time of day; the time of day changed.
   | { kind: 'energy'; playerId: string; state: 'tired' | 'exhausted' }
   | { kind: 'fellAsleep'; playerId: string; on: SleepSpotId; dropped?: Carrying }
+  // `mood`, here and on ateBread: what of it moved their mood (MOOD_MOVES, town-eno.1).
   // `half`: rested, but only as far as one gets where they slept (the ground, town-4rn.13). It
   // is told in the sentence only: what happened to them, and nothing of where to sleep instead.
-  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean }
+  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; mood?: MoodMove }
   | { kind: 'timeOfDay'; phase: PhaseId }
   // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
   | {
@@ -139,7 +141,9 @@ export type EventData =
   // (town-ryd.6): `count` bread baked, and why it stopped.
   | { kind: 'milled' | 'baked'; playerId: string; count: number; reason: CraftEndReason }
   // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
-  | { kind: 'ateBread'; playerId: string; reason: StopEatingReason; state: string }
+  | { kind: 'ateBread'; playerId: string; reason: StopEatingReason; state: string; mood?: MoodMove }
+  // The word for their mood changed (town-eno.1), up or down.
+  | { kind: 'mood'; playerId: string; state: MoodWord; was: MoodWord }
   // What they carried has spoiled, all of it (town-ryd.6): only bread does.
   | { kind: 'spoiled'; playerId: string; what: string }
   | {
@@ -463,6 +467,7 @@ const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activity
 const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
 const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
 const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ateBread', 'spoiled'];
+const SINCE_MOOD = ['mood'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -471,6 +476,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_EPIC.map((k) => [k, EPIC_CONTRACT]),
   ...SINCE_REST.map((k) => [k, REST_CONTRACT]),
   ...SINCE_FARMING.map((k) => [k, FARMING_CONTRACT]),
+  ...SINCE_MOOD.map((k) => [k, MOOD_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -674,6 +680,9 @@ export function tellEvent(
   // What they dropped or spilled, and its sentence, for a CLI that knows about carrying (town-ryd.1).
   const dropping = (dropped: Carrying | undefined) =>
     dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count }, droppedText: droppedText(dropped) } : undefined;
+  // An event's sentence, and after it what the event did to their mood, for a CLI that knows (town-eno.1).
+  const withMood = (text: string, move: MoodMove | undefined) =>
+    move && knows(tell.contract, MOOD_CONTRACT) ? { text: `${text} ${MOOD_MOVES[move].told}`, moodText: MOOD_MOVES[move].told } : { text };
   const data = doc.data as EventData;
   const base = { seq, at: doc.at, kind: data.kind };
   switch (data.kind) {
@@ -768,12 +777,14 @@ export function tellEvent(
         ...base,
         reason: data.reason,
         phase: data.phase,
-        text:
+        ...withMood(
           data.reason !== 'rested'
             ? `Hunger wakes you: you are starving. ${time}`
             : data.half
               ? `You wake up, only half rested. ${time}`
               : `You wake up rested. ${time}`,
+          data.mood,
+        ),
       };
     }
     case 'timeOfDay':
@@ -812,7 +823,9 @@ export function tellEvent(
     case 'baked':
       return { ...base, count: data.count, reason: data.reason, text: (data.kind === 'milled' ? milledText : bakedText)(data.count, data.reason) };
     case 'ateBread':
-      return { ...base, reason: data.reason, state: data.state, text: ateText(data.reason) };
+      return { ...base, reason: data.reason, state: data.state, ...withMood(ateText(data.reason), data.mood) };
+    case 'mood':
+      return { ...base, state: data.state, text: moodText(data.state) };
     case 'spoiled':
       return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };
     case 'inView':
@@ -966,10 +979,12 @@ function collapsePassersBy(events: PlayerEvent[]): PlayerEvent[] {
 }
 
 /** Whether an event should wake a player who is waiting for news (not just going out of view). */
-function wakes(e: PlayerEvent, busy: boolean) {
+function wakes(e: PlayerEvent, data: EventData, busy: boolean) {
   if (e.kind === 'outOfView') {
     return false;
   }
+  // Feeling better is told with whatever comes next (town-eno.1).
+  if (data.kind === 'mood' && !moodFell(data.was, data.state)) return false;
   // Someone coming into view, and what a player perceives around them (town-a4x.7), only matter
   // to a player with no invite or conversation (until wakes are decided by salience: town-a4x.9).
   return !((e.kind === 'inView' || PERCEIVED_KINDS.has(e.kind)) && busy);
@@ -1139,7 +1154,7 @@ export async function listen(
   if (args.wake) {
     result = await wakeOrHold(db, args, read, events, cursor, now, tookOver, fields.since);
   } else {
-    const told = events.map((e) => ({ ...e, wakes: wakes(e, !!args.busy) }));
+    const told = events.map((e) => ({ ...e, wakes: wakes(e, read.raw.get(e.seq)!.data, !!args.busy) }));
     await recordDelivery(
       db,
       args.player,

@@ -39,7 +39,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // of water, `eat` naming its food, the thing kinds `water`, `barrel`, `windmill` and `oven`,
 // `freshness` on bread, the event kinds `milled`, `baked`, `ateBread` and `spoiled`, and the
 // activities `milling`, `baking` and `eating bread`.
-export const SERVED_CONTRACTS = ['0.4.5', '0.3.0', '0.2.1'];
+// 0.4.6 adds mood (town-eno.1): `mood` in `character` and in needs, the event kind `mood`, and
+// `moodText` on `ateBread` and `wokeUp`, already part of their `text`.
+export const SERVED_CONTRACTS = ['0.4.6', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -47,6 +49,8 @@ export const EPIC_CONTRACT = '0.4.0';
 export const REST_CONTRACT = '0.4.4';
 /** The contract that adds carrying and farming: all of epic town-ryd. */
 export const FARMING_CONTRACT = '0.4.5';
+/** The contract that adds mood (town-eno.1). */
+export const MOOD_CONTRACT = '0.4.6';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

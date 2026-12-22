@@ -8,6 +8,7 @@ import { ServerGame } from '../hooks/serverGame';
 import NeedMeter, { NEED_METERS } from './NeedMeter';
 import { doingLine } from '../doing.ts';
 import { artUrl } from '../art.ts';
+import { moodWord } from '../../convex/aiTown/mood.ts';
 
 // A character's sheet (town-f51): the top (portrait, name, needs) and the body (what they are
 // doing, their description, their conversations: the current one first, then the last one).
@@ -74,6 +75,8 @@ export function CharacterTop({
     const value = need.value(player);
     return value === undefined ? [] : [{ need, value }];
   });
+  // Mood (town-eno.1), for players who have one: its word, as they are told it.
+  const mood = player.mood && moodWord(player.mood);
   if (compact) {
     return (
       <div className="flex gap-4 items-start">
@@ -89,6 +92,12 @@ export function CharacterTop({
               <span className="text-sm uppercase">{need.label}</span>
             </div>
           ))}
+          {mood && (
+            <div className="flex items-center gap-2 text-sm uppercase">
+              <span>Mood</span>
+              <span>{mood}</span>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -106,6 +115,12 @@ export function CharacterTop({
           <NeedMeter need={need} value={value} scale={6} />
         </div>
       ))}
+      {mood && (
+        <div className="flex justify-between items-center text-lg uppercase">
+          <span>Mood</span>
+          <span>{mood}</span>
+        </div>
+      )}
     </div>
   );
 }

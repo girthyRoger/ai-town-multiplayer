@@ -138,6 +138,7 @@ import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake } fr
 import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
 import { energyState } from './aiTown/energy';
+import { moodWord } from './aiTown/mood';
 import { SLEEP_SPOTS, canGetUp, outCold, outColdText } from './aiTown/rest';
 import { timeView } from './aiTown/clock';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
@@ -146,6 +147,7 @@ import { GROUP_MAX } from './aiTown/group';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
   FARMING_CONTRACT,
+  MOOD_CONTRACT,
   EPIC_CONTRACT,
   SERVED_CONTRACTS,
   SERVER_VERSION,
@@ -295,6 +297,8 @@ export const join = mutation({
       // And energy (town-4rn.2), for a CLI that knows about rest only; a character new to it
       // starts with the energy of the time of day (town-4rn.12).
       ...(knows(args.contract, REST_CONTRACT) ? { rests: true, ...(tokenDoc.energy ? { energy: tokenDoc.energy } : {}) } : {}),
+      // And mood (town-eno.1), for a CLI that knows about it; a character new to it starts neutral.
+      ...(knows(args.contract, MOOD_CONTRACT) ? { moods: true, ...(tokenDoc.mood ? { mood: tokenDoc.mood } : {}) } : {}),
     });
     return null;
   },
@@ -494,7 +498,7 @@ export const look = query({
               ...(doing ? { doing } : {}),
               // My needs as a wake tells them (contract 0.4.3, town-ol3.7): bands, and during a
               // conversation only a critical one. One rule for every place a player reads them.
-              ...(doing ? { needs: wakeNeeds(me, doing.kind) } : {}),
+              ...(doing ? { needs: wakeNeeds(me, doing.kind, args.contract) } : {}),
               // A stream (observe -f) is running for me, so it tells me what happens (town-hld.1).
               ...(epic && (await streamRunning(ctx.db, world._id, tokenDoc._id)) ? { streaming: true } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
@@ -566,6 +570,7 @@ export const character = query({
     const hunger = (me ? me.hunger : tokenDoc.hunger) ?? freshHunger(100);
     const social = me ? me.social : tokenDoc.social;
     const energy = me ? me.energy : tokenDoc.energy;
+    const mood = me ? me.mood : tokenDoc.mood;
     // Contract 0.4 and later: needs as bands only, no numbers or timers (town-a4x.3).
     const bandsOnly = speaksAtLeast(args.contract, EPIC_CONTRACT);
     const description = me
@@ -590,6 +595,8 @@ export const character = query({
       ...(bandsOnly ? { social: social ? { state: socialState(social) } : null } : {}),
       // Energy (town-4rn.2), likewise; `asleep` while I sleep.
       ...(bandsOnly ? { energy: energy ? { state: energyState(energy), ...(me && outCold(me) === 'asleep' ? { asleep: true } : {}) } : null } : {}),
+      // Mood (town-eno.1), as a word, likewise.
+      ...(knows(args.contract, MOOD_CONTRACT) ? { mood: mood ? { state: moodWord(mood) } : null } : {}),
       // What I carry (town-ryd.1): nothing while out of the town, as it is dropped on leaving.
       ...(knows(args.contract, FARMING_CONTRACT)
         ? { carrying: (me && myCarrying(world, me, await carryState(ctx.db, worldStatus.engineId, world)).carrying) ?? null }
@@ -643,6 +650,13 @@ export const listen = mutation({
         ...(tokenDoc.energy ? { energy: tokenDoc.energy } : {}),
       });
     }
+    // And a mood, once their CLI knows about it (town-eno.1).
+    if (me && !me.mood && knows(args.contract, MOOD_CONTRACT)) {
+      await sendInput(ctx, worldStatus, 'startMood', {
+        playerId: me.id,
+        ...(tokenDoc.mood ? { mood: tokenDoc.mood } : {}),
+      });
+    }
     const result = await listenForEvents(ctx.db, {
       worldId: world._id,
       player: tokenDoc._id,
@@ -663,7 +677,7 @@ export const listen = mutation({
     if (result.status === 'ok' && result.wake && me && doing) {
       return {
         ...result,
-        wake: { ...result.wake, needs: wakeNeeds(me, doing.kind), effects: await effectsInWake(ctx.db, worldStatus.engineId, world, me, tokenDoc._id, args.contract) },
+        wake: { ...result.wake, needs: wakeNeeds(me, doing.kind, args.contract), effects: await effectsInWake(ctx.db, worldStatus.engineId, world, me, tokenDoc._id, args.contract) },
         worldId: world._id,
         inWorld: true,
       };
@@ -1455,8 +1469,9 @@ async function knownMarks(db: DatabaseReader, worldId: Id<'worlds'>, player: str
 }
 
 // Needs in a wake, as bands (town-a4x.9): during a conversation only a critical one (starving,
-// very lonely, fainted); they show again when it ends.
-function wakeNeeds(me: WorldPlayer, activity: string) {
+// very lonely, fainted); they show again when it ends. Mood (town-eno.1) is told with them, to a CLI
+// that knows about it, and no word of it is critical.
+function wakeNeeds(me: WorldPlayer, activity: string, contract: string | undefined) {
   const hunger = hungerState(me.hunger ?? freshHunger(100));
   const social = me.social ? socialState(me.social) : undefined;
   const energy = me.energy ? energyState(me.energy) : undefined;
@@ -1466,6 +1481,7 @@ function wakeNeeds(me: WorldPlayer, activity: string) {
     ...(!talking || critical(hunger) ? { hunger } : {}),
     ...(social && (!talking || critical(social)) ? { social } : {}),
     ...(energy && (!talking || critical(energy)) ? { energy } : {}),
+    ...(me.mood && !talking && knows(contract, MOOD_CONTRACT) ? { mood: moodWord(me.mood) } : {}),
   };
 }
 

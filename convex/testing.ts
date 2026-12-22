@@ -270,6 +270,26 @@ export const setEnergy = internalMutation({
   },
 });
 
+// Development only: set a CLI player's mood (town-eno.1), as setHunger: 0 to 100, 50 is neutral.
+export const setMood = internalMutation({
+  args: { name: v.string(), value: v.number() },
+  handler: async (ctx, args) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const descriptions = await ctx.db
+      .query('playerDescriptions')
+      .withIndex('worldId', (q) => q.eq('worldId', worldStatus.worldId))
+      .collect();
+    const world = await ctx.db.get(worldStatus.worldId);
+    const player = world?.players.find(
+      (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === args.name),
+    );
+    if (!player) {
+      throw new Error(`No player named ${args.name} in the town`);
+    }
+    await insertInput(ctx, worldStatus.worldId, 'setMood', { playerId: player.id, value: args.value });
+  },
+});
+
 // For tests and playtests (town-ryd.1): put a stack on a tile, or in a CLI player's arms, in place
 // of what is there: `npx convex run testing:placeStack '{"kind":"wheat","count":12,"x":30,"y":20}'`,
 // or with "name":"Sam" for the tile. `age`, for bread (town-ryd.6): the share of the time it keeps

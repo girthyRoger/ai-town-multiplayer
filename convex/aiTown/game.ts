@@ -310,6 +310,8 @@ export class Game extends AbstractGame {
       player.tick(this, now);
     }
     for (const player of [...this.world.players.values()]) {
+      // First, so that what moves it now is not worn down by the time before it.
+      player.tickMood(this, dt);
       player.tickHunger(this, now, dt);
       player.tickSocial(this, dt);
       player.tickEnergy(this, now, dt);
@@ -441,6 +443,7 @@ export class Game extends AbstractGame {
             ...(player.hunger ? { hunger: player.hunger } : {}),
             ...(player.social ? { social: player.social } : {}),
             ...(player.energy ? { energy: player.energy } : {}),
+            ...(player.mood ? { mood: player.mood } : {}),
             ...(token.visitStartedAt !== undefined
               ? {
                   timeInTown: (token.timeInTown ?? 0) + Math.max(0, Date.now() - token.visitStartedAt),
