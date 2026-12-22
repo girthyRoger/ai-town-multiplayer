@@ -1057,7 +1057,7 @@ export const put = mutation({
     const count = countOf(args.count);
     const into = args.kind === undefined ? undefined : kindOf(args.kind);
     if (into !== undefined && !(into !== null && into in CONTAINERS)) {
-      throw new ConvexError(`"${args.kind!.trim()}" is nothing you can put things into. town drop puts what you carry on the ground.`);
+      throw new ConvexError(`"${args.kind!.trim()}" is nothing you can put things into.`);
     }
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'put anything down', args.contract);

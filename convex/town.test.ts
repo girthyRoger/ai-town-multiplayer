@@ -996,7 +996,7 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
     expect(await t.refused(put)).toBe("There's nothing that takes water within reach. Nearest: a barrel 4 cells south, by the copse. town drop tips it out.");
     expect(await t.refused(put, { kind: 'oven' })).toBe("There's no oven within reach, and none in view. town drop tips it out.");
     expect(await t.refused(put, { count: 3 })).toBe("You're carrying only 2 water.");
-    expect(await t.refused(put, { kind: 'rocks' })).toBe('"rocks" is nothing you can put things into. town drop puts what you carry on the ground.');
+    expect(await t.refused(put, { kind: 'rocks' })).toBe('"rocks" is nothing you can put things into.');
     // Flour, with an oven somewhere: not a word of it.
     await t.carrying('flour', 3);
     expect(await t.refused(put)).toBe("There's nothing that takes flour within reach. town drop puts it down.");
