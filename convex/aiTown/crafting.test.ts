@@ -115,10 +115,9 @@ describe('water (town-ryd.4)', () => {
     expect(waterInView(map, { position: { x: 21, y: 15 }, inside: 'bakery' })).toBeUndefined();
   });
 
-  test('dropped, all of it is tipped out; one who faints, falls asleep, or is removed spills it and is told (criterion 6)', () => {
+  test('dropped, all of it is tipped out; one who falls asleep or is removed spills it and is told (criterion 6)', () => {
     const t = town([
       { id: 'p:1', at: [5, 5], carrying: water(2) },
-      { id: 'p:2', at: [6, 12], carrying: water(2), hunger: { value: 0.001 } },
       { id: 'p:3', at: [8, 12], carrying: water(1), energy: { value: 0.001 } },
       { id: 'p:4', at: [10, 12], carrying: water(2), lastInput: -1e9 },
     ], { stacks: [stack('wheat', 25, 5, 5)] });
@@ -126,7 +125,6 @@ describe('water (town-ryd.4)', () => {
     expect(t.p('p:1').carrying).toBeUndefined();
     t.pass(100);
     expect(t.events()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'fainted', dropped: water(2), droppedText: 'You spilled 2 water.' }),
       expect.objectContaining({ kind: 'fellAsleep', text: 'You are exhausted and fall asleep where you stand. You spilled 1 water.' }),
       expect.objectContaining({ kind: 'removed', droppedText: 'You spilled 2 water.' }),
     ]));
@@ -213,15 +211,14 @@ describe('milling (town-ryd.5)', () => {
     expect(end((t) => t.input('moveTo', { playerId: 'p:1', destination: null }))).toEqual([`${none} You stopped.`, 'wheat']);
     expect(end((t) => t.input('moveTo', { playerId: 'p:1', destination: { x: 18, y: 8 } }))).toEqual([`${none} You moved away.`, 'wheat']);
     expect(end((t) => talk(t, 'p:1', 'p:2'))).toEqual([`${none} A conversation started.`, 'wheat']);
-    expect(end((t) => t.pass(5000), { hunger: { value: 0.01 } })).toEqual([`${none} You fainted.`, 'wheat']);
     expect(end((t) => t.pass(5000), { energy: { value: 0.005 } })).toEqual([`${none} You fell asleep.`, 'wheat']);
   });
 
   test('refused away from a windmill, without wheat, out cold, and to built-in characters (criteria 3, 11, 17)', () => {
     const wheat = { carrying: { kind: 'wheat', count: 3 } };
-    const t = town([{ id: 'p:1', at: [17, 5], ...wheat }, { id: 'p:2', at: [19, 3] }, { id: 'p:3', at: [19, 6], ...wheat, hunger: { value: 0, faintedFor: 9000 } }, { id: 'p:9', at: [21, 5] }]);
+    const t = town([{ id: 'p:1', at: [17, 5], ...wheat }, { id: 'p:2', at: [19, 3] }, { id: 'p:3', at: [19, 6], ...wheat, energy: { value: 20, level: 2 }, sleep: { on: 'ground', since: 0 } }, { id: 'p:9', at: [21, 5] }]);
     expect(['p:1', 'p:2', 'p:3', 'p:9'].map((playerId) => t.refusal('mill', { playerId }))).toEqual([
-      "Can't mill: none", "Can't mill: noWheat", "Can't work while fainted", 'No CLI player p:9',
+      "Can't mill: none", "Can't mill: noWheat", "Can't work while asleep", 'No CLI player p:9',
     ]);
   });
 });

@@ -32,7 +32,7 @@ export type NeedMeterDef = {
   value: (player: Player) => number | undefined;
 };
 export const NEED_METERS: NeedMeterDef[] = [
-  { id: 'hunger', label: 'Hunger', icon: { image: 'meter-icon', w: 10, h: 8, top: -1 }, empty: 'Fainted', value: (p) => p.hunger?.value },
+  { id: 'hunger', label: 'Hunger', icon: { image: 'meter-icon', w: 10, h: 8, top: -1 }, empty: 'Starving', value: (p) => p.hunger?.value },
   { id: 'energy', label: 'Energy', icon: { image: 'energy-icon', w: 10, h: 9, top: -1 }, empty: 'Exhausted', value: (p) => p.energy?.value },
 ];
 

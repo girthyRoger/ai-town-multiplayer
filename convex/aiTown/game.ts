@@ -310,9 +310,9 @@ export class Game extends AbstractGame {
       player.tick(this, now);
     }
     for (const player of [...this.world.players.values()]) {
-      // First, so that what moves it now is not worn down by the time before it.
-      player.tickMood(this, dt);
-      player.tickHunger(this, now, dt);
+      // First, so that a feeling that starts now is not worn down by the time before it.
+      player.tickFeelings(dt);
+      player.tickHunger(this, dt);
       player.tickSocial(this, dt);
       player.tickEnergy(this, now, dt);
     }
@@ -344,6 +344,10 @@ export class Game extends AbstractGame {
       agent.tick(this, now);
     }
     this.tickWalkingOver(now);
+    // Last, after everything that starts or ends a feeling (town-eno.2).
+    for (const player of this.world.players.values()) {
+      player.settleMood(this);
+    }
 
     // Save each player's location into the history buffer at the end of
     // each tick.

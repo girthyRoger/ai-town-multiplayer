@@ -182,9 +182,9 @@ describe('carrying in the engine', () => {
   });
 
   test('two grabs of one stack: the second gets what is left, or is refused; built-in characters and players out cold cannot (criteria 3, 20, 22)', () => {
-    const t = town([{ id: 'p:1', at: [4, 5] }, { id: 'p:2', at: [6, 5] }, { id: 'p:9', at: [5, 6] }, { id: 'p:4', at: [5, 4], hunger: { value: 0, faintedFor: 9000 } }], { stacks: [stack('wheat', 12, 5, 5)] });
+    const t = town([{ id: 'p:1', at: [4, 5] }, { id: 'p:2', at: [6, 5] }, { id: 'p:9', at: [5, 6] }, { id: 'p:4', at: [5, 4], energy: { value: 20, level: 2 }, sleep: { on: 'ground', since: 0 } }], { stacks: [stack('wheat', 12, 5, 5)] });
     expect(() => t.input('grab', { playerId: 'p:9' })).toThrow('No CLI player');
-    expect(() => t.input('grab', { playerId: 'p:4' })).toThrow('fainted');
+    expect(() => t.input('grab', { playerId: 'p:4' })).toThrow('asleep');
     t.input('grab', { playerId: 'p:1', count: 8 });
     expect(() => t.input('grab', { playerId: 'p:2', count: 8 })).toThrow('tooMany');
     t.input('grab', { playerId: 'p:2' });
@@ -206,11 +206,13 @@ describe('carrying in the engine', () => {
 });
 
 describe('dropping without choosing to (criterion 12)', () => {
-  test('fainting drops it where they stand, the rest on the nearest tile, and says so in the same event', () => {
-    const t = town([{ id: 'p:1', at: [5, 5], hunger: { value: 0.001 }, carrying: twelve }], { stacks: [stack('wheat', 20, 5, 5)] });
+  test('falling asleep from exhaustion drops it where they stand, the rest on the nearest tile; an older faint is still told with what it dropped', () => {
+    const t = town([{ id: 'p:1', at: [5, 5], energy: { value: 0.001 }, carrying: twelve }], { stacks: [stack('wheat', 20, 5, 5)] });
     t.pass(100);
     expect(t.p('p:1').carrying).toBeUndefined();
     expect(t.stacks()).toEqual(['25 wheat (5, 5)', '7 wheat (5, 4)']);
+    // Nobody faints since town-eno.2, but a log may hold it.
+    t.game.recordEvent({ kind: 'fainted', playerId: 'p:1', wakesIn: 120, dropped: twelve }, ['p:1']);
     expect(t.told('fainted')).toEqual([{ seq: 1, at: 0, kind: 'fainted', dropped: twelve, droppedText: 'You dropped 12 wheat.' }]);
     // An older CLI is told what it always was (criterion 22).
     expect(t.told('fainted', REST_CONTRACT)).toEqual([{ seq: 1, at: 0, kind: 'fainted' }]);
@@ -247,11 +249,11 @@ describe('dropping without choosing to (criterion 12)', () => {
   test('nothing is destroyed: with no ground to take it, it stays in the arms', () => {
     const walls: Array<[number, number]> = [];
     for (let x = 0; x < SIZE; x++) for (let y = 0; y < SIZE; y++) if (x !== 5 || y !== 5) walls.push([x, y]);
-    const t = town([{ id: 'p:1', at: [5, 5], hunger: { value: 0.001 }, carrying: twelve }], { map: makeMap(walls), stacks: [stack('wheat', 20, 5, 5)] });
+    const t = town([{ id: 'p:1', at: [5, 5], energy: { value: 0.001 }, carrying: twelve }], { map: makeMap(walls), stacks: [stack('wheat', 20, 5, 5)] });
     t.pass(100);
     expect(t.stacks()).toEqual(['25 wheat (5, 5)']);
     expect(t.p('p:1').carrying).toEqual({ kind: 'wheat', count: 7 });
-    expect(t.told('fainted')).toMatchObject([{ dropped: { kind: 'wheat', count: 5 } }]);
+    expect(t.told('fellAsleep')).toMatchObject([{ dropped: { kind: 'wheat', count: 5 } }]);
   });
 });
 

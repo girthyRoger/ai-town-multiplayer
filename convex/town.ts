@@ -134,11 +134,11 @@ import {
 } from './playerMemory/store';
 import { hasMemoriesOf, memoryKey, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
-import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
+import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake, upFromFaint } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
 import { energyState } from './aiTown/energy';
-import { moodWord } from './aiTown/mood';
+import { SavedMood, feelingsView, moodWord } from './aiTown/mood';
 import { SLEEP_SPOTS, canGetUp, maySleep, outCold, outColdText } from './aiTown/rest';
 import { timeView } from './aiTown/clock';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
@@ -147,6 +147,7 @@ import { GROUP_MAX } from './aiTown/group';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
   FARMING_CONTRACT,
+  FEELINGS_CONTRACT,
   MOOD_CONTRACT,
   EPIC_CONTRACT,
   SERVED_CONTRACTS,
@@ -499,6 +500,8 @@ export const look = query({
               // My needs as a wake tells them (contract 0.4.3, town-ol3.7): bands, and during a
               // conversation only a critical one. One rule for every place a player reads them.
               ...(doing ? { needs: wakeNeeds(me, doing.kind, args.contract) } : {}),
+              // What I feel and why, in words (contract 0.4.7, town-eno.5); not during a conversation.
+              ...(doing ? feelingsNow(me.mood, doing.kind, args.contract) : {}),
               // A stream (observe -f) is running for me, so it tells me what happens (town-hld.1).
               ...(epic && (await streamRunning(ctx.db, world._id, tokenDoc._id)) ? { streaming: true } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
@@ -558,7 +561,7 @@ export const look = query({
 // My own character (town-3xm.1), for `town character`: my name; `startedAt`, when I first joined
 // the town (ms epoch); my description; `timeInTown`, the wall time in ms I have spent in the town
 // over all my visits, this one included; then my inner states: for now my hunger, as a number
-// 0..100 and a word (fine, hungry, starving, fainted; `wakesIn`: seconds of game time while
+// 0..100 and a word (fine, hungry, starving; fainted only until someone saved so gets up, town-eno.2; `wakesIn`: seconds of game time while
 // fainted). More states will be added beside `hunger`. Out of the town: the hunger I left with and
 // the description I will join with.
 export const character = query({
@@ -567,7 +570,8 @@ export const character = query({
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { world, worldStatus } = await loadDefaultWorld(ctx.db);
     const me = findMe(world, tokenDoc);
-    const hunger = (me ? me.hunger : tokenDoc.hunger) ?? freshHunger(100);
+    // Left the town fainted, before nobody did (town-eno.2): up again when they come back.
+    const hunger = (me ? me.hunger : tokenDoc.hunger && upFromFaint(tokenDoc.hunger)) ?? freshHunger(100);
     const social = me ? me.social : tokenDoc.social;
     const energy = me ? me.energy : tokenDoc.energy;
     const mood = me ? me.mood : tokenDoc.mood;
@@ -576,6 +580,8 @@ export const character = query({
     const description = me
       ? (await loadPlayerInfo(ctx.db, world._id, [me.id])).get(me.id)?.description ?? ''
       : playerDescription(tokenDoc.name, tokenDoc.persona);
+    // What I am doing, and why (town-a4x.4).
+    const doing = bandsOnly && me ? await activityNow(ctx.db, world, me) : undefined;
     const thisVisit =
       me && tokenDoc.visitStartedAt !== undefined
         ? Math.max(0, Date.now() - tokenDoc.visitStartedAt)
@@ -597,12 +603,13 @@ export const character = query({
       ...(bandsOnly ? { energy: energy ? { state: energyState(energy), ...(me && outCold(me) === 'asleep' ? { asleep: true } : {}) } : null } : {}),
       // Mood (town-eno.1), as a word, likewise.
       ...(knows(args.contract, MOOD_CONTRACT) ? { mood: mood ? { state: moodWord(mood) } : null } : {}),
+      // What I feel and why, in words (town-eno.5): as in `look`, not during a conversation.
+      ...feelingsNow(mood, doing?.kind, args.contract),
       // What I carry (town-ryd.1): nothing while out of the town, as it is dropped on leaving.
       ...(knows(args.contract, FARMING_CONTRACT)
         ? { carrying: (me && myCarrying(world, me, await carryState(ctx.db, worldStatus.engineId, world)).carrying) ?? null }
         : {}),
-      // What I am doing, and why (town-a4x.4).
-      ...(bandsOnly && me ? { doing: await activityNow(ctx.db, world, me) } : {}),
+      ...(doing ? { doing } : {}),
     };
   },
 });
@@ -1486,6 +1493,13 @@ function wakeNeeds(me: WorldPlayer, activity: string, contract: string | undefin
   };
 }
 
+// A player's feelings (contract 0.4.7, town-eno.5), each in words: left out during a conversation, as
+// mood is from the needs above. Theirs alone: nothing told of another player goes through here.
+function feelingsNow(mood: SavedMood | undefined, activity: string | undefined, contract: string | undefined) {
+  if (!knows(contract, FEELINGS_CONTRACT) || activity === 'talking') return {};
+  return { feelings: mood ? feelingsView(mood) : [] };
+}
+
 // What an action does, in plain words, once per kind (town-a4x.3, a4x.6): shown in a wake when
 // that kind comes into view after none has been in view for EFFECT_GAP.
 const EFFECTS: Record<string, string> = {
@@ -1494,8 +1508,10 @@ const EFFECTS: Record<string, string> = {
     'A full berry bush is half a meal: next to one with berries, town eat berries eats from it; a bush eaten bare has no berries for a while.',
   bed: 'A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.',
   door: 'A door leads into a building, or back out: next to one, town door goes through it.',
+  // What can be done with a person, and nothing of what it is good for (town-eno.6): loneliness
+  // is a feeling now, and nothing told names a remedy for one.
   person:
-    'Talking with someone keeps loneliness away: town invite <name> asks a person in view to talk; town join-in <name> joins a conversation already going.',
+    'People in view can be talked with: town invite <name> asks a person in view to talk; town join-in <name> joins a conversation already going.',
   wheat: stackEffect('Wheat'),
   flour: stackEffect('Flour'),
   bread: `${stackEffect('Bread')} Carrying it or next to it, town eat bread eats one.`,
@@ -2850,7 +2866,8 @@ function playerDescription(name: string, persona: string | undefined) {
   return persona ?? `${name} is a player`;
 }
 
-// A fainted player can't move, talk or invite until they wake (town-3xm.1), nor can a sleeping one
+// A fainted player can't move, talk or invite until they wake (town-3xm.1): nobody faints now, so only
+// someone saved as fainted, until the engine's next step (town-eno.2). Nor can a sleeping one
 // until they wake or get up (town-4rn.3).
 function refuseIfFainted(me: WorldPlayer, what: string, contract: string | undefined) {
   if (outCold(me) === 'asleep') {

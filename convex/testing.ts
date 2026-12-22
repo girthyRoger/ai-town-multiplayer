@@ -2,6 +2,7 @@ import { Id, TableNames } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import {
   DatabaseReader,
+  MutationCtx,
   internalAction,
   internalMutation,
   internalQuery,
@@ -21,6 +22,7 @@ import { CROPS, groundProblem } from './aiTown/farming';
 import { groundOf } from './aiTown/mapRefresh';
 import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
+import { cantGive } from './aiTown/mood';
 import { timeOfDay } from './aiTown/clock';
 
 // Clear all of the tables except for the embeddings cache.
@@ -230,7 +232,7 @@ export const setSocial = internalMutation({
 });
 
 // Development only: set a CLI player's hunger meter (town-3xm.1), to see hunger without waiting
-// half an hour. 0 makes them faint at the next tick. Players can't reach it (internal).
+// half an hour. 0 is starving, and nothing more. Players can't reach it (internal).
 export const setHunger = internalMutation({
   args: { name: v.string(), value: v.number() },
   handler: async (ctx, args) => {
@@ -271,23 +273,53 @@ export const setEnergy = internalMutation({
   },
 });
 
-// Development only: set a CLI player's mood (town-eno.1), as setHunger: 0 to 100, 50 is neutral.
-export const setMood = internalMutation({
-  args: { name: v.string(), value: v.number() },
-  handler: async (ctx, args) => {
-    const { worldStatus } = await getDefaultWorld(ctx.db);
-    const descriptions = await ctx.db
-      .query('playerDescriptions')
-      .withIndex('worldId', (q) => q.eq('worldId', worldStatus.worldId))
-      .collect();
-    const world = await ctx.db.get(worldStatus.worldId);
-    const player = world?.players.find(
-      (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === args.name),
-    );
-    if (!player) {
-      throw new Error(`No player named ${args.name} in the town`);
+// The player of this name whose CLI knows about mood, for the two tools below.
+async function playerWithMood(ctx: MutationCtx, name: string) {
+  const { worldStatus } = await getDefaultWorld(ctx.db);
+  const { worldId } = worldStatus;
+  const descriptions = await ctx.db
+    .query('playerDescriptions')
+    .withIndex('worldId', (q) => q.eq('worldId', worldId))
+    .collect();
+  const world = await ctx.db.get(worldId);
+  const player = world?.players.find(
+    (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === name),
+  );
+  if (!player) {
+    throw new Error(`No player named ${name} in the town`);
+  }
+  if (!player.mood) {
+    throw new Error(`${name} has no mood: their CLI is older than it`);
+  }
+  return { worldId, playerId: player.id };
+}
+
+// Development only: give a CLI player a feeling (town-eno.2), or start its time afresh:
+// `npx convex run testing:setFeeling '{"name":"Sam","kind":"sleptOnGround"}'`. `left`: the game time
+// it has left in ms, instead of its own (FEELINGS in aiTown/mood.ts, which has the kinds). One held
+// under a condition can't be given: set the need it comes from (setHunger, setSocial).
+export const setFeeling = internalMutation({
+  args: { name: v.string(), kind: v.string(), left: v.optional(v.number()) },
+  handler: async (ctx, { name, kind, left }) => {
+    const problem = cantGive(kind);
+    if (problem) {
+      throw new Error(problem);
     }
-    await insertInput(ctx, worldStatus.worldId, 'setMood', { playerId: player.id, value: args.value });
+    if (left !== undefined && !(left > 0)) {
+      throw new Error('The time left is more than 0 ms');
+    }
+    const { worldId, playerId } = await playerWithMood(ctx, name);
+    await insertInput(ctx, worldId, 'setFeeling', { playerId, kind, ...(left !== undefined ? { left } : {}) });
+  },
+});
+
+// Development only: take away a CLI player's feelings (town-eno.2). One held under a condition
+// comes back at once while it holds.
+export const clearFeelings = internalMutation({
+  args: { name: v.string() },
+  handler: async (ctx, { name }) => {
+    const { worldId, playerId } = await playerWithMood(ctx, name);
+    await insertInput(ctx, worldId, 'clearFeelings', { playerId });
   },
 });
 

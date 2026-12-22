@@ -81,19 +81,38 @@ import {
   workSoil,
 } from './farming';
 import {
-  FAINT_MS,
   HUNGER_WORDS,
   Hunger,
   WAKE_HUNGER,
   freshHunger,
   hungerValidator,
   isFainted,
+  upFromFaint,
 } from './hunger';
 import { Level, NEEDS, drain, fill, nextLevel, spend, storedLevel } from './needs';
 import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from './energy';
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
 import { timeOfDay } from './clock';
-import { Mood, MoodWord, driftMood, freshMood, moodValidator, moodWord, moveMood } from './mood';
+import {
+  Mood,
+  SavedMood,
+  TimedKind,
+  ageFeelings,
+  cantGive,
+  FeelingKind,
+  freshMood,
+  holdFeelings,
+  kindsHeld,
+  loadMood,
+  moodFell,
+  moodValidator,
+  moodValue,
+  moodWord,
+  settleWord,
+  startFeeling,
+  strengthOf,
+  whatMoved,
+} from './mood';
 import {
   Commitment,
   WORK_COMMITMENTS,
@@ -165,7 +184,7 @@ export const serializedPlayer = {
   // CLI players only (town-4rn.2): energy, and while they sleep, where and since when (town-4rn.3).
   energy: v.optional(energyValidator),
   sleep: v.optional(sleepValidator),
-  // CLI players only (town-eno.1): how they feel. It has no effect on anything.
+  // CLI players only (town-eno.2): their feelings, whose sum is their mood. It has no effect on anything.
   mood: v.optional(moodValidator),
   // The room they are in (town-4rn.4, an area's id); absent: out in the town. Set and cleared
   // only by going through a door.
@@ -204,6 +223,11 @@ export class Player {
   energy?: Energy;
   sleep?: Sleep;
   mood?: Mood;
+  // Within a step only, so not saved (town-eno.5): the feelings held when the last one ended, those
+  // that something happening started since, and those whose start an event already tells of.
+  private feltBefore: FeelingKind[];
+  private begun = new Set<FeelingKind>();
+  private startTold = new Set<FeelingKind>();
   inside?: string;
   commitment?: Commitment;
   eating?: Eating;
@@ -224,7 +248,8 @@ export class Player {
     this.social = social;
     this.energy = serialized.energy;
     this.sleep = serialized.sleep;
-    this.mood = serialized.mood;
+    this.mood = serialized.mood && loadMood(serialized.mood);
+    this.feltBefore = kindsHeld(this.mood);
     this.inside = serialized.inside;
     this.commitment = serialized.commitment;
     this.carrying = serialized.carrying;
@@ -253,27 +278,24 @@ export class Player {
   }
 
   // The meter runs down by the game time since the last tick (`dt`). Getting worse (hungry,
-  // starving: needs.ts) is told once each time; at 0 the player faints, and wakes by themselves
-  // after FAINT_MS, still starving.
-  tickHunger(game: Game, now: number, dt: number) {
+  // starving: needs.ts) is told once each time. At 0 nothing more happens: they stay starving until
+  // they eat (town-eno.2).
+  tickHunger(game: Game, dt: number) {
     if (!this.hunger && this.human) {
       // A CLI player who joined before hunger existed.
       this.hunger = freshHunger(100);
     }
+    if (this.fainted) {
+      // Nobody faints from hunger any more (town-eno.2). Someone saved as fainted gets up at once, as
+      // they would have in a while: told so, since they were told they fainted, and still starving.
+      this.hunger = upFromFaint(this.hunger!);
+      game.recordEvent(
+        { kind: 'woke', playerId: this.id, hunger: WAKE_HUNGER, state: HUNGER_WORDS[2] },
+        [this.id],
+      );
+    }
     const hunger = this.hunger;
     if (!hunger || dt <= 0) {
-      return;
-    }
-    if (hunger.faintedFor !== undefined) {
-      hunger.faintedFor -= dt;
-      if (hunger.faintedFor <= 0) {
-        // Still starving (better only at 35): they still need to eat (town-a4x.1).
-        this.hunger = { value: WAKE_HUNGER, level: 2 };
-        game.recordEvent(
-          { kind: 'woke', playerId: this.id, hunger: WAKE_HUNGER, state: HUNGER_WORDS[2] },
-          [this.id],
-        );
-      }
       return;
     }
     if (this.eating) {
@@ -282,19 +304,18 @@ export class Player {
     }
     // Asleep, it runs down more slowly (town-4rn.3).
     const worse = drain(hunger, NEEDS.hunger, dt, !!this.sleep);
-    if (hunger.value === 0) {
-      this.faint(game, now);
-      return;
-    }
     if (worse) {
       const state = worse === 2 ? 'starving' : 'hungry';
-      game.recordEvent({ kind: 'hunger', playerId: this.id, state, hunger: hunger.value }, [this.id]);
+      game.recordEvent(
+        { kind: 'hunger', playerId: this.id, state, hunger: hunger.value, ...(worse === 2 ? this.tellsOf('malnourished') : {}) },
+        [this.id],
+      );
       // Starving wakes a sleeper.
       if (worse === 2 && this.sleep) this.wakeUp(game, 'hungry');
     }
   }
 
-  // Social (town-a4x.1): runs down like hunger, fainted or not; getting worse (lonely, very lonely)
+  // Social (town-a4x.1): runs down like hunger; getting worse (lonely, very lonely)
   // is told once each time. Messages fill it (Conversation.messageSent).
   tickSocial(game: Game, dt: number) {
     if (!this.social && this.human) {
@@ -308,7 +329,12 @@ export class Player {
     const worse = drain(social, NEEDS.social, dt, !!this.sleep);
     if (worse) {
       game.recordEvent(
-        { kind: 'social', playerId: this.id, state: worse === 2 ? 'very lonely' : 'lonely' },
+        {
+          kind: 'social',
+          playerId: this.id,
+          state: worse === 2 ? 'very lonely' : 'lonely',
+          ...this.tellsOf(worse === 2 ? 'veryLonely' : 'lonely'),
+        },
         [this.id],
       );
     }
@@ -316,12 +342,12 @@ export class Player {
 
   // Energy (town-4rn.2): runs down awake, with the day (energy.ts); getting worse (tired, exhausted) is told once
   // each time, and at 0 the player falls asleep where they stand. Asleep it fills, at the rate of
-  // where they sleep (rest.ts), and they wake by themselves when it is full. It stands still
-  // while they are fainted. Only a player whose CLI knows about rest has it (input `startEnergy`):
-  // a need nobody can be told of, or act on, would only be a trap.
+  // where they sleep (rest.ts), and they wake by themselves when it is full. Only a
+  // player whose CLI knows about rest has it (input `startEnergy`): a need nobody can be told of, or
+  // act on, would only be a trap.
   tickEnergy(game: Game, now: number, dt: number) {
     const energy = this.energy;
-    if (!energy || dt <= 0 || this.fainted) {
+    if (!energy || dt <= 0) {
       return;
     }
     if (this.sleep) {
@@ -353,20 +379,57 @@ export class Player {
     );
   }
 
-  // Mood (town-eno.1) drifts back to neutral, whatever they are doing. Only a player whose CLI knows
-  // about it has one (input `startMood`), as with energy.
-  tickMood(game: Game, dt: number) {
-    if (!this.mood || dt <= 0) return;
-    const was = moodWord(this.mood);
-    driftMood(this.mood, dt);
-    this.tellMood(game, was);
+  // Something happened that leaves a feeling (town-eno.2): it starts, or starts afresh. Returns whether
+  // it did: only a player whose CLI knows about mood has feelings (input `startMood`), as with energy.
+  // The word for their mood follows at the end of the step (settleMood).
+  feel(kind: TimedKind, left?: number): boolean {
+    if (!this.mood) return false;
+    startFeeling(this.mood, kind, left);
+    this.begun.add(kind);
+    return true;
   }
 
-  // The word for their mood has changed, either way.
-  private tellMood(game: Game, was: MoodWord | undefined) {
-    if (!this.mood || !was) return;
-    const state = moodWord(this.mood);
-    if (state !== was) game.recordEvent({ kind: 'mood', playerId: this.id, state, was }, [this.id]);
+  // For the event that tells this player of what started a feeling: it carries the feeling too
+  // (town-eno.5), so no event of its own follows. Nothing for a player without a mood.
+  tellsOf<K extends FeelingKind>(kind: K): { mood?: K } {
+    if (!this.mood) return {};
+    this.startTold.add(kind);
+    return { mood: kind };
+  }
+
+  // Their CLI turns out to know about mood: as saved, or neutral. What they come with is not news.
+  startMood(saved?: SavedMood) {
+    this.mood = saved ? loadMood(saved) : freshMood();
+    this.feltBefore = kindsHeld(this.mood);
+  }
+
+  // Game time passes for their feelings, whatever they are doing.
+  tickFeelings(dt: number) {
+    if (this.mood && dt > 0) ageFeelings(this.mood, dt);
+  }
+
+  // The end of a step: the feelings held under a condition start and end with it, and if all that
+  // started and ended has changed the word for their mood, either way, it is told, once, with what
+  // moved it. Before it, any feeling that started and that no other event told them of (town-eno.5).
+  settleMood(game: Game) {
+    if (!this.mood) return;
+    holdFeelings(this.mood, this);
+    for (const feeling of kindsHeld(this.mood)) {
+      const started = this.begun.has(feeling) || !this.feltBefore.includes(feeling);
+      if (started && !this.startTold.has(feeling)) {
+        const noWorse = moodValue(this.mood) >= strengthOf(this.feltBefore);
+        game.recordEvent({ kind: 'feeling', playerId: this.id, feeling, ...(noWorse ? { noWorse } : {}) }, [this.id]);
+      }
+    }
+    const was = settleWord(this.mood);
+    if (was) {
+      const state = moodWord(this.mood);
+      const moved = whatMoved(this.feltBefore, this.mood, moodFell(was, state));
+      game.recordEvent({ kind: 'mood', playerId: this.id, state, was, ...(moved ? { moved } : {}) }, [this.id]);
+    }
+    this.feltBefore = kindsHeld(this.mood);
+    this.begun.clear();
+    this.startTold.clear();
   }
 
   // Asleep (town-4rn.3): no walk, no meal, no wait, and every conversation and pending invite they
@@ -412,20 +475,18 @@ export class Player {
     if (!this.sleep) return;
     // A poor rest: woken by having slept as much as one can where the rest is not a full one.
     const half = reason === 'rested' && SLEEP_SPOTS[this.sleep.on].fillTo < 100;
-    // Mood (town-eno.1) moves as `half` is told: only when they slept as much as one can there. Woken
-    // by hunger, or up by choice, leaves it alone.
-    const { on } = this.sleep;
-    const mood = this.mood && moodWord(this.mood);
-    const moved = reason === 'rested' && !!this.mood && moveMood(this.mood, on);
+    // It leaves a feeling (town-eno.2) as `half` is told: only when they slept as much as one can
+    // there. Woken by hunger, or up by choice, leaves none.
+    const feeling = this.sleep.on === 'bed' ? 'sleptInBed' : 'sleptOnGround';
+    const felt = reason === 'rested' && this.feel(feeling);
     this.leaveBed(game);
     delete this.sleep;
     if (this.commitment?.kind === 'sleep') delete this.commitment;
     if (reason) {
       game.recordEvent(
-        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase, ...(half ? { half } : {}), ...(moved ? { mood: on } : {}) },
+        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase, ...(half ? { half } : {}), ...(felt ? this.tellsOf(feeling) : {}) },
         [this.id],
       );
-      this.tellMood(game, mood);
     }
   }
 
@@ -548,11 +609,9 @@ export class Player {
     if (this.commitment?.kind === 'eat') delete this.commitment;
     if (thingId === undefined) {
       const state = HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
-      // Eaten, it moves their mood (town-eno.1); cut short, it is untouched and so are they.
-      const was = this.mood && moodWord(this.mood);
-      const moved = reason === 'full' && !!this.mood && moveMood(this.mood, 'bread');
-      game.recordEvent({ kind: 'ateBread', playerId: this.id, reason, state, ...(moved ? { mood: 'bread' as const } : {}) }, [this.id]);
-      this.tellMood(game, was);
+      // Eaten, it leaves a feeling (town-eno.2); cut short, it is untouched and so are they.
+      const felt = reason === 'full' && this.feel('ateBread');
+      game.recordEvent({ kind: 'ateBread', playerId: this.id, reason, state, ...(felt ? this.tellsOf('ateBread') : {}) }, [this.id]);
       return;
     }
     game.recordEvent(
@@ -644,30 +703,6 @@ export class Player {
         [this.id],
       );
     }
-  }
-
-  // Fainted where they stand: no walk, no activity, and every conversation and pending invite
-  // they are in ends, the other player told (reason `fainted`).
-  faint(game: Game, now: number) {
-    this.hunger = { value: 0, level: 2, faintedFor: FAINT_MS };
-    // A sleeper who faints is fainted: the sleep is over, untold (out of bed, on the floor).
-    this.leaveBed(game);
-    delete this.sleep;
-    stopPlayer(this);
-    this.stopWork(game, 'fainted');
-    delete this.activity;
-    delete this.commitment;
-    const dropped = this.dropCarried(game);
-    for (const conversation of [...game.world.conversations.values()]) {
-      if (conversation.participants.has(this.id)) {
-        conversation.memberGone(game, now, this, 'fainted');
-      }
-      conversation.arrivalGone(game, now, this.id, 'fainted');
-    }
-    game.recordEvent(
-      { kind: 'fainted', playerId: this.id, wakesIn: Math.ceil(FAINT_MS / 1000), ...(dropped ? { dropped } : {}) },
-      [this.id],
-    );
   }
 
   // What they carry goes on the ground where they are, without their choosing (town-ryd.1, stacks.ts).
@@ -866,7 +901,7 @@ export class Player {
     // Their CLI knows about rest (town-4rn.2): they have energy, as saved or, new to it, that of
     // the time of day.
     rests?: boolean,
-    mood?: Mood,
+    mood?: SavedMood,
     // Their CLI knows about mood (town-eno.1): they have one, as saved or, new to it, neutral.
     moods?: boolean,
   ) {
@@ -1148,20 +1183,37 @@ export const playerInputs = {
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
       if (player?.human && !player.mood) {
-        player.mood = args.mood ?? freshMood();
+        player.startMood(args.mood);
       }
       return null;
     },
   }),
-  // Host and development only (`testing:setMood`), as setHunger (town-eno.1): 50 is neutral.
-  setMood: inputHandler({
-    args: { playerId, value: v.number() },
+  // Host and development only (`testing:setFeeling`) (town-eno.2): the feeling starts, or starts
+  // afresh, with `left` of game time or its own.
+  setFeeling: inputHandler({
+    args: { playerId, kind: v.string(), left: v.optional(v.number()) },
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
       if (!player?.mood) {
         throw new Error(`No player with a mood: ${args.playerId}`);
       }
-      player.mood = freshMood(args.value);
+      const problem = cantGive(args.kind);
+      if (problem) {
+        throw new Error(problem);
+      }
+      player.feel(args.kind as TimedKind, args.left);
+      return null;
+    },
+  }),
+  // Likewise (`testing:clearFeelings`). Those held under a condition come back while it holds.
+  clearFeelings: inputHandler({
+    args: { playerId },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.mood) {
+        throw new Error(`No player with a mood: ${args.playerId}`);
+      }
+      player.mood.feelings = [];
       return null;
     },
   }),

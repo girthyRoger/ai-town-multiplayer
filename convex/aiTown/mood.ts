@@ -1,81 +1,121 @@
-// Mood (town-eno.1): how a CLI player feels, a number from 0 to 100 that rests at 50 and is told as
-// one of five words, never as the number. It is a probe: it changes nothing a character can do, and
-// this story asks only whether being told of it changes what players choose. So nothing told of it
-// says what would lift it: only what happened to them, and how they feel.
+// Mood as feelings (town-eno.2): how a CLI player feels is the sum of what has happened to them
+// lately. A feeling has a kind (its cause), a strength that lifts or lowers mood, and either a time
+// it lasts or a condition it is held under. It has its full strength until it ends, all at once. A
+// character holds at most one of each kind: the same thing again starts its time afresh. Mood is
+// neutral, 0, plus the strengths of the feelings held now; nothing drifts.
 //
-// Unlike a need (needs.ts) it has two sides: things that happen move it up or down (MOOD_MOVES, the
-// one table of them), and left alone it drifts back to neutral from either side, on game time. The
-// word is stored with the value, as a need's band is, with the same kind of gap on the way back.
+// FEELINGS is the one table of them: a new source is a row, and whatever calls `startFeeling` (a
+// timed one) or a line in CONDITIONS (a held one).
 //
-// Every number here is a placeholder, for the playtest to settle.
+// Mood is told as one of five words, never as the number, and changes nothing a character can do.
+// Nothing told of it says what would lift it: only what happened to them, and how they feel. Each
+// feeling is told in words too (town-eno.5): its cause, its effect and how long it lasts, worked out
+// from its row and never as a number. The word is stored with the feelings, as a need's band is (needs.ts), with a gap on the way back.
 import { Infer, v } from 'convex/values';
 import { DAY_MS } from './clock';
+import { storedLevel } from './needs';
 
 /** From the lowest up. */
 export const MOOD_WORDS = ['miserable', 'low', 'neutral', 'content', 'happy'] as const;
 export type MoodWord = (typeof MOOD_WORDS)[number];
 const NEUTRAL_LEVEL = 2;
 
-/** Where a character new to mood starts, and where mood drifts back to. */
-export const NEUTRAL = 50;
-/** Game time to drift back to neutral from either end; half as long from one move away. */
-export const MOOD_DRIFT_MS = DAY_MS;
+// Away from neutral (0) the word changes at once, at the first number; back towards it only at the
+// second. Below neutral the same, negative: low at -15, miserable at -35.
+export const FIRST_AT = 15;
+export const FIRST_OVER_AT = 8;
+export const SECOND_AT = 35;
+export const SECOND_OVER_AT = 28;
 
-// Away from neutral the word changes at once, at the first number; back towards it only at the second.
-export const LOW_AT = 35;
-export const LOW_OVER_AT = 42;
-export const MISERABLE_AT = 15;
-export const MISERABLE_OVER_AT = 22;
-export const CONTENT_AT = 65;
-export const CONTENT_OVER_AT = 58;
-export const HAPPY_AT = 85;
-export const HAPPY_OVER_AT = 78;
+type NeedMeter = { value: number; level?: number };
+export type Needs = { hunger?: NeedMeter; social?: NeedMeter };
+/** What a feeling can be held under, from the bands of the needs (needs.ts): level 1 or 2 of each. */
+const CONDITIONS = {
+  starving: (n: Needs) => !!n.hunger && storedLevel(n.hunger) === 2,
+  lonely: (n: Needs) => !!n.social && storedLevel(n.social) === 1,
+  'very lonely': (n: Needs) => !!n.social && storedLevel(n.social) === 2,
+};
+export type Condition = keyof typeof CONDITIONS;
 
-/**
- * What moves mood, by how much, and the sentence that tells it, added to the event that already
- * tells of what happened. `bed` and `ground` are where they slept (SLEEP_SPOTS), by day or by
- * night. One move takes neutral to content, or to low; a second soon after, to happy or miserable.
- */
-export const MOOD_MOVES = {
-  bread: { by: 25, told: 'The bread lifted your spirits.' },
-  bed: { by: 25, told: 'Sleeping in a bed has lifted your spirits.' },
-  ground: { by: -25, told: 'Sleeping on the ground has lowered your spirits.' },
-} as const satisfies Record<string, { by: number; told: string }>;
-export type MoodMove = keyof typeof MOOD_MOVES;
+export type FeelingDef = {
+  /** What it comes from, as the player reads it: what happened to them, or their state. */
+  cause: string;
+  /** The same, said to them as it starts; the effect follows. No full stop. */
+  starts: string;
+  /** The sentence for when it is over, told only if that changes the word for their mood. */
+  ends: string;
+  /** What it adds to mood, up or down. */
+  strength: number;
+  /** What a CLI on contract 0.4.6 is told of it starting, if anything (town-eno.1). */
+  told?: string;
+} & ({ /** Game time it lasts. */ lastsMs: number; while?: undefined } | { /** Held as long as this is so. */ while: Condition; lastsMs?: undefined });
 
-// `level`: the word's place in MOOD_WORDS, stored so that it has a gap on the way back.
-export const moodValidator = v.object({ value: v.number(), level: v.optional(v.number()) });
-export type Mood = Infer<typeof moodValidator>;
+/** Every kind of feeling. INTERIM strengths and times: the real table is town-eno.4. */
+export const FEELINGS = {
+  sleptOnGround: { cause: 'slept on the ground', starts: 'You slept on the ground', ends: 'The night on the ground is behind you.', strength: -25, lastsMs: DAY_MS, told: 'Sleeping on the ground has lowered your spirits.' },
+  malnourished: { cause: 'malnourished', starts: 'You are malnourished', ends: 'You are no longer malnourished.', strength: -25, while: 'starving' },
+  veryLonely: { cause: 'very lonely', starts: 'You are very lonely', ends: 'You are no longer very lonely.', strength: -25, while: 'very lonely' },
+  lonely: { cause: 'lonely', starts: 'You are lonely', ends: 'You are no longer lonely.', strength: -15, while: 'lonely' },
+  goodTalk: { cause: 'had a good talk', starts: 'You had a good talk', ends: 'The good talk is behind you.', strength: 5, lastsMs: DAY_MS / 4 },
+  sleptInBed: { cause: 'slept in a bed', starts: 'You slept in a bed', ends: 'The night in a bed is behind you.', strength: 10, lastsMs: DAY_MS, told: 'Sleeping in a bed has lifted your spirits.' },
+  ateBread: { cause: 'ate a bread', starts: 'You ate a bread', ends: 'The bread you ate is behind you.', strength: 10, lastsMs: DAY_MS / 4, told: 'The bread lifted your spirits.' },
+} as const satisfies Record<string, FeelingDef>;
+export type FeelingKind = keyof typeof FEELINGS;
+/** The kinds that last a time: those that something happening starts. */
+export type TimedKind = { [K in FeelingKind]: (typeof FEELINGS)[K] extends { lastsMs: number } ? K : never }[FeelingKind];
+
+export const isFeelingKind = (kind: string): kind is FeelingKind => Object.hasOwn(FEELINGS, kind);
+const feelingDef = (kind: FeelingKind): FeelingDef => FEELINGS[kind];
+
+export type Feeling = { kind: FeelingKind; /** Game time left; none on a held one. */ left?: number };
+/** `level`: the word's place in MOOD_WORDS, stored so that it has a gap on the way back. */
+export type Mood = { feelings: Feeling[]; level: number };
+
+// As saved: this shape, or the probe's (town-eno.1), one number, which worlds and characters saved
+// before this still hold; `loadMood` reads either. A kind is any string here, so a row that is
+// later renamed or removed can't stop a saved world from loading.
+export const moodValidator = v.union(
+  v.object({ feelings: v.array(v.object({ kind: v.string(), left: v.optional(v.number()) })), level: v.number() }),
+  v.object({ value: v.number(), level: v.optional(v.number()) }),
+);
+export type SavedMood = Infer<typeof moodValidator>;
+
+/** Neutral, with no feelings: a character new to mood. */
+export const freshMood = (): Mood => ({ feelings: [], level: NEUTRAL_LEVEL });
+
+/** A saved mood. One from the probe is neutral with no feelings; a kind no longer in the table is gone. */
+export function loadMood(saved: SavedMood): Mood {
+  if (!('feelings' in saved)) return freshMood();
+  const feelings = saved.feelings.flatMap(({ kind, left }): Feeling[] => {
+    if (!isFeelingKind(kind)) return [];
+    const { lastsMs } = feelingDef(kind);
+    return [lastsMs === undefined ? { kind } : { kind, left: left ?? lastsMs }];
+  });
+  return { feelings, level: saved.level };
+}
+
+/** Neutral (0) plus the strengths of the feelings held now. */
+export const moodValue = (mood: Mood): number => strengthOf(kindsHeld(mood));
+/** The strengths of these kinds together. */
+export const strengthOf = (kinds: FeelingKind[]): number => kinds.reduce((sum, k) => sum + FEELINGS[k].strength, 0);
 
 /** The level a value gives with no history. */
 function levelOf(value: number): number {
-  if (value <= MISERABLE_AT) return 0;
-  if (value <= LOW_AT) return 1;
-  if (value >= HAPPY_AT) return 4;
-  if (value >= CONTENT_AT) return 3;
-  return NEUTRAL_LEVEL;
+  const steps = Math.abs(value) >= SECOND_AT ? 2 : Math.abs(value) >= FIRST_AT ? 1 : 0;
+  return NEUTRAL_LEVEL + Math.sign(value) * steps;
 }
 
 /** The level after the value changed, from the level it had. */
 function nextLevel(level: number, value: number): number {
   const next = levelOf(value);
-  if (level === 0 && next > 0 && value < MISERABLE_OVER_AT) return 0;
-  if (level <= 1 && next === NEUTRAL_LEVEL && value < LOW_OVER_AT) return 1;
-  if (level === 4 && next < 4 && value > HAPPY_OVER_AT) return 4;
-  if (level >= 3 && next === NEUTRAL_LEVEL && value > CONTENT_OVER_AT) return 3;
+  if (level === 0 && next > 0 && value < -SECOND_OVER_AT) return 0;
+  if (level <= 1 && next === NEUTRAL_LEVEL && value < -FIRST_OVER_AT) return 1;
+  if (level === 4 && next < 4 && value > SECOND_OVER_AT) return 4;
+  if (level >= 3 && next === NEUTRAL_LEVEL && value > FIRST_OVER_AT) return 3;
   return next;
 }
 
-const storedLevel = (mood: Mood) => mood.level ?? levelOf(mood.value);
-const clamp = (value: number) => Math.min(100, Math.max(0, value));
-
-/** A new mood, or one set by a host: the word its value gives, without history. */
-export function freshMood(value = NEUTRAL): Mood {
-  const at = clamp(value);
-  return { value: at, level: levelOf(at) };
-}
-
-export const moodWord = (mood: Mood): MoodWord => MOOD_WORDS[storedLevel(mood)];
+export const moodWord = (mood: SavedMood): MoodWord => MOOD_WORDS[loadMood(mood).level] ?? 'neutral';
 
 /** Whether a change of word went down: only that can wake a player who is waiting. */
 export const moodFell = (was: MoodWord, state: MoodWord) => MOOD_WORDS.indexOf(state) < MOOD_WORDS.indexOf(was);
@@ -83,22 +123,131 @@ export const moodFell = (was: MoodWord, state: MoodWord) => MOOD_WORDS.indexOf(s
 /** "You feel low." */
 export const moodText = (state: MoodWord) => `You feel ${state}.`;
 
-function setTo(mood: Mood, value: number) {
-  const level = storedLevel(mood);
-  mood.value = value;
-  mood.level = nextLevel(level, value);
+// How the probe's events named what moved mood: events logged before this may still be read.
+const PROBE_KINDS: Record<string, FeelingKind> = { bread: 'ateBread', bed: 'sleptInBed', ground: 'sleptOnGround' };
+const knownKind = (kind: string): FeelingKind | undefined => {
+  const now = PROBE_KINDS[kind] ?? kind;
+  return isFeelingKind(now) ? now : undefined;
+};
+/** What a CLI on contract 0.4.6 is told of a feeling starting, if anything (town-eno.1). */
+export function oldFeelingText(kind: string): string | undefined {
+  const known = knownKind(kind);
+  return known && feelingDef(known).told;
 }
 
-/** Something that moves mood has happened. Returns whether it moved: at the end of the scale it can't. */
-export function moveMood(mood: Mood, move: MoodMove): boolean {
-  const before = mood.value;
-  setTo(mood, clamp(before + MOOD_MOVES[move].by));
-  return mood.value !== before;
+// ---------------------------------------------------------------------------
+// A feeling in words (town-eno.5)
+// ---------------------------------------------------------------------------
+
+// How strong it is, up or down, from these strengths on; below the first, "a little".
+export const SOMEWHAT_FROM = 10;
+export const A_LOT_FROM = 25;
+/** A time from this on is told as a day, a shorter one as a few hours. */
+export const ABOUT_A_DAY_FROM = DAY_MS / 2;
+
+/** "lowers your mood a lot" */
+function effectText({ strength }: FeelingDef): string {
+  const size = Math.abs(strength);
+  const much = size >= A_LOT_FROM ? 'a lot' : size >= SOMEWHAT_FROM ? 'somewhat' : 'a little';
+  return `${strength < 0 ? 'lowers' : 'lifts'} your mood ${much}`;
 }
 
-/** Drifts towards neutral by `dt` of game time, never past it. */
-export function driftMood(mood: Mood, dt: number): void {
-  const away = mood.value - NEUTRAL;
-  const step = Math.min(Math.abs(away), (dt * NEUTRAL) / MOOD_DRIFT_MS);
-  setTo(mood, mood.value - Math.sign(away) * step);
+/** "for about a day", "while you are starving": how long it lasts in all, never what is left of it. */
+function lastsText(def: FeelingDef): string {
+  if (def.while !== undefined) return `while you are ${def.while}`;
+  return def.lastsMs >= ABOUT_A_DAY_FROM ? 'for about a day' : 'for a few hours';
+}
+
+export type FeelingView = { id: FeelingKind; cause: string; effect: string; lasts: string; text: string };
+
+/** A feeling as the player reads it: "Slept on the ground: lowers your mood a lot, for about a day." */
+export function feelingView(kind: FeelingKind): FeelingView {
+  const def = feelingDef(kind);
+  const [effect, lasts] = [effectText(def), lastsText(def)];
+  const cause = def.cause;
+  return { id: kind, cause, effect, lasts, text: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}: ${effect}, ${lasts}.` };
+}
+
+/** Strongest first; feelings as strong as each other in the table's order. */
+const byStrength = (kinds: FeelingKind[]) => {
+  const order = Object.keys(FEELINGS);
+  return [...kinds].sort((a, b) => Math.abs(FEELINGS[b].strength) - Math.abs(FEELINGS[a].strength) || order.indexOf(a) - order.indexOf(b));
+};
+
+/** The feelings held now, as the player reads them: those that lower first, each side strongest first. */
+export function feelingsView(saved: SavedMood): FeelingView[] {
+  const kinds = byStrength(kindsHeld(loadMood(saved)));
+  return [...kinds.filter(lowers), ...kinds.filter((k) => !lowers(k))].map(feelingView);
+}
+
+/** Whether a feeling of this kind lowers mood; false for a kind no longer in the table. */
+export const lowers = (kind: FeelingKind) => isFeelingKind(kind) && FEELINGS[kind].strength < 0;
+
+/** "You ate a bread: it lifts your mood somewhat." */
+export function feelingText(kind: string): string | undefined {
+  const known = knownKind(kind);
+  return known && `${feelingDef(known).starts}: it ${effectText(feelingDef(known))}.`;
+}
+
+/** The feeling whose start or end moved the word for a mood. */
+export type Moved = { feeling: FeelingKind; ended?: boolean };
+
+/**
+ * "The night on the ground is behind you. You feel neutral." Only an ending is named: a start is
+ * always told by an event of the same step, so there it is "You feel low." alone. `moved`: missing
+ * on older events.
+ */
+export function moodMovedText(state: MoodWord, moved: Moved | undefined): string {
+  if (!moved?.ended || !isFeelingKind(moved.feeling)) return moodText(state);
+  return `${feelingDef(moved.feeling).ends} ${moodText(state)}`;
+}
+
+/** The kinds held now. */
+export const kindsHeld = (mood: Mood | undefined): FeelingKind[] => mood?.feelings.map((f) => f.kind) ?? [];
+
+/** What moved mood that way (`fell`) since `before` were held: the strongest that started or ended. */
+export function whatMoved(before: FeelingKind[], mood: Mood, fell: boolean): Moved | undefined {
+  const now = kindsHeld(mood);
+  const started = now.filter((k) => !before.includes(k) && lowers(k) === fell);
+  const ended = before.filter((k) => !now.includes(k) && lowers(k) !== fell);
+  const [feeling] = byStrength([...started, ...ended]);
+  return feeling && { feeling, ...(ended.includes(feeling) ? { ended: true } : {}) };
+}
+
+/** Something happened: the feeling starts, or its time starts afresh (`left`: a host's own time). */
+export function startFeeling(mood: Mood, kind: TimedKind, left: number = FEELINGS[kind].lastsMs): void {
+  mood.feelings = [...mood.feelings.filter((f) => f.kind !== kind), { kind, left }];
+}
+
+/** `dt` of game time passes: a feeling whose time is up ends. */
+export function ageFeelings(mood: Mood, dt: number): void {
+  mood.feelings = mood.feelings
+    .map((f) => (f.left === undefined ? f : { ...f, left: f.left - dt }))
+    .filter((f) => f.left === undefined || f.left > 0);
+}
+
+/** Starts and ends the feelings held under a condition, as the needs are now. */
+export function holdFeelings(mood: Mood, needs: Needs): void {
+  for (const kind of Object.keys(FEELINGS) as FeelingKind[]) {
+    const condition = feelingDef(kind).while;
+    if (!condition) continue;
+    const held = mood.feelings.some((f) => f.kind === kind);
+    const holds = CONDITIONS[condition](needs);
+    if (holds && !held) mood.feelings.push({ kind });
+    if (!holds && held) mood.feelings = mood.feelings.filter((f) => f.kind !== kind);
+  }
+}
+
+/** Works out the word again from the feelings held now. Returns the word it was, if it changed. */
+export function settleWord(mood: Mood): MoodWord | undefined {
+  const was = moodWord(mood);
+  mood.level = nextLevel(mood.level, moodValue(mood));
+  return moodWord(mood) !== was ? was : undefined;
+}
+
+/** Why a host can't give a feeling of this kind; undefined when they can. */
+export function cantGive(kind: string): string | undefined {
+  if (!isFeelingKind(kind)) return `No such feeling: ${kind}. Kinds: ${Object.keys(FEELINGS).join(', ')}`;
+  const condition = feelingDef(kind).while;
+  return condition && `${kind} is held while a player is ${condition}: set that need instead`;
 }

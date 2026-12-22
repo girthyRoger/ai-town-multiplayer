@@ -127,7 +127,7 @@ describe('the town gets tired together (town-4rn.12)', () => {
 
   test('a host starts a new day: the next daybreak, everyone rested, a sleeper wakes, and the morning is told', async () => {
     const t = await town([player('p:1', 2, 2), player('p:2', 10, 10)], { 'p:1': REST_CONTRACT, 'p:2': REST_CONTRACT });
-    // Fed as they go: a faint from hunger would stop the energy meter.
+    // Fed as they go: starving would wake the sleeper.
     const awake = async (minutes: number) => {
       for (let left = minutes; left > 0; left -= 15) {
         for (const id of ['p:1', 'p:2']) await t.input('setHunger', { playerId: id, value: 100 });
@@ -442,7 +442,7 @@ describe('energy and sleep (town-4rn.2, town-4rn.3)', () => {
     expect(t.p('p:2').sleep).toBeUndefined();
     expect((await t.told('p:2')).filter((l) => /^(energy|fellAsleep|wokeUp|timeOfDay)/.test(l))).toEqual([]);
 
-    // Starving wakes a sleeper; fainting ends a sleep.
+    // Starving wakes a sleeper; hunger at its bottom does nothing more (town-eno.2).
     await t.input('setEnergy', { playerId: 'p:3', value: 30 });
     await t.input('sleep', { playerId: 'p:3' });
     t.p('p:3').hunger = { value: 25.2, level: 1 };
@@ -452,8 +452,8 @@ describe('energy and sleep (town-4rn.2, town-4rn.3)', () => {
     await t.input('sleep', { playerId: 'p:3' });
     t.p('p:3').hunger = { value: 0.01, level: 2 };
     await t.pass(MIN);
-    expect(outCold(t.p('p:3'))).toBe('fainted');
-    expect(t.p('p:3').sleep).toBeUndefined();
+    expect(t.p('p:3').hunger).toEqual({ value: 0, level: 2 });
+    expect(outCold(t.p('p:3'))).toBe('asleep');
   });
 
   test('nothing but a break-through or the end of the sleep wakes a player who is out cold: no heartbeat', () => {
