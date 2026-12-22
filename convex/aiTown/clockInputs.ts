@@ -8,19 +8,21 @@ export const clockInputs = {
   // A host starts a new day for everyone (town-4rn.12, `testing:startDay`): the clock moves on to
   // the next daybreak and everyone in the town with energy is rested, so the whole town gets tired
   // together as night comes. A sleeper wakes at the next tick, rested, as after a night's sleep.
+  // `first` (`testing:startOver`): the town's time starts again, at the first morning of all.
   startDay: inputHandler({
-    args: {},
-    handler: (game) => {
+    args: { first: v.optional(v.boolean()) },
+    handler: (game, now, args) => {
       const clock = game.world.clock;
-      const first = PHASES[0].id;
+      const morning = PHASES[0].id;
       const before = timeOfDay(clock);
       // Already the first moment of a day: the clock stays.
-      if (before.dayProgress > 0) clock.time = (Math.floor(clock.time / DAY_MS) + 1) * DAY_MS;
+      if (args.first) clock.time = 0;
+      else if (before.dayProgress > 0) clock.time = (Math.floor(clock.time / DAY_MS) + 1) * DAY_MS;
       const rested = [...game.world.players.values()].filter((p) => p.energy);
       for (const p of rested) p.energy = freshEnergy();
-      if (before.phase !== first) {
+      if (before.phase !== morning) {
         const awake = [...game.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
-        if (awake.length) game.recordEvent({ kind: 'timeOfDay', phase: first }, awake);
+        if (awake.length) game.recordEvent({ kind: 'timeOfDay', phase: morning }, awake);
       }
       return { day: timeOfDay(clock).day, rested: rested.length };
     },

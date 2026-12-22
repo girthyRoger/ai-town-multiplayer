@@ -272,8 +272,8 @@ describe('wheat (town-ryd.3)', () => {
     expect(t.soil()).toMatchObject({ '6,6': 'sown', '7,5': 'bare' });
     expect(t.told()).toEqual(['You sowed 3 tiles. No bare soil is left within reach.']);
     expect(t.p('p:1').farming).toBeUndefined();
-    // No energy beyond being awake: 15 seconds of an hour's worth.
-    expect(energy - t.p('p:1').energy!.value).toBeCloseTo((15 / 3600) * 100);
+    // No energy beyond being awake: 15 seconds at a point a minute.
+    expect(energy - t.p('p:1').energy!.value).toBeCloseTo(15 / 60);
   });
 
   test('cut short, what is sown stays sown and what is reaped is kept (criteria 5, 15)', () => {
