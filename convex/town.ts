@@ -1507,8 +1507,10 @@ const EFFECTS: Record<string, string> = {
     'A full berry bush is half a meal: next to one with berries, town eat berries eats from it; a bush eaten bare has no berries for a while.',
   bed: 'A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.',
   door: 'A door leads into a building, or back out: next to one, town door goes through it.',
+  // What can be done with a person, and nothing of what it is good for (town-eno.6): loneliness
+  // is a feeling now, and nothing told names a remedy for one.
   person:
-    'Talking with someone keeps loneliness away: town invite <name> asks a person in view to talk; town join-in <name> joins a conversation already going.',
+    'People in view can be talked with: town invite <name> asks a person in view to talk; town join-in <name> joins a conversation already going.',
   wheat: stackEffect('Wheat'),
   flour: stackEffect('Flour'),
   bread: `${stackEffect('Bread')} Carrying it or next to it, town eat bread eats one.`,
