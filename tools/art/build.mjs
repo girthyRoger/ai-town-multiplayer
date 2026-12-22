@@ -27,7 +27,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodePng, encodePng, createImage, blit } from './png.mjs';
+import { decodePng, encodePng, createImage, blit, crop, shrink } from './png.mjs';
 import { ROOT, TABLES_PATH, loadManifest, manifestHash, pixiSheetJson, sheetLayouts } from './manifest.mjs';
 import { findPack, packCandidates } from './pack.mjs';
 import { KINDS, POSES, characterFiles, characterLayout, characterTs } from './characters.mjs';
@@ -102,7 +102,12 @@ function packFile(rel) {
 }
 function composite(c) {
   const img = createImage(c.w, c.h);
-  for (const l of c.layers) blit(img, source(l.src), l.x, l.y, l.w, l.h, l.at[0], l.at[1]);
+  for (const l of c.layers) {
+    if (l.shrinkTo) {
+      const part = shrink(crop(source(l.src), l.x, l.y, l.w, l.h), l.shrinkTo[0], l.shrinkTo[1]);
+      blit(img, part, 0, 0, part.width, part.height, l.at[0], l.at[1]);
+    } else blit(img, source(l.src), l.x, l.y, l.w, l.h, l.at[0], l.at[1]);
+  }
   return img;
 }
 const px = (img, x, y) => {
@@ -221,11 +226,6 @@ function buildSheet(sheet) {
   }
   return img;
 }
-function crop(src, x, y, w, h) {
-  const out = createImage(w, h);
-  blit(out, src, x, y, w, h, 0, 0, { replace: true });
-  return out;
-}
 /**
  * A panel cut to w x h without scaling: its four corners, each half the size, joined (so a
  * scalloped edge keeps its scallops and the pixels stay crisp).
@@ -329,6 +329,13 @@ function writeUi() {
       const base = crop(source(r.minus.src ?? r.src), r.minus.x, r.minus.y, r.w, r.h);
       for (let i = 0; i < img.data.length; i += 4) {
         if ([0, 1, 2, 3].every((k) => img.data[i + k] === base.data[i + k])) img.data.fill(0, i, i + 4);
+      }
+    }
+    // `wash`: the picture's greys (the mean of red, green and blue) times these three.
+    if (r.wash) {
+      for (let i = 0; i < img.data.length; i += 4) {
+        const grey = (img.data[i] + img.data[i + 1] + img.data[i + 2]) / 3;
+        for (let k = 0; k < 3; k++) img.data[i + k] = Math.round(grey * r.wash[k]);
       }
     }
     fs.writeFileSync(path.join(dir, `${name}.png`), encodePng(img));

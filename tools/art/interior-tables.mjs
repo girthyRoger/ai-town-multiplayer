@@ -9,6 +9,9 @@
 // and the manifest hash, and leaves every other entry as npm run art wrote it. Use it only when
 // nothing but rooms changed; npm run art on a machine with the pack must then write the same
 // file (if it does not, a room tile that was taken for art is empty in the pack: fix the layout).
+// A new building's outside is the exception (the bakery, town-ryd.7): which of its tiles are empty is
+// only in the pack, so until npm run art has run all of them count as art and block walking. After
+// that run: npm run map, npm run tile-classes, npm run places, and commit what changed.
 import fs from 'node:fs';
 import { TABLES_PATH, interiorEmptyCells, loadInteriors, loadManifest, manifestHash } from './manifest.mjs';
 

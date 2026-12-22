@@ -15,6 +15,12 @@ import { fetchEmbedding } from './util/llm';
 import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
+import { STACK_KINDS, isStackKind, spills, stackLimit } from './aiTown/stacks';
+import { CONTAINERS, capacityOf } from './aiTown/containers';
+import { CROPS, groundProblem } from './aiTown/farming';
+import { groundOf } from './aiTown/mapRefresh';
+import { areaAt } from './aiTown/areas';
+import { outCold } from './aiTown/rest';
 
 // Clear all of the tables except for the embeddings cache.
 const excludedTables: Array<TableNames> = ['embeddingsCache'];
@@ -261,6 +267,157 @@ export const setEnergy = internalMutation({
       throw new Error(`No player named ${args.name} in the town`);
     }
     await insertInput(ctx, worldStatus.worldId, 'setEnergy', { playerId: player.id, value: args.value });
+  },
+});
+
+// Development only: set a CLI player's mood (town-eno.1), as setHunger: 0 to 100, 50 is neutral.
+export const setMood = internalMutation({
+  args: { name: v.string(), value: v.number() },
+  handler: async (ctx, args) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const descriptions = await ctx.db
+      .query('playerDescriptions')
+      .withIndex('worldId', (q) => q.eq('worldId', worldStatus.worldId))
+      .collect();
+    const world = await ctx.db.get(worldStatus.worldId);
+    const player = world?.players.find(
+      (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === args.name),
+    );
+    if (!player) {
+      throw new Error(`No player named ${args.name} in the town`);
+    }
+    await insertInput(ctx, worldStatus.worldId, 'setMood', { playerId: player.id, value: args.value });
+  },
+});
+
+// For tests and playtests (town-ryd.1): put a stack on a tile, or in a CLI player's arms, in place
+// of what is there: `npx convex run testing:placeStack '{"kind":"wheat","count":12,"x":30,"y":20}'`,
+// or with "name":"Sam" for the tile. `age`, for bread (town-ryd.6): the share of the time it keeps
+// that has gone, from 0 (just baked) to just under 1 (about to spoil).
+export const placeStack = internalMutation({
+  args: {
+    kind: v.string(),
+    count: v.number(),
+    x: v.optional(v.number()),
+    y: v.optional(v.number()),
+    name: v.optional(v.string()),
+    age: v.optional(v.number()),
+  },
+  handler: async (ctx, { kind, count, x, y, name, age }) => {
+    if (!isStackKind(kind)) {
+      throw new Error(`No such kind of stack: ${kind}. Kinds: ${Object.keys(STACK_KINDS).join(', ')}`);
+    }
+    if (!Number.isInteger(count) || count < 1 || count > stackLimit(kind)) {
+      throw new Error(`A stack of ${kind} is 1 to ${stackLimit(kind)}`);
+    }
+    const { keepsMs } = STACK_KINDS[kind];
+    if (age !== undefined && (keepsMs === undefined || !(age >= 0 && age < 1))) {
+      throw new Error(keepsMs === undefined ? `${kind} never spoils, so it has no age` : 'An age is from 0 to just under 1');
+    }
+    const stack = { kind, count, ...(age ? { age: age * keepsMs! } : {}) };
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    if (name !== undefined) {
+      const descriptions = await ctx.db
+        .query('playerDescriptions')
+        .withIndex('worldId', (q) => q.eq('worldId', worldId))
+        .collect();
+      const world = await ctx.db.get(worldId);
+      const player = world?.players.find(
+        (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === name),
+      );
+      if (!player) {
+        throw new Error(`No player named ${name} in the town`);
+      }
+      if (outCold(player)) {
+        throw new Error(`${name} is ${outCold(player)} and can't carry`);
+      }
+      await insertInput(ctx, worldId, 'placeStack', { ...stack, to: { playerId: player.id } });
+      return;
+    }
+    if (x === undefined || y === undefined) {
+      throw new Error('Give a tile (x and y) or a player (name)');
+    }
+    if (spills(kind)) {
+      throw new Error(`${kind} can't lie on the ground: give a player (name)`);
+    }
+    const map = await ctx.db
+      .query('maps')
+      .withIndex('worldId', (q) => q.eq('worldId', worldId))
+      .unique();
+    const onGrid = Number.isInteger(x) && Number.isInteger(y);
+    if (!map || !onGrid || !groundOf(map, areaAt(map.areas, { x, y })?.id)(x, y)) {
+      throw new Error(`Nothing can lie on (${x}, ${y})`);
+    }
+    await insertInput(ctx, worldId, 'placeStack', { ...stack, to: { x, y } });
+  },
+});
+
+// For tests and playtests (town-ryd.4, town-ryd.6): how much a barrel or an oven holds, in place of
+// what is in it: `npx convex run testing:setContents '{"id":"oven:bakery:1","flour":10,"water":10}'`.
+// What is not given stays as it is; 0 empties it.
+export const setContents = internalMutation({
+  args: { id: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()) },
+  handler: async (ctx, { id, ...held }) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const map = await ctx.db
+      .query('maps')
+      .withIndex('worldId', (q) => q.eq('worldId', worldId))
+      .unique();
+    const holders = (map?.things ?? []).filter((t) => t.kind in CONTAINERS);
+    const thing = holders.find((t) => t.id === id);
+    if (!thing) {
+      throw new Error(`Nothing called ${id} holds anything. What does: ${holders.map((t) => t.id).join(', ')}`);
+    }
+    for (const [kind, count] of Object.entries(held)) {
+      const most = capacityOf(thing.kind, kind);
+      if (count !== undefined && !(Number.isInteger(count) && count >= 0 && count <= most)) {
+        throw new Error(`${id} holds ${most ? `0 to ${most}` : 'no'} ${kind}`);
+      }
+    }
+    await insertInput(ctx, worldId, 'setContents', { thingId: id, ...held });
+  },
+});
+
+// For tests and playtests (town-ryd.2, town-ryd.3): make a tile soil in a state, or grass again
+// ("none"), in place of what is there: `npx convex run testing:setSoil '{"x":30,"y":20,"state":"ripe"}'`.
+// With x1 and y1, every tile of the rectangle from (x, y) to (x1, y1) that can be tilled; the others
+// are left as they are. Returns how many tiles that is.
+export const setSoil = internalMutation({
+  args: {
+    x: v.number(),
+    y: v.number(),
+    x1: v.optional(v.number()),
+    y1: v.optional(v.number()),
+    state: v.union(v.literal('none'), v.literal('bare'), v.literal('sown'), v.literal('growing'), v.literal('ripe')),
+    crop: v.optional(v.string()),
+  },
+  handler: async (ctx, { x, y, x1 = x, y1 = y, state, crop = 'wheat' }) => {
+    if (!CROPS[crop]) {
+      throw new Error(`No such crop: ${crop}. Crops: ${Object.keys(CROPS).join(', ')}`);
+    }
+    if (![x, y, x1, y1].every(Number.isInteger) || x1 < x || y1 < y) {
+      throw new Error('Give whole numbers, with (x, y) the north-west corner and (x1, y1) the south-east one');
+    }
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const map = await ctx.db
+      .query('maps')
+      .withIndex('worldId', (q) => q.eq('worldId', worldId))
+      .unique();
+    if (!map) {
+      throw new Error('The world has no map');
+    }
+    let tiles = 0;
+    for (let cx = x; cx <= x1; cx++) {
+      for (let cy = y; cy <= y1; cy++) if (!groundProblem(map, cx, cy)) tiles++;
+    }
+    if (!tiles) {
+      throw new Error(`Nothing from (${x}, ${y}) to (${x1}, ${y1}) is plain grass that can be tilled`);
+    }
+    await insertInput(ctx, worldId, 'setSoil', { x, y, x1, y1, state, crop });
+    return { tiles };
   },
 });
 
