@@ -31,6 +31,8 @@ import {
   movePlayer,
   giveUpWalk,
   reachableIgnoringPlayers,
+  playersOn,
+  atTakenSpot,
   blockedWithPositions,
 } from './movement';
 import { inputHandler } from './inputHandler';
@@ -494,13 +496,8 @@ export class Player {
         // Walking over looks for a way again; nothing to keep for the player.
         stopPlayer(this);
       } else {
-        giveUpWalk(this, now, 'blocked');
+        this.endShort(game, now, pathfinding.destination);
       }
-      this.walkEnded(
-        game,
-        { kind: 'stopped', position, destination: pathfinding.destination, reason: 'blocked' },
-        pathfinding.meeting,
-      );
       return;
     }
 
@@ -527,12 +524,29 @@ export class Player {
       const route = findRoute(game, now, this, pathfinding.destination);
       // Somewhere the player could walk to but for other players in the way: keep the
       // destination, go as near as possible and look again (town-5gf). Otherwise (somewhere
-      // that can't be reached, or someone standing on it) settle for the nearest point.
+      // that can't be reached, or someone on it) settle for the nearest point.
+      const on = playersOn(game, pathfinding.destination, this);
       const waitForWay =
         (route === null || !!route.newDestination) &&
-        reachableIgnoringPlayers(game, now, this, pathfinding.destination);
-      if (route === null && waitForWay) {
+        on.length === 0 &&
+        reachableIgnoringPlayers(game, this, pathfinding.destination);
+      // As near as they can get to a spot that only the players on it keep them off (town-hda).
+      const taken =
+        route === null &&
+        on.length > 0 &&
+        !pathfinding.meeting &&
+        reachableIgnoringPlayers(game, this, pathfinding.destination);
+      const next = taken ? atTakenSpot(game, now, this, pathfinding.destination, on) : null;
+      if ((route === null && waitForWay) || next === 'wait') {
         pathfinding.state = { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
+      } else if (next === 'end') {
+        this.endShort(game, now, pathfinding.destination);
+      } else if (next) {
+        // The walk keeps its destination, and looks again from there.
+        const back = findRoute(game, now, this, next);
+        pathfinding.state = back
+          ? { kind: 'moving', path: back.path }
+          : { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
       } else if (route === null) {
         console.log(`Failed to route to ${JSON.stringify(pathfinding.destination)}`);
         stopPlayer(this);
@@ -552,6 +566,19 @@ export class Player {
         }
         pathfinding.state = { kind: 'moving', path: route.path };
       }
+    }
+  }
+
+  // Ends a walk the player asked for where they are, other players being in the way. Within half a
+  // cell of the spot they are on it, as every position they are told says (town-hda).
+  endShort(game: Game, now: number, destination: Point) {
+    const { position } = this;
+    if (pointsEqual({ x: Math.round(position.x), y: Math.round(position.y) }, destination)) {
+      stopPlayer(this);
+      this.walkEnded(game, { kind: 'arrived', position, destination });
+    } else {
+      giveUpWalk(this, now, 'blocked');
+      this.walkEnded(game, { kind: 'stopped', position, destination, reason: 'blocked' });
     }
   }
 
