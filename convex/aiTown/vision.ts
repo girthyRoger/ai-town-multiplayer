@@ -69,7 +69,7 @@ export function compassDirection(from: Point, to: Point): Direction | null {
 }
 
 /** The footprint cell of `place` nearest to `from`, and the distance to it. */
-export function nearestCell(place: Place, from: Point): { cell: Point; distance: number } {
+export function nearestCell(place: Pick<Place, 'cells'>, from: Point): { cell: Point; distance: number } {
   let best = { cell: { x: NaN, y: NaN }, distance: Infinity };
   for (const [x, y] of place.cells) {
     const d = distance(from, { x, y });

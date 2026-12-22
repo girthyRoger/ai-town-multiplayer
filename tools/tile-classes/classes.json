@@ -48,7 +48,9 @@
   "millBody": "structure.windmill",
   "barrels": {"class":"prop.barrel","walkableRows":[0,0]},
   "sign": "prop.sign",
-  "bedroom": "interior"
+  "bedroom": "interior",
+  "bakery": "structure.house",
+  "bakeryRoom": "interior"
  },
  "empty": ["empty"]
 }

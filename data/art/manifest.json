@@ -12,6 +12,7 @@
     "filled when half its pixels are), so 8 of its tiles read as having no corner and stray water corners",
     "appeared on grass: it takes the grass set's signatures.",
     "composites: images built from several pack crops before slicing (src rect x,y,w,h drawn at 'at', in order).",
+    "A layer with 'shrinkTo': [w, h] is scaled down to that size first (tools/art/png.mjs, shrink).",
     "sheets: animated sprite sheets; frames are pack rects, each sheet's frames are packed in one row.",
     "uiSheets: like sheets, but for the frontend's own sprites (not placed by the map); npm run art writes both",
     "the image and data/animations/<name>.json. A uiSheet frame can instead be drawn from 'layers', in order: a pack",
@@ -38,6 +39,12 @@
     "dressers": "Objects/Interior/Dressers.png",
     "interiorDecor": "Objects/Interior/Part 1 copiar.png",
     "rugs": "Objects/Interior/Part 11 copiar.png",
+    "counters": "Objects/Interior/Part 9 copiar.png",
+    "furnace": "Objects/Work Benches/Furnace.png",
+    "blacksmith": "Objects/Exterior/Houses/NPCS houses/Blacksmith/Blacksmith2.png",
+    "blacksmithObjects": "Objects/Exterior/Houses/NPCS houses/Blacksmith/Blacksmith objects.png",
+    "fishmanObjects": "Objects/Exterior/Houses/NPCS houses/Fishman/Fishman objects.png",
+    "bread": "Icons/Food Icons/Bread 2.png",
     "bigMill": "Objects/Exterior/Houses/Farm Buildings/Mill/Big Mill.png",
     "millSails": "Objects/Exterior/Houses/Farm Buildings/Mill/1.png",
     "millWindow": "Objects/Exterior/Houses/Farm Buildings/Mill/Window3.png",
@@ -58,6 +65,21 @@
     "bedroom": {
       "_comment": "The room inside a house (town-4rn.4), drawn as one image from its layout in data/map/interiors.json: tiles from Tileset House.png, then the beds, nightstands, pictures and doormat. tools/art/manifest.mjs builds the layers.",
       "interior": "bedroom"
+    },
+    "bakeryRoom": {
+      "_comment": "The room inside the bakery (town-ryd.7), from its layout in data/map/interiors.json, as the bedroom.",
+      "interior": "bakeryRoom"
+    },
+    "bakery": {
+      "_comment": "The bakery from outside (town-ryd.7): the blacksmith's house, the fishman's blank hanging sign over its anvil, the door with the red awning (x 19-38, so tile columns 1 and 2), and a loaf shrunk to fit the sign.",
+      "w": 80,
+      "h": 96,
+      "layers": [
+        { "src": "blacksmith", "x": 0, "y": 0, "w": 80, "h": 96, "at": [0, 0] },
+        { "src": "fishmanObjects", "x": 104, "y": 9, "w": 16, "h": 16, "at": [32, 44] },
+        { "src": "blacksmithObjects", "x": 5, "y": 6, "w": 20, "h": 25, "at": [19, 69] },
+        { "src": "bread", "x": 1, "y": 1, "w": 14, "h": 14, "shrinkTo": [11, 11], "at": [34, 50] }
+      ]
     },
     "millBody": {
       "_comment": "Big Mill.png's first 5x7 mill has its sails painted on, and the sails turn as a sprite, so rebuild the mill without them from parts of the same set: the red body and navy roof (Big Mill.png), the tall window (Window3.png) and the door (Door.png). Offsets found by matching the parts against the painted mill.",
@@ -88,7 +110,9 @@
     { "name": "millBody", "src": "millBody", "col": 0, "row": 0, "w": 5, "h": 7 },
     { "name": "barrels", "src": "barrels", "col": 0, "row": 0, "w": 6, "h": 2 },
     { "name": "sign", "src": "signs", "col": 0, "row": 0, "w": 1, "h": 1 },
-    { "name": "bedroom", "src": "bedroom", "col": 0, "row": 0, "w": 13, "h": 12 }
+    { "name": "bedroom", "src": "bedroom", "col": 0, "row": 0, "w": 13, "h": 12 },
+    { "name": "bakery", "src": "bakery", "col": 0, "row": 0, "w": 5, "h": 6 },
+    { "name": "bakeryRoom", "src": "bakeryRoom", "col": 0, "row": 0, "w": 13, "h": 12 }
   ],
   "sheets": {
     "tiny-waterfall": {

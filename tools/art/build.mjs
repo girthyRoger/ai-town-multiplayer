@@ -27,7 +27,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodePng, encodePng, createImage, blit } from './png.mjs';
+import { decodePng, encodePng, createImage, blit, crop, shrink } from './png.mjs';
 import { ROOT, TABLES_PATH, loadManifest, manifestHash, pixiSheetJson, sheetLayouts } from './manifest.mjs';
 import { findPack, packCandidates } from './pack.mjs';
 import { KINDS, POSES, characterFiles, characterLayout, characterTs } from './characters.mjs';
@@ -102,7 +102,12 @@ function packFile(rel) {
 }
 function composite(c) {
   const img = createImage(c.w, c.h);
-  for (const l of c.layers) blit(img, source(l.src), l.x, l.y, l.w, l.h, l.at[0], l.at[1]);
+  for (const l of c.layers) {
+    if (l.shrinkTo) {
+      const part = shrink(crop(source(l.src), l.x, l.y, l.w, l.h), l.shrinkTo[0], l.shrinkTo[1]);
+      blit(img, part, 0, 0, part.width, part.height, l.at[0], l.at[1]);
+    } else blit(img, source(l.src), l.x, l.y, l.w, l.h, l.at[0], l.at[1]);
+  }
   return img;
 }
 const px = (img, x, y) => {
@@ -220,11 +225,6 @@ function buildSheet(sheet) {
     blit(img, frame, 0, 0, sheet.w, sheet.h, f.ox, f.oy, { replace: true });
   }
   return img;
-}
-function crop(src, x, y, w, h) {
-  const out = createImage(w, h);
-  blit(out, src, x, y, w, h, 0, 0, { replace: true });
-  return out;
 }
 /**
  * A panel cut to w x h without scaling: its four corners, each half the size, joined (so a

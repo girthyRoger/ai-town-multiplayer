@@ -32,6 +32,10 @@ const ALWAYS = new Set([
   'arrived',
   'stopped',
   'stoppedEating',
+  // Farm work ending (town-ryd.2, town-ryd.3).
+  'tilled',
+  'planted',
+  'harvested',
   'woke',
   'waitEnded',
   'fainted',
@@ -141,6 +145,9 @@ const OWN = new Set([
   'wokeUp',
   'timeOfDay',
   'stoppedEating',
+  'tilled',
+  'planted',
+  'harvested',
   'arrived',
   'stopped',
   'joining',
@@ -202,12 +209,14 @@ export function baseScore(
       const cond = c.condition as Record<string, any>;
       if (cond.kind === 'free' && others.includes(cond.playerId)) sources.push(0.9);
       if (cond.kind === 'berries' && d.thingId === cond.thingId) sources.push(0.9);
+      if (cond.kind === 'wheat' && d.change === 'ripe') sources.push(0.9);
       if (cond.kind === 'someone' && data.kind === 'inView') sources.push(0.9);
     }
     // A need in a worse band: food when hungry, company when lonely.
     const hunger = viewer.hunger ? storedLevel(viewer.hunger) : 0;
     const social = viewer.social ? storedLevel(viewer.social) : 0;
-    const food = data.kind === 'thingChanged' || (data.kind === 'activityChanged' && data.activity === 'eating');
+    // A ripe crop is not food yet.
+    const food = (data.kind === 'thingChanged' && data.change !== 'ripe') || (data.kind === 'activityChanged' && data.activity === 'eating');
     if (hunger > 0 && food) sources.push(hunger >= 2 ? 0.9 : 0.7);
     const company =
       data.kind === 'inView' ||

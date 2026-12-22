@@ -68,6 +68,9 @@ This is the part to reimplement on another stack.
 | `eat` | Eat at the berry bush within reach until full (see Berry bushes) |
 | `grab [<kind>] [<count>]` | Contract 0.4.5: take from the stack within reach into my arms (see Carrying) |
 | `drop [<count>]` | Contract 0.4.5: put what I carry on the ground where I stand (see Carrying) |
+| `till [<direction>]` | Contract 0.4.5: turn the grass tile I stand on, or the one next to me that way, into soil (see Tilling) |
+| `plant [<crop>]` | Contract 0.4.5: sow the bare soil within reach (see Wheat) |
+| `harvest` | Contract 0.4.5: reap the ripe wheat within reach into my arms (see Wheat) |
 | `sleep` | Contract 0.4.4: go to sleep where I stand, in the bed next to me if it is free; `stop` gets me up (see Day, night and rest) |
 | `door` | Contract 0.4.4: go through the door next to me, into a building's room or back out (see Rooms inside the houses) |
 | `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine); while talking, on contract 0.4, ask them into my conversation |
@@ -412,6 +415,89 @@ character when they leave.
   (`'{"kind":"wheat","count":12,"name":"Sam"}'`), in place of what is there. It is internal:
   players can't reach it.
 
+### Tilling
+
+A player turns grass into soil, one tile at a time (town-ryd.2; the rules of soil and crops are
+plain functions in `convex/aiTown/farming.ts`, which the engine and the player API both decide with).
+
+- **`till [<direction>]`** tills the tile the player stands on, or the one next to them in one of the
+  eight directions. It takes 20 game-seconds and is an activity as eating is: one at a time, told
+  as "tilling", with eating's shield. The reply is `{ x, y, direction, already }`. When the tile is
+  done it costs 2 energy, on top of being awake, and a `tilled` event tells it ("You tilled the
+  soil."), which wakes the player as the end of a meal does.
+- **Cut short** by walking, `stop`, starting something else, a conversation, fainting or falling
+  asleep, it makes no soil and costs no energy. The same event says why, in `reason` and `text`:
+  "You didn't finish tilling, and no soil was made. A conversation started."
+- **Only plain grass** (the tile class `ground.grass`) out in the town, with nothing standing on it.
+  Refused with the reason: other ground, indoors, part of a thing, soil already, a tile holding a
+  stack, a tile another player is tilling. Of two players at one tile the first has it, also before
+  the engine has applied the first command. Tilling needs empty arms, and nobody tills while
+  fainted, asleep or in a conversation. A second `till` before the first tile is done is refused, so
+  it is not lost.
+- **Soil** is world state, by tile (`soil` in the world: `{ id, x, y, bareFor?, crop? }`). It blocks
+  nobody, belongs to nobody, and there is no limit on how much there is. Bare soil is grass again
+  30 game-minutes after it was tilled or last reaped, untold; for the last third of them its state is
+  `growing over`. All of this is game time, so it stands still while the town is empty. A stack can
+  lie on soil.
+- **A field** is the tilled tiles that touch side by side, not corner to corner. `look` lists each
+  field once under `things`, never tile by tile: `kind` `tilled soil`, `tiles` (how many), `states`
+  (how many in each state: `bare`, `growing over`, `sown`, `growing`, `ripe`), distance, direction and
+  `nearest` to its nearest tile, `near`, `actions`, `cells`, and `plots` with each tile's state. Its
+  `id` is that of its northernmost tile (the westernmost of those), so it changes only when the
+  field grows or shrinks there. A field is seen by the rule of flat things, and only its tiles within
+  that range are listed and counted: what reaches out of view is not told
+  (only its `id` can be that of a tile out of view).
+- **`move to tilled soil`** (also "soil", "field") walks to the nearest field in view ("You can't see
+  any tilled soil from here." with none).
+- People in view who work the soil have `activity` in `look` (`tilling`, `planting`, `harvesting`),
+  and starting and stopping are told as eating is (`activityChanged`).
+- Tilled soil is explained once when it comes into view, as a bush is. No reply says where to till
+  or how much.
+- **Older CLIs.** A player whose CLI asks for less than contract 0.4.5 can't till, plant or harvest,
+  and is told nothing of soil, crops or who works them: to them, someone tilling is standing there.
+  Built-in characters do none of it.
+- A map refresh removes soil from a tile that is no longer plain grass, with what grew in it.
+- For tests and playtests, `npx convex run testing:setSoil` sets a tile
+  (`'{"x":30,"y":20,"state":"ripe"}'`; states `none`, `bare`, `sown`, `growing`, `ripe`) or, with
+  `x1` and `y1`, every tile of a rectangle that can be tilled. It is internal: players can't reach it.
+
+### Wheat
+
+Wheat is sown in tilled soil, ripens by itself, and is reaped into the arms (town-ryd.3). `CROPS` in
+`convex/aiTown/farming.ts` is the one table of crops: names, time to ripen, stages and yield. Wheat is
+the only row; what is reaped is a stack of the same kind, with its limit in `STACK_KINDS`.
+
+- **`plant [<crop>]`** sows the bare soil within reach (the player's tile and the 8 around it), one tile
+  after another, 5 game-seconds a tile, nearest first, ties north first. It needs empty arms, and no
+  seeds and no energy. With no crop named it sows the only one there is; once there are more, it is
+  refused with their names. The reply is `{ crop, tiles, already }`, `tiles` how many are bare within
+  reach now.
+- **Growing.** Wheat ripens 7 town days (420 game-minutes) after it was sown, by day and night, with
+  no tending. Its state is told in words only: `sown`, `growing` from a tenth of the way, `ripe`. Ripe
+  wheat stays ripe, planted soil does not grow over, and walking on it does no harm.
+- **`harvest`** reaps the ripe wheat within reach the same way, 2 game-seconds a tile. Anyone may
+  harvest any wheat. A tile is reaped whole or not at all: it stops when none is left within reach or
+  the next tile's wheat would not fit in the arms. The reply is `{ tiles, already }`, `tiles` how many
+  are ripe within reach now. A reaped tile is bare soil again, with its 30 minutes anew.
+- **More from soil that touches.** A tile yields 1 wheat, 2 if it touches two or three tilled tiles
+  side by side, 3 if it touches four, whatever is on them, counted when it is reaped. Players are not
+  told a yield before they reap.
+- **Both are activities** as tilling is ("planting", "harvesting"), and what is done when they are cut
+  short is kept. Each tile is chosen when it is its turn, so of two players at the same tiles each
+  goes on to what the other leaves. The end is told by a `planted` or `harvested` event with `tiles`,
+  `gained` (harvest), `reason` and `text`: "You sowed 6 tiles. No bare soil is left within reach.",
+  "You harvested 4 tiles: 7 wheat. Your arms are full."
+- **`look`** offers `plant` and `harvest` on a field when this player could do it now.
+- **Refusals** give the reason: arms not empty (to harvest: holding something else, full, or without
+  room for the next tile), fainted, asleep, in a conversation. With none in reach they point to the
+  nearest tile in view: "There's no bare soil within reach. Nearest: bare soil 4 cells north, by the
+  copse.", else "There's no bare soil within reach, and none in view."
+- **Ripening in view** is told as a bush getting its berries back is: `thingChanged` with the change
+  `ripe`, once for a field however many of its tiles ripen together. `wait until` takes `wheat`: it
+  ends when ripe wheat is in view, and is refused with none growing in view, or some ripe already.
+- The numbers here and under Tilling are placeholders for the playtest (town-ryd.9), named constants at
+  the top of `farming.ts`.
+
 ### Conversation states and endings
 
 The server derives one state from both characters' memberships (`convex/aiTown/conversationState.ts`),
@@ -537,7 +623,8 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   conversations ending, with who and why; characters coming into or going out of view; arriving,
   or stopping short with the reason (blocked, can't be reached); being removed for inactivity;
   becoming hungry or starving, fainting and waking (see Hunger); becoming tired or exhausted,
-  falling asleep, waking up, and the time of day changing (see Day, night and rest). A
+  falling asleep, waking up, and the time of day changing (see Day, night and rest); farm work
+  ending (see Tilling and Wheat). A
   character's own actions are not news to it: it is not told about its own invite, accept, decline,
   leave, messages, `stop` or quitting, nor about an ending it caused.
 - **Where.** The server records events where the state changes are saved: the engine's in the
@@ -697,9 +784,9 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.11.0 proposed (carrying: a player carries one stack of one thing, and stacks lie on the ground, town-ryd.1), after 0.10.3 (the ground rests a sleeper only to 60; a character new to energy arrives with that of the time of day, and a host can start a new day for everyone; the page lights the town from its own table; the server's unused `darkness` is gone; no contract change), after 0.10.2 (the list of what a character is doing can be told about someone else, for the page's sheet; no contract change), after 0.10.1 (a map refresh restarts the engine, so a deploy cannot lose the rooms; no contract change), after 0.10.0 (day, night and rest: the town's clock, energy and sleeping on the ground; then rooms inside the houses, doors and beds; epic town-4rn), 0.9.1 on `main` (the spectator map always fills the window, so nothing outside the map shows, town-45z), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.11.0 proposed (carrying: a player carries one stack of one thing, and stacks lie on the ground, town-ryd.1; tilling: grass into soil, and soil back to grass, town-ryd.2; wheat: plant, grow and harvest, town-ryd.3), after 0.10.3 (the ground rests a sleeper only to 60; a character new to energy arrives with that of the time of day, and a host can start a new day for everyone; the page lights the town from its own table; the server's unused `darkness` is gone; no contract change), after 0.10.2 (the list of what a character is doing can be told about someone else, for the page's sheet; no contract change), after 0.10.1 (a map refresh restarts the engine, so a deploy cannot lose the rooms; no contract change), after 0.10.0 (day, night and rest: the town's clock, energy and sleeping on the ground; then rooms inside the houses, doors and beds; epic town-4rn), 0.9.1 on `main` (the spectator map always fills the window, so nothing outside the map shows, town-45z), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.10.0 proposed (the agent-facing redesign, epic town-ol3: `town status` as the one screen, one layout with `Next:`, help in three layers, errors with `hint:`, exit codes 0 to 4, new names with every old one kept); before it 0.9.2 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.5 proposed (additions: `grab` and `drop`, stacks among `things` in `look` with `count` and the state `on the ground`, `carrying` on `me` and on people in `look` and in `character`, `dropped` on the `fainted`, `fellAsleep` and `removed` events and in the replies to `sleep` and leaving, `move to` a kind of stack; all of it only for a CLI that asks for 0.4.5, town-ryd.1); 0.4.4 (additions: `sleep`, `energy` in `character` and in needs, `time` in `look`, `asleep` on people and on `me`, `wait` until tired, the event kinds `energy`, `fellAsleep`, `wokeUp` and `timeOfDay`, each with its sentence in `text`, and the ending reason `asleep`; then `door`, the thing kinds `bed` and `door` with `sleeper` and `leadsTo`, `me.inside` in `look`, and the event kind `door`; the new kinds go only to a CLI that asks for 0.4.4, epic town-4rn); 0.4.3 (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.5 proposed (additions: `grab` and `drop`, stacks among `things` in `look` with `count` and the state `on the ground`, `carrying` on `me` and on people in `look` and in `character`, `dropped` on the `fainted`, `fellAsleep` and `removed` events and in the replies to `sleep` and leaving, `move to` a kind of stack; all of it only for a CLI that asks for 0.4.5, town-ryd.1; likewise farming: `till`, `plant` and `harvest`, the thing kind `tilled soil` with `tiles`, `states` and `plots`, `activity` on people in `look` who work the soil, `wait` until wheat, the event kinds `tilled`, `planted` and `harvested`, each with its sentence in `text`, the activities `tilling`, `planting` and `harvesting`, and the change `ripe` on `thingChanged`, town-ryd.2, town-ryd.3); 0.4.4 (additions: `sleep`, `energy` in `character` and in needs, `time` in `look`, `asleep` on people and on `me`, `wait` until tired, the event kinds `energy`, `fellAsleep`, `wokeUp` and `timeOfDay`, each with its sentence in `text`, and the ending reason `asleep`; then `door`, the thing kinds `bed` and `door` with `sleeper` and `leadsTo`, `me.inside` in `look`, and the event kind `door`; the new kinds go only to a CLI that asks for 0.4.4, epic town-4rn); 0.4.3 (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.

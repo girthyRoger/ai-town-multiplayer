@@ -26,8 +26,9 @@ import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { CARRY_CONTRACT, EPIC_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { EPIC_CONTRACT, FARMING_CONTRACT, REST_CONTRACT, knows } from '../contract';
 import { Carrying, told } from './stacks';
+import { FARM_WORK, FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
 import { PhaseId, phaseDef } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
@@ -126,6 +127,11 @@ export type EventData =
       // The band when it stopped (town-a4x.1); missing on events from before it.
       state?: string;
     }
+  // Farm work ended: the tile being tilled (town-ryd.2), or the tiles within reach sown or reaped,
+  // `tiles` of them (town-ryd.3); `reason`: done, or what cut it short.
+  | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason }
+  | { kind: 'planted'; playerId: string; crop: string; tiles: number; reason: FarmEndReason }
+  | { kind: 'harvested'; playerId: string; crop: string; tiles: number; gained: number; reason: FarmEndReason }
   | {
       kind: 'inView';
       viewer: string;
@@ -170,7 +176,7 @@ export type EventData =
       direction: string | null;
       cells: number;
     }
-  // Someone in view started or stopped walking, eating or talking, or fainted or came round.
+  // Someone in view started or stopped walking, eating, working the soil or talking, or fainted or came round.
   | {
       kind: 'activityChanged';
       viewer: string;
@@ -187,13 +193,14 @@ export type EventData =
       thing?: string;
       members?: string[];
     }
-  // A bush in view got its berries back, or someone out of view started or stopped eating at it.
+  // A bush in view got its berries back, or someone out of view started or stopped eating at it; or
+  // a crop in view ripened (town-ryd.3), `thingId` then the field's.
   | {
       kind: 'thingChanged';
       viewer: string;
       thingId: string;
       thing: string;
-      change: 'berries' | 'eating' | 'stoppedEating';
+      change: 'berries' | 'eating' | 'stoppedEating' | 'ripe';
       direction: string | null;
       cells: number;
     }
@@ -297,13 +304,13 @@ export async function appendEvents(
   // New kinds go only to CLI players whose CLI speaks contract 0.4 (town-a4x.10): an older CLI
   // would never be shown them, yet `look` would count them as waiting.
   const contracts = new Map<string, string | undefined>();
-  const tellsKind = async (playerId: string, key: string, kind: string) => {
+  const tells = async (playerId: string, key: string, data: EventData) => {
     if (key === playerId) return false; // not a CLI player
     if (!contracts.has(key)) {
       const character = await db.get(key as Id<'characters'>);
       contracts.set(key, character?.contract);
     }
-    return knowsKind(contracts.get(key), kind);
+    return knowsEvent(contracts.get(key), data);
   };
   for (const event of events) {
     let to = event.to;
@@ -311,7 +318,7 @@ export async function appendEvents(
       const kept: string[] = [];
       for (const playerId of to) {
         const key = keyOf(playerId);
-        if (key && (await tellsKind(playerId, key, event.data.kind))) kept.push(playerId);
+        if (key && (await tells(playerId, key, event.data))) kept.push(playerId);
       }
       if (!kept.length) continue;
       to = kept;
@@ -445,6 +452,7 @@ type Named = { playerId: string; name: string };
 const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door']);
 const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
 const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
+const SINCE_FARMING = ['tilled', 'planted', 'harvested'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -452,10 +460,26 @@ const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
 export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_EPIC.map((k) => [k, EPIC_CONTRACT]),
   ...SINCE_REST.map((k) => [k, REST_CONTRACT]),
+  ...SINCE_FARMING.map((k) => [k, FARMING_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
   !KIND_SINCE[kind] || knows(contract, KIND_SINCE[kind]);
+
+// For a CLI from before farming, someone working the soil is standing there, as anyone was whose
+// activity it had no word for (town-ryd.2).
+const seenDoing = (contract: string | undefined, activity: string) =>
+  FARM_WORK.has(activity) && !knows(contract, FARMING_CONTRACT) ? 'standing' : activity;
+/** Whether a CLI is told this event: it knows the kind, and what happened is news in its words. */
+function knowsEvent(contract: string | undefined, data: EventData) {
+  if (!knowsKind(contract, data.kind)) return false;
+  if (data.kind === 'thingChanged' && data.change === 'ripe') return knows(contract, FARMING_CONTRACT);
+  // From standing to tilling, say, nothing changed for an older CLI.
+  if (data.kind === 'activityChanged' && (FARM_WORK.has(data.activity) || FARM_WORK.has(data.was))) {
+    return seenDoing(contract, data.activity) !== seenDoing(contract, data.was);
+  }
+  return true;
+}
 
 /**
  * How a player's CLI is told events: `bandsOnly` (contract 0.4 and later, town-a4x.3): needs as
@@ -574,7 +598,7 @@ async function tellRows(
   const events: PlayerEvent[] = [];
   rows.forEach((row, i) => {
     const doc = docs[i];
-    if (doc && knowsKind(tell.contract ?? (tell.bandsOnly ? EPIC_CONTRACT : undefined), doc.data?.kind)) {
+    if (doc && knowsEvent(tell.contract ?? (tell.bandsOnly ? EPIC_CONTRACT : undefined), doc.data as EventData)) {
       events.push(tellEvent(row.seq, doc, row.playerId, named, now, tell));
       raw.set(row.seq, { row, data: doc.data as EventData });
     }
@@ -639,7 +663,7 @@ export function tellEvent(
   const meter = (value: number) => (tell.bandsOnly ? {} : { hunger: Math.ceil(value) });
   // What they dropped, and its sentence, for a CLI that knows about carrying (town-ryd.1).
   const dropping = (dropped: Carrying | undefined) =>
-    dropped && knows(tell.contract, CARRY_CONTRACT) ? { dropped, droppedText: `You dropped ${told(dropped)}.` } : undefined;
+    dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped, droppedText: `You dropped ${told(dropped)}.` } : undefined;
   const data = doc.data as EventData;
   const base = { seq, at: doc.at, kind: data.kind };
   switch (data.kind) {
@@ -760,6 +784,20 @@ export function tellEvent(
         ...meter(data.hunger),
         state: data.state ?? hungerState({ value: data.hunger }),
       };
+    // Farm work (town-ryd.2, town-ryd.3): each carries its sentence.
+    case 'tilled':
+      return { ...base, position: { x: data.x, y: data.y }, reason: data.reason, text: tilledText(data.reason) };
+    case 'planted':
+      return { ...base, crop: data.crop, tiles: data.tiles, reason: data.reason, text: plantedText(data.tiles, data.reason) };
+    case 'harvested':
+      return {
+        ...base,
+        crop: data.crop,
+        tiles: data.tiles,
+        gained: data.gained,
+        reason: data.reason,
+        text: harvestedText(data.tiles, data.gained, data.crop, data.reason),
+      };
     case 'inView':
       return {
         ...base,
@@ -821,8 +859,8 @@ export function tellEvent(
       return {
         ...base,
         with: named(data.other),
-        activity: data.activity,
-        was: data.was,
+        activity: seenDoing(tell.contract, data.activity),
+        was: seenDoing(tell.contract, data.was),
         direction: data.direction,
         cells: data.cells,
         ...(data.heading ? { heading: data.heading } : {}),
@@ -842,6 +880,7 @@ export function tellEvent(
         change: data.change,
         direction: data.direction,
         cells: data.cells,
+        ...(data.change === 'ripe' ? { text: `${data.thing.charAt(0).toUpperCase()}${data.thing.slice(1)} is ripe.` } : {}),
       };
     case 'joining':
       return { ...base, conversationId: data.conversationId, with: named(data.joiner) };

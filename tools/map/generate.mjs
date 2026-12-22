@@ -20,7 +20,7 @@
 //   3 path         dirt path (:) and paved road (=) edge tiles
 //   4 cliff        plateau tops (^), and rock faces on land cells under a plateau's south edge
 //   5 bridge       bridge rails and deck
-//   6+ props       flowers, bushes, rocks, signs, barrels, houses and mill bodies as tile
+//   6+ props       flowers, bushes, rocks, signs, barrels, houses, the bakery and mill bodies as tile
 //                  stamps, drawn back to front by bottom row; one layer per overlap depth
 // Animated sprites (pixel positions): trees (tiny-trees.json), mill sails (tiny-windmill.json),
 // the waterfall (tiny-waterfall.json), listed back to front by bottom row.
@@ -31,10 +31,10 @@
 //   (see below); the bottom row of barrels; rocks; signs; all 4x4 cells of the waterfall. Within
 //   an object's blocking rows only cells its art covers are blocked (a fully transparent stamp
 //   tile stays walkable).
-//   Houses block their whole drawn footprint, roof included: every cell of the 5x7 stamp
-//   (Houses/10.png) that has art. Players are drawn above the map, so a walkable roof would
-//   show them standing on it. The stamp's empty cells (the top corners, and the bottom row
-//   either side of the doorstep) stay walkable. A windmill blocks its body: the tower's cells,
+//   Houses and the bakery block their whole drawn footprint, roof included: every cell of the
+//   stamp (5x7 for Houses/10.png, 5x6 for the bakery) that has art. Players are drawn above the
+//   map, so a walkable roof would show them standing on it. A house's empty cells (the top
+//   corners, and the bottom row either side of the doorstep) stay walkable. A windmill blocks its body: the tower's cells,
 //   roof to door (every cell of the mill body stamp with art, 3x5). The sails are a separate
 //   sprite, and cells only the sails cover stay walkable.
 //   Trees block by what is drawn, not by the forest cells (T) of the design: each 2x3 tree
@@ -80,20 +80,26 @@ for (const [y, r] of rows.entries()) {
 const T = manifest.tileSize;
 
 // ---- rooms: where each building's inside sits in the strip east of the town ----
+// One below the other, then the next column (interiors.json): a room keeps its cells while the order
+// in objects.json is kept and new buildings come after the old.
 const interiors = loadInteriors();
+const next = { x: W + interiors.gap, y: 0, w: 0 };
 const rooms = objects
   .filter((o) => o.inside)
-  .map((o, i) => {
+  .map((o) => {
     const room = interiors.layouts[o.inside];
     if (!room) fail(`objects.json: ${o.id} has the inside ${o.inside}, which data/map/interiors.json does not have`);
     if (!o.id || !o.name) fail(`objects.json: a ${o.kind} with an inside needs an id and a name`);
     const w = room.rows[0].length, h = room.rows.length;
-    const x0 = W + interiors.gap, y0 = i * interiors.spacing;
-    if (y0 + h > H) fail(`no space in the strip for the inside of ${o.id}: widen it (tools/map/generate.mjs places one column of rooms)`);
+    if (next.y + h > H) Object.assign(next, { x: next.x + next.w + interiors.gap, y: 0, w: 0 });
+    const x0 = next.x, y0 = next.y;
+    if (y0 + h > H) fail(`interiors.json: ${o.inside} is taller than the map`);
+    next.y += interiors.spacing;
+    next.w = Math.max(next.w, w);
     return { object: o, layout: o.inside, room, w, h, x0, y0 };
   });
 // The whole grid: the town, then the strip.
-const GW = rooms.length ? W + interiors.gap + Math.max(...rooms.map((r) => r.w)) : W;
+const GW = Math.max(W, ...rooms.map((r) => r.x0 + r.w));
 const transparent = new Set(tables.transparent);
 
 // ---- helpers ----
@@ -235,8 +241,10 @@ for (let y = 0; y < H; y++) {
 // Objects: art (stamp and/or animation), size in cells, and how many bottom rows block (only the
 // stamp's cells with art block: a house and a mill body block all their rows, so all their art).
 const KINDS = {
-  // door: the stamp's column with the door, in its bottom row (the doorstep).
-  house10: () => ({ w: 5, h: 7, block: 7, door: 3, stamp: { group: 'house10', c: 0, r: 0 } }),
+  // door: the stamp's columns with the door, in its bottom row (the doorstep). The way out leads to
+  // the cell in front of the first, which holds most of the bakery's door (town-ryd.7).
+  house10: () => ({ w: 5, h: 7, block: 7, door: [3], stamp: { group: 'house10', c: 0, r: 0 } }),
+  bakery: () => ({ w: 5, h: 6, block: 6, door: [1, 2], stamp: { group: 'bakery', c: 0, r: 0 } }),
   windmill: () => ({ w: 5, h: 7, block: 7, stamp: { group: 'millBody', c: 0, r: 0 }, anim: { sheet: 'tiny-windmill', animation: 'sails', dy: 6, w: 80, h: 80 } }),
   waterfall: () => ({ w: 4, h: 4, block: 4, anim: { sheet: 'tiny-waterfall', animation: 'fall' } }),
   rock: () => ({ w: 1, h: 1, block: 1, stamp: { group: 'rocks', c: choice([0, 1]), r: 0 } }),
@@ -251,7 +259,14 @@ for (const o of objects) {
   const make = KINDS[o.kind];
   if (!make) fail(`objects.json: unknown kind ${o.kind}`);
   const k = make();
-  sprites.push({ kind: o.kind, bottom: o.y, x: o.x, top: o.y - k.h + 1, w: k.w, h: k.h, stamp: k.stamp, anim: k.anim, block: k.block });
+  sprites.push({ kind: o.kind, bottom: o.y, x: o.x, top: o.y - k.h + 1, w: k.w, h: k.h, stamp: k.stamp, anim: k.anim, block: k.block, door: k.door });
+}
+// No flower under a building with a door (the meadow has one where the bakery stands, town-ryd.7). It is
+// dropped here, not in design.txt, so the random sequence (and every other choice) is unchanged.
+const built = sprites.filter((s) => s.door);
+for (let i = sprites.length - 1; i >= 0; i--) {
+  const f = sprites[i];
+  if (f.kind === 'flower' && built.some((b) => f.x >= b.x && f.x < b.x + b.w && f.bottom >= b.top && f.bottom <= b.bottom)) sprites.splice(i, 1);
 }
 // A room is one stamp: its image is a group named after its layout.
 for (const r of rooms) {
@@ -366,13 +381,13 @@ for (const r of rooms) {
   const k = KINDS[o.kind]();
   if (k.door === undefined) fail(`objects.json: a ${o.kind} has no door, so no inside`);
   const at = ([x, y]) => [r.x0 + x, r.y0 + y];
-  const doorstep = [o.x + k.door, o.y];
-  const outside = [o.x + k.door, o.y + 1];
+  const doorstep = k.door.map((c) => [o.x + c, o.y]);
+  const outside = [o.x + k.door[0], o.y + 1];
   if (blocked[outside[0]][outside[1]]) fail(`objects.json: the cell in front of ${o.id}'s door is blocked`);
   areas.push({ id: o.id, name: o.name, rect: [r.x0, r.y0, r.x0 + r.w - 1, r.y0 + r.h - 1], void: interiors.void });
   // The way in: on the doorstep, leading to the room's entry. The way out: leading to the cell
   // in front of the doorstep.
-  things.push({ id: `door:${o.id}:in`, kind: 'door', cells: [doorstep], to: at(r.room.entry), leads: o.id });
+  things.push({ id: `door:${o.id}:in`, kind: 'door', cells: doorstep, to: at(r.room.entry), leads: o.id });
   things.push({ id: `door:${o.id}:out`, kind: "door", cells: [at(r.room.exit)], to: outside, area: o.id });
   (r.room.beds || []).forEach((cells, i) => things.push({ id: `bed:${o.id}:${i + 1}`, kind: "bed", cells: cells.map(at), area: o.id }));
 }

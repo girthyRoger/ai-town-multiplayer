@@ -40,6 +40,29 @@ import { groundOf, inMainArea } from './mapRefresh';
 import { Carrying, applyDrop, applyGrab, carryingValidator, planDrop, planGrab, settle, stackId } from './stacks';
 import { areaAt } from './areas';
 import {
+  CROPS,
+  FarmEndReason,
+  Farming,
+  REAP_MS,
+  SOW_MS,
+  TILL_ENERGY,
+  TILL_MS,
+  Tilling,
+  barePlot,
+  farmWorkOf,
+  farmingValidator,
+  groundProblem,
+  planReap,
+  planSow,
+  plotId,
+  plotIn,
+  seesRipe,
+  tileAt,
+  tillProblem,
+  tillingValidator,
+  workSoil,
+} from './farming';
+import {
   FAINT_MS,
   HUNGER_WORDS,
   Hunger,
@@ -48,12 +71,13 @@ import {
   hungerValidator,
   isFainted,
 } from './hunger';
-import { NEEDS, drain, fill, nextLevel, storedLevel } from './needs';
+import { Level, NEEDS, drain, fill, nextLevel, spend, storedLevel } from './needs';
 import { Energy, arrivalEnergy, energyValidator, freshEnergy } from './energy';
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, outCold, sleepValidator } from './rest';
 import { timeOfDay } from './clock';
 import {
   Commitment,
+  FARM_COMMITMENTS,
   WAIT_A_WHILE_MS,
   WAIT_LONGEST_MS,
   WaitEndReason,
@@ -131,6 +155,10 @@ export const serializedPlayer = {
   eating: v.optional(eatingValidator),
   // CLI players only (town-ryd.1): the stack in their arms.
   carrying: v.optional(carryingValidator),
+  // CLI players only: tilling a tile (town-ryd.2), or planting or harvesting the soil within reach
+  // (town-ryd.3). One activity at a time, ended as eating is.
+  tilling: v.optional(tillingValidator),
+  farming: v.optional(farmingValidator),
 
   // The last time they did something.
   lastInput: v.number(),
@@ -155,6 +183,8 @@ export class Player {
   commitment?: Commitment;
   eating?: Eating;
   carrying?: Carrying;
+  tilling?: Tilling;
+  farming?: Farming;
 
   lastInput: number;
 
@@ -171,6 +201,8 @@ export class Player {
     this.inside = serialized.inside;
     this.commitment = serialized.commitment;
     this.carrying = serialized.carrying;
+    this.tilling = serialized.tilling;
+    this.farming = serialized.farming;
     this.id = parseGameId('players', id);
     this.human = human;
     this.pathfinding = pathfinding;
@@ -279,12 +311,18 @@ export class Player {
     const worse = drain(energy, NEEDS.energy, dt);
     if (energy.value === 0) {
       this.fallAsleep(game, now, { on: 'ground', collapsed: true });
-    } else if (worse) {
-      game.recordEvent(
-        { kind: 'energy', playerId: this.id, state: worse === 2 ? 'exhausted' : 'tired' },
-        [this.id],
-      );
+    } else {
+      this.tellEnergy(game, worse);
     }
+  }
+
+  // Their energy got worse (tired, exhausted).
+  private tellEnergy(game: Game, worse: Level | undefined) {
+    if (!worse) return;
+    game.recordEvent(
+      { kind: 'energy', playerId: this.id, state: worse === 2 ? 'exhausted' : 'tired' },
+      [this.id],
+    );
   }
 
   // Asleep (town-4rn.3): no walk, no meal, no wait, and every conversation and pending invite they
@@ -297,6 +335,7 @@ export class Player {
   ) {
     stopPlayer(this);
     this.stopEating(game, 'stopped');
+    this.stopFarmWork(game, 'asleep');
     delete this.activity;
     // Where they stood, so before they lie down in a bed.
     const dropped = this.dropCarried(game);
@@ -389,6 +428,8 @@ export class Player {
       }
       case 'berries':
         return berriesOf(game.world.things, condition.thingId) > 0;
+      case 'wheat':
+        return seesRipe(game.world.soil, this, 'wheat');
       case 'hungry':
         return !!this.hunger && storedLevel(this.hunger) >= 1;
       case 'lonely':
@@ -451,6 +492,67 @@ export class Player {
     );
   }
 
+  // Working the soil: tilling a tile (town-ryd.2), or planting or harvesting those within reach
+  // (town-ryd.3). As eating, it ends when they walk or are in a conversation.
+  tickFarmWork(game: Game, dt: number) {
+    if (!farmWorkOf(this)) return;
+    if (this.pathfinding) {
+      this.stopFarmWork(game, 'moved');
+    } else if (game.world.activeConversation(this.id) || game.world.walkingConversation(this)) {
+      this.stopFarmWork(game, 'talking');
+    } else if (this.tilling) {
+      this.tickTilling(game, dt, this.tilling);
+    } else if (this.farming) {
+      const over = workSoil(game.world.soil, this as this & { farming: Farming }, dt);
+      if (over) this.stopFarmWork(game, over);
+    }
+  }
+
+  // The soil is made, and the energy spent, only when the tile is done.
+  private tickTilling(game: Game, dt: number, tilling: Tilling) {
+    if (this.carrying) {
+      this.stopFarmWork(game, 'armsFull');
+      return;
+    }
+    tilling.left -= dt;
+    if (tilling.left > 0) return;
+    const { x, y } = tilling;
+    // Something may have come onto the tile since they started: a stack, or a new map.
+    if (this.tillProblem(game, x, y)) {
+      this.stopFarmWork(game, 'spoiled');
+      return;
+    }
+    game.world.soil.set(plotId(x, y), barePlot(x, y));
+    this.stopFarmWork(game, 'done');
+    // At 0 they fall asleep on the next tick, as ever.
+    if (this.energy) this.tellEnergy(game, spend(this.energy, TILL_ENERGY));
+  }
+
+  tillProblem(game: Game, x: number, y: number) {
+    const others = [...game.world.players.values()].filter((p) => p.id !== this.id);
+    return tillProblem(game.worldMap, game.world.soil, game.world.stacks, others, x, y);
+  }
+
+  stopFarmWork(game: Game, reason: FarmEndReason) {
+    const work = farmWorkOf(this);
+    if (!work) return;
+    const { tilling, farming } = this;
+    delete this.tilling;
+    delete this.farming;
+    if (this.commitment?.kind === FARM_COMMITMENTS[work]) delete this.commitment;
+    if (tilling) {
+      game.recordEvent({ kind: 'tilled', playerId: this.id, x: tilling.x, y: tilling.y, reason }, [this.id]);
+    } else if (farming) {
+      const { crop, done: tiles } = farming;
+      game.recordEvent(
+        farming.doing === 'planting'
+          ? { kind: 'planted', playerId: this.id, crop: crop!, tiles, reason }
+          : { kind: 'harvested', playerId: this.id, crop: crop!, tiles, gained: farming.gained ?? 0, reason },
+        [this.id],
+      );
+    }
+  }
+
   // Fainted where they stand: no walk, no activity, and every conversation and pending invite
   // they are in ends, the other player told (reason `fainted`).
   faint(game: Game, now: number) {
@@ -459,6 +561,7 @@ export class Player {
     this.leaveBed(game);
     delete this.sleep;
     stopPlayer(this);
+    this.stopFarmWork(game, 'fainted');
     delete this.activity;
     delete this.commitment;
     const dropped = this.dropCarried(game);
@@ -740,6 +843,8 @@ export class Player {
       ...(commitment ? { commitment } : {}),
       ...(eating ? { eating } : {}),
       ...(this.carrying ? { carrying: this.carrying } : {}),
+      ...(this.tilling ? { tilling: this.tilling } : {}),
+      ...(this.farming ? { farming: this.farming } : {}),
       lastInput,
       position,
       facing,
@@ -758,6 +863,36 @@ function carrier(game: Game, id: string): Player {
     throw new Error(`Can't carry while ${player.outCold}`);
   }
   return player;
+}
+
+// Starts farm work (town-ryd.2, town-ryd.3): CLI players only, not while out cold or in a
+// conversation. Whatever else they were doing ends.
+function startFarmWork(
+  game: Game,
+  now: number,
+  args: { playerId: string; because?: string },
+  plan: (player: Player) => { tilling: Tilling } | { farming: Farming },
+) {
+  const player = game.world.players.get(parseGameId('players', args.playerId));
+  if (!player?.human) {
+    throw new Error(`No CLI player ${args.playerId}`);
+  }
+  if (player.outCold) {
+    throw new Error(`Can't work the soil while ${player.outCold}`);
+  }
+  if (game.world.activeConversation(player.id) || game.world.walkingConversation(player)) {
+    throw new Error(`Can't work the soil while in a conversation`);
+  }
+  const work = plan(player);
+  const doing = farmWorkOf(work as Partial<Player>)!;
+  if (farmWorkOf(player) === doing) {
+    throw new Error(`Already ${doing}`);
+  }
+  stopPlayer(player);
+  player.stopEating(game, 'stopped');
+  player.stopFarmWork(game, 'stopped');
+  Object.assign(player, work);
+  player.commitment = { kind: FARM_COMMITMENTS[doing], since: now, ...(args.because ? { because: args.because } : {}) };
 }
 
 export const playerInputs = {
@@ -944,6 +1079,7 @@ export const playerInputs = {
       };
       stopPlayer(player);
       player.stopEating(game, 'moved');
+      player.stopFarmWork(game, 'moved');
       delete player.commitment;
       for (const conversation of [...game.world.conversations.values()]) {
         if (conversation.participants.has(player.id)) {
@@ -974,6 +1110,7 @@ export const playerInputs = {
       }
       stopPlayer(player);
       player.stopEating(game, 'stopped');
+      player.stopFarmWork(game, 'stopped');
       player.commitment = {
         kind: 'wait',
         since: now,
@@ -1015,6 +1152,7 @@ export const playerInputs = {
         throw new Error(`Already full`);
       }
       stopPlayer(player);
+      player.stopFarmWork(game, 'stopped');
       player.eating = { thingId: thing.id };
       player.commitment = {
         kind: 'eat',
@@ -1071,6 +1209,75 @@ export const playerInputs = {
       return null;
     },
   }),
+  // Till a tile of grass, their own or one next to it (town-ryd.2). As with eating, the player API
+  // refuses first, with the reason; this covers what changed in between, here and below.
+  till: inputHandler({
+    args: { playerId, x: v.number(), y: v.number(), because: v.optional(v.string()) },
+    handler: (game, now, args) => {
+      startFarmWork(game, now, args, (player) => {
+        const { x, y } = args;
+        const here = tileAt(player.position);
+        if (Math.abs(x - here.x) > 1 || Math.abs(y - here.y) > 1) {
+          throw new Error(`(${x}, ${y}) is out of reach`);
+        }
+        const problem = player.carrying ? { reason: 'armsFull' } : player.tillProblem(game, x, y);
+        if (problem) {
+          throw new Error(`Can't till: ${problem.reason}`);
+        }
+        return { tilling: { x, y, left: TILL_MS } };
+      });
+      return null;
+    },
+  }),
+  // Sow the bare soil within reach, and reap what is ripe there, tile after tile (town-ryd.3).
+  plant: inputHandler({
+    args: { playerId, crop: v.string(), because: v.optional(v.string()) },
+    handler: (game, now, args) => {
+      startFarmWork(game, now, args, (player) => {
+        const plan = planSow(game.world.soil, player);
+        if (!CROPS[args.crop] || !plan.ok) {
+          throw new Error(`Can't plant ${args.crop}${plan.ok ? '' : `: ${plan.reason}`}`);
+        }
+        return { farming: { doing: 'planting', crop: args.crop, left: SOW_MS, done: 0 } };
+      });
+      return null;
+    },
+  }),
+  harvest: inputHandler({
+    args: { playerId, because: v.optional(v.string()) },
+    handler: (game, now, args) => {
+      startFarmWork(game, now, args, (player) => {
+        const plan = planReap(game.world.soil, player);
+        if (!plan.ok) {
+          throw new Error(`Can't harvest: ${plan.reason}`);
+        }
+        return { farming: { doing: 'harvesting', crop: plan.holding.kind, left: REAP_MS, done: 0, gained: 0 } };
+      });
+      return null;
+    },
+  }),
+  // Host and development only (`testing:setSoil`, which checks it first): the soil of every tile of
+  // a rectangle that can be tilled, in place of what is there (town-ryd.2, town-ryd.3).
+  setSoil: inputHandler({
+    args: {
+      x: v.number(),
+      y: v.number(),
+      x1: v.number(),
+      y1: v.number(),
+      state: v.union(v.literal('none'), v.literal('bare'), v.literal('sown'), v.literal('growing'), v.literal('ripe')),
+      crop: v.string(),
+    },
+    handler: (game, now, { x, y, x1, y1, state, crop }) => {
+      for (let cx = x; cx <= x1; cx++) {
+        for (let cy = y; cy <= y1; cy++) {
+          const plot = groundProblem(game.worldMap, cx, cy) ? undefined : plotIn(cx, cy, state, crop);
+          if (plot) game.world.soil.set(plot.id, plot);
+          else game.world.soil.delete(plotId(cx, cy));
+        }
+      }
+      return null;
+    },
+  }),
   moveTo: inputHandler({
     args: {
       playerId,
@@ -1097,8 +1304,9 @@ export const playerInputs = {
         player.wakeUp(game);
         return null;
       }
-      // Walking or stopping ends eating (town-3xm.2).
+      // Walking or stopping ends eating (town-3xm.2) and farm work (town-ryd.2).
       player.stopEating(game, args.destination ? 'moved' : 'stopped');
+      player.stopFarmWork(game, args.destination ? 'moved' : 'stopped');
       if (args.destination) {
         // The player API refuses first; this covers a faint arriving in between.
         if (player.fainted) {

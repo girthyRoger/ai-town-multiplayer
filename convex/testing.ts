@@ -16,6 +16,7 @@ import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
 import { STACK_KINDS, isStackKind, stackLimit } from './aiTown/stacks';
+import { CROPS, groundProblem } from './aiTown/farming';
 import { groundOf } from './aiTown/mapRefresh';
 import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
@@ -318,6 +319,47 @@ export const placeStack = internalMutation({
       throw new Error(`Nothing can lie on (${x}, ${y})`);
     }
     await insertInput(ctx, worldId, 'placeStack', { kind, count, to: { x, y } });
+  },
+});
+
+// For tests and playtests (town-ryd.2, town-ryd.3): make a tile soil in a state, or grass again
+// ("none"), in place of what is there: `npx convex run testing:setSoil '{"x":30,"y":20,"state":"ripe"}'`.
+// With x1 and y1, every tile of the rectangle from (x, y) to (x1, y1) that can be tilled; the others
+// are left as they are. Returns how many tiles that is.
+export const setSoil = internalMutation({
+  args: {
+    x: v.number(),
+    y: v.number(),
+    x1: v.optional(v.number()),
+    y1: v.optional(v.number()),
+    state: v.union(v.literal('none'), v.literal('bare'), v.literal('sown'), v.literal('growing'), v.literal('ripe')),
+    crop: v.optional(v.string()),
+  },
+  handler: async (ctx, { x, y, x1 = x, y1 = y, state, crop = 'wheat' }) => {
+    if (!CROPS[crop]) {
+      throw new Error(`No such crop: ${crop}. Crops: ${Object.keys(CROPS).join(', ')}`);
+    }
+    if (![x, y, x1, y1].every(Number.isInteger) || x1 < x || y1 < y) {
+      throw new Error('Give whole numbers, with (x, y) the north-west corner and (x1, y1) the south-east one');
+    }
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const map = await ctx.db
+      .query('maps')
+      .withIndex('worldId', (q) => q.eq('worldId', worldId))
+      .unique();
+    if (!map) {
+      throw new Error('The world has no map');
+    }
+    let tiles = 0;
+    for (let cx = x; cx <= x1; cx++) {
+      for (let cy = y; cy <= y1; cy++) if (!groundProblem(map, cx, cy)) tiles++;
+    }
+    if (!tiles) {
+      throw new Error(`Nothing from (${x}, ${y}) to (${x1}, ${y1}) is plain grass that can be tilled`);
+    }
+    await insertInput(ctx, worldId, 'setSoil', { x, y, x1, y1, state, crop });
+    return { tiles };
   },
 });
 

@@ -72,12 +72,15 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor']);
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'till', 'plant', 'harvest']);
 const ENDS_A_WAIT = new Set<string>([
   'moveTo',
   'eat',
   'sleep',
   'useDoor',
+  'till',
+  'plant',
+  'harvest',
   'startConversation',
   'acceptInvite',
   'rejectInvite',
@@ -278,6 +281,7 @@ export class Game extends AbstractGame {
       [...this.world.conversations.values()].map((c) => ({ id: c.id, participants: [...c.participants.values()] })),
       this.worldMap.things,
       this.world.things,
+      this.world.soil,
     );
   }
 
@@ -290,6 +294,7 @@ export class Game extends AbstractGame {
         conversations: [...this.world.conversations.values()].map((c) => ({ id: c.id, participants: [...c.participants.values()] })),
         things: this.worldMap.things,
         states: this.world.things,
+        soil: this.world.soil,
         places: this.worldMap.places,
       }),
     );
@@ -308,6 +313,10 @@ export class Game extends AbstractGame {
       player.tickEnergy(this, now, dt);
     }
     this.world.tickThings(dt);
+    // After the soil's own time, so what is tilled or sown now starts whole.
+    for (const player of this.world.players.values()) {
+      player.tickFarmWork(this, dt);
+    }
     // The time of day changing is told to every CLI player who can notice it (town-4rn.1).
     const phase = this.world.tickClock(dt);
     if (phase) {

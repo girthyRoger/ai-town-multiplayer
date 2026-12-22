@@ -16,8 +16,9 @@ const map = {
 };
 const place = (name: string) => PLACES.find((p) => p.name === name)!;
 
-// Agreed with the user 2026-12-14 (bead town-vwx, PLACE NAMES).
+// Agreed with the user 2026-12-14 (bead town-vwx, PLACE NAMES); the bakery 2026-12-22 (town-ryd.7).
 const AGREED = [
+  'the bakery',
   'the bridge',
   'the cave',
   'the cliffs at the falls',

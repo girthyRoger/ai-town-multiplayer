@@ -1,0 +1,122 @@
+// What the generated map must guarantee for farming (town-ryd.7, criteria 1 to 7 and 9): the bakery
+// and its room, no barrels outdoors, windmills and water that can be reached, and thing ids that a
+// refresh after a deploy keeps.
+import { defaultWorldMap } from '../map';
+import { areaAt } from './areas';
+import { inMainArea, isWalkable } from './mapRefresh';
+import { DOOR, placeBy, withinReach } from './things';
+import { cellProps } from './tileClasses';
+
+const map = defaultWorldMap();
+const things = map.things!;
+const place = (id: string) => map.places!.find((p) => p.id === id)!;
+const props = (x: number, y: number) => cellProps(map, x, y);
+const around = ([x, y]: number[]) =>
+  [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => [x + dx, y + dy])).filter(([a, b]) => a !== x || b !== y);
+// Cells a player out in the town can walk to and stand on.
+const open = ([x, y]: number[]) => x >= 0 && y >= 0 && x < map.townWidth! && y < map.height && inMainArea(map, { x, y });
+
+describe('the bakery (town-ryd.7)', () => {
+  const into = things.find((t) => t.id === 'door:bakery:in')!;
+  const out = things.find((t) => t.id === 'door:bakery:out')!;
+  const room = map.areas!.find((a) => a.id === 'bakery')!;
+
+  test('stands in the meadow, is named, and its door is left of centre on the bottom row', () => {
+    const bakery = place('bakery');
+    expect(bakery.name).toBe('the bakery');
+    const xs = bakery.cells.map(([x]) => x);
+    const ys = bakery.cells.map(([, y]) => y);
+    expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([42, 46, 14, 19]);
+    for (const [x, y] of bakery.cells) expect([x, y, props(x, y).walkable]).toEqual([x, y, false]);
+    expect(into.cells).toEqual([[43, 19], [44, 19]]);
+    expect(placeBy(into, map.places!)).toEqual({ id: 'bakery', name: 'the bakery' });
+  });
+
+  test('its door is within reach of a walkable cell on both sides', () => {
+    // Outside: the grass below the door, where a player also steps out.
+    for (const [x, y] of into.cells) expect([x, open([x, y + 1])]).toEqual([x, true]);
+    expect(out.to).toEqual([43, 20]);
+    // Inside: the doormat, where a player arrives, is next to the way out.
+    const doormat = { x: into.to![0], y: into.to![1] };
+    expect(isWalkable(map, doormat)).toBe(true);
+    expect(withinReach(doormat, out)).toBe(true);
+    // The way out is left of the middle of the room, as the door is of the building.
+    const [x0, , x1] = room.rect;
+    expect(out.cells[0][0]).toBeLessThan((x0 + x1) / 2);
+  });
+
+  test('its room has 29 free floor cells besides the doormat (12 are needed), all reached from it', () => {
+    const start = into.to!;
+    const seen = new Set([start.join()]);
+    const reached = [start];
+    for (const c of reached)
+      for (const [x, y] of around(c)) {
+        if ((x !== c[0] && y !== c[1]) || seen.has(`${x},${y}`)) continue;
+        if (!isWalkable(map, { x, y }) || areaAt(map.areas, { x, y })?.id !== 'bakery') continue;
+        seen.add(`${x},${y}`);
+        reached.push([x, y]);
+      }
+    const doorway = [start, ...out.cells].map(String);
+    expect(reached.filter((c) => !doorway.includes(String(c))).length).toBe(29);
+    // The furnace, the two barrels and the counter block their cells; each can be reached.
+    const [x0, y0] = room.rect;
+    for (const [x, y] of [[6, 4], [3, 4], [4, 4], [8, 4], [9, 4]]) {
+      expect(isWalkable(map, { x: x0 + x, y: y0 + y })).toBe(false);
+      expect(around([x0 + x, y0 + y]).some((c) => seen.has(String(c)))).toBe(true);
+    }
+  });
+});
+
+describe('the town around it (town-ryd.7)', () => {
+  test('no barrel stands outdoors', () => {
+    for (let x = 0; x < map.townWidth!; x++)
+      for (let y = 0; y < map.height; y++) expect([x, y, props(x, y).classId]).not.toEqual([x, y, 'prop.barrel']);
+  });
+
+  test('each windmill has a walkable cell in front of its door, at the base of its body', () => {
+    const mills = map.places!.filter((p) => p.classId === 'structure.windmill');
+    const front = mills.map(({ id, cells }) => {
+      const bottom = Math.max(...cells.map(([, y]) => y));
+      const base = cells.filter(([, y]) => y === bottom).map(([x]) => x).sort((a, b) => a - b);
+      const cell = [base[Math.floor(base.length / 2)], bottom + 1];
+      expect([id, open(cell)]).toEqual([id, true]);
+      return [id, cell];
+    });
+    expect(Object.fromEntries(front)).toEqual({ 'west-windmill': [38, 26], 'south-windmill': [48, 31], 'east-windmill': [55, 25] });
+  });
+
+  test('the pond, the stream and the lake each have walkable bank next to open water', () => {
+    for (const id of ['pond', 'stream', 'lake']) {
+      const bank = place(id)
+        .cells.filter(([x, y]) => props(x, y).classId === 'water.open' && !props(x, y).walkable)
+        .flatMap(around)
+        .filter((c) => open(c) && props(c[0], c[1]).classId !== 'ground.bridge');
+      expect([id, bank.length > 0]).toEqual([id, true]);
+    }
+  });
+
+  test('the things there were before keep their ids and cells, so a refresh keeps their state', () => {
+    const before: Record<string, number[][]> = {
+      'bush:1': [[5, 13], [5, 14], [6, 13], [6, 14], [7, 13], [7, 14]],
+      'bush:2': [[1, 29], [1, 30], [2, 29], [2, 30], [3, 29], [3, 30]],
+      'bush:3': [[21, 39], [21, 40], [22, 39], [22, 40], [23, 39], [23, 40]],
+      'bush:4': [[43, 44], [43, 45], [44, 44], [44, 45], [45, 44], [45, 45]],
+      'bush:5': [[59, 28], [59, 29], [60, 28], [60, 29], [61, 28], [61, 29]],
+      'bush:6': [[30, 16], [30, 17], [31, 16], [31, 17], [32, 16], [32, 17]],
+      'door:east-house:in': [[46, 10]],
+      'door:east-house:out': [[80, 9]],
+      'bed:east-house:1': [[76, 4], [76, 5]],
+      'bed:east-house:2': [[79, 4], [79, 5]],
+      'bed:east-house:3': [[82, 4], [82, 5]],
+      'door:west-house:in': [[12, 10]],
+      'door:west-house:out': [[80, 33]],
+      'bed:west-house:1': [[76, 28], [76, 29]],
+      'bed:west-house:2': [[79, 28], [79, 29]],
+      'bed:west-house:3': [[82, 28], [82, 29]],
+    };
+    const now = Object.fromEntries(things.map((t) => [t.id, t.cells]));
+    expect(now).toMatchObject(before);
+    expect(new Set(things.map((t) => t.id)).size).toBe(things.length);
+    expect(things.filter((t) => t.kind === DOOR).length).toBe(6);
+  });
+});

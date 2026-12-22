@@ -12,6 +12,7 @@ import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
 import type { Place } from './worldMap';
 import { Carrying, STACK_KINDS, Stack, isStackKind, planGrab } from './stacks';
+import { SOIL_WORDS, Soil, SoilWord, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
 export const BERRY_BUSH = 'berry bush';
@@ -20,6 +21,8 @@ export const BERRY_BUSH = 'berry bush';
 // player through it, into a building's room or back out to its doorstep.
 export const BED = 'bed';
 export const DOOR = 'door';
+// A field of tilled soil (town-ryd.2, farming.ts), made and unmade while the town runs, as stacks are.
+export const SOIL = 'tilled soil';
 
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
 // away it can be seen (vision.ts, sightRange). A new kind is a row here, its state and actions in
@@ -30,6 +33,7 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   [DOOR]: { names: ['door', 'doors', 'doorway', 'way in', 'way out'], height: 1 },
   // Stacks on the ground (town-ryd.1, stacks.ts), each by the kind of thing in it. They lie flat.
   ...Object.fromEntries(Object.entries(STACK_KINDS).map(([kind, { names }]) => [kind, { names, height: 0 }])),
+  [SOIL]: { names: ['tilled soil', 'soil', 'field', 'fields'], height: 0 },
 };
 // Berries in a full bush, in meter points: one meal from empty to full.
 export const BUSH_MEAL = 100;
@@ -110,7 +114,7 @@ export function thingDistance(thing: ThingDef, from: Point) {
 }
 
 /** The named place nearest the thing ("by the copse"); none for a thing indoors. */
-export function placeBy(thing: ThingDef, places: Place[]): { id: string; name: string } | null {
+export function placeBy(thing: Pick<ThingDef, 'cells' | 'near' | 'area'>, places: Place[]): { id: string; name: string } | null {
   if (thing.area) return null;
   const named = thing.near && places.find((p) => p.id === thing.near);
   if (named) return { id: named.id, name: named.name };
@@ -128,10 +132,14 @@ export type ThingInView = {
   id: string;
   kind: string;
   // A bush: whether it has berries. A bed: whether someone is asleep in it. A door: which way
-  // it leads. A stack: that it lies on the ground.
-  state: 'berries' | 'bare' | 'free' | 'taken' | 'in' | 'out' | 'on the ground';
+  // it leads. A stack: that it lies on the ground. A field: that it is tilled (`states` says more).
+  state: 'berries' | 'bare' | 'free' | 'taken' | 'in' | 'out' | 'on the ground' | 'tilled';
   // A stack: how many there are.
   count?: number;
+  // A field (town-ryd.2): how many of its tiles are in view, how many are in each state, and each.
+  tiles?: number;
+  states?: Partial<Record<SoilWord, number>>;
+  plots?: Array<{ x: number; y: number; state: SoilWord; crop?: string }>;
   // Someone eating at it: "you", their name, or "someone" out of view.
   eatenBy?: string;
   // Someone asleep in it: "you" or their name.
@@ -142,7 +150,7 @@ export type ThingInView = {
   direction: Direction | null;
   nearest: Point;
   near: { id: string; name: string } | null;
-  // What can be done there now (the verbs: eat, sleep, door, grab).
+  // What can be done there now (the verbs: eat, sleep, door, grab, plant, harvest).
   actions: string[];
   cells: number[][];
 };
@@ -167,8 +175,12 @@ export function thingsInView(opts: {
   stacks?: Iterable<Stack>;
   carrying?: Carrying;
   outCold?: boolean;
+  // The tilled soil (town-ryd.2), and whether the viewer is in a conversation, when it can't be worked.
+  soil?: Soil;
+  talking?: boolean;
 }): ThingInView[] {
   const out: ThingInView[] = [];
+  const viewer = { position: opts.from, inside: opts.inside, carrying: opts.carrying };
   const stacks = new Map([...(opts.stacks ?? [])].map((s) => [s.id, s]));
   const lying = [...stacks.values()].map((s): ThingDef => ({ id: s.id, kind: s.kind, cells: [[s.x, s.y]], area: s.area }));
   for (const thing of [...opts.things, ...lying]) {
@@ -180,7 +192,6 @@ export function thingsInView(opts: {
     let own: Pick<ThingInView, 'state' | 'count' | 'eatenBy' | 'sleeper' | 'leadsTo' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
-      const viewer = { position: opts.from, inside: opts.inside, carrying: opts.carrying };
       const canGrab = !opts.outCold && planGrab([stack], viewer, stack.kind).ok;
       own = { state: 'on the ground', count: stack.count, actions: canGrab ? ['grab'] : [] };
     } else if (thing.kind === BED) {
@@ -210,15 +221,49 @@ export function thingsInView(opts: {
       cells: thing.cells,
     });
   }
+  // Each field once, not tile by tile. An action is offered when the player could do it now.
+  const soil: Soil = opts.soil ?? new Map();
+  const free = !opts.outCold && !opts.talking;
+  const reach = free ? soilInReach(soil, viewer) : [];
+  const canSow = free && planSow(soil, viewer).ok;
+  const reap = free ? planReap(soil, viewer) : undefined;
+  for (const { id, plots } of fieldsInView(soil, viewer)) {
+    const cells = plots.map((p) => [p.x, p.y]);
+    const { cell, distance: d } = nearestCell({ cells }, opts.from);
+    const mine = reach.filter((p) => plots.includes(p));
+    const words = plots.map(soilWord);
+    out.push({
+      id,
+      kind: SOIL,
+      state: 'tilled',
+      tiles: plots.length,
+      states: Object.fromEntries(SOIL_WORDS.filter((w) => words.includes(w)).map((w) => [w, words.filter((x) => x === w).length])),
+      distance: Math.round(d * 100) / 100,
+      direction: compassDirection(opts.from, cell),
+      nearest: cell,
+      near: placeBy({ cells }, opts.places),
+      actions: [
+        ...(canSow && mine.some(isBare) ? ['plant'] : []),
+        ...(reap?.ok && mine.some((p) => isRipe(p) && p.crop!.kind === reap.holding.kind) ? ['harvest'] : []),
+      ],
+      cells,
+      plots: plots.map((p, i) => ({ x: p.x, y: p.y, state: words[i], ...(p.crop ? { crop: p.crop.kind } : {}) })),
+    });
+  }
   out.sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id));
   return out;
 }
 
-/** "a berry bush 4 cells north-west, by the copse"; "a stack of 12 wheat 3 cells north, by the mill" */
-export function describeThing(t: ThingInView): string {
+/** "4 cells north-west, by the copse" */
+export function whereIs(t: Pick<ThingInView, 'distance' | 'direction' | 'near'>): string {
   const cells = Math.round(t.distance);
   const where = cells === 0 || !t.direction ? 'right here' : `${cells} cell${cells === 1 ? '' : 's'} ${t.direction}`;
-  return `a ${isStackKind(t.kind) ? `stack of ${t.count} ` : ''}${t.kind} ${where}${t.near ? `, by ${t.near.name}` : ''}`;
+  return `${where}${t.near ? `, by ${t.near.name}` : ''}`;
+}
+
+/** "a berry bush 4 cells north-west, by the copse"; "a stack of 12 wheat 3 cells north, by the mill" */
+export function describeThing(t: ThingInView): string {
+  return `a ${isStackKind(t.kind) ? `stack of ${t.count} ` : ''}${t.kind} ${whereIs(t)}`;
 }
 
 /** Is `query` a kind of thing ("berry bush", "the berry bushes", "bed", "the door")? Returns the kind. */

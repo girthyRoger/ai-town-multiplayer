@@ -23,6 +23,7 @@ import type { Game } from './game';
 import type { Pathfinding } from './player';
 import { areaAt } from './areas';
 import { settle } from './stacks';
+import { groundProblem } from './farming';
 
 type MapShape = Pick<WorldMap, 'width' | 'height' | 'objectTiles'>;
 
@@ -348,6 +349,10 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
     const left = stack.count - settle(stacks, stack, stack, stack.area, reachable);
     if (left > 0) stacks.set(stack.id, { ...stack, count: left });
     else stacks.delete(stack.id);
+  }
+  // Soil on a tile that is no longer plain grass is gone, with what grew in it (town-ryd.2).
+  for (const { id, x, y } of [...game.world.soil.values()]) {
+    if (groundProblem(map, x, y)) game.world.soil.delete(id);
   }
   return { changed: true, relocated: plan.relocations, replanned: plan.replan };
 }

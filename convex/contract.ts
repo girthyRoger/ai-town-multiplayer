@@ -32,14 +32,17 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `fellAsleep`, `wokeUp` and `timeOfDay`, and the ending reason `asleep`.
 // 0.4.5 adds carrying (town-ryd.1): `grab` and `drop`, stacks among look's `things`, `carrying` on
 // me and people in `look` and in `character`, and `dropped` where a player drops what they carry.
+// With it, farming (town-ryd.2, town-ryd.3): `till`, `plant` and `harvest`, the thing kind
+// `tilled soil` with `tiles`, `states` and `plots`, `activity` on people in `look` who work the soil,
+// `wait` until wheat, the event kinds `tilled`, `planted` and `harvested`, and the change `ripe`.
 export const SERVED_CONTRACTS = ['0.4.5', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
 /** The contract that adds day, night and rest (epic town-4rn). */
 export const REST_CONTRACT = '0.4.4';
-/** The contract that adds carrying (town-ryd.1). */
-export const CARRY_CONTRACT = '0.4.5';
+/** The contract that adds carrying (town-ryd.1) and farming (town-ryd.2, town-ryd.3). */
+export const FARMING_CONTRACT = '0.4.5';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

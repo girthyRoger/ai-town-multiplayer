@@ -84,15 +84,15 @@ function town(players: SerializedPlayer[]) {
 }
 
 describe('the map: rooms beside the town (town-4rn.4)', () => {
-  test('each house has a room of its own: an area, a door in on its doorstep, a door out, three beds', () => {
+  test('each house has a room of its own: an area, a door in on its doorstep, a door out, three beds; the bakery (town-ryd.7) the same without beds', () => {
     expect(map.townWidth).toBe(64);
-    expect(areas.map((a) => a.id).sort()).toEqual(['east-house', 'west-house']);
+    expect(areas.map((a) => a.id).sort()).toEqual(['bakery', 'east-house', 'west-house']);
     for (const a of areas) {
       const [x0, y0, x1, y1] = a.rect;
       expect([x1 - x0 + 1, y1 - y0 + 1]).toEqual([13, 12]);
       expect(x0).toBeGreaterThanOrEqual(map.townWidth!);
       const mine = things.filter((t) => t.area === a.id);
-      expect(mine.filter((t) => t.kind === BED).length).toBe(3);
+      expect(mine.filter((t) => t.kind === BED).length).toBe(a.id === 'bakery' ? 0 : 3);
       const out = door(`door:${a.id}:out`);
       const into = door(`door:${a.id}:in`);
       // The way in stands on the doorstep, in the town; it leads to a walkable cell of the room.

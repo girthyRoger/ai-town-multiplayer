@@ -6,7 +6,7 @@ import { SerializedPlayer } from './player';
 import { SerializedWorld } from './world';
 import { SerializedWorldMap } from './worldMap';
 import { Carrying, Stack, applyDrop, applyGrab, checkCount, planDrop, planGrab, settle, stackId, stackKindOf, stacksInReach } from './stacks';
-import { CARRY_CONTRACT, REST_CONTRACT } from '../contract';
+import { FARMING_CONTRACT, REST_CONTRACT } from '../contract';
 import { HUMAN_IDLE_TOO_LONG } from '../constants';
 
 const stack = (kind: string, count: number, x: number, y: number, area?: string): Stack => ({ id: stackId(x, y), kind, count, x, y, ...(area ? { area } : {}) });
@@ -124,7 +124,7 @@ function town(players: Array<Partial<SerializedPlayer> & { id: string; at: [numb
   const pass = (ms: number) => game.tick((now += ms));
   const p = (id: string) => game.world.players.get(id as any)!;
   // The events of a kind recorded so far, as a CLI on `contract` is told them.
-  const told = (kind: string, contract = CARRY_CONTRACT) =>
+  const told = (kind: string, contract = FARMING_CONTRACT) =>
     game.events
       .filter((e) => e.data.kind === kind)
       .map((e) => tellEvent(1, { at: 0, data: e.data } as any, e.to[0], (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract }) as any);
