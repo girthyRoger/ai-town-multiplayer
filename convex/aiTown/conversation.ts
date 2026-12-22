@@ -538,6 +538,15 @@ export class Conversation {
     });
   }
 
+  // The conversation is over for a member (town-eno.2): it ends, or they leave it. They had a good
+  // talk if they were talking in it and anyone, they included, spoke while they were: not after an
+  // invite that came to nothing, nor after standing there in silence.
+  goodTalk(game: Game, id: GameId<'players'>) {
+    const status = this.participants.get(id)?.status;
+    if (status?.kind !== 'participating' || !this.lastMessage || this.lastMessage.timestamp < status.started) return;
+    game.world.players.get(id)?.feel('goodTalk');
+  }
+
   // End the conversation: record how far it got, why and by whom (archived from this record by
   // Game.saveDiff), and take it out of the live world. The live world only holds live
   // conversations. Everyone in it is told, except the players who caused it (`causedBy`, by
@@ -549,6 +558,7 @@ export class Conversation {
     causedBy: string[] = ending.by ? [ending.by] : [],
   ) {
     const derived = this.state();
+    for (const id of this.participants.keys()) this.goodTalk(game, id);
     // Newcomers on their way in are told it ended (town-a4x.8).
     endAllArrivals(game, now, this);
     const told = [...this.participants.keys()];
@@ -660,6 +670,7 @@ export class Conversation {
         }
       }
       // The leaver is free now; the other can still reply for a short time.
+      this.goodTalk(game, player.id);
       this.participants.delete(player.id);
       if (this.isTyping?.playerId === player.id) {
         delete this.isTyping;

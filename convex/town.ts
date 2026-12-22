@@ -134,7 +134,7 @@ import {
 } from './playerMemory/store';
 import { hasMemoriesOf, memoryKey, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
-import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake } from './aiTown/hunger';
+import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake, upFromFaint } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
 import { energyState } from './aiTown/energy';
@@ -558,7 +558,7 @@ export const look = query({
 // My own character (town-3xm.1), for `town character`: my name; `startedAt`, when I first joined
 // the town (ms epoch); my description; `timeInTown`, the wall time in ms I have spent in the town
 // over all my visits, this one included; then my inner states: for now my hunger, as a number
-// 0..100 and a word (fine, hungry, starving, fainted; `wakesIn`: seconds of game time while
+// 0..100 and a word (fine, hungry, starving; fainted only until someone saved so gets up, town-eno.2; `wakesIn`: seconds of game time while
 // fainted). More states will be added beside `hunger`. Out of the town: the hunger I left with and
 // the description I will join with.
 export const character = query({
@@ -567,7 +567,8 @@ export const character = query({
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { world, worldStatus } = await loadDefaultWorld(ctx.db);
     const me = findMe(world, tokenDoc);
-    const hunger = (me ? me.hunger : tokenDoc.hunger) ?? freshHunger(100);
+    // Left the town fainted, before nobody did (town-eno.2): up again when they come back.
+    const hunger = (me ? me.hunger : tokenDoc.hunger && upFromFaint(tokenDoc.hunger)) ?? freshHunger(100);
     const social = me ? me.social : tokenDoc.social;
     const energy = me ? me.energy : tokenDoc.energy;
     const mood = me ? me.mood : tokenDoc.mood;
@@ -2848,7 +2849,8 @@ function playerDescription(name: string, persona: string | undefined) {
   return persona ?? `${name} is a player`;
 }
 
-// A fainted player can't move, talk or invite until they wake (town-3xm.1), nor can a sleeping one
+// A fainted player can't move, talk or invite until they wake (town-3xm.1): nobody faints now, so only
+// someone saved as fainted, until the engine's next step (town-eno.2). Nor can a sleeping one
 // until they wake or get up (town-4rn.3).
 function refuseIfFainted(me: WorldPlayer, what: string, contract: string | undefined) {
   if (outCold(me) === 'asleep') {

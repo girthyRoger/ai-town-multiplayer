@@ -33,7 +33,7 @@ import type { StopEatingReason } from './things';
 import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
 import { PhaseId, phaseDef } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
-import { MOOD_MOVES, MoodMove, MoodWord, moodFell, moodText } from './mood';
+import { FeelingKind, MoodWord, feelingText, moodFell, moodText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
@@ -103,7 +103,8 @@ export type EventData =
   // or, being water, spilled (town-ryd.4).
   | { kind: 'removed'; playerId: string; reason: 'idle'; dropped?: Carrying }
   // Hunger (town-3xm.1): the meter crossed 50 (hungry) or 25 (starving) on the way down; it reached
-  // 0 and the player fainted (waking in `wakesIn` seconds of game time); they woke.
+  // 0 and the player fainted (waking in `wakesIn` seconds of game time); they woke. Nobody faints
+  // since town-eno.2: `fainted` is only in older logs, `woke` for someone saved as fainted.
   | { kind: 'hunger'; playerId: string; state: 'hungry' | 'starving'; hunger: number }
   | { kind: 'fainted'; playerId: string; wakesIn: number; dropped?: Carrying }
   // `state`: the band on waking (still starving: town-a4x.1); missing on events from before it.
@@ -117,11 +118,11 @@ export type EventData =
   // became starving), to this time of day; the time of day changed.
   | { kind: 'energy'; playerId: string; state: 'tired' | 'exhausted' }
   | { kind: 'fellAsleep'; playerId: string; on: SleepSpotId; dropped?: Carrying }
-  // `mood`, here and on ateBread: what of it moved their mood (MOOD_MOVES, town-eno.1).
+  // `mood`, here and on ateBread: the feeling it left (FEELINGS, town-eno.2).
   // `half`: rested, but only as far as one gets where they slept (the ground, town-4rn.13). It
   // is told in the sentence only, with why (town-4rn.14): what happened to them, and nothing of
   // where to sleep instead. Only the ground rests a sleeper less than fully.
-  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; mood?: MoodMove }
+  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; mood?: FeelingKind }
   | { kind: 'timeOfDay'; phase: PhaseId }
   // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
   | {
@@ -142,7 +143,7 @@ export type EventData =
   // (town-ryd.6): `count` bread baked, and why it stopped.
   | { kind: 'milled' | 'baked'; playerId: string; count: number; reason: CraftEndReason }
   // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
-  | { kind: 'ateBread'; playerId: string; reason: StopEatingReason; state: string; mood?: MoodMove }
+  | { kind: 'ateBread'; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind }
   // The word for their mood changed (town-eno.1), up or down.
   | { kind: 'mood'; playerId: string; state: MoodWord; was: MoodWord }
   // What they carried has spoiled, all of it (town-ryd.6): only bread does.
@@ -682,8 +683,10 @@ export function tellEvent(
   const dropping = (dropped: Carrying | undefined) =>
     dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count }, droppedText: droppedText(dropped) } : undefined;
   // An event's sentence, and after it what the event did to their mood, for a CLI that knows (town-eno.1).
-  const withMood = (text: string, move: MoodMove | undefined) =>
-    move && knows(tell.contract, MOOD_CONTRACT) ? { text: `${text} ${MOOD_MOVES[move].told}`, moodText: MOOD_MOVES[move].told } : { text };
+  const withMood = (text: string, feeling: FeelingKind | undefined) => {
+    const told = feeling && knows(tell.contract, MOOD_CONTRACT) ? feelingText(feeling) : undefined;
+    return told ? { text: `${text} ${told}`, moodText: told } : { text };
+  };
   const data = doc.data as EventData;
   const base = { seq, at: doc.at, kind: data.kind };
   switch (data.kind) {

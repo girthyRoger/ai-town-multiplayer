@@ -432,7 +432,7 @@ npx convex run testing:kick
 **To set a player's hunger (development)**
 
 Players' hunger runs down over 30 minutes of game time (see "Hunger" in
-[docs/DESIGN.md](./docs/DESIGN.md)). To see it sooner, set a player's meter; 0 makes them faint:
+[docs/DESIGN.md](./docs/DESIGN.md)). To see it sooner, set a player's meter (0 is starving):
 
 ```bash
 npx convex run testing:setHunger '{"name":"Sam","value":51}'

@@ -747,7 +747,7 @@ describe('event log (town-s9n, town-c3a)', () => {
     expect(t.rows('archivedConversations')).toEqual([]);
   });
 
-  test('hunger (town-3xm.1): runs down from 100 to 0 in 30 minutes of game time, says hungry and starving once each, faints at 0 ending the conversation, wakes at 30, and is kept with the token when the player leaves', async () => {
+  test('hunger (town-3xm.1): runs down from 100 to 0 in 30 minutes of game time, says hungry and starving once each, at 0 does nothing more (town-eno.2), and is kept with the token when the player leaves', async () => {
     const MIN = 60_000;
     // Tess (a CLI player) talks with Theo; Theo and Rosa are built-in characters, with no hunger.
     const t = await town(
@@ -774,35 +774,29 @@ describe('event log (town-s9n, town-c3a)', () => {
     expect(await told(tokenId)).toEqual(['hunger hungry 50', 'hunger starving 25']);
     expect(t.game.world.players.get('p:2' as any)!.hunger).toBeUndefined();
 
-    // Tess is talking with Theo when she faints.
+    // Tess is talking with Theo when it runs out.
     await at(29 * MIN);
     await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
     await t.input('acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
     await t.run(2);
     expect(await told(tokenId)).toEqual(['accepted', 'talking']);
 
-    // At 0 Tess faints: the conversation ends (Theo is told why), she can't move or be invited.
-    await at(30 * MIN);
-    expect(tess().hunger).toEqual({ value: 0, level: 2, faintedFor: 2 * MIN });
-    expect(await told(tokenId)).toEqual(['fainted 120']);
-    expect(await told('p:2')).toEqual(['invited', 'talking', 'ended fainted']);
-    expect(() => t.game.handleInput(now(), 'moveTo', { playerId: 'p:1', destination: { x: 9, y: 9 } })).toThrow('fainted');
-    expect(() => t.game.handleInput(now(), 'startConversation', { playerId: 'p:2', invitee: 'p:1' })).toThrow('fainted');
-
-    // She wakes by herself after 2 minutes, with the meter at 30: still starving, as it gets
-    // better only at 35 (town-a4x.1).
-    await at(32 * MIN - 1000);
-    expect(tess().fainted).toBe(true);
-    await at(32 * MIN);
-    expect(tess().hunger).toEqual({ value: 30, level: 2 });
-    expect(await told(tokenId)).toEqual(['woke starving 30']);
+    // At 0 nothing happens to her: she talks on, can move, and stays starving, told nothing more.
+    await at(30 * MIN + 1000);
+    expect(tess().hunger).toEqual({ value: 0, level: 2 });
+    // (The quiet and the message are the town's own: nobody has spoken for a minute.)
+    expect(await told(tokenId)).toEqual(['message']);
+    expect(await told('p:2')).toEqual(['invited', 'talking', 'quiet', 'message']);
+    expect(t.game.world.activeConversation('p:1' as any)?.state()?.state).toBe('talking');
+    await t.input('leaveConversation', { playerId: 'p:1', conversationId: 'c:100' });
+    await t.input('moveTo', { playerId: 'p:1', destination: { x: 9, y: 9 } });
+    expect(tess().pathfinding).toBeDefined();
+    await at(35 * MIN);
+    expect(tess().fainted).toBe(false);
 
     // Leaving keeps her hunger with her token.
     await t.input('leave', { playerId: 'p:1' });
-    expect((await t.db.get(tokenId)).hunger).toEqual({ value: 30, level: 2 });
-    function now() {
-      return t.game.lastTick!;
-    }
+    expect((await t.db.get(tokenId)).hunger).toEqual({ value: 0, level: 2 });
   });
 });
 
@@ -875,8 +869,10 @@ describe('needs (town-a4x.1)', () => {
     expect(await read(tess, true, true)).toEqual(['hunger hungry']);
     p('p:1').hunger = { value: 0.01, level: 2 };
     await step(MIN);
-    expect(await read(tess, true, false)).toEqual(['fainted']);
-    expect(await read(tess, false, true)).toEqual(['fainted 120']);
+    // At 0 nothing more is told: nobody faints (town-eno.2).
+    expect(p('p:1').hunger).toEqual({ value: 0, level: 2 });
+    expect(await read(tess, true, false)).toEqual([]);
+    expect(await read(tess, false, true)).toEqual([]);
 
     // An older CLI's list never holds the new kinds, so nothing counts as waiting for it.
     p('p:2').social = { value: 50.5, level: 0 };

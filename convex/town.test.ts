@@ -1,7 +1,7 @@
 import { jest } from '@jest/globals';
 import { accept, bake, character, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, mill, move, moveTo, plant, put, say, sleep, stop, till, wait, welcome } from './town';
 import { Game } from './aiTown/game';
-import { placeStack, setContents, setMood, setSoil } from './testing';
+import { placeStack, clearFeelings, setContents, setFeeling, setSoil } from './testing';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
@@ -111,7 +111,7 @@ describe('hunger (town-3xm.1)', () => {
   test('character shows my own character and hunger, kept from when I left; look shows only that someone in view has fainted', async () => {
     let clock = 1_000_000;
     const now = jest.spyOn(Date, 'now').mockImplementation(() => clock);
-    const { joinAs, engineStep, as, patchPlayer } = await town(['f1']);
+    const { rows, joinAs, engineStep, as, patchPlayer } = await town(['f1']);
     // Tess left the town hungry: she comes back as she left.
     await joinAs('Tess', {}, { hunger: { value: 40.2 } });
     await joinAs('Theo');
@@ -140,6 +140,11 @@ describe('hunger (town-3xm.1)', () => {
     expect(JSON.stringify(seen)).not.toMatch(/hunger|hungry|starving/i);
     await expect(as('Tess', invite, { name: 'Theo' })).rejects.toThrow("Your invite to Theo wasn't sent: Theo has fainted.");
     await expect(as('Theo', move, { x: 3, y: 3 })).rejects.toThrow("You have fainted from hunger and can't move until you wake, in about 90 s.");
+    // Left the town like that, before nobody fainted any more (town-eno.2): told as up, as they will be.
+    await as('Theo', leaveWorld);
+    await engineStep();
+    expect(rows('characters').find((c: any) => c.name === 'Theo').hunger).toEqual({ value: 0, faintedFor: 90_000 });
+    expect(await as('Theo', character)).toMatchObject({ inWorld: false, hunger: { value: 30, state: 'starving' } });
   });
 });
 
@@ -465,8 +470,8 @@ describe('day, night and rest (epic town-4rn)', () => {
   });
 });
 
-describe('mood (town-eno.1)', () => {
-  test('character and needs tell my mood as a word, only to a CLI that knows it; nobody else sees it; a host sets it (criteria 1, 2, 14, 17)', async () => {
+describe('mood (town-eno.1, town-eno.2)', () => {
+  test('character and needs tell my mood as a word, only to a CLI that knows it; nobody else sees it; a host gives a feeling or clears them (town-eno.2 criteria 12, 14, 15)', async () => {
     const { db, rows, worldId, joinAs, engineStep, engineRun, as, idOf, patchPlayer } = await town(['f1']);
     await db.insert('maps', { worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [], animatedSprites: [], places: [], things: [] });
     await joinAs('Tess');
@@ -485,11 +490,27 @@ describe('mood (town-eno.1)', () => {
     expect((await now('Tess', character)).mood).toEqual({ state: 'neutral' });
     expect((await now('Theo', character)).mood).toBeNull();
 
-    await (setMood as any)._handler({ db }, { name: 'Tess', value: 20 });
+    const host = (fn: any, args: object) => fn._handler({ db }, args);
+    // Taken away, neutral again; then given anew, with a time of the host's own.
+    await host(setFeeling, { name: 'Tess', kind: 'sleptOnGround' });
+    await engineRun();
+    expect((await now('Tess', character)).mood).toEqual({ state: 'low' });
+    await host(clearFeelings, { name: 'Tess' });
+    await engineRun();
+    expect((await now('Tess', character)).mood).toEqual({ state: 'neutral' });
+    await host(setFeeling, { name: 'Tess', kind: 'sleptOnGround', left: 1_800_000 });
     await engineRun();
     expect((await now('Tess', character)).mood).toEqual({ state: 'low' });
     expect((await now('Tess', look)).me.needs).toMatchObject({ hunger: 'fine', mood: 'low' });
-    await expect((setMood as any)._handler({ db }, { name: 'Nobody', value: 20 })).rejects.toThrow('No player named Nobody');
+    for (const [args, why] of [
+      [{ name: 'Nobody', kind: 'ateBread' }, 'No player named Nobody'],
+      [{ name: 'Theo', kind: 'ateBread' }, 'Theo has no mood'],
+      [{ name: 'Tess', kind: 'joy' }, 'No such feeling: joy. Kinds: sleptOnGround, malnourished'],
+      [{ name: 'Tess', kind: 'malnourished' }, 'malnourished is held while a player is starving: set that need instead'],
+      [{ name: 'Tess', kind: 'ateBread', left: 0 }, 'more than 0'],
+    ] as const) {
+      await expect(host(setFeeling, args)).rejects.toThrow(why);
+    }
 
     // Theo sees Tess, and nothing of how she feels; nor does an older CLI of her own tell her.
     const seen = await now('Theo', look);
@@ -512,7 +533,7 @@ describe('mood (town-eno.1)', () => {
       await call('Tess', join);
       return rows('inputs').at(-1)!.args;
     };
-    expect(await sent(now)).toMatchObject({ moods: true, mood: { level: 1 } });
+    expect(await sent(now)).toMatchObject({ moods: true, mood: { feelings: [{ kind: 'sleptOnGround' }], level: 1 } });
     await engineRun();
     await now('Tess', leaveWorld);
     await engineRun();

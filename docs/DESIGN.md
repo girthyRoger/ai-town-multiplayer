@@ -160,16 +160,17 @@ characters have none.
   ticks, from 100 to 0 in 30 minutes; so it stands still while the town is paused and while the
   player is out of it. It runs down at the same rate whatever the player is doing, talking
   included. When the player leaves the town it is saved with their token, and they come back to
-  it as they left it, fainted included.
+  it as they left it.
 - **Hungry and starving.** At 50 or below the player is hungry, at 25 or below starving. Crossing
   each line on the way down is an event, once each time: "You are hungry." / "You are starving."
-- **Fainting.** At 0 the player faints where they stand, for 2 minutes of game time: their walk
-  stops, and every conversation and pending invite they are in ends (reason *fainted*, the other
-  player told). While fainted they can't move, talk, invite or accept, and nobody can invite them;
-  each refusal says so: "You have fainted from hunger and can't move until you wake, in about
-  95 s." / "Your invite to Rosa wasn't sent: Rosa has fainted." They are told they fainted, and
-  when they wake, by themselves, with the meter at 30 (hungry, but not starving). Nobody dies or is
-  removed for hunger.
+- **At 0 nothing more happens** (town-eno.2, for now): the player stays up, can walk, talk and work,
+  and stays starving until they eat. Nobody faints from hunger, dies or is removed for it, so hunger
+  has no consequence but words: being told, and the feeling *malnourished* while starving (see
+  Feelings and mood).
+- **Fainting, as it was.** Until 0.12.0 a player at 0 fainted for 2 minutes. Someone saved as fainted
+  gets up at the engine's first step, with the meter at 30, still starving, and is told as before
+  (`woke`). The contract keeps the `fainted` event, state and ending reason, for older CLIs and older
+  logs, but none is made any more; what follows about fainted players applies to nobody new.
 - **`character`** (`town:character`) is the command for the player's own character, which only
   they are told:
   `{ name, startedAt, description, timeInTown, inWorld, hunger: { value, state, wakesIn? } }`.
@@ -196,7 +197,7 @@ characters have none.
   and the cloud comes back when the bubble ends. The browser reads the meter from the world state
   it already has; the character's sheet shows it as a meter with no numbers (§1, Web page).
 - For development, `npx convex run testing:setHunger '{"name":"Sam","value":51}'` sets a player's
-  meter (0: they faint at the next tick). It is internal: players can't reach it.
+  meter (0 is starving, and nothing more). It is internal: players can't reach it.
 
 ### Day, night and rest
 
@@ -220,7 +221,7 @@ page show them.
   `activityIn` (`convex/aiTown/commitment.ts`), the list the CLI's "You are:" line reads, told
   about someone else; `src/doing.ts` adds the page's wording and the room. The sheet shows a meter per need
   (`NEED_METERS` in `src/components/NeedMeter.tsx`): hunger, and energy for players who rest. Below them is the word for
-  their mood (see Mood).
+  their mood (see Feelings and mood).
   Energy's icon is a letter z until it has a picture of its own.
 - **In the CLI** (0.11.0). `town sleep` and `town door`; `town stop` gets a sleeper up. The You
   line says tired or exhausted and, in a room, which house; status shows the time of day and,
@@ -238,7 +239,7 @@ page show them.
 - **Needs as one table** (`NEEDS` in `needs.ts`): each need's words, how long it takes to run down
   awake, and how fast it runs asleep. Hunger and social run at a third while their player sleeps.
 - **Energy** (`energy.ts`) is the third need, for CLI players only. It runs from 100 to 0 over 60
-  game-minutes awake, whatever the player does, and stands still while they are fainted. Bands as
+  game-minutes awake, whatever the player does. Bands as
   the other needs: tired at 50, exhausted at 25, better at 60 and 35; each step down is an event,
   once (`energy`), and exhausted is a break-through. A character new to energy (a new one, or one
   whose CLI has just learned of rest) arrives with the energy of the time of day, as if they woke
@@ -247,7 +248,7 @@ page show them.
   full to empty in exactly one day awake, someone rested at daybreak is tired by the evening and
   exhausted in the night, so the town trends to sleeping at night. It is kept with the character across leaving. `character` has
   `energy: { state, asleep? }`, and `me.needs` and wakes carry `energy` by the rule of the others.
-- **Mood** is not a need, and changes nothing: see Mood, below.
+- **Mood** is not a need, and changes nothing: see Feelings and mood, below.
 - **Sleeping** (`rest.ts`). `sleep` puts a tired or exhausted player to sleep where they stand, on
   the ground ("You're not tired." otherwise; not while fainted or in a conversation). Asleep,
   energy fills, at the rate of empty to full in 30 game-minutes on the ground and 15 in a bed
@@ -262,7 +263,7 @@ page show them.
   to or from them close with the reason *asleep*.
 - **Waking.** By themselves when energy is full (`wokeUp`, reason *rested*) or when they become
   starving (*hungry*), told with the time of day they wake to. `stop` gets them up at any time,
-  untold. A sleeper whose hunger reaches 0 faints, and the sleep is over.
+  untold. A sleeper who is already starving sleeps on, whatever their hunger.
 - **Falling asleep.** At 0 energy a player falls asleep where they stand (`fellAsleep`): their
   walk and meal stop, and every conversation and invite they are in ends (reason *asleep*, the
   others told). They can't get up until their energy is back to 25 (7.5 game-minutes on the
@@ -286,32 +287,57 @@ page show them.
 - For development: `npx convex run testing:setEnergy '{"name":"Sam","value":26}'` (0: asleep at
   the next tick) and `npx convex run testing:setClock '{"phase":"night"}'`.
 
-### Mood
+### Feelings and mood
 
-A CLI player has a mood (`mood.ts`, town-eno.1): how they feel, told as one of five words, miserable,
-low, neutral, content or happy, never as the number behind it. **It is a probe and has no effect on
-anything**: not on needs, speed, what can be done or what others see. It is there to see, in a
-playtest, whether players who are told of it choose differently.
+A CLI player's mood (`mood.ts`, town-eno.2) is the sum of their feelings: what has happened to them
+lately. It is told as one of five words, miserable, low, neutral, content or happy, never as the number
+behind it. **It has no effect on anything**: not on needs, speed, what can be done or what others see.
+It replaces the probe (town-eno.1), one number that things moved and that drifted back.
 
-- **The number** runs from 0 to 100 and starts at 50, neutral. Low from 35 and miserable from 15,
-  content from 65 and happy from 85; back towards neutral the word changes only at 42, 22, 58 and 78.
-- **What moves it** is one table, `MOOD_MOVES`: a bread eaten, or a sleep slept out in a bed, +25; a
-  sleep slept out on the ground, -25. Berries do nothing, and so does a bread cut short, or a sleep
-  ended by hunger, by fainting or by choice. All the numbers are placeholders for the playtest.
-- **It drifts back** to neutral, awake or asleep, in one town day from either end (`MOOD_DRIFT_MS`), and
-  so in half a day from one move away. It runs on game time, so it stands still while the town is stopped.
-- **What is told.** The event that tells of the meal or the waking ends with one more sentence, also alone
-  in `moodText`: "The bread lifted your spirits.", "Sleeping in a bed has lifted your spirits.",
-  "Sleeping on the ground has lowered your spirits." A change of word, either way, is an event `mood`
-  with `state` and `text` ("You feel low."). Going down it can wake a player who is waiting, as a need
-  getting worse does; going up it wakes nobody; no word is a break-through. Nothing told ever says what
-  would lift it, or where. `wait` cannot wait on it.
+- **A feeling** has a kind (its cause), a strength that lifts or lowers mood, and either a time it lasts
+  or a condition it is held under. It has its full strength until it ends, all at once. A player holds
+  at most one of each kind: the same thing again starts its time afresh and adds nothing. Different
+  kinds stand side by side, each for its own time, so a lift does not remove a drop.
+- **The table** is `FEELINGS`; a new source is a row. **The numbers are interim**, for town-eno.4 to set,
+  and lean to the negative on purpose:
+
+  | Kind | From | Strength | Lasts |
+  | --- | --- | --- | --- |
+  | `sleptOnGround` | a sleep slept out on the ground | -25 | one town day |
+  | `malnourished` | hunger | -25 | while starving |
+  | `veryLonely` | company | -25 | while very lonely |
+  | `lonely` | company | -15 | while lonely (`veryLonely` takes its place) |
+  | `goodTalk` | a conversation they took part in is over | +5 | a quarter of a town day |
+  | `sleptInBed` | a sleep slept out in a bed | +10 | one town day |
+  | `ateBread` | a bread eaten | +10 | a quarter of a town day |
+
+  Berries leave none, and so does a bread cut short, or a sleep ended by hunger or by choice.
+- **Mood** is neutral, 0, plus those strengths: low from -15, miserable from -35, content from 15 and
+  happy from 35; back towards neutral the word changes only at -8, -28, 8 and 28. The most the table
+  gives is 25, content: happy waits for later feelings. Nothing drifts: mood moves only when a feeling
+  starts or ends.
+- **A good talk** starts for a player when a conversation is over for them: it ends, for whatever reason,
+  or they leave it while it goes on (a group, or the other still replying). They must have been talking
+  in it, not only invited or on the way over, and someone must have spoken while they were.
+- **Time** is game time, so feelings stand still while the town is stopped. They are saved with the
+  character, with the time left, and are there when they next join. As with the needs, what is saved is
+  the state before the step they leave in, so a talk that ends by leaving the town leaves the one who
+  left nothing. A mood saved by the probe (`{ value }`) loads as neutral with no feelings.
+- **What is told** is what the probe told. The event that tells of a meal of bread or a waking ends with one
+  more sentence, also alone in `moodText`: "The bread lifted your spirits.", "Sleeping in a bed has lifted
+  your spirits.", "Sleeping on the ground has lowered your spirits." The other feelings have no sentence
+  of their own: they only move the word. A change of word, either way, is an event `mood` with `state`
+  and `text` ("You feel low."), at most one a step. Going down it can wake a player who is waiting, as a
+  need getting worse does; going up it wakes nobody; no word is a break-through. Nothing told ever says
+  what would lift it, or where. `wait` cannot wait on it. Showing the feelings is town-eno.5.
 - **Who is told.** Only the player: `character` has `mood: { state }`, and `me.needs` and wakes carry
   `mood`, except during a conversation. The spectator page shows the word on the character's sheet.
 - **Older CLIs.** A player has a mood once their CLI asks for contract 0.4.6, when it joins or first
-  listens (input `startMood`); an older one is told nothing of it. Built-in characters have none. It is
-  kept with the character across leaving, as the needs are.
-- For a host: `npx convex run testing:setMood '{"name":"Sam","value":20}'` (50 is neutral).
+  listens (input `startMood`); an older one is told nothing of it. Built-in characters have none.
+- For a host: `npx convex run testing:setFeeling '{"name":"Sam","kind":"sleptOnGround"}'` gives a feeling, or
+  starts it afresh (`"left"`: the game time it has left, in ms), and `testing:clearFeelings
+  '{"name":"Sam"}'` takes them all away. One held under a condition is not given but follows its need
+  (`setHunger`, `setSocial`), and comes back after a clear while that holds.
 
 ### Rooms inside the houses
 
@@ -652,7 +678,7 @@ and by whom.
 | left | A character left after accepting | the leaver |
 | removed | A character left the town | that character |
 | in conversation | A pending invite closed because one of its two characters went into a conversation | that character |
-| fainted | One of the two fainted from hunger (see Hunger) | that character |
+| fainted | One of the two fainted from hunger (before 0.12.0; see Hunger) | that character |
 | asleep | One of the two fell asleep (see Day, night and rest) | that character |
 
 - **Pending invites.** Kept apart from conversations: a character can have any number of invites
@@ -752,7 +778,7 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   the inviter's silence after 15 s; messages; the partner leaving and the time left to reply;
   conversations ending, with who and why; characters coming into or going out of view; arriving,
   or stopping short with the reason (blocked, can't be reached); being removed for inactivity;
-  becoming hungry or starving, fainting and waking (see Hunger); becoming tired or exhausted,
+  becoming hungry or starving (see Hunger); becoming tired or exhausted,
   falling asleep, waking up, and the time of day changing (see Day, night and rest); farm work,
   milling, baking and eating a bread ending, and carried bread spoiling (see Tilling to Oven and bread). A
   character's own actions are not news to it: it is not told about its own invite, accept, decline,
@@ -914,7 +940,7 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 
 | Version | What it describes | Form | Now |
 | --- | --- | --- | --- |
-| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.11.1 proposed (a walk whose spot another player is on or also heading for ends next to it as blocked, or waits for them to pass, and never says the spot can't be reached, town-hda; no contract change), after 0.11.0 (carrying: a player carries one stack of one thing, and stacks lie on the ground, town-ryd.1; tilling: grass into soil, and soil back to grass, town-ryd.2; wheat: plant, grow and harvest, town-ryd.3; water and barrels, town-ryd.4; milling, town-ryd.5; the oven and bread, and a berry bush is half a meal for every player on any CLI, town-ryd.6; mood, told in words and with no effect, town-eno.1), after 0.10.4 (a sleeper woken half rested is told it is from sleeping on the ground, town-4rn.14; no contract change), after 0.10.3 (the ground rests a sleeper only to 60; a character new to energy arrives with that of the time of day, and a host can start a new day for everyone; the page lights the town from its own table; the server's unused `darkness` is gone; no contract change), after 0.10.2 (the list of what a character is doing can be told about someone else, for the page's sheet; no contract change), after 0.10.1 (a map refresh restarts the engine, so a deploy cannot lose the rooms; no contract change), after 0.10.0 (day, night and rest: the town's clock, energy and sleeping on the ground; then rooms inside the houses, doors and beds; epic town-4rn), 0.9.1 on `main` (the spectator map always fills the window, so nothing outside the map shows, town-45z), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
+| Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.12.0 proposed (mood is the sum of a character's feelings, still with no effect, and nobody faints from hunger, town-eno.2; no contract change), after 0.11.1 (a walk whose spot another player is on or also heading for ends next to it as blocked, or waits for them to pass, and never says the spot can't be reached, town-hda; no contract change), after 0.11.0 (carrying: a player carries one stack of one thing, and stacks lie on the ground, town-ryd.1; tilling: grass into soil, and soil back to grass, town-ryd.2; wheat: plant, grow and harvest, town-ryd.3; water and barrels, town-ryd.4; milling, town-ryd.5; the oven and bread, and a berry bush is half a meal for every player on any CLI, town-ryd.6; mood, told in words and with no effect, town-eno.1), after 0.10.4 (a sleeper woken half rested is told it is from sleeping on the ground, town-4rn.14; no contract change), after 0.10.3 (the ground rests a sleeper only to 60; a character new to energy arrives with that of the time of day, and a host can start a new day for everyone; the page lights the town from its own table; the server's unused `darkness` is gone; no contract change), after 0.10.2 (the list of what a character is doing can be told about someone else, for the page's sheet; no contract change), after 0.10.1 (a map refresh restarts the engine, so a deploy cannot lose the rooms; no contract change), after 0.10.0 (day, night and rest: the town's clock, energy and sleeping on the ground; then rooms inside the houses, doors and beds; epic town-4rn), 0.9.1 on `main` (the spectator map always fills the window, so nothing outside the map shows, town-45z), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.10.0 proposed (the agent-facing redesign, epic town-ol3: `town status` as the one screen, one layout with `Next:`, help in three layers, errors with `hint:`, exit codes 0 to 4, new names with every old one kept); before it 0.9.2 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
 | Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.6 proposed (additions: `mood` in `character` and in needs, the event kind `mood` with `state` and `text`, and `moodText` on `ateBread` and `wokeUp`, already part of their `text`; all of it only for a CLI that asks for 0.4.6, town-eno.1); 0.4.5 proposed (additions: `grab` and `drop`, stacks among `things` in `look` with `count` and the state `on the ground`, `carrying` on `me` and on people in `look` and in `character`, `dropped` on the `fainted`, `fellAsleep` and `removed` events and in the replies to `sleep` and leaving, `move to` a kind of stack; all of it only for a CLI that asks for 0.4.5, town-ryd.1; likewise farming: `till`, `plant` and `harvest`, the thing kind `tilled soil` with `tiles`, `states` and `plots`, `activity` on people in `look` who work the soil, `wait` until wheat, the event kinds `tilled`, `planted` and `harvested`, each with its sentence in `text`, the activities `tilling`, `planting` and `harvesting`, and the change `ripe` on `thingChanged`, town-ryd.2, town-ryd.3; and `put`, `mill` and `bake`, `grab` of water, the word for the food in `eat`, without which a CLI on 0.4.5 is refused, the thing kinds `water`, `barrel`, `windmill` and `oven`, `state` absent on water and windmills, `freshness` on bread, whole commands such as `eat berries` among `actions`, also on `me.carrying`, `spilled` and `droppedText` in the replies to `sleep` and leaving with water, the event kinds `milled`, `baked`, `ateBread` and `spoiled`, and the activities `milling`, `baking` and `eating bread`, town-ryd.4, town-ryd.5, town-ryd.6); 0.4.4 (additions: `sleep`, `energy` in `character` and in needs, `time` in `look`, `asleep` on people and on `me`, `wait` until tired, the event kinds `energy`, `fellAsleep`, `wokeUp` and `timeOfDay`, each with its sentence in `text`, and the ending reason `asleep`; then `door`, the thing kinds `bed` and `door` with `sleeper` and `leadsTo`, `me.inside` in `look`, and the event kind `door`; the new kinds go only to a CLI that asks for 0.4.4, epic town-4rn); 0.4.3 (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
 

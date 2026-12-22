@@ -145,7 +145,6 @@ describe('tilling (town-ryd.2)', () => {
     expect(cut((t) => t.input('wait', { playerId: 'p:1', condition: { kind: 'while' } }))).toBe(`${NO_SOIL} You stopped.`);
     expect(cut((t) => t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' }))).toBe(`${NO_SOIL} A conversation started.`);
     expect(cut((t) => t.input('sleep', { playerId: 'p:1' }), { energy: { value: 40, level: 1 } })).toBe(`${NO_SOIL} You fell asleep.`);
-    expect(cut((t) => (t.p('p:1').hunger!.value = 0.0001), { hunger: { value: 90 } })).toBe(`${NO_SOIL} You fainted.`);
     // Something came onto the tile, or into the arms, in the meantime.
     expect(cut((t) => (t.input('placeStack', { kind: 'bread', count: 1, to: { x: 5, y: 5 } }), t.pass(TILL_MS)))).toBe(`${NO_SOIL} That tile can't be tilled any more.`);
     expect(cut((t) => t.input('placeStack', { kind: 'bread', count: 1, to: { playerId: 'p:1' } }))).toBe(`${NO_SOIL} Your arms are full.`);
@@ -170,7 +169,7 @@ describe('tilling (town-ryd.2)', () => {
         { id: 'p:1', at: [5, 5] },
         { id: 'p:2', at: [7, 5] },
         { id: 'p:3', at: [15, 5], carrying: { kind: 'wheat', count: 1 } },
-        { id: 'p:4', at: [15, 15], hunger: { value: 0, faintedFor: 90_000 } },
+        { id: 'p:4', at: [15, 15], energy: { value: 20, level: 2 }, sleep: { on: 'ground', since: 0 } },
         { id: 'p:9', at: [20, 5] },
       ],
       { soil: [plot(5, 4)], stacks: [stack('wheat', 3, 4, 5)] },
@@ -189,7 +188,7 @@ describe('tilling (town-ryd.2)', () => {
     expect(refused('p:1', 6, 5)).toBeUndefined();
     expect(refused('p:2', 6, 5)).toBe("Can't till: taken");
     expect(refused('p:3', 15, 5)).toBe("Can't till: armsFull");
-    expect(refused('p:4', 15, 15)).toBe("Can't work while fainted");
+    expect(refused('p:4', 15, 15)).toBe("Can't work while asleep");
     expect(refused('p:9', 20, 5)).toBe('No CLI player p:9');
   });
 });
@@ -282,11 +281,11 @@ describe('wheat (town-ryd.3)', () => {
     t.input('harvest', { playerId: 'p:2' });
     t.pass(SOW_MS * 2);
     t.input('moveTo', { playerId: 'p:1', destination: null });
-    t.p('p:2').hunger = { value: 0.0001 };
+    t.p('p:2').energy = { value: 0.0001, level: 2 };
     t.pass(16);
-    expect(t.told()).toEqual(['You sowed 2 tiles. You stopped.', 'You harvested 5 tiles: 11 wheat. You fainted.']);
+    expect(t.told()).toEqual(['You sowed 2 tiles. You stopped.', 'You harvested 5 tiles: 11 wheat. You fell asleep.']);
     expect(Object.values(t.soil()).filter((w) => w === 'sown')).toHaveLength(2);
-    // Fainting drops it, as ever.
+    // Falling asleep drops it, as ever.
     expect([...t.game.world.stacks.values()]).toEqual([stack('wheat', 11, 15, 5)]);
   });
 
