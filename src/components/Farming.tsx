@@ -1,13 +1,12 @@
 import * as PIXI from 'pixi.js';
-import { Container, Graphics } from '@pixi/react';
+import { Container, Graphics, Sprite } from '@pixi/react';
 import { useCallback } from 'react';
-import { Work } from '../../convex/aiTown/crafting.ts';
 import { CROPS, CropStage, Plot, growingOver, stageOf } from '../../convex/aiTown/farming.ts';
+import { useArt } from '../hooks/useArt.ts';
+import { soilTile } from '../soilTiles.ts';
 
-// Tilled soil (town-ryd.2), the crops in it (town-ryd.3) and what a character works with, also
-// at a windmill (town-ryd.5) or an oven (town-ryd.6).
-// Plain markers until town-ryd.7 brings the pack's art; only SoilTile, CropMarker and ToolMarker
-// change then.
+// Tilled soil (town-ryd.2) and the crops in it (town-ryd.3), in the pack's art (town-ryd.7). The
+// Plain ones are drawn on a machine without the art.
 
 const EARTH = 0x6b4428;
 const FURROW = 0x54331d;
@@ -15,7 +14,6 @@ const FURROW = 0x54331d;
 const OVERGROWN_EARTH = 0x8a7f4b;
 const OVERGROWN_FURROW = 0x756f3d;
 const SPROUT = 0x5f9a3c;
-const OUTLINE = 0x281a1c;
 
 type Sides = { north: boolean; east: boolean; south: boolean; west: boolean };
 
@@ -25,7 +23,7 @@ const RAGGED = [2, 1, 1, 2, 1, 0, 1, 2];
 const STEP = 2;
 
 /** One tile of soil, joined to the tilled tiles on the sides given. */
-function SoilTile({ joined, overgrown, tileDim }: { joined: Sides; overgrown: boolean; tileDim: number }) {
+function PlainSoil({ joined, overgrown, tileDim }: { joined: Sides; overgrown: boolean; tileDim: number }) {
   const { north, east, south, west } = joined;
   const draw = useCallback(
     (g: PIXI.Graphics) => {
@@ -49,18 +47,47 @@ function SoilTile({ joined, overgrown, tileDim }: { joined: Sides; overgrown: bo
         }
         g.endFill();
       }
-      if (overgrown) {
-        g.beginFill(SPROUT);
-        for (const [sx, sy] of [[3, 4], [10, 3], [6, 8], [12, 9], [3, 12], [9, 13]]) {
-          g.drawRect(sx, sy - 2, 1, 2);
-          g.drawRect(sx + 1, sy - 1, 1, 1);
-        }
-        g.endFill();
-      }
+      if (overgrown) drawSprouts(g);
     },
     [north, east, south, west, overgrown, tileDim],
   );
   return <Graphics draw={draw} />;
+}
+
+function drawSprouts(g: PIXI.Graphics) {
+  g.beginFill(SPROUT);
+  for (const [sx, sy] of [[3, 4], [10, 3], [6, 8], [12, 9], [3, 12], [9, 13]]) {
+    g.drawRect(sx, sy - 2, 1, 2);
+    g.drawRect(sx + 1, sy - 1, 1, 1);
+  }
+  g.endFill();
+}
+
+// The pack has no soil going back to grass: its soil, paler and greener, with grass coming through.
+const OVERGROWN_TINT = 0xc4d890;
+
+/** One tile of soil; `tilled(dx, dy)` says whether the tile that far from it is tilled too. */
+function SoilTile({ tilled, overgrown, tileDim }: { tilled: (dx: number, dy: number) => boolean; overgrown: boolean; tileDim: number }) {
+  const { col, row } = soilTile(tilled) ?? { col: 0, row: 3 };
+  const picture = useArt('soil', { x: col * tileDim, y: row * tileDim, w: tileDim, h: tileDim });
+  const sprouts = useCallback(
+    (g: PIXI.Graphics) => {
+      g.clear();
+      if (overgrown) drawSprouts(g);
+    },
+    [overgrown],
+  );
+  if (picture === undefined) return null;
+  if (!picture) {
+    const joined = { north: tilled(0, -1), east: tilled(1, 0), south: tilled(0, 1), west: tilled(-1, 0) };
+    return <PlainSoil joined={joined} overgrown={overgrown} tileDim={tileDim} />;
+  }
+  return (
+    <>
+      <Sprite texture={picture} tint={overgrown ? OVERGROWN_TINT : 0xffffff} />
+      <Graphics draw={sprouts} />
+    </>
+  );
 }
 
 const SEED = 0xf0d9a0;
@@ -99,8 +126,7 @@ const CROP_DRAWINGS: Record<string, Record<CropStage, (g: PIXI.Graphics) => void
   },
 };
 
-/** What stands on a tile: a crop at a stage. */
-function CropMarker({ kind, stage }: { kind: string; stage: CropStage }) {
+function PlainCrop({ kind, stage }: { kind: string; stage: CropStage }) {
   const draw = useCallback(
     (g: PIXI.Graphics) => {
       g.clear();
@@ -109,6 +135,20 @@ function CropMarker({ kind, stage }: { kind: string; stage: CropStage }) {
     [kind, stage],
   );
   return <Graphics draw={draw} />;
+}
+
+// Each crop's picture and which of its 16x16 stages, seed to ripe, is shown for each of the game's
+// (the user's choice, town-ryd.7). A crop with none of its own is drawn as wheat.
+const CROP_PICTURES: Record<string, { name: string } & Record<CropStage, number>> = {
+  wheat: { name: 'wheat-crop', sown: 0, growing: 3, ripe: 5 },
+};
+
+/** What stands on a tile: a crop at a stage. */
+function CropMarker({ kind, stage, tileDim }: { kind: string; stage: CropStage; tileDim: number }) {
+  const crop = CROP_PICTURES[kind] ?? CROP_PICTURES.wheat;
+  const picture = useArt(crop.name, { x: crop[stage] * tileDim, y: 0, w: tileDim, h: tileDim });
+  if (picture === undefined) return null;
+  return picture ? <Sprite texture={picture} /> : <PlainCrop kind={kind} stage={stage} />;
 }
 
 /** The town's soil and what grows in it. There is none in a room. */
@@ -121,66 +161,14 @@ export function Soil({ soil, tileDim }: { soil: Map<string, Plot>; tileDim: numb
       {plots.map(({ id, x, y, bareFor, crop }) => (
         <Container key={id} x={x * tileDim} y={y * tileDim}>
           <SoilTile
-            joined={{ north: has(x, y - 1), east: has(x + 1, y), south: has(x, y + 1), west: has(x - 1, y) }}
+            tilled={(dx, dy) => has(x + dx, y + dy)}
             overgrown={!crop && growingOver(bareFor)}
             tileDim={tileDim}
           />
           {/* A page left open from before a crop was added does not know its stages: bare soil. */}
-          {crop && crop.kind in CROPS && <CropMarker kind={crop.kind} stage={stageOf(crop)} />}
+          {crop && crop.kind in CROPS && <CropMarker kind={crop.kind} stage={stageOf(crop)} tileDim={tileDim} />}
         </Container>
       ))}
     </Container>
   );
-}
-
-const WOOD = 0xa8713a;
-const METAL = 0xd5dbe0;
-const SACKING = 0xe6d6ae;
-const CRUST = 0xc98a45;
-const TOOL_DRAWINGS: Record<Work, (g: PIXI.Graphics) => void> = {
-  // A hoe: a long handle, its blade at the top pointing away.
-  tilling: (g) => {
-    g.lineStyle(3, OUTLINE).moveTo(0, 6).lineTo(0, -6).lineTo(5, -4);
-    g.lineStyle(1.5, WOOD).moveTo(0, 5.5).lineTo(0, -5);
-    g.lineStyle(1.5, METAL).moveTo(0, -5.5).lineTo(4.5, -4);
-  },
-  // A bag of seed, two falling from it.
-  planting: (g) => {
-    g.lineStyle(1, OUTLINE).beginFill(WOOD).drawRoundedRect(-2, -4, 6, 6, 2).endFill();
-    g.lineStyle(0).beginFill(SEED).drawRect(-1, -4, 4, 1).drawRect(0, 4, 1, 1).drawRect(3, 5, 1, 1).endFill();
-  },
-  // A sickle: a short handle and a round blade.
-  harvesting: (g) => {
-    const blade = () => g.moveTo(1, 1).arc(1, -3, 4, Math.PI / 2, -Math.PI * 0.75, true);
-    g.lineStyle(3, OUTLINE).moveTo(1, 6).lineTo(1, 1);
-    blade();
-    g.lineStyle(1.5, WOOD).moveTo(1, 5.5).lineTo(1, 1.5);
-    g.lineStyle(1.5, METAL);
-    blade();
-  },
-  // A full sack, tied at the neck.
-  milling: (g) => {
-    g.lineStyle(1, OUTLINE).beginFill(SACKING);
-    g.drawPolygon([-1, -6, 4, -6, 2.5, -3]).drawRoundedRect(-3, -3, 9, 9, 3).endFill();
-    g.lineStyle(1, WOOD).moveTo(0, -3).lineTo(3, -3);
-  },
-  // A baker's peel: a long handle, a loaf on the flat blade at its top.
-  baking: (g) => {
-    g.lineStyle(3, OUTLINE).moveTo(1, 7).lineTo(1, -4);
-    g.lineStyle(1.5, WOOD).moveTo(1, 6.5).lineTo(1, -4);
-    g.lineStyle(1, OUTLINE).beginFill(WOOD).drawRoundedRect(-3, -11, 8, 8, 2).endFill();
-    g.lineStyle(0).beginFill(CRUST).drawEllipse(1, -7, 3, 2).endFill();
-  },
-};
-
-/** The tool of a character at work, held at (x, y); `flipped` when held to the left. */
-export function ToolMarker({ work, x, y, flipped }: { work: Work; x: number; y: number; flipped: boolean }) {
-  const draw = useCallback(
-    (g: PIXI.Graphics) => {
-      g.clear();
-      TOOL_DRAWINGS[work](g);
-    },
-    [work],
-  );
-  return <Graphics draw={draw} x={x} y={y} scale={{ x: flipped ? -1 : 1, y: 1 }} />;
 }

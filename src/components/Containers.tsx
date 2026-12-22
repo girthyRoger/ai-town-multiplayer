@@ -1,12 +1,13 @@
 import * as PIXI from 'pixi.js';
-import { Container, Graphics } from '@pixi/react';
-import { useCallback } from 'react';
+import { Container, Graphics, Sprite, useTick } from '@pixi/react';
+import { useCallback, useState } from 'react';
 import { BARREL, BarrelWord, OVEN, barrelWord } from '../../convex/aiTown/containers.ts';
 import { ThingDef, ThingState } from '../../convex/aiTown/things.ts';
+import { useArt } from '../hooks/useArt.ts';
 
 // The bakery's barrels and oven (town-ryd.4, town-ryd.6). The map draws every barrel empty and the
-// oven cold, so only the water and the fire are drawn here, over it. Plain markers until town-ryd.7
-// brings the pack's art; only BarrelWater and OvenFire change then.
+// oven cold, so only the water and the fire are drawn here, over it. The pack's barrel is only ever
+// empty, so its water is drawn, in the blues of the pack's own buckets (town-ryd.7).
 
 const SURFACE = 0x8dfdff;
 const WATER_BELOW = 0x0092dd;
@@ -39,13 +40,36 @@ const GLOW = 0xff8a1f;
 const FLAME = 0xffa42e;
 const FLAME_HEART = 0xfff0a0;
 
+// The pack's burning oven: 4 frames, laid exactly over the cold one the map draws from this far off
+// the oven's tile (data/map/interiors.json).
+const LIT = { frames: 4, size: 32, x: -8, y: -18, ms: 130 };
+
 /** The fire of an oven someone bakes at, on the oven's tile. */
 function OvenFire() {
+  const [ms, setMs] = useState(0);
+  useTick((_, ticker) => setMs((t) => (t + ticker.deltaMS) % (LIT.frames * LIT.ms)));
+  const frame = Math.min(LIT.frames - 1, Math.floor(ms / LIT.ms));
+  const lit = useArt('oven-lit', { x: frame * LIT.size, y: 0, w: LIT.size, h: LIT.size });
+  if (lit === undefined) return null;
+  if (!lit) return <PlainFire />;
+  return (
+    <>
+      <Graphics draw={drawGlow} />
+      <Sprite texture={lit} x={LIT.x} y={LIT.y} />
+    </>
+  );
+}
+
+// Wider than the oven, so it shows around a baker standing in front of the flame.
+function drawGlow(g: PIXI.Graphics) {
+  g.clear();
+  g.beginFill(GLOW, 0.18).drawEllipse(8, 2, 17, 17).endFill();
+  g.beginFill(GLOW, 0.25).drawEllipse(8, 4, 11, 11).endFill();
+}
+
+function PlainFire() {
   const draw = useCallback((g: PIXI.Graphics) => {
-    g.clear();
-    // Wider than the oven, so it shows around a baker standing in front of the flame.
-    g.beginFill(GLOW, 0.18).drawEllipse(8, 2, 17, 17).endFill();
-    g.beginFill(GLOW, 0.25).drawEllipse(8, 4, 11, 11).endFill();
+    drawGlow(g);
     g.beginFill(FLAME).drawPolygon([3, 10, 2, 6, 5, 7, 8, 0, 11, 7, 14, 6, 13, 10]).endFill();
     g.beginFill(FLAME_HEART).drawPolygon([6, 10, 8, 5, 10, 10]).endFill();
   }, []);

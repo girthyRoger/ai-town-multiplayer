@@ -331,6 +331,13 @@ function writeUi() {
         if ([0, 1, 2, 3].every((k) => img.data[i + k] === base.data[i + k])) img.data.fill(0, i, i + 4);
       }
     }
+    // `wash`: the picture's greys (the mean of red, green and blue) times these three.
+    if (r.wash) {
+      for (let i = 0; i < img.data.length; i += 4) {
+        const grey = (img.data[i] + img.data[i + 1] + img.data[i + 2]) / 3;
+        for (let k = 0; k < 3; k++) img.data[i + k] = Math.round(grey * r.wash[k]);
+      }
+    }
     fs.writeFileSync(path.join(dir, `${name}.png`), encodePng(img));
   }
   for (const [name, file] of Object.entries(U.own || {})) {

@@ -59,7 +59,12 @@
     "casserole": "Icons/Food Icons/Casserole.png",
     "bars": "UI/Bars.png",
     "emojis": "UI/speech bubble, emojis, reaction.png",
-    "clock": "UI/Clock/Others/clock.png"
+    "clock": "UI/Clock/Others/clock.png",
+    "soil": "Tileset/Tilled Soil and wet soil.png",
+    "wheatCrop": "Crops/Summer/Wheat.png",
+    "wheat": "Icons/Food Icons/Wheat.png",
+    "flour": "Icons/Food Icons/Flour.png",
+    "buckets": "Objects/Exterior/Wooden Buckets.png"
   },
   "composites": {
     "bedroom": {
@@ -263,7 +268,12 @@
       "from the walking set: Skins/Male/..., Clothers/Male/..., Eyes/<colour>, Hair/Standart/..., Fx per hair style).",
       "clock: the six scene dials of the summer row of UI/Clock/Others/clock.png, 32x32 each, side by side: sunrise,",
       "midday, late day, nightfall, midnight, before dawn (town-4rn.8). The page shows the one for the time of day",
-      "(src/components/TownClock.tsx)."
+      "(src/components/TownClock.tsx).",
+      "Farming (town-ryd.7). wheat, flour, bread, bread-stale, bucket: one item, lying in a stack or carried",
+      "(src/components/Stacks.tsx). The pack has no stale bread: `wash` multiplies the loaf's greys to grey-green.",
+      "soil: the ragged edge set, 12x4 tiles laid out tile for tile as the grass set (tables.json, blobs.grass).",
+      "wheat-crop: six stages of 16x16, seed to ripe (src/components/Farming.tsx). oven-lit: the furnace's four",
+      "burning frames, 32x32, drawn over the cold one on the map (src/components/Containers.tsx)."
     ],
     "images": {
       "meter-frame": { "src": "bars", "x": 146, "y": 118, "w": 42, "h": 7 },
@@ -271,7 +281,15 @@
       "energy-icon": { "src": "bars", "x": 178, "y": 101, "w": 10, "h": 9 },
       "berry-bush": { "src": "bushes", "x": 48, "y": 128, "w": 48, "h": 32, "minus": { "x": 48, "y": 0 } },
       "eating": { "src": "emojis", "x": 128, "y": 112, "w": 16, "h": 16 },
-      "clock": { "src": "clock", "x": 0, "y": 0, "w": 192, "h": 32 }
+      "clock": { "src": "clock", "x": 0, "y": 0, "w": 192, "h": 32 },
+      "wheat": { "src": "wheat", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "flour": { "src": "flour", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "bread": { "src": "bread", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "bread-stale": { "src": "bread", "x": 0, "y": 0, "w": 16, "h": 16, "wash": [0.72, 0.86, 0.62] },
+      "bucket": { "src": "buckets", "x": 68, "y": 21, "w": 7, "h": 9 },
+      "soil": { "src": "soil", "x": 192, "y": 0, "w": 192, "h": 64 },
+      "wheat-crop": { "src": "wheatCrop", "x": 0, "y": 0, "w": 96, "h": 16 },
+      "oven-lit": { "src": "furnace", "x": 32, "y": 0, "w": 128, "h": 32 }
     },
     "own": {
       "meter-icon": "casserole-meter-10x8.png"
@@ -300,21 +318,45 @@
       "sleep: the pack's sleep pose (town-4rn.8), 2 frames (a slow breathing bob), one direction only: on the back,",
       "head towards the top, only the head and hands drawn, to lie over a bed's blanket. Its row comes after the",
       "dead rows. The modular sleep set names skins and eyes as the death set does and has no clothes, ears or",
-      "beard (modular.without.sleep: layers left out, by the start of their path)."
+      "beard (modular.without.sleep: layers left out, by the start of their path).",
+      "Farming (town-ryd.7), four directions each: carry and carrywalk hold something above the head (what is held",
+      "is drawn by the page), lift bends down and comes up with it, hoe and sickle work the soil. The premade carry",
+      "files have 64x64 frames, the character in the middle (premade.frame). Josh's lift file has a name of its",
+      "own. The modular tools are layers of their own (modular.with)."
     ],
     "size": 32,
     "walkFrames": 6,
     "idleFrames": 4,
     "deadFrames": 4,
     "sleepFrames": 2,
-    "premade": { "walk": "Character/Character/Pre-made/{name}/Walk.png", "idle": "Character/Character/Pre-made/{name}/Idle.png", "dead": "Character/Character/Pre-made/{name}/Dead.png", "sleep": "Character/Character/Pre-made/{name}/Sleep.png", "rows": { "down": 0, "up": 1, "right": 2 } },
+    "carryFrames": 4,
+    "carrywalkFrames": 6,
+    "liftFrames": 4,
+    "hoeFrames": 6,
+    "sickleFrames": 6,
+    "premade": { "walk": "Character/Character/Pre-made/{name}/Walk.png", "idle": "Character/Character/Pre-made/{name}/Idle.png", "dead": "Character/Character/Pre-made/{name}/Dead.png", "sleep": "Character/Character/Pre-made/{name}/Sleep.png",
+      "carry": "Character/Character/Pre-made/{name}/Pick Up Itens/Idle.png",
+      "carrywalk": "Character/Character/Pre-made/{name}/Pick Up Itens/Walk.png",
+      "lift": "Character/Character/Pre-made/{name}/Pick Up Itens/Pick Up.png",
+      "hoe": "Character/Character/Pre-made/{name}/Hoe.png",
+      "sickle": "Character/Character/Pre-made/{name}/Sickle.png",
+      "frame": { "carry": 64, "carrywalk": 64, "lift": 64 }, "rows": { "down": 0, "up": 1, "right": 2 } },
     "modular": {
       "walk": "Character/Character/Spritesheet/2. Walk/{layer}",
       "idle": "Character/Character/Spritesheet/1. Idle/{layer}",
       "dead": "Character/Character/Spritesheet/11. Death/{layer}",
       "sleep": "Character/Character/Spritesheet/19. Sleep/{layer}",
+      "carry": "Character/Character/Spritesheet/13. Carrying - Idle/{layer}",
+      "carrywalk": "Character/Character/Spritesheet/13.1 Carrying - Walk/{layer}",
+      "lift": "Character/Character/Spritesheet/13.3 Carrying - Pick Up/{layer}",
+      "hoe": "Character/Character/Spritesheet/4. Pickaxe, Hoe and Catching insects/{layer}",
+      "sickle": "Character/Character/Spritesheet/5. Axe and Sickle/{layer}",
       "blocks": { "down": 0, "up": 1, "right": 2 },
       "renames": {
+        "carry": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
+        "carrywalk": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
+        "lift": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
+        "sickle": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
         "dead": {
           "Skins/Vanilla.png": "Skins/1.png",
           "Skins/Honey.png": "Skins/2.png",
@@ -340,11 +382,12 @@
           "Eyes/Female/Brown.png": "Eyes/Female/Green.png"
         }
       },
-      "without": { "sleep": ["Clothers/", "Acc/Ears/", "Acc/Beard/"] }
+      "without": { "sleep": ["Clothers/", "Acc/Ears/", "Acc/Beard/"] },
+      "with": { "hoe": ["Weapons/Hoe/5.png"], "sickle": ["Weapons/Sickle/5.png"] }
     },
     "looks": {
       "f1": { "premade": "Alex" },
-      "f2": { "premade": "Josh" },
+      "f2": { "premade": "Josh", "files": { "lift": "Character/Character/Pre-made/Josh/Pick Up Itens/Pick Up Itens.png" } },
       "f3": { "premade": "Lyria" },
       "f4": { "premade": "Manu" },
       "f5": { "premade": "Tori" },
