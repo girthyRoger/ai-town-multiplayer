@@ -56,9 +56,10 @@ const MINUTE = 60_000;
 export const NEEDS: Record<NeedId, NeedDef> = {
   hunger: { id: 'hunger', words: ['fine', 'hungry', 'starving'], drainMs: 30 * MINUTE, asleepRate: 1 / 3, event: 'hunger' },
   social: { id: 'social', words: ['fine', 'lonely', 'very lonely'], drainMs: 30 * MINUTE, asleepRate: 1 / 3, event: 'social' },
-  // One day awake (clock.ts): tired after half of it, exhausted after three quarters. Sleeping
-  // fills it (rest.ts), so it never runs down asleep.
-  energy: { id: 'energy', words: ['fine', 'tired', 'exhausted'], drainMs: 60 * MINUTE, asleepRate: 0, event: 'energy' },
+  // By day, while fine: a point a minute. At night, and once tired, it runs at another pace
+  // (energy.ts), so tiredness comes with nightfall. Sleeping fills it (rest.ts), so it never runs
+  // down asleep.
+  energy: { id: 'energy', words: ['fine', 'tired', 'exhausted'], drainMs: 100 * MINUTE, asleepRate: 0, event: 'energy' },
 };
 
 /** The band's word of a need's meter: "hungry", "very lonely", "tired". */

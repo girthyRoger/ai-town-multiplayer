@@ -1,7 +1,7 @@
 // Rest (town-4rn.3): sleep is the night. A sleeping player's energy fills, faster in a bed than
 // on the ground; their other needs run down more slowly (NEEDS[..].asleepRate); they can't act
-// and nobody can wake them yet. They wake by themselves when rested or when they become starving,
-// or when they choose to (`town stop`).
+// and nobody can wake them yet. They wake by themselves when rested (in a bed, not before morning
+// comes, town-4rn.15) or when they become starving, or when they choose to (`town stop`).
 //
 // SLEEP_SPOTS is the one table of where a player can sleep: in a bed, when they are next to a
 // free one (the rooms inside the houses, town-4rn.4), else on the ground where they stand.
@@ -9,7 +9,9 @@
 // Out cold (`outCold`): fainted (hunger.ts) or asleep. One rule for everything a player who is
 // out cold can't do, and for what others are told of them.
 import { Infer, v } from 'convex/values';
+import { Meter, storedLevel } from './needs';
 import { point } from '../util/types';
+import { Clock, timeOfDay } from './clock';
 
 const MINUTE = 60_000;
 
@@ -23,16 +25,29 @@ export type SleepSpot = {
    * it. Below 100 it is a poor rest (town-4rn.13): they are tired again well before the day is out.
    */
   fillTo: number;
+  /** Whether a sleeper who is rested at night sleeps on until morning (town-4rn.15). */
+  untilMorning: boolean;
   /** "on the ground", "in a bed": how it is told. */
   told: string;
 };
 export const SLEEP_SPOTS: Record<SleepSpotId, SleepSpot> = {
-  ground: { id: 'ground', fillMs: 30 * MINUTE, fillTo: 60, told: 'on the ground' },
-  bed: { id: 'bed', fillMs: 15 * MINUTE, fillTo: 100, told: 'in a bed' },
+  ground: { id: 'ground', fillMs: 68 * MINUTE, fillTo: 60, untilMorning: false, told: 'on the ground' },
+  bed: { id: 'bed', fillMs: 34 * MINUTE, fillTo: 100, untilMorning: true, told: 'in a bed' },
 };
 
-/** A player who fell asleep from exhaustion can't get up until their energy is back to this. */
-export const COLLAPSE_WAKE_AT = 25;
+/** Whether a sleeper as rested as they get there sleeps on: in a bed, until morning. */
+export const sleepsOn = (spot: SleepSpotId, clock: Clock | undefined) =>
+  SLEEP_SPOTS[spot].untilMorning && timeOfDay(clock).dark;
+
+/**
+ * Whether someone awake may go to sleep: when tired, and next to a free bed also when no better
+ * rested than the ground leaves a sleeper (town-4rn.17), so a poor rest can be put right at once.
+ */
+export const maySleep = (energy: Meter, on: SleepSpotId) =>
+  storedLevel(energy) >= 1 || (on === 'bed' && energy.value <= SLEEP_SPOTS.ground.fillTo + 1e-6);
+
+/** A player who fell asleep from exhaustion can't get up until their energy is back to this: 7.5 minutes on the ground. */
+export const COLLAPSE_WAKE_AT = 11;
 
 // `on`: where (SLEEP_SPOTS); `thingId`: the bed; `since`: game time it started; `collapsed`: they
 // fell asleep where they stood, with their energy at 0; `from`: in a bed, the cell they got in

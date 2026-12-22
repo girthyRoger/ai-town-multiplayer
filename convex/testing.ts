@@ -21,6 +21,7 @@ import { CROPS, groundProblem } from './aiTown/farming';
 import { groundOf } from './aiTown/mapRefresh';
 import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
+import { timeOfDay } from './aiTown/clock';
 
 // Clear all of the tables except for the embeddings cache.
 const excludedTables: Array<TableNames> = ['embeddingsCache'];
@@ -438,6 +439,65 @@ export const startDay = internalMutation({
       }
     }
     return { status: 'queued' as const, inputId, savedEnergyCleared: away };
+  },
+});
+
+// What CLI characters remember and know, and what they were told: their memories (playerMemory),
+// how well they know each other and what is no longer news to them (salience), and their own event
+// lists with who is reading them, which go together (a reader's place is an event's number).
+const REMEMBERED: Array<TableNames> = [
+  'playerMemories',
+  'playerMemoryEmbeddings',
+  'playerMemoryCues',
+  'townClocks',
+  'familiarity',
+  'habituation',
+  'playerEvents',
+  'listeners',
+];
+
+// For a host, to start from scratch (town-4rn.18): `npx convex run testing:startOver
+// '{"confirm":"forget everything"}'`. The town's time starts again at the first morning, and every
+// CLI character comes back as if new: nothing remembered, no needs or time in town saved. They keep
+// their name, description, look and sign-in; the town's own history (gameEvents, conversations) and
+// what lies on the map stay. Refused while any of them is in the town, as they would go on
+// remembering. It deletes in the background: wait until `testing:startedOver` says done.
+export const startOver = internalMutation({
+  args: { confirm: v.literal('forget everything') },
+  handler: async (ctx) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const world = await ctx.db.get(worldStatus.worldId);
+    const inTown = world?.players.filter((p) => p.human).length ?? 0;
+    if (inTown) throw new Error(`${inTown} CLI player(s) are still in the town: have them leave first (town quit)`);
+    await insertInput(ctx, worldStatus.worldId, 'startDay', { first: true });
+    const characters = await ctx.db.query('characters').collect();
+    for (const character of characters) {
+      await ctx.db.patch(character._id, {
+        hunger: undefined,
+        social: undefined,
+        energy: undefined,
+        mood: undefined,
+        startedAt: Date.now(),
+        timeInTown: undefined,
+        visitStartedAt: undefined,
+      });
+    }
+    for (const tableName of REMEMBERED) {
+      await ctx.scheduler.runAfter(0, internal.testing.deletePage, { tableName, cursor: null });
+    }
+    return { status: 'queued' as const, characters: characters.length };
+  },
+});
+
+// Whether startOver has finished: nothing remembered is left, and the town's time.
+export const startedOver = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const left: string[] = [];
+    for (const table of REMEMBERED) if (await ctx.db.query(table).first()) left.push(table);
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const world = await ctx.db.get(worldStatus.worldId);
+    return { done: !left.length, left, time: timeOfDay(world?.clock) };
   },
 });
 

@@ -190,7 +190,7 @@ describe('what moves it, and how it is told (criteria 4 to 6, 9 to 11)', () => {
     const t = await town([{ id: 'p:1', at: BY_BED, mood: freshMood(), ...tired }], { 'p:1': MOOD_CONTRACT });
     expect(await sleepOut(t)).toBe('bed');
     expect(t.word('p:1')).toBe('content');
-    expect(await t.texts('p:1')).toEqual(['You wake up rested. It is morning. Sleeping in a bed has lifted your spirits.', 'You feel content.']);
+    expect(await t.texts('p:1')).toEqual(['You wake up rested. It is afternoon. Sleeping in a bed has lifted your spirits.', 'You feel content.']);
   });
 
   test('waking after sleeping on the ground lowers it, and a second sleep there soon after makes miserable', async () => {
@@ -302,6 +302,7 @@ describe('whose it is, and when it moves (criteria 3, 14, 15)', () => {
       [bread(5, 3, 4), bread(5, 6, 4)],
     );
     for (const id of ['p:1', 'p:2']) {
+      t.game.world.clock.time = 0; // the same time of day for both
       await eat(t, id);
       await sleepOut(t, id);
     }

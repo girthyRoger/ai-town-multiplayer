@@ -5,8 +5,8 @@ import { listen, tellEvent } from './eventLog';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { DAY_MS, PHASES, advance, newClock, phaseStart, timeOfDay } from './clock';
 import { NEEDS, drain, fill, meterAt } from './needs';
-import { ARRIVAL_FLOOR, arrivalEnergy, energyState, freshEnergy } from './energy';
-import { COLLAPSE_WAKE_AT, SLEEP_SPOTS, outCold } from './rest';
+import { arrivalEnergy, drainEnergy, energyState, freshEnergy } from './energy';
+import { COLLAPSE_WAKE_AT, SLEEP_SPOTS, maySleep, outCold, sleepsOn } from './rest';
 import { activityIn, SHIELDS } from './commitment';
 import { viewFrom } from './vision';
 import { decideWake, HEARTBEAT_MS } from './wake';
@@ -101,14 +101,14 @@ async function town(players: SerializedPlayer[], contracts: Record<string, strin
 describe('the town gets tired together (town-4rn.12)', () => {
   test('a character new to energy arrives with that of the time of day, never exhausted', () => {
     expect(arrivalEnergy({ time: 0 }).value).toBe(100);
-    expect(arrivalEnergy({ time: 15 * MIN }).value).toBeCloseTo(75);
-    // Arriving as night starts: tired, and exhausted only later in the night.
-    expect(arrivalEnergy({ time: 40 * MIN }).value).toBeCloseTo(100 / 3);
-    expect(energyWord(arrivalEnergy({ time: 40 * MIN }))).toBe('tired');
-    expect(arrivalEnergy({ time: 59 * MIN }).value).toBe(ARRIVAL_FLOOR);
-    expect(energyWord(arrivalEnergy({ time: 59 * MIN }))).toBe('tired');
+    expect(arrivalEnergy({ time: 15 * MIN }).value).toBeCloseTo(85);
+    // As night starts they are about to get tired with everyone else; later in it they are tired.
+    expect(arrivalEnergy({ time: 40 * MIN }).value).toBeCloseTo(60);
+    expect(energyWord(arrivalEnergy({ time: 43 * MIN }))).toBe('tired');
+    expect(arrivalEnergy({ time: 60 * MIN - 1 }).value).toBeCloseTo(35, 1);
+    expect(energyWord(arrivalEnergy({ time: 60 * MIN - 1 }))).toBe('tired');
     // The second day as the first.
-    expect(arrivalEnergy({ time: DAY_MS + 15 * MIN }).value).toBeCloseTo(75);
+    expect(arrivalEnergy({ time: DAY_MS + 15 * MIN }).value).toBeCloseTo(85);
   });
 
   test('joining: saved energy is kept; without it, the time of day decides; an older CLI has none', async () => {
@@ -120,7 +120,7 @@ describe('the town gets tired together (town-4rn.12)', () => {
     await join('back', { rests: true, energy: freshEnergy(90) });
     await join('old', {});
     const byHuman = (h: string) => [...t.game.world.players.values()].find((p) => p.human === h)!;
-    expect(byHuman('new').energy!.value).toBeCloseTo(50, 0);
+    expect(byHuman('new').energy!.value).toBeCloseTo(70, 0);
     expect(byHuman('back').energy!.value).toBe(90);
     expect(byHuman('old').energy).toBeUndefined();
   });
@@ -137,7 +137,7 @@ describe('the town gets tired together (town-4rn.12)', () => {
     await awake(45);
     await t.input('sleep', { playerId: 'p:2' });
     expect(t.p('p:2').sleep).toBeDefined();
-    expect(t.p('p:1').energy!.value).toBeLessThan(30);
+    expect(t.p('p:1').energy!.value).toBeLessThan(50);
     await t.told('p:1');
     await t.input('startDay', {});
     expect(timeOfDay(t.game.world.clock)).toMatchObject({ phase: 'morning', day: 2, dayProgress: 0 });
@@ -146,13 +146,85 @@ describe('the town gets tired together (town-4rn.12)', () => {
     expect(await t.told('p:1')).toContain('timeOfDay morning');
     await t.pass(2000);
     expect(t.p('p:2').sleep).toBeUndefined();
-    // Then a day awake brings the night's tiredness: tired by the evening, exhausted in the night.
-    await awake(31);
+    // Then a full day awake: fine until the evening is over, tired as night falls, not exhausted.
+    await awake(39);
     expect(timeOfDay(t.game.world.clock).phase).toBe('evening');
-    expect(energyWord(t.p('p:1').energy!)).toBe('tired');
-    await awake(15);
+    expect(energyWord(t.p('p:1').energy!)).toBe('fine');
+    await awake(4);
     expect(timeOfDay(t.game.world.clock).phase).toBe('night');
-    expect(energyWord(t.p('p:1').energy!)).toBe('exhausted');
+    expect(energyWord(t.p('p:1').energy!)).toBe('tired');
+    expect(t.p('p:1').energy!.value).toBeGreaterThan(48);
+    // A host starting over puts the town back at the first morning of all.
+    await t.input('startDay', { first: true });
+    expect(timeOfDay(t.game.world.clock)).toMatchObject({ phase: 'morning', day: 1, dayProgress: 0 });
+    expect(t.p('p:1').energy!.value).toBe(100);
+  });
+});
+
+describe('tiredness goes with the day (town-4rn.15, town-4rn.16)', () => {
+  // Days of a player who goes to a bed, `walk` minutes away, whenever they are tired, from any hour
+  // and any energy. Returns each sleep, in minutes from the start of its first day.
+  const live = (start: number, value: number, walk: number, days: number) => {
+    const step = MIN / 20;
+    const clock = { time: start * MIN };
+    const energy = meterAt(value);
+    const sleeps: Array<[number, number]> = [];
+    let since: number | undefined;
+    let tiredFor = 0;
+    while (clock.time < (start + days * 60) * MIN) {
+      if (since !== undefined) {
+        fill(energy, (step * 100) / SLEEP_SPOTS.bed.fillMs);
+        if (energy.value >= 100 && !sleepsOn('bed', clock)) {
+          sleeps.push([since / MIN, clock.time / MIN]);
+          since = undefined;
+        }
+      } else {
+        drainEnergy(energy, clock, step);
+        tiredFor = energyWord(energy) === 'fine' ? 0 : tiredFor + step;
+        if (tiredFor > walk * MIN) since = clock.time;
+      }
+      clock.time += step;
+    }
+    return sleeps;
+  };
+
+  test('whoever sleeps in a bed when tired goes to it as night falls and wakes as morning comes, from any hour within a day', () => {
+    for (let start = 0; start < 60; start += 6) {
+      for (const value of [100, 70, 40]) {
+        for (const walk of [0, 1, 3]) {
+          // From the nightfall after a day has gone by. A nightfall may find them already asleep.
+          const nightfall = (Math.floor(start / 60) + 1) * 60 + 40;
+          const later = live(start, value, walk, 5).filter(([, woke]) => woke > nightfall);
+          const all = later.reduce((sum, [a, b]) => sum + b - a, 0);
+          const atNight = later.reduce((sum, [a, b]) => {
+            const night = Math.floor(b / 60 - 1e-9) * 60;
+            const overlap = (n: number) => Math.max(0, Math.min(b, n + 60) - Math.max(a, n + 40));
+            return sum + overlap(night) + overlap(night - 60);
+          }, 0);
+          expect({ start, value, walk, mostly: atNight / all > 0.7 }).toEqual({ start, value, walk, mostly: true });
+        }
+      }
+    }
+  });
+
+  test('a player who never sleeps is tired at nightfall, exhausted 30 minutes later and out after 60, a town day', () => {
+    const clock = { time: 0 };
+    const energy = freshEnergy();
+    const at: Record<string, number> = {};
+    for (; energy.value > 0; clock.time += 1000) {
+      const worse = drainEnergy(energy, clock, 1000);
+      if (worse) at[energyWord(energy)] = clock.time / MIN;
+    }
+    expect(at.tired).toBeCloseTo(42, 0);
+    expect(at.exhausted - at.tired).toBeCloseTo(30, 0);
+    expect(clock.time / MIN - at.tired).toBeCloseTo(60, 0);
+  });
+
+  test('who may go to sleep: the tired anywhere, the half rested only in a bed, the well rested not at all (town-4rn.17)', () => {
+    const may = (value: number, level: 0 | 1 = 0) => [maySleep({ value, level }, 'ground'), maySleep({ value, level }, 'bed')];
+    expect(may(55, 1)).toEqual([true, true]);
+    expect(may(SLEEP_SPOTS.ground.fillTo)).toEqual([false, true]);
+    expect(may(61)).toEqual([false, false]);
   });
 });
 
@@ -166,7 +238,7 @@ describe('the ground is a poor rest (town-4rn.13)', () => {
     const t = await town([player('p:1', 2, 2, { energy: { value: 30 } })], { 'p:1': REST_CONTRACT });
     await t.input('sleep', { playerId: 'p:1' });
     expect(t.p('p:1').sleep).toMatchObject({ on: 'ground' });
-    await t.pass(9 * MIN + 2000);
+    await t.pass(0.3 * SLEEP_SPOTS.ground.fillMs + 2000);
     expect(t.p('p:1').sleep).toBeUndefined();
     expect(t.p('p:1').energy!.value).toBeCloseTo(60, 0);
     const told = await t.sentences('p:1', 'wokeUp');
@@ -179,8 +251,10 @@ describe('the ground is a poor rest (town-4rn.13)', () => {
     expect(wakeLine({ reason: 'rested', half: true })).toBe('You wake up, only half rested due to sleeping on the ground. It is still night.');
     expect(wakeLine({ reason: 'rested' })).toBe('You wake up rested. It is still night.');
     expect(wakeLine({ reason: 'hungry' })).toBe('Hunger wakes you: you are starving. It is still night.');
-    // Tired again (50) after 6 minutes awake; from a full rest it takes 30.
-    await t.pass(7 * MIN);
+    // Tired again (50) after 10 minutes awake by day; from a full rest at daybreak it takes 42.
+    await t.pass(9 * MIN);
+    expect(energyWord(t.p('p:1').energy!)).toBe('fine');
+    await t.pass(2 * MIN);
     expect(energyWord(t.p('p:1').energy!)).toBe('tired');
   });
 
@@ -233,12 +307,12 @@ describe('the clock (town-4rn.1)', () => {
 
 describe('needs as one table (town-4rn.2)', () => {
   test('every need has its words and rates in NEEDS; draining tells a worse band once, filling is better only with a gap', () => {
-    expect(NEEDS.energy).toMatchObject({ words: ['fine', 'tired', 'exhausted'], drainMs: 60 * MIN, asleepRate: 0 });
+    expect(NEEDS.energy).toMatchObject({ words: ['fine', 'tired', 'exhausted'], drainMs: 100 * MIN, asleepRate: 0 });
     expect(NEEDS.hunger.asleepRate).toBeCloseTo(1 / 3);
     const m = meterAt(51);
-    expect(drain(m, NEEDS.energy, MIN)).toBe(1); // 51 -> 49.3: tired
+    expect(drain(m, NEEDS.energy, MIN)).toBe(1); // 51 -> 50: tired
     expect(drain(m, NEEDS.energy, MIN)).toBeUndefined();
-    fill(m, 8); // about 55.7: still tired
+    fill(m, 8); // 57: still tired
     expect(m.level).toBe(1);
     fill(m, 8);
     expect(m.level).toBe(0);
@@ -253,7 +327,7 @@ describe('needs as one table (town-4rn.2)', () => {
 });
 
 describe('energy and sleep (town-4rn.2, town-4rn.3)', () => {
-  test('energy runs down over a day awake, says tired and exhausted once each, and at 0 the player falls asleep where they stand: the conversation ends, they cannot act, and cannot get up until they have slept a while', async () => {
+  test('energy runs down awake, says tired and exhausted once each, and at 0 the player falls asleep where they stand: the conversation ends, they cannot act, and cannot get up until they have slept a while', async () => {
     const t = await town(
       [player('p:1', 2, 2, { hunger: { value: 100 }, social: { value: 100 } }), player('p:2', 3, 2)],
       { 'p:1': REST_CONTRACT },
@@ -266,17 +340,21 @@ describe('energy and sleep (town-4rn.2, town-4rn.3)', () => {
       t.p('p:1').hunger = { value: 100, level: 0 };
       t.p('p:1').social = { value: 100, level: 0 };
     };
-    await t.pass(29 * MIN);
+    const awake = async (minutes: number) => {
+      for (let left = minutes; left > 0; left -= 15) {
+        fed();
+        await t.pass(Math.min(left, 15) * MIN);
+      }
+    };
+    await awake(41);
     expect(await needs()).toEqual([]);
-    fed();
-    await t.pass(2 * MIN);
+    await awake(2);
     expect(await needs()).toEqual(['energy tired']);
-    await t.pass(15 * MIN);
+    await awake(30);
     expect(await needs()).toEqual(['energy exhausted']);
-    fed();
 
     // Talking with Theo when her energy runs out.
-    await t.pass(13 * MIN);
+    await awake(28);
     await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
     await t.input('acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
     await t.pass(2000);
@@ -295,7 +373,8 @@ describe('energy and sleep (town-4rn.2, town-4rn.3)', () => {
     expect(() => t.game.handleInput(now, 'startConversation', { playerId: 'p:2', invitee: 'p:1' })).toThrow('asleep');
     expect(() => t.game.handleInput(now, 'moveTo', { playerId: 'p:1', destination: null })).toThrow('exhausted');
 
-    // On the ground energy fills in 30 minutes: back to a quarter after 7.5, and then she can get up.
+    // She can get up after 7.5 minutes on the ground.
+    expect((SLEEP_SPOTS.ground.fillMs * COLLAPSE_WAKE_AT) / 100 / MIN).toBeCloseTo(7.5, 1);
     fed();
     await t.pass((SLEEP_SPOTS.ground.fillMs * COLLAPSE_WAKE_AT) / 100 + 30_000);
     expect(t.p('p:1').energy!.value).toBeGreaterThanOrEqual(COLLAPSE_WAKE_AT);
@@ -320,8 +399,8 @@ describe('energy and sleep (town-4rn.2, town-4rn.3)', () => {
     const lines = async (id: string) => (await t.told(id)).filter((l) => !/^(inView|outOfView|hunger|social)/.test(l));
     // Not tired: refused.
     expect(() => t.game.handleInput(t.now(), 'sleep', { playerId: 'p:1' })).toThrow('Not tired');
-    await t.input('setEnergy', { playerId: 'p:1', value: 5 });
-    expect(t.p('p:1').energy).toEqual({ value: 5, level: 2 });
+    await t.input('setEnergy', { playerId: 'p:1', value: 36 });
+    expect(t.p('p:1').energy).toEqual({ value: 36, level: 1 });
     await t.input('sleep', { playerId: 'p:1', because: 'it is late' });
     expect(t.p('p:1').sleep).toMatchObject({ on: 'ground' });
     expect(t.p('p:1').commitment).toMatchObject({ kind: 'sleep', because: 'it is late' });
@@ -342,10 +421,10 @@ describe('energy and sleep (town-4rn.2, town-4rn.3)', () => {
     });
     expect(view.players.find((q) => q.playerId === 'p:1')).toMatchObject({ asleep: true });
 
-    // The ground is a poor rest (town-4rn.13): she sleeps to 60 and no further. 5 to 60 there takes
-    // 16.5 minutes. Meanwhile the time of day changes, and she isn't told.
+    // The ground is a poor rest (town-4rn.13): she sleeps to 60 and no further. 36 to 60 there takes
+    // 16.3 minutes. Meanwhile the time of day changes, and she isn't told.
     await t.pass(15 * MIN);
-    expect(t.p('p:1').energy!.value).toBeCloseTo(55, 0);
+    expect(t.p('p:1').energy!.value).toBeCloseTo(58, 0);
     expect(t.p('p:1').hunger!.value).toBeCloseTo(100 - (15 / 30) * 100 * (1 / 3), 0);
     expect(await lines('p:1')).toEqual([]);
     expect(await lines('p:3')).toContain('timeOfDay afternoon');
