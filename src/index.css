@@ -84,6 +84,30 @@ body {
   box-shadow: 0 -4px 0 rgba(0, 0, 0, 0.25);
 }
 
+/* A list that scrolls, with the pack's scroll bar at 2x (npm run art; the addresses come from
+   src/scrollBar.ts). The ends are 3 px of the art and the middle stretches. */
+.town-scroll::-webkit-scrollbar {
+  width: 12px;
+}
+.town-scroll::-webkit-scrollbar-track {
+  border: 6px solid transparent;
+  border-image: var(--scroll-track) 3 fill / 6px stretch;
+  image-rendering: pixelated;
+}
+.town-scroll::-webkit-scrollbar-thumb {
+  min-height: 24px;
+  border: 6px solid transparent;
+  border-image: var(--scroll-handle) 3 fill / 6px stretch;
+  image-rendering: pixelated;
+}
+/* Firefox can't draw one from art: the same colours. (Chrome would drop the art if given these.) */
+@supports not selector(::-webkit-scrollbar) {
+  .town-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #ae4924 #131226;
+  }
+}
+
 .town-footer {
   background: rgba(30, 20, 22, 0.82);
   color: #f0e1c8;

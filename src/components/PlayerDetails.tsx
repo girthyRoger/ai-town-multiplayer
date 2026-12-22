@@ -9,6 +9,7 @@ import NeedMeter, { NEED_METERS } from './NeedMeter';
 import { doingLine } from '../doing.ts';
 import { artUrl } from '../art.ts';
 import { feelingsView, lowers, moodWord } from '../../convex/aiTown/mood.ts';
+import { feelingAboutThem } from '../feelings.ts';
 
 // A character's sheet (town-f51): the top (portrait, name, needs, mood) and the body (their feelings,
 // right under the word for their mood; what they are doing, their description, their conversations: the current one first, then the last one).
@@ -153,16 +154,16 @@ export function CharacterBody({
         (id) => game.playerDescriptions.get(id as GameId<'players'>)?.name ?? 'someone',
         (id) => game.worldMap.areas.find((a) => a.id === id)?.name,
       );
-  // What their mood is made of (town-eno.6), in the server's words and order. Here, not in the top, so
+  // What their mood is made of (town-eno.6), in the server's order, said about them. Here, not in the top, so
   // that a long list scrolls with the body and leaves the phone's peek its height.
   const feelings = player.mood ? feelingsView(player.mood) : [];
   return (
     <>
       {feelings.length > 0 && (
         <ul className="flex flex-col gap-1 mb-2 text-sm leading-tight" aria-label="Feelings">
-          {feelings.map(({ id, text }) => (
-            <li key={id} className={lowers(id) ? 'text-brown-300' : 'text-brown-200'}>
-              {text}
+          {feelings.map((feeling) => (
+            <li key={feeling.id} className={lowers(feeling.id) ? 'text-brown-300' : 'text-brown-200'}>
+              {feelingAboutThem(feeling)}
             </li>
           ))}
         </ul>

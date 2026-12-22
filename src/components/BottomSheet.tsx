@@ -1,5 +1,6 @@
 import { ReactNode, RefObject, useRef, useState } from 'react';
 import { useElementSize } from 'usehooks-ts';
+import { SCROLL_BAR } from '../scrollBar.ts';
 
 // The phone's character sheet (town-f51): it peeks up from the bottom showing `top`; drag it up (or
 // tap its handle) for `children`, with a strip of town still showing above; drag it down to go
@@ -79,7 +80,8 @@ export default function BottomSheet({
       </div>
       <div
         ref={scrollRef}
-        className={'flex flex-col px-4 pb-6 min-h-0 flex-grow ' + (full ? 'overflow-y-auto' : 'overflow-hidden')}
+        className={'town-scroll flex flex-col px-4 pb-6 min-h-0 flex-grow ' + (full ? 'overflow-y-auto' : 'overflow-hidden')}
+        style={SCROLL_BAR}
       >
         {children}
       </div>

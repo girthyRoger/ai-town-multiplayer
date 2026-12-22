@@ -58,6 +58,7 @@
     "dialogue": "UI/dialogue box.png",
     "casserole": "Icons/Food Icons/Casserole.png",
     "bars": "UI/Bars.png",
+    "uiExtras": "UI/Extras.png",
     "emojis": "UI/speech bubble, emojis, reaction.png",
     "clock": "UI/Clock/Others/clock.png",
     "soil": "Tileset/Tilled Soil and wet soil.png",
@@ -273,7 +274,10 @@
       "(src/components/Stacks.tsx). The pack has no stale bread: `wash` multiplies the loaf's greys to grey-green.",
       "soil: the ragged edge set, 12x4 tiles laid out tile for tile as the grass set (tables.json, blobs.grass).",
       "wheat-crop: six stages of 16x16, seed to ripe (src/components/Farming.tsx). oven-lit: the furnace's four",
-      "burning frames, 32x32, drawn over the cold one on the map (src/components/Containers.tsx)."
+      "burning frames, 32x32, drawn over the cold one on the map (src/components/Containers.tsx).",
+      "scroll-track, scroll-handle: the pack's upright scroll bar, the near-black track and the brown handle (the user's",
+      "choice, 22 Dec 2026). Both stretch from 3 px ends (.town-scroll in src/index.css), so the 4 px track is cut with",
+      "an empty column on each side to be as wide as the handle."
     ],
     "images": {
       "meter-frame": { "src": "bars", "x": 146, "y": 118, "w": 42, "h": 7 },
@@ -281,6 +285,8 @@
       "energy-icon": { "src": "bars", "x": 178, "y": 101, "w": 10, "h": 9 },
       "berry-bush": { "src": "bushes", "x": 48, "y": 128, "w": 48, "h": 32, "minus": { "x": 48, "y": 0 } },
       "eating": { "src": "emojis", "x": 128, "y": 112, "w": 16, "h": 16 },
+      "scroll-track": { "src": "uiExtras", "x": 20, "y": 49, "w": 6, "h": 46 },
+      "scroll-handle": { "src": "uiExtras", "x": 37, "y": 114, "w": 6, "h": 12 },
       "clock": { "src": "clock", "x": 0, "y": 0, "w": 192, "h": 32 },
       "wheat": { "src": "wheat", "x": 0, "y": 0, "w": 16, "h": 16 },
       "flour": { "src": "flour", "x": 0, "y": 0, "w": 16, "h": 16 },
