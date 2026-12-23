@@ -67,6 +67,12 @@ const boardOf = (db: DatabaseReader, worldId: Id<'worlds'>) =>
     .unique();
 export const loadBoard = boardOf;
 
+/** The coins of everyone who has been in the town: of those in it `held`, of those away as they left. */
+export function everyonesCoins(characters: Saved[], held: BoardWriting['held'], chapter: Chapter | undefined): BoardWriting['held'] {
+  const inTown = new Set(held.map((h) => h.character));
+  return [...held, ...characters.filter((c) => !inTown.has(c._id) && hasVisited(c)).map((c) => ({ character: c._id, coins: coinsAway(chapter, c) }))];
+}
+
 /** Writes the board up as a step is saved, once the coins of those who left in it are kept. */
 export async function saveBoard(db: DatabaseWriter, worldId: Id<'worlds'>, writing: BoardWriting, chapter: Chapter | undefined) {
   const row = { worldId, asOf: writing.asOf, standings: standings(await db.query('characters').collect(), writing.held, chapter) };

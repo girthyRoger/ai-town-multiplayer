@@ -31,7 +31,7 @@ import { Carrying, droppedText } from './stacks';
 import { CraftEndReason, ateText, bakedText, cameWithFarming, milledText } from './crafting';
 import type { StopEatingReason } from './things';
 import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
-import { PhaseId, phaseDef } from './clock';
+import { Clock, PhaseId, phaseDef, timeOfDay } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
 import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
@@ -39,6 +39,7 @@ import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { End, Side, Terms, offerText, overText, tradedText } from './trades';
 import { spoiledText } from './stores';
 import { ChapterTold, chapterText } from './chapter';
+import type { Share } from './putBy';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
 import type { JoinEndReason, MemberGoneReason } from './group';
@@ -52,6 +53,33 @@ export const LISTENER_LEASE = 6_000;
 export const STREAM_JUST_WOKE = 10_000;
 /** Most events returned by one read. */
 const READ_LIMIT = 100;
+
+// The town's own log (town-3fb.10): what is recorded in the history for the host's report
+// (playtestReport.ts) and told to nobody. `character`: the player's, as the engine id changes with each
+// visit. Each is recorded with the town's day (`logged`, Game.log).
+type Doer = { playerId: string; character: string };
+export type LogData =
+  // A sale to a kind of buyer (town-3fb.3), and one refused as it had bought all it wants that day.
+  // `gone`: the share of the day gone; `left`: how many it still wants after the sale; `unsold`: how many
+  // of those offered it did not want.
+  | (Doer & { kind: 'sold'; buyer: string; what: string; count: number; coins: number; gone: number; left: number; unsold?: number })
+  | (Doer & { kind: 'saleRefused'; buyer: string; what: string; count: number; gone: number })
+  // A trade made (town-3fb.5), and an offer that came to nothing, with how it ended. `playerId` made the
+  // offer; `characters`: both, in that order.
+  | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side }
+  | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; end: End }
+  // Into and out of their own store (town-3fb.4).
+  | (Doer & { kind: 'storePut' | 'storeTaken'; store: string; what: string; count: number })
+  // The board was read (town-3fb.6); `thing`: the kind of thing it was read on.
+  | (Doer & { kind: 'boardRead'; thing: string })
+  // A stack laid on the ground, `unasked` when they fell asleep or left; and one, or some of it, taken from
+  // there, or `eaten` there. `from`: who had put it there (putBy.ts).
+  | (Doer & { kind: 'putDown'; what: string; count: number; unasked?: boolean })
+  | (Doer & { kind: 'pickedUp'; what: string; count: number; from: Share[]; eaten?: boolean })
+  // Bread done at an oven, and who had put the flour and the water for it there.
+  | (Doer & { kind: 'loafBaked'; oven: string; count: number; flour: Share[]; water: Share[] })
+  // The town's day `day` is over, and `next` begins: the coins each character has, those away too.
+  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number }> };
 
 // What happened, in terms of engine player ids. Names are looked up when it is read.
 export type EventData =
@@ -164,18 +192,13 @@ export type EventData =
   | { kind: 'spoiled'; playerId: string; what: string }
   // What they had in their store has spoiled since they were last next to it (town-3fb.4).
   | { kind: 'storeSpoiled'; playerId: string; store: string; what: string; count: number }
-  // For the town's own log, told to nobody (town-3fb.3): a player sold `count` of `what` to a kind of
-  // buyer. `character`: theirs, as the engine id changes with each visit.
-  | { kind: 'sold'; playerId: string; character: string; buyer: string; what: string; count: number; coins: number }
+  // For the town's own log, told to nobody (LogData, below), with the town's day.
+  | (LogData & { day: number })
   // Trades (town-3fb.5), each told to one of the two, `playerId`, about the `other`: an offer to them, a
   // trade done, an offer over without one (`mine`: they made it). `give` and `want` are its maker's.
   | { kind: 'tradeOffer'; playerId: string; other: string; offer: string; give: Side; want: Side; inPlaceOf?: { mine: boolean } & Terms }
   | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number }
   | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: End }
-  // For the town's own log, told to nobody, as `sold`: a trade made, and an offer that came to nothing,
-  // with how it ended. `playerId` made the offer; `characters`: both, in that order.
-  | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side }
-  | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; end: End }
   // The chapter (town-3fb.1): it began, it is running as they come in, its last day has come, or it ended.
   | ({ kind: 'chapter'; playerId: string } & ChapterTold)
   | {
@@ -306,6 +329,9 @@ export function makeEvent(data: EventData, to: string[]): RecordedEvent {
   return { data, players: [...players], to: [...new Set(to)] };
 }
 
+/** An entry of the town's own log, told to nobody (town-3fb.10). */
+export const logged = (data: LogData, day: number): RecordedEvent => makeEvent({ ...data, day }, []);
+
 /** A message, told to everyone in the conversation but its author, the one who left included. */
 export function messageEvent(
   conversation: { id: string; participants: string[]; leaver?: string },
@@ -407,6 +433,10 @@ export async function appendEvents(
   }
 }
 
+/** An entry of the town's own log for something the player API does by itself, without the engine. */
+export async function logNow(db: DatabaseWriter, world: { _id: Id<'worlds'>; clock?: Clock }, data: LogData) {
+  await appendEvents(db, world._id, [logged(data, timeOfDay(world.clock).day)], () => undefined);
+}
 
 async function lastSeq(db: DatabaseReader, worldId: Id<'worlds'>, player: string) {
   const last = await db
@@ -895,6 +925,14 @@ export function tellEvent(
     case 'sold':
     case 'traded':
     case 'offerEnded':
+    case 'saleRefused':
+    case 'storePut':
+    case 'storeTaken':
+    case 'boardRead':
+    case 'putDown':
+    case 'pickedUp':
+    case 'loafBaked':
+    case 'dayEnded':
       return base;
     case 'tradeOffer': {
       const { offer, give, want, inPlaceOf } = data;

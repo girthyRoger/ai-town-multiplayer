@@ -47,7 +47,7 @@ describe('stores (town-3fb.4)', () => {
     t.put('p:1', { kind: 'flour', count: 9 });
     t.input('grab', { playerId: 'p:1', kind: 'flour', count: 2, from: 'chest' });
     expect([t.p('p:1').eating, !!t.p('p:1').pathfinding, t.p('p:1').carrying]).toEqual([{ breadLeft: 60_000 }, true, { kind: 'flour', count: 2 }]);
-    expect(t.events()).toEqual([]);
+    expect(t.events().filter((e) => e.to.length)).toEqual([]);
   });
 
   test('bread keeps as in a room, takes the older age, and wheat does not spoil; a save keeps it all (criteria 8, 9)', () => {

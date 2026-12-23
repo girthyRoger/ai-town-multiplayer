@@ -52,11 +52,13 @@ import {
   eatBread,
   planDrop,
   planGrab,
+  spills,
   stackId,
 } from './stacks';
-import { applyFill, applyPut, planFill, planPut, setHeld, storesInReach, waterSource } from './containers';
+import { OVEN, applyFill, applyPut, heldIn, planFill, planPut, setHeld, storesInReach, waterSource } from './containers';
 import { applyTake, isStore, planTake, setStored, storeHolds, takeSpoiled } from './stores';
-import { applySell, boughtToday, planSell, setBought } from './buyers';
+import { applySell, boughtToday, planSell, setBought, wants } from './buyers';
+import { forgetPut, lying, noteLaid, notePut, noteTaken } from './putBy';
 import { CraftEndReason, Crafting, LOAF_MS, craftingValidator, planBake, planMill, workCraft, workOf } from './crafting';
 import { waterInReach } from './water';
 import { areaAt } from './areas';
@@ -96,7 +98,7 @@ import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from
 import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './draughts';
 import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValidator, sittersAt } from './seating';
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
-import { timeOfDay } from './clock';
+import { dayGone, timeOfDay } from './clock';
 import { tradesLeft } from './trades';
 import { ChapterMark, chapterMarkValidator, chapterOnEntering, coinsAway, markOf } from './chapter';
 import {
@@ -628,7 +630,9 @@ export class Player {
     }
     eating.breadLeft = (eating.breadLeft ?? 0) - dt;
     if (eating.breadLeft > 0) return;
+    const from = breadFor(game.world.stacks.values(), this);
     eatBread(game.world.stacks, this);
+    if (from && from !== 'arms') this.logPickedUp(game, from, 1, true);
     this.hunger = freshHunger(100);
     this.stopEating(game, 'full');
   }
@@ -674,9 +678,25 @@ export class Player {
       const over = workSoil(game.world.soil, this as this & { farming: Farming }, dt);
       if (over) this.stopWork(game, over);
     } else if (this.crafting) {
-      const over = workCraft(game.worldMap.things, game.world.things, this as this & { crafting: Crafting }, dt);
+      const over = this.tickCrafting(game, dt, this.crafting);
       if (over) this.stopWork(game, over);
     }
+  }
+
+  private tickCrafting(game: Game, dt: number, crafting: Crafting) {
+    const { things, putBy } = game.world;
+    const at = crafting.doing === 'baking' ? { oven: crafting.thingId, done: crafting.done } : undefined;
+    const had = (what: string) => (at ? heldIn(things, at.oven, what) : 0);
+    const [flour, water] = [had('flour'), had(WATER)];
+    const over = workCraft(game.worldMap.things, things, this as this & { crafting: Crafting }, dt);
+    // Whose flour and water it was, for the town's own log (town-3fb.10).
+    const count = at && crafting.doing === 'baking' ? crafting.done - at.done : 0;
+    if (at && count > 0 && this.human) {
+      const { human: character, id: playerId } = this;
+      const from = (what: string, there: number) => noteTaken(putBy, at.oven, what, there, count, character);
+      game.log({ kind: 'loafBaked', playerId, character, oven: at.oven, count, flour: from('flour', flour), water: from(WATER, water) });
+    }
+    return over;
   }
 
   // The soil is made, and the energy spent, only when the tile is done.
@@ -738,7 +758,25 @@ export class Player {
 
   // What they carry goes on the ground where they are, without their choosing (town-ryd.1, stacks.ts).
   dropCarried(game: Game): Carrying | undefined {
-    return dropAll(game.world.stacks, this, groundOf(game.worldMap, this.inside));
+    const { stacks } = game.world;
+    const before = lying(stacks.values(), this.carrying?.kind ?? '');
+    const dropped = dropAll(stacks, this, groundOf(game.worldMap, this.inside));
+    if (dropped) this.logPutDown(game, before, dropped, true);
+    return dropped;
+  }
+
+  // For the town's own log (town-3fb.10), told to nobody: what they laid on the ground, which is theirs
+  // from now on when another takes it; and what they took from there, and whose it was.
+  logPutDown(game: Game, before: Map<string, number>, { kind: what, count }: Carrying, unasked = false) {
+    if (!this.human || spills(what)) return;
+    noteLaid(game.world.putBy, before, game.world.stacks.values(), what, [{ character: this.human, count }]);
+    game.log({ kind: 'putDown', playerId: this.id, character: this.human, what, count, ...(unasked ? { unasked } : {}) });
+  }
+
+  logPickedUp(game: Game, stack: { id: string; kind: string; count: number }, count: number, eaten = false) {
+    if (!this.human) return;
+    const from = noteTaken(game.world.putBy, stack.id, stack.kind, stack.count, count, this.human);
+    game.log({ kind: 'pickedUp', playerId: this.id, character: this.human, what: stack.kind, count, from, ...(eaten ? { eaten } : {}) });
   }
 
   // What they carry ages where they are (town-ryd.6); when it has spoiled it is gone, and they are told.
@@ -1572,6 +1610,7 @@ export const playerInputs = {
           throw new Error(`Can't grab from ${args.from}: ${take.reason}`);
         }
         applyTake(game.world.stores, player, take);
+        game.log({ kind: 'storeTaken', playerId: player.id, character: player.human!, store: take.store, what: take.kind, count: take.taken });
         return null;
       }
       if (args.kind === WATER) {
@@ -1587,6 +1626,7 @@ export const playerInputs = {
         throw new Error(`Can't grab: ${plan.reason}`);
       }
       applyGrab(game.world.stacks, player, plan);
+      player.logPickedUp(game, plan.stack, plan.taken);
       return null;
     },
   }),
@@ -1598,7 +1638,10 @@ export const playerInputs = {
       if (!plan.ok) {
         throw new Error(`Can't drop: ${plan.reason}`);
       }
+      const { kind } = plan.onTile;
+      const before = lying(game.world.stacks.values(), kind);
       applyDrop(game.world.stacks, player, plan);
+      player.logPutDown(game, before, { kind, count: plan.put });
       return null;
     },
   }),
@@ -1612,28 +1655,39 @@ export const playerInputs = {
       if (!plan.ok) {
         throw new Error(`Can't put: ${plan.reason}`);
       }
+      const { id, kind: into } = plan.thing;
+      const what = player.carrying!.kind;
+      const there = heldIn(game.world.things, id, what);
       applyPut(game.world.things, player, plan, game.world.stores);
+      const character = player.human!;
+      if (isStore(into)) game.log({ kind: 'storePut', playerId: player.id, character, store: into, what, count: plan.put });
+      else if (into === OVEN) notePut(game.world.putBy, id, what, there, [{ character, count: plan.put }]);
       return null;
     },
   }),
   // Sell what is carried to what buys within reach (town-3fb.3). As grab. `kind` and `count`: what the
-  // player was told is sold. It goes into the history, told to nobody.
+  // player was told is sold; `unsold`: how many more they offered. It goes into the history, told to nobody.
   sell: inputHandler({
-    args: { playerId, kind: v.string(), count: v.number() },
+    args: { playerId, kind: v.string(), count: v.number(), unsold: v.optional(v.number()) },
     handler: (game, now, args) => {
       const player = carrier(game, args.playerId);
+      const who = { playerId: player.id, character: player.human! };
+      const gone = dayGone(game.world.clock);
       const today = boughtToday(game.world.bought, game.world.clock);
       if (player.carrying && player.carrying.kind !== args.kind) {
         throw new Error(`Can't sell: otherKind`);
       }
       const plan = planSell(game.worldMap.things, today, player, args.count);
       if (!plan.ok) {
+        // The last of it went to another after they were told it is sold.
+        if (plan.reason === 'enough') game.log({ kind: 'saleRefused', ...who, buyer: plan.buyer, what: args.kind, count: args.count, gone });
         throw new Error(`Can't sell: ${plan.reason}`);
       }
       applySell(today, player, plan);
       game.world.bought = today;
       const { buyer, kind, sold, paid } = plan;
-      game.recordEvent({ kind: 'sold', playerId: player.id, character: player.human!, buyer, what: kind, count: sold, coins: paid }, []);
+      const unsold = plan.unsold + (args.unsold ?? 0);
+      game.log({ kind: 'sold', ...who, buyer, what: kind, count: sold, coins: paid, gone, left: wants(today, buyer, kind), ...(unsold ? { unsold } : {}) });
       return null;
     },
   }),
@@ -1663,6 +1717,7 @@ export const playerInputs = {
         carrier(game, to.playerId).carrying = stack;
       } else {
         const id = stackId(to.x, to.y);
+        forgetPut(game.world.putBy, id);
         const area = areaAt(game.worldMap.areas, to)?.id;
         game.world.stacks.set(id, { id, ...stack, x: to.x, y: to.y, ...(area ? { area } : {}) });
       }
@@ -1675,7 +1730,9 @@ export const playerInputs = {
     args: { thingId: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()) },
     handler: (game, now, { thingId, ...held }) => {
       for (const [kind, count] of Object.entries(held)) {
-        if (count !== undefined) setHeld(game.world.things, thingId, kind, count);
+        if (count === undefined) continue;
+        setHeld(game.world.things, thingId, kind, count);
+        forgetPut(game.world.putBy, thingId, kind);
       }
       return null;
     },

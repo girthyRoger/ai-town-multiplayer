@@ -24,6 +24,7 @@ import type { Pathfinding } from './player';
 import { areaAt } from './areas';
 import { CONTAINERS } from './containers';
 import { settle } from './stacks';
+import { lying, noteLaid, noteTaken } from './putBy';
 import { chairAt } from './seating';
 import { pointsEqual } from '../util/geometry';
 import { groundProblem } from './farming';
@@ -351,12 +352,15 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
   }
   // A stack on a tile that is now blocked goes to the nearest ground that can take it, where
   // players can get to it (town-ryd.1).
-  const { stacks } = game.world;
+  const { stacks, putBy } = game.world;
   for (const stack of [...stacks.values()]) {
     const ground = groundOf(map, stack.area);
     if (ground(stack.x, stack.y)) continue;
     const reachable = (x: number, y: number) => ground(x, y) && (!!stack.area || inMainArea(map, { x, y }));
-    const left = stack.count - settle(stacks, stack, stack, stack.area, reachable);
+    const before = lying(stacks.values(), stack.kind);
+    const moved = settle(stacks, stack, stack, stack.area, reachable);
+    const left = stack.count - moved;
+    noteLaid(putBy, before, stacks.values(), stack.kind, noteTaken(putBy, stack.id, stack.kind, stack.count, moved));
     if (left > 0) stacks.set(stack.id, { ...stack, count: left });
     else stacks.delete(stack.id);
   }

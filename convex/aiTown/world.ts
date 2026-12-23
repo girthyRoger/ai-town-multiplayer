@@ -13,6 +13,8 @@ import { Bought, boughtValidator } from './buyers';
 import { Offer, offerValidator } from './trades';
 import { Store, Stores, loadStores, storeValidator, tickStores } from './stores';
 import { Chapter, chapterValidator } from './chapter';
+import { PutBy, loadPutBy, putByValidator } from './putBy';
+import { heldIn } from './containers';
 import { Clock, PhaseId, advance, clockValidator, newClock } from './clock';
 
 export const historicalLocations = v.array(
@@ -41,6 +43,8 @@ export const serializedWorld = {
   bought: v.optional(boughtValidator),
   // What each CLI character has in their stores (town-3fb.4), in the town or not.
   stores: v.optional(v.array(storeValidator)),
+  // Who put down the stacks, and who filled the ovens (town-3fb.10), for the town's own log only.
+  putBy: v.optional(v.array(putByValidator)),
   // Offers to trade waiting for an answer (town-3fb.5), at most one from each player.
   offers: v.optional(v.array(offerValidator)),
   // The chapter running, or the last one (town-3fb.1); absent: none has been started.
@@ -62,6 +66,7 @@ export class World {
   draughts: Map<string, DraughtsTable>;
   bought?: Bought;
   stores: Stores;
+  putBy: PutBy;
   offers: Offer[];
   chapter?: Chapter;
   clock: Clock;
@@ -80,6 +85,7 @@ export class World {
     this.bought = serialized.bought && structuredClone(serialized.bought);
     this.offers = structuredClone(serialized.offers ?? []);
     this.stores = loadStores(structuredClone(serialized.stores));
+    this.putBy = loadPutBy(structuredClone(serialized.putBy));
     this.chapter = serialized.chapter && { ...serialized.chapter };
     this.clock = serialized.clock ? { ...serialized.clock } : newClock();
 
@@ -152,6 +158,8 @@ export class World {
   }
 
   serialize(): SerializedWorld {
+    // Only of what is still there.
+    const putBy = [...this.putBy.values()].filter(({ id, what }) => this.stacks.get(id)?.kind === what || heldIn(this.things, id, what) > 0);
     return {
       nextId: this.nextId,
       conversations: [...this.conversations.values()].map((c) => c.serialize()),
@@ -170,6 +178,7 @@ export class World {
       ...(this.bought ? { bought: structuredClone(this.bought) } : {}),
       ...(this.offers.length ? { offers: structuredClone(this.offers) } : {}),
       ...(this.stores.size ? { stores: structuredClone([...this.stores.values()] as Store[]) } : {}),
+      ...(putBy.length ? { putBy: structuredClone(putBy) } : {}),
       ...(this.chapter ? { chapter: { ...this.chapter } } : {}),
       clock: this.clock,
     };

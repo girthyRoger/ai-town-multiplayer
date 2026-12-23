@@ -1,0 +1,102 @@
+// Who put down what lies on the ground, and who put the flour and the water in an oven, for the town's
+// own log (town-3fb.10): so that a stack picked up by someone else, and bread baked from another's
+// flour, can be counted. No player is told any of it, and the page is not sent it (world.ts).
+//
+// It is kept apart from the stacks and the ovens, which belong to nobody, and changes nothing about
+// them. How many there are is theirs to say: what is kept here is made to agree with it each time it is
+// used, so what spoils or is set by a host needs no care here.
+
+import { Infer, v } from 'convex/values';
+
+// `count` of them, put there by a character (`characters` id); none: nobody knows by whom.
+export const shareValidator = v.object({ character: v.optional(v.string()), count: v.number() });
+export type Share = Infer<typeof shareValidator>;
+
+// `id`: a stack's, or an oven's; `what`: the kind; `shares`: the first put there first.
+export const putByValidator = v.object({ id: v.string(), what: v.string(), shares: v.array(shareValidator) });
+export type PutByEntry = Infer<typeof putByValidator>;
+export type PutBy = Map<string, PutByEntry>;
+
+const keyOf = (id: string, what: string) => `${id}|${what}`;
+export const loadPutBy = (saved: PutByEntry[] | undefined): PutBy => new Map((saved ?? []).map((e) => [keyOf(e.id, e.what), e]));
+
+export const countOf = (shares: Share[]) => shares.reduce((sum, s) => sum + s.count, 0);
+
+function merged(shares: Share[]): Share[] {
+  const list: Share[] = [];
+  for (const { character, count } of shares) {
+    if (count <= 0) continue;
+    const last = list[list.length - 1];
+    if (last && last.character === character) last.count += count;
+    else list.push({ ...(character === undefined ? {} : { character }), count });
+  }
+  return list;
+}
+
+/** Splits shares into the first `n` and the rest. */
+function split(shares: Share[], n: number): [Share[], Share[]] {
+  const [first, rest]: [Share[], Share[]] = [[], []];
+  let left = n;
+  for (const s of shares) {
+    const here = Math.min(s.count, left);
+    left -= here;
+    first.push({ ...s, count: here });
+    rest.push({ ...s, count: s.count - here });
+  }
+  return [merged(first), merged(rest)];
+}
+
+/** Whose the `there` that are there are: any too many are the oldest; any too few, nobody's known. */
+function agreed(putBy: PutBy, id: string, what: string, there: number): Share[] {
+  const shares = putBy.get(keyOf(id, what))?.shares ?? [];
+  const over = countOf(shares) - there;
+  // A copy, either way.
+  return over > 0 ? split(shares, over)[1] : merged([{ count: -over }, ...shares]);
+}
+
+function save(putBy: PutBy, id: string, what: string, shares: Share[]) {
+  if (shares.some((s) => s.character !== undefined)) putBy.set(keyOf(id, what), { id, what, shares });
+  else putBy.delete(keyOf(id, what));
+}
+
+/** Some more is put where `there` were. */
+export function notePut(putBy: PutBy, id: string, what: string, there: number, more: Share[]) {
+  save(putBy, id, what, merged([...agreed(putBy, id, what, there), ...more]));
+}
+
+/** `count` of the `there` that were there are taken: whose they were. The taker's own go first, then the oldest. */
+export function noteTaken(putBy: PutBy, id: string, what: string, there: number, count: number, taker?: string): Share[] {
+  const shares = agreed(putBy, id, what, there);
+  const isOwn = (s: Share) => taker !== undefined && s.character === taker;
+  const taken: Share[] = [];
+  let left = count;
+  for (const s of [...shares.filter(isOwn), ...shares.filter((s) => !isOwn(s))]) {
+    const here = Math.min(s.count, left);
+    taken.push({ ...s, count: here });
+    s.count -= here;
+    left -= here;
+  }
+  save(putBy, id, what, merged(shares));
+  return merged(taken);
+}
+
+/** A host has set what is there: nobody knows whose it is. */
+export const forgetPut = (putBy: PutBy, id: string, what?: string) => {
+  for (const [key, e] of putBy) if (e.id === id && (what === undefined || e.what === what)) putBy.delete(key);
+};
+
+type Lying = { id: string; kind: string; count: number };
+/** How many of a kind lie on each tile, before something is laid down. */
+export const lying = (stacks: Iterable<Lying>, kind: string) => new Map([...stacks].filter((s) => s.kind === kind).map((s) => [s.id, s.count]));
+
+/** Notes what has been laid down since `before`, on however many tiles, as these shares of it. */
+export function noteLaid(putBy: PutBy, before: Map<string, number>, stacks: Iterable<Lying>, kind: string, shares: Share[]) {
+  let rest = shares;
+  for (const s of stacks) {
+    const there = before.get(s.id) ?? 0;
+    if (s.kind !== kind || s.count <= there) continue;
+    const [here, left] = split(rest, s.count - there);
+    notePut(putBy, s.id, kind, there, here);
+    rest = left;
+  }
+}

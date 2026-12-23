@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Playtest report (town-a4x.11): per CLI player over a time window, how they played and the
-// salience scores of what they were told. Runs playtestReport:report on the deployment the
+// salience scores of what they were told; and by town day, for the town when it had bought all it wants
+// of each good, and for each character their coins, sales, offers, trades, store, board readings and what
+// they took from others (town-3fb.10). Tokens are not seen by the town: read them from each agent's
+// transcript, and set them against the commands and wakes given here. Runs playtestReport:report on the deployment the
 // Convex CLI is pointed at (CONVEX_SELF_HOSTED_URL and CONVEX_SELF_HOSTED_ADMIN_KEY, or .env.local).
 //
 //   node tools/playtest-report/report.mjs [--from <ISO time>] [--to <ISO time>] [--hours N] [--json]
@@ -34,6 +37,15 @@ if (args.includes('--json')) {
 
 const q = (s) => (s ? `${s.p50} (p90 ${s.p90}, max ${s.max})` : '-');
 console.log(`Playtest report ${new Date(report.from).toISOString()} to ${new Date(report.to).toISOString()}`);
+const some = (counts) => Object.entries(counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ') || '-';
+// A day's name; `whole` is false for one that began before the window or was not over in it.
+const dayName = (i) => `day ${report.days[i].day}${report.days[i].whole ? '' : ' (part)'}`;
+const time = (ms) => new Date(ms).toISOString().slice(11, 19);
+if (report.days.length) console.log('\n== The town, by town day: bought, and when the limit was reached, as a share of the day');
+report.days.forEach((d, i) => {
+  const limits = d.limits.map((l) => `${l.good} ${l.bought}, ${l.reached === null ? 'not reached' : `reached at ${l.reached}`}`);
+  console.log(`  ${dayName(i)}, ${time(d.from)} to ${time(d.to)}: ${limits.join('; ')}`);
+});
 for (const p of report.players) {
   console.log(`\n== ${p.name} (contract ${p.contract ?? 'older'})`);
   const m = p.minutes;
@@ -44,6 +56,16 @@ for (const p of report.players) {
   console.log(`  conversations: ${c.talked} (${c.turns} turns) with ${c.partners.join(', ') || 'nobody'}; invites sent ${c.invitesSent}, accepted ${c.invitesAccepted}, declined ${c.invitesDeclined}`);
   console.log(`  needs: hungry ${p.needs.hungry}, lonely ${p.needs.lonely}, fainted ${p.needs.faints}`);
   if (p.repeated.length) console.log(`  repeated (3+ in 10 min): ${p.repeated.join('; ')}`);
+  p.days.forEach((d, i) => {
+    console.log(`  ${dayName(i)}: coins at its end ${d.coins ?? '-'}; earned ${some(d.earned)}; commands ${d.commands}, wakes ${d.wakes}`);
+    console.log(`    sales refused for the limit ${d.sales.refused}, cut short by it ${d.sales.cutShort}; board readings ${d.boardReadings}; store uses ${d.store.uses} (put ${some(d.store.put)}; taken ${some(d.store.taken)})`);
+    const { count: made, ...ends } = d.offersMade;
+    const { count: got, ...answers } = d.offersReceived;
+    console.log(`    offers made ${made} (${some(ends)}), received ${got} (${some(answers)})`);
+    for (const [name, t] of Object.entries(d.trades)) console.log(`    trades with ${name} ${t.count}: gave ${some(t.gave)}; got ${some(t.got)}`);
+    const from = Object.entries(d.tookFromOthers.from).map(([name, goods]) => `${name}: ${some(goods)}`).join('; ');
+    console.log(`    stacks picked up that another put down ${d.tookFromOthers.stacks}${from ? ` (${from})` : ''}; loaves baked ${d.loaves.baked}, from another's flour ${d.loaves.fromOthersFlour}${d.loaves.fromOthersFlour ? ` (${some(d.loaves.flourOf)})` : ''}`);
+  });
   console.log('  scores by kind: n | base p50 | novelty p50 | final p50 (p90, max) | woke');
   for (const [kind, s] of Object.entries(p.scores)) {
     console.log(`    ${kind.padEnd(16)} ${String(s.final?.n ?? s.novelty?.n ?? 0).padStart(4)} | ${s.base?.p50 ?? '-'} | ${s.novelty?.p50 ?? '-'} | ${q(s.final)} | ${s.woke}`);

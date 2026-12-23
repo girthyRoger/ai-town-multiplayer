@@ -125,8 +125,10 @@ export const worldState = query({
       }),
     );
     const today = chapterDay(world.chapter, world.clock);
+    // Who put down what is for the town's own log only (town-3fb.10).
+    const { putBy: _, ...shownWorld } = world;
     return {
-      world,
+      world: shownWorld,
       engine,
       stores: stores.filter((s) => s.items.length > 0),
       // Who has how many coins now, not as of the board's last writing (town-3fb.6).

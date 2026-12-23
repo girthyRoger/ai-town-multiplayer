@@ -892,9 +892,10 @@ The town buys wheat, flour and bread at a stand (town-3fb.3; the rules are plain
   today.", nothing carried, more asked for than is carried, fainted, asleep.
 - A stand is explained once, as a bush is. A sale, the limit being reached and the morning's fresh start
   are no events and wake nobody, and nobody sees another sell.
-- **The log.** Each sale is in the game's history (`gameEvents`, kind `sold`) and told to nobody:
-  `{ playerId, character, buyer, what, count, coins }`, `character` being the id of theirs in `characters`,
-  which stays the same over their visits.
+- **The log.** Each sale, and each refused as the town has bought all it wants that day, is in the game's history
+  and told to nobody (see The town's log). A mutation that refuses by throwing keeps nothing it wrote, so `sell`
+  is an action: it runs one mutation (`sellOrRefuse`), and throws what that says it is refused with. Over
+  HTTP it is called and answers as before.
 - **Older CLIs.** A player whose CLI asks for less than contract 0.4.9 is told nothing of a stand and can't
   sell. As one line about others is written for every CLI, someone walking towards a stand is not said
   to be. Built-in characters don't sell.
@@ -969,6 +970,8 @@ the only place where a player is told another's coins.
 - **`look`** lists a board in view with no `state` and nothing of what is on it; `read` is among its `actions` within
   reach. `move to board` walks to it when it is in view. It is explained once, as a bush is. Reading it and a new
   day's writing are no events and wake nobody.
+- **The log.** Each reading is kept, told to nobody (see The town's log). For that alone `read` is a mutation;
+  over HTTP (`POST /api/run/town/read`) it is called and answers as a query does.
 - **Refusals**: "There's nothing to read within reach. Nearest: a board 4 cells south, by the copse." (else "…, and
   nothing in view."), fainted, asleep, and a CLI that asks for less than contract 0.4.9, which is told nothing of
   a board.
@@ -1015,9 +1018,8 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
 - **Nobody else** is told of an offer or a trade; what the two carry is seen to change, as always.
 - **Answered before the engine has caught up** (`carryState`), and planned again by the engine with the same rules. If
   it comes out otherwise than the player was told, they are told that as well.
-- **The log.** Each trade is in the game's history (`gameEvents`, kind `traded`: `{ offer, playerId, other, characters,
-  conversationId?, gave, got }`), and each offer that came to nothing (`offerEnded`, with `give`, `want` and `end`),
-  told to nobody. `characters` are the ids of both in `characters`, who offered first.
+- **The log.** Each trade, and each offer that came to nothing with how it ended, is in the game's history, told to
+  nobody (see The town's log).
 - **The spectator page.** Every ended offer is kept in the table `trades`, those waiting are in the world state, and
   `messages:listTrades` gives both with one line each: "Rosa offered Bo 3 bread for 10 coins. Bo accepted." The character sheet shows
   those made in a conversation in their place among what was said, and the last 10 made outside one under
@@ -1063,6 +1065,43 @@ With none running, the town works as it does otherwise and says nothing of a cha
 - For a host, `npx convex run testing:startChapter`, `testing:endChapter`, and for trials
   `testing:setChapterDay '{"day":167}'`, which makes today that day and tells nobody. For a whole first day,
   start the chapter right after `testing:startDay`. `testing:startOver` leaves the town with no chapter.
+
+### The town's log and the playtest report
+
+What players do with coins and goods is recorded in the game's history (`gameEvents`) for the host, to set the
+limits and the prices by (town-3fb.10). It is told to nobody: no player, and not the spectator page. The kinds are
+`LogData` in `convex/aiTown/eventLog.ts`; each has the town's `day`, and, but for the last three, `playerId` and
+`character`, the id of theirs in `characters`, which stays the same over their visits.
+
+| Kind | When | Besides |
+|---|---|---|
+| `sold` | a sale | `buyer`, `what`, `count`, `coins`, `gone` (the share of the day gone), `left` (how many are still wanted), `unsold` (how many offered were not) |
+| `saleRefused` | a sale refused for the limit | `buyer`, `what`, `count` offered, `gone` |
+| `storePut`, `storeTaken` | into and out of their own store | `store`, `what`, `count` |
+| `boardRead` | the board was read | `thing` |
+| `putDown` | a stack laid on the ground | `what`, `count`, `unasked` when they fell asleep or left |
+| `pickedUp` | one, or some of it, taken | `what`, `count`, `from` (who had put it there), `eaten` when it was eaten there |
+| `loafBaked` | bread done at an oven | `oven`, `count`, `flour` and `water` (who had put them there) |
+| `traded` | a trade | `offer`, `playerId`, `other`, `characters` (both, who offered first), `conversationId`, `gave`, `got` |
+| `offerEnded` | an offer that came to nothing | the same, with `give`, `want` and `end` |
+| `dayEnded` | a new town day comes, however it does | `next` (the day that begins), `coins` of everyone who has been in the town, those away too |
+
+- **Who put it there** (`convex/aiTown/putBy.ts`) is kept in the world as `putBy`, apart from the stacks and the
+  ovens, which still belong to nobody, and is left out of what the page is sent (`worldState`). `from`, `flour` and
+  `water` are lists of `{ character, count }`, without `character` for what a host put there or was there before
+  this was kept. Of what several put in one place, a taker is counted as taking their own first, then what was put
+  there first. It goes by who put it down last, not who made it.
+- **The report** (`tools/playtest-report`, `convex/playtestReport.ts`) gives for each character and town day
+  (`days`): coins at the day's end, coins earned by good, sales refused for the limit and those cut short by it, offers
+  made and received and how they ended, what changed hands in trades and with whom, uses of the store, readings of
+  the board, stacks taken that another put down, bread baked and how much of it from another's flour, and commands
+  and wakes. For the town and each day: of each good, how many were bought and the share of the day gone when the
+  limit was reached. A day not wholly in the window has `whole: false`, and `coins` is null until it is over;
+  `testing:startDay` ends one. A limit filled by `testing:setBought` and no sale is not seen as reached.
+- **Tokens** are not seen by the town: for a trial they are read from each agent's transcript, and set against the
+  commands and wakes. Commands are those the engine takes in, so readings and refused commands are not among them.
+- **Cost.** The report reads the whole window of the history, and a Convex query reads a limited number of rows; for a
+  long window, run it with `--from` and `--to` over part of it.
 
 ### Rules the server enforces
 
@@ -1232,7 +1271,8 @@ character joined the town; older CLIs are told exactly what they were told befor
   rest by kind, lines heard, needs, the player's own coins and the chapter's day (`standing`, see
   Coins), the effect of what came into view, the last result. Between
   wakes nothing is delivered and the cursor stays. Wakes and one-shot timeouts are logged
-  (`wakeLog`); `tools/playtest-report` summarises a playtest from the logs.
+  (`wakeLog`); `tools/playtest-report` summarises a playtest from the logs (see also The
+  town's log and the playtest report).
 - **Reading again** (`readDelivered` in `eventLog.ts`, `town:log`; epic town-ol3): the query `log`
   returns the events a player has already been told (rows with `deliveredAt`), oldest first, 10
   by default and at most 50, as text made the same way as for a wake. It never returns what is

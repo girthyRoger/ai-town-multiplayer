@@ -32,9 +32,11 @@ import { parseMap, serializeMap } from '../util/object';
 import { EndedConversation, endedConversationFields } from './conversation';
 import {
   EventData,
+  LogData,
   RecordedEvent,
   appendEvents,
   listKey,
+  logged,
   makeEvent,
   recordedEvent,
   visionEvents,
@@ -42,7 +44,7 @@ import {
 import { updateTownClocks } from '../playerMemory/core';
 import { joiningOf, withdrawArrival } from './group';
 import { EndedOffer, endedOfferValidator, tickTrades } from './trades';
-import { AsOf, BoardWriting, boardWritingValidator, heldNow, saveBoard } from './board';
+import { AsOf, BoardWriting, boardWritingValidator, everyonesCoins, heldNow, saveBoard } from './board';
 import { ChapterMark, chapterMarkValidator } from './chapter';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
@@ -250,12 +252,17 @@ export class Game extends AbstractGame {
     return id;
   }
 
-  // Record an event for the players told (`to`); a player's own actions aren't news to them.
   /** The town writes up the board (board.ts): what those in the town hold now, saved with the step. */
   writeBoard(asOf: AsOf) {
     this.boardWriting = { asOf, held: heldNow(this.world.players.values()) };
   }
 
+  /** For the town's own log, told to nobody (town-3fb.10). */
+  log(data: LogData) {
+    this.events.push(logged(data, timeOfDay(this.world.clock).day));
+  }
+
+  // Record an event for the players told (`to`); a player's own actions aren't news to them.
   recordEvent(data: EventData, to: string[]) {
     this.events.push(makeEvent(data, to));
   }
@@ -365,7 +372,7 @@ export class Game extends AbstractGame {
       const awake = [...this.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
       if (awake.length) this.recordEvent({ kind: 'timeOfDay', phase }, awake);
     }
-    if (timeOfDay(this.world.clock).day !== day) newDay(this);
+    if (timeOfDay(this.world.clock).day !== day) newDay(this, day);
     for (const player of this.world.players.values()) {
       player.tickPathfinding(this, now);
     }
@@ -572,10 +579,14 @@ export class Game extends AbstractGame {
     for (const player of [...existingWorld.players, ...newWorld.players]) {
       keys.set(player.id, listKey(player));
     }
+    const events = (diff.events ?? []) as RecordedEvent[];
+    for (const { data } of events) {
+      if (data.kind === 'dayEnded') data.coins = everyonesCoins(await ctx.db.query('characters').collect(), data.coins, newWorld.chapter);
+    }
     await appendEvents(
       ctx.db,
       worldId,
-      [...((diff.events ?? []) as RecordedEvent[]), ...visionEvents(existingWorld, newWorld)],
+      [...events, ...visionEvents(existingWorld, newWorld)],
       (playerId) => keys.get(playerId),
       scorer(ctx.db, worldId, newWorld, Date.now()),
     );

@@ -171,7 +171,7 @@ describe('the stand (town-3fb.3)', () => {
     t.sell('p:1', BREAD, 3);
     t.pass(100);
     expect(t.game.takeDiff().events).toEqual([
-      { data: { kind: 'sold', playerId: 'p:1', character: 'human p:1', buyer: STAND, what: BREAD, count: 3, coins: 15 }, players: ['p:1'], to: [] },
+      { data: { kind: 'sold', playerId: 'p:1', character: 'human p:1', buyer: STAND, what: BREAD, count: 3, coins: 15, day: 1, gone: 0, left: 7 }, players: ['p:1'], to: [] },
     ]);
   });
 

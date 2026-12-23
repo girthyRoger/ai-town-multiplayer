@@ -67,6 +67,8 @@ function town(players: Array<Partial<SerializedPlayer> & { id: string; at: Cell 
   const events = (contract = FARMING_CONTRACT) =>
     game.events
       .splice(0)
+      // The town's own log is told to nobody.
+      .filter((e) => e.to.length)
       .map((e) => tellEvent(1, { at: 0, data: e.data } as any, e.to[0], (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract }) as any);
   const told = () => events().map((e) => e.droppedText ?? e.text);
   const refusal = (name: string, args: any) => {

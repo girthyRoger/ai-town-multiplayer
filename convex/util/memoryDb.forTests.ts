@@ -10,7 +10,7 @@ export function memoryDb() {
   const db = {
     get: async (id: string) => structuredClone(find(id) ?? null),
     insert: async (table: string, doc: any) => {
-      const row = { _id: `${table}:${++n}`, _creationTime: n, ...doc };
+      const row = { _id: `${table}:${++n}`, _creationTime: Date.now(), ...doc };
       tables.set(table, [...rows(table), row]);
       return row._id;
     },

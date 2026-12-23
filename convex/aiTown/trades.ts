@@ -298,8 +298,8 @@ function endOffer(game: Game, offer: Offer, end: End, tell: string[] = [offer.fr
   const characterOf = (playerId: string) => playerOf(game, playerId)?.human ?? '';
   const row = { offer: id, playerId: from, other: to, characters: [characterOf(from), characterOf(to)], ...(talk ? { conversationId: talk } : {}) };
   // The town's own log, told to nobody.
-  if (end.how === 'accepted') game.recordEvent({ kind: 'traded', ...row, gave: give, got: want }, []);
-  else game.recordEvent({ kind: 'offerEnded', ...row, give, want, end }, []);
+  if (end.how === 'accepted') game.log({ kind: 'traded', ...row, gave: give, got: want });
+  else game.log({ kind: 'offerEnded', ...row, give, want, end });
   for (const playerId of tell) {
     const other = playerId === from ? to : from;
     if (end.how === 'accepted') {

@@ -33,7 +33,7 @@ export const clockInputs = {
         if (awake.length) game.recordEvent({ kind: 'timeOfDay', phase: morning }, awake);
       }
       const { day } = timeOfDay(clock);
-      if (args.first || day !== before.day) newDay(game);
+      if (args.first || day !== before.day) newDay(game, before.day);
       return { day, rested: rested.length };
     },
   }),
@@ -59,7 +59,7 @@ export const clockInputs = {
         if (awake.length)
           game.recordEvent({ kind: 'timeOfDay', phase: args.phase as PhaseId }, awake);
       }
-      if (timeOfDay(clock).day !== dayBefore) newDay(game);
+      if (timeOfDay(clock).day !== dayBefore) newDay(game, dayBefore);
       return null;
     },
   }),

@@ -12,6 +12,7 @@ import {
   DatabaseWriter,
   MutationCtx,
   action,
+  internalMutation,
   internalQuery,
   mutation,
   query,
@@ -49,7 +50,7 @@ import {
   sortConversations,
   viewerSide,
 } from './aiTown/conversationState';
-import { eventLogStatus, listen as listenForEvents, readDelivered, streamRunning } from './aiTown/eventLog';
+import { eventLogStatus, listen as listenForEvents, logNow, readDelivered, streamRunning } from './aiTown/eventLog';
 import { recordMessage } from './aiTown/perception';
 import {
   BREAD,
@@ -151,7 +152,7 @@ import { draughtsView, gameOf, legalView, mustStaySeated, pairOf, playingText } 
 import { closeEnough } from './aiTown/conversation';
 import { moveNamed } from './aiTown/draughtsRules';
 import { SLEEP_SPOTS, canGetUp, maySleep, outCold, outColdText } from './aiTown/rest';
-import { timeView } from './aiTown/clock';
+import { dayGone, timeView } from './aiTown/clock';
 import { CHEST, STORES, Stores, TakePlan, applyTake, isStore, loadStores, planTake, storeHolds, storeView, storedIn } from './aiTown/stores';
 import { distance } from './util/geometry';
 import {
@@ -1303,9 +1304,31 @@ export const put = mutation({
 // Sell what I carry, or `count` of it, to whatever buys within reach (town-3fb.3): the stand, for now.
 // The coins are paid at once. Like grab, it takes no time. What is not wanted any more today stays in
 // my arms, and the reply says so. Refused, with the reason, pointing only at what is in view.
-export const sell = mutation({
-  args: { token: v.string(), contract: v.optional(v.string()), count: v.optional(v.number()) },
-  handler: async (ctx, args) => {
+// An action, as a mutation that refuses by throwing keeps nothing it wrote, and a sale refused for the
+// limit is kept for the town's own log (town-3fb.10). Over HTTP it is called and answers as a mutation does.
+const sellArgs = { token: v.string(), contract: v.optional(v.string()), count: v.optional(v.number()) };
+type Sold = {
+  kind: string;
+  sold: number;
+  to: string;
+  paid: number;
+  coins: number;
+  holding: ReturnType<typeof shown> | null;
+  unsold?: number;
+  text?: string;
+};
+export const sell = action({
+  args: sellArgs,
+  handler: async (ctx, args): Promise<Sold> => {
+    const result: Sold | { refused: string } = await ctx.runMutation(internal.town.sellOrRefuse, args);
+    if ('refused' in result) throw new ConvexError(result.refused);
+    return result;
+  },
+});
+
+export const sellOrRefuse = internalMutation({
+  args: sellArgs,
+  handler: async (ctx, args): Promise<Sold | { refused: string }> => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     if (!knows(args.contract, COINS_CONTRACT)) {
       throw new ConvexError('Selling needs a newer town CLI. Update the town CLI.');
@@ -1330,8 +1353,13 @@ export const sell = mutation({
           throw new ConvexError(`The town does not buy stale ${plan.holding.kind}.`);
         case 'tooMany':
           throw new ConvexError(`You're carrying only ${told(plan.holding)}.`);
-        case 'enough':
-          throw new ConvexError(`The town has bought all the ${plan.holding.kind} it wants today.`);
+        case 'enough': {
+          const { buyer, holding } = plan;
+          await logNow(ctx.db, world, {
+            kind: 'saleRefused', playerId: me.id, character: mine.human!, buyer, what: holding.kind, count: count ?? holding.count, gone: dayGone(world.clock),
+          });
+          return { refused: `The town has bought all the ${holding.kind} it wants today.` };
+        }
         case 'which':
           // Not reached while the stand is the only buyer; the next one brings a way to name it.
           throw new ConvexError(`More than one thing within reach buys ${plan.holding.kind}: ${listNames(plan.kinds.map(aThing))}.`);
@@ -1339,7 +1367,7 @@ export const sell = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     // As many as they are told, so that a morning that comes in between sells no more.
-    await sendInput(ctx, worldStatus, 'sell', { playerId: me.id, kind: plan.kind, count: plan.sold });
+    await sendInput(ctx, worldStatus, 'sell', { playerId: me.id, kind: plan.kind, count: plan.sold, ...(plan.unsold ? { unsold: plan.unsold } : {}) });
     applySell(carry.bought, mine, plan);
     const { kind, sold, paid, unsold, holding } = plan;
     return {
@@ -1498,7 +1526,8 @@ function tradesView(offers: Offer[], me: WorldPlayer, nameOf: (id: string) => st
 
 // Read what can be read within reach (town-3fb.6): the board, for now; the nearest. It names nothing,
 // takes no time and changes nothing. What it says comes in sections, the coins first.
-export const read = query({
+// A mutation only to keep that it was read, for the town's own log (town-3fb.10).
+export const read = mutation({
   args: { token: v.string(), contract: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
@@ -1516,6 +1545,7 @@ export const read = query({
       const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => isReadable(t.kind));
       throw new ConvexError(`There's nothing to read within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and nothing in view.'}`);
     }
+    await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
     return { kind: near.kind, sections: boardSections(await loadBoard(ctx.db, world._id), world.chapter, world.clock) };
   },
 });

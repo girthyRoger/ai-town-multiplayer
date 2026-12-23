@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { accept, bake, character, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, mill, move, moveTo, plant, put, read, say, sell, sit, sleep, stop, till, trade, wait, welcome } from './town';
+import { accept, bake, character, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, till, trade, wait, welcome } from './town';
 import { Game } from './aiTown/game';
 import { listTrades } from './messages';
 import { placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, startOver, startedOver } from './testing';
@@ -11,6 +11,7 @@ import { TILE_CLASS } from '../data/tileClasses';
 import { previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
+import { report } from './playtestReport';
 
 // The tests below check what an older CLI (contract 0.3) is told, exactly as before epic town-a4x;
 // `epic` is the epic's contract (bands, commitment, perception, wakes).
@@ -62,7 +63,9 @@ async function town(agentLooks: string[]) {
     return (await db.get(characterId)).character as string;
   };
   // A player command as `name` (who joined with joinAs).
-  const as = (name: string, fn: any, args: object = {}) => fn._handler({ db }, { token: `tat_${name}`, contract, ...args });
+  // `sell` is an action, which runs its one mutation.
+  const ctx = { db, runMutation: (_ref: unknown, args: object) => (sellOrRefuse as any)._handler({ db }, args) };
+  const as = (name: string, fn: any, args: object = {}) => fn._handler(ctx, { token: `tat_${name}`, contract, ...args });
   const patchPlayer = async (name: string, fields: object) => {
     const world = await db.get(worldId);
     const id = rows('playerDescriptions').find((d) => d.name === name).playerId;
@@ -1824,7 +1827,10 @@ describe('the chapter (town-3fb.1)', () => {
     await t.enter('Tess', t.older);
     await t.host(startChapter);
     expect(await t.news('Tess', t.older)).toEqual([]);
-    expect(JSON.stringify([await t.older('Tess', look), await t.older('Tess', character), await t.older('Tess', listen, { listener: 'x', follow: false })])).not.toMatch(/chapter|168/);
+    // Without the times, in milliseconds, which may have 168 in them by chance.
+    const TIMES = ['serverTime', 'startedAt', 'timeInTown', 'at'];
+    const said = JSON.stringify([await t.older('Tess', look), await t.older('Tess', character), await t.older('Tess', listen, { listener: 'x', follow: false })], (key, value) => (TIMES.includes(key) ? undefined : value));
+    expect(said).not.toMatch(/chapter|168/);
     await t.leave('Tess');
     await t.enter('Tess');
     expect(await t.news('Tess')).toEqual([running(1)]);
@@ -1899,7 +1905,7 @@ describe('the chapter (town-3fb.1)', () => {
     await t.host(startDay);
     expect((await mine()).chapter.day).toBe(12);
     expect(t.rows('gameEvents').filter((e: any) => e.data.kind === 'chapter').map((e: any) => e.data.what)).toEqual(['began', 'began']);
-    expect(t.rows('gameEvents').filter((e: any) => /coins/.test(JSON.stringify(e.data)))).toEqual([]);
+    expect(t.rows('gameEvents').filter((e: any) => e.to.length && /coins/.test(JSON.stringify(e.data)))).toEqual([]);
     while (await wake());
 
     const day12 = { coins: 14, chapter: { day: 12, days: 168 }, text: 'Coins: 14. Day 12 of 168.' };
@@ -2479,5 +2485,211 @@ describe('trades (town-3fb.5)', () => {
     await t.engineRun();
     expect(await trades({ conversationId: 'c:900' })).toEqual(['Rosa offered Bo 1 fresh bread for nothing. Bo declined.']);
     expect(await (previousConversation as any)._handler({ db: t.db }, { worldId: t.worldId, playerId: rosa })).toMatchObject({ id: 'c:900', numMessages: 0 });
+  });
+});
+
+describe('the log and the report (town-3fb.10)', () => {
+  const LOG = ['sold', 'saleRefused', 'traded', 'offerEnded', 'storePut', 'storeTaken', 'boardRead', 'putDown', 'pickedUp', 'loafBaked', 'dayEnded'];
+  const HOUR = 60 * 60_000;
+  // Rosa at (5, 5) and Bo next to them, with a stand, a chest, a board and an oven in reach of both, and
+  // Cy far off.
+  const plaza = async () => {
+    const t = await meadow({ stand: [6, 4], chest: [5, 4], board: [6, 6], oven: [5, 6] }, { Rosa: { x: 5, y: 5 }, Bo: { x: 6, y: 5 }, Cy: { x: 20, y: 20 } });
+    const [rosa, bo, cy] = t.rows('characters').map((c) => c._id as string);
+    const log = () => t.rows('gameEvents').filter((e) => LOG.includes(e.kind));
+    const last = (kind: string) => log().filter((e) => e.kind === kind).at(-1).data;
+    const at = async (share: number, day = 1) => void (await t.db.patch(t.worldId, { clock: { time: (day - 1 + share) * HOUR } }));
+    // A command, and the engine taking it in.
+    const does = async (name: string, fn: any, args: object = {}) => {
+      const r = await t.now(name, fn, args);
+      await t.engineRun();
+      return r;
+    };
+    const holds = (name: string, kind?: string, count = 1) => t.carrying(kind, count, {}, name);
+    return { ...t, rosa, bo, cy, log, last, at, does, holds };
+  };
+
+  test('each kind is recorded, with the character and the town day (criteria 1, 2)', async () => {
+    const t = await plaza();
+    const [rosa, bo] = [{ playerId: t.idOf('Rosa'), character: t.rosa, day: 1 }, { playerId: t.idOf('Bo'), character: t.bo, day: 1 }];
+    await t.at(0.25);
+    await t.holds('Rosa', 'wheat', 18);
+    await t.does('Rosa', sell);
+    expect(t.last('sold')).toEqual({ kind: 'sold', ...rosa, buyer: 'stand', what: 'wheat', count: 18, coins: 18, gone: 0.25, left: 2 });
+    await t.holds('Bo', 'wheat', 5);
+    await t.does('Bo', sell, { count: 4 });
+    expect(t.last('sold')).toMatchObject({ ...bo, count: 2, gone: 0.25, left: 0, unsold: 2 });
+    // Refused as before, and kept.
+    expect(await t.refused(sell, {}, 'Bo')).toBe('The town has bought all the wheat it wants today.');
+    expect(t.last('saleRefused')).toEqual({ kind: 'saleRefused', ...bo, buyer: 'stand', what: 'wheat', count: 3, gone: 0.25 });
+    // Any other refusal is not.
+    await t.holds('Bo', 'water', 1);
+    expect(await t.refused(sell, {}, 'Bo')).toBe('The town does not buy water.');
+    expect(t.log().filter((e) => e.kind === 'saleRefused')).toHaveLength(1);
+
+    await t.holds('Rosa', 'wheat', 9);
+    await t.does('Rosa', put, { kind: 'chest' });
+    await t.does('Rosa', grab, { kind: 'wheat', count: 4 });
+    expect([t.last('storePut'), t.last('storeTaken')]).toEqual([
+      { kind: 'storePut', ...rosa, store: 'chest', what: 'wheat', count: 9 },
+      { kind: 'storeTaken', ...rosa, store: 'chest', what: 'wheat', count: 4 },
+    ]);
+    await t.now('Bo', read);
+    expect(t.last('boardRead')).toEqual({ kind: 'boardRead', ...bo, thing: 'board' });
+
+    // Rosa's 4 and 2 that a host put there; Bo takes 5 of the 6, those nobody is known for first.
+    await t.host(placeStack, { kind: 'wheat', count: 2, x: 5, y: 5 });
+    await t.does('Rosa', drop);
+    expect(t.last('putDown')).toEqual({ kind: 'putDown', ...rosa, what: 'wheat', count: 4 });
+    await t.holds('Bo');
+    await t.does('Bo', grab, { kind: 'wheat', count: 5, from: 'ground' });
+    expect(t.last('pickedUp')).toEqual({ kind: 'pickedUp', ...bo, what: 'wheat', count: 5, from: [{ count: 2 }, { character: t.rosa, count: 3 }] });
+
+    await t.does('Rosa', trade, { what: 'offer', name: 'Bo', give: [{ what: 'coins', count: 1 }], want: [] });
+    await t.does('Bo', trade, { what: 'decline' });
+    expect(t.last('offerEnded')).toMatchObject({ characters: [t.rosa, t.bo], day: 1, end: { how: 'declined' } });
+    await t.does('Rosa', trade, { what: 'offer', name: 'Bo', give: [{ what: 'coins', count: 1 }], want: [] });
+    await t.does('Bo', trade, { what: 'accept' });
+    expect(t.last('traded')).toMatchObject({ characters: [t.rosa, t.bo], day: 1, gave: [{ what: 'coins', count: 1 }] });
+    // Cy is away as the day ends, with the coins they left with.
+    await t.host(setCoins, { name: 'Cy', coins: 6 });
+    await t.does('Cy', leaveWorld);
+    await t.host(startDay);
+    expect(t.last('dayEnded')).toEqual({ kind: 'dayEnded', day: 1, next: 2, coins: [{ character: t.rosa, coins: 17 }, { character: t.bo, coins: 3 }, { character: t.cy, coins: 6 }] });
+  });
+
+  test('nobody is told any of it, awake or as they come in, and the page is not sent who put what down (criterion 3)', async () => {
+    const t = await plaza();
+    for (const name of ['Rosa', 'Bo', 'Cy']) await t.heard(name);
+    const before = t.rows('playerEvents').length;
+    await t.holds('Rosa', 'wheat', 25);
+    await t.does('Rosa', sell);
+    await t.refused(sell, {}, 'Rosa');
+    await t.does('Rosa', put, { kind: 'chest', count: 2 });
+    await t.does('Rosa', grab, { kind: 'wheat', count: 1 });
+    await t.does('Rosa', drop);
+    await t.now('Rosa', read);
+    expect((await t.db.get(t.worldId)).putBy).toMatchObject([{ what: 'wheat', shares: [{ character: t.rosa, count: 4 }] }]);
+    const page = await t.page();
+    expect(page.world).not.toHaveProperty('putBy');
+    expect(JSON.stringify(page)).not.toContain('putBy');
+    expect(JSON.stringify(await t.now('Bo', look))).not.toMatch(/putBy|character"|shares/);
+    await t.does('Bo', grab, { kind: 'wheat' });
+    expect(new Set(t.log().map((e) => e.kind))).toEqual(new Set(['sold', 'saleRefused', 'storePut', 'storeTaken', 'boardRead', 'putDown', 'pickedUp']));
+    expect(t.log().filter((e) => e.to.length)).toEqual([]);
+    expect(t.rows('playerEvents')).toHaveLength(before);
+    for (const name of ['Rosa', 'Bo', 'Cy']) expect((await t.heard(name)).events ?? []).toEqual([]);
+    // The day's end is told as the time of day, and no more.
+    await t.at(0.9);
+    await t.host(startDay);
+    expect(t.last('dayEnded').day).toBe(1);
+    for (const name of ['Rosa', 'Bo', 'Cy']) {
+      const { events, wake } = await t.heard(name);
+      expect((events ?? []).filter((e: any) => LOG.includes(e.kind))).toEqual([]);
+      expect(JSON.stringify([events, wake])).not.toMatch(/dayEnded|coins":\[/);
+    }
+  });
+
+  test('the report, over three town days (criteria 4 to 7)', async () => {
+    let clock = 1_000_000_000;
+    const time = jest.spyOn(Date, 'now').mockImplementation(() => (clock += 10));
+    try {
+      const t = await plaza();
+      const from = clock;
+      // The day the window opens in is only partly in it.
+      await t.at(0.5);
+      await t.host(startDay);
+      const [one, two] = [2, 3];
+      // Day 2: wheat reaches its limit at 0.4, and Bo is refused. Rosa's offer is declined, the next agreed to.
+      await t.at(0.1, one);
+      await t.holds('Rosa', 'wheat', 12);
+      await t.does('Rosa', sell);
+      await t.at(0.4, one);
+      await t.holds('Bo', 'wheat', 10);
+      await t.does('Bo', sell);
+      expect(await t.refused(sell, {}, 'Bo')).toMatch('all the wheat');
+      await t.holds('Rosa', 'bread', 3);
+      await t.does('Rosa', trade, { what: 'offer', name: 'Bo', give: [{ what: 'bread', count: 1 }], want: [{ what: 'coins', count: 9 }] });
+      await t.does('Bo', trade, { what: 'decline' });
+      await t.holds('Bo');
+      await t.does('Rosa', trade, { what: 'offer', name: 'Bo', give: [{ what: 'bread', count: 2 }], want: [{ what: 'coins', count: 7 }] });
+      await t.does('Bo', trade, { what: 'accept' });
+      await t.does('Rosa', sell);
+      await t.host(startDay);
+      // Day 3: Rosa stores flour, takes some, puts the rest in the oven and drops wheat; Bo takes and bakes.
+      await t.holds('Rosa', 'flour', 6);
+      await t.does('Rosa', put, { kind: 'chest', count: 5 });
+      await t.does('Rosa', put, { kind: 'oven' });
+      await t.does('Rosa', grab, { kind: 'flour', count: 1 });
+      await t.does('Rosa', put, { kind: 'oven' });
+      await t.holds('Rosa', 'wheat', 8);
+      await t.does('Rosa', drop);
+      await t.holds('Bo');
+      await t.does('Bo', grab, { kind: 'wheat', count: 5 });
+      await t.holds('Bo', 'flour', 1);
+      await t.does('Bo', put, { kind: 'oven' });
+      await t.holds('Bo', 'water', 2);
+      await t.does('Bo', put, { kind: 'oven' });
+      await t.now('Bo', bake);
+      await t.engineRun();
+      // Twice, a bread that is as good as done, and a second for it.
+      for (const left of [1, 1]) {
+        const { players } = await t.db.get(t.worldId);
+        await t.db.patch(t.worldId, { players: players.map((p: any) => (p.crafting ? { ...p, crafting: { ...p.crafting, left } } : p)) });
+        await t.db.patch((await t.db.query('engines').first())._id, { currentTime: clock - 1000 });
+        await t.engineRun();
+      }
+      await t.now('Bo', read);
+      await t.now('Bo', read);
+      await t.host(startDay);
+      const r = await (report as any)._handler({ db: t.db }, { from, to: clock + 1000 });
+
+      expect(r.days.map((d: any) => [d.day, d.whole])).toEqual([[1, false], [one, true], [two, true], [4, false]]);
+      const limits = (i: number) => r.days[i].limits.map((l: any) => [l.good, l.bought, l.reached]);
+      expect(limits(1)).toEqual([['wheat', 20, 0.4], ['flour', 0, null], ['bread', 1, null]]);
+      expect(limits(2)).toEqual([['wheat', 0, null], ['flour', 0, null], ['bread', 0, null]]);
+      const of = (name: string) => r.players.find((p: any) => p.name === name);
+      const quiet = {
+        earned: {},
+        sales: { refused: 0, cutShort: 0 },
+        offersMade: { count: 0, accepted: 0, declined: 0 },
+        offersReceived: { count: 0, accepted: 0, declined: 0 },
+        trades: {},
+        store: { uses: 0, put: {}, taken: {} },
+        boardReadings: 0,
+        tookFromOthers: { stacks: 0, from: {} },
+        loaves: { baked: 0, fromOthersFlour: 0, flourOf: {} },
+      };
+      const counts = { commands: expect.any(Number), wakes: 0 };
+      expect(of('Rosa').days).toEqual([
+        { ...quiet, ...counts, day: 1, coins: 0 },
+        {
+          ...quiet, ...counts, day: 2, coins: 24, commands: 4, earned: { wheat: 12, bread: 5 },
+          offersMade: { count: 2, accepted: 1, declined: 1 },
+          trades: { Bo: { count: 1, gave: { bread: 2 }, got: { coins: 7 } } },
+        },
+        { ...quiet, ...counts, day: 3, coins: 24, commands: 5, store: { uses: 2, put: { flour: 5 }, taken: { flour: 1 } } },
+        { ...quiet, ...counts, day: 4, coins: null, commands: 0 },
+      ]);
+      expect(of('Bo').days.slice(1, 3)).toEqual([
+        {
+          ...quiet, ...counts, day: 2, coins: 1, earned: { wheat: 8 }, sales: { refused: 1, cutShort: 1 },
+          offersReceived: { count: 2, accepted: 1, declined: 1 },
+          trades: { Rosa: { count: 1, gave: { coins: 7 }, got: { bread: 2 } } },
+        },
+        {
+          ...quiet, ...counts, day: 3, coins: 1, boardReadings: 2,
+          tookFromOthers: { stacks: 1, from: { Rosa: { wheat: 5 } } },
+          // Their own flour first, then Rosa's.
+          loaves: { baked: 2, fromOthersFlour: 1, flourOf: { Rosa: 1 } },
+        },
+      ]);
+      // What it had stays.
+      expect(of('Rosa')).toMatchObject({ commands: 9, wakes: 0, repeated: expect.any(Array), needs: expect.any(Object) });
+      expect(of('Rosa')).toHaveProperty('idleFraction');
+      expect(of('Rosa')).toHaveProperty('heartbeatOnlyShare');
+    } finally {
+      time.mockRestore();
+    }
   });
 });

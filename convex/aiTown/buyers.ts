@@ -75,7 +75,8 @@ export type SellPlan =
   // reach buys this; it is stale; as many as it wants today are bought; more than one kind of buyer
   // would take it.
   | { ok: false; reason: 'none' | 'empty' }
-  | { ok: false; reason: 'tooMany' | 'notBought' | 'stale' | 'enough'; holding: Carrying }
+  | { ok: false; reason: 'tooMany' | 'notBought' | 'stale'; holding: Carrying }
+  | { ok: false; reason: 'enough'; holding: Carrying; buyer: string }
   | { ok: false; reason: 'which'; holding: Carrying; kinds: string[] };
 
 /** What a sale would do: all that is carried, or `count` of it, as far as it is wanted today. */
@@ -90,7 +91,7 @@ export function planSell(things: ThingDef[], today: Bought, who: Who, count?: nu
   if (freshness(holding) === 'stale') return { ok: false, reason: 'stale', holding };
   if (count !== undefined && count > holding.count) return { ok: false, reason: 'tooMany', holding };
   const open = takes.filter((b) => wants(today, b, kind) > 0);
-  if (!open.length) return { ok: false, reason: 'enough', holding };
+  if (!open.length) return { ok: false, reason: 'enough', holding, buyer: takes[0] };
   if (open.length > 1) return { ok: false, reason: 'which', holding, kinds: open };
   const [buyer] = open;
   const offered = count ?? holding.count;
