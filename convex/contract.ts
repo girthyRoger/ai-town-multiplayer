@@ -53,7 +53,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `draughtsNews` (to who sees the table), both with `text`.
 // 0.4.9 adds coins (town-3fb.2): `coins` on look's `me` and in `character`. And the stand, where the
 // town buys (town-3fb.3): `sell`, and the thing kind `stand` with `buys`. And the chapter (town-3fb.1):
-// the event kind `chapter` (began, lastDay, ended), with `text`.
+// the event kind `chapter` (began, lastDay, ended), with `text`. The store (town-3fb.4): the thing kind
+// `chest` with `store`; `put` into it, `grab` out of it, with `from`; the event kind `storeSpoiled`.
 export const SERVED_CONTRACTS = ['0.4.9', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

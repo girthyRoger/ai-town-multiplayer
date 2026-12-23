@@ -54,7 +54,8 @@ import {
   planGrab,
   stackId,
 } from './stacks';
-import { applyFill, applyPut, planFill, planPut, setHeld, waterSource } from './containers';
+import { applyFill, applyPut, planFill, planPut, setHeld, storesInReach, waterSource } from './containers';
+import { applyTake, isStore, planTake, setStored, storeHolds, takeSpoiled } from './stores';
 import { applySell, boughtToday, planSell, setBought } from './buyers';
 import { CraftEndReason, Crafting, LOAF_MS, craftingValidator, planBake, planMill, workCraft, workOf } from './crafting';
 import { waterInReach } from './water';
@@ -750,6 +751,16 @@ export class Player {
     }
     delete this.carrying;
     game.recordEvent({ kind: 'spoiled', playerId: this.id, what: kind }, [this.id]);
+  }
+
+  // Next to a store of theirs, they see what has spoiled in it since they were last there (town-3fb.4).
+  noticeStores(game: Game) {
+    if (!this.human || this.outCold || ![...game.world.stores.values()].some((s) => s.spoiled && s.character === this.human)) return;
+    for (const store of storesInReach(game.worldMap.things, this)) {
+      for (const { kind, count } of takeSpoiled(game.world.stores, store, this.human)) {
+        game.recordEvent({ kind: 'storeSpoiled', playerId: this.id, store, what: kind, count }, [this.id]);
+      }
+    }
   }
 
   get fainted() {
@@ -1548,9 +1559,19 @@ export const playerInputs = {
   // is carried on the ground (town-ryd.1). They take no time, and end nothing the player is doing. The player API refuses first, with the
   // reason; this covers what changed in between.
   grab: inputHandler({
-    args: { playerId, kind: v.optional(v.string()), count: v.optional(v.number()) },
+    // `from`: the kind of store to take it from (town-3fb.4), their own; absent: the ground, or water.
+    args: { playerId, kind: v.optional(v.string()), count: v.optional(v.number()), from: v.optional(v.string()) },
     handler: (game, now, args) => {
       const player = carrier(game, args.playerId);
+      if (args.from !== undefined) {
+        const near = storesInReach(game.worldMap.things, player).filter((s) => s === args.from);
+        const take = planTake(near, game.world.stores, player, args.kind ?? '', args.count);
+        if (!take.ok) {
+          throw new Error(`Can't grab from ${args.from}: ${take.reason}`);
+        }
+        applyTake(game.world.stores, player, take);
+        return null;
+      }
       if (args.kind === WATER) {
         const fill = planFill(game.world.things, player, waterFor(game, player), args.count);
         if (!fill.ok) {
@@ -1579,16 +1600,17 @@ export const playerInputs = {
       return null;
     },
   }),
-  // Put what is carried into a barrel or an oven within reach (town-ryd.4, town-ryd.6). As grab.
+  // Put what is carried into a barrel or an oven within reach (town-ryd.4, town-ryd.6), or into their own
+  // store (town-3fb.4). As grab.
   put: inputHandler({
     args: { playerId, into: v.string(), count: v.optional(v.number()) },
     handler: (game, now, args) => {
       const player = carrier(game, args.playerId);
-      const plan = planPut(game.worldMap.things, game.world.things, player, args.into, args.count);
+      const plan = planPut(game.worldMap.things, game.world.things, player, args.into, args.count, game.world.stores);
       if (!plan.ok) {
         throw new Error(`Can't put: ${plan.reason}`);
       }
-      applyPut(game.world.things, player, plan);
+      applyPut(game.world.things, player, plan, game.world.stores);
       return null;
     },
   }),
@@ -1653,6 +1675,18 @@ export const playerInputs = {
       for (const [kind, count] of Object.entries(held)) {
         if (count !== undefined) setHeld(game.world.things, thingId, kind, count);
       }
+      return null;
+    },
+  }),
+  // Host and development only (`testing:setStore`, which checks it first): how many of a kind a character
+  // has in a store, whether they are in the town or not (town-3fb.4); `age`: see stacks.ts.
+  setStore: inputHandler({
+    args: { store: v.string(), character: v.string(), kind: v.string(), count: v.number(), age: v.optional(v.number()) },
+    handler: (game, now, { store, character, kind, count, age }) => {
+      if (!isStore(store) || count > storeHolds(store, kind)) {
+        throw new Error(`No ${store} holds ${count} ${kind}`);
+      }
+      setStored(game.world.stores, store, character, kind, count > 0 ? { kind, count, ...(age ? { age } : {}) } : undefined);
       return null;
     },
   }),

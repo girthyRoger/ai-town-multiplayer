@@ -16,9 +16,10 @@ import { fetchEmbedding } from './util/llm';
 import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
-import { STACK_KINDS, isStackKind, spills, stackLimit } from './aiTown/stacks';
+import { BREAD, STACK_KINDS, isStackKind, spills, stackLimit } from './aiTown/stacks';
 import { CONTAINERS, capacityOf } from './aiTown/containers';
 import { BUYERS, STAND } from './aiTown/buyers';
+import { CHEST, storeHolds } from './aiTown/stores';
 import { CROPS, groundProblem } from './aiTown/farming';
 import { groundOf, inMainArea } from './aiTown/mapRefresh';
 import { areaAt } from './aiTown/areas';
@@ -299,37 +300,59 @@ export const setBought = internalMutation({
   },
 });
 
-// For local trials, until the town map has its stand (town-3fb.9): a stand on one tile out in the town,
-// or moved there: `npx convex run testing:placeStand '{"x":30,"y":20}'`. It blocks its tile, and the
-// page does not draw it. The next `map:refresh` takes it away.
-const TRIAL_STAND = 'stand:trial';
-export const placeStand = internalMutation({
-  args: { x: v.number(), y: v.number() },
-  handler: async (ctx, { x, y }) => {
+// For local trials, until the town map has its own (town-3fb.9): a stand or a chest on one tile out in
+// the town, or moved there: `npx convex run testing:placeStand '{"x":30,"y":20}'`, `testing:placeChest`.
+// It blocks its tile, and the page does not draw it. The next `map:refresh` takes it away.
+async function placeOnTile(ctx: MutationCtx, kind: string, { x, y }: { x: number; y: number }) {
+  const trial = `${kind}:trial`;
+  const { worldStatus } = await getDefaultWorld(ctx.db);
+  const { worldId } = worldStatus;
+  const doc = await ctx.db
+    .query('maps')
+    .withIndex('worldId', (q) => q.eq('worldId', worldId))
+    .unique();
+  if (!doc) {
+    throw new Error('The world has no map');
+  }
+  const { _id, _creationTime, worldId: _worldId, ...map } = doc;
+  const others = (map.things ?? []).filter((t) => t.id !== trial);
+  if (others.some((t) => t.kind === kind)) {
+    throw new Error(`The map has a ${kind} of its own`);
+  }
+  if (![x, y].every(Number.isInteger) || !groundOf(map, undefined)(x, y) || !inMainArea(map, { x, y })) {
+    throw new Error(`A ${kind} can't be put on (${x}, ${y}): it is no open ground in the town`);
+  }
+  const objectTiles = structuredClone(map.objectTiles);
+  // Where it stood was open ground.
+  const [was] = map.things?.find((t) => t.id === trial)?.cells ?? [];
+  if (was) objectTiles[0][was[0]][was[1]] = -1;
+  objectTiles[0][x][y] = 0;
+  const things = [...others, { id: trial, kind, cells: [[x, y]] }];
+  await insertInput(ctx, worldId, 'refreshMap', { map: { ...map, objectTiles, things } });
+}
+const onTile = { x: v.number(), y: v.number() };
+export const placeStand = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, STAND, args) });
+export const placeChest = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, CHEST, args) });
+
+// For tests and playtests: what a character has in their store (town-3fb.4), in the town or not:
+// `npx convex run testing:setStore '{"name":"Sam","wheat":40,"bread":2}'`. Kinds not named stay as they
+// are; 0 takes them out. `age`: that of the bread, in ms of game time (stacks.ts).
+export const setStore = internalMutation({
+  args: { name: v.string(), wheat: v.optional(v.number()), flour: v.optional(v.number()), bread: v.optional(v.number()), age: v.optional(v.number()) },
+  handler: async (ctx, { name, age, ...counts }) => {
     const { worldStatus } = await getDefaultWorld(ctx.db);
-    const { worldId } = worldStatus;
-    const doc = await ctx.db
-      .query('maps')
-      .withIndex('worldId', (q) => q.eq('worldId', worldId))
-      .unique();
-    if (!doc) {
-      throw new Error('The world has no map');
+    const character = (await ctx.db.query('characters').collect()).find((c) => c.name === name);
+    if (!character) {
+      throw new Error(`No character named ${name}`);
     }
-    const { _id, _creationTime, worldId: _worldId, ...map } = doc;
-    const others = (map.things ?? []).filter((t) => t.id !== TRIAL_STAND);
-    if (others.some((t) => t.kind === STAND)) {
-      throw new Error('The map has a stand of its own');
+    for (const [kind, count] of Object.entries(counts)) {
+      const most = storeHolds(CHEST, kind);
+      if (!Number.isInteger(count) || count < 0 || count > most) {
+        throw new Error(`A store holds 0 to ${most} ${kind}`);
+      }
+      const old = kind === BREAD && count > 0 && age ? { age } : {};
+      await insertInput(ctx, worldStatus.worldId, 'setStore', { store: CHEST, character: character._id, kind, count, ...old });
     }
-    if (![x, y].every(Number.isInteger) || !groundOf(map, undefined)(x, y) || !inMainArea(map, { x, y })) {
-      throw new Error(`A stand can't be put on (${x}, ${y}): it is no open ground in the town`);
-    }
-    const objectTiles = structuredClone(map.objectTiles);
-    // Where it stood was open ground.
-    const [was] = map.things?.find((t) => t.id === TRIAL_STAND)?.cells ?? [];
-    if (was) objectTiles[0][was[0]][was[1]] = -1;
-    objectTiles[0][x][y] = 0;
-    const things = [...others, { id: TRIAL_STAND, kind: STAND, cells: [[x, y]] }];
-    await insertInput(ctx, worldId, 'refreshMap', { map: { ...map, objectTiles, things } });
   },
 });
 
@@ -569,7 +592,7 @@ const REMEMBERED: Array<TableNames> = [
   'listeners', 'draughtsGames'];
 
 // For a host, to start from scratch (town-4rn.18): `npx convex run testing:startOver
-// '{"confirm":"forget everything"}'`. The town's time starts again at the first morning, with no chapter,
+// '{"confirm":"forget everything"}'`. The town's time starts again at the first morning, no chapter, empty stores,
 // and every CLI character comes back as if new: nothing remembered, no needs, coins or time in town
 // saved. They keep their name, description, look and sign-in; the town's own history (gameEvents,
 // conversations) and what lies on the map stay. Refused while any of them is in the town, as they would

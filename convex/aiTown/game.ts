@@ -359,6 +359,9 @@ export class Game extends AbstractGame {
     for (const player of this.world.players.values()) {
       player.tickPosition(this, now);
     }
+    for (const player of this.world.players.values()) {
+      player.noticeStores(this);
+    }
     for (const conversation of this.world.conversations.values()) {
       conversation.tick(this, now);
     }

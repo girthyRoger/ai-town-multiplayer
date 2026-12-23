@@ -22,7 +22,8 @@ export const clockInputs = {
         clock.time = 0;
         // The first day again, on which nothing has been bought (town-3fb.3).
         delete game.world.bought;
-        // And no chapter yet (town-3fb.1).
+        // Nothing in anyone's store (town-3fb.4), and no chapter yet (town-3fb.1).
+        game.world.stores.clear();
         delete game.world.chapter;
       } else if (before.dayProgress > 0) clock.time = (Math.floor(clock.time / DAY_MS) + 1) * DAY_MS;
       const rested = [...game.world.players.values()].filter((p) => p.energy);

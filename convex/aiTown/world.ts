@@ -10,6 +10,7 @@ import { Stack, stackValidator, tickStacks } from './stacks';
 import { Soil, plotValidator, tickSoil } from './farming';
 import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
+import { Store, Stores, loadStores, storeValidator, tickStores } from './stores';
 import { Chapter, chapterValidator } from './chapter';
 import { Clock, PhaseId, advance, clockValidator, newClock } from './clock';
 
@@ -37,6 +38,8 @@ export const serializedWorld = {
   draughts: v.optional(v.array(draughtsTableValidator)),
   // What the town has bought on the last day it bought anything (town-3fb.3).
   bought: v.optional(boughtValidator),
+  // What each CLI character has in their stores (town-3fb.4), in the town or not.
+  stores: v.optional(v.array(storeValidator)),
   // The chapter running, or the last one (town-3fb.1); absent: none has been started.
   chapter: v.optional(chapterValidator),
   // The town's clock (town-4rn.1); a world from before it starts at the first morning.
@@ -55,6 +58,7 @@ export class World {
   soil: Soil;
   draughts: Map<string, DraughtsTable>;
   bought?: Bought;
+  stores: Stores;
   chapter?: Chapter;
   clock: Clock;
 
@@ -70,6 +74,7 @@ export class World {
     this.soil = new Map((serialized.soil ?? []).map((p) => [p.id, { ...p, ...(p.crop ? { crop: { ...p.crop } } : {}) }]));
     this.draughts = new Map((serialized.draughts ?? []).map((t) => [t.id, structuredClone(t)]));
     this.bought = serialized.bought && structuredClone(serialized.bought);
+    this.stores = loadStores(structuredClone(serialized.stores));
     this.chapter = serialized.chapter && { ...serialized.chapter };
     this.clock = serialized.clock ? { ...serialized.clock } : newClock();
 
@@ -114,7 +119,7 @@ export class World {
   }
 
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
-  // Bare soil counts down to being grass again, and crops grow (farming.ts). Bread ages (stacks.ts).
+  // Bare soil counts down to being grass again, and crops grow (farming.ts). Bread ages (stacks.ts), in stores too.
   tickThings(dt: number) {
     for (const [id, state] of this.things) {
       if (state.bareFor === undefined) continue;
@@ -123,6 +128,7 @@ export class World {
     }
     tickSoil(this.soil, dt);
     tickStacks(this.stacks, dt);
+    tickStores(this.stores, dt);
   }
 
   // The clock moves on with game time; returns the time of day it has become, if it changed.
@@ -157,6 +163,7 @@ export class World {
       ...(this.soil.size ? { soil: [...this.soil.values()] } : {}),
       ...(this.draughts.size ? { draughts: structuredClone([...this.draughts.values()]) } : {}),
       ...(this.bought ? { bought: structuredClone(this.bought) } : {}),
+      ...(this.stores.size ? { stores: structuredClone([...this.stores.values()] as Store[]) } : {}),
       ...(this.chapter ? { chapter: { ...this.chapter } } : {}),
       clock: this.clock,
     };

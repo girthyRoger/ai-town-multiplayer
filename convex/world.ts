@@ -3,6 +3,7 @@ import { MutationCtx, internalMutation, mutation, query } from './_generated/ser
 import { Doc } from './_generated/dataModel';
 import { ENGINE_ACTION_DURATION, IDLE_WORLD_TIMEOUT, WORLD_HEARTBEAT_INTERVAL } from './constants';
 import { playerId } from './aiTown/ids';
+import { shown } from './aiTown/stacks';
 import { chapterDay } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
 
@@ -114,9 +115,18 @@ export const worldState = query({
     if (!engine) {
       throw new Error(`Invalid engine ID: ${worldStatus.engineId}`);
     }
+    // What each character has in their store (town-3fb.4), in the town or not, by name.
+    const stores = await Promise.all(
+      (world.stores ?? []).map(async ({ store, character, items }) => {
+        const id = ctx.db.normalizeId('characters', character);
+        const name = (id && (await ctx.db.get(id))?.name) ?? null;
+        return { store, name, playerId: world.players.find((p) => p.human === character)?.id ?? null, items: items.map(shown) };
+      }),
+    );
     return {
       world,
       engine,
+      stores: stores.filter((s) => s.items.length > 0),
       // The chapter running: its day and how many it lasts (town-3fb.1); null: none is.
       chapter: chapterDay(world.chapter, world.clock) ?? null,
     };

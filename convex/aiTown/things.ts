@@ -12,9 +12,10 @@
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
 import type { Place } from './worldMap';
-import { BREAD, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, planGrab } from './stacks';
-import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
+import { BREAD, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, planGrab, stacksInReach } from './stacks';
+import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, storesInReach, waterSource } from './containers';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
+import { CHEST, Stores, isStore, planTake, storeView } from './stores';
 import { WINDMILL, planBake, planMill } from './crafting';
 import { SOIL_WORDS, Soil, SoilWord, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
@@ -33,6 +34,8 @@ export const SOIL = 'tilled soil';
 // told nothing of them.
 const FARM_THINGS = [BARREL, OVEN, WINDMILL];
 export const isFarmThing = (thing: { kind: string }) => FARM_THINGS.includes(thing.kind);
+// Those of epic town-3fb, each told only to a CLI that knows it (`contract` in its own table).
+export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isStore(kind);
 
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
 // away it can be seen (vision.ts, sightRange). A new kind is a row here, its state and actions in
@@ -47,6 +50,8 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   [OVEN]: { names: ['oven', 'ovens'], height: 1 },
   // Where the town buys (town-3fb.3, buyers.ts); as tall as a market stall with its awning.
   [STAND]: { names: ['stand', 'stands', 'market stand', 'stall'], height: 2 },
+  // Each character has a store of their own in it (town-3fb.4, stores.ts).
+  [CHEST]: { names: ['chest', 'chests'], height: 1 },
   // As tall as the building, which is seen from as far (its place, "the west windmill").
   [WINDMILL]: { names: ['windmill', 'windmills'], height: 4 },
   // Stacks on the ground (town-ryd.1, stacks.ts), each by the kind of thing in it. They lie flat.
@@ -165,7 +170,8 @@ export type ThingInView = {
   kind: string;
   // A bush: whether it has berries. A bed: whether someone is asleep in it. A door: which way
   // it leads. A stack: that it lies on the ground. A field: that it is tilled (`states` says more).
-  // A barrel: how full it looks. An oven: what is in it. Open water, a windmill and a stand have none.
+  // A barrel: how full it looks. An oven: what is in it. Open water, a windmill, a stand and a
+  // chest have none.
   // A draughts table: whether there is a chair to sit on.
   state?: 'berries' | 'bare' | 'free' | 'taken' | 'one chair free' | 'in' | 'out' | 'on the ground' | 'tilled' | BarrelWord | OvenWord;
   // A stack: how many there are.
@@ -179,6 +185,8 @@ export type ThingInView = {
   // What buys (town-3fb.3), told only within reach: the coins it pays for one of each kind, and how
   // many it will still buy today.
   buys?: Array<{ kind: string; price: number; wants: number }>;
+  // A store (town-3fb.4), told only within reach: what this player has in it, and nobody else's.
+  store?: Array<{ kind: string; count: number; freshness?: Freshness }>;
   // Someone eating at it: "you", their name, or "someone" out of view.
   eatenBy?: string;
   // Someone asleep in it: "you" or their name.
@@ -231,11 +239,14 @@ export function thingsInView(opts: {
   bakerOf?: (thingId: string) => string | undefined;
   // What has been bought today (town-3fb.3); absent: nothing.
   bought?: Bought;
+  // What characters have in their stores (town-3fb.4), and which the viewer is; absent: they know of none.
+  stores?: Stores;
+  character?: string;
   // The viewer's CLI names what is eaten (town-ryd.6), so the action on a bush is "eat berries".
   namesFood?: boolean;
 }): ThingInView[] {
   const out: ThingInView[] = [];
-  const viewer = { position: opts.from, inside: opts.inside, carrying: opts.carrying };
+  const viewer = { position: opts.from, inside: opts.inside, carrying: opts.carrying, human: opts.character };
   const stacks = new Map([...(opts.stacks ?? [])].map((s) => [s.id, s]));
   const lying = [...stacks.values()].map((s): ThingDef => ({ id: s.id, kind: s.kind, cells: [[s.x, s.y]], area: s.area }));
   // Water's edge is told once, however long it is, and only where it is in view (water.ts).
@@ -245,16 +256,21 @@ export function thingsInView(opts: {
   const hands = !opts.outCold;
   const free = hands && !opts.talking;
   const bought = opts.bought ?? boughtToday(undefined, undefined);
-  const put = planPut(opts.things, opts.states, viewer);
+  const put = planPut(opts.things, opts.states, viewer, undefined, undefined, opts.stores);
   const putHere = (thing: ThingDef) =>
-    hands && planPut([thing], opts.states, viewer).ok ? [!put.ok && put.reason === 'which' ? `put ${thing.kind}` : 'put'] : [];
+    hands && planPut([thing], opts.states, viewer, undefined, undefined, opts.stores).ok ? [!put.ok && put.reason === 'which' ? `put ${thing.kind}` : 'put'] : [];
+  // Out of their store, naming where from when the same lies on the ground within reach (town-3fb.4).
+  const takeHere = (thing: ThingDef) =>
+    Object.keys(STACK_KINDS)
+      .filter((kind) => hands && opts.stores && planTake(storesInReach([thing], viewer), opts.stores, viewer, kind).ok)
+      .map((kind) => `grab ${kind}${stacksInReach(stacks.values(), viewer).some((s) => s.kind === kind) ? ` from ${thing.kind}` : ''}`);
   for (const thing of [...opts.things, ...lying, ...water]) {
     if (thing.area !== opts.inside) continue;
     const { cell, distance: d } = thingDistance(thing, opts.from);
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const who = (id: string | undefined) =>
       id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
-    let own: Pick<ThingInView, 'state' | 'count' | 'freshness' | 'buys' | 'eatenBy' | 'sleeper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'count' | 'freshness' | 'buys' | 'store' | 'eatenBy' | 'sleeper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -281,6 +297,11 @@ export function thingsInView(opts: {
       own = {
         ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind) } : {}),
         actions: hands && planSell([thing], bought, viewer).ok ? ['sell'] : [],
+      };
+    } else if (isStore(thing.kind)) {
+      own = {
+        ...(opts.stores && withinReach(opts.from, thing) ? { store: storeView(opts.stores, thing.kind, opts.character) } : {}),
+        actions: [...putHere(thing), ...takeHere(thing)],
       };
     } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);

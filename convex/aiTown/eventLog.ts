@@ -36,6 +36,7 @@ import type { SleepSpotId, WokeUpReason } from './rest';
 import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
+import { spoiledText } from './stores';
 import { ChapterTold, chapterText } from './chapter';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
@@ -160,6 +161,8 @@ export type EventData =
   | { kind: 'feeling'; playerId: string; feeling: FeelingKind; noWorse?: boolean }
   // What they carried has spoiled, all of it (town-ryd.6): only bread does.
   | { kind: 'spoiled'; playerId: string; what: string }
+  // What they had in their store has spoiled since they were last next to it (town-3fb.4).
+  | { kind: 'storeSpoiled'; playerId: string; store: string; what: string; count: number }
   // For the town's own log, told to nobody (town-3fb.3): a player sold `count` of `what` to a kind of
   // buyer. `character`: theirs, as the engine id changes with each visit.
   | { kind: 'sold'; playerId: string; character: string; buyer: string; what: string; count: number; coins: number }
@@ -492,7 +495,7 @@ const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ate
 const SINCE_MOOD = ['mood'];
 const SINCE_FEELINGS = ['feeling'];
 const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
-const SINCE_COINS = ['chapter'];
+const SINCE_COINS = ['chapter', 'storeSpoiled'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -875,6 +878,8 @@ export function tellEvent(
       const { kind: _, playerId: __, ...told } = data;
       return { ...base, ...told, text: chapterText(data) };
     }
+    case 'storeSpoiled':
+      return { ...base, store: data.store, what: data.what, count: data.count, text: spoiledText(data.what, data.count) };
     case 'spoiled':
       return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };
     case 'inView':
