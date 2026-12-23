@@ -1,6 +1,7 @@
 // Stores (town-3fb.4): what a character keeps out of their arms. A kind of thing that is a store holds
-// one for every CLI character, each reaching only their own; now only the chest. `put` and `grab` next
-// to it put in and take out, and take no time. What is in a store stays while its character is away.
+// one for every CLI character, each reaching only their own; now only the chest. Next to it `store`
+// lists what is in it, `deposit` puts in and `withdraw` takes out; none takes any time. It takes dry goods,
+// so no water. What is in a store stays while its character is away.
 //
 // Stores are kept in the world by character, not on the player, who comes and goes: bread ages in them
 // on the town's time whoever is there. A character with nothing in theirs has no entry.
@@ -11,7 +12,9 @@
 import { Infer, v } from 'convex/values';
 import { COINS_CONTRACT } from '../contract';
 import type { Point } from '../util/types';
-import { BREAD, Carrying, aged, carryingValidator, shown, stackLimit, together } from './stacks';
+import { thingsInReach } from './containers';
+import { BREAD, Carrying, Freshness, STACK_KINDS, aged, carryingValidator, freshness, stackLimit, together } from './stacks';
+import type { ThingDef } from './things';
 
 export const CHEST = 'chest';
 
@@ -59,12 +62,19 @@ export function setStored(stores: Stores, store: string, character: string, kind
   save(stores, { ...entry, items: item ? [...others, item] : others });
 }
 
-/** What a player is told of their store: how many of each kind, and whether what spoils is fresh. */
+/** Every kind that some store holds, in the order of STACK_KINDS. */
+export const STORED_KINDS = Object.keys(STACK_KINDS).filter((kind) => Object.keys(STORES).some((store) => storeHolds(store, kind)));
+
+/** What a player is told of one kind in their store: how many there are, how many it holds at most, and whether what spoils is fresh. */
+export type StoredView = { kind: string; count: number; holds: number; freshness?: Freshness };
+export function storedView(stores: Stores, store: string, character: string | undefined, kind: string): StoredView {
+  const item = storedIn(stores, store, character, kind);
+  const looks = item && freshness(item);
+  return { kind, count: item?.count ?? 0, holds: storeHolds(store, kind), ...(looks ? { freshness: looks } : {}) };
+}
+/** Of every kind it holds, those there are none of too. */
 export const storeView = (stores: Stores, store: string, character: string | undefined) =>
-  Object.keys(STORES[store].holds).flatMap((kind) => {
-    const item = storedIn(stores, store, character, kind);
-    return item ? [shown(item)] : [];
-  });
+  Object.keys(STORES[store].holds).map((kind) => storedView(stores, store, character, kind));
 
 /** Game time passes in every store as in a room; what has spoiled is gone, and noted for its character. */
 export function tickStores(stores: Stores, dt: number) {
@@ -98,7 +108,49 @@ export const spoiledText = (kind: string, count: number) => `${count} ${kind} in
 
 type Who = { position: Point; inside?: string; carrying?: Carrying; human?: string };
 
-export type TakePlan =
+/** The kinds of store within a player's reach, nearest first. */
+export const storesInReach = (things: ThingDef[], who: Who) => [...new Set(thingsInReach(things, who, isStore).map((t) => t.kind))];
+
+export type DepositPlan =
+  // `unstored`: how many of those offered don't fit, and stay in the arms.
+  | { ok: true; store: string; kind: string; put: number; unstored: number; holding?: Carrying }
+  // Why not: no store in reach; nothing carried; no store in reach takes that; more was offered than is
+  // carried; it is full of that.
+  | { ok: false; reason: 'noStore' | 'empty' }
+  | { ok: false; reason: 'tooMany'; holding: Carrying }
+  | { ok: false; reason: 'wrongKind' | 'full'; holding: Carrying; store: string };
+
+/**
+ * What putting all that is carried, or `count` of it, into a character's own store would do. `inReach`: the
+ * kinds of store within their reach, nearest first; the first with room for it is meant.
+ */
+export function planDeposit(inReach: string[], stores: Stores, who: Who, count?: number): DepositPlan {
+  if (!who.human || !inReach.length) return { ok: false, reason: 'noStore' };
+  const holding = who.carrying;
+  if (!holding) return { ok: false, reason: 'empty' };
+  const { kind } = holding;
+  const takes = inReach.filter((s) => storeHolds(s, kind) > 0);
+  if (!takes.length) return { ok: false, reason: 'wrongKind', holding, store: inReach[0] };
+  if (count !== undefined && count > holding.count) return { ok: false, reason: 'tooMany', holding };
+  const room = (s: string) => storeHolds(s, kind) - (storedIn(stores, s, who.human, kind)?.count ?? 0);
+  const store = takes.find((s) => room(s) > 0);
+  if (!store) return { ok: false, reason: 'full', holding, store: takes[0] };
+  const offered = count ?? holding.count;
+  const put = Math.min(offered, room(store));
+  const kept = holding.count - put;
+  return { ok: true, store, kind, put, unstored: offered - put, ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}) };
+}
+
+/** Does it: the store holds more, all of it as old as the older of the two, and the arms less. */
+export function applyDeposit(stores: Stores, who: Who, plan: DepositPlan & { ok: true }) {
+  const { store, kind, put } = plan;
+  const there = storedIn(stores, store, who.human, kind);
+  setStored(stores, store, who.human!, kind, together(kind, (there?.count ?? 0) + put, there?.age, who.carrying!.age));
+  if (plan.holding) who.carrying = plan.holding;
+  else delete who.carrying;
+}
+
+export type WithdrawPlan =
   | { ok: true; store: string; kind: string; taken: number; left: number; holding: Carrying }
   // Why not: no store in reach; none of that kind in it; the arms hold another kind; they are full; more
   // was asked for than is there.
@@ -111,7 +163,7 @@ export type TakePlan =
  * What taking `kind` from a character's own store would do: all of it, or `count`, up to what the arms
  * hold. `inReach`: the kinds of store within their reach, nearest first; the first that has some is meant.
  */
-export function planTake(inReach: string[], stores: Stores, who: Who, kind: string, count?: number): TakePlan {
+export function planWithdraw(inReach: string[], stores: Stores, who: Who, kind: string, count?: number): WithdrawPlan {
   if (!who.human || !inReach.length) return { ok: false, reason: 'noStore' };
   const store = inReach.find((s) => storedIn(stores, s, who.human, kind));
   if (!store) return { ok: false, reason: 'none', store: inReach[0] };
@@ -126,14 +178,8 @@ export function planTake(inReach: string[], stores: Stores, who: Who, kind: stri
 }
 
 /** Does it: the store holds less, the arms more. */
-export function applyTake(stores: Stores, who: Who, plan: TakePlan & { ok: true }) {
+export function applyWithdraw(stores: Stores, who: Who, plan: WithdrawPlan & { ok: true }) {
   const there = storedIn(stores, plan.store, who.human, plan.kind)!;
   setStored(stores, plan.store, who.human!, plan.kind, plan.left > 0 ? { ...there, count: plan.left } : undefined);
   who.carrying = plan.holding;
-}
-
-/** Puts some of what someone carries in their store, with what is there: as old as the older of them. */
-export function addStored(stores: Stores, store: string, character: string, item: Carrying) {
-  const there = storedIn(stores, store, character, item.kind);
-  setStored(stores, store, character, item.kind, together(item.kind, (there?.count ?? 0) + item.count, there?.age, item.age));
 }

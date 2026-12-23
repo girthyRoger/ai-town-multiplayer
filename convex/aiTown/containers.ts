@@ -1,7 +1,6 @@
 // Things that hold something (town-ryd.4, town-ryd.6): a barrel holds water, an oven flour and
 // water. `put` moves what a player carries into one within reach; `grab` fills their buckets from
-// open water (water.ts) or from a barrel. `put` also puts into the player's own store (stores.ts).
-// Both take no time. What is in a thing belongs to nobody
+// open water (water.ts) or from a barrel. Both take no time. What is in a thing belongs to nobody
 // and stays as it is, also while the town is empty. How much there is is told in words, never in
 // numbers: it is judged by eye.
 //
@@ -11,7 +10,6 @@
 import { Point } from '../util/types';
 import { Carrying, Stack, WATER, stackLimit, stacksInReach } from './stacks';
 import type { ThingDef, ThingState } from './things';
-import { Stores, addStored, isStore, storeHolds, storedIn } from './stores';
 import { nearestCell } from './vision';
 
 export const BARREL = 'barrel';
@@ -58,8 +56,7 @@ export function ovenWord(states: States, id: string, baking: boolean): OvenWord 
   return flour && water ? 'ready to bake' : flour ? 'has flour, no water' : water ? 'has water, no flour' : 'empty';
 }
 
-// `human`: their character, whose store is meant.
-type Who = { position: Point; inside?: string; carrying?: Carrying; human?: string };
+type Who = { position: Point; inside?: string; carrying?: Carrying };
 type Cell = { x: number; y: number };
 type Near = { distance: number; cell: Cell };
 // Nearest first, ties north first.
@@ -90,25 +87,16 @@ export type PutPlan =
   | { ok: false; reason: 'wrongKind' | 'full'; holding: Carrying; into: string }
   | { ok: false; reason: 'which'; holding: Carrying; kinds: string[] };
 
-/** How many of a kind of stack a thing takes, and how many more: a store, for this player. */
-const takesOf = (thing: ThingDef, kind: string) => capacityOf(thing.kind, kind) || storeHolds(thing.kind, kind);
-const heldBy = (thing: ThingDef, states: States, stores: Stores, who: Who, kind: string) =>
-  isStore(thing.kind) ? storedIn(stores, thing.kind, who.human, kind)?.count ?? 0 : heldIn(states, thing.id, kind);
-
-/**
- * What a put would do. `into`: the kind of thing meant, needed only when several kinds could take it.
- * `stores`: absent, the player knows of none (an older CLI).
- */
-export function planPut(things: ThingDef[], states: States, who: Who, into?: string, count?: number, stores?: Stores): PutPlan {
+/** What a put would do. `into`: the kind of thing meant, needed only when several kinds could take it. */
+export function planPut(things: ThingDef[], states: States, who: Who, into?: string, count?: number): PutPlan {
   const holding = who.carrying;
   if (!holding) return { ok: false, reason: 'empty' };
   if (count !== undefined && count > holding.count) return { ok: false, reason: 'tooMany', holding };
-  const holds = (kind: string) => kind in CONTAINERS || (!!stores && !!who.human && isStore(kind));
-  const reach = thingsInReach(things, who, (kind) => holds(kind) && (!into || kind === into));
+  const reach = thingsInReach(things, who, (kind) => (into ? kind === into : kind in CONTAINERS));
   if (!reach.length) return { ok: false, reason: 'none', holding };
-  const takes = reach.filter((t) => takesOf(t, holding.kind) > 0);
+  const takes = reach.filter((t) => capacityOf(t.kind, holding.kind) > 0);
   if (!takes.length) return { ok: false, reason: 'wrongKind', holding, into: reach[0].kind };
-  const room = (t: ThingDef) => takesOf(t, holding.kind) - heldBy(t, states, stores ?? new Map(), who, holding.kind);
+  const room = (t: ThingDef) => capacityOf(t.kind, holding.kind) - heldIn(states, t.id, holding.kind);
   const open = takes.filter((t) => room(t) > 0);
   if (!open.length) return { ok: false, reason: 'full', holding, into: takes[0].kind };
   const kinds = [...new Set(open.map((t) => t.kind))];
@@ -119,16 +107,12 @@ export function planPut(things: ThingDef[], states: States, who: Who, into?: str
 }
 
 /** Does the put: the thing holds more, the arms less. */
-export function applyPut(states: States, who: Who, plan: PutPlan & { ok: true }, stores: Stores) {
+export function applyPut(states: States, who: Who, plan: PutPlan & { ok: true }) {
   const { kind } = who.carrying!;
-  if (isStore(plan.thing.kind)) addStored(stores, plan.thing.kind, who.human!, { ...who.carrying!, count: plan.put });
-  else setHeld(states, plan.thing.id, kind, heldIn(states, plan.thing.id, kind) + plan.put);
+  setHeld(states, plan.thing.id, kind, heldIn(states, plan.thing.id, kind) + plan.put);
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;
 }
-
-/** The kinds of store within a player's reach, nearest first. */
-export const storesInReach = (things: ThingDef[], who: Who) => [...new Set(thingsInReach(things, who, isStore).map((t) => t.kind))];
 
 // ---------------------------------------------------------------------------
 // Filling buckets

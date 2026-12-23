@@ -16,7 +16,7 @@ describe('stores (town-3fb.4)', () => {
     const items = (id = 'p:1') => t.game.world.stores.get(`chest|human ${id}`)?.items;
     const put = (id: string, item: { kind: string; count: number; age?: number }, count?: number) => {
       t.p(id).carrying = item;
-      t.input('put', { playerId: id, into: 'chest', ...(count ? { count } : {}) });
+      t.input('deposit', { playerId: id, store: 'chest', ...(count ? { count } : {}) });
     };
     return { ...t, items, put };
   };
@@ -31,10 +31,19 @@ describe('stores (town-3fb.4)', () => {
     const t = withChest();
     t.put('p:1', { kind: 'wheat', count: 20 });
     t.p('p:2').position = { x: 8, y: 5 };
-    expect(t.attempt('grab', { playerId: 'p:2', kind: 'wheat', from: 'chest' })).toBe("Can't grab from chest: none");
+    expect(t.attempt('withdraw', { playerId: 'p:2', store: 'chest', kind: 'wheat' })).toBe("Can't withdraw: none");
     t.p('p:9').position = { x: 10, y: 4 };
     t.p('p:9').carrying = { kind: 'wheat', count: 1 };
-    expect(t.attempt('put', { playerId: 'p:9', into: 'chest' })).not.toBe('done');
+    expect(t.attempt('deposit', { playerId: 'p:9', store: 'chest' })).not.toBe('done');
+    expect(t.items()).toEqual([{ kind: 'wheat', count: 20 }]);
+  });
+
+  test('put does not reach a store, nor grab: only what lies on the ground (criterion 5b)', () => {
+    const t = withChest();
+    t.put('p:1', { kind: 'wheat', count: 20 });
+    expect(t.attempt('grab', { playerId: 'p:1', kind: 'wheat' })).toBe("Can't grab: none");
+    t.p('p:1').carrying = { kind: 'wheat', count: 1 };
+    expect(t.attempt('put', { playerId: 'p:1', into: 'chest' })).toBe("Can't put: wrongKind");
     expect(t.items()).toEqual([{ kind: 'wheat', count: 20 }]);
   });
 
@@ -45,7 +54,7 @@ describe('stores (town-3fb.4)', () => {
     t.p('p:1').pathfinding = { destination: { x: 9, y: 9 }, started: 0, state: { kind: 'needsPath' } };
     t.events();
     t.put('p:1', { kind: 'flour', count: 9 });
-    t.input('grab', { playerId: 'p:1', kind: 'flour', count: 2, from: 'chest' });
+    t.input('withdraw', { playerId: 'p:1', store: 'chest', kind: 'flour', count: 2 });
     expect([t.p('p:1').eating, !!t.p('p:1').pathfinding, t.p('p:1').carrying]).toEqual([{ breadLeft: 60_000 }, true, { kind: 'flour', count: 2 }]);
     expect(t.events().filter((e) => e.to.length)).toEqual([]);
   });

@@ -55,8 +55,8 @@ import {
   spills,
   stackId,
 } from './stacks';
-import { OVEN, applyFill, applyPut, heldIn, planFill, planPut, setHeld, storesInReach, waterSource } from './containers';
-import { applyTake, isStore, planTake, setStored, storeHolds, takeSpoiled } from './stores';
+import { OVEN, applyFill, applyPut, heldIn, planFill, planPut, setHeld, waterSource } from './containers';
+import { applyDeposit, applyWithdraw, isStore, planDeposit, planWithdraw, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
 import { applySell, boughtToday, planSell, setBought, wants } from './buyers';
 import { forgetPut, lying, noteLaid, notePut, noteTaken } from './putBy';
 import { CraftEndReason, Crafting, LOAF_MS, craftingValidator, planBake, planMill, workCraft, workOf } from './crafting';
@@ -1599,20 +1599,9 @@ export const playerInputs = {
   // is carried on the ground (town-ryd.1). They take no time, and end nothing the player is doing. The player API refuses first, with the
   // reason; this covers what changed in between.
   grab: inputHandler({
-    // `from`: the kind of store to take it from (town-3fb.4), their own; absent: the ground, or water.
-    args: { playerId, kind: v.optional(v.string()), count: v.optional(v.number()), from: v.optional(v.string()) },
+    args: { playerId, kind: v.optional(v.string()), count: v.optional(v.number()) },
     handler: (game, now, args) => {
       const player = carrier(game, args.playerId);
-      if (args.from !== undefined) {
-        const near = storesInReach(game.worldMap.things, player).filter((s) => s === args.from);
-        const take = planTake(near, game.world.stores, player, args.kind ?? '', args.count);
-        if (!take.ok) {
-          throw new Error(`Can't grab from ${args.from}: ${take.reason}`);
-        }
-        applyTake(game.world.stores, player, take);
-        game.log({ kind: 'storeTaken', playerId: player.id, character: player.human!, store: take.store, what: take.kind, count: take.taken });
-        return null;
-      }
       if (args.kind === WATER) {
         const fill = planFill(game.world.things, player, waterFor(game, player), args.count);
         if (!fill.ok) {
@@ -1645,23 +1634,50 @@ export const playerInputs = {
       return null;
     },
   }),
-  // Put what is carried into a barrel or an oven within reach (town-ryd.4, town-ryd.6), or into their own
-  // store (town-3fb.4). As grab.
+  // Put what is carried into a barrel or an oven within reach (town-ryd.4, town-ryd.6). As grab.
   put: inputHandler({
     args: { playerId, into: v.string(), count: v.optional(v.number()) },
     handler: (game, now, args) => {
       const player = carrier(game, args.playerId);
-      const plan = planPut(game.worldMap.things, game.world.things, player, args.into, args.count, game.world.stores);
+      const plan = planPut(game.worldMap.things, game.world.things, player, args.into, args.count);
       if (!plan.ok) {
         throw new Error(`Can't put: ${plan.reason}`);
       }
       const { id, kind: into } = plan.thing;
       const what = player.carrying!.kind;
       const there = heldIn(game.world.things, id, what);
-      applyPut(game.world.things, player, plan, game.world.stores);
-      const character = player.human!;
-      if (isStore(into)) game.log({ kind: 'storePut', playerId: player.id, character, store: into, what, count: plan.put });
-      else if (into === OVEN) notePut(game.world.putBy, id, what, there, [{ character, count: plan.put }]);
+      applyPut(game.world.things, player, plan);
+      if (into === OVEN) notePut(game.world.putBy, id, what, there, [{ character: player.human!, count: plan.put }]);
+      return null;
+    },
+  }),
+  // Into and out of their own store within reach (town-3fb.4). As grab. `store`: the kind of store they were
+  // told of. It goes into the history, told to nobody.
+  deposit: inputHandler({
+    args: { playerId, store: v.string(), count: v.optional(v.number()) },
+    handler: (game, now, args) => {
+      const player = carrier(game, args.playerId);
+      const near = storesInReach(game.worldMap.things, player).filter((s) => s === args.store);
+      const plan = planDeposit(near, game.world.stores, player, args.count);
+      if (!plan.ok) {
+        throw new Error(`Can't deposit: ${plan.reason}`);
+      }
+      applyDeposit(game.world.stores, player, plan);
+      game.log({ kind: 'storePut', playerId: player.id, character: player.human!, store: plan.store, what: plan.kind, count: plan.put });
+      return null;
+    },
+  }),
+  withdraw: inputHandler({
+    args: { playerId, store: v.string(), kind: v.string(), count: v.optional(v.number()) },
+    handler: (game, now, args) => {
+      const player = carrier(game, args.playerId);
+      const near = storesInReach(game.worldMap.things, player).filter((s) => s === args.store);
+      const plan = planWithdraw(near, game.world.stores, player, args.kind, args.count);
+      if (!plan.ok) {
+        throw new Error(`Can't withdraw: ${plan.reason}`);
+      }
+      applyWithdraw(game.world.stores, player, plan);
+      game.log({ kind: 'storeTaken', playerId: player.id, character: player.human!, store: plan.store, what: plan.kind, count: plan.taken });
       return null;
     },
   }),
