@@ -25,6 +25,7 @@ const APPROVED: Record<string, string> = {
   'town:grab': 'player command: take from the stack within reach into my arms (town-ryd.1)',
   'town:drop': 'player command: put what I carry on the ground where I stand (town-ryd.1)',
   'town:put': 'player command: put what I carry into the barrel or oven within reach (town-ryd.4)',
+  'town:sell': 'player command: sell what I carry to what buys within reach (town-3fb.3)',
   'town:mill': 'player command: mill the wheat I carry at the windmill within reach (town-ryd.5)',
   'town:bake': 'player command: bake bread at the oven within reach (town-ryd.6)',
   'town:till': 'player command: till a tile of grass, mine or one next to me (town-ryd.2)',

@@ -14,6 +14,7 @@ import { Point } from '../util/types';
 import type { Place } from './worldMap';
 import { BREAD, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, planGrab } from './stacks';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
+import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
 import { WINDMILL, planBake, planMill } from './crafting';
 import { SOIL_WORDS, Soil, SoilWord, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
@@ -44,6 +45,8 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   [DOOR]: { names: ['door', 'doors', 'doorway', 'way in', 'way out'], height: 1 },
   [BARREL]: { names: ['barrel', 'barrels'], height: 1 },
   [OVEN]: { names: ['oven', 'ovens'], height: 1 },
+  // Where the town buys (town-3fb.3, buyers.ts); as tall as a market stall with its awning.
+  [STAND]: { names: ['stand', 'stands', 'market stand', 'stall'], height: 2 },
   // As tall as the building, which is seen from as far (its place, "the west windmill").
   [WINDMILL]: { names: ['windmill', 'windmills'], height: 4 },
   // Stacks on the ground (town-ryd.1, stacks.ts), each by the kind of thing in it. They lie flat.
@@ -162,7 +165,7 @@ export type ThingInView = {
   kind: string;
   // A bush: whether it has berries. A bed: whether someone is asleep in it. A door: which way
   // it leads. A stack: that it lies on the ground. A field: that it is tilled (`states` says more).
-  // A barrel: how full it looks. An oven: what is in it. Open water and a windmill have none.
+  // A barrel: how full it looks. An oven: what is in it. Open water, a windmill and a stand have none.
   // A draughts table: whether there is a chair to sit on.
   state?: 'berries' | 'bare' | 'free' | 'taken' | 'one chair free' | 'in' | 'out' | 'on the ground' | 'tilled' | BarrelWord | OvenWord;
   // A stack: how many there are.
@@ -173,6 +176,9 @@ export type ThingInView = {
   tiles?: number;
   states?: Partial<Record<SoilWord, number>>;
   plots?: Array<{ x: number; y: number; state: SoilWord; crop?: string }>;
+  // What buys (town-3fb.3), told only within reach: the coins it pays for one of each kind, and how
+  // many it will still buy today.
+  buys?: Array<{ kind: string; price: number; wants: number }>;
   // Someone eating at it: "you", their name, or "someone" out of view.
   eatenBy?: string;
   // Someone asleep in it: "you" or their name.
@@ -223,6 +229,8 @@ export function thingsInView(opts: {
   water?: { inView?: Point; inReach?: Point };
   // Who is baking at an oven (town-ryd.6).
   bakerOf?: (thingId: string) => string | undefined;
+  // What has been bought today (town-3fb.3); absent: nothing.
+  bought?: Bought;
   // The viewer's CLI names what is eaten (town-ryd.6), so the action on a bush is "eat berries".
   namesFood?: boolean;
 }): ThingInView[] {
@@ -236,6 +244,7 @@ export function thingsInView(opts: {
   // Their hands, and whether they could start on something that takes time.
   const hands = !opts.outCold;
   const free = hands && !opts.talking;
+  const bought = opts.bought ?? boughtToday(undefined, undefined);
   const put = planPut(opts.things, opts.states, viewer);
   const putHere = (thing: ThingDef) =>
     hands && planPut([thing], opts.states, viewer).ok ? [!put.ok && put.reason === 'which' ? `put ${thing.kind}` : 'put'] : [];
@@ -245,7 +254,7 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const who = (id: string | undefined) =>
       id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
-    let own: Pick<ThingInView, 'state' | 'count' | 'freshness' | 'eatenBy' | 'sleeper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'count' | 'freshness' | 'buys' | 'eatenBy' | 'sleeper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -268,6 +277,11 @@ export function thingsInView(opts: {
       own = { state: ovenWord(opts.states, thing.id, !!baker), actions: [...putHere(thing), ...(canBake ? ['bake'] : [])] };
     } else if (thing.kind === WINDMILL) {
       own = { actions: free && planMill([thing], viewer).ok ? ['mill'] : [] };
+    } else if (isBuyer(thing.kind)) {
+      own = {
+        ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind) } : {}),
+        actions: hands && planSell([thing], bought, viewer).ok ? ['sell'] : [],
+      };
     } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
       own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), actions: sleeper ? [] : ['sleep'] };

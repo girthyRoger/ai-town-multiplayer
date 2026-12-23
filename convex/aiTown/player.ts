@@ -55,6 +55,7 @@ import {
   stackId,
 } from './stacks';
 import { applyFill, applyPut, planFill, planPut, setHeld, waterSource } from './containers';
+import { applySell, boughtToday, planSell, setBought } from './buyers';
 import { CraftEndReason, Crafting, LOAF_MS, craftingValidator, planBake, planMill, workCraft, workOf } from './crafting';
 import { waterInReach } from './water';
 import { areaAt } from './areas';
@@ -200,6 +201,8 @@ export const serializedPlayer = {
   eating: v.optional(eatingValidator),
   // CLI players only (town-ryd.1): the stack in their arms.
   carrying: v.optional(carryingValidator),
+  // CLI players only (town-3fb.2): a whole number, never below 0.
+  coins: v.optional(v.number()),
   // CLI players only: tilling a tile (town-ryd.2), or planting or harvesting the soil within reach
   // (town-ryd.3). One activity at a time, ended as eating is.
   tilling: v.optional(tillingValidator),
@@ -241,6 +244,7 @@ export class Player {
   commitment?: Commitment;
   eating?: Eating;
   carrying?: Carrying;
+  coins?: number;
   tilling?: Tilling;
   farming?: Farming;
   crafting?: Crafting;
@@ -263,6 +267,8 @@ export class Player {
     this.inside = serialized.inside;
     this.commitment = serialized.commitment;
     this.carrying = serialized.carrying;
+    // One saved before coins existed has none yet.
+    if (human) this.coins = serialized.coins ?? 0;
     this.tilling = serialized.tilling;
     this.farming = serialized.farming;
     this.crafting = serialized.crafting;
@@ -927,6 +933,7 @@ export class Player {
     mood?: SavedMood,
     // Their CLI knows about mood (town-eno.1): they have one, as saved or, new to it, neutral.
     moods?: boolean,
+    coins?: number,
   ) {
     if (rests) energy ??= arrivalEnergy(game.world.clock);
     if (moods) mood ??= freshMood();
@@ -978,7 +985,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial(), ...(energy ? { energy } : {}), ...(mood ? { mood } : {}) }
+          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial(), ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), coins: coins ?? 0 }
           : {}),
         lastInput: now,
         position,
@@ -1009,6 +1016,7 @@ export class Player {
       }
       conversation.arrivalGone(game, now, this.id, 'removed');
     }
+    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0 });
     game.world.players.delete(this.id);
   }
 
@@ -1032,6 +1040,7 @@ export class Player {
       ...(commitment ? { commitment } : {}),
       ...(eating ? { eating } : {}),
       ...(this.carrying ? { carrying: this.carrying } : {}),
+      ...(this.coins !== undefined ? { coins: this.coins } : {}),
       ...(this.tilling ? { tilling: this.tilling } : {}),
       ...(this.farming ? { farming: this.farming } : {}),
       ...(this.crafting ? { crafting: this.crafting } : {}),
@@ -1143,6 +1152,8 @@ export const playerInputs = {
       // And their mood (town-eno.1), likewise; `moods`: their CLI knows about it.
       mood: v.optional(moodValidator),
       moods: v.optional(v.boolean()),
+      // And their coins (town-3fb.2), whatever their CLI knows.
+      coins: v.optional(v.number()),
     },
     handler: (game, now, args) => {
       Player.join(
@@ -1158,6 +1169,7 @@ export const playerInputs = {
         args.rests,
         args.mood,
         args.moods,
+        args.coins,
       );
       return null;
     },
@@ -1198,6 +1210,18 @@ export const playerInputs = {
       }
       // A reset: the band its value gives, without history (town-a4x.1).
       player.hunger = freshHunger(Math.min(100, Math.max(0, args.value)));
+      return null;
+    },
+  }),
+  // Host and development only (`testing:setCoins`, which checks it first) (town-3fb.2).
+  setCoins: inputHandler({
+    args: { playerId, coins: v.number() },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.human) {
+        throw new Error(`No CLI player ${args.playerId}`);
+      }
+      player.coins = args.coins;
       return null;
     },
   }),
@@ -1538,6 +1562,38 @@ export const playerInputs = {
         throw new Error(`Can't put: ${plan.reason}`);
       }
       applyPut(game.world.things, player, plan);
+      return null;
+    },
+  }),
+  // Sell what is carried to what buys within reach (town-3fb.3). As grab. `kind` and `count`: what the
+  // player was told is sold. It goes into the history, told to nobody.
+  sell: inputHandler({
+    args: { playerId, kind: v.string(), count: v.number() },
+    handler: (game, now, args) => {
+      const player = carrier(game, args.playerId);
+      const today = boughtToday(game.world.bought, game.world.clock);
+      if (player.carrying && player.carrying.kind !== args.kind) {
+        throw new Error(`Can't sell: otherKind`);
+      }
+      const plan = planSell(game.worldMap.things, today, player, args.count);
+      if (!plan.ok) {
+        throw new Error(`Can't sell: ${plan.reason}`);
+      }
+      applySell(today, player, plan);
+      game.world.bought = today;
+      const { buyer, kind, sold, paid } = plan;
+      game.recordEvent({ kind: 'sold', playerId: player.id, character: player.human!, buyer, what: kind, count: sold, coins: paid }, []);
+      return null;
+    },
+  }),
+  // Host and development only (`testing:setBought`, which checks it first): how many of a kind have
+  // been bought today (town-3fb.3).
+  setBought: inputHandler({
+    args: { buyer: v.string(), kind: v.string(), count: v.number() },
+    handler: (game, now, { buyer, kind, count }) => {
+      const today = boughtToday(game.world.bought, game.world.clock);
+      setBought(today, buyer, kind, count);
+      game.world.bought = today;
       return null;
     },
   }),

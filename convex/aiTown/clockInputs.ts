@@ -16,8 +16,11 @@ export const clockInputs = {
       const morning = PHASES[0].id;
       const before = timeOfDay(clock);
       // Already the first moment of a day: the clock stays.
-      if (args.first) clock.time = 0;
-      else if (before.dayProgress > 0) clock.time = (Math.floor(clock.time / DAY_MS) + 1) * DAY_MS;
+      if (args.first) {
+        clock.time = 0;
+        // The first day again, on which nothing has been bought (town-3fb.3).
+        delete game.world.bought;
+      } else if (before.dayProgress > 0) clock.time = (Math.floor(clock.time / DAY_MS) + 1) * DAY_MS;
       const rested = [...game.world.players.values()].filter((p) => p.energy);
       for (const p of rested) p.energy = freshEnergy();
       if (before.phase !== morning) {

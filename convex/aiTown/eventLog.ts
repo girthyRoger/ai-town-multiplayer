@@ -159,6 +159,9 @@ export type EventData =
   | { kind: 'feeling'; playerId: string; feeling: FeelingKind; noWorse?: boolean }
   // What they carried has spoiled, all of it (town-ryd.6): only bread does.
   | { kind: 'spoiled'; playerId: string; what: string }
+  // For the town's own log, told to nobody (town-3fb.3): a player sold `count` of `what` to a kind of
+  // buyer. `character`: theirs, as the engine id changes with each visit.
+  | { kind: 'sold'; playerId: string; character: string; buyer: string; what: string; count: number; coins: number }
   | {
       kind: 'inView';
       viewer: string;
@@ -860,6 +863,9 @@ export function tellEvent(
       const told = withFeeling(data.feeling);
       return { ...base, text: told.feelingText, ...told };
     }
+    // Only in the history (its `to` is empty): never in a player's list.
+    case 'sold':
+      return base;
     case 'spoiled':
       return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };
     case 'inView':

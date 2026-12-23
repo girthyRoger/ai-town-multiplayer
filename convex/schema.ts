@@ -43,6 +43,8 @@ export default defineSchema({
     energy: v.optional(energyValidator),
     // And their mood (town-eno.1).
     mood: v.optional(moodValidator),
+    // And their coins (town-3fb.2); absent: none yet.
+    coins: v.optional(v.number()),
     // The player contract this character's CLI last spoke (join, listen): the engine can't see a
     // CLI's contract, and some rules depend on it (town-a4x.8: a group with an older CLI stays two).
     contract: v.optional(v.string()),

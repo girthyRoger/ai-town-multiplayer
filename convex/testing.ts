@@ -18,8 +18,9 @@ import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
 import { STACK_KINDS, isStackKind, spills, stackLimit } from './aiTown/stacks';
 import { CONTAINERS, capacityOf } from './aiTown/containers';
+import { BUYERS, STAND } from './aiTown/buyers';
 import { CROPS, groundProblem } from './aiTown/farming';
-import { groundOf } from './aiTown/mapRefresh';
+import { groundOf, inMainArea } from './aiTown/mapRefresh';
 import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
 import { cantGive } from './aiTown/mood';
@@ -249,6 +250,85 @@ export const setHunger = internalMutation({
       throw new Error(`No player named ${args.name} in the town`);
     }
     await insertInput(ctx, worldStatus.worldId, 'setHunger', { playerId: player.id, value: args.value });
+  },
+});
+
+// For tests and playtests: set a CLI player's coins (town-3fb.2), while they are in the town:
+// `npx convex run testing:setCoins '{"name":"Sam","coins":12}'`.
+export const setCoins = internalMutation({
+  args: { name: v.string(), coins: v.number() },
+  handler: async (ctx, { name, coins }) => {
+    if (!Number.isInteger(coins) || coins < 0) {
+      throw new Error('Coins are a whole number, 0 or more');
+    }
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const descriptions = await ctx.db
+      .query('playerDescriptions')
+      .withIndex('worldId', (q) => q.eq('worldId', worldStatus.worldId))
+      .collect();
+    const world = await ctx.db.get(worldStatus.worldId);
+    const player = world?.players.find(
+      (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === name),
+    );
+    if (!player) {
+      throw new Error(`No player named ${name} in the town`);
+    }
+    await insertInput(ctx, worldStatus.worldId, 'setCoins', { playerId: player.id, coins });
+  },
+});
+
+// For tests and playtests: how many of a kind the town has bought today (town-3fb.3), in place of what
+// it has: `npx convex run testing:setBought '{"kind":"bread","count":10}'`. `buyer`: the stand, unless
+// another is named (BUYERS in aiTown/buyers.ts).
+export const setBought = internalMutation({
+  args: { kind: v.string(), count: v.number(), buyer: v.optional(v.string()) },
+  handler: async (ctx, { kind, count, buyer = STAND }) => {
+    const buys = BUYERS[buyer]?.buys;
+    if (!buys) {
+      throw new Error(`No such buyer: ${buyer}. Buyers: ${Object.keys(BUYERS).join(', ')}`);
+    }
+    if (!buys[kind]) {
+      throw new Error(`A ${buyer} does not buy ${kind}. It buys: ${Object.keys(buys).join(', ')}`);
+    }
+    if (!Number.isInteger(count) || count < 0 || count > buys[kind].limit) {
+      throw new Error(`A ${buyer} buys 0 to ${buys[kind].limit} ${kind} a day`);
+    }
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    await insertInput(ctx, worldStatus.worldId, 'setBought', { buyer, kind, count });
+  },
+});
+
+// For local trials, until the town map has its stand (town-3fb.9): a stand on one tile out in the town,
+// or moved there: `npx convex run testing:placeStand '{"x":30,"y":20}'`. It blocks its tile, and the
+// page does not draw it. The next `map:refresh` takes it away.
+const TRIAL_STAND = 'stand:trial';
+export const placeStand = internalMutation({
+  args: { x: v.number(), y: v.number() },
+  handler: async (ctx, { x, y }) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const doc = await ctx.db
+      .query('maps')
+      .withIndex('worldId', (q) => q.eq('worldId', worldId))
+      .unique();
+    if (!doc) {
+      throw new Error('The world has no map');
+    }
+    const { _id, _creationTime, worldId: _worldId, ...map } = doc;
+    const others = (map.things ?? []).filter((t) => t.id !== TRIAL_STAND);
+    if (others.some((t) => t.kind === STAND)) {
+      throw new Error('The map has a stand of its own');
+    }
+    if (![x, y].every(Number.isInteger) || !groundOf(map, undefined)(x, y) || !inMainArea(map, { x, y })) {
+      throw new Error(`A stand can't be put on (${x}, ${y}): it is no open ground in the town`);
+    }
+    const objectTiles = structuredClone(map.objectTiles);
+    // Where it stood was open ground.
+    const [was] = map.things?.find((t) => t.id === TRIAL_STAND)?.cells ?? [];
+    if (was) objectTiles[0][was[0]][was[1]] = -1;
+    objectTiles[0][x][y] = 0;
+    const things = [...others, { id: TRIAL_STAND, kind: STAND, cells: [[x, y]] }];
+    await insertInput(ctx, worldId, 'refreshMap', { map: { ...map, objectTiles, things } });
   },
 });
 
@@ -489,7 +569,7 @@ const REMEMBERED: Array<TableNames> = [
 
 // For a host, to start from scratch (town-4rn.18): `npx convex run testing:startOver
 // '{"confirm":"forget everything"}'`. The town's time starts again at the first morning, and every
-// CLI character comes back as if new: nothing remembered, no needs or time in town saved. They keep
+// CLI character comes back as if new: nothing remembered, no needs, coins or time in town saved. They keep
 // their name, description, look and sign-in; the town's own history (gameEvents, conversations) and
 // what lies on the map stay. Refused while any of them is in the town, as they would go on
 // remembering. It deletes in the background: wait until `testing:startedOver` says done.
@@ -508,6 +588,7 @@ export const startOver = internalMutation({
         social: undefined,
         energy: undefined,
         mood: undefined,
+        coins: undefined,
         startedAt: Date.now(),
         timeInTown: undefined,
         visitStartedAt: undefined,

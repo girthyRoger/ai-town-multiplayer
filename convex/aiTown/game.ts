@@ -69,6 +69,8 @@ const gameStateDiff = v.object({
   ),
   // Games of draughts paused or finished in the step: saved for the pair, or no longer (draughts.ts).
   savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
+  // Coins of the CLI players who left in the step, to be kept with their characters (town-3fb.2).
+  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number() }))),
   // Events recorded during the step (eventLog.ts), written with it.
   events: v.optional(v.array(recordedEvent)),
 });
@@ -134,6 +136,10 @@ export class Game extends AbstractGame {
 
   // Games of draughts paused or finished since the last save (draughts.ts).
   savedDraughts: Array<{ pair: string; saved?: SavedGame }> = [];
+
+  // Coins of the CLI players who left since the last save, as they left (town-3fb.2): coins paid in the
+  // step they leave in are in no saved world.
+  keptCoins: Array<{ character: string; coins: number }> = [];
 
   numPathfinds: number;
   // The world as perception saw it at the start of this step (perception.ts, town-a4x.7).
@@ -426,9 +432,11 @@ export class Game extends AbstractGame {
       endedConversations: this.endedConversations,
       ...(this.newMessages.length ? { messages: this.newMessages } : {}),
       ...(this.savedDraughts.length ? { savedDraughts: this.savedDraughts } : {}),
+      ...(this.keptCoins.length ? { keptCoins: this.keptCoins } : {}),
       ...(this.events.length ? { events: this.events } : {}),
     };
     this.savedDraughts = [];
+    this.keptCoins = [];
     this.pendingOperations = [];
     this.endedConversations = [];
     this.newMessages = [];
@@ -472,6 +480,10 @@ export class Game extends AbstractGame {
           });
         }
       }
+    }
+    for (const { character, coins } of diff.keptCoins ?? []) {
+      const id = ctx.db.normalizeId('characters', character);
+      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins });
     }
     // Messages sent with a leave are stored with the step that made the leave, before archiving,
     // so the partner sees both together and the archive counts them.

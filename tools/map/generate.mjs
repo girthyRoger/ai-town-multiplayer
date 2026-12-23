@@ -366,8 +366,9 @@ for (const t of sprites.filter((s) => s.kind === 'tree')) {
   }
 }
 
-// Things: each berry bush in objects.json, in order (ids are stable while the order is kept).
-const THING_KINDS = { berrybush: { kind: 'berry bush', prefix: 'bush' } };
+// Things: each berry bush, and the stand (town-3fb.3), in objects.json, in order (ids are stable while
+// the order is kept). Its cells are those of the rows that block.
+const THING_KINDS = { berrybush: { kind: 'berry bush', prefix: 'bush' }, stand: { kind: 'stand', prefix: 'stand' } };
 const things = [];
 for (const o of objects) {
   const t = THING_KINDS[o.kind];
@@ -375,7 +376,7 @@ for (const o of objects) {
   const n = things.filter((x) => x.kind === t.kind).length + 1;
   const k = KINDS[o.kind]();
   const cells = [];
-  for (let c = 0; c < k.w; c++) for (let r = 0; r < k.h; r++) cells.push([o.x + c, o.y - k.h + 1 + r]);
+  for (let c = 0; c < k.w; c++) for (let r = k.h - k.block; r < k.h; r++) cells.push([o.x + c, o.y - k.h + 1 + r]);
   // `near`: the place it is said to be by, when that is not simply the nearest one (town-hld.42).
   things.push({ id: `${t.prefix}:${n}`, kind: t.kind, cells, ...(o.near ? { near: o.near } : {}) });
 }
