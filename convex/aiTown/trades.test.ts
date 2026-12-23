@@ -75,17 +75,18 @@ describe('trades (town-3fb.5)', () => {
     expect([t.p('p:1').carrying!.age, t.p('p:2').carrying]).toEqual([10 * MINUTE, { kind: 'bread', count: 4, age: 20 * MINUTE }]);
   });
 
-  describe('each check failing at agreement: nothing moves, the offer is over, and both are told which part (criteria 7, 9)', () => {
+  describe('each check failing at agreement: nothing moves, the offer is over, and why is told to the one whose side failed alone (criteria 7, 9)', () => {
     const cases: Array<[string, { rosa?: object; bo?: object; give?: Item[]; want?: Item[]; then?: (t: ReturnType<typeof trio>) => void }, string, string]> = [
-      ['the maker no longer carries it', { then: (t) => t.input('drop', { playerId: 'p:1', count: 4 }) }, 'You no longer carry 3 bread.', 'Rosa no longer carries 3 bread.'],
-      ['the maker no longer has the coins', { give: PRICE, want: [], rosa: { coins: 10 }, then: (t) => t.input('setCoins', { playerId: 'p:1', coins: 9 }) }, 'You no longer have 10 coins.', 'Rosa no longer has 10 coins.'],
-      ['the other has too few coins', { bo: { coins: 9 } }, "Bo doesn't have 10 coins.", "You don't have 10 coins."],
-      ['the other does not carry it', { want: [item(2, 'flour')], bo: { carrying: { kind: 'flour', count: 1 } } }, "Bo doesn't carry 2 flour.", "You don't carry 2 flour."],
-      ['the other has arms full of another kind', { bo: { coins: 12, carrying: { kind: 'wheat', count: 25 } } }, "Bo's arms are full of wheat.", 'Your arms are full of wheat.'],
-      ['the other carries some of another kind', { bo: { coins: 12, carrying: { kind: 'wheat', count: 2 } } }, "Bo's arms hold 2 wheat.", 'Your arms hold 2 wheat.'],
-      ['the other has no room for so many', { bo: { coins: 12, carrying: { kind: 'bread', count: 3 } } }, "Bo's arms have no room for 3 more bread.", 'Your arms have no room for 3 more bread.'],
-      ['the maker keeps some, and gets another kind', { want: [item(1, 'flour')], bo: { carrying: { kind: 'flour', count: 1 } } }, 'Your arms hold 2 bread.', "Rosa's arms hold 2 bread."],
-      ['fresh bread was offered, and it is stale now', { give: [{ ...item(3, 'bread'), freshness: 'fresh' }], then: (t) => (t.p('p:1').carrying = { kind: 'bread', count: 5, age: 0.8 * STACK_KINDS.bread.keepsMs! }) }, 'Your bread is no longer fresh.', "Rosa's bread is no longer fresh."],
+      ['the maker no longer carries it', { then: (t) => t.input('drop', { playerId: 'p:1', count: 4 }) }, 'You no longer carry 3 bread.', 'Rosa cannot give what was agreed.'],
+      ['the maker no longer has the coins', { give: PRICE, want: [], rosa: { coins: 10 }, then: (t) => t.input('setCoins', { playerId: 'p:1', coins: 9 }) }, 'You no longer have 10 coins.', 'Rosa cannot give what was agreed.'],
+      ['the other has too few coins', { bo: { coins: 9 } }, 'Bo cannot give what was agreed.', "You don't have 10 coins."],
+      ['the other does not carry it', { want: [item(2, 'flour')], bo: { carrying: { kind: 'flour', count: 1 } } }, 'Bo cannot give what was agreed.', "You don't carry 2 flour."],
+      ['the other has arms full of another kind', { bo: { coins: 12, carrying: { kind: 'wheat', count: 25 } } }, 'Bo cannot take what was agreed.', 'Your arms are full of wheat.'],
+      ['the other carries some of another kind', { bo: { coins: 12, carrying: { kind: 'wheat', count: 2 } } }, 'Bo cannot take what was agreed.', 'Your arms hold 2 wheat.'],
+      ['the other has no room for so many', { bo: { coins: 12, carrying: { kind: 'bread', count: 3 } } }, 'Bo cannot take what was agreed.', 'Your arms have no room for 3 more bread.'],
+      ['the maker keeps some, and gets another kind', { want: [item(1, 'flour')], bo: { carrying: { kind: 'flour', count: 1 } } }, 'Your arms hold 2 bread.', 'Rosa cannot take what was agreed.'],
+      ['fresh bread was offered, and it is stale now', { give: [{ ...item(3, 'bread'), freshness: 'fresh' }], then: (t) => (t.p('p:1').carrying = { kind: 'bread', count: 5, age: 0.8 * STACK_KINDS.bread.keepsMs! }) }, 'Your bread is no longer fresh.', 'Rosa cannot give what was agreed.'],
+      ['neither has what they give: one failure is told of', { bo: { coins: 9 }, then: (t) => t.input('drop', { playerId: 'p:1' }) }, 'You no longer carry 3 bread.', 'Rosa cannot give what was agreed.'],
     ];
     test.each(cases)('%s', (_, { rosa = ROSA, bo = BO, give = BREAD, want = PRICE, then }, toRosa, toBo) => {
       const t = trio(rosa, bo);
@@ -100,7 +101,15 @@ describe('trades (town-3fb.5)', () => {
       expect(t.over(events)).toEqual([['p:1', came(toRosa)], ['p:2', came(toBo)]]);
       expect([t.has('p:1'), t.has('p:2')]).toEqual(before);
       expect(t.game.world.offers).toEqual([]);
-      expect(events[0]).toMatchObject({ data: { kind: 'offerEnded', characters: ['human p:1', 'human p:2'], end: { how: 'failed' } }, to: [] });
+      expect(events[0]).toMatchObject({ data: { kind: 'offerEnded', characters: ['human p:1', 'human p:2'], end: { how: 'failed', failure: { why: expect.any(String) } } }, to: [] });
+      // The other's event holds no more than its text; the exact reason is in the log and with whose side it was.
+      const [rosaCant, boCant] = [toRosa, toBo].map((text) => / cannot (give|take) /.exec(text)?.[1]);
+      expect([!!rosaCant, !!boCant].sort()).toEqual([false, true]);
+      for (const [told, theirs] of [[events[1], rosaCant], [events[2], boCant]] as const) {
+        const { end } = told.data as { end: End };
+        if (theirs) expect(end).toEqual({ how: 'failed', theirs });
+        else expect(end).toEqual((events[0].data as { end: End }).end);
+      }
     });
   });
 
@@ -204,7 +213,8 @@ describe('trades (town-3fb.5)', () => {
     expect(readSide([])).toEqual([]);
     expect([readSide([{ what: 'Coin', count: 1 }]), readSide([{ what: 'loaves of bread', count: 1 }]), readSide([{ what: 'breads', count: 2 }])].map((s) => Array.isArray(s))).toContain(true);
     expect(readSide([{ what: 'coins', count: 10 }])).toEqual([{ what: 'coins', count: 10, when: 'now' }]);
-    expect(readSide([{ what: 'gold', count: 1 }])).toEqual({ problem: '"gold" can\'t be traded. What can be: coins, wheat, flour, bread, water.' });
+    expect(readSide([{ what: 'gold', count: 1 }])).toEqual({ problem: '"gold" can\'t be traded. What can be: coins, wheat, flour, bread.' });
+    expect(readSide([{ what: 'water', count: 1 }])).toEqual({ problem: '"water" can\'t be traded. What can be: coins, wheat, flour, bread.' });
     expect(readSide([{ what: 'wheat', count: 1.5 }])).toEqual({ problem: 'Say how many wheat, as a whole number of at least 1.' });
     expect(readSide([{ what: 'wheat', count: 1 }, { what: 'coins', count: 1 }])).toEqual({ problem: 'Each side of an offer is one kind of thing, or nothing.' });
   });

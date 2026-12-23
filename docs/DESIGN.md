@@ -994,8 +994,8 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
 `decline` or `cancel`. It takes no time and ends nothing, in a conversation or outside one.
 
 - **An offer** is two sides, `give` and `want`, said from the side of who makes it; each is a list of
-  `{ what, count, when }`, `what` being `coins` or a kind that can be carried, and `when` always `now`. A side has one
-  item, or none: nothing. Promises for later (town-g8u) can take the same form. Goods offered are those in
+  `{ what, count, when }`, `what` being `coins`, `wheat`, `flour` or `bread` (water is not
+  traded), and `when` always `now`. A side has one item, or none: nothing. Promises for later (town-g8u) can take the same form. Goods offered are those in
   the arms, never in the store. The offer keeps how fresh the bread in it is (`freshness`), and says so.
 - **Within reach** is the same cell or one of the 8 around it, in the same area.
 - **One offer out at a time.** A new one takes the place of the one before it, and an offer back that of the one
@@ -1008,9 +1008,12 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
   left them, so two with full arms can swap. Then both sides move at once; bread put with bread takes the older
   age. The reply is `{ did: 'traded', with, gave, got, coins, holding, text }`, and the other is told by `tradeDone`
   (`{ with, gave, got, coins, text }`): "You gave Bo 3 fresh bread and got 10 coins. You hold 10 coins."
-- **If one check fails** nothing moves and the offer is over. Both are told which: "Bo no longer carries 3
-  bread.", "Bo doesn't have 10 coins.", "Your arms are full of wheat." This says of the other's coins that they are
-  too few for this offer, and no more.
+- **If one check fails** nothing moves and the offer is over. The one whose side failed is told exactly why: "you no
+  longer have 10 coins.", "you don't carry 2 flour.", "your bread is no longer fresh.", "your arms are full of
+  wheat." The other is told only that it was not their own side: "Bo cannot give what was agreed." (coins, goods or
+  fresh bread) or "Bo cannot take what was agreed." (arms). Nothing sent to them, in words or in fields, says whether
+  it was coins or goods, how many, or what the other's arms hold (`endAsTold`). When both sides fail, the first
+  found is the one told of. No longer within reach is nobody's side, and both are told so. The exact reason is in the town's log.
 - **An offer is over** also when declined, taken back or replaced, when the two are no longer within reach, when
   one falls asleep, faints or leaves the town, and after a minute of game time. Each of the two hears it once:
   who did it in the reply, the other (or both, when neither did) by `tradeOver`
@@ -1019,7 +1022,8 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
 - **`look`** has on `me` `offers` (those made to me) and `myOffer`, each `{ id, with, give, want, secondsLeft, text, actions }`,
   only while there are any. `actions` are the commands that answer them, with the name when several wait.
 - **Refusals**: not within reach ("Cy is 2 cells east: too far away to trade."), not in view, goods not carried or
-  too few, too few coins, nothing on either side, the other asleep, or one who can't trade (a built-in character,
+  too few, too few coins, nothing on either side, what is not traded (`"water" can't be traded. What can be: coins,
+  wheat, flour, bread.`), the other asleep, or one who can't trade (a built-in character,
   or a player on a CLI older than contract 0.4.9), fainted, asleep; with several offers waiting, each command.
 - **Nobody else** is told of an offer or a trade; what the two carry is seen to change, as always.
 - **Answered before the engine has caught up** (`carryState`), and planned again by the engine with the same rules. If

@@ -1429,7 +1429,8 @@ export const sellOrRefuse = internalMutation({
 // Trades (town-3fb.5, aiTown/trades.ts), all of it: offer someone within reach so much for so much, in
 // place of the offer I have out or the one they made me; accept or decline an offer made to me, naming
 // whose when there are several; take back mine. It takes no time and ends nothing. Accepting checks both
-// sides as they are then: if one can't be met, nothing moves and the offer is over, and the reply says so.
+// sides as they are then: if one can't be met, nothing moves and the offer is over, and the reply says so,
+// with why only if it was my side.
 export const trade = mutation({
   args: {
     token: v.string(),

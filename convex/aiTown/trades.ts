@@ -16,9 +16,11 @@ import { coinsText } from './chapter';
 import { conversationId, parseGameId } from './ids';
 import type { Game } from './game';
 import { inputHandler } from './inputHandler';
-import { Carrying, STACK_KINDS, freshness, isStackKind, stackKindOf, stackLimit, together, told } from './stacks';
+import { Carrying, STACK_KINDS, WATER, freshness, isStackKind, stackKindOf, stackLimit, together, told } from './stacks';
 
 export const COINS = 'coins';
+/** What can be on a side of an offer: coins, and what is carried but water. */
+export const TRADED = [COINS, ...Object.keys(STACK_KINDS).filter((kind) => kind !== WATER)];
 /** How long an offer stands, in game time. */
 export const OFFER_MS = 60_000;
 
@@ -79,6 +81,20 @@ export const endValidator = v.object({
   failure: v.optional(failureValidator),
 });
 export type End = Infer<typeof endValidator>;
+// An end as one of the two may know it. `theirs`, in place of `failure`: the other could not give, or
+// could not take, what was agreed.
+export type ToldEnd = End & { theirs?: 'give' | 'take' };
+
+/**
+ * An end as `viewer`, one of the two, may know it: why it failed only if it was their own side. Of the
+ * other's, no more than that they could not give or take: not whether coins or goods were short, nor
+ * what their arms hold, since others learn a character's coins only at the board.
+ */
+export function endAsTold(offer: Pick<Offer, 'from' | 'to'>, end: ToldEnd, viewer: string): ToldEnd {
+  const { failure, ...rest } = end;
+  if (!failure || offer[failure.who] === viewer) return end;
+  return { ...rest, theirs: failure.why === 'arms' ? 'take' : 'give' };
+}
 
 // Every offer that has ended, kept for the page (table `trades`).
 export const endedOfferFields = { ...offerFields, end: endValidator };
@@ -96,7 +112,7 @@ export const termsText = ({ give, want }: Terms) => `${sideText(give)} for ${sid
 
 type NameOf = (playerId: string) => string;
 
-/** Why a trade came to nothing, to `viewer`, one of the two or nobody of them. */
+/** Why exactly a trade came to nothing: to `viewer`, whose side failed, or for the page. The other is told by `endAsTold`. */
 export function failureText(offer: Pick<Offer, 'from' | 'to'>, { who, why, item, holding }: Failure, nameOf: NameOf, viewer?: string): string {
   const id = offer[who];
   const you = id === viewer;
@@ -129,8 +145,9 @@ export function offerText(from: string, terms: Terms, inPlaceOf?: { mine: boolea
 export const tradedText = (other: string, gave: Side, got: Side, coins: number) =>
   `You gave ${other} ${sideText(gave)} and got ${sideText(got)}. You hold ${coinsText(coins)}.`;
 
-/** That an offer is over, without a trade, to one of the two. */
-export function overText(offer: Pick<Offer, 'from' | 'to'> & Terms, end: End, nameOf: NameOf, viewer: string): string {
+/** That an offer is over, without a trade, to one of the two: no more than they may know (`endAsTold`). */
+export function overText(offer: Pick<Offer, 'from' | 'to'> & Terms, ended: ToldEnd, nameOf: NameOf, viewer: string): string {
+  const end = endAsTold(offer, ended, viewer);
   const mine = offer.from === viewer;
   const other = nameOf(mine ? offer.to : offer.from);
   const terms = termsText(offer);
@@ -155,7 +172,7 @@ export function overText(offer: Pick<Offer, 'from' | 'to'> & Terms, end: End, na
     case 'left':
       return `${it} is over: ${who} left the town.`;
     case 'failed':
-      return `${it} came to nothing: ${failureText(offer, end.failure!, nameOf, viewer).replace(/^You/, 'you')}`;
+      return `${it} came to nothing: ${end.theirs ? `${other} cannot ${end.theirs} what was agreed.` : failureText(offer, end.failure!, nameOf, viewer).replace(/^You/, 'you')}`;
     case 'accepted':
       return `${it} was accepted.`;
   }
@@ -199,7 +216,7 @@ export function readSide(given: Array<{ what: string; count: number }>): Side | 
   const side: Side = [];
   for (const { what, count } of given) {
     const kind = /^coins?$/i.test(what.trim()) ? COINS : stackKindOf(what);
-    if (!kind) return { problem: `"${what.trim()}" can't be traded. What can be: ${[COINS, ...Object.keys(STACK_KINDS)].join(', ')}.` };
+    if (!kind || !TRADED.includes(kind)) return { problem: `"${what.trim()}" can't be traded. What can be: ${TRADED.join(', ')}.` };
     if (!Number.isInteger(count) || count < 1) return { problem: `Say how many ${kind}, as a whole number of at least 1.` };
     side.push({ what: kind, count, when: 'now' });
   }
@@ -297,7 +314,7 @@ function endOffer(game: Game, offer: Offer, end: End, tell: string[] = [offer.fr
   const { id, from, to, give, want, conversationId: talk } = offer;
   const characterOf = (playerId: string) => playerOf(game, playerId)?.human ?? '';
   const row = { offer: id, playerId: from, other: to, characters: [characterOf(from), characterOf(to)], ...(talk ? { conversationId: talk } : {}) };
-  // The town's own log, told to nobody.
+  // The town's own log, told to nobody: with why exactly it failed.
   if (end.how === 'accepted') game.log({ kind: 'traded', ...row, gave: give, got: want });
   else game.log({ kind: 'offerEnded', ...row, give, want, end });
   for (const playerId of tell) {
@@ -306,7 +323,7 @@ function endOffer(game: Game, offer: Offer, end: End, tell: string[] = [offer.fr
       const [gave, got] = playerId === from ? [give, want] : [want, give];
       game.recordEvent({ kind: 'tradeDone', playerId, other, gave, got, coins: playerOf(game, playerId)?.coins ?? 0 }, [playerId]);
     } else {
-      game.recordEvent({ kind: 'tradeOver', playerId, other, mine: playerId === from, give, want, end }, [playerId]);
+      game.recordEvent({ kind: 'tradeOver', playerId, other, mine: playerId === from, give, want, end: endAsTold(offer, end, playerId) }, [playerId]);
     }
   }
 }

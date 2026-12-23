@@ -36,7 +36,7 @@ import type { SleepSpotId, WokeUpReason } from './rest';
 import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
-import { End, Side, Terms, offerText, overText, tradedText } from './trades';
+import { End, Side, Terms, ToldEnd, offerText, overText, tradedText } from './trades';
 import { spoiledText } from './stores';
 import { ChapterTold, chapterText } from './chapter';
 import type { Share } from './putBy';
@@ -195,10 +195,10 @@ export type EventData =
   // For the town's own log, told to nobody (LogData, below), with the town's day.
   | (LogData & { day: number })
   // Trades (town-3fb.5), each told to one of the two, `playerId`, about the `other`: an offer to them, a
-  // trade done, an offer over without one (`mine`: they made it). `give` and `want` are its maker's.
+  // trade done, an offer over without one (`mine`: they made it; `end` as they may know it). `give` and `want` are its maker's.
   | { kind: 'tradeOffer'; playerId: string; other: string; offer: string; give: Side; want: Side; inPlaceOf?: { mine: boolean } & Terms }
   | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number }
-  | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: End }
+  | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: ToldEnd }
   // The chapter (town-3fb.1): it began, it is running as they come in, its last day has come, or it ended.
   | ({ kind: 'chapter'; playerId: string } & ChapterTold)
   | {
