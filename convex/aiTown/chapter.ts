@@ -5,7 +5,8 @@
 // left of it. Starting takes everyone's coins to 0. Those away are not touched then: their coins are kept
 // with the chapter they left in (`characters.chapter`), and count for nothing once another has begun.
 // The same mark says what they have been told, so what they missed is told when they next come in; and of
-// the one running, its day and the rule, everyone is told each time they come in (town-3fb.7).
+// the one running, its day and the rule, everyone is told each time they come in (town-3fb.7), the first
+// time after it began without them in a fuller wording.
 //
 // The rules here work on plain data, as in buyers.ts, so the engine and the player API decide alike.
 
@@ -61,11 +62,12 @@ export function standingView(coins: number, chapter: Chapter | undefined, clock:
 }
 
 // What a player is told of the chapter. `began`: to those in the town as it does; `running`: to who comes
-// into the town during it (town-3fb.7). `onEntering`: as they come in, not as it happens. `missed`: it
+// into the town during it (town-3fb.7), `beganAway` if it began while they were away and this is the first
+// time since. `onEntering`: as they come in, not as it happens. `missed`: it
 // began and ended while they were away.
 export type ChapterTold =
   | { what: 'began'; day: number; days: number }
-  | { what: 'running'; day: number; days: number; onEntering: true }
+  | { what: 'running'; day: number; days: number; onEntering: true; beganAway?: true }
   | { what: 'lastDay'; day: number; days: number }
   | { what: 'ended'; coins: number; onEntering?: boolean; missed?: boolean };
 
@@ -74,6 +76,7 @@ export function chapterText(told: ChapterTold): string {
     case 'began':
       return `A chapter has begun. It lasts ${told.days} days. What counts is the coins you hold when it ends.`;
     case 'running':
+      if (told.beganAway) return `A chapter began while you were away. It lasts ${told.days} days, and this is day ${told.day}. What counts is the coins you hold when it ends.`;
       return `A chapter is running: day ${told.day} of ${told.days}. What counts is the coins you hold when it ends.`;
     case 'lastDay':
       return `It is day ${told.day} of ${told.days}: the chapter ends with this day.`;
@@ -85,7 +88,8 @@ export function chapterText(told: ChapterTold): string {
 
 /**
  * What someone coming into the town is told: the end of a chapter they have not been told of, and the one
- * running, every time (town-3fb.7). `mark`: the chapter as they left (absent: no chapter yet, or a first
+ * running, every time (town-3fb.7): in full the first time after it began while they were away, which it did
+ * not for someone new, who had never been in the town. `mark`: the chapter as they left (absent: no chapter yet, or a first
  * visit); `coins`: those they left with; `isNew`: their first visit; `unaware`: the CLI they come in with
  * is told nothing of chapters, so they are told of the one running once theirs is (`tellChapter`).
  */
@@ -98,7 +102,8 @@ export function chapterNews(
   const same = mark?.id === chapter.id;
   const running = chapterDay(chapter, clock);
   const theirs = { what: 'ended' as const, coins, onEntering: true };
-  const now: ChapterTold[] = running && !unaware ? [{ what: 'running', ...running, onEntering: true }] : [];
+  const beganAway = !same && !isNew;
+  const now: ChapterTold[] = running && !unaware ? [{ what: 'running', ...running, onEntering: true, ...(beganAway ? { beganAway } : {}) }] : [];
   if (same) return running ? now : mark.ended ? [] : [theirs];
   // They were there for an earlier chapter, and left before it ended.
   const earlier = mark && !mark.ended ? [theirs] : [];
@@ -143,6 +148,21 @@ export function chapterMorning(game: Game) {
   if (today.day > today.days) endChapter(game);
   else if (today.day === today.days) for (const p of humans(game)) tell(game, p.id, { what: 'lastDay', ...today });
 }
+
+/**
+ * Someone in the town has a CLI that is told of chapters, which theirs was not until now: they are told of the
+ * one running as if they came in. `beganAway`: it began before this visit, after one they had made before.
+ */
+export function chapterOnKnowing(game: Game, playerId: string, beganAway?: boolean) {
+  const running = chapterDay(game.world.chapter, game.world.clock);
+  if (running) tell(game, playerId, { what: 'running', ...running, onEntering: true, ...(beganAway ? { beganAway } : {}) });
+}
+
+/** Whether the chapter began while someone now in the town was away, by what is kept of their last visit. */
+export const beganWhileAway = (
+  chapter: Chapter | undefined,
+  saved: { chapter?: ChapterMark; visitStartedAt?: number; timeInTown?: number; hunger?: unknown },
+) => !!chapter && hasVisited(saved) && saved.chapter?.id !== chapter.id && (saved.visitStartedAt ?? 0) > chapter.id;
 
 /** Someone has come into the town: they are told what they have missed, and of the chapter running. */
 export function chapterOnEntering(game: Game, playerId: string, was: Parameters<typeof chapterNews>[2]) {

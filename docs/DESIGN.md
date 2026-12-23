@@ -1062,8 +1062,11 @@ With none running, the town works as it does otherwise and says nothing of a cha
   `began`, `running` and `ended` wake whoever is told, whatever they are doing; `lastDay` scores as being hungry does.
 - **On coming in** (`onEntering`) while one runs, a character is told its day and the rule, every time, the first
   or a later one, whether or not they were there when it began (town-3fb.7): `running`, "A chapter is running: day
-  12 of 168. What counts is the coins you hold when it ends." One who comes in twice before observing, or
-  left before hearing that it began, is told once, with the latest day (`chapterOnce` in `eventLog.ts`).
+  12 of 168. What counts is the coins you hold when it ends." The first time a character comes in after it began
+  while they were away, `running` has `beganAway: true` and says instead: "A chapter began while you were away. It
+  lasts 168 days, and this is day 12. What counts is the coins you hold when it ends." A new character was not
+  away, and is told the first of the two. One who comes in twice before observing, or left before hearing that it
+  began, is told once, with the latest day (`chapterOnce` in `eventLog.ts`), and with `beganAway` if they had yet to hear that.
   What they missed is told once: "The chapter has ended while you were away. You held 12 coins."; and
   for one missed whole (`missed`), "A chapter began and ended while you were away. You held 0 coins at its end."
   A new character is told nothing of a chapter that is over, and with none running nothing is said of one.
@@ -1071,7 +1074,8 @@ With none running, the town works as it does otherwise and says nothing of a cha
 - **The spectator page** is sent `chapter` with the world state, `{ day, days }`, or null when none is running
   (`worldState`). It does not show it yet (town-3fb.9).
 - **Older CLIs** (contract below 0.4.9) are told nothing of chapters, and their players' coins go to 0 as
-  everyone's. One who updates during a chapter is told of it as on coming in (input `tellChapter`).
+  everyone's. One who updates during a chapter is told of it as on coming in (input `tellChapter`), with `beganAway`
+  if it began before this visit and after an earlier one (`beganWhileAway`).
 - For a host, `npx convex run testing:startChapter`, `testing:endChapter`, and for trials
   `testing:setChapterDay '{"day":167}'`, which makes today that day and tells nobody. For a whole first day,
   start the chapter right after `testing:startDay`. `testing:startOver` leaves the town with no chapter.

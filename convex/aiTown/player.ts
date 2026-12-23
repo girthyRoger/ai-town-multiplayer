@@ -100,7 +100,7 @@ import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValid
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
 import { dayGone, timeOfDay } from './clock';
 import { tradesLeft } from './trades';
-import { ChapterMark, chapterMarkValidator, chapterOnEntering, coinsAway, markOf } from './chapter';
+import { ChapterMark, chapterMarkValidator, chapterOnEntering, chapterOnKnowing, coinsAway, markOf } from './chapter';
 import {
   Mood,
   SavedMood,
@@ -1254,13 +1254,10 @@ export const playerInputs = {
   // A player in the town whose CLI turns out to know about chapters (contract 0.4.9) is told of the one
   // running (town-3fb.1).
   tellChapter: inputHandler({
-    args: { playerId },
+    args: { playerId, beganAway: v.optional(v.boolean()) },
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
-      const { chapter } = game.world;
-      if (player?.human && chapter && !chapter.ended) {
-        chapterOnEntering(game, player.id, { mark: markOf(chapter), coins: player.coins ?? 0 });
-      }
+      if (player?.human) chapterOnKnowing(game, player.id, args.beganAway);
       return null;
     },
   }),

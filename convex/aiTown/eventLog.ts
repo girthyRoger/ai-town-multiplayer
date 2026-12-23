@@ -613,11 +613,19 @@ export async function readEvents(
 
 /**
  * The rule and the day, once (town-3fb.7): someone coming in is told of the chapter running, so what was
- * said of it before that and never heard (they left before observing) is left out. Its end is kept.
+ * said of it before that and never heard (they left before observing) is left out. Its end is kept; and that
+ * it began while they were away, if that was so when they came in the first time, unheard.
  */
 function chapterOnce(events: PlayerEvent[]): PlayerEvent[] {
   const entered = events.map((e) => e.kind === 'chapter' && e.what === 'running').lastIndexOf(true);
-  return events.filter((e, i) => i >= entered || e.kind !== 'chapter' || e.what === 'ended');
+  const away = events.map((e) => e.kind === 'chapter' && !!e.beganAway).lastIndexOf(true);
+  const since = events.map((e) => e.kind === 'chapter' && (e.what === 'began' || e.what === 'ended')).lastIndexOf(true);
+  const told = events.map((e, i) => {
+    if (i !== entered || away >= entered || away <= since) return e;
+    const { day, days } = e as unknown as { day: number; days: number };
+    return { ...e, beganAway: true, text: chapterText({ what: 'running', day, days, onEntering: true, beganAway: true }) };
+  });
+  return told.filter((e, i) => i >= entered || e.kind !== 'chapter' || e.what === 'ended');
 }
 
 /** How far back `readDelivered` looks for events that were delivered. */

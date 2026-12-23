@@ -189,7 +189,7 @@ import {
   tradedText,
 } from './aiTown/trades';
 import { READABLES, boardSections, isReadable, loadBoard } from './aiTown/board';
-import { coinsAway, hasVisited, standingView } from './aiTown/chapter';
+import { beganWhileAway, coinsAway, hasVisited, standingView } from './aiTown/chapter';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
 import { GROUP_MAX } from './aiTown/group';
@@ -731,7 +731,7 @@ export const listen = mutation({
     }
     // And is told of the chapter running, once it knows about chapters (town-3fb.1).
     if (me && knows(args.contract, COINS_CONTRACT) && !knows(tokenDoc.contract, COINS_CONTRACT)) {
-      await sendInput(ctx, worldStatus, 'tellChapter', { playerId: me.id });
+      await sendInput(ctx, worldStatus, 'tellChapter', { playerId: me.id, ...(beganWhileAway(world.chapter, tokenDoc) ? { beganAway: true } : {}) });
     }
     // A player whose CLI listens for rest's events has energy from then on (town-4rn.2).
     if (me && !me.energy && knows(args.contract, REST_CONTRACT)) {

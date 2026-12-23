@@ -1750,6 +1750,7 @@ describe('the chapter (town-3fb.1)', () => {
     return { ...t, now, older, host, news, leave, enter, page };
   };
   const BEGAN = 'A chapter has begun. It lasts 168 days. What counts is the coins you hold when it ends.';
+  const away = (day: number) => `A chapter began while you were away. It lasts 168 days, and this is day ${day}. What counts is the coins you hold when it ends.`;
   const running = (day: number) => `A chapter is running: day ${day} of 168. What counts is the coins you hold when it ends.`;
 
   test('its start wakes everyone in the town, one who sleeps too; the event says what and which day (criteria 2, 6)', async () => {
@@ -1774,7 +1775,7 @@ describe('the chapter (town-3fb.1)', () => {
     // What she left with is of before the chapter.
     expect(await t.now('Tess', character)).toMatchObject({ inWorld: false, coins: 0 });
     await t.enter('Tess');
-    expect(await t.news('Tess')).toEqual([running(12)]);
+    expect(await t.news('Tess')).toEqual([away(12)]);
     expect((await t.now('Tess', look)).me.coins).toBe(0);
     await t.host(setCoins, { name: 'Tess', coins: 4 });
     await t.leave('Tess');
@@ -1803,7 +1804,7 @@ describe('the chapter (town-3fb.1)', () => {
     await t.host(endChapter);
     await t.host(startChapter);
     await t.enter('Tess');
-    expect(await t.news('Tess')).toEqual(['The chapter has ended while you were away. You held 1 coin.', running(1)]);
+    expect(await t.news('Tess')).toEqual(['The chapter has ended while you were away. You held 1 coin.', away(1)]);
   });
 
   test('a new character is told the rule and the day during a chapter, and nothing after one (criteria 3, 7, 11)', async () => {
@@ -1866,6 +1867,65 @@ describe('the chapter (town-3fb.1)', () => {
     await t.host(setChapterDay, { day: 13 });
     await t.enter('Theo');
     expect(await t.news('Theo')).toEqual([running(13)]);
+  });
+
+  test('the first time in after a chapter began while they were away, they are told so in place of the usual line; later times, the usual one (town-3fb.7 criterion 3a)', async () => {
+    const t = await chapters(['Tess', 'Theo', 'Ursa']);
+    for (const name of ['Tess', 'Theo']) await t.leave(name);
+    await t.host(startChapter);
+    expect(await t.news('Ursa')).toEqual([BEGAN]);
+    await t.host(setChapterDay, { day: 12 });
+    await t.enter('Tess');
+    const { events, wake } = await t.now('Tess', listen, { listener: 'Tess', follow: false, observe: true });
+    expect(events.filter((e: any) => e.kind === 'chapter')).toEqual([
+      { seq: expect.any(Number), at: expect.any(Number), wakes: true, kind: 'chapter', what: 'running', day: 12, days: 168, onEntering: true, beganAway: true, text: away(12) },
+    ]);
+    expect(wake.reasons).toContain('breakThrough');
+    expect(await t.news('Tess')).toEqual([away(12)]);
+    // There as it began: never.
+    await t.leave('Ursa');
+    await t.enter('Ursa');
+    expect(await t.news('Ursa')).toEqual([running(12)]);
+    for (const day of [12, 13]) {
+      await t.leave('Tess');
+      await t.host(setChapterDay, { day });
+      await t.enter('Tess');
+      const again = (await t.now('Tess', listen, { listener: 'Tess', follow: false, observe: true })).events.find((e: any) => e.kind === 'chapter');
+      expect(again).toMatchObject({ what: 'running', text: running(day) });
+      expect(again.beganAway).toBeUndefined();
+      await t.news('Tess');
+    }
+    // Theo comes in twice before observing: still told, once, with the day it is.
+    await t.enter('Theo');
+    await t.leave('Theo');
+    await t.host(setChapterDay, { day: 14 });
+    await t.enter('Theo');
+    expect(await t.news('Theo')).toEqual([away(14)]);
+    expect(await t.news('Theo')).toEqual([]);
+    // Away again as the next one begins: told so again.
+    await t.leave('Tess');
+    await t.host(endChapter);
+    await t.host(startChapter);
+    await t.enter('Tess');
+    expect(await t.news('Tess')).toEqual(['The chapter has ended while you were away. You held 0 coins.', away(1)]);
+  });
+
+  test('in with an older CLI after it began while they were away, and then on a newer one: told so once (town-3fb.7 criteria 3a, 12)', async () => {
+    const t = await chapters(['Tess', 'Theo']);
+    await t.leave('Tess');
+    await t.leave('Theo');
+    await t.enter('Theo', t.older);
+    await t.host(startChapter);
+    // Joining and starting in one millisecond can't be told apart; in the town they never are.
+    await t.db.patch(t.worldId, { chapter: { ...(await t.db.get(t.worldId)).chapter, id: Date.now() - 1 } });
+    await t.enter('Tess', t.older);
+    // Theo was in the town as it began, on the older CLI.
+    for (const [name, text] of [['Tess', away(1)], ['Theo', running(1)]] as const) {
+      expect(await t.news(name, t.older)).toEqual([]);
+      const told = await t.news(name);
+      await t.engineRun();
+      expect([...told, ...(await t.news(name)), ...(await t.news(name))]).toEqual([text]);
+    }
   });
 
   test('one who comes in with an older CLI and then uses a newer one is told once (town-3fb.7 criteria 3, 12)', async () => {
