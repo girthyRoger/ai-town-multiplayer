@@ -41,6 +41,7 @@ import {
 } from './eventLog';
 import { updateTownClocks } from '../playerMemory/core';
 import { joiningOf, withdrawArrival } from './group';
+import { EndedOffer, endedOfferValidator, tickTrades } from './trades';
 import { AsOf, BoardWriting, boardWritingValidator, heldNow, saveBoard } from './board';
 import { ChapterMark, chapterMarkValidator } from './chapter';
 import { newDay } from './morning';
@@ -76,6 +77,8 @@ const gameStateDiff = v.object({
   // Coins of the CLI players who left in the step, to be kept with their characters (town-3fb.2),
   // and the chapter they left in (town-3fb.1).
   keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), chapter: v.optional(chapterMarkValidator) }))),
+  // Offers to trade that ended in the step (town-3fb.5).
+  trades: v.optional(v.array(endedOfferValidator)),
   // The board written up in the step (town-3fb.6).
   board: v.optional(boardWritingValidator),
   // Events recorded during the step (eventLog.ts), written with it.
@@ -147,6 +150,7 @@ export class Game extends AbstractGame {
   // Coins of the CLI players who left since the last save, as they left (town-3fb.2): coins paid in the
   // step they leave in are in no saved world.
   boardWriting?: BoardWriting;
+  endedOffers: EndedOffer[] = [];
   keptCoins: Array<{ character: string; coins: number; chapter?: ChapterMark }> = [];
 
   numPathfinds: number;
@@ -371,6 +375,8 @@ export class Game extends AbstractGame {
     for (const player of this.world.players.values()) {
       player.noticeStores(this);
     }
+    // Once everyone is where they are now: offers end as the two part (town-3fb.5).
+    tickTrades(this, dt);
     for (const conversation of this.world.conversations.values()) {
       conversation.tick(this, now);
     }
@@ -451,12 +457,14 @@ export class Game extends AbstractGame {
       ...(this.newMessages.length ? { messages: this.newMessages } : {}),
       ...(this.savedDraughts.length ? { savedDraughts: this.savedDraughts } : {}),
       ...(this.keptCoins.length ? { keptCoins: this.keptCoins } : {}),
+      ...(this.endedOffers.length ? { trades: this.endedOffers } : {}),
       ...(this.boardWriting ? { board: this.boardWriting } : {}),
       ...(this.events.length ? { events: this.events } : {}),
     };
     this.savedDraughts = [];
     this.keptCoins = [];
     delete this.boardWriting;
+    this.endedOffers = [];
     this.pendingOperations = [];
     this.endedConversations = [];
     this.newMessages = [];
@@ -504,6 +512,9 @@ export class Game extends AbstractGame {
     for (const { character, coins, chapter } of diff.keptCoins ?? []) {
       const id = ctx.db.normalizeId('characters', character);
       if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter });
+    }
+    for (const trade of diff.trades ?? []) {
+      await ctx.db.insert('trades', { worldId, ...trade });
     }
     if (diff.board) await saveBoard(ctx.db, worldId, diff.board, newWorld.chapter);
     // Messages sent with a leave are stored with the step that made the leave, before archiving,

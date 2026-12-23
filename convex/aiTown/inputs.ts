@@ -4,6 +4,7 @@ import { conversationInputs } from './conversation';
 import { agentInputs } from './agentInputs';
 import { mapInputs } from './mapRefresh';
 import { clockInputs } from './clockInputs';
+import { tradeInputs } from './trades';
 
 // It's easy to hit circular dependencies with these imports,
 // so assert at module scope so we hit errors when analyzing.
@@ -25,6 +26,8 @@ export const inputs = {
   ...mapInputs,
   // Host input: set the town's clock (town-4rn.1).
   ...clockInputs,
+  // Offering to trade, and answering (town-3fb.5).
+  ...tradeInputs,
 };
 export type Inputs = typeof inputs;
 export type InputNames = keyof Inputs;

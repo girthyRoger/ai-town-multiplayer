@@ -1,6 +1,7 @@
 import { savedGameValidator } from './draughts';
 import { familiarityReason } from './salience';
 import { boardFields } from './board';
+import { endedOfferFields } from './trades';
 import { v } from 'convex/values';
 import { defineTable } from 'convex/server';
 import { serializedPlayer } from './player';
@@ -115,6 +116,11 @@ export const aiTownTables = {
   // Paused games of draughts (town-7lw.2, draughts.ts): one a pair of characters (`pairOf`), until
   // the two finish it.
   draughtsGames: defineTable({ worldId: v.id('worlds'), pair: v.string(), saved: savedGameValidator }).index('pair', ['worldId', 'pair']),
+  // Every offer to trade that has ended, with how (town-3fb.5, trades.ts), for the page.
+  trades: defineTable({ worldId: v.id('worlds'), ...endedOfferFields })
+    .index('conversation', ['worldId', 'conversationId'])
+    .index('from', ['worldId', 'from', 'at'])
+    .index('to', ['worldId', 'to', 'at']),
   // What is written up on the board (town-3fb.6, board.ts): one row a world.
   boards: defineTable({ worldId: v.id('worlds'), ...boardFields }).index('worldId', ['worldId']),
   // Each player's memory of what they were told (town-a4x.6): one row per stimulus (kind and

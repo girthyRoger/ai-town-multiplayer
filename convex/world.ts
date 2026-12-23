@@ -182,7 +182,12 @@ export const previousConversation = query({
       if (!conversation) {
         throw new Error(`Invalid conversation ID: ${member.conversationId}`);
       }
-      if (conversation.numMessages > 0) {
+      // Nothing said, but something offered (town-3fb.5): that is shown too.
+      const traded = await ctx.db
+        .query('trades')
+        .withIndex('conversation', (q) => q.eq('worldId', args.worldId).eq('conversationId', conversation.id))
+        .first();
+      if (conversation.numMessages > 0 || traded) {
         return conversation;
       }
     }

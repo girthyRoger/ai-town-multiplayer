@@ -3,6 +3,7 @@ import { Doc, Id } from '../../convex/_generated/dataModel';
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Conversation } from '../../convex/aiTown/conversation';
+import { GameId } from '../../convex/aiTown/ids';
 import { useEffect, useRef } from 'react';
 
 export function Messages({
@@ -21,6 +22,8 @@ export function Messages({
     worldId,
     conversationId: conversation.doc.id,
   });
+  // Offers to trade made in it, each in its place (town-3fb.5).
+  const trades = useQuery(api.messages.listTrades, { worldId, of: { conversationId: conversation.doc.id } });
   let currentlyTyping = conversation.kind === 'active' ? conversation.doc.isTyping : undefined;
   if (messages !== undefined && currentlyTyping) {
     if (messages.find((m) => m.messageUuid === currentlyTyping!.messageUuid)) {
@@ -51,12 +54,12 @@ export function Messages({
         behavior: 'smooth',
       });
     }
-  }, [messages, currentlyTyping]);
+  }, [messages, trades, currentlyTyping]);
 
-  if (messages === undefined) {
+  if (messages === undefined || trades === undefined) {
     return null;
   }
-  if (messages.length === 0) {
+  if (messages.length === 0 && trades.length === 0) {
     return null;
   }
   const messageNodes: { time: number; node: React.ReactNode }[] = messages.map((m) => {
@@ -75,7 +78,8 @@ export function Messages({
     );
     return { node, time: m._creationTime };
   });
-  const lastMessageTs = messages.map((m) => m._creationTime).reduce((a, b) => Math.max(a, b), 0);
+  const tradeNodes: typeof messageNodes = trades.map((t) => ({ node: <TradeEntry key={`trade-${t.id}`} text={t.text} />, time: t.at }));
+  const lastMessageTs = [...messageNodes, ...tradeNodes].map((n) => n.time).reduce((a, b) => Math.max(a, b), 0);
 
   const membershipNodes: typeof messageNodes = [];
   if (conversation.kind === 'active') {
@@ -125,7 +129,7 @@ export function Messages({
       });
     }
   }
-  const nodes = [...messageNodes, ...membershipNodes];
+  const nodes = [...messageNodes, ...tradeNodes, ...membershipNodes];
   nodes.sort((a, b) => a.time - b.time);
   return (
     <div className="chats text-base sm:text-sm">
@@ -146,6 +150,35 @@ export function Messages({
             </div>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+// One offer to trade and how it ended (town-3fb.5), as the comings and goings are shown.
+function TradeEntry({ text }: { text: string }) {
+  return (
+    <div className="leading-tight mb-6">
+      <p className="text-brown-700 text-center">{text}</p>
+    </div>
+  );
+}
+
+/** The offers a character made or got outside a conversation, oldest first; nothing without any. */
+export function TradesOutside({ worldId, playerId, spaced }: { worldId: Id<'worlds'>; playerId: GameId<'players'>; spaced?: boolean }) {
+  const trades = useQuery(api.messages.listTrades, { worldId, of: { playerId } });
+  if (!trades?.length) return null;
+  return (
+    <div className={'mb-6' + (spaced ? ' mt-6' : '')}>
+      <div className="box flex-grow">
+        <h2 className="bg-brown-700 text-lg text-center">Trades</h2>
+      </div>
+      <div className="chats text-base sm:text-sm">
+        <div className="bg-brown-200 text-black p-2">
+          {trades.map((t) => (
+            <TradeEntry key={t.id} text={t.text} />
+          ))}
+        </div>
       </div>
     </div>
   );

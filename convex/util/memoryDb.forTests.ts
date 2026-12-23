@@ -68,6 +68,9 @@ export function memoryDb() {
           };
         },
         collect: async () => structuredClone(result()),
+        async *[Symbol.asyncIterator]() {
+          yield* structuredClone(result());
+        },
       };
       return chain;
     },

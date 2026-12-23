@@ -36,6 +36,7 @@ import type { SleepSpotId, WokeUpReason } from './rest';
 import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
+import { End, Side, Terms, offerText, overText, tradedText } from './trades';
 import { spoiledText } from './stores';
 import { ChapterTold, chapterText } from './chapter';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
@@ -166,6 +167,15 @@ export type EventData =
   // For the town's own log, told to nobody (town-3fb.3): a player sold `count` of `what` to a kind of
   // buyer. `character`: theirs, as the engine id changes with each visit.
   | { kind: 'sold'; playerId: string; character: string; buyer: string; what: string; count: number; coins: number }
+  // Trades (town-3fb.5), each told to one of the two, `playerId`, about the `other`: an offer to them, a
+  // trade done, an offer over without one (`mine`: they made it). `give` and `want` are its maker's.
+  | { kind: 'tradeOffer'; playerId: string; other: string; offer: string; give: Side; want: Side; inPlaceOf?: { mine: boolean } & Terms }
+  | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number }
+  | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: End }
+  // For the town's own log, told to nobody, as `sold`: a trade made, and an offer that came to nothing,
+  // with how it ended. `playerId` made the offer; `characters`: both, in that order.
+  | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side }
+  | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; end: End }
   // The chapter (town-3fb.1): it began, its last day has come, or it ended.
   | ({ kind: 'chapter'; playerId: string } & ChapterTold)
   | {
@@ -495,7 +505,7 @@ const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ate
 const SINCE_MOOD = ['mood'];
 const SINCE_FEELINGS = ['feeling'];
 const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
-const SINCE_COINS = ['chapter', 'storeSpoiled'];
+const SINCE_COINS = ['chapter', 'storeSpoiled', 'tradeOffer', 'tradeDone', 'tradeOver'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -873,7 +883,26 @@ export function tellEvent(
     }
     // Only in the history (its `to` is empty): never in a player's list.
     case 'sold':
+    case 'traded':
+    case 'offerEnded':
       return base;
+    case 'tradeOffer': {
+      const { offer, give, want, inPlaceOf } = data;
+      const them = named(data.other);
+      return { ...base, offer, with: them, give, want, ...(inPlaceOf ? { inPlaceOf } : {}), text: offerText(them.name, data, inPlaceOf) };
+    }
+    case 'tradeDone': {
+      const { gave, got, coins } = data;
+      const them = named(data.other);
+      return { ...base, with: them, gave, got, coins, text: tradedText(them.name, gave, got, coins) };
+    }
+    case 'tradeOver': {
+      const { mine, give, want, end } = data;
+      const them = named(data.other);
+      const offer = { from: mine ? me : data.other, to: mine ? data.other : me, give, want };
+      const by = end.by && { by: end.by === me ? 'you' : 'them' };
+      return { ...base, with: them, mine, give, want, how: end.how, ...by, text: overText(offer, end, (id) => named(id).name, me) };
+    }
     case 'chapter': {
       const { kind: _, playerId: __, ...told } = data;
       return { ...base, ...told, text: chapterText(data) };

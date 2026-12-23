@@ -97,6 +97,7 @@ import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './drau
 import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValidator, sittersAt } from './seating';
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
 import { timeOfDay } from './clock';
+import { tradesLeft } from './trades';
 import { ChapterMark, chapterMarkValidator, chapterOnEntering, coinsAway, markOf } from './chapter';
 import {
   Mood,
@@ -1025,6 +1026,7 @@ export class Player {
   }
 
   leave(game: Game, now: number) {
+    tradesLeft(game, this.id);
     this.dropCarried(game);
     this.standUp(game, 'gone');
     // End our conversation and every pending invite to or from us if we're leaving the game.

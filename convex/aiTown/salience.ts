@@ -19,6 +19,7 @@ import { lowers, moodFell } from './mood';
 import type { Commitment } from './commitment';
 import { EATING_BREAD } from './crafting';
 import type { EventData } from './eventLog';
+import { termsText } from './trades';
 import { TOWN_VOICE } from './names';
 import { distance } from '../util/geometry';
 
@@ -57,6 +58,10 @@ const ALWAYS = new Set([
 export const INTENSITY: Record<string, number> = {
   message: 0.9,
   invited: 0.8,
+  // An offer to trade, and how mine or theirs ended (town-3fb.5): as an invite, over any commitment but sleep.
+  tradeOffer: 0.8,
+  tradeDone: 0.8,
+  tradeOver: 0.8,
   joined: 0.8,
   joining: 0.8,
   partnerLeft: 0.7,
@@ -181,6 +186,9 @@ const OWN = new Set([
   'ateBread',
   'spoiled',
   'storeSpoiled',
+  'tradeOffer',
+  'tradeDone',
+  'tradeOver',
   'arrived',
   'stopped',
   'joining',
@@ -282,12 +290,15 @@ export const THINGS_HALF_LIFE = 10 * 60_000;
  * messages in your own conversation, whose text is always new).
  */
 export function stimulusOf(data: EventData): { key: string; content: string; halfLife: number } | null {
-  if (ALWAYS.has(data.kind) || OWN.has(data.kind) && data.kind !== 'invited' && data.kind !== 'partnerLeft') {
+  if (ALWAYS.has(data.kind) || OWN.has(data.kind) && data.kind !== 'invited' && data.kind !== 'tradeOffer' && data.kind !== 'partnerLeft') {
     return null;
   }
   switch (data.kind) {
     case 'invited':
       return { key: `invited:${data.inviter}`, content: '', halfLife: PEOPLE_HALF_LIFE };
+    // The same offer again and again wears down; other terms are news.
+    case 'tradeOffer':
+      return { key: `tradeOffer:${data.other}`, content: termsText(data), halfLife: PEOPLE_HALF_LIFE };
     case 'partnerLeft':
       return { key: `partnerLeft:${data.conversationId}`, content: '', halfLife: PEOPLE_HALF_LIFE };
     case 'inView':

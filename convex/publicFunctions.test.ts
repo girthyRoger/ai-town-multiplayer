@@ -27,6 +27,7 @@ const APPROVED: Record<string, string> = {
   'town:put': 'player command: put what I carry into the barrel or oven within reach (town-ryd.4), or my own store (town-3fb.4)',
   'town:sell': 'player command: sell what I carry to what buys within reach (town-3fb.3)',
   'town:read': 'player command: read the board within reach (town-3fb.6)',
+  'town:trade': 'player command: offer someone within reach a trade, or answer one (town-3fb.5)',
   'town:mill': 'player command: mill the wheat I carry at the windmill within reach (town-ryd.5)',
   'town:bake': 'player command: bake bread at the oven within reach (town-ryd.6)',
   'town:till': 'player command: till a tile of grass, mine or one next to me (town-ryd.2)',
@@ -52,6 +53,7 @@ const APPROVED: Record<string, string> = {
   'world:previousConversation': 'spectator page: a player detail panel',
   'world:heartbeatWorld': 'spectator page: keeps the world running while watched',
   'messages:listMessages': 'spectator page: conversation messages',
+  'messages:listTrades': 'spectator page: offers to trade and how they ended, on the character sheet (town-3fb.5)',
   'music:getBackgroundMusic': 'spectator page: background music URL',
   // HTTP routes (convex/http.ts).
   // Player sign-in (convex/auth.ts, bead town-3e9): the CLI's endpoints, reachable without Access

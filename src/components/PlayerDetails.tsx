@@ -2,7 +2,7 @@ import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Id } from '../../convex/_generated/dataModel';
 import closeImg from '../../assets/close.svg';
-import { Messages } from './Messages';
+import { Messages, TradesOutside } from './Messages';
 import { GameId } from '../../convex/aiTown/ids';
 import { ServerGame } from '../hooks/serverGame';
 import NeedMeter, { NEED_METERS } from './NeedMeter';
@@ -184,6 +184,7 @@ export function CharacterBody({
           scrollViewRef={scrollViewRef}
         />
       )}
+      <TradesOutside worldId={worldId} playerId={playerId} spaced={current} />
       {previousConversation && (
         <>
           <div className={'box flex-grow' + (current ? ' mt-6' : '')}>

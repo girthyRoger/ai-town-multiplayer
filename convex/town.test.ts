@@ -1,13 +1,14 @@
 import { jest } from '@jest/globals';
-import { accept, bake, character, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, mill, move, moveTo, plant, put, read, say, sell, sit, sleep, stop, till, wait, welcome } from './town';
+import { accept, bake, character, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, mill, move, moveTo, plant, put, read, say, sell, sit, sleep, stop, till, trade, wait, welcome } from './town';
 import { Game } from './aiTown/game';
+import { listTrades } from './messages';
 import { placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, startOver, startedOver } from './testing';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
 import { COINS_CONTRACT, DRAUGHTS_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
-import { worldState } from './world';
+import { previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
 
@@ -2195,5 +2196,189 @@ describe('the board (town-3fb.6)', () => {
     expect(await page()).toEqual([{ place: 1, name: 'Tess', coins: 0 }]);
     await t.host(endChapter);
     expect((await page()).map((r: any) => r.name)).toEqual(['Tess', 'Theo']);
+  });
+});
+
+describe('trades (town-3fb.5)', () => {
+  const [BREAD, PRICE] = [[{ what: 'bread', count: 3 }], [{ what: 'coins', count: 10 }]];
+  const nowItems = (side: Array<{ what: string; count: number }>, extra = {}) => side.map((i) => ({ ...i, when: 'now', ...extra }));
+  // Rosa at (5, 5) with 5 bread, Bo next to them with 12 coins, and Cy on Bo's other side.
+  const market = async () => {
+    const t = await meadow({}, { Rosa: { x: 5, y: 5 }, Bo: { x: 6, y: 5 }, Cy: { x: 7, y: 5 } });
+    await t.patchPlayer('Rosa', { carrying: { kind: 'bread', count: 5 } });
+    await t.patchPlayer('Bo', { coins: 12 });
+    for (const name of ['Rosa', 'Bo', 'Cy']) await t.heard(name);
+    const offer = (from = 'Rosa', name = 'Bo', give: object[] = BREAD, want: object[] = PRICE) => t.now(from, trade, { what: 'offer', name, give, want });
+    const no = (args: object, name = 'Rosa') => t.refused(trade, args, name);
+    const me = async (name: string) => (await t.now(name, look)).me;
+    const news = async (name: string, contract = COINS_CONTRACT) => {
+      const r = await t.heard(name, contract);
+      return { ...r, trades: (r.events ?? []).filter((e: any) => e.kind.startsWith('trade')) };
+    };
+    const talk = async (...names: string[]) => {
+      const world = await t.db.get(t.worldId);
+      const participants = names.map((name) => ({ playerId: t.idOf(name), invited: 1, status: { kind: 'participating' as const, started: Date.now() } }));
+      await t.db.patch(t.worldId, { conversations: [...world.conversations, { id: 'c:900', creator: t.idOf(names[0]), created: Date.now(), numMessages: 0, participants }] });
+    };
+    return { ...t, offer, no, me, news, talk };
+  };
+
+  test('an offer is told at once, wakes the other, stands in the status of both, and is agreed to: what changed hands, and the coins (criteria 1, 3, 8, 12, 16)', async () => {
+    const t = await market();
+    const terms = { give: nowItems(BREAD, { freshness: 'fresh' }), want: nowItems(PRICE) };
+    expect(await t.offer()).toEqual({ did: 'offered', offer: expect.any(String), with: 'Bo', ...terms, secondsLeft: 60, text: 'You offer Bo 3 fresh bread for 10 coins.' });
+    const id = expect.any(String);
+    for (const _ of [1, 2]) {
+      expect((await t.me('Rosa')).myOffer).toEqual({ id, ...terms, secondsLeft: 60, with: { playerId: t.idOf('Bo'), name: 'Bo' }, text: 'You offer Bo 3 fresh bread for 10 coins.', actions: ['trade cancel'] });
+      expect((await t.me('Bo')).offers).toEqual([{ id, ...terms, secondsLeft: 60, with: { playerId: t.idOf('Rosa'), name: 'Rosa' }, text: 'Rosa offers you 3 fresh bread for 10 coins.', actions: ['trade accept', 'trade decline'] }]);
+      await t.engineRun();
+    }
+    const { trades, wake } = await t.news('Bo');
+    expect(trades).toMatchObject([{ kind: 'tradeOffer', with: { name: 'Rosa' }, ...terms, text: 'Rosa offers you 3 fresh bread for 10 coins.' }]);
+    expect(wake.reasons.length).toBeGreaterThan(0);
+    expect(await t.now('Bo', trade, { what: 'accept' })).toEqual({
+      did: 'traded', with: 'Rosa', gave: terms.want, got: terms.give, coins: 2, holding: { kind: 'bread', count: 3, freshness: 'fresh' }, text: 'You gave Rosa 10 coins and got 3 fresh bread. You hold 2 coins.',
+    });
+    for (const _ of [1, 2]) {
+      expect(await t.me('Rosa')).toMatchObject({ coins: 10, carrying: { kind: 'bread', count: 2 } });
+      expect(await t.me('Bo')).toMatchObject({ coins: 2, carrying: { kind: 'bread', count: 3 } });
+      expect([(await t.me('Rosa')).myOffer, (await t.me('Bo')).offers]).toEqual([undefined, undefined]);
+      await t.engineRun();
+    }
+    expect((await t.news('Rosa')).trades).toMatchObject([{ kind: 'tradeDone', with: { name: 'Bo' }, coins: 10, text: 'You gave Bo 3 fresh bread and got 10 coins. You hold 10 coins.' }]);
+    // The one who agreed was answered; nobody else is told of any of it (criterion 13).
+    expect((await t.news('Bo')).trades).toEqual([]);
+    expect((await t.news('Cy')).trades).toEqual([]);
+    expect(JSON.stringify(await t.now('Cy', look))).not.toMatch(/offer|coins":(2|10)/);
+  });
+
+  test('it is logged with both characters and what each gave, and told to nobody there (criterion 17)', async () => {
+    const t = await market();
+    await t.offer();
+    await t.now('Bo', trade, { what: 'accept' });
+    await t.offer('Bo', 'Rosa', [{ what: 'coins', count: 1 }], []);
+    await t.now('Rosa', trade, { what: 'decline' });
+    await t.engineRun();
+    const [rosa, bo] = t.rows('characters').map((c) => c._id);
+    const log = t.rows('gameEvents').filter((e) => ['traded', 'offerEnded'].includes(e.kind));
+    expect(log).toMatchObject([
+      { to: [], data: { kind: 'traded', characters: [rosa, bo], gave: [{ what: 'bread', count: 3 }], got: [{ what: 'coins', count: 10 }] } },
+      { to: [], data: { kind: 'offerEnded', characters: [bo, rosa], give: [{ what: 'coins', count: 1 }], want: [], end: { how: 'declined' } } },
+    ]);
+  });
+
+  test('decline and cancel answer who does it and tell the other; an offer back replaces the one it answers (criteria 4, 6)', async () => {
+    const t = await market();
+    await t.offer();
+    expect(await t.now('Bo', trade, { what: 'decline', name: 'rosa' })).toMatchObject({ did: 'declined', with: 'Rosa', text: "You declined Rosa's offer of 3 fresh bread for 10 coins." });
+    await t.offer();
+    expect(await t.now('Rosa', trade, { what: 'cancel' })).toMatchObject({ did: 'cancelled', with: 'Bo', text: 'You no longer offer Bo 3 fresh bread for 10 coins.' });
+    await t.offer();
+    expect(await t.offer('Bo', 'Rosa', [{ what: 'coins', count: 7 }], BREAD)).toMatchObject({
+      replaced: [{ mine: false, with: 'Rosa', want: nowItems(PRICE) }],
+      text: "You offer Rosa 7 coins for 3 bread. Rosa's offer of 3 fresh bread for 10 coins is over.",
+    });
+    expect([(await t.me('Rosa')).myOffer, (await t.me('Rosa')).offers.length]).toEqual([undefined, 1]);
+    await t.engineRun();
+    expect((await t.news('Rosa')).trades.map((e: any) => e.text)).toEqual([
+      'Bo declined your offer of 3 fresh bread for 10 coins.',
+      'Bo offers you 7 coins for 3 bread, in place of your offer of 3 fresh bread for 10 coins.',
+    ]);
+    expect((await t.news('Bo')).trades.map((e: any) => e.text)).toEqual([
+      'Rosa offers you 3 fresh bread for 10 coins.',
+      'Rosa offers you 3 fresh bread for 10 coins.',
+      'Rosa no longer offers you 3 fresh bread for 10 coins.',
+      'Rosa offers you 3 fresh bread for 10 coins.',
+    ]);
+  });
+
+  test('with offers from more than one, accept and decline are refused with each command, and take a name (criteria 6, 12)', async () => {
+    const t = await market();
+    await t.patchPlayer('Cy', { carrying: { kind: 'wheat', count: 1 } });
+    expect(await t.no({ what: 'accept' }, 'Bo')).toBe('No offer waits for your answer.');
+    expect(await t.no({ what: 'cancel' }, 'Bo')).toBe('You have no offer out.');
+    await t.offer();
+    await t.offer('Cy', 'Bo', [{ what: 'wheat', count: 1 }], []);
+    expect(await t.no({ what: 'accept' }, 'Bo')).toBe('More than one offer waits for your answer. Say whose: town trade accept Rosa, town trade accept Cy.');
+    expect(await t.no({ what: 'accept', name: 'Dee' }, 'Bo')).toBe('No offer from Dee waits for your answer.');
+    expect((await t.me('Bo')).offers.map((o: any) => o.actions)).toEqual([['trade accept Rosa', 'trade decline Rosa'], ['trade accept Cy', 'trade decline Cy']]);
+    expect(await t.now('Bo', trade, { what: 'accept', name: 'Cy' })).toMatchObject({ did: 'traded', gave: [], coins: 12, text: 'You gave Cy nothing and got 1 wheat. You hold 12 coins.' });
+    // Rosa's still stands, and comes to nothing on what Bo now carries.
+    expect(await t.now('Bo', trade, { what: 'accept' })).toMatchObject({ did: 'over', how: 'failed', with: 'Rosa', text: "Rosa's offer of 3 fresh bread for 10 coins came to nothing: your arms hold 1 wheat." });
+    await t.engineRun();
+    expect((await t.news('Rosa')).trades.map((e: any) => e.text)).toEqual(["Your offer to Bo of 3 fresh bread for 10 coins came to nothing: Bo's arms hold 1 wheat."]);
+    expect(await t.me('Bo')).toMatchObject({ coins: 12, carrying: { kind: 'wheat', count: 1 } });
+  });
+
+  test('every refusal says why (criteria 1, 2, 14)', async () => {
+    const t = await market();
+    const offer = (args: object, name?: string) => t.no({ what: 'offer', name: 'Bo', give: BREAD, want: PRICE, ...args }, name);
+    expect(await offer({ name: 'Cy' })).toBe('Cy is 2 cells east: too far away to trade.');
+    expect(await offer({ name: 'Dee' })).toMatch(/Dee/);
+    expect(await offer({ name: undefined })).toBe('Say who to trade with.');
+    expect(await offer({ name: 'Rosa' })).toBe("You can't see Rosa from here. In view: Bo, Cy.");
+    expect(await offer({ give: [{ what: 'bread', count: 6 }] })).toBe("You're carrying only 5 bread.");
+    expect(await offer({ give: [{ what: 'wheat', count: 1 }] })).toBe("You're not carrying any wheat.");
+    expect(await offer({ give: [{ what: 'coins', count: 1 }] })).toBe('You have only 0 coins.');
+    expect(await offer({ give: [], want: [] })).toBe('There is nothing on either side of that offer.');
+    expect(await offer({ want: [{ what: 'gold', count: 1 }] })).toBe('"gold" can\'t be traded. What can be: coins, wheat, flour, bread, water.');
+    // What is in a store is not offered from it.
+    await t.host(setStore, { name: 'Cy', wheat: 9 });
+    expect(await offer({ give: [{ what: 'wheat', count: 1 }], want: [] }, 'Cy')).toBe("You're not carrying any wheat.");
+    await t.patchPlayer('Bo', { sleep: { on: 'ground', since: 0 }, energy: { value: 50, level: 1 } });
+    expect(await offer({})).toMatch(/^Bo can't trade: .*asleep/);
+    expect(await t.no({ what: 'accept' }, 'Bo')).toBe("You are asleep and can't trade. town stop wakes you.");
+    await t.patchPlayer('Bo', { sleep: undefined, position: { x: 30, y: 30 } });
+    expect(await offer({})).not.toMatch(/30|cells/);
+    expect(t.rows('inputs').filter((i) => /Trade/.test(i.name))).toEqual([]);
+  });
+
+  test('a built-in character and one on an older CLI can not be offered anything, and an older CLI can not trade and is told nothing (criteria 14, 18)', async () => {
+    const t = await market();
+    const { players } = await t.db.get(t.worldId);
+    await t.db.patch(t.worldId, { players: [...players, { id: 'p:777', lastInput: 0, position: { x: 4, y: 5 }, facing: { dx: 1, dy: 0 }, speed: 0 }] });
+    await t.db.insert('playerDescriptions', { worldId: t.worldId, playerId: 'p:777', name: 'Stella', description: '', character: 'f1' });
+    expect(await t.no({ what: 'offer', name: 'Stella', give: BREAD, want: [] })).toBe("Stella can't trade.");
+    await t.offer();
+    await t.engineRun();
+    const older = t.on(DRAUGHTS_CONTRACT);
+    await t.news('Bo', DRAUGHTS_CONTRACT);
+    expect(JSON.stringify((await older('Bo', look)).me)).not.toMatch(/offer/i);
+    await expect(older('Bo', trade, { what: 'accept' })).rejects.toThrow('Trading needs a newer town CLI. Update the town CLI.');
+    expect(await t.no({ what: 'offer', name: 'Bo', give: BREAD, want: [] })).toBe("Bo can't trade: their town CLI is older and doesn't know how.");
+  });
+
+  test('leaving the town, or going to sleep, with an offer out: gone at once from what is answered (criterion 11)', async () => {
+    const t = await market();
+    await t.offer();
+    await t.now('Rosa', leaveWorld);
+    expect((await t.me('Bo')).offers).toBeUndefined();
+    expect(await t.no({ what: 'accept' }, 'Bo')).toBe('No offer waits for your answer.');
+    await t.engineRun();
+    expect((await t.news('Bo')).trades.at(-1)).toMatchObject({ kind: 'tradeOver', how: 'left', by: 'them', mine: false, text: "Rosa's offer of 3 fresh bread for 10 coins is over: Rosa left the town." });
+  });
+
+  test('the page is sent each offer and how it ended: those of a conversation with it, others on both sheets, and what is still open (criteria 5, 15a)', async () => {
+    const t = await market();
+    const trades = async (of: object) => (await (listTrades as any)._handler({ db: t.db }, { worldId: t.worldId, of })).map((r: any) => r.text);
+    const [rosa, bo, cy] = ['Rosa', 'Bo', 'Cy'].map(t.idOf);
+    await t.offer();
+    await t.now('Bo', trade, { what: 'accept' });
+    await t.engineRun();
+    const first = 'Rosa offered Bo 3 fresh bread for 10 coins. Bo accepted.';
+    expect([await trades({ playerId: rosa }), await trades({ playerId: bo }), await trades({ playerId: cy })]).toEqual([[first], [first], []]);
+    await t.talk('Rosa', 'Bo');
+    await t.offer('Rosa', 'Bo', [{ what: 'bread', count: 1 }], []);
+    await t.engineRun();
+    expect(await trades({ conversationId: 'c:900' })).toEqual(['Rosa offered Bo 1 fresh bread for nothing.']);
+    expect(await trades({ playerId: rosa })).toEqual([first]);
+    // Nothing was said in it, and it is still shown as their last conversation, for the offer.
+    await t.now('Bo', trade, { what: 'decline' });
+    await t.now('Rosa', leaveConversation);
+    await t.engineRun();
+    await t.now('Bo', leaveConversation);
+    await t.engineRun();
+    expect(await trades({ conversationId: 'c:900' })).toEqual(['Rosa offered Bo 1 fresh bread for nothing. Bo declined.']);
+    expect(await (previousConversation as any)._handler({ db: t.db }, { worldId: t.worldId, playerId: rosa })).toMatchObject({ id: 'c:900', numMessages: 0 });
   });
 });
