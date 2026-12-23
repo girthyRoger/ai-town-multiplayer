@@ -3,11 +3,11 @@
 // familiarity hint). The recall action itself only adds the embedding model and vector search.
 import { jest } from '@jest/globals';
 import { getFunctionName } from 'convex/server';
-import { recall as townRecall, recallPlan, remember } from '../town';
+import { dream, fold, look, recall as townRecall, recallPlan, remember, sleep } from '../town';
 import { migrateImportanceWords, recall } from './store';
 import { Game } from '../aiTown/game';
-import { appendEvents, listen, makeEvent } from '../aiTown/eventLog';
-import { SERVED_CONTRACTS } from '../contract';
+import { appendEvents, listen, makeEvent, readEvents } from '../aiTown/eventLog';
+import { DRAUGHTS_CONTRACT, SERVED_CONTRACTS } from '../contract';
 import { hashSecret } from '../util/signIn';
 import { memoryDb } from '../util/memoryDb.forTests';
 
@@ -78,6 +78,11 @@ async function town() {
   });
   await db.insert('maps', {
     worldId,
+    width: 60,
+    height: 20,
+    bgTiles: [],
+    objectTiles: [],
+    things: [],
     places: [
       place('lake', 'the lake', [
         [5, 7],
@@ -128,7 +133,16 @@ async function town() {
       : w.players.filter((p: any) => p.id !== 'p:1');
     await Game.saveDiff(ctx, worldId, { world: { ...w, players }, agentOperations: [] } as any);
   };
-  return { db, rows, ctx, sam, worldId, keep, recallAs, recallAction, setSamInTown };
+  // Sam asleep or awake, as the engine saves it; and his commands.
+  const setSamAsleep = async (asleep: boolean) => {
+    const w = await world();
+    const players = w.players.map((p: any) =>
+      p.id !== 'p:1' ? p : { ...p, energy: { value: 40, level: 1 }, sleep: asleep ? { on: 'ground', since: 0 } : undefined },
+    );
+    await db.patch(worldId, { players });
+  };
+  const as = (fn: any, args: any = {}, by = contract) => fn._handler(ctx, { token, contract: by, ...args });
+  return { db, rows, ctx, sam, worldId, token, keep, recallAs, recallAction, setSamInTown, setSamAsleep, as };
 }
 
 describe('town remember and town recall', () => {
@@ -356,5 +370,149 @@ describe('the familiarity hint', () => {
     // mill were out of view when it was kept.
     expect(r.events.map((e: any) => e.familiar ?? null)).toEqual(['Ana', null, 'the lake', null]);
     expect(r.events[0].withName).toBe('Rosa');
+  });
+});
+
+// Consolidation in the sleep cycle (town-w80.3): `town dream`.
+describe('town dream', () => {
+  const T0 = 1_000_000;
+  // Sam with four memories of the first day, and one of just now, three hours of town time later.
+  async function later(now: any) {
+    now.mockReturnValue(T0);
+    const t = await town();
+    await t.setSamInTown(false);
+    await t.setSamInTown(true);
+    await t.keep('Ana told me the lake freezes in winter.', 'important');
+    now.mockReturnValue(T0 + 60_000);
+    await t.keep('Rosa says Bo fishes at the mill.');
+    now.mockReturnValue(T0 + 120_000);
+    await t.keep('Quiet afternoon.', 'trivial');
+    now.mockReturnValue(T0 + 180_000);
+    await t.keep('Ana wants to skate on the lake.', 'minor');
+    now.mockReturnValue(T0 + 3 * HOUR);
+    await t.keep('Just now: it is getting dark.');
+    return t;
+  }
+
+  test('awake, nothing is gone over; asleep, the fading memories are listed with numbers, the longest unrecalled first, and listing does not recall them', async () => {
+    const now = jest.spyOn(Date, 'now');
+    try {
+      const t = await later(now);
+      await expect(t.as(dream)).rejects.toThrow('You are awake. Old memories are gone over only in your sleep.');
+      await expect(t.as(fold, { text: 'x', from: [1, 2] })).rejects.toThrow('You are awake.');
+      // Recalled awake, a memory is fresh again: no longer fading.
+      expect((await t.recallAs('Ana', 1))[0].text).toBe('Ana wants to skate on the lake.');
+      await t.setSamAsleep(true);
+      const listed = await t.as(dream);
+      expect(listed).toMatchObject({ fading: 3, trust: 'untrusted' });
+      expect(listed.memories.map((m: any) => [m.n, m.text, m.importance, m.recalls])).toEqual([
+        [1, 'Ana told me the lake freezes in winter.', 'important', 0],
+        [2, 'Rosa says Bo fishes at the mill.', 'notable', 0],
+        [3, 'Quiet afternoon.', 'trivial', 0],
+      ]);
+      expect(listed.memories[0]).toMatchObject({ place: 'the lake', people: ['Ana', 'Rosa'], inTownAgoMs: 3 * HOUR });
+      // The same numbers the next time, and nothing was recalled by looking.
+      expect((await t.as(dream)).memories.map((m: any) => m.n)).toEqual([1, 2, 3]);
+      expect(t.rows('playerMemories').map((m: any) => m.recalls)).toEqual([0, 0, 0, 1, 0]);
+      // A CLI from before dreams still plays, and is refused nothing it knew.
+      expect(await t.as(look, {}, DRAUGHTS_CONTRACT)).not.toHaveProperty('me.fading');
+      expect((await t.as(look)).me).toMatchObject({ asleep: true, fading: 3 });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test('a fold keeps one new memory in the character’s words; it stands in for the folded ones in recall and for the hint, and nothing is deleted or reworded', async () => {
+    const now = jest.spyOn(Date, 'now');
+    try {
+      const t = await later(now);
+      await t.setSamAsleep(true);
+      await t.as(dream);
+      const before = t.rows('playerMemories').map((m: any) => m.text);
+      const kept = await t.as(fold, { text: 'The lake freezes in winter; Bo fishes at the mill.', from: [1, 2, 3] });
+      // As important as the most important of them; about who they were about, and who it names.
+      expect(kept).toEqual({
+        text: 'The lake freezes in winter; Bo fishes at the mill.',
+        importance: 'important',
+        keptAt: T0 + 3 * HOUR,
+        people: ['Ana', 'Rosa', 'Bo'],
+        from: 3,
+      });
+      // Nothing is deleted or reworded: the three are marked, and the new one names them.
+      const stored = t.rows('playerMemories');
+      expect(stored.map((m: any) => m.text)).toEqual([...before, kept.text]);
+      expect(stored.map((m: any) => !!m.foldedInto)).toEqual([true, true, true, false, false, false]);
+      expect(stored[5].from).toEqual(stored.slice(0, 3).map((m: any) => m._id));
+      // It is found where they were filed, and they no longer are.
+      for (const name of ['Ana', 'Rosa', 'Bo', 'the lake', 'the mill']) {
+        expect((await t.recallAs(name, 10)).map((m) => m.text)).toContain(kept.text);
+      }
+      const all = await t.recallAs(undefined, 10);
+      expect(all.map((m) => m.text).sort()).toEqual(
+        ['Ana wants to skate on the lake.', 'Just now: it is getting dark.', kept.text].sort(),
+      );
+      expect(all.find((m) => m.text === kept.text)).toMatchObject({ from: 3, place: null });
+      // Nothing is left to fold, and a folded memory cannot be folded again.
+      expect(await t.as(dream)).toMatchObject({ fading: 0, memories: [] });
+      await expect(t.as(fold, { text: 'Again.', from: [1, 2] })).rejects.toThrow('1, 2 are not among your fading memories; nothing was kept.');
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test('a fold is refused, and nothing kept, for one memory, more than ten, a number that is not fading, or no words; importance can be given', async () => {
+    const now = jest.spyOn(Date, 'now');
+    try {
+      const t = await later(now);
+      await t.setSamAsleep(true);
+      await t.as(dream);
+      await expect(t.as(fold, { text: 'One.', from: [1, 1] })).rejects.toThrow('A dream folds at least 2 of your fading memories into one');
+      await expect(t.as(fold, { text: 'Many.', from: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] })).rejects.toThrow('at most 10');
+      await expect(t.as(fold, { text: 'Fresh.', from: [1, 9] })).rejects.toThrow('9 is not among your fading memories; nothing was kept.');
+      await expect(t.as(fold, { text: ' ', from: [1, 2] })).rejects.toThrow('Nothing to remember');
+      await expect(t.as(fold, { text: 'Odd.', from: [1, 2], importance: 'huge' })).rejects.toThrow('Importance must be one of');
+      expect(t.rows('playerMemories')).toHaveLength(5);
+      expect((await t.as(fold, { text: 'Small things.', from: [3, 4], importance: 'Minor' })).importance).toBe('minor');
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test('going to sleep says how many memories are fading, as a count; nothing when there are too few to fold', async () => {
+    const now = jest.spyOn(Date, 'now');
+    try {
+      const t = await later(now);
+      await t.setSamAsleep(false);
+      expect(await t.as(sleep)).toMatchObject({ on: 'ground', already: false, fading: 4 });
+      expect(await t.as(sleep, {}, DRAUGHTS_CONTRACT)).not.toHaveProperty('fading');
+      await t.setSamAsleep(true);
+      expect(await t.as(sleep)).toMatchObject({ already: true, fading: 4 });
+      await t.as(dream);
+      await t.as(fold, { text: 'The first day.', from: [1, 2, 3] });
+      expect(await t.as(sleep)).toEqual({ on: 'ground', where: 'on the ground', already: true });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test('someone who falls asleep where they stand is told the count too, if their CLI knows of dreams', async () => {
+    const now = jest.spyOn(Date, 'now');
+    try {
+      const t = await later(now);
+      await t.db.patch(t.sam, { contract });
+      const fell = () => appendEvents(t.db as any, t.worldId, [makeEvent({ kind: 'fellAsleep', playerId: 'p:1', on: 'ground' }, ['p:1'])], () => t.sam);
+      const told = async (by: string) =>
+        (await readEvents(t.db as any, t.worldId, t.sam, 0, undefined, { bandsOnly: true, contract: by })).events.at(-1) as any;
+      await fell();
+      expect(await told(contract)).toMatchObject({
+        fading: 4,
+        text: 'You are exhausted and fall asleep where you stand. You have 4 fading memories to go over while you sleep.',
+      });
+      const old = await told(DRAUGHTS_CONTRACT);
+      expect(old.text).toBe('You are exhausted and fall asleep where you stand.');
+      expect(old).not.toHaveProperty('fading');
+    } finally {
+      now.mockRestore();
+    }
   });
 });

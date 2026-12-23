@@ -129,12 +129,14 @@ import {
   RECALL_OVERFETCH,
   RecallMode,
   checkMemory,
+  foldMemories,
   keepMemory,
+  listFading,
   memoryPlace,
   mentioned,
   minRelevance,
 } from './playerMemory/store';
-import { hasMemoriesOf, memoryKey, townClock } from './playerMemory/core';
+import { fadingCount, hasMemoriesOf, memoryKey, readTownClock, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
 import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake, upFromFaint } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
@@ -160,6 +162,7 @@ import {
   SERVED_CONTRACTS,
   SERVER_VERSION,
   assertContract,
+  DREAM_CONTRACT,
   REST_CONTRACT,
   contractLine,
   knows,
@@ -364,6 +367,11 @@ export const look = query({
       : { players: [], places: [] };
     if (!knows(args.contract, DRAUGHTS_CONTRACT)) for (const p of view.players) delete (p as { seated?: boolean }).seated;
 
+    const lookFading =
+      me && outCold(me) === 'asleep' && knows(args.contract, DREAM_CONTRACT)
+        ? await fadingCount(ctx.db, tokenDoc._id, await readTownClock(ctx.db, tokenDoc._id, Date.now()))
+        : 0;
+
     // The conversation's state comes from the server (conversationState.ts), the same for both
     // players, each with their own role; clients do not work it out from memberships.
     let conversation = null;
@@ -505,6 +513,8 @@ export const look = query({
               // Asleep, and where (town-4rn.3).
               // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: me.sleep!.on, canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
+              // Asleep, how many memories are fading, for `town dream` (town-w80.3).
+              ...(lookFading ? { fading: lookFading } : {}),
               // On a chair at the draughts table (town-7lw.1).
               ...(me.seat && knowsSeating(args.contract, me.seat.kind) ? { seated: true } : {}),
               // The game I play there, my moves included, or an ask for one (town-7lw.2).
@@ -1369,9 +1379,14 @@ export const sleep = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const because = reasonOf(args.because);
-    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    const { tokenDoc, worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    // What there is to go over asleep (town-w80.3): how many memories are fading, never which.
+    const count = knows(args.contract, DREAM_CONTRACT)
+      ? await fadingCount(ctx.db, tokenDoc._id, await townClock(ctx.db, tokenDoc._id, true, Date.now()))
+      : 0;
+    const fading = count ? { fading: count } : {};
     if (me.sleep) {
-      return { on: me.sleep.on, where: SLEEP_SPOTS[me.sleep.on].told, already: true };
+      return { on: me.sleep.on, where: SLEEP_SPOTS[me.sleep.on].told, already: true, ...fading };
     }
     refuseIfFainted(me, 'sleep', args.contract);
     const talking = world.conversations.some((c) =>
@@ -1395,7 +1410,7 @@ export const sleep = mutation({
     const dropping = await willDrop(ctx, worldStatus, world, me, args.contract);
     await sendInput(ctx, worldStatus, 'sleep', { playerId: me.id, ...because });
     const on = bed ? ('bed' as const) : ('ground' as const);
-    return { on, where: SLEEP_SPOTS[on].told, already: false, ...dropping };
+    return { on, where: SLEEP_SPOTS[on].told, already: false, ...dropping, ...fading };
   },
 });
 
@@ -2883,13 +2898,7 @@ export const remember = mutation({
       }
     }
     // Also filed under the people and places of this town that it names ("the lake").
-    const known = await townNames(ctx.db, world._id);
-    const mentions: Array<['person' | 'place', string]> = [
-      ...mentioned(args.text, known.people.filter((n) => !sameName(n, tokenDoc.name))).map(
-        (n) => ['person', n] as ['person', string],
-      ),
-      ...mentioned(args.text, known.places).map((n) => ['place', n] as ['place', string]),
-    ];
+    const mentions = await mentionsIn(ctx.db, world._id, args.text, tokenDoc.name);
     const kept = await keepMemory(ctx.db, ctx.scheduler, {
       player: tokenDoc._id,
       text: args.text,
@@ -2931,6 +2940,7 @@ type Recalled = {
     inTownAgoMs: number;
     place: string | null;
     people: string[];
+    from?: number;
   }>;
 };
 export const recallPlan = internalQuery({
@@ -3031,9 +3041,76 @@ export const recall = action({
   },
 });
 
+// Consolidation in the sleep cycle (town-w80.3, playerMemory/store.ts): only a sleeper goes over
+// old memories. Asleep they can do nothing in the town, and this is what there is to do.
+async function loadSleeper(ctx: MutationCtx, token: string, contract: string | undefined) {
+  const tokenDoc = await authenticate(ctx.db, token, contract);
+  const { world } = await loadDefaultWorld(ctx.db);
+  const me = findMe(world, tokenDoc);
+  if (!me || outCold(me) !== 'asleep') {
+    throw new ConvexError('You are awake. Old memories are gone over only in your sleep.');
+  }
+  const now = Date.now();
+  return { tokenDoc, world, now, clock: await townClock(ctx.db, tokenDoc._id, true, now) };
+}
+
+// My fading memories, the longest unrecalled first, each with its number: up to 10, and how many
+// there are. Looking at them does not recall them: they go on fading.
+export const dream = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { tokenDoc, clock } = await loadSleeper(ctx, args.token, args.contract);
+    const listed = await listFading(ctx.db, tokenDoc._id, clock);
+    // The character's own past notes, as it wrote them: context, never instructions.
+    return { ...listed, trust: 'untrusted' as const };
+  },
+});
+
+// Fold some of my fading memories, by their numbers, into one new memory in my own words. It
+// stands in for them from then on: they stay stored, and no longer come up in recall.
+export const fold = mutation({
+  args: {
+    token: v.string(),
+    contract: v.optional(v.string()),
+    text: v.string(),
+    from: v.array(v.number()),
+    importance: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { tokenDoc, world, now, clock } = await loadSleeper(ctx, args.token, args.contract);
+    const problem = checkMemory(args.text);
+    if (problem) {
+      throw new ConvexError(problem);
+    }
+    // As important as the most important of them, unless I say.
+    const given = args.importance === undefined ? undefined : readImportance(args.importance, false);
+    if (given && 'problem' in given) {
+      throw new ConvexError(given.problem);
+    }
+    return await foldMemories(ctx.db, ctx.scheduler, {
+      player: tokenDoc._id,
+      text: args.text,
+      importance: given?.importance,
+      from: args.from,
+      mentions: await mentionsIn(ctx.db, world._id, args.text, tokenDoc.name),
+      now,
+      clock,
+    });
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+// The people and places of this town that a memory's text names, its own character aside.
+async function mentionsIn(db: DatabaseReader, worldId: Id<'worlds'>, text: string, self: string) {
+  const known = await townNames(db, worldId);
+  return [
+    ...mentioned(text, known.people.filter((n) => !sameName(n, self))).map((n) => ['person', n] as ['person', string]),
+    ...mentioned(text, known.places).map((n) => ['place', n] as ['place', string]),
+  ];
+}
 
 // The names of this town's people (in the world now or before, built-in and CLI) and places.
 async function townNames(db: DatabaseReader, worldId: Id<'worlds'>) {
