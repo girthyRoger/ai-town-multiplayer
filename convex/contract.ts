@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.12.0';
+export const SERVER_VERSION = '0.13.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -45,7 +45,13 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // look's `me`, each in words, `feelingText` on the event that started one (`ateBread`, `wokeUp`,
 // `ended`, `hunger`, `social`), the event kind `feeling` for one that no other event tells of, and
 // in the `text` of `mood` the feeling whose end moved it.
-export const SERVED_CONTRACTS = ['0.4.7', '0.3.0', '0.2.1'];
+// 0.4.8 adds the draughts table (town-7lw.1): `sit`, the thing kind `draughts table` with `sitters`,
+// `freeChairs` and `text`, `seated` on me and people in `look`, the activity
+// `sitting`, and `here` on the `accepted` event when nobody has to walk. And the game (town-7lw.2):
+// `draughts` (ask, move, draw, pause, resign), `draughts` and `draughtsAsk` on look's `me`, `playing`
+// on people, the activity `playing`, and the event kinds `draughts` (to the two playing) and
+// `draughtsNews` (to who sees the table), both with `text`.
+export const SERVED_CONTRACTS = ['0.4.8', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -57,6 +63,8 @@ export const FARMING_CONTRACT = '0.4.5';
 export const MOOD_CONTRACT = '0.4.6';
 /** The contract that tells a player their feelings (town-eno.5). */
 export const FEELINGS_CONTRACT = '0.4.7';
+/** The contract that adds the draughts table (town-7lw.1). */
+export const DRAUGHTS_CONTRACT = '0.4.8';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

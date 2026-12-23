@@ -59,6 +59,8 @@
     "casserole": "Icons/Food Icons/Casserole.png",
     "bars": "UI/Bars.png",
     "uiExtras": "UI/Extras.png",
+    "interiorTables": "Objects/Interior/Tables and desks.png",
+    "chairs": "Objects/Interior/Chairs.png",
     "emojis": "UI/speech bubble, emojis, reaction.png",
     "clock": "UI/Clock/Others/clock.png",
     "soil": "Tileset/Tilled Soil and wet soil.png",
@@ -277,7 +279,9 @@
       "burning frames, 32x32, drawn over the cold one on the map (src/components/Containers.tsx).",
       "scroll-track, scroll-handle: the pack's upright scroll bar, the near-black track and the brown handle (the user's",
       "choice, 22 Dec 2026). Both stretch from 3 px ends (.town-scroll in src/index.css), so the 4 px track is cut with",
-      "an empty column on each side to be as wide as the handle."
+      "an empty column on each side to be as wide as the handle.",
+      "draughts-table, chair-left, chair-right: the draughts table and the chair on each side of it, seats facing it",
+      "(town-7lw.1, the user's choices of 22 Dec 2026). draughts-board is our own art, laid on the table (src/components/DraughtsTable.tsx)."
     ],
     "images": {
       "meter-frame": { "src": "bars", "x": 146, "y": 118, "w": 42, "h": 7 },
@@ -287,6 +291,9 @@
       "eating": { "src": "emojis", "x": 128, "y": 112, "w": 16, "h": 16 },
       "scroll-track": { "src": "uiExtras", "x": 20, "y": 49, "w": 6, "h": 46 },
       "scroll-handle": { "src": "uiExtras", "x": 37, "y": 114, "w": 6, "h": 12 },
+      "draughts-table": { "src": "interiorTables", "x": 5, "y": 293, "w": 22, "h": 22 },
+      "chair-left": { "src": "chairs", "x": 163, "y": 13, "w": 10, "h": 18 },
+      "chair-right": { "src": "chairs", "x": 179, "y": 13, "w": 10, "h": 18 },
       "clock": { "src": "clock", "x": 0, "y": 0, "w": 192, "h": 32 },
       "wheat": { "src": "wheat", "x": 0, "y": 0, "w": 16, "h": 16 },
       "flour": { "src": "flour", "x": 0, "y": 0, "w": 16, "h": 16 },
@@ -298,7 +305,8 @@
       "oven-lit": { "src": "furnace", "x": 32, "y": 0, "w": 128, "h": 32 }
     },
     "own": {
-      "meter-icon": "casserole-meter-10x8.png"
+      "meter-icon": "casserole-meter-10x8.png",
+      "draughts-board": "draughts-board-16x16.png"
     },
     "portraits": {
       "size": 64,
@@ -328,7 +336,9 @@
       "Farming (town-ryd.7), four directions each: carry and carrywalk hold something above the head (what is held",
       "is drawn by the page), lift bends down and comes up with it, hoe and sickle work the soil. The premade carry",
       "files have 64x64 frames, the character in the middle (premade.frame). Josh's lift file has a name of its",
-      "own. The modular tools are layers of their own (modular.with)."
+      "own. The modular tools are layers of their own (modular.with).",
+      "sit: sitting on a chair (town-7lw.1), one frame a direction. The premade files have the directions side by side",
+      "in one row (premade.across)."
     ],
     "size": 32,
     "walkFrames": 6,
@@ -340,12 +350,15 @@
     "liftFrames": 4,
     "hoeFrames": 6,
     "sickleFrames": 6,
+    "sitFrames": 1,
     "premade": { "walk": "Character/Character/Pre-made/{name}/Walk.png", "idle": "Character/Character/Pre-made/{name}/Idle.png", "dead": "Character/Character/Pre-made/{name}/Dead.png", "sleep": "Character/Character/Pre-made/{name}/Sleep.png",
       "carry": "Character/Character/Pre-made/{name}/Pick Up Itens/Idle.png",
       "carrywalk": "Character/Character/Pre-made/{name}/Pick Up Itens/Walk.png",
       "lift": "Character/Character/Pre-made/{name}/Pick Up Itens/Pick Up.png",
       "hoe": "Character/Character/Pre-made/{name}/Hoe.png",
       "sickle": "Character/Character/Pre-made/{name}/Sickle.png",
+      "sit": "Character/Character/Pre-made/{name}/Sitting.png",
+      "across": ["sit"],
       "frame": { "carry": 64, "carrywalk": 64, "lift": 64 }, "rows": { "down": 0, "up": 1, "right": 2 } },
     "modular": {
       "walk": "Character/Character/Spritesheet/2. Walk/{layer}",
@@ -357,8 +370,10 @@
       "lift": "Character/Character/Spritesheet/13.3 Carrying - Pick Up/{layer}",
       "hoe": "Character/Character/Spritesheet/4. Pickaxe, Hoe and Catching insects/{layer}",
       "sickle": "Character/Character/Spritesheet/5. Axe and Sickle/{layer}",
+      "sit": "Character/Character/Spritesheet/18. Setting/{layer}",
       "blocks": { "down": 0, "up": 1, "right": 2 },
       "renames": {
+        "sit": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
         "carry": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
         "carrywalk": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
         "lift": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
@@ -392,9 +407,9 @@
       "with": { "hoe": ["Weapons/Hoe/5.png"], "sickle": ["Weapons/Sickle/5.png"] }
     },
     "looks": {
-      "f1": { "premade": "Alex" },
+      "f1": { "premade": "Alex", "files": { "sit": "Character/Character/Pre-made/Alex/Sitting .png" } },
       "f2": { "premade": "Josh", "files": { "lift": "Character/Character/Pre-made/Josh/Pick Up Itens/Pick Up Itens.png" } },
-      "f3": { "premade": "Lyria" },
+      "f3": { "premade": "Lyria", "files": { "sit": "Character/Character/Pre-made/Lyria/Sitting .png" } },
       "f4": { "premade": "Manu" },
       "f5": { "premade": "Tori" },
       "f6": { "_comment": "farmer: straw hat, green overalls", "layers": ["Skins/Caramel.png", "Clothers/Farm/Green.png", "Eyes/Male/Brown.png", "Hair's/Standard/Brown.png", "Acc/Farm.png"] },

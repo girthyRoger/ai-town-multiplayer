@@ -1,3 +1,4 @@
+import { SavedGame, savedGameValidator, tickDraughts } from './draughts';
 import { perceptionEvents, Snapshot, snapshot } from './perception';
 import { noteConversation, scorer } from './salience';
 import { activityIn } from './commitment';
@@ -66,17 +67,20 @@ const gameStateDiff = v.object({
       }),
     ),
   ),
+  // Games of draughts paused or finished in the step: saved for the pair, or no longer (draughts.ts).
+  savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
   // Events recorded during the step (eventLog.ts), written with it.
   events: v.optional(v.array(recordedEvent)),
 });
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake']);
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake']);
 const ENDS_A_WAIT = new Set<string>([
   'moveTo',
   'eat',
   'sleep',
+  'sit',
   'useDoor',
   'till',
   'plant',
@@ -89,6 +93,10 @@ const ENDS_A_WAIT = new Set<string>([
   'leaveConversation',
   'startTyping',
   'finishSendingMessage',
+  'askToPlay',
+  'draughtsMove',
+  'draughtsAsk',
+  'draughtsResign',
 ]);
 
 export class Game extends AbstractGame {
@@ -123,6 +131,9 @@ export class Game extends AbstractGame {
   // What happened to players during this step (eventLog.ts), written by saveDiff in the same
   // transaction as the state it describes.
   events: RecordedEvent[] = [];
+
+  // Games of draughts paused or finished since the last save (draughts.ts).
+  savedDraughts: Array<{ pair: string; saved?: SavedGame }> = [];
 
   numPathfinds: number;
   // The world as perception saw it at the start of this step (perception.ts, town-a4x.7).
@@ -306,6 +317,8 @@ export class Game extends AbstractGame {
   tick(now: number) {
     const dt = this.lastTick === undefined ? 0 : Math.max(0, now - this.lastTick);
     this.lastTick = now;
+    // Before anyone is removed for idling: when both have gone quiet, the one to move loses (town-7lw.2).
+    tickDraughts(this, dt);
     for (const player of this.world.players.values()) {
       player.tick(this, now);
     }
@@ -412,8 +425,10 @@ export class Game extends AbstractGame {
       agentOperations: this.pendingOperations,
       endedConversations: this.endedConversations,
       ...(this.newMessages.length ? { messages: this.newMessages } : {}),
+      ...(this.savedDraughts.length ? { savedDraughts: this.savedDraughts } : {}),
       ...(this.events.length ? { events: this.events } : {}),
     };
+    this.savedDraughts = [];
     this.pendingOperations = [];
     this.endedConversations = [];
     this.newMessages = [];
@@ -492,6 +507,15 @@ export class Game extends AbstractGame {
       if (!newWorld.agents.some((a) => a.id === conversation.id)) {
         await ctx.db.insert('archivedAgents', { worldId, ...conversation });
       }
+    }
+    for (const { pair, saved } of diff.savedDraughts ?? []) {
+      const row = await ctx.db
+        .query('draughtsGames')
+        .withIndex('pair', (q) => q.eq('worldId', worldId).eq('pair', pair))
+        .unique();
+      if (saved && row) await ctx.db.patch(row._id, { saved });
+      else if (saved) await ctx.db.insert('draughtsGames', { worldId, pair, saved });
+      else if (row) await ctx.db.delete(row._id);
     }
     // Update the world state.
     await ctx.db.replace(worldId, newWorld);

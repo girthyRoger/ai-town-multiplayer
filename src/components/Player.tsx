@@ -12,6 +12,7 @@ import { WorldMap } from '../../convex/aiTown/worldMap.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
 import { hungerState } from '../../convex/aiTown/hunger.ts';
 import { workOf } from '../../convex/aiTown/crafting.ts';
+import { chairAt } from '../../convex/aiTown/seating.ts';
 import { useRef } from 'react';
 import { gesture } from './gesture.ts';
 
@@ -105,17 +106,22 @@ export const Player = ({
   // Asleep in a bed (town-4rn.4): the pack's sleep pose, placed from the bed's top cell (its
   // pillow end), whatever cell of the bed the server keeps the sleeper on.
   const bed = player.sleep?.thingId ? game.worldMap.things.find((t) => t.id === player.sleep!.thingId) : undefined;
-  const at = bed
+  const bedAt = bed
     ? { x: Math.min(...bed.cells.map(([x]) => x)), y: Math.min(...bed.cells.map(([, y]) => y)) }
-    : historicalLocation;
-  const historicalFacing = { dx: historicalLocation.dx, dy: historicalLocation.dy };
+    : undefined;
+  // On a chair (town-7lw.1): placed and turned by the chair itself.
+  const table = player.seat && game.worldMap.things.find((t) => t.id === player.seat!.thingId);
+  const chair = table && chairAt(table, player.seat!.chair);
+  const at = bedAt ?? chair?.position ?? historicalLocation;
+  const facing = chair?.facing ?? { dx: historicalLocation.dx, dy: historicalLocation.dy };
   return (
     <>
       <Character
         x={at.x * tileDim + tileDim / 2}
         y={at.y * tileDim + tileDim / 2}
-        orientation={orientationDegrees(historicalFacing)}
-        isMoving={historicalLocation.speed > 0}
+        orientation={orientationDegrees(facing)}
+        isMoving={!chair && historicalLocation.speed > 0}
+        seated={!!chair}
         isThinking={isThinking && !showCloud && !asleep}
         isSpeaking={isSpeaking && !showCloud && !asleep}
         hunger={showCloud ? cloud : undefined}

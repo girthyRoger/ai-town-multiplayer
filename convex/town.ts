@@ -120,6 +120,8 @@ import {
   thingsInView,
   whereIs,
   withinReach,
+  seatingWithinReach,
+  ThingDef,
 } from './aiTown/things';
 import {
   DEFAULT_RECALL,
@@ -139,6 +141,10 @@ import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
 import { energyState } from './aiTown/energy';
 import { SavedMood, feelingsView, moodWord } from './aiTown/mood';
+import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating, sittersAt } from './aiTown/seating';
+import { draughtsView, gameOf, legalView, mustStaySeated, pairOf, playingText } from './aiTown/draughts';
+import { closeEnough } from './aiTown/conversation';
+import { moveNamed } from './aiTown/draughtsRules';
 import { SLEEP_SPOTS, canGetUp, maySleep, outCold, outColdText } from './aiTown/rest';
 import { timeView } from './aiTown/clock';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
@@ -146,6 +152,7 @@ import { effectsDue } from './aiTown/salience';
 import { GROUP_MAX } from './aiTown/group';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
+  DRAUGHTS_CONTRACT,
   FARMING_CONTRACT,
   FEELINGS_CONTRACT,
   MOOD_CONTRACT,
@@ -337,7 +344,13 @@ export const look = query({
       const activity = seenAt(carry?.carrierOf(playerId) ?? {});
       return activity ? { activity } : {};
     };
-    const things = me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry) : [];
+    // Who a player in view plays draughts with (town-7lw.2): in view too, across the table.
+    const playing = (playerId: string) => {
+      const game = knows(args.contract, DRAUGHTS_CONTRACT) && gameOf(world.draughts, playerId);
+      return game ? { playing: game.other === me?.id ? 'you' : nameOf(game.other) } : {};
+    };
+    const things = (me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry) : [])
+      .filter((t) => knowsSeating(args.contract, t.kind));
     const view = me
       ? viewFrom({
           me,
@@ -349,6 +362,7 @@ export const look = query({
           map: { width: mapwidth, height: mapheight },
         })
       : { players: [], places: [] };
+    if (!knows(args.contract, DRAUGHTS_CONTRACT)) for (const p of view.players) delete (p as { seated?: boolean }).seated;
 
     // The conversation's state comes from the server (conversationState.ts), the same for both
     // players, each with their own role; clients do not work it out from memberships.
@@ -470,7 +484,7 @@ export const look = query({
     const eventLog = await eventLogStatus(ctx.db, world._id, tokenDoc._id);
     // What I am doing, and why (town-a4x.4).
     const doing = epic && me
-      ? myActivity(world, me, nameOf, await queuedCommitment(ctx.db, worldStatus.engineId, me))
+      ? await myActivity(ctx.db, worldStatus.engineId, world, me, nameOf)
       : undefined;
 
     return {
@@ -491,6 +505,10 @@ export const look = query({
               // Asleep, and where (town-4rn.3).
               // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: me.sleep!.on, canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
+              // On a chair at the draughts table (town-7lw.1).
+              ...(me.seat && knowsSeating(args.contract, me.seat.kind) ? { seated: true } : {}),
+              // The game I play there, my moves included, or an ask for one (town-7lw.2).
+              ...(knows(args.contract, DRAUGHTS_CONTRACT) ? draughtsView(world.draughts, me.id, nameOf) : {}),
               // Eating at a berry bush (town-3xm.2), or a bread (town-ryd.6).
               ...(me.eating ? { eating: me.eating.thingId ? { thingId: me.eating.thingId, kind: BERRY_BUSH } : { kind: BREAD } } : {}),
               // The stack in my arms (town-ryd.1), and what can be done with it now.
@@ -499,9 +517,9 @@ export const look = query({
               ...(doing ? { doing } : {}),
               // My needs as a wake tells them (contract 0.4.3, town-ol3.7): bands, and during a
               // conversation only a critical one. One rule for every place a player reads them.
-              ...(doing ? { needs: wakeNeeds(me, doing.kind, args.contract) } : {}),
+              ...(doing ? { needs: wakeNeeds(me, talkingNow(world, me, doing.kind), args.contract) } : {}),
               // What I feel and why, in words (contract 0.4.7, town-eno.5); not during a conversation.
-              ...(doing ? feelingsNow(me.mood, doing.kind, args.contract) : {}),
+              ...(doing ? feelingsNow(me.mood, talkingNow(world, me, doing.kind), args.contract) : {}),
               // A stream (observe -f) is running for me, so it tells me what happens (town-hld.1).
               ...(epic && (await streamRunning(ctx.db, world._id, tokenDoc._id)) ? { streaming: true } : {}),
               // Why my last walk ended short of where it was going (town-5gf), while I stand still.
@@ -527,6 +545,7 @@ export const look = query({
                 ...p,
                 ...carried(p.playerId),
                 ...working(p.playerId),
+                ...playing(p.playerId),
                 ...(await groupOf(ctx.db, world, me, p.playerId, nameOf)),
                 actions: [
                   ...personActions(world, me, p),
@@ -604,7 +623,7 @@ export const character = query({
       // Mood (town-eno.1), as a word, likewise.
       ...(knows(args.contract, MOOD_CONTRACT) ? { mood: mood ? { state: moodWord(mood) } : null } : {}),
       // What I feel and why, in words (town-eno.5): as in `look`, not during a conversation.
-      ...feelingsNow(mood, doing?.kind, args.contract),
+      ...feelingsNow(mood, !!doing && !!me && !!world && talkingNow(world, me, doing.kind), args.contract),
       // What I carry (town-ryd.1): nothing while out of the town, as it is dropped on leaving.
       ...(knows(args.contract, FARMING_CONTRACT)
         ? { carrying: (me && myCarrying(world, me, await carryState(ctx.db, worldStatus.engineId, world)).carrying) ?? null }
@@ -684,7 +703,7 @@ export const listen = mutation({
     if (result.status === 'ok' && result.wake && me && doing) {
       return {
         ...result,
-        wake: { ...result.wake, needs: wakeNeeds(me, doing.kind, args.contract), effects: await effectsInWake(ctx.db, worldStatus.engineId, world, me, tokenDoc._id, args.contract) },
+        wake: { ...result.wake, needs: wakeNeeds(me, talkingNow(world, me, doing.kind), args.contract), effects: await effectsInWake(ctx.db, worldStatus.engineId, world, me, tokenDoc._id, args.contract) },
         worldId: world._id,
         inWorld: true,
       };
@@ -1141,15 +1160,17 @@ export const drop = mutation({
     refuseIfFainted(me, 'drop anything', args.contract);
     const count = countOf(args.count);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const plan = planDrop(carry.stacks, meAfter(carry, me, 'drop anything', args.contract), count);
+    const after = meAfter(carry, me, 'drop anything', args.contract);
+    const plan = planDrop(carry.stacks, after, count);
+    const where = after.seat ? 'beside your chair' : 'where you stand';
     if (!plan.ok) {
       switch (plan.reason) {
         case 'empty':
           throw new ConvexError("You're not carrying anything.");
         case 'otherKind':
-          throw new ConvexError(`There's a stack of ${told(plan.there)} where you stand, and a tile holds only one kind of thing.`);
+          throw new ConvexError(`There's a stack of ${told(plan.there)} ${where}, and a tile holds only one kind of thing.`);
         case 'tileFull':
-          throw new ConvexError(`The stack where you stand is full: ${told(plan.there)} is as much as a tile holds.`);
+          throw new ConvexError(`The stack ${where} is full: ${told(plan.there)} is as much as a tile holds.`);
         case 'tooMany':
           throw new ConvexError(`You're carrying only ${told(plan.holding)}.`);
       }
@@ -1159,7 +1180,7 @@ export const drop = mutation({
     if (plan.spilled) {
       return { kind: plan.onTile.kind, put: plan.put, onTile: 0, holding: null, spilled: true, text: `You tipped out ${told({ kind: plan.onTile.kind, count: plan.put })}: it is gone.` };
     }
-    return { kind: plan.onTile.kind, put: plan.put, onTile: plan.onTile.count, holding: plan.holding ? shown(plan.holding) : null };
+    return { kind: plan.onTile.kind, put: plan.put, onTile: plan.onTile.count, holding: plan.holding ? shown(plan.holding) : null, ...(after.seat ? { beside: true } : {}) };
   },
 });
 
@@ -1403,6 +1424,215 @@ export const door = mutation({
   },
 });
 
+// Sit down at the draughts table within reach (town-7lw.1), on its nearest free chair. A conversation
+// goes on. Whatever moves me gets me up again, and so does `stop`.
+export const sit = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    if (!knows(args.contract, DRAUGHTS_CONTRACT)) {
+      throw new ConvexError('Sitting down needs a newer town CLI. Update the town CLI.');
+    }
+    refuseIfFainted(me, 'sit down', args.contract);
+    const map = await loadMap(ctx.db, world._id);
+    const info = await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id));
+    const nameOf = (id: string) => playerName(info, id);
+    // The chairs as they will be: whoever sits, and whoever has just asked to.
+    const claims = await queuedSits(ctx.db, worldStatus.engineId, world);
+    const at = (table: ThingDef) => chairsSoon(world, table, claims);
+    const told = (table: ThingDef) => at(table).filter((p) => p && p !== me.id).map((p) => nameOf(p!));
+    const mine = map?.things?.find((t) => t.id === (me.seat ?? claims.get(me.id))?.thingId);
+    if (mine) return { already: true, with: told(mine) };
+    refuseIfMeeting(world, me, 'sit down');
+    const table = seatingWithinReach(map?.things ?? [], me);
+    if (!table) {
+      const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => isSeating(t.kind));
+      throw new ConvexError(`There's nowhere to sit within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and nowhere in view.'}`);
+    }
+    const chair = freeChair(table, at(table), me.position);
+    if (chair === undefined) {
+      throw new ConvexError(`No chair is free: ${told(table).join(' and ')} sit there.`);
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'sit', { playerId: me.id, thingId: table.id, chair });
+    return { already: false, with: told(table) };
+  },
+});
+
+// Whether a CLI is told of a kind of thing one sits at; any other kind is no business of this.
+const knowsSeating = (contract: string | undefined, kind: string) => !isSeating(kind) || knows(contract, SEATING_KINDS[kind].contract);
+// An accepted invite walks you over: sitting down would leave the other waiting.
+function refuseIfMeeting(world: WorldDoc, me: WorldPlayer, what: string) {
+  if (world.conversations.some((c) => c.participants.some((m) => m.playerId === me.id && m.status.kind === 'walkingOver') && deriveConversationState(c)?.state === 'accepted')) {
+    throw new ConvexError(`You can't ${what} while you're walking over to talk with someone.`);
+  }
+}
+
+// Why a game of draughts keeps two players from a talk that one would walk to (town-7lw.2), if it does.
+function keptByGame(world: WorldDoc, me: WorldPlayer, other: WorldPlayer, nameOf: (id: string) => string): string | undefined {
+  const playing = closeEnough(me, other) ? undefined : mustStaySeated(world.draughts, me.id, other.id);
+  if (!playing) return undefined;
+  const against = nameOf(gameOf(world.draughts, playing)!.other);
+  return playing === me.id
+    ? `you're playing draughts with ${against}, and would have to leave the table. town draughts pause asks ${against} to stop for now.`
+    : visiblePlayerIds(me, world.players, world.conversations).has(playing)
+      ? `${nameOf(playing)} is playing draughts. You can talk from right beside the chair.`
+      : `${nameOf(playing)} can't come over now.`;
+}
+function refuseIfPlaying(world: WorldDoc, me: WorldPlayer, what: string) {
+  if (gameOf(world.draughts, me.id)) throw new ConvexError(`You can't ${what} during a game of draughts: you would have to leave the table.`);
+}
+
+// Draughts (town-7lw.2, aiTown/draughts.ts), all of it: ask someone to play, or agree when they have
+// asked (sitting down first, next to the table); make a move; ask for a draw or a pause, or agree to
+// one; resign. What can't be done is refused here, with why, and leaves the turn as it is.
+export const draughts = mutation({
+  args: {
+    token: v.string(),
+    contract: v.optional(v.string()),
+    what: v.union(v.literal('ask'), v.literal('move'), v.literal('draw'), v.literal('pause'), v.literal('resign')),
+    name: v.optional(v.string()),
+    move: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    if (!knows(args.contract, DRAUGHTS_CONTRACT)) {
+      throw new ConvexError('Draughts needs a newer town CLI. Update the town CLI.');
+    }
+    refuseIfFainted(me, 'play draughts', args.contract);
+    const info = await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id));
+    const nameOf = (id: string) => playerName(info, id);
+    const playing = gameOf(world.draughts, me.id);
+    const send = async (name: 'draughtsMove' | 'draughtsAsk' | 'draughtsResign' | 'askToPlay', input: Record<string, unknown>) => {
+      await keepWorldAlive(ctx, worldStatus);
+      await sendInput(ctx, worldStatus, name, { playerId: me.id, ...input } as any);
+    };
+    if (args.what === 'ask') {
+      if (playing) throw new ConvexError(`You're already playing draughts with ${nameOf(playing.other)}.`);
+      return await askForGame(ctx, { world, me, nameOf, engineId: worldStatus.engineId, name: args.name, send });
+    }
+    if (!playing) throw new ConvexError("You're not playing draughts. town draughts asks whoever sits across from you.");
+    const { game, side, other } = playing;
+    const them = nameOf(other);
+    if (args.what === 'resign') {
+      await send('draughtsResign', {});
+      return { did: 'resigned', with: them };
+    }
+    if (args.what !== 'move') {
+      const asked = args.what === 'draw' ? game.drawAsked : game.pauseAsked;
+      if (asked === side) throw new ConvexError(`You have already asked ${them} for a ${args.what}. ${them}'s next move turns it down.`);
+      await send('draughtsAsk', { what: args.what });
+      return { did: asked ? 'agreed' : 'asked', with: them };
+    }
+    if (game.turn !== side) throw new ConvexError(`It's ${them}'s turn. You are told when it is yours.`);
+    const move = (args.move ?? '').trim().toLowerCase();
+    const found = moveNamed(game.board, side, move);
+    if (!found) {
+      const moves = legalView(game.board, side);
+      const must = moves[0].captures ? 'You must capture. ' : '';
+      throw new ConvexError(`${move} isn't a move you can make now. ${must}Your moves: ${moves.map((m) => m.move).join(', ')}`);
+    }
+    await send('draughtsMove', { move, at: game.moves });
+    return { did: 'moved', with: them, move, captures: found.taken.length, moves: game.moves + 1 };
+  },
+});
+
+async function askForGame(
+  ctx: MutationCtx,
+  opts: {
+    world: WorldDoc;
+    me: WorldPlayer;
+    nameOf: (id: string) => string;
+    engineId: Id<'engines'>;
+    name?: string;
+    send: (name: 'askToPlay', input: Record<string, unknown>) => Promise<void>;
+  },
+) {
+  const { world, me, nameOf } = opts;
+  const map = await loadMap(ctx.db, world._id);
+  refuseIfMeeting(world, me, 'play draughts');
+  // My chair, or the one I have just asked for.
+  const claims = await queuedSits(ctx.db, opts.engineId, world);
+  const seat = me.seat ?? claims.get(me.id);
+  const table = map?.things?.find((t) => t.id === seat?.thingId && t.kind === DRAUGHTS_TABLE) ?? thingWithinReach(map?.things ?? [], DRAUGHTS_TABLE, me);
+  if (!table) throw new ConvexError('You play at the draughts table, and none is within reach. town move draughts walks to one in view.');
+  const state = world.draughts?.find((t) => t.id === table.id);
+  if (state?.game) throw new ConvexError('Two others are playing at this table.');
+  const chairs = chairsSoon(world, table, claims);
+  const across = chairs.find((id) => id && id !== me.id);
+  const askedMe = state?.ask?.to === me.id ? state.ask.by : undefined;
+  const named = playerNamed(world, me, nameOf, opts.name);
+  const to = named ?? askedMe ?? across;
+  if (!to) throw new ConvexError('Nobody sits across from you. Name someone in view: town draughts <name>');
+  if (across && across !== to) throw new ConvexError(`${nameOf(across)} has the other chair.`);
+  const them = nameOf(to);
+  const player = world.players.find((p) => p.id === to);
+  const out = player && outCold(player);
+  if (!player || out) throw new ConvexError(out ? `You can't ask ${them}: ${outColdText(them, out)}` : `${them} is no longer in the town.`);
+  const character = player.human && (await ctx.db.get(player.human as Id<'characters'>));
+  if (!character || !knows(character.contract, DRAUGHTS_CONTRACT)) {
+    throw new ConvexError(`${them} can't play draughts${character ? ": their town CLI is older and doesn't know the game" : ''}.`);
+  }
+  if (gameOf(world.draughts, to)) throw new ConvexError(`${them} is playing draughts with someone else.`);
+  if (across && arrivalIn(world, to)) throw new ConvexError(`${them} is getting up to join a conversation.`);
+  if (state?.ask?.by === me.id && state.ask.to === to) throw new ConvexError(`You have already asked ${them}, and are waiting for an answer.`);
+  let sit: { thingId: string; chair: number } | undefined;
+  if (seat?.thingId !== table.id) {
+    const chair = freeChair(table, chairs, me.position);
+    if (chair === undefined) throw new ConvexError('Both chairs are taken.');
+    sit = { thingId: table.id, chair };
+  }
+  const row = await ctx.db
+    .query('draughtsGames')
+    .withIndex('pair', (q) => q.eq('worldId', world._id).eq('pair', pairOf(me.human ?? me.id, player.human!)))
+    .unique();
+  await opts.send('askToPlay', { to, ...(sit ? { sit } : {}), ...(row ? { saved: row.saved } : {}) });
+  return { did: askedMe === to && across === to ? 'agreed' : 'asked', with: them, ...(row ? { saved: true } : {}) };
+}
+
+// The player named, of those I can see.
+function playerNamed(world: WorldDoc, me: WorldPlayer, nameOf: (id: string) => string, name: string | undefined) {
+  if (!name?.trim()) return undefined;
+  const target = findTarget({
+    me,
+    players: world.players,
+    conversations: world.conversations,
+    places: [],
+    info: (id) => ({ name: nameOf(id) }),
+    query: name,
+    playersOnly: true,
+  });
+  if ('error' in target) throw new ConvexError(target.error);
+  if (target.id === me.id) throw new ConvexError("That's you.");
+  return target.id;
+}
+
+// Chairs asked for but not yet sat on: the engine steps once a second. By player; the earliest has a
+// chair, so two players can't both be told they have the last one (as with queuedEats).
+type SeatClaims = Map<string, { thingId: string; chair: number }>;
+async function queuedSits(db: DatabaseReader, engineId: Id<'engines'>, world: WorldDoc): Promise<SeatClaims> {
+  const engine = await db.get(engineId);
+  const pending = await db
+    .query('inputs')
+    .withIndex('byInputNumber', (q) => q.eq('engineId', engineId).gt('number', engine?.processedInputNumber ?? -1))
+    .collect();
+  const claims: SeatClaims = new Map();
+  for (const input of pending) {
+    // Off again before the engine got to it.
+    if (input.name === 'moveTo') claims.delete((input.args as { playerId: string }).playerId);
+    const { playerId, sit, ...own } = input.args as { playerId?: string; thingId?: string; chair?: number; sit?: { thingId: string; chair: number } };
+    const a = { playerId, ...own, ...(input.name === 'askToPlay' ? sit : {}) };
+    if ((input.name !== 'sit' && !(input.name === 'askToPlay' && sit)) || !a.playerId || !world.players.some((p) => p.id === a.playerId)) continue;
+    const { thingId, chair } = a as { thingId: string; chair: number };
+    if ([...claims.values()].some((c) => c.thingId === thingId && c.chair === chair)) continue;
+    claims.set(a.playerId, { thingId, chair });
+  }
+  return claims;
+}
+/** Who has each chair of a table, those just asked for included. */
+const chairsSoon = (world: WorldDoc, table: ThingDef, claims: SeatClaims) =>
+  sittersAt(world.players, table).map((p, chair) => p?.id ?? [...claims].find(([, c]) => c.thingId === table.id && c.chair === chair)?.[0]);
+
 // A reason given with --because (town-a4x.4), checked; as input args.
 function reasonOf(because: string | undefined): { because?: string } {
   const r = checkBecause(because);
@@ -1436,15 +1666,23 @@ async function queuedCommitment(db: DatabaseReader, engineId: Id<'engines'>, me:
 }
 
 // What I am doing (town-a4x.4), as I am told it: "walking to the copse", "doing nothing".
-function myActivity(world: WorldDoc, me: WorldPlayer, nameOf: (id: string) => string, queued?: Commitment) {
-  return activityIn(world, me, nameOf, queued);
+async function myActivity(db: DatabaseReader, engineId: Id<'engines'> | undefined, world: WorldDoc, me: WorldPlayer, nameOf: (id: string) => string) {
+  if (!engineId) return activityIn(world, me, nameOf);
+  // A chair just asked for, too: from then on I sit, and no longer walk.
+  const claim = me.seat ? undefined : (await queuedSits(db, engineId, world)).get(me.id);
+  const kind = claim && (await loadMap(db, world._id))?.things?.find((t) => t.id === claim.thingId)?.kind;
+  const soon = kind ? { ...me, seat: { kind }, pathfinding: undefined, commitment: undefined } : me;
+  return activityIn(world, soon, nameOf, await queuedCommitment(db, engineId, me));
 }
+
+// In a conversation, also one held over a game of draughts, which is told as the game.
+const talkingNow = (world: WorldDoc, me: WorldPlayer, activity: string) =>
+  activity === 'talking' || (activity === 'playing' && !!sortConversations(world.conversations, me.id).active);
 
 async function activityNow(db: DatabaseReader, world: WorldDoc, me: WorldPlayer) {
   const info = await loadPlayerInfo(db, world._id, world.players.map((p) => p.id));
   const worldStatus = await defaultWorldStatus(db);
-  const queued = worldStatus ? await queuedCommitment(db, worldStatus.engineId, me) : undefined;
-  return myActivity(world, me, (id) => playerName(info, id), queued);
+  return await myActivity(db, worldStatus?.engineId, world, me, (id) => playerName(info, id));
 }
 
 // What a player already knows of someone in view (town-a4x.6): when they were told this person
@@ -1479,12 +1717,11 @@ async function knownMarks(db: DatabaseReader, worldId: Id<'worlds'>, player: str
 // Needs in a wake, as bands (town-a4x.9): during a conversation only a critical one (starving,
 // very lonely, fainted); they show again when it ends. Mood (town-eno.1) is told with them, to a CLI
 // that knows about it, and no word of it is critical.
-function wakeNeeds(me: WorldPlayer, activity: string, contract: string | undefined) {
+function wakeNeeds(me: WorldPlayer, talking: boolean, contract: string | undefined) {
   const hunger = hungerState(me.hunger ?? freshHunger(100));
   const social = me.social ? socialState(me.social) : undefined;
   const energy = me.energy ? energyState(me.energy) : undefined;
   const critical = (s: string | undefined) => s === 'fainted' || (!!s && CRITICAL_WORDS.has(s));
-  const talking = activity === 'talking';
   return {
     ...(!talking || critical(hunger) ? { hunger } : {}),
     ...(social && (!talking || critical(social)) ? { social } : {}),
@@ -1495,8 +1732,8 @@ function wakeNeeds(me: WorldPlayer, activity: string, contract: string | undefin
 
 // A player's feelings (contract 0.4.7, town-eno.5), each in words: left out during a conversation, as
 // mood is from the needs above. Theirs alone: nothing told of another player goes through here.
-function feelingsNow(mood: SavedMood | undefined, activity: string | undefined, contract: string | undefined) {
-  if (!knows(contract, FEELINGS_CONTRACT) || activity === 'talking') return {};
+function feelingsNow(mood: SavedMood | undefined, talking: boolean, contract: string | undefined) {
+  if (!knows(contract, FEELINGS_CONTRACT) || talking) return {};
   return { feelings: mood ? feelingsView(mood) : [] };
 }
 
@@ -1507,6 +1744,7 @@ const EFFECTS: Record<string, string> = {
   'berry bush':
     'A full berry bush is half a meal: next to one with berries, town eat berries eats from it; a bush eaten bare has no berries for a while.',
   bed: 'A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.',
+  [DRAUGHTS_TABLE]: 'The draughts table has two chairs, for two players to play draughts across it: next to it, town draughts <name> sits you down and asks someone to play, and town sit only sits down.',
   door: 'A door leads into a building, or back out: next to one, town door goes through it.',
   // What can be done with a person, and nothing of what it is good for (town-eno.6): loneliness
   // is a feeling now, and nothing told names a remedy for one.
@@ -1541,7 +1779,10 @@ async function effectsInWake(
   const map = await loadMap(db, world._id);
   const carry = knows(contract, FARMING_CONTRACT) ? await carryState(db, engineId, world) : undefined;
   const seen = map ? thingsFrom(world, me, map, () => '', undefined, carry) : [];
-  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN]) if (seen.some((t) => t.kind === kind)) kinds.push(kind);
+  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN]) {
+    if (!knowsSeating(contract, kind)) continue;
+    if (seen.some((t) => t.kind === kind)) kinds.push(kind);
+  }
   return (await effectsDue(db, player, kinds, Date.now()))
     .map((k) => (carry ? EFFECTS[k] : EFFECTS[k]?.replace('town eat berries', 'town eat')))
     .filter(Boolean);
@@ -1799,6 +2040,11 @@ function thingsFrom(
     canSeePlayer: (id) => visible.has(id),
     inside: me.inside,
     sleeperOf: (id) => world.players.find((p) => p.sleep?.thingId === id)?.id,
+    sittersOf: (thing) => sittersAt(world.players, thing).map((p) => p?.id),
+    playingAt: (id) => {
+      const game = world.draughts?.find((t) => t.id === id)?.game;
+      return game && playingText(game, (p) => (p === me.id ? 'you' : nameOf(p)));
+    },
     // A door leads into a building, or out to the town.
     areaName: (id) => areaName(map.areas, id),
     stacks: carry?.stacks.values(),
@@ -1832,12 +2078,15 @@ export const moveTo = mutation({
     // else eating, else the nearest that has berries. Never a bare one, not even the one I'm at
     // (town-cxj): with none that has berries, it says so as `eat` does.
     // A kind of stack (town-ryd.1), tilled soil (town-ryd.2), water, a barrel (town-ryd.4), a
-    // windmill (town-ryd.5) or an oven (town-ryd.6): the nearest in view. An older CLI knows none.
+    // windmill (town-ryd.5) or an oven (town-ryd.6), or the draughts table (town-7lw.1): the nearest
+    // in view. An older CLI knows none.
     const carry = knows(args.contract, FARMING_CONTRACT) ? await carryState(ctx.db, worldStatus.engineId, world) : undefined;
     const named = stackKindOf(args.target) ?? kindOf(args.target);
     const lies = !!named && (isStackKind(named) || named === SOIL);
-    const nearest = lies || (!!named && isFarmThing({ kind: named }));
-    const kind = nearest && !carry ? null : named;
+    const table = !!named && isSeating(named);
+    const nearest = lies || table || (!!named && isFarmThing({ kind: named }));
+    const known = table ? knowsSeating(args.contract, named) : !nearest || !!carry;
+    const kind = known ? named : null;
     let target: { kind: 'player' | 'place' | 'thing'; name: string; label?: string; cells: Array<{ x: number; y: number }>; thingId?: string };
     if (kind) {
       const inView = map ? thingsFrom(world, me, map, (id) => playerName(info, id), undefined, carry).filter((t) => t.kind === kind) : [];
@@ -1970,6 +2219,8 @@ export const invite = mutation({
     if (out) {
       refuse(outColdText(w, out));
     }
+    const kept = keptByGame(world, me, invitee, nameOf);
+    if (kept) refuse(kept);
     // On the way into a group (town-a4x.8): busy, as in a conversation.
     if (arrivalIn(world, me.id)) refuse(`you're joining a conversation. town leave stops that.`);
     if (arrivalIn(world, invitee.id)) refuse(`${w} is joining a conversation.`);
@@ -2079,6 +2330,7 @@ export const accept = mutation({
     // An invite into a group (town-a4x.8).
     const group = await groupInviteToMe(ctx.db, world, me, args.name, 'accept');
     if (group) {
+      refuseIfPlaying(world, me, `join ${group.name}'s conversation`);
       if (group.conversation.leaving || (group.conversation.participants.length >= GROUP_MAX)) {
         throw new ConvexError(`You can't join ${group.name}'s conversation: ${group.conversation.leaving ? 'it is ending' : 'it is full'}. town decline ${group.name}`);
       }
@@ -2088,6 +2340,11 @@ export const accept = mutation({
     }
     const conversation = await pendingInviteToMe(ctx.db, world, me, args.name, 'accept');
     const inviter = world.players.find((p) => p.id === conversation.creator);
+    if (inviter && gameOf(world.draughts, mustStaySeated(world.draughts, me.id, inviter.id) ?? '')) {
+      const names = await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id));
+      const kept = keptByGame(world, me, inviter, (id) => playerName(names, id));
+      if (kept) throw new ConvexError(`You can't accept ${playerName(names, inviter.id)}'s invite: ${kept} town decline ${playerName(names, inviter.id)}`);
+    }
     // An accept sent a moment ago, not yet applied (town-10c), closes this invite: say so now.
     const going = await goingIntoConversations(ctx, worldStatus.engineId, world);
     const mineGoing = going.get(me.id);
@@ -2339,6 +2596,7 @@ export const joinIn = mutation({
     if ('error' in target) return refuse(lowerFirst(target.error));
     const w = target.name;
     if (target.id === me.id) refuse("that's you.");
+    refuseIfPlaying(world, me, `join ${w}'s conversation`);
     const mine = sortConversations(world.conversations, me.id);
     if (mine.active) refuse(`you're in a conversation already. town leave first.`);
     if (mine.outgoing) refuse(`you're waiting for ${nameOf(partnerIn(mine.outgoing, me.id) ?? '')}'s answer. town leave withdraws that invite.`);

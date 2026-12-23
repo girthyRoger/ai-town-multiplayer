@@ -90,9 +90,13 @@ export function summarise(reasons: WakeReason[], items: Scored[]): WakeSummary {
   const byKind = new Map<string, { names: string[]; others: number }>();
   for (const i of ranked.slice(WHY_LIMIT)) {
     const k = byKind.get(i.told.kind) ?? { names: [], others: 0 };
-    const name = nameIn(i.told);
-    if (name && !k.names.includes(name) && k.names.length < NAMES_LIMIT) k.names.push(name);
-    else k.others += 1;
+    // A game of draughts is about both who played it (town-7lw.2); told of twice, they are named once.
+    const both = i.told.kind === 'draughtsNews' ? (i.told as any).members.map((m: { name: string }) => m.name) : undefined;
+    for (const name of both ?? [nameIn(i.told)]) {
+      if (both && k.names.includes(name)) continue;
+      if (name && !k.names.includes(name) && k.names.length < NAMES_LIMIT) k.names.push(name);
+      else k.others += 1;
+    }
     byKind.set(i.told.kind, k);
   }
   const heard: WakeSummary['heard'] = [];

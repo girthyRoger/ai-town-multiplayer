@@ -81,6 +81,9 @@ export const INTENSITY: Record<string, number> = {
   activityChanged: 0.3,
   // Someone in view going through a door (town-4rn.4).
   door: 0.4,
+  // Your own game of draughts always gets through (town-7lw.2); one in view starting or ending.
+  draughts: 1,
+  draughtsNews: 0.4,
   talkingNearby: 0.3,
   outOfView: 0.1,
 };
@@ -133,6 +136,7 @@ function othersIn(data: EventData, viewer: string): string[] {
     case 'activityChanged':
       return [data.other];
     case 'talkingNearby':
+    case 'draughtsNews':
       return data.members;
     default:
       return ['inviter', 'invitee', 'other', 'author'].map((f) => d[f]).filter((p) => typeof p === 'string' && p !== viewer);
@@ -174,6 +178,7 @@ const OWN = new Set([
   'joined',
   'memberLeft',
   'joinEnded',
+  'draughts',
 ]);
 
 /** The viewer as the scores need them: where they are, their needs and what they are doing. */
@@ -374,7 +379,7 @@ export function guaranteed(data: EventData) {
 
 /** The player's own activity ending, as opposed to a break-through. */
 export function endsActivity(data: EventData) {
-  return (ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'fellAsleep' && data.kind !== 'removed') || ownJoinEnded(data);
+  return (ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'fellAsleep' && data.kind !== 'removed') || ownJoinEnded(data) || (data.kind === 'draughts' && (data.what === 'over' || data.what === 'paused'));
 }
 
 // ---------------------------------------------------------------------------

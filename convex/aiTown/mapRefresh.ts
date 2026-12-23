@@ -24,6 +24,8 @@ import type { Pathfinding } from './player';
 import { areaAt } from './areas';
 import { CONTAINERS } from './containers';
 import { settle } from './stacks';
+import { chairAt } from './seating';
+import { pointsEqual } from '../util/geometry';
 import { groundProblem } from './farming';
 
 type MapShape = Pick<WorldMap, 'width' | 'height' | 'objectTiles'>;
@@ -319,8 +321,15 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
   }
   validateWorldMap(serialized);
   const map = new WorldMap(serialized);
-  // A sleeper in a bed lies on the bed's cell, which is blocked like any furniture: they stay.
-  const players = [...game.world.players.values()].filter((p) => !p.sleep?.thingId);
+  // A table that is gone or has moved: whoever sits at it gets up, back to the floor (town-7lw.1).
+  for (const p of game.world.players.values()) {
+    const table = p.seat && map.things.find((t) => t.id === p.seat!.thingId);
+    const chair = table?.kind === p.seat?.kind && table && chairAt(table, p.seat!.chair);
+    if (p.seat && !(chair && pointsEqual(chair.position, p.position))) p.standUp(game, 'moved');
+  }
+  // A sleeper in a bed lies on the bed's cell, which is blocked like any furniture: they stay. So
+  // does someone on a chair.
+  const players = [...game.world.players.values()].filter((p) => !p.sleep?.thingId && !p.seat);
   const plan = planMapRefresh(map, players, now);
 
   game.worldMap = map;

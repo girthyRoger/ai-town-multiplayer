@@ -1,11 +1,11 @@
 import { jest } from '@jest/globals';
-import { accept, bake, character, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, mill, move, moveTo, plant, put, say, sleep, stop, till, wait, welcome } from './town';
+import { accept, bake, character, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, mill, move, moveTo, plant, put, say, sit, sleep, stop, till, wait, welcome } from './town';
 import { Game } from './aiTown/game';
 import { deletePage, placeStack, clearFeelings, setContents, setFeeling, setSoil, startOver, startedOver } from './testing';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
+import { DRAUGHTS_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
@@ -1387,5 +1387,132 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
     await expect(place({ kind: 'water', count: 1, x: 5, y: 5 })).rejects.toThrow("water can't lie on the ground");
     await expect(place({ kind: 'bread', count: 1, x: 5, y: 5, age: 1 })).rejects.toThrow('An age is from 0 to just under 1');
     await expect(place({ kind: 'wheat', count: 1, x: 5, y: 5, age: 0.5 })).rejects.toThrow('wheat never spoils');
+  });
+});
+
+describe('the draughts table (town-7lw.1, town-7lw.2)', () => {
+  const now = DRAUGHTS_CONTRACT;
+  // Rowan and Sorrel either side of a table at (10..12, 10), Clover some way off.
+  const table = async (contracts: Record<string, string> = {}) => {
+    const t = await town([]);
+    const layer = (fill: number) => Array.from({ length: 40 }, () => Array(40).fill(fill));
+    const things = [{ id: 'table:1', kind: 'draughts table', cells: [[10, 10], [11, 10], [12, 10]] }];
+    await t.db.insert('maps', { worldId: t.worldId, width: 40, height: 40, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [layer(1)], objectTiles: [layer(-1)], animatedSprites: [], places: [], things });
+    const at: Record<string, [number, number]> = { Rowan: [10, 9], Sorrel: [12, 9], Clover: [16, 9] };
+    for (const name of Object.keys(at)) await t.joinAs(name);
+    for (const c of t.rows('characters')) await t.db.patch(c._id, { contract: contracts[c.name] ?? now });
+    await t.engineStep();
+    for (const [name, [x, y]] of Object.entries(at)) await t.patchPlayer(name, { position: { x, y }, lastInput: Date.now() + 3_600_000 });
+    // Each on their own contract; what is sent waits for the engine until `run`.
+    const send = (name: string, fn: any, args: object = {}) => t.as(name, fn, { contract: contracts[name] ?? now, ...args });
+    const run = async (name: string, fn: any, args: object = {}) => {
+      const r = await send(name, fn, args);
+      await t.engineRun();
+      return r;
+    };
+    const start = async () => {
+      await run('Rowan', draughts, { what: 'ask', name: 'Sorrel' });
+      await run('Sorrel', draughts, { what: 'ask' });
+    };
+    const events = async (name: string) => (await send(name, listen, { listener: 'x', follow: false })).events;
+    return { ...t, send, run, start, events };
+  };
+
+  test('asked, agreed and played with one command each; what cannot be done says why, and nothing is sent', async () => {
+    const t = await table();
+    expect(await t.run('Rowan', draughts, { what: 'ask', name: 'Sorrel' })).toEqual({ did: 'asked', with: 'Sorrel' });
+    expect((await t.send('Sorrel', look)).me.draughtsAsk).toEqual({ by: 'Rowan', to: 'you' });
+    expect(await t.run('Sorrel', draughts, { what: 'ask' })).toEqual({ did: 'agreed', with: 'Rowan' });
+    await expect(t.send('Rowan', draughts, { what: 'move', move: '22-18' })).rejects.toThrow("It's Sorrel's turn.");
+    await expect(t.send('Sorrel', draughts, { what: 'move', move: '9-18' })).rejects.toThrow("9-18 isn't a move you can make now. Your moves: 9-13, 9-14,");
+    await expect(t.send('Clover', draughts, { what: 'ask', name: 'Rowan' })).rejects.toThrow('none is within reach');
+    expect(await t.run('Sorrel', draughts, { what: 'move', move: '9-14' })).toMatchObject({ did: 'moved', captures: 0, moves: 1 });
+    expect((await t.send('Rowan', look)).me.draughts).toMatchObject({ colour: 'black', yourTurn: true, last: 'Sorrel moved 9-14.' });
+    const seen = await t.send('Clover', look);
+    expect(seen.things[0].text).toBe('Sorrel (red) and Rowan (black) are playing; Rowan to move; red has 12 pieces, black 12');
+    expect(seen.players.map((p: any) => [p.name, p.playing])).toEqual([['Sorrel', 'Rowan'], ['Rowan', 'Sorrel']]);
+    expect((await t.events('Clover')).filter((e: any) => e.kind === 'draughtsNews').map((e: any) => e.text)).toEqual(['Sorrel and Rowan started a game of draughts (4 cells west).']);
+  });
+
+  test('a paused game is kept for the pair, and handed back when they next play', async () => {
+    const t = await table();
+    await t.start();
+    await t.run('Sorrel', draughts, { what: 'move', move: '9-14' });
+    await t.run('Rowan', draughts, { what: 'pause' });
+    await t.run('Sorrel', draughts, { what: 'pause' });
+    expect(t.rows('draughtsGames')).toHaveLength(1);
+    await t.run('Rowan', stop);
+    await t.run('Sorrel', stop);
+    expect(await t.run('Sorrel', draughts, { what: 'ask', name: 'Rowan' })).toEqual({ did: 'asked', with: 'Rowan', saved: true });
+    await t.run('Rowan', draughts, { what: 'ask' });
+    expect((await t.send('Rowan', look)).me.draughts).toMatchObject({ colour: 'black', moves: 1, yourTurn: true });
+    await t.run('Rowan', draughts, { what: 'resign' });
+    expect(t.rows('draughtsGames')).toHaveLength(0);
+  });
+
+  test('a chair just asked for counts as mine before the engine has seated me', async () => {
+    const t = await table();
+    await t.run('Sorrel', sit);
+    expect(await t.send('Rowan', sit)).toEqual({ already: false, with: ['Sorrel'] });
+    expect(await t.send('Rowan', sit)).toEqual({ already: true, with: ['Sorrel'] });
+    expect((await t.send('Rowan', look)).me.doing).toMatchObject({ kind: 'sitting', text: 'sitting at the draughts table' });
+    expect(await t.send('Rowan', draughts, { what: 'ask' })).toEqual({ did: 'asked', with: 'Sorrel' });
+    // Someone else finds both taken.
+    await t.patchPlayer('Clover', { position: { x: 11, y: 9 } });
+    await expect(t.send('Clover', sit)).rejects.toThrow('No chair is free: Rowan and Sorrel sit there.');
+    await t.engineRun();
+    expect((await t.send('Sorrel', look)).me.draughtsAsk).toEqual({ by: 'Rowan', to: 'you' });
+  });
+
+  test('nobody is drawn into a game they are walking away from', async () => {
+    const t = await table();
+    // Walking over to an accepted talk: refused, not lost on the way.
+    await t.run('Rowan', invite, { name: 'Clover' });
+    await t.run('Clover', accept, { name: 'Rowan' });
+    await expect(t.send('Rowan', draughts, { what: 'ask', name: 'Sorrel' })).rejects.toThrow("You can't play draughts while you're walking over to talk with someone.");
+    // On the way into a group, agreeing to play stops the joining, and the game goes on.
+    const u = await table();
+    await u.run('Rowan', draughts, { what: 'ask', name: 'Sorrel' });
+    const world = await u.db.get(u.worldId);
+    const talk = { id: 'c:90', creator: u.idOf('Clover'), created: Date.now(), numMessages: 0, participants: [{ playerId: u.idOf('Clover'), invited: Date.now(), status: { kind: 'participating', started: Date.now() } }], arrivals: [{ playerId: u.idOf('Sorrel'), via: 'join', status: 'walking', since: Date.now() }] };
+    await u.db.patch(u.worldId, { conversations: [...world.conversations, talk] });
+    await u.run('Sorrel', draughts, { what: 'ask' });
+    await u.engineRun();
+    const after = await u.db.get(u.worldId);
+    expect(after.draughts[0].game).toBeDefined();
+    expect(after.conversations.flatMap((c: any) => c.arrivals ?? [])).toEqual([]);
+  });
+
+  test('an older CLI is told nothing of it: not the table, who sits, nor a talk that needs no walk', async () => {
+    for (const older of [FEELINGS_CONTRACT, contract]) {
+      const t = await table({ Clover: older });
+      await t.patchPlayer('Clover', { position: { x: 11, y: 9 } });
+      await t.start();
+      const seen = await t.send('Clover', look);
+      expect(seen.things).toEqual([]);
+      expect(JSON.stringify([seen.me, seen.players])).not.toMatch(/seated|"playing"|draughtsAsk/);
+      await expect(t.send('Clover', sit)).rejects.toThrow('Update the town CLI.');
+      await expect(t.send('Clover', draughts, { what: 'ask' })).rejects.toThrow('Update the town CLI.');
+      await t.run('Clover', invite, { name: 'Rowan' });
+      await t.run('Rowan', accept, { name: 'Clover' });
+      const told = await t.events('Clover');
+      expect(told.find((e: any) => e.kind === 'accepted')).toBeDefined();
+      expect(told.find((e: any) => e.kind === 'accepted')).not.toHaveProperty('here');
+      expect(told.filter((e: any) => /^draughts/.test(e.kind))).toEqual([]);
+    }
+  });
+
+  test('in a talk across the board, needs and feelings are held back as in any talk', async () => {
+    const t = await table();
+    await t.start();
+    await t.patchPlayer('Rowan', { hunger: { value: 45, level: 1 } });
+    expect((await t.send('Rowan', look)).me.needs.hunger).toBe('hungry');
+    await t.run('Rowan', invite, { name: 'Sorrel' });
+    await t.run('Sorrel', accept, { name: 'Rowan' });
+    await t.engineRun();
+    const me = (await t.send('Rowan', look)).me;
+    expect(me.doing.kind).toBe('playing');
+    expect(me.needs).not.toHaveProperty('hunger');
+    expect(me).not.toHaveProperty('feelings');
   });
 });

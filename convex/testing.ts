@@ -485,8 +485,7 @@ const REMEMBERED: Array<TableNames> = [
   'familiarity',
   'habituation',
   'playerEvents',
-  'listeners',
-];
+  'listeners', 'draughtsGames'];
 
 // For a host, to start from scratch (town-4rn.18): `npx convex run testing:startOver
 // '{"confirm":"forget everything"}'`. The town's time starts again at the first morning, and every
