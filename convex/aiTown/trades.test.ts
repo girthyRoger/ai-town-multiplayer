@@ -3,7 +3,7 @@
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
 import { STACK_KINDS } from './stacks';
-import { End, Item, OFFER_MS, handsReach, offerStory, overText, readSide } from './trades';
+import { End, Item, OFFER_MS, handsReach, offerStory, overText, readSide, traded } from './trades';
 import { World } from './world';
 
 const NAMES: Record<string, string> = { 'p:1': 'Rosa', 'p:2': 'Bo', 'p:3': 'Cy' };
@@ -217,6 +217,20 @@ describe('trades (town-3fb.5)', () => {
     expect(readSide([{ what: 'water', count: 1 }])).toEqual({ problem: '"water" can\'t be traded. What can be: coins, wheat, flour, bread.' });
     expect(readSide([{ what: 'wheat', count: 1.5 }])).toEqual({ problem: 'Say how many wheat, as a whole number of at least 1.' });
     expect(readSide([{ what: 'wheat', count: 1 }, { what: 'coins', count: 1 }])).toEqual({ problem: 'Each side of an offer is one kind of thing, or nothing.' });
+  });
+
+  test('what can be traded is what its row in STACK_KINDS says is tradeable, and coins: a kind added without it is not', () => {
+    expect(traded()).toEqual(['coins', 'wheat', 'flour', 'bread']);
+    expect(STACK_KINDS.water.tradeable).toBeUndefined();
+    try {
+      STACK_KINDS.stone = { limit: 3, names: ['stone'] };
+      expect(readSide([{ what: 'stone', count: 1 }])).toEqual({ problem: '"stone" can\'t be traded. What can be: coins, wheat, flour, bread.' });
+      STACK_KINDS.stone.tradeable = true;
+      expect(readSide([{ what: 'stone', count: 1 }])).toEqual([{ what: 'stone', count: 1, when: 'now' }]);
+      expect(traded()).toEqual(['coins', 'wheat', 'flour', 'bread', 'stone']);
+    } finally {
+      delete STACK_KINDS.stone;
+    }
   });
 
   test('the page tells each offer and its end in one line (criterion 15a)', () => {

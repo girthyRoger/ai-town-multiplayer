@@ -524,7 +524,8 @@ character when they leave.
 
 - **A stack** is a number of one kind. `STACK_KINDS` is the one table of kinds and limits: wheat
   25, flour 25, bread 5 (and water, which is carried but cannot lie on the ground: see Water and
-  barrels). It is in one player's arms (`carrying` on the player) or on one tile
+  barrels). A kind's row also says whether players can trade it (`tradeable`: wheat, flour and bread; see
+  Trades); a kind without that cannot be traded. A stack is in one player's arms (`carrying` on the player) or on one tile
   (`stacks` in the world), and a tile holds one stack. On a tile it blocks nobody and belongs to
   nobody. It is a thing like a berry bush, found by kind, but made and unmade while the town
   runs; it stays where it is while the town is empty.
@@ -994,9 +995,11 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
 `decline` or `cancel`. It takes no time and ends nothing, in a conversation or outside one.
 
 - **An offer** is two sides, `give` and `want`, said from the side of who makes it; each is a list of
-  `{ what, count, when }`, `what` being `coins`, `wheat`, `flour` or `bread` (water is not
-  traded), and `when` always `now`. A side has one item, or none: nothing. Promises for later (town-g8u) can take the same form. Goods offered are those in
-  the arms, never in the store. The offer keeps how fresh the bread in it is (`freshness`), and says so.
+  `{ what, count, when }`, `what` being `coins`, `wheat`, `flour` or `bread`, and `when` always `now`. A side has one item, or none: nothing. Promises for later (town-g8u) can take the same form.
+- **What can be traded** is declared on the good: a kind whose row in `STACK_KINDS` (`convex/aiTown/stacks.ts`) has
+  `tradeable`. Water has none, and nor has a kind added later until its row says so. Coins are no kind of stack, and
+  are the one thing `trades.ts` adds itself.
+- **Goods offered** are those in the arms, never in the store. The offer keeps how fresh the bread in it is (`freshness`), and says so.
 - **Within reach** is the same cell or one of the 8 around it, in the same area.
 - **One offer out at a time.** A new one takes the place of the one before it, and an offer back that of the one
   it answers. The offers waiting are world state (`offers`).

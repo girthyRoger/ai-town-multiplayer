@@ -24,13 +24,14 @@ import { DAY_MS } from './clock';
 
 // Every kind of stack: how many fit in the arms or on a tile, and the names players may call it
 // by. `spills`: it can't lie on the ground. `keepsMs`: the game time it lasts in a room; absent, it
-// never spoils. A new kind is a row here and its line in the player API's EFFECTS.
+// never spoils. `tradeable`: players can trade it with each other (trades.ts); absent, they can't. A new
+// kind is a row here and its line in the player API's EFFECTS.
 export const WATER = 'water';
 export const BREAD = 'bread';
-export const STACK_KINDS: Record<string, { limit: number; names: string[]; spills?: true; keepsMs?: number }> = {
-  wheat: { limit: 25, names: ['wheat'] },
-  flour: { limit: 25, names: ['flour'] },
-  [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], keepsMs: 7 * DAY_MS },
+export const STACK_KINDS: Record<string, { limit: number; names: string[]; spills?: true; keepsMs?: number; tradeable?: true }> = {
+  wheat: { limit: 25, names: ['wheat'], tradeable: true },
+  flour: { limit: 25, names: ['flour'], tradeable: true },
+  [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], keepsMs: 7 * DAY_MS, tradeable: true },
   // One unit is a bucket, one in each hand.
   [WATER]: { limit: 2, names: ['water'], spills: true },
 };
@@ -41,6 +42,7 @@ export const STALE_FROM = 0.75;
 export const isStackKind = (kind: string) => Object.prototype.hasOwnProperty.call(STACK_KINDS, kind);
 export const stackLimit = (kind: string) => STACK_KINDS[kind]?.limit ?? 0;
 export const spills = (kind: string) => !!STACK_KINDS[kind]?.spills;
+export const tradeable = (kind: string) => !!STACK_KINDS[kind]?.tradeable;
 
 // A stack on a tile. Its id is its tile's, since a tile holds one stack.
 export const stackValidator = v.object({

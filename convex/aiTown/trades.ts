@@ -16,11 +16,11 @@ import { coinsText } from './chapter';
 import { conversationId, parseGameId } from './ids';
 import type { Game } from './game';
 import { inputHandler } from './inputHandler';
-import { Carrying, STACK_KINDS, WATER, freshness, isStackKind, stackKindOf, stackLimit, together, told } from './stacks';
+import { Carrying, STACK_KINDS, freshness, isStackKind, stackKindOf, stackLimit, together, told, tradeable } from './stacks';
 
 export const COINS = 'coins';
-/** What can be on a side of an offer: coins, and what is carried but water. */
-export const TRADED = [COINS, ...Object.keys(STACK_KINDS).filter((kind) => kind !== WATER)];
+/** What can be on a side of an offer: coins, and each kind of stack that its row in STACK_KINDS says is `tradeable`. */
+export const traded = () => [COINS, ...Object.keys(STACK_KINDS).filter(tradeable)];
 /** How long an offer stands, in game time. */
 export const OFFER_MS = 60_000;
 
@@ -216,7 +216,7 @@ export function readSide(given: Array<{ what: string; count: number }>): Side | 
   const side: Side = [];
   for (const { what, count } of given) {
     const kind = /^coins?$/i.test(what.trim()) ? COINS : stackKindOf(what);
-    if (!kind || !TRADED.includes(kind)) return { problem: `"${what.trim()}" can't be traded. What can be: ${TRADED.join(', ')}.` };
+    if (!kind || !traded().includes(kind)) return { problem: `"${what.trim()}" can't be traded. What can be: ${traded().join(', ')}.` };
     if (!Number.isInteger(count) || count < 1) return { problem: `Say how many ${kind}, as a whole number of at least 1.` };
     side.push({ what: kind, count, when: 'now' });
   }
