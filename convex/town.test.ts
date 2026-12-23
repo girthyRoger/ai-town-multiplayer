@@ -2598,6 +2598,70 @@ describe('trades (town-3fb.5)', () => {
     expect(t.rows('inputs').filter((i) => /Trade/.test(i.name))).toEqual([]);
   });
 
+  describe('look offers trade on a person exactly when an offer to them is not refused for either of the two or for where they stand', () => {
+    // What Rosa sees can be done with someone; and whether an offer to them, of what Rosa carries, is taken.
+    const seen = async (t: Awaited<ReturnType<typeof market>>, name = 'Bo', from = 'Rosa') =>
+      (await t.now(from, look)).players.find((p: any) => p.name === name)?.actions;
+    const taken = async (t: Awaited<ReturnType<typeof market>>, name = 'Bo') => t.offer('Rosa', name, [{ what: 'bread', count: 1 }], []).then(() => true, () => false);
+
+    test('within reach, whatever either carries or holds; not out of reach', async () => {
+      const t = await market();
+      expect([await seen(t), await seen(t, 'Cy'), await seen(t, 'Rosa', 'Bo'), await seen(t, 'Cy', 'Bo')]).toEqual([['invite', 'trade'], ['invite'], ['invite', 'trade'], ['invite', 'trade']]);
+      expect(await t.no({ what: 'offer', name: 'Cy', give: BREAD, want: [] })).toMatch(/too far away/);
+      for (const [rosa, bo] of [[{ carrying: undefined, coins: 0 }, { carrying: undefined, coins: 0 }], [{ carrying: { kind: 'water', count: 2 } }, { carrying: { kind: 'wheat', count: 25 }, coins: 99 }]]) {
+        await t.patchPlayer('Rosa', rosa);
+        await t.patchPlayer('Bo', bo);
+        expect(await seen(t)).toEqual(['invite', 'trade']);
+      }
+      // On the diagonal; one cell further; next to Rosa, but in a house.
+      const actions = [];
+      for (const at of [{ position: { x: 6, y: 6 } }, { position: { x: 7, y: 6 } }]) {
+        await t.patchPlayer('Bo', at);
+        actions.push(await seen(t));
+      }
+      expect(actions).toEqual([['invite', 'trade'], ['invite']]);
+      await t.patchPlayer('Bo', { position: { x: 6, y: 5 }, inside: 'east-house' });
+      expect((await seen(t)) ?? []).not.toContain('trade');
+    });
+
+    test('not for a sleeper, nor to one, also before the engine has put them to sleep; nor for one who has fainted', async () => {
+      const t = await market();
+      const asleep = { sleep: { on: 'ground', since: 0 }, energy: { value: 50, level: 1 } };
+      await t.patchPlayer('Bo', asleep);
+      expect([await seen(t), await seen(t, 'Rosa', 'Bo'), await taken(t)]).toEqual([[], [], false]);
+      await t.patchPlayer('Bo', { sleep: undefined, energy: { value: 20, level: 1 } });
+      expect(await seen(t)).toContain('trade');
+      await t.now('Bo', sleep);
+      expect([(await seen(t))?.includes('trade'), await taken(t)]).toEqual([false, false]);
+      await t.patchPlayer('Rosa', { hunger: { value: 0, faintedFor: 1 } });
+      expect((await seen(t, 'Rosa', 'Bo')) ?? []).not.toContain('trade');
+      expect((await seen(t, 'Cy')) ?? []).not.toContain('trade');
+    });
+
+    test('not for a built-in character or one on an older CLI, and not sent to an older CLI, which sees the rest as before', async () => {
+      const t = await market();
+      const { players } = await t.db.get(t.worldId);
+      await t.db.patch(t.worldId, { players: [...players, { id: 'p:777', lastInput: 0, position: { x: 4, y: 5 }, facing: { dx: 1, dy: 0 }, speed: 0 }] });
+      await t.db.insert('playerDescriptions', { worldId: t.worldId, playerId: 'p:777', name: 'Stella', description: '', character: 'f1' });
+      expect([await seen(t, 'Stella'), await taken(t, 'Stella')]).toEqual([['invite'], false]);
+      const people = (await t.on(DRAUGHTS_CONTRACT)('Rosa', look)).players;
+      expect(people.map((p: any) => [p.name, p.actions]).sort()).toEqual([['Bo', ['invite']], ['Cy', ['invite']], ['Stella', ['invite']]]);
+      expect(await seen(t)).toEqual(['invite', 'trade']);
+      await t.news('Bo', DRAUGHTS_CONTRACT);
+      expect([await seen(t), await taken(t)]).toEqual([['invite'], false]);
+    });
+
+    test('during a conversation: with the one you talk with, someone beside it, and someone who is in one', async () => {
+      const t = await market();
+      await t.patchPlayer('Cy', { position: { x: 5, y: 6 } });
+      await t.talk('Rosa', 'Bo');
+      expect(await seen(t)).toEqual(['trade']);
+      expect(await seen(t, 'Cy')).toContain('trade');
+      expect((await seen(t, 'Bo', 'Cy')).filter((a: string) => a !== 'join-in')).toEqual(['trade']);
+      expect(await taken(t)).toBe(true);
+    });
+  });
+
   test('a built-in character and one on an older CLI can not be offered anything, and an older CLI can not trade and is told nothing (criteria 14, 18)', async () => {
     const t = await market();
     const { players } = await t.db.get(t.worldId);

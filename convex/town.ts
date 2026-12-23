@@ -608,6 +608,7 @@ export const look = query({
                   ...personActions(world, me, p),
                   ...(await canInviteIn(ctx.db, world, me, p, nameOf)),
                   ...(await canJoinIn(ctx.db, world, me, p.playerId, nameOf)),
+                  ...(await tradeAction(ctx.db, carry, me, p.playerId, nameOf, args.contract)),
                 ],
                 ...(await knownMarks(ctx.db, world._id, tokenDoc._id, me.id, p.playerId)),
               })),
@@ -1443,10 +1444,8 @@ export const trade = mutation({
   },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
-    if (!knows(args.contract, COINS_CONTRACT)) {
-      throw new ConvexError('Trading needs a newer town CLI. Update the town CLI.');
-    }
-    refuseIfFainted(me, 'trade', args.contract);
+    const cant = cantTrade(me, args.contract);
+    if (cant) throw new ConvexError(cant);
     const info = await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id));
     const nameOf = (id: string) => playerName(info, id);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
@@ -1460,16 +1459,8 @@ export const trade = mutation({
       if (!give.length && !want.length) throw new ConvexError('There is nothing on either side of that offer.');
       const other = carry.carrierOf(to);
       if (!other) throw new ConvexError(`${them} is no longer in the town.`);
-      const character = other.human && (await ctx.db.get(other.human as Id<'characters'>));
-      if (!character || !knows(character.contract, COINS_CONTRACT)) {
-        throw new ConvexError(`${them} can't trade${character ? ": their town CLI is older and doesn't know how" : ''}.`);
-      }
-      const out = outCold(other);
-      if (out) throw new ConvexError(`${them} can't trade: ${outColdText(them, out)}`);
-      if (!handsReach(mine, other)) {
-        const where = whereIs({ distance: distance(me.position, other.position), direction: compassDirection(me.position, other.position), near: null });
-        throw new ConvexError(`${them} is ${where}: too far away to trade.`);
-      }
+      const refused = await cantTradeWith(ctx.db, mine, other, them, args.contract);
+      if (refused) throw new ConvexError(refused);
       refuseIfLacking(give, mine);
       const offer: Offer = { id: `${me.id}/${Date.now()}`, from: me.id, to, give: asOffered(give, mine), want, at: Date.now(), left: OFFER_MS };
       while (carry.offers.some((o) => o.id === offer.id)) offer.id += '+';
@@ -1526,6 +1517,35 @@ export const trade = mutation({
     };
   },
 });
+
+/** Why I can't trade now, whoever with; undefined: I can. */
+const cantTrade = (me: WorldPlayer, contract: string | undefined) =>
+  knows(contract, COINS_CONTRACT) ? outColdRefusal(me, 'trade', contract) : 'Trading needs a newer town CLI. Update the town CLI.';
+
+/**
+ * Why an offer from me to someone in view is refused whatever is on it: for me, for them, or for where we
+ * stand; undefined: it isn't. `trade` refuses with it, and `look` has `trade` among a person's actions when
+ * there is no such reason, so the two agree. It looks at nothing that either carries or holds.
+ */
+async function cantTradeWith(db: DatabaseReader, me: WorldPlayer, other: WorldPlayer, them: string, contract: string | undefined): Promise<string | undefined> {
+  const mine = cantTrade(me, contract);
+  if (mine) return mine;
+  const character = other.human && (await db.get(other.human as Id<'characters'>));
+  if (!character || !knows(character.contract, COINS_CONTRACT)) {
+    return `${them} can't trade${character ? ": their town CLI is older and doesn't know how" : ''}.`;
+  }
+  const out = outCold(other);
+  if (out) return `${them} can't trade: ${outColdText(them, out)}`;
+  if (handsReach(me, other)) return undefined;
+  const where = whereIs({ distance: distance(me.position, other.position), direction: compassDirection(me.position, other.position), near: null });
+  return `${them} is ${where}: too far away to trade.`;
+}
+
+/** ['trade'] when I could offer this person in view a trade now, in a conversation or not (town-3fb.5). */
+async function tradeAction(db: DatabaseReader, carry: CarryState | undefined, me: WorldPlayer, playerId: string, nameOf: (id: string) => string, contract: string | undefined) {
+  const [mine, other] = [carry?.carrierOf(me.id), carry?.carrierOf(playerId)];
+  return mine && other && !(await cantTradeWith(db, mine, other, nameOf(playerId), contract)) ? ['trade'] : [];
+}
 
 function sideOf(given: Array<{ what: string; count: number }> | undefined): Side {
   const side = readSide(given ?? []);
@@ -3620,21 +3640,22 @@ function playerDescription(name: string, persona: string | undefined) {
 // someone saved as fainted, until the engine's next step (town-eno.2). Nor can a sleeping one
 // until they wake or get up (town-4rn.3).
 function refuseIfFainted(me: WorldPlayer, what: string, contract: string | undefined) {
+  const refused = outColdRefusal(me, what, contract);
+  if (refused) throw new ConvexError(refused);
+}
+function outColdRefusal(me: WorldPlayer, what: string, contract: string | undefined): string | undefined {
   if (outCold(me) === 'asleep') {
-    throw new ConvexError(
-      canGetUp(me.sleep!, me.energy)
-        ? `You are asleep and can't ${what}. town stop wakes you.`
-        : `You fell asleep from exhaustion and can't ${what} until you have slept a while.`,
-    );
+    return canGetUp(me.sleep!, me.energy)
+      ? `You are asleep and can't ${what}. town stop wakes you.`
+      : `You fell asleep from exhaustion and can't ${what} until you have slept a while.`;
   }
   if (isFainted(me.hunger)) {
     // Contract 0.4 and later: no timers a person couldn't judge (town-a4x.3).
-    throw new ConvexError(
-      speaksAtLeast(contract, EPIC_CONTRACT)
-        ? `You have fainted from hunger and can't ${what} until you come round, after a while.`
-        : `You have fainted from hunger and can't ${what} until you wake, in about ${secondsUntilAwake(me.hunger)} s.`,
-    );
+    return speaksAtLeast(contract, EPIC_CONTRACT)
+      ? `You have fainted from hunger and can't ${what} until you come round, after a while.`
+      : `You have fainted from hunger and can't ${what} until you wake, in about ${secondsUntilAwake(me.hunger)} s.`;
   }
+  return undefined;
 }
 
 // The conversation I am in, else my own invite, else the oldest invite to me (town-vfd).
