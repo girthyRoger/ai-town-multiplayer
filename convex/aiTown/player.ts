@@ -947,7 +947,7 @@ export class Player {
     // Their CLI knows about mood (town-eno.1): they have one, as saved or, new to it, neutral.
     moods?: boolean,
     coins?: number,
-    // The chapter they left in, and whether they are new or not told of it yet (town-3fb.1).
+    // The chapter they left in, and whether they are new, or their CLI is told of none (town-3fb.1).
     was: { chapter?: ChapterMark; isNew?: boolean; unaware?: boolean } = {},
   ) {
     const held = coinsAway(game.world.chapter, { coins, chapter: was.chapter });
@@ -1175,8 +1175,8 @@ export const playerInputs = {
       moods: v.optional(v.boolean()),
       // And their coins (town-3fb.2), whatever their CLI knows.
       coins: v.optional(v.number()),
-      // The chapter they left in; whether this is their first visit, and whether the CLI they last
-      // played with was told nothing of chapters (town-3fb.1).
+      // The chapter they left in; whether this is their first visit, and whether the CLI they come
+      // in with is told nothing of chapters (town-3fb.1).
       chapter: v.optional(chapterMarkValidator),
       isNew: v.optional(v.boolean()),
       unaware: v.optional(v.boolean()),
@@ -1221,7 +1221,7 @@ export const playerInputs = {
       const player = game.world.players.get(parseGameId('players', args.playerId));
       const { chapter } = game.world;
       if (player?.human && chapter && !chapter.ended) {
-        chapterOnEntering(game, player.id, { mark: markOf(chapter), coins: player.coins ?? 0, unaware: true });
+        chapterOnEntering(game, player.id, { mark: markOf(chapter), coins: player.coins ?? 0 });
       }
       return null;
     },

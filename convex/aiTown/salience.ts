@@ -112,7 +112,7 @@ export function proximityAt(d: number): number {
 const critical = (data: EventData) =>
   (data.kind === 'hunger' || data.kind === 'social' || data.kind === 'energy') && CRITICAL_WORDS.has(data.state);
 
-/** A chapter beginning or ending, as it happens or on coming in, wakes whoever is told (town-3fb.1). */
+/** A chapter beginning or ending, or told of on coming in, wakes whoever is told (town-3fb.1, town-3fb.7). */
 const chapterTurns = (data: EventData) => data.kind === 'chapter' && data.what !== 'lastDay';
 
 /** A newcomer's own way into a group ending (town-a4x.8): the end of what they were doing. */
@@ -392,7 +392,7 @@ async function noveltyFor(
 /**
  * Wakes whatever the shield (town-a4x.4, a4x.9): an activity's end (always the player's own),
  * fainting, coming round, being removed, a need reaching its critical band, and a chapter beginning
- * or ending.
+ * or ending, or running as they come in.
  */
 export function guaranteed(data: EventData) {
   return ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data);

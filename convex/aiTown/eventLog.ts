@@ -176,7 +176,7 @@ export type EventData =
   // with how it ended. `playerId` made the offer; `characters`: both, in that order.
   | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side }
   | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; end: End }
-  // The chapter (town-3fb.1): it began, its last day has come, or it ended.
+  // The chapter (town-3fb.1): it began, it is running as they come in, its last day has come, or it ended.
   | ({ kind: 'chapter'; playerId: string } & ChapterTold)
   | {
       kind: 'inView';
@@ -575,9 +575,19 @@ export async function readEvents(
   tell: TellOptions = OLD_CLI,
 ): Promise<{ events: PlayerEvent[]; upTo: number; more: boolean; raw: Map<number, Raw> }> {
   const { rows, more } = await readRows(db, worldId, player, after, limit);
-  const { events, raw } = await tellRows(db, worldId, rows, tell);
+  const { events: all, raw } = await tellRows(db, worldId, rows, tell);
+  const events = chapterOnce(all);
   await addFamiliarity(db, worldId, player, events);
   return { events, upTo: rows.length ? rows[rows.length - 1].seq : after, more, raw };
+}
+
+/**
+ * The rule and the day, once (town-3fb.7): someone coming in is told of the chapter running, so what was
+ * said of it before that and never heard (they left before observing) is left out. Its end is kept.
+ */
+function chapterOnce(events: PlayerEvent[]): PlayerEvent[] {
+  const entered = events.map((e) => e.kind === 'chapter' && e.what === 'running').lastIndexOf(true);
+  return events.filter((e, i) => i >= entered || e.kind !== 'chapter' || e.what === 'ended');
 }
 
 /** How far back `readDelivered` looks for events that were delivered. */

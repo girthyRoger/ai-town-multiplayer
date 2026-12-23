@@ -175,7 +175,7 @@ import {
   tradedText,
 } from './aiTown/trades';
 import { READABLES, boardSections, isReadable, loadBoard } from './aiTown/board';
-import { coinsAway, hasVisited } from './aiTown/chapter';
+import { coinsAway, hasVisited, standingView } from './aiTown/chapter';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
 import { GROUP_MAX } from './aiTown/group';
@@ -339,10 +339,11 @@ export const join = mutation({
       ...(knows(args.contract, MOOD_CONTRACT) ? { moods: true, ...(tokenDoc.mood ? { mood: tokenDoc.mood } : {}) } : {}),
       // And their coins (town-3fb.2), kept whatever their CLI knows; a new character has none.
       ...(tokenDoc.coins ? { coins: tokenDoc.coins } : {}),
-      // And the chapter they left in (town-3fb.1), so that they are told what they missed.
+      // And the chapter they left in (town-3fb.1), so that they are told what they missed; of the one
+      // running they are told each time (town-3fb.7), by a CLI that knows about chapters.
       ...(tokenDoc.chapter ? { chapter: tokenDoc.chapter } : {}),
       ...(hasVisited(tokenDoc) ? {} : { isNew: true }),
-      ...(knows(tokenDoc.contract, COINS_CONTRACT) ? {} : { unaware: true }),
+      ...(knows(args.contract, COINS_CONTRACT) ? {} : { unaware: true }),
     });
     return null;
   },
@@ -551,6 +552,8 @@ export const look = query({
               ...myCarrying(world, me, carry),
               // My coins (town-3fb.2): told to nobody else.
               ...(knows(args.contract, COINS_CONTRACT) ? { coins: myCoins(me, carry) } : {}),
+              // With the chapter's day, as a wake tells it (town-3fb.7), but during a conversation too.
+              ...standingNow(world, me, carry, args.contract),
               // Offers to trade made to me, and the one I have out (town-3fb.5).
               ...(knows(args.contract, COINS_CONTRACT) && carry ? tradesView(carry.offers, me, nameOf) : {}),
               // What I am doing, and why (town-a4x.4).
@@ -748,9 +751,16 @@ export const listen = mutation({
       ...(args.pausable ? { pausable: true } : {}),
     });
     if (result.status === 'ok' && result.wake && me && doing) {
+      const talking = talkingNow(world, me, doing.kind);
+      const carry = knows(args.contract, FARMING_CONTRACT) ? await carryState(ctx.db, worldStatus.engineId, world, args.contract) : undefined;
       return {
         ...result,
-        wake: { ...result.wake, needs: wakeNeeds(me, talkingNow(world, me, doing.kind), args.contract), effects: await effectsInWake(ctx.db, worldStatus.engineId, world, me, tokenDoc._id, args.contract) },
+        wake: {
+          ...result.wake,
+          needs: wakeNeeds(me, talking, args.contract),
+          ...(talking ? {} : standingNow(world, me, carry, args.contract)),
+          effects: await effectsInWake(ctx.db, world, me, tokenDoc._id, args.contract, carry),
+        },
         worldId: world._id,
         inWorld: true,
       };
@@ -2135,16 +2145,15 @@ function stackEffect(kind: string) {
 }
 async function effectsInWake(
   db: DatabaseWriter,
-  engineId: Id<'engines'>,
   world: WorldDoc,
   me: WorldPlayer,
   player: string,
   contract: string | undefined,
+  carry: CarryState | undefined,
 ) {
   const kinds: string[] = [];
   if (world.players.some((p) => p.id !== me.id && p.inside === me.inside && canSeePlayer(me.position, p.position))) kinds.push('person');
   const map = await loadMap(db, world._id);
-  const carry = knows(contract, FARMING_CONTRACT) ? await carryState(db, engineId, world, contract) : undefined;
   const seen = map ? thingsFrom(world, me, map, () => '', undefined, carry) : [];
   for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES)]) {
     if (!knowsThing(contract, kind)) continue;
@@ -2337,6 +2346,10 @@ function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefi
 
 /** My coins, once the sales I have sent are applied (town-3fb.2). */
 const myCoins = (me: WorldPlayer, carry: CarryState | undefined) => (carry?.carrierOf(me.id) ?? me).coins ?? 0;
+
+/** My own standing (contract 0.4.9, town-3fb.7): my coins and the chapter's day. Of nobody else, and not my place. */
+const standingNow = (world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined, contract: string | undefined) =>
+  knows(contract, COINS_CONTRACT) ? { standing: standingView(myCoins(me, carry), world.chapter, world.clock) } : {};
 
 /** What `town drop` does with it, to end a refusal with. */
 const dropHint = (carrying: Carrying) => `town drop ${spills(carrying.kind) ? 'tips it out' : 'puts it down'}.`;
