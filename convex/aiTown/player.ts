@@ -756,8 +756,9 @@ export class Player {
       return;
     }
 
-    // Stop pathfinding if we've reached our destination.
-    if (pathfinding.state.kind === 'moving' && pointsEqual(pathfinding.destination, position)) {
+    // Stop pathfinding if we've reached our destination. Getting up from a chair can put a player on it
+    // before a route is planned; a route from there would have no length, which stops the engine.
+    if (pointsEqual(pathfinding.destination, position)) {
       stopPlayer(this);
       this.walkEnded(
         game,
