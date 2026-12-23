@@ -187,6 +187,6 @@ describe('the stand (town-3fb.3)', () => {
     };
     expect(towards('bed')).toMatchObject({ activity: 'walking', heading: 'north', towards: 'the bed' });
     expect(towards(STAND)).toMatchObject({ activity: 'walking', heading: 'north' });
-    expect(towards(STAND)).not.toHaveProperty('towards');
+    for (const kind of [STAND, 'chest', 'board']) expect(towards(kind)).not.toHaveProperty('towards');
   });
 });

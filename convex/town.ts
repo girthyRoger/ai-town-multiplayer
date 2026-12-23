@@ -85,6 +85,7 @@ import {
   planFill,
   planPut,
   storesInReach,
+  thingsInReach,
   waterSource,
 } from './aiTown/containers';
 import { LOAF_MS, WINDMILL, planBake, planMill, seenAt, workOf } from './aiTown/crafting';
@@ -152,6 +153,7 @@ import { moveNamed } from './aiTown/draughtsRules';
 import { SLEEP_SPOTS, canGetUp, maySleep, outCold, outColdText } from './aiTown/rest';
 import { timeView } from './aiTown/clock';
 import { CHEST, STORES, Stores, TakePlan, applyTake, isStore, loadStores, planTake, storeHolds, storeView, storedIn } from './aiTown/stores';
+import { READABLES, boardSections, isReadable, loadBoard } from './aiTown/board';
 import { coinsAway, hasVisited } from './aiTown/chapter';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
@@ -1319,6 +1321,30 @@ export const sell = mutation({
   },
 });
 
+// Read what can be read within reach (town-3fb.6): the board, for now; the nearest. It names nothing,
+// takes no time and changes nothing. What it says comes in sections, the coins first.
+export const read = query({
+  args: { token: v.string(), contract: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
+    const { world, worldStatus } = await loadDefaultWorld(ctx.db);
+    assertNotPaused(worldStatus);
+    const me = findMe(world, tokenDoc);
+    if (!me) throw new ConvexError(NOT_IN_TOWN);
+    if (!knows(args.contract, COINS_CONTRACT)) {
+      throw new ConvexError('Reading needs a newer town CLI. Update the town CLI.');
+    }
+    refuseIfFainted(me, 'read anything', args.contract);
+    const map = await loadMap(ctx.db, world._id);
+    const [near] = thingsInReach(map?.things ?? [], me, isReadable);
+    if (!near) {
+      const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => isReadable(t.kind));
+      throw new ConvexError(`There's nothing to read within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and nothing in view.'}`);
+    }
+    return { kind: near.kind, sections: boardSections(await loadBoard(ctx.db, world._id), world.chapter, world.clock) };
+  },
+});
+
 // Put what I carry, or `count` of it, on the tile I stand on (town-ryd.1), added to a stack of the
 // same kind there; what doesn't fit stays in my arms. Like grab, it takes no time. Water can't lie
 // on the ground: all of it is tipped out, and gone (`spilled`, town-ryd.4).
@@ -1629,9 +1655,9 @@ export const sit = mutation({
   },
 });
 
-// Whether a CLI is told of a kind of thing one sits at, that buys, or that is a store; any other kind is no business of this.
+// Whether a CLI is told of a kind of thing one sits at, that buys, that is a store or can be read; any other kind is no business of this.
 const knowsThing = (contract: string | undefined, kind: string) => {
-  const since = isSeating(kind) ? SEATING_KINDS[kind].contract : isBuyer(kind) ? BUYERS[kind].contract : isStore(kind) ? STORES[kind].contract : undefined;
+  const since = isSeating(kind) ? SEATING_KINDS[kind].contract : isBuyer(kind) ? BUYERS[kind].contract : isStore(kind) ? STORES[kind].contract : isReadable(kind) ? READABLES[kind].contract : undefined;
   return !since || knows(contract, since);
 };
 // An accepted invite walks you over: sitting down would leave the other waiting.
@@ -1934,6 +1960,7 @@ const EFFECTS: Record<string, string> = {
   [OVEN]:
     'An oven bakes bread, one flour and one water each: next to one, town put loads the flour or the water you carry, and town bake bakes.',
   [STAND]: `A stand: the town buys ${listNames(Object.keys(BUYERS[STAND].buys))} here. Next to one, town sell sells what you carry.`,
+  board: 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
   [CHEST]: `A chest: you have a store of your own in it, for up to ${listNames(Object.entries(STORES[CHEST].holds).map(([kind, count]) => `${count} ${kind}`))}. Next to one, town put puts in what you carry, and town grab with ${listNames(Object.keys(STORES[CHEST].holds)).replace(' and ', ' or ')} takes it out.`,
   [SOIL]:
     'Tilled soil is ground where wheat can grow: next to it, town plant sows the bare tiles and town harvest reaps the ripe ones into your arms. Soil with nothing planted in it turns back to grass after a while.',
@@ -1954,7 +1981,7 @@ async function effectsInWake(
   const map = await loadMap(db, world._id);
   const carry = knows(contract, FARMING_CONTRACT) ? await carryState(db, engineId, world, contract) : undefined;
   const seen = map ? thingsFrom(world, me, map, () => '', undefined, carry) : [];
-  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES)]) {
+  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES)]) {
     if (!knowsThing(contract, kind)) continue;
     if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   }

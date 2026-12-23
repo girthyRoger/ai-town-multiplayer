@@ -1,7 +1,7 @@
 import { jest } from '@jest/globals';
-import { accept, bake, character, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, mill, move, moveTo, plant, put, say, sell, sit, sleep, stop, till, wait, welcome } from './town';
+import { accept, bake, character, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, look, mill, move, moveTo, plant, put, read, say, sell, sit, sleep, stop, till, wait, welcome } from './town';
 import { Game } from './aiTown/game';
-import { placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, startOver, startedOver } from './testing';
+import { placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, startOver, startedOver } from './testing';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
@@ -2056,5 +2056,144 @@ describe('the store (town-3fb.4)', () => {
     ]);
     await t.host(setStore, { name: 'Theo', flour: 0 });
     expect((await t.page()).stores).toHaveLength(1);
+  });
+});
+
+describe('the board (town-3fb.6)', () => {
+  const board = async (at: [number, number] = [6, 4]) => {
+    const t = await meadow({ board: at });
+    const reads = async (name = 'Tess') => {
+      const { kind, sections } = await t.now(name, read);
+      expect([kind, sections.length, sections[0].kind]).toEqual(['board', 1, 'standings']);
+      return sections[0];
+    };
+    const brief = async (name = 'Tess') => {
+      const { text, lines } = await reads(name);
+      return [text, ...lines];
+    };
+    // From an hour that is no morning's first, which would be the morning already.
+    const morning = async () => {
+      const { clock } = await t.db.get(t.worldId);
+      await t.db.patch(t.worldId, { clock: { time: (clock?.time ?? 0) + 60_000 } });
+      await t.host(startDay);
+    };
+    const leave = async (name: string) => (await t.now(name, leaveWorld), await t.engineRun());
+    return { ...t, reads, brief, morning, leave };
+  };
+
+  test('with no chapter yet it lists the coins as of this morning, of those away too, and says nothing of a chapter (criteria 3, 4, 7)', async () => {
+    const t = await board();
+    expect(await t.brief()).toEqual(['Nothing is written up yet. The town writes up the coins when morning comes.']);
+    await t.host(setCoins, { name: 'Theo', coins: 1 });
+    await t.leave('Theo');
+    await t.host(setCoins, { name: 'Tess', coins: 12 });
+    // Signed in, and never in the town.
+    await t.db.insert('characters', { owner: 'x', name: 'Nell', lastPlayed: 5 });
+    await t.morning();
+    expect(await t.now('Tess', read)).toEqual({
+      kind: 'board',
+      sections: [
+        {
+          kind: 'standings',
+          text: 'Coins as of this morning:',
+          lines: ['1. Tess: 12 coins', '2. Theo: 1 coin'],
+          asOf: 'morning',
+          standings: [{ place: 1, name: 'Tess', coins: 12 }, { place: 2, name: 'Theo', coins: 1 }],
+        },
+      ],
+    });
+    // Coins gained later are not on it until the next morning.
+    await t.host(setCoins, { name: 'Tess', coins: 0 });
+    expect((await t.brief())[1]).toBe('1. Tess: 12 coins');
+    await t.morning();
+    expect(await t.brief()).toEqual(['Coins as of this morning:', '1. Theo: 1 coin', '2. Tess: 0 coins']);
+  });
+
+  test('during a chapter: the day, and whoever has been in the town in it; equal coins share a place; its end stays up until another starts (criteria 3, 5, 6)', async () => {
+    const t = await board();
+    await t.leave('Theo');
+    await t.host(startChapter);
+    expect(await t.brief()).toEqual(['Day 1 of 168. Coins as of the start of the chapter:', '1. Tess: 0 coins']);
+    await t.joinAs('Nell', { contract: COINS_CONTRACT } as object);
+    await t.joinAs('Bo', { contract: COINS_CONTRACT } as object);
+    await t.engineRun();
+    for (const [name, coins] of [['Tess', 5], ['Nell', 8], ['Bo', 5]] as const) await t.host(setCoins, { name, coins });
+    await t.leave('Nell');
+    await t.host(setChapterDay, { day: 11 });
+    await t.morning();
+    expect(await t.reads()).toMatchObject({ day: 12, days: 168 });
+    expect(await t.brief()).toEqual(['Day 12 of 168. Coins as of this morning:', '1. Nell: 8 coins', '2. Bo: 5 coins', '2. Tess: 5 coins']);
+    await t.host(setCoins, { name: 'Tess', coins: 9 });
+    await t.host(endChapter);
+    const final = ['The chapter has ended. Coins at its end:', '1. Tess: 9 coins', '2. Nell: 8 coins', '3. Bo: 5 coins'];
+    expect(await t.brief()).toEqual(final);
+    await t.host(setCoins, { name: 'Bo', coins: 100 });
+    await t.morning();
+    expect(await t.brief()).toEqual(final);
+    await expect(t.host(writeBoard)).rejects.toThrow('stay up until another starts');
+    await t.host(startChapter);
+    expect(await t.brief()).toEqual(['Day 1 of 168. Coins as of the start of the chapter:', '1. Bo: 0 coins', '1. Tess: 0 coins']);
+  });
+
+  test('look says only that it is there, with read when next to it; move to walks to it; it is explained once (criteria 8, 9, 11, 12)', async () => {
+    const t = await board([5, 9]);
+    await t.morning();
+    const seen = { id: 'board:1', kind: 'board', distance: 4, direction: 'south', nearest: { x: 5, y: 9 }, near: { id: 'copse', name: 'the copse' }, cells: [[5, 9]] };
+    expect(await t.thing('board')).toEqual({ ...seen, actions: [] });
+    expect(await t.now('Tess', moveTo, { target: 'the board' })).toMatchObject({ kind: 'thing', name: 'a board', destination: { x: 5, y: 8 } });
+    const id = t.idOf('Tess');
+    const world = await t.db.get(t.worldId);
+    await appendEvents(t.db as any, t.worldId, [makeEvent({ kind: 'fainted', playerId: id, wakesIn: 1 }, [id])], () => world.players[0].human, scorer(t.db as any, t.worldId, world, Date.now()));
+    expect((await t.heard('Tess')).wake.effects).toContain('A board: the town writes up here how many coins each character has. Next to one, town read reads it.');
+    await t.engineRun();
+    await t.patchPlayer('Tess', { position: { x: 5, y: 8 }, pathfinding: undefined });
+    expect(await t.thing('board')).toEqual({ ...seen, distance: 1, actions: ['read'] });
+    await t.patchPlayer('Tess', { position: { x: 35, y: 35 } });
+    await expect(t.now('Tess', moveTo, { target: 'board' })).rejects.toThrow("You can't see a board from here.");
+  });
+
+  test('read is refused with the reason, and needs a newer CLI, which alone is told of a board (criteria 2, 10, 18)', async () => {
+    const t = await board([5, 9]);
+    expect(await t.refused(read)).toBe("There's nothing to read within reach. Nearest: a board 4 cells south, by the copse.");
+    await t.patchPlayer('Tess', { position: { x: 35, y: 35 } });
+    expect(await t.refused(read)).toBe("There's nothing to read within reach, and nothing in view.");
+    await t.patchPlayer('Tess', { position: { x: 5, y: 8 }, sleep: { on: 'ground', since: 0 }, energy: { value: 50, level: 1 } });
+    expect(await t.refused(read)).toBe("You are asleep and can't read anything. town stop wakes you.");
+    await t.patchPlayer('Tess', { sleep: undefined });
+    const older = t.on(DRAUGHTS_CONTRACT);
+    await expect(older('Tess', read)).rejects.toThrow('Reading needs a newer town CLI. Update the town CLI.');
+    expect((await older('Tess', look)).things).toEqual([]);
+  });
+
+  test("reading, and a new day's writing, tell nobody anything, and nobody else's coins are told anywhere else (criteria 10, 13)", async () => {
+    const t = await board();
+    await t.host(setCoins, { name: 'Theo', coins: 77 });
+    await t.heard('Tess');
+    await t.heard('Theo');
+    await t.morning();
+    await t.now('Tess', read);
+    for (const name of ['Tess', 'Theo']) expect((await t.heard(name)).events.map((e: any) => e.kind).filter((k: string) => !['timeOfDay', 'inView'].includes(k))).toEqual([]);
+    expect(JSON.stringify([await t.now('Tess', look), await t.now('Tess', character)])).not.toContain('77');
+    expect(await t.brief()).toContain('1. Theo: 77 coins');
+  });
+
+  test('the page is sent the standings as they are now; a host writes the board up and places one (criteria 16, 17)', async () => {
+    const t = await meadow({});
+    await expect(t.host(placeBoard, { x: 99, y: 5 })).rejects.toThrow("A board can't be put on (99, 5)");
+    await t.host(placeBoard, { x: 6, y: 4 });
+    await t.host(setCoins, { name: 'Theo', coins: 3 });
+    const page = async () => (await t.page()).standings;
+    expect(await page()).toEqual([{ place: 1, name: 'Theo', coins: 3 }, { place: 2, name: 'Tess', coins: 0 }]);
+    await t.host(writeBoard);
+    const { sections } = await t.now('Tess', read);
+    expect([sections[0].text, ...sections[0].lines]).toEqual(['Coins as of earlier today:', '1. Theo: 3 coins', '2. Tess: 0 coins']);
+    await t.now('Theo', leaveWorld);
+    await t.engineRun();
+    expect(await page()).toHaveLength(2);
+    // During a chapter only those who have been in it; after it, everyone again.
+    await t.host(startChapter);
+    expect(await page()).toEqual([{ place: 1, name: 'Tess', coins: 0 }]);
+    await t.host(endChapter);
+    expect((await page()).map((r: any) => r.name)).toEqual(['Tess', 'Theo']);
   });
 });

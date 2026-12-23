@@ -110,6 +110,8 @@ export function startChapter(game: Game, now: number) {
     p.coins = 0;
     tell(game, p.id, { what: 'began', day: 1, days: started.days });
   }
+  // The last one's final standings come down (town-3fb.6).
+  game.writeBoard('start');
 }
 
 export function endChapter(game: Game) {
@@ -117,6 +119,7 @@ export function endChapter(game: Game) {
   if (!chapter || !chapterDay(chapter, clock)) throw new Error('No chapter is running');
   chapter.ended = true;
   for (const p of humans(game)) tell(game, p.id, { what: 'ended', coins: p.coins ?? 0 });
+  game.writeBoard('end');
 }
 
 /** A morning has come: the chapter's last one is told, and the one after it ends the chapter. */

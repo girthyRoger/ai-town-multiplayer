@@ -366,12 +366,13 @@ for (const t of sprites.filter((s) => s.kind === 'tree')) {
   }
 }
 
-// Things: each berry bush, and the stand (town-3fb.3) and the chest (town-3fb.4), in objects.json, in order (ids are stable while
-// the order is kept). Its cells are those of the rows that block.
+// Things: each berry bush, the stand (town-3fb.3), the chest (town-3fb.4) and the board (town-3fb.6), in
+// objects.json, in order (ids are stable while the order is kept). Its cells are those of the rows that block.
 const THING_KINDS = {
   berrybush: { kind: 'berry bush', prefix: 'bush' },
   stand: { kind: 'stand', prefix: 'stand' },
   chest: { kind: 'chest', prefix: 'chest' },
+  board: { kind: 'board', prefix: 'board' },
 };
 const things = [];
 for (const o of objects) {

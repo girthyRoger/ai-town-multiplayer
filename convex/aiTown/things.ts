@@ -15,6 +15,7 @@ import type { Place } from './worldMap';
 import { BREAD, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, planGrab, stacksInReach } from './stacks';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, storesInReach, waterSource } from './containers';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
+import { BOARD, isReadable } from './board';
 import { CHEST, Stores, isStore, planTake, storeView } from './stores';
 import { WINDMILL, planBake, planMill } from './crafting';
 import { SOIL_WORDS, Soil, SoilWord, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
@@ -35,7 +36,7 @@ export const SOIL = 'tilled soil';
 const FARM_THINGS = [BARREL, OVEN, WINDMILL];
 export const isFarmThing = (thing: { kind: string }) => FARM_THINGS.includes(thing.kind);
 // Those of epic town-3fb, each told only to a CLI that knows it (`contract` in its own table).
-export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isStore(kind);
+export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isStore(kind) || isReadable(kind);
 
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
 // away it can be seen (vision.ts, sightRange). A new kind is a row here, its state and actions in
@@ -52,6 +53,8 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   [STAND]: { names: ['stand', 'stands', 'market stand', 'stall'], height: 2 },
   // Each character has a store of their own in it (town-3fb.4, stores.ts).
   [CHEST]: { names: ['chest', 'chests'], height: 1 },
+  // The town writes up here who has how many coins (town-3fb.6, board.ts); on posts, as tall as a person.
+  [BOARD]: { names: ['board', 'boards', 'notice board', 'noticeboard'], height: 2 },
   // As tall as the building, which is seen from as far (its place, "the west windmill").
   [WINDMILL]: { names: ['windmill', 'windmills'], height: 4 },
   // Stacks on the ground (town-ryd.1, stacks.ts), each by the kind of thing in it. They lie flat.
@@ -170,8 +173,8 @@ export type ThingInView = {
   kind: string;
   // A bush: whether it has berries. A bed: whether someone is asleep in it. A door: which way
   // it leads. A stack: that it lies on the ground. A field: that it is tilled (`states` says more).
-  // A barrel: how full it looks. An oven: what is in it. Open water, a windmill, a stand and a
-  // chest have none.
+  // A barrel: how full it looks. An oven: what is in it. Open water, a windmill, a stand, a
+  // chest and a board have none.
   // A draughts table: whether there is a chair to sit on.
   state?: 'berries' | 'bare' | 'free' | 'taken' | 'one chair free' | 'in' | 'out' | 'on the ground' | 'tilled' | BarrelWord | OvenWord;
   // A stack: how many there are.
@@ -303,6 +306,9 @@ export function thingsInView(opts: {
         ...(opts.stores && withinReach(opts.from, thing) ? { store: storeView(opts.stores, thing.kind, opts.character) } : {}),
         actions: [...putHere(thing), ...takeHere(thing)],
       };
+    } else if (isReadable(thing.kind)) {
+      // What is on it is told by reading it, next to it.
+      own = { actions: hands && withinReach(opts.from, thing) ? ['read'] : [] };
     } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
       own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), actions: sleeper ? [] : ['sleep'] };

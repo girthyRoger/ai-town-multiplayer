@@ -33,7 +33,7 @@ export const clockInputs = {
         if (awake.length) game.recordEvent({ kind: 'timeOfDay', phase: morning }, awake);
       }
       const { day } = timeOfDay(clock);
-      if (day !== before.day) newDay(game);
+      if (args.first || day !== before.day) newDay(game);
       return { day, rested: rested.length };
     },
   }),
@@ -75,6 +75,15 @@ export const clockInputs = {
     args: {},
     handler: (game) => {
       endChapter(game);
+      return null;
+    },
+  }),
+  // The town writes the board up now (town-3fb.6, `testing:writeBoard`).
+  writeBoard: inputHandler({
+    args: {},
+    handler: (game) => {
+      if (game.world.chapter?.ended) throw new Error('The final standings of the chapter stay up until another starts');
+      game.writeBoard('now');
       return null;
     },
   }),

@@ -41,6 +41,7 @@ import {
 } from './eventLog';
 import { updateTownClocks } from '../playerMemory/core';
 import { joiningOf, withdrawArrival } from './group';
+import { AsOf, BoardWriting, boardWritingValidator, heldNow, saveBoard } from './board';
 import { ChapterMark, chapterMarkValidator } from './chapter';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
@@ -72,9 +73,11 @@ const gameStateDiff = v.object({
   ),
   // Games of draughts paused or finished in the step: saved for the pair, or no longer (draughts.ts).
   savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
-  // Coins of the CLI players who left in the step, to be kept with their characters (town-3fb.2).
+  // Coins of the CLI players who left in the step, to be kept with their characters (town-3fb.2),
   // and the chapter they left in (town-3fb.1).
   keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), chapter: v.optional(chapterMarkValidator) }))),
+  // The board written up in the step (town-3fb.6).
+  board: v.optional(boardWritingValidator),
   // Events recorded during the step (eventLog.ts), written with it.
   events: v.optional(v.array(recordedEvent)),
 });
@@ -143,6 +146,7 @@ export class Game extends AbstractGame {
 
   // Coins of the CLI players who left since the last save, as they left (town-3fb.2): coins paid in the
   // step they leave in are in no saved world.
+  boardWriting?: BoardWriting;
   keptCoins: Array<{ character: string; coins: number; chapter?: ChapterMark }> = [];
 
   numPathfinds: number;
@@ -243,6 +247,11 @@ export class Game extends AbstractGame {
   }
 
   // Record an event for the players told (`to`); a player's own actions aren't news to them.
+  /** The town writes up the board (board.ts): what those in the town hold now, saved with the step. */
+  writeBoard(asOf: AsOf) {
+    this.boardWriting = { asOf, held: heldNow(this.world.players.values()) };
+  }
+
   recordEvent(data: EventData, to: string[]) {
     this.events.push(makeEvent(data, to));
   }
@@ -442,10 +451,12 @@ export class Game extends AbstractGame {
       ...(this.newMessages.length ? { messages: this.newMessages } : {}),
       ...(this.savedDraughts.length ? { savedDraughts: this.savedDraughts } : {}),
       ...(this.keptCoins.length ? { keptCoins: this.keptCoins } : {}),
+      ...(this.boardWriting ? { board: this.boardWriting } : {}),
       ...(this.events.length ? { events: this.events } : {}),
     };
     this.savedDraughts = [];
     this.keptCoins = [];
+    delete this.boardWriting;
     this.pendingOperations = [];
     this.endedConversations = [];
     this.newMessages = [];
@@ -494,6 +505,7 @@ export class Game extends AbstractGame {
       const id = ctx.db.normalizeId('characters', character);
       if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter });
     }
+    if (diff.board) await saveBoard(ctx.db, worldId, diff.board, newWorld.chapter);
     // Messages sent with a leave are stored with the step that made the leave, before archiving,
     // so the partner sees both together and the archive counts them.
     for (const message of diff.messages ?? []) {

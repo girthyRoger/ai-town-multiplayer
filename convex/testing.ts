@@ -19,6 +19,7 @@ import { GameId } from './aiTown/ids';
 import { BREAD, STACK_KINDS, isStackKind, spills, stackLimit } from './aiTown/stacks';
 import { CONTAINERS, capacityOf } from './aiTown/containers';
 import { BUYERS, STAND } from './aiTown/buyers';
+import { BOARD } from './aiTown/board';
 import { CHEST, storeHolds } from './aiTown/stores';
 import { CROPS, groundProblem } from './aiTown/farming';
 import { groundOf, inMainArea } from './aiTown/mapRefresh';
@@ -300,8 +301,9 @@ export const setBought = internalMutation({
   },
 });
 
-// For local trials, until the town map has its own (town-3fb.9): a stand or a chest on one tile out in
-// the town, or moved there: `npx convex run testing:placeStand '{"x":30,"y":20}'`, `testing:placeChest`.
+// For local trials, until the town map has its own (town-3fb.9): a stand, a chest or a board on one
+// tile out in the town, or moved there: `npx convex run testing:placeStand '{"x":30,"y":20}'`,
+// `testing:placeChest`, `testing:placeBoard`.
 // It blocks its tile, and the page does not draw it. The next `map:refresh` takes it away.
 async function placeOnTile(ctx: MutationCtx, kind: string, { x, y }: { x: number; y: number }) {
   const trial = `${kind}:trial`;
@@ -332,6 +334,7 @@ async function placeOnTile(ctx: MutationCtx, kind: string, { x, y }: { x: number
 }
 const onTile = { x: v.number(), y: v.number() };
 export const placeStand = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, STAND, args) });
+export const placeBoard = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, BOARD, args) });
 export const placeChest = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, CHEST, args) });
 
 // For tests and playtests: what a character has in their store (town-3fb.4), in the town or not:
@@ -674,6 +677,19 @@ export const endChapter = internalMutation({
     const { worldId, today } = await chapterNow(ctx);
     if (!today) throw new Error('No chapter is running');
     await insertInput(ctx, worldId, 'endChapter', {});
+  },
+});
+
+// For tests and playtests: the town writes up the board now, not when morning comes (town-3fb.6): `npx
+// convex run testing:writeBoard`. Refused while a chapter's final standings are up.
+export const writeBoard = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    if ((await ctx.db.get(worldStatus.worldId))?.chapter?.ended) {
+      throw new Error('The final standings of the chapter stay up until another starts');
+    }
+    await insertInput(ctx, worldStatus.worldId, 'writeBoard', {});
   },
 });
 

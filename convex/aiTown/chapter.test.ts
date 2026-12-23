@@ -91,6 +91,8 @@ describe('the chapter (town-3fb.1)', () => {
     // Starting the town over: there has been none.
     t.input('startDay', { first: true });
     expect(t.game.world.chapter).toBeUndefined();
+    // And the board is written afresh (town-3fb.6), not left with the final standings.
+    expect(t.game.takeDiff().board).toEqual({ asOf: 'morning', held: [{ character: 'human p:1', coins: 0 }, { character: 'human p:2', coins: 0 }] });
   });
 
   test('coins from before it are gone for one who comes back, also of one who left as it began (criterion 5)', () => {
