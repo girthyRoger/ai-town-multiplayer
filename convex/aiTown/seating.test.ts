@@ -2,9 +2,9 @@
 import { Game } from './game';
 import { SerializedPlayer } from './player';
 import { defaultWorldMap } from '../map';
-import { isWalkable } from './mapRefresh';
+import { applyMapRefresh, isWalkable } from './mapRefresh';
 import { shortestWalk } from './meeting';
-import { DRAUGHTS_TABLE, sittersAt } from './seating';
+import { DRAUGHTS_TABLE, chairAt, sittersAt } from './seating';
 import { BED, DOOR, thingsInView } from './things';
 
 const map = defaultWorldMap();
@@ -50,7 +50,7 @@ function town(players: SerializedPlayer[]) {
     }
   };
   const sit = (id: string, chair = 0) => input('sit', { playerId: id, thingId: table.id, chair });
-  const chairs = () => sittersAt(game.world.players.values(), table.id).map((s) => s?.id);
+  const chairs = () => sittersAt(game.world.players.values(), table).map((s) => s?.id);
   return { game, p, input, pass, sit, chairs };
 }
 
@@ -62,12 +62,12 @@ test('two sit across from each other; a third finds no chair; nobody else is tur
   expect(t.chairs()).toEqual(['p:1', 'p:2']);
   expect(t.p('p:1')).toMatchObject({ position: left, facing: { dx: 1 } });
   expect(t.p('p:2')).toMatchObject({ position: right, facing: { dx: -1 } });
-  expect(() => t.sit('p:3')).toThrow('Both chairs are taken');
+  expect(() => t.sit('p:3')).toThrow('All chairs are taken');
   const seen = (meId: string) =>
     thingsInView({
       from: t.p(meId).position, meId, things, states: new Map(), places: [], inside: room,
       eaterOf: () => undefined, nameOf: (id) => id, canSeePlayer: () => true,
-      sittersOf: (id) => sittersAt(t.game.world.players.values(), id).map((s) => s?.id),
+      sittersOf: (thing) => sittersAt(t.game.world.players.values(), thing).map((s) => s?.id),
     }).find((x) => x.kind === DRAUGHTS_TABLE)!;
   expect(seen('p:3')).toMatchObject({ state: 'taken', text: 'p:1 and p:2 are seated', freeChairs: 0, actions: [] });
   t.input('leave', { playerId: 'p:1' });
@@ -134,4 +134,17 @@ test('the table leaves the way to the door and to every bed clear, and is in no 
     const [x, y] = bed.cells[1];
     expect(shortestWalk(map as any, from, { x, y })).not.toBeNull();
   }
+});
+
+test('chairs face each other whichever way the table stands; one that is taken away saves the game', () => {
+  const facing = (cells: number[][]) => [0, 1].map((chair) => chairAt({ kind: DRAUGHTS_TABLE, cells }, chair)!.facing);
+  expect(facing([[4, 4], [5, 4], [6, 4]])).toEqual([{ dx: 1, dy: 0 }, { dx: -1, dy: 0 }]);
+  expect(facing([[4, 4], [4, 5], [4, 6]])).toEqual([{ dx: 0, dy: 1 }, { dx: 0, dy: -1 }]);
+  const t = town([player('p:1', floor(0)), player('p:2', floor(1))]);
+  t.input('askToPlay', { playerId: 'p:1', to: 'p:2', sit: { thingId: table.id, chair: 0 } });
+  t.input('askToPlay', { playerId: 'p:2', to: 'p:1', sit: { thingId: table.id, chair: 1 } });
+  applyMapRefresh(t.game, 2000, { ...map, things: things.filter((x) => x.id !== table.id) });
+  expect(t.p('p:1').seat).toBeUndefined();
+  expect(t.game.world.draughts.get(table.id)?.finished).toBeUndefined();
+  expect(t.game.savedDraughts.at(-1)).toMatchObject({ pair: 'key-p:1|key-p:2', saved: { moves: 0 } });
 });

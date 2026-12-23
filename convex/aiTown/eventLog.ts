@@ -723,7 +723,7 @@ export function tellEvent(
         ...(data.members ? { group: data.members.filter((m) => m !== data.inviter).map(named) } : {}),
       };
     case 'accepted':
-      return { ...base, conversationId: data.conversationId, with: named(data.invitee), ...(data.here ? { here: true } : {}) };
+      return { ...base, conversationId: data.conversationId, with: named(data.invitee), ...(data.here && knows(tell.contract, DRAUGHTS_CONTRACT) ? { here: true } : {}) };
     case 'talking': {
       const inviter = data.inviter === me;
       return {

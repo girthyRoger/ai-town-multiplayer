@@ -16,7 +16,7 @@ import { BREAD, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isSta
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
 import { WINDMILL, planBake, planMill } from './crafting';
 import { SOIL_WORDS, Soil, SoilWord, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
-import { DRAUGHTS_TABLE, freeChair, tableText } from './seating';
+import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
 export const BERRY_BUSH = 'berry bush';
@@ -111,17 +111,22 @@ export function withinReach(position: Point, thing: ThingDef): boolean {
 
 /**
  * The thing of `kind` in the player's area that is within their reach, nearest first; `skip`
- * leaves some out (a bed someone is asleep in).
+ * leaves some out (a bed someone is asleep in). Without a kind, of any of `things`.
  */
 export function thingWithinReach(
   things: ThingDef[],
-  kind: string,
+  kind: string | undefined,
   player: { position: Point; inside?: string },
   skip: (thing: ThingDef) => boolean = () => false,
 ): ThingDef | undefined {
   return things
-    .filter((t) => t.kind === kind && t.area === player.inside && withinReach(player.position, t) && !skip(t))
+    .filter((t) => (kind === undefined || t.kind === kind) && t.area === player.inside && withinReach(player.position, t) && !skip(t))
     .sort((a, b) => thingDistance(a, player.position).distance - thingDistance(b, player.position).distance || a.id.localeCompare(b.id))[0];
+}
+
+/** What the player can sit at within their reach, nearest first (seating.ts). */
+export function seatingWithinReach(things: ThingDef[], player: { position: Point; inside?: string }): ThingDef | undefined {
+  return thingWithinReach(things.filter((t) => isSeating(t.kind)), undefined, player);
 }
 
 function asPlace(thing: ThingDef): Place {
@@ -204,7 +209,7 @@ export function thingsInView(opts: {
   sleeperOf?: (thingId: string) => string | undefined;
   // The game being played at a table, in words; and who sits there, by chair.
   playingAt?: (thingId: string) => string | undefined;
-  sittersOf?: (thingId: string) => Array<string | undefined>;
+  sittersOf?: (thing: ThingDef) => Array<string | undefined>;
   areaName?: (areaId: string | undefined) => string | undefined;
   // The stacks on the ground (town-ryd.1), what the viewer carries, and whether they can use
   // their hands (not while out cold): which stacks they could grab from now.
@@ -266,8 +271,9 @@ export function thingsInView(opts: {
     } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
       own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), actions: sleeper ? [] : ['sleep'] };
-    } else if (thing.kind === DRAUGHTS_TABLE) {
-      const chairs = opts.sittersOf?.(thing.id) ?? [undefined, undefined];
+    } else if (isSeating(thing.kind)) {
+      const row = SEATING_KINDS[thing.kind];
+      const chairs = opts.sittersOf?.(thing) ?? row.chairs(thing.cells).map(() => undefined);
       const seated = chairs.filter((id): id is string => id !== undefined);
       // "you" first.
       const sitters = seated.map((id) => who(id)!).sort((a, b) => Number(b === 'you') - Number(a === 'you'));
@@ -276,7 +282,7 @@ export function thingsInView(opts: {
         state: seated.length === 0 ? 'free' : free ? 'one chair free' : 'taken',
         ...(sitters.length ? { sitters } : {}),
         freeChairs: chairs.length - seated.length,
-        text: opts.playingAt?.(thing.id) ?? tableText(sitters),
+        text: opts.playingAt?.(thing.id) ?? row.text(sitters),
         actions: free && hands && !seated.includes(opts.meId ?? '') ? ['sit'] : [],
       };
     } else if (thing.kind === DOOR) {

@@ -91,8 +91,8 @@ import {
 } from './hunger';
 import { Level, NEEDS, drain, fill, nextLevel, spend, storedLevel } from './needs';
 import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from './energy';
-import { askInGame, askToPlay, leftTable, lose, makeMove, savedGameValidator } from './draughts';
-import { DRAUGHTS_TABLE, Seat, chairAt, freeChair, seatValidator, sittersAt } from './seating';
+import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './draughts';
+import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValidator, sittersAt } from './seating';
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
 import { timeOfDay } from './clock';
 import {
@@ -509,11 +509,11 @@ export class Player {
 
   // Off a chair (town-7lw.1), if on one: onto the floor beside it. It loses them a game they are in
   // (town-7lw.2).
-  standUp(game: Game) {
-    const beside = this.seat?.beside;
-    if (!beside) return;
+  standUp(game: Game, how: SeatLeft = 'left') {
+    if (!this.seat) return;
+    const { beside, kind } = this.seat;
     delete this.seat;
-    leftTable(game, this, 'left');
+    SEATING_KINDS[kind]?.onLeave?.(game, this, how);
     this.stepOffTo(game, beside);
   }
 
@@ -1000,7 +1000,7 @@ export class Player {
 
   leave(game: Game, now: number) {
     this.dropCarried(game);
-    leftTable(game, this, 'gone');
+    this.standUp(game, 'gone');
     // End our conversation and every pending invite to or from us if we're leaving the game.
     for (const conversation of [...game.world.conversations.values()]) {
       if (conversation.participants.has(this.id)) {
@@ -1097,21 +1097,22 @@ function sitDown(game: Game, player: Player, thingId: string, chosen: number) {
   if (game.world.walkingConversation(player)?.state()?.state === 'accepted') {
     throw new Error(`Can't sit down while walking over to a conversation partner`);
   }
-  const table = thingWithinReach(game.worldMap.things, DRAUGHTS_TABLE, player, (t) => t.id !== thingId);
+  const seating = game.worldMap.things.filter((t) => t.id === thingId && isSeating(t.kind));
+  const table = thingWithinReach(seating, undefined, player);
   if (!table) {
     throw new Error(`No table within reach: ${thingId}`);
   }
-  const sitters = sittersAt(game.world.players.values(), table.id);
+  const sitters = sittersAt(game.world.players.values(), table);
   const chair = chosen in sitters && !sitters[chosen] ? chosen : freeChair(table, sitters, player.position);
   if (chair === undefined) {
-    throw new Error(`Both chairs are taken: ${table.id}`);
+    throw new Error(`All chairs are taken: ${table.id}`);
   }
   stopPlayer(player);
   player.stopWork(game, 'stopped');
   if (player.commitment?.kind === 'walk') delete player.commitment;
-  const { position, facing } = chairAt(table, chair);
+  const { position, facing } = chairAt(table, chair)!;
   const beside = cellsAround(position).find((cell) => blockedWithPositions(cell, [], game.worldMap) === null);
-  player.seat = { thingId: table.id, chair, beside: beside ?? { ...player.position } };
+  player.seat = { thingId: table.id, kind: table.kind, chair, beside: beside ?? { ...player.position } };
   player.position = position;
   player.facing = facing;
 }
@@ -1376,6 +1377,7 @@ export const playerInputs = {
       if (!to) {
         throw new Error(`The doorway is crowded`);
       }
+      player.standUp(game);
       const way = door.area ? ('out' as const) : ('in' as const);
       const areaId = door.area ?? door.leads;
       const place = game.worldMap.areas.find((a) => a.id === areaId)?.name ?? 'the building';

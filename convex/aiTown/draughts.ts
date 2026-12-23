@@ -12,7 +12,8 @@ import { Infer, v } from 'convex/values';
 import type { Game } from './game';
 import type { Player } from './player';
 import { START, QUIET_DRAW, Side, legalMoves, moveName, moveNamed, otherSide, piecesOf, playMove } from './draughtsRules';
-import { sittersAt } from './seating';
+import { joiningOf } from './group';
+import { DRAUGHTS_TABLE, SeatLeft, tablemates } from './seating';
 import { canSeePlayer, compassDirection, nearestCell, sameArea } from './vision';
 
 /** An ask that isn't answered lapses. */
@@ -162,7 +163,7 @@ export function draughtsNewsText(e: DraughtsNews, [one, two]: string[], winner: 
 
 /** The table a player sits at, its state created the first time it is needed. */
 function tableOf(game: Game, player: Player): DraughtsTable {
-  const id = player.seat?.thingId;
+  const id = player.seat?.kind === DRAUGHTS_TABLE && player.seat.thingId;
   if (!id) throw new Error(`${player.id} isn't sitting at a draughts table`);
   const table = game.world.draughts.get(id) ?? { id };
   game.world.draughts.set(id, table);
@@ -182,9 +183,13 @@ function mustPlay(game: Game, player: Player) {
 export function askToPlay(game: Game, player: Player, to: Player, saved?: SavedGame) {
   const table = tableOf(game, player);
   if (table.game) throw new Error(`A game is being played at ${table.id}`);
-  const across = sittersAt(game.world.players.values(), table.id).find((p) => p && p.id !== player.id);
+  const across = [...game.world.players.values()].find((p) => p.id !== player.id && tablemates(p, player));
   if (across && across.id !== to.id) throw new Error(`${across.id} has the other chair at ${table.id}`);
-  if (across && table.ask?.by === to.id && table.ask.to === player.id) return start(game, table, player, to, saved);
+  if (across && table.ask?.by === to.id && table.ask.to === player.id) {
+    // On their way off the chair: a game started now would be lost to them at once.
+    if (joiningOf(game, to.id)) throw new Error(`${to.id} is joining a conversation`);
+    return start(game, table, player, to, saved);
+  }
   if (table.ask?.by === player.id && table.ask.to === to.id) return;
   table.ask = { by: player.id, to: to.id, left: ASK_LASTS_MS };
   tell(game, to.id, player.id, { what: 'asked', ...(saved ? { saved: true } : {}) });
@@ -268,9 +273,15 @@ function finish(game: Game, table: DraughtsTable, winner: Side | undefined, how:
   news(game, table.id, [g.ids.red, g.ids.black], { what: 'over', ...(winner ? { winner: g.ids[winner] } : {}) });
 }
 
-/** A player is off their chair, or out of the town: their game is lost, and what they asked is off. */
-export function leftTable(game: Game, player: { id: string }, how: 'left' | 'gone') {
-  lose(game, player, how);
+/**
+ * A player is off their chair, or out of the town: their game is lost, and what they asked is off.
+ * When the table itself is gone it is nobody's doing, and the game is saved.
+ */
+export function leftTable(game: Game, player: { id: string }, how: SeatLeft) {
+  if (how === 'moved') {
+    const playing = gameOf(game.world.draughts.values(), player.id);
+    if (playing) pause(game, playing.table);
+  } else lose(game, player, how);
   for (const table of game.world.draughts.values()) if (table.ask?.by === player.id) delete table.ask;
 }
 

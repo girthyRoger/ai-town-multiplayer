@@ -11,6 +11,7 @@ import { Infer, v } from 'convex/values';
 import { SLEEP_SPOTS, SleepSpotId } from './rest';
 import { Farming } from './farming';
 import { DraughtsTable, gameOf } from './draughts';
+import { SEATING_KINDS } from './seating';
 import { Craft, Work, workOf } from './crafting';
 import { BREAD } from './stacks';
 import { deriveConversationState, LiveConversationLike, partnerIn, sortConversations } from './conversationState';
@@ -154,8 +155,8 @@ export function activityOf(opts: {
   // Tilling, planting or harvesting (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6).
   working?: Work;
   walking: boolean;
-  // On a chair at the draughts table (town-7lw.1), and who they play there (town-7lw.2).
-  sitting?: boolean;
+  // On a chair (town-7lw.1): what that is, in its kind's words; and who they play draughts with (town-7lw.2).
+  sitting?: string;
   playing?: string;
   commitment?: Commitment;
   told?: Told;
@@ -216,7 +217,7 @@ export function activityOf(opts: {
   if (c?.kind === 'wait' && c.condition) {
     return { kind: 'waiting', text: `waiting ${waitText(c.condition, told)}`, ...because };
   }
-  if (opts.sitting) return { kind: 'sitting', text: 'sitting at the draughts table' };
+  if (opts.sitting) return { kind: 'sitting', text: opts.sitting };
   return { kind: 'nothing', text: 'doing nothing' };
 }
 
@@ -268,7 +269,7 @@ export function activityIn(
     id: string;
     hunger?: { faintedFor?: number };
     sleep?: { on: string };
-    seat?: unknown;
+    seat?: { kind: string };
     pathfinding?: { meeting?: unknown };
     eating?: unknown;
     tilling?: unknown;
@@ -313,7 +314,7 @@ export function activityIn(
     ...(mine.outgoing ? { invited: nameOf(partnerIn(mine.outgoing, me.id) ?? '') } : {}),
     ...(joining ? { joining } : {}),
     eating,
-    sitting: !!me.seat,
+    ...(me.seat ? { sitting: SEATING_KINDS[me.seat.kind]?.activity } : {}),
     ...(playing ? { playing: nameOf(playing.other) } : {}),
     working,
     walking,

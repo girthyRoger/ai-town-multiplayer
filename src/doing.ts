@@ -23,7 +23,7 @@ type Doer = {
   id: string;
   hunger?: { faintedFor?: number };
   sleep?: { on: string };
-  seat?: unknown;
+  seat?: { kind: string };
   pathfinding?: { meeting?: unknown };
   eating?: unknown;
   tilling?: unknown;

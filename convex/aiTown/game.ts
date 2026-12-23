@@ -75,7 +75,7 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake']);
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake']);
 const ENDS_A_WAIT = new Set<string>([
   'moveTo',
   'eat',
@@ -95,6 +95,8 @@ const ENDS_A_WAIT = new Set<string>([
   'finishSendingMessage',
   'askToPlay',
   'draughtsMove',
+  'draughtsAsk',
+  'draughtsResign',
 ]);
 
 export class Game extends AbstractGame {

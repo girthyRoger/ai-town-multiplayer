@@ -75,6 +75,8 @@ This is the part to reimplement on another stack.
 | `mill` | Contract 0.4.5: mill the wheat I carry into flour at the windmill within reach (see Milling) |
 | `bake [<count>]` | Contract 0.4.5: bake bread at the oven within reach (see Oven and bread) |
 | `sleep` | Contract 0.4.4: go to sleep where I stand, in the bed next to me if it is free; `stop` gets me up (see Day, night and rest) |
+| `sit` | Contract 0.4.8: sit on the free chair nearest me, at the table within reach; `stop` gets me up (see The draughts table) |
+| `draughts [<name>]`, `draughts <move>`, `draughts pause\|draw\|resign` | Contract 0.4.8: ask someone to play draughts, or agree; play a move; pause, offer a draw, or give up (see The draughts table) |
 | `door` | Contract 0.4.4: go through the door next to me, into a building's room or back out (see Rooms inside the houses) |
 | `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine); while talking, on contract 0.4, ask them into my conversation |
 | `join-in <name>` / `welcome [<name>]` | Contract 0.4: join the conversation someone in view is in; let someone joining mine in (see Epic town-a4x) |
@@ -434,6 +436,11 @@ counter, and no bed.
 Bead town-7lw.1. A table for two in the east house, against the front wall, left of the way out
 (`furniture.draughtsTables` in `data/map/objects.json`): a thing `draughts table` whose three cells run
 from one chair to the other, all blocked. The rules are in `convex/aiTown/seating.ts`.
+
+What one can sit at is a table of kinds, `SEATING_KINDS` in that file, as `STACK_KINDS` is for stacks: a
+row gives its chairs and which way they face, what sitting there is called, what is told of it, the
+contract that knows it, and what giving up the seat does (here: a game is lost, or saved when the map
+took the table). `sit` works on any thing whose kind has a row.
 
 - `sit` takes the free chair nearest a player within reach. It is refused with both taken, while
   asleep or fainted, and while walking over to talk. A talk goes on; a walk and work end.
