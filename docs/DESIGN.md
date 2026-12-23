@@ -869,7 +869,7 @@ The town buys wheat, flour and bread at a stand (town-3fb.3; the rules are plain
   state (`bought`, with the day it was bought on), so it starts afresh when morning comes, with nothing
   added for what was not bought the day before. A sale of more than is still wanted sells what is
   wanted; the rest stays in the arms, and the reply has `unsold` and a `text`: "The town wanted only 2
-  more wheat today. The other 4 you still carry."
+  more wheat today."
 - **Two selling at once** are served in the order the town receives them, also before the engine has
   caught up (`carryState`).
 - **`look`** lists a stand in view with no `state`. Within reach it has `buys`, a list of

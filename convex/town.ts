@@ -1207,7 +1207,7 @@ export const sell = mutation({
       paid,
       coins: mine.coins ?? 0,
       holding: holding ? shown(holding) : null,
-      ...(unsold ? { unsold, text: `The town wanted only ${sold} more ${kind} today. The other ${unsold} you still carry.` } : {}),
+      ...(unsold ? { unsold, text: `The town wanted only ${sold} more ${kind} today.` } : {}),
     };
   },
 });

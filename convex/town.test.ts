@@ -1568,7 +1568,7 @@ describe('coins and the stand (town-3fb.2, town-3fb.3)', () => {
       coins: 2,
       holding: { kind: 'wheat', count: 4 },
       unsold: 4,
-      text: 'The town wanted only 2 more wheat today. The other 4 you still carry.',
+      text: 'The town wanted only 2 more wheat today.',
     });
     expect(await t.refused({}, 'Theo')).toBe('The town has bought all the wheat it wants today.');
     const { players } = await (async () => { await t.engineRun(); return t.db.get(t.worldId); })();
