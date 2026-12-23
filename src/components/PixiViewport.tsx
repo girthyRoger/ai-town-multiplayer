@@ -209,9 +209,12 @@ export default PixiComponent('Viewport', {
       // Opens fully zoomed out, on the middle of the town.
       .setZoom(zoomLimits(props).minScale, true)
       .moveCenter(props.worldWidth / 2, props.worldHeight / 2);
+    // Where the tap being handled fell, from 'clicked' until its 'pointertap'.
+    let tapped: IPointData | undefined;
     // A tap selects a character only if the town didn't move (gesture.ts).
     viewport.on('pointerdown', () => {
       gesture.moved = false;
+      tapped = undefined;
     });
     viewport.on('drag-start', () => {
       gesture.moved = true;
@@ -221,7 +224,7 @@ export default PixiComponent('Viewport', {
     });
     let lastTap = { at: 0, x: 0, y: 0 };
     viewport.on('clicked', (e) => {
-      viewport.onTap?.({ x: e.world.x, y: e.world.y });
+      tapped = { x: e.world.x, y: e.world.y };
       const now = performance.now();
       const near = Math.hypot(e.screen.x - lastTap.x, e.screen.y - lastTap.y) < DOUBLE_TAP_PX;
       if (now - lastTap.at < DOUBLE_TAP_MS && near) {
@@ -231,6 +234,14 @@ export default PixiComponent('Viewport', {
       } else {
         lastTap = { at: now, x: e.screen.x, y: e.screen.y };
       }
+    });
+    // pixi-viewport says 'clicked' on pointerup, before pixi sends the tap's 'pointertap' to the
+    // character under it. onTap waits for that 'pointertap' to bubble up here, so a character has
+    // already claimed its tap (gesture.characterTapAt) when onTap asks.
+    viewport.on('pointertap', () => {
+      const at = tapped;
+      tapped = undefined;
+      if (at) viewport.onTap?.(at);
     });
     return viewport;
   },
