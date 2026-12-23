@@ -52,7 +52,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // on people, the activity `playing`, and the event kinds `draughts` (to the two playing) and
 // `draughtsNews` (to who sees the table), both with `text`.
 // 0.4.9 adds coins (town-3fb.2): `coins` on look's `me` and in `character`. And the stand, where the
-// town buys (town-3fb.3): `sell`, and the thing kind `stand` with `buys`.
+// town buys (town-3fb.3): `sell`, and the thing kind `stand` with `buys`. And the chapter (town-3fb.1):
+// the event kind `chapter` (began, lastDay, ended), with `text`.
 export const SERVED_CONTRACTS = ['0.4.9', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
@@ -67,7 +68,7 @@ export const MOOD_CONTRACT = '0.4.6';
 export const FEELINGS_CONTRACT = '0.4.7';
 /** The contract that adds the draughts table (town-7lw.1). */
 export const DRAUGHTS_CONTRACT = '0.4.8';
-/** The contract that adds coins and the stand (town-3fb.2, town-3fb.3). */
+/** The contract that adds coins and the stand (town-3fb.2, town-3fb.3), and the rest of epic town-3fb. */
 export const COINS_CONTRACT = '0.4.9';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.

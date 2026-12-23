@@ -25,6 +25,7 @@ import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
 import { cantGive } from './aiTown/mood';
 import { timeOfDay } from './aiTown/clock';
+import { chapterDay } from './aiTown/chapter';
 
 // Clear all of the tables except for the embeddings cache.
 const excludedTables: Array<TableNames> = ['embeddingsCache'];
@@ -568,11 +569,11 @@ const REMEMBERED: Array<TableNames> = [
   'listeners', 'draughtsGames'];
 
 // For a host, to start from scratch (town-4rn.18): `npx convex run testing:startOver
-// '{"confirm":"forget everything"}'`. The town's time starts again at the first morning, and every
-// CLI character comes back as if new: nothing remembered, no needs, coins or time in town saved. They keep
-// their name, description, look and sign-in; the town's own history (gameEvents, conversations) and
-// what lies on the map stay. Refused while any of them is in the town, as they would go on
-// remembering. It deletes in the background: wait until `testing:startedOver` says done.
+// '{"confirm":"forget everything"}'`. The town's time starts again at the first morning, with no chapter,
+// and every CLI character comes back as if new: nothing remembered, no needs, coins or time in town
+// saved. They keep their name, description, look and sign-in; the town's own history (gameEvents,
+// conversations) and what lies on the map stay. Refused while any of them is in the town, as they would
+// go on remembering. It deletes in the background: wait until `testing:startedOver` says done.
 export const startOver = internalMutation({
   args: { confirm: v.literal('forget everything') },
   handler: async (ctx) => {
@@ -589,6 +590,7 @@ export const startOver = internalMutation({
         energy: undefined,
         mood: undefined,
         coins: undefined,
+        chapter: undefined,
         startedAt: Date.now(),
         timeInTown: undefined,
         visitStartedAt: undefined,
@@ -620,5 +622,46 @@ export const setClock = internalMutation({
   handler: async (ctx, args) => {
     const { worldStatus } = await getDefaultWorld(ctx.db);
     await insertInput(ctx, worldStatus.worldId, 'setClock', { phase: args.phase });
+  },
+});
+
+// The chapter's day (town-3fb.1), as last saved.
+async function chapterNow(ctx: MutationCtx) {
+  const { worldStatus } = await getDefaultWorld(ctx.db);
+  const world = await ctx.db.get(worldStatus.worldId);
+  return { worldId: worldStatus.worldId, today: chapterDay(world?.chapter, world?.clock) };
+}
+
+// For a host: starts a chapter of 168 town days, today being its day 1: `npx convex run
+// testing:startChapter`. Everyone's coins go to 0, those away included. For a whole first day, start it
+// right after `testing:startDay`. Refused while one is running.
+export const startChapter = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const { worldId, today } = await chapterNow(ctx);
+    if (today) throw new Error(`A chapter is running: day ${today.day} of ${today.days}. testing:endChapter ends it`);
+    await insertInput(ctx, worldId, 'startChapter', {});
+  },
+});
+
+// For a host: ends the chapter now, as the end of its last day would: `npx convex run testing:endChapter`.
+export const endChapter = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const { worldId, today } = await chapterNow(ctx);
+    if (!today) throw new Error('No chapter is running');
+    await insertInput(ctx, worldId, 'endChapter', {});
+  },
+});
+
+// For trials: makes today a day of the chapter, from 1 to 168: `npx convex run testing:setChapterDay
+// '{"day":167}'`. It tells nobody anything; the next mornings (`testing:startDay`) go on from it.
+export const setChapterDay = internalMutation({
+  args: { day: v.number() },
+  handler: async (ctx, { day }) => {
+    const { worldId, today } = await chapterNow(ctx);
+    if (!today) throw new Error('No chapter is running');
+    if (!Number.isInteger(day) || day < 1 || day > today.days) throw new Error(`A day of the chapter is 1 to ${today.days}`);
+    await insertInput(ctx, worldId, 'setChapterDay', { day });
   },
 });

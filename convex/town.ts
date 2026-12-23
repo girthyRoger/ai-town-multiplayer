@@ -148,6 +148,7 @@ import { closeEnough } from './aiTown/conversation';
 import { moveNamed } from './aiTown/draughtsRules';
 import { SLEEP_SPOTS, canGetUp, maySleep, outCold, outColdText } from './aiTown/rest';
 import { timeView } from './aiTown/clock';
+import { coinsAway, hasVisited } from './aiTown/chapter';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
 import { GROUP_MAX } from './aiTown/group';
@@ -311,6 +312,10 @@ export const join = mutation({
       ...(knows(args.contract, MOOD_CONTRACT) ? { moods: true, ...(tokenDoc.mood ? { mood: tokenDoc.mood } : {}) } : {}),
       // And their coins (town-3fb.2), kept whatever their CLI knows; a new character has none.
       ...(tokenDoc.coins ? { coins: tokenDoc.coins } : {}),
+      // And the chapter they left in (town-3fb.1), so that they are told what they missed.
+      ...(tokenDoc.chapter ? { chapter: tokenDoc.chapter } : {}),
+      ...(hasVisited(tokenDoc) ? {} : { isNew: true }),
+      ...(knows(tokenDoc.contract, COINS_CONTRACT) ? {} : { unaware: true }),
     });
     return null;
   },
@@ -636,7 +641,7 @@ export const character = query({
         ? { carrying: (me && myCarrying(world, me, carry).carrying) ?? null }
         : {}),
       // My coins (town-3fb.2), those I left with while out of the town.
-      ...(knows(args.contract, COINS_CONTRACT) ? { coins: me ? myCoins(me, carry) : tokenDoc.coins ?? 0 } : {}),
+      ...(knows(args.contract, COINS_CONTRACT) ? { coins: me ? myCoins(me, carry) : coinsAway(world.chapter, tokenDoc) } : {}),
       ...(doing ? { doing } : {}),
     };
   },
@@ -677,6 +682,10 @@ export const listen = mutation({
     // The contract this character's CLI speaks, kept for rules the engine applies (town-a4x.8).
     if (args.contract !== undefined && tokenDoc.contract !== args.contract) {
       await ctx.db.patch(tokenDoc._id, { contract: args.contract });
+    }
+    // And is told of the chapter running, once it knows about chapters (town-3fb.1).
+    if (me && knows(args.contract, COINS_CONTRACT) && !knows(tokenDoc.contract, COINS_CONTRACT)) {
+      await sendInput(ctx, worldStatus, 'tellChapter', { playerId: me.id });
     }
     // A player whose CLI listens for rest's events has energy from then on (town-4rn.2).
     if (me && !me.energy && knows(args.contract, REST_CONTRACT)) {
@@ -1936,6 +1945,8 @@ async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: Wo
       crop?: string;
       destination?: unknown;
     };
+    // A chapter begins: nobody holds any coins (town-3fb.1).
+    if (input.name === 'startChapter') for (const p of carriers.values()) if (p.human) p.coins = 0;
     const who = carriers.get(args.playerId);
     // Stopping gets a sleeper up, so a stop sent after a sleep gives them their hands back.
     if (who?.sleep && input.name === 'moveTo' && !args.destination && canGetUp(who.sleep, who.energy)) delete who.sleep;

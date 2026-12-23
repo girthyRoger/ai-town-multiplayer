@@ -76,6 +76,8 @@ export const INTENSITY: Record<string, number> = {
   spoiled: 0.5,
   // The time of day changing (town-4rn.1): noticed when doing little, never while eating or talking.
   timeOfDay: 0.25,
+  // The chapter's last day has come (town-3fb.1); its start and end always get through (chapterTurns).
+  chapter: 0.5,
   inView: 0.4,
   thingChanged: 0.4,
   activityChanged: 0.3,
@@ -103,11 +105,14 @@ export function proximityAt(d: number): number {
 const critical = (data: EventData) =>
   (data.kind === 'hunger' || data.kind === 'social' || data.kind === 'energy') && CRITICAL_WORDS.has(data.state);
 
+/** A chapter beginning or ending, as it happens or on coming in, wakes whoever is told (town-3fb.1). */
+const chapterTurns = (data: EventData) => data.kind === 'chapter' && data.what !== 'lastDay';
+
 /** A newcomer's own way into a group ending (town-a4x.8): the end of what they were doing. */
 const ownJoinEnded = (data: EventData) => data.kind === 'joinEnded' && !!data.self;
 
 export function intensityOf(data: EventData): number {
-  if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data)) return 1;
+  if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data)) return 1;
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
   if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return 0;
@@ -164,6 +169,7 @@ const OWN = new Set([
   'fellAsleep',
   'wokeUp',
   'timeOfDay',
+  'chapter',
   'stoppedEating',
   'tilled',
   'planted',
@@ -371,10 +377,11 @@ async function noveltyFor(
 
 /**
  * Wakes whatever the shield (town-a4x.4, a4x.9): an activity's end (always the player's own),
- * fainting, coming round, being removed, and a need reaching its critical band.
+ * fainting, coming round, being removed, a need reaching its critical band, and a chapter beginning
+ * or ending.
  */
 export function guaranteed(data: EventData) {
-  return ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data);
+  return ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data);
 }
 
 /** The player's own activity ending, as opposed to a break-through. */

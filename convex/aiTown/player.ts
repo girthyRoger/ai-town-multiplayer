@@ -96,6 +96,7 @@ import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './drau
 import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValidator, sittersAt } from './seating';
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
 import { timeOfDay } from './clock';
+import { ChapterMark, chapterMarkValidator, chapterOnEntering, coinsAway, markOf } from './chapter';
 import {
   Mood,
   SavedMood,
@@ -934,7 +935,10 @@ export class Player {
     // Their CLI knows about mood (town-eno.1): they have one, as saved or, new to it, neutral.
     moods?: boolean,
     coins?: number,
+    // The chapter they left in, and whether they are new or not told of it yet (town-3fb.1).
+    was: { chapter?: ChapterMark; isNew?: boolean; unaware?: boolean } = {},
   ) {
+    const held = coinsAway(game.world.chapter, { coins, chapter: was.chapter });
     if (rests) energy ??= arrivalEnergy(game.world.clock);
     if (moods) mood ??= freshMood();
     if (tokenIdentifier) {
@@ -985,7 +989,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial(), ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), coins: coins ?? 0 }
+          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial(), ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), coins: held }
           : {}),
         lastInput: now,
         position,
@@ -1003,6 +1007,9 @@ export class Player {
       }),
     );
     game.descriptionsModified = true;
+    if (tokenIdentifier) {
+      chapterOnEntering(game, playerId, { mark: was.chapter, coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware });
+    }
     return playerId;
   }
 
@@ -1016,7 +1023,8 @@ export class Player {
       }
       conversation.arrivalGone(game, now, this.id, 'removed');
     }
-    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0 });
+    const { chapter } = game.world;
+    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(chapter ? { chapter: markOf(chapter) } : {}) });
     game.world.players.delete(this.id);
   }
 
@@ -1154,6 +1162,11 @@ export const playerInputs = {
       moods: v.optional(v.boolean()),
       // And their coins (town-3fb.2), whatever their CLI knows.
       coins: v.optional(v.number()),
+      // The chapter they left in; whether this is their first visit, and whether the CLI they last
+      // played with was told nothing of chapters (town-3fb.1).
+      chapter: v.optional(chapterMarkValidator),
+      isNew: v.optional(v.boolean()),
+      unaware: v.optional(v.boolean()),
     },
     handler: (game, now, args) => {
       Player.join(
@@ -1170,6 +1183,7 @@ export const playerInputs = {
         args.mood,
         args.moods,
         args.coins,
+        { chapter: args.chapter, isNew: args.isNew, unaware: args.unaware },
       );
       return null;
     },
@@ -1183,6 +1197,19 @@ export const playerInputs = {
         throw new Error(`Invalid player ID ${playerId}`);
       }
       player.leave(game, now);
+      return null;
+    },
+  }),
+  // A player in the town whose CLI turns out to know about chapters (contract 0.4.9) is told of the one
+  // running (town-3fb.1).
+  tellChapter: inputHandler({
+    args: { playerId },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      const { chapter } = game.world;
+      if (player?.human && chapter && !chapter.ended) {
+        chapterOnEntering(game, player.id, { mark: markOf(chapter), coins: player.coins ?? 0, unaware: true });
+      }
       return null;
     },
   }),

@@ -9,6 +9,7 @@ import { hungerValidator } from './aiTown/hunger';
 import { socialValidator } from './aiTown/social';
 import { energyValidator } from './aiTown/energy';
 import { moodValidator } from './aiTown/mood';
+import { chapterMarkValidator } from './aiTown/chapter';
 
 export default defineSchema({
   music: defineTable({
@@ -45,6 +46,9 @@ export default defineSchema({
     mood: v.optional(moodValidator),
     // And their coins (town-3fb.2); absent: none yet.
     coins: v.optional(v.number()),
+    // The chapter they last left the town in (town-3fb.1): the one those coins are of, and what they
+    // have been told of it. Absent: there was none.
+    chapter: v.optional(chapterMarkValidator),
     // The player contract this character's CLI last spoke (join, listen): the engine can't see a
     // CLI's contract, and some rules depend on it (town-a4x.8: a group with an older CLI stays two).
     contract: v.optional(v.string()),

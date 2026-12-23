@@ -41,6 +41,9 @@ import {
 } from './eventLog';
 import { updateTownClocks } from '../playerMemory/core';
 import { joiningOf, withdrawArrival } from './group';
+import { ChapterMark, chapterMarkValidator } from './chapter';
+import { newDay } from './morning';
+import { timeOfDay } from './clock';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
@@ -70,7 +73,8 @@ const gameStateDiff = v.object({
   // Games of draughts paused or finished in the step: saved for the pair, or no longer (draughts.ts).
   savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
   // Coins of the CLI players who left in the step, to be kept with their characters (town-3fb.2).
-  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number() }))),
+  // and the chapter they left in (town-3fb.1).
+  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), chapter: v.optional(chapterMarkValidator) }))),
   // Events recorded during the step (eventLog.ts), written with it.
   events: v.optional(v.array(recordedEvent)),
 });
@@ -139,7 +143,7 @@ export class Game extends AbstractGame {
 
   // Coins of the CLI players who left since the last save, as they left (town-3fb.2): coins paid in the
   // step they leave in are in no saved world.
-  keptCoins: Array<{ character: string; coins: number }> = [];
+  keptCoins: Array<{ character: string; coins: number; chapter?: ChapterMark }> = [];
 
   numPathfinds: number;
   // The world as perception saw it at the start of this step (perception.ts, town-a4x.7).
@@ -342,11 +346,13 @@ export class Game extends AbstractGame {
       player.tickWork(this, dt);
     }
     // The time of day changing is told to every CLI player who can notice it (town-4rn.1).
+    const { day } = timeOfDay(this.world.clock);
     const phase = this.world.tickClock(dt);
     if (phase) {
       const awake = [...this.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
       if (awake.length) this.recordEvent({ kind: 'timeOfDay', phase }, awake);
     }
+    if (timeOfDay(this.world.clock).day !== day) newDay(this);
     for (const player of this.world.players.values()) {
       player.tickPathfinding(this, now);
     }
@@ -481,9 +487,9 @@ export class Game extends AbstractGame {
         }
       }
     }
-    for (const { character, coins } of diff.keptCoins ?? []) {
+    for (const { character, coins, chapter } of diff.keptCoins ?? []) {
       const id = ctx.db.normalizeId('characters', character);
-      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins });
+      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter });
     }
     // Messages sent with a leave are stored with the step that made the leave, before archiving,
     // so the partner sees both together and the archive counts them.

@@ -26,7 +26,7 @@ import { hasMemoriesOf } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { DRAUGHTS_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DRAUGHTS_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
 import { Carrying, droppedText } from './stacks';
 import { CraftEndReason, ateText, bakedText, cameWithFarming, milledText } from './crafting';
 import type { StopEatingReason } from './things';
@@ -36,6 +36,7 @@ import type { SleepSpotId, WokeUpReason } from './rest';
 import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
+import { ChapterTold, chapterText } from './chapter';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
 import type { JoinEndReason, MemberGoneReason } from './group';
@@ -162,6 +163,8 @@ export type EventData =
   // For the town's own log, told to nobody (town-3fb.3): a player sold `count` of `what` to a kind of
   // buyer. `character`: theirs, as the engine id changes with each visit.
   | { kind: 'sold'; playerId: string; character: string; buyer: string; what: string; count: number; coins: number }
+  // The chapter (town-3fb.1): it began, its last day has come, or it ended.
+  | ({ kind: 'chapter'; playerId: string } & ChapterTold)
   | {
       kind: 'inView';
       viewer: string;
@@ -489,6 +492,7 @@ const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ate
 const SINCE_MOOD = ['mood'];
 const SINCE_FEELINGS = ['feeling'];
 const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
+const SINCE_COINS = ['chapter'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -500,6 +504,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_MOOD.map((k) => [k, MOOD_CONTRACT]),
   ...SINCE_FEELINGS.map((k) => [k, FEELINGS_CONTRACT]),
   ...SINCE_DRAUGHTS.map((k) => [k, DRAUGHTS_CONTRACT]),
+  ...SINCE_COINS.map((k) => [k, COINS_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -866,6 +871,10 @@ export function tellEvent(
     // Only in the history (its `to` is empty): never in a player's list.
     case 'sold':
       return base;
+    case 'chapter': {
+      const { kind: _, playerId: __, ...told } = data;
+      return { ...base, ...told, text: chapterText(data) };
+    }
     case 'spoiled':
       return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };
     case 'inView':

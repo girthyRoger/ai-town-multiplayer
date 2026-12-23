@@ -3,6 +3,7 @@ import { MutationCtx, internalMutation, mutation, query } from './_generated/ser
 import { Doc } from './_generated/dataModel';
 import { ENGINE_ACTION_DURATION, IDLE_WORLD_TIMEOUT, WORLD_HEARTBEAT_INTERVAL } from './constants';
 import { playerId } from './aiTown/ids';
+import { chapterDay } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
 
 export const defaultWorldStatus = query({
@@ -113,7 +114,12 @@ export const worldState = query({
     if (!engine) {
       throw new Error(`Invalid engine ID: ${worldStatus.engineId}`);
     }
-    return { world, engine };
+    return {
+      world,
+      engine,
+      // The chapter running: its day and how many it lasts (town-3fb.1); null: none is.
+      chapter: chapterDay(world.chapter, world.clock) ?? null,
+    };
   },
 });
 

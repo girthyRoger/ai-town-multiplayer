@@ -10,6 +10,7 @@ import { Stack, stackValidator, tickStacks } from './stacks';
 import { Soil, plotValidator, tickSoil } from './farming';
 import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
+import { Chapter, chapterValidator } from './chapter';
 import { Clock, PhaseId, advance, clockValidator, newClock } from './clock';
 
 export const historicalLocations = v.array(
@@ -36,6 +37,8 @@ export const serializedWorld = {
   draughts: v.optional(v.array(draughtsTableValidator)),
   // What the town has bought on the last day it bought anything (town-3fb.3).
   bought: v.optional(boughtValidator),
+  // The chapter running, or the last one (town-3fb.1); absent: none has been started.
+  chapter: v.optional(chapterValidator),
   // The town's clock (town-4rn.1); a world from before it starts at the first morning.
   clock: v.optional(clockValidator),
 };
@@ -52,6 +55,7 @@ export class World {
   soil: Soil;
   draughts: Map<string, DraughtsTable>;
   bought?: Bought;
+  chapter?: Chapter;
   clock: Clock;
 
   constructor(serialized: SerializedWorld) {
@@ -66,6 +70,7 @@ export class World {
     this.soil = new Map((serialized.soil ?? []).map((p) => [p.id, { ...p, ...(p.crop ? { crop: { ...p.crop } } : {}) }]));
     this.draughts = new Map((serialized.draughts ?? []).map((t) => [t.id, structuredClone(t)]));
     this.bought = serialized.bought && structuredClone(serialized.bought);
+    this.chapter = serialized.chapter && { ...serialized.chapter };
     this.clock = serialized.clock ? { ...serialized.clock } : newClock();
 
     if (historicalLocations) {
@@ -152,6 +157,7 @@ export class World {
       ...(this.soil.size ? { soil: [...this.soil.values()] } : {}),
       ...(this.draughts.size ? { draughts: structuredClone([...this.draughts.values()]) } : {}),
       ...(this.bought ? { bought: structuredClone(this.bought) } : {}),
+      ...(this.chapter ? { chapter: { ...this.chapter } } : {}),
       clock: this.clock,
     };
   }
