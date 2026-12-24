@@ -142,6 +142,7 @@ import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake, upF
 import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
 import { BUYERS, Bought, STAND, applySell, boughtToday, isBuyer, planSell } from './aiTown/buyers';
+import { hasFront } from './aiTown/reach';
 import { energyState } from './aiTown/energy';
 import { SavedMood, feelingsView, moodWord } from './aiTown/mood';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating, sittersAt } from './aiTown/seating';
@@ -1044,7 +1045,7 @@ export const eat = mutation({
     const mine = [...queued].find(([, playerId]) => playerId === me.id);
     const inView = map ? thingsFrom(world, me, map, (id) => playerName(info, id), queued, carry) : [];
     const bushes = inView.filter((t) => t.kind === BERRY_BUSH);
-    const reach = bushes.filter((t) => withinReach(me.position, { id: t.id, kind: t.kind, cells: t.cells }));
+    const reach = bushes.filter((t) => withinReach(me.position, t));
     const hasFood = (t: ThingInView) => t.kind === BERRY_BUSH && t.actions.length > 0;
     if (carry) {
       const food = args.food === undefined ? undefined : (stackKindOf(args.food) ?? kindOf(args.food));
@@ -1413,7 +1414,7 @@ export const sellOrRefuse = internalMutation({
       switch (plan.reason) {
         case 'none': {
           const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isBuyer(t.kind));
-          throw new ConvexError(`There's nothing that buys within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and nothing in view.'}`);
+          throw new ConvexError(`There's nothing that buys within reach${next ? `. Nearest: ${describeThing(next)}. You sell from in front of it, on its south side.` : ', and nothing in view.'}`);
         }
         case 'empty':
           throw new ConvexError("You're not carrying anything.");
@@ -2398,7 +2399,7 @@ const EFFECTS: Record<string, string> = {
   [WINDMILL]: 'A windmill grinds wheat into flour: next to one, town mill grinds all the wheat you carry.',
   [OVEN]:
     'An oven bakes bread, one flour and one water each: next to one, town put loads the flour or the water you carry, and town bake bakes.',
-  [STAND]: `A stand: the town buys ${listNames(Object.keys(BUYERS[STAND].buys))} here. Next to one, town sell sells what you carry.`,
+  [STAND]: `A stand: the town buys ${listNames(Object.keys(BUYERS[STAND].buys))} here. In front of one, on its south side, town sell sells what you carry.`,
   board: 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
   [CHEST]: `A chest: you have a store of your own in it, for up to ${listNames(Object.entries(STORES[CHEST].holds).map(([kind, count]) => `${count} ${kind}`))}. Next to one, town store lists what is in yours, town deposit puts in what you carry, and town withdraw <kind> takes it out.`,
   [SOIL]:
@@ -2797,7 +2798,7 @@ export const moveTo = mutation({
         if (inView.length === 0) {
           throw new ConvexError(`You can't see a ${kind} from here.${FURTHER_AFIELD}`);
         }
-        const here = inView.some((t) => withinReach(me.position, { id: t.id, kind: t.kind, cells: t.cells }));
+        const here = inView.some((t) => withinReach(me.position, t));
         throw new ConvexError(here ? `This ${kind} is bare. ${noBushWithBerries(true)}` : noBushWithBerries(false));
       }
       target = {
@@ -2831,7 +2832,7 @@ export const moveTo = mutation({
     }
     const cells = target.cells;
     const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
-    const spot = map && approachCell(map, me.position, cells, others);
+    const spot = map && approachCell(map, me.position, cells, others, !!kind && hasFront(kind));
     if (!spot) {
       throw new ConvexError(`You can't find a way to ${target.name} from here.`);
     }

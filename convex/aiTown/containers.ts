@@ -11,6 +11,7 @@ import type { Actor } from './actor';
 import { Carrying, Stack, WATER, stackLimit, stacksInReach } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import { nearestCell } from './vision';
+import { withinReach } from './reach';
 
 export const BARREL = 'barrel';
 export const OVEN = 'oven';
@@ -61,12 +62,10 @@ type Near = { distance: number; cell: Cell };
 // Nearest first, ties north first.
 const nearer = (a: Near, b: Near) => a.distance - b.distance || a.cell.y - b.cell.y || a.cell.x - b.cell.x;
 
-/** The things a player is next to (or on) that are of a kind wanted, nearest first, ties north first. */
+/** The things within a player's reach (reach.ts) that are of a kind wanted, nearest first, ties north first. */
 export function thingsInReach(things: ThingDef[], who: Actor, wanted: (kind: string) => boolean): ThingDef[] {
-  const x = Math.round(who.position.x);
-  const y = Math.round(who.position.y);
   return things
-    .filter((t) => wanted(t.kind) && t.area === who.inside && t.cells.some(([cx, cy]) => Math.abs(cx - x) <= 1 && Math.abs(cy - y) <= 1))
+    .filter((t) => wanted(t.kind) && t.area === who.inside && withinReach(who.position, t))
     .map((thing) => ({ thing, ...nearestCell(thing, who.position) }))
     .sort(nearer)
     .map(({ thing }) => thing);
