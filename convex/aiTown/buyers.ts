@@ -11,7 +11,7 @@
 
 import { Infer, v } from 'convex/values';
 import { COINS_CONTRACT } from '../contract';
-import { Point } from '../util/types';
+import type { Actor } from './actor';
 import { Clock, timeOfDay } from './clock';
 import { thingsInReach } from './containers';
 import { Carrying, freshness } from './stacks';
@@ -66,8 +66,6 @@ export const wants = (today: Bought, buyer: string, kind: string) =>
 export const offers = (today: Bought, buyer: string) =>
   Object.entries(BUYERS[buyer].buys).map(([kind, { price }]) => ({ kind, price, wants: wants(today, buyer, kind) }));
 
-type Who = { position: Point; inside?: string; carrying?: Carrying; coins?: number };
-
 export type SellPlan =
   // `unsold`: how many of those offered it did not want.
   | { ok: true; buyer: string; kind: string; sold: number; paid: number; unsold: number; holding?: Carrying }
@@ -80,7 +78,7 @@ export type SellPlan =
   | { ok: false; reason: 'which'; holding: Carrying; kinds: string[] };
 
 /** What a sale would do: all that is carried, or `count` of it, as far as it is wanted today. */
-export function planSell(things: ThingDef[], today: Bought, who: Who, count?: number): SellPlan {
+export function planSell(things: ThingDef[], today: Bought, who: Actor, count?: number): SellPlan {
   const reach = [...new Set(thingsInReach(things, who, isBuyer).map((t) => t.kind))];
   if (!reach.length) return { ok: false, reason: 'none' };
   const holding = who.carrying;
@@ -109,7 +107,7 @@ export function planSell(things: ThingDef[], today: Bought, who: Who, count?: nu
 }
 
 /** Does the sale: the buyer has bought more today, the arms hold less, and the coins are paid. */
-export function applySell(today: Bought, who: Who, plan: SellPlan & { ok: true }) {
+export function applySell(today: Bought, who: Actor, plan: SellPlan & { ok: true }) {
   setBought(today, plan.buyer, plan.kind, boughtOf(today, plan.buyer, plan.kind) + plan.sold);
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;

@@ -11,7 +11,7 @@
 
 import { Infer, v } from 'convex/values';
 import { COINS_CONTRACT } from '../contract';
-import type { Point } from '../util/types';
+import type { Actor } from './actor';
 import { thingsInReach } from './containers';
 import { BREAD, Carrying, Freshness, STACK_KINDS, aged, carryingValidator, freshness, stackLimit, together } from './stacks';
 import type { ThingDef } from './things';
@@ -106,10 +106,8 @@ export function takeSpoiled(stores: Stores, store: string, character: string) {
 
 export const spoiledText = (kind: string, count: number) => `${count} ${kind} in your store has spoiled.`;
 
-type Who = { position: Point; inside?: string; carrying?: Carrying; human?: string };
-
 /** The kinds of store within a player's reach, nearest first. */
-export const storesInReach = (things: ThingDef[], who: Who) => [...new Set(thingsInReach(things, who, isStore).map((t) => t.kind))];
+export const storesInReach = (things: ThingDef[], who: Actor) => [...new Set(thingsInReach(things, who, isStore).map((t) => t.kind))];
 
 export type DepositPlan =
   // `unstored`: how many of those offered don't fit, and stay in the arms.
@@ -124,7 +122,7 @@ export type DepositPlan =
  * What putting all that is carried, or `count` of it, into a character's own store would do. `inReach`: the
  * kinds of store within their reach, nearest first; the first with room for it is meant.
  */
-export function planDeposit(inReach: string[], stores: Stores, who: Who, count?: number): DepositPlan {
+export function planDeposit(inReach: string[], stores: Stores, who: Actor, count?: number): DepositPlan {
   if (!who.human || !inReach.length) return { ok: false, reason: 'noStore' };
   const holding = who.carrying;
   if (!holding) return { ok: false, reason: 'empty' };
@@ -142,7 +140,7 @@ export function planDeposit(inReach: string[], stores: Stores, who: Who, count?:
 }
 
 /** Does it: the store holds more, all of it as old as the older of the two, and the arms less. */
-export function applyDeposit(stores: Stores, who: Who, plan: DepositPlan & { ok: true }) {
+export function applyDeposit(stores: Stores, who: Actor, plan: DepositPlan & { ok: true }) {
   const { store, kind, put } = plan;
   const there = storedIn(stores, store, who.human, kind);
   setStored(stores, store, who.human!, kind, together(kind, (there?.count ?? 0) + put, there?.age, who.carrying!.age));
@@ -163,7 +161,7 @@ export type WithdrawPlan =
  * What taking `kind` from a character's own store would do: all of it, or `count`, up to what the arms
  * hold. `inReach`: the kinds of store within their reach, nearest first; the first that has some is meant.
  */
-export function planWithdraw(inReach: string[], stores: Stores, who: Who, kind: string, count?: number): WithdrawPlan {
+export function planWithdraw(inReach: string[], stores: Stores, who: Actor, kind: string, count?: number): WithdrawPlan {
   if (!who.human || !inReach.length) return { ok: false, reason: 'noStore' };
   const store = inReach.find((s) => storedIn(stores, s, who.human, kind));
   if (!store) return { ok: false, reason: 'none', store: inReach[0] };
@@ -178,7 +176,7 @@ export function planWithdraw(inReach: string[], stores: Stores, who: Who, kind: 
 }
 
 /** Does it: the store holds less, the arms more. */
-export function applyWithdraw(stores: Stores, who: Who, plan: WithdrawPlan & { ok: true }) {
+export function applyWithdraw(stores: Stores, who: Actor, plan: WithdrawPlan & { ok: true }) {
   const there = storedIn(stores, plan.store, who.human, plan.kind)!;
   setStored(stores, plan.store, who.human!, plan.kind, plan.left > 0 ? { ...there, count: plan.left } : undefined);
   who.carrying = plan.holding;

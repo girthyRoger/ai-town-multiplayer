@@ -1440,6 +1440,22 @@ Convex-specific pieces: the engine's load/save and scheduling (`convex/engine`,
 Game rules (`convex/aiTown/{player,conversation,movement}.ts`) are plain TypeScript classes, and
 vision (`convex/aiTown/vision.ts`) is plain functions.
 
+### The shape of a plan
+
+The rules for what players do with goods and coins (`convex/aiTown/{stacks,containers,buyers,stores,trades}.ts`) are
+plain functions on plain data, so that the engine and the player API decide alike (town-gko.1).
+
+- **A plan** (`planSell`, `planDeposit`, `planTrade` and the rest) changes nothing. It is either what would happen,
+  `{ ok: true, … }`, or a refusal with a named reason, `{ ok: false, reason, … }`, with what a text about it needs.
+  The reasons are a closed list, in the type of that plan (`SellPlan`, `DepositPlan`, `TradePlan`). A plan holds no words
+  for a player: those are made from the reason, in `convex/town.ts`.
+- **Its apply** (`applySell`, `applyDeposit`, `applyTrade`) does what was planned, and takes only a plan that is ok: the
+  type checker refuses any other.
+- **Who acts** is one type, `Actor` (`convex/aiTown/actor.ts`): where they are, what they carry, their coins, their
+  character, and whether they are out cold.
+- **What comes of a plan** that is stored or told is a value of its own, made from the plan: how an offer ended (`End`)
+  is made by `endOf`.
+
 ## 4. Deployment notes
 
 No hostnames other than the staging one, and no addresses, keys, tokens, account ids or email

@@ -174,9 +174,9 @@ import {
   OFFER_MS,
   Offer,
   Side,
-  TradePlan,
   applyTrade,
   asOffered,
+  endOf,
   handsReach,
   lacking,
   offerView,
@@ -1497,14 +1497,13 @@ export const trade = mutation({
       return { did: how, with: them, give, want, text: overText(offer, { how }, nameOf, me.id) };
     }
     const maker = carry.carrierOf(offer.from);
-    const out = maker && outCold(maker);
-    const gone: End | undefined = !maker ? { how: 'left', by: offer.from } : out ? { how: out, by: offer.from } : undefined;
-    const plan: TradePlan = gone ? { ok: false, end: gone } : planTrade(offer, maker!, mine);
+    const plan = planTrade(offer, maker, mine);
     await answer('accept', plan.ok);
     if (!plan.ok) {
-      return { did: 'over' as const, how: plan.end.how, with: them, give, want, text: overText(offer, plan.end, nameOf, me.id) };
+      const end = endOf(offer, plan);
+      return { did: 'over' as const, how: end.how, with: them, give, want, text: overText(offer, end, nameOf, me.id) };
     }
-    applyTrade(offer, maker!, mine);
+    applyTrade(maker!, mine, plan);
     const coins = mine.coins ?? 0;
     return {
       did: 'traded' as const,
@@ -2380,7 +2379,8 @@ async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: Wo
       const answer = input.args as InputArgs<'answerTrade'>;
       const offer = offers.find((o) => o.id === answer.offer);
       const from = offer && carriers.get(offer.from);
-      if (from && answer.what === 'accept' && planTrade(offer, from, who).ok) applyTrade(offer, from, who);
+      const plan = offer && answer.what === 'accept' && planTrade(offer, from, who);
+      if (plan && plan.ok) applyTrade(from!, who, plan);
       offers = offers.filter((o) => o !== offer);
     } else if (input.name === 'deposit') {
       const plan = planDeposit(storesInReach(things, who).filter((s) => s === args.store), stores, who, args.count);

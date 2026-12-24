@@ -11,11 +11,12 @@
 // before the engine has applied the command) decide in the same way.
 
 import { Infer, ObjectType, v } from 'convex/values';
-import type { Point } from '../util/types';
+import type { Actor } from './actor';
 import { coinsText } from './chapter';
 import { conversationId, parseGameId } from './ids';
 import type { Game } from './game';
 import { inputHandler } from './inputHandler';
+import { outCold } from './rest';
 import { Carrying, STACK_KINDS, freshness, isStackKind, stackKindOf, stackLimit, together, told, tradeable } from './stacks';
 
 export const COINS = 'coins';
@@ -202,10 +203,8 @@ export function offerStory(offer: Pick<Offer, 'from' | 'to'> & Terms, end: End |
 // Rules
 // ---------------------------------------------------------------------------
 
-type Who = { position: Point; inside?: string; carrying?: Carrying; coins?: number };
-
 /** Within reach of each other: on the same cell or one of the 8 around it, in the same area. */
-export function handsReach(a: Who, b: Who): boolean {
+export function handsReach(a: Actor, b: Actor): boolean {
   const off = (p: number, q: number) => Math.abs(Math.round(p) - Math.round(q));
   return a.inside === b.inside && Math.max(off(a.position.x, b.position.x), off(a.position.y, b.position.y)) <= 1;
 }
@@ -224,7 +223,7 @@ export function readSide(given: Array<{ what: string; count: number }>): Side | 
 }
 
 /** A side as its giver offers it: with how fresh what they carry is. */
-export const asOffered = (side: Side, giver: Who): Side =>
+export const asOffered = (side: Side, giver: Actor): Side =>
   side.map((item) => {
     const looks = giver.carrying?.kind === item.what ? freshness(giver.carrying) : undefined;
     return { ...item, ...(looks ? { freshness: looks } : {}) };
@@ -233,17 +232,17 @@ export const asOffered = (side: Side, giver: Who): Side =>
 const countIn = (side: Side, what: string) => side.filter((i) => i.what === what).reduce((sum, i) => sum + i.count, 0);
 
 /** The first item of a side its giver doesn't have, or that is no longer as fresh as it was offered. */
-export function lacking(side: Side, who: Who): { why: 'lacks' | 'stale'; item: Item } | undefined {
+export function lacking(side: Side, who: Actor): { reason: 'lacks' | 'stale'; item: Item } | undefined {
   for (const item of side) {
     const has = item.what === COINS ? who.coins ?? 0 : who.carrying?.kind === item.what ? who.carrying.count : 0;
-    if (has < countIn(side, item.what)) return { why: 'lacks', item };
-    if (item.freshness === 'fresh' && freshness(who.carrying!) !== 'fresh') return { why: 'stale', item };
+    if (has < countIn(side, item.what)) return { reason: 'lacks', item };
+    if (item.freshness === 'fresh' && freshness(who.carrying!) !== 'fresh') return { reason: 'stale', item };
   }
   return undefined;
 }
 
 /** What someone carries once they have given a side, and what they give of it. */
-function handOver(side: Side, who: Who): { kept?: Carrying; given: Carrying[] } {
+function handOver(side: Side, who: Actor): { kept?: Carrying; given: Carrying[] } {
   const { carrying } = who;
   const gone = carrying ? countIn(side, carrying.kind) : 0;
   if (!carrying || !gone) return { kept: carrying, given: [] };
@@ -253,34 +252,69 @@ function handOver(side: Side, who: Who): { kept?: Carrying; given: Carrying[] } 
   };
 }
 
-export type TradePlan = { ok: true } | { ok: false; end: End };
+type Party = 'from' | 'to';
+/** Why two can't trade now, whatever the offer: one has left the town or is out cold, or they are not within reach. */
+type Parted = { ok: false; reason: 'left' | 'asleep' | 'fainted'; who: Party } | { ok: false; reason: 'apart' };
+/** Why a side can't be met: `who` lacks an item, has bread that is stale now, or arms that can't take what they would get. */
+type Unmet = { ok: false; reason: 'lacks' | 'stale'; who: Party; item: Item } | { ok: false; reason: 'arms'; who: Party; item: Item; holding: { kind: string; count: number } };
+export type TradePlan = { ok: true; offer: Offer } | Parted | Unmet;
+
+/** Why the two can't trade now, whatever is offered; undefined: they can. Either is absent when not in the town. */
+function parted(from: Actor | undefined, to: Actor | undefined): Parted | undefined {
+  if (!from || !to) return { ok: false, reason: 'left', who: from ? 'to' : 'from' };
+  for (const [who, p] of [['from', from], ['to', to]] as const) {
+    const out = outCold(p);
+    if (out) return { ok: false, reason: out, who };
+  }
+  return handsReach(from, to) ? undefined : { ok: false, reason: 'apart' };
+}
 
 /** Whether the two can trade as they are now: each has what they give, and arms for what they get. */
-export function planTrade(offer: Offer, from: Who, to: Who): TradePlan {
-  if (!handsReach(from, to)) return { ok: false, end: { how: 'apart' } };
-  const failed = (failure: Failure): TradePlan => ({ ok: false, end: { how: 'failed', failure } });
-  const short = lacking(offer.give, from);
-  if (short) return failed({ who: 'from', ...short });
-  const owing = lacking(offer.want, to);
-  if (owing) return failed({ who: 'to', ...owing });
-  for (const [who, holder, gives, gets] of [
-    ['to', to, offer.want, offer.give],
-    ['from', from, offer.give, offer.want],
+export function planTrade(offer: Offer, from: Actor | undefined, to: Actor | undefined): TradePlan {
+  const gone = parted(from, to);
+  if (gone) return gone;
+  const sides = { from: from!, to: to! };
+  const short = lacking(offer.give, sides.from);
+  if (short) return { ok: false, who: 'from', ...short };
+  const owing = lacking(offer.want, sides.to);
+  if (owing) return { ok: false, who: 'to', ...owing };
+  for (const [who, gives, gets] of [
+    ['to', offer.want, offer.give],
+    ['from', offer.give, offer.want],
   ] as const) {
-    const { kept } = handOver(gives, holder);
+    const { kept } = handOver(gives, sides[who]);
     const item = gets.find((i) => isStackKind(i.what));
     if (!item) continue;
     if ((kept && kept.kind !== item.what) || (kept?.count ?? 0) + item.count > stackLimit(item.what)) {
-      return failed({ who, why: 'arms', item, holding: { kind: kept?.kind ?? item.what, count: kept?.count ?? 0 } });
+      return { ok: false, reason: 'arms', who, item, holding: { kind: kept?.kind ?? item.what, count: kept?.count ?? 0 } };
     }
   }
-  return { ok: true };
+  return { ok: true, offer };
+}
+
+/** How an offer ends that is agreed to, or can't stand, by what was planned. */
+export function endOf(offer: Pick<Offer, 'from' | 'to'>, plan: TradePlan): End {
+  if (plan.ok) return { how: 'accepted' };
+  switch (plan.reason) {
+    case 'left':
+    case 'asleep':
+    case 'fainted':
+      return { how: plan.reason, by: offer[plan.who] };
+    case 'apart':
+      return { how: 'apart' };
+    case 'lacks':
+    case 'stale':
+    case 'arms': {
+      const { ok: _, reason: why, ...failure } = plan;
+      return { how: 'failed', failure: { why, ...failure } };
+    }
+  }
 }
 
 /** Both sides move at once; bread put with bread takes the older age. */
-export function applyTrade(offer: Offer, from: Who, to: Who) {
+export function applyTrade(from: Actor, to: Actor, { offer }: TradePlan & { ok: true }) {
   const [out, back] = [handOver(offer.give, from), handOver(offer.want, to)];
-  const take = (who: Who, kept: Carrying | undefined, got: Carrying[]) => {
+  const take = (who: Actor, kept: Carrying | undefined, got: Carrying[]) => {
     let carrying = kept;
     for (const item of got) carrying = together(item.kind, (carrying?.count ?? 0) + item.count, carrying?.age, item.age);
     if (carrying) who.carrying = carrying;
@@ -330,10 +364,8 @@ function endOffer(game: Game, offer: Offer, end: End, tell: string[] = [offer.fr
 
 /** Why an offer between two can't stand now, whatever is on it. */
 function endingNow(game: Game, offer: Offer): End | undefined {
-  const [from, to] = [playerOf(game, offer.from), playerOf(game, offer.to)];
-  if (!from || !to) return { how: 'left', by: from ? offer.to : offer.from };
-  for (const p of [from, to]) if (p.outCold) return { how: p.outCold, by: p.id };
-  return handsReach(from, to) ? undefined : { how: 'apart' };
+  const gone = parted(playerOf(game, offer.from), playerOf(game, offer.to));
+  return gone && endOf(offer, gone);
 }
 
 /** Offers run out, or end as one of the two walks off, falls asleep or faints. */
@@ -361,7 +393,7 @@ function makeOffer(game: Game, args: ObjectType<typeof offerArgs>) {
   const [me, other] = [playerOf(game, from), playerOf(game, to)];
   if (!me?.human || (other && !other.human)) throw new Error('Only CLI players trade');
   const short = lacking(give, me);
-  const end = endingNow(game, offer) ?? (short && { how: 'failed' as const, failure: { who: 'from' as const, ...short } });
+  const end = endingNow(game, offer) ?? (short && endOf(offer, { ok: false, who: 'from', ...short }));
   let inPlaceOf: ({ mine: boolean } & Terms) | undefined;
   for (const old of replacedBy(game.world.offers, offer)) {
     const countered = old.from === to;
@@ -388,12 +420,11 @@ function answerOffer(game: Game, { playerId, offer: id, what, done }: ObjectType
   if (!offer) throw new Error(`No offer ${id} to ${what}`);
   const other = what === 'cancel' ? offer.to : offer.from;
   if (what !== 'accept') return endOffer(game, offer, { how: what === 'cancel' ? 'cancelled' : 'declined' }, [other]);
-  const [from, to] = [playerOf(game, offer.from)!, playerOf(game, offer.to)!];
-  const gone = endingNow(game, offer);
-  const plan: TradePlan = gone ? { ok: false, end: gone } : planTrade(offer, from, to);
-  if (plan.ok) applyTrade(offer, from, to);
+  const [from, to] = [playerOf(game, offer.from), playerOf(game, offer.to)];
+  const plan = planTrade(offer, from, to);
+  if (plan.ok) applyTrade(from!, to!, plan);
   // Who accepted has been answered already, unless it went otherwise than they were told.
-  endOffer(game, offer, plan.ok ? { how: 'accepted' } : plan.end, plan.ok === !!done ? [other] : [other, playerId]);
+  endOffer(game, offer, endOf(offer, plan), plan.ok === !!done ? [other] : [other, playerId]);
 }
 
 export const tradeInputs = {
