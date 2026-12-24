@@ -1,5 +1,7 @@
 import { jest } from '@jest/globals';
 import { Game } from './game';
+import { inMainArea } from './mapRefresh';
+import { defaultWorldMap } from '../map';
 
 // Walks to a spot another player is on, near or also heading for (town-hda), through the real
 // engine: steps of 1 s, inputs applied at their start, ticks of 16 ms.
@@ -173,4 +175,20 @@ describe('walks to a spot someone else is on, near or heading for (town-hda)', (
     // The wall itself.
     expect(run(makeGame([[8, 10]], walls), { 0: { 1: [9, 10] } }).ends).toEqual(['p:1 stopped 8,10 for 9,10 unreachable']);
   });
+});
+
+test('someone who comes in when every random cell tried is blocked is put on open ground all the same', () => {
+  const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
+  const world = { nextId: 100, conversations: [], agents: [], players: [] };
+  const game = new Game(engine, 'world' as any, { world, playerDescriptions: [], agentDescriptions: [], worldMap: defaultWorldMap() });
+  // Always the cell in the corner.
+  const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+  try {
+    game.handleInput(1000, 'join', { name: 'Tess', character: 'f1', description: '', tokenIdentifier: 'tess' });
+  } finally {
+    random.mockRestore();
+  }
+  const [tess] = [...game.world.players.values()];
+  expect(inMainArea(game.worldMap, { x: 0, y: 0 })).toBe(false);
+  expect(inMainArea(game.worldMap, tess.position)).toBe(true);
 });

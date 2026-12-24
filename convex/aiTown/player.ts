@@ -38,7 +38,7 @@ import {
 import { inputHandler } from './inputHandler';
 import { characters } from '../../data/characters';
 import { PlayerDescription } from './playerDescription';
-import { groundOf, inMainArea } from './mapRefresh';
+import { groundOf, inMainArea, nearestWalkable } from './mapRefresh';
 import { withinReach } from './reach';
 import {
   Carrying,
@@ -1063,7 +1063,7 @@ export class Player {
         throw new Error(`Only ${MAX_HUMAN_PLAYERS} human players allowed at once.`);
       }
     }
-    let position;
+    let position: Point | null = null;
     for (let attempt = 0; attempt < 10; attempt++) {
       const candidate = {
         x: Math.floor(Math.random() * game.worldMap.width),
@@ -1076,6 +1076,11 @@ export class Player {
       position = candidate;
       break;
     }
+    // About a third of the town map is open ground, so ten tries all miss one time in a hundred: then the open cell
+    // nearest its middle.
+    const { width, height } = game.worldMap;
+    const others = [...game.world.players.values()].map((p) => p.position);
+    position ??= nearestWalkable(game.worldMap, { x: Math.floor(width / 2), y: Math.floor(height / 2) }, others);
     if (!position) {
       throw new Error(`Failed to find a free position!`);
     }
