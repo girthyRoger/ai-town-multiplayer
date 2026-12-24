@@ -785,10 +785,10 @@ Bread is baked at an oven, one flour and one water each, and is a whole meal (to
 A character standing at a fishing spot catches raw fish, one after another, into their arms (town-8lk.1; the rules
 are plain functions in `convex/aiTown/fishing.ts`, the command is in `fishingCommands.ts`). It needs no tool, and the water never runs out.
 
-- **A fishing spot** is a thing of the kind `fishing spot`, from the map: two or more tiles of open ground side by side,
+- **A fishing spot** is a thing of the kind `fishing spot`, from the map: one or more tiles of open ground side by side,
   each with open water to its north, south, west or east. One stands on it to fish: within reach of a spot is on one of its own tiles, and
-  `convex/aiTown/reach.ts` is the one place that says so (`isStoodOn`). It blocks nobody. It has two tiles so that someone
-  who only stands or sleeps on one leaves another to fish from. `move to fishing spot` goes to a tile of the nearest one in view.
+  `convex/aiTown/reach.ts` is the one place that says so (`isStoodOn`). It blocks nobody. With one tile, as the owner
+  chose for the town's two, someone who only stands or sleeps on it keeps others from fishing there; with more, another tile is left. `move to fishing spot` goes to a tile of the nearest one in view.
 - **`fish`** begins. It is an activity as baking is ("fishing"; `crafting` on the player), so walking, `stop`, a wait, falling asleep and
   a conversation end it; an invite does not, accepting one does. It ends by itself when they carry 5 raw fish, when
   something else comes into their arms, or when a map refresh takes the spot away. What was caught is kept. The reply is `{ already }`.
@@ -1867,7 +1867,7 @@ browser does not use them.
    stable), then `npm run art`, which needs the pack. An object of the kind `stand` or
    `board` in `objects.json` becomes a thing (`stand:1`, its cells those that block); its art and size are a row of
    `KINDS` in `tools/map/generate.mjs`. A chest is furniture of one house: `furniture.chests` of that house in
-   `objects.json`. A fishing spot (town-8lk.1) is `{"kind":"fishingspot","cells":[[x,y],[x,y]]}`: two or more cells side by
+   `objects.json`. A fishing spot (town-8lk.1) is `{"kind":"fishingspot","cells":[[x,y]]}`: one or more cells side by
    side, each open ground in the town with `~` of `design.txt` to its north, south, west or east (not under the bridge); `"near"` may name the place
    it is said to be by. It becomes `fishing-spot:1`, `fishing-spot:2` and so on, stamps nothing on the map and blocks
    nothing. The page draws the picture `fishing-spot` on each of its cells.
