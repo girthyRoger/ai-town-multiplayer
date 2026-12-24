@@ -6,7 +6,7 @@
   {"id": "crossroads", "name": "the crossroads", "description": "Where the north road meets the road across the middle of the map, just north of the oak grove.", "select": [{"rect": [34, 26, 35, 27]}]},
   {"id": "west-house", "name": "the west house", "description": "A small orange house in open grass, south-east of the north-west woods.", "select": [{"rect": [13, 13, 17, 19], "art": ["house10"]}]},
   {"id": "east-house", "name": "the east house", "description": "A small orange house near the middle of the map, just south of the copse.", "select": [{"rect": [37, 14, 41, 20], "art": ["house10"]}]},
-  {"id": "bakery", "name": "the bakery", "description": "A small bakery in the middle of the map, just north of the oak grove, with a loaf on its hanging sign.", "select": [{"rect": [28, 20, 32, 25], "art": ["bakery"]}]},
+  {"id": "bakery", "name": "the bakery", "description": "A small bakery in the middle of the map, just north of the oak grove, with a loaf on its hanging sign.", "select": [{"rect": [29, 20, 33, 25], "art": ["bakery"]}]},
   {"id": "west-windmill", "name": "the windmill", "description": "The town's windmill, just south-east of the middle of the map.", "select": [{"rect": [40, 23, 44, 29], "art": ["millBody"]}]},
   {"id": "high-pool", "name": "the high pool", "description": "A pool on top of the cliffs at the falls, fed by a brook from the north edge of the map.", "select": [{"rect": [18, 0, 31, 9], "chars": "~"}]},
   {"id": "pond", "name": "the pond", "description": "A pond at the foot of the waterfall, in the middle of the map.", "select": [{"rect": [18, 10, 31, 21], "chars": "~"}]},

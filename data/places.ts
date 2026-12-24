@@ -15,7 +15,7 @@ export const PLACES: Place[] = [
     description: "A small bakery in the middle of the map, just north of the oak grove, with a loaf on its hanging sign.",
     height: 2,
     blocksSight: true,
-    cells: [[29, 20], [30, 20], [31, 20], [28, 21], [29, 21], [30, 21], [31, 21], [32, 21], [28, 22], [29, 22], [30, 22], [31, 22], [32, 22], [28, 23], [29, 23], [30, 23], [31, 23], [32, 23], [28, 24], [29, 24], [30, 24], [31, 24], [32, 24], [28, 25], [29, 25], [30, 25], [31, 25], [32, 25]],
+    cells: [[30, 20], [31, 20], [32, 20], [29, 21], [30, 21], [31, 21], [32, 21], [33, 21], [29, 22], [30, 22], [31, 22], [32, 22], [33, 22], [29, 23], [30, 23], [31, 23], [32, 23], [33, 23], [29, 24], [30, 24], [31, 24], [32, 24], [33, 24], [29, 25], [30, 25], [31, 25], [32, 25], [33, 25]],
   },
   {
     id: "bridge",
@@ -293,7 +293,7 @@ export const PLACES: Place[] = [
 export const IGNORED_AREAS: { id: string; classId: string; note: string; cells: number[][] }[] = [
   {
     id: "boulders",
-    classId: "rock.stone",
+    classId: "ground.grass",
     note: "The two boulders (2x2 rocks) by the west road and below the knoll: landmarks too small to tell players about.",
     cells: [[20, 23], [21, 23], [20, 24], [21, 24], [1, 37], [2, 37], [1, 38], [2, 38]],
   },

@@ -130,7 +130,7 @@ export const PixiGame = (props: {
           />
         ))}
         <DraughtsTables part="tables" things={map.things} area={room?.id} tileDim={tileDim} />
-        <MarketTops things={map.things} area={room?.id} tileDim={tileDim} />
+        <MarketTops things={map.things} area={room?.id} tileDim={tileDim} players={players} />
       </Container>
       {/* The day's light, over the town and everyone in it (town-4rn.11). A room is lit. */}
       {!room && <Sky clock={props.game.world.clock} />}

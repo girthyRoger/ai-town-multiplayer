@@ -3,6 +3,7 @@ import { BOARD } from '../../convex/aiTown/board.ts';
 import { STAND } from '../../convex/aiTown/buyers.ts';
 import { CHEST } from '../../convex/aiTown/stores.ts';
 import { ThingDef } from '../../convex/aiTown/things.ts';
+import { Point } from '../../convex/util/types.ts';
 import { useArt } from '../hooks/useArt.ts';
 
 // The stand, the board and the chest (town-3fb.9). The map has the stand and the board; only their
@@ -49,12 +50,20 @@ export function Chests({ things, area, tileDim }: Props) {
   );
 }
 
+// Whether someone is behind a thing, or within a step of it: only then is its top drawn over them, so that
+// it never covers what is shown above someone in front of it (their hunger, what they say).
+const isBehind = ({ kind, cells }: ThingDef, { x, y }: Point) => {
+  const [[x0, base]] = cells;
+  const [x1] = cells[cells.length - 1];
+  return x > x0 - 1 && x < x1 + 1 && y < base && y > base - TOPS[kind].rows - 1;
+};
+
 /** What of the stand and the board is over whoever stands behind them. */
-export function MarketTops({ things, area, tileDim }: Props) {
+export function MarketTops({ things, area, tileDim, players }: Props & { players: Array<{ position: Point }> }) {
   return (
     <Container>
       {things
-        .filter((t) => t.kind in TOPS && t.area === area)
+        .filter((t) => t.kind in TOPS && t.area === area && players.some((p) => isBehind(t, p.position)))
         .map(({ id, kind, cells: [[x, y]] }) => (
           <Container key={id} x={x * tileDim} y={(y - TOPS[kind].rows) * tileDim}>
             <Top name={TOPS[kind].name} />
