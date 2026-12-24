@@ -14,6 +14,10 @@ const TOPS: Record<string, { name: string; rows: number }> = {
   [BOARD]: { name: 'board-top', rows: 1 },
 };
 
+// The chest stands at the foot of a bed, as a footlocker (the user's choice of 24 Dec 2026): px up from its
+// own cell, so that it meets the footboard.
+const CHEST_UP = 3;
+
 // Without the art pack: a plain brown chest.
 const PLAIN = 0x9a5a34;
 
@@ -37,7 +41,7 @@ export function Chests({ things, area, tileDim }: Props) {
       {things
         .filter((t) => t.kind === CHEST && t.area === area)
         .map(({ id, cells: [[x, y]] }) => (
-          <Container key={id} x={x * tileDim} y={y * tileDim}>
+          <Container key={id} x={x * tileDim} y={y * tileDim - CHEST_UP}>
             <Chest />
           </Container>
         ))}

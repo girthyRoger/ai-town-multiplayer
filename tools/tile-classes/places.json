@@ -7,7 +7,7 @@
   {"id": "west-house", "name": "the west house", "description": "A small orange house in open grass, south-east of the north-west woods.", "select": [{"rect": [13, 13, 17, 19], "art": ["house10"]}]},
   {"id": "east-house", "name": "the east house", "description": "A small orange house near the middle of the map, just south of the copse.", "select": [{"rect": [37, 14, 41, 20], "art": ["house10"]}]},
   {"id": "bakery", "name": "the bakery", "description": "A small bakery in the middle of the map, just north of the oak grove, with a loaf on its hanging sign.", "select": [{"rect": [28, 20, 32, 25], "art": ["bakery"]}]},
-  {"id": "west-windmill", "name": "the windmill", "description": "The town's windmill, just south-east of the middle of the map.", "select": [{"rect": [41, 22, 45, 28], "art": ["millBody"]}]},
+  {"id": "west-windmill", "name": "the windmill", "description": "The town's windmill, just south-east of the middle of the map.", "select": [{"rect": [40, 23, 44, 29], "art": ["millBody"]}]},
   {"id": "high-pool", "name": "the high pool", "description": "A pool on top of the cliffs at the falls, fed by a brook from the north edge of the map.", "select": [{"rect": [18, 0, 31, 9], "chars": "~"}]},
   {"id": "pond", "name": "the pond", "description": "A pond at the foot of the waterfall, in the middle of the map.", "select": [{"rect": [18, 10, 31, 21], "chars": "~"}]},
   {"id": "stream", "name": "the stream", "description": "A narrow stream running south from the pond to the lake.", "select": [{"rect": [18, 22, 31, 29], "chars": "~"}]},

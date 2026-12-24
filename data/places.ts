@@ -276,7 +276,7 @@ export const PLACES: Place[] = [
     description: "The town's windmill, just south-east of the middle of the map.",
     height: 4,
     blocksSight: true,
-    cells: [[42, 24], [43, 24], [44, 24], [42, 25], [43, 25], [44, 25], [42, 26], [43, 26], [44, 26], [42, 27], [43, 27], [44, 27], [42, 28], [43, 28], [44, 28]],
+    cells: [[41, 25], [42, 25], [43, 25], [41, 26], [42, 26], [43, 26], [41, 27], [42, 27], [43, 27], [41, 28], [42, 28], [43, 28], [41, 29], [42, 29], [43, 29]],
   },
   {
     id: "west-woods",
@@ -293,7 +293,7 @@ export const PLACES: Place[] = [
 export const IGNORED_AREAS: { id: string; classId: string; note: string; cells: number[][] }[] = [
   {
     id: "boulders",
-    classId: "prop.board",
+    classId: "rock.stone",
     note: "The two boulders (2x2 rocks) by the west road and below the knoll: landmarks too small to tell players about.",
     cells: [[20, 23], [21, 23], [20, 24], [21, 24], [1, 37], [2, 37], [1, 38], [2, 38]],
   },

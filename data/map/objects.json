@@ -15,11 +15,11 @@
   {"kind":"rock","x":51,"y":10},
   {"kind":"rock","x":53,"y":36},
   {"kind":"rock","x":58,"y":42},
-  {"kind":"windmill","x":41,"y":28,"id":"west-windmill"},
+  {"kind":"windmill","x":40,"y":29,"id":"west-windmill"},
   {"kind":"waterfall","x":23,"y":13},
   {"kind":"house10","x":37,"y":20,"id":"east-house","name":"the east house","inside":"bedroom","furniture":{"draughtsTables":[[[3,8],[4,8],[5,8]]]}},
   {"kind":"bridge","x0":23,"x1":27,"y0":26,"y1":27},
-  {"kind":"house10","x":13,"y":19,"id":"west-house","name":"the west house","inside":"bedroom","furniture":{"chests":[[[9,8]]]}},
+  {"kind":"house10","x":13,"y":19,"id":"west-house","name":"the west house","inside":"bedroom","furniture":{"chests":[[[6,6]]]}},
   {"kind":"bakery","x":28,"y":25,"id":"bakery","name":"the bakery","inside":"bakeryRoom"},
   {"kind":"berrybush","x":5,"y":14},
   {"kind":"berrybush","x":1,"y":30},
@@ -27,6 +27,6 @@
   {"kind":"berrybush","x":43,"y":45},
   {"kind":"berrybush","x":59,"y":29},
   {"kind":"berrybush","x":30,"y":17,"near":"copse"},
-  {"kind":"stand","x":37,"y":24},
-  {"kind":"board","x":20,"y":24}
+  {"kind":"stand","x":36,"y":25},
+  {"kind":"board","x":19,"y":25}
 ]

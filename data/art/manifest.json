@@ -298,7 +298,7 @@
       "draughts-table, chair-left, chair-right: the draughts table and the chair on each side of it, seats facing it",
       "(town-7lw.1, the user's choices of 22 Dec 2026). draughts-board is our own art, laid on the table (src/components/DraughtsTable.tsx).",
       "stand-top, board-top: the upper rows of the stand and the board, drawn over whoever stands behind them;",
-      "chest: the plain wooden one, in the west house (town-3fb.9; src/components/Market.tsx)."
+      "chest: the plain wooden one, at the foot of the middle bed in the west house (town-3fb.9; src/components/Market.tsx)."
     ],
     "images": {
       "meter-frame": { "src": "bars", "x": 146, "y": 118, "w": 42, "h": 7 },
