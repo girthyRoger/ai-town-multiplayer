@@ -155,7 +155,7 @@ describe('the stand (town-3fb.3)', () => {
   });
 
   test('two kinds of buyer in reach: the one that takes it, else it must be said which (criterion 3a)', () => {
-    BUYERS.mill = { buys: { flour: { price: 3, limit: 5 } }, contract: '0.4.9' };
+    BUYERS.mill = { buys: { flour: { price: 3, limit: 5 } }, contract: '0.4.10' };
     try {
       const things = [STAND_THING, { id: 'mill:1', kind: 'mill', cells: [[10, 6]] }];
       const plan = (kind: string) => planSell(things, { day: 1, purchases: [] }, { position: { x: 10, y: 5 }, carrying: carrying(kind, 2) });

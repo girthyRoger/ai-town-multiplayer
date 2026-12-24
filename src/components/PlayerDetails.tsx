@@ -169,7 +169,7 @@ export function CharacterBody({
         </ul>
       )}
       {/* What they are doing (town-4rn.10): always one line. */}
-      <div className="box flex-grow mt-2">
+      <div className="box mt-2">
         <h2 className="bg-brown-700 text-base sm:text-lg text-center">{doing}</h2>
       </div>
       <div className="desc my-6">
@@ -187,7 +187,7 @@ export function CharacterBody({
       <TradesOutside worldId={worldId} playerId={playerId} spaced={current} />
       {previousConversation && (
         <>
-          <div className={'box flex-grow' + (current ? ' mt-6' : '')}>
+          <div className={'box' + (current ? ' mt-6' : '')}>
             <h2 className="bg-brown-700 text-lg text-center">Previous conversation</h2>
           </div>
           <Messages

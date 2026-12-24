@@ -11,7 +11,7 @@ import { keptItems, loadKept, tickKept } from './aiTown/kept';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
@@ -1522,6 +1522,48 @@ describe('the draughts table (town-7lw.1, town-7lw.2)', () => {
     expect(after.conversations.flatMap((c: any) => c.arrivals ?? [])).toEqual([]);
   });
 
+  test('an accept the engine has yet to apply counts too', async () => {
+    const t = await table();
+    await t.run('Clover', invite, { name: 'Rowan' });
+    await t.send('Rowan', accept, { name: 'Clover' });
+    const why = "while you're walking over to talk with someone.";
+    await expect(t.send('Rowan', draughts, { what: 'ask', name: 'Sorrel' })).rejects.toThrow(`You can't play draughts ${why}`);
+    await expect(t.send('Rowan', sit)).rejects.toThrow(`You can't sit down ${why}`);
+  });
+
+  test('an invite from someone out of sight does not tell what they are doing', async () => {
+    const t = await table();
+    await t.run('Rowan', invite, { name: 'Clover' });
+    await t.start();
+    expect((await t.send('Clover', look)).players.find((p: any) => p.name === 'Rowan')).toMatchObject({ seated: true, playing: 'Sorrel' });
+    await expect(t.send('Clover', accept, { name: 'Rowan' })).rejects.toThrow('Rowan is playing draughts.');
+    await t.patchPlayer('Clover', { position: { x: 39, y: 39 } });
+    const rowan = (await t.send('Clover', look)).players.find((p: any) => p.name === 'Rowan');
+    expect(rowan).toBeDefined();
+    expect(rowan).not.toHaveProperty('playing');
+    expect(rowan).not.toHaveProperty('seated');
+    await expect(t.send('Clover', accept, { name: 'Rowan' })).rejects.toThrow("You can't accept Rowan's invite: Rowan can't come over now. town decline Rowan");
+  });
+
+  test('playing ends a wait; an asker setting off to join a group is not played with', async () => {
+    const t = await table();
+    const waiting = async (name: string) => (await t.db.get(t.worldId)).players.find((p: any) => p.id === t.idOf(name)).commitment?.kind === 'wait';
+    const wait = () => t.patchPlayer('Rowan', { commitment: { kind: 'wait', since: Date.now(), condition: { kind: 'time', until: Date.now() + 600_000 } } });
+    await t.start();
+    for (const what of ['pause', 'resign']) {
+      await wait();
+      expect(await waiting('Rowan')).toBe(true);
+      await t.run('Rowan', draughts, { what });
+      expect([what, await waiting('Rowan')]).toEqual([what, false]);
+    }
+    await t.run('Rowan', draughts, { what: 'ask', name: 'Sorrel' });
+    const world = await t.db.get(t.worldId);
+    const talk = { id: 'c:90', creator: t.idOf('Clover'), created: Date.now(), numMessages: 0, participants: [{ playerId: t.idOf('Clover'), invited: Date.now(), status: { kind: 'participating', started: Date.now() } }], arrivals: [{ playerId: t.idOf('Rowan'), via: 'join', status: 'walking', since: Date.now() }] };
+    await t.db.patch(t.worldId, { conversations: [...world.conversations, talk] });
+    await expect(t.send('Sorrel', draughts, { what: 'ask' })).rejects.toThrow('Rowan is getting up to join a conversation.');
+    expect((await t.db.get(t.worldId)).draughts[0].game).toBeUndefined();
+  });
+
   test('an older CLI is told nothing of it: not the table, who sits, nor a talk that needs no walk', async () => {
     for (const older of [FEELINGS_CONTRACT, contract]) {
       const t = await table({ Clover: older });
@@ -1724,7 +1766,7 @@ describe('coins and the stand (town-3fb.2, town-3fb.3)', () => {
   test('a CLI from before coins is told nothing of them or of the stand, and cannot sell (town-3fb.2 criterion 9, town-3fb.3 criterion 18)', async () => {
     const t = await sellers();
     await t.patchPlayer('Tess', { coins: 7, carrying: { kind: 'wheat', count: 2 } });
-    for (const older of [DRAUGHTS_CONTRACT, FARMING_CONTRACT, contract]) {
+    for (const older of [DREAM_CONTRACT, DRAUGHTS_CONTRACT, FARMING_CONTRACT, contract]) {
       const as = t.on(older);
       expect(JSON.stringify([await as('Tess', look), await as('Tess', character)])).not.toMatch(/coin|stand:|"stand"|sell/);
       await expect(as('Tess', moveTo, { target: 'stand' })).rejects.toThrow(/^(?!.*a stand)/);

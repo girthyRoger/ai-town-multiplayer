@@ -22,11 +22,11 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { Point } from '../util/types';
 import { canSeePlayer, nearestCell, shownDoing, viewFrom, visiblePlayerIds } from './vision';
 import { playerName, SOMEONE } from './names';
-import { hasMemoriesOf } from '../playerMemory/core';
+import { fadingCount, hasMemoriesOf, readTownClock } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
 import { Carrying, droppedText } from './stacks';
 import { CraftEndReason, ateText, bakedText, cameWithFarming, milledText } from './crafting';
 import type { StopEatingReason } from './things';
@@ -638,6 +638,7 @@ export async function readEvents(
   const { events: all, raw } = await tellRows(db, worldId, rows, tell);
   const events = chapterOnce(all);
   await addFamiliarity(db, worldId, player, events);
+  await addFading(db, player, events, tell);
   return { events, upTo: rows.length ? rows[rows.length - 1].seq : after, more, raw };
 }
 
@@ -788,6 +789,25 @@ async function addFamiliarity(
     }
   }
 }
+
+/**
+ * What there is to go over asleep (town-w80.3): someone who falls asleep where they stand is told
+ * how many of their memories are fading, as `town sleep` tells who lies down. A count, never the
+ * memories.
+ */
+async function addFading(db: DatabaseReader, player: string, events: PlayerEvent[], tell: TellOptions) {
+  const fell = events.filter((e) => e.kind === 'fellAsleep');
+  if (!fell.length || !knows(tell.contract, DREAM_CONTRACT)) return;
+  const fading = await fadingCount(db, player, await readTownClock(db, player, Date.now()));
+  if (!fading) return;
+  for (const e of fell) {
+    e.fading = fading;
+    e.text = `${e.text} ${fadingText(fading)}`;
+  }
+}
+
+/** "You have 6 fading memories to go over while you sleep." */
+export const fadingText = (fading: number) => `You have ${fading} fading memories to go over while you sleep.`;
 
 // An event from the point of view of `me` (the engine id the player had when it happened).
 export function tellEvent(

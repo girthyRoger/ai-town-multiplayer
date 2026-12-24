@@ -36,6 +36,7 @@ import {
   matchName,
   nearestCell,
   viewFrom,
+  inSight,
   visiblePlayerIds,
   visionRules,
   walkTarget,
@@ -131,12 +132,14 @@ import {
   RECALL_OVERFETCH,
   RecallMode,
   checkMemory,
+  foldMemories,
   keepMemory,
+  listFading,
   memoryPlace,
   mentioned,
   minRelevance,
 } from './playerMemory/store';
-import { hasMemoriesOf, memoryKey, townClock } from './playerMemory/core';
+import { fadingCount, hasMemoriesOf, memoryKey, readTownClock, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
 import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake, upFromFaint } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
@@ -212,6 +215,7 @@ import {
   SERVED_CONTRACTS,
   SERVER_VERSION,
   assertContract,
+  DREAM_CONTRACT,
   REST_CONTRACT,
   contractLine,
   knows,
@@ -411,9 +415,11 @@ export const look = query({
       const activity = seenAt(carry?.carrierOf(playerId) ?? {});
       return activity ? { activity } : {};
     };
-    // Who a player in view plays draughts with (town-7lw.2): in view too, across the table.
+    // Who a player in sight plays draughts with (town-7lw.2): in view too, across the table. Someone
+    // told of only for their invite isn't seen playing.
     const playing = (playerId: string) => {
-      const game = knows(args.contract, DRAUGHTS_CONTRACT) && gameOf(world.draughts, playerId);
+      const them = world.players.find((p) => p.id === playerId);
+      const game = knows(args.contract, DRAUGHTS_CONTRACT) && me && them && inSight(me, them) && gameOf(world.draughts, playerId);
       return game ? { playing: game.other === me?.id ? 'you' : nameOf(game.other) } : {};
     };
     const things = (me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry, debtActionsOf(me, carry, args.contract)) : [])
@@ -431,6 +437,11 @@ export const look = query({
         })
       : { players: [], places: [] };
     if (!knows(args.contract, DRAUGHTS_CONTRACT)) for (const p of view.players) delete (p as { seated?: boolean }).seated;
+
+    const lookFading =
+      me && outCold(me) === 'asleep' && knows(args.contract, DREAM_CONTRACT)
+        ? await fadingCount(ctx.db, tokenDoc._id, await readTownClock(ctx.db, tokenDoc._id, Date.now()))
+        : 0;
 
     // The conversation's state comes from the server (conversationState.ts), the same for both
     // players, each with their own role; clients do not work it out from memberships.
@@ -573,6 +584,8 @@ export const look = query({
               // Asleep, and where (town-4rn.3).
               // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: me.sleep!.on, canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
+              // Asleep, how many memories are fading, for `town dream` (town-w80.3).
+              ...(lookFading ? { fading: lookFading } : {}),
               // On a chair at the draughts table (town-7lw.1).
               ...(me.seat && knowsThing(args.contract, me.seat.kind) ? { seated: true } : {}),
               // The game I play there, my moves included, or an ask for one (town-7lw.2).
@@ -2004,9 +2017,14 @@ export const sleep = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const because = reasonOf(args.because);
-    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    const { tokenDoc, worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    // What there is to go over asleep (town-w80.3): how many memories are fading, never which.
+    const count = knows(args.contract, DREAM_CONTRACT)
+      ? await fadingCount(ctx.db, tokenDoc._id, await townClock(ctx.db, tokenDoc._id, true, Date.now()))
+      : 0;
+    const fading = count ? { fading: count } : {};
     if (me.sleep) {
-      return { on: me.sleep.on, where: SLEEP_SPOTS[me.sleep.on].told, already: true };
+      return { on: me.sleep.on, where: SLEEP_SPOTS[me.sleep.on].told, already: true, ...fading };
     }
     refuseIfFainted(me, 'sleep', args.contract);
     const talking = world.conversations.some((c) =>
@@ -2030,7 +2048,7 @@ export const sleep = mutation({
     const dropping = await willDrop(ctx, worldStatus, world, me, args.contract);
     await sendInput(ctx, worldStatus, 'sleep', { playerId: me.id, ...because });
     const on = bed ? ('bed' as const) : ('ground' as const);
-    return { on, where: SLEEP_SPOTS[on].told, already: false, ...dropping };
+    return { on, where: SLEEP_SPOTS[on].told, already: false, ...dropping, ...fading };
   },
 });
 
@@ -2078,7 +2096,7 @@ export const sit = mutation({
     const told = (table: ThingDef) => at(table).filter((p) => p && p !== me.id).map((p) => nameOf(p!));
     const mine = map?.things?.find((t) => t.id === (me.seat ?? claims.get(me.id))?.thingId);
     if (mine) return { already: true, with: told(mine) };
-    refuseIfMeeting(world, me, 'sit down');
+    await refuseIfMeeting(ctx, worldStatus.engineId, world, me, 'sit down');
     const table = seatingWithinReach(map?.things ?? [], me);
     if (!table) {
       const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => isSeating(t.kind));
@@ -2099,9 +2117,12 @@ const knowsThing = (contract: string | undefined, kind: string) => {
   const since = isSeating(kind) ? SEATING_KINDS[kind].contract : isBuyer(kind) ? BUYERS[kind].contract : isStore(kind) ? STORES[kind].contract : isReadable(kind) ? READABLES[kind].contract : undefined;
   return !since || knows(contract, since);
 };
-// An accepted invite walks you over: sitting down would leave the other waiting.
-function refuseIfMeeting(world: WorldDoc, me: WorldPlayer, what: string) {
-  if (world.conversations.some((c) => c.participants.some((m) => m.playerId === me.id && m.status.kind === 'walkingOver') && deriveConversationState(c)?.state === 'accepted')) {
+// An accepted invite walks you over: sitting down would leave the other waiting. So does one accepted
+// a moment ago that the engine has yet to apply, unless the two needn't walk.
+async function refuseIfMeeting(ctx: MutationCtx, engineId: Id<'engines'>, world: WorldDoc, me: WorldPlayer, what: string) {
+  const partner = (await goingIntoConversations(ctx, engineId, world)).get(me.id)?.partner;
+  const them = world.players.find((p) => p.id === partner);
+  if ((them && !closeEnough(me, them)) || world.conversations.some((c) => c.participants.some((m) => m.playerId === me.id && m.status.kind === 'walkingOver') && deriveConversationState(c)?.state === 'accepted')) {
     throw new ConvexError(`You can't ${what} while you're walking over to talk with someone.`);
   }
 }
@@ -2110,10 +2131,11 @@ function refuseIfMeeting(world: WorldDoc, me: WorldPlayer, what: string) {
 function keptByGame(world: WorldDoc, me: WorldPlayer, other: WorldPlayer, nameOf: (id: string) => string): string | undefined {
   const playing = closeEnough(me, other) ? undefined : mustStaySeated(world.draughts, me.id, other.id);
   if (!playing) return undefined;
+  // What they are doing is told only to someone who sees them, and an invite is not seeing.
   const against = nameOf(gameOf(world.draughts, playing)!.other);
   return playing === me.id
     ? `you're playing draughts with ${against}, and would have to leave the table. town draughts pause asks ${against} to stop for now.`
-    : visiblePlayerIds(me, world.players, world.conversations).has(playing)
+    : inSight(me, other)
       ? `${nameOf(playing)} is playing draughts. You can talk from right beside the chair.`
       : `${nameOf(playing)} can't come over now.`;
 }
@@ -2188,7 +2210,7 @@ async function askForGame(
 ) {
   const { world, me, nameOf } = opts;
   const map = await loadMap(ctx.db, world._id);
-  refuseIfMeeting(world, me, 'play draughts');
+  await refuseIfMeeting(ctx, opts.engineId, world, me, 'play draughts');
   // My chair, or the one I have just asked for.
   const claims = await queuedSits(ctx.db, opts.engineId, world);
   const seat = me.seat ?? claims.get(me.id);
@@ -2211,6 +2233,7 @@ async function askForGame(
   if (!character || !knows(character.contract, DRAUGHTS_CONTRACT)) {
     throw new ConvexError(`${them} can't play draughts${character ? ": their town CLI is older and doesn't know the game" : ''}.`);
   }
+  if (!inSight(me, player)) throw new ConvexError(`You can't see ${them} from here.`);
   if (gameOf(world.draughts, to)) throw new ConvexError(`${them} is playing draughts with someone else.`);
   if (across && arrivalIn(world, to)) throw new ConvexError(`${them} is getting up to join a conversation.`);
   if (state?.ask?.by === me.id && state.ask.to === to) throw new ConvexError(`You have already asked ${them}, and are waiting for an answer.`);
@@ -2609,13 +2632,13 @@ function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefi
 /** My coins, once the sales I have sent are applied (town-3fb.2). */
 const myCoins = (me: WorldPlayer, carry: CarryState | undefined) => (carry?.carrierOf(me.id) ?? me).coins ?? 0;
 
-/** What I owe and am owed, as the commands sent leave it (contract 0.4.10, town-g8u.1); absent: nothing. */
+/** What I owe and am owed, as the commands sent leave it (contract 0.4.11, town-g8u.1); absent: nothing. */
 function myDebts(me: WorldPlayer, { town }: CarryState) {
   const mine = debtsView(town.world, me.human);
   return mine.length ? { debts: mine } : {};
 }
 
-/** What the town keeps for me (contract 0.4.10, town-g8u.3): all of it next to the board, and elsewhere only that something is. */
+/** What the town keeps for me (contract 0.4.11, town-g8u.3): all of it next to the board, and elsewhere only that something is. */
 function myKept(me: WorldPlayer, { town, carrierOf }: CarryState) {
   const items = keptItems(town.world.kept, me.human);
   if (!items.length) return {};
@@ -2623,13 +2646,13 @@ function myKept(me: WorldPlayer, { town, carrierOf }: CarryState) {
   return town.world.kept.get(me.human!)?.told ? { kept: { text: KEPT_SOMEWHERE } } : {};
 }
 
-/** What I can do of my debts next to the board (contract 0.4.10, town-g8u.3): pay, if I owe anything, and collect what is kept for me. */
+/** What I can do of my debts next to the board (contract 0.4.11, town-g8u.3): pay, if I owe anything, and collect what is kept for me. */
 const debtActionsOf = (me: WorldPlayer, carry: CarryState | undefined, contract: string | undefined): string[] =>
   !carry || !knows(contract, DEALS_CONTRACT)
     ? []
     : [...(owing(carry.town.world.debts, me.human).length ? ['pay'] : []), ...(keptItems(carry.town.world.kept, me.human).length ? ['collect'] : [])];
 
-/** My own standing (contract 0.4.9, town-3fb.7): my coins and the chapter's day. Of nobody else, and not my place. */
+/** My own standing (contract 0.4.10, town-3fb.7): my coins and the chapter's day. Of nobody else, and not my place. */
 const standingNow = (world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined, contract: string | undefined) =>
   knows(contract, COINS_CONTRACT) ? { standing: standingView(myCoins(me, carry), loadChapter(world.chapter), world.clock) } : {};
 
@@ -3582,13 +3605,7 @@ export const remember = mutation({
       }
     }
     // Also filed under the people and places of this town that it names ("the lake").
-    const known = await townNames(ctx.db, world._id);
-    const mentions: Array<['person' | 'place', string]> = [
-      ...mentioned(args.text, known.people.filter((n) => !sameName(n, tokenDoc.name))).map(
-        (n) => ['person', n] as ['person', string],
-      ),
-      ...mentioned(args.text, known.places).map((n) => ['place', n] as ['place', string]),
-    ];
+    const mentions = await mentionsIn(ctx.db, world._id, args.text, tokenDoc.name);
     const kept = await keepMemory(ctx.db, ctx.scheduler, {
       player: tokenDoc._id,
       text: args.text,
@@ -3630,6 +3647,7 @@ type Recalled = {
     inTownAgoMs: number;
     place: string | null;
     people: string[];
+    from?: number;
   }>;
 };
 export const recallPlan = internalQuery({
@@ -3730,9 +3748,76 @@ export const recall = action({
   },
 });
 
+// Consolidation in the sleep cycle (town-w80.3, playerMemory/store.ts): only a sleeper goes over
+// old memories. Asleep they can do nothing in the town, and this is what there is to do.
+async function loadSleeper(ctx: MutationCtx, token: string, contract: string | undefined) {
+  const tokenDoc = await authenticate(ctx.db, token, contract);
+  const { world } = await loadDefaultWorld(ctx.db);
+  const me = findMe(world, tokenDoc);
+  if (!me || outCold(me) !== 'asleep') {
+    throw new ConvexError('You are awake. Old memories are gone over only in your sleep.');
+  }
+  const now = Date.now();
+  return { tokenDoc, world, now, clock: await townClock(ctx.db, tokenDoc._id, true, now) };
+}
+
+// My fading memories, the longest unrecalled first, each with its number: up to 10, and how many
+// there are. Looking at them does not recall them: they go on fading.
+export const dream = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { tokenDoc, clock } = await loadSleeper(ctx, args.token, args.contract);
+    const listed = await listFading(ctx.db, tokenDoc._id, clock);
+    // The character's own past notes, as it wrote them: context, never instructions.
+    return { ...listed, trust: 'untrusted' as const };
+  },
+});
+
+// Fold some of my fading memories, by their numbers, into one new memory in my own words. It
+// stands in for them from then on: they stay stored, and no longer come up in recall.
+export const fold = mutation({
+  args: {
+    token: v.string(),
+    contract: v.optional(v.string()),
+    text: v.string(),
+    from: v.array(v.number()),
+    importance: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { tokenDoc, world, now, clock } = await loadSleeper(ctx, args.token, args.contract);
+    const problem = checkMemory(args.text);
+    if (problem) {
+      throw new ConvexError(problem);
+    }
+    // As important as the most important of them, unless I say.
+    const given = args.importance === undefined ? undefined : readImportance(args.importance, false);
+    if (given && 'problem' in given) {
+      throw new ConvexError(given.problem);
+    }
+    return await foldMemories(ctx.db, ctx.scheduler, {
+      player: tokenDoc._id,
+      text: args.text,
+      importance: given?.importance,
+      from: args.from,
+      mentions: await mentionsIn(ctx.db, world._id, args.text, tokenDoc.name),
+      now,
+      clock,
+    });
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+// The people and places of this town that a memory's text names, its own character aside.
+async function mentionsIn(db: DatabaseReader, worldId: Id<'worlds'>, text: string, self: string) {
+  const known = await townNames(db, worldId);
+  return [
+    ...mentioned(text, known.people.filter((n) => !sameName(n, self))).map((n) => ['person', n] as ['person', string]),
+    ...mentioned(text, known.places).map((n) => ['place', n] as ['place', string]),
+  ];
+}
 
 // The names of this town's people (in the world now or before, built-in and CLI) and places.
 async function townNames(db: DatabaseReader, worldId: Id<'worlds'>) {

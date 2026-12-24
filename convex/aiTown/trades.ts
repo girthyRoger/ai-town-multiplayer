@@ -40,7 +40,7 @@ export type Side = Item[];
 const givenNow = (side: Side) => side.filter((i) => i.when === 'now');
 /** The days a side, or both of an offer, names. */
 const daysOf = (side: Side) => side.flatMap(({ when }) => (when === 'now' ? [] : [when.by]));
-/** Whether something in an offer is owed by a day (contract 0.4.10). */
+/** Whether something in an offer is owed by a day (contract 0.4.11). */
 export const owesLater = (terms: Partial<Terms>) => daysOf([...(terms.give ?? []), ...(terms.want ?? [])]).length > 0;
 
 // `give` and `want` are said from the side of `from`, who made it. `left`: game time until it lapses.

@@ -1203,7 +1203,7 @@ function sitDown(game: Game, player: Player, thingId: string, chosen: number) {
   if (player.outCold) {
     throw new Error(`Can't sit down while ${player.outCold}`);
   }
-  if (player.seat) return;
+  if (player.seat?.thingId === thingId) return;
   if (game.world.walkingConversation(player)?.state()?.state === 'accepted') {
     throw new Error(`Can't sit down while walking over to a conversation partner`);
   }
@@ -1220,6 +1220,8 @@ function sitDown(game: Game, player: Player, thingId: string, chosen: number) {
   stopPlayer(player);
   player.stopWork(game, 'stopped');
   if (player.commitment?.kind === 'walk') delete player.commitment;
+  // From one seat to another: off the first, as whenever they get up.
+  player.standUp(game);
   const { position, facing } = chairAt(table, chair)!;
   const beside = cellsAround(position).find((cell) => blockedWithPositions(cell, [], game.worldMap) === null);
   player.seat = { thingId: table.id, kind: table.kind, chair, beside: beside ?? { ...player.position } };
@@ -1295,7 +1297,7 @@ export const playerInputs = {
       return null;
     },
   }),
-  // A player in the town whose CLI turns out to know about chapters (contract 0.4.9) is told of the one
+  // A player in the town whose CLI turns out to know about chapters (contract 0.4.10) is told of the one
   // running (town-3fb.1).
   tellChapter: inputHandler({
     args: { playerId, beganAway: v.optional(v.boolean()) },

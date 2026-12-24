@@ -118,7 +118,7 @@ const DEBTS_AS_OF: Record<AsOf, string> = {
   now: 'Debts as of earlier today:',
 };
 
-/** What the board says of debts, for a CLI that is told of them (contract 0.4.10); none outside a chapter. */
+/** What the board says of debts, for a CLI that is told of them (contract 0.4.11); none outside a chapter. */
 export const debtsSection = (board: { asOf: AsOf; debts?: BoardDebt[] } | null, chapter: Chapter): Section[] =>
   !board || chapter.state === 'none'
     ? []
