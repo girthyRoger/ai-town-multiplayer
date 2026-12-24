@@ -28,6 +28,8 @@ export const TILE_CLASS_TREE: TileClassNode[] = [
   { id: 'prop', parent: 'feature', name: 'Prop', props: {walkable: false,height: 1} },
   { id: 'prop.barrel', parent: 'prop', name: 'Barrels', props: {} },
   { id: 'prop.sign', parent: 'prop', name: 'Sign', props: {} },
+  { id: 'prop.stand', parent: 'prop', name: 'Stand', props: {} },
+  { id: 'prop.board', parent: 'prop', name: 'Board', props: {} },
   { id: 'structure', parent: 'feature', name: 'Structure', props: {walkable: false,blocksSight: true,height: 2} },
   { id: 'structure.house', parent: 'structure', name: 'House', props: {} },
   { id: 'structure.windmill', parent: 'structure', name: 'Windmill', props: {height: 4} },
@@ -778,6 +780,19 @@ export const TILE_CLASS: Record<number, string> = {
   740: 'interior',
   741: 'interior',
   742: 'interior',
+  743: 'prop.stand',
+  744: 'prop.stand',
+  745: 'prop.stand',
+  746: 'prop.stand',
+  747: 'prop.stand',
+  748: 'prop.stand',
+  749: 'prop.stand',
+  750: 'prop.stand',
+  751: 'prop.stand',
+  752: 'prop.board',
+  753: 'prop.board',
+  754: 'prop.board',
+  755: 'prop.board',
 };
 
 /** Per-tile overrides: stamp rows that do not block walking (barrel tops). */
@@ -788,6 +803,14 @@ export const TILE_OVERRIDES: Record<number, Partial<TileProps>> = {
   391: {walkable: true},
   392: {walkable: true},
   393: {walkable: true},
+  743: {walkable: true},
+  744: {walkable: true},
+  745: {walkable: true},
+  746: {walkable: true},
+  747: {walkable: true},
+  748: {walkable: true},
+  752: {walkable: true},
+  753: {walkable: true},
 };
 
 /** Tiles with no visible pixels: ignored, so the tile beneath them counts. */

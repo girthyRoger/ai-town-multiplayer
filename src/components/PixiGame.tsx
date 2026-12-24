@@ -4,6 +4,7 @@ import { Player, SelectElement } from './Player.tsx';
 import { PixiStaticMap, Region } from './PixiStaticMap.tsx';
 import { BerryBushes } from './BerryBushes.tsx';
 import { DraughtsTables } from './DraughtsTable.tsx';
+import { Chests, MarketTops } from './Market.tsx';
 import { Containers } from './Containers.tsx';
 import { Stacks } from './Stacks.tsx';
 import { Soil } from './Farming.tsx';
@@ -111,6 +112,7 @@ export const PixiGame = (props: {
           isBaking={(id) => !!props.game.world.bakerAt(id)}
           tileDim={tileDim}
         />
+        <Chests things={map.things} area={room?.id} tileDim={tileDim} />
         <DraughtsTables part="chairs" things={map.things} area={room?.id} tileDim={tileDim} />
         <Stacks stacks={props.game.world.stacks} area={room?.id} tileDim={tileDim} />
         {!room && (SHOW_PLACES || SHOW_DEBUG_UI) && map.places.length > 0 && (
@@ -128,6 +130,7 @@ export const PixiGame = (props: {
           />
         ))}
         <DraughtsTables part="tables" things={map.things} area={room?.id} tileDim={tileDim} />
+        <MarketTops things={map.things} area={room?.id} tileDim={tileDim} players={players} />
       </Container>
       {/* The day's light, over the town and everyone in it (town-4rn.11). A room is lit. */}
       {!room && <Sky clock={props.game.world.clock} />}
