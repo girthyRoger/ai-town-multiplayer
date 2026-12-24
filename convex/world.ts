@@ -3,7 +3,8 @@ import { MutationCtx, internalMutation, mutation, query } from './_generated/ser
 import { Doc } from './_generated/dataModel';
 import { ENGINE_ACTION_DURATION, IDLE_WORLD_TIMEOUT, WORLD_HEARTBEAT_INTERVAL } from './constants';
 import { playerId } from './aiTown/ids';
-import { heldNow, standings } from './aiTown/board';
+import { heldNow, standings, withWaiting } from './aiTown/board';
+import { coinsWaiting } from './aiTown/kept';
 import { shown } from './aiTown/stacks';
 import { chapterDay, loadChapter } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
@@ -126,13 +127,13 @@ export const worldState = query({
     );
     const chapter = loadChapter(world.chapter);
     // Who put down what is for the town's own log only (town-3fb.10).
-    const { putBy: _, debts: __, ...shownWorld } = world;
+    const { putBy: _, debts: __, kept, ...shownWorld } = world;
     return {
       world: shownWorld,
       engine,
       stores: stores.filter((s) => s.items.length > 0),
       // Who has how many coins now, not as of the board's last writing (town-3fb.6).
-      standings: standings(await ctx.db.query('characters').collect(), heldNow(world.players), chapter, chapter.state !== 'running'),
+      standings: standings(withWaiting(await ctx.db.query('characters').collect(), coinsWaiting(kept ?? [])), heldNow(world.players), chapter, chapter.state !== 'running'),
       // The chapter running: its day and how many it lasts (town-3fb.1); null: none is.
       chapter: chapterDay(world.chapter, world.clock) ?? null,
     };

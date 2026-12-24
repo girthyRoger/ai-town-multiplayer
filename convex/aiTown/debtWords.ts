@@ -66,27 +66,52 @@ const stillOwed = (what: string, left: number) => `${amountText(what, left)} ${w
 /** Of a debt some of which is still owed: "3 flour is still owed by day 20.", "3 flour is still owed, due day 20, 6 days overdue." */
 const leftText = (what: string, left: number, by: number, today: number) => `${stillOwed(what, left)}${today > by ? `, due day ${by}, ${daysText(today - by)} overdue` : ` by day ${by}`}.`;
 
-/** A payment, as it was made. `with`: who the other is; `left`: what is still owed after it; `day`: the day of the chapter it was made on. */
-export type Payment = { number: number; with: string; what: string; count: number; left: number; by: number; day: number };
+// A payment, as it was made. `with`: who the other is; `left`: what is still owed after it; `day`: the day of the
+// chapter it was made on; `through`: the town, not into their hands.
+const paymentFields = { number: v.number(), with: v.string(), what: v.string(), count: v.number(), by: v.number(), day: v.number(), through: v.optional(v.boolean()) };
+const youPaidValidator = v.object({ news: v.literal('youPaid'), ...paymentFields, left: v.number() });
+export type Payment = Omit<Infer<typeof youPaidValidator>, 'news'>;
 
-/** To the one who paid: "You paid Rosa 5 flour. Nothing more is owed on it." `dated`: with the day, when that is news. */
-export function paidText({ with: other, what, count, left, by, day }: Payment, dated = false): string {
+/**
+ * To the one who paid: "You paid Rosa 5 flour. Nothing more is owed on it." `dated`: with the day, when that is news.
+ */
+export function paidText({ with: other, what, count, left, by, day, through }: Payment, dated = false): string {
   const on = dated && day > by ? ` on day ${day}, due day ${by}` : '';
-  return `You paid ${other} ${amountText(what, count)}${on}. ${left ? leftText(what, left, by, day) : 'Nothing more is owed on it.'}`;
+  return [
+    `You paid ${other} ${amountText(what, count)}${through ? ' through the town' : ''}${on}.`,
+    ...(through && what !== 'coins' ? [`It is kept for ${other} at the board.`] : []),
+    left ? leftText(what, left, by, day) : 'Nothing more is owed on it.',
+  ].join(' ');
 }
 
 /** Why a payment can't be made, or was not. `holding`: what the one who owes carries; `coins`: those they have. */
-export type CantPay =
-  // Of the debt: no such one in the chapter; another's; one that is owed to them; nothing is owed on it any more;
-  // more than is still owed.
-  | { reason: 'noDebt' | 'notYours' | 'owedToYou' | 'settled' | 'tooMany' }
-  // Of what the one who owes has.
-  | { reason: 'lacks'; holding?: { kind: string; count: number }; coins?: number }
-  | { reason: 'stale' }
-  // Of the other: not within reach, out cold beside them, or with arms that can't take it.
-  | { reason: 'apart' | 'otherAsleep' | 'otherFainted' | 'cantTake' }
-  // Of themselves, by the time the engine came to it.
-  | { reason: 'youAsleep' | 'youFainted' | 'youLeft' };
+const cantPayValidator = v.object({
+  reason: v.union(
+    // Of the debt: no such one in the chapter; another's; one that is owed to them; nothing is owed on it any more;
+    // more than is still owed.
+    v.literal('noDebt'),
+    v.literal('notYours'),
+    v.literal('owedToYou'),
+    v.literal('settled'),
+    v.literal('tooMany'),
+    // Of what the one who owes has.
+    v.literal('lacks'),
+    v.literal('stale'),
+    // Of the other: not within reach, out cold beside them, or with arms that can't take it.
+    v.literal('apart'),
+    v.literal('otherAsleep'),
+    v.literal('otherFainted'),
+    v.literal('cantTake'),
+    // Of themselves, by the time the engine came to it.
+    v.literal('youAsleep'),
+    v.literal('youFainted'),
+    v.literal('youLeft'),
+  ),
+  // With `lacks`.
+  holding: v.optional(v.object({ kind: v.string(), count: v.number() })),
+  coins: v.optional(v.number()),
+});
+export type CantPay = Infer<typeof cantPayValidator>;
 
 /** The same in words. `left`: what is still owed, if it is a debt of theirs. */
 export function cantPayText(cant: CantPay, { number, with: other, what, left }: { number: number; with: string; what: string; left: number }, count: number): string {
@@ -126,16 +151,25 @@ export function cantPayText(cant: CantPay, { number, with: other, what, left }: 
 
 // What one of the two is told of a debt as it happens (the event `debt`). `paid`: to whom it is owed, `owed` being
 // what was still owed just before. To the one who owes: `youPaid`, when a payment went otherwise than they were
-// answered, and `notPaid`, when it was not made though they were answered that it was.
-export type DebtTold =
-  | { news: 'paid'; number: number; with: string; what: string; count: number; owed: number; by: number; day: number }
-  | ({ news: 'youPaid' } & Payment)
-  | { news: 'notPaid'; number: number; with: string; what: string; count: number; left: number; why: CantPay };
+// answered, and `notPaid`, when it was not made though they were answered that it was. Kept for one who is away
+// until they come in (kept.ts).
+export const debtToldValidator = v.union(
+  v.object({ news: v.literal('paid'), ...paymentFields, owed: v.number() }),
+  youPaidValidator,
+  v.object({ news: v.literal('notPaid'), number: v.number(), with: v.string(), what: v.string(), count: v.number(), left: v.number(), why: cantPayValidator }),
+);
+export type DebtTold = Infer<typeof debtToldValidator>;
+/** With what is added as it is told: whether goods paid through the town are still kept, and the coins held then. */
+export type DebtNews = DebtTold & { kept?: boolean; coins?: number };
 
-export function debtToldText(news: DebtTold): string {
+export function debtToldText(news: DebtNews): string {
   switch (news.news) {
     case 'paid': {
-      const { with: other, what, count, owed, by, day } = news;
+      const { with: other, what, count, owed, by, day, through, kept, coins } = news;
+      if (through) {
+        const then = coins !== undefined ? ` You hold ${coinsText(coins)}.` : kept ? ' It is kept for you at the board.' : '';
+        return `${other} paid you ${amountText(what, count)} through the town.${then}`;
+      }
       return `${other} paid you ${amountText(what, count)} of the ${owed} owed${day > by ? `, due day ${by}` : ` by day ${by}`}.`;
     }
     case 'youPaid':

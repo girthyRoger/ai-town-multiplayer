@@ -44,7 +44,8 @@ import {
 import { updateTownClocks } from '../playerMemory/core';
 import { joiningOf, withdrawArrival } from './group';
 import { EndedOffer, endedOfferValidator, tickTrades } from './trades';
-import { AsOf, BoardWriting, boardWritingValidator, everyonesCoins, heldNow, saveBoard } from './board';
+import { AsOf, BoardWriting, Waiting, boardWritingValidator, everyonesCoins, heldNow, saveBoard, withWaiting } from './board';
+import { coinsWaiting } from './kept';
 import { StoredMark, chapterMarkValidator, loadChapter } from './chapter';
 import { townOf } from './command';
 import { Happened, follow } from './happenings';
@@ -256,7 +257,13 @@ export class Game extends AbstractGame {
 
   /** The town writes up the board (board.ts): what those in the town hold now, saved with the step. */
   writeBoard(asOf: AsOf) {
-    this.boardWriting = { asOf, held: heldNow(this.world.players.values()) };
+    this.boardWriting = { asOf, held: heldNow(this.world.players.values()), ...this.coinsWaiting() };
+  }
+
+  /** The coins that wait now for those away (kept.ts), to be counted with theirs as the step is saved. */
+  coinsWaiting(): { waiting?: Waiting } {
+    const waiting = coinsWaiting(this.world.kept.values());
+    return waiting.length ? { waiting } : {};
   }
 
   /** What follows from what has happened, in order (happenings.ts). */
@@ -366,7 +373,7 @@ export class Game extends AbstractGame {
       player.tickSocial(this, dt);
       player.tickEnergy(this, now, dt);
     }
-    this.world.tickThings(dt);
+    this.happened(this.world.tickThings(dt));
     // After the soil's and the bread's own time, so what is tilled, sown or baked now starts whole.
     for (const player of this.world.players.values()) {
       player.tickCarried(this, dt);
@@ -387,6 +394,7 @@ export class Game extends AbstractGame {
     }
     for (const player of this.world.players.values()) {
       player.noticeStores(this);
+      player.noticeKept(this);
     }
     // Once everyone is where they are now: offers end as the two part (town-3fb.5).
     this.happened(tickTrades(townOf(this, now), dt));
@@ -587,7 +595,9 @@ export class Game extends AbstractGame {
     }
     const events = (diff.events ?? []) as RecordedEvent[];
     for (const { data } of events) {
-      if (data.kind === 'dayEnded') data.coins = everyonesCoins(await ctx.db.query('characters').collect(), data.coins, loadChapter(newWorld.chapter));
+      if (data.kind !== 'dayEnded') continue;
+      data.coins = everyonesCoins(withWaiting(await ctx.db.query('characters').collect(), data.waiting), data.coins, loadChapter(newWorld.chapter));
+      delete data.waiting;
     }
     await appendEvents(
       ctx.db,

@@ -240,6 +240,8 @@ export function thingsInView(opts: {
   bakerOf?: (thingId: string) => string | undefined;
   // What has been bought today (town-3fb.3); absent: nothing.
   bought?: Bought;
+  // What they can do of their debts next to the board (epic town-g8u): pay, collect.
+  debtActions?: string[];
   // The viewer's CLI names what is eaten (town-ryd.6), so the action on a bush is "eat berries".
   namesFood?: boolean;
 }): ThingInView[] {
@@ -299,7 +301,7 @@ export function thingsInView(opts: {
       };
     } else if (isReadable(thing.kind)) {
       // What is on it is told by reading it, next to it.
-      own = { actions: hands && withinReach(opts.from, thing) ? ['read'] : [] };
+      own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(opts.debtActions ?? [])] : [] };
     } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
       own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), actions: sleeper ? [] : ['sleep'] };

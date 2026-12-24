@@ -83,6 +83,8 @@ export const INTENSITY: Record<string, number> = {
   spoiled: 0.5,
   // Or what I had in my store (town-3fb.4).
   storeSpoiled: 0.5,
+  // Or what the town kept for me (town-g8u.3).
+  keptSpoiled: 0.5,
   // The time of day changing (town-4rn.1): noticed when doing little, never while eating or talking.
   timeOfDay: 0.25,
   // The chapter's last day has come (town-3fb.1); its start and end always get through (chapterTurns).
@@ -195,6 +197,7 @@ const OWN = new Set([
   'tradeDone',
   'tradeOver',
   'debt',
+  'keptSpoiled',
   'arrived',
   'stopped',
   'joining',

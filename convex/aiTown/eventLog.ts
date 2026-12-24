@@ -39,7 +39,9 @@ import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { End, Side, Terms, ToldEnd, offerText, overText, owesLater, tradedText } from './trades';
 import { spoiledText } from './stores';
 import { ChapterTold, chapterDay, chapterText } from './chapter';
-import { DebtState, DebtTold, debtToldText } from './debtWords';
+import type { Waiting } from './board';
+import { DebtNews, DebtState, debtToldText } from './debtWords';
+import { keptSpoiledText } from './kept';
 import type { Share } from './putBy';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
@@ -73,9 +75,12 @@ export type LogData =
   // the day of the chapter; `offer`: the trade it came from.
   | { kind: 'debtMade'; debt: number; characters: string[]; what: string; count: number; by: number; offer: string }
   // A payment on one (town-g8u.2): how much, and what is still owed; and one becoming something else. `chapterDay`:
-  // the day of the chapter.
-  | { kind: 'debtPaid'; debt: number; characters: string[]; what: string; count: number; left: number; chapterDay: number }
+  // the day of the chapter; `through`: the town (town-g8u.3).
+  | { kind: 'debtPaid'; debt: number; characters: string[]; what: string; count: number; left: number; chapterDay: number; through?: boolean }
   | { kind: 'debtMoved'; debt: number; characters: string[]; what: string; count: number; left: number; by: number; was: DebtState; state: DebtState }
+  // Out of what the town keeps for them, `left` of it still kept; and bread it kept that has spoiled (town-g8u.3).
+  | (Doer & { kind: 'collected'; what: string; count: number; left: number })
+  | { kind: 'keptLost'; character: string; what: string; count: number }
   // Into and out of their own store (town-3fb.4).
   | (Doer & { kind: 'storePut' | 'storeTaken'; store: string; what: string; count: number })
   // The board was read (town-3fb.6); `thing`: the kind of thing it was read on.
@@ -86,8 +91,9 @@ export type LogData =
   | (Doer & { kind: 'pickedUp'; what: string; count: number; from: Share[]; eaten?: boolean })
   // Bread done at an oven, and who had put the flour and the water for it there.
   | (Doer & { kind: 'loafBaked'; oven: string; count: number; flour: Share[]; water: Share[] })
-  // The town's day `day` is over, and `next` begins: the coins each character has, those away too.
-  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number }> };
+  // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
+  // the step is saved, the coins that waited then for some of these.
+  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number }>; waiting?: Waiting };
 
 /** What a trade with a side owed was written down as, to one of the two; `mine`: they owe it. */
 export type DebtMade = { number: number; mine: boolean; what: string; count: number; by: number };
@@ -211,7 +217,9 @@ export type EventData =
   | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number; debts?: DebtMade[] }
   | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: ToldEnd }
   // A debt of theirs (epic town-g8u).
-  | ({ kind: 'debt'; playerId: string } & DebtTold)
+  | ({ kind: 'debt'; playerId: string } & DebtNews)
+  // What the town kept for them has spoiled since they were last next to the board (town-g8u.3).
+  | { kind: 'keptSpoiled'; playerId: string; what: string; count: number }
   // The chapter (town-3fb.1): it began, it is running as they come in, its last day has come, or it ended.
   | ({ kind: 'chapter'; playerId: string } & ChapterTold)
   | {
@@ -549,7 +557,7 @@ const SINCE_MOOD = ['mood'];
 const SINCE_FEELINGS = ['feeling'];
 const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
 const SINCE_COINS = ['chapter', 'storeSpoiled', 'tradeOffer', 'tradeDone', 'tradeOver'];
-const SINCE_DEALS = ['debt'];
+const SINCE_DEALS = ['debt', 'keptSpoiled'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -960,6 +968,8 @@ export function tellEvent(
     case 'debtMade':
     case 'debtPaid':
     case 'debtMoved':
+    case 'collected':
+    case 'keptLost':
     case 'offerEnded':
     case 'saleRefused':
     case 'storePut':
@@ -998,6 +1008,8 @@ export function tellEvent(
     }
     case 'storeSpoiled':
       return { ...base, store: data.store, what: data.what, count: data.count, text: spoiledText(data.what, data.count) };
+    case 'keptSpoiled':
+      return { ...base, what: data.what, count: data.count, text: keptSpoiledText(data.what, data.count) };
     case 'spoiled':
       return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };
     case 'inView':

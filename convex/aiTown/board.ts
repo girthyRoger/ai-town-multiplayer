@@ -35,14 +35,27 @@ export type Standing = Infer<typeof standingValidator>;
 // The `boards` row of a world.
 export const boardFields = { asOf: asOfValidator, standings: v.array(standingValidator) };
 
+// Coins paid to someone away, which wait for them: in the chapter with this id (kept.ts).
+const waitingValidator = v.object({ character: v.string(), chapter: v.number(), coins: v.number() });
+export type Waiting = Infer<typeof waitingValidator>[];
+
 // The board being written up in a step: `held`, the coins of those in the town then, by character.
 export const boardWritingValidator = v.object({
   asOf: asOfValidator,
   held: v.array(v.object({ character: v.string(), coins: v.number() })),
+  // The coins that waited then for those away (kept.ts).
+  waiting: v.optional(v.array(waitingValidator)),
 });
 export type BoardWriting = Infer<typeof boardWritingValidator>;
 
 type Saved = { _id: string; name: string; coins?: number; chapter?: StoredMark; timeInTown?: number; hunger?: unknown };
+
+/** The saved characters with the coins that wait for them among those they left with, if both are of one chapter. */
+export const withWaiting = <C extends Pick<Saved, '_id' | 'coins' | 'chapter'>>(characters: C[], waiting: Waiting = []): C[] =>
+  characters.map((c) => {
+    const more = waiting.find((w) => w.character === c._id && w.chapter === c.chapter?.id);
+    return more ? { ...c, coins: (c.coins ?? 0) + more.coins } : c;
+  });
 
 /**
  * Who has how many coins, most first; equal coins share a place, in order of name. Everyone who has been
@@ -75,7 +88,7 @@ export function everyonesCoins(characters: Saved[], held: BoardWriting['held'], 
 
 /** Writes the board up as a step is saved, once the coins of those who left in it are kept. */
 export async function saveBoard(db: DatabaseWriter, worldId: Id<'worlds'>, writing: BoardWriting, chapter: Chapter) {
-  const row = { worldId, asOf: writing.asOf, standings: standings(await db.query('characters').collect(), writing.held, chapter) };
+  const row = { worldId, asOf: writing.asOf, standings: standings(withWaiting(await db.query('characters').collect(), writing.waiting), writing.held, chapter) };
   const was = await boardOf(db, worldId);
   if (was) await db.replace(was._id, row);
   else await db.insert('boards', row);

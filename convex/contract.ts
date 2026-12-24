@@ -62,7 +62,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // and `growing` for them.
 // 0.4.10 adds deals (epic town-g8u): in `trade`, an item owed by a day (`by`, or `in` a number of days) and
 // `debts` in its reply and on the event `tradeDone`; `debts` on look's `me`. `pay`, `pay` among a person's
-// `actions` and `debts` beside them, and the event kind `debt`, with `text`.
+// `actions` and `debts` beside them, and the event kind `debt`, with `text`. `collect`, `kept` on
+// look's `me`, `pay` and `collect` among the board's `actions`, the section `kept` of what `read` tells, and the event
+// kind `keptSpoiled`.
 export const SERVED_CONTRACTS = ['0.4.10', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

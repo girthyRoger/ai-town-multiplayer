@@ -21,6 +21,8 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   debtMade: true,
   debtPaid: true,
   debtMoved: true,
+  collected: true,
+  keptLost: true,
   storePut: true,
   storeTaken: true,
   boardRead: true,

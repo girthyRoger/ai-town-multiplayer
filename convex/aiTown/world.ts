@@ -12,6 +12,7 @@ import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
 import { Offer, offerValidator } from './trades';
 import { Debt, debtValidator } from './debtWords';
+import { KeptFor, KeptHappened, keptValidator, loadKept, tickKept } from './kept';
 import { Store, Stores, loadStores, storeValidator, tickStores } from './stores';
 import type { Happened } from './happenings';
 import { Chapter, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
@@ -51,6 +52,8 @@ export const serializedWorld = {
   offers: v.optional(v.array(offerValidator)),
   // The debts of the chapter running, or of the last one (town-g8u.1), in the order they were made.
   debts: v.optional(v.array(debtValidator)),
+  // What the town keeps for characters: goods, and for those away coins and news (town-g8u.3).
+  kept: v.optional(v.array(keptValidator)),
   // The chapter running, or the last one (town-3fb.1); absent: none has been started.
   chapter: v.optional(chapterValidator),
   // The town's clock (town-4rn.1); a world from before it starts at the first morning.
@@ -76,6 +79,7 @@ export class World {
   putBy: PutBy;
   offers: Offer[];
   debts: Debt[];
+  kept: KeptFor;
   chapterNow: Chapter;
   clock: Clock;
 
@@ -93,6 +97,7 @@ export class World {
     this.bought = serialized.bought && structuredClone(serialized.bought);
     this.offers = structuredClone(serialized.offers ?? []);
     this.debts = structuredClone(serialized.debts ?? []);
+    this.kept = loadKept(structuredClone(serialized.kept));
     this.stores = loadStores(structuredClone(serialized.stores));
     this.putBy = loadPutBy(structuredClone(serialized.putBy));
     this.chapterNow = loadChapter(serialized.chapter);
@@ -139,8 +144,9 @@ export class World {
   }
 
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
-  // Bare soil counts down to being grass again, and crops grow (farming.ts). Bread ages (stacks.ts), in stores too.
-  tickThings(dt: number) {
+  // Bare soil counts down to being grass again, and crops grow (farming.ts). Bread ages (stacks.ts), in stores too,
+  // and as the town keeps it, of which it answers what has spoiled.
+  tickThings(dt: number): KeptHappened[] {
     for (const [id, state] of this.things) {
       if (state.bareFor === undefined) continue;
       state.bareFor -= dt;
@@ -149,6 +155,7 @@ export class World {
     tickSoil(this.soil, dt);
     tickStacks(this.stacks, dt);
     tickStores(this.stores, dt);
+    return tickKept(this.kept, dt);
   }
 
   /** The chapter as it is stored. To ask what it is, `chapterNow`. */
@@ -200,6 +207,7 @@ export class World {
       ...(this.bought ? { bought: structuredClone(this.bought) } : {}),
       ...(this.offers.length ? { offers: structuredClone(this.offers) } : {}),
       ...(this.debts.length ? { debts: structuredClone(this.debts) } : {}),
+      ...(this.kept.size ? { kept: structuredClone([...this.kept.values()]) } : {}),
       ...(this.stores.size ? { stores: structuredClone([...this.stores.values()] as Store[]) } : {}),
       ...(putBy.length ? { putBy: structuredClone(putBy) } : {}),
       ...(chapter ? { chapter } : {}),

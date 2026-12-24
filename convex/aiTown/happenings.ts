@@ -5,12 +5,14 @@
 // brings is laid out the same way in morning.ts.
 import type { ChapterHappened, ChapterTold } from './chapter';
 import { DebtHappened, playerFor } from './debts';
-import type { DebtTold } from './debtWords';
+import { KeptHappened, changeKept, keptItems } from './kept';
+import type { Player } from './player';
+import type { DebtNews, DebtTold } from './debtWords';
 import type { Game } from './game';
 import { parseGameId } from './ids';
-import { OfferHappened, endAsTold } from './trades';
+import { COINS, OfferHappened, endAsTold } from './trades';
 
-export type Happened = ChapterHappened | OfferHappened | DebtHappened;
+export type Happened = ChapterHappened | OfferHappened | DebtHappened | KeptHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -18,10 +20,34 @@ export function tellChapter(game: Game, playerId: string, told: ChapterTold) {
   game.recordEvent({ kind: 'chapter', playerId, ...told }, [playerId]);
 }
 
-/** Someone is told of a debt of theirs. */
+/** Someone is told of a debt of theirs: now, if they are in the town and their CLI is told of debts, and else once both are so. */
 export function tellOfDebt(game: Game, character: string, told: DebtTold) {
-  const player = playerFor({ players: () => game.world.players.values() }, character);
-  if (player) game.recordEvent({ kind: 'debt', playerId: player.id, ...told }, [player.id]);
+  const { players, kept } = game.world;
+  const player = playerFor({ players: () => players.values() }, character) as Player | undefined;
+  if (player?.knowsDebts) sayOfDebt(game, player, told);
+  else changeKept(kept, character, { news: [...(kept.get(character)?.news ?? []), told] });
+}
+
+/** What someone in the town has not been told yet of their debts, which they are now. */
+export function takeDebtNews(game: Game, character: string): DebtTold[] {
+  const { news = [] } = game.world.kept.get(character) ?? {};
+  if (news.length) changeKept(game.world.kept, character, { news: [] });
+  return news;
+}
+
+/** Tells them. `withCoins`: and, of coins paid through the town, how many they hold now. */
+export function sayOfDebt(game: Game, player: Player, told: DebtTold, withCoins = true) {
+  const { kept } = game.world;
+  const now: DebtNews = { ...told };
+  if (now.news === 'paid' && now.through) {
+    if (now.what === COINS) {
+      if (withCoins) now.coins = player.coins ?? 0;
+    } else if (keptItems(kept, player.human).some((i) => i.kind === now.what)) {
+      now.kept = true;
+      changeKept(kept, player.human!, { told: true });
+    }
+  }
+  game.recordEvent({ kind: 'debt', playerId: player.id, ...now }, [player.id]);
 }
 
 const playerOf = (game: Game, id: string) => game.world.players.get(parseGameId('players', id));
@@ -68,16 +94,19 @@ const FOLLOWS: Follows = {
   debtMade: (game, { debt: { number, owes, owed, what, count, by, offer } }) => {
     game.log({ kind: 'debtMade', debt: number, characters: [owes.character, owed.character], what, count, by, offer });
   },
-  debtPaid: (game, { debt, count, day, otherwise }) => {
+  debtPaid: (game, { debt, count, day, through, otherwise }) => {
     const { number, owes, owed, what, left, by } = debt;
-    game.log({ kind: 'debtPaid', debt: number, characters: [owes.character, owed.character], what, count, left, chapterDay: day });
-    tellOfDebt(game, owed.character, { news: 'paid', number, with: owes.name, what, count, owed: left + count, by, day });
+    const way = through ? { through } : {};
+    game.log({ kind: 'debtPaid', debt: number, characters: [owes.character, owed.character], what, count, left, chapterDay: day, ...way });
+    tellOfDebt(game, owed.character, { news: 'paid', number, with: owes.name, what, count, owed: left + count, by, day, ...way });
     // Answered already, unless it went otherwise than they were told.
-    if (otherwise) tellOfDebt(game, owes.character, { news: 'youPaid', number, with: owed.name, what, count, left, by, day });
+    if (otherwise) tellOfDebt(game, owes.character, { news: 'youPaid', number, with: owed.name, what, count, left, by, day, ...way });
   },
   debtMoved: (game, { debt: { number, owes, owed, what, count, left, by, state }, was }) => {
     game.log({ kind: 'debtMoved', debt: number, characters: [owes.character, owed.character], what, count, left, by, was, state });
   },
+  // They are told next to the board (`Player.noticeKept`).
+  keptSpoiled: (game, { character, kind, count }) => game.log({ kind: 'keptLost', character, what: kind, count }),
 };
 
 export function follow(game: Game, happened: Happened) {

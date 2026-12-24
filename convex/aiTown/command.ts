@@ -13,6 +13,7 @@ import type { Debt } from './debtWords';
 import type { Game } from './game';
 import type { Happened } from './happenings';
 import { parseGameId } from './ids';
+import type { KeptFor } from './kept';
 import { playerName } from './names';
 import { outCold } from './rest';
 import type { Stack } from './stacks';
@@ -31,6 +32,7 @@ export type Town = {
     stores: Stores;
     offers: Offer[];
     debts: Debt[];
+    kept: KeptFor;
     chapterNow: Chapter;
     stacks: Map<string, Stack>;
     things: Map<string, ThingState>;

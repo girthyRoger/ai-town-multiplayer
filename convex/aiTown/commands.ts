@@ -6,8 +6,9 @@ import { sellCommands } from './buyers';
 import { chapterCommands } from './chapter';
 import { debtCommands } from './debts';
 import { goodsCommands } from './goods';
+import { keptCommands } from './kept';
 import { storeCommands } from './stores';
 import { tradeCommands } from './trades';
 
-export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...tradeCommands, ...debtCommands, ...chapterCommands };
+export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands };
 export const isCommand = (name: string): name is keyof typeof COMMANDS => Object.hasOwn(COMMANDS, name);

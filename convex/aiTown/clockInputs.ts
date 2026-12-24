@@ -27,6 +27,7 @@ export const clockInputs = {
         // Nothing in anyone's store (town-3fb.4), and no chapter yet (town-3fb.1), nor anything owed (town-g8u.1).
         game.world.stores.clear();
         game.world.debts = [];
+        game.world.kept.clear();
         game.world.chapterNow = NO_CHAPTER;
         newDayCome = { ended: before.day, chapter: [] };
       } else if (before.dayProgress > 0) {

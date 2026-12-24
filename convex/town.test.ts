@@ -1,11 +1,13 @@
 import { jest } from '@jest/globals';
-import { accept, bake, character, deposit, pay, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
+import { accept, bake, character, collect, deposit, pay, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
 import { Game, saveWorld } from './aiTown/game';
 import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
 import { hostDo } from './auth';
 import { listTrades } from './messages';
 import { placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, startOver, startedOver } from './testing';
+import { DAY_MS } from './aiTown/clock';
+import { keptItems, loadKept, tickKept } from './aiTown/kept';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
@@ -71,8 +73,9 @@ async function town(agentLooks: string[]) {
   const as = (name: string, fn: any, args: object = {}) => fn._handler(ctx, { token: `tat_${name}`, contract, ...args });
   const patchPlayer = async (name: string, fields: object) => {
     const world = await db.get(worldId);
-    const id = rows('playerDescriptions').find((d) => d.name === name).playerId;
-    await db.patch(worldId, { players: world.players.map((p: any) => (p.id === id ? { ...p, ...fields } : p)) });
+    // Those they had in earlier visits are kept too.
+    const ids = rows('playerDescriptions').filter((d) => d.name === name).map((d) => d.playerId);
+    await db.patch(worldId, { players: world.players.map((p: any) => (ids.includes(p.id) ? { ...p, ...fields } : p)) });
   };
   const idOf = (name: string) => rows('playerDescriptions').find((d) => d.name === name).playerId as string;
   // The engine itself taking in the inputs sent since its last step, and saving, as it does.
@@ -2745,9 +2748,9 @@ describe('trades (town-3fb.5)', () => {
 describe('deals (town-g8u)', () => {
   type Given = { what: string; count: number; by?: number; in?: number };
   const [WHEAT, FLOUR] = [[{ what: 'wheat', count: 10 }], [{ what: 'flour', count: 5, by: 20 }]];
-  // Rosa at (5, 5), Bo next to them, Cy far off, with a board next to Rosa and Bo, on day 13 of a chapter.
-  const lenders = async (day = 13) => {
-    const t = await meadow({ board: [5, 4] }, { Rosa: { x: 5, y: 5 }, Bo: { x: 6, y: 5 }, Cy: { x: 30, y: 30 } }, DEALS_CONTRACT);
+  // Rosa at (5, 5), Bo next to them, Cy far off, and a board, on day 13 of a chapter.
+  const lenders = async (day = 13, board: [number, number] = [20, 20]) => {
+    const t = await meadow({ board }, { Rosa: { x: 5, y: 5 }, Bo: { x: 6, y: 5 }, Cy: { x: 30, y: 30 } }, DEALS_CONTRACT);
     await t.host(startChapter);
     await t.host(setChapterDay, { day });
     await t.carrying('wheat', 12, {}, 'Rosa');
@@ -3065,6 +3068,207 @@ describe('deals (town-g8u)', () => {
       const { events } = await t.heard('Rosa', COINS_CONTRACT);
       expect(events ?? []).toEqual([]);
       expect((await t.on(COINS_CONTRACT)('Rosa', look)).me.carrying).toMatchObject({ kind: 'flour', count: 5 });
+    });
+  });
+
+  describe('paying through the town (town-g8u.3)', () => {
+    // Bo, next to the board at (5, 4) with Rosa, owes Rosa 5 flour by day 20, and is given what they pay with.
+    const byBoard = async (terms: Given[] = FLOUR) => {
+      const t = await lenders(13, [5, 4]);
+      await t.host(setCoins, { name: 'Bo', coins: 30 });
+      await t.host(setCoins, { name: 'Rosa', coins: 12 });
+      for (const what of terms) await t.deal('Rosa', 'Bo', [], [what]);
+      await t.carrying('flour', 9, {}, 'Bo');
+      for (const name of ['Rosa', 'Bo']) await t.heard(name);
+      const goes = (name: string, x: number, y = 5) => t.patchPlayer(name, { position: { x, y } });
+      const pays = (args: object = { debt: 1 }) => t.now('Bo', pay, args);
+      const board = async (name: string) => (await t.now(name, look)).things.find((x: any) => x.kind === 'board');
+      const kept = async (name = 'Rosa') => (await t.me(name)).kept;
+      const saved = (name: string) => t.rows('characters').find((c) => c.name === name).coins;
+      return { ...t, goes, pays, board, kept, saved };
+    };
+    const COINS_10 = [{ what: 'coins', count: 10, by: 20 }];
+
+    test('next to the board, to one who is elsewhere: it is paid at once, and kept for them there; they are told where they are (criteria 1, 3, 5 to 9, 12)', async () => {
+      const t = await byBoard();
+      await t.goes('Rosa', 30);
+      expect((await t.board('Bo')).actions).toEqual(['read', 'pay']);
+      expect(await t.pays({ debt: 1, count: 2 })).toEqual({
+        did: 'paid', debt: 1, to: 'Rosa', what: 'flour', count: 2, left: 3, by: 20, state: 'outstanding', through: true, coins: 30, holding: { kind: 'flour', count: 7 },
+        text: 'You paid Rosa 2 flour through the town. It is kept for Rosa at the board. 3 flour is still owed by day 20.',
+      });
+      expect(await t.pays()).toMatchObject({ state: 'paid', text: 'You paid Rosa 3 flour through the town. It is kept for Rosa at the board. Nothing more is owed on it.' });
+      await t.engineRun();
+      expect(await t.debts('Bo')).toEqual([]);
+      expect((await t.board('Bo')).actions).toEqual(['read']);
+      const { events } = await t.heard('Rosa');
+      expect(events.filter((e: any) => e.kind === 'debt')).toMatchObject([
+        { news: 'paid', through: true, number: 1, with: { name: 'Bo' }, what: 'flour', count: 2, owed: 5, text: 'Bo paid you 2 flour through the town. It is kept for you at the board.' },
+        { count: 3, owed: 3, text: 'Bo paid you 3 flour through the town. It is kept for you at the board.' },
+      ]);
+      expect(await t.kept()).toEqual({ text: 'Something is kept for you at the board.' });
+      expect(await t.kept('Bo')).toBeUndefined();
+      expect(await t.refused(collect, {}, 'Rosa')).toBe("There's no board within reach, and none in view.");
+      await t.carrying(undefined, 0, {}, 'Rosa');
+      await t.goes('Rosa', 5);
+      expect(await t.kept()).toEqual({ text: 'Kept for you: 5 flour.', items: [{ kind: 'flour', count: 5 }] });
+      expect((await t.board('Rosa')).actions).toEqual(['read', 'collect']);
+      const sections = async (name: string, contract = DEALS_CONTRACT) => (await t.on(contract)(name, read)).sections.map((s: any) => s.kind);
+      expect((await t.now('Rosa', read)).sections.at(-1)).toEqual({ kind: 'kept', text: 'Kept for you: 5 flour.', lines: [], items: [{ kind: 'flour', count: 5 }] });
+      expect([await sections('Bo'), await sections('Rosa', COINS_CONTRACT)]).toEqual([['standings'], ['standings']]);
+      expect(await t.now('Rosa', collect, { count: 2 })).toEqual({ did: 'collected', kind: 'flour', count: 2, left: 3, holding: { kind: 'flour', count: 2 }, text: 'You collected 2 flour. Kept for you: 3 flour.' });
+      expect(await t.now('Rosa', collect)).toMatchObject({ count: 3, left: 0, holding: { count: 5 }, text: 'You collected 3 flour.' });
+      await t.engineRun();
+      expect(await t.kept()).toBeUndefined();
+      expect((await t.db.get(t.worldId)).kept).toBeUndefined();
+      const rosa = t.rows('characters')[0]._id;
+      expect(t.logged('debtPaid').map((r) => [r.count, r.through])).toEqual([[2, true], [3, true]]);
+      expect(t.logged('collected')).toMatchObject([{ character: rosa, what: 'flour', count: 2, left: 3 }, { character: rosa, count: 3, left: 0 }]);
+    });
+
+    test('beside one who can take it, into their hands; beside one asleep, or whose arms cannot, through the town (criteria 1, 2)', async () => {
+      const t = await byBoard();
+      await t.carrying(undefined, 0, {}, 'Rosa');
+      expect(await t.pays({ debt: 1, count: 1 })).not.toHaveProperty('through');
+      await t.engineRun();
+      await t.carrying('wheat', 1, {}, 'Rosa');
+      expect(await t.pays({ debt: 1, count: 1 })).toMatchObject({ through: true });
+      await t.engineRun();
+      await t.patchPlayer('Rosa', { carrying: undefined, sleep: { on: 'ground', since: 0 }, energy: { value: 50, level: 1 } });
+      expect(await t.pays({ debt: 1, count: 1 })).toMatchObject({ through: true });
+      await t.engineRun();
+      expect((await t.db.get(t.worldId)).kept).toMatchObject([{ items: [{ kind: 'flour', count: 2 }] }]);
+    });
+
+    test('coins go to the coins of the one owed, wherever they are in the town (criteria 4, 6, 7)', async () => {
+      const t = await byBoard(COINS_10);
+      await t.goes('Rosa', 30);
+      expect(await t.pays()).toMatchObject({ coins: 20, through: true, text: 'You paid Rosa 10 coins through the town. Nothing more is owed on it.' });
+      await t.engineRun();
+      expect((await t.me('Rosa')).coins).toBe(22);
+      expect(await t.told('Rosa')).toEqual(['Bo paid you 10 coins through the town. You hold 22 coins.']);
+    });
+
+    test('one who is away has them all the same: on the board, in the log, on the page and as they come in, when they are told once (criteria 4, 5, 7, 11)', async () => {
+      const t = await byBoard([...COINS_10, { what: 'flour', count: 5, by: 20 }]);
+      await t.leave('Rosa');
+      expect(t.saved('Rosa')).toBe(12);
+      expect(await t.pays({ debt: 1, count: 4 })).toMatchObject({ through: true });
+      expect(await t.pays({ debt: 1 })).toMatchObject({ left: 0 });
+      expect(await t.pays({ debt: 2 })).toMatchObject({ text: 'You paid Rosa 5 flour through the town. It is kept for Rosa at the board. Nothing more is owed on it.' });
+      await t.engineRun();
+      expect((await t.now('Rosa', character)).coins).toBe(22);
+      const page = await t.page();
+      expect(page.standings).toMatchObject([{ name: 'Rosa', coins: 22 }, { name: 'Bo', coins: 20 }, { name: 'Cy', coins: 0 }]);
+      // Nothing of what is kept, or of debts, goes to the page.
+      expect(page.world).not.toHaveProperty('kept');
+      expect(page.world).not.toHaveProperty('debts');
+      await t.mornings();
+      expect((await t.now('Bo', read)).sections[0].lines).toEqual(['1. Rosa: 22 coins', '2. Bo: 20 coins', '3. Cy: 0 coins']);
+      const ended = t.logged('dayEnded').at(-1);
+      expect(ended.coins.map((c: any) => c.coins).sort()).toEqual([0, 20, 22]);
+      expect(ended).not.toHaveProperty('waiting');
+      await t.comeIn('Rosa');
+      expect((await t.me('Rosa')).coins).toBe(22);
+      expect(await t.told('Rosa')).toEqual([
+        'Bo paid you 4 coins through the town. You hold 22 coins.',
+        'Bo paid you 6 coins through the town. You hold 22 coins.',
+        'Bo paid you 5 flour through the town. It is kept for you at the board.',
+        'A chapter is running: day 14 of 168. What counts is the coins you hold when it ends.',
+      ]);
+      expect(await t.kept()).toEqual({ text: 'Something is kept for you at the board.' });
+      // Once: neither the coins nor the telling come again.
+      await t.leave('Rosa');
+      await t.comeIn('Rosa');
+      expect((await t.me('Rosa')).coins).toBe(22);
+      expect(await t.told('Rosa')).toEqual(['A chapter is running: day 14 of 168. What counts is the coins you hold when it ends.']);
+    });
+
+    test('a chapter that ends while the one paid is away counts what was paid to them; the goods outlive it (criteria 4, 11)', async () => {
+      const t = await byBoard([...COINS_10, { what: 'flour', count: 5, by: 20 }]);
+      await t.leave('Rosa');
+      await t.pays({ debt: 1 });
+      await t.pays({ debt: 2 });
+      await t.host(endChapter);
+      expect((await t.now('Bo', read)).sections[0].lines[0]).toBe('1. Rosa: 22 coins');
+      await t.host(startChapter);
+      expect((await t.now('Rosa', character)).coins).toBe(0);
+      await t.comeIn('Rosa');
+      expect((await t.me('Rosa')).coins).toBe(0);
+      const told = await t.told('Rosa');
+      expect(told.slice(0, 2)).toEqual(['Bo paid you 10 coins through the town.', 'Bo paid you 5 flour through the town. It is kept for you at the board.']);
+      expect(told[2]).toMatch(/You held 22 coins\./);
+      await t.goes('Rosa', 5);
+      expect(await t.now('Rosa', collect)).toMatchObject({ kind: 'flour', count: 5 });
+    });
+
+    test('several kinds: one is named; the rules of the arms hold, and what does not fit stays (criterion 8)', async () => {
+      const t = await byBoard();
+      const no = (args: object = {}) => t.refused(collect, args, 'Rosa');
+      await t.carrying(undefined, 0, {}, 'Rosa');
+      expect(await no()).toBe('Nothing is kept for you.');
+      const [rosa] = t.rows('characters').map((c) => c._id);
+      await t.db.patch(t.worldId, { kept: [{ character: rosa, items: [{ kind: 'flour', count: 30 }, { kind: 'bread', count: 2 }] }] });
+      expect((await t.kept()).text).toBe('Kept for you: 30 flour, 2 bread (fresh).');
+      expect(await no()).toBe('More than one kind of thing is kept for you: 30 flour, 2 bread (fresh).');
+      expect(await no({ kind: 'wheat' })).toBe('No wheat is kept for you.');
+      expect(await no({ kind: 'coins' })).toBe('You can\'t collect "coins". What can be collected: wheat, flour, bread.');
+      expect(await no({ kind: 'bread', count: 3 })).toBe('Only 2 bread is kept for you.');
+      expect(await t.now('Rosa', collect, { kind: 'flour' })).toMatchObject({ count: 25, left: 5, text: 'You collected 25 flour. Kept for you: 5 flour, 2 bread (fresh).' });
+      expect(await no({ kind: 'flour' })).toBe('Your arms are full: 25 flour is as much as you can carry.');
+      expect(await no({ kind: 'bread' })).toBe("You're carrying 25 flour, and you can carry only one kind of thing at a time.");
+      expect(await t.refused(collect, {}, 'Cy')).toBe("There's no board within reach, and none in view.");
+      await t.goes('Rosa', 8);
+      expect(await no({ kind: 'flour' })).toMatch(/^There's no board within reach\. Nearest: .*\.$/);
+    });
+
+    test('bread ages as in a room, whoever is in the town; what has spoiled is told when they are next at the board (criteria 5, 10)', async () => {
+      const t = await byBoard();
+      const [rosa] = t.rows('characters').map((c) => c._id);
+      const DAY = DAY_MS;
+      const kept = loadKept([{ character: rosa, items: [{ kind: 'bread', count: 2, age: 6 * DAY }, { kind: 'flour', count: 1 }] }]);
+      expect(tickKept(kept, DAY - 1)).toEqual([]);
+      expect(keptItems(kept, rosa)[0]).toEqual({ kind: 'bread', count: 2, age: 7 * DAY - 1 });
+      expect(tickKept(kept, 1)).toEqual([{ what: 'keptSpoiled', character: rosa, kind: 'bread', count: 2 }]);
+      await t.goes('Rosa', 30);
+      await t.db.patch(t.worldId, { kept: [...kept.values()] });
+      await t.engineRun();
+      expect(await t.told('Rosa')).toEqual([]);
+      await t.goes('Rosa', 5);
+      await t.engineRun();
+      const { events } = await t.heard('Rosa');
+      expect(events.filter((e: any) => e.kind === 'keptSpoiled')).toEqual([{ seq: expect.any(Number), at: expect.any(Number), kind: 'keptSpoiled', wakes: expect.any(Boolean), what: 'bread', count: 2, text: '2 bread kept for you has spoiled.' }]);
+      await t.engineRun();
+      expect(await t.told('Rosa')).toEqual([]);
+      expect((await t.kept()).text).toBe('Kept for you: 1 flour.');
+    });
+
+    test('a payment that goes another way than they were answered is told to who made it (town-gko.5)', async () => {
+      const t = await byBoard();
+      expect(await t.pays({ debt: 1, count: 5 })).toMatchObject({ through: true });
+      await t.carrying(undefined, 0, {}, 'Rosa');
+      await t.engineRun();
+      expect(await t.told('Bo')).toEqual(['You paid Rosa 5 flour. Nothing more is owed on it.']);
+      expect(await t.told('Rosa')).toEqual(['Bo paid you 5 flour of the 5 owed by day 20.']);
+    });
+
+    test('an older CLI cannot collect, and is told and shown nothing; it waits, and is told once theirs is newer (criterion 13)', async () => {
+      const t = await byBoard();
+      await t.leave('Rosa');
+      await t.pays();
+      await t.engineRun();
+      await t.comeIn('Rosa', COINS_CONTRACT);
+      await t.goes('Rosa', 5);
+      const old = t.on(COINS_CONTRACT);
+      await expect(old('Rosa', collect)).rejects.toThrow('Collecting needs a newer town CLI. Update the town CLI.');
+      const seen = await old('Rosa', look);
+      expect(seen.me).not.toHaveProperty('kept');
+      expect(seen.things.find((x: any) => x.kind === 'board').actions).toEqual(['read']);
+      expect(JSON.stringify(await t.heard('Rosa', COINS_CONTRACT))).not.toMatch(/flour|debt/);
+      await t.heard('Rosa');
+      await t.engineRun();
+      expect(await t.told('Rosa')).toEqual(['Bo paid you 5 flour through the town. It is kept for you at the board.']);
+      expect(await t.now('Rosa', collect)).toMatchObject({ count: 5 });
     });
   });
 });

@@ -98,7 +98,8 @@ import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
 import { StoredMark, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
 import { townOf } from './command';
-import { tellChapter } from './happenings';
+import { sayOfDebt, takeDebtNews, tellChapter } from './happenings';
+import { atBoard, changeKept, takeKeptSpoiled } from './kept';
 import {
   Mood,
   SavedMood,
@@ -206,6 +207,8 @@ export const serializedPlayer = {
   carrying: v.optional(carryingValidator),
   // CLI players only (town-3fb.2): a whole number, never below 0.
   coins: v.optional(v.number()),
+  // Their CLI is told of debts (epic town-g8u): what they are to be told waits until it is (kept.ts).
+  knowsDebts: v.optional(v.boolean()),
   // CLI players only: tilling a tile (town-ryd.2), or planting or harvesting the soil within reach
   // (town-ryd.3). One activity at a time, ended as eating is.
   tilling: v.optional(tillingValidator),
@@ -248,6 +251,7 @@ export class Player {
   eating?: Eating;
   carrying?: Carrying;
   coins?: number;
+  knowsDebts?: boolean;
   tilling?: Tilling;
   farming?: Farming;
   crafting?: Crafting;
@@ -272,6 +276,7 @@ export class Player {
     this.carrying = serialized.carrying;
     // One saved before coins existed has none yet.
     if (human) this.coins = serialized.coins ?? 0;
+    this.knowsDebts = serialized.knowsDebts;
     this.tilling = serialized.tilling;
     this.farming = serialized.farming;
     this.crafting = serialized.crafting;
@@ -800,6 +805,21 @@ export class Player {
     }
   }
 
+  // Next to the board, they see what has spoiled of what the town kept for them (town-g8u.3).
+  noticeKept(game: Game) {
+    const { kept } = game.world;
+    if (!this.human || !this.knowsDebts || this.outCold || !kept.get(this.human)?.spoiled || !atBoard(game.worldMap.things, this)) return;
+    for (const { kind, count } of takeKeptSpoiled(kept, this.human)) {
+      game.recordEvent({ kind: 'keptSpoiled', playerId: this.id, what: kind, count }, [this.id]);
+    }
+  }
+
+  // Their CLI is told of debts from now on, and they are told what waited for that (town-g8u.3).
+  learnDebts(game: Game, withCoins = true) {
+    this.knowsDebts = true;
+    for (const told of takeDebtNews(game, this.human!)) sayOfDebt(game, this, told, withCoins);
+  }
+
   get fainted() {
     return isFainted(this.hunger);
   }
@@ -985,7 +1005,12 @@ export class Player {
     coins?: number,
     // The chapter they left in, and whether they are new, or their CLI is told of none (town-3fb.1).
     was: { chapter?: StoredMark; isNew?: boolean; unaware?: boolean } = {},
+    // Their CLI is told of debts (epic town-g8u).
+    deals?: boolean,
   ) {
+    // With what was paid to them while they were away (town-g8u.3), in the chapter they left in.
+    const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
+    if (waiting && waiting.chapter === was.chapter?.id) coins = (coins ?? 0) + waiting.count;
     const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter });
     if (rests) energy ??= arrivalEnergy(game.world.clock);
     if (moods) mood ??= freshMood();
@@ -1056,7 +1081,13 @@ export class Player {
     );
     game.descriptionsModified = true;
     if (tokenIdentifier) {
-      const { chapterNow, clock } = game.world;
+      const { chapterNow, clock, kept } = game.world;
+      changeKept(kept, tokenIdentifier, { coins: undefined });
+      if (deals) {
+        // Coins of a chapter that is over are not among those they hold now.
+        const ofNow = !waiting || (chapterNow.state !== 'none' && chapterNow.id === waiting.chapter);
+        game.world.players.get(playerId)!.learnDebts(game, ofNow);
+      }
       for (const told of chapterNews(chapterNow, clock, { mark: loadMark(was.chapter), coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware })) tellChapter(game, playerId, told);
     }
     return playerId;
@@ -1099,6 +1130,7 @@ export class Player {
       ...(eating ? { eating } : {}),
       ...(this.carrying ? { carrying: this.carrying } : {}),
       ...(this.coins !== undefined ? { coins: this.coins } : {}),
+      ...(this.knowsDebts ? { knowsDebts: true } : {}),
       ...(this.tilling ? { tilling: this.tilling } : {}),
       ...(this.farming ? { farming: this.farming } : {}),
       ...(this.crafting ? { crafting: this.crafting } : {}),
@@ -1213,6 +1245,8 @@ export const playerInputs = {
       chapter: v.optional(chapterMarkValidator),
       isNew: v.optional(v.boolean()),
       unaware: v.optional(v.boolean()),
+      // Whether it is told of debts (epic town-g8u).
+      deals: v.optional(v.boolean()),
     },
     handler: (game, now, args) => {
       Player.join(
@@ -1230,6 +1264,7 @@ export const playerInputs = {
         args.moods,
         args.coins,
         { chapter: args.chapter, isNew: args.isNew, unaware: args.unaware },
+        args.deals,
       );
       return null;
     },
@@ -1253,6 +1288,15 @@ export const playerInputs = {
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
       if (player?.human) for (const told of chapterNewsOnKnowing(game.world.chapterNow, game.world.clock, args.beganAway)) tellChapter(game, player.id, told);
+      return null;
+    },
+  }),
+  // Likewise of debts (epic town-g8u): from now on, and of what happened until then.
+  tellDebts: inputHandler({
+    args: { playerId },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (player?.human && !player.knowsDebts) player.learnDebts(game);
       return null;
     },
   }),
