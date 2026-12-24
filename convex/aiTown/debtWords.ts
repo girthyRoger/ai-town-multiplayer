@@ -43,11 +43,11 @@ const leftText = (what: string, left: number, by: number, today: number) => `${s
 /**
  * To the one who paid: "You paid Rosa 5 flour. Nothing more is owed on it." `dated`: with the day, when that is news.
  */
-export function paidText({ with: other, what, count, left, by, day, through }: Payment, dated = false): string {
+export function paidText({ with: other, what, count, left, by, day, through, gone }: Payment, dated = false): string {
   const on = dated && day > by ? ` on day ${day}, due day ${by}` : '';
   return [
     `You paid ${other} ${amountText(what, count)}${through ? ' through the town' : ''}${on}.`,
-    ...(through && what !== 'coins' ? [`It is kept for ${other} at the board.`] : []),
+    ...(through && !gone && what !== 'coins' ? [`It is kept for ${other} at the board.`] : []),
     left ? leftText(what, left, by, day) : 'Nothing more is owed on it.',
   ].join(' ');
 }

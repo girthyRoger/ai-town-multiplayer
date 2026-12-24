@@ -64,6 +64,11 @@ export function writeDown(town: Pick<Town, 'world' | 'playerOf' | 'nameOf'>, { i
   });
 }
 
+/** The debts that are overdue, each by its number and its two, who owes first: for the town's own log. */
+export type Overdue = Array<{ debt: number; characters: string[] }>;
+export const overdueNow = (debts: Debt[]): Overdue =>
+  debts.filter((d) => d.state === 'overdue').map((d) => ({ debt: d.number, characters: [d.owes.character, d.owed.character] }));
+
 /** Another day of the chapter: what was due before `today`, and is not paid, is overdue. */
 export const dayComes = (world: Town['world'], today: number): DebtHappened[] =>
   world.debts.filter((d) => d.state === 'outstanding' && d.by < today).map((d) => move(world, d, 'overdue'));
@@ -98,6 +103,12 @@ export function debtsUp(debts: Debt[]): BoardDebt[] {
     .sort((a, b) => closed(a) - closed(b) || (closed(a) ? (b.paidOn ?? 0) - (a.paidOn ?? 0) || b.number - a.number : a.by - b.by || a.number - b.number))
     .map(({ number, owes, owed, what, count, left, by, state, paidOn }) => ({ number, owes: owes.name, owed: owed.name, what, count, left, by, state, ...(paidOn === undefined ? {} : { paidOn }) }));
 }
+
+/** A character has been deleted (town-gko.5): their debts stay on the record under the name they had, and go on as others do. */
+export const partyGone = (world: Town['world'], character: string) => {
+  const left = <P extends Debt['owes']>(party: P): P => (party.character === character ? { ...party, gone: true } : party);
+  world.debts = world.debts.map((d) => ({ ...d, owes: left(d.owes), owed: left(d.owed) }));
+};
 
 // ---------------------------------------------------------------------------
 // Paying: into the other's hands (town-g8u.2), or next to the board through the town (town-g8u.3)
@@ -165,10 +176,10 @@ export function applyPay(town: Town, who: Actor, { debt, count, through }: PayPl
   if (what === COINS) {
     who.coins = (who.coins ?? 0) - count;
     if (other) other.coins = (other.coins ?? 0) + count;
-    else if (world.chapterNow.state !== 'none') keepCoins(world.kept, debt.owed.character, world.chapterNow.id, count);
+    else if (!debt.owed.gone && world.chapterNow.state !== 'none') keepCoins(world.kept, debt.owed.character, world.chapterNow.id, count);
   } else {
     const given = who.carrying!;
-    if (through) keepGoods(world.kept, debt.owed.character, { ...given, count });
+    if (through) debt.owed.gone || keepGoods(world.kept, debt.owed.character, { ...given, count });
     else other!.carrying = together(what, (other!.carrying?.count ?? 0) + count, other!.carrying?.age, given.age);
     if (given.count > count) who.carrying = { ...given, count: given.count - count };
     else delete who.carrying;

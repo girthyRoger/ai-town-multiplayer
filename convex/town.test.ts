@@ -16,6 +16,7 @@ import { TILE_CLASS } from '../data/tileClasses';
 import { previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
+import { characterDay } from './playtestDays';
 import { report } from './playtestReport';
 
 // The tests below check what an older CLI (contract 0.3) is told, exactly as before epic town-a4x;
@@ -3398,6 +3399,77 @@ describe('deals (town-g8u)', () => {
     });
   });
 
+  describe('with one of the two deleted by the host (town-gko.5)', () => {
+    test('their debts stay on the record under the name they had, and can be paid; nothing is kept for them, and no store of theirs', async () => {
+      process.env.HOST_EMAILS = 'host@example.com';
+      const t = await lenders(13, [5, 4]);
+      await t.host(setCoins, { name: 'Bo', coins: 9 });
+      await t.host(setStore, { name: 'Rosa', wheat: 4 });
+      await t.host(setStore, { name: 'Bo', wheat: 6 });
+      await t.deal('Rosa', 'Bo', [], FLOUR);
+      await t.deal('Rosa', 'Bo', [], [{ what: 'coins', count: 9, by: 20 }]);
+      await t.deal('Rosa', 'Bo', [{ what: 'bread', count: 1, by: 13 }], []);
+      const [rosa, bo] = t.rows('characters').map((c) => c._id);
+      await t.db.patch(t.worldId, { kept: [{ character: rosa, items: [{ kind: 'flour', count: 1 }] }] });
+      await (hostDo as any)._handler({ db: t.db, scheduler: { runAfter: async () => null } }, { host: 'host@example.com', action: 'deleteCharacter', value: rosa });
+      await t.engineRun();
+      const world = await t.db.get(t.worldId);
+      expect(world.stores.map((s: any) => s.character)).toEqual([bo]);
+      expect(world).not.toHaveProperty('kept');
+      expect(await t.debts('Bo')).toEqual(['3. Rosa owes you 1 bread by day 13, today.', '1. You owe Rosa 5 flour by day 20, in 7 days.', '2. You owe Rosa 9 coins by day 20, in 7 days.']);
+      await t.carrying('flour', 5, {}, 'Bo');
+      expect(await t.now('Bo', pay, { debt: 1, count: 2 })).toMatchObject({ through: true, text: 'You paid Rosa 2 flour through the town. 3 flour is still owed by day 20.' });
+      expect(await t.now('Bo', pay, { debt: 2 })).toMatchObject({ coins: 0, state: 'paid' });
+      await t.mornings();
+      expect(await t.db.get(t.worldId)).not.toHaveProperty('kept');
+      expect(await t.told('Bo')).toContain('The 1 bread Rosa owes you was due on day 13. It is overdue.');
+      const read1 = await t.now('Bo', read);
+      expect(read1.sections[1].lines).toEqual(['3. Rosa owes Bo 1 bread, due day 13, overdue.', '1. Bo owes Rosa 3 of 5 flour by day 20.', '2. Bo paid Rosa 9 coins, due day 20.']);
+      expect(read1.sections[0].lines).toEqual(['1. Bo: 0 coins', '1. Cy: 0 coins']);
+    });
+  });
+
+  test("the host's report counts, for each character and town day, what became of their debts and of what is kept for them (town-g8u.6 criterion 5)", async () => {
+    let clock = 1_000_000_000;
+    const time = jest.spyOn(Date, 'now').mockImplementation(() => (clock += 10));
+    try {
+      const t = await lenders(13, [5, 4]);
+      const from = clock;
+      await t.host(setCoins, { name: 'Bo', coins: 9 });
+      await t.mornings(); // town day 2, day 14 of the chapter
+      await t.deal('Rosa', 'Bo', [{ what: 'wheat', count: 2, by: 15 }], [{ what: 'coins', count: 9, by: 14 }]);
+      await t.deal('Rosa', 'Bo', [], [{ what: 'flour', count: 3, by: 14 }]);
+      await t.now('Bo', pay, { debt: 2 });
+      await t.mornings(); // 3, 15
+      await t.carrying('flour', 3, {}, 'Bo');
+      await t.carrying('wheat', 1, {}, 'Rosa');
+      await t.now('Bo', pay, { debt: 3, count: 1 });
+      await t.mornings(); // 4, 16
+      await t.now('Bo', pay, { debt: 3 });
+      await t.engineRun();
+      await t.carrying(undefined, 0, {}, 'Rosa');
+      await t.now('Rosa', collect, { count: 2 });
+      await t.host(endChapter);
+      await t.mornings();
+      const r = await (report as any)._handler({ db: t.db }, { from, to: clock + 1000 });
+      const days = (name: string) => r.players.find((p: any) => p.name === name).days.map((d: any) => [d.day, d.debts]);
+      const none = { made: { owing: 0, owed: 0 }, paidOnTime: { owing: 0, owed: 0 }, paidLate: { owing: 0, owed: 0 }, overdueAtEnd: { owing: 0, owed: 0 }, unpaidAtChapterEnd: { owing: 0, owed: 0 }, paymentsThroughTown: { owing: 0, owed: 0 }, collected: { times: 0, goods: {} }, keptSpoiled: {} };
+      expect(days('Bo')).toEqual([
+        [1, undefined],
+        [2, { ...none, made: { owing: 2, owed: 1 }, paidOnTime: { owing: 1, owed: 0 } }],
+        [3, { ...none, paymentsThroughTown: { owing: 1, owed: 0 }, overdueAtEnd: { owing: 1, owed: 0 } }],
+        [4, { ...none, paidLate: { owing: 1, owed: 0 }, paymentsThroughTown: { owing: 1, owed: 0 }, unpaidAtChapterEnd: { owing: 0, owed: 1 } }],
+        [5, undefined],
+      ]);
+      expect(days('Rosa')[3]).toEqual([4, { ...none, paidLate: { owing: 0, owed: 1 }, paymentsThroughTown: { owing: 0, owed: 1 }, collected: { times: 1, goods: { flour: 2 } }, unpaidAtChapterEnd: { owing: 1, owed: 0 } }]);
+      expect(days('Cy').map(([, d]: any) => d)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+      const spoiled = characterDay({ day: 1, from: 0, to: 1, whole: true, rows: [{ kind: 'keptLost', character: 'c', what: 'bread', count: 2 }] }, 'c', () => '');
+      expect(spoiled.debts).toEqual({ ...none, keptSpoiled: { bread: 2 } });
+    } finally {
+      time.mockRestore();
+    }
+  });
+
   describe('on the board (town-g8u.5)', () => {
     const section = async (t: Awaited<ReturnType<typeof lenders>>, name = 'Rosa', contract = DEALS_CONTRACT) => (await t.on(contract)(name, read)).sections.find((s: any) => s.kind === 'debts');
 
@@ -3757,14 +3829,14 @@ describe('failure states, as they are (town-gko.5)', () => {
       return { ...t, tess };
     };
 
-    test.each([['in the town', false], ['away', true]])('%s: their coins are gone and their store stays in the world, shown with no name, for good', async (_, away) => {
+    test.each([['in the town', false], ['away', true]])('%s: their coins and their store are gone', async (_, away) => {
       const t = await deleted(away);
       expect(t.rows('characters').map((c) => c.name)).toEqual(['Theo']);
       const world = await t.db.get(t.worldId);
       expect(world.players).toHaveLength(1);
-      expect(world.stores).toEqual([{ store: 'chest', character: t.tess, items: [{ kind: 'wheat', count: 40 }] }]);
+      expect(world).not.toHaveProperty('stores');
       const page = await t.page();
-      expect(page.stores).toEqual([{ store: 'chest', name: null, playerId: null, items: [{ kind: 'wheat', count: 40 }] }]);
+      expect(page.stores).toEqual([]);
       expect(page.standings).toEqual([{ place: 1, name: 'Theo', coins: 0 }]);
       // What they carried lies where they stood; their offer is over, and the other is told that they left.
       expect(world.stacks).toMatchObject([{ kind: 'bread', count: 2, x: 5, y: 5 }]);
@@ -3783,7 +3855,7 @@ describe('failure states, as they are (town-gko.5)', () => {
       const session = t.rows('sessions').at(-1);
       expect(session.characterId).not.toBe(t.tess);
       expect(await t.stored()).toEqual({ wheat: 0, flour: 0, bread: 0 });
-      expect((await t.db.get(t.worldId)).stores).toHaveLength(1);
+      expect(await t.db.get(t.worldId)).not.toHaveProperty('stores');
     });
   });
 

@@ -14,7 +14,7 @@ const MIN = 60_000;
 const REPEATS = 3;
 const REPEAT_WINDOW = 10 * MIN;
 /** Inputs that are not the player's own choice. */
-const NOT_CHOSEN = new Set(['touch', 'join', 'leave', 'setHunger', 'setSocial', 'setEnergy', 'startMood', 'setMood', 'setCoins', 'tellChapter', 'tellDebts', 'setStore', 'setClock', 'finishSendingMessage', 'startTyping']);
+const NOT_CHOSEN = new Set(['touch', 'join', 'leave', 'setHunger', 'setSocial', 'setEnergy', 'startMood', 'setMood', 'setCoins', 'tellChapter', 'tellDebts', 'forgetCharacter', 'setStore', 'setClock', 'finishSendingMessage', 'startTyping']);
 
 function quantiles(values: number[]) {
   if (!values.length) return null;

@@ -41,6 +41,7 @@ import { spoiledText } from './stores';
 import { ChapterTold, chapterDay, chapterText } from './chapter';
 import type { Waiting } from './board';
 import type { DebtNews, DebtState } from './debt';
+import type { Overdue } from './debts';
 import { debtToldText } from './debtWords';
 import { keptSpoiledText } from './kept';
 import type { Share } from './putBy';
@@ -93,8 +94,9 @@ export type LogData =
   // Bread done at an oven, and who had put the flour and the water for it there.
   | (Doer & { kind: 'loafBaked'; oven: string; count: number; flour: Share[]; water: Share[] })
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
-  // the step is saved, the coins that waited then for some of these.
-  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number }>; waiting?: Waiting };
+  // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
+  // so as the day ended (town-g8u.6).
+  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number }>; waiting?: Waiting; overdue?: Overdue };
 
 /** What a trade with a side owed was written down as, to one of the two; `mine`: they owe it. */
 export type DebtMade = { number: number; mine: boolean; what: string; count: number; by: number };

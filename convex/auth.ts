@@ -33,7 +33,7 @@ import {
 import { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import { characters as looks, Descriptions } from '../data/characters';
-import { inTown, takeOutOfTown } from './town';
+import { forgetCharacter, inTown, takeOutOfTown } from './town';
 import { sameName, validatePlayerName } from './util/playerToken';
 import {
   ACCESS_PREFIX,
@@ -534,7 +534,10 @@ export const hostDo = internalMutation({
         const character = id && (await ctx.db.get(id));
         if (!character) return { ok: false, message: 'No such character.' };
         await signOutCharacter(ctx, character._id);
-        if (args.action === 'deleteCharacter') await ctx.db.delete(character._id);
+        if (args.action === 'deleteCharacter') {
+          await ctx.db.delete(character._id);
+          await forgetCharacter(ctx, character._id);
+        }
         await log(`${character.name} (${character.owner})`);
         return {
           ok: true,

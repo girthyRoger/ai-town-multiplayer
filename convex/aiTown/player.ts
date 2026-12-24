@@ -98,6 +98,7 @@ import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
 import { StoredMark, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
 import { townOf } from './command';
+import { partyGone } from './debts';
 import { sayOfDebt, takeDebtNews, tellChapter } from './happenings';
 import { atBoard, changeKept, takeKeptSpoiled } from './kept';
 import {
@@ -1301,6 +1302,17 @@ export const playerInputs = {
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
       if (player?.human) for (const told of chapterNewsOnKnowing(game.world.chapterNow, game.world.clock, args.beganAway)) tellChapter(game, player.id, told);
+      return null;
+    },
+  }),
+  // A character has been deleted (town-gko.5), and has left: their stores go, and what the town keeps for them. Their
+  // debts stay on the record, with their name as it was.
+  forgetCharacter: inputHandler({
+    args: { character: v.string() },
+    handler: ({ world }, now, { character }) => {
+      for (const [key, store] of world.stores) if (store.character === character) world.stores.delete(key);
+      world.kept.delete(character);
+      partyGone(world, character);
       return null;
     },
   }),

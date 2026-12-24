@@ -105,9 +105,9 @@ const FOLLOWS: Follows = {
   },
   debtPaid: (game, { debt, count, day, through, otherwise }) => {
     const { number, owes, owed, what, left, by } = debt;
-    const way = through ? { through } : {};
-    game.log({ kind: 'debtPaid', debt: number, characters: [owes.character, owed.character], what, count, left, chapterDay: day, ...way });
-    tellOfDebt(game, owed.character, { news: 'paid', number, with: owes.name, what, count, owed: left + count, by, day, ...way });
+    const way = { ...(through ? { through } : {}), ...(through && owed.gone ? { gone: true } : {}) };
+    game.log({ kind: 'debtPaid', debt: number, characters: [owes.character, owed.character], what, count, left, chapterDay: day, ...(through ? { through } : {}) });
+    if (!owed.gone) tellOfDebt(game, owed.character, { news: 'paid', number, with: owes.name, what, count, owed: left + count, by, day, ...way });
     // Answered already, unless it went otherwise than they were told.
     if (otherwise) tellOfDebt(game, owes.character, { news: 'youPaid', number, with: owed.name, what, count, left, by, day, ...way });
     reviseOverdue(game, debt);
@@ -117,8 +117,8 @@ const FOLLOWS: Follows = {
     game.log({ kind: 'debtMoved', debt: number, characters: [owes.character, owed.character], what, count, left, by, was, state });
     reviseOverdue(game, debt);
     if (state !== 'overdue' && state !== 'unpaid') return;
-    tellOfDebt(game, owes.character, { news: state, number, with: owed.name, mine: true, what, count: left, by });
-    tellOfDebt(game, owed.character, { news: state, number, with: owes.name, mine: false, what, count: left, by });
+    if (!owes.gone) tellOfDebt(game, owes.character, { news: state, number, with: owed.name, mine: true, what, count: left, by });
+    if (!owed.gone) tellOfDebt(game, owed.character, { news: state, number, with: owes.name, mine: false, what, count: left, by });
   },
   // They are told next to the board (`Player.noticeKept`).
   keptSpoiled: (game, { character, kind, count }) => game.log({ kind: 'keptLost', character, what: kind, count }),

@@ -65,6 +65,12 @@ for (const p of report.players) {
     for (const [name, t] of Object.entries(d.trades)) console.log(`    trades with ${name} ${t.count}: gave ${some(t.gave)}; got ${some(t.got)}`);
     const from = Object.entries(d.tookFromOthers.from).map(([name, goods]) => `${name}: ${some(goods)}`).join('; ');
     console.log(`    stacks picked up that another put down ${d.tookFromOthers.stacks}${from ? ` (${from})` : ''}; loaves baked ${d.loaves.baked}, from another's flour ${d.loaves.fromOthersFlour}${d.loaves.fromOthersFlour ? ` (${some(d.loaves.flourOf)})` : ''}`);
+    const b = d.debts;
+    if (b) {
+      const two = (s) => `${s.owing}/${s.owed}`;
+      console.log(`    debts (owing/owed): made ${two(b.made)}, paid on time ${two(b.paidOnTime)}, paid late ${two(b.paidLate)}, overdue at its end ${two(b.overdueAtEnd)}, unpaid at the chapter's end ${two(b.unpaidAtChapterEnd)}`);
+      console.log(`    payments through the town ${two(b.paymentsThroughTown)}; collections ${b.collected.times} (${some(b.collected.goods)}); kept for them and spoiled ${some(b.keptSpoiled)}`);
+    }
   });
   console.log('  scores by kind: n | base p50 | novelty p50 | final p50 (p90, max) | woke');
   for (const [kind, s] of Object.entries(p.scores)) {

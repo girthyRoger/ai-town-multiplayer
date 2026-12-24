@@ -11,7 +11,7 @@ type Row = LogData & { day?: number };
 type DayEnded = Row & { kind: 'dayEnded' };
 
 /** One town day, or as much of it as is in the window: `whole` when both its ends are. */
-export type TownDay = { day: number; from: number; to: number; whole: boolean; coins?: DayEnded['coins']; rows: Row[] };
+export type TownDay = { day: number; from: number; to: number; whole: boolean; coins?: DayEnded['coins']; overdue?: DayEnded['overdue']; rows: Row[] };
 
 const LOG_KINDS: Record<LogData['kind'], true> = {
   sold: true,
@@ -40,7 +40,7 @@ export function townDays(events: Array<Pick<Doc<'gameEvents'>, 'at' | 'kind' | '
   const days: TownDay[] = [];
   let now: { day?: number; from: number; began: boolean; rows: Row[] } = { from, began: false, rows: [] };
   const close = (at: number, ended?: DayEnded) => {
-    if (now.day !== undefined) days.push({ day: now.day, from: now.from, to: at, whole: now.began && !!ended, ...(ended ? { coins: ended.coins } : {}), rows: now.rows });
+    if (now.day !== undefined) days.push({ day: now.day, from: now.from, to: at, whole: now.began && !!ended, ...(ended ? { coins: ended.coins, ...(ended.overdue ? { overdue: ended.overdue } : {}) } : {}), rows: now.rows });
   };
   for (const { at, kind, data } of events) {
     if (!Object.hasOwn(LOG_KINDS, kind)) continue;
@@ -68,8 +68,44 @@ type Counts = Record<string, number>;
 const add = (counts: Counts, key: string, n: number) => void (counts[key] = (counts[key] ?? 0) + n);
 type NameOf = (character: string | undefined) => string;
 
+// Of debts, those where they owe, and those where they are owed.
+const sides = () => ({ owing: 0, owed: 0 });
+type Sides = ReturnType<typeof sides>;
+
+/**
+ * What became of one character's debts in a day (town-g8u.6), and of what the town keeps for them; undefined: nothing
+ * did. What the morning that ends a chapter leaves unpaid is of the day that begins with it.
+ */
+function debtsOfDay({ rows, overdue }: TownDay, me: string) {
+  const day = { made: sides(), paidOnTime: sides(), paidLate: sides(), overdueAtEnd: sides(), unpaidAtChapterEnd: sides(), paymentsThroughTown: sides(), collected: { times: 0, goods: {} as Counts }, keptSpoiled: {} as Counts };
+  let any = false;
+  const tally = (counts: Sides, characters: string[]) => {
+    const i = characters.indexOf(me);
+    if (i < 0) return;
+    any = true;
+    counts[i === 0 ? 'owing' : 'owed'] += 1;
+  };
+  for (const r of rows) {
+    if (r.kind === 'debtMade') tally(day.made, r.characters);
+    else if (r.kind === 'debtPaid' && r.through) tally(day.paymentsThroughTown, r.characters);
+    else if (r.kind === 'debtMoved') {
+      if (r.state === 'paid') tally(day.paidOnTime, r.characters);
+      if (r.state === 'paidLate') tally(day.paidLate, r.characters);
+      if (r.state === 'unpaid') tally(day.unpaidAtChapterEnd, r.characters);
+    } else if ((r.kind === 'collected' || r.kind === 'keptLost') && r.character === me) {
+      any = true;
+      if (r.kind === 'collected') day.collected.times += 1;
+      add(r.kind === 'collected' ? day.collected.goods : day.keptSpoiled, r.what, r.count);
+    }
+  }
+  for (const { characters } of overdue ?? []) tally(day.overdueAtEnd, characters);
+  return any ? day : undefined;
+}
+
 /** One character's day: what they earned, and what passed between them and the others. */
-export function characterDay({ day, coins, rows }: TownDay, me: string, nameOf: NameOf) {
+export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
+  const { day, coins, rows } = townDay;
+  const debts = debtsOfDay(townDay, me);
   const earned: Counts = {};
   const sales = { refused: 0, cutShort: 0 };
   // How their offers ended, and how those made to them did.
@@ -135,5 +171,7 @@ export function characterDay({ day, coins, rows }: TownDay, me: string, nameOf: 
     boardReadings,
     tookFromOthers,
     loaves,
+    // Absent when nothing came of any.
+    ...(debts ? { debts } : {}),
   };
 }

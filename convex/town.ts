@@ -266,6 +266,12 @@ export async function takeOutOfTown(ctx: MutationCtx, character: Doc<'characters
   }
 }
 
+/** The host deletes a character (town-gko.5): what the world has of them goes, once they have left it. */
+export async function forgetCharacter(ctx: MutationCtx, character: Id<'characters'>) {
+  const worldStatus = await defaultWorldStatus(ctx.db);
+  if (worldStatus) await sendInput(ctx, worldStatus, 'forgetCharacter', { character });
+}
+
 // ---------------------------------------------------------------------------
 // Player API (public, token-authenticated)
 //
@@ -1661,7 +1667,7 @@ export const pay = mutation({
       ...(through ? { through } : {}),
       coins: mine.coins ?? 0,
       holding: mine.carrying ? shown(mine.carrying) : null,
-      text: paidText({ number, with: to, what, count, left, by, day: after.day, through }),
+      text: paidText({ number, with: to, what, count, left, by, day: after.day, through, gone: debt.owed.gone }),
     };
   },
 });

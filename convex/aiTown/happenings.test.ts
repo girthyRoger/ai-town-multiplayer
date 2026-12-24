@@ -660,7 +660,7 @@ kept {"character":"human p:3","coins":5,"chapter":{"id":5}}
 # three days in one step, over the last
 [] {"kind":"putDown","playerId":"p:2","character":"human p:2","what":"flour","count":15,"unasked":true,"day":2}
 [p:2] {"kind":"fellAsleep","playerId":"p:2","on":"ground","dropped":{"kind":"flour","count":15}}
-[] {"kind":"dayEnded","day":2,"next":5,"coins":[{"character":"human p:2","coins":15},{"character":"human p:1","coins":6}],"waiting":[{"character":"human p:3","chapter":5,"coins":10}]}
+[] {"kind":"dayEnded","day":2,"next":5,"coins":[{"character":"human p:2","coins":15},{"character":"human p:1","coins":6}],"waiting":[{"character":"human p:3","chapter":5,"coins":10}],"overdue":[{"debt":3,"characters":["human p:3","human p:2"]},{"debt":6,"characters":["human p:3","human p:1"]}]}
 [p:2] {"kind":"chapter","playerId":"p:2","what":"ended","coins":15}
 [p:100] {"kind":"chapter","playerId":"p:100","what":"ended","coins":6}
 [] {"kind":"debtMoved","debt":3,"characters":["human p:3","human p:2"],"what":"coins","count":4,"left":4,"by":1,"was":"overdue","state":"unpaid","day":5}

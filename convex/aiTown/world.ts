@@ -12,6 +12,7 @@ import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
 import { Offer, offerValidator } from './trades';
 import { Debt, debtValidator } from './debt';
+import { Overdue, overdueNow } from './debts';
 import { KeptFor, KeptHappened, keptValidator, loadKept, tickKept } from './kept';
 import { Store, Stores, loadStores, storeValidator, tickStores } from './stores';
 import type { Happened } from './happenings';
@@ -62,7 +63,8 @@ export const serializedWorld = {
 export type SerializedWorld = ObjectType<typeof serializedWorld>;
 
 /** A new town day: the day before it, and what it brought to the chapter. */
-export type NewDay = { ended: number; chapter: Happened[] };
+// `overdue`: the debts that were so as the day before ended.
+export type NewDay = { ended: number; chapter: Happened[]; overdue?: Overdue };
 
 export class World {
   nextId: number;
@@ -171,7 +173,8 @@ export class World {
   moveClock(dt: number): { phase?: PhaseId; newDay?: NewDay } {
     const { day: ended } = timeOfDay(this.clock);
     const coming = { time: this.clock.time + Math.max(0, dt) };
-    const newDay = timeOfDay(coming).day === ended ? undefined : { ended, chapter: chapterMorning({ world: this, players: () => this.players.values() }, coming) };
+    const overdue = overdueNow(this.debts);
+    const newDay = timeOfDay(coming).day === ended ? undefined : { ended, ...(overdue.length ? { overdue } : {}), chapter: chapterMorning({ world: this, players: () => this.players.values() }, coming) };
     return { phase: advance(this.clock, dt), newDay };
   }
 

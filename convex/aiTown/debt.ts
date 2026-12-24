@@ -8,8 +8,8 @@
 import { Infer, v } from 'convex/values';
 
 // Who owes, or is owed: the character (a player's `human`), not the player of one visit; and their name as it was
-// when the debt was made, for when they are away.
-const partyValidator = v.object({ character: v.string(), name: v.string() });
+// when the debt was made, for when they are away. `gone`: the character has been deleted (town-gko.5).
+const partyValidator = v.object({ character: v.string(), name: v.string(), gone: v.optional(v.boolean()) });
 
 /** What a debt is now. The last three are final; the moves between them are in debts.ts. */
 export const debtStateValidator = v.union(
@@ -54,8 +54,8 @@ export const boardDebtValidator = v.object({
 export type BoardDebt = Infer<typeof boardDebtValidator>;
 
 // A payment, as it was made. `with`: who the other is; `left`: what is still owed after it; `day`: the day of the
-// chapter it was made on; `through`: the town, not into their hands.
-const paymentFields = { number: v.number(), with: v.string(), what: v.string(), count: v.number(), by: v.number(), day: v.number(), through: v.optional(v.boolean()) };
+// chapter it was made on; `through`: the town, not into their hands; `gone`: to one who has been deleted, so that nothing is kept.
+const paymentFields = { number: v.number(), with: v.string(), what: v.string(), count: v.number(), by: v.number(), day: v.number(), through: v.optional(v.boolean()), gone: v.optional(v.boolean()) };
 const youPaidValidator = v.object({ news: v.literal('youPaid'), ...paymentFields, left: v.number() });
 export type Payment = Omit<Infer<typeof youPaidValidator>, 'news'>;
 
