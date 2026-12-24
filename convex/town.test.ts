@@ -4388,14 +4388,14 @@ describe('fishing (town-8lk.1)', () => {
     expect(await t.now('Tess', fish, { because: 'for supper' })).toEqual({ already: false });
     // At once, and as the engine has taken it in.
     for (const _ of [1, 2]) {
-      expect(await t.spot('Theo')).toMatchObject({ state: 'in use', actions: [] });
-      expect(await t.spot()).toMatchObject({ state: 'in use', actions: [] });
+      expect(await t.spot('Theo')).toMatchObject({ state: 'in use', fisher: 'Tess', actions: [] });
+      expect(await t.spot()).toMatchObject({ state: 'in use', fisher: 'you', actions: [] });
       expect(await t.now('Tess', fish)).toEqual({ already: true });
       await t.engineRun();
     }
     const tess = (await t.now('Theo', look)).players.find((p: any) => p.name === 'Tess');
     expect(tess).toMatchObject({ activity: 'fishing' });
-    expect((await t.me()).doing ?? (await t.now('Tess', character)).doing).toMatchObject({ because: 'for supper' });
+    expect((await t.me()).doing).toEqual({ kind: 'fishing', text: 'fishing', because: 'for supper' });
     await t.at('Theo', { x: 5, y: 6 });
     expect(await t.refused(fish, {}, 'Theo')).toBe('Tess is fishing here.');
     await t.now('Tess', stop);
