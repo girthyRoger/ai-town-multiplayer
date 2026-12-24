@@ -301,10 +301,11 @@ export const setBought = internalMutation({
   },
 });
 
-// For local trials, until the town map has its own (town-3fb.9): a stand, a chest or a board on one
-// tile out in the town, or moved there: `npx convex run testing:placeStand '{"x":30,"y":20}'`,
-// `testing:placeChest`, `testing:placeBoard`.
-// It blocks its tile, and the page does not draw it. The next `map:refresh` takes it away.
+// For tests and trials on a map without one: a stand, a chest or a board on one tile out in the town, or
+// moved there: `npx convex run testing:placeStand '{"x":30,"y":20}'`, `testing:placeChest`,
+// `testing:placeBoard`. The town map has its own of each (town-3fb.9), and there this refuses.
+// It blocks its tile. The page draws a chest put there this way; of a stand or a board only the top, and
+// only while someone is behind it. The next `map:refresh` takes it away.
 async function placeOnTile(ctx: MutationCtx, kind: string, { x, y }: { x: number; y: number }) {
   const trial = `${kind}:trial`;
   const { worldStatus } = await getDefaultWorld(ctx.db);

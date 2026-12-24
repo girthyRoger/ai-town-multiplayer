@@ -7,6 +7,7 @@ import { SerializedWorldMap, WorldMap } from './worldMap';
 import { BUYERS, STAND, boughtToday, offers, planSell } from './buyers';
 import { BREAD, STACK_KINDS, STALE_FROM } from './stacks';
 import { DAY_MS } from './clock';
+import { withinReach } from './reach';
 
 const SIZE = 20;
 const STAND_THING = { id: 'stand:1', kind: STAND, cells: [[10, 4], [11, 4]] };
@@ -16,11 +17,14 @@ const makeMap = (things: SerializedWorldMap['things'] = [STAND_THING]): Serializ
   for (const [x, y] of STAND_THING.cells) objects[x][y] = 0;
   return { width: SIZE, height: SIZE, tileSetUrl: '', tileSetDimX: 32, tileSetDimY: 32, tileDim: 32, bgTiles: [layer(1)], objectTiles: [objects], animatedSprites: [], things };
 };
+// The cells around it: the row in front of it, and the others.
+const IN_FRONT = [9, 10, 11, 12].map((x) => [x, 5]);
+const NOT_IN_FRONT = [...[9, 10, 11, 12].map((x) => [x, 3]), [9, 4], [12, 4]];
 type Carried = SerializedPlayer['carrying'];
 const carrying = (kind: string, count: number, age?: number): Carried => ({ kind, count, ...(age ? { age } : {}) });
 const STALE = STALE_FROM * STACK_KINDS[BREAD].keepsMs!;
 
-// A game with CLI players (and a built-in one, whose id is p:9), all next to the stand.
+// A game with CLI players (and a built-in one, whose id is p:9), all in front of the stand.
 function town(players: Array<Partial<SerializedPlayer> & { id: string }>, world: Partial<SerializedWorld> = {}) {
   const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
   const serialized: SerializedWorld = {
@@ -133,7 +137,7 @@ describe('the stand (town-3fb.3)', () => {
     expect(town([{ id: 'p:1' }], { bought }).left()).toEqual({ wheat: 20, flour: 15, bread: 6 });
   });
 
-  test('refused by the engine too: out of reach, nothing carried, another kind, water, stale bread, asleep, a built-in character (criteria 4a, 14, 18)', () => {
+  test('refused by the engine too: out of reach, not in front, nothing carried, another kind, water, stale bread, asleep, a built-in character (criteria 4a, 14, 18)', () => {
     const t = town([{ id: 'p:1' }, { id: 'p:9', carrying: carrying('wheat', 1) }]);
     expect(t.sell('p:1', 'wheat', 1)).toBe("Can't sell: empty");
     t.p('p:1').carrying = carrying('flour', 1);
@@ -145,13 +149,31 @@ describe('the stand (town-3fb.3)', () => {
     t.p('p:1').carrying = carrying(BREAD, 2, STALE - 1);
     t.p('p:1').position = { x: 9, y: 6 };
     expect(t.sell('p:1', BREAD, 2)).toBe("Can't sell: none");
-    // Next to it on every side, corners included.
-    t.p('p:1').position = { x: 12, y: 3 };
+    // Behind it and beside it.
+    for (const [x, y] of NOT_IN_FRONT) {
+      t.p('p:1').position = { x, y };
+      expect([x, y, t.sell('p:1', BREAD, 1)]).toEqual([x, y, "Can't sell: none"]);
+    }
+    t.p('p:1').position = { x: 12, y: 5 };
     expect(t.sell('p:1', BREAD, 1)).toEqual([5, 1]);
     t.p('p:1').sleep = { on: 'ground', since: 0 };
     expect(t.sell('p:1', BREAD, 1)).toBe("Can't carry while asleep");
     expect(t.sell('p:9', 'wheat', 1)).toBe('No CLI player p:9');
     expect(t.p('p:9').coins).toBeUndefined();
+  });
+
+  test('it buys from in front only, the row south of it, corners included; not from behind nor from its sides (town-3fb.9)', () => {
+    const plan = ([x, y]: number[]) => planSell([STAND_THING], { day: 1, purchases: [] }, { position: { x, y }, carrying: carrying('wheat', 1) });
+    for (const at of IN_FRONT) {
+      expect([at, plan(at)]).toMatchObject([at, { ok: true, buyer: STAND, paid: 1 }]);
+      const t = town([{ id: 'p:1', position: { x: at[0], y: at[1] }, carrying: carrying('wheat', 1) }]);
+      expect([at, t.sell('p:1', 'wheat', 1)]).toEqual([at, [1, 0]]);
+    }
+    for (const at of NOT_IN_FRONT) expect([at, plan(at)]).toMatchObject([at, { ok: false, reason: 'none' }]);
+    // Only a kind with a front has one: a chest is in reach from every side.
+    const around = (kind: string) => [...IN_FRONT, ...NOT_IN_FRONT].filter(([x, y]) => withinReach({ x, y }, { ...STAND_THING, kind }));
+    expect(around(STAND)).toEqual(IN_FRONT);
+    for (const kind of ['chest', 'board', 'oven']) expect(around(kind)).toHaveLength(10);
   });
 
   test('two kinds of buyer in reach: the one that takes it, else it must be said which (criterion 3a)', () => {

@@ -16,9 +16,10 @@ import { Clock, dayGone, timeOfDay } from './clock';
 import { command, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { Carrying, freshness } from './stacks';
+import { STAND } from './reach';
 import type { ThingDef } from './things';
 
-export const STAND = 'stand';
+export { STAND };
 
 export type Buyer = {
   /** What it buys: the coins for one, and how many a town day. */
@@ -63,7 +64,7 @@ const boughtOf = (today: Bought, buyer: string, kind: string) =>
 export const wants = (today: Bought, buyer: string, kind: string) =>
   Math.max(0, (BUYERS[buyer]?.buys[kind]?.limit ?? 0) - boughtOf(today, buyer, kind));
 
-/** What a buyer tells one who is next to it. */
+/** What a buyer tells one within its reach (reach.ts). */
 export const offers = (today: Bought, buyer: string) =>
   Object.entries(BUYERS[buyer].buys).map(([kind, { price }]) => ({ kind, price, wants: wants(today, buyer, kind) }));
 

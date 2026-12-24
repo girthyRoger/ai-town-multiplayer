@@ -497,12 +497,15 @@ export type Approach = {
  * Otherwise the spot on or right next to the target that is shortest to walk to, unless a spot 2
  * cells out saves more than FAR_SPOT_MIN_SAVING steps. If no spot on or next to it can be reached,
  * the reachable spot nearest to it within MAX_APPROACH_GAP cells (`stranded`). Null if none.
+ * `front`: the target is used only from in front, the row south of it (reach.ts). Only cells south of it
+ * count then, and a spot 2 cells out only as `stranded`, since nothing can be done there.
  */
 export function approachCell(
   map: GridMap,
   from: Point,
   cells: Point[],
   occupied: Point[] = [],
+  front = false,
 ): Approach | null {
   const index = (x: number, y: number) => x * map.height + y;
   const start = {
@@ -513,7 +516,7 @@ export function approachCell(
   const gap = new Map<number, number>();
   for (const c of cells) {
     for (let dx = -MAX_APPROACH_GAP; dx <= MAX_APPROACH_GAP; dx++) {
-      for (let dy = -MAX_APPROACH_GAP; dy <= MAX_APPROACH_GAP; dy++) {
+      for (let dy = front ? 1 : -MAX_APPROACH_GAP; dy <= MAX_APPROACH_GAP; dy++) {
         const x = c.x + dx;
         const y = c.y + dy;
         const g = Math.max(Math.abs(dx), Math.abs(dy));
@@ -577,7 +580,7 @@ export function approachCell(
     stranded,
   });
   if (near) {
-    return far && far.steps + FAR_SPOT_MIN_SAVING < near.steps
+    return far && !front && far.steps + FAR_SPOT_MIN_SAVING < near.steps
       ? pick(far, 2, false)
       : pick(near, near === best[0] ? 0 : 1, false);
   }

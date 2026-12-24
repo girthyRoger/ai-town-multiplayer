@@ -16,6 +16,7 @@ import { BREAD, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isSta
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
 import { BOARD, isReadable } from './board';
+import { withinReach } from './reach';
 import { CHEST, isStore, storeHolds } from './stores';
 import { WINDMILL, planBake, planMill } from './crafting';
 import { Soil, SoilWord, countWords, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
@@ -55,7 +56,7 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   [CHEST]: { names: ['chest', 'chests'], height: 1 },
   // The town writes up here who has how many coins (town-3fb.6, board.ts); on posts, as tall as a person.
   [BOARD]: { names: ['board', 'boards', 'notice board', 'noticeboard'], height: 2 },
-  // As tall as the building, which is seen from as far (its place, "the west windmill").
+  // As tall as the building, which is seen from as far (its place, "the windmill").
   [WINDMILL]: { names: ['windmill', 'windmills'], height: 4 },
   // Stacks on the ground (town-ryd.1, stacks.ts), each by the kind of thing in it. They lie flat.
   // Among them open water (town-ryd.4, water.ts), which is no stack but is carried as one.
@@ -111,13 +112,6 @@ export type StopEatingReason = 'full' | 'bare' | 'moved' | 'stopped' | 'talking'
 export function berriesOf(states: Map<string, ThingState>, id: string): number {
   // A bush saved when a full one held more (100, before town-ryd.6) is a full one.
   return Math.min(BUSH_MEAL, states.get(id)?.berries ?? BUSH_MEAL);
-}
-
-/** On or next to (8 neighbours) one of the thing's cells. */
-export function withinReach(position: Point, thing: ThingDef): boolean {
-  const x = Math.round(position.x);
-  const y = Math.round(position.y);
-  return thing.cells.some(([cx, cy]) => Math.abs(cx - x) <= 1 && Math.abs(cy - y) <= 1);
 }
 
 /**
@@ -385,13 +379,13 @@ export function whereIs(t: Pick<ThingInView, 'distance' | 'direction' | 'near'>)
 /** "a barrel", "an oven" */
 export const aThing = (kind: string) => `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`;
 
-/** "the berry bush by the copse"; a windmill is a place of its own: "the west windmill" */
+/** "the berry bush by the copse"; a windmill is a place of its own: "the windmill" */
 export const theThing = (t: Pick<ThingInView, 'kind' | 'near'>) =>
   t.kind === WINDMILL && t.near ? t.near.name : `the ${t.kind}${t.near ? ` by ${t.near.name}` : ''}`;
 
 /**
  * "a berry bush 4 cells north-west, by the copse"; "a stack of 12 wheat 3 cells north, by the mill";
- * "water 3 cells east, by the pond"; "the west windmill 6 cells north"
+ * "water 3 cells east, by the pond"; "the windmill 6 cells north"
  */
 export function describeThing(t: ThingInView): string {
   if (t.kind === WINDMILL && t.near) return `${theThing(t)} ${whereIs({ ...t, near: null })}`;

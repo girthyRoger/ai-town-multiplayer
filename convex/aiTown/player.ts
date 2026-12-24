@@ -20,7 +20,6 @@ import {
   StopEatingReason,
   berriesOf,
   eatingValidator,
-  withinReach,
   BED,
   DOOR,
   thingWithinReach,
@@ -40,6 +39,7 @@ import { inputHandler } from './inputHandler';
 import { characters } from '../../data/characters';
 import { PlayerDescription } from './playerDescription';
 import { groundOf, inMainArea } from './mapRefresh';
+import { withinReach } from './reach';
 import {
   Carrying,
   WATER,

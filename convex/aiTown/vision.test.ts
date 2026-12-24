@@ -182,6 +182,28 @@ test('move to a place or player walks to the spot at it that is shortest to walk
   expect(approachCell(map, me, [{ x: 15, y: 10 }], [{ x: 15, y: 10 }])).toMatchObject({ x: 14, y: 10, gap: 1 });
 });
 
+test('move to a thing used only from in front ends in front of it, the row to its south (town-3fb.9)', () => {
+  const objectTiles = emptyLayer();
+  const block = (x: number, y: number) => (objectTiles[x][y] = 1);
+  const cells = [10, 11, 12].map((x) => ({ x, y: 5 }));
+  for (const { x, y } of cells) block(x, y);
+  const map = { width: SIZE, height: SIZE, objectTiles: [objectTiles] };
+  const inFront = (from: { x: number; y: number }, occupied: Array<{ x: number; y: number }> = []) => approachCell(map, from, cells, occupied, true);
+  // From behind and from a side it is walked round, though its cells are next to me; from in front, corners included, stay put.
+  expect(inFront({ x: 11, y: 4 })).toMatchObject({ y: 6, gap: 1, already: false, stranded: false });
+  expect(inFront({ x: 9, y: 5 })).toEqual({ x: 9, y: 6, gap: 1, steps: 1, already: false, stranded: false });
+  for (const x of [9, 11, 13]) expect(inFront({ x, y: 6 })).toMatchObject({ x, y: 6, already: true });
+  // From the south, not where someone stands, nor 2 cells short of it to save a walk.
+  expect(inFront({ x: 11, y: 12 }, [{ x: 11, y: 6 }])).toMatchObject({ y: 6, gap: 1 });
+  for (let x = 0; x < 20; x++) block(x, 7);
+  expect(inFront({ x: 11, y: 8 })).toMatchObject({ y: 6, gap: 1, stranded: false });
+  // The row in front fenced off: as near to the south of it as can be got to, and never behind it.
+  for (const x of [8, 14]) block(x, 6);
+  for (const x of [8, 9, 13, 14]) block(x, 5);
+  const { y, gap, stranded } = inFront({ x: 11, y: 2 })!;
+  expect([y > 5, gap > 1, stranded]).toEqual([true, true, true]);
+});
+
 test('built-in characters only consider players in view when looking for someone to invite', () => {
   const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
   const game = new Game(engine, 'world' as any, {
@@ -222,13 +244,13 @@ test('look describes a road in view as a route from where the player is, and mov
   // On the north road: which road, and where it leads each way from here, to both ends.
   expect(routeOf(34, 10, 'north-road')).toMatchObject({ onRoad: true, from: { x: 34, y: 10 } });
   expect(ways(34, 10, 'north-road')).toEqual([
-    'south: copse meadow west-windmill > crossroads',
+    'south: copse meadow east-house bakery > crossroads',
     'north: copse north-east-woods cliffs-at-the-falls east-green > north edge',
   ]);
   // Further south on the same road: the copse is now behind, to the north.
   expect(ways(35, 20, 'north-road')).toEqual([
-    'south: meadow west-windmill > crossroads',
-    'north: meadow copse north-east-woods cliffs-at-the-falls east-green > north edge',
+    'south: bakery meadow > crossroads',
+    'north: bakery east-house meadow copse north-east-woods cliffs-at-the-falls east-green > north edge',
   ]);
   // Off the road, 3 tiles east of it: the route starts from the point on it nearest the player.
   expect(routeOf(38, 12, 'north-road')).toMatchObject({ onRoad: false, from: { x: 35, y: 12 } });

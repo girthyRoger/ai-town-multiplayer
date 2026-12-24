@@ -18,6 +18,8 @@ import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
 import { characterDay } from './playtestDays';
 import { report } from './playtestReport';
+import init from './init';
+import { defaultWorldMap, refresh } from './map';
 
 // The tests below check what an older CLI (contract 0.3) is told, exactly as before epic town-a4x;
 // `epic` is the epic's contract (bands, commitment, perception, wakes).
@@ -81,7 +83,7 @@ async function town(agentLooks: string[]) {
   const idOf = (name: string) => rows('playerDescriptions').find((d) => d.name === name).playerId as string;
   // The engine itself taking in the inputs sent since its last step, and saving, as it does.
   const engineRun = async () => {
-    const { engine, gameState } = await Game.load(db as any, worldId, 0);
+    const { engine, gameState } = await Game.load(db as any, worldId, (await db.get(engineId)).generationNumber);
     const game = new Game(engine, worldId, gameState);
     const now = Date.now();
     for (const input of rows('inputs').filter((i) => i.number > (engine.processedInputNumber ?? -1))) {
@@ -1092,7 +1094,7 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
     const [ground, objects] = [layer(1), layer(-1)];
     if (pond) [ground[pond[0]][pond[1]], objects[pond[0]][pond[1]]] = [waterTile, 1];
     const named = (id: string, name: string, cells: number[][]) => ({ id, name, classId: '', description: '', height: 0, blocksSight: false, cells });
-    const places = [named('copse', 'the copse', [[5, 1]]), named('west-windmill', 'the west windmill', [[30, 5]]), ...(pond ? [named('pond', 'the pond', [pond])] : [])];
+    const places = [named('copse', 'the copse', [[5, 1]]), named('west-windmill', 'the windmill', [[30, 5]]), ...(pond ? [named('pond', 'the pond', [pond])] : [])];
     await t.db.insert('maps', { worldId: t.worldId, width: 40, height: 40, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [ground], objectTiles: [objects], animatedSprites: [], places, things });
     for (const name of Object.keys(at)) await t.joinAs(name);
     await t.engineStep();
@@ -1256,7 +1258,7 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
   test('mill is refused with the reason, pointing only at a windmill in view (town-ryd.5 criteria 11, 15)', async () => {
     const t = await bakers({ things: [mill1(30, 5)], at: { Tess: [25, 5], Theo: [2, 38] } });
     await t.carrying('wheat', 3);
-    expect(await t.refused(mill)).toBe("There's no windmill within reach. Nearest: the west windmill 5 cells east.");
+    expect(await t.refused(mill)).toBe("There's no windmill within reach. Nearest: the windmill 5 cells east.");
     expect(await t.refused(mill, {}, 'Theo')).toBe("There's no windmill within reach, and none in view.");
     expect(await t.refused(moveTo, { target: 'windmill' }, 'Theo')).toBe("You can't see a windmill from here.");
     await t.patchPlayer('Tess', { position: { x: 29, y: 5 }, carrying: undefined });
@@ -1685,7 +1687,13 @@ describe('coins and the stand (town-3fb.2, town-3fb.3)', () => {
     expect(await t.refused()).toBe("There's nothing that buys within reach. Nearest: a stand 4 cells south, by the copse.");
     await t.patchPlayer('Tess', { position: { x: 35, y: 35 } });
     expect(await t.refused()).toBe("There's nothing that buys within reach, and nothing in view.");
-    await t.patchPlayer('Tess', { position: { x: 5, y: 8 } });
+    // Next to it, but behind it or at its side (town-3fb.9): the fact, and where from it buys.
+    const beside = (where: string) => `There's nothing that buys within reach. Nearest: a stand 1 cell ${where}, by the copse. It buys only from in front, on its south side.`;
+    for (const [x, y, where] of [[5, 8, 'south'], [4, 9, 'east'], [6, 8, 'south-west']] as const) {
+      await t.patchPlayer('Tess', { position: { x, y } });
+      expect(await t.refused()).toBe(beside(where));
+    }
+    await t.patchPlayer('Tess', { position: { x: 5, y: 10 } });
     expect(await t.refused()).toBe("You're not carrying anything.");
     await t.carrying('water', 2);
     expect(await t.refused()).toBe('The town does not buy water.');
@@ -1701,9 +1709,27 @@ describe('coins and the stand (town-3fb.2, town-3fb.3)', () => {
     expect(t.rows('inputs').filter((i) => i.name === 'sell')).toEqual([]);
   });
 
-  test('move to stand walks to it when it is in view (town-3fb.3 criterion 11)', async () => {
+  test('move to stand walks to the front of it when it is in view, from wherever I am (town-3fb.3 criterion 11, town-3fb.9)', async () => {
     const t = await sellers([5, 9]);
-    expect(await t.now('Tess', moveTo, { target: 'the stand' })).toMatchObject({ kind: 'thing', name: 'a stand', thingId: 'stand:1', destination: { x: 5, y: 8 }, already: false });
+    expect(await t.now('Tess', moveTo, { target: 'the stand' })).toMatchObject({ kind: 'thing', name: 'a stand', thingId: 'stand:1', destination: { x: 6, y: 10 }, already: false });
+    // From right behind it; and what is offered where the walk ends is what sell then takes.
+    await t.carrying('wheat', 3);
+    await t.patchPlayer('Tess', { position: { x: 5, y: 8 } });
+    expect((await t.thing()).actions).toEqual([]);
+    expect(await t.thing()).not.toHaveProperty('buys');
+    const { destination, already } = await t.now('Tess', moveTo, { target: 'stand' });
+    expect([destination.y, already]).toEqual([10, false]);
+    await t.patchPlayer('Tess', { position: destination });
+    expect(await t.now('Tess', moveTo, { target: 'stand' })).toMatchObject({ destination, already: true });
+    expect((await t.thing()).actions).toEqual(['sell']);
+    // Every cell around it: sell is offered, and the prices told, just where it is not refused.
+    for (const [x, y] of [4, 5, 6].flatMap((x) => [8, 9, 10].map((y) => [x, y])).filter(([x, y]) => x !== 5 || y !== 9)) {
+      await t.patchPlayer('Tess', { position: { x, y } });
+      const { actions, buys } = await t.thing();
+      expect([x, y, actions, !!buys]).toEqual([x, y, y === 10 ? ['sell'] : [], y === 10]);
+      if (y !== 10) expect(await t.refused()).toMatch(/^There's nothing that buys within reach/);
+    }
+    expect(t.rows('inputs').filter((i) => i.name === 'sell')).toEqual([]);
     await t.patchPlayer('Tess', { position: { x: 35, y: 35 } });
     await expect(t.now('Tess', moveTo, { target: 'stand' })).rejects.toThrow("You can't see a stand from here.");
   });
@@ -1720,7 +1746,7 @@ describe('coins and the stand (town-3fb.2, town-3fb.3)', () => {
       return r.wake.effects.filter((e: string) => !e.startsWith('People'));
     };
     expect(await effects(DRAUGHTS_CONTRACT)).toEqual([]);
-    expect(await effects(COINS_CONTRACT)).toEqual(['A stand: the town buys wheat, flour and bread here. Next to one, town sell sells what you carry.']);
+    expect(await effects(COINS_CONTRACT)).toEqual(['A stand: the town buys wheat, flour and bread here. In front of one, on its south side, town sell sells what you carry.']);
     expect(await effects(COINS_CONTRACT)).toEqual([]);
   });
 
@@ -4112,5 +4138,81 @@ describe('failure states, as they are (town-gko.5)', () => {
     expect((await t.news('Theo')).filter((e: any) => e.kind.startsWith('trade')).map((e: any) => e.text)).toEqual([]);
     await t.now('Theo', leaveWorld);
     expect(await t.refused(trade, offer)).toBe('Theo is no longer in the town.');
+  });
+});
+
+describe('the town map has a stand, a board and a chest (town-3fb.9)', () => {
+  const KINDS = ['stand', 'board', 'chest'];
+  const later: unknown[] = [];
+  const scheduler = { runAfter: async (_ms: number, _fn: unknown, args: unknown) => void later.push(args) };
+  // The town as it was without them: open ground where they stand.
+  const before = () => {
+    const map = defaultWorldMap();
+    const objectTiles = structuredClone(map.objectTiles);
+    for (const t of map.things!.filter((x) => KINDS.includes(x.kind))) for (const [x, y] of t.cells) for (const layer of objectTiles) layer[x][y] = -1;
+    return { ...map, objectTiles, things: map.things!.filter((x) => !KINDS.includes(x.kind)) };
+  };
+  const theThree = (map: any) => map.things.filter((t: any) => KINDS.includes(t.kind)).map((t: any) => [t.id, t.cells]).sort();
+  const THREE = [
+    ['board:1', [[19, 25], [20, 25]]],
+    ['chest:west-house:1', [[79, 30]]],
+    ['stand:1', [[36, 25], [37, 25], [38, 25]]],
+  ];
+  // Tess uses each of them, in front of the stand, on the road by the board and beside the chest.
+  const usesAll = async (t: Awaited<ReturnType<typeof town>>) => {
+    const now = (fn: any, args: object = {}) => t.as('Tess', fn, { contract: COINS_CONTRACT, ...args });
+    const there = { lastInput: Date.now() + 3_600_000 };
+    await t.patchPlayer('Tess', { ...there, position: { x: 37, y: 26 }, carrying: { kind: 'wheat', count: 3 } });
+    expect(await now(sell, { count: 2 })).toMatchObject({ sold: 2, to: 'stand' });
+    await t.engineRun();
+    await t.patchPlayer('Tess', { ...there, position: { x: 19, y: 26 } });
+    expect(await now(read)).toMatchObject({ kind: 'board' });
+    await t.patchPlayer('Tess', { ...there, position: { x: 78, y: 30 }, inside: 'west-house' });
+    expect(await now(deposit)).toMatchObject({ deposited: 1, into: 'chest' });
+  };
+
+  test('a world made by init has them, with no helper', async () => {
+    const { db, rows } = memoryDb();
+    await (init as any)._handler({ db, scheduler }, { numAgents: 0 });
+    expect(theThree(rows('maps')[0])).toEqual(THREE);
+    // Run again, it leaves the world it finds.
+    await (init as any)._handler({ db, scheduler }, { numAgents: 0 });
+    expect(rows('maps')).toHaveLength(1);
+    // The world so made, with a player in it.
+    const t = await town([]);
+    const { _id, _creationTime, worldId: _worldId, ...map } = rows('maps')[0];
+    await t.db.insert('maps', { worldId: t.worldId, ...map });
+    await t.joinAs('Tess', { contract: COINS_CONTRACT } as object);
+    await t.engineRun();
+    await usesAll(t);
+  });
+
+  test('a world there was before gets each once from map:refresh, and a second refresh adds nothing', async () => {
+    const t = await town([]);
+    await t.db.insert('maps', { worldId: t.worldId, ...before() });
+    await t.joinAs('Tess', { contract: COINS_CONTRACT } as object);
+    await t.engineRun();
+    const again = () => (refresh as any)._handler({ db: t.db, scheduler }, {});
+    expect(theThree(t.rows('maps')[0])).toEqual([]);
+    expect(await again()).toMatchObject({ status: 'queued' });
+    expect(await again()).toMatchObject({ status: 'alreadyQueued' });
+    await t.engineRun();
+    expect(theThree(t.rows('maps')[0])).toEqual(THREE);
+    expect(await again()).toEqual({ status: 'unchanged' });
+    expect(t.rows('maps')).toHaveLength(1);
+    await usesAll(t);
+    // The helper is for a map without one.
+    await expect((placeStand as any)._handler({ db: t.db }, { x: 30, y: 28 })).rejects.toThrow('The map has a stand of its own');
+  });
+
+  test('one a trial had put up is replaced by the one on the map', async () => {
+    const t = await town([]);
+    await t.db.insert('maps', { worldId: t.worldId, ...before() });
+    await (placeStand as any)._handler({ db: t.db }, { x: 34, y: 24 });
+    await t.engineRun();
+    expect(theThree(t.rows('maps')[0])).toEqual([['stand:trial', [[34, 24]]]]);
+    await (refresh as any)._handler({ db: t.db, scheduler }, {});
+    await t.engineRun();
+    expect(theThree(t.rows('maps')[0])).toEqual(THREE);
   });
 });
