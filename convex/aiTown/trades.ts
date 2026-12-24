@@ -11,6 +11,7 @@
 // before the engine has applied the command) decide in the same way.
 
 import { Infer, v } from 'convex/values';
+import { DEALS_CONTRACT, knows } from '../contract';
 import type { Actor } from './actor';
 import { Town, command } from './command';
 import { DebtHappened, chapterToday, writeDown } from './debts';
@@ -18,7 +19,7 @@ import type { Debt } from './debt';
 import { amountText, fromNow } from './debtWords';
 import { conversationId } from './ids';
 import { outCold } from './rest';
-import { Carrying, STACK_KINDS, freshness, isStackKind, stackKindOf, stackLimit, together, told, tradeable } from './stacks';
+import { Carrying, STACK_KINDS, freshness, isStackKind, knowsStack, stackKindOf, stackLimit, together, told, tradeable } from './stacks';
 
 export const COINS = 'coins';
 /** What can be on a side of an offer: coins, and each kind of stack that its row in STACK_KINDS says is `tradeable`. */
@@ -42,6 +43,12 @@ const givenNow = (side: Side) => side.filter((i) => i.when === 'now');
 const daysOf = (side: Side) => side.flatMap(({ when }) => (when === 'now' ? [] : [when.by]));
 /** Whether something in an offer is owed by a day (contract 0.4.11). */
 export const owesLater = (terms: Partial<Terms>) => daysOf([...(terms.give ?? []), ...(terms.want ?? [])]).length > 0;
+/** The first kind of goods in an offer that a CLI does not know of (raw fish, before contract 0.4.12). */
+export const unknownGoods = (contract: string | undefined, { give = [], want = [] }: Partial<Terms>) =>
+  [...give, ...want].find((i) => !knowsStack(contract, i.what))?.what;
+/** Whether a CLI is shown an offer: it knows of all the goods in it, and of owing by a day if it names one. */
+export const knowsTerms = (contract: string | undefined, terms: Partial<Terms>) =>
+  !unknownGoods(contract, terms) && (!owesLater(terms) || knows(contract, DEALS_CONTRACT));
 
 // `give` and `want` are said from the side of `from`, who made it. `left`: game time until it lapses.
 // `at`: when it was made (wall time); `conversationId`: the conversation the two were in then.
@@ -256,14 +263,18 @@ function readDay({ by, in: later }: GivenItem, today: { day: number; days: numbe
   return { problem: `Day ${day} can't be named. ${can}.` };
 }
 
-/** A side as a player gives it, checked, or what is wrong with it. `today`: the chapter's day, when one is running. */
-export function readSide(given: GivenItem[], today?: { day: number; days: number }): Side | { problem: string } {
+/**
+ * A side as a player gives it, checked, or what is wrong with it. `today`: the chapter's day, when one is running.
+ * `known`: whether their CLI knows of a kind of goods; one it does not is no kind to them.
+ */
+export function readSide(given: GivenItem[], today?: { day: number; days: number }, known: (kind: string) => boolean = () => true): Side | { problem: string } {
   if (given.length > 1) return { problem: 'Each side of an offer is one kind of thing, or nothing.' };
   const side: Side = [];
   for (const item of given) {
     const { what, count } = item;
     const kind = /^coins?$/i.test(what.trim()) ? COINS : stackKindOf(what);
-    if (!kind || !traded().includes(kind)) return { problem: `"${what.trim()}" can't be traded. What can be: ${traded().join(', ')}.` };
+    const goods = traded().filter(known);
+    if (!kind || !goods.includes(kind)) return { problem: `"${what.trim()}" can't be traded. What can be: ${goods.join(', ')}.` };
     if (!Number.isInteger(count) || count < 1) return { problem: `Say how many ${kind}, as a whole number of at least 1.` };
     const by = item.by === undefined && item.in === undefined ? undefined : readDay(item, today);
     if (typeof by === 'object') return by;

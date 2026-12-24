@@ -34,6 +34,7 @@ const APPROVED: Record<string, string> = {
   'town:collect': 'player command: take what the town keeps for them, at the board (town-g8u.3)',
   'town:trade': 'player command: offer someone within reach a trade, or answer one (town-3fb.5)',
   'town:mill': 'player command: mill the wheat I carry at the windmill within reach (town-ryd.5)',
+  'town:fish': 'player command: fish at the fishing spot they stand on (town-8lk.1)',
   'town:bake': 'player command: bake bread at the oven within reach (town-ryd.6)',
   'town:till': 'player command: till a tile of grass, mine or one next to me (town-ryd.2)',
   'town:plant': 'player command: sow a crop in the bare soil within reach (town-ryd.3)',

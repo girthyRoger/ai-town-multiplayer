@@ -1,20 +1,22 @@
 // The layout of a character's sprite sheet (one per look), shared by npm run art (which needs the
 // art pack) and npm run art:characters (which writes only the frame rects, and needs no pack).
 //
-// Rows: each directed kind (KINDS below) has a row per direction (down, up, right, left;
+// Rows: each directed kind (KINDS below) the manifest has frames of has a row per direction (down, up, right, left;
 // left = right mirrored); then one row per pose, which has one direction only (sleep: the head and
 // hands over a bed's blanket, head towards the top). A new kind or pose is one name here and its
 // frame count and files in data/art/manifest.json ("characters").
 export const DIRS = ['down', 'up', 'right', 'left'];
-export const KINDS = ['walk', 'idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle', 'sit'];
+export const KINDS = ['walk', 'idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle', 'sit', 'fish'];
 export const POSES = ['sleep'];
 
 export function characterLayout(manifest) {
   const C = manifest.characters;
   const S = C.size;
   const count = Object.fromEntries([...KINDS, ...POSES].map((k) => [k, C[`${k}Frames`] ?? 0]));
+  // `fish` (town-8lk.1) has none until its art is in the manifest: no rows then, and the page draws a plain rod.
+  const kinds = KINDS.filter((k) => count[k] > 0);
   const frames = [];
-  KINDS.forEach((kind, k) => {
+  kinds.forEach((kind, k) => {
     DIRS.forEach((dir, d) => {
       for (let i = 0; i < count[kind]; i++) {
         const anim = kind === 'walk' ? dir : `${kind}_${dir}`;
@@ -22,11 +24,11 @@ export function characterLayout(manifest) {
       }
     });
   });
-  const rows = KINDS.length * DIRS.length;
+  const rows = kinds.length * DIRS.length;
   POSES.forEach((kind, p) => {
     for (let i = 0; i < count[kind]; i++) frames.push({ kind, dir: null, i, anim: kind, name: `${kind}${i}`, x: i * S, y: (rows + p) * S });
   });
-  return { S, count, frames, pxw: Math.max(...Object.values(count)) * S, pxh: (rows + POSES.length) * S };
+  return { S, count, kinds: [...kinds, ...POSES], frames, pxw: Math.max(...Object.values(count)) * S, pxh: (rows + POSES.length) * S };
 }
 
 /**

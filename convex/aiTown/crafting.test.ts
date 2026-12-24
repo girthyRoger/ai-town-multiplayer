@@ -5,7 +5,7 @@ import { appendEvents, tellEvent } from './eventLog';
 import { SerializedPlayer } from './player';
 import { SerializedWorld } from './world';
 import { SerializedWorldMap } from './worldMap';
-import { BREAD, OUTDOORS_AGEING, STACK_KINDS, STALE_FROM, Stack, freshness, stackId } from './stacks';
+import { BREAD, STACK_KINDS, STALE_FROM, Stack, freshness, stackId } from './stacks';
 import { barrelWord, ovenWord } from './containers';
 import { LOAF_MS, MILL_MS } from './crafting';
 import { BUSH_MEAL, EAT_BREAD_MS } from './things';
@@ -347,10 +347,11 @@ describe('eating (town-ryd.6)', () => {
 
 describe('keeping bread (town-ryd.6)', () => {
   const week = STACK_KINDS[BREAD].keepsMs!;
+  const outdoors = STACK_KINDS[BREAD].outdoorsAgeing!;
   const breads = (t: ReturnType<typeof town>) => [...t.game.world.stacks.keys()].sort();
 
   test('a week in a room, a day outdoors; carried, it ages where its carrier is; wheat and flour never spoil (criteria 16, 19, 21)', () => {
-    expect([week, week / OUTDOORS_AGEING]).toEqual([7 * DAY_MS, DAY_MS]);
+    expect([week, week / outdoors]).toEqual([7 * DAY_MS, DAY_MS]);
     const t = town(
       [{ id: 'p:1', at: [8, 15], carrying: { kind: 'bread', count: 2 } }, { id: 'p:2', at: [2, 22], inside: 'house', carrying: { kind: 'bread', count: 2 } }],
       { stacks: [stack('bread', 1, 12, 12), stack('bread', 1, 3, 23, { area: 'house' }), stack('wheat', 5, 12, 13), stack('flour', 5, 12, 14)] },
@@ -388,7 +389,7 @@ describe('keeping bread (town-ryd.6)', () => {
     t.input('drop', { playerId: 'p:1', count: 2 });
     expect([t.game.world.stacks.get('stack:8,15'), t.p('p:1').carrying]).toMatchObject([{ count: 4, age: 5000 }, { count: 1, age: 5000 }]);
     t.pass(100);
-    expect(t.p('p:1').carrying!.age).toBe(5000 + 100 * OUTDOORS_AGEING);
+    expect(t.p('p:1').carrying!.age).toBe(5000 + 100 * outdoors);
     // Dropped by leaving, it keeps its age too.
     t.input('leave', { playerId: 'p:1' });
     expect(t.game.world.stacks.get('stack:8,15')).toMatchObject({ count: 5, age: 5700 });
@@ -408,7 +409,7 @@ describe('keeping bread (town-ryd.6)', () => {
     const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true, currentTime: 100 * DAY_MS } as any;
     const later = new Game(engine, 'world' as any, { world: t.game.world.serialize(), playerDescriptions: [], agentDescriptions: [], worldMap: makeMap() });
     later.tick(100 * DAY_MS + 100);
-    expect(later.world.stacks.get('stack:5,14')?.age).toBe(100 * OUTDOORS_AGEING);
+    expect(later.world.stacks.get('stack:5,14')?.age).toBe(100 * outdoors);
   });
 });
 

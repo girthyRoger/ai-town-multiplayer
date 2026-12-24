@@ -16,13 +16,15 @@ import { detectMismatchedLLMProvider, fetchEmbedding } from './util/llm';
 import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
-import { BREAD, STACK_KINDS, isStackKind, spills, stackLimit } from './aiTown/stacks';
+import { RAW_FISH, STACK_KINDS, isStackKind, spills, stackLimit } from './aiTown/stacks';
 import { CONTAINERS, capacityOf } from './aiTown/containers';
 import { BUYERS, STAND } from './aiTown/buyers';
 import { BOARD } from './aiTown/board';
 import { CHEST, storeHolds } from './aiTown/stores';
 import { CROPS, groundProblem, soilStateValidator } from './aiTown/farming';
 import { groundOf, inMainArea } from './aiTown/mapRefresh';
+import { FISHING_SPOT } from './aiTown/reach';
+import { waterEdge } from './aiTown/water';
 import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
 import { cantGive } from './aiTown/mood';
@@ -307,7 +309,8 @@ export const setBought = internalMutation({
 // `testing:placeBoard`. The town map has its own of each (town-3fb.9), and there this refuses.
 // It blocks its tile. The page draws a chest put there this way; of a stand or a board only the top, and
 // only while someone is behind it. The next `map:refresh` takes it away.
-async function placeOnTile(ctx: MutationCtx, kind: string, { x, y }: { x: number; y: number }) {
+type Tile = { x: number; y: number };
+async function mapForTrial(ctx: MutationCtx, kind: string) {
   const trial = `${kind}:trial`;
   const { worldStatus } = await getDefaultWorld(ctx.db);
   const { worldId } = worldStatus;
@@ -323,7 +326,12 @@ async function placeOnTile(ctx: MutationCtx, kind: string, { x, y }: { x: number
   if (others.some((t) => t.kind === kind)) {
     throw new Error(`The map has a ${kind} of its own`);
   }
-  if (![x, y].every(Number.isInteger) || !groundOf(map, undefined)(x, y) || !inMainArea(map, { x, y })) {
+  const isOpen = ({ x, y }: Tile) => [x, y].every(Number.isInteger) && groundOf(map, undefined)(x, y) && inMainArea(map, { x, y });
+  return { trial, worldId, map, others, isOpen };
+}
+async function placeOnTile(ctx: MutationCtx, kind: string, { x, y }: Tile) {
+  const { trial, worldId, map, others, isOpen } = await mapForTrial(ctx, kind);
+  if (!isOpen({ x, y })) {
     throw new Error(`A ${kind} can't be put on (${x}, ${y}): it is no open ground in the town`);
   }
   const objectTiles = structuredClone(map.objectTiles);
@@ -339,23 +347,46 @@ export const placeStand = internalMutation({ args: onTile, handler: (ctx, args) 
 export const placeBoard = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, BOARD, args) });
 export const placeChest = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, CHEST, args) });
 
+// For tests and trials on a map without one: a fishing spot (town-8lk.1), or moved there:
+// `npx convex run testing:placeFishingSpot '{"x":30,"y":20}'`. It is two tiles of open ground, each next to open
+// water: the one named and one beside it. It blocks nothing. The next `map:refresh` takes it away.
+export const placeFishingSpot = internalMutation({
+  args: onTile,
+  handler: async (ctx, { x, y }) => {
+    const { trial, worldId, map, others, isOpen } = await mapForTrial(ctx, FISHING_SPOT);
+    const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    // Water on one of its four sides, as on the generated map (tools/map/generate.mjs): one faces it.
+    const isBank = (cell: Tile) => isOpen(cell) && SIDES.some(([dx, dy]) => waterEdge(map).some((e) => e.x === cell.x + dx && e.y === cell.y + dy));
+    if (!isBank({ x, y })) {
+      throw new Error(`A ${FISHING_SPOT} can't be put on (${x}, ${y}): it is no open ground in the town next to open water`);
+    }
+    const beside = SIDES.map(([dx, dy]) => ({ x: x + dx, y: y + dy })).find(isBank);
+    if (!beside) {
+      throw new Error(`A ${FISHING_SPOT} can't be put on (${x}, ${y}): it needs a second tile like it beside it`);
+    }
+    const things = [...others, { id: trial, kind: FISHING_SPOT, cells: [[x, y], [beside.x, beside.y]] }];
+    await insertInput(ctx, worldId, 'refreshMap', { map: { ...map, things } });
+  },
+});
+
 // For tests and playtests: what a character has in their store (town-3fb.4), in the town or not:
 // `npx convex run testing:setStore '{"name":"Sam","wheat":40,"bread":2}'`. Kinds not named stay as they
-// are; 0 takes them out. `age`: that of the bread, in ms of game time (stacks.ts).
+// are; 0 takes them out. `age`: that of the bread and the raw fish, in ms of game time (stacks.ts).
 export const setStore = internalMutation({
-  args: { name: v.string(), wheat: v.optional(v.number()), flour: v.optional(v.number()), bread: v.optional(v.number()), age: v.optional(v.number()) },
-  handler: async (ctx, { name, age, ...counts }) => {
+  args: { name: v.string(), wheat: v.optional(v.number()), flour: v.optional(v.number()), bread: v.optional(v.number()), rawFish: v.optional(v.number()), age: v.optional(v.number()) },
+  handler: async (ctx, { name, age, rawFish, ...others }) => {
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const character = (await ctx.db.query('characters').collect()).find((c) => c.name === name);
     if (!character) {
       throw new Error(`No character named ${name}`);
     }
+    const counts = { ...others, ...(rawFish === undefined ? {} : { [RAW_FISH]: rawFish }) };
     for (const [kind, count] of Object.entries(counts)) {
       const most = storeHolds(CHEST, kind);
       if (!Number.isInteger(count) || count < 0 || count > most) {
         throw new Error(`A store holds 0 to ${most} ${kind}`);
       }
-      const old = kind === BREAD && count > 0 && age ? { age } : {};
+      const old = STACK_KINDS[kind].keepsMs !== undefined && count > 0 && age ? { age } : {};
       await insertInput(ctx, worldStatus.worldId, 'setStore', { store: CHEST, character: character._id, kind, count, ...old });
     }
   },
@@ -434,8 +465,8 @@ export const clearFeelings = internalMutation({
 
 // For tests and playtests (town-ryd.1): put a stack on a tile, or in a CLI player's arms, in place
 // of what is there: `npx convex run testing:placeStack '{"kind":"wheat","count":12,"x":30,"y":20}'`,
-// or with "name":"Sam" for the tile. `age`, for bread (town-ryd.6): the share of the time it keeps
-// that has gone, from 0 (just baked) to just under 1 (about to spoil).
+// or with "name":"Sam" for the tile. `age`, for bread (town-ryd.6) and raw fish: the share of the time it keeps
+// that has gone, from 0 (just made) to just under 1 (about to spoil).
 export const placeStack = internalMutation({
   args: {
     kind: v.string(),

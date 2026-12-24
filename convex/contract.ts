@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.15.0';
+export const SERVER_VERSION = '0.16.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -70,7 +70,10 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // look's `me`, `pay` and `collect` among the board's `actions`, the sections `debts` and `kept` of what `read` tells, and the event
 // kind `keptSpoiled`. And the event kind `notDone` (town-gko.5), with `text`: a command that its player was answered is
 // done was refused after all.
-export const SERVED_CONTRACTS = ['0.4.11', '0.3.0', '0.2.1'];
+// 0.4.12 adds fishing (town-8lk.1): `fish`, the thing kind `fishing spot` with `state` (`free`, `in use`) and
+// `fisher`, the activity `fishing`, the event kinds `caught` and `fished`, both with `text`, and raw fish: the
+// kind `raw fish` wherever a kind of goods is told.
+export const SERVED_CONTRACTS = ['0.4.12', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -90,6 +93,8 @@ export const DREAM_CONTRACT = '0.4.9';
 export const COINS_CONTRACT = '0.4.10';
 /** The contract that adds deals: what is owed by a day (epic town-g8u). */
 export const DEALS_CONTRACT = '0.4.11';
+/** The contract that adds fishing, and raw fish (town-8lk.1). */
+export const FISHING_CONTRACT = '0.4.12';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

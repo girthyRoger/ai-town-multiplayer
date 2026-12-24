@@ -64,9 +64,11 @@ export function Coins({ count }: { count: number }) {
 
 /** One kind of goods, in a slot: how many, or greyed when there are none. Without a count, the kind alone. */
 export function Slot({ kind, count, stale }: { kind: string; count?: number; stale?: boolean }) {
+  // As the art names them: raw fish is `raw-fish`.
+  const picture = kind.replaceAll(' ', '-');
   return (
     <div className={clsx('ui-slot shrink-0', count === 0 && 'opacity-40')} title={count === undefined ? kind : `${count} ${stale ? 'stale ' : ''}${kind}`}>
-      <Pixels name={stale ? `${kind}-stale` : kind} w={16} h={16} />
+      <Pixels name={stale ? `${picture}-stale` : picture} w={16} h={16} />
       {!!count && <b className="font-display">{count}</b>}
     </div>
   );

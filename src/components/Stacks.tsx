@@ -1,7 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { Container, Graphics, Sprite, Text } from '@pixi/react';
 import { useCallback } from 'react';
-import { Stack, WATER, freshness } from '../../convex/aiTown/stacks.ts';
+import { RAW_FISH, Stack, WATER, freshness } from '../../convex/aiTown/stacks.ts';
 import { useArt } from '../hooks/useArt.ts';
 
 // Stacks of things (town-ryd.1). However many there are, a stack is drawn as one item: on the
@@ -9,12 +9,14 @@ import { useArt } from '../hooks/useArt.ts';
 // (town-ryd.7). Water is only ever carried, one item for each bucket (town-ryd.4).
 
 // The pack's picture of each kind (npm run art).
-const PICTURES: Record<string, string> = { wheat: 'wheat', flour: 'flour', bread: 'bread', [WATER]: 'bucket' };
+const PICTURES: Record<string, string> = { wheat: 'wheat', flour: 'flour', bread: 'bread', [RAW_FISH]: 'raw-fish', [WATER]: 'bucket' };
+// And of what will soon spoil.
+const STALE_PICTURES: Record<string, string> = { bread: 'bread-stale', [RAW_FISH]: 'raw-fish-stale' };
 
 // Without the art, or for a kind this page has no picture of: a plain marker, coloured by kind.
 const ITEM = { w: 8, h: 6 };
-const COLOURS: Record<string, number> = { wheat: 0xe3b83f, flour: 0xf4eedd, bread: 0x9c6233 };
-// Bread that will soon spoil (town-ryd.6): grey-green, as chosen in town-ryd.7.
+const COLOURS: Record<string, number> = { wheat: 0xe3b83f, flour: 0xf4eedd, bread: 0x9c6233, [RAW_FISH]: 0x7fb2c9 };
+// Bread or raw fish that will soon spoil (town-ryd.6): grey-green, as chosen in town-ryd.7.
 const STALE_COLOUR = 0x7f8a6a;
 // A kind this build of the page does not know yet still shows.
 const OTHER_COLOUR = 0xb0b0b0;
@@ -36,7 +38,7 @@ function drawBucket(g: PIXI.Graphics) {
 export function StackItem({ item, x, y }: { item: { kind: string; age?: number }; x: number; y: number }) {
   const { kind } = item;
   const stale = freshness(item) === 'stale';
-  const picture = useArt(stale && kind === 'bread' ? 'bread-stale' : PICTURES[kind] ?? 'none');
+  const picture = useArt((stale && STALE_PICTURES[kind]) || (PICTURES[kind] ?? 'none'));
   const draw = useCallback(
     (g: PIXI.Graphics) => {
       g.clear();

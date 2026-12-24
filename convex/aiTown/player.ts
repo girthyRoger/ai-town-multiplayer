@@ -42,6 +42,7 @@ import { groundOf, inMainArea } from './mapRefresh';
 import { withinReach } from './reach';
 import {
   Carrying,
+  RAW_FISH,
   WATER,
   aged,
   breadFor,
@@ -55,7 +56,9 @@ import { heldIn, setHeld } from './containers';
 import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
 import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
-import { CraftEndReason, Crafting, LOAF_MS, craftingValidator, planBake, planMill, workCraft, workOf } from './crafting';
+import { CRAFTED, CraftEndReason, Crafting, LOAF_MS, craftingValidator, planBake, planMill, workCraft, workOf } from './crafting';
+import { workFish } from './fishing';
+import { Worked, putDownFood, putDownWork } from './work';
 import { areaAt } from './areas';
 import {
   CROPS,
@@ -642,10 +645,12 @@ export class Player {
   }
 
   stopEating(game: Game, reason: StopEatingReason) {
-    if (!this.eating) return;
-    const { thingId } = this.eating;
-    delete this.eating;
-    if (this.commitment?.kind === 'eat') delete this.commitment;
+    const eating = putDownFood(this);
+    if (eating) this.tellAte(game, eating, reason);
+  }
+
+  /** They are told how their eating ended. */
+  tellAte(game: Game, { thingId }: Eating, reason: StopEatingReason) {
     if (thingId === undefined) {
       const state = HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
       // Eaten, it leaves a feeling (town-eno.2); cut short, it is untouched and so are they.
@@ -669,7 +674,7 @@ export class Player {
 
   // Working the soil: tilling a tile (town-ryd.2), or planting or harvesting those within reach
   // (town-ryd.3); or milling (town-ryd.5) or baking (town-ryd.6). As eating, it ends when they walk
-  // or are in a conversation.
+  // or are in a conversation. And fishing (town-8lk.1).
   tickWork(game: Game, dt: number) {
     if (!workOf(this)) return;
     if (this.pathfinding) {
@@ -688,11 +693,12 @@ export class Player {
   }
 
   private tickCrafting(game: Game, dt: number, crafting: Crafting) {
+    if (crafting.doing === 'fishing') return this.tickFishing(game, dt, crafting);
     const { things, putBy } = game.world;
     const at = crafting.doing === 'baking' ? { oven: crafting.thingId, done: crafting.done } : undefined;
     const had = (what: string) => (at ? heldIn(things, at.oven, what) : 0);
     const [flour, water] = [had('flour'), had(WATER)];
-    const over = workCraft(game.worldMap.things, things, this as this & { crafting: Crafting }, dt);
+    const over = workCraft(game.worldMap.things, things, this as this & { crafting: typeof crafting }, dt);
     // Whose flour and water it was, for the town's own log (town-3fb.10).
     const count = at && crafting.doing === 'baking' ? crafting.done - at.done : 0;
     if (at && count > 0 && this.human) {
@@ -700,6 +706,18 @@ export class Player {
       const from = (what: string, there: number) => noteTaken(putBy, at.oven, what, there, count, character);
       game.log({ kind: 'loafBaked', playerId, character, oven: at.oven, count, flour: from('flour', flour), water: from(WATER, water) });
     }
+    return over;
+  }
+
+  // Each fish is told as it is caught, and noted for the town's own log (town-8lk.1).
+  private tickFishing(game: Game, dt: number, fishing: Crafting & { doing: 'fishing' }) {
+    const before = fishing.done;
+    const over = workFish(game.worldMap.things, this, fishing, dt);
+    const caught = fishing.done - before;
+    for (let left = caught - 1; left >= 0; left--) {
+      game.recordEvent({ kind: 'caught', playerId: this.id, what: RAW_FISH, count: this.carrying!.count - left }, [this.id]);
+    }
+    if (caught && this.human) game.log({ kind: 'fishCaught', playerId: this.id, character: this.human, spot: fishing.thingId, count: caught });
     return over;
   }
 
@@ -729,21 +747,16 @@ export class Player {
   }
 
   stopWork(game: Game, ended: FarmEndReason | CraftEndReason) {
-    const work = workOf(this);
-    if (!work) return;
-    const { tilling, farming, crafting } = this;
-    delete this.tilling;
-    delete this.farming;
-    delete this.crafting;
-    if (this.commitment?.kind === WORK_COMMITMENTS[work]) delete this.commitment;
+    const worked = putDownWork(this);
+    if (worked) this.tellWorked(game, worked, ended);
+  }
+
+  /** They are told how their work ended, and what came of it. */
+  tellWorked(game: Game, { tilling, farming, crafting }: Worked, ended: FarmEndReason | CraftEndReason) {
     if (crafting) {
       const reason = ended as CraftEndReason;
-      game.recordEvent(
-        crafting.doing === 'milling'
-          ? { kind: 'milled', playerId: this.id, count: this.carrying?.count ?? 0, reason }
-          : { kind: 'baked', playerId: this.id, count: crafting.done, reason },
-        [this.id],
-      );
+      const count = crafting.doing === 'milling' ? (this.carrying?.count ?? 0) : crafting.done;
+      game.recordEvent({ kind: CRAFTED[crafting.doing], playerId: this.id, count, reason }, [this.id]);
       return;
     }
     const reason = ended as FarmEndReason;

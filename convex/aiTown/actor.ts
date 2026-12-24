@@ -1,11 +1,16 @@
-import type { Point } from '../util/types';
+import type { Point, Vector } from '../util/types';
+import type { Commitment } from './commitment';
+import type { Crafting } from './crafting';
+import type { Farming, Tilling } from './farming';
 import type { MaybeOut } from './rest';
 import type { Carrying } from './stacks';
+import type { Eating } from './things';
 
 /**
  * Who acts, as the rules on plain data see them (town-gko.1): where they are, the room they are in
  * (absent: out in the town), what they carry, their coins, their character (`characters` id, of a CLI
- * player only), and whether they are out cold. A player in the engine and one in the saved world both are one.
+ * player only), and whether they are out cold; and what they are at, for a command that puts it down to begin
+ * something else (work.ts). A player in the engine and one in the saved world both are one.
  */
 export type Actor = {
   position: Point;
@@ -15,4 +20,15 @@ export type Actor = {
   seat?: { beside: Point };
   coins?: number;
   human?: string;
+  facing?: Vector;
+  /** Where they walk, how fast, and why their last walk ended short. */
+  pathfinding?: unknown;
+  speed?: number;
+  lastStop?: unknown;
+  eating?: Eating;
+  tilling?: Tilling;
+  farming?: Farming;
+  crafting?: Crafting;
+  /** What they set out to do, and why. */
+  commitment?: Commitment;
 } & MaybeOut;

@@ -65,3 +65,12 @@ describe('milling, baking and eating bread, on the sheet', () => {
     expect(room(eating)).toBe('Eating bread in the bakery');
   });
 });
+
+describe('fishing, on the sheet (town-8lk.1 criterion 13)', () => {
+  const fishing = { crafting: { doing: 'fishing' } };
+  test('it is said, with the raw fish they hold, stale or not', () => {
+    expect(line(fishing)).toBe('Fishing');
+    expect(line({ ...fishing, carrying: { kind: 'raw fish', count: 2, age: 0 } })).toBe('Fishing, carrying 2 raw fish');
+    expect(line({ carrying: { kind: 'raw fish', count: 1, age: STALE_FROM * STACK_KINDS['raw fish'].keepsMs! } })).toBe('Standing around, carrying 1 stale raw fish');
+  });
+});

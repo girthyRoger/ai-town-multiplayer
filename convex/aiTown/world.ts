@@ -18,6 +18,7 @@ import { Store, Stores, loadStores, storeValidator, tickStores } from './stores'
 import type { Happened } from './happenings';
 import { Chapter, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
 import { PutBy, loadPutBy, putByValidator } from './putBy';
+import { fisherAt } from './fishing';
 import { heldIn } from './containers';
 import { Clock, PhaseId, advance, clockValidator, newClock, timeOfDay } from './clock';
 
@@ -186,6 +187,11 @@ export class World {
   /** Who is baking at an oven, if anyone (town-ryd.6): one baker to an oven. */
   bakerAt(thingId: string): Player | undefined {
     return [...this.players.values()].find((p) => p.crafting?.doing === 'baking' && p.crafting.thingId === thingId);
+  }
+
+  /** Who is fishing at a spot, if anyone (town-8lk.1): one fisher to a spot. */
+  fisherAt(thingId: string): Player | undefined {
+    return fisherAt(this.players.values(), thingId);
   }
 
   serialize(): SerializedWorld {

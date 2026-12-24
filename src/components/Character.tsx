@@ -47,8 +47,10 @@ const WORK_ANIMATIONS: Record<Work, { kind: string; frames?: number }> = {
   harvesting: { kind: 'sickle' },
   milling: { kind: 'lift' },
   baking: { kind: 'lift' },
+  // Until the sheets have it (`fish` in data/art/manifest.json), standing with a plain rod (`Rod`).
+  fishing: { kind: 'fish' },
 };
-const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05 } as Record<string, number>;
+const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05, fish: 0.05 } as Record<string, number>;
 // The sack that fills beside a miller, relative to (x, y).
 const SACK_AT = { x: 12, y: 7 };
 // The pack's fall (4 frames), played once: about half a second.
@@ -131,7 +133,7 @@ export const Character = ({
   // What is carried, drawn above the head as the pack does (town-ryd.1); no count. Water is in
   // buckets at hand level, one in each hand (town-ryd.4).
   carrying?: Carrying;
-  // Working the soil (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6).
+  // Working the soil (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6), or fishing (town-8lk.1).
   working?: Work;
   // Highlights the player.
   isViewer?: boolean;
@@ -147,7 +149,9 @@ export const Character = ({
   const inBed = asleep === 'bed' && !fainted;
   // Lying on the ground: fainted, or asleep there. The pack's fall plays once and its last frame stays.
   const lying = fainted || asleep === 'ground';
-  const work = working && !lying && !inBed ? WORK_ANIMATIONS[working] : undefined;
+  const atWork = lying || inBed ? undefined : working;
+  const drawn = !atWork || !!spriteSheet?.animations[`${WORK_ANIMATIONS[atWork].kind}_${direction}`];
+  const work = atWork && drawn ? WORK_ANIMATIONS[atWork] : undefined;
   const overhead = carrying?.kind === WATER ? undefined : carrying;
   const sitting = seated && !lying && !inBed;
   const kind = sitting ? 'sit' : work ? work.kind : overhead ? (isMoving ? 'carrywalk' : 'carry') : isMoving ? 'walk' : 'idle';
@@ -208,6 +212,7 @@ export const Character = ({
           <NearHand body={textures[frame] ?? textures[0]} drop={drop} mirrored={mirror < 0} />
         </>
       )}
+      {atWork === 'fishing' && !drawn && <Rod direction={direction} />}
       {working === 'milling' && work && <StackItem item={{ kind: 'flour' }} x={SACK_AT.x * mirror} y={SACK_AT.y} />}
       {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top} />}
       {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top} />}
@@ -231,6 +236,30 @@ export const Character = ({
     </Container>
   );
 };
+
+// Fishing (town-8lk.1), while the character sheets have no picture of it: a plain rod, its line and its float on
+// the water, the way they face. Relative to (x, y): the hand, the rod's tip and the float.
+const ROD = 0x6d4526;
+const LINE = 0xe8e8e8;
+const FLOAT = 0xd24a3a;
+const ROD_AT: Record<string, [hand: [number, number], tip: [number, number], float: [number, number]]> = {
+  right: [[4, 1], [13, -7], [16, 4]],
+  left: [[-4, 1], [-13, -7], [-16, 4]],
+  down: [[4, 1], [7, 6], [7, 15]],
+  up: [[4, 0], [7, -12], [7, -9]],
+};
+function Rod({ direction }: { direction: string }) {
+  const draw = useCallback(
+    (g: PIXI.Graphics) => {
+      const [hand, tip, float] = ROD_AT[direction] ?? ROD_AT.down;
+      g.clear().lineStyle(1, ROD).moveTo(...hand).lineTo(...tip);
+      g.lineStyle(0.5, LINE).lineTo(...float).lineStyle(0);
+      g.beginFill(FLOAT).drawRect(float[0] - 1, float[1] - 1, 2, 2).endFill();
+    },
+    [direction],
+  );
+  return <Graphics draw={draw} />;
+}
 
 /** The piece of a side view's frame that has the near hand in it, over the bucket it holds. */
 function NearHand({ body, drop, mirrored }: { body: PIXI.Texture; drop: number; mirrored: boolean }) {

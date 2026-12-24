@@ -43,6 +43,8 @@ const ALWAYS = new Set([
   'milled',
   'baked',
   'ateBread',
+  // Fishing ending (town-8lk.1).
+  'fished',
   'woke',
   'waitEnded',
   'fainted',
@@ -81,6 +83,8 @@ export const INTENSITY: Record<string, number> = {
   feeling: 0.5,
   // What I carried has spoiled (town-ryd.6).
   spoiled: 0.5,
+  // A fish I caught (town-8lk.1): over the shield of fishing, so that it wakes me.
+  caught: 0.5,
   // Or what I had in my store (town-3fb.4).
   storeSpoiled: 0.5,
   // Or what the town kept for me (town-g8u.3).
@@ -191,6 +195,8 @@ const OWN = new Set([
   'milled',
   'baked',
   'ateBread',
+  'caught',
+  'fished',
   'spoiled',
   'storeSpoiled',
   'tradeOffer',

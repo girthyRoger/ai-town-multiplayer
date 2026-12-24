@@ -7,6 +7,7 @@ import { CONTAINERS, FillPlan, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, listNames } from './names';
 import { Carrying, DropPlan, GrabPlan, WATER, told } from './stacks';
+import type { FishPlan } from './fishing';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 
 type No<Plan> = Plan & { ok: false };
@@ -41,14 +42,15 @@ export function sellRefusal(plan: No<SellPlan>): string {
   }
 }
 
-export function depositRefusal(plan: No<DepositPlan>): string {
+/** `known`: whether their CLI knows of a kind of goods. */
+export function depositRefusal(plan: No<DepositPlan>, known: (kind: string) => boolean = () => true): string {
   switch (plan.reason) {
     case 'noStore':
       return NO_STORE;
     case 'empty':
       return NOTHING;
     case 'wrongKind':
-      return takesOnly(plan.store, listNames(Object.keys(STORES[plan.store].holds)), plan.holding);
+      return takesOnly(plan.store, listNames(Object.keys(STORES[plan.store].holds).filter(known)), plan.holding);
     case 'tooMany':
       return only(plan.holding);
     case 'full': {
@@ -150,7 +152,26 @@ export function dropRefusal(plan: No<DropPlan>, { seat }: { seat?: unknown }): s
   }
 }
 
-/** What someone was answered is done, and then was not. */
-export type NotDone = { command: string; what: string; count: number; into?: string; reason: string; why: string };
+export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are fishing already.';
+    case 'talking':
+      return "You can't fish while you're in a conversation.";
+    case 'none':
+      return "You're not at a fishing spot.";
+    case 'taken': {
+      const name = nameOf(plan.by);
+      return `${name.charAt(0).toUpperCase()}${name.slice(1)} is fishing here.`;
+    }
+    case 'otherKind':
+      return `You're carrying ${told(plan.holding)}, and what you catch goes into your arms, which hold only one kind of thing at a time.`;
+    case 'full':
+      return full(plan.holding);
+  }
+}
+
+/** What someone was answered is done, and then was not. `what` and `count`: of the goods it was about, if any. */
+export type NotDone = { command: string; what?: string; count?: number; into?: string; reason: string; why: string };
 export const notDoneText = ({ command, what, count, into, why }: NotDone) =>
-  `You did not ${command} ${told({ kind: what, count })}${into ? ` into the ${into}` : ''} after all. Why, at the time: ${why}`;
+  `You did not ${command}${what === undefined || count === undefined ? '' : ` ${told({ kind: what, count })}`}${into ? ` into the ${into}` : ''} after all. Why, at the time: ${why}`;

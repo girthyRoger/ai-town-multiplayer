@@ -6,6 +6,7 @@ import { BerryBushes } from './BerryBushes.tsx';
 import { DraughtsTables } from './DraughtsTable.tsx';
 import { Chests, MarketHands, MarketTops, marketThingAt } from './Market.tsx';
 import { Containers } from './Containers.tsx';
+import { FishingSpots } from './FishingSpots.tsx';
 import { Stacks } from './Stacks.tsx';
 import { Soil } from './Farming.tsx';
 import PixiViewport from './PixiViewport.tsx';
@@ -118,6 +119,7 @@ export const PixiGame = (props: {
           isBaking={(id) => !!props.game.world.bakerAt(id)}
           tileDim={tileDim}
         />
+        <FishingSpots things={map.things} area={room?.id} tileDim={tileDim} />
         <Chests things={map.things} area={room?.id} tileDim={tileDim} />
         <MarketHands things={map.things} area={room?.id} tileDim={tileDim} />
         <DraughtsTables part="chairs" things={map.things} area={room?.id} tileDim={tileDim} />

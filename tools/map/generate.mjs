@@ -10,7 +10,8 @@
 //
 // Design cells (x = column, y = line): . grass  : dirt path  = paved road  ~ water
 //   ^ raised ground (cliff plateau top)  T forest  * flowers  b bush
-// objects.json: x, y is an object's bottom-left cell; bridge spans x0..x1 by y0..y1.
+// objects.json: x, y is an object's bottom-left cell; bridge spans x0..x1 by y0..y1; fishingspot lists the
+// `cells` one stands on to fish, each [x, y].
 //
 // bg layers (bgtiles[layer][x][y], -1 = empty):
 //   0 grass        every cell, a random full-grass tile
@@ -259,7 +260,8 @@ const KINDS = {
   berrybush: () => ({ w: 3, h: 2, block: 2, stamp: { group: 'bushes', c: 3, r: 0 } }),
 };
 for (const o of objects) {
-  if (o.kind === 'bridge') continue;
+  // A fishing spot (town-8lk.1) is ground: nothing is stamped there, and it blocks nothing.
+  if (o.kind === 'bridge' || o.kind === 'fishingspot') continue;
   const make = KINDS[o.kind];
   if (!make) fail(`objects.json: unknown kind ${o.kind}`);
   const k = make();
@@ -370,21 +372,39 @@ for (const t of sprites.filter((s) => s.kind === 'tree')) {
   }
 }
 
-// Things: each berry bush, the stand (town-3fb.3) and the board (town-3fb.6), in objects.json (the chest,
-// town-3fb.4, is a house's furniture), in order (ids are stable while the order is kept). Its cells are those of the rows that block.
+// Things: each berry bush, the stand (town-3fb.3), the board (town-3fb.6) and each fishing spot (town-8lk.1), in
+// objects.json (the chest, town-3fb.4, is a house's furniture), in order (ids are stable while the order is kept).
+// Its cells are those of the rows that block, or, of a fishing spot, those given.
 const THING_KINDS = {
   berrybush: { kind: 'berry bush', prefix: 'bush' },
   stand: { kind: 'stand', prefix: 'stand' },
   board: { kind: 'board', prefix: 'board' },
+  fishingspot: { kind: 'fishing spot', prefix: 'fishing-spot' },
 };
+// A fishing spot's cells: at least two, side by side, so that someone asleep on one leaves another to fish from;
+// each open ground with open water (`~`) next to it.
+const isOpenWater = (x, y) => cell(x, y) === '~' && !underBridge(x, y);
+function spotCells({ cells = [] }) {
+  const at = JSON.stringify(cells);
+  if (cells.length < 2) fail(`objects.json: a fishingspot needs at least two cells: ${at}`);
+  for (const [x, y] of cells) {
+    if (!(x >= 0 && x < W && y >= 0 && y < H) || blocked[x][y]) fail(`objects.json: the fishingspot cell (${x}, ${y}) is no open ground`);
+    if (![[0, -1], [0, 1], [-1, 0], [1, 0]].some(([dx, dy]) => isOpenWater(x + dx, y + dy))) fail(`objects.json: the fishingspot cell (${x}, ${y}) has no open water to its north, south, west or east`);
+    if (!cells.some(([cx, cy]) => Math.abs(cx - x) + Math.abs(cy - y) === 1)) fail(`objects.json: the fishingspot cells ${at} are not side by side`);
+  }
+  return cells;
+}
 const things = [];
 for (const o of objects) {
   const t = THING_KINDS[o.kind];
   if (!t) continue;
   const n = things.filter((x) => x.kind === t.kind).length + 1;
-  const k = KINDS[o.kind]();
-  const cells = [];
-  for (let c = 0; c < k.w; c++) for (let r = k.h - k.block; r < k.h; r++) cells.push([o.x + c, o.y - k.h + 1 + r]);
+  let cells = [];
+  if (o.kind === 'fishingspot') cells = spotCells(o);
+  else {
+    const k = KINDS[o.kind]();
+    for (let c = 0; c < k.w; c++) for (let r = k.h - k.block; r < k.h; r++) cells.push([o.x + c, o.y - k.h + 1 + r]);
+  }
   // `near`: the place it is said to be by, when that is not simply the nearest one (town-hld.42).
   things.push({ id: `${t.prefix}:${n}`, kind: t.kind, cells, ...(o.near ? { near: o.near } : {}) });
 }

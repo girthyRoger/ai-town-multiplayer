@@ -12,37 +12,57 @@
 // Water is carried in buckets, one in each hand, and is the one kind that cannot lie on the ground
 // (town-ryd.4): dropped, it is tipped out and gone. Where it comes from and goes is containers.ts.
 //
-// Bread keeps for a time and then spoils (town-ryd.6). A stack has one age, which runs faster out in
-// the town than in a room; put together, stacks are as old as the older of them.
+// Bread keeps for a time and then spoils (town-ryd.6), and so does raw fish (town-8lk.1). A stack has
+// one age, which runs faster out in the town than in a room, how much faster by its kind; put together,
+// stacks are as old as the older of them.
 //
 // The rules here work on plain data, so the engine (the inputs `grab` and `drop`) and the player
 // API (which answers before the engine has applied the command) decide in the same way.
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
+import { FISHING_CONTRACT, knows } from '../contract';
 import { DAY_MS } from './clock';
 
 // Every kind of stack: how many fit in the arms or on a tile, and the names players may call it
 // by. `spills`: it can't lie on the ground. `keepsMs`: the game time it lasts in a room; absent, it
-// never spoils. `tradeable`: players can trade it with each other (trades.ts); absent, they can't. A new
-// kind is a row here and its line in the player API's EFFECTS.
+// never spoils. `outdoorsAgeing`: how many times faster what spoils ages out in the town than in a room.
+// `tradeable`: players can trade it with each other (trades.ts); absent, they can't. `contract`: the first that
+// is told of it; absent, it came with carrying itself. A new kind is a row here and its line in the player API's EFFECTS.
 export const WATER = 'water';
 export const BREAD = 'bread';
-export const STACK_KINDS: Record<string, { limit: number; names: string[]; spills?: true; keepsMs?: number; tradeable?: true }> = {
+// Goods, not food (town-8lk.1): caught at a fishing spot (fishing.ts).
+export const RAW_FISH = 'raw fish';
+type StackKind = {
+  limit: number;
+  names: string[];
+  spills?: true;
+  keepsMs?: number;
+  outdoorsAgeing?: number;
+  tradeable?: true;
+  contract?: string;
+};
+export const STACK_KINDS: Record<string, StackKind> = {
   wheat: { limit: 25, names: ['wheat'], tradeable: true },
   flour: { limit: 25, names: ['flour'], tradeable: true },
-  [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], keepsMs: 7 * DAY_MS, tradeable: true },
+  // A week in a room, a day out in the town.
+  [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], keepsMs: 7 * DAY_MS, outdoorsAgeing: 7, tradeable: true },
+  // Two days in a room, one out in the town.
+  [RAW_FISH]: { limit: 5, names: [RAW_FISH, 'fish'], keepsMs: 2 * DAY_MS, outdoorsAgeing: 2, tradeable: true, contract: FISHING_CONTRACT },
   // One unit is a bucket, one in each hand.
   [WATER]: { limit: 2, names: ['water'], spills: true },
 };
-/** How many times faster what spoils ages out in the town than in a room: a day there, not a week. */
-export const OUTDOORS_AGEING = 7;
 /** It is stale from this share of the time it keeps. */
 export const STALE_FROM = 0.75;
 export const isStackKind = (kind: string) => Object.prototype.hasOwnProperty.call(STACK_KINDS, kind);
 export const stackLimit = (kind: string) => STACK_KINDS[kind]?.limit ?? 0;
 export const spills = (kind: string) => !!STACK_KINDS[kind]?.spills;
 export const tradeable = (kind: string) => !!STACK_KINDS[kind]?.tradeable;
+/** Whether a CLI is told of a kind of stack: any that came with carrying itself, and a later one if it knows it. */
+export const knowsStack = (contract: string | undefined, kind: string) => {
+  const since = STACK_KINDS[kind]?.contract;
+  return !since || knows(contract, since);
+};
 
 // A stack on a tile. Its id is its tile's, since a tile holds one stack.
 export const stackValidator = v.object({
@@ -91,9 +111,9 @@ export function together(kind: string, count: number, ...ages: Array<number | un
 
 /** Something `dt` of game time older; undefined: it has spoiled. */
 export function aged<T extends { kind: string; age?: number }>(item: T, dt: number, indoors: boolean): T | undefined {
-  const { keepsMs } = STACK_KINDS[item.kind] ?? {};
+  const { keepsMs, outdoorsAgeing = 1 } = STACK_KINDS[item.kind] ?? {};
   if (keepsMs === undefined || dt <= 0) return item;
-  const age = (item.age ?? 0) + dt * (indoors ? 1 : OUTDOORS_AGEING);
+  const age = (item.age ?? 0) + dt * (indoors ? 1 : outdoorsAgeing);
   return age < keepsMs ? { ...item, age } : undefined;
 }
 

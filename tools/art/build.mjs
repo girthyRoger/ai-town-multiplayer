@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng, createImage, blit, crop, shrink } from './png.mjs';
 import { ROOT, TABLES_PATH, loadManifest, manifestHash, pixiSheetJson, sheetLayouts } from './manifest.mjs';
 import { findPack, packCandidates } from './pack.mjs';
-import { KINDS, POSES, characterFiles, characterLayout, characterTs } from './characters.mjs';
+import { characterFiles, characterLayout, characterTs } from './characters.mjs';
 
 const rootDir = fileURLToPath(ROOT);
 const OUT_DIR = path.join(rootDir, 'public', 'assets', 'tiny');
@@ -290,9 +290,9 @@ function buildTileAnimation(name, ta) {
 // ---- characters ----
 // The sheet's layout is in characters.mjs (rows per kind and direction, then one-direction poses).
 function buildCharacter(look) {
-  const { S, frames, pxw, pxh } = characterLayout(manifest);
+  const { S, kinds, frames, pxw, pxh } = characterLayout(manifest);
   const img = createImage(pxw, pxh);
-  for (const kind of [...KINDS, ...POSES]) {
+  for (const kind of kinds) {
     for (const file of characterFiles(manifest, look, kind)) {
       const src = packImage(file.rel);
       for (const f of frames) {

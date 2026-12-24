@@ -27,6 +27,8 @@ const THINGS = [
   { id: 'barrel:1', kind: 'barrel', cells: [[10, 6]] as Array<[number, number]> },
   { id: 'oven:1', kind: 'oven', cells: [[12, 6]] as Array<[number, number]> },
   { id: 'board:1', kind: 'board', cells: [[18, 4]] as Array<[number, number]> },
+  // Where p:1 stands, by the pond.
+  { id: 'fishing-spot:1', kind: 'fishing spot', cells: [[9, 5], [8, 5]] as Array<[number, number]> },
 ];
 const talk = (...ids: string[]): SerializedWorld['conversations'][number] => ({
   id: 'c:50', creator: ids[0], created: 0, numMessages: 0, participants: ids.map((playerId) => ({ playerId, invited: 0, status: { kind: 'participating', started: 0 } })),
@@ -163,6 +165,20 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['flour into a barrel', { players: { 'p:3': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:3', into: 'barrel' }], "Can't put: wrongKind"],
     ['no oven in reach', { players: { 'p:1': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:1', into: 'oven' }], "Can't put: none"],
   ],
+  fish: [
+    ['with empty arms', {}, ['fish', { playerId: 'p:1', seed: 7 }], 'done'],
+    ['with some raw fish, and a reason', { players: { 'p:1': { carrying: { kind: 'raw fish', count: 4, age: 5 } } } }, ['fish', { playerId: 'p:1', seed: 7, because: 'supper' }], 'done'],
+    ['walking up to it', { players: { 'p:1': { speed: 1, pathfinding: { destination: { x: 3, y: 3 }, started: 0, state: { kind: 'needsPath' } }, commitment: { kind: 'walk', since: 0 } } } }, ['fish', { playerId: 'p:1', seed: 7 }], 'done'],
+    ['in place of eating a bread', { players: { 'p:1': { eating: { breadLeft: 10 }, commitment: { kind: 'eat', since: 0 } } } }, ['fish', { playerId: 'p:1', seed: 7 }], 'done'],
+    ['in place of tilling', { players: { 'p:1': { tilling: { x: 9, y: 5, left: 10 }, commitment: { kind: 'till', since: 0 } } } }, ['fish', { playerId: 'p:1', seed: 7 }], 'done'],
+    ['no spot where they stand', {}, ['fish', { playerId: 'p:2', seed: 7 }], "Can't fish: none"],
+    ['someone fishes there', { players: { 'p:2': { position: { x: 8, y: 5 }, crafting: { doing: 'fishing', thingId: 'fishing-spot:1', left: 9, done: 0, seed: 1 } } } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish: taken"],
+    ['fishing already', { players: { 'p:1': { crafting: { doing: 'fishing', thingId: 'fishing-spot:1', left: 9, done: 0, seed: 1 } } } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish: already"],
+    ['another kind is carried', { players: { 'p:1': { carrying: bread(5) } } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish: otherKind"],
+    ['the arms are full', { players: { 'p:1': { carrying: { kind: 'raw fish', count: 5 } } } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish: full"],
+    ['in a conversation', { world: { conversations: [talk('p:1', 'p:2')] } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish: talking"],
+    ['asleep', { players: { 'p:1': ASLEEP } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish while asleep"],
+  ],
   offerTrade: [
     ['one more offer', { players: ROSA_BO, world: { offers: [offerFrom('p:3', 'p:2')] } }, sending('p:1', 'p:2'), 'done'],
     ['in a conversation', { players: ROSA_BO, world: { conversations: [talk('p:1', 'p:2')] } }, sending('p:1', 'p:2'), 'done'],
@@ -265,10 +281,10 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     let seed = 7;
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     const pick = <T,>(list: readonly T[]): T => list[random(list.length)];
-    const KINDS = ['bread', 'wheat', 'flour'];
+    const KINDS = ['bread', 'wheat', 'flour', 'raw fish'];
     const CLI = ['p:1', 'p:2', 'p:3'];
     const applied = new Set<string>();
-    for (let round = 0; round < 400; round++) {
+    for (let round = 0; round < 600; round++) {
       const side = () => (random(3) ? [{ ...item(1 + random(3), pick([...KINDS, 'coins', 'coins'])), ...(random(3) ? {} : { when: { by: 1 + random(2) } }) }] : []);
       const players = Object.fromEntries(
         CLI.map((id) => [id, { coins: random(6), ...(random(4) ? { carrying: { kind: pick(KINDS), count: 1 + random(5) } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }) }]),
@@ -289,6 +305,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           grab: () => ({ ...(random(3) ? { kind: pick([...KINDS, 'water']) } : {}), ...count }),
           drop: () => count,
           put: () => ({ into: pick(['barrel', 'oven']), ...count }),
+          fish: () => ({ seed: random(1000) }),
           offerTrade: () => ({ to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}`, give: side(), want: side(), at: n }),
           answerTrade: () => ({ offer: `offer ${n - 1 - random(3)}`, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
           pay: () => ({ character: `human ${playerId}`, chapter: 5, debt: 1 + random(3), count: 1 + random(3), told: { to: 'someone', what: 'flour', left: 0, state: 'paid' } }),
