@@ -3115,7 +3115,7 @@ describe('deals (town-g8u)', () => {
       expect((await t.board('Rosa')).actions).toEqual(['read', 'collect']);
       const sections = async (name: string, contract = DEALS_CONTRACT) => (await t.on(contract)(name, read)).sections.map((s: any) => s.kind);
       expect((await t.now('Rosa', read)).sections.at(-1)).toEqual({ kind: 'kept', text: 'Kept for you: 5 flour.', lines: [], items: [{ kind: 'flour', count: 5 }] });
-      expect([await sections('Bo'), await sections('Rosa', COINS_CONTRACT)]).toEqual([['standings'], ['standings']]);
+      expect([await sections('Bo'), await sections('Rosa', COINS_CONTRACT)]).toEqual([['standings', 'debts'], ['standings']]);
       expect(await t.now('Rosa', collect, { count: 2 })).toEqual({ did: 'collected', kind: 'flour', count: 2, left: 3, holding: { kind: 'flour', count: 2 }, text: 'You collected 2 flour. Kept for you: 3 flour.' });
       expect(await t.now('Rosa', collect)).toMatchObject({ count: 3, left: 0, holding: { count: 5 }, text: 'You collected 3 flour.' });
       await t.engineRun();
@@ -3395,6 +3395,97 @@ describe('deals (town-g8u)', () => {
       await t.engineRun();
       expect((await t.told('Rosa')).at(-1)).toBe("Your payment of 10 coins to Bo was not made. Debt 1 is unpaid at the chapter's end. Nothing can be paid on it.");
       expect((await t.me('Rosa')).coins).toBe(10);
+    });
+  });
+
+  describe('on the board (town-g8u.5)', () => {
+    const section = async (t: Awaited<ReturnType<typeof lenders>>, name = 'Rosa', contract = DEALS_CONTRACT) => (await t.on(contract)(name, read)).sections.find((s: any) => s.kind === 'debts');
+
+    test('written up each morning, after the coins: what is owed, by whom, by when, and what became of it (criteria 1 to 4, 7)', async () => {
+      const t = await lenders(13, [5, 4]);
+      expect(await section(t)).toEqual({ kind: 'debts', text: 'Debts as of the start of the chapter:', lines: ['No debts this chapter.'], asOf: 'start', debts: [] });
+      await t.host(setCoins, { name: 'Bo', coins: 90 });
+      const owes = (from: string, to: string, count: number, what: string, by: number) => t.deal(from, to, [{ what, count, by }], []);
+      await owes('Bo', 'Rosa', 5, 'flour', 20); // 1
+      await owes('Bo', 'Rosa', 10, 'coins', 15); // 2: part of it paid, and then overdue
+      await owes('Bo', 'Rosa', 5, 'flour', 14); // 3: overdue for longer
+      await owes('Bo', 'Rosa', 9, 'coins', 14); // 4: paid late
+      await owes('Bo', 'Rosa', 1, 'coins', 18); // 5: paid in time
+      await owes('Rosa', 'Bo', 2, 'bread', 17); // 6
+      const paying = async (debt: number, count?: number) => (await t.now('Bo', pay, { debt, count }), await t.engineRun());
+      await paying(2, 4);
+      // The board is as of the morning.
+      expect((await section(t)).lines).toEqual(['No debts this chapter.']);
+      await t.mornings();
+      expect((await section(t)).lines).toEqual([
+        '3. Bo owes Rosa 5 flour by day 14.',
+        '4. Bo owes Rosa 9 coins by day 14.',
+        '2. Bo owes Rosa 6 of 10 coins by day 15.',
+        '6. Rosa owes Bo 2 bread by day 17.',
+        '5. Bo owes Rosa 1 coin by day 18.',
+        '1. Bo owes Rosa 5 flour by day 20.',
+      ]);
+      await paying(5);
+      await t.mornings(2);
+      await paying(4);
+      // One who is away is there as before, and nothing is said of what is kept for them.
+      await t.leave('Rosa');
+      await t.carrying('flour', 2, {}, 'Bo');
+      await paying(1, 2);
+      await t.mornings();
+      const up = await section(t, 'Bo');
+      expect([up.text, up.asOf]).toEqual(['Debts as of this morning:', 'morning']);
+      expect(up.lines).toEqual([
+        '3. Bo owes Rosa 5 flour, due day 14, overdue.',
+        '2. Bo owes Rosa 6 of 10 coins, due day 15, overdue.',
+        '6. Rosa owes Bo 2 bread by day 17.',
+        '1. Bo owes Rosa 3 of 5 flour by day 20.',
+        '4. Bo paid Rosa 9 coins on day 16, due day 14.',
+        '5. Bo paid Rosa 1 coin, due day 18.',
+      ]);
+      expect(up.debts[1]).toEqual({ number: 2, owes: 'Bo', owed: 'Rosa', what: 'coins', count: 10, left: 6, by: 15, state: 'overdue' });
+      expect((await t.now('Bo', read)).sections.map((s: any) => s.kind)).toEqual(['standings', 'debts']);
+      expect(t.rows('boards')[0].debts).toEqual(up.debts);
+    });
+
+    test("as the chapter ends, with its final standings, until another starts; an older CLI is not shown it (criteria 5, 8)", async () => {
+      const t = await lenders(13, [5, 4]);
+      await t.host(setCoins, { name: 'Bo', coins: 9 });
+      await t.deal('Rosa', 'Bo', [], FLOUR);
+      await t.deal('Rosa', 'Bo', [], [{ what: 'coins', count: 9, by: 20 }]);
+      await t.now('Bo', pay, { debt: 2, count: 4 });
+      await t.engineRun();
+      await t.deal('Bo', 'Rosa', [{ what: 'coins', count: 1, by: 14 }], []);
+      await t.now('Bo', pay, { debt: 3 });
+      await t.host(endChapter);
+      const ended = { kind: 'debts', text: "Debts at the chapter's end:", asOf: 'end' };
+      const lines = ["1. Bo owed Rosa 5 flour, due day 20, unpaid at the chapter's end.", "2. Bo owed Rosa 5 of 9 coins, due day 20, unpaid at the chapter's end.", '3. Bo paid Rosa 1 coin, due day 14.'];
+      expect(await section(t)).toMatchObject({ ...ended, lines });
+      await t.mornings(3);
+      expect(await section(t)).toMatchObject({ ...ended, lines });
+      expect((await t.on(COINS_CONTRACT)('Rosa', read)).sections.map((s: any) => s.kind)).toEqual(['standings']);
+      await t.host(startChapter);
+      expect((await section(t)).lines).toEqual(['No debts this chapter.']);
+    });
+
+    test('a board, a world and characters stored before there were debts are read as they are, and go on from there', async () => {
+      const t = await lenders(13, [5, 4]);
+      const [world] = t.rows('worlds');
+      for (const field of ['debts', 'kept']) expect(world).not.toHaveProperty(field);
+      expect(t.rows('boards')[0]).not.toHaveProperty('debts');
+      // Players who were in the town as it was deployed: they are told of debts from their next listen on.
+      await t.db.patch(t.worldId, { players: world.players.map(({ knowsDebts: _, ...p }: any) => p) });
+      expect((await section(t)).lines).toEqual(['No debts this chapter.']);
+      expect((await t.now('Rosa', look)).me).not.toHaveProperty('debts');
+      // An offer from before a day could be named.
+      const [rosa, bo] = world.players.map((p: any) => p.id);
+      await t.db.patch(t.worldId, { offers: [{ id: 'old', from: rosa, to: bo, at: 1, left: 60_000, give: [{ what: 'wheat', count: 1, when: 'now' }], want: [] }] });
+      expect(await t.now('Bo', trade, { what: 'accept' })).toMatchObject({ did: 'traded', text: 'You gave Rosa nothing and got 1 wheat. You hold 0 coins.' });
+      await t.heard('Bo');
+      await t.engineRun();
+      expect((await t.db.get(t.worldId)).players.map((p: any) => !!p.knowsDebts)).toEqual([false, true, false]);
+      await t.deal();
+      expect(await t.debts('Bo')).toEqual(['1. You owe Rosa 5 flour by day 20, in 7 days.']);
     });
   });
 });

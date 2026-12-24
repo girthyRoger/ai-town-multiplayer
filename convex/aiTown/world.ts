@@ -11,7 +11,7 @@ import { Soil, plotValidator, tickSoil } from './farming';
 import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
 import { Offer, offerValidator } from './trades';
-import { Debt, debtValidator } from './debtWords';
+import { Debt, debtValidator } from './debt';
 import { KeptFor, KeptHappened, keptValidator, loadKept, tickKept } from './kept';
 import { Store, Stores, loadStores, storeValidator, tickStores } from './stores';
 import type { Happened } from './happenings';

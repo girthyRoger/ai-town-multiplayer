@@ -16,7 +16,7 @@ import type { Actor } from './actor';
 import { BOARD } from './board';
 import { command, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
-import { debtToldValidator } from './debtWords';
+import { debtToldValidator } from './debt';
 import { Carrying, aged, carryingValidator, freshness, stackLimit, told, together } from './stacks';
 import type { ThingDef } from './things';
 

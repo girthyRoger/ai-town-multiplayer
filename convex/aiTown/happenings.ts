@@ -7,7 +7,7 @@ import type { ChapterHappened, ChapterTold } from './chapter';
 import { DebtHappened, playerFor } from './debts';
 import { KeptHappened, changeKept, keptItems } from './kept';
 import type { Player } from './player';
-import type { Debt, DebtNews, DebtTold } from './debtWords';
+import type { Debt, DebtNews, DebtTold } from './debt';
 import type { Game } from './game';
 import { parseGameId } from './ids';
 import { COINS, OfferHappened, endAsTold } from './trades';

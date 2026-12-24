@@ -2,7 +2,7 @@
 // they agree to a trade with a side owed. The town records, and collects nothing.
 //
 // They are kept in the world, by character, so a debt stands while either of the two is away; the next chapter
-// starts with none. What one is and how it is said are in debtWords.ts.
+// starts with none. What one is is in debt.ts, and how it is said in debtWords.ts.
 //
 // The rules here work on plain data, as in buyers.ts, so the engine and the player API decide in the same way.
 
@@ -10,7 +10,8 @@ import { v } from 'convex/values';
 import { dayOf } from './chapter';
 import type { Actor } from './actor';
 import { Town, command, handsOf } from './command';
-import { CantPay, Debt, DebtState, debtStateValidator, debtText } from './debtWords';
+import { BoardDebt, CantPay, Debt, DebtState, debtStateValidator } from './debt';
+import { debtText } from './debtWords';
 import type { Game } from './game';
 import { tellOfDebt } from './happenings';
 import { atBoard, keepCoins, keepGoods } from './kept';
@@ -85,6 +86,17 @@ export function debtsView(world: Pick<Town['world'], 'debts' | 'chapterNow' | 'c
       const { number, what, count, left, by, made, state } = d;
       return { number, mine, with: { name: (mine ? d.owed : d.owes).name }, what, count, left, by, made, state, text: debtText(d, character!, today?.day) };
     });
+}
+
+/**
+ * The chapter's debts as the board has them (town-g8u.5): first what is still owed, or was as the chapter ended, the
+ * soonest day first, so that what is longest overdue is at the top; then what is paid, the latest first.
+ */
+export function debtsUp(debts: Debt[]): BoardDebt[] {
+  const closed = ({ state }: Debt) => (state === 'paid' || state === 'paidLate' ? 1 : 0);
+  return [...debts]
+    .sort((a, b) => closed(a) - closed(b) || (closed(a) ? (b.paidOn ?? 0) - (a.paidOn ?? 0) || b.number - a.number : a.by - b.by || a.number - b.number))
+    .map(({ number, owes, owed, what, count, left, by, state, paidOn }) => ({ number, owes: owes.name, owed: owed.name, what, count, left, by, state, ...(paidOn === undefined ? {} : { paidOn }) }));
 }
 
 // ---------------------------------------------------------------------------

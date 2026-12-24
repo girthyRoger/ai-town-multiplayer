@@ -168,7 +168,8 @@ import {
 } from './aiTown/stores';
 import { distance } from './util/geometry';
 import { applyPay, cantPay, chapterToday, debtsView, isOpen, owing, planPay, writeDown } from './aiTown/debts';
-import { Debt, cantPayText, owedText, paidText } from './aiTown/debtWords';
+import type { Debt } from './aiTown/debt';
+import { cantPayText, owedText, paidText } from './aiTown/debtWords';
 import {
   COINS,
   GivenItem,
@@ -193,7 +194,7 @@ import {
 } from './aiTown/trades';
 import { Town, replay } from './aiTown/command';
 import { COMMANDS, isCommand } from './aiTown/commands';
-import { BOARD, READABLES, Section, boardSections, isReadable, loadBoard, withWaiting } from './aiTown/board';
+import { BOARD, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, itemsText, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
 import { Chapter, beganWhileAway, coinsAway, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
@@ -1765,8 +1766,10 @@ export const read = mutation({
       throw new ConvexError(`There's nothing to read within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and nothing in view.'}`);
     }
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
-    const sections: Array<Section | KeptSection> = boardSections(await loadBoard(ctx.db, world._id), loadChapter(world.chapter), world.clock);
+    const board = await loadBoard(ctx.db, world._id);
+    const sections: Array<Section | KeptSection> = boardSections(board, loadChapter(world.chapter), world.clock);
     if (knows(args.contract, DEALS_CONTRACT)) {
+      sections.push(...debtsSection(board, loadChapter(world.chapter)));
       // What the town keeps for me, told to me alone (town-g8u.3).
       const items = keptItems((await carryState(ctx.db, worldStatus.engineId, world)).town.world.kept, me.human);
       if (items.length) sections.push({ kind: 'kept', text: keptText(items), lines: [], items: items.map(shown) });

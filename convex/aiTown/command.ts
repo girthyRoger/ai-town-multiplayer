@@ -9,7 +9,7 @@ import type { Actor } from './actor';
 import type { Bought } from './buyers';
 import type { Chapter } from './chapter';
 import type { Clock } from './clock';
-import type { Debt } from './debtWords';
+import type { Debt } from './debt';
 import type { Game } from './game';
 import type { Happened } from './happenings';
 import { parseGameId } from './ids';

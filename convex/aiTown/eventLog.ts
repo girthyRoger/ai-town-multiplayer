@@ -40,7 +40,8 @@ import { End, Side, Terms, ToldEnd, offerText, overText, owesLater, tradedText }
 import { spoiledText } from './stores';
 import { ChapterTold, chapterDay, chapterText } from './chapter';
 import type { Waiting } from './board';
-import { DebtNews, DebtState, debtToldText } from './debtWords';
+import type { DebtNews, DebtState } from './debt';
+import { debtToldText } from './debtWords';
 import { keptSpoiledText } from './kept';
 import type { Share } from './putBy';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';

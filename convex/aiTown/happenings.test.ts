@@ -561,7 +561,7 @@ kept {"character":"human p:1","coins":0,"chapter":{"id":5}}
 [p:2] {"kind":"debt","playerId":"p:2","news":"overdue","number":3,"with":"Cy","mine":false,"what":"coins","count":4,"by":1}
 [] {"kind":"debtMoved","debt":4,"characters":["human p:2","human p:1"],"what":"coins","count":6,"left":4,"by":1,"was":"outstanding","state":"overdue","day":2}
 [p:2] {"kind":"debt","playerId":"p:2","news":"overdue","number":4,"with":"Rosa","mine":true,"what":"coins","count":4,"by":1}
-board {"asOf":"morning","held":[{"character":"human p:2","coins":29},{"character":"human p:3","coins":5}],"waiting":[{"character":"human p:1","chapter":5,"coins":2}]}
+board {"asOf":"morning","held":[{"character":"human p:2","coins":29},{"character":"human p:3","coins":5}],"waiting":[{"character":"human p:1","chapter":5,"coins":2}],"debts":[{"number":3,"owes":"Cy","owed":"Bo","what":"coins","count":4,"left":4,"by":1,"state":"overdue"},{"number":4,"owes":"Bo","owed":"Rosa","what":"coins","count":6,"left":4,"by":1,"state":"overdue"},{"number":6,"owes":"Cy","owed":"Rosa","what":"wheat","count":3,"left":3,"by":2,"state":"outstanding"},{"number":2,"owes":"Bo","owed":"Cy","what":"coins","count":10,"left":10,"by":3,"state":"outstanding"},{"number":5,"owes":"Rosa","owed":"Cy","what":"bread","count":2,"left":2,"by":168,"state":"outstanding"},{"number":1,"owes":"Bo","owed":"Rosa","what":"flour","count":5,"left":0,"by":2,"state":"paid","paidOn":1}]}
 = {"coins":[29,5],"chapter":{"id":5,"firstDay":1,"days":168}}
   1. Bo owes Rosa 0 of 5 flour by 2: paid on 1
   2. Bo owes Cy 10 of 10 coins by 3: outstanding
@@ -669,7 +669,7 @@ kept {"character":"human p:3","coins":5,"chapter":{"id":5}}
 [p:100] {"kind":"debt","playerId":"p:100","news":"unpaid","number":5,"with":"Cy","mine":true,"what":"bread","count":2,"by":168}
 [] {"kind":"debtMoved","debt":6,"characters":["human p:3","human p:1"],"what":"wheat","count":3,"left":3,"by":2,"was":"overdue","state":"unpaid","day":5}
 [p:100] {"kind":"debt","playerId":"p:100","news":"unpaid","number":6,"with":"Cy","mine":false,"what":"wheat","count":3,"by":2}
-board {"asOf":"end","held":[{"character":"human p:2","coins":15},{"character":"human p:1","coins":6}],"waiting":[{"character":"human p:3","chapter":5,"coins":10}]}
+board {"asOf":"end","held":[{"character":"human p:2","coins":15},{"character":"human p:1","coins":6}],"waiting":[{"character":"human p:3","chapter":5,"coins":10}],"debts":[{"number":3,"owes":"Cy","owed":"Bo","what":"coins","count":4,"left":4,"by":1,"state":"unpaid"},{"number":6,"owes":"Cy","owed":"Rosa","what":"wheat","count":3,"left":3,"by":2,"state":"unpaid"},{"number":5,"owes":"Rosa","owed":"Cy","what":"bread","count":2,"left":2,"by":168,"state":"unpaid"},{"number":4,"owes":"Bo","owed":"Rosa","what":"coins","count":6,"left":0,"by":1,"state":"paidLate","paidOn":2},{"number":2,"owes":"Bo","owed":"Cy","what":"coins","count":10,"left":0,"by":3,"state":"paid","paidOn":2},{"number":1,"owes":"Bo","owed":"Rosa","what":"flour","count":5,"left":0,"by":2,"state":"paid","paidOn":1}]}
 = {"coins":[15,6],"chapter":{"id":5,"firstDay":-164,"days":168,"ended":true}}
   1. Bo owes Rosa 0 of 5 flour by 2: paid on 1
   2. Bo owes Cy 0 of 10 coins by 3: paid on 2
@@ -884,6 +884,7 @@ test('debts, from made to paid, overdue and unpaid: into the hands, through the 
   send('startDay'); // debts 3 and 4 are overdue: one of Rosa, who is away, and one of Cy, whose CLI is told of none
   pay('p:2', 4, 1, { what: 'coins', left: 3, state: 'overdue', through: true });
   send('join', { name: 'Rosa', character: 'f1', description: '', tokenIdentifier: 'human p:1', coins: 0, chapter: { id: 5 }, deals: true });
+  u.p('p:100').position = { x: 2, y: 2 }; // they come in anywhere
   send('tellDebts', { playerId: 'p:3' });
   send('leave', { playerId: 'p:3' });
   pay('p:2', 2, 10, { to: 'Cy', what: 'coins', through: true });
