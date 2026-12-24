@@ -7,7 +7,7 @@ import type { ChapterHappened, ChapterTold } from './chapter';
 import { DebtHappened, playerFor } from './debts';
 import { KeptHappened, changeKept, keptItems } from './kept';
 import type { Player } from './player';
-import type { DebtNews, DebtTold } from './debtWords';
+import type { Debt, DebtNews, DebtTold } from './debtWords';
 import type { Game } from './game';
 import { parseGameId } from './ids';
 import { COINS, OfferHappened, endAsTold } from './trades';
@@ -33,6 +33,15 @@ export function takeDebtNews(game: Game, character: string): DebtTold[] {
   const { news = [] } = game.world.kept.get(character) ?? {};
   if (news.length) changeKept(game.world.kept, character, { news: [] });
   return news;
+}
+
+/** That a debt is overdue, if either of its two is still to be told so, is told of it as it is by then: last, or not at all. */
+function reviseOverdue({ world: { kept } }: Game, { number, owes, owed, state, left }: Debt) {
+  for (const { character } of [owes, owed]) {
+    const news = kept.get(character)?.news ?? [];
+    const waits = news.find((n) => n.news === 'overdue' && n.number === number);
+    if (waits) changeKept(kept, character, { news: [...news.filter((n) => n !== waits), ...(state === 'overdue' ? [{ ...waits, count: left } as DebtTold] : [])] });
+  }
 }
 
 /** Tells them. `withCoins`: and, of coins paid through the town, how many they hold now. */
@@ -101,9 +110,15 @@ const FOLLOWS: Follows = {
     tellOfDebt(game, owed.character, { news: 'paid', number, with: owes.name, what, count, owed: left + count, by, day, ...way });
     // Answered already, unless it went otherwise than they were told.
     if (otherwise) tellOfDebt(game, owes.character, { news: 'youPaid', number, with: owed.name, what, count, left, by, day, ...way });
+    reviseOverdue(game, debt);
   },
-  debtMoved: (game, { debt: { number, owes, owed, what, count, left, by, state }, was }) => {
+  debtMoved: (game, { debt, was }) => {
+    const { number, owes, owed, what, count, left, by, state } = debt;
     game.log({ kind: 'debtMoved', debt: number, characters: [owes.character, owed.character], what, count, left, by, was, state });
+    reviseOverdue(game, debt);
+    if (state !== 'overdue' && state !== 'unpaid') return;
+    tellOfDebt(game, owes.character, { news: state, number, with: owed.name, mine: true, what, count: left, by });
+    tellOfDebt(game, owed.character, { news: state, number, with: owes.name, mine: false, what, count: left, by });
   },
   // They are told next to the board (`Player.noticeKept`).
   keptSpoiled: (game, { character, kind, count }) => game.log({ kind: 'keptLost', character, what: kind, count }),

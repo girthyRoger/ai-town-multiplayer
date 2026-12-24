@@ -199,6 +199,8 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['the other is asleep', { players: owes({}, ASLEEP), world: { chapter: RUNNING, debts: [debt()] } }, paying(), "Can't pay: otherAsleep"],
     ['asleep', { players: owes(ASLEEP), world: { chapter: RUNNING, debts: [debt()] } }, paying(), "Can't carry while asleep"],
     ['it is paid', { players: owes(), world: { chapter: RUNNING, debts: [debt({ left: 0, state: 'paid', paidOn: 1 })] } }, paying(), "Can't pay: settled"],
+    ['overdue: paid late', { players: owes(), world: { chapter: { ...RUNNING, firstDay: -8 }, debts: [debt({ state: 'overdue' })] } }, paying(), 'done'],
+    ['the chapter has ended', { players: owes(), world: { chapter: { ...RUNNING, ended: true }, debts: [debt({ state: 'unpaid' })] } }, paying(), "Can't pay: unpaid"],
     ['a debt of the chapter before', { players: owes(), world: { chapter: { ...RUNNING, id: 6 }, debts: [debt()] } }, paying(), "Can't pay: noDebt"],
     ['what the other owes', { players: { 'p:1': { carrying: { kind: 'flour', count: 5 } } }, world: { chapter: RUNNING, debts: [debt()] } }, ['pay', { ...paying()[1], playerId: 'p:1' }], "Can't pay: owedToYou"],
     ['through the town, onto what it keeps', { players: owes(AT_BOARD), world: { chapter: RUNNING, debts: [debt()], kept: [{ character: 'human p:1', items: [{ kind: 'flour', count: 40 }, bread(1)] }] } }, paying({ count: 2 }), 'done'],
@@ -225,6 +227,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   endChapter: [
     ['now: coins stay', { players: ROSA_BO, world: { chapter: { id: 5, firstDay: 1, days: 168 } } }, ['endChapter', {}], 'done'],
     ['now: an offer with a day is over, and another is not', { players: ROSA_BO, world: { chapter: RUNNING, offers: [offerFrom('p:1', 'p:2', { want: [owed(9, 'flour', 1)] }), offerFrom('p:3', 'p:2')] } }, ['endChapter', {}], 'done'],
+    ['now: what is still owed is unpaid, and nothing else changes', { world: { chapter: RUNNING, debts: [debt({ left: 2 }), debt({ number: 2, state: 'overdue' }), debt({ number: 3, left: 0, state: 'paid', paidOn: 1 })] } }, ['endChapter', {}], 'done'],
     ['none yet', { players: ROSA_BO }, ['endChapter', {}], 'No chapter is running'],
     ['it has ended', { players: ROSA_BO, world: { chapter: { id: 5, firstDay: 1, days: 168, ended: true } } }, ['endChapter', {}], 'No chapter is running'],
   ],

@@ -814,10 +814,19 @@ export class Player {
     }
   }
 
-  // Their CLI is told of debts from now on, and they are told what waited for that (town-g8u.3).
+  // Their CLI is told of debts from now on, and they are told what waited for that (town-g8u.3); what was unpaid
+  // at a chapter's end as `tellUnpaid` is called, once.
   learnDebts(game: Game, withCoins = true) {
     this.knowsDebts = true;
-    for (const told of takeDebtNews(game, this.human!)) sayOfDebt(game, this, told, withCoins);
+    const news = takeDebtNews(game, this.human!);
+    for (const told of news) if (told.news !== 'unpaid') sayOfDebt(game, this, told, withCoins);
+    let unpaid = news.filter((n) => n.news === 'unpaid');
+    return {
+      tellUnpaid: () => {
+        for (const told of unpaid) sayOfDebt(game, this, told);
+        unpaid = [];
+      },
+    };
   }
 
   get fainted() {
@@ -1083,12 +1092,16 @@ export class Player {
     if (tokenIdentifier) {
       const { chapterNow, clock, kept } = game.world;
       changeKept(kept, tokenIdentifier, { coins: undefined });
-      if (deals) {
-        // Coins of a chapter that is over are not among those they hold now.
-        const ofNow = !waiting || (chapterNow.state !== 'none' && chapterNow.id === waiting.chapter);
-        game.world.players.get(playerId)!.learnDebts(game, ofNow);
+      // Of their debts what happened first, then the chapter's end, what was unpaid then, and the chapter running.
+      const player = game.world.players.get(playerId)!;
+      // Coins of a chapter that is over are not among those they hold now.
+      const ofNow = !waiting || (chapterNow.state !== 'none' && chapterNow.id === waiting.chapter);
+      const learned = deals ? player.learnDebts(game, ofNow) : undefined;
+      for (const told of chapterNews(chapterNow, clock, { mark: loadMark(was.chapter), coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware })) {
+        if (told.what === 'running') learned?.tellUnpaid();
+        tellChapter(game, playerId, told);
       }
-      for (const told of chapterNews(chapterNow, clock, { mark: loadMark(was.chapter), coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware })) tellChapter(game, playerId, told);
+      learned?.tellUnpaid();
     }
     return playerId;
   }
@@ -1296,7 +1309,7 @@ export const playerInputs = {
     args: { playerId },
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
-      if (player?.human && !player.knowsDebts) player.learnDebts(game);
+      if (player?.human && !player.knowsDebts) player.learnDebts(game).tellUnpaid();
       return null;
     },
   }),

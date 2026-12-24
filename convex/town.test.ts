@@ -3271,6 +3271,132 @@ describe('deals (town-g8u)', () => {
       expect(await t.now('Rosa', collect)).toMatchObject({ count: 5 });
     });
   });
+
+  describe('what becomes of a debt (town-g8u.4)', () => {
+    // Bo owes Rosa 5 flour by day 14, and Rosa owes Bo 10 coins by day 20.
+    const two = async () => {
+      const t = await lenders();
+      await t.host(setCoins, { name: 'Rosa', coins: 10 });
+      await t.deal('Rosa', 'Bo', [{ what: 'coins', count: 10, by: 20 }], [{ what: 'flour', count: 5, by: 14 }]);
+      await t.carrying('flour', 9, {}, 'Bo');
+      await t.carrying(undefined, 0, {}, 'Rosa');
+      for (const name of ['Rosa', 'Bo']) await t.heard(name);
+      const states = async () => ((await t.db.get(t.worldId)).debts ?? []).map((d: any) => `${d.number} ${d.state}${d.paidOn ? ` on ${d.paidOn}` : ''}`);
+      return { ...t, states };
+    };
+    const [FLOUR_DUE, FLOUR_DUE_TO] = ['The 5 flour you owe Rosa was due on day 14. It is overdue.', 'The 5 flour Bo owes you was due on day 14. It is overdue.'];
+
+    test('the morning after its day it is overdue, and both are told; how long, in the status of each (criteria 1, 2, 8, 9, 12)', async () => {
+      const t = await two();
+      await t.mornings();
+      expect(await t.states()).toEqual(['1 outstanding', '2 outstanding']);
+      expect(await t.debts('Bo')).toEqual(['2. You owe Rosa 5 flour by day 14, today.', '1. Rosa owes you 10 coins by day 20, in 6 days.']);
+      await t.mornings();
+      expect(await t.states()).toEqual(['1 outstanding', '2 overdue']);
+      expect(await t.told('Bo')).toEqual([FLOUR_DUE]);
+      expect(await t.told('Rosa')).toEqual([FLOUR_DUE_TO]);
+      expect((await t.me('Bo')).debts[0]).toMatchObject({ state: 'overdue', text: 'You owe Rosa 5 flour, due day 14, 1 day overdue.' });
+      await t.mornings(2);
+      expect((await t.debts('Rosa'))[0]).toBe('2. Bo owes you 5 flour, due day 14, 3 days overdue.');
+      // Told once, on that morning.
+      expect(await t.told('Bo')).toEqual([]);
+      expect(t.logged('debtMoved')).toMatchObject([{ debt: 2, what: 'flour', left: 5, by: 14, was: 'outstanding', state: 'overdue' }]);
+      await t.host(setChapterDay, { day: 30 });
+      expect(await t.told('Rosa')).toEqual(['The 10 coins you owe Bo were due on day 20. They are overdue.']);
+      expect(await t.refused(pay, { name: 'Rosa', count: 6 }, 'Bo')).toBe("You can't pay 6 flour. 5 flour is still owed.");
+    });
+
+    test('paid on its day, it is paid; after it, late, with the day; and neither changes again (criteria 3, 4, 6)', async () => {
+      const t = await two();
+      await t.now('Rosa', pay, { debt: 1, count: 4 });
+      await t.engineRun();
+      await t.host(setChapterDay, { day: 20 });
+      expect(await t.now('Bo', pay, { debt: 2, count: 2 })).toMatchObject({ state: 'overdue', text: 'You paid Rosa 2 flour. 3 flour is still owed, due day 14, 6 days overdue.' });
+      expect(await t.now('Rosa', pay, { debt: 1 })).toMatchObject({ state: 'paid', text: 'You paid Bo 6 coins. Nothing more is owed on it.' });
+      await t.engineRun();
+      expect((await t.told('Rosa')).at(-1)).toBe('Bo paid you 2 flour of the 5 owed, due day 14.');
+      await t.host(setChapterDay, { day: 22 });
+      expect(await t.now('Bo', pay, { debt: 2 })).toMatchObject({ state: 'paidLate' });
+      await t.engineRun();
+      expect(await t.states()).toEqual(['1 paid on 20', '2 paidLate on 22']);
+      await t.host(setChapterDay, { day: 30 });
+      await t.host(endChapter);
+      expect(await t.states()).toEqual(['1 paid on 20', '2 paidLate on 22']);
+      expect(t.logged('debtMoved').map((r) => [r.debt, r.was, r.state])).toEqual([[2, 'outstanding', 'overdue'], [1, 'outstanding', 'paid'], [2, 'overdue', 'paidLate']]);
+    });
+
+    test('with both away it becomes overdue all the same; each is told once, on coming in, unless it is paid by then (criteria 7, 8)', async () => {
+      const t = await two();
+      await t.leave('Rosa');
+      await t.leave('Bo');
+      await t.host(setChapterDay, { day: 15 });
+      expect(await t.states()).toEqual(['1 outstanding', '2 overdue']);
+      await t.comeIn('Bo');
+      expect((await t.told('Bo'))[0]).toBe(FLOUR_DUE);
+      await t.leave('Bo');
+      await t.comeIn('Bo');
+      expect(await t.told('Bo')).toHaveLength(1);
+      await t.patchPlayer('Bo', { position: { x: 20, y: 21 }, carrying: { kind: 'flour', count: 5 } });
+      await t.now('Bo', pay, { debt: 2 });
+      await t.engineRun();
+      await t.comeIn('Rosa');
+      expect((await t.told('Rosa')).slice(0, -1)).toEqual(['Bo paid you 5 flour through the town. It is kept for you at the board.']);
+    });
+
+    test('as the chapter ends, what is not paid is unpaid, overdue or not: told with the end, shown until another starts, and nothing can be paid on it (criteria 5, 6, 10, 11)', async () => {
+      const t = await two();
+      await t.leave('Rosa');
+      await t.host(setChapterDay, { day: 168 });
+      await t.told('Bo');
+      await t.mornings();
+      expect(await t.states()).toEqual(['1 unpaid', '2 unpaid']);
+      const mine = ["Rosa owed you 10 coins, due day 20, unpaid at the chapter's end.", "You owed Rosa 5 flour, due day 14, unpaid at the chapter's end."];
+      const told = await t.told('Bo');
+      expect([told[0], told.slice(1)]).toEqual(['The chapter has ended. You held 0 coins.', mine]);
+      expect(await t.debts('Bo')).toEqual([`2. ${mine[1]}`, `1. ${mine[0]}`]);
+      for (const args of [{ debt: 2 }, { name: 'Rosa' }]) expect(await t.refused(pay, args, 'Bo')).toBe("Debt 2 is unpaid at the chapter's end. Nothing can be paid on it.");
+      expect((await t.now('Bo', look)).me.coins).toBe(0);
+      await t.host(startChapter);
+      expect([await t.debts('Bo'), (await t.db.get(t.worldId)).debts]).toEqual([[], undefined]);
+      await t.comeIn('Rosa');
+      const back = await t.told('Rosa');
+      expect(back.slice(1, 3)).toEqual(["You owed Bo 10 coins, due day 20, unpaid at the chapter's end.", "Bo owed you 5 flour, due day 14, unpaid at the chapter's end."]);
+      expect([back[0], back[3]]).toEqual([expect.stringMatching(/You held 10 coins/), expect.stringMatching(/^A chapter began while you were away/)]);
+      // The numbers begin again, and the log has the old ones.
+      await t.patchPlayer('Rosa', { position: { x: 5, y: 5 } });
+      expect(await t.deal('Bo', 'Rosa', [], [{ what: 'coins', count: 1, by: 2 }])).toMatchObject({ debts: [{ number: 1 }] });
+      expect(t.logged('debtMoved').filter((r) => r.state === 'unpaid')).toHaveLength(2);
+    });
+
+    test('due on the last day and not paid as it ends: unpaid at its end, and never overdue (the order of the two)', async () => {
+      const t = await two();
+      await t.deal('Bo', 'Rosa', [{ what: 'bread', count: 1, by: 168 }], []);
+      await t.host(setChapterDay, { day: 168 });
+      await t.told('Bo');
+      await t.mornings();
+      expect(t.logged('debtMoved').filter((r) => r.debt === 3).map((r) => [r.was, r.state])).toEqual([['outstanding', 'unpaid']]);
+      expect((await t.told('Bo')).filter((text: string) => /bread/.test(text))).toEqual(["You owed Rosa 1 bread, due day 168, unpaid at the chapter's end."]);
+    });
+
+    test('a payment sent before a day changes and applied after it is told as it was made (town-gko.5)', async () => {
+      const t = await two();
+      await t.host(setChapterDay, { day: 14 });
+      expect(await t.now('Bo', pay, { debt: 2 })).toMatchObject({ state: 'paid', text: 'You paid Rosa 5 flour. Nothing more is owed on it.' });
+      // The day turns before the engine comes to it.
+      const { chapter } = await t.db.get(t.worldId);
+      await t.db.patch(t.worldId, { chapter: { ...chapter, firstDay: chapter.firstDay - 1 }, debts: (await t.db.get(t.worldId)).debts.map((d: any) => (d.number === 2 ? { ...d, state: 'overdue' } : d)) });
+      await t.engineRun();
+      expect(await t.told('Bo')).toEqual(['You paid Rosa 5 flour on day 15, due day 14. Nothing more is owed on it.']);
+      // And so with the chapter's end.
+      await t.host(setCoins, { name: 'Rosa', coins: 10 });
+      await t.now('Rosa', pay, { debt: 1 });
+      const world = await t.db.get(t.worldId);
+      await t.db.patch(t.worldId, { chapter: { ...world.chapter, ended: true }, debts: world.debts.map((d: any) => (d.number === 1 ? { ...d, state: 'unpaid' } : d)) });
+      await t.engineRun();
+      expect((await t.told('Rosa')).at(-1)).toBe("Your payment of 10 coins to Bo was not made. Debt 1 is unpaid at the chapter's end. Nothing can be paid on it.");
+      expect((await t.me('Rosa')).coins).toBe(10);
+    });
+  });
 });
 
 describe('the log and the report (town-3fb.10)', () => {

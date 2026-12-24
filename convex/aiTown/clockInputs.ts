@@ -2,6 +2,7 @@
 import { v } from 'convex/values';
 import { inputHandler } from './inputHandler';
 import { NO_CHAPTER, makeToday } from './chapter';
+import { dayComes } from './debts';
 import { DAY_MS, PHASES, PhaseId, newClock, phaseStart, timeOfDay } from './clock';
 import { freshEnergy } from './energy';
 import { townOf } from './command';
@@ -78,11 +79,12 @@ export const clockInputs = {
       return null;
     },
   }),
-  // Which day of the chapter today is (`testing:setChapterDay`); starting and ending it are in chapter.ts. Nobody is told: the days that follow go on from it.
+  // Which day of the chapter today is (`testing:setChapterDay`); starting and ending it are in chapter.ts. Nobody is told of the day: the days that follow go on from it. What was due before it is overdue (town-g8u.4).
   setChapterDay: inputHandler({
     args: { day: v.number() },
     handler: (game, now, { day }) => {
       if (!makeToday(townOf(game, now), day)) throw new Error(`Can't make it day ${day}`);
+      game.happened(dayComes(game.world, day));
       return null;
     },
   }),

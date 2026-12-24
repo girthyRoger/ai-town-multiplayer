@@ -50,13 +50,20 @@ export const fromNow = (day: number, today: number) => (day === today ? 'today' 
 /** The same in a status: "in 7 days" */
 const inDays = (day: number, today: number) => (day === today ? 'today' : `in ${daysText(day - today)}`);
 
-const dayText = (by: number, today: number) => ` by day ${by}, ${inDays(by, today)}`;
-/** What is still owed on a debt, by when: "5 flour by day 20, in 7 days" */
+const overdueBy = (by: number, today: number) => `, due day ${by}, ${daysText(today - by)} overdue`;
+const dayText = (by: number, today: number) => (today > by ? overdueBy(by, today) : ` by day ${by}, ${inDays(by, today)}`);
+/** What is still owed on a debt, by when: "5 flour by day 20, in 7 days"; once that has passed: "5 flour, due day 20, 3 days overdue" */
 export const owedText = ({ what, left, by }: Debt, today: number) => `${amountText(what, left)}${dayText(by, today)}`;
 
-/** A debt to one of its two: "You owe Rosa 5 flour by day 20, in 7 days." */
-export function debtText(debt: Debt, character: string, today: number): string {
+/** One left unpaid as the chapter ended, to one of its two. */
+const unpaidText = (mine: boolean, other: string, what: string, left: number, by: number) =>
+  `${mine ? `You owed ${other}` : `${other} owed you`} ${amountText(what, left)}, due day ${by}, unpaid at the chapter's end.`;
+
+/** A debt to one of its two: "You owe Rosa 5 flour by day 20, in 7 days." `today`: absent once the chapter has ended. */
+export function debtText(debt: Debt, character: string, today?: number): string {
   const { owes, owed } = debt;
+  const mine = owes.character === character;
+  if (today === undefined) return unpaidText(mine, (mine ? owed : owes).name, debt.what, debt.left, debt.by);
   return `${owes.character === character ? `You owe ${owed.name}` : `${owes.name} owes you`} ${owedText(debt, today)}.`;
 }
 
@@ -64,7 +71,7 @@ export function debtText(debt: Debt, character: string, today: number): string {
 const stillOwed = (what: string, left: number) => `${amountText(what, left)} ${what === 'coins' && left !== 1 ? 'are' : 'is'} still owed`;
 
 /** Of a debt some of which is still owed: "3 flour is still owed by day 20.", "3 flour is still owed, due day 20, 6 days overdue." */
-const leftText = (what: string, left: number, by: number, today: number) => `${stillOwed(what, left)}${today > by ? `, due day ${by}, ${daysText(today - by)} overdue` : ` by day ${by}`}.`;
+const leftText = (what: string, left: number, by: number, today: number) => `${stillOwed(what, left)}${today > by ? overdueBy(by, today) : ` by day ${by}`}.`;
 
 // A payment, as it was made. `with`: who the other is; `left`: what is still owed after it; `day`: the day of the
 // chapter it was made on; `through`: the town, not into their hands.
@@ -88,12 +95,13 @@ export function paidText({ with: other, what, count, left, by, day, through }: P
 const cantPayValidator = v.object({
   reason: v.union(
     // Of the debt: no such one in the chapter; another's; one that is owed to them; nothing is owed on it any more;
-    // more than is still owed.
+    // more than is still owed; or the chapter has ended with it unpaid.
     v.literal('noDebt'),
     v.literal('notYours'),
     v.literal('owedToYou'),
     v.literal('settled'),
     v.literal('tooMany'),
+    v.literal('unpaid'),
     // Of what the one who owes has.
     v.literal('lacks'),
     v.literal('stale'),
@@ -125,6 +133,8 @@ export function cantPayText(cant: CantPay, { number, with: other, what, left }: 
       return `Debt ${number} is owed to you.`;
     case 'settled':
       return `Nothing more is owed on debt ${number}.`;
+    case 'unpaid':
+      return `Debt ${number} is unpaid at the chapter's end. Nothing can be paid on it.`;
     case 'tooMany':
       return `You can't pay ${amountText(what, count)}. ${owed.charAt(0).toUpperCase()}${owed.slice(1)}`;
     case 'lacks':
@@ -155,6 +165,8 @@ export function cantPayText(cant: CantPay, { number, with: other, what, left }: 
 // until they come in (kept.ts).
 export const debtToldValidator = v.union(
   v.object({ news: v.literal('paid'), ...paymentFields, owed: v.number() }),
+  // To each of the two (`mine`: they owe it): its day has passed, or the chapter has ended, with `count` still owed.
+  v.object({ news: v.union(v.literal('overdue'), v.literal('unpaid')), number: v.number(), with: v.string(), mine: v.boolean(), what: v.string(), count: v.number(), by: v.number() }),
   youPaidValidator,
   v.object({ news: v.literal('notPaid'), number: v.number(), with: v.string(), what: v.string(), count: v.number(), left: v.number(), why: cantPayValidator }),
 );
@@ -172,6 +184,13 @@ export function debtToldText(news: DebtNews): string {
       }
       return `${other} paid you ${amountText(what, count)} of the ${owed} owed${day > by ? `, due day ${by}` : ` by day ${by}`}.`;
     }
+    case 'overdue': {
+      const { with: other, mine, what, count, by } = news;
+      const many = what === 'coins' && count !== 1;
+      return `The ${amountText(what, count)} ${mine ? `you owe ${other}` : `${other} owes you`} ${many ? 'were' : 'was'} due on day ${by}. ${many ? 'They are' : 'It is'} overdue.`;
+    }
+    case 'unpaid':
+      return unpaidText(news.mine, news.with, news.what, news.count, news.by);
     case 'youPaid':
       return paidText(news, true);
     case 'notPaid':

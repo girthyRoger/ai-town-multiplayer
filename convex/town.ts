@@ -1671,6 +1671,9 @@ function debtMeant(debts: Debt[], me: string, { debt, name }: { debt?: number; n
   const given = name?.trim();
   if (!given) throw new ConvexError('Say which debt to pay.');
   const open = debts.filter((d) => isOpen(d) && d.owes.character === me && sameName(d.owed.name, given));
+  // One that the chapter ended on is refused as that.
+  const unpaid = debts.find((d) => d.state === 'unpaid' && d.owes.character === me && sameName(d.owed.name, given));
+  if (!open.length && unpaid) return unpaid.number;
   if (!open.length) throw new ConvexError(`You owe ${given} nothing.`);
   if (open.length === 1) return open[0].number;
   throw new ConvexError(`You owe ${open[0].owed.name} more than one debt: ${open.map((d) => `${d.number}. ${owedText(d, today)}`).join('; ')}.`);

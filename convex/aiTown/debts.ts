@@ -63,18 +63,27 @@ export function writeDown(town: Pick<Town, 'world' | 'playerOf' | 'nameOf'>, { i
   });
 }
 
-/** What a character owes and is owed, for their own `look`: the soonest day first. */
+/** Another day of the chapter: what was due before `today`, and is not paid, is overdue. */
+export const dayComes = (world: Town['world'], today: number): DebtHappened[] =>
+  world.debts.filter((d) => d.state === 'outstanding' && d.by < today).map((d) => move(world, d, 'overdue'));
+
+/** The chapter has ended: what is not paid by then is unpaid at its end, whether its day has passed or not. */
+export const leftUnpaid = (world: Town['world']): DebtHappened[] => world.debts.filter(isOpen).map((d) => move(world, d, 'unpaid'));
+
+/**
+ * What a character owes and is owed, for their own `look`: the soonest day first. Once the chapter has ended, until
+ * another starts, what was left unpaid.
+ */
 export function debtsView(world: Pick<Town['world'], 'debts' | 'chapterNow' | 'clock'>, character: string | undefined) {
   const today = chapterToday(world);
-  if (!today) return [];
   return world.debts
-    .filter((d) => isOpen(d))
+    .filter((d) => isOpen(d) || d.state === 'unpaid')
     .filter((d) => d.owes.character === character || d.owed.character === character)
     .sort((a, b) => a.by - b.by || a.number - b.number)
     .map((d) => {
       const mine = d.owes.character === character;
       const { number, what, count, left, by, made, state } = d;
-      return { number, mine, with: { name: (mine ? d.owed : d.owes).name }, what, count, left, by, made, state, text: debtText(d, character!, today.day) };
+      return { number, mine, with: { name: (mine ? d.owed : d.owes).name }, what, count, left, by, made, state, text: debtText(d, character!, today?.day) };
     });
 }
 
@@ -102,7 +111,8 @@ export function planPay(town: Town, { playerId, chapter, debt: number, count }: 
   if (!debt) return { ok: false, reason: 'noDebt' };
   const cant = (why: CantPay): PayPlan => ({ ok: false, debt, ...why });
   if (debt.owes.character !== who.human) return cant({ reason: debt.owed.character === who.human ? 'owedToYou' : 'notYours' });
-  if (!isOpen(debt) || chapterNow.state !== 'running') return cant({ reason: 'settled' });
+  if (debt.state === 'unpaid') return cant({ reason: 'unpaid' });
+  if (!isOpen(debt)) return cant({ reason: 'settled' });
   const { what, left } = debt;
   const pays = count ?? left;
   if (pays > left) return cant({ reason: 'tooMany' });
