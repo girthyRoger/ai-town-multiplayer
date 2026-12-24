@@ -14,7 +14,7 @@ export function characterLayout(manifest) {
   const C = manifest.characters;
   const S = C.size;
   const count = Object.fromEntries([...KINDS, ...POSES].map((k) => [k, C[`${k}Frames`] ?? 0]));
-  // `axe` (town-8lk.2) has none until its art is in the manifest: no rows then, and the page draws a plain axe.
+  // A kind without frames in the manifest yet has no rows; the page then draws the character standing.
   const kinds = KINDS.filter((k) => count[k] > 0);
   const size = (kind) => C.big?.[kind] ?? S;
   const frames = [];
