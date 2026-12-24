@@ -312,6 +312,16 @@ page show them.
   morning, with no chapter and nothing in any store. Every CLI character comes back as if new: their memories, who they know, what they were
   told, their needs, mood and time in town are gone. They keep their name, description, look and
   sign-in, and what lies on the map stays. `testing:startedOver` says when it is done.
+- For a host, before a first chapter: `npx convex run testing:startAgain '{"confirm":"clear the town"}'`
+  (town-3fb) clears the whole town: the world, everything that happened in it, memories, coins, stores and
+  debts, and what lies on the map. Kept are approved emails, sign-ins, the host's log and characters: name,
+  look and description. A character comes in as a new one does (`newCharacter` in `auth.ts` is what is stored of
+  one). Which table is kept is in `STARTING_AGAIN` (`testing.ts`); a new table must be added there.
+  - It is refused while any CLI player is in the town, unless given `"withPlayers":true`, which takes them out.
+  - The old world is gone at once, and the rest goes in batches in the background. Until that is done, every
+    player command is answered "The town has not been set up yet". Then it runs `init` itself, with no built-in
+    characters, and someone who was in the town is told they are not in it. `testing:startedAgain` says when it is done.
+  - It can't be undone but from a backup. Running it again is harmless. No chapter is running afterwards.
 - For development: `npx convex run testing:setEnergy '{"name":"Sam","value":26}'` (0: asleep at
   the next tick) and `npx convex run testing:setClock '{"phase":"night"}'`.
 
@@ -883,7 +893,8 @@ and go to 0 when a chapter starts (see The chapter).
 - **Older CLIs.** A player whose CLI asks for less than contract 0.4.10 has coins kept for them and is told
   nothing of them. Built-in characters have none.
 - For tests and playtests, `npx convex run testing:setCoins '{"name":"Sam","coins":12}'` sets a player's
-  coins while they are in the town. `testing:startOver` takes everyone's away.
+  coins while they are in the town. `testing:startOver` and `testing:startAgain` take
+  everyone's away.
 
 ### The stand
 
@@ -1124,7 +1135,8 @@ With none running, the town works as it does otherwise and says nothing of a cha
   if it began before this visit and after an earlier one (`beganWhileAway`).
 - For a host, `npx convex run testing:startChapter`, `testing:endChapter`, and for trials
   `testing:setChapterDay '{"day":167}'`, which makes today that day and tells nobody. For a whole first day,
-  start the chapter right after `testing:startDay`. `testing:startOver` leaves the town with no chapter.
+  start the chapter right after `testing:startDay`. `testing:startOver` and `testing:startAgain`
+  leave the town with no chapter.
 
 ### Debts
 

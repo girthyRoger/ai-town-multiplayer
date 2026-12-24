@@ -12,7 +12,7 @@ import schema from './schema';
 import { DELETE_BATCH_SIZE } from './constants';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
 import { insertInput } from './aiTown/insertInput';
-import { fetchEmbedding } from './util/llm';
+import { detectMismatchedLLMProvider, fetchEmbedding } from './util/llm';
 import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
@@ -28,6 +28,7 @@ import { outCold } from './aiTown/rest';
 import { cantGive } from './aiTown/mood';
 import { timeOfDay } from './aiTown/clock';
 import { dayOf, loadChapter } from './aiTown/chapter';
+import { newCharacter } from './auth';
 
 // Clear all of the tables except for the embeddings cache.
 const excludedTables: Array<TableNames> = ['embeddingsCache'];
@@ -639,6 +640,116 @@ export const startedOver = internalQuery({
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const world = await ctx.db.get(worldStatus.worldId);
     return { done: !left.length, left, time: timeOfDay(world?.clock) };
+  },
+});
+
+// What `startAgain` does with each table (town-3fb): `kept`, who may play and who they are, and what is not
+// the town's; `cleared`, the town and all its past. The type checker asks for a row for a new table.
+export const STARTING_AGAIN: Record<TableNames, 'kept' | 'cleared'> = {
+  // Who may play, their characters (each as if new: `newCharacter`), and their sign-ins.
+  approvedEmails: 'kept',
+  characters: 'kept',
+  sessions: 'kept',
+  retiredRefreshTokens: 'kept',
+  pairings: 'kept',
+  codeAttempts: 'kept',
+  formKeys: 'kept',
+  accessListSync: 'kept',
+  hostLog: 'kept',
+  // Of no town: the background music, and the embeddings of texts, by the text's hash.
+  music: 'kept',
+  embeddingsCache: 'kept',
+
+  // The world, and what runs it.
+  worlds: 'cleared',
+  worldStatus: 'cleared',
+  maps: 'cleared',
+  playerDescriptions: 'cleared',
+  agentDescriptions: 'cleared',
+  boards: 'cleared',
+  draughtsGames: 'cleared',
+  inputs: 'cleared',
+  engines: 'cleared',
+  // What happened in it, and what each was told.
+  messages: 'cleared',
+  archivedPlayers: 'cleared',
+  archivedConversations: 'cleared',
+  archivedAgents: 'cleared',
+  participatedTogether: 'cleared',
+  trades: 'cleared',
+  gameEvents: 'cleared',
+  playerEvents: 'cleared',
+  listeners: 'cleared',
+  wakeLog: 'cleared',
+  activityLog: 'cleared',
+  // What characters remember, whom they know, what is no longer news to them, and their time in the town.
+  playerMemories: 'cleared',
+  playerMemoryEmbeddings: 'cleared',
+  playerMemoryCues: 'cleared',
+  townClocks: 'cleared',
+  familiarity: 'cleared',
+  habituation: 'cleared',
+  memories: 'cleared',
+  memoryEmbeddings: 'cleared',
+};
+
+// For a host, before the first chapter: `npx convex run testing:startAgain '{"confirm":"clear the town"}'`.
+// A new town: the world, its history, what everyone remembers, holds and is owed are cleared. Approved emails,
+// sign-ins and characters (name, look, persona) are kept, and each character comes in as a new one does. Refused
+// while a CLI player is in the town, unless `withPlayers` is true: then they are out of it at once.
+// The old world is gone as this answers; the rest goes in the background, and then a new world is made, with no
+// built-in characters (`init` adds them). Until then the town answers that it is not set up, so that nobody comes
+// in on what is still to go. `testing:startedAgain` says when it is done.
+export const startAgain = internalMutation({
+  args: { confirm: v.literal('clear the town'), withPlayers: v.optional(v.boolean()) },
+  handler: async (ctx, { withPlayers }) => {
+    // As `init` will: better refused now than with everything cleared.
+    detectMismatchedLLMProvider();
+    const worlds = await ctx.db.query('worlds').collect();
+    const inTown = worlds.flatMap((w) => w.players).filter((p) => p.human).length;
+    if (inTown && !withPlayers) {
+      throw new Error(`${inTown} CLI player(s) are still in the town: have them leave first (town quit), or pass "withPlayers":true`);
+    }
+    // A step under way finds its engine stopped, and saves nothing.
+    for (const engine of await ctx.db.query('engines').collect()) {
+      await ctx.db.patch(engine._id, { running: false, generationNumber: engine.generationNumber + 1 });
+    }
+    for (const status of await ctx.db.query('worldStatus').collect()) await ctx.db.delete(status._id);
+    for (const world of worlds) await ctx.db.delete(world._id);
+    const characters = await ctx.db.query('characters').collect();
+    for (const character of characters) await ctx.db.replace(character._id, newCharacter(character));
+    const tables = Object.keys(STARTING_AGAIN).filter((t) => STARTING_AGAIN[t as TableNames] === 'cleared');
+    await ctx.scheduler.runAfter(0, internal.testing.clearBefore, { tables, before: Date.now() + 1 });
+    return { status: 'queued' as const, characters: characters.length, playersTakenOut: inTown };
+  },
+});
+
+// The rows of these tables made before then go, a batch at a time, one table after another; then there is a world.
+// Only those from before: a second run that ends after the first leaves the first one's new world alone.
+export const clearBefore = internalMutation({
+  args: { tables: v.array(v.string()), before: v.number() },
+  handler: async (ctx, { tables, before }) => {
+    let [left, room] = [tables, DELETE_BATCH_SIZE];
+    while (left.length && room) {
+      const rows = await ctx.db
+        .query(left[0] as TableNames)
+        .withIndex('by_creation_time', (q) => q.lt('_creationTime', before))
+        .take(room);
+      for (const row of rows) await ctx.db.delete(row._id);
+      if (rows.length < room) left = left.slice(1);
+      room -= rows.length;
+    }
+    if (left.length) await ctx.scheduler.runAfter(0, internal.testing.clearBefore, { tables: left, before });
+    else await ctx.scheduler.runAfter(0, internal.init.default, { numAgents: 0 });
+  },
+});
+
+// Whether startAgain has finished: there is a world again, which is made last. `since`: when it was made.
+export const startedAgain = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const world = await ctx.db.query('worldStatus').first();
+    return world ? { done: true, since: new Date(world._creationTime).toISOString() } : { done: false };
   },
 });
 

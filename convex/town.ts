@@ -351,7 +351,7 @@ export const join = mutation({
       ...(args.contract !== undefined ? { contract: args.contract } : {}),
       lastPlayed: now,
       visitStartedAt: now,
-      ...(tokenDoc.startedAt === undefined && !tokenDoc.character ? { startedAt: now } : {}),
+      ...(tokenDoc.startedAt === undefined && (!tokenDoc.character || !hasVisited(tokenDoc)) ? { startedAt: now } : {}),
     });
 
     await keepWorldAlive(ctx, worldStatus);

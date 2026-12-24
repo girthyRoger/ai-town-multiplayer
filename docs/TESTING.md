@@ -44,6 +44,9 @@ Local runs and playtests get their own backend. **Never deploy to the shared one
 5. **World.** `npx convex run init '{"numAgents":0}'` (0 keeps the built-in AI characters out).
    To reset: `testing:wipeAllTables` (it runs in the background; wait until `worlds` and
    `characters` are empty), then `init` again. A stopped engine resumes with `testing:resume`.
+   To clear the town and keep the emails, sign-ins and characters: `testing:startAgain
+   '{"confirm":"clear the town"}'`. It makes the new world itself, with no built-in characters;
+   `testing:startedAgain` says when it is done.
 
 ## Characters
 

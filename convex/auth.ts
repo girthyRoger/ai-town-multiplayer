@@ -400,6 +400,14 @@ export const deny = internalMutation({
   },
 });
 
+/** What is stored of a character nobody has played yet: a new one, or one kept as the town starts again (testing.ts). */
+export const newCharacter = ({ owner, name, persona, character }: Pick<Doc<'characters'>, 'owner' | 'name' | 'persona' | 'character'>) => ({
+  owner,
+  name,
+  ...(persona ? { persona } : {}),
+  ...(character ? { character } : {}),
+});
+
 // A new character for `owner`, or why not.
 async function createCharacter(
   ctx: MutationCtx,
@@ -421,11 +429,7 @@ async function createCharacter(
   // Names are unique ignoring case; the index finds exact matches, the scan the rest.
   const all = await ctx.db.query('characters').collect();
   if (all.some((c) => sameName(c.name, name))) return `The name "${name}" is taken.`;
-  const id = await ctx.db.insert('characters', {
-    owner,
-    name,
-    character: look || undefined,
-  });
+  const id = await ctx.db.insert('characters', newCharacter({ owner, name, character: look }));
   return (await ctx.db.get(id))!;
 }
 
