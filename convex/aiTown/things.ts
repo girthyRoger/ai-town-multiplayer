@@ -71,7 +71,7 @@ export const EAT_FILL_MS = 20_000;
 // Game time to eat one bread, whole or not at all; it fills the meter (town-ryd.6).
 export const EAT_BREAD_MS = 5_000;
 // Game time from a bush going bare to its berries being back.
-export const REGROW_MS = 10 * 60_000;
+export const REGROW_MS = 20 * 60_000;
 const heightOf = (thing: { kind: string }) => THING_KINDS[thing.kind]?.height ?? 1;
 
 // Where a thing is: from the map.

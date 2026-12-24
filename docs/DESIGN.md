@@ -525,7 +525,7 @@ order); their berries are world state (`things` in the world, only for bushes th
   points (`BUSH_MEAL`), enough to take a player from empty to half full (town-ryd.6; it was a whole
   meal). Eating fills the meter at 5 points a second of game time (a full bush in 10 s), taking what it eats off the bush. It stops when the player is
   full, the bush is bare, or they move, `stop`, or are in a conversation (inviting someone walks
-  them over); a `stoppedEating` event says which. A bare bush regrows all its berries 10 minutes of
+  them over); a `stoppedEating` event says which. A bare bush regrows all its berries 20 minutes of
   game time after it went bare; a part-eaten one keeps what is left until someone finishes it.
 - One player eats at a bush at a time. Refusals point to the nearest bush in view with berries:
   "There's no berry bush within reach. Nearest: a berry bush 4 cells north-west, by the copse.",
