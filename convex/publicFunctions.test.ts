@@ -43,6 +43,8 @@ const APPROVED: Record<string, string> = {
   'town:heartbeat': 'player command: keep the player from being removed as idle',
   'town:remember': "player command: keep a memory in the character's own words",
   'town:recall': "player command: recall the character's own memories",
+  'town:dream': "player command: asleep, the character's own fading memories, numbered (town-w80.3)",
+  'town:fold': "player command: asleep, fold some of the character's fading memories into one new memory (town-w80.3)",
   // Spectator page (src/), over the WebSocket.
   'world:worldState': 'spectator page: the world to draw',
   'world:gameDescriptions': 'spectator page: map and character descriptions',

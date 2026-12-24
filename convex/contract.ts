@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.13.2';
+export const SERVER_VERSION = '0.14.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -51,7 +51,11 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `draughts` (ask, move, draw, pause, resign), `draughts` and `draughtsAsk` on look's `me`, `playing`
 // on people, the activity `playing`, and the event kinds `draughts` (to the two playing) and
 // `draughtsNews` (to who sees the table), both with `text`.
-export const SERVED_CONTRACTS = ['0.4.8', '0.3.0', '0.2.1'];
+// 0.4.9 adds consolidation in the sleep cycle (town-w80.3): `dream` (the fading memories, numbered)
+// and `fold` (some of them into one new memory), `fading` (a count) from `sleep`, on look's `me`
+// while asleep and on the `fellAsleep` event, and `from` on a recalled memory that was folded from
+// older ones.
+export const SERVED_CONTRACTS = ['0.4.9', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -65,6 +69,8 @@ export const MOOD_CONTRACT = '0.4.6';
 export const FEELINGS_CONTRACT = '0.4.7';
 /** The contract that adds the draughts table (town-7lw.1). */
 export const DRAUGHTS_CONTRACT = '0.4.8';
+/** The contract that adds consolidation in the sleep cycle (town-w80.3). */
+export const DREAM_CONTRACT = '0.4.9';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

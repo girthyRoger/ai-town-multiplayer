@@ -5,9 +5,9 @@
 //
 // Memories fade on the character's own clock (its time in town), the way the built-in characters'
 // memories fade on the wall clock (agent/memory.ts, whose ranking this reuses: util/ranking.ts), and are never
-// deleted.
+// deleted. Asleep, the character can fold fading ones into a new memory (town-w80.3, below).
 
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import type { Scheduler } from 'convex/server';
 import {
   DatabaseReader,
@@ -20,9 +20,9 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { internal } from '../_generated/api';
 import { fetchEmbedding } from '../util/llm';
 import { makeRange, normalize } from '../util/ranking';
-import { CueKind, memoryKey, townClock } from './core';
+import { CueKind, MIN_FOLD, fadingMemories, memoryKey, townClock } from './core';
 import { memoryWeight, noteFamiliar } from '../aiTown/salience';
-import { DEFAULT_IMPORTANCE, Importance, importanceStep, importanceWord } from './importance';
+import { DEFAULT_IMPORTANCE, IMPORTANCE, Importance, importanceStep, importanceWord } from './importance';
 
 /** Longest memory, in characters. */
 export const MAX_MEMORY_LENGTH = 1000;
@@ -116,7 +116,7 @@ export async function keepMemory(
   await scheduler.runAfter(0, internal.playerMemory.store.embedMemory, { memory: id });
   // Everyone there now counts towards how well the character knows them (town-a4x.5).
   await noteMemory(db, memory.player, { _id: id, ...doc }, memory.clock);
-  return doc;
+  return { _id: id, ...doc };
 }
 
 export const memoryText = internalQuery({
@@ -128,7 +128,8 @@ export const storeEmbedding = internalMutation({
   args: { memory: v.id('playerMemories'), embedding: v.array(v.float64()) },
   handler: async (ctx, args) => {
     const memory = await ctx.db.get(args.memory);
-    if (memory) {
+    // A memory folded meanwhile is no longer found by meaning (town-w80.3).
+    if (memory && !memory.foldedInto) {
       await ctx.db.insert('playerMemoryEmbeddings', { player: memory.player, ...args });
     }
   },
@@ -269,7 +270,7 @@ async function candidates(
       .collect();
     const ids = [...new Set(cues.map((c) => c.memory))];
     const memories = (await Promise.all(ids.map((id) => db.get(id)))).filter(
-      (m): m is Memory => !!m,
+      (m): m is Memory => !!m && !m.foldedInto,
     );
     return { memories, relevance };
   }
@@ -278,17 +279,20 @@ async function candidates(
     for (const match of matches) {
       const embedding = await db.get(match._id);
       const memory = embedding && (await db.get(embedding.memory));
-      if (memory && memory.player === player) {
+      if (memory && memory.player === player && !memory.foldedInto) {
         memories.push(memory);
         relevance.set(memory._id, match._score);
       }
     }
     return { memories, relevance };
   }
-  const all = await db
-    .query('playerMemories')
-    .withIndex('player', (q) => q.eq('player', player))
-    .collect();
+  // A memory folded into a newer one no longer comes up: that one stands in for it (town-w80.3).
+  const all = (
+    await db
+      .query('playerMemories')
+      .withIndex('player', (q) => q.eq('player', player))
+      .collect()
+  ).filter((m) => !m.foldedInto);
   if (mode === 'all') {
     return { memories: all, relevance };
   }
@@ -338,15 +342,140 @@ export async function recallMemories(
     // Recalling refreshes how well the character knows the people in it (town-a4x.5).
     await noteMemory(db, args.player, m, clock);
   }
-  return recalled.map((m) => ({
-    text: m.text,
-    importance: importanceWord(m.importance),
-    keptAt: m.keptAt,
-    // How long ago in the character's time in town.
-    inTownAgoMs: Math.max(0, clock - m.keptClock),
-    place: m.place ?? null,
-    people: m.people,
-  }));
+  return recalled.map((m) => shown(m, clock));
+}
+
+/** A memory as its character is shown it. `from`: how many older memories it was folded from. */
+const shown = (m: Memory, clock: number) => ({
+  text: m.text,
+  importance: importanceWord(m.importance),
+  keptAt: m.keptAt,
+  // How long ago in the character's time in town.
+  inTownAgoMs: Math.max(0, clock - m.keptClock),
+  place: m.place ?? null,
+  people: m.people,
+  ...(m.from ? { from: m.from.length } : {}),
+});
+
+// ---------------------------------------------------------------------------
+// Consolidation in the sleep cycle (town-w80.3): asleep, the character can go over its fading
+// memories (`town dream`) and fold some into one new memory in its own words. The server offers
+// the material and never chooses or writes: it lists what is fading, and on a fold it keeps the
+// new memory, files it where the folded ones were filed, and leaves those out of recall from then
+// on. Nothing is deleted or reworded.
+// ---------------------------------------------------------------------------
+
+/** Fading memories listed at a time, and the most one fold takes. */
+export const MAX_FADING = 10;
+
+/**
+ * The fading memories, the longest unrecalled first, each with the number the character folds it
+ * by (given here, the first time it is listed, and kept). Listing them is not recalling them:
+ * they go on fading.
+ */
+export async function listFading(db: DatabaseWriter, player: string, clock: number) {
+  const { all, fading } = await fadingMemories(db, player, clock);
+  let last = Math.max(0, ...all.map((m) => m.n ?? 0));
+  const listed = fading.slice(0, MAX_FADING);
+  for (const m of listed) {
+    if (m.n === undefined) {
+      m.n = ++last;
+      await db.patch(m._id, { n: m.n });
+    }
+  }
+  return {
+    fading: fading.length,
+    memories: listed.map((m) => ({ n: m.n!, ...shown(m, clock), recalls: m.recalls })),
+  };
+}
+
+/**
+ * Fold fading memories, by their numbers, into one new memory in the character's words. It is
+ * filed under the people and places they were filed under and those its text names, and is as
+ * important as the most important of them unless the character says otherwise.
+ */
+export async function foldMemories(
+  db: DatabaseWriter,
+  scheduler: Scheduler,
+  fold: {
+    player: string;
+    text: string;
+    importance?: Importance;
+    from: number[];
+    mentions?: Array<[CueKind, string]>;
+    now: number;
+    clock: number;
+  },
+) {
+  const numbers = [...new Set(fold.from)];
+  if (numbers.length < MIN_FOLD) {
+    throw new ConvexError(
+      `A dream folds at least ${MIN_FOLD} of your fading memories into one: give their numbers; nothing was kept.`,
+    );
+  }
+  if (numbers.length > MAX_FADING) {
+    throw new ConvexError(
+      `A dream folds at most ${MAX_FADING} memories into one (you gave ${numbers.length}); nothing was kept.`,
+    );
+  }
+  const { fading } = await fadingMemories(db, fold.player, fold.clock);
+  const sources = numbers.map((n) => fading.find((m) => m.n === n));
+  const unknown = numbers.filter((_, i) => !sources[i]);
+  if (unknown.length) {
+    throw new ConvexError(
+      `${unknown.join(', ')} ${unknown.length > 1 ? 'are' : 'is'} not among your fading memories; nothing was kept.`,
+    );
+  }
+  const folded = sources as Memory[];
+  // Who it is about: the people the folded memories were filed under, by the names stamped on
+  // them, and the people its own text names.
+  const cues = (
+    await db
+      .query('playerMemoryCues')
+      .withIndex('cue', (q) => q.eq('player', fold.player))
+      .collect()
+  ).filter((c) => folded.some((m) => m._id === c.memory));
+  const about = new Set(cues.filter((c) => c.kind === 'person').map((c) => c.key));
+  const people = folded.flatMap((m) => m.people).filter((p) => about.has(memoryKey(p)));
+  people.push(...(fold.mentions ?? []).filter(([kind]) => kind === 'person').map(([, name]) => name));
+  const steps = folded.map((m) => importanceStep(m.importance));
+  const kept = await keepMemory(db, scheduler, {
+    player: fold.player,
+    text: fold.text,
+    importance: fold.importance ?? IMPORTANCE[Math.max(...steps)],
+    people,
+    mentions: fold.mentions,
+    now: fold.now,
+    clock: fold.clock,
+  });
+  await db.patch(kept._id, { from: folded.map((m) => m._id) });
+  // Filed where they were filed: their entries under people and places become the new memory's.
+  const filed = new Set((fold.mentions ?? []).map(([kind, name]) => `${kind}:${memoryKey(name)}`));
+  for (const cue of cues) {
+    const at = `${cue.kind}:${cue.key}`;
+    if (filed.has(at)) {
+      await db.delete(cue._id);
+    } else {
+      filed.add(at);
+      await db.patch(cue._id, { memory: kept._id });
+    }
+  }
+  for (const m of folded) {
+    await db.patch(m._id, { foldedInto: kept._id });
+    // No longer found by meaning either; its text stays.
+    const embeddings = await db
+      .query('playerMemoryEmbeddings')
+      .withIndex('memory', (q) => q.eq('memory', m._id))
+      .collect();
+    for (const e of embeddings) await db.delete(e._id);
+  }
+  return {
+    text: kept.text,
+    importance: importanceWord(kept.importance),
+    keptAt: kept.keptAt,
+    people: kept.people,
+    from: folded.length,
+  };
 }
 
 export const recall = internalMutation({

@@ -48,6 +48,52 @@ export async function townClock(db: DatabaseWriter, player: string, inTown: bool
   return elapsed;
 }
 
+/** The character's time in town (ms) now, read only: for queries. */
+export async function readTownClock(db: DatabaseReader, player: string, now: number) {
+  const clock = await db
+    .query('townClocks')
+    .withIndex('player', (q) => q.eq('player', player))
+    .first();
+  if (!clock) return 0;
+  return clock.banked + (clock.since !== undefined ? Math.max(0, now - clock.since) : 0);
+}
+
+/**
+ * Fading memories (town-w80.3): those the character has neither kept nor recalled for this long
+ * of its time in town, two of the town's days. They are what it can fold into a newer memory in
+ * its sleep.
+ */
+export const FADING_AFTER = 2 * 60 * 60 * 1000;
+/** The fewest memories a fold takes: one alone would only be reworded. */
+export const MIN_FOLD = 2;
+
+type Fadable = { lastRecalledClock: number; keptAt: number; foldedInto?: unknown };
+export const isFading = (m: Fadable, clock: number) =>
+  !m.foldedInto && clock - m.lastRecalledClock >= FADING_AFTER;
+
+/** The character's fading memories, the longest unrecalled first. */
+export async function fadingMemories(db: DatabaseReader, player: string, clock: number) {
+  const all = await db
+    .query('playerMemories')
+    .withIndex('player', (q) => q.eq('player', player))
+    .collect();
+  return {
+    all,
+    fading: all
+      .filter((m) => isFading(m, clock))
+      .sort((a, b) => a.lastRecalledClock - b.lastRecalledClock || a.keptAt - b.keptAt),
+  };
+}
+
+/**
+ * How many fading memories a sleeper is told of: a count, never what they are, and nothing when
+ * there are too few to fold.
+ */
+export async function fadingCount(db: DatabaseReader, player: string, clock: number) {
+  const { fading } = await fadingMemories(db, player, clock);
+  return fading.length >= MIN_FOLD ? fading.length : 0;
+}
+
 /** The time-in-town clocks of CLI characters who came into or left the world in one save. */
 export async function updateTownClocks(
   db: DatabaseWriter,
