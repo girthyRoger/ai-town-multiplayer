@@ -105,6 +105,11 @@ const CROP_DRAWINGS: Record<string, Record<CropStage, (g: PIXI.Graphics) => void
       for (const [x, y] of PLANTS) g.drawRect(x - 1, y - 3, 2, 2);
       g.endFill();
     },
+    sprouting: (g) => {
+      g.beginFill(GREEN);
+      for (const [x, y] of PLANTS) g.drawRect(x, y - 3, 1, 3);
+      g.endFill();
+    },
     growing: (g) => {
       g.beginFill(GREEN);
       for (const [x, y] of PLANTS) {
@@ -113,6 +118,24 @@ const CROP_DRAWINGS: Record<string, Record<CropStage, (g: PIXI.Graphics) => void
         g.drawRect(x + 1, y - 3, 1, 2);
       }
       g.endFill();
+    },
+    'tall and green': (g) => {
+      g.beginFill(GREEN);
+      for (const [x, y] of PLANTS) {
+        g.drawRect(x, y - 8, 1, 8);
+        g.drawRect(x - 1, y - 7, 1, 3);
+        g.drawRect(x + 1, y - 5, 1, 3);
+      }
+      g.endFill();
+    },
+    'turning gold': (g) => {
+      for (const [x, y] of PLANTS) {
+        g.beginFill(GREEN);
+        g.drawRect(x, y - 5, 1, 5);
+        g.beginFill(EAR);
+        g.drawRect(x, y - 8, 1, 3);
+        g.endFill();
+      }
     },
     ripe: (g) => {
       for (const [x, y] of PLANTS) {
@@ -137,10 +160,10 @@ function PlainCrop({ kind, stage }: { kind: string; stage: CropStage }) {
   return <Graphics draw={draw} />;
 }
 
-// Each crop's picture and which of its 16x16 stages, seed to ripe, is shown for each of the game's
-// (the user's choice, town-ryd.7). A crop with none of its own is drawn as wheat.
+// Each crop's picture and which of its 16x16 stages, seed to ripe, is shown for each of the game's:
+// wheat has six of each (town-ryd.7, town-3fb.12). A crop with none of its own is drawn as wheat.
 const CROP_PICTURES: Record<string, { name: string } & Record<CropStage, number>> = {
-  wheat: { name: 'wheat-crop', sown: 0, growing: 3, ripe: 5 },
+  wheat: { name: 'wheat-crop', sown: 0, sprouting: 1, growing: 2, 'tall and green': 3, 'turning gold': 4, ripe: 5 },
 };
 
 /** What stands on a tile: a crop at a stage. */

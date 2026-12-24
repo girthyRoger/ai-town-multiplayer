@@ -18,7 +18,7 @@ import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers'
 import { BOARD, isReadable } from './board';
 import { CHEST, isStore, storeHolds } from './stores';
 import { WINDMILL, planBake, planMill } from './crafting';
-import { SOIL_WORDS, Soil, SoilWord, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
+import { Soil, SoilWord, countWords, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
@@ -356,7 +356,7 @@ export function thingsInView(opts: {
       kind: SOIL,
       state: 'tilled',
       tiles: plots.length,
-      states: Object.fromEntries(SOIL_WORDS.filter((w) => words.includes(w)).map((w) => [w, words.filter((x) => x === w).length])),
+      states: countWords(words),
       distance: Math.round(d * 100) / 100,
       direction: compassDirection(opts.from, cell),
       nearest: cell,

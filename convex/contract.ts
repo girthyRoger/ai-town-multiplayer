@@ -57,7 +57,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // player's own coins and the chapter's day, on look's `me` and in a wake. The store (town-3fb.4): the thing kind
 // `chest`; `store`, `deposit` and `withdraw`; the event kind `storeSpoiled`. The board
 // (town-3fb.6): `read`, and the thing kind `board`. Trades (town-3fb.5): `trade`, `offers` and `myOffer` on `me`,
-// and the event kinds `tradeOffer`, `tradeDone` and `tradeOver`.
+// and the event kinds `tradeOffer`, `tradeDone` and `tradeOver`. And the stages of wheat (town-3fb.12): `sprouting`,
+// `tall and green` and `turning gold` among a field's `states` and in its `plots`; an older CLI is sent `sown`
+// and `growing` for them.
 export const SERVED_CONTRACTS = ['0.4.9', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

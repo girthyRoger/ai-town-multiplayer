@@ -94,6 +94,7 @@ import {
   cropToPlant,
   directionOf,
   isBare,
+  inWordsBefore,
   isRipe,
   planReap,
   planSow,
@@ -402,7 +403,8 @@ export const look = query({
       return game ? { playing: game.other === me?.id ? 'you' : nameOf(game.other) } : {};
     };
     const things = (me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry) : [])
-      .filter((t) => knowsThing(args.contract, t.kind));
+      .filter((t) => knowsThing(args.contract, t.kind))
+      .map((t) => (knows(args.contract, COINS_CONTRACT) ? t : inWordsBefore(t)));
     const view = me
       ? viewFrom({
           me,

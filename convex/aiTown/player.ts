@@ -79,6 +79,7 @@ import {
   plotId,
   plotIn,
   seesRipe,
+  soilStateValidator,
   tileAt,
   tillProblem,
   tillingValidator,
@@ -1794,7 +1795,7 @@ export const playerInputs = {
       y: v.number(),
       x1: v.number(),
       y1: v.number(),
-      state: v.union(v.literal('none'), v.literal('bare'), v.literal('sown'), v.literal('growing'), v.literal('ripe')),
+      state: soilStateValidator,
       crop: v.string(),
     },
     handler: (game, now, { x, y, x1, y1, state, crop }) => {

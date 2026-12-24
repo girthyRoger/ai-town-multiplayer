@@ -887,6 +887,30 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect((await t.fields('Theo'))[0]).toMatchObject({ id: 'soil:7,3', tiles: 5, states: seen[0].states });
   });
 
+  test('look counts the tiles at each stage of wheat; an older CLI is sent sown, growing and ripe only, and no refusal names a stage (town-3fb.12 criteria 2, 6)', async () => {
+    const stages = ['sown', 'sprouting', 'growing', 'tall and green', 'turning gold', 'ripe'] as const;
+    const t = await farmers([plot(3, 3), ...stages.map((s, i) => plot(4 + i, 3, s))]);
+    const field = async (contract: string) => (await t.on(contract)('Tess', look)).things.find((x: any) => x.kind === 'tilled soil');
+    const now = await field(COINS_CONTRACT);
+    expect(now.tiles).toBe(7);
+    expect(Object.entries(now.states)).toEqual([['bare', 1], ...stages.map((s) => [s, 1])]);
+    expect(now.plots.find((p: any) => p.x === 7)).toEqual({ x: 7, y: 3, state: 'tall and green', crop: 'wheat' });
+    for (const older of [FARMING_CONTRACT, DRAUGHTS_CONTRACT]) {
+      const was = await field(older);
+      expect(was).toMatchObject({ tiles: 7, states: { bare: 1, sown: 2, growing: 3, ripe: 1 } });
+      expect(was.plots.map((p: any) => p.state).sort()).toEqual(['bare', 'growing', 'growing', 'growing', 'ripe', 'sown', 'sown']);
+      expect(was.plots.find((p: any) => p.x === 7)).toEqual({ x: 7, y: 3, state: 'growing', crop: 'wheat' });
+      expect(JSON.stringify(await t.on(older)('Tess', look))).not.toMatch(/sprouting|tall and green|turning gold/);
+      expect({ ...was, states: 0, plots: 0 }).toEqual({ ...now, states: 0, plots: 0 });
+    }
+    // Wheat at any stage before ripe is refused alike, and is there to wait for from an older CLI.
+    for (const stage of stages.slice(0, -1)) {
+      await t.db.patch(t.worldId, { soil: [plot(5, 4, stage)] });
+      expect(await t.refused(harvest)).toBe("There's no ripe wheat within reach, and none in view.");
+      expect(await t.now('Tess', wait, { until: 'wheat' })).toEqual({ waiting: 'until wheat is ripe' });
+    }
+  });
+
   test('look offers plant and harvest only when I could do them now (town-ryd.3 criteria 3, 12)', async () => {
     const t = await farmers([plot(5, 4), plot(6, 4, 'ripe')]);
     const offered = async (fields: object = {}, world: object = {}) => {
@@ -1040,6 +1064,9 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     await set({ x: 5, y: 5, state: 'ripe', crop: 'wheat' });
     await t.engineRun();
     expect((await t.fields())[0]).toMatchObject({ tiles: 6, states: { growing: 5, ripe: 1 } });
+    await set({ x: 5, y: 5, state: 'turning gold' });
+    await t.engineRun();
+    expect((await t.on(COINS_CONTRACT)('Tess', look)).things.find((x: any) => x.kind === 'tilled soil').states).toEqual({ growing: 5, 'turning gold': 1 });
     await expect(set({ x: 6, y: 6, state: 'bare' })).rejects.toThrow('Nothing from (6, 6) to (6, 6) is plain grass that can be tilled');
     await expect(set({ x: 5, y: 5, state: 'sown', crop: 'rocks' })).rejects.toThrow('No such crop: rocks. Crops: wheat');
   });

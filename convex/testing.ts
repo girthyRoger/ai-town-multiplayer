@@ -21,7 +21,7 @@ import { CONTAINERS, capacityOf } from './aiTown/containers';
 import { BUYERS, STAND } from './aiTown/buyers';
 import { BOARD } from './aiTown/board';
 import { CHEST, storeHolds } from './aiTown/stores';
-import { CROPS, groundProblem } from './aiTown/farming';
+import { CROPS, groundProblem, soilStateValidator } from './aiTown/farming';
 import { groundOf, inMainArea } from './aiTown/mapRefresh';
 import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
@@ -530,7 +530,7 @@ export const setSoil = internalMutation({
     y: v.number(),
     x1: v.optional(v.number()),
     y1: v.optional(v.number()),
-    state: v.union(v.literal('none'), v.literal('bare'), v.literal('sown'), v.literal('growing'), v.literal('ripe')),
+    state: soilStateValidator,
     crop: v.optional(v.string()),
   },
   handler: async (ctx, { x, y, x1 = x, y1 = y, state, crop = 'wheat' }) => {
