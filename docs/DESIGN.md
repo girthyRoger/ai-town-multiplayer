@@ -79,7 +79,9 @@ This is the part to reimplement on another stack.
 | `bake [<count>]` | Contract 0.4.5: bake bread at the oven within reach (see Oven and bread) |
 | `sell [<count>]` | Contract 0.4.9: sell what I carry to whatever buys within reach (see The stand) |
 | `read` | Contract 0.4.9: read the board within reach (see The board) |
-| `trade <name> <give> for <want>`, `trade accept\|decline [<name>]`, `trade cancel` | Contract 0.4.9: offer someone within reach a trade; answer an offer, naming whose when there are several; take back mine (see Trades) |
+| `trade <name> <give> for <want>`, `trade accept\|decline [<name>]`, `trade cancel` | Contract 0.4.9: offer someone within reach a trade; answer an offer, naming whose when there are several; take back mine (see Trades). Contract 0.4.10: a side can be owed by a day (see Debts) |
+| `pay <number>\|<name> [<count>]` | Contract 0.4.10: pay a debt of mine, all that is still owed or part of it, to who is owed within reach, or next to the board through the town (see Debts) |
+| `collect [<kind>] [<count>]` | Contract 0.4.10: take what the town keeps for me into my arms, next to the board (see Debts) |
 | `sleep` | Contract 0.4.4: go to sleep where I stand, in the bed next to me if it is free; `stop` gets me up (see Day, night and rest) |
 | `sit` | Contract 0.4.8: sit on the free chair nearest me, at the table within reach; `stop` gets me up (see The draughts table) |
 | `draughts [<name>]`, `draughts <move>`, `draughts pause\|draw\|resign` | Contract 0.4.8: ask someone to play draughts, or agree; play a move; pause, offer a draw, or give up (see The draughts table) |
@@ -970,8 +972,8 @@ the only place where a player is told another's coins.
 - **`read`** reads what can be read within reach, the nearest; it names nothing, takes no time and ends nothing.
   `READABLES` is the one table of what can be read; the board is the only row. The reply is `{ kind, sections }`. A
   section has a `kind`, a `text` that says what it is and `lines` that say it all in words, so that a CLI can print one
-  it does not know; the only one now is `standings`, with `standings` (a list of `{ place, name, coins }`), `asOf`,
-  and during a chapter `day` and `days`. Deals and loans can follow as sections of their own (town-g8u).
+  it does not know; the first is `standings`, with `standings` (a list of `{ place, name, coins }`), `asOf`,
+  and during a chapter `day` and `days`. On contract 0.4.10 `debts` follows, with the chapter's debts, and `kept`, with what the town keeps for the reader alone (see Debts).
 - **The standings** list the characters with most coins first; equal coins share a place (1, 2, 2, 4), in order of
   name. During a chapter they are those who have been in the town in it, in the town now or not; with no chapter
   yet, all who have ever been in the town. Nothing is said of who is in the town, where, or what they have.
@@ -981,7 +983,8 @@ the only place where a player is told another's coins.
   come, until a host starts another. With no chapter yet: "Coins as of this morning:". Before the first writing:
   "Nothing is written up yet. The town writes up the coins when morning comes."
 - **How it is kept.** The engine notes the coins of those in the town as it is written up (`Game.writeBoard`); those
-  of characters away are added as the step is saved, into the table `boards`, one row a world.
+  of characters away are added as the step is saved, into the table `boards`, one row a world. Coins that wait for one who is away (see Debts)
+  are counted with theirs.
 - **`look`** lists a board in view with no `state` and nothing of what is on it; `read` is among its `actions` within
   reach. `move to board` walks to it when it is in view. It is explained once, as a bush is. Reading it and a new
   day's writing are no events and wake nobody.
@@ -1003,7 +1006,7 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
 `decline` or `cancel`. It takes no time and ends nothing, in a conversation or outside one.
 
 - **An offer** is two sides, `give` and `want`, said from the side of who makes it; each is a list of
-  `{ what, count, when }`, `what` being `coins`, `wheat`, `flour` or `bread`, and `when` always `now`. A side has one item, or none: nothing. Promises for later (town-g8u) can take the same form.
+  `{ what, count, when }`, `what` being `coins`, `wheat`, `flour` or `bread`, and `when` either `now` or `{ by }`, a day of the chapter that it is owed by (contract 0.4.10; see Debts). A side has one item, or none: nothing.
 - **What can be traded** is declared on the good: a kind whose row in `STACK_KINDS` (`convex/aiTown/stacks.ts`) has
   `tradeable`. Water has none, and nor has a kind added later until its row says so. Coins are no kind of stack, and
   are the one thing `trades.ts` adds itself.
@@ -1029,7 +1032,7 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
   one falls asleep, faints or leaves the town, and after a minute of game time. Each of the two hears it once:
   who did it in the reply, the other (or both, when neither did) by `tradeOver`
   (`{ with, mine, give, want, how, by?, text }`), `how` being `declined`, `cancelled`, `replaced`, `countered`, `lapsed`,
-  `apart`, `asleep`, `fainted`, `left` or `failed`. One replaced by another to the same player is told in that.
+  `apart`, `asleep`, `fainted`, `left`, `failed`, or, of an offer with a day, `dayPassed` or `chapterEnded`. One replaced by another to the same player is told in that.
 - **`look`** has on `me` `offers` (those made to me) and `myOffer`, each `{ id, with, give, want, secondsLeft, text, actions }`,
   only while there are any. `actions` are the commands that answer them, with the name when several wait.
 - **On a person** in view, `look` has `trade` among the `actions`, after `invite` and `join-in`, when an offer to them
@@ -1107,11 +1110,75 @@ With none running, the town works as it does otherwise and says nothing of a cha
   `testing:setChapterDay '{"day":167}'`, which makes today that day and tells nobody. For a whole first day,
   start the chapter right after `testing:startDay`. `testing:startOver` leaves the town with no chapter.
 
+### Debts
+
+What one character owes another by a day (epic town-g8u). A side of a trade can be owed instead of given, and the town writes
+it down as the two agree. It keeps the record and collects nothing. What a debt is, is in `convex/aiTown/debt.ts`; what makes
+one and moves it on in `debts.ts`; how it is said in `debtWords.ts`; what the town keeps for a character in `kept.ts`. All
+of it is for a CLI that asks for contract 0.4.10.
+
+- **Naming a day.** An item of an offer is owed when it is given with `by`, a day of the chapter, or `in`, a number of
+  days from today, which is turned into a day as the offer is made. Any day from today to the chapter's last can be named, and
+  only while a chapter runs. Only the day of the chapter is stored, logged and on the board. How far off it is is worked
+  out from the clock whenever a player is shown it: "Rosa offers you 10 wheat for 5 flour by day 20, 7 days from now."
+- **Agreeing.** Only what is given now is checked and moved. An offer with a day is also over when that day passes (`dayPassed`)
+  and when the chapter ends (`chapterEnded`).
+- **A debt** is one item one character owes another: `{ number, owes, owed, what, count, left, by, made, offer, state, paidOn? }`.
+  `number` counts from 1 in each chapter. `owes` and `owed` are characters (`{ character, name }`), not players, so it
+  stands while either is away. A deal with both sides owed makes two. Debts are world state (`debts`), all of the chapter's.
+- **Its state** is one value, and its legal moves are in one table (`MOVES` in `debts.ts`); the last three are final.
+
+  | State | Becomes |
+  |---|---|
+  | `outstanding` | `overdue` the morning after its day; `paid` when the last of it is paid; `unpaid` as the chapter ends |
+  | `overdue` | `paidLate` when the last of it is paid; `unpaid` as the chapter ends |
+  | `paid`, `paidLate`, `unpaid` | nothing |
+
+  - **Time** moves it on in `World.moveClock`, once however many days pass, beside the chapter, and when a host sets the
+    chapter's day. If the chapter ends with that morning, what is owed goes to `unpaid` at once: a debt due on the last day is
+    never overdue first.
+  - **Another chapter** starts with none. The log keeps the old ones.
+- **`pay`** (`town:pay`) is by the debt's number, or by the name of who is owed when it is a single debt. It pays all that is
+  still owed, or `count` of it, out of the coins or the arms; bread must be fresh. The other need not agree.
+  - **Within reach** of the other, as for a trade, and if they are awake and can take it, it goes into their hands.
+  - **Next to the board** otherwise, it goes through the town (`through`): it counts as paid at once, goods are kept for them there, and
+    coins are added to theirs wherever they are.
+- **`collect`** (`town:collect`), next to the board, takes what is kept into the arms, by the rules of the arms; what doesn't fit
+  stays kept. There is no limit to what is kept, it is apart from the store, bread ages in it as in a room, and it
+  outlasts the chapter.
+- **Someone away.** The engine can't reach a character's saved coins in a step, so what comes to one who is away waits in the
+  world, in the same record as the goods (`kept`): the coins, with the chapter they are of, and what they are to be told.
+  Both are given once as they come in. Until then the coins are counted with theirs wherever those are told or
+  ranked: on the board, in the final standings, in `character`, in the log's `dayEnded`, and on the page (`withWaiting`).
+  News also waits for a player whose CLI is told of no debts, until it is (`knowsDebts` on the player; input `tellDebts`).
+- **Told** by the event kind `debt`, with `news`, `number`, `with` (`{ name }`), `what`, `count`, `by` and `text`:
+  - `paid`, to who is owed: "Bo paid you 5 flour of the 5 owed by day 20.", or "… owed, due day 20." once it was overdue; through the town "Bo paid you 5
+    flour through the town. It is kept for you at the board." and "Bo paid you 10 coins through the town. You hold 22 coins."
+  - `overdue`, to both: "The 5 flour you owe Rosa was due on day 20. It is overdue." One who is away hears it only if it is
+    still so when they come in, with what is owed by then.
+  - `unpaid`, to both, after the telling of the chapter's end: "You owed Rosa 5 flour, due day 20, unpaid at the chapter's end."
+  - `youPaid` and `notPaid`, to who paid, when the engine came to a payment and it went otherwise than they were answered:
+    "You paid Rosa 5 flour on day 21, due day 20. Nothing more is owed on it."; "Your payment of 5 flour to Rosa was
+    not made. Rosa is not within reach. 5 flour is still owed." These always wake.
+  `keptSpoiled` (`{ what, count }`) is told next to the board: "2 bread kept for you has spoiled."
+- **`look`** has on `me` `debts`, still owed or left unpaid as the chapter ended, the soonest day first: "You owe Rosa 5 flour by day
+  20, in 7 days.", "Bo owes you 5 flour, due day 20, 3 days overdue."; and `kept`: next to the board "Kept for you: 5 flour, 2
+  bread (fresh).", elsewhere only "Something is kept for you at the board.", once they have been told of it. `pay` is among the
+  `actions` of a person within reach they owe, with the numbers in `debts`, and of the board; `collect` among the board's.
+- **On the board**, the section `debts` is written up with the coins: what is still owed first, the soonest day at the top, then what is paid,
+  the latest first. "4. Bo owes Rosa 3 of 5 flour by day 20."; "…, due day 20, overdue."; "4. Bo paid Rosa 5 flour, due day 20.";
+  "… on day 26, due day 20."; "4. Bo owed Rosa 5 flour, due day 20, unpaid at the chapter's end." With none, "No debts this
+  chapter." Nothing is counted, and nothing is said of what is kept or of who is away.
+- **Older CLIs.** An older CLI can't name a day, pay or collect, and is told nothing of debts. It is shown no offer with a
+  day, and who offers it one is refused with that. What its character owes and is owed is recorded, and paid to them, all the same.
+- **A character the host deletes** leaves no store and nothing kept in the world (input `forgetCharacter`). Their debts stay on the record under the
+  name they had, marked `gone`, and go on as others do; what is then paid to them counts, and is kept for nobody.
+
 ### The town's log and the playtest report
 
 What players do with coins and goods is recorded in the game's history (`gameEvents`) for the host, to set the
 limits and the prices by (town-3fb.10). It is told to nobody: no player, and not the spectator page. The kinds are
-`LogData` in `convex/aiTown/eventLog.ts`; each has the town's `day`, and, but for the last three, `playerId` and
+`LogData` in `convex/aiTown/eventLog.ts`; each has the town's `day`, and, but for those of trades, debts and `dayEnded`, `playerId` and
 `character`, the id of theirs in `characters`, which stays the same over their visits.
 
 | Kind | When | Besides |
@@ -1125,7 +1192,12 @@ limits and the prices by (town-3fb.10). It is told to nobody: no player, and not
 | `loafBaked` | bread done at an oven | `oven`, `count`, `flour` and `water` (who had put them there) |
 | `traded` | a trade | `offer`, `playerId`, `other`, `characters` (both, who offered first), `conversationId`, `gave`, `got` |
 | `offerEnded` | an offer that came to nothing | the same, with `give`, `want` and `end` |
-| `dayEnded` | a new town day comes, however it does | `next` (the day that begins), `coins` of everyone who has been in the town, those away too |
+| `dayEnded` | a new town day comes, however it does | `next` (the day that begins), `coins` of everyone who has been in the town, those away too; `overdue`, the debts that were so as the day ended |
+| `debtMade` | a debt is written down | `debt` (its number), `characters` (both, who owes first), `what`, `count`, `by`, `offer` |
+| `debtPaid` | a payment | `debt`, `characters`, `what`, `count`, `left`, `chapterDay`, `through` when it went through the town |
+| `debtMoved` | a debt became something else | `debt`, `characters`, `what`, `count`, `left`, `by`, `was`, `state` |
+| `collected` | someone took what was kept for them | `playerId`, `character`, `what`, `count`, `left` |
+| `keptLost` | bread the town kept has spoiled | `character`, `what`, `count` |
 
 - **Who put it there** (`convex/aiTown/putBy.ts`) is kept in the world as `putBy`, apart from the stacks and the
   ovens, which still belong to nobody, and is left out of what the page is sent (`worldState`). `from`, `flour` and
@@ -1136,7 +1208,8 @@ limits and the prices by (town-3fb.10). It is told to nobody: no player, and not
   (`days`): coins at the day's end, coins earned by good, sales refused for the limit and those cut short by it, offers
   made and received and how they ended, what changed hands in trades and with whom, uses of the store, readings of
   the board, stacks taken that another put down, bread baked and how much of it from another's flour, and commands
-  and wakes. For the town and each day: of each good, how many were bought and the share of the day gone when the
+  and wakes. When there were any, `debts`: those made, paid on time, paid late, overdue at the day's end and unpaid at the chapter's end, and
+  payments through the town, each as the one who owes and as the one owed; collections; and what was kept and spoiled. For the town and each day: of each good, how many were bought and the share of the day gone when the
   limit was reached. A day not wholly in the window has `whole: false`, and `coins` is null until it is over;
   `testing:startDay` ends one. A limit filled by `testing:setBought` and no sale is not seen as reached.
 - **Tokens** are not seen by the town: for a trial they are read from each agent's transcript, and set against the
@@ -1345,7 +1418,7 @@ The server and the CLI ship separately, from two repositories (this one and [ai-
 | --- | --- | --- | --- |
 | Server release | a release of the server | MAJOR.MINOR.PATCH + build | 0.14.0 proposed (coins, and the stand where the town buys wheat, flour and bread, town-3fb.2, .3; the chapter, town-3fb.1; what a player is told of it and of their own coins, town-3fb.7; the store, town-3fb.4; the board, town-3fb.6; trades, town-3fb.5), after 0.13.1 (a walk from a chair to the spot its player gets up onto arrives there, where it stopped the engine for everyone; no contract change), after 0.13.0 (the draughts table in the east house and the game played at it, town-7lw.1, .2); 0.12.0 proposed (mood is the sum of a character's feelings, still with no effect, and nobody faints from hunger, town-eno.2; no contract change), after 0.11.2 (tiredness goes with the day and a night in a bed lasts until morning, town-4rn.15; exhaustion comes later, town-4rn.16; a half rested player may go to a bed, town-4rn.17; a host can start the town over, town-4rn.18; no contract change), after 0.11.1 (a walk whose spot another player is on or also heading for ends next to it as blocked, or waits for them to pass, and never says the spot can't be reached, town-hda; no contract change), after 0.11.0 (carrying: a player carries one stack of one thing, and stacks lie on the ground, town-ryd.1; tilling: grass into soil, and soil back to grass, town-ryd.2; wheat: plant, grow and harvest, town-ryd.3; water and barrels, town-ryd.4; milling, town-ryd.5; the oven and bread, and a berry bush is half a meal for every player on any CLI, town-ryd.6; mood, told in words and with no effect, town-eno.1), after 0.10.4 (a sleeper woken half rested is told it is from sleeping on the ground, town-4rn.14; no contract change), after 0.10.3 (the ground rests a sleeper only to 60; a character new to energy arrives with that of the time of day, and a host can start a new day for everyone; the page lights the town from its own table; the server's unused `darkness` is gone; no contract change), after 0.10.2 (the list of what a character is doing can be told about someone else, for the page's sheet; no contract change), after 0.10.1 (a map refresh restarts the engine, so a deploy cannot lose the rooms; no contract change), after 0.10.0 (day, night and rest: the town's clock, energy and sleeping on the ground; then rooms inside the houses, doors and beds; epic town-4rn), 0.9.1 on `main` (the spectator map always fills the window, so nothing outside the map shows, town-45z), 0.9.0 (`town:log`, which reads again what a player was told and delivers nothing, and needs as words in `look`: what the CLI's `town log` and `town status` show, epic town-ol3), 0.8.3 (the conversation pass town-hld.38: one leave rule for two to six, endings that name everyone, the first welcome credited, diagonal neighbours talk; the copse berry bush moved one cell south, town-hld.42), 0.8.2 (the spectator map zooms out to the whole town and a pinch follows the fingers, town-wh5), 0.8.1 on `main` (nothing told twice when a one-shot follows the stream closely, town-hld.23; a one-shot is told the stream just woke you, and no quiet wake on rejoining, town-hld.24), 0.8.0 (a stream steps aside for a one-shot observe, town-hld.1), 0.7.0 (epic town-a4x), before it 0.6.5 (`SERVER_VERSION` in `convex/contract.ts`; build from the deployment's `TOWN_BUILD`); latest release v0.2.0 |
 | CLI release | a release of the CLI | MAJOR.MINOR.PATCH + build | 0.10.0 proposed (the agent-facing redesign, epic town-ol3: `town status` as the one screen, one layout with `Next:`, help in three layers, errors with `hint:`, exit codes 0 to 4, new names with every old one kept); before it 0.9.2 (`CLI` in `town.mjs` of [ai-town-multiplayer-cli](https://github.com/girthyRoger/ai-town-multiplayer-cli); build filled in at release) |
-| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.9 proposed (additions: `coins` on `me` in `look` and in `character`; `sell`, and the thing kind `stand` with `buys`; the event kind `chapter`; `standing` on `me` in `look` and in a wake; the thing kind `chest`, `store`, `deposit` and `withdraw`, and the event kind `storeSpoiled`; `read` and the thing kind `board`; the stages `sprouting`, `tall and green` and `turning gold` of a field; `trade`, also among the `actions` of people in `look`, `offers` and `myOffer` on `me`, and the event kinds `tradeOffer`, `tradeDone` and `tradeOver`; all of it only for a CLI that asks for 0.4.9, town-3fb.1 to .7); 0.4.8 proposed (additions: `sit`, the thing kind `draughts table` with `sitters`, `freeChairs` and `text`, `seated` on `me` and people in `look`, the activity `sitting`, and `here` on the `accepted` event; and `draughts`, `draughts` and `draughtsAsk` on `me`, `playing` on people, the activity `playing`, and the event kinds `draughts` and `draughtsNews`; all of it only for a CLI that asks for 0.4.8, town-7lw.1, .2); 0.4.7 proposed (additions: `feelings` on `me` in `look` and in `character`, each `{ id, cause, effect, lasts, text }` in words; `feelingText` on the `ateBread`, `wokeUp`, `ended`, `hunger` and `social` events, already part of the `text` of the first two; the event kind `feeling` with `text` and `feelingText`; and the feeling whose end moved it in the `text` of `mood`; all of it only for a CLI that asks for 0.4.7, town-eno.5); 0.4.6 proposed (additions: `mood` in `character` and in needs, the event kind `mood` with `state` and `text`, and `moodText` on `ateBread` and `wokeUp`, already part of their `text`; all of it only for a CLI that asks for 0.4.6, town-eno.1); 0.4.5 proposed (additions: `grab` and `drop`, stacks among `things` in `look` with `count` and the state `on the ground`, `carrying` on `me` and on people in `look` and in `character`, `dropped` on the `fainted`, `fellAsleep` and `removed` events and in the replies to `sleep` and leaving, `move to` a kind of stack; all of it only for a CLI that asks for 0.4.5, town-ryd.1; likewise farming: `till`, `plant` and `harvest`, the thing kind `tilled soil` with `tiles`, `states` and `plots`, `activity` on people in `look` who work the soil, `wait` until wheat, the event kinds `tilled`, `planted` and `harvested`, each with its sentence in `text`, the activities `tilling`, `planting` and `harvesting`, and the change `ripe` on `thingChanged`, town-ryd.2, town-ryd.3; and `put`, `mill` and `bake`, `grab` of water, the word for the food in `eat`, without which a CLI on 0.4.5 is refused, the thing kinds `water`, `barrel`, `windmill` and `oven`, `state` absent on water and windmills, `freshness` on bread, whole commands such as `eat berries` among `actions`, also on `me.carrying`, `spilled` and `droppedText` in the replies to `sleep` and leaving with water, the event kinds `milled`, `baked`, `ateBread` and `spoiled`, and the activities `milling`, `baking` and `eating bread`, town-ryd.4, town-ryd.5, town-ryd.6); 0.4.4 (additions: `sleep`, `energy` in `character` and in needs, `time` in `look`, `asleep` on people and on `me`, `wait` until tired, the event kinds `energy`, `fellAsleep`, `wokeUp` and `timeOfDay`, each with its sentence in `text`, and the ending reason `asleep`; then `door`, the thing kinds `bed` and `door` with `sleeper` and `leadsTo`, `me.inside` in `look`, and the event kind `door`; the new kinds go only to a CLI that asks for 0.4.4, epic town-4rn); 0.4.3 (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
+| Player contract | the commands and what they return | 0.BREAKING.ADDITION until 1.0, then MAJOR.MINOR | 0.4.10 proposed (additions: `by` and `in` on an item of `trade`, `debts` in its reply and on `tradeDone`, and the ends `dayPassed` and `chapterEnded`; `pay` and `collect`; `debts` and `kept` on `me` in `look`, `pay` among the `actions` of people, with `debts`, and `pay` and `collect` among the board's; the sections `debts` and `kept` in `read`; the event kinds `debt` and `keptSpoiled`; all of it only for a CLI that asks for 0.4.10, town-g8u.1 to .5); 0.4.9 proposed (additions: `coins` on `me` in `look` and in `character`; `sell`, and the thing kind `stand` with `buys`; the event kind `chapter`; `standing` on `me` in `look` and in a wake; the thing kind `chest`, `store`, `deposit` and `withdraw`, and the event kind `storeSpoiled`; `read` and the thing kind `board`; the stages `sprouting`, `tall and green` and `turning gold` of a field; `trade`, also among the `actions` of people in `look`, `offers` and `myOffer` on `me`, and the event kinds `tradeOffer`, `tradeDone` and `tradeOver`; all of it only for a CLI that asks for 0.4.9, town-3fb.1 to .7); 0.4.8 proposed (additions: `sit`, the thing kind `draughts table` with `sitters`, `freeChairs` and `text`, `seated` on `me` and people in `look`, the activity `sitting`, and `here` on the `accepted` event; and `draughts`, `draughts` and `draughtsAsk` on `me`, `playing` on people, the activity `playing`, and the event kinds `draughts` and `draughtsNews`; all of it only for a CLI that asks for 0.4.8, town-7lw.1, .2); 0.4.7 proposed (additions: `feelings` on `me` in `look` and in `character`, each `{ id, cause, effect, lasts, text }` in words; `feelingText` on the `ateBread`, `wokeUp`, `ended`, `hunger` and `social` events, already part of the `text` of the first two; the event kind `feeling` with `text` and `feelingText`; and the feeling whose end moved it in the `text` of `mood`; all of it only for a CLI that asks for 0.4.7, town-eno.5); 0.4.6 proposed (additions: `mood` in `character` and in needs, the event kind `mood` with `state` and `text`, and `moodText` on `ateBread` and `wokeUp`, already part of their `text`; all of it only for a CLI that asks for 0.4.6, town-eno.1); 0.4.5 proposed (additions: `grab` and `drop`, stacks among `things` in `look` with `count` and the state `on the ground`, `carrying` on `me` and on people in `look` and in `character`, `dropped` on the `fainted`, `fellAsleep` and `removed` events and in the replies to `sleep` and leaving, `move to` a kind of stack; all of it only for a CLI that asks for 0.4.5, town-ryd.1; likewise farming: `till`, `plant` and `harvest`, the thing kind `tilled soil` with `tiles`, `states` and `plots`, `activity` on people in `look` who work the soil, `wait` until wheat, the event kinds `tilled`, `planted` and `harvested`, each with its sentence in `text`, the activities `tilling`, `planting` and `harvesting`, and the change `ripe` on `thingChanged`, town-ryd.2, town-ryd.3; and `put`, `mill` and `bake`, `grab` of water, the word for the food in `eat`, without which a CLI on 0.4.5 is refused, the thing kinds `water`, `barrel`, `windmill` and `oven`, `state` absent on water and windmills, `freshness` on bread, whole commands such as `eat berries` among `actions`, also on `me.carrying`, `spilled` and `droppedText` in the replies to `sleep` and leaving with water, the event kinds `milled`, `baked`, `ateBread` and `spoiled`, and the activities `milling`, `baking` and `eating bread`, town-ryd.4, town-ryd.5, town-ryd.6); 0.4.4 (additions: `sleep`, `energy` in `character` and in needs, `time` in `look`, `asleep` on people and on `me`, `wait` until tired, the event kinds `energy`, `fellAsleep`, `wokeUp` and `timeOfDay`, each with its sentence in `text`, and the ending reason `asleep`; then `door`, the thing kinds `bed` and `door` with `sleeper` and `leadsTo`, `me.inside` in `look`, and the event kind `door`; the new kinds go only to a CLI that asks for 0.4.4, epic town-4rn); 0.4.3 (additions: the query `log`, and `me.needs` in `look`; a CLI asks for 0.4.3 on that one call only, so it still plays on a server without it, town-ol3.7); 0.4.2 (additions: `members` and `byName` on the `ended` event and in `look`'s `endings`, `welcomedBy` from `welcome`, `welcomed` and `welcomedBy` on someone joining in `look`, town-hld.38); 0.4.1 on `main` (a stream steps aside for a one-shot observe, `pausable` on `listen` and `streaming` in `look`, town-hld.1; server 0.8.1 adds an optional `woke` to `tookOver`, which a CLI may ignore, town-hld.23); before it 0.4.0 (epic town-a4x: needs as bands, commitment, perception, wakes, groups), with 0.3.0 and 0.2.1 still served (0.1.0 was integration after PR #5 and PR #7; 0.1.1 added `listen`, the event log; 0.1.2 added `character` and hunger: its events, the ending reason *fainted* and `fainted` in `look`; 0.1.3 added roads as routes: `route` on a road in `look`, and `move to` a place named on one; 0.1.4 added memory: `remember`, `recall`, and `familiar` and `canRemember` on events; 0.2.0 replaced invite codes with sign-in, bead town-3e9; 0.2.1 added berry bushes: `eat`, `things` and `me.eating` in `look`, `move to berry bush`, and the `stoppedEating` event, bead town-3xm.2; 0.3.0 made memory importance one of five words instead of 0-9, bead town-w80.6) |
 
 Server and CLI releases move independently. Only the contract decides whether a CLI and a
 server fit.
@@ -1479,7 +1552,7 @@ plain functions on plain data, so that the engine and the player API decide alik
 
 A command of a player is declared once, in the module of its domain (town-gko.2; the type is `Command` in
 `convex/aiTown/command.ts`). So far these are `sell`, `deposit`, `withdraw`, `offerTrade`, `answerTrade`,
-`grab`, `drop` and `put` (`convex/aiTown/goods.ts`); and, of a
+`grab`, `drop` and `put` (`convex/aiTown/goods.ts`), `pay` (`debts.ts`) and `collect` (`kept.ts`); and, of a
 host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or not alike in the engine and in the replay.
 
 - **The declaration** has the command's name and:
@@ -1502,9 +1575,9 @@ host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or n
   `convex/town.ts`, which plans on what `carryState` gives, words the refusals and the reply, and queues the input; and
   add its cases to `convex/commands.test.ts`, which checks for every declared command that the engine and the replay
   leave the same world.
-- **State that outlives a command** (an offer now, a loan later) is a field of the world and of `Town`. A command makes
+- **State that outlives a command** (an offer, a debt) is a field of the world and of `Town`. A command makes
   it or moves it on; what time does to it is not a command, and runs in the engine's tick (`tickTrades`) or as a new
-  day comes (`chapterMorning`, called by `World.moveClock`). Something agreed
+  day comes (`chapterMorning`, called by `World.moveClock`, and `dayComes`, which moves debts on, by that). Something agreed
   to that then comes to nothing is no refusal: the plan is ok, and says that the offer is over and why.
 - **The older commands** (`mill`, `bake`, `till`, `plant`, `harvest`, `eat`, `sleep`) are not declared so:
   each is an input in `convex/aiTown/player.ts`, and replayed by hand in `carryState`.
@@ -1521,7 +1594,9 @@ What a chapter, an offer and a new day bring is kept apart from the change itsel
     each CLI player in the town (`held`). They come of the two commands and of `chapterMorning`.
   - `OfferHappened` (`trades.ts`): `offerMade`, with the offer it takes the place of; and `offerEnded`, with how it ended
     (`end`) and for whom of the two it is news (`newsTo`): not for one who was answered as it ended, who learns it from the
-    offer in its place, or who never heard of it. They come of the two commands, `tickTrades` and `tradesLeft`.
+    offer in its place, or who never heard of it. They come of the two commands, `tickTrades`, `tradesLeft` and, as a chapter ends, `datedOver`.
+  - `DebtHappened` (`debts.ts`): `debtMade`, `debtPaid` and `debtMoved`. They come of an offer agreed to, of `pay`, and of
+    `dayComes` and `leftUnpaid`, which the chapter's moves call. `keptSpoiled` (`kept.ts`) comes of the tick.
 - **What follows** is in `convex/aiTown/happenings.ts`, one row of `FOLLOWS` for each kind: who is told, what the town's
   log gets, the copy kept for the page (`endedOffers`), the board written up. The type checker asks for a row for a new kind.
   `Game.happened` runs it, in order, and is the only way there.
@@ -1531,9 +1606,9 @@ What a chapter, an offer and a new day bring is kept apart from the change itsel
   with the new time of day and, if one has come, the new day (`NewDay`): the day before it, and what it brought to the
   chapter. `newDay` in `convex/aiTown/morning.ts` is the one place that says what follows: the log's row, what follows from
   the chapter's last day or its end, and then the board, unless it shows a chapter's final standings.
-- **To add something that outlives a command** (a loan): its state on the world and on `Town`; its transitions in its
+- **To add something that outlives a command**, as debts were: its state on the world and on `Town`; its transitions in its
   module, answering with what happened; its kinds in `Happened`, with their rows in `FOLLOWS`; and, if mornings move it on,
-  a call in `World.moveClock` beside the chapter's, with what it brought in `NewDay`.
+  a call beside the chapter's (`chapterMorning`), with what it brought in `NewDay`.
 
 ## 4. Deployment notes
 
