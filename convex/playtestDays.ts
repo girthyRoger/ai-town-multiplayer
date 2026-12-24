@@ -19,6 +19,8 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   traded: true,
   offerEnded: true,
   debtMade: true,
+  debtPaid: true,
+  debtMoved: true,
   storePut: true,
   storeTaken: true,
   boardRead: true,
@@ -97,7 +99,7 @@ export function characterDay({ day, coins, rows }: TownDay, me: string, nameOf: 
       other.count += 1;
       handed(other.gave, mine === 0 ? r.gave : r.got);
       handed(other.got, mine === 0 ? r.got : r.gave);
-    } else if (r.kind === 'dayEnded' || r.kind === 'debtMade' || r.character !== me) continue;
+    } else if (r.kind === 'dayEnded' || 'debt' in r || r.character !== me) continue;
     else if (r.kind === 'sold') {
       add(earned, r.what, r.coins);
       if (r.unsold) sales.cutShort += 1;

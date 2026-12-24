@@ -167,7 +167,8 @@ import {
   storesInReach,
 } from './aiTown/stores';
 import { distance } from './util/geometry';
-import { chapterToday, debtsView, writeDown } from './aiTown/debts';
+import { applyPay, cantPay, chapterToday, debtsView, isOpen, owing, planPay, writeDown } from './aiTown/debts';
+import { Debt, cantPayText, owedText, paidText } from './aiTown/debtWords';
 import {
   COINS,
   GivenItem,
@@ -605,20 +606,25 @@ export const look = query({
       players:
         epic && me
           ? await Promise.all(
-              view.players.map(async (p) => ({
-                ...p,
-                ...carried(p.playerId),
-                ...working(p.playerId),
-                ...playing(p.playerId),
-                ...(await groupOf(ctx.db, world, me, p.playerId, nameOf)),
-                actions: [
-                  ...personActions(world, me, p),
-                  ...(await canInviteIn(ctx.db, world, me, p, nameOf)),
-                  ...(await canJoinIn(ctx.db, world, me, p.playerId, nameOf)),
-                  ...(await tradeAction(ctx.db, carry, me, p.playerId, nameOf, args.contract)),
-                ],
-                ...(await knownMarks(ctx.db, world._id, tokenDoc._id, me.id, p.playerId)),
-              })),
+              view.players.map(async (p) => {
+                const { actions: pays, ...owed } = payAction(carry, me, p.playerId, args.contract);
+                return {
+                  ...p,
+                  ...carried(p.playerId),
+                  ...working(p.playerId),
+                  ...playing(p.playerId),
+                  ...(await groupOf(ctx.db, world, me, p.playerId, nameOf)),
+                  actions: [
+                    ...personActions(world, me, p),
+                    ...(await canInviteIn(ctx.db, world, me, p, nameOf)),
+                    ...(await canJoinIn(ctx.db, world, me, p.playerId, nameOf)),
+                    ...(await tradeAction(ctx.db, carry, me, p.playerId, nameOf, args.contract)),
+                    ...pays,
+                  ],
+                  ...owed,
+                  ...(await knownMarks(ctx.db, world._id, tokenDoc._id, me.id, p.playerId)),
+                };
+              }),
             )
           : view.players,
       places: view.places,
@@ -1606,6 +1612,69 @@ function tradesView(offers: Offer[], me: WorldPlayer, nameOf: (id: string) => st
     ...(toMe.length ? { offers: toMe.map((o) => ({ ...view(o, o.from), text: `${nameOf(o.from)} offers you ${termsText(o, today)}.`, actions: actions(o) })) } : {}),
     ...(mine ? { myOffer: { ...view(mine, mine.to), text: `You offer ${nameOf(mine.to)} ${termsText(mine, today)}.`, actions: ['trade cancel'] } } : {}),
   };
+}
+
+// Pay a debt of my own (town-g8u.2), by its number, or by whom I owe if it is a single one: all that is still
+// owed on it, or `count` of it, in coins or out of my arms, to the other within reach. They need not agree, and
+// it takes no time. Refused, with the reason, and with what is still owed.
+export const pay = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()), debt: v.optional(v.number()), name: v.optional(v.string()), count: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    if (!knows(args.contract, DEALS_CONTRACT)) throw new ConvexError('Paying needs a newer town CLI. Update the town CLI.');
+    refuseIfFainted(me, 'pay anything', args.contract);
+    const given = countOf(args.count);
+    const carry = await carryState(ctx.db, worldStatus.engineId, world);
+    const mine = meAfter(carry, me, 'pay anything', args.contract);
+    const { chapterNow, debts } = carry.town.world;
+    const number = debtMeant(debts, mine.human!, args, chapterToday(carry.town.world)?.day);
+    const debt = debts.find((d) => d.number === number);
+    if (!debt || chapterNow.state === 'none') throw new ConvexError(`There is no debt ${number}.`);
+    const { what } = debt;
+    const to = debt.owed.name;
+    const plan = planPay(carry.town, { playerId: me.id, chapter: chapterNow.id, debt: number, count: given });
+    if (!plan.ok) {
+      throw new ConvexError(cantPayText(cantPay(plan).why, { number, with: to, what, left: debt.left }, given ?? debt.left));
+    }
+    const { count } = plan;
+    const after = applyPay(carry.town, mine, plan);
+    const { left, state, by } = after.debt;
+    await keepWorldAlive(ctx, worldStatus);
+    // With what they are told, so that they are told if it goes otherwise.
+    await sendInput(ctx, worldStatus, 'pay', { playerId: me.id, character: mine.human!, chapter: chapterNow.id, debt: number, count, told: { to, what, left, state } });
+    return {
+      did: 'paid' as const,
+      debt: number,
+      to,
+      what,
+      count,
+      left,
+      by,
+      state,
+      coins: mine.coins ?? 0,
+      holding: mine.carrying ? shown(mine.carrying) : null,
+      text: paidText({ number, with: to, what, count, left, by, day: after.day }),
+    };
+  },
+});
+
+// The debt to pay: the number given, or the only one owed to who is named.
+function debtMeant(debts: Debt[], me: string, { debt, name }: { debt?: number; name?: string }, today = 0): number {
+  if (debt !== undefined) return debt;
+  const given = name?.trim();
+  if (!given) throw new ConvexError('Say which debt to pay.');
+  const open = debts.filter((d) => isOpen(d) && d.owes.character === me && sameName(d.owed.name, given));
+  if (!open.length) throw new ConvexError(`You owe ${given} nothing.`);
+  if (open.length === 1) return open[0].number;
+  throw new ConvexError(`You owe ${open[0].owed.name} more than one debt: ${open.map((d) => `${d.number}. ${owedText(d, today)}`).join('; ')}.`);
+}
+
+/** ['pay'] and which debts, when I owe this person in view something and they are within reach (town-g8u.2). */
+function payAction(carry: CarryState | undefined, me: WorldPlayer, playerId: string, contract: string | undefined): { actions: string[]; debts?: number[] } {
+  const [mine, other] = [carry?.carrierOf(me.id), carry?.carrierOf(playerId)];
+  if (!carry || !mine || !other?.human || !knows(contract, DEALS_CONTRACT) || outCold(mine) || outCold(other) || !handsReach(mine, other)) return { actions: [] };
+  const debts = owing(carry.town.world.debts, mine.human, other.human);
+  return debts.length ? { actions: ['pay'], debts } : { actions: [] };
 }
 
 // Read what can be read within reach (town-3fb.6): the board, for now; the nearest. It names nothing,

@@ -4,6 +4,7 @@
 import { boughtToday } from './aiTown/buyers';
 import { loadChapter, storedChapter } from './aiTown/chapter';
 import { COMMANDS } from './aiTown/commands';
+import { STACK_KINDS } from './aiTown/stacks';
 import { makeMap } from './aiTown/coinsTown.forTests';
 import { Game } from './aiTown/game';
 import { inputs } from './aiTown/inputs';
@@ -99,6 +100,9 @@ const debt = (more: object = {}) => ({
   number: 1, owes: { character: 'human p:2', name: 'Bo' }, owed: { character: 'human p:1', name: 'Rosa' }, what: 'flour', count: 5, left: 5, by: 3, made: 1, offer: 'an offer', state: 'outstanding' as const, ...more,
 });
 const ASLEEP = { sleep: { on: 'ground' as const, since: 0 } };
+const owes = (bo: object = {}, rosa: object = {}) => ({ 'p:1': rosa, 'p:2': { carrying: { kind: 'flour', count: 9 }, ...bo } });
+/** Bo pays: all of it, in the first debt, unless told otherwise. */
+const paying = (more: object = {}): Input => ['pay', { playerId: 'p:2', character: 'human p:2', chapter: 5, debt: 1, count: 5, told: { to: 'Rosa', what: 'flour', left: 0, state: 'paid' }, ...more }];
 
 // For every declared command (the type checker asks for a new one here): from a start, what the engine answers.
 type Case = [what: string, start: Start, input: Input, answer: string];
@@ -175,6 +179,23 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ["another's to answer", { players: ROSA_BO, world: { offers: [offerFrom('p:1', 'p:2')] } }, answering('p:3', 'from p:1', 'accept'), 'No offer from p:1 to accept'],
     ['it has ended', { players: ROSA_BO }, answering('p:2', 'from p:1', 'accept'), 'No offer from p:1 to accept'],
   ],
+  pay: [
+    ['some of it, in goods', { players: owes(), world: { chapter: RUNNING, debts: [debt()] } }, paying({ count: 2 }), 'done'],
+    ['all of it, onto what the other carries', { players: owes({ carrying: { kind: 'flour', count: 5 } }, { carrying: { kind: 'flour', count: 1 } }), world: { chapter: RUNNING, debts: [debt()] } }, paying(), 'done'],
+    ['bread as old as the older', { players: owes({ carrying: bread(5) }, { carrying: bread(1, 90_000) }), world: { chapter: RUNNING, debts: [debt({ what: 'bread', count: 2, left: 2 })] } }, paying({ count: 2 }), 'done'],
+    ['in coins, to someone with their arms full, of the second debt', { players: owes({ coins: 9 }, { carrying: { kind: 'wheat', count: 25 } }), world: { chapter: RUNNING, debts: [debt(), debt({ number: 2, what: 'coins' })] } }, paying({ debt: 2 }), 'done'],
+    ['more than is owed', { players: owes(), world: { chapter: RUNNING, debts: [debt({ left: 4 })] } }, paying(), "Can't pay: tooMany"],
+    ['too little carried', { players: owes({ carrying: { kind: 'flour', count: 4 } }), world: { chapter: RUNNING, debts: [debt()] } }, paying(), "Can't pay: lacks"],
+    ['too few coins', { players: owes({ coins: 4 }), world: { chapter: RUNNING, debts: [debt({ what: 'coins' })] } }, paying(), "Can't pay: lacks"],
+    ['stale bread', { players: owes({ carrying: bread(5, 0.8 * STACK_KINDS.bread.keepsMs!) }), world: { chapter: RUNNING, debts: [debt({ what: 'bread' })] } }, paying(), "Can't pay: stale"],
+    ["the other's arms are full", { players: owes({}, { carrying: { kind: 'wheat', count: 1 } }), world: { chapter: RUNNING, debts: [debt()] } }, paying(), "Can't pay: cantTake"],
+    ['the other has walked off', { players: owes({}, { position: { x: 15, y: 5 } }), world: { chapter: RUNNING, debts: [debt()] } }, paying(), "Can't pay: apart"],
+    ['the other is asleep', { players: owes({}, ASLEEP), world: { chapter: RUNNING, debts: [debt()] } }, paying(), "Can't pay: otherAsleep"],
+    ['asleep', { players: owes(ASLEEP), world: { chapter: RUNNING, debts: [debt()] } }, paying(), "Can't carry while asleep"],
+    ['it is paid', { players: owes(), world: { chapter: RUNNING, debts: [debt({ left: 0, state: 'paid', paidOn: 1 })] } }, paying(), "Can't pay: settled"],
+    ['a debt of the chapter before', { players: owes(), world: { chapter: { ...RUNNING, id: 6 }, debts: [debt()] } }, paying(), "Can't pay: noDebt"],
+    ['what the other owes', { players: { 'p:1': { carrying: { kind: 'flour', count: 5 } } }, world: { chapter: RUNNING, debts: [debt()] } }, ['pay', { ...paying()[1], playerId: 'p:1' }], "Can't pay: owedToYou"],
+  ],
   startChapter: [
     ['the first', { players: ROSA_BO }, ['startChapter', {}], 'done'],
     ['another, on what an earlier one left', { players: ROSA_BO, world: { chapter: { id: 5000, firstDay: -200, days: 168, ended: true } } }, ['startChapter', {}], 'done'],
@@ -230,6 +251,11 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         CLI.map((id) => [id, { coins: random(6), ...(random(4) ? { carrying: { kind: pick(KINDS), count: 1 + random(5) } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: 15, y: 5 } }) }]),
       );
       const stores = CLI.map((id) => ({ store: 'chest', character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(15) }] }));
+      const debts = [1, 2, 3].map((number) => {
+        const [a, b] = random(2) ? [pick(CLI), 'p:1'] : ['p:2', 'p:3'];
+        const count = 1 + random(4);
+        return debt({ number, owes: { character: `human ${a}`, name: a }, owed: { character: `human ${a === b ? 'p:2' : b}`, name: b }, what: pick([...KINDS, 'coins']), count, left: count });
+      });
       const queue = Array.from({ length: 12 }, (_, n): Input => {
         const playerId = pick(CLI);
         const count = random(2) ? { count: 1 + random(4) } : {};
@@ -242,6 +268,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           put: () => ({ into: pick(['barrel', 'oven']), ...count }),
           offerTrade: () => ({ to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}`, give: side(), want: side(), at: n }),
           answerTrade: () => ({ offer: `offer ${n - 1 - random(3)}`, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
+          pay: () => ({ character: `human ${playerId}`, chapter: 5, debt: 1 + random(3), count: 1 + random(3), told: { to: 'someone', what: 'flour', left: 0, state: 'paid' } }),
           startChapter: () => ({}),
           endChapter: () => ({}),
         };
@@ -252,7 +279,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       });
       const stacks = [lies(pick(KINDS), 1 + random(9), 10, 5), lies(pick(KINDS), 1 + random(9), 11, 4)];
       const things = [{ id: 'barrel:1', water: 1 + random(25) }, { id: 'oven:1', flour: 1 + random(25) }];
-      const { answers, engine, replayed } = await both({ players, world: { stores, stacks, things, ...(round % 2 ? { chapter: RUNNING } : {}) } }, queue);
+      const { answers, engine, replayed } = await both({ players, world: { stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}) } }, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));
     }

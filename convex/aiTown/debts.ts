@@ -6,17 +6,43 @@
 //
 // The rules here work on plain data, as in buyers.ts, so the engine and the player API decide in the same way.
 
+import { v } from 'convex/values';
 import { dayOf } from './chapter';
-import type { Town } from './command';
-import { Debt, debtText } from './debtWords';
-import type { Offer } from './trades';
+import type { Actor } from './actor';
+import { Town, command, handsOf } from './command';
+import { CantPay, Debt, DebtState, debtStateValidator, debtText } from './debtWords';
+import type { Game } from './game';
+import { tellOfDebt } from './happenings';
+import { outCold } from './rest';
+import { freshness, stackLimit, together } from './stacks';
+import { COINS, Offer, handsReach } from './trades';
 
 /** The day of the chapter running; undefined: none is. */
 export function chapterToday({ chapterNow, clock }: Pick<Town['world'], 'chapterNow' | 'clock'>): { day: number; days: number } | undefined {
   return chapterNow.state === 'running' ? dayOf(chapterNow, clock) : undefined;
 }
 
-export type DebtHappened = { what: 'debtMade'; debt: Debt };
+export type DebtHappened =
+  | { what: 'debtMade'; debt: Debt }
+  // `debt`: as it is now; `day`: of the chapter; `otherwise`: whether the one who paid was answered otherwise than it went.
+  | { what: 'debtPaid'; debt: Debt; count: number; day: number; otherwise: boolean }
+  // It has become what `debt` is now, from `was`.
+  | { what: 'debtMoved'; debt: Debt; was: DebtState };
+
+// Every legal move of a debt, by what it is now. The last three states are final.
+const MOVES: Record<DebtState, readonly DebtState[]> = { outstanding: ['overdue', 'paid', 'unpaid'], overdue: ['paidLate', 'unpaid'], paid: [], paidLate: [], unpaid: [] };
+/** Whether anything can still be paid on it. */
+export const isOpen = (debt: Debt) => MOVES[debt.state].length > 0;
+
+const keep = (world: Town['world'], debt: Debt) => void (world.debts = world.debts.map((d) => (d.number === debt.number ? debt : d)));
+
+/** A debt becomes `state`: the only way it does. */
+function move(world: Town['world'], debt: Debt, state: DebtState): { what: 'debtMoved'; debt: Debt; was: DebtState } {
+  if (!MOVES[debt.state].includes(state)) throw new Error(`Debt ${debt.number} can't become ${state}: ${debt.state}`);
+  const now = { ...debt, state };
+  keep(world, now);
+  return { what: 'debtMoved', debt: now, was: debt.state };
+}
 
 /** An offer is agreed to: each side of it that is owed is written down. */
 export function writeDown(town: Pick<Town, 'world' | 'playerOf' | 'nameOf'>, { id, from, to, give, want }: Offer): DebtHappened[] {
@@ -41,6 +67,7 @@ export function debtsView(world: Pick<Town['world'], 'debts' | 'chapterNow' | 'c
   const today = chapterToday(world);
   if (!today) return [];
   return world.debts
+    .filter((d) => isOpen(d))
     .filter((d) => d.owes.character === character || d.owed.character === character)
     .sort((a, b) => a.by - b.by || a.number - b.number)
     .map((d) => {
@@ -48,4 +75,113 @@ export function debtsView(world: Pick<Town['world'], 'debts' | 'chapterNow' | 'c
       const { number, what, count, left, by, made, state } = d;
       return { number, mine, with: { name: (mine ? d.owed : d.owes).name }, what, count, left, by, made, state, text: debtText(d, character!, today.day) };
     });
+}
+
+// ---------------------------------------------------------------------------
+// Paying (town-g8u.2)
+// ---------------------------------------------------------------------------
+
+/** The numbers of the debts one character owes another on which anything is still owed; `to` absent: to anyone. */
+export const owing = (debts: Debt[], character: string | undefined, to?: string) =>
+  debts.filter((d) => isOpen(d) && d.owes.character === character && (to === undefined || d.owed.character === to)).map((d) => d.number);
+
+/** Whether someone's arms can take so many of a kind more. */
+const canTake = ({ carrying }: Actor, kind: string, count: number) => (!carrying || carrying.kind === kind) && (carrying?.count ?? 0) + count <= stackLimit(kind);
+
+type PayPlan = { ok: true; debt: Debt; count: number } | { ok: false; reason: 'noPlayer' | 'asleep' | 'fainted' } | ({ ok: false; debt?: Debt } & CantPay);
+
+/** What paying `count` of a debt, or all that is still owed on it, would do. `chapter`: whose debt it is, by its id. */
+export function planPay(town: Town, { playerId, chapter, debt: number, count }: { playerId: string; chapter: number; debt: number; count?: number }): PayPlan {
+  const hands = handsOf(town, playerId);
+  if (!hands.ok) return hands;
+  const { who } = hands;
+  const { debts, chapterNow } = town.world;
+  const debt = chapterNow.state !== 'none' && chapterNow.id === chapter ? debts.find((d) => d.number === number) : undefined;
+  if (!debt) return { ok: false, reason: 'noDebt' };
+  const cant = (why: CantPay): PayPlan => ({ ok: false, debt, ...why });
+  if (debt.owes.character !== who.human) return cant({ reason: debt.owed.character === who.human ? 'owedToYou' : 'notYours' });
+  if (!isOpen(debt) || chapterNow.state !== 'running') return cant({ reason: 'settled' });
+  const { what, left } = debt;
+  const pays = count ?? left;
+  if (pays > left) return cant({ reason: 'tooMany' });
+  const { carrying, coins = 0 } = who;
+  if (what === COINS ? coins < pays : carrying?.kind !== what || carrying.count < pays) {
+    return cant({ reason: 'lacks', ...(what === COINS ? { coins } : carrying ? { holding: { kind: carrying.kind, count: carrying.count } } : {}) });
+  }
+  if (what !== COINS && freshness(carrying!) === 'stale') return cant({ reason: 'stale' });
+  const other = playerFor(town, debt.owed.character);
+  if (!other || !handsReach(who, other)) return cant({ reason: 'apart' });
+  const out = outCold(other);
+  if (out) return cant({ reason: out === 'asleep' ? 'otherAsleep' : 'otherFainted' });
+  if (what !== COINS && !canTake(other, what, pays)) return cant({ reason: 'cantTake' });
+  return { ok: true, debt, count: pays };
+}
+
+/** The player of a character; undefined: they are not in the town. */
+export function playerFor({ players }: Pick<Town, 'players'>, character: string) {
+  for (const p of players()) if (p.human === character) return p;
+  return undefined;
+}
+
+/** Does it: the coins or goods change hands, less is owed, and with nothing more owed the debt is paid. */
+export function applyPay(town: Town, who: Actor, { debt, count }: PayPlan & { ok: true }): { debt: Debt; day: number; moved?: DebtHappened } {
+  const { world } = town;
+  const { what } = debt;
+  const other = playerFor(town, debt.owed.character)!;
+  if (what === COINS) {
+    who.coins = (who.coins ?? 0) - count;
+    other.coins = (other.coins ?? 0) + count;
+  } else {
+    const given = who.carrying!;
+    other.carrying = together(what, (other.carrying?.count ?? 0) + count, other.carrying?.age, given.age);
+    if (given.count > count) who.carrying = { ...given, count: given.count - count };
+    else delete who.carrying;
+  }
+  const { day } = chapterToday(world)!;
+  const left = debt.left - count;
+  const now = { ...debt, left, ...(left ? {} : { paidOn: day }) };
+  keep(world, now);
+  if (left) return { debt: now, day };
+  const moved = move(world, now, debt.state === 'overdue' ? 'paidLate' : 'paid');
+  return { debt: moved.debt, day, moved };
+}
+
+export const debtCommands = {
+  pay: command({
+    args: {
+      playerId: v.string(),
+      character: v.string(),
+      chapter: v.number(),
+      debt: v.number(),
+      count: v.number(),
+      // What the one who pays was answered: whom and what of, and how it left the debt.
+      told: v.object({ to: v.string(), what: v.string(), left: v.number(), state: debtStateValidator }),
+    },
+    plan: planPay,
+    apply: (town, { playerId, count, told }, plan): DebtHappened[] => {
+      const { debt, day, moved } = applyPay(town, town.playerOf(playerId)!, plan);
+      return [{ what: 'debtPaid', debt, count, day, otherwise: debt.left !== told.left || debt.state !== told.state }, ...(moved ? [moved] : [])];
+    },
+    // They were answered that it was made: so they are told that it was not (town-g8u.2).
+    refused: (game: Game, { character, debt: number, count, told: { to, what } }, plan) => {
+      const { why, left = 0 } = cantPay(plan);
+      tellOfDebt(game, character, { news: 'notPaid', number, with: to, what, count, left, why });
+    },
+  }),
+};
+
+/** Why a payment was not made, and what is still owed. */
+export function cantPay(plan: PayPlan & { ok: false }): { why: CantPay; left?: number } {
+  switch (plan.reason) {
+    case 'asleep':
+      return { why: { reason: 'youAsleep' } };
+    case 'fainted':
+      return { why: { reason: 'youFainted' } };
+    case 'noPlayer':
+      return { why: { reason: 'youLeft' } };
+    default: {
+      const { ok: _, debt, ...why } = plan;
+      return { why, left: debt?.left };
+    }
+  }
 }

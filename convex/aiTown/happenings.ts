@@ -4,7 +4,8 @@
 // this. `Game.happened` runs it, in order; the player API's replay of queued commands does not. What a new day
 // brings is laid out the same way in morning.ts.
 import type { ChapterHappened, ChapterTold } from './chapter';
-import type { DebtHappened } from './debts';
+import { DebtHappened, playerFor } from './debts';
+import type { DebtTold } from './debtWords';
 import type { Game } from './game';
 import { parseGameId } from './ids';
 import { OfferHappened, endAsTold } from './trades';
@@ -15,6 +16,12 @@ type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happ
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
 export function tellChapter(game: Game, playerId: string, told: ChapterTold) {
   game.recordEvent({ kind: 'chapter', playerId, ...told }, [playerId]);
+}
+
+/** Someone is told of a debt of theirs. */
+export function tellOfDebt(game: Game, character: string, told: DebtTold) {
+  const player = playerFor({ players: () => game.world.players.values() }, character);
+  if (player) game.recordEvent({ kind: 'debt', playerId: player.id, ...told }, [player.id]);
 }
 
 const playerOf = (game: Game, id: string) => game.world.players.get(parseGameId('players', id));
@@ -60,6 +67,16 @@ const FOLLOWS: Follows = {
   // The two are told as they are of the trade (`offerEnded`).
   debtMade: (game, { debt: { number, owes, owed, what, count, by, offer } }) => {
     game.log({ kind: 'debtMade', debt: number, characters: [owes.character, owed.character], what, count, by, offer });
+  },
+  debtPaid: (game, { debt, count, day, otherwise }) => {
+    const { number, owes, owed, what, left, by } = debt;
+    game.log({ kind: 'debtPaid', debt: number, characters: [owes.character, owed.character], what, count, left, chapterDay: day });
+    tellOfDebt(game, owed.character, { news: 'paid', number, with: owes.name, what, count, owed: left + count, by, day });
+    // Answered already, unless it went otherwise than they were told.
+    if (otherwise) tellOfDebt(game, owes.character, { news: 'youPaid', number, with: owed.name, what, count, left, by, day });
+  },
+  debtMoved: (game, { debt: { number, owes, owed, what, count, left, by, state }, was }) => {
+    game.log({ kind: 'debtMoved', debt: number, characters: [owes.character, owed.character], what, count, left, by, was, state });
   },
 };
 

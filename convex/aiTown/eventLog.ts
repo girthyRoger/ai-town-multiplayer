@@ -39,6 +39,7 @@ import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { End, Side, Terms, ToldEnd, offerText, overText, owesLater, tradedText } from './trades';
 import { spoiledText } from './stores';
 import { ChapterTold, chapterDay, chapterText } from './chapter';
+import { DebtState, DebtTold, debtToldText } from './debtWords';
 import type { Share } from './putBy';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
@@ -71,6 +72,10 @@ export type LogData =
   // A debt written down (town-g8u.1): `debt`, its number in the chapter; `characters`: who owes, and whom; `by`:
   // the day of the chapter; `offer`: the trade it came from.
   | { kind: 'debtMade'; debt: number; characters: string[]; what: string; count: number; by: number; offer: string }
+  // A payment on one (town-g8u.2): how much, and what is still owed; and one becoming something else. `chapterDay`:
+  // the day of the chapter.
+  | { kind: 'debtPaid'; debt: number; characters: string[]; what: string; count: number; left: number; chapterDay: number }
+  | { kind: 'debtMoved'; debt: number; characters: string[]; what: string; count: number; left: number; by: number; was: DebtState; state: DebtState }
   // Into and out of their own store (town-3fb.4).
   | (Doer & { kind: 'storePut' | 'storeTaken'; store: string; what: string; count: number })
   // The board was read (town-3fb.6); `thing`: the kind of thing it was read on.
@@ -205,6 +210,8 @@ export type EventData =
   | { kind: 'tradeOffer'; playerId: string; other: string; offer: string; give: Side; want: Side; inPlaceOf?: { mine: boolean } & Terms }
   | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number; debts?: DebtMade[] }
   | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: ToldEnd }
+  // A debt of theirs (epic town-g8u).
+  | ({ kind: 'debt'; playerId: string } & DebtTold)
   // The chapter (town-3fb.1): it began, it is running as they come in, its last day has come, or it ended.
   | ({ kind: 'chapter'; playerId: string } & ChapterTold)
   | {
@@ -542,6 +549,7 @@ const SINCE_MOOD = ['mood'];
 const SINCE_FEELINGS = ['feeling'];
 const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
 const SINCE_COINS = ['chapter', 'storeSpoiled', 'tradeOffer', 'tradeDone', 'tradeOver'];
+const SINCE_DEALS = ['debt'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -554,6 +562,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_FEELINGS.map((k) => [k, FEELINGS_CONTRACT]),
   ...SINCE_DRAUGHTS.map((k) => [k, DRAUGHTS_CONTRACT]),
   ...SINCE_COINS.map((k) => [k, COINS_CONTRACT]),
+  ...SINCE_DEALS.map((k) => [k, DEALS_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -949,6 +958,8 @@ export function tellEvent(
     case 'sold':
     case 'traded':
     case 'debtMade':
+    case 'debtPaid':
+    case 'debtMoved':
     case 'offerEnded':
     case 'saleRefused':
     case 'storePut':
@@ -975,6 +986,11 @@ export function tellEvent(
       const offer = { from: mine ? me : data.other, to: mine ? data.other : me, give, want };
       const by = end.by && { by: end.by === me ? 'you' : 'them' };
       return { ...base, with: them, mine, give, want, how: end.how, ...by, text: overText(offer, end, (id) => named(id).name, me) };
+    }
+    case 'debt': {
+      const { kind: _, playerId: __, with: other, ...told } = data;
+      // By name alone: the other may not be in the town.
+      return { ...base, ...told, with: { name: other }, text: debtToldText(data) };
     }
     case 'chapter': {
       const { kind: _, playerId: __, ...told } = data;

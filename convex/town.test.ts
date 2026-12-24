@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { accept, bake, character, deposit, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
+import { accept, bake, character, deposit, pay, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
 import { Game, saveWorld } from './aiTown/game';
 import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
@@ -2916,6 +2916,155 @@ describe('deals (town-g8u)', () => {
       expect((await old('Bo', look)).me.offers).toHaveLength(1);
       // A new CLI is shown what was made before.
       expect(await t.debts('Bo')).toHaveLength(1);
+    });
+  });
+
+  describe('paying in person (town-g8u.2)', () => {
+    // Bo owes Rosa 5 flour by day 20, as debt 1.
+    const owing = async () => {
+      const t = await lenders();
+      await t.deal();
+      for (const name of ['Rosa', 'Bo']) await t.heard(name);
+      const cant = (args: object = { debt: 1 }, name = 'Bo') => t.refused(pay, args, name);
+      const pays = (args: object = { debt: 1 }, name = 'Bo') => t.now(name, pay, args);
+      const holds = (kind?: string, count = 1, extra: object = {}, name = 'Bo') => t.carrying(kind, count, extra, name);
+      await t.carrying(undefined, 0, {}, 'Rosa');
+      return { ...t, cant, pays, holds };
+    };
+
+    test('all that is owed, out of the arms into the other\'s, at once: both told, and it is over (criteria 1, 3, 5, 6, 9, 10)', async () => {
+      const t = await owing();
+      await t.holds('flour', 7);
+      const person = async (name: string, other: string) => (await t.now(name, look)).players.find((p: any) => p.name === other);
+      expect(await person('Bo', 'Rosa')).toMatchObject({ actions: ['invite', 'trade', 'pay'], debts: [1] });
+      expect((await person('Rosa', 'Bo')).actions).toEqual(['invite', 'trade']);
+      expect(await person('Rosa', 'Bo')).not.toHaveProperty('debts');
+      expect(await t.pays()).toEqual({
+        did: 'paid', debt: 1, to: 'Rosa', what: 'flour', count: 5, left: 0, by: 20, state: 'paid', coins: 0, holding: { kind: 'flour', count: 2 },
+        text: 'You paid Rosa 5 flour. Nothing more is owed on it.',
+      });
+      for (const _ of [1, 2]) {
+        expect([(await t.me('Bo')).carrying, (await t.me('Rosa')).carrying]).toMatchObject([{ kind: 'flour', count: 2 }, { kind: 'flour', count: 5 }]);
+        expect([await t.debts('Bo'), await t.debts('Rosa')]).toEqual([[], []]);
+        expect((await person('Bo', 'Rosa')).actions).toEqual(['invite', 'trade']);
+        await t.engineRun();
+      }
+      const { events, wake } = await t.heard('Rosa');
+      expect(events.filter((e: any) => e.kind === 'debt')).toEqual([
+        { seq: expect.any(Number), at: expect.any(Number), kind: 'debt', wakes: true, news: 'paid', number: 1, with: { name: 'Bo' }, what: 'flour', count: 5, owed: 5, by: 20, day: 13, text: 'Bo paid you 5 flour of the 5 owed by day 20.' },
+      ]);
+      expect(wake.reasons.length).toBeGreaterThan(0);
+      // Who paid was answered.
+      expect(await t.told('Bo')).toEqual([]);
+      const [rosa, bo] = t.rows('characters').map((c) => c._id);
+      const row = { debt: 1, characters: [bo, rosa], what: 'flour', count: 5, left: 0, day: 1, to: [] };
+      expect(t.logged('debtPaid', 'debtMoved')).toEqual([{ kind: 'debtPaid', ...row, chapterDay: 13 }, { kind: 'debtMoved', ...row, by: 20, was: 'outstanding', state: 'paid' }]);
+      expect(await t.cant()).toBe('Nothing more is owed on debt 1.');
+    });
+
+    test('a part, by the name of who is owed; what is left is still owed (criteria 1, 5 to 7)', async () => {
+      const t = await owing();
+      await t.holds('flour', 7);
+      expect(await t.pays({ name: 'rosa', count: 2 })).toMatchObject({ left: 3, state: 'outstanding', text: 'You paid Rosa 2 flour. 3 flour is still owed by day 20.' });
+      expect(await t.cant({ debt: 1, count: 4 })).toBe("You can't pay 4 flour. 3 flour is still owed.");
+      await t.engineRun();
+      expect(await t.told('Rosa')).toEqual(['Bo paid you 2 flour of the 5 owed by day 20.']);
+      expect(await t.debts('Bo')).toEqual(['1. You owe Rosa 3 flour by day 20, in 7 days.']);
+      expect((await t.me('Rosa')).debts).toMatchObject([{ count: 5, left: 3, text: 'Bo owes you 3 flour by day 20, in 7 days.' }]);
+      // Two in one step, each on what the one before it leaves.
+      expect(await t.pays({ debt: 1, count: 1 })).toMatchObject({ left: 2 });
+      expect(await t.pays()).toMatchObject({ count: 2, left: 0, state: 'paid' });
+      await t.engineRun();
+      expect(await t.told('Rosa')).toEqual(['Bo paid you 1 flour of the 3 owed by day 20.', 'Bo paid you 2 flour of the 2 owed by day 20.']);
+      expect(t.logged('debtPaid').map((r) => [r.count, r.left])).toEqual([[2, 3], [1, 2], [2, 0]]);
+    });
+
+    test('coins, whatever the arms hold; with more than one owed to the one named, they are listed (criteria 1, 3)', async () => {
+      const t = await owing();
+      await t.host(setCoins, { name: 'Bo', coins: 12 });
+      await t.carrying('wheat', 25, {}, 'Rosa');
+      await t.deal('Bo', 'Rosa', [{ what: 'coins', count: 10, in: 1 }], []);
+      expect(await t.cant({ name: 'Rosa' })).toBe('You owe Rosa more than one debt: 1. 5 flour by day 20, in 7 days; 2. 10 coins by day 14, in 1 day.');
+      expect(await t.pays({ debt: 2, count: 9 })).toMatchObject({ coins: 3, text: 'You paid Rosa 9 coins. 1 coin is still owed by day 14.' });
+      expect(await t.pays({ debt: 2 })).toMatchObject({ coins: 2, text: 'You paid Rosa 1 coin. Nothing more is owed on it.' });
+      await t.engineRun();
+      expect([(await t.me('Bo')).coins, (await t.me('Rosa')).coins]).toEqual([2, 10]);
+      expect((await t.told('Rosa')).slice(-2)).toEqual(['Bo paid you 9 coins of the 10 owed by day 14.', 'Bo paid you 1 coin of the 1 owed by day 14.']);
+      expect(await t.cant({ name: 'Rosa' })).toBe('You carry 10 wheat. 5 flour is still owed.');
+    });
+
+    test('every refusal says why, and what is still owed; of the other, no more than that they cannot take it (criteria 2, 4, 7, 8)', async () => {
+      const t = await owing();
+      const owed = '5 flour is still owed.';
+      expect(await t.cant()).toBe(`You carry 10 wheat. ${owed}`);
+      await t.holds();
+      expect(await t.cant()).toBe(`You carry no flour. ${owed}`);
+      await t.holds('flour', 3);
+      expect(await t.cant()).toBe(`You carry 3 flour. ${owed}`);
+      expect(await t.cant({ debt: 1, count: 6 })).toBe(`You can't pay 6 flour. ${owed}`);
+      await t.holds('flour', 9);
+      for (const arms of [{ kind: 'wheat', count: 1 }, { kind: 'flour', count: 21 }]) {
+        await t.patchPlayer('Rosa', { carrying: arms });
+        expect(await t.cant()).toBe(`Rosa cannot take it now. ${owed}`);
+      }
+      await t.patchPlayer('Rosa', { carrying: undefined, sleep: { on: 'ground', since: 0 }, energy: { value: 50, level: 1 } });
+      expect(await t.cant()).toBe(`Rosa is asleep. ${owed}`);
+      await t.patchPlayer('Rosa', { sleep: undefined, position: { x: 8, y: 5 } });
+      expect(await t.cant()).toBe(`Rosa is not within reach. ${owed}`);
+      expect((await t.now('Bo', look)).players.find((p: any) => p.name === 'Rosa').actions).toEqual(['invite']);
+      expect(await t.cant({ debt: 7 })).toBe('There is no debt 7.');
+      expect(await t.cant({ debt: 1 }, 'Rosa')).toBe('Debt 1 is owed to you.');
+      expect(await t.cant({ debt: 1 }, 'Cy')).toBe('Debt 1 is not yours.');
+      expect(await t.cant({ name: 'Bo' }, 'Rosa')).toBe('You owe Bo nothing.');
+      expect(await t.cant({})).toBe('Say which debt to pay.');
+      expect(await t.cant({ debt: 1, count: 0 })).toBe('Give a whole number of at least 1, or none for all of it.');
+      await t.patchPlayer('Bo', { sleep: { on: 'ground', since: 0 }, energy: { value: 50, level: 1 } });
+      expect(await t.cant()).toBe("You are asleep and can't pay anything. town stop wakes you.");
+      // Coins, and bread, which must be fresh.
+      await t.patchPlayer('Bo', { sleep: undefined });
+      await t.patchPlayer('Rosa', { position: { x: 5, y: 5 } });
+      await t.deal('Bo', 'Rosa', [{ what: 'coins', count: 4, in: 1 }], []);
+      await t.deal('Bo', 'Rosa', [{ what: 'bread', count: 2, in: 1 }], []);
+      expect(await t.cant({ debt: 2 })).toBe('You have 0 coins. 4 coins are still owed.');
+      await t.holds('bread', 2, STALE);
+      expect(await t.cant({ debt: 3 })).toBe('Your bread is not fresh. 2 bread is still owed.');
+    });
+
+    test('a payment answered as made, and that the engine then refuses, is told as not made, with why (town-gko.5)', async () => {
+      const t = await owing();
+      await t.holds('flour', 9);
+      const notMade = async (between: () => Promise<unknown>) => {
+        expect(await t.pays()).toMatchObject({ did: 'paid' });
+        await between();
+        await t.engineRun();
+        const { events, wake } = await t.heard('Bo');
+        expect(wake.reasons.length).toBeGreaterThan(0);
+        expect(await t.told('Rosa')).toEqual([]);
+        expect((await t.db.get(t.worldId)).debts).toMatchObject([{ left: 5, state: 'outstanding' }]);
+        return events.filter((e: any) => e.kind === 'debt');
+      };
+      const not = 'Your payment of 5 flour to Rosa was not made.';
+      expect(await notMade(() => t.patchPlayer('Rosa', { position: { x: 15, y: 5 } }))).toMatchObject([
+        { news: 'notPaid', number: 1, with: { name: 'Rosa' }, what: 'flour', count: 5, left: 5, why: { reason: 'apart' }, text: `${not} Rosa is not within reach. 5 flour is still owed.` },
+      ]);
+      await t.patchPlayer('Rosa', { position: { x: 5, y: 5 } });
+      expect(await notMade(() => t.holds('flour', 2))).toMatchObject([{ text: `${not} You carry 2 flour. 5 flour is still owed.` }]);
+      await t.holds('flour', 9);
+      expect(await notMade(() => t.patchPlayer('Bo', { sleep: { on: 'ground', since: 0 }, energy: { value: 50, level: 1 } }))).toMatchObject([{ text: `${not} You were asleep.` }]);
+    });
+
+    test('an older CLI cannot pay; one who is owed is paid all the same, and told nothing (criterion 11)', async () => {
+      const t = await owing();
+      await t.holds('flour', 9);
+      await expect(t.on(COINS_CONTRACT)('Bo', pay, { debt: 1 })).rejects.toThrow('Paying needs a newer town CLI. Update the town CLI.');
+      const seen = (await t.on(COINS_CONTRACT)('Bo', look)).players.find((p: any) => p.name === 'Rosa');
+      expect([seen.actions, seen.debts]).toEqual([['invite', 'trade'], undefined]);
+      await t.heard('Rosa', COINS_CONTRACT);
+      expect(await t.pays()).toMatchObject({ did: 'paid' });
+      await t.engineRun();
+      const { events } = await t.heard('Rosa', COINS_CONTRACT);
+      expect(events ?? []).toEqual([]);
+      expect((await t.on(COINS_CONTRACT)('Rosa', look)).me.carrying).toMatchObject({ kind: 'flour', count: 5 });
     });
   });
 });
