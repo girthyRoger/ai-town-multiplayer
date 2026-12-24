@@ -17,6 +17,11 @@ const FRAME = 32;
 const FEET_ROW = 25;
 const FEET_BELOW_CENTRE = 6;
 const ANCHOR = { x: 0.5, y: (FEET_ROW + 1 - FEET_BELOW_CENTRE) / FRAME };
+// Someone fishing has frames of 64x64, for the line and the bobber, with the character in the middle: the
+// anchor that puts the feet in the same place, and what of it a tap is on (the character, not the water).
+const FISHING_FRAME = 64;
+const FISHING_ANCHOR = { x: 0.5, y: 0.5 + ((ANCHOR.y - 0.5) * FRAME) / FISHING_FRAME };
+const BODY = new PIXI.Rectangle(-FRAME / 2, -FRAME * ANCHOR.y, FRAME, FRAME);
 // Top of the head relative to (x, y).
 const HEAD_TOP = 6 - (FEET_ROW + 1 - FEET_BELOW_CENTRE);
 // Where the bottom of what is held above the head is, relative to (x, y): on the raised hands.
@@ -47,14 +52,15 @@ const WORK_ANIMATIONS: Record<Work, { kind: string; frames?: number }> = {
   harvesting: { kind: 'sickle' },
   milling: { kind: 'lift' },
   baking: { kind: 'lift' },
-  // Until the sheets have it (`fish` in data/art/manifest.json), standing with a plain rod (`Rod`).
   fishing: { kind: 'fish' },
-  // The same with `axe`, and a plain axe (`Axe`).
+  // Until the sheets have it (`axe` in data/art/manifest.json), standing with a plain axe (`Axe`).
   chopping: { kind: 'axe' },
 };
 const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05, fish: 0.05, axe: 0.14 } as Record<string, number>;
 // The sack that fills beside a miller, relative to (x, y).
 const SACK_AT = { x: 12, y: 7 };
+// Where the fish caught so far lie, on the ground behind someone fishing, as both hands are on the rod.
+const CATCH_AT = { x: -12, y: 7 };
 // The pack's fall (4 frames), played once: about half a second.
 const FALL_SPEED = 0.12;
 // The pack's idle loop: 200 ms a frame at 60 fps.
@@ -153,9 +159,11 @@ export const Character = ({
   // Lying on the ground: fainted, or asleep there. The pack's fall plays once and its last frame stays.
   const lying = fainted || asleep === 'ground';
   const atWork = lying || inBed ? undefined : working;
+  // A kind of work the sheets have no frames of yet (cutting a tree, town-8lk.2) is drawn standing, with a plain tool.
   const drawn = !atWork || !!spriteSheet?.animations[`${WORK_ANIMATIONS[atWork].kind}_${direction}`];
   const work = atWork && drawn ? WORK_ANIMATIONS[atWork] : undefined;
-  const overhead = carrying?.kind === WATER ? undefined : carrying;
+  const fishing = atWork === 'fishing';
+  const overhead = carrying?.kind === WATER || fishing ? undefined : carrying;
   const sitting = seated && !lying && !inBed;
   const kind = sitting ? 'sit' : work ? work.kind : overhead ? (isMoving ? 'carrywalk' : 'carry') : isMoving ? 'walk' : 'idle';
   const animation = lying ? `dead_${direction}` : inBed ? 'sleep' : kind === 'walk' ? direction : `${kind}_${direction}`;
@@ -188,7 +196,7 @@ export const Character = ({
   if (!textures) return null;
 
   return (
-    <Container x={x} y={y} interactive={true} pointertap={onClick} cursor="pointer">
+    <Container x={x} y={y} hitArea={fishing ? BODY : null} interactive={true} pointertap={onClick} cursor="pointer">
       {isViewer && <ViewerIndicator />}
       {!side && bucket(0)}
       {bucket(1)}
@@ -203,7 +211,7 @@ export const Character = ({
           lying ? FALL_SPEED : inBed ? SLEEP_SPEED : work ? WORK_SPEED[work.kind] : isMoving ? speed : IDLE_SPEED
         }
         onFrameChange={onFrame}
-        anchor={inBed ? SLEEP_ANCHOR : ANCHOR}
+        anchor={inBed ? SLEEP_ANCHOR : fishing ? FISHING_ANCHOR : ANCHOR}
         x={sitting ? -mirror * SEAT_AT.back : 0}
         y={inBed ? SLEEP_TOP : sitting ? SEAT_AT.y : 0}
       />
@@ -215,8 +223,8 @@ export const Character = ({
           <NearHand body={textures[frame] ?? textures[0]} drop={drop} mirrored={mirror < 0} />
         </>
       )}
-      {atWork === 'fishing' && !drawn && <Rod direction={direction} />}
       {atWork === 'chopping' && !drawn && <Axe direction={direction} />}
+      {fishing && carrying && <StackItem item={carrying} x={CATCH_AT.x * mirror} y={CATCH_AT.y} />}
       {working === 'milling' && work && <StackItem item={{ kind: 'flour' }} x={SACK_AT.x * mirror} y={SACK_AT.y} />}
       {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top} />}
       {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top} />}
@@ -241,31 +249,7 @@ export const Character = ({
   );
 };
 
-// Fishing (town-8lk.1), while the character sheets have no picture of it: a plain rod, its line and its float on
-// the water, the way they face. Relative to (x, y): the hand, the rod's tip and the float.
-const ROD = 0x6d4526;
-const LINE = 0xe8e8e8;
-const FLOAT = 0xd24a3a;
-const ROD_AT: Record<string, [hand: [number, number], tip: [number, number], float: [number, number]]> = {
-  right: [[4, 1], [13, -7], [16, 4]],
-  left: [[-4, 1], [-13, -7], [-16, 4]],
-  down: [[4, 1], [7, 6], [7, 15]],
-  up: [[4, 0], [7, -12], [7, -9]],
-};
-function Rod({ direction }: { direction: string }) {
-  const draw = useCallback(
-    (g: PIXI.Graphics) => {
-      const [hand, tip, float] = ROD_AT[direction] ?? ROD_AT.down;
-      g.clear().lineStyle(1, ROD).moveTo(...hand).lineTo(...tip);
-      g.lineStyle(0.5, LINE).lineTo(...float).lineStyle(0);
-      g.beginFill(FLOAT).drawRect(float[0] - 1, float[1] - 1, 2, 2).endFill();
-    },
-    [direction],
-  );
-  return <Graphics draw={draw} />;
-}
-
-// Cutting a tree (town-8lk.2), likewise: a plain axe held out the way they face. Relative to (x, y): the hand, and
+// Cutting a tree (town-8lk.2), while the character sheets have no picture of it: a plain axe held out the way they face. Relative to (x, y): the hand, and
 // the end of the handle, where the head of the axe is.
 const HANDLE = 0x9a6b3f;
 const BLADE = 0xc9d1d6;

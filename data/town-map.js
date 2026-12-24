@@ -1154,6 +1154,8 @@ export const things = [
   { id: "bush:6", kind: "berry bush", cells: [[30,16],[30,17],[31,16],[31,17],[32,16],[32,17]], near: "copse" },
   { id: "stand:1", kind: "stand", cells: [[36,25],[37,25],[38,25]] },
   { id: "board:1", kind: "board", cells: [[19,25],[20,25]] },
+  { id: "fishing-spot:1", kind: "fishing spot", cells: [[38,37]], near: "lake" },
+  { id: "fishing-spot:2", kind: "fishing spot", cells: [[21,14]], near: "waterfall" },
   { id: "door:east-house:in", kind: "door", cells: [[40,20]], to: [80,8], leads: "east-house" },
   { id: "door:east-house:out", kind: "door", cells: [[80,9]], to: [40,21], area: "east-house" },
   { id: "bed:east-house:1", kind: "bed", cells: [[76,4],[76,5]], area: "east-house" },

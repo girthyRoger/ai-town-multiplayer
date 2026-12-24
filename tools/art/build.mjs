@@ -290,7 +290,7 @@ function buildTileAnimation(name, ta) {
 // ---- characters ----
 // The sheet's layout is in characters.mjs (rows per kind and direction, then one-direction poses).
 function buildCharacter(look) {
-  const { S, kinds, frames, pxw, pxh } = characterLayout(manifest);
+  const { kinds, frames, pxw, pxh } = characterLayout(manifest);
   const img = createImage(pxw, pxh);
   for (const kind of kinds) {
     for (const file of characterFiles(manifest, look, kind)) {
@@ -298,8 +298,12 @@ function buildCharacter(look) {
       for (const f of frames) {
         if (f.kind !== kind) continue;
         const [c, r] = file.at(f.dir === 'left' ? 'right' : f.dir, f.i);
-        if ((c + 1) * S > src.width || (r + 1) * S > src.height) fail(`${file.rel} has no frame (${c}, ${r})`);
-        blit(img, src, c * S, r * S, S, S, f.x, f.y, { flipX: f.dir === 'left' });
+        const from = file.size;
+        if ((c + 1) * from > src.width || (r + 1) * from > src.height) fail(`${file.rel} has no frame (${c}, ${r})`);
+        // The two frames share their middle: the smaller one is all of it, or all that is taken.
+        const w = Math.min(from, f.s);
+        const [inSrc, inOut] = [(from - w) / 2, (f.s - w) / 2];
+        blit(img, src, c * from + inSrc, r * from + inSrc, w, w, f.x + inOut, f.y + inOut, { flipX: f.dir === 'left' });
       }
     }
   }
