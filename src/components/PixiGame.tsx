@@ -4,6 +4,7 @@ import { Player, SelectElement } from './Player.tsx';
 import { PixiStaticMap, Region } from './PixiStaticMap.tsx';
 import { BerryBushes } from './BerryBushes.tsx';
 import { DraughtsTables } from './DraughtsTable.tsx';
+import { Chests, MarketHands, MarketTops, marketThingAt } from './Market.tsx';
 import { Containers } from './Containers.tsx';
 import { Stacks } from './Stacks.tsx';
 import { Soil } from './Farming.tsx';
@@ -48,7 +49,7 @@ export const PixiGame = (props: {
   const worldWidth = (region.x1 - region.x0 + 1) * tileDim;
   const worldHeight = (region.y1 - region.y0 + 1) * tileDim;
   const players = [...props.game.world.players.values()].filter((p) => p.inside === room?.id);
-  const { setViewing } = props;
+  const { setViewing, setSelectedElement } = props;
 
   const onTap = useCallback(
     (at: { x: number; y: number }) => {
@@ -56,6 +57,12 @@ export const PixiGame = (props: {
       // The view's own px to the grid's cell.
       const x = Math.floor(at.x / tileDim) + region.x0;
       const y = Math.floor(at.y / tileDim) + region.y0;
+      // The stand, the board or a chest opens its panel (town-3fb.9).
+      const thing = marketThingAt(map.things, room?.id, { x: at.x + region.x0 * tileDim, y: at.y + region.y0 * tileDim }, tileDim);
+      if (thing) {
+        setSelectedElement({ kind: 'thing', thing: thing.kind });
+        return;
+      }
       if (!room) {
         // In the town: a building with a room (its place has the area's id) opens it.
         const building = map.areas.find((a) =>
@@ -71,7 +78,7 @@ export const PixiGame = (props: {
       const doormat = map.things.some((t) => t.leads === room.id && t.to?.[0] === x && t.to?.[1] === y);
       if (!drawn || doormat) setViewing(undefined);
     },
-    [map, room, region.x0, region.y0, region.x1, region.y1, tileDim, setViewing],
+    [map, room, region.x0, region.y0, region.x1, region.y1, tileDim, setViewing, setSelectedElement],
   );
 
   const drawVoid = useCallback(
@@ -111,6 +118,8 @@ export const PixiGame = (props: {
           isBaking={(id) => !!props.game.world.bakerAt(id)}
           tileDim={tileDim}
         />
+        <Chests things={map.things} area={room?.id} tileDim={tileDim} />
+        <MarketHands things={map.things} area={room?.id} tileDim={tileDim} />
         <DraughtsTables part="chairs" things={map.things} area={room?.id} tileDim={tileDim} />
         <Stacks stacks={props.game.world.stacks} area={room?.id} tileDim={tileDim} />
         {!room && (SHOW_PLACES || SHOW_DEBUG_UI) && map.places.length > 0 && (
@@ -128,6 +137,7 @@ export const PixiGame = (props: {
           />
         ))}
         <DraughtsTables part="tables" things={map.things} area={room?.id} tileDim={tileDim} />
+        <MarketTops things={map.things} area={room?.id} tileDim={tileDim} players={players} />
       </Container>
       {/* The day's light, over the town and everyone in it (town-4rn.11). A room is lit. */}
       {!room && <Sky clock={props.game.world.clock} />}

@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.14.1';
+export const SERVER_VERSION = '0.15.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -55,7 +55,22 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // and `fold` (some of them into one new memory), `fading` (a count) from `sleep`, on look's `me`
 // while asleep and on the `fellAsleep` event, and `from` on a recalled memory that was folded from
 // older ones.
-export const SERVED_CONTRACTS = ['0.4.9', '0.3.0', '0.2.1'];
+// 0.4.10 adds coins (town-3fb.2): `coins` on look's `me` and in `character`. And the stand, where the
+// town buys (town-3fb.3): `sell`, and the thing kind `stand` with `buys`. And the chapter (town-3fb.1):
+// the event kind `chapter` (began, running, lastDay, ended), with `text`; and `standing` (town-3fb.7), a
+// player's own coins and the chapter's day, on look's `me` and in a wake. The store (town-3fb.4): the thing kind
+// `chest`; `store`, `deposit` and `withdraw`; the event kind `storeSpoiled`. The board
+// (town-3fb.6): `read`, and the thing kind `board`. Trades (town-3fb.5): `trade`, `offers` and `myOffer` on `me`,
+// and the event kinds `tradeOffer`, `tradeDone` and `tradeOver`. And the stages of wheat (town-3fb.12): `sprouting`,
+// `tall and green` and `turning gold` among a field's `states` and in its `plots`; an older CLI is sent `sown`
+// and `growing` for them.
+// 0.4.11 adds deals (epic town-g8u): in `trade`, an item owed by a day (`by`, or `in` a number of days) and
+// `debts` in its reply and on the event `tradeDone`; `debts` on look's `me`. `pay`, `pay` among a person's
+// `actions` and `debts` beside them, and the event kind `debt`, with `text`. `collect`, `kept` on
+// look's `me`, `pay` and `collect` among the board's `actions`, the sections `debts` and `kept` of what `read` tells, and the event
+// kind `keptSpoiled`. And the event kind `notDone` (town-gko.5), with `text`: a command that its player was answered is
+// done was refused after all.
+export const SERVED_CONTRACTS = ['0.4.11', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -71,6 +86,10 @@ export const FEELINGS_CONTRACT = '0.4.7';
 export const DRAUGHTS_CONTRACT = '0.4.8';
 /** The contract that adds consolidation in the sleep cycle (town-w80.3). */
 export const DREAM_CONTRACT = '0.4.9';
+/** The contract that adds coins and the stand (town-3fb.2, town-3fb.3), and the rest of epic town-3fb. */
+export const COINS_CONTRACT = '0.4.10';
+/** The contract that adds deals: what is owed by a day (epic town-g8u). */
+export const DEALS_CONTRACT = '0.4.11';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

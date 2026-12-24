@@ -1,8 +1,13 @@
-// Host and development only (`npx convex run testing:setClock`): no player function sends it.
+// Host and development only (`npx convex run testing:setClock`): no player function sends these.
 import { v } from 'convex/values';
 import { inputHandler } from './inputHandler';
-import { DAY_MS, PHASES, PhaseId, phaseStart, timeOfDay } from './clock';
+import { NO_CHAPTER, makeToday } from './chapter';
+import { dayComes } from './debts';
+import { DAY_MS, PHASES, PhaseId, newClock, phaseStart, timeOfDay } from './clock';
 import { freshEnergy } from './energy';
+import { townOf } from './command';
+import { newDay } from './morning';
+import type { NewDay } from './world';
 
 export const clockInputs = {
   // A host starts a new day for everyone (town-4rn.12, `testing:startDay`): the clock moves on to
@@ -12,19 +17,32 @@ export const clockInputs = {
   startDay: inputHandler({
     args: { first: v.optional(v.boolean()) },
     handler: (game, now, args) => {
-      const clock = game.world.clock;
+      const { clock } = game.world;
       const morning = PHASES[0].id;
       const before = timeOfDay(clock);
-      // Already the first moment of a day: the clock stays.
-      if (args.first) clock.time = 0;
-      else if (before.dayProgress > 0) clock.time = (Math.floor(clock.time / DAY_MS) + 1) * DAY_MS;
+      let newDayCome: NewDay | undefined;
+      if (args.first) {
+        game.world.clock = newClock();
+        // The first day again, on which nothing has been bought (town-3fb.3).
+        delete game.world.bought;
+        // Nothing in anyone's store (town-3fb.4), and no chapter yet (town-3fb.1), nor anything owed (town-g8u.1).
+        game.world.stores.clear();
+        game.world.debts = [];
+        game.world.kept.clear();
+        game.world.chapterNow = NO_CHAPTER;
+        newDayCome = { ended: before.day, chapter: [] };
+      } else if (before.dayProgress > 0) {
+        // Else it is already the first moment of a day: the clock stays.
+        newDayCome = game.world.moveClock((Math.floor(clock.time / DAY_MS) + 1) * DAY_MS - clock.time).newDay;
+      }
       const rested = [...game.world.players.values()].filter((p) => p.energy);
       for (const p of rested) p.energy = freshEnergy();
       if (before.phase !== morning) {
         const awake = [...game.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
         if (awake.length) game.recordEvent({ kind: 'timeOfDay', phase: morning }, awake);
       }
-      return { day: timeOfDay(clock).day, rested: rested.length };
+      if (newDayCome) newDay(game, newDayCome);
+      return { day: timeOfDay(game.world.clock).day, rested: rested.length };
     },
   }),
   // Moves the clock on to the next start of a time of day, so the change is told as it would be.
@@ -37,18 +55,36 @@ export const clockInputs = {
         );
       }
       const clock = game.world.clock;
-      const before = timeOfDay(clock).phase;
       const day = Math.floor(clock.time / DAY_MS) * DAY_MS;
       let time = day + phaseStart(args.phase as PhaseId);
       if (time <= clock.time) time += DAY_MS;
-      clock.time = time;
-      if (before !== args.phase) {
+      const { phase, newDay: dayCome } = game.world.moveClock(time - clock.time);
+      if (phase) {
         const awake = [...game.world.players.values()]
           .filter((p) => p.human && !p.outCold)
           .map((p) => p.id);
         if (awake.length)
-          game.recordEvent({ kind: 'timeOfDay', phase: args.phase as PhaseId }, awake);
+          game.recordEvent({ kind: 'timeOfDay', phase }, awake);
       }
+      if (dayCome) newDay(game, dayCome);
+      return null;
+    },
+  }),
+  // The town writes the board up now (town-3fb.6, `testing:writeBoard`).
+  writeBoard: inputHandler({
+    args: {},
+    handler: (game) => {
+      if (game.world.chapterNow.state === 'ended') throw new Error('The final standings of the chapter stay up until another starts');
+      game.writeBoard('now');
+      return null;
+    },
+  }),
+  // Which day of the chapter today is (`testing:setChapterDay`); starting and ending it are in chapter.ts. Nobody is told of the day: the days that follow go on from it. What was due before it is overdue (town-g8u.4).
+  setChapterDay: inputHandler({
+    args: { day: v.number() },
+    handler: (game, now, { day }) => {
+      if (!makeToday(townOf(game, now), day)) throw new Error(`Can't make it day ${day}`);
+      game.happened(dayComes(game.world, day));
       return null;
     },
   }),

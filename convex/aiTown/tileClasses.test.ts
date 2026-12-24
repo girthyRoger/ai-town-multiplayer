@@ -47,16 +47,16 @@ describe('tile classes', () => {
     // A plateau top (the knoll) and the rock face under its south edge: blocked, tall, hide what is behind.
     expect(props(5, 33)).toEqual({ classId: 'rock.cliffTop', walkable: false, blocksSight: true, height: 2 });
     expect(props(7, 37)).toEqual({ classId: 'rock.cliffFace', walkable: false, blocksSight: true, height: 2 });
-    // The east house (top-left cell (43, 4)): it blocks wherever it is drawn, roof included (players are
+    // The east house (top-left cell (37, 14)): it blocks wherever it is drawn, roof included (players are
     // drawn above the map, so they must not stand on a roof); all of it hides.
-    expect(props(44, 10 - 1)).toEqual({ classId: 'structure.house', walkable: false, blocksSight: true, height: 2 });
-    expect(props(45, 10)).toMatchObject({ classId: 'structure.house', walkable: false });
-    expect(props(45, 6)).toEqual({ classId: 'structure.house', walkable: false, blocksSight: true, height: 2 });
-    // The east windmill (top-left cell (53, 18)): the tower blocks, roof to door; a cell only the sails
+    expect(props(38, 20 - 1)).toEqual({ classId: 'structure.house', walkable: false, blocksSight: true, height: 2 });
+    expect(props(39, 20)).toMatchObject({ classId: 'structure.house', walkable: false });
+    expect(props(39, 16)).toEqual({ classId: 'structure.house', walkable: false, blocksSight: true, height: 2 });
+    // The windmill (top-left cell (40, 23)): the tower blocks, roof to door; a cell only the sails
     // are drawn over stays walkable; height 4.
-    expect(props(55, 23)).toEqual({ classId: 'structure.windmill', walkable: false, blocksSight: true, height: 4 });
-    expect(props(55, 20)).toEqual({ classId: 'structure.windmill', walkable: false, blocksSight: true, height: 4 });
-    expect(props(55, 18).walkable).toBe(true);
+    expect(props(42, 28)).toEqual({ classId: 'structure.windmill', walkable: false, blocksSight: true, height: 4 });
+    expect(props(42, 25)).toEqual({ classId: 'structure.windmill', walkable: false, blocksSight: true, height: 4 });
+    expect(props(42, 23).walkable).toBe(true);
     // A sign: it blocks; low, see-through.
     expect(props(8, 12)).toMatchObject({ classId: 'prop.sign', walkable: false, blocksSight: false, height: 1 });
     expect(props(5, 11)).toMatchObject({ classId: 'rock.stone', walkable: false, blocksSight: false, height: 1 });
@@ -88,7 +88,8 @@ describe('tile classes', () => {
         forest++;
         const face = cy > 0 && design[cy - 1][cx] === '^'; // rock face under a plateau: blocked anyway
         const bush = cellProps(map, cx, cy).classId === 'vegetation.bush'; // bush art drawn over it: blocks
-        if (!underTree.has(`${cx},${cy}`) && !face && !bush) {
+        const building = cellProps(map, cx, cy).classId === 'structure.house'; // the east house stands on the copse's edge: blocks
+        if (!underTree.has(`${cx},${cy}`) && !face && !bush && !building) {
           bare++;
           expect([cx, cy, blocked]).toEqual([cx, cy, false]);
         }

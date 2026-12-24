@@ -67,6 +67,8 @@ function town(players: Array<Partial<SerializedPlayer> & { id: string; at: Cell 
   const events = (contract = FARMING_CONTRACT) =>
     game.events
       .splice(0)
+      // The town's own log is told to nobody.
+      .filter((e) => e.to.length)
       .map((e) => tellEvent(1, { at: 0, data: e.data } as any, e.to[0], (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract }) as any);
   const told = () => events().map((e) => e.droppedText ?? e.text);
   const refusal = (name: string, args: any) => {
@@ -212,6 +214,17 @@ describe('milling (town-ryd.5)', () => {
     expect(end((t) => t.input('moveTo', { playerId: 'p:1', destination: { x: 18, y: 8 } }))).toEqual([`${none} You moved away.`, 'wheat']);
     expect(end((t) => talk(t, 'p:1', 'p:2'))).toEqual([`${none} A conversation started.`, 'wheat']);
     expect(end((t) => t.pass(5000), { energy: { value: 0.005 } })).toEqual([`${none} You fell asleep.`, 'wheat']);
+  });
+
+  test('a map refresh that takes the windmill away ends it: the wheat is kept, and they are told (town-3fb.9)', () => {
+    const t = town([{ id: 'p:1', at: [19, 5], carrying: { kind: 'wheat', count: 12 } }]);
+    t.input('mill', { playerId: 'p:1' });
+    t.pass(100);
+    t.input('refreshMap', { map: makeMap(THINGS.filter((x) => x !== MILL)) });
+    t.pass(16);
+    expect(t.told()).toEqual(["You didn't finish milling, and no flour was made. What you worked at is gone."]);
+    expect(t.p('p:1').carrying).toEqual({ kind: 'wheat', count: 12 });
+    expect(t.doing('p:1').kind).toBe('nothing');
   });
 
   test('refused away from a windmill, without wheat, out cold, and to built-in characters (criteria 3, 11, 17)', () => {

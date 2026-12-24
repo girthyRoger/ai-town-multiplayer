@@ -65,7 +65,7 @@ export type Sleep = Infer<typeof sleepValidator>;
 export type WokeUpReason = 'rested' | 'hungry';
 
 export type OutCold = 'fainted' | 'asleep';
-type MaybeOut = { hunger?: { faintedFor?: number }; sleep?: unknown };
+export type MaybeOut = { hunger?: { faintedFor?: number }; sleep?: unknown };
 
 /** Fainted or asleep, else undefined. Fainting comes first: a sleeper who faints is fainted. */
 export function outCold(p: MaybeOut | undefined): OutCold | undefined {
@@ -83,3 +83,7 @@ export const outColdText = (name: string, out: OutCold) =>
 /** Whether a sleeper may get up by choice (`town stop`): not while still spent after collapsing. */
 export const canGetUp = (sleep: Sleep, energy: { value: number } | undefined) =>
   !sleep.collapsed || (energy?.value ?? 100) >= COLLAPSE_WAKE_AT;
+
+/** Why they could do nothing with their hands (`handsOf` in command.ts), told once it is over. */
+export const HANDS = { asleep: 'You were asleep.', fainted: 'You had fainted.', noPlayer: 'You had left the town.' };
+export const isHands = (reason: string): reason is keyof typeof HANDS => Object.hasOwn(HANDS, reason);

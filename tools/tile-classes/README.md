@@ -6,7 +6,7 @@ None of these tools needs the art pack.
 
 | File | What it is |
 | --- | --- |
-| `classes.json` | Class tree (root `feature`), the class of each atlas group of `data/art/manifest.json` (stamp rows that do not block walking, such as barrel tops, get a walkable override), and `sprites`: per sprite sheet a class and its `walk` and `sight` footprints (`[col0, col1, row0, row1]` cell rectangles relative to the sprite's top-left cell) |
+| `classes.json` | Class tree (root `feature`), the class of each atlas group of `data/art/manifest.json` (stamp rows that do not block walking, such as barrel tops and the upper rows of the stand and the board, get a walkable override), and `sprites`: per sprite sheet a class and its `walk` and `sight` footprints (`[col0, col1, row0, row1]` cell rectangles relative to the sprite's top-left cell) |
 | `generate.mjs` | `npm run tile-classes`: writes `data/tileClasses.ts` (a class for every atlas index). Stops on an atlas group or map tile with no class or an invalid sprite entry. `--check` only verifies |
 | `collision-exceptions.json` | Cells whose walkability differs from what their tile class and sprites say (empty today: trees and bushes block exactly where they are drawn); checked by `convex/aiTown/tileClasses.test.ts` |
 | `places.json` | The named places: name, description and which cells (selectors over the map design), plus the areas deliberately left unnamed |
@@ -21,11 +21,11 @@ not tiles: `sprites` gives the trees and the waterfall a class and footprints; t
 body's tiles carry the windmill). Walkability comes from the map's collision layer (`objmap`), which
 `tools/map/generate.mjs` derives from the design; the classes and sprite footprints mirror its rules (a tree
 blocks its bottom two rows, each bush both its rows, the waterfall all its cells, houses and the bakery every cell they are drawn on (roofs too), mill bodies their tower (not the sails), barrels
-their bottom row) and the tile-classes test checks they agree, apart from `collision-exceptions.json`.
+their bottom row, the stand and the board theirs) and the tile-classes test checks they agree, apart from `collision-exceptions.json`.
 
 ## Places
 
-Places are the named features players can refer to ("the lake", "the east windmill"); the names were agreed
+Places are the named features players can refer to ("the lake", "the windmill"); the names were agreed
 with the user (bead `town-vwx`, notes). Each entry in `places.json` picks its cells with selectors:
 `{rect: [x0, y0, x1, y1], chars, art, fill}` takes the cells in the rectangle whose cell kind is in `chars`
 (design characters refined by what is drawn, see `places-lib.mjs`: `^` plateau top, `|` rock face, `~` water,
@@ -40,7 +40,7 @@ cell counts over the tile beneath), unless the entry sets `classId`. All come fr
 
 `npm run places` fails if an entry has no name or description, two places share a name (ignoring a leading
 "the"), a selector claims no cells, or a blocked cell is in no place and no ignored area (the `ignored` list:
-lone rocks, signs and the two boulders). The places test also fails if a description names a place
+lone rocks, signs and the boulder). The places test also fails if a description names a place
 with a shorter sight range than the described place (a player who sees the described place might not see the
 named one), if the agreed names change, or if `move to` cannot reach a place.
 

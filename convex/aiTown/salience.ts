@@ -19,6 +19,7 @@ import { lowers, moodFell } from './mood';
 import type { Commitment } from './commitment';
 import { EATING_BREAD } from './crafting';
 import type { EventData } from './eventLog';
+import { termsText } from './trades';
 import { TOWN_VOICE } from './names';
 import { distance } from '../util/geometry';
 
@@ -57,6 +58,12 @@ const ALWAYS = new Set([
 export const INTENSITY: Record<string, number> = {
   message: 0.9,
   invited: 0.8,
+  // An offer to trade, and how mine or theirs ended (town-3fb.5): as an invite, over any commitment but sleep.
+  tradeOffer: 0.8,
+  tradeDone: 0.8,
+  tradeOver: 0.8,
+  // What happens to a debt of mine (epic town-g8u), as a trade; that a payment went otherwise always gets through.
+  debt: 0.8,
   joined: 0.8,
   joining: 0.8,
   partnerLeft: 0.7,
@@ -74,8 +81,14 @@ export const INTENSITY: Record<string, number> = {
   feeling: 0.5,
   // What I carried has spoiled (town-ryd.6).
   spoiled: 0.5,
+  // Or what I had in my store (town-3fb.4).
+  storeSpoiled: 0.5,
+  // Or what the town kept for me (town-g8u.3).
+  keptSpoiled: 0.5,
   // The time of day changing (town-4rn.1): noticed when doing little, never while eating or talking.
   timeOfDay: 0.25,
+  // The chapter's last day has come (town-3fb.1); its start and end always get through (chapterTurns).
+  chapter: 0.5,
   inView: 0.4,
   thingChanged: 0.4,
   activityChanged: 0.3,
@@ -103,11 +116,17 @@ export function proximityAt(d: number): number {
 const critical = (data: EventData) =>
   (data.kind === 'hunger' || data.kind === 'social' || data.kind === 'energy') && CRITICAL_WORDS.has(data.state);
 
+/** A chapter beginning or ending, or told of on coming in, wakes whoever is told (town-3fb.1, town-3fb.7). */
+const chapterTurns = (data: EventData) => data.kind === 'chapter' && data.what !== 'lastDay';
+
+/** That a payment, or any command they were answered is done, was not, or not as answered, wakes who sent it (town-g8u.2, town-gko.5). */
+const wentOtherwise = (data: EventData) => data.kind === 'notDone' || (data.kind === 'debt' && (data.news === 'notPaid' || data.news === 'youPaid'));
+
 /** A newcomer's own way into a group ending (town-a4x.8): the end of what they were doing. */
 const ownJoinEnded = (data: EventData) => data.kind === 'joinEnded' && !!data.self;
 
 export function intensityOf(data: EventData): number {
-  if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data)) return 1;
+  if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data) || wentOtherwise(data)) return 1;
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
   if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return 0;
@@ -164,6 +183,7 @@ const OWN = new Set([
   'fellAsleep',
   'wokeUp',
   'timeOfDay',
+  'chapter',
   'stoppedEating',
   'tilled',
   'planted',
@@ -172,6 +192,13 @@ const OWN = new Set([
   'baked',
   'ateBread',
   'spoiled',
+  'storeSpoiled',
+  'tradeOffer',
+  'tradeDone',
+  'tradeOver',
+  'debt',
+  'keptSpoiled',
+  'notDone',
   'arrived',
   'stopped',
   'joining',
@@ -273,12 +300,15 @@ export const THINGS_HALF_LIFE = 10 * 60_000;
  * messages in your own conversation, whose text is always new).
  */
 export function stimulusOf(data: EventData): { key: string; content: string; halfLife: number } | null {
-  if (ALWAYS.has(data.kind) || OWN.has(data.kind) && data.kind !== 'invited' && data.kind !== 'partnerLeft') {
+  if (ALWAYS.has(data.kind) || OWN.has(data.kind) && data.kind !== 'invited' && data.kind !== 'tradeOffer' && data.kind !== 'partnerLeft') {
     return null;
   }
   switch (data.kind) {
     case 'invited':
       return { key: `invited:${data.inviter}`, content: '', halfLife: PEOPLE_HALF_LIFE };
+    // The same offer again and again wears down; other terms are news.
+    case 'tradeOffer':
+      return { key: `tradeOffer:${data.other}`, content: termsText(data), halfLife: PEOPLE_HALF_LIFE };
     case 'partnerLeft':
       return { key: `partnerLeft:${data.conversationId}`, content: '', halfLife: PEOPLE_HALF_LIFE };
     case 'inView':
@@ -371,10 +401,11 @@ async function noveltyFor(
 
 /**
  * Wakes whatever the shield (town-a4x.4, a4x.9): an activity's end (always the player's own),
- * fainting, coming round, being removed, and a need reaching its critical band.
+ * fainting, coming round, being removed, a need reaching its critical band, and a chapter beginning
+ * or ending, or running as they come in.
  */
 export function guaranteed(data: EventData) {
-  return ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data);
+  return ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data) || wentOtherwise(data);
 }
 
 /** The player's own activity ending, as opposed to a break-through. */

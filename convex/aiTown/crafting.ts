@@ -7,7 +7,7 @@
 // answers before the engine has applied the command) decide in the same way.
 
 import { Infer, v } from 'convex/values';
-import { Point } from '../util/types';
+import type { Actor } from './actor';
 import { OVEN, heldIn, setHeld, thingsInReach } from './containers';
 import { CUT_SHORT, CutShort, FARM_WORK, FarmWork, Farming, farmWorkOf } from './farming';
 import { BREAD, Carrying, WATER, stackLimit, together } from './stacks';
@@ -55,7 +55,6 @@ export const seenAt = (p: Parameters<typeof workOf>[0] & { eating?: { breadLeft?
 const FARMING_DOINGS: ReadonlySet<string> = new Set([...FARM_WORK, 'milling', 'baking', EATING_BREAD]);
 export const cameWithFarming = (activity: string) => FARMING_DOINGS.has(activity);
 
-type Who = { position: Point; inside?: string; carrying?: Carrying };
 type States = Map<string, ThingState>;
 
 export type MillPlan =
@@ -64,7 +63,7 @@ export type MillPlan =
   | { ok: false; reason: 'none' }
   | { ok: false; reason: 'noWheat'; holding?: Carrying };
 
-export function planMill(things: ThingDef[], who: Who): MillPlan {
+export function planMill(things: ThingDef[], who: Actor): MillPlan {
   if (!thingsInReach(things, who, (kind) => kind === WINDMILL).length) return { ok: false, reason: 'none' };
   if (who.carrying?.kind !== WHEAT) return { ok: false, reason: 'noWheat', ...(who.carrying ? { holding: who.carrying } : {}) };
   return { ok: true, count: who.carrying.count };
@@ -90,7 +89,7 @@ export type BakePlan =
   | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 
 /** Where a player would bake: the nearest oven in reach that is ready. `bakerOf`: anyone else baking at one. */
-export function planBake(things: ThingDef[], states: States, who: Who, bakerOf: (thingId: string) => string | undefined): BakePlan {
+export function planBake(things: ThingDef[], states: States, who: Actor, bakerOf: (thingId: string) => string | undefined): BakePlan {
   const ovens = thingsInReach(things, who, (kind) => kind === OVEN);
   if (!ovens.length) return { ok: false, reason: 'none' };
   const thing = ovens.find((o) => !bakerOf(o.id) && !lacks(states, o.id));
@@ -108,13 +107,13 @@ export type CraftEndReason = 'done' | 'noFlour' | 'noWater' | 'neither' | 'armsF
 const RAN_OUT: Record<Lacks, CraftEndReason> = { flour: 'noFlour', water: 'noWater', both: 'neither' };
 
 /** Works on for `dt` of game time. Returns why it is over, or undefined while it goes on. */
-export function workCraft(things: ThingDef[], states: States, who: Who & { crafting: Crafting }, dt: number): CraftEndReason | undefined {
+export function workCraft(things: ThingDef[], states: States, who: Actor & { crafting: Crafting }, dt: number): CraftEndReason | undefined {
   const work = who.crafting;
   return work.doing === 'milling' ? workMill(things, who, work, dt) : workBake(things, states, who, work, dt);
 }
 
 // All of it or none: the arms hold one kind, so a stack can't be milled in part.
-function workMill(things: ThingDef[], who: Who, work: Crafting & { doing: 'milling' }, dt: number): CraftEndReason | undefined {
+function workMill(things: ThingDef[], who: Actor, work: Crafting & { doing: 'milling' }, dt: number): CraftEndReason | undefined {
   const plan = planMill(things, who);
   if (!plan.ok) return plan.reason === 'none' ? 'gone' : 'otherKind';
   work.worked += dt;
@@ -124,7 +123,7 @@ function workMill(things: ThingDef[], who: Who, work: Crafting & { doing: 'milli
 }
 
 // A bread uses its flour and water when it is done, so one cut short leaves them in the oven.
-function workBake(things: ThingDef[], states: States, who: Who, work: Baking, dt: number): CraftEndReason | undefined {
+function workBake(things: ThingDef[], states: States, who: Actor, work: Baking, dt: number): CraftEndReason | undefined {
   for (let time = dt; ; ) {
     if (!thingsInReach(things, who, (kind) => kind === OVEN).some((t) => t.id === work.thingId)) return 'gone';
     if (work.count !== undefined && work.done >= work.count) return 'done';

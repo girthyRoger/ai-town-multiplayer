@@ -640,6 +640,9 @@ Then reset with:
 npx convex run init
 ```
 
+This removes the sign-ins, approved emails and characters too. To keep those and clear the town, run
+`npx convex run testing:startAgain '{"confirm":"clear the town"}'` instead; it makes the new world itself.
+
 ### Incompatible Node.js versions
 
 If you encounter a node version error on the convex server upon application startup, please use node

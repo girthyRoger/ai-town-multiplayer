@@ -4,6 +4,8 @@ import { conversationInputs } from './conversation';
 import { agentInputs } from './agentInputs';
 import { mapInputs } from './mapRefresh';
 import { clockInputs } from './clockInputs';
+import { engineInputs } from './command';
+import { COMMANDS } from './commands';
 
 // It's easy to hit circular dependencies with these imports,
 // so assert at module scope so we hit errors when analyzing.
@@ -25,6 +27,8 @@ export const inputs = {
   ...mapInputs,
   // Host input: set the town's clock (town-4rn.1).
   ...clockInputs,
+  // The commands declared in their own modules (town-gko.2).
+  ...engineInputs(COMMANDS),
 };
 export type Inputs = typeof inputs;
 export type InputNames = keyof Inputs;

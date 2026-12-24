@@ -3,6 +3,13 @@ import { MutationCtx, internalMutation, mutation, query } from './_generated/ser
 import { Doc } from './_generated/dataModel';
 import { ENGINE_ACTION_DURATION, IDLE_WORLD_TIMEOUT, WORLD_HEARTBEAT_INTERVAL } from './constants';
 import { playerId } from './aiTown/ids';
+import { boardSections, debtsSection, heldNow, loadBoard, standings, withWaiting } from './aiTown/board';
+import type { EventData } from './aiTown/eventLog';
+import { isOpen } from './aiTown/debts';
+import { timeOfDay } from './aiTown/clock';
+import { coinsWaiting } from './aiTown/kept';
+import { shown } from './aiTown/stacks';
+import { chapterDay, loadChapter } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
 
 export const defaultWorldStatus = query({
@@ -113,7 +120,76 @@ export const worldState = query({
     if (!engine) {
       throw new Error(`Invalid engine ID: ${worldStatus.engineId}`);
     }
-    return { world, engine };
+    // What each character has in their store (town-3fb.4), in the town or not, by name.
+    const stores = await Promise.all(
+      (world.stores ?? []).map(async ({ store, character, items }) => {
+        const id = ctx.db.normalizeId('characters', character);
+        const saved = id && (await ctx.db.get(id));
+        // `look`: for the face of one who is away.
+        return { store, name: saved?.name ?? null, look: saved?.character ?? null, playerId: world.players.find((p) => p.human === character)?.id ?? null, items: items.map(shown) };
+      }),
+    );
+    const chapter = loadChapter(world.chapter);
+    // Who put down what is for the town's own log only (town-3fb.10).
+    const { putBy: _, debts: __, kept, ...shownWorld } = world;
+    return {
+      world: shownWorld,
+      engine,
+      stores: stores.filter((s) => s.items.length > 0),
+      // Who has how many coins now, not as of the board's last writing (town-3fb.6).
+      standings: standings(withWaiting(await ctx.db.query('characters').collect(), coinsWaiting(kept ?? [])), heldNow(world.players), chapter, chapter.state !== 'running'),
+      // The chapter running: its day and how many it lasts (town-3fb.1); null: none is.
+      chapter: chapterDay(world.chapter, world.clock) ?? null,
+    };
+  },
+});
+
+// The most sales of one day the page is sent, the latest: the stand buys 45 things a day at most.
+const SALES_SHOWN = 50;
+
+// What the page's panels show of the town's trading (town-3fb.9, town-3fb.11), asked for only while one is open:
+// the board as it is written up, the debts on which something is owed, and what was sold today, the latest first.
+export const market = query({
+  args: { worldId: v.id('worlds') },
+  handler: async (ctx, { worldId }) => {
+    const world = await ctx.db.get(worldId);
+    if (!world) throw new Error(`Invalid world ID: ${worldId}`);
+    const chapter = loadChapter(world.chapter);
+    const board = await loadBoard(ctx.db, worldId);
+    const inTown = (character: string) => world.players.find((p) => p.human === character)?.id ?? null;
+    const { day } = timeOfDay(world.clock);
+    const rows = await ctx.db
+      .query('gameEvents')
+      .withIndex('kind', (q) => q.eq('worldId', worldId).eq('kind', 'sold'))
+      .order('desc')
+      .take(SALES_SHOWN);
+    // Each character's sales of a kind to a buyer as one.
+    const sales = new Map<string, { buyer: string; name: string; what: string; count: number; coins: number }>();
+    for (const { data } of rows as Array<{ data: Extract<EventData, { kind: 'sold' }> & { day: number } }>) {
+      if (data.day !== day) continue;
+      const { buyer, character, what, count, coins } = data;
+      const key = [buyer, character, what].join('|');
+      const id = ctx.db.normalizeId('characters', character);
+      const name = sales.get(key)?.name ?? (id && (await ctx.db.get(id))?.name) ?? 'someone';
+      const before = sales.get(key);
+      sales.set(key, { buyer, name, what, count: count + (before?.count ?? 0), coins: coins + (before?.coins ?? 0) });
+    }
+    return {
+      board: [...boardSections(board, chapter, world.clock), ...debtsSection(board, chapter)],
+      debts: (world.debts ?? [])
+        .filter((d) => isOpen(d) || d.state === 'unpaid')
+        .sort((a, b) => a.by - b.by || a.number - b.number)
+        .map(({ number, owes, owed, what, left, by, state }) => ({
+          number,
+          owes: { name: owes.name, playerId: inTown(owes.character) },
+          owed: { name: owed.name, playerId: inTown(owed.character) },
+          what,
+          left,
+          by,
+          state,
+        })),
+      sales: [...sales.values()],
+    };
   },
 });
 
@@ -162,7 +238,12 @@ export const previousConversation = query({
       if (!conversation) {
         throw new Error(`Invalid conversation ID: ${member.conversationId}`);
       }
-      if (conversation.numMessages > 0) {
+      // Nothing said, but something offered (town-3fb.5): that is shown too.
+      const traded = await ctx.db
+        .query('trades')
+        .withIndex('conversation', (q) => q.eq('worldId', args.worldId).eq('conversationId', conversation.id))
+        .first();
+      if (conversation.numMessages > 0 || traded) {
         return conversation;
       }
     }

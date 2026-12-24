@@ -71,6 +71,9 @@ export function timeOfDay(clock: Clock | undefined): TimeOfDay {
   };
 }
 
+/** The share of the day that has gone, from 0 to 1, for the town's own log (town-3fb.10). */
+export const dayGone = (clock: Clock | undefined) => Math.round(timeOfDay(clock).dayProgress * 1000) / 1000;
+
 export const phaseDef = (id: string): PhaseDef | undefined => PHASES.find((p) => p.id === id);
 
 /** Game time from the start of a day to the start of a time of day (for a host setting the clock). */

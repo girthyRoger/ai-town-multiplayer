@@ -12,18 +12,23 @@ import schema from './schema';
 import { DELETE_BATCH_SIZE } from './constants';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
 import { insertInput } from './aiTown/insertInput';
-import { fetchEmbedding } from './util/llm';
+import { detectMismatchedLLMProvider, fetchEmbedding } from './util/llm';
 import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
-import { STACK_KINDS, isStackKind, spills, stackLimit } from './aiTown/stacks';
+import { BREAD, STACK_KINDS, isStackKind, spills, stackLimit } from './aiTown/stacks';
 import { CONTAINERS, capacityOf } from './aiTown/containers';
-import { CROPS, groundProblem } from './aiTown/farming';
-import { groundOf } from './aiTown/mapRefresh';
+import { BUYERS, STAND } from './aiTown/buyers';
+import { BOARD } from './aiTown/board';
+import { CHEST, storeHolds } from './aiTown/stores';
+import { CROPS, groundProblem, soilStateValidator } from './aiTown/farming';
+import { groundOf, inMainArea } from './aiTown/mapRefresh';
 import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
 import { cantGive } from './aiTown/mood';
 import { timeOfDay } from './aiTown/clock';
+import { dayOf, loadChapter } from './aiTown/chapter';
+import { newCharacter } from './auth';
 
 // Clear all of the tables except for the embeddings cache.
 const excludedTables: Array<TableNames> = ['embeddingsCache'];
@@ -252,6 +257,110 @@ export const setHunger = internalMutation({
   },
 });
 
+// For tests and playtests: set a CLI player's coins (town-3fb.2), while they are in the town:
+// `npx convex run testing:setCoins '{"name":"Sam","coins":12}'`.
+export const setCoins = internalMutation({
+  args: { name: v.string(), coins: v.number() },
+  handler: async (ctx, { name, coins }) => {
+    if (!Number.isInteger(coins) || coins < 0) {
+      throw new Error('Coins are a whole number, 0 or more');
+    }
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const descriptions = await ctx.db
+      .query('playerDescriptions')
+      .withIndex('worldId', (q) => q.eq('worldId', worldStatus.worldId))
+      .collect();
+    const world = await ctx.db.get(worldStatus.worldId);
+    const player = world?.players.find(
+      (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === name),
+    );
+    if (!player) {
+      throw new Error(`No player named ${name} in the town`);
+    }
+    await insertInput(ctx, worldStatus.worldId, 'setCoins', { playerId: player.id, coins });
+  },
+});
+
+// For tests and playtests: how many of a kind the town has bought today (town-3fb.3), in place of what
+// it has: `npx convex run testing:setBought '{"kind":"bread","count":10}'`. `buyer`: the stand, unless
+// another is named (BUYERS in aiTown/buyers.ts).
+export const setBought = internalMutation({
+  args: { kind: v.string(), count: v.number(), buyer: v.optional(v.string()) },
+  handler: async (ctx, { kind, count, buyer = STAND }) => {
+    const buys = BUYERS[buyer]?.buys;
+    if (!buys) {
+      throw new Error(`No such buyer: ${buyer}. Buyers: ${Object.keys(BUYERS).join(', ')}`);
+    }
+    if (!buys[kind]) {
+      throw new Error(`A ${buyer} does not buy ${kind}. It buys: ${Object.keys(buys).join(', ')}`);
+    }
+    if (!Number.isInteger(count) || count < 0 || count > buys[kind].limit) {
+      throw new Error(`A ${buyer} buys 0 to ${buys[kind].limit} ${kind} a day`);
+    }
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    await insertInput(ctx, worldStatus.worldId, 'setBought', { buyer, kind, count });
+  },
+});
+
+// For tests and trials on a map without one: a stand, a chest or a board on one tile out in the town, or
+// moved there: `npx convex run testing:placeStand '{"x":30,"y":20}'`, `testing:placeChest`,
+// `testing:placeBoard`. The town map has its own of each (town-3fb.9), and there this refuses.
+// It blocks its tile. The page draws a chest put there this way; of a stand or a board only the top, and
+// only while someone is behind it. The next `map:refresh` takes it away.
+async function placeOnTile(ctx: MutationCtx, kind: string, { x, y }: { x: number; y: number }) {
+  const trial = `${kind}:trial`;
+  const { worldStatus } = await getDefaultWorld(ctx.db);
+  const { worldId } = worldStatus;
+  const doc = await ctx.db
+    .query('maps')
+    .withIndex('worldId', (q) => q.eq('worldId', worldId))
+    .unique();
+  if (!doc) {
+    throw new Error('The world has no map');
+  }
+  const { _id, _creationTime, worldId: _worldId, ...map } = doc;
+  const others = (map.things ?? []).filter((t) => t.id !== trial);
+  if (others.some((t) => t.kind === kind)) {
+    throw new Error(`The map has a ${kind} of its own`);
+  }
+  if (![x, y].every(Number.isInteger) || !groundOf(map, undefined)(x, y) || !inMainArea(map, { x, y })) {
+    throw new Error(`A ${kind} can't be put on (${x}, ${y}): it is no open ground in the town`);
+  }
+  const objectTiles = structuredClone(map.objectTiles);
+  // Where it stood was open ground.
+  const [was] = map.things?.find((t) => t.id === trial)?.cells ?? [];
+  if (was) objectTiles[0][was[0]][was[1]] = -1;
+  objectTiles[0][x][y] = 0;
+  const things = [...others, { id: trial, kind, cells: [[x, y]] }];
+  await insertInput(ctx, worldId, 'refreshMap', { map: { ...map, objectTiles, things } });
+}
+const onTile = { x: v.number(), y: v.number() };
+export const placeStand = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, STAND, args) });
+export const placeBoard = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, BOARD, args) });
+export const placeChest = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, CHEST, args) });
+
+// For tests and playtests: what a character has in their store (town-3fb.4), in the town or not:
+// `npx convex run testing:setStore '{"name":"Sam","wheat":40,"bread":2}'`. Kinds not named stay as they
+// are; 0 takes them out. `age`: that of the bread, in ms of game time (stacks.ts).
+export const setStore = internalMutation({
+  args: { name: v.string(), wheat: v.optional(v.number()), flour: v.optional(v.number()), bread: v.optional(v.number()), age: v.optional(v.number()) },
+  handler: async (ctx, { name, age, ...counts }) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const character = (await ctx.db.query('characters').collect()).find((c) => c.name === name);
+    if (!character) {
+      throw new Error(`No character named ${name}`);
+    }
+    for (const [kind, count] of Object.entries(counts)) {
+      const most = storeHolds(CHEST, kind);
+      if (!Number.isInteger(count) || count < 0 || count > most) {
+        throw new Error(`A store holds 0 to ${most} ${kind}`);
+      }
+      const old = kind === BREAD && count > 0 && age ? { age } : {};
+      await insertInput(ctx, worldStatus.worldId, 'setStore', { store: CHEST, character: character._id, kind, count, ...old });
+    }
+  },
+});
+
 // Development only: set a CLI player's energy (town-4rn.2), as setHunger. 0 makes them fall
 // asleep where they stand at the next tick.
 export const setEnergy = internalMutation({
@@ -423,7 +532,7 @@ export const setSoil = internalMutation({
     y: v.number(),
     x1: v.optional(v.number()),
     y1: v.optional(v.number()),
-    state: v.union(v.literal('none'), v.literal('bare'), v.literal('sown'), v.literal('growing'), v.literal('ripe')),
+    state: soilStateValidator,
     crop: v.optional(v.string()),
   },
   handler: async (ctx, { x, y, x1 = x, y1 = y, state, crop = 'wheat' }) => {
@@ -488,11 +597,11 @@ const REMEMBERED: Array<TableNames> = [
   'listeners', 'draughtsGames'];
 
 // For a host, to start from scratch (town-4rn.18): `npx convex run testing:startOver
-// '{"confirm":"forget everything"}'`. The town's time starts again at the first morning, and every
-// CLI character comes back as if new: nothing remembered, no needs or time in town saved. They keep
-// their name, description, look and sign-in; the town's own history (gameEvents, conversations) and
-// what lies on the map stay. Refused while any of them is in the town, as they would go on
-// remembering. It deletes in the background: wait until `testing:startedOver` says done.
+// '{"confirm":"forget everything"}'`. The town's time starts again at the first morning, no chapter, empty stores,
+// and every CLI character comes back as if new: nothing remembered, no needs, coins or time in town
+// saved. They keep their name, description, look and sign-in; the town's own history (gameEvents,
+// conversations) and what lies on the map stay. Refused while any of them is in the town, as they would
+// go on remembering. It deletes in the background: wait until `testing:startedOver` says done.
 export const startOver = internalMutation({
   args: { confirm: v.literal('forget everything') },
   handler: async (ctx) => {
@@ -508,6 +617,8 @@ export const startOver = internalMutation({
         social: undefined,
         energy: undefined,
         mood: undefined,
+        coins: undefined,
+        chapter: undefined,
         startedAt: Date.now(),
         timeInTown: undefined,
         visitStartedAt: undefined,
@@ -532,6 +643,116 @@ export const startedOver = internalQuery({
   },
 });
 
+// What `startAgain` does with each table (town-3fb): `kept`, who may play and who they are, and what is not
+// the town's; `cleared`, the town and all its past. The type checker asks for a row for a new table.
+export const STARTING_AGAIN: Record<TableNames, 'kept' | 'cleared'> = {
+  // Who may play, their characters (each as if new: `newCharacter`), and their sign-ins.
+  approvedEmails: 'kept',
+  characters: 'kept',
+  sessions: 'kept',
+  retiredRefreshTokens: 'kept',
+  pairings: 'kept',
+  codeAttempts: 'kept',
+  formKeys: 'kept',
+  accessListSync: 'kept',
+  hostLog: 'kept',
+  // Of no town: the background music, and the embeddings of texts, by the text's hash.
+  music: 'kept',
+  embeddingsCache: 'kept',
+
+  // The world, and what runs it.
+  worlds: 'cleared',
+  worldStatus: 'cleared',
+  maps: 'cleared',
+  playerDescriptions: 'cleared',
+  agentDescriptions: 'cleared',
+  boards: 'cleared',
+  draughtsGames: 'cleared',
+  inputs: 'cleared',
+  engines: 'cleared',
+  // What happened in it, and what each was told.
+  messages: 'cleared',
+  archivedPlayers: 'cleared',
+  archivedConversations: 'cleared',
+  archivedAgents: 'cleared',
+  participatedTogether: 'cleared',
+  trades: 'cleared',
+  gameEvents: 'cleared',
+  playerEvents: 'cleared',
+  listeners: 'cleared',
+  wakeLog: 'cleared',
+  activityLog: 'cleared',
+  // What characters remember, whom they know, what is no longer news to them, and their time in the town.
+  playerMemories: 'cleared',
+  playerMemoryEmbeddings: 'cleared',
+  playerMemoryCues: 'cleared',
+  townClocks: 'cleared',
+  familiarity: 'cleared',
+  habituation: 'cleared',
+  memories: 'cleared',
+  memoryEmbeddings: 'cleared',
+};
+
+// For a host, before the first chapter: `npx convex run testing:startAgain '{"confirm":"clear the town"}'`.
+// A new town: the world, its history, what everyone remembers, holds and is owed are cleared. Approved emails,
+// sign-ins and characters (name, look, persona) are kept, and each character comes in as a new one does. Refused
+// while a CLI player is in the town, unless `withPlayers` is true: then they are out of it at once.
+// The old world is gone as this answers; the rest goes in the background, and then a new world is made, with no
+// built-in characters (`init` adds them). Until then the town answers that it is not set up, so that nobody comes
+// in on what is still to go. `testing:startedAgain` says when it is done.
+export const startAgain = internalMutation({
+  args: { confirm: v.literal('clear the town'), withPlayers: v.optional(v.boolean()) },
+  handler: async (ctx, { withPlayers }) => {
+    // As `init` will: better refused now than with everything cleared.
+    detectMismatchedLLMProvider();
+    const worlds = await ctx.db.query('worlds').collect();
+    const inTown = worlds.flatMap((w) => w.players).filter((p) => p.human).length;
+    if (inTown && !withPlayers) {
+      throw new Error(`${inTown} CLI player(s) are still in the town: have them leave first (town quit), or pass "withPlayers":true`);
+    }
+    // A step under way finds its engine stopped, and saves nothing.
+    for (const engine of await ctx.db.query('engines').collect()) {
+      await ctx.db.patch(engine._id, { running: false, generationNumber: engine.generationNumber + 1 });
+    }
+    for (const status of await ctx.db.query('worldStatus').collect()) await ctx.db.delete(status._id);
+    for (const world of worlds) await ctx.db.delete(world._id);
+    const characters = await ctx.db.query('characters').collect();
+    for (const character of characters) await ctx.db.replace(character._id, newCharacter(character));
+    const tables = Object.keys(STARTING_AGAIN).filter((t) => STARTING_AGAIN[t as TableNames] === 'cleared');
+    await ctx.scheduler.runAfter(0, internal.testing.clearBefore, { tables, before: Date.now() + 1 });
+    return { status: 'queued' as const, characters: characters.length, playersTakenOut: inTown };
+  },
+});
+
+// The rows of these tables made before then go, a batch at a time, one table after another; then there is a world.
+// Only those from before: a second run that ends after the first leaves the first one's new world alone.
+export const clearBefore = internalMutation({
+  args: { tables: v.array(v.string()), before: v.number() },
+  handler: async (ctx, { tables, before }) => {
+    let [left, room] = [tables, DELETE_BATCH_SIZE];
+    while (left.length && room) {
+      const rows = await ctx.db
+        .query(left[0] as TableNames)
+        .withIndex('by_creation_time', (q) => q.lt('_creationTime', before))
+        .take(room);
+      for (const row of rows) await ctx.db.delete(row._id);
+      if (rows.length < room) left = left.slice(1);
+      room -= rows.length;
+    }
+    if (left.length) await ctx.scheduler.runAfter(0, internal.testing.clearBefore, { tables: left, before });
+    else await ctx.scheduler.runAfter(0, internal.init.default, { numAgents: 0 });
+  },
+});
+
+// Whether startAgain has finished: there is a world again, which is made last. `since`: when it was made.
+export const startedAgain = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const world = await ctx.db.query('worldStatus').first();
+    return world ? { done: true, since: new Date(world._creationTime).toISOString() } : { done: false };
+  },
+});
+
 // Development only: move the town's clock on to the next morning, afternoon, evening or night
 // (town-4rn.1): `npx convex run testing:setClock '{"phase":"night"}'`.
 export const setClock = internalMutation({
@@ -539,5 +760,62 @@ export const setClock = internalMutation({
   handler: async (ctx, args) => {
     const { worldStatus } = await getDefaultWorld(ctx.db);
     await insertInput(ctx, worldStatus.worldId, 'setClock', { phase: args.phase });
+  },
+});
+
+// The chapter (town-3fb.1), as last saved.
+async function chapterNow(ctx: MutationCtx) {
+  const { worldStatus } = await getDefaultWorld(ctx.db);
+  const world = await ctx.db.get(worldStatus.worldId);
+  return { worldId: worldStatus.worldId, chapter: loadChapter(world?.chapter), clock: world?.clock };
+}
+
+// For a host: starts a chapter of 168 town days, today being its day 1: `npx convex run
+// testing:startChapter`. Everyone's coins go to 0, those away included. For a whole first day, start it
+// right after `testing:startDay`. Refused while one is running.
+export const startChapter = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const { worldId, chapter, clock } = await chapterNow(ctx);
+    if (chapter.state === 'running') {
+      const { day, days } = dayOf(chapter, clock);
+      throw new Error(`A chapter is running: day ${day} of ${days}. testing:endChapter ends it`);
+    }
+    await insertInput(ctx, worldId, 'startChapter', {});
+  },
+});
+
+// For a host: ends the chapter now, as the end of its last day would: `npx convex run testing:endChapter`.
+export const endChapter = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const { worldId, chapter } = await chapterNow(ctx);
+    if (chapter.state !== 'running') throw new Error('No chapter is running');
+    await insertInput(ctx, worldId, 'endChapter', {});
+  },
+});
+
+// For tests and playtests: the town writes up the board now, not when morning comes (town-3fb.6): `npx
+// convex run testing:writeBoard`. Refused while a chapter's final standings are up.
+export const writeBoard = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const { worldId, chapter } = await chapterNow(ctx);
+    if (chapter.state === 'ended') {
+      throw new Error('The final standings of the chapter stay up until another starts');
+    }
+    await insertInput(ctx, worldId, 'writeBoard', {});
+  },
+});
+
+// For trials: makes today a day of the chapter, from 1 to 168: `npx convex run testing:setChapterDay
+// '{"day":167}'`. It tells nobody anything; the next mornings (`testing:startDay`) go on from it.
+export const setChapterDay = internalMutation({
+  args: { day: v.number() },
+  handler: async (ctx, { day }) => {
+    const { worldId, chapter } = await chapterNow(ctx);
+    if (chapter.state !== 'running') throw new Error('No chapter is running');
+    if (!Number.isInteger(day) || day < 1 || day > chapter.days) throw new Error(`A day of the chapter is 1 to ${chapter.days}`);
+    await insertInput(ctx, worldId, 'setChapterDay', { day });
   },
 });

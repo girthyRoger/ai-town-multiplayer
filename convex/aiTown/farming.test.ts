@@ -14,6 +14,9 @@ import { DAY_MS } from './clock';
 import { FARMING_CONTRACT, REST_CONTRACT } from '../contract';
 import {
   CROPS,
+  SOIL_WORDS,
+  inWordsBefore,
+  stageOf,
   Plot,
   REAP_MS,
   SOIL_LASTS_MS,
@@ -294,10 +297,35 @@ describe('wheat (town-ryd.3)', () => {
     const after = (ms: number) => (t.pass(ms), t.soil()['5,5']);
     expect(CROPS.wheat.ripensMs).toBe(7 * DAY_MS);
     expect(after(DAY_MS / 2)).toBe('sown');
-    expect(after(DAY_MS / 2)).toBe('growing');
-    expect(after(6 * DAY_MS - 1)).toBe('growing');
+    expect(after(DAY_MS / 2)).toBe('sprouting');
+    expect(after(6 * DAY_MS - 1)).toBe('turning gold');
     expect(after(1)).toBe('ripe');
     expect(after(50 * DAY_MS)).toBe('ripe');
+  });
+
+  test('each stage begins at its share of the way to ripe (town-3fb.12 criterion 1)', () => {
+    const { ripensMs, stages } = CROPS.wheat;
+    expect(stages).toEqual([
+      { word: 'sown', from: 0 },
+      { word: 'sprouting', from: 0.1 },
+      { word: 'growing', from: 0.35 },
+      { word: 'tall and green', from: 0.6 },
+      { word: 'turning gold', from: 0.85 },
+      { word: 'ripe', from: 1 },
+    ]);
+    const at = (age: number) => stageOf({ kind: 'wheat', age });
+    stages.forEach(({ word, from }, i) => {
+      expect(at(from * ripensMs)).toBe(word);
+      if (i) expect(at(from * ripensMs - 1)).toBe(stages[i - 1].word);
+    });
+  });
+
+  test('a field in the words of an older CLI: sprouting is sown, tall and green and turning gold are growing (town-3fb.12 criterion 6)', () => {
+    const before = inWordsBefore({ states: {}, plots: SOIL_WORDS.map((state) => ({ state })) });
+    expect(before.states).toEqual({ bare: 1, 'growing over': 1, sown: 2, growing: 3, ripe: 1 });
+    expect(before.plots.map((p) => p.state)).toEqual(['bare', 'growing over', 'sown', 'sown', 'growing', 'growing', 'growing', 'ripe']);
+    const barrel: { kind: string; plots?: [] } = { kind: 'barrel' };
+    expect(inWordsBefore(barrel)).toBe(barrel);
   });
 
   test('a tile yields 1, 2 with two or three tilled neighbours, 3 with four, whatever is on them (criterion 17)', () => {
@@ -401,6 +429,18 @@ describe('what others notice of farming', () => {
     expect(seen(() => t.input('plant', { playerId: 'p:1', crop: 'wheat' }))).toEqual([['p:2', 'planting']]);
     expect(seen(() => t.input('harvest', { playerId: 'p:1' }))).toEqual([['p:2', 'harvesting']]);
     expect(seen(() => t.pass(REAP_MS))).toEqual([['p:2', 'standing']]);
+  });
+
+  test('no change of stage is told but wheat ripening, to someone beside it the whole time (town-3fb.12 criteria 3, 4)', () => {
+    const { ripensMs, stages } = CROPS.wheat;
+    // They never tire, so they are awake for all of it.
+    const t = town([{ id: 'p:1', at: [5, 5], energy: undefined }], { soil: [plot(5, 6, 'sown')] });
+    const told = stages.slice(1).map(({ word, from }, i) => {
+      const events = step(t, () => t.pass((from - stages[i].from) * ripensMs + 1));
+      expect(t.soil()['5,6']).toBe(word);
+      return events.filter((e) => /thingChanged|soil|wheat|gold|green/.test(JSON.stringify(e.data))).map((e) => (e.data as any).change);
+    });
+    expect(told).toEqual([[], [], [], [], ['ripe']]);
   });
 
   test('wheat ripening in view is told once for its field, and to nobody who cannot see it (criterion 21)', () => {

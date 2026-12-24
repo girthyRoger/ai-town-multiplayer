@@ -25,6 +25,14 @@ const APPROVED: Record<string, string> = {
   'town:grab': 'player command: take from the stack within reach into my arms (town-ryd.1)',
   'town:drop': 'player command: put what I carry on the ground where I stand (town-ryd.1)',
   'town:put': 'player command: put what I carry into the barrel or oven within reach (town-ryd.4)',
+  'town:store': 'player command: what is in my own store within reach, and how much it holds; changes nothing (town-3fb.4)',
+  'town:deposit': 'player command: put what I carry into my own store within reach (town-3fb.4)',
+  'town:withdraw': 'player command: take from my own store within reach into my arms (town-3fb.4)',
+  'town:sell': 'player command: sell what I carry to what buys within reach (town-3fb.3)',
+  'town:read': 'player command: read the board within reach (town-3fb.6)',
+  'town:pay': 'player command: pay a debt of their own (town-g8u.2)',
+  'town:collect': 'player command: take what the town keeps for them, at the board (town-g8u.3)',
+  'town:trade': 'player command: offer someone within reach a trade, or answer one (town-3fb.5)',
   'town:mill': 'player command: mill the wheat I carry at the windmill within reach (town-ryd.5)',
   'town:bake': 'player command: bake bread at the oven within reach (town-ryd.6)',
   'town:till': 'player command: till a tile of grass, mine or one next to me (town-ryd.2)',
@@ -47,11 +55,13 @@ const APPROVED: Record<string, string> = {
   'town:fold': "player command: asleep, fold some of the character's fading memories into one new memory (town-w80.3)",
   // Spectator page (src/), over the WebSocket.
   'world:worldState': 'spectator page: the world to draw',
+  'world:market': 'spectator page: the board, what is owed and what was sold today, for its panels (town-3fb.9)',
   'world:gameDescriptions': 'spectator page: map and character descriptions',
   'world:defaultWorldStatus': 'spectator page: which world to show',
   'world:previousConversation': 'spectator page: a player detail panel',
   'world:heartbeatWorld': 'spectator page: keeps the world running while watched',
   'messages:listMessages': 'spectator page: conversation messages',
+  'messages:listTrades': 'spectator page: offers to trade and how they ended, on the character sheet (town-3fb.5)',
   'music:getBackgroundMusic': 'spectator page: background music URL',
   // HTTP routes (convex/http.ts).
   // Player sign-in (convex/auth.ts, bead town-3e9): the CLI's endpoints, reachable without Access

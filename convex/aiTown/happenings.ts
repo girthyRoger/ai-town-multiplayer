@@ -1,0 +1,133 @@
+// What follows from what has happened to something that outlives a command, one place for each kind of happening
+// (town-gko.3): who is told, what the town's own log gets, the copy kept for the page, the board written up. The
+// transitions (in chapter.ts, trades.ts) change their own state and answer with what happened, and know nothing of
+// this. `Game.happened` runs it, in order; the player API's replay of queued commands does not. What a new day
+// brings is laid out the same way in morning.ts.
+import type { ChapterHappened, ChapterTold } from './chapter';
+import { DebtHappened, playerFor } from './debts';
+import { KeptHappened, changeKept, keptItems } from './kept';
+import type { Player } from './player';
+import type { Debt, DebtNews, DebtTold } from './debt';
+import type { Game } from './game';
+import { parseGameId } from './ids';
+import type { NotDone } from './refusals';
+import { COINS, OfferHappened, endAsTold } from './trades';
+
+/** The engine refused a command that its player was answered is done (command.ts). */
+type NotDoneHappened = { what: 'notDone'; playerId: string; character: string; notDone: NotDone };
+export type Happened = ChapterHappened | OfferHappened | DebtHappened | KeptHappened | NotDoneHappened;
+type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
+
+/** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
+export function tellChapter(game: Game, playerId: string, told: ChapterTold) {
+  game.recordEvent({ kind: 'chapter', playerId, ...told }, [playerId]);
+}
+
+/** Someone is told of a debt of theirs: now, if they are in the town and their CLI is told of debts, and else once both are so. */
+export function tellOfDebt(game: Game, character: string, told: DebtTold) {
+  const { players, kept } = game.world;
+  const player = playerFor({ players: () => players.values() }, character) as Player | undefined;
+  if (player?.knowsDebts) sayOfDebt(game, player, told);
+  else changeKept(kept, character, { news: [...(kept.get(character)?.news ?? []), told] });
+}
+
+/** What someone in the town has not been told yet of their debts, which they are now. */
+export function takeDebtNews(game: Game, character: string): DebtTold[] {
+  const { news = [] } = game.world.kept.get(character) ?? {};
+  if (news.length) changeKept(game.world.kept, character, { news: [] });
+  return news;
+}
+
+/** That a debt is overdue, if either of its two is still to be told so, is told of it as it is by then: last, or not at all. */
+function reviseOverdue({ world: { kept } }: Game, { number, owes, owed, state, left }: Debt) {
+  for (const { character } of [owes, owed]) {
+    const news = kept.get(character)?.news ?? [];
+    const waits = news.find((n) => n.news === 'overdue' && n.number === number);
+    if (waits) changeKept(kept, character, { news: [...news.filter((n) => n !== waits), ...(state === 'overdue' ? [{ ...waits, count: left } as DebtTold] : [])] });
+  }
+}
+
+/** Tells them. `withCoins`: and, of coins paid through the town, how many they hold now. */
+export function sayOfDebt(game: Game, player: Player, told: DebtTold, withCoins = true) {
+  const { kept } = game.world;
+  const now: DebtNews = { ...told };
+  if (now.news === 'paid' && now.through) {
+    if (now.what === COINS) {
+      if (withCoins) now.coins = player.coins ?? 0;
+    } else if (keptItems(kept, player.human).some((i) => i.kind === now.what)) {
+      now.kept = true;
+      changeKept(kept, player.human!, { told: true });
+    }
+  }
+  game.recordEvent({ kind: 'debt', playerId: player.id, ...now }, [player.id]);
+}
+
+const playerOf = (game: Game, id: string) => game.world.players.get(parseGameId('players', id));
+
+// The type checker asks for a row here for every kind.
+const FOLLOWS: Follows = {
+  chapterBegan: (game, { day, days, held }) => {
+    for (const { playerId } of held) tellChapter(game, playerId, { what: 'began', day, days });
+    // The last one's final standings come down (town-3fb.6).
+    game.writeBoard('start');
+  },
+  chapterLastDay: (game, { day, days, held }) => {
+    for (const { playerId } of held) tellChapter(game, playerId, { what: 'lastDay', day, days });
+  },
+  chapterEnded: (game, { held }) => {
+    for (const { playerId, coins } of held) tellChapter(game, playerId, { what: 'ended', coins });
+    game.writeBoard('end');
+  },
+  offerMade: (game, { offer: { id, from, to, give, want }, inPlaceOf }) => {
+    game.recordEvent({ kind: 'tradeOffer', playerId: to, other: from, offer: id, give, want, ...(inPlaceOf ? { inPlaceOf } : {}) }, [to]);
+  },
+  offerEnded: (game, { offer, end, newsTo, debts }) => {
+    const { left: _, ...made } = offer;
+    game.endedOffers.push({ ...made, end });
+    const { id, from, to, give, want, conversationId: talk } = offer;
+    const characterOf = (playerId: string) => playerOf(game, playerId)?.human ?? '';
+    const row = { offer: id, playerId: from, other: to, characters: [characterOf(from), characterOf(to)], ...(talk ? { conversationId: talk } : {}) };
+    // The town's own log, told to nobody: with why exactly it failed.
+    if (end.how === 'accepted') game.log({ kind: 'traded', ...row, gave: give, got: want });
+    else game.log({ kind: 'offerEnded', ...row, give, want, end });
+    for (const playerId of newsTo) {
+      const other = playerId === from ? to : from;
+      if (end.how === 'accepted') {
+        const [gave, got] = playerId === from ? [give, want] : [want, give];
+        const mine = characterOf(playerId);
+        const owed = debts?.map(({ number, owes, what, count, by }) => ({ number, mine: owes.character === mine, what, count, by }));
+        game.recordEvent({ kind: 'tradeDone', playerId, other, gave, got, coins: playerOf(game, playerId)?.coins ?? 0, ...(owed ? { debts: owed } : {}) }, [playerId]);
+      } else {
+        game.recordEvent({ kind: 'tradeOver', playerId, other, mine: playerId === from, give, want, end: endAsTold(offer, end, playerId) }, [playerId]);
+      }
+    }
+  },
+  // The two are told as they are of the trade (`offerEnded`).
+  debtMade: (game, { debt: { number, owes, owed, what, count, by, offer } }) => {
+    game.log({ kind: 'debtMade', debt: number, characters: [owes.character, owed.character], what, count, by, offer });
+  },
+  debtPaid: (game, { debt, count, day, through, otherwise }) => {
+    const { number, owes, owed, what, left, by } = debt;
+    const way = { ...(through ? { through } : {}), ...(through && owed.gone ? { gone: true } : {}) };
+    game.log({ kind: 'debtPaid', debt: number, characters: [owes.character, owed.character], what, count, left, chapterDay: day, ...(through ? { through } : {}) });
+    if (!owed.gone) tellOfDebt(game, owed.character, { news: 'paid', number, with: owes.name, what, count, owed: left + count, by, day, ...way });
+    // Answered already, unless it went otherwise than they were told.
+    if (otherwise) tellOfDebt(game, owes.character, { news: 'youPaid', number, with: owed.name, what, count, left, by, day, ...way });
+    reviseOverdue(game, debt);
+  },
+  debtMoved: (game, { debt, was }) => {
+    const { number, owes, owed, what, count, left, by, state } = debt;
+    game.log({ kind: 'debtMoved', debt: number, characters: [owes.character, owed.character], what, count, left, by, was, state });
+    reviseOverdue(game, debt);
+    if (state !== 'overdue' && state !== 'unpaid') return;
+    if (!owes.gone) tellOfDebt(game, owes.character, { news: state, number, with: owed.name, mine: true, what, count: left, by });
+    if (!owed.gone) tellOfDebt(game, owed.character, { news: state, number, with: owes.name, mine: false, what, count: left, by });
+  },
+  notDone: (game, { playerId, character, notDone }) => game.recordEvent({ kind: 'notDone', playerId, character, ...notDone }, [playerId]),
+  // They are told next to the board (`Player.noticeKept`).
+  keptSpoiled: (game, { character, kind, count }) => game.log({ kind: 'keptLost', character, what: kind, count }),
+};
+
+export function follow(game: Game, happened: Happened) {
+  (FOLLOWS[happened.what] as (game: Game, happened: Happened) => void)(game, happened);
+}

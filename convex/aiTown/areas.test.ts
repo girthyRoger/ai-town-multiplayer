@@ -28,13 +28,13 @@ const player = (id: string, x: number, y: number, extra: Partial<SerializedPlaye
   ...extra,
 });
 
-function town(players: SerializedPlayer[]) {
+function town(players: SerializedPlayer[], worldMap = map) {
   const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
   const game = new Game(engine, 'world' as any, {
     world: { nextId: 100, players, conversations: [], agents: [] },
     playerDescriptions: [],
     agentDescriptions: [],
-    worldMap: map,
+    worldMap,
   });
   let now = 1000;
   const p = (id: string) => game.world.players.get(id as any)!;
@@ -167,7 +167,33 @@ describe('doors, rooms and beds (town-4rn.4)', () => {
     expect(isWalkable(map, t.p('p:2').position)).toBe(true);
   });
 
-  test('indoors is private: from a room only that room is seen, people, beds and its door; from the town nothing of a room; words are not heard through the wall', () => {
+  test('a map refresh keeps those in a room in it: one where the chest now stands steps aside and can still go out; one asleep in a bed sleeps on, and wakes on the floor (town-3fb.9)', () => {
+    const chest = things.find((t) => t.kind === 'chest')!;
+    const [cx, cy] = chest.cells[0];
+    const bed2 = things.find((t) => t.id === 'bed:west-house:2')!;
+    const lying = { x: bed2.cells[0][0], y: bed2.cells[0][1] };
+    // The room as it was before the chest.
+    const objectTiles = structuredClone(map.objectTiles);
+    for (const layer of objectTiles) layer[cx][cy] = -1;
+    const t = town([
+      player('p:1', cx, cy, { inside: 'west-house' }),
+      player('p:2', lying.x, lying.y, { inside: 'west-house', energy: { value: 40 }, sleep: { on: 'bed', thingId: bed2.id, since: 0, from: { x: cx, y: cy } } }),
+    ], { ...map, objectTiles, things: things.filter((x) => x !== chest) });
+    expect(t.input('refreshMap', { map })).toMatchObject({ changed: true, relocated: [{ playerId: 'p:1', from: { x: cx, y: cy } }] });
+    const onTheFloor = (id: string) => {
+      const { position, inside } = t.p(id);
+      expect([id, inside, isWalkable(map, position), areaAt(areas, position)?.id]).toEqual([id, 'west-house', true, 'west-house']);
+    };
+    onTheFloor('p:1');
+    expect(Math.hypot(t.p('p:1').position.x - cx, t.p('p:1').position.y - cy)).toBe(1);
+    expect(t.sees('p:1').things.map((x) => x.kind)).toContain(DOOR);
+    expect(t.p('p:2')).toMatchObject({ position: lying, sleep: { thingId: bed2.id } });
+    t.p('p:2').wakeUp(t.game);
+    onTheFloor('p:2');
+    expect(t.p('p:2').position).not.toEqual(t.p('p:1').position);
+  });
+
+  test('indoors is private: from a room only that room is seen, people, beds, its chest and its door; from the town nothing of a room; words are not heard through the wall', () => {
     const t = town([
       player('p:1', inWest.to![0], inWest.to![1], { inside: 'west-house' }),
       player('p:2', inWest.to![0] - 2, inWest.to![1] - 2, { inside: 'west-house' }),
@@ -179,7 +205,7 @@ describe('doors, rooms and beds (town-4rn.4)', () => {
     const indoors = t.sees('p:1');
     expect(indoors.people).toEqual(['p:2']);
     expect(indoors.places).toEqual([]);
-    expect(indoors.things.map((x) => [x.kind, x.state]).sort()).toEqual([['bed', 'free'], ['bed', 'free'], ['bed', 'free'], ['door', 'out']]);
+    expect(indoors.things.map((x) => [x.kind, x.state]).sort()).toEqual([['bed', 'free'], ['bed', 'free'], ['bed', 'free'], ['chest', undefined], ['door', 'out']]);
     expect(indoors.things.find((x) => x.kind === DOOR)).toMatchObject({ actions: ['door'], leadsTo: 'the town', near: null });
     const outdoors = t.sees('p:3');
     expect(outdoors.people).toEqual([]);

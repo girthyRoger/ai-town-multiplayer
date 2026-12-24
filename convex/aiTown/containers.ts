@@ -7,9 +7,10 @@
 // The rules here work on plain data, as in stacks.ts, so the engine and the player API (which
 // answers before the engine has applied the command) decide in the same way.
 
-import { Point } from '../util/types';
+import type { Actor } from './actor';
 import { Carrying, Stack, WATER, stackLimit, stacksInReach } from './stacks';
 import type { ThingDef, ThingState } from './things';
+import { withinReach } from './reach';
 import { nearestCell } from './vision';
 
 export const BARREL = 'barrel';
@@ -56,18 +57,15 @@ export function ovenWord(states: States, id: string, baking: boolean): OvenWord 
   return flour && water ? 'ready to bake' : flour ? 'has flour, no water' : water ? 'has water, no flour' : 'empty';
 }
 
-type Who = { position: Point; inside?: string; carrying?: Carrying };
 type Cell = { x: number; y: number };
 type Near = { distance: number; cell: Cell };
 // Nearest first, ties north first.
 const nearer = (a: Near, b: Near) => a.distance - b.distance || a.cell.y - b.cell.y || a.cell.x - b.cell.x;
 
-/** The things a player is next to (or on) that are of a kind wanted, nearest first, ties north first. */
-export function thingsInReach(things: ThingDef[], who: Who, wanted: (kind: string) => boolean): ThingDef[] {
-  const x = Math.round(who.position.x);
-  const y = Math.round(who.position.y);
+/** The things within a player's reach (reach.ts) that are of a kind wanted, nearest first, ties north first. */
+export function thingsInReach(things: ThingDef[], who: Actor, wanted: (kind: string) => boolean): ThingDef[] {
   return things
-    .filter((t) => wanted(t.kind) && t.area === who.inside && t.cells.some(([cx, cy]) => Math.abs(cx - x) <= 1 && Math.abs(cy - y) <= 1))
+    .filter((t) => wanted(t.kind) && t.area === who.inside && withinReach(who.position, t))
     .map((thing) => ({ thing, ...nearestCell(thing, who.position) }))
     .sort(nearer)
     .map(({ thing }) => thing);
@@ -78,7 +76,7 @@ export function thingsInReach(things: ThingDef[], who: Who, wanted: (kind: strin
 // ---------------------------------------------------------------------------
 
 export type PutPlan =
-  | { ok: true; thing: ThingDef; put: number; holding?: Carrying }
+  | { ok: true; thing: ThingDef; kind: string; put: number; holding?: Carrying }
   // Why not: nothing carried; more was asked for than is carried; nothing (of that kind) in reach
   // that holds anything; what is in reach doesn't take this; it is full; more than one kind of
   // thing could take it, and none was named.
@@ -88,7 +86,7 @@ export type PutPlan =
   | { ok: false; reason: 'which'; holding: Carrying; kinds: string[] };
 
 /** What a put would do. `into`: the kind of thing meant, needed only when several kinds could take it. */
-export function planPut(things: ThingDef[], states: States, who: Who, into?: string, count?: number): PutPlan {
+export function planPut(things: ThingDef[], states: States, who: Actor, into?: string, count?: number): PutPlan {
   const holding = who.carrying;
   if (!holding) return { ok: false, reason: 'empty' };
   if (count !== undefined && count > holding.count) return { ok: false, reason: 'tooMany', holding };
@@ -103,13 +101,13 @@ export function planPut(things: ThingDef[], states: States, who: Who, into?: str
   if (kinds.length > 1) return { ok: false, reason: 'which', holding, kinds };
   const put = Math.min(count ?? holding.count, room(open[0]));
   const kept = holding.count - put;
-  return { ok: true, thing: open[0], put, ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}) };
+  return { ok: true, thing: open[0], kind: holding.kind, put, ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}) };
 }
 
 /** Does the put: the thing holds more, the arms less. */
-export function applyPut(states: States, who: Who, plan: PutPlan & { ok: true }) {
-  const { kind } = who.carrying!;
-  setHeld(states, plan.thing.id, kind, heldIn(states, plan.thing.id, kind) + plan.put);
+export function applyPut(states: States, who: Actor, plan: PutPlan & { ok: true }) {
+  const { thing, kind, put } = plan;
+  setHeld(states, thing.id, kind, heldIn(states, thing.id, kind) + put);
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;
 }
@@ -122,7 +120,7 @@ export function applyPut(states: States, who: Who, plan: PutPlan & { ok: true })
 export type WaterSource = { barrel?: ThingDef };
 
 /** The nearest water within reach, ties north first; `open`: the nearest tile of open water there. */
-export function waterSource(things: ThingDef[], states: States, who: Who, open: Cell | undefined): WaterSource | undefined {
+export function waterSource(things: ThingDef[], states: States, who: Actor, open: Cell | undefined): WaterSource | undefined {
   const barrel = thingsInReach(things, who, (kind) => kind === BARREL).find((t) => heldIn(states, t.id, WATER) > 0);
   if (!barrel || !open) return barrel ? { barrel } : open && {};
   const from = nearestCell({ cells: [[open.x, open.y]] }, who.position);
@@ -133,7 +131,7 @@ export function waterSource(things: ThingDef[], states: States, who: Who, open: 
  * Whether a grab is for water rather than for a stack: water was named, or no kind was and water is
  * what is there to take, for one who carries water already or has empty hands and no stack in reach.
  */
-export function meansWater(kind: string | undefined, stacks: Iterable<Stack>, who: Who, source: WaterSource | undefined): boolean {
+export function meansWater(kind: string | undefined, stacks: Iterable<Stack>, who: Actor, source: WaterSource | undefined): boolean {
   if (kind || !source) return kind === WATER;
   return who.carrying ? who.carrying.kind === WATER : !stacksInReach(stacks, who).length;
 }
@@ -144,7 +142,7 @@ export type FillPlan =
   | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 
 /** What filling the buckets would do: every free hand, or `count`, or as many as the barrel holds. */
-export function planFill(states: States, who: Who, source: WaterSource | undefined, count?: number): FillPlan {
+export function planFill(states: States, who: Actor, source: WaterSource | undefined, count?: number): FillPlan {
   const holding = who.carrying;
   if (holding && holding.kind !== WATER) return { ok: false, reason: 'otherKind', holding };
   if (!source) return { ok: false, reason: 'none' };
@@ -156,7 +154,7 @@ export function planFill(states: States, who: Who, source: WaterSource | undefin
 }
 
 /** Does it: the buckets fill, a barrel holds less. */
-export function applyFill(states: States, who: Who, plan: FillPlan & { ok: true }) {
+export function applyFill(states: States, who: Actor, plan: FillPlan & { ok: true }) {
   const { barrel } = plan.source;
   if (barrel) setHeld(states, barrel.id, WATER, heldIn(states, barrel.id, WATER) - plan.taken);
   who.carrying = plan.holding;

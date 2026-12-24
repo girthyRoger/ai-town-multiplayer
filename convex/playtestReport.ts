@@ -1,17 +1,20 @@
 // Playtest measurement (town-a4x.11): per CLI player, over a time window, the scores of what they
-// were told (salience, town-a4x.5 and a4x.6) and how they played. Run by tools/playtest-report.
+// were told (salience, town-a4x.5 and a4x.6) and how they played; and by town day, what they earned,
+// sold, traded, stored and took, and when the town had bought all it wants (town-3fb.10,
+// playtestDays.ts). Run by tools/playtest-report.
 // Internal: only the host (with the admin key) can run it.
 
 import { v } from 'convex/values';
 import { internalQuery } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
+import { characterDay, limitsReached, townDays } from './playtestDays';
 
 const MIN = 60_000;
 /** The same command and target this many times within REPEAT_WINDOW counts as a repeated action. */
 const REPEATS = 3;
 const REPEAT_WINDOW = 10 * MIN;
 /** Inputs that are not the player's own choice. */
-const NOT_CHOSEN = new Set(['touch', 'join', 'leave', 'setHunger', 'setSocial', 'setEnergy', 'startMood', 'setMood', 'setClock', 'finishSendingMessage', 'startTyping']);
+const NOT_CHOSEN = new Set(['touch', 'join', 'leave', 'setHunger', 'setSocial', 'setEnergy', 'startMood', 'setMood', 'setCoins', 'tellChapter', 'tellDebts', 'forgetCharacter', 'setStore', 'setClock', 'finishSendingMessage', 'startTyping']);
 
 function quantiles(values: number[]) {
   if (!values.length) return null;
@@ -30,7 +33,7 @@ export const report = internalQuery({
       .query('worldStatus')
       .filter((q) => q.eq(q.field('isDefault'), true))
       .first();
-    if (!worldStatus) return { from, to, players: [] };
+    if (!worldStatus) return { from, to, days: [], players: [] };
     const worldId = worldStatus.worldId;
 
     // The window's events, newest first until before it.
@@ -51,7 +54,11 @@ export const report = internalQuery({
         .collect()
     ).filter((c) => c.ended >= from && c.ended <= to);
 
+    // Coins, the stand, stores, the board, trades and what is taken from another, by town day (town-3fb.10).
+    const days = townDays(events, from, to);
+
     const characters = await ctx.db.query('characters').collect();
+    const nameOf = (id: string | undefined) => characters.find((c) => c._id === id)?.name ?? 'someone unknown';
     const players = [];
     for (const character of characters) {
       const rows = await ctx.db
@@ -177,8 +184,14 @@ export const report = internalQuery({
           tired: count((e) => e.kind === 'energy' && ids.has(e.data.playerId)),
           collapses: count((e) => e.kind === 'fellAsleep' && ids.has(e.data.playerId)),
         },
+        days: days.map((d) => ({
+          ...characterDay(d, character._id, nameOf),
+          // Of the town's own, to set tokens against (read from each agent's transcript).
+          commands: mine.filter((i) => i._creationTime >= d.from && i._creationTime < d.to).length,
+          wakes: wakeRows.filter((w) => w.at >= d.from && w.at < d.to).length,
+        })),
       });
     }
-    return { from, to, players };
+    return { from, to, days: days.map((d) => ({ day: d.day, from: d.from, to: d.to, whole: d.whole, limits: limitsReached(d) })), players };
   },
 });

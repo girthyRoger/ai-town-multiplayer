@@ -26,18 +26,28 @@ import { fadingCount, hasMemoriesOf, readTownClock } from '../playerMemory/core'
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
 import { Carrying, droppedText } from './stacks';
 import { CraftEndReason, ateText, bakedText, cameWithFarming, milledText } from './crafting';
 import type { StopEatingReason } from './things';
 import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
-import { PhaseId, phaseDef } from './clock';
+import { Clock, PhaseId, phaseDef, timeOfDay } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
 import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
+import { End, Side, Terms, ToldEnd, offerText, overText, owesLater, tradedText } from './trades';
+import { spoiledText } from './stores';
+import { ChapterTold, chapterDay, chapterText } from './chapter';
+import type { Waiting } from './board';
+import type { DebtNews, DebtState } from './debt';
+import type { Overdue } from './debts';
+import { debtToldText } from './debtWords';
+import { keptSpoiledText } from './kept';
+import type { Share } from './putBy';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
+import { NotDone, notDoneText } from './refusals';
 import type { JoinEndReason, MemberGoneReason } from './group';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
@@ -49,6 +59,48 @@ export const LISTENER_LEASE = 6_000;
 export const STREAM_JUST_WOKE = 10_000;
 /** Most events returned by one read. */
 const READ_LIMIT = 100;
+
+// The town's own log (town-3fb.10): what is recorded in the history for the host's report
+// (playtestReport.ts) and told to nobody. `character`: the player's, as the engine id changes with each
+// visit. Each is recorded with the town's day (`logged`, Game.log).
+type Doer = { playerId: string; character: string };
+export type LogData =
+  // A sale to a kind of buyer (town-3fb.3), and one refused as it had bought all it wants that day.
+  // `gone`: the share of the day gone; `left`: how many it still wants after the sale; `unsold`: how many
+  // of those offered it did not want.
+  | (Doer & { kind: 'sold'; buyer: string; what: string; count: number; coins: number; gone: number; left: number; unsold?: number })
+  | (Doer & { kind: 'saleRefused'; buyer: string; what: string; count: number; gone: number })
+  // A trade made (town-3fb.5), and an offer that came to nothing, with how it ended. `playerId` made the
+  // offer; `characters`: both, in that order.
+  | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side }
+  | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; end: End }
+  // A debt written down (town-g8u.1): `debt`, its number in the chapter; `characters`: who owes, and whom; `by`:
+  // the day of the chapter; `offer`: the trade it came from.
+  | { kind: 'debtMade'; debt: number; characters: string[]; what: string; count: number; by: number; offer: string }
+  // A payment on one (town-g8u.2): how much, and what is still owed; and one becoming something else. `chapterDay`:
+  // the day of the chapter; `through`: the town (town-g8u.3).
+  | { kind: 'debtPaid'; debt: number; characters: string[]; what: string; count: number; left: number; chapterDay: number; through?: boolean }
+  | { kind: 'debtMoved'; debt: number; characters: string[]; what: string; count: number; left: number; by: number; was: DebtState; state: DebtState }
+  // Out of what the town keeps for them, `left` of it still kept; and bread it kept that has spoiled (town-g8u.3).
+  | (Doer & { kind: 'collected'; what: string; count: number; left: number })
+  | { kind: 'keptLost'; character: string; what: string; count: number }
+  // Into and out of their own store (town-3fb.4).
+  | (Doer & { kind: 'storePut' | 'storeTaken'; store: string; what: string; count: number })
+  // The board was read (town-3fb.6); `thing`: the kind of thing it was read on.
+  | (Doer & { kind: 'boardRead'; thing: string })
+  // A stack laid on the ground, `unasked` when they fell asleep or left; and one, or some of it, taken from
+  // there, or `eaten` there. `from`: who had put it there (putBy.ts).
+  | (Doer & { kind: 'putDown'; what: string; count: number; unasked?: boolean })
+  | (Doer & { kind: 'pickedUp'; what: string; count: number; from: Share[]; eaten?: boolean })
+  // Bread done at an oven, and who had put the flour and the water for it there.
+  | (Doer & { kind: 'loafBaked'; oven: string; count: number; flour: Share[]; water: Share[] })
+  // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
+  // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
+  // so as the day ended (town-g8u.6).
+  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number }>; waiting?: Waiting; overdue?: Overdue };
+
+/** What a trade with a side owed was written down as, to one of the two; `mine`: they owe it. */
+export type DebtMade = { number: number; mine: boolean; what: string; count: number; by: number };
 
 // What happened, in terms of engine player ids. Names are looked up when it is read.
 export type EventData =
@@ -159,6 +211,23 @@ export type EventData =
   | { kind: 'feeling'; playerId: string; feeling: FeelingKind; noWorse?: boolean }
   // What they carried has spoiled, all of it (town-ryd.6): only bread does.
   | { kind: 'spoiled'; playerId: string; what: string }
+  // What they had in their store has spoiled since they were last next to it (town-3fb.4).
+  | { kind: 'storeSpoiled'; playerId: string; store: string; what: string; count: number }
+  // For the town's own log, told to nobody (LogData, below), with the town's day.
+  | (LogData & { day: number })
+  // Trades (town-3fb.5), each told to one of the two, `playerId`, about the `other`: an offer to them, a
+  // trade done, an offer over without one (`mine`: they made it; `end` as they may know it). `give` and `want` are its maker's.
+  | { kind: 'tradeOffer'; playerId: string; other: string; offer: string; give: Side; want: Side; inPlaceOf?: { mine: boolean } & Terms }
+  | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number; debts?: DebtMade[] }
+  | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: ToldEnd }
+  // A debt of theirs (epic town-g8u).
+  | ({ kind: 'debt'; playerId: string } & DebtNews)
+  // What the town kept for them has spoiled since they were last next to the board (town-g8u.3).
+  | { kind: 'keptSpoiled'; playerId: string; what: string; count: number }
+  // A command of theirs that they were answered is done was refused by the engine (town-gko.5). `character`: theirs.
+  | ({ kind: 'notDone'; playerId: string; character: string } & NotDone)
+  // The chapter (town-3fb.1): it began, it is running as they come in, its last day has come, or it ended.
+  | ({ kind: 'chapter'; playerId: string } & ChapterTold)
   | {
       kind: 'inView';
       viewer: string;
@@ -287,6 +356,9 @@ export function makeEvent(data: EventData, to: string[]): RecordedEvent {
   return { data, players: [...players], to: [...new Set(to)] };
 }
 
+/** An entry of the town's own log, told to nobody (town-3fb.10). */
+export const logged = (data: LogData, day: number): RecordedEvent => makeEvent({ ...data, day }, []);
+
 /** A message, told to everyone in the conversation but its author, the one who left included. */
 export function messageEvent(
   conversation: { id: string; participants: string[]; leaver?: string },
@@ -388,6 +460,10 @@ export async function appendEvents(
   }
 }
 
+/** An entry of the town's own log for something the player API does by itself, without the engine. */
+export async function logNow(db: DatabaseWriter, world: { _id: Id<'worlds'>; clock?: Clock }, data: LogData) {
+  await appendEvents(db, world._id, [logged(data, timeOfDay(world.clock).day)], () => undefined);
+}
 
 async function lastSeq(db: DatabaseReader, worldId: Id<'worlds'>, player: string) {
   const last = await db
@@ -486,6 +562,8 @@ const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ate
 const SINCE_MOOD = ['mood'];
 const SINCE_FEELINGS = ['feeling'];
 const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
+const SINCE_COINS = ['chapter', 'storeSpoiled', 'tradeOffer', 'tradeDone', 'tradeOver'];
+const SINCE_DEALS = ['debt', 'keptSpoiled', 'notDone'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -497,6 +575,8 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_MOOD.map((k) => [k, MOOD_CONTRACT]),
   ...SINCE_FEELINGS.map((k) => [k, FEELINGS_CONTRACT]),
   ...SINCE_DRAUGHTS.map((k) => [k, DRAUGHTS_CONTRACT]),
+  ...SINCE_COINS.map((k) => [k, COINS_CONTRACT]),
+  ...SINCE_DEALS.map((k) => [k, DEALS_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -510,6 +590,10 @@ const seenDoing = (contract: string | undefined, activity: string) =>
 function knowsEvent(contract: string | undefined, data: EventData) {
   if (!knowsKind(contract, data.kind)) return false;
   if (data.kind === 'thingChanged' && data.change === 'ripe') return knows(contract, FARMING_CONTRACT);
+  // An older CLI is told of no offer with something owed by a day (town-g8u.1).
+  if ((data.kind === 'tradeOffer' && (owesLater(data) || owesLater(data.inPlaceOf ?? {}))) || (data.kind === 'tradeOver' && owesLater(data)) || (data.kind === 'tradeDone' && data.debts)) {
+    return knows(contract, DEALS_CONTRACT);
+  }
   // From standing to tilling, say, nothing changed for an older CLI.
   if (data.kind === 'activityChanged' && (cameWithFarming(data.activity) || cameWithFarming(data.was))) {
     return seenDoing(contract, data.activity) !== seenDoing(contract, data.was);
@@ -554,10 +638,28 @@ export async function readEvents(
   tell: TellOptions = OLD_CLI,
 ): Promise<{ events: PlayerEvent[]; upTo: number; more: boolean; raw: Map<number, Raw> }> {
   const { rows, more } = await readRows(db, worldId, player, after, limit);
-  const { events, raw } = await tellRows(db, worldId, rows, tell);
+  const { events: all, raw } = await tellRows(db, worldId, rows, tell);
+  const events = chapterOnce(all);
   await addFamiliarity(db, worldId, player, events);
   await addFading(db, player, events, tell);
   return { events, upTo: rows.length ? rows[rows.length - 1].seq : after, more, raw };
+}
+
+/**
+ * The rule and the day, once (town-3fb.7): someone coming in is told of the chapter running, so what was
+ * said of it before that and never heard (they left before observing) is left out. Its end is kept; and that
+ * it began while they were away, if that was so when they came in the first time, unheard.
+ */
+function chapterOnce(events: PlayerEvent[]): PlayerEvent[] {
+  const entered = events.map((e) => e.kind === 'chapter' && e.what === 'running').lastIndexOf(true);
+  const away = events.map((e) => e.kind === 'chapter' && !!e.beganAway).lastIndexOf(true);
+  const since = events.map((e) => e.kind === 'chapter' && (e.what === 'began' || e.what === 'ended')).lastIndexOf(true);
+  const told = events.map((e, i) => {
+    if (i !== entered || away >= entered || away <= since) return e;
+    const { day, days } = e as unknown as { day: number; days: number };
+    return { ...e, beganAway: true, text: chapterText({ what: 'running', day, days, onEntering: true, beganAway: true }) };
+  });
+  return told.filter((e, i) => i >= entered || e.kind !== 'chapter' || e.what === 'ended');
 }
 
 /** How far back `readDelivered` looks for events that were delivered. */
@@ -631,12 +733,16 @@ async function tellRows(
   );
   // Never the id: a player whose name isn't found is "someone" (names.ts).
   const named = (playerId: string): Named => ({ playerId, name: playerName(names, playerId) });
+  // How far off a day is, is told as of now, whenever the event is read (town-g8u.1).
+  const dated = docs.some((doc) => doc?.data.kind === 'tradeOffer' && owesLater(doc.data));
+  const world = dated ? await db.get(worldId) : null;
+  const today = world ? chapterDay(world.chapter, world.clock)?.day : undefined;
   const now = Date.now();
   const events: PlayerEvent[] = [];
   rows.forEach((row, i) => {
     const doc = docs[i];
     if (doc && knowsEvent(tell.contract ?? (tell.bandsOnly ? EPIC_CONTRACT : undefined), doc.data as EventData)) {
-      events.push(tellEvent(row.seq, doc, row.playerId, named, now, tell));
+      events.push(tellEvent(row.seq, doc, row.playerId, named, now, tell, today));
       raw.set(row.seq, { row, data: doc.data as EventData });
     }
   });
@@ -714,6 +820,8 @@ export function tellEvent(
   named: (playerId: string) => Named,
   now: number,
   tell: TellOptions = OLD_CLI,
+  // The day of the chapter running, for an offer that names one.
+  today?: number,
 ): PlayerEvent {
   // Meter numbers only for CLIs older than contract 0.4 (town-a4x.3).
   const meter = (value: number) => (tell.bandsOnly ? {} : { hunger: Math.ceil(value) });
@@ -879,6 +987,58 @@ export function tellEvent(
     case 'feeling': {
       const told = withFeeling(data.feeling);
       return { ...base, text: told.feelingText, ...told };
+    }
+    // Only in the history (its `to` is empty): never in a player's list.
+    case 'sold':
+    case 'traded':
+    case 'debtMade':
+    case 'debtPaid':
+    case 'debtMoved':
+    case 'collected':
+    case 'keptLost':
+    case 'offerEnded':
+    case 'saleRefused':
+    case 'storePut':
+    case 'storeTaken':
+    case 'boardRead':
+    case 'putDown':
+    case 'pickedUp':
+    case 'loafBaked':
+    case 'dayEnded':
+      return base;
+    case 'tradeOffer': {
+      const { offer, give, want, inPlaceOf } = data;
+      const them = named(data.other);
+      return { ...base, offer, with: them, give, want, ...(inPlaceOf ? { inPlaceOf } : {}), text: offerText(them.name, data, inPlaceOf, today) };
+    }
+    case 'tradeDone': {
+      const { gave, got, coins, debts } = data;
+      const them = named(data.other);
+      return { ...base, with: them, gave, got, coins, ...(debts ? { debts } : {}), text: tradedText(them.name, gave, got, coins) };
+    }
+    case 'tradeOver': {
+      const { mine, give, want, end } = data;
+      const them = named(data.other);
+      const offer = { from: mine ? me : data.other, to: mine ? data.other : me, give, want };
+      const by = end.by && { by: end.by === me ? 'you' : 'them' };
+      return { ...base, with: them, mine, give, want, how: end.how, ...by, text: overText(offer, end, (id) => named(id).name, me) };
+    }
+    case 'debt': {
+      const { kind: _, playerId: __, with: other, ...told } = data;
+      // By name alone: the other may not be in the town.
+      return { ...base, ...told, with: { name: other }, text: debtToldText(data) };
+    }
+    case 'chapter': {
+      const { kind: _, playerId: __, ...told } = data;
+      return { ...base, ...told, text: chapterText(data) };
+    }
+    case 'storeSpoiled':
+      return { ...base, store: data.store, what: data.what, count: data.count, text: spoiledText(data.what, data.count) };
+    case 'keptSpoiled':
+      return { ...base, what: data.what, count: data.count, text: keptSpoiledText(data.what, data.count) };
+    case 'notDone': {
+      const { command, what, count, into, reason } = data;
+      return { ...base, command, what, count, ...(into ? { into } : {}), reason, text: notDoneText(data) };
     }
     case 'spoiled':
       return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };

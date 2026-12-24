@@ -11,11 +11,16 @@
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
+import { aThing } from './names';
 import type { Place } from './worldMap';
 import { BREAD, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, planGrab } from './stacks';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
+import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
+import { BOARD, isReadable } from './board';
+import { withinReach } from './reach';
+import { CHEST, isStore, storeHolds } from './stores';
 import { WINDMILL, planBake, planMill } from './crafting';
-import { SOIL_WORDS, Soil, SoilWord, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
+import { Soil, SoilWord, countWords, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
@@ -32,6 +37,8 @@ export const SOIL = 'tilled soil';
 // told nothing of them.
 const FARM_THINGS = [BARREL, OVEN, WINDMILL];
 export const isFarmThing = (thing: { kind: string }) => FARM_THINGS.includes(thing.kind);
+// Those of epic town-3fb, each told only to a CLI that knows it (`contract` in its own table).
+export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isStore(kind) || isReadable(kind);
 
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
 // away it can be seen (vision.ts, sightRange). A new kind is a row here, its state and actions in
@@ -44,7 +51,13 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   [DOOR]: { names: ['door', 'doors', 'doorway', 'way in', 'way out'], height: 1 },
   [BARREL]: { names: ['barrel', 'barrels'], height: 1 },
   [OVEN]: { names: ['oven', 'ovens'], height: 1 },
-  // As tall as the building, which is seen from as far (its place, "the west windmill").
+  // Where the town buys (town-3fb.3, buyers.ts); as tall as a market stall with its awning.
+  [STAND]: { names: ['stand', 'stands', 'market stand', 'stall'], height: 2 },
+  // Each character has a store of their own in it (town-3fb.4, stores.ts).
+  [CHEST]: { names: ['chest', 'chests'], height: 1 },
+  // The town writes up here who has how many coins (town-3fb.6, board.ts); on posts, as tall as a person.
+  [BOARD]: { names: ['board', 'boards', 'notice board', 'noticeboard'], height: 2 },
+  // As tall as the building, which is seen from as far (its place, "the windmill").
   [WINDMILL]: { names: ['windmill', 'windmills'], height: 4 },
   // Stacks on the ground (town-ryd.1, stacks.ts), each by the kind of thing in it. They lie flat.
   // Among them open water (town-ryd.4, water.ts), which is no stack but is carried as one.
@@ -102,13 +115,6 @@ export function berriesOf(states: Map<string, ThingState>, id: string): number {
   return Math.min(BUSH_MEAL, states.get(id)?.berries ?? BUSH_MEAL);
 }
 
-/** On or next to (8 neighbours) one of the thing's cells. */
-export function withinReach(position: Point, thing: ThingDef): boolean {
-  const x = Math.round(position.x);
-  const y = Math.round(position.y);
-  return thing.cells.some(([cx, cy]) => Math.abs(cx - x) <= 1 && Math.abs(cy - y) <= 1);
-}
-
 /**
  * The thing of `kind` in the player's area that is within their reach, nearest first; `skip`
  * leaves some out (a bed someone is asleep in). Without a kind, of any of `things`.
@@ -162,7 +168,8 @@ export type ThingInView = {
   kind: string;
   // A bush: whether it has berries. A bed: whether someone is asleep in it. A door: which way
   // it leads. A stack: that it lies on the ground. A field: that it is tilled (`states` says more).
-  // A barrel: how full it looks. An oven: what is in it. Open water and a windmill have none.
+  // A barrel: how full it looks. An oven: what is in it. Open water, a windmill, a stand, a
+  // chest and a board have none.
   // A draughts table: whether there is a chair to sit on.
   state?: 'berries' | 'bare' | 'free' | 'taken' | 'one chair free' | 'in' | 'out' | 'on the ground' | 'tilled' | BarrelWord | OvenWord;
   // A stack: how many there are.
@@ -173,6 +180,9 @@ export type ThingInView = {
   tiles?: number;
   states?: Partial<Record<SoilWord, number>>;
   plots?: Array<{ x: number; y: number; state: SoilWord; crop?: string }>;
+  // What buys (town-3fb.3), told only within reach: the coins it pays for one of each kind, and how
+  // many it will still buy today.
+  buys?: Array<{ kind: string; price: number; wants: number }>;
   // Someone eating at it: "you", their name, or "someone" out of view.
   eatenBy?: string;
   // Someone asleep in it: "you" or their name.
@@ -223,6 +233,10 @@ export function thingsInView(opts: {
   water?: { inView?: Point; inReach?: Point };
   // Who is baking at an oven (town-ryd.6).
   bakerOf?: (thingId: string) => string | undefined;
+  // What has been bought today (town-3fb.3); absent: nothing.
+  bought?: Bought;
+  // What they can do of their debts next to the board (epic town-g8u): pay, collect.
+  debtActions?: string[];
   // The viewer's CLI names what is eaten (town-ryd.6), so the action on a bush is "eat berries".
   namesFood?: boolean;
 }): ThingInView[] {
@@ -236,6 +250,7 @@ export function thingsInView(opts: {
   // Their hands, and whether they could start on something that takes time.
   const hands = !opts.outCold;
   const free = hands && !opts.talking;
+  const bought = opts.bought ?? boughtToday(undefined, undefined);
   const put = planPut(opts.things, opts.states, viewer);
   const putHere = (thing: ThingDef) =>
     hands && planPut([thing], opts.states, viewer).ok ? [!put.ok && put.reason === 'which' ? `put ${thing.kind}` : 'put'] : [];
@@ -245,7 +260,7 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const who = (id: string | undefined) =>
       id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
-    let own: Pick<ThingInView, 'state' | 'count' | 'freshness' | 'eatenBy' | 'sleeper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'count' | 'freshness' | 'buys' | 'eatenBy' | 'sleeper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -268,6 +283,20 @@ export function thingsInView(opts: {
       own = { state: ovenWord(opts.states, thing.id, !!baker), actions: [...putHere(thing), ...(canBake ? ['bake'] : [])] };
     } else if (thing.kind === WINDMILL) {
       own = { actions: free && planMill([thing], viewer).ok ? ['mill'] : [] };
+    } else if (isBuyer(thing.kind)) {
+      own = {
+        ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind) } : {}),
+        actions: hands && planSell([thing], bought, viewer).ok ? ['sell'] : [],
+      };
+    } else if (isStore(thing.kind)) {
+      // Never what is in it, nor that it is full or empty: that is told by looking into it, next to it.
+      const { carrying } = viewer;
+      own = {
+        actions: hands && withinReach(opts.from, thing) ? ['store', ...(carrying && storeHolds(thing.kind, carrying.kind) ? ['deposit'] : []), 'withdraw'] : [],
+      };
+    } else if (isReadable(thing.kind)) {
+      // What is on it is told by reading it, next to it.
+      own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(opts.debtActions ?? [])] : [] };
     } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
       own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), actions: sleeper ? [] : ['sleep'] };
@@ -324,7 +353,7 @@ export function thingsInView(opts: {
       kind: SOIL,
       state: 'tilled',
       tiles: plots.length,
-      states: Object.fromEntries(SOIL_WORDS.filter((w) => words.includes(w)).map((w) => [w, words.filter((x) => x === w).length])),
+      states: countWords(words),
       distance: Math.round(d * 100) / 100,
       direction: compassDirection(opts.from, cell),
       nearest: cell,
@@ -348,16 +377,13 @@ export function whereIs(t: Pick<ThingInView, 'distance' | 'direction' | 'near'>)
   return `${where}${t.near ? `, by ${t.near.name}` : ''}`;
 }
 
-/** "a barrel", "an oven" */
-export const aThing = (kind: string) => `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`;
-
-/** "the berry bush by the copse"; a windmill is a place of its own: "the west windmill" */
+/** "the berry bush by the copse"; a windmill is a place of its own: "the windmill" */
 export const theThing = (t: Pick<ThingInView, 'kind' | 'near'>) =>
   t.kind === WINDMILL && t.near ? t.near.name : `the ${t.kind}${t.near ? ` by ${t.near.name}` : ''}`;
 
 /**
  * "a berry bush 4 cells north-west, by the copse"; "a stack of 12 wheat 3 cells north, by the mill";
- * "water 3 cells east, by the pond"; "the west windmill 6 cells north"
+ * "water 3 cells east, by the pond"; "the windmill 6 cells north"
  */
 export function describeThing(t: ThingInView): string {
   if (t.kind === WINDMILL && t.near) return `${theThing(t)} ${whereIs({ ...t, near: null })}`;

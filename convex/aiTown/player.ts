@@ -20,7 +20,6 @@ import {
   StopEatingReason,
   berriesOf,
   eatingValidator,
-  withinReach,
   BED,
   DOOR,
   thingWithinReach,
@@ -40,23 +39,23 @@ import { inputHandler } from './inputHandler';
 import { characters } from '../../data/characters';
 import { PlayerDescription } from './playerDescription';
 import { groundOf, inMainArea } from './mapRefresh';
+import { withinReach } from './reach';
 import {
   Carrying,
   WATER,
   aged,
-  applyDrop,
-  applyGrab,
   breadFor,
   carryingValidator,
   dropAll,
   eatBread,
-  planDrop,
-  planGrab,
+  spills,
   stackId,
 } from './stacks';
-import { applyFill, applyPut, planFill, planPut, setHeld, waterSource } from './containers';
+import { heldIn, setHeld } from './containers';
+import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
+import { boughtToday, setBought } from './buyers';
+import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
 import { CraftEndReason, Crafting, LOAF_MS, craftingValidator, planBake, planMill, workCraft, workOf } from './crafting';
-import { waterInReach } from './water';
 import { areaAt } from './areas';
 import {
   CROPS,
@@ -75,6 +74,7 @@ import {
   plotId,
   plotIn,
   seesRipe,
+  soilStateValidator,
   tileAt,
   tillProblem,
   tillingValidator,
@@ -95,6 +95,12 @@ import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './drau
 import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValidator, sittersAt } from './seating';
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
 import { timeOfDay } from './clock';
+import { tradesLeft } from './trades';
+import { StoredMark, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
+import { townOf } from './command';
+import { partyGone } from './debts';
+import { sayOfDebt, takeDebtNews, tellChapter } from './happenings';
+import { atBoard, changeKept, takeKeptSpoiled } from './kept';
 import {
   Mood,
   SavedMood,
@@ -200,6 +206,10 @@ export const serializedPlayer = {
   eating: v.optional(eatingValidator),
   // CLI players only (town-ryd.1): the stack in their arms.
   carrying: v.optional(carryingValidator),
+  // CLI players only (town-3fb.2): a whole number, never below 0.
+  coins: v.optional(v.number()),
+  // Their CLI is told of debts (epic town-g8u): what they are to be told waits until it is (kept.ts).
+  knowsDebts: v.optional(v.boolean()),
   // CLI players only: tilling a tile (town-ryd.2), or planting or harvesting the soil within reach
   // (town-ryd.3). One activity at a time, ended as eating is.
   tilling: v.optional(tillingValidator),
@@ -241,6 +251,8 @@ export class Player {
   commitment?: Commitment;
   eating?: Eating;
   carrying?: Carrying;
+  coins?: number;
+  knowsDebts?: boolean;
   tilling?: Tilling;
   farming?: Farming;
   crafting?: Crafting;
@@ -263,6 +275,9 @@ export class Player {
     this.inside = serialized.inside;
     this.commitment = serialized.commitment;
     this.carrying = serialized.carrying;
+    // One saved before coins existed has none yet.
+    if (human) this.coins = serialized.coins ?? 0;
+    this.knowsDebts = serialized.knowsDebts;
     this.tilling = serialized.tilling;
     this.farming = serialized.farming;
     this.crafting = serialized.crafting;
@@ -619,7 +634,9 @@ export class Player {
     }
     eating.breadLeft = (eating.breadLeft ?? 0) - dt;
     if (eating.breadLeft > 0) return;
+    const from = breadFor(game.world.stacks.values(), this);
     eatBread(game.world.stacks, this);
+    if (from && from !== 'arms') this.logPickedUp(game, from, 1, true);
     this.hunger = freshHunger(100);
     this.stopEating(game, 'full');
   }
@@ -665,9 +682,25 @@ export class Player {
       const over = workSoil(game.world.soil, this as this & { farming: Farming }, dt);
       if (over) this.stopWork(game, over);
     } else if (this.crafting) {
-      const over = workCraft(game.worldMap.things, game.world.things, this as this & { crafting: Crafting }, dt);
+      const over = this.tickCrafting(game, dt, this.crafting);
       if (over) this.stopWork(game, over);
     }
+  }
+
+  private tickCrafting(game: Game, dt: number, crafting: Crafting) {
+    const { things, putBy } = game.world;
+    const at = crafting.doing === 'baking' ? { oven: crafting.thingId, done: crafting.done } : undefined;
+    const had = (what: string) => (at ? heldIn(things, at.oven, what) : 0);
+    const [flour, water] = [had('flour'), had(WATER)];
+    const over = workCraft(game.worldMap.things, things, this as this & { crafting: Crafting }, dt);
+    // Whose flour and water it was, for the town's own log (town-3fb.10).
+    const count = at && crafting.doing === 'baking' ? crafting.done - at.done : 0;
+    if (at && count > 0 && this.human) {
+      const { human: character, id: playerId } = this;
+      const from = (what: string, there: number) => noteTaken(putBy, at.oven, what, there, count, character);
+      game.log({ kind: 'loafBaked', playerId, character, oven: at.oven, count, flour: from('flour', flour), water: from(WATER, water) });
+    }
+    return over;
   }
 
   // The soil is made, and the energy spent, only when the tile is done.
@@ -729,7 +762,25 @@ export class Player {
 
   // What they carry goes on the ground where they are, without their choosing (town-ryd.1, stacks.ts).
   dropCarried(game: Game): Carrying | undefined {
-    return dropAll(game.world.stacks, this, groundOf(game.worldMap, this.inside));
+    const { stacks } = game.world;
+    const before = lying(stacks.values(), this.carrying?.kind ?? '');
+    const dropped = dropAll(stacks, this, groundOf(game.worldMap, this.inside));
+    if (dropped) this.logPutDown(game, before, dropped, true);
+    return dropped;
+  }
+
+  // For the town's own log (town-3fb.10), told to nobody: what they laid on the ground, which is theirs
+  // from now on when another takes it; and what they took from there, and whose it was.
+  logPutDown(game: Game, before: Map<string, number>, { kind: what, count }: Carrying, unasked = false) {
+    if (!this.human || spills(what)) return;
+    noteLaid(game.world.putBy, before, game.world.stacks.values(), what, [{ character: this.human, count }]);
+    game.log({ kind: 'putDown', playerId: this.id, character: this.human, what, count, ...(unasked ? { unasked } : {}) });
+  }
+
+  logPickedUp(game: Game, stack: { id: string; kind: string; count: number }, count: number, eaten = false) {
+    if (!this.human) return;
+    const from = noteTaken(game.world.putBy, stack.id, stack.kind, stack.count, count, this.human);
+    game.log({ kind: 'pickedUp', playerId: this.id, character: this.human, what: stack.kind, count, from, ...(eaten ? { eaten } : {}) });
   }
 
   // What they carry ages where they are (town-ryd.6); when it has spoiled it is gone, and they are told.
@@ -743,6 +794,40 @@ export class Player {
     }
     delete this.carrying;
     game.recordEvent({ kind: 'spoiled', playerId: this.id, what: kind }, [this.id]);
+  }
+
+  // Next to a store of theirs, they see what has spoiled in it since they were last there (town-3fb.4).
+  noticeStores(game: Game) {
+    if (!this.human || this.outCold || ![...game.world.stores.values()].some((s) => s.spoiled && s.character === this.human)) return;
+    for (const store of storesInReach(game.worldMap.things, this)) {
+      for (const { kind, count } of takeSpoiled(game.world.stores, store, this.human)) {
+        game.recordEvent({ kind: 'storeSpoiled', playerId: this.id, store, what: kind, count }, [this.id]);
+      }
+    }
+  }
+
+  // Next to the board, they see what has spoiled of what the town kept for them (town-g8u.3).
+  noticeKept(game: Game) {
+    const { kept } = game.world;
+    if (!this.human || !this.knowsDebts || this.outCold || !kept.get(this.human)?.spoiled || !atBoard(game.worldMap.things, this)) return;
+    for (const { kind, count } of takeKeptSpoiled(kept, this.human)) {
+      game.recordEvent({ kind: 'keptSpoiled', playerId: this.id, what: kind, count }, [this.id]);
+    }
+  }
+
+  // Their CLI is told of debts from now on, and they are told what waited for that (town-g8u.3); what was unpaid
+  // at a chapter's end as `tellUnpaid` is called, once.
+  learnDebts(game: Game, withCoins = true) {
+    this.knowsDebts = true;
+    const news = takeDebtNews(game, this.human!);
+    for (const told of news) if (told.news !== 'unpaid') sayOfDebt(game, this, told, withCoins);
+    let unpaid = news.filter((n) => n.news === 'unpaid');
+    return {
+      tellUnpaid: () => {
+        for (const told of unpaid) sayOfDebt(game, this, told);
+        unpaid = [];
+      },
+    };
   }
 
   get fainted() {
@@ -927,7 +1012,16 @@ export class Player {
     mood?: SavedMood,
     // Their CLI knows about mood (town-eno.1): they have one, as saved or, new to it, neutral.
     moods?: boolean,
+    coins?: number,
+    // The chapter they left in, and whether they are new, or their CLI is told of none (town-3fb.1).
+    was: { chapter?: StoredMark; isNew?: boolean; unaware?: boolean } = {},
+    // Their CLI is told of debts (epic town-g8u).
+    deals?: boolean,
   ) {
+    // With what was paid to them while they were away (town-g8u.3), in the chapter they left in.
+    const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
+    if (waiting && waiting.chapter === was.chapter?.id) coins = (coins ?? 0) + waiting.count;
+    const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter });
     if (rests) energy ??= arrivalEnergy(game.world.clock);
     if (moods) mood ??= freshMood();
     if (tokenIdentifier) {
@@ -978,7 +1072,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial(), ...(energy ? { energy } : {}), ...(mood ? { mood } : {}) }
+          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial(), ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), coins: held }
           : {}),
         lastInput: now,
         position,
@@ -996,10 +1090,25 @@ export class Player {
       }),
     );
     game.descriptionsModified = true;
+    if (tokenIdentifier) {
+      const { chapterNow, clock, kept } = game.world;
+      changeKept(kept, tokenIdentifier, { coins: undefined });
+      // Of their debts what happened first, then the chapter's end, what was unpaid then, and the chapter running.
+      const player = game.world.players.get(playerId)!;
+      // Coins of a chapter that is over are not among those they hold now.
+      const ofNow = !waiting || (chapterNow.state !== 'none' && chapterNow.id === waiting.chapter);
+      const learned = deals ? player.learnDebts(game, ofNow) : undefined;
+      for (const told of chapterNews(chapterNow, clock, { mark: loadMark(was.chapter), coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware })) {
+        if (told.what === 'running') learned?.tellUnpaid();
+        tellChapter(game, playerId, told);
+      }
+      learned?.tellUnpaid();
+    }
     return playerId;
   }
 
   leave(game: Game, now: number) {
+    game.happened(tradesLeft(townOf(game, now), this.id));
     this.dropCarried(game);
     this.standUp(game, 'gone');
     // End our conversation and every pending invite to or from us if we're leaving the game.
@@ -1009,6 +1118,8 @@ export class Player {
       }
       conversation.arrivalGone(game, now, this.id, 'removed');
     }
+    const chapter = markOf(game.world.chapterNow);
+    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(chapter ? { chapter } : {}) });
     game.world.players.delete(this.id);
   }
 
@@ -1032,6 +1143,8 @@ export class Player {
       ...(commitment ? { commitment } : {}),
       ...(eating ? { eating } : {}),
       ...(this.carrying ? { carrying: this.carrying } : {}),
+      ...(this.coins !== undefined ? { coins: this.coins } : {}),
+      ...(this.knowsDebts ? { knowsDebts: true } : {}),
       ...(this.tilling ? { tilling: this.tilling } : {}),
       ...(this.farming ? { farming: this.farming } : {}),
       ...(this.crafting ? { crafting: this.crafting } : {}),
@@ -1043,7 +1156,7 @@ export class Player {
   }
 }
 
-// The player of a grab, a drop or a put: CLI players only, and not while out cold.
+// Whose arms a host fills (`placeStack`): CLI players only, and not while out cold.
 function carrier(game: Game, id: string): Player {
   const player = game.world.players.get(parseGameId('players', id));
   if (!player?.human) {
@@ -1054,10 +1167,6 @@ function carrier(game: Game, id: string): Player {
   }
   return player;
 }
-
-// Where a player would fill their buckets (town-ryd.4).
-const waterFor = (game: Game, player: Player) =>
-  waterSource(game.worldMap.things, game.world.things, player, waterInReach(game.worldMap, player));
 
 // Starts work (town-ryd.2, .3, .5 and .6): CLI players only, not while out cold or in a
 // conversation. Whatever else they were doing ends.
@@ -1145,6 +1254,15 @@ export const playerInputs = {
       // And their mood (town-eno.1), likewise; `moods`: their CLI knows about it.
       mood: v.optional(moodValidator),
       moods: v.optional(v.boolean()),
+      // And their coins (town-3fb.2), whatever their CLI knows.
+      coins: v.optional(v.number()),
+      // The chapter they left in; whether this is their first visit, and whether the CLI they come
+      // in with is told nothing of chapters (town-3fb.1).
+      chapter: v.optional(chapterMarkValidator),
+      isNew: v.optional(v.boolean()),
+      unaware: v.optional(v.boolean()),
+      // Whether it is told of debts (epic town-g8u).
+      deals: v.optional(v.boolean()),
     },
     handler: (game, now, args) => {
       Player.join(
@@ -1160,6 +1278,9 @@ export const playerInputs = {
         args.rests,
         args.mood,
         args.moods,
+        args.coins,
+        { chapter: args.chapter, isNew: args.isNew, unaware: args.unaware },
+        args.deals,
       );
       return null;
     },
@@ -1173,6 +1294,36 @@ export const playerInputs = {
         throw new Error(`Invalid player ID ${playerId}`);
       }
       player.leave(game, now);
+      return null;
+    },
+  }),
+  // A player in the town whose CLI turns out to know about chapters (contract 0.4.10) is told of the one
+  // running (town-3fb.1).
+  tellChapter: inputHandler({
+    args: { playerId, beganAway: v.optional(v.boolean()) },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (player?.human) for (const told of chapterNewsOnKnowing(game.world.chapterNow, game.world.clock, args.beganAway)) tellChapter(game, player.id, told);
+      return null;
+    },
+  }),
+  // A character has been deleted (town-gko.5), and has left: their stores go, and what the town keeps for them. Their
+  // debts stay on the record, with their name as it was.
+  forgetCharacter: inputHandler({
+    args: { character: v.string() },
+    handler: ({ world }, now, { character }) => {
+      for (const [key, store] of world.stores) if (store.character === character) world.stores.delete(key);
+      world.kept.delete(character);
+      partyGone(world, character);
+      return null;
+    },
+  }),
+  // Likewise of debts (epic town-g8u): from now on, and of what happened until then.
+  tellDebts: inputHandler({
+    args: { playerId },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (player?.human && !player.knowsDebts) player.learnDebts(game).tellUnpaid();
       return null;
     },
   }),
@@ -1200,6 +1351,18 @@ export const playerInputs = {
       }
       // A reset: the band its value gives, without history (town-a4x.1).
       player.hunger = freshHunger(Math.min(100, Math.max(0, args.value)));
+      return null;
+    },
+  }),
+  // Host and development only (`testing:setCoins`, which checks it first) (town-3fb.2).
+  setCoins: inputHandler({
+    args: { playerId, coins: v.number() },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.human) {
+        throw new Error(`No CLI player ${args.playerId}`);
+      }
+      player.coins = args.coins;
       return null;
     },
   }),
@@ -1495,51 +1658,14 @@ export const playerInputs = {
       return null;
     },
   }),
-  // Take from the stack within reach, or fill the buckets (`kind` water, town-ryd.4), and put what
-  // is carried on the ground (town-ryd.1). They take no time, and end nothing the player is doing. The player API refuses first, with the
-  // reason; this covers what changed in between.
-  grab: inputHandler({
-    args: { playerId, kind: v.optional(v.string()), count: v.optional(v.number()) },
-    handler: (game, now, args) => {
-      const player = carrier(game, args.playerId);
-      if (args.kind === WATER) {
-        const fill = planFill(game.world.things, player, waterFor(game, player), args.count);
-        if (!fill.ok) {
-          throw new Error(`Can't grab water: ${fill.reason}`);
-        }
-        applyFill(game.world.things, player, fill);
-        return null;
-      }
-      const plan = planGrab(game.world.stacks.values(), player, args.kind, args.count);
-      if (!plan.ok) {
-        throw new Error(`Can't grab: ${plan.reason}`);
-      }
-      applyGrab(game.world.stacks, player, plan);
-      return null;
-    },
-  }),
-  drop: inputHandler({
-    args: { playerId, count: v.optional(v.number()) },
-    handler: (game, now, args) => {
-      const player = carrier(game, args.playerId);
-      const plan = planDrop(game.world.stacks, player, args.count);
-      if (!plan.ok) {
-        throw new Error(`Can't drop: ${plan.reason}`);
-      }
-      applyDrop(game.world.stacks, player, plan);
-      return null;
-    },
-  }),
-  // Put what is carried into a barrel or an oven within reach (town-ryd.4, town-ryd.6). As grab.
-  put: inputHandler({
-    args: { playerId, into: v.string(), count: v.optional(v.number()) },
-    handler: (game, now, args) => {
-      const player = carrier(game, args.playerId);
-      const plan = planPut(game.worldMap.things, game.world.things, player, args.into, args.count);
-      if (!plan.ok) {
-        throw new Error(`Can't put: ${plan.reason}`);
-      }
-      applyPut(game.world.things, player, plan);
+  // Host and development only (`testing:setBought`, which checks it first): how many of a kind have
+  // been bought today (town-3fb.3).
+  setBought: inputHandler({
+    args: { buyer: v.string(), kind: v.string(), count: v.number() },
+    handler: (game, now, { buyer, kind, count }) => {
+      const today = boughtToday(game.world.bought, game.world.clock);
+      setBought(today, buyer, kind, count);
+      game.world.bought = today;
       return null;
     },
   }),
@@ -1558,6 +1684,7 @@ export const playerInputs = {
         carrier(game, to.playerId).carrying = stack;
       } else {
         const id = stackId(to.x, to.y);
+        forgetPut(game.world.putBy, id);
         const area = areaAt(game.worldMap.areas, to)?.id;
         game.world.stacks.set(id, { id, ...stack, x: to.x, y: to.y, ...(area ? { area } : {}) });
       }
@@ -1570,8 +1697,22 @@ export const playerInputs = {
     args: { thingId: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()) },
     handler: (game, now, { thingId, ...held }) => {
       for (const [kind, count] of Object.entries(held)) {
-        if (count !== undefined) setHeld(game.world.things, thingId, kind, count);
+        if (count === undefined) continue;
+        setHeld(game.world.things, thingId, kind, count);
+        forgetPut(game.world.putBy, thingId, kind);
       }
+      return null;
+    },
+  }),
+  // Host and development only (`testing:setStore`, which checks it first): how many of a kind a character
+  // has in a store, whether they are in the town or not (town-3fb.4); `age`: see stacks.ts.
+  setStore: inputHandler({
+    args: { store: v.string(), character: v.string(), kind: v.string(), count: v.number(), age: v.optional(v.number()) },
+    handler: (game, now, { store, character, kind, count, age }) => {
+      if (!isStore(store) || count > storeHolds(store, kind)) {
+        throw new Error(`No ${store} holds ${count} ${kind}`);
+      }
+      setStored(game.world.stores, store, character, kind, count > 0 ? { kind, count, ...(age ? { age } : {}) } : undefined);
       return null;
     },
   }),
@@ -1660,7 +1801,7 @@ export const playerInputs = {
       y: v.number(),
       x1: v.number(),
       y1: v.number(),
-      state: v.union(v.literal('none'), v.literal('bare'), v.literal('sown'), v.literal('growing'), v.literal('ripe')),
+      state: soilStateValidator,
       crop: v.string(),
     },
     handler: (game, now, { x, y, x1, y1, state, crop }) => {

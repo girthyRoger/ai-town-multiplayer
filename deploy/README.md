@@ -497,6 +497,22 @@ docker run --rm -p 127.0.0.1:6791:6791 -e NEXT_PUBLIC_DEPLOYMENT_URL=http://127.
   ghcr.io/convex/convex-dashboard:4133a70fbe1fb3565c51e806a362d3c11a4afed4
 ```
 
+## Before the first chapter
+
+The town starts again once before its first chapter: the world, memories, coins and history go, and
+approved emails, sign-ins and characters stay (docs/DESIGN.md). It can't be undone except from a
+backup, so take a portable copy first with [`backup.sh`](backup.sh). With the admin connection and
+key set as above:
+
+```sh
+npx convex run testing:startAgain '{"confirm":"clear the town"}'   # refused while a CLI player is in the town
+npx convex run testing:startedAgain                                # repeat until "done": true
+npx convex run testing:startChapter                                # when the chapter is to begin
+```
+
+To clear it with players in the town, add `"withPlayers":true`: they are out of it at once. It makes
+the new world itself. Never `testing:wipeAllTables` here: that removes the sign-ins and emails too.
+
 ## Backups and restore
 
 **Backups:** DigitalOcean backs up the managed Postgres cluster daily and keeps 7 days, with

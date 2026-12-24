@@ -14,7 +14,7 @@ import { distance } from '../util/geometry';
 import { Point } from '../util/types';
 import { VISION } from '../constants';
 import { outCold } from './rest';
-import { berriesOf, isFarmThing, placeBy, thingDistance, thingRange, ThingDef, ThingState } from './things';
+import { berriesOf, isCoinsThing, isFarmThing, placeBy, thingDistance, thingRange, ThingDef, ThingState } from './things';
 import { Craft, EATING_BREAD, Work, seenAt } from './crafting';
 import { Farming, Soil, fieldsInView, isRipe } from './farming';
 import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea } from './vision';
@@ -157,8 +157,8 @@ function aheadOf(opts: {
     if (q.id === viewer.id || (sameArea(viewer, q) && canSeePlayer(viewer.position, q.position))) consider(q.position, { playerId: q.id });
   }
   for (const t of opts.things) {
-    // One line for every CLI, so no farm thing in it; a windmill is named as a place, below.
-    if (isFarmThing(t)) continue;
+    // One line for every CLI, so no farm thing in it, nor the stand and the like; a windmill is named as a place, below.
+    if (isFarmThing(t) || isCoinsThing(t)) continue;
     if (t.area === viewer.inside && thingDistance(t, viewer.position).distance <= thingRange(t)) {
       consider(thingDistance(t, walker.position).cell, { name: thingLabel(t, opts.places) });
     }

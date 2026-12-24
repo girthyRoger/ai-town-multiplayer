@@ -31,7 +31,9 @@ export const GROWING_OVER_MS = SOIL_LASTS_MS / 3;
 export const SOW_MS = 5_000;
 export const REAP_MS = 2_000;
 
-export type CropStage = 'sown' | 'growing' | 'ripe';
+// What wheat looks like as it grows, in order (town-3fb.12).
+export const CROP_STAGES = ['sown', 'sprouting', 'growing', 'tall and green', 'turning gold', 'ripe'] as const;
+export type CropStage = (typeof CROP_STAGES)[number];
 export type CropDef = {
   /** What players may call it. */
   names: string[];
@@ -50,7 +52,10 @@ export const CROPS: Record<string, CropDef> = {
     ripensMs: 7 * DAY_MS,
     stages: [
       { word: 'sown', from: 0 },
-      { word: 'growing', from: 0.1 },
+      { word: 'sprouting', from: 0.1 },
+      { word: 'growing', from: 0.35 },
+      { word: 'tall and green', from: 0.6 },
+      { word: 'turning gold', from: 0.85 },
       { word: 'ripe', from: 1 },
     ],
     yields: (touching) => (touching >= 4 ? 3 : touching >= 2 ? 2 : 1),
@@ -103,10 +108,21 @@ export function stageOf(crop: { kind: string; age: number }): CropStage {
 export const growingOver = (bareFor: number | undefined) => bareFor !== undefined && bareFor <= GROWING_OVER_MS;
 
 // A tile's state in words, never in times; in this order where a field's tiles are counted.
-export const SOIL_WORDS = ['bare', 'growing over', 'sown', 'growing', 'ripe'] as const;
+export const SOIL_WORDS = ['bare', 'growing over', ...CROP_STAGES] as const;
 export type SoilWord = (typeof SOIL_WORDS)[number];
 export const soilWord = (plot: Plot): SoilWord =>
   plot.crop ? stageOf(plot.crop) : growingOver(plot.bareFor) ? 'growing over' : 'bare';
+/** How many tiles are in each state, for those that some are in. */
+export const countWords = (words: SoilWord[]): Partial<Record<SoilWord, number>> =>
+  Object.fromEntries(SOIL_WORDS.filter((w) => words.includes(w)).map((w) => [w, words.filter((x) => x === w).length]));
+// What a CLI from before a stage had a word of its own is sent for it (town-3fb.12).
+const WORDS_BEFORE: Partial<Record<SoilWord, SoilWord>> = { sprouting: 'sown', 'tall and green': 'growing', 'turning gold': 'growing' };
+/** A field as a CLI is sent it that knows only the stages sown, growing and ripe; any other thing as it is. */
+export function inWordsBefore<T extends { states?: Partial<Record<SoilWord, number>>; plots?: Array<{ state: SoilWord }> }>(thing: T): T {
+  if (!thing.plots) return thing;
+  const plots = thing.plots.map((p) => ({ ...p, state: WORDS_BEFORE[p.state] ?? p.state }));
+  return { ...thing, plots, states: countWords(plots.map((p) => p.state)) };
+}
 export const isBare = (plot: Plot) => !plot.crop;
 export const isRipe = (plot: Plot) => !!plot.crop && stageOf(plot.crop) === 'ripe';
 
@@ -122,7 +138,19 @@ export function tickSoil(soil: Soil, dt: number) {
   }
 }
 
-/** A tile as a host sets it (`testing:setSoil`); undefined: no soil. */
+/** What a host can set a tile to (`testing:setSoil`). */
+export const soilStateValidator = v.union(
+  v.literal('none'),
+  v.literal('bare'),
+  v.literal('sown'),
+  v.literal('sprouting'),
+  v.literal('growing'),
+  v.literal('tall and green'),
+  v.literal('turning gold'),
+  v.literal('ripe'),
+);
+
+/** A tile as a host sets it; undefined: no soil. */
 export function plotIn(x: number, y: number, state: 'none' | 'bare' | CropStage, kind: string): Plot | undefined {
   if (state === 'none') return undefined;
   if (state === 'bare') return barePlot(x, y);

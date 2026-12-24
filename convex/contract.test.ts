@@ -1,4 +1,4 @@
-import { verdictFor } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, SERVED_CONTRACTS, knows, verdictFor } from './contract';
 
 // Whether a server serving `served` can serve a CLI needing `needed` (docs/DESIGN.md §2, Versions).
 describe('player contract: which CLIs a server serves', () => {
@@ -19,5 +19,13 @@ describe('player contract: which CLIs a server serves', () => {
     ['a version the server cannot read', 'next', ['0.1.0'], updateServer],
   ])('%s', (_case, needed, served, verdict) => {
     expect(verdictFor(needed, served)).toEqual(verdict);
+  });
+
+  test('additions are ordered by number, not as text: each CLI knows its own and those before it', () => {
+    const since = [DRAUGHTS_CONTRACT, DREAM_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT];
+    expect(since).toEqual(['0.4.8', '0.4.9', '0.4.10', '0.4.11']);
+    expect(since.map((cli) => since.filter((c) => knows(cli, c)).length)).toEqual([1, 2, 3, 4]);
+    expect(since.map((cli) => verdictFor(cli))).toEqual(since.map(() => fits));
+    expect(SERVED_CONTRACTS[0]).toBe(DEALS_CONTRACT);
   });
 });

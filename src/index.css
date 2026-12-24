@@ -77,13 +77,6 @@ body {
   box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
 }
 
-.town-sheet {
-  background: #4a302e;
-  border-top: 4px solid #281a1c;
-  border-radius: 18px 18px 0 0;
-  box-shadow: 0 -4px 0 rgba(0, 0, 0, 0.25);
-}
-
 /* A list that scrolls, with the pack's scroll bar at 2x (npm run art; the addresses come from
    src/scrollBar.ts). The ends are 3 px of the art and the middle stretches. */
 .town-scroll::-webkit-scrollbar {
@@ -143,38 +136,6 @@ body {
   text-shadow: 0 0.1em 0 rgba(0, 0, 0, 0.5);
 }
 
-.bubble {
-  border-width: 30px;
-  border-image-source: url(../assets/ui/bubble-left.svg);
-  border-image-repeat: stretch;
-  border-image-slice: 20%;
-}
-
-.bubble-mine {
-  border-image-source: url(../assets/ui/bubble-right.svg);
-}
-
-.box {
-  border-width: 12px;
-  border-image-source: url(../assets/ui/box.svg);
-  border-image-repeat: stretch;
-  border-image-slice: 12.5%;
-}
-
-.desc {
-  border-width: 56px;
-  border-image-source: url(../assets/ui/desc.svg);
-  border-image-repeat: stretch;
-  border-image-slice: 28%;
-}
-
-.chats {
-  border-width: 24px;
-  border-image-source: url(../assets/ui/chats.svg);
-  border-image-repeat: stretch;
-  border-image-slice: 40%;
-}
-
 .login-prompt {
   border-width: 48px;
   border-image-source: url(../assets/ui/jewel_box.svg);
@@ -229,4 +190,138 @@ p[contenteditable='true']:empty::before {
 
 .shape-top-left-corner {
   clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+/* The panels' pieces (src/components/Panel.tsx), from the art pack at 2x: the art comes in the --ui-*
+   variables (PANEL_ART), and the colours under it are what shows without the pack. */
+.ui-window {
+  border: 12px solid #1c0a18;
+  border-image: var(--ui-window) 6 fill / 12px;
+  background: #ae4924;
+  background-clip: padding-box;
+  image-rendering: pixelated;
+}
+.ui-sheet {
+  border-bottom-width: 0;
+}
+.ui-plank {
+  border: 10px solid #1c0a18;
+  border-image: var(--ui-plank) 5 fill / 10px;
+  background: #8a3625;
+  background-clip: padding-box;
+}
+.ui-close {
+  width: 48px;
+  height: 48px;
+  background: #d9a688 var(--ui-close) 0 0 / 48px;
+  cursor: pointer;
+}
+.ui-label {
+  color: #ffd3a0;
+  font-size: 14px;
+  line-height: 1;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.ui-inset {
+  background: #33141c;
+  padding: 10px 12px;
+  margin: 2px;
+  font-size: 15px;
+  line-height: 1.35;
+  /* A 2 px dark edge with its corners left out, as the pack draws one. */
+  box-shadow: 0 -2px #1c0a18, 0 2px #1c0a18, -2px 0 #1c0a18, 2px 0 #1c0a18, inset 0 2px #240d15;
+}
+.ui-tab {
+  border: 6px solid #1c0a18;
+  border-bottom-width: 0;
+  border-image: var(--ui-tab) 3 3 0 3 fill / 6px 6px 0 6px;
+  color: #dba27c;
+  line-height: 1;
+  padding: 3px 0 7px;
+}
+/* The open tab: the inset's own colour and edge, over the inset's top edge. */
+.ui-tab[aria-selected='true'] {
+  border: 0;
+  background: #33141c;
+  color: #ffffff;
+  padding: 12px 6px 11px;
+  margin-bottom: -4px;
+  position: relative;
+  box-shadow: 0 -2px #1c0a18, -2px 0 #1c0a18, 2px 0 #1c0a18;
+}
+.ui-coins {
+  color: #ffd76a;
+  text-shadow: 2px 2px #1c0a18;
+}
+.ui-slot {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  background: #c46120 var(--ui-slot) 0 0 / 54px;
+  image-rendering: pixelated;
+}
+.ui-slot b {
+  position: absolute;
+  right: 5px;
+  bottom: 3px;
+  font-size: 18px;
+  line-height: 1;
+  font-weight: normal;
+  text-shadow: 2px 2px #1c0a18, -1px -1px #1c0a18, 1px -1px #1c0a18, -1px 1px #1c0a18;
+}
+.ui-face {
+  width: 54px;
+  height: 54px;
+}
+.ui-bar {
+  height: 8px;
+  margin: 6px 0;
+  border: 2px solid #0a0514;
+  border-image: var(--ui-bar) 1 fill / 2px;
+  background: #131226;
+  image-rendering: pixelated;
+}
+.ui-bar > div {
+  height: 100%;
+  background: #6abe30;
+}
+.ui-speech {
+  border: 6px solid #1c0a18;
+  border-image: var(--ui-speech) 3 fill / 6px;
+  background: #ffd3a0;
+  background-clip: padding-box;
+  image-rendering: pixelated;
+  color: #3f2832;
+  padding: 3px 6px;
+}
+.ui-paper {
+  border: 16px solid #ad6557;
+  border-image: var(--ui-paper) 8 fill / 16px;
+  background: #f6dac7;
+  background-clip: padding-box;
+  image-rendering: pixelated;
+  color: #3f2832;
+  font-size: 16px;
+  line-height: 1.35;
+}
+.ui-paper h3 {
+  font-family: 'Upheaval Pro', sans-serif;
+  font-size: 24px;
+  line-height: 1;
+  text-align: center;
+  color: #743f39;
+  margin-bottom: 8px;
+}
+.ui-paper .ui-coins {
+  color: #743f39;
+  text-shadow: none;
+}
+.ui-paper .ui-late {
+  color: #a81f2b;
+}
+.ui-late {
+  color: #ff8a7a;
 }

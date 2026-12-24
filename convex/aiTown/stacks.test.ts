@@ -197,7 +197,7 @@ describe('carrying in the engine', () => {
     t.game.beginStep(1000);
     t.input('grab', { playerId: 'p:1' });
     t.input('drop', { playerId: 'p:1', count: 5 });
-    expect(t.game.takeDiff().events).toBeUndefined();
+    expect(t.game.takeDiff().events!.filter((e) => e.to.length)).toEqual([]);
     for (const playerId of ['p:1', 'p:2']) t.input('leave', { playerId });
     const saved = t.game.world.serialize();
     expect(saved.players).toEqual([]);

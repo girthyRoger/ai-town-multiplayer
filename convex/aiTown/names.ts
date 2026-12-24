@@ -19,3 +19,9 @@ export function playerName(lookup: Lookup, playerId: string): string {
   const found = typeof lookup === 'function' ? lookup(playerId) : lookup.get(playerId);
   return found?.name || SOMEONE;
 }
+
+/** "Ada, Bo and Rosa" */
+export const listNames = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/** "a barrel", "an oven" */
+export const aThing = (kind: string) => `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`;

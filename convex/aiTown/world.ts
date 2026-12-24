@@ -9,7 +9,17 @@ import { ThingState, thingState } from './things';
 import { Stack, stackValidator, tickStacks } from './stacks';
 import { Soil, plotValidator, tickSoil } from './farming';
 import { DraughtsTable, draughtsTableValidator } from './draughts';
-import { Clock, PhaseId, advance, clockValidator, newClock } from './clock';
+import { Bought, boughtValidator } from './buyers';
+import { Offer, offerValidator } from './trades';
+import { Debt, debtValidator } from './debt';
+import { Overdue, overdueNow } from './debts';
+import { KeptFor, KeptHappened, keptValidator, loadKept, tickKept } from './kept';
+import { Store, Stores, loadStores, storeValidator, tickStores } from './stores';
+import type { Happened } from './happenings';
+import { Chapter, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
+import { PutBy, loadPutBy, putByValidator } from './putBy';
+import { heldIn } from './containers';
+import { Clock, PhaseId, advance, clockValidator, newClock, timeOfDay } from './clock';
 
 export const historicalLocations = v.array(
   v.object({
@@ -33,10 +43,28 @@ export const serializedWorld = {
   soil: v.optional(v.array(plotValidator)),
   // The games at the draughts tables (town-7lw.2).
   draughts: v.optional(v.array(draughtsTableValidator)),
+  // What the town has bought on the last day it bought anything (town-3fb.3).
+  bought: v.optional(boughtValidator),
+  // What each CLI character has in their stores (town-3fb.4), in the town or not.
+  stores: v.optional(v.array(storeValidator)),
+  // Who put down the stacks, and who filled the ovens (town-3fb.10), for the town's own log only.
+  putBy: v.optional(v.array(putByValidator)),
+  // Offers to trade waiting for an answer (town-3fb.5), at most one from each player.
+  offers: v.optional(v.array(offerValidator)),
+  // The debts of the chapter running, or of the last one (town-g8u.1), in the order they were made.
+  debts: v.optional(v.array(debtValidator)),
+  // What the town keeps for characters: goods, and for those away coins and news (town-g8u.3).
+  kept: v.optional(v.array(keptValidator)),
+  // The chapter running, or the last one (town-3fb.1); absent: none has been started.
+  chapter: v.optional(chapterValidator),
   // The town's clock (town-4rn.1); a world from before it starts at the first morning.
   clock: v.optional(clockValidator),
 };
 export type SerializedWorld = ObjectType<typeof serializedWorld>;
+
+/** A new town day: the day before it, and what it brought to the chapter. */
+// `overdue`: the debts that were so as the day before ended.
+export type NewDay = { ended: number; chapter: Happened[]; overdue?: Overdue };
 
 export class World {
   nextId: number;
@@ -48,6 +76,13 @@ export class World {
   stacks: Map<string, Stack>;
   soil: Soil;
   draughts: Map<string, DraughtsTable>;
+  bought?: Bought;
+  stores: Stores;
+  putBy: PutBy;
+  offers: Offer[];
+  debts: Debt[];
+  kept: KeptFor;
+  chapterNow: Chapter;
   clock: Clock;
 
   constructor(serialized: SerializedWorld) {
@@ -61,6 +96,13 @@ export class World {
     this.stacks = new Map((serialized.stacks ?? []).map((s) => [s.id, { ...s }]));
     this.soil = new Map((serialized.soil ?? []).map((p) => [p.id, { ...p, ...(p.crop ? { crop: { ...p.crop } } : {}) }]));
     this.draughts = new Map((serialized.draughts ?? []).map((t) => [t.id, structuredClone(t)]));
+    this.bought = serialized.bought && structuredClone(serialized.bought);
+    this.offers = structuredClone(serialized.offers ?? []);
+    this.debts = structuredClone(serialized.debts ?? []);
+    this.kept = loadKept(structuredClone(serialized.kept));
+    this.stores = loadStores(structuredClone(serialized.stores));
+    this.putBy = loadPutBy(structuredClone(serialized.putBy));
+    this.chapterNow = loadChapter(serialized.chapter);
     this.clock = serialized.clock ? { ...serialized.clock } : newClock();
 
     if (historicalLocations) {
@@ -104,8 +146,9 @@ export class World {
   }
 
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
-  // Bare soil counts down to being grass again, and crops grow (farming.ts). Bread ages (stacks.ts).
-  tickThings(dt: number) {
+  // Bare soil counts down to being grass again, and crops grow (farming.ts). Bread ages (stacks.ts), in stores too,
+  // and as the town keeps it, of which it answers what has spoiled.
+  tickThings(dt: number): KeptHappened[] {
     for (const [id, state] of this.things) {
       if (state.bareFor === undefined) continue;
       state.bareFor -= dt;
@@ -113,11 +156,26 @@ export class World {
     }
     tickSoil(this.soil, dt);
     tickStacks(this.stacks, dt);
+    tickStores(this.stores, dt);
+    return tickKept(this.kept, dt);
   }
 
-  // The clock moves on with game time; returns the time of day it has become, if it changed.
-  tickClock(dt: number): PhaseId | undefined {
-    return advance(this.clock, dt);
+  /** The chapter as it is stored. To ask what it is, `chapterNow`. */
+  get chapter(): StoredChapter | undefined {
+    return storedChapter(this.chapterNow);
+  }
+
+  /**
+   * The clock moves on by game time: the only way it does, by the tick or a host. Returns the time of day it has
+   * become, if it changed, and the new day, if one has come. What that day brings to the chapter is done first, so
+   * that a chapter whose last day is over has ended by then (town-gko.4); what follows is in morning.ts.
+   */
+  moveClock(dt: number): { phase?: PhaseId; newDay?: NewDay } {
+    const { day: ended } = timeOfDay(this.clock);
+    const coming = { time: this.clock.time + Math.max(0, dt) };
+    const overdue = overdueNow(this.debts);
+    const newDay = timeOfDay(coming).day === ended ? undefined : { ended, ...(overdue.length ? { overdue } : {}), chapter: chapterMorning({ world: this, players: () => this.players.values() }, coming) };
+    return { phase: advance(this.clock, dt), newDay };
   }
 
   // Who is eating at a thing, if anyone.
@@ -131,6 +189,9 @@ export class World {
   }
 
   serialize(): SerializedWorld {
+    const { chapter } = this;
+    // Only of what is still there.
+    const putBy = [...this.putBy.values()].filter(({ id, what }) => this.stacks.get(id)?.kind === what || heldIn(this.things, id, what) > 0);
     return {
       nextId: this.nextId,
       conversations: [...this.conversations.values()].map((c) => c.serialize()),
@@ -146,6 +207,13 @@ export class World {
       ...(this.stacks.size ? { stacks: [...this.stacks.values()] } : {}),
       ...(this.soil.size ? { soil: [...this.soil.values()] } : {}),
       ...(this.draughts.size ? { draughts: structuredClone([...this.draughts.values()]) } : {}),
+      ...(this.bought ? { bought: structuredClone(this.bought) } : {}),
+      ...(this.offers.length ? { offers: structuredClone(this.offers) } : {}),
+      ...(this.debts.length ? { debts: structuredClone(this.debts) } : {}),
+      ...(this.kept.size ? { kept: structuredClone([...this.kept.values()]) } : {}),
+      ...(this.stores.size ? { stores: structuredClone([...this.stores.values()] as Store[]) } : {}),
+      ...(putBy.length ? { putBy: structuredClone(putBy) } : {}),
+      ...(chapter ? { chapter } : {}),
       clock: this.clock,
     };
   }
