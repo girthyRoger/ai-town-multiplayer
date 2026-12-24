@@ -12,8 +12,9 @@
 import { Infer, v } from 'convex/values';
 import { COINS_CONTRACT } from '../contract';
 import type { Actor } from './actor';
-import { command, doer, handsOf } from './command';
+import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
+import { depositRefusal, withdrawRefusal } from './refusals';
 import { BREAD, Carrying, Freshness, STACK_KINDS, aged, carryingValidator, freshness, stackLimit, together } from './stacks';
 import type { ThingDef } from './things';
 
@@ -186,7 +187,7 @@ export function applyWithdraw(stores: Stores, who: Actor, plan: WithdrawPlan & {
 // Into and out of a character's own store within reach; neither takes any time. `store`: the kind of store
 // they were told of. It goes into the history, told to nobody.
 export const storeCommands = {
-  deposit: command({
+  deposit: answeredAtOnce({
     args: { playerId: v.string(), store: v.string(), count: v.optional(v.number()) },
     plan: (town, { playerId, store, count }) => {
       const hands = handsOf(town, playerId);
@@ -196,8 +197,9 @@ export const storeCommands = {
     },
     apply: ({ world, playerOf }, { playerId }, plan) => applyDeposit(world.stores, playerOf(playerId)!, plan),
     applied: (game, { playerId }, { store, kind, put }) => game.log({ kind: 'storePut', ...doer(game, playerId), store, what: kind, count: put }),
+    refusal: (_, plan) => depositRefusal(plan),
   }),
-  withdraw: command({
+  withdraw: answeredAtOnce({
     args: { playerId: v.string(), store: v.string(), kind: v.string(), count: v.optional(v.number()) },
     plan: (town, { playerId, store, kind, count }) => {
       const hands = handsOf(town, playerId);
@@ -207,5 +209,6 @@ export const storeCommands = {
     },
     apply: ({ world, playerOf }, { playerId }, plan) => applyWithdraw(world.stores, playerOf(playerId)!, plan),
     applied: (game, { playerId }, { store, kind, taken }) => game.log({ kind: 'storeTaken', ...doer(game, playerId), store, what: kind, count: taken }),
+    refusal: ({ kind }, plan) => withdrawRefusal(plan, kind),
   }),
 };

@@ -4,7 +4,7 @@
 // player API, which answers before the engine has applied the commands queued, replays those from it on copies
 // (`replay`). So neither knows any of them by name, and the two can't come to differ.
 
-import type { ObjectType, PropertyValidators } from 'convex/values';
+import { ObjectType, PropertyValidators, v } from 'convex/values';
 import type { Actor } from './actor';
 import type { Bought } from './buyers';
 import type { Chapter } from './chapter';
@@ -15,7 +15,7 @@ import type { Happened } from './happenings';
 import { parseGameId } from './ids';
 import type { KeptFor } from './kept';
 import { playerName } from './names';
-import { outCold } from './rest';
+import { HANDS, isHands, outCold } from './rest';
 import type { Stack } from './stacks';
 import type { Stores } from './stores';
 import type { ThingDef, ThingState } from './things';
@@ -71,10 +71,22 @@ export type Command<Args extends PropertyValidators, Plan extends AnyPlan> = {
   refused?: (game: Game, args: ObjectType<Args>, plan: Plan & { ok: false }) => void;
   /** The error the engine keeps with a refused input; undefined: the usual one. */
   error?: (args: ObjectType<Args>, plan: Plan & { ok: false }) => string | undefined;
+  /** Why it is refused, in words (refusals.ts), of the reasons that are its own and not of the hands (`HANDS`). */
+  refusal?: (args: ObjectType<Args>, plan: Exclude<Plan & { ok: false }, { reason: keyof typeof HANDS }>, town: Town) => string;
 };
 
 /** Declares a command; it only helps the type checker. */
 export const command = <Args extends PropertyValidators, Plan extends AnyPlan>(def: Command<Args, Plan>) => def;
+
+// What the player was answered is done, sent with a command by the player API. If the engine then refuses it, they
+// are told so, and why (the event `notDone`, town-gko.5). Absent: nobody was answered (a host's input, or one
+// queued by the release before), and nobody is told. `character`: whose it is, should they have left by then.
+const ANSWERED = { answered: v.optional(v.object({ character: v.string(), what: v.string(), count: v.number(), into: v.optional(v.string()) })) };
+/** Declares a command that a player is answered at once is done: it says why it is refused, for when it then is not. */
+export const answeredAtOnce = <Args extends PropertyValidators, Plan extends AnyPlan>(def: Command<Args, Plan> & Required<Pick<Command<Args, Plan>, 'refusal'>>) => ({
+  ...def,
+  args: { ...def.args, ...ANSWERED },
+});
 
 /** Who does something with their hands: a CLI player, awake. */
 export function handsOf(town: Town, playerId: string): { ok: true; who: Actor } | { ok: false; reason: 'noPlayer' | 'asleep' | 'fainted' } {
@@ -113,6 +125,7 @@ type AnyCommand = {
   applied?: (game: Game, args: any, plan: any) => void;
   refused?: (game: Game, args: any, plan: any) => void;
   error?: (args: any, plan: any) => string | undefined;
+  refusal?: (args: any, plan: any, town: Town) => string;
 };
 
 /** The engine's inputs for some commands: each planned as the world is now and applied, and then what follows from it. */
@@ -123,6 +136,12 @@ export function engineInputs<Commands extends Record<string, AnyCommand>>(comman
       const plan = def.plan(town, args);
       if (!plan.ok) {
         def.refused?.(game, args, plan);
+        const { reason } = plan;
+        if (args.answered && def.refusal) {
+          const { character, ...done } = args.answered;
+          const why = isHands(reason) ? HANDS[reason] : def.refusal(args, plan, town);
+          game.happened([{ what: 'notDone', playerId: args.playerId, character, notDone: { command: name, ...done, reason, why } }]);
+        }
         throw new Error(def.error?.(args, plan) ?? usualError(name, args.playerId, plan.reason));
       }
       game.happened(def.apply(town, args, plan) ?? []);

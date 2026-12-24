@@ -5,7 +5,7 @@
 
 import { coinsText } from './chapter';
 import type { BoardDebt, CantPay, Debt, DebtNews, Payment } from './debt';
-import { outColdText } from './rest';
+import { HANDS, outColdText } from './rest';
 import { told } from './stacks';
 
 /** "5 flour", "10 coins" */
@@ -82,11 +82,11 @@ export function cantPayText(cant: CantPay, { number, with: other, what, left }: 
     case 'cantTake':
       return `${other} cannot take it now. ${owed}`;
     case 'youAsleep':
-      return 'You were asleep.';
+      return HANDS.asleep;
     case 'youFainted':
-      return 'You had fainted.';
+      return HANDS.fainted;
     case 'youLeft':
-      return 'You had left the town.';
+      return HANDS.noPlayer;
   }
 }
 

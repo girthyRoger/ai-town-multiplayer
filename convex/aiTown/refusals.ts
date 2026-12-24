@@ -1,0 +1,156 @@
+// Why a command is refused, in the words its player is told: by the player API at once (convex/town.ts, which
+// adds what is nearest in view, and a command that helps), and by the event `notDone` when the engine refuses
+// what they were answered is done (town-gko.5). One sentence for each reason a plan names.
+
+import type { SellPlan } from './buyers';
+import { CONTAINERS, FillPlan, PutPlan } from './containers';
+import { CollectPlan, itemsText } from './kept';
+import { aThing, listNames } from './names';
+import { Carrying, DropPlan, GrabPlan, WATER, told } from './stacks';
+import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
+
+type No<Plan> = Plan & { ok: false };
+
+const NOTHING = "You're not carrying anything.";
+const only = (holding: Carrying) => `You're carrying only ${told(holding)}.`;
+const oneKind = (holding: Carrying) => `You're carrying ${told(holding)}, and you can carry only one kind of thing at a time.`;
+const full = (holding: Carrying, what = 'arms') => `Your ${what} are full: ${told(holding)} is as much as you can carry.`;
+const takesOnly = (kind: string, takes: string, holding: Carrying) => {
+  const thing = aThing(kind);
+  return `${thing.charAt(0).toUpperCase()}${thing.slice(1)} takes only ${takes}, and you're carrying ${told(holding)}.`;
+};
+export const carryingNo = (kind: string) => `You're not carrying any ${kind}.`;
+
+export function sellRefusal(plan: No<SellPlan>): string {
+  switch (plan.reason) {
+    case 'none':
+      return "There's nothing that buys within reach.";
+    case 'empty':
+      return NOTHING;
+    case 'notBought':
+      return `The town does not buy ${plan.holding.kind}.`;
+    case 'stale':
+      return `The town does not buy stale ${plan.holding.kind}.`;
+    case 'tooMany':
+      return only(plan.holding);
+    case 'enough':
+      return `The town has bought all the ${plan.holding.kind} it wants today.`;
+    case 'which':
+      // Not reached while the stand is the only buyer; the next one brings a way to name it.
+      return `More than one thing within reach buys ${plan.holding.kind}: ${listNames(plan.kinds.map(aThing))}.`;
+  }
+}
+
+export function depositRefusal(plan: No<DepositPlan>): string {
+  switch (plan.reason) {
+    case 'noStore':
+      return NO_STORE;
+    case 'empty':
+      return NOTHING;
+    case 'wrongKind':
+      return takesOnly(plan.store, listNames(Object.keys(STORES[plan.store].holds)), plan.holding);
+    case 'tooMany':
+      return only(plan.holding);
+    case 'full': {
+      const { kind } = plan.holding;
+      return `Your store is full of ${kind}: ${storeHolds(plan.store, kind)} is as much as it holds.`;
+    }
+  }
+}
+export const NO_STORE = "There's no store within reach.";
+
+export function withdrawRefusal(plan: No<WithdrawPlan>, kind: string): string {
+  switch (plan.reason) {
+    case 'noStore':
+      return NO_STORE;
+    case 'none':
+      return `There's no ${kind} in your store.`;
+    case 'otherKind':
+      return oneKind(plan.holding);
+    case 'full':
+      return full(plan.holding);
+    case 'tooMany':
+      return `Your store has only ${told({ kind, count: plan.there })}.`;
+  }
+}
+
+export function collectRefusal(plan: No<CollectPlan>, kind?: string): string {
+  switch (plan.reason) {
+    case 'noBoard':
+      return "There's no board within reach.";
+    case 'nothing':
+      return 'Nothing is kept for you.';
+    case 'none':
+      return `No ${kind} is kept for you.`;
+    case 'which':
+      return `More than one kind of thing is kept for you: ${itemsText(plan.items)}.`;
+    case 'otherKind':
+      return oneKind(plan.holding);
+    case 'full':
+      return full(plan.holding);
+    case 'tooMany':
+      return `Only ${told(plan.there)} is kept for you.`;
+  }
+}
+
+export function grabRefusal(plan: No<GrabPlan>, kind?: string): string {
+  switch (plan.reason) {
+    case 'none':
+      return `There's no ${kind ?? 'stack'} within reach.`;
+    case 'otherKind':
+      return oneKind(plan.holding);
+    case 'full':
+      return full(plan.holding);
+    case 'tooMany':
+      return `This stack has only ${told({ kind: plan.kind, count: plan.there })}.`;
+  }
+}
+
+/** Of filling the buckets. */
+export function fillRefusal(plan: No<FillPlan>): string {
+  switch (plan.reason) {
+    case 'none':
+      return `There's no ${WATER} within reach.`;
+    case 'otherKind':
+      return oneKind(plan.holding);
+    case 'full':
+      return full(plan.holding, 'hands');
+  }
+}
+
+export function putRefusal(plan: No<PutPlan>, into?: string): string {
+  switch (plan.reason) {
+    case 'empty':
+      return NOTHING;
+    case 'tooMany':
+      return only(plan.holding);
+    case 'none':
+      return `There's ${into ? `no ${into}` : `nothing that takes ${plan.holding.kind}`} within reach.`;
+    case 'wrongKind':
+      return takesOnly(plan.into, Object.keys(CONTAINERS[plan.into]).join(' and '), plan.holding);
+    case 'full':
+      return `${into ? `No ${into}` : 'Nothing'} within reach has room for more ${plan.holding.kind}.`;
+    case 'which':
+      return `More than one thing within reach takes ${plan.holding.kind}.`;
+  }
+}
+
+/** `where`: the tile, as they are told of it. */
+export function dropRefusal(plan: No<DropPlan>, { seat }: { seat?: unknown }): string {
+  const where = seat ? 'beside your chair' : 'where you stand';
+  switch (plan.reason) {
+    case 'empty':
+      return NOTHING;
+    case 'otherKind':
+      return `There's a stack of ${told(plan.there)} ${where}, and a tile holds only one kind of thing.`;
+    case 'tileFull':
+      return `The stack ${where} is full: ${told(plan.there)} is as much as a tile holds.`;
+    case 'tooMany':
+      return only(plan.holding);
+  }
+}
+
+/** What someone was answered is done, and then was not. */
+export type NotDone = { command: string; what: string; count: number; into?: string; reason: string; why: string };
+export const notDoneText = ({ command, what, count, into, why }: NotDone) =>
+  `You did not ${command} ${told({ kind: what, count })}${into ? ` into the ${into}` : ''} after all. Why, at the time: ${why}`;

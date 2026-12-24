@@ -68,7 +68,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `debts` in its reply and on the event `tradeDone`; `debts` on look's `me`. `pay`, `pay` among a person's
 // `actions` and `debts` beside them, and the event kind `debt`, with `text`. `collect`, `kept` on
 // look's `me`, `pay` and `collect` among the board's `actions`, the sections `debts` and `kept` of what `read` tells, and the event
-// kind `keptSpoiled`.
+// kind `keptSpoiled`. And the event kind `notDone` (town-gko.5), with `text`: a command that its player was answered is
+// done was refused after all.
 export const SERVED_CONTRACTS = ['0.4.11', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

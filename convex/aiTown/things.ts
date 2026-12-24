@@ -11,6 +11,7 @@
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
+import { aThing } from './names';
 import type { Place } from './worldMap';
 import { BREAD, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, planGrab } from './stacks';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
@@ -375,9 +376,6 @@ export function whereIs(t: Pick<ThingInView, 'distance' | 'direction' | 'near'>)
   const where = cells === 0 || !t.direction ? 'right here' : `${cells} cell${cells === 1 ? '' : 's'} ${t.direction}`;
   return `${where}${t.near ? `, by ${t.near.name}` : ''}`;
 }
-
-/** "a barrel", "an oven" */
-export const aThing = (kind: string) => `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`;
 
 /** "the berry bush by the copse"; a windmill is a place of its own: "the windmill" */
 export const theThing = (t: Pick<ThingInView, 'kind' | 'near'>) =>

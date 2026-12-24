@@ -596,6 +596,8 @@ export class Game extends AbstractGame {
     }
     const events = (diff.events ?? []) as RecordedEvent[];
     for (const { data } of events) {
+      // Told to its player even if they had left before it: they hear of it as they come back.
+      if (data.kind === 'notDone') keys.set(data.playerId, data.character);
       if (data.kind !== 'dayEnded') continue;
       data.coins = everyonesCoins(withWaiting(await ctx.db.query('characters').collect(), data.waiting), data.coins, loadChapter(newWorld.chapter));
       delete data.waiting;

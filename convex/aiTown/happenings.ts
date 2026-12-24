@@ -10,9 +10,12 @@ import type { Player } from './player';
 import type { Debt, DebtNews, DebtTold } from './debt';
 import type { Game } from './game';
 import { parseGameId } from './ids';
+import type { NotDone } from './refusals';
 import { COINS, OfferHappened, endAsTold } from './trades';
 
-export type Happened = ChapterHappened | OfferHappened | DebtHappened | KeptHappened;
+/** The engine refused a command that its player was answered is done (command.ts). */
+type NotDoneHappened = { what: 'notDone'; playerId: string; character: string; notDone: NotDone };
+export type Happened = ChapterHappened | OfferHappened | DebtHappened | KeptHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -120,6 +123,7 @@ const FOLLOWS: Follows = {
     if (!owes.gone) tellOfDebt(game, owes.character, { news: state, number, with: owed.name, mine: true, what, count: left, by });
     if (!owed.gone) tellOfDebt(game, owed.character, { news: state, number, with: owes.name, mine: false, what, count: left, by });
   },
+  notDone: (game, { playerId, character, notDone }) => game.recordEvent({ kind: 'notDone', playerId, character, ...notDone }, [playerId]),
   // They are told next to the board (`Player.noticeKept`).
   keptSpoiled: (game, { character, kind, count }) => game.log({ kind: 'keptLost', character, what: kind, count }),
 };

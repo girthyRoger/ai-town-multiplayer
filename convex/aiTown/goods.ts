@@ -5,11 +5,12 @@
 
 import { v } from 'convex/values';
 import type { Actor } from './actor';
-import { Town, command, doer, handsOf } from './command';
-import { OVEN, applyFill, applyPut, heldIn, planFill, planPut, waterSource } from './containers';
+import { Town, answeredAtOnce, doer, handsOf } from './command';
+import { FillPlan, OVEN, applyFill, applyPut, heldIn, planFill, planPut, waterSource } from './containers';
 import { parseGameId } from './ids';
 import { notePut } from './putBy';
-import { WATER, applyDrop, applyGrab, planDrop, planGrab } from './stacks';
+import { dropRefusal, fillRefusal, grabRefusal, putRefusal } from './refusals';
+import { GrabPlan, WATER, applyDrop, applyGrab, planDrop, planGrab } from './stacks';
 import { waterInReach } from './water';
 
 /** Where a player would fill their buckets (town-ryd.4). */
@@ -17,7 +18,7 @@ const waterFor = ({ things, world, map }: Town, who: Actor) => waterSource(thing
 
 export const goodsCommands = {
   // From the stack within reach, or, with `kind` water, into the buckets.
-  grab: command({
+  grab: answeredAtOnce({
     args: { playerId: v.string(), kind: v.optional(v.string()), count: v.optional(v.number()) },
     plan: (town, { playerId, kind, count }) => {
       const hands = handsOf(town, playerId);
@@ -34,9 +35,10 @@ export const goodsCommands = {
     },
     error: ({ kind }, { reason }) =>
       kind === WATER && (reason === 'none' || reason === 'otherKind' || reason === 'full') ? `Can't grab water: ${reason}` : undefined,
+    refusal: ({ kind }, plan) => (kind === WATER ? fillRefusal(plan as FillPlan & { ok: false }) : grabRefusal(plan as GrabPlan & { ok: false }, kind)),
   }),
   // Onto the tile they stand on.
-  drop: command({
+  drop: answeredAtOnce({
     args: { playerId: v.string(), count: v.optional(v.number()) },
     plan: (town, { playerId, count }) => {
       const hands = handsOf(town, playerId);
@@ -50,9 +52,10 @@ export const goodsCommands = {
       notePut(game.world.putBy, id, kind, count - put, [{ character: by.character, count: put }]);
       game.log({ kind: 'putDown', ...by, what: kind, count: put });
     },
+    refusal: ({ playerId }, plan, town) => dropRefusal(plan, town.playerOf(playerId) ?? {}),
   }),
   // Into a barrel or an oven within reach.
-  put: command({
+  put: answeredAtOnce({
     args: { playerId: v.string(), into: v.string(), count: v.optional(v.number()) },
     plan: (town, { playerId, into, count }) => {
       const hands = handsOf(town, playerId);
@@ -64,5 +67,6 @@ export const goodsCommands = {
       const { character } = doer(game, playerId);
       notePut(game.world.putBy, thing.id, kind, heldIn(game.world.things, thing.id, kind) - put, [{ character, count: put }]);
     },
+    refusal: ({ into }, plan) => putRefusal(plan, into),
   }),
 };

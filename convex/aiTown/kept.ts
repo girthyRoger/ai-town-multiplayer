@@ -14,9 +14,10 @@
 import { Infer, v } from 'convex/values';
 import type { Actor } from './actor';
 import { BOARD } from './board';
-import { command, doer, handsOf } from './command';
+import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { debtToldValidator } from './debt';
+import { collectRefusal } from './refusals';
 import { Carrying, aged, carryingValidator, freshness, stackLimit, told, together } from './stacks';
 import type { ThingDef } from './things';
 
@@ -145,7 +146,7 @@ export function applyCollect(kept: KeptFor, who: Actor, { kind, left, holding }:
 }
 
 export const keptCommands = {
-  collect: command({
+  collect: answeredAtOnce({
     args: { playerId: v.string(), kind: v.optional(v.string()), count: v.optional(v.number()) },
     plan: (town, { playerId, kind, count }) => {
       const hands = handsOf(town, playerId);
@@ -153,5 +154,6 @@ export const keptCommands = {
     },
     apply: ({ world, playerOf }, { playerId }, plan) => applyCollect(world.kept, playerOf(playerId)!, plan),
     applied: (game, { playerId }, { kind, taken, left }) => game.log({ kind: 'collected', ...doer(game, playerId), what: kind, count: taken, left }),
+    refusal: ({ kind }, plan) => collectRefusal(plan, kind),
   }),
 };

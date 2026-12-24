@@ -74,7 +74,6 @@ import {
 import {
   BARREL,
   CONTAINERS,
-  FillPlan,
   OVEN,
   applyFill,
   applyPut,
@@ -104,7 +103,7 @@ import {
   SOW_MS,
   TILL_MS,
 } from './aiTown/farming';
-import { playerName, SOMEONE } from './aiTown/names';
+import { aThing, listNames, playerName, SOMEONE } from './aiTown/names';
 import {
   BED,
   BERRY_BUSH,
@@ -113,7 +112,6 @@ import {
   SOIL,
   ThingInView,
   ThingState,
-  aThing,
   describeThing,
   isCoinsThing,
   isFarmThing,
@@ -164,7 +162,6 @@ import {
   loadStores,
   planDeposit,
   planWithdraw,
-  storeHolds,
   storeView,
   storedView,
   storesInReach,
@@ -198,7 +195,8 @@ import {
 import { Town, replay } from './aiTown/command';
 import { COMMANDS, isCommand } from './aiTown/commands';
 import { BOARD, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
-import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, itemsText, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
+import { NO_STORE, carryingNo, collectRefusal, depositRefusal, dropRefusal, fillRefusal, grabRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
+import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
 import { Chapter, beganWhileAway, coinsAway, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
@@ -1147,9 +1145,15 @@ export const grab = mutation({
     const source = map ? waterSource(map.things ?? [], carry.states, mine, waterInReach(map, me)) : undefined;
     if (meansWater(kind, carry.stacks.values(), mine, source)) {
       const fill = planFill(carry.states, mine, source, count);
-      if (!fill.ok) refuseFill(fill, () => (map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : []));
+      if (!fill.ok) {
+        const inView = fill.reason === 'none' && map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
+        // The nearest water in view: open, or in a barrel.
+        const next = inView.find((t) => t.kind === WATER || (t.kind === BARREL && t.state !== 'empty'));
+        const why = fillRefusal(fill);
+        throw new ConvexError(fill.reason === 'none' ? pointing(why, next) : fill.reason === 'otherKind' ? `${why} ${dropHint(fill.holding)}` : why);
+      }
       await keepWorldAlive(ctx, worldStatus);
-      await sendInput(ctx, worldStatus, 'grab', { playerId: me.id, kind: WATER, ...(count === undefined ? {} : { count }) });
+      await sendInput(ctx, worldStatus, 'grab', { playerId: me.id, kind: WATER, ...(count === undefined ? {} : { count }), answered: answered(mine, WATER, fill.taken) });
       applyFill(carry.states, mine, fill);
       const barrel = fill.source.barrel;
       // How the barrel looks afterwards; open water never runs out, so it has nothing to say.
@@ -1157,43 +1161,25 @@ export const grab = mutation({
     }
     const plan = planGrab(carry.stacks.values(), mine, kind, count);
     if (!plan.ok) {
-      switch (plan.reason) {
-        case 'otherKind':
-          throw new ConvexError(`You're carrying ${told(plan.holding)}, and you can carry only one kind of thing at a time. ${dropHint(plan.holding)}`);
-        case 'full':
-          throw new ConvexError(`Your arms are full: ${told(plan.holding)} is as much as you can carry.`);
-        case 'tooMany':
-          throw new ConvexError(`This stack has only ${told({ kind: plan.kind, count: plan.there })}.`);
-        case 'none': {
-          const next =
-            map &&
-            thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => (kind ? t.kind === kind : isStackKind(t.kind) && t.kind !== WATER));
-          throw new ConvexError(
-            `There's no ${kind ?? 'stack'} within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and none in view.'}`,
-          );
-        }
+      const why = grabRefusal(plan, kind);
+      if (plan.reason === 'none') {
+        const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
+        throw new ConvexError(pointing(why, inView.find((t) => (kind ? t.kind === kind : isStackKind(t.kind) && t.kind !== WATER))));
       }
+      throw new ConvexError(plan.reason === 'otherKind' ? `${why} ${dropHint(plan.holding)}` : why);
     }
     await keepWorldAlive(ctx, worldStatus);
     // The kind they are told, so that the engine can't take another if the stacks change in between.
-    await sendInput(ctx, worldStatus, 'grab', { playerId: me.id, kind: plan.stack.kind, ...(count === undefined ? {} : { count }) });
+    await sendInput(ctx, worldStatus, 'grab', { playerId: me.id, kind: plan.stack.kind, ...(count === undefined ? {} : { count }), answered: answered(mine, plan.stack.kind, plan.taken) });
     return { kind: plan.stack.kind, taken: plan.taken, left: plan.left, holding: shown(plan.holding) };
   },
 });
 
-// Why the buckets can't be filled, pointing to the nearest water in view: open, or in a barrel.
-function refuseFill(plan: FillPlan & { ok: false }, inView: () => ThingInView[]): never {
-  switch (plan.reason) {
-    case 'otherKind':
-      throw new ConvexError(`You're carrying ${told(plan.holding)}, and you can carry only one kind of thing at a time. ${dropHint(plan.holding)}`);
-    case 'full':
-      throw new ConvexError(`Your hands are full: ${told(plan.holding)} is as much as you can carry.`);
-    case 'none': {
-      const next = inView().find((t) => t.kind === WATER || (t.kind === BARREL && t.state !== 'empty'));
-      throw new ConvexError(`There's no water within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and none in view.'}`);
-    }
-  }
-}
+/** A refusal for want of something within reach, with the nearest there is in view. */
+const pointing = (why: string, next: ThingInView | undefined | null, none = ', and none in view.') =>
+  next ? `${why} Nearest: ${describeThing(next)}.` : `${why.slice(0, -1)}${none}`;
+/** What a player is answered is done, sent with the command, so that they are told if it then is not (`notDone`, town-gko.5). */
+const answered = (me: WorldPlayer, what: string, count: number, into?: string) => ({ character: me.human!, what, count, ...(into ? { into } : {}) });
 
 // Put what I carry, or `count` of it, into a thing within reach that takes it (town-ryd.4,
 // town-ryd.6): water into a barrel, flour or water into an oven. What doesn't fit stays in my arms.
@@ -1215,39 +1201,26 @@ export const put = mutation({
     const map = await loadMap(ctx.db, world._id);
     const plan = planPut(map?.things ?? [], carry.states, mine, into, count);
     if (!plan.ok) {
+      const why = putRefusal(plan, into);
       switch (plan.reason) {
-        case 'empty':
-          throw new ConvexError("You're not carrying anything.");
-        case 'tooMany':
-          throw new ConvexError(`You're carrying only ${told(plan.holding)}.`);
         case 'none': {
-          const { kind } = plan.holding;
           // The nearest of what was named; else, for water, the nearest barrel (town-ryd.4, criterion 12).
-          const sought = into ?? (kind === WATER ? BARREL : undefined);
+          const sought = into ?? (plan.holding.kind === WATER ? BARREL : undefined);
           const next = sought && map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === sought);
-          throw new ConvexError(
-            `There's ${into ? `no ${into}` : `nothing that takes ${kind}`} within reach${
-              next ? `. Nearest: ${describeThing(next)}.` : into ? ', and none in view.' : '.'
-            } ${dropHint(plan.holding)}`,
-          );
+          throw new ConvexError(`${pointing(why, next || null, into ? undefined : '.')} ${dropHint(plan.holding)}`);
         }
-        case 'wrongKind': {
-          const takes = Object.keys(CONTAINERS[plan.into]).join(' and ');
-          const thing = aThing(plan.into);
-          throw new ConvexError(`${thing.charAt(0).toUpperCase()}${thing.slice(1)} takes only ${takes}, and you're carrying ${told(plan.holding)}. ${dropHint(plan.holding)}`);
-        }
-        case 'full':
-          throw new ConvexError(`${into ? `No ${into}` : 'Nothing'} within reach has room for more ${plan.holding.kind}.`);
-        case 'which': {
-          const commands = plan.kinds.map((k) => `town put ${k}${count === undefined ? '' : ` ${count}`}`);
-          throw new ConvexError(`More than one thing within reach takes ${plan.holding.kind}. Say which: ${commands.join(', ')}.`);
-        }
+        case 'wrongKind':
+          throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
+        case 'which':
+          throw new ConvexError(`${why} Say which: ${plan.kinds.map((k) => `town put ${k}${count === undefined ? '' : ` ${count}`}`).join(', ')}.`);
+        default:
+          throw new ConvexError(why);
       }
     }
     const { id, kind } = plan.thing;
     await keepWorldAlive(ctx, worldStatus);
     // The kind they are told, as in grab.
-    await sendInput(ctx, worldStatus, 'put', { playerId: me.id, into: kind, ...(count === undefined ? {} : { count }) });
+    await sendInput(ctx, worldStatus, 'put', { playerId: me.id, into: kind, ...(count === undefined ? {} : { count }), answered: answered(mine, plan.kind, plan.put, kind) });
     applyPut(carry.states, mine, plan);
     return {
       kind: plan.kind,
@@ -1295,27 +1268,12 @@ export const deposit = mutation({
     const map = await loadMap(ctx.db, world._id);
     const plan = planDeposit(storesInReach(map?.things ?? [], mine), carry.stores, mine, count);
     if (!plan.ok) {
-      switch (plan.reason) {
-        case 'noStore':
-          return refuseNoStoreInReach(world, me, map, carry);
-        case 'empty':
-          throw new ConvexError("You're not carrying anything.");
-        case 'wrongKind': {
-          const thing = aThing(plan.store);
-          const takes = listNames(Object.keys(STORES[plan.store].holds));
-          throw new ConvexError(`${thing.charAt(0).toUpperCase()}${thing.slice(1)} takes only ${takes}, and you're carrying ${told(plan.holding)}.`);
-        }
-        case 'tooMany':
-          throw new ConvexError(`You're carrying only ${told(plan.holding)}.`);
-        case 'full': {
-          const { kind } = plan.holding;
-          throw new ConvexError(`Your store is full of ${kind}: ${storeHolds(plan.store, kind)} is as much as it holds.`);
-        }
-      }
+      if (plan.reason === 'noStore') refuseNoStoreInReach(world, me, map, carry);
+      throw new ConvexError(depositRefusal(plan));
     }
     await keepWorldAlive(ctx, worldStatus);
     // The kind of store they are told, as in grab.
-    await sendInput(ctx, worldStatus, 'deposit', { playerId: me.id, store: plan.store, ...(count === undefined ? {} : { count }) });
+    await sendInput(ctx, worldStatus, 'deposit', { playerId: me.id, store: plan.store, ...(count === undefined ? {} : { count }), answered: answered(mine, plan.kind, plan.put) });
     applyDeposit(carry.stores, mine, plan);
     return {
       kind: plan.kind,
@@ -1346,21 +1304,11 @@ export const withdraw = mutation({
     const map = await loadMap(ctx.db, world._id);
     const plan = planWithdraw(storesInReach(map?.things ?? [], mine), carry.stores, mine, kind, count);
     if (!plan.ok) {
-      switch (plan.reason) {
-        case 'noStore':
-          return refuseNoStoreInReach(world, me, map, carry);
-        case 'none':
-          throw new ConvexError(`There's no ${kind} in your store.`);
-        case 'otherKind':
-          throw new ConvexError(`You're carrying ${told(plan.holding)}, and you can carry only one kind of thing at a time.`);
-        case 'full':
-          throw new ConvexError(`Your arms are full: ${told(plan.holding)} is as much as you can carry.`);
-        case 'tooMany':
-          throw new ConvexError(`Your store has only ${told({ kind, count: plan.there })}.`);
-      }
+      if (plan.reason === 'noStore') refuseNoStoreInReach(world, me, map, carry);
+      throw new ConvexError(withdrawRefusal(plan, kind));
     }
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'withdraw', { playerId: me.id, store: plan.store, kind, ...(count === undefined ? {} : { count }) });
+    await sendInput(ctx, worldStatus, 'withdraw', { playerId: me.id, store: plan.store, kind, ...(count === undefined ? {} : { count }), answered: answered(mine, kind, plan.taken) });
     applyWithdraw(carry.stores, mine, plan);
     return {
       kind,
@@ -1381,7 +1329,7 @@ function refuseIfNoStore(contract: string | undefined) {
 // No store within reach, pointing to the nearest in view.
 function refuseNoStoreInReach(world: WorldDoc, me: WorldPlayer, map: Doc<'maps'> | null, carry: CarryState): never {
   const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isStore(t.kind));
-  throw new ConvexError(`There's no store within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and none in view.'}`);
+  throw new ConvexError(pointing(NO_STORE, next));
 }
 
 // Sell what I carry, or `count` of it, to whatever buys within reach (town-3fb.3): the stand, for now.
@@ -1423,35 +1371,22 @@ export const sellOrRefuse = internalMutation({
     const map = await loadMap(ctx.db, world._id);
     const plan = planSell(map?.things ?? [], carry.bought, mine, count);
     if (!plan.ok) {
-      switch (plan.reason) {
-        case 'none': {
-          const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isBuyer(t.kind));
-          const side = next && isAtWrongSide(me.position, next) ? ' It buys only from in front, on its south side.' : '';
-          throw new ConvexError(`There's nothing that buys within reach${next ? `. Nearest: ${describeThing(next)}.${side}` : ', and nothing in view.'}`);
-        }
-        case 'empty':
-          throw new ConvexError("You're not carrying anything.");
-        case 'notBought':
-          throw new ConvexError(`The town does not buy ${plan.holding.kind}.`);
-        case 'stale':
-          throw new ConvexError(`The town does not buy stale ${plan.holding.kind}.`);
-        case 'tooMany':
-          throw new ConvexError(`You're carrying only ${told(plan.holding)}.`);
-        case 'enough': {
-          const { buyer, holding } = plan;
-          await logNow(ctx.db, world, {
-            kind: 'saleRefused', playerId: me.id, character: mine.human!, buyer, what: holding.kind, count: count ?? holding.count, gone: dayGone(world.clock),
-          });
-          return { refused: `The town has bought all the ${holding.kind} it wants today.` };
-        }
-        case 'which':
-          // Not reached while the stand is the only buyer; the next one brings a way to name it.
-          throw new ConvexError(`More than one thing within reach buys ${plan.holding.kind}: ${listNames(plan.kinds.map(aThing))}.`);
+      const why = sellRefusal(plan);
+      if (plan.reason === 'none') {
+        const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isBuyer(t.kind));
+        const side = next && isAtWrongSide(me.position, next) ? ' It buys only from in front, on its south side.' : '';
+        throw new ConvexError(`${pointing(why, next, ', and nothing in view.')}${side}`);
       }
+      if (plan.reason !== 'enough') throw new ConvexError(why);
+      const { buyer, holding } = plan;
+      await logNow(ctx.db, world, {
+        kind: 'saleRefused', playerId: me.id, character: mine.human!, buyer, what: holding.kind, count: count ?? holding.count, gone: dayGone(world.clock),
+      });
+      return { refused: why };
     }
     await keepWorldAlive(ctx, worldStatus);
     // As many as they are told, so that a morning that comes in between sells no more.
-    await sendInput(ctx, worldStatus, 'sell', { playerId: me.id, kind: plan.kind, count: plan.sold, ...(plan.unsold ? { unsold: plan.unsold } : {}) });
+    await sendInput(ctx, worldStatus, 'sell', { playerId: me.id, kind: plan.kind, count: plan.sold, ...(plan.unsold ? { unsold: plan.unsold } : {}), answered: answered(mine, plan.kind, plan.sold) });
     applySell(carry.bought, mine, plan);
     const { kind, sold, paid, unsold, holding } = plan;
     return {
@@ -1608,7 +1543,7 @@ function refuseIfLacking(give: Side, me: WorldPlayer) {
   if (!short) return;
   const { what } = short.item;
   if (what === COINS) throw new ConvexError(`You have only ${sideText([{ what, count: me.coins ?? 0, when: 'now' }])}.`);
-  throw new ConvexError(me.carrying?.kind === what ? `You're carrying only ${told(me.carrying)}.` : `You're not carrying any ${what}.`);
+  throw new ConvexError(me.carrying?.kind === what ? `You're carrying only ${told(me.carrying)}.` : carryingNo(what));
 }
 
 // The offer an answer is about.
@@ -1729,28 +1664,13 @@ export const collect = mutation({
     const { kept } = carry.town.world;
     const plan = planCollect(carry.town.things, kept, mine, kind, count);
     if (!plan.ok) {
-      switch (plan.reason) {
-        case 'noBoard': {
-          const map = await loadMap(ctx.db, world._id);
-          const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BOARD);
-          throw new ConvexError(`There's no board within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and none in view.'}`);
-        }
-        case 'nothing':
-          throw new ConvexError('Nothing is kept for you.');
-        case 'none':
-          throw new ConvexError(`No ${kind} is kept for you.`);
-        case 'which':
-          throw new ConvexError(`More than one kind of thing is kept for you: ${itemsText(plan.items)}.`);
-        case 'otherKind':
-          throw new ConvexError(`You're carrying ${told(plan.holding)}, and you can carry only one kind of thing at a time.`);
-        case 'full':
-          throw new ConvexError(`Your arms are full: ${told(plan.holding)} is as much as you can carry.`);
-        case 'tooMany':
-          throw new ConvexError(`Only ${told(plan.there)} is kept for you.`);
-      }
+      const why = collectRefusal(plan, kind);
+      if (plan.reason !== 'noBoard') throw new ConvexError(why);
+      const map = await loadMap(ctx.db, world._id);
+      throw new ConvexError(pointing(why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BOARD)));
     }
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'collect', { playerId: me.id, ...(kind ? { kind } : {}), ...(count === undefined ? {} : { count }) });
+    await sendInput(ctx, worldStatus, 'collect', { playerId: me.id, ...(kind ? { kind } : {}), ...(count === undefined ? {} : { count }), answered: answered(mine, plan.kind, plan.taken) });
     applyCollect(kept, mine, plan);
     const items = keptItems(kept, mine.human);
     return {
@@ -1811,21 +1731,9 @@ export const drop = mutation({
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const after = meAfter(carry, me, 'drop anything', args.contract);
     const plan = planDrop(carry.stacks, after, count);
-    const where = after.seat ? 'beside your chair' : 'where you stand';
-    if (!plan.ok) {
-      switch (plan.reason) {
-        case 'empty':
-          throw new ConvexError("You're not carrying anything.");
-        case 'otherKind':
-          throw new ConvexError(`There's a stack of ${told(plan.there)} ${where}, and a tile holds only one kind of thing.`);
-        case 'tileFull':
-          throw new ConvexError(`The stack ${where} is full: ${told(plan.there)} is as much as a tile holds.`);
-        case 'tooMany':
-          throw new ConvexError(`You're carrying only ${told(plan.holding)}.`);
-      }
-    }
+    if (!plan.ok) throw new ConvexError(dropRefusal(plan, after));
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'drop', { playerId: me.id, ...(count === undefined ? {} : { count }) });
+    await sendInput(ctx, worldStatus, 'drop', { playerId: me.id, ...(count === undefined ? {} : { count }), answered: answered(after, plan.onTile.kind, plan.put) });
     if (plan.spilled) {
       return { kind: plan.onTile.kind, put: plan.put, onTile: 0, holding: null, spilled: true, text: `You tipped out ${told({ kind: plan.onTile.kind, count: plan.put })}: it is gone.` };
     }
@@ -3942,10 +3850,6 @@ function lowerFirst(s: string) {
 }
 
 // "Rosa", "Rosa and Theo", "Rosa, Theo and Tom".
-function listNames(names: string[]) {
-  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
-
 function myMembership(world: WorldDoc, me: WorldPlayer) {
   return myConversation(world, me)?.participants.find((m) => m.playerId === me.id);
 }

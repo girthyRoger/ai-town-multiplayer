@@ -13,8 +13,9 @@ import { Infer, v } from 'convex/values';
 import { COINS_CONTRACT } from '../contract';
 import type { Actor } from './actor';
 import { Clock, dayGone, timeOfDay } from './clock';
-import { command, doer, handsOf } from './command';
+import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
+import { carryingNo, sellRefusal } from './refusals';
 import { Carrying, freshness } from './stacks';
 import { STAND } from './reach';
 import type { ThingDef } from './things';
@@ -119,7 +120,7 @@ export function applySell(today: Bought, who: Actor, plan: SellPlan & { ok: true
 // Sell what is carried to what buys within reach; it takes no time. `kind` and `count`: what the player was
 // told is sold; `unsold`: how many more they offered. It goes into the history, told to nobody.
 export const sellCommands = {
-  sell: command({
+  sell: answeredAtOnce({
     args: { playerId: v.string(), kind: v.string(), count: v.number(), unsold: v.optional(v.number()) },
     plan: (town, { playerId, kind, count }) => {
       const hands = handsOf(town, playerId);
@@ -142,5 +143,6 @@ export const sellCommands = {
       // The last of it went to another after they were told it is sold.
       if (plan.reason === 'enough') game.log({ kind: 'saleRefused', ...doer(game, playerId), buyer: plan.buyer, what: kind, count, gone: dayGone(game.world.clock) });
     },
+    refusal: ({ kind }, plan) => (plan.reason === 'otherKind' ? carryingNo(kind) : sellRefusal(plan)),
   }),
 };

@@ -47,6 +47,7 @@ import { keptSpoiledText } from './kept';
 import type { Share } from './putBy';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
+import { NotDone, notDoneText } from './refusals';
 import type { JoinEndReason, MemberGoneReason } from './group';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
@@ -223,6 +224,8 @@ export type EventData =
   | ({ kind: 'debt'; playerId: string } & DebtNews)
   // What the town kept for them has spoiled since they were last next to the board (town-g8u.3).
   | { kind: 'keptSpoiled'; playerId: string; what: string; count: number }
+  // A command of theirs that they were answered is done was refused by the engine (town-gko.5). `character`: theirs.
+  | ({ kind: 'notDone'; playerId: string; character: string } & NotDone)
   // The chapter (town-3fb.1): it began, it is running as they come in, its last day has come, or it ended.
   | ({ kind: 'chapter'; playerId: string } & ChapterTold)
   | {
@@ -560,7 +563,7 @@ const SINCE_MOOD = ['mood'];
 const SINCE_FEELINGS = ['feeling'];
 const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
 const SINCE_COINS = ['chapter', 'storeSpoiled', 'tradeOffer', 'tradeDone', 'tradeOver'];
-const SINCE_DEALS = ['debt', 'keptSpoiled'];
+const SINCE_DEALS = ['debt', 'keptSpoiled', 'notDone'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -1033,6 +1036,10 @@ export function tellEvent(
       return { ...base, store: data.store, what: data.what, count: data.count, text: spoiledText(data.what, data.count) };
     case 'keptSpoiled':
       return { ...base, what: data.what, count: data.count, text: keptSpoiledText(data.what, data.count) };
+    case 'notDone': {
+      const { command, what, count, into, reason } = data;
+      return { ...base, command, what, count, ...(into ? { into } : {}), reason, text: notDoneText(data) };
+    }
     case 'spoiled':
       return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };
     case 'inView':

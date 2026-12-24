@@ -119,14 +119,14 @@ const critical = (data: EventData) =>
 /** A chapter beginning or ending, or told of on coming in, wakes whoever is told (town-3fb.1, town-3fb.7). */
 const chapterTurns = (data: EventData) => data.kind === 'chapter' && data.what !== 'lastDay';
 
-/** That a payment was not made, or not as they were answered, wakes the one who made it (town-g8u.2). */
-const paidOtherwise = (data: EventData) => data.kind === 'debt' && (data.news === 'notPaid' || data.news === 'youPaid');
+/** That a payment, or any command they were answered is done, was not, or not as answered, wakes who sent it (town-g8u.2, town-gko.5). */
+const wentOtherwise = (data: EventData) => data.kind === 'notDone' || (data.kind === 'debt' && (data.news === 'notPaid' || data.news === 'youPaid'));
 
 /** A newcomer's own way into a group ending (town-a4x.8): the end of what they were doing. */
 const ownJoinEnded = (data: EventData) => data.kind === 'joinEnded' && !!data.self;
 
 export function intensityOf(data: EventData): number {
-  if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data) || paidOtherwise(data)) return 1;
+  if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data) || wentOtherwise(data)) return 1;
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
   if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return 0;
@@ -198,6 +198,7 @@ const OWN = new Set([
   'tradeOver',
   'debt',
   'keptSpoiled',
+  'notDone',
   'arrived',
   'stopped',
   'joining',
@@ -404,7 +405,7 @@ async function noveltyFor(
  * or ending, or running as they come in.
  */
 export function guaranteed(data: EventData) {
-  return ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data) || paidOtherwise(data);
+  return ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data) || wentOtherwise(data);
 }
 
 /** The player's own activity ending, as opposed to a break-through. */
