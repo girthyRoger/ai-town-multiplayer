@@ -858,10 +858,9 @@ A character next to a tree can cut it down, and wood lies where it stood (town-8
 - **Older CLIs.** A player whose CLI asks for less than contract 0.4.13 is told nothing of cutting, of stumps, of wood, nor of these events; they
   can't cut, can't pick wood up, and no offer with wood in it is made to them or by them. The ground of a felled tree is open to them as to everyone. Built-in
   characters don't cut trees.
-- **On the page** a felled tree's sprite is not drawn, and its stump is, in the same place and order (`PixiStaticMap.tsx`). The pictures are of the art pack, and
-  until the manifest has them plain shapes are drawn: `stump-maple` and `stump-pine` (`ui.images`, 32 × 48, the size of the tree's sprite, whose animation
-  tells which it is), `wood` (16 × 16, as `flour`), and the character animation `axe` (`axeFrames`, with its files under `premade.axe` and `modular.axe`), whose
-  stand-in is an axe drawn in code (`Character.tsx`).
+- **On the page** a felled tree's sprite is not drawn, and its stump is, in the same place and order (`PixiStaticMap.tsx`): `stump-maple` or
+  `stump-pine` (`ui.images`, 32 × 48, the size of the tree's sprite, whose animation tells which it is). Wood is a round log (`wood`, 16 × 16, as
+  `flour`). Without the art pack both are plain shapes. Someone cutting a tree swings an axe (the character animation `axe`).
 - For tests and playtests, `npx convex run testing:setTree '{"x":30,"y":20,"felled":true,"wood":10}'` fells the tree that stands on a tile, leaving so much wood, and
   `"felled":false` has it stand again. `testing:setStore` takes `wood`.
 

@@ -47,6 +47,7 @@
     "bread": "Icons/Food Icons/Bread 2.png",
     "salmon": "Icons/Fish/Sea/Salmon.png",
     "fishPoint": "Objects/Exterior/Beach/Fish point small.png",
+    "wood": "Icons/RPG icons/Extras/Wood.png",
     "bigMill": "Objects/Exterior/Houses/Farm Buildings/Mill/Big Mill.png",
     "millSails": "Objects/Exterior/Houses/Farm Buildings/Mill/1.png",
     "millWindow": "Objects/Exterior/Houses/Farm Buildings/Mill/Window3.png",
@@ -57,6 +58,7 @@
     "pineAnim": "Objects/Tree/Common/Shadow/Pine Tree Animation.png",
     "mapleAnim": "Objects/Tree/Common/Shadow/Maple Tree Animation.png",
     "maple": "Objects/Tree/Common/Shadow/Maple Tree.png",
+    "pine": "Objects/Tree/Common/Shadow/Pine Tree.png",
     "dialogue": "UI/dialogue box.png",
     "casserole": "Icons/Food Icons/Casserole.png",
     "bars": "UI/Bars.png",
@@ -302,6 +304,8 @@
       "burning frames, 32x32, drawn over the cold one on the map (src/components/Containers.tsx).",
       "raw-fish, raw-fish-stale: the salmon (town-8lk.1, the user's choice). fishing-spot: a small ripple going round,",
       "11 frames of 16x16, drawn where a fisher's bobber lands (src/components/FishingSpots.tsx).",
+      "wood: the darker round log (town-8lk.2, the user's choice). stump-maple, stump-pine: as big as the tree sprite they",
+      "stand in for (src/components/PixiStaticMap.tsx).",
       "scroll-track, scroll-handle: the pack's upright scroll bar, the near-black track and the brown handle (the user's",
       "choice, 22 Dec 2026). Both stretch from 3 px ends (.town-scroll in src/index.css), so the 4 px track is cut with",
       "an empty column on each side to be as wide as the handle.",
@@ -331,6 +335,9 @@
       "raw-fish": { "src": "salmon", "x": 0, "y": 0, "w": 16, "h": 16 },
       "raw-fish-stale": { "src": "salmon", "x": 0, "y": 0, "w": 16, "h": 16, "wash": [0.72, 0.86, 0.62] },
       "fishing-spot": { "src": "fishPoint", "x": 0, "y": 0, "w": 176, "h": 16 },
+      "wood": { "src": "wood", "x": 0, "y": 16, "w": 16, "h": 16 },
+      "stump-maple": { "src": "maple", "x": 0, "y": 96, "w": 32, "h": 48 },
+      "stump-pine": { "src": "pine", "x": 192, "y": 0, "w": 32, "h": 48 },
       "bread-stale": { "src": "bread", "x": 0, "y": 0, "w": 16, "h": 16, "wash": [0.72, 0.86, 0.62] },
       "bucket": { "src": "buckets", "x": 68, "y": 21, "w": 7, "h": 9 },
       "soil": { "src": "soil", "x": 192, "y": 0, "w": 192, "h": 64 },
@@ -392,7 +399,8 @@
       "sit: sitting on a chair (town-7lw.1), one frame a direction. The premade files have the directions side by side",
       "in one row (premade.across).",
       "fish: waiting with the rod out (town-8lk.1). Its frames are 64x64 (big), the character in the middle, as the line",
-      "and the bobber reach beyond 32x32. The modular rods have 64x64 frames, the other layers 32x32 (modular.frame)."
+      "and the bobber reach beyond 32x32. The modular rods have 64x64 frames, the other layers 32x32 (modular.frame).",
+      "axe: cutting a tree (town-8lk.2), drawn from the same layers as the sickle."
     ],
     "size": 32,
     "walkFrames": 6,
@@ -406,6 +414,7 @@
     "sickleFrames": 6,
     "sitFrames": 1,
     "fishFrames": 4,
+    "axeFrames": 6,
     "big": { "fish": 64 },
     "premade": { "walk": "Character/Character/Pre-made/{name}/Walk.png", "idle": "Character/Character/Pre-made/{name}/Idle.png", "dead": "Character/Character/Pre-made/{name}/Dead.png", "sleep": "Character/Character/Pre-made/{name}/Sleep.png",
       "carry": "Character/Character/Pre-made/{name}/Pick Up Itens/Idle.png",
@@ -415,6 +424,7 @@
       "sickle": "Character/Character/Pre-made/{name}/Sickle.png",
       "sit": "Character/Character/Pre-made/{name}/Sitting.png",
       "fish": "Character/Character/Pre-made/{name}/Fishing/Wait Idle.png",
+      "axe": "Character/Character/Pre-made/{name}/Axe.png",
       "across": ["sit"],
       "frame": { "carry": 64, "carrywalk": 64, "lift": 64, "fish": 64 }, "rows": { "down": 0, "up": 1, "right": 2 } },
     "modular": {
@@ -429,10 +439,12 @@
       "sickle": "Character/Character/Spritesheet/5. Axe and Sickle/{layer}",
       "sit": "Character/Character/Spritesheet/18. Setting/{layer}",
       "fish": "Character/Character/Spritesheet/12.1. Fishing - Wait/{layer}",
+      "axe": "Character/Character/Spritesheet/5. Axe and Sickle/{layer}",
       "frame": { "Weapons/1.png": 64 },
       "blocks": { "down": 0, "up": 1, "right": 2 },
       "renames": {
         "fish": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
+        "axe": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
         "sit": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
         "carry": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
         "carrywalk": { "Skins/Vanilla.png": "Skins/1.png", "Skins/Honey.png": "Skins/2.png", "Skins/Caramel.png": "Skins/3.png", "Skins/Chocolate.png": "Skins/4.png" },
@@ -464,7 +476,7 @@
         }
       },
       "without": { "sleep": ["Clothers/", "Acc/Ears/", "Acc/Beard/"] },
-      "with": { "hoe": ["Weapons/Hoe/5.png"], "sickle": ["Weapons/Sickle/5.png"], "fish": ["Weapons/1.png"] }
+      "with": { "hoe": ["Weapons/Hoe/5.png"], "sickle": ["Weapons/Sickle/5.png"], "fish": ["Weapons/1.png"], "axe": ["Weapons/Axe/5.png"] }
     },
     "looks": {
       "f1": { "premade": "Alex", "files": { "sit": "Character/Character/Pre-made/Alex/Sitting .png" } },

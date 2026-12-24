@@ -53,7 +53,6 @@ const WORK_ANIMATIONS: Record<Work, { kind: string; frames?: number }> = {
   milling: { kind: 'lift' },
   baking: { kind: 'lift' },
   fishing: { kind: 'fish' },
-  // Until the sheets have it (`axe` in data/art/manifest.json), standing with a plain axe (`Axe`).
   chopping: { kind: 'axe' },
 };
 const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05, fish: 0.05, axe: 0.14 } as Record<string, number>;
@@ -159,7 +158,7 @@ export const Character = ({
   // Lying on the ground: fainted, or asleep there. The pack's fall plays once and its last frame stays.
   const lying = fainted || asleep === 'ground';
   const atWork = lying || inBed ? undefined : working;
-  // A kind of work the sheets have no frames of yet (cutting a tree, town-8lk.2) is drawn standing, with a plain tool.
+  // A kind of work the sheets have no frames of yet is drawn standing.
   const drawn = !atWork || !!spriteSheet?.animations[`${WORK_ANIMATIONS[atWork].kind}_${direction}`];
   const work = atWork && drawn ? WORK_ANIMATIONS[atWork] : undefined;
   const fishing = atWork === 'fishing';
@@ -223,7 +222,6 @@ export const Character = ({
           <NearHand body={textures[frame] ?? textures[0]} drop={drop} mirrored={mirror < 0} />
         </>
       )}
-      {atWork === 'chopping' && !drawn && <Axe direction={direction} />}
       {fishing && carrying && <StackItem item={carrying} x={CATCH_AT.x * mirror} y={CATCH_AT.y} />}
       {working === 'milling' && work && <StackItem item={{ kind: 'flour' }} x={SACK_AT.x * mirror} y={SACK_AT.y} />}
       {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top} />}
@@ -248,28 +246,6 @@ export const Character = ({
     </Container>
   );
 };
-
-// Cutting a tree (town-8lk.2), while the character sheets have no picture of it: a plain axe held out the way they face. Relative to (x, y): the hand, and
-// the end of the handle, where the head of the axe is.
-const HANDLE = 0x9a6b3f;
-const BLADE = 0xc9d1d6;
-const AXE_AT: Record<string, [hand: [number, number], end: [number, number]]> = {
-  right: [[4, 2], [11, -5]],
-  left: [[-4, 2], [-11, -5]],
-  down: [[4, 2], [8, 9]],
-  up: [[4, 0], [8, -9]],
-};
-function Axe({ direction }: { direction: string }) {
-  const draw = useCallback(
-    (g: PIXI.Graphics) => {
-      const [hand, end] = AXE_AT[direction] ?? AXE_AT.down;
-      g.clear().lineStyle(1.5, HANDLE).moveTo(...hand).lineTo(...end).lineStyle(0);
-      g.beginFill(BLADE).drawRect(end[0] - 2, end[1] - 1.5, 4, 3).endFill();
-    },
-    [direction],
-  );
-  return <Graphics draw={draw} />;
-}
 
 /** The piece of a side view's frame that has the near hand in it, over the bucket it holds. */
 function NearHand({ body, drop, mirrored }: { body: PIXI.Texture; drop: number; mirrored: boolean }) {
