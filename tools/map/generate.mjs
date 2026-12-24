@@ -10,6 +10,8 @@
 //
 // Design cells (x = column, y = line): . grass  : dirt path  = paved road  ~ water
 //   ^ raised ground (cliff plateau top)  T forest  * flowers  b bush
+//   t cleared wood: grass. Its trees are still chosen, and not drawn, so that the random sequence
+//     (and the look of every other tree, flower and bush) is as it was before the wood was cleared.
 // objects.json: x, y is an object's bottom-left cell; bridge spans x0..x1 by y0..y1; fishingspot lists the
 // `cells` one stands on to fish, each [x, y].
 //
@@ -75,7 +77,7 @@ const H = rows.length;
 const W = rows[0].length;
 for (const [y, r] of rows.entries()) {
   if (r.length !== W) fail(`design.txt line ${y + 1} has ${r.length} cells, expected ${W}`);
-  const bad = r.replace(/[.:=~^T*b]/g, '');
+  const bad = r.replace(/[.:=~^Tt*b]/g, '');
   if (bad) fail(`design.txt line ${y + 1}: unknown cell characters "${bad}"`);
 }
 const T = manifest.tileSize;
@@ -217,10 +219,10 @@ for (let y = 0; y < H; y++) {
     // Keep trees off paths and water: the 2x3 tree must not cover any.
     let clear = true;
     for (const dx of [0, 1]) for (const dy of [0, 1, 2]) if (':=~'.includes(cell(x + dx, y - dy))) clear = false;
-    if (ch === 'T' && clear && (x + (Math.floor(y / 2) % 2)) % 2 === 0 && y % 2 === 1 && cell(x + 1, y) === 'T') {
+    if ('Tt'.includes(ch) && clear && (x + (Math.floor(y / 2) % 2)) % 2 === 0 && y % 2 === 1 && cell(x + 1, y) === ch) {
       const t = choice(TREES);
       const phase = Math.floor(random() * PHASES);
-      sprites.push({ kind: 'tree', bottom: y, x, top: y - 2, w: 2, h: 3, block: 2, anim: { sheet: 'tiny-trees', animation: `${t.animation}_${phase}` } });
+      if (ch === 'T') sprites.push({ kind: 'tree', bottom: y, x, top: y - 2, w: 2, h: 3, block: 2, anim: { sheet: 'tiny-trees', animation: `${t.animation}_${phase}` } });
     }
     if (ch === '*') {
       sprites.push({ kind: 'flower', bottom: y, x, top: y, w: 1, h: 1, stamp: { group: 'flowers', c: choice([1, 2, 3, 5, 6, 7]) - 1, r: choice([0, 1]) } });
@@ -381,16 +383,16 @@ const THING_KINDS = {
   board: { kind: 'board', prefix: 'board' },
   fishingspot: { kind: 'fishing spot', prefix: 'fishing-spot' },
 };
-// A fishing spot's cells: at least two, side by side, so that someone asleep on one leaves another to fish from;
+// A fishing spot's cells: one or more, side by side (the owner chose single cells: someone asleep on one holds it);
 // each open ground with open water (`~`) next to it.
 const isOpenWater = (x, y) => cell(x, y) === '~' && !underBridge(x, y);
 function spotCells({ cells = [] }) {
   const at = JSON.stringify(cells);
-  if (cells.length < 2) fail(`objects.json: a fishingspot needs at least two cells: ${at}`);
+  if (cells.length < 1) fail(`objects.json: a fishingspot needs at least one cell: ${at}`);
   for (const [x, y] of cells) {
     if (!(x >= 0 && x < W && y >= 0 && y < H) || blocked[x][y]) fail(`objects.json: the fishingspot cell (${x}, ${y}) is no open ground`);
     if (![[0, -1], [0, 1], [-1, 0], [1, 0]].some(([dx, dy]) => isOpenWater(x + dx, y + dy))) fail(`objects.json: the fishingspot cell (${x}, ${y}) has no open water to its north, south, west or east`);
-    if (!cells.some(([cx, cy]) => Math.abs(cx - x) + Math.abs(cy - y) === 1)) fail(`objects.json: the fishingspot cells ${at} are not side by side`);
+    if (cells.length > 1 && !cells.some(([cx, cy]) => Math.abs(cx - x) + Math.abs(cy - y) === 1)) fail(`objects.json: the fishingspot cells ${at} are not side by side`);
   }
   return cells;
 }

@@ -17,7 +17,7 @@ const map = {
 const place = (name: string) => PLACES.find((p) => p.name === name)!;
 
 // Agreed with the user 2026-12-14 (bead town-vwx, PLACE NAMES); the bakery 2026-12-22 (town-ryd.7);
-// one windmill, called just that, 2026-12-24 (town-3fb.9).
+// one windmill, called just that, 2026-12-24 (town-3fb.9); no oak grove, cleared for the campfire, 2026-12-24.
 const AGREED = [
   'the bakery',
   'the bridge',
@@ -35,7 +35,6 @@ const AGREED = [
   'the north road',
   'the north-east woods',
   'the north-west woods',
-  'the oak grove',
   'the pond',
   'the south cliffs',
   'the south road',
@@ -64,6 +63,7 @@ const RETIRED = [
   'the east windmill',
   'the south windmill',
   'the west windmill',
+  'the oak grove',
 ];
 
 describe('places', () => {
@@ -85,9 +85,10 @@ describe('places', () => {
     expect(cells('the crossroads')).toEqual(['34,26', '34,27', '35,26', '35,27']);
     for (const name of ['the bridge', 'the crossroads'])
       for (const [x, y] of place(name).cells) expect(cellProps(map, x, y).walkable).toBe(true);
-    // The oak grove is the tree clump just south of the crossroads.
-    for (const [x, y] of place('the oak grove').cells) expect(x >= 29 && x <= 37 && y >= 28 && y <= 33).toBe(true);
-    expect(place('the oak grove')).toMatchObject({ classId: 'vegetation.tree', height: 2, blocksSight: true });
+    // The green south of the crossroads is open: its wood was cleared, and stands south of the lake.
+    for (let x = 31; x <= 37; x++) for (let y = 28; y <= 32; y++) expect(cellProps(map, x, y)).toMatchObject({ walkable: true, blocksSight: false });
+    for (const [, y] of place('the south treeline').cells) expect(y).toBeGreaterThanOrEqual(44);
+    expect(place('the south treeline')).toMatchObject({ classId: 'vegetation.tree', height: 2, blocksSight: true });
   });
 
   test('unique names, footprints inside the map, every blocked cell covered (by a place, an ignored area or a thing) or ignored, heights from the cells', () => {
