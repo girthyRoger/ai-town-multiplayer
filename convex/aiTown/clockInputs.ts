@@ -1,9 +1,12 @@
 // Host and development only (`npx convex run testing:setClock`): no player function sends these.
 import { v } from 'convex/values';
 import { inputHandler } from './inputHandler';
-import { DAY_MS, PHASES, PhaseId, phaseStart, timeOfDay } from './clock';
+import { NO_CHAPTER, makeToday } from './chapter';
+import { DAY_MS, PHASES, PhaseId, newClock, phaseStart, timeOfDay } from './clock';
 import { freshEnergy } from './energy';
+import { townOf } from './command';
 import { newDay } from './morning';
+import type { NewDay } from './world';
 
 export const clockInputs = {
   // A host starts a new day for everyone (town-4rn.12, `testing:startDay`): the clock moves on to
@@ -13,27 +16,30 @@ export const clockInputs = {
   startDay: inputHandler({
     args: { first: v.optional(v.boolean()) },
     handler: (game, now, args) => {
-      const clock = game.world.clock;
+      const { clock } = game.world;
       const morning = PHASES[0].id;
       const before = timeOfDay(clock);
-      // Already the first moment of a day: the clock stays.
+      let newDayCome: NewDay | undefined;
       if (args.first) {
-        clock.time = 0;
+        game.world.clock = newClock();
         // The first day again, on which nothing has been bought (town-3fb.3).
         delete game.world.bought;
         // Nothing in anyone's store (town-3fb.4), and no chapter yet (town-3fb.1).
         game.world.stores.clear();
-        delete game.world.chapter;
-      } else if (before.dayProgress > 0) clock.time = (Math.floor(clock.time / DAY_MS) + 1) * DAY_MS;
+        game.world.chapterNow = NO_CHAPTER;
+        newDayCome = { ended: before.day, chapter: [] };
+      } else if (before.dayProgress > 0) {
+        // Else it is already the first moment of a day: the clock stays.
+        newDayCome = game.world.moveClock((Math.floor(clock.time / DAY_MS) + 1) * DAY_MS - clock.time).newDay;
+      }
       const rested = [...game.world.players.values()].filter((p) => p.energy);
       for (const p of rested) p.energy = freshEnergy();
       if (before.phase !== morning) {
         const awake = [...game.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
         if (awake.length) game.recordEvent({ kind: 'timeOfDay', phase: morning }, awake);
       }
-      const { day } = timeOfDay(clock);
-      if (args.first || day !== before.day) newDay(game, before.day);
-      return { day, rested: rested.length };
+      if (newDayCome) newDay(game, newDayCome);
+      return { day: timeOfDay(game.world.clock).day, rested: rested.length };
     },
   }),
   // Moves the clock on to the next start of a time of day, so the change is told as it would be.
@@ -46,19 +52,18 @@ export const clockInputs = {
         );
       }
       const clock = game.world.clock;
-      const { phase: before, day: dayBefore } = timeOfDay(clock);
       const day = Math.floor(clock.time / DAY_MS) * DAY_MS;
       let time = day + phaseStart(args.phase as PhaseId);
       if (time <= clock.time) time += DAY_MS;
-      clock.time = time;
-      if (before !== args.phase) {
+      const { phase, newDay: dayCome } = game.world.moveClock(time - clock.time);
+      if (phase) {
         const awake = [...game.world.players.values()]
           .filter((p) => p.human && !p.outCold)
           .map((p) => p.id);
         if (awake.length)
-          game.recordEvent({ kind: 'timeOfDay', phase: args.phase as PhaseId }, awake);
+          game.recordEvent({ kind: 'timeOfDay', phase }, awake);
       }
-      if (timeOfDay(clock).day !== dayBefore) newDay(game, dayBefore);
+      if (dayCome) newDay(game, dayCome);
       return null;
     },
   }),
@@ -66,7 +71,7 @@ export const clockInputs = {
   writeBoard: inputHandler({
     args: {},
     handler: (game) => {
-      if (game.world.chapter?.ended) throw new Error('The final standings of the chapter stay up until another starts');
+      if (game.world.chapterNow.state === 'ended') throw new Error('The final standings of the chapter stay up until another starts');
       game.writeBoard('now');
       return null;
     },
@@ -75,9 +80,7 @@ export const clockInputs = {
   setChapterDay: inputHandler({
     args: { day: v.number() },
     handler: (game, now, { day }) => {
-      const { chapter, clock } = game.world;
-      if (!chapter || chapter.ended || !(day >= 1 && day <= chapter.days)) throw new Error(`Can't make it day ${day}`);
-      chapter.firstDay = timeOfDay(clock).day - day + 1;
+      if (!makeToday(townOf(game, now), day)) throw new Error(`Can't make it day ${day}`);
       return null;
     },
   }),

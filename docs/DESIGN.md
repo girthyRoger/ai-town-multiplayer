@@ -1051,8 +1051,19 @@ With none running, the town works as it does otherwise and says nothing of a cha
 
 - **Its days** are the town's days, from morning to morning, so it stands still while the town is paused or
   empty. Day 1 is the town day a chapter starts in, or what is left of it. It is told as a number, "day 12 of
-  168", never as a month or a name. The world holds the one running, or the last one with `ended`, as
-  `chapter`: `{ id, firstDay, days }`, `firstDay` being the town's day that is its day 1.
+  168", never as a month or a name.
+- **Its state** is one value that says which it is (`Chapter` in `chapter.ts`, town-gko.4): `none`, `running` or `ended`,
+  the last two with `id`, `firstDay` (the town's day that is its day 1) and `days`. Whatever asks reads that value: the
+  engine from `World.chapterNow`, and the player API and the page from the saved world through `loadChapter`.
+  - **Its moves** are in one table (`MOVES`): none to running, running to ended, ended to running. Any other is refused,
+    with what it is now as the reason (`planMove`). A day passing is no move, nor is a host setting its day; and starting the
+    town over is none either: it makes a new town, with no chapter.
+  - **Stored** as before it was one value: in the world as `chapter`, `{ id, firstDay, days, ended? }`, absent when there has
+    been none, and with a character away as the mark `{ id, ended? }`. `loadChapter`, `storedChapter`, `loadMark` and
+    `markOf` convert at the edge and are all that reads or writes those forms, so a town deployed over a running chapter carries on.
+  - **No day past its last** exists. The town's clock moves on in one place, `World.moveClock`, for the tick and for a host.
+    When another day is coming, it moves the chapter on first (`chapterMorning`), and only then the clock: a chapter whose last
+    day is over has ended before anything can read its day.
 - **Starting.** Only a host starts one. Everyone's coins go to 0, those away included; everything else in
   the town is left as it is. The engine sets those of the players in the town. The coins of a character
   away are kept with the chapter they left in (`chapter` in `characters`, `{ id, ended }`), and are 0 once
@@ -1482,7 +1493,7 @@ host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or n
   leave the same world.
 - **State that outlives a command** (an offer now, a loan later) is a field of the world and of `Town`. A command makes
   it or moves it on; what time does to it is not a command, and runs in the engine's tick (`tickTrades`) or as a new
-  day comes (`chapterMorning`). Something agreed
+  day comes (`chapterMorning`, called by `World.moveClock`). Something agreed
   to that then comes to nothing is no refusal: the plan is ok, and says that the offer is over and why.
 - **The older commands** (`grab`, `drop`, `put`, `mill`, `bake`, `till`, `plant`, `harvest`, `eat`, `sleep`) are not declared so:
   each is an input in `convex/aiTown/player.ts`, and replayed by hand in `carryState`.
@@ -1505,12 +1516,13 @@ What a chapter, an offer and a new day bring is kept apart from the change itsel
   `Game.happened` runs it, in order, and is the only way there.
 - **The replay** in the player API runs the same transitions and drops what they answer, so coins going to 0 as a chapter
   starts is written once.
-- **A new day** is laid out in the same way, in `convex/aiTown/morning.ts`: the clock turns, by the tick or by a host, and
-  `newDay` is the one place that says what it brings: the log's row, the chapter moved on, and then the board, unless it
-  shows a chapter's final standings.
+- **A new day** is laid out in the same way. The clock moves on, by the tick or by a host (`World.moveClock`), and answers
+  with the new time of day and, if one has come, the new day (`NewDay`): the day before it, and what it brought to the
+  chapter. `newDay` in `convex/aiTown/morning.ts` is the one place that says what follows: the log's row, what follows from
+  the chapter's last day or its end, and then the board, unless it shows a chapter's final standings.
 - **To add something that outlives a command** (a loan): its state on the world and on `Town`; its transitions in its
   module, answering with what happened; its kinds in `Happened`, with their rows in `FOLLOWS`; and, if mornings move it on,
-  a line in `newDay`.
+  a call in `World.moveClock` beside the chapter's, with what it brought in `NewDay`.
 
 ## 4. Deployment notes
 

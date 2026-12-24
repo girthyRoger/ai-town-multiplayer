@@ -45,7 +45,7 @@ import { updateTownClocks } from '../playerMemory/core';
 import { joiningOf, withdrawArrival } from './group';
 import { EndedOffer, endedOfferValidator, tickTrades } from './trades';
 import { AsOf, BoardWriting, boardWritingValidator, everyonesCoins, heldNow, saveBoard } from './board';
-import { ChapterMark, chapterMarkValidator } from './chapter';
+import { StoredMark, chapterMarkValidator, loadChapter } from './chapter';
 import { townOf } from './command';
 import { Happened, follow } from './happenings';
 import { newDay } from './morning';
@@ -155,7 +155,7 @@ export class Game extends AbstractGame {
   // step they leave in are in no saved world.
   boardWriting?: BoardWriting;
   endedOffers: EndedOffer[] = [];
-  keptCoins: Array<{ character: string; coins: number; chapter?: ChapterMark }> = [];
+  keptCoins: Array<{ character: string; coins: number; chapter?: StoredMark }> = [];
 
   numPathfinds: number;
   // The world as perception saw it at the start of this step (perception.ts, town-a4x.7).
@@ -373,13 +373,12 @@ export class Game extends AbstractGame {
       player.tickWork(this, dt);
     }
     // The time of day changing is told to every CLI player who can notice it (town-4rn.1).
-    const { day } = timeOfDay(this.world.clock);
-    const phase = this.world.tickClock(dt);
+    const { phase, newDay: day } = this.world.moveClock(dt);
     if (phase) {
       const awake = [...this.world.players.values()].filter((p) => p.human && !p.outCold).map((p) => p.id);
       if (awake.length) this.recordEvent({ kind: 'timeOfDay', phase }, awake);
     }
-    if (timeOfDay(this.world.clock).day !== day) newDay(this, day);
+    if (day) newDay(this, day);
     for (const player of this.world.players.values()) {
       player.tickPathfinding(this, now);
     }
@@ -530,7 +529,7 @@ export class Game extends AbstractGame {
     for (const trade of diff.trades ?? []) {
       await ctx.db.insert('trades', { worldId, ...trade });
     }
-    if (diff.board) await saveBoard(ctx.db, worldId, diff.board, newWorld.chapter);
+    if (diff.board) await saveBoard(ctx.db, worldId, diff.board, loadChapter(newWorld.chapter));
     // Messages sent with a leave are stored with the step that made the leave, before archiving,
     // so the partner sees both together and the archive counts them.
     for (const message of diff.messages ?? []) {
@@ -588,7 +587,7 @@ export class Game extends AbstractGame {
     }
     const events = (diff.events ?? []) as RecordedEvent[];
     for (const { data } of events) {
-      if (data.kind === 'dayEnded') data.coins = everyonesCoins(await ctx.db.query('characters').collect(), data.coins, newWorld.chapter);
+      if (data.kind === 'dayEnded') data.coins = everyonesCoins(await ctx.db.query('characters').collect(), data.coins, loadChapter(newWorld.chapter));
     }
     await appendEvents(
       ctx.db,

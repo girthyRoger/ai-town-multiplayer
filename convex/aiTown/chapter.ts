@@ -17,31 +17,69 @@ import { Town, command } from './command';
 /** How many town days a chapter lasts. */
 export const CHAPTER_DAYS = 168;
 
-// The chapter running, or the last one, which has `ended`. `id` tells one chapter from another;
-// `firstDay`: the town's day (clock.ts, from 1) that is its day 1.
+type State = 'none' | 'running' | 'ended';
+type Run = { id: number; firstDay: number; days: number };
+export type Running = Run & { state: 'running' };
+/**
+ * The town's chapter: none yet, the one running, or the last one, which has ended (town-gko.4). `id` tells one
+ * chapter from another; `firstDay`: the town's day (clock.ts, from 1) that is its day 1.
+ */
+export type Chapter = { state: 'none' } | Running | (Run & { state: 'ended' });
+export const NO_CHAPTER: Chapter = { state: 'none' };
+
+// As it is stored in the world: absent for none, and with `ended` once it has. Read by `loadChapter` alone.
 export const chapterValidator = v.object({
   id: v.number(),
   firstDay: v.number(),
   days: v.number(),
   ended: v.optional(v.boolean()),
 });
-export type Chapter = Infer<typeof chapterValidator>;
+export type StoredChapter = Infer<typeof chapterValidator>;
 
-// Kept with a character when they leave the town: the chapter then, and whether it had ended.
+export function loadChapter(stored: StoredChapter | undefined): Chapter {
+  if (!stored) return NO_CHAPTER;
+  const { id, firstDay, days, ended } = stored;
+  return { state: ended ? 'ended' : 'running', id, firstDay, days };
+}
+
+export function storedChapter(chapter: Chapter): StoredChapter | undefined {
+  if (chapter.state === 'none') return undefined;
+  const { state, id, firstDay, days } = chapter;
+  return { id, firstDay, days, ...(state === 'ended' ? { ended: true } : {}) };
+}
+
+/** The town's chapter as someone left the town: which it was, and whether it had ended. */
+export type ChapterMark = { state: 'none' } | { state: 'running' | 'ended'; id: number };
+
+// As it is kept with their character, and sent back as they come in: absent when there had been none, or they
+// have never left. Read by `loadMark` alone.
 export const chapterMarkValidator = v.object({ id: v.number(), ended: v.optional(v.boolean()) });
-export type ChapterMark = Infer<typeof chapterMarkValidator>;
+export type StoredMark = Infer<typeof chapterMarkValidator>;
 
-export const markOf = ({ id, ended }: Chapter): ChapterMark => ({ id, ...(ended ? { ended } : {}) });
+export const loadMark = (stored: StoredMark | undefined): ChapterMark => (stored ? { state: stored.ended ? 'ended' : 'running', id: stored.id } : { state: 'none' });
 
-/** The day of the chapter running, from 1, and how many it lasts; undefined: none is running. */
-export function chapterDay(chapter: Chapter | undefined, clock: Clock | undefined): { day: number; days: number } | undefined {
-  if (!chapter || chapter.ended) return undefined;
-  return { day: timeOfDay(clock).day - chapter.firstDay + 1, days: chapter.days };
+/** What to keep with someone who leaves now. */
+export const markOf = (chapter: Chapter): StoredMark | undefined =>
+  chapter.state === 'none' ? undefined : { id: chapter.id, ...(chapter.state === 'ended' ? { ended: true } : {}) };
+
+/** Whether a chapter is the one someone left in. */
+const leftIn = (mark: ChapterMark, chapter: Chapter) => mark.state !== 'none' && chapter.state !== 'none' && mark.id === chapter.id;
+
+/** What today is of the chapter running: its day, from 1, and how many it lasts. */
+export const dayOf = ({ firstDay, days }: Running, clock: Clock | undefined) => ({ day: timeOfDay(clock).day - firstDay + 1, days });
+
+/** The same of a saved world, for the page: undefined when none is running. */
+export function chapterDay(stored: StoredChapter | undefined, clock: Clock | undefined): { day: number; days: number } | undefined {
+  const chapter = loadChapter(stored);
+  return chapter.state === 'running' ? dayOf(chapter, clock) : undefined;
 }
 
 /** The coins of someone away: those of an earlier chapter are gone. */
-export const coinsAway = (chapter: Chapter | undefined, saved: { coins?: number; chapter?: ChapterMark }) =>
-  chapter && saved.chapter?.id !== chapter.id ? 0 : saved.coins ?? 0;
+export const coinsAway = (chapter: Chapter, saved: { coins?: number; chapter?: StoredMark }) =>
+  chapter.state !== 'none' && !leftIn(loadMark(saved.chapter), chapter) ? 0 : saved.coins ?? 0;
+
+/** Whether someone was in the town in a chapter, by what is kept of them. */
+export const wasIn = (chapter: Chapter, saved: { chapter?: StoredMark }) => leftIn(loadMark(saved.chapter), chapter);
 
 /** Whether someone away has ever been in the town: both are saved as a visit ends. */
 export const hasVisited = (saved: { timeInTown?: number; hunger?: unknown }) => saved.timeInTown !== undefined || saved.hunger !== undefined;
@@ -50,9 +88,9 @@ export const hasVisited = (saved: { timeInTown?: number; hunger?: unknown }) => 
 export const coinsText = (coins: number) => `${coins} ${coins === 1 ? 'coin' : 'coins'}`;
 
 /** A character's own standing (town-3fb.7): their coins, and the day of the chapter running, or null. */
-export function standingView(coins: number, chapter: Chapter | undefined, clock: Clock | undefined) {
-  const today = chapterDay(chapter, clock);
-  if (!today) return { coins, chapter: null, text: `Coins: ${coins}.` };
+export function standingView(coins: number, chapter: Chapter, clock: Clock | undefined) {
+  if (chapter.state !== 'running') return { coins, chapter: null, text: `Coins: ${coins}.` };
+  const today = dayOf(chapter, clock);
   const last = today.day === today.days;
   return {
     coins,
@@ -89,42 +127,41 @@ export function chapterText(told: ChapterTold): string {
 /**
  * What someone coming into the town is told: the end of a chapter they have not been told of, and the one
  * running, every time (town-3fb.7): in full the first time after it began while they were away, which it did
- * not for someone new, who had never been in the town. `mark`: the chapter as they left (absent: no chapter yet, or a first
- * visit); `coins`: those they left with; `isNew`: their first visit; `unaware`: the CLI they come in with
+ * not for someone new, who had never been in the town. `mark`: the chapter as they left (none also on a first visit); `coins`: those they left with; `isNew`: their first visit; `unaware`: the CLI they come in with
  * is told nothing of chapters, so they are told of the one running once theirs is (`tellChapter`).
  */
 export function chapterNews(
-  chapter: Chapter | undefined,
+  chapter: Chapter,
   clock: Clock,
-  { mark, coins, isNew, unaware }: { mark?: ChapterMark; coins: number; isNew?: boolean; unaware?: boolean },
+  { mark, coins, isNew, unaware }: { mark: ChapterMark; coins: number; isNew?: boolean; unaware?: boolean },
 ): ChapterTold[] {
-  if (!chapter) return [];
-  const same = mark?.id === chapter.id;
-  const running = chapterDay(chapter, clock);
+  if (chapter.state === 'none') return [];
+  const same = leftIn(mark, chapter);
   const theirs = { what: 'ended' as const, coins, onEntering: true };
-  const beganAway = !same && !isNew;
-  const now: ChapterTold[] = running && !unaware ? [{ what: 'running', ...running, onEntering: true, ...(beganAway ? { beganAway } : {}) }] : [];
-  if (same) return running ? now : mark.ended ? [] : [theirs];
-  // They were there for an earlier chapter, and left before it ended.
-  const earlier = mark && !mark.ended ? [theirs] : [];
-  if (running) return [...earlier, ...now];
-  return isNew ? [] : [...earlier, { what: 'ended', coins: 0, onEntering: true, missed: true }];
+  // They were there for one, this or an earlier one, and left before it ended.
+  const leftRunning = mark.state === 'running' ? [theirs] : [];
+  if (chapter.state === 'running') {
+    const beganAway = !same && !isNew;
+    const now: ChapterTold[] = unaware ? [] : [{ what: 'running', ...dayOf(chapter, clock), onEntering: true, ...(beganAway ? { beganAway } : {}) }];
+    return same ? now : [...leftRunning, ...now];
+  }
+  if (same) return leftRunning;
+  return isNew ? [] : [...leftRunning, { what: 'ended', coins: 0, onEntering: true, missed: true }];
 }
 
 /**
  * What someone in the town is told when their CLI turns out to be told of chapters, which theirs was not until
  * now: of the one running, as if they came in. `beganAway`: it began before this visit, after one they had made before.
  */
-export function chapterNewsOnKnowing(chapter: Chapter | undefined, clock: Clock, beganAway?: boolean): ChapterTold[] {
-  const running = chapterDay(chapter, clock);
-  return running ? [{ what: 'running', ...running, onEntering: true, ...(beganAway ? { beganAway } : {}) }] : [];
+export function chapterNewsOnKnowing(chapter: Chapter, clock: Clock, beganAway?: boolean): ChapterTold[] {
+  return chapter.state === 'running' ? [{ what: 'running', ...dayOf(chapter, clock), onEntering: true, ...(beganAway ? { beganAway } : {}) }] : [];
 }
 
 /** Whether the chapter began while someone now in the town was away, by what is kept of their last visit. */
 export const beganWhileAway = (
-  chapter: Chapter | undefined,
-  saved: { chapter?: ChapterMark; visitStartedAt?: number; timeInTown?: number; hunger?: unknown },
-) => !!chapter && hasVisited(saved) && saved.chapter?.id !== chapter.id && (saved.visitStartedAt ?? 0) > chapter.id;
+  chapter: Chapter,
+  saved: { chapter?: StoredMark; visitStartedAt?: number; timeInTown?: number; hunger?: unknown },
+) => chapter.state !== 'none' && hasVisited(saved) && !wasIn(chapter, saved) && (saved.visitStartedAt ?? 0) > chapter.id;
 
 // ---------------------------------------------------------------------------
 // What moves it on. Each changes the chapter and, starting it, coins; and answers with what happened. Who is
@@ -144,45 +181,67 @@ type ChapterTown = Pick<Town, 'world' | 'players'>;
 const humans = (town: ChapterTown) => [...town.players()].filter((p) => p.human);
 const heldBy = (town: ChapterTown): Held => humans(town).map((p) => ({ playerId: p.id, coins: p.coins ?? 0 }));
 
+// Every legal move, by what the chapter is now. A day passing is none, and nor is the town starting over
+// (`startDay` with `first`), which makes a new town of it, with no chapter.
+const MOVES: Record<State, readonly State[]> = { none: ['running'], running: ['ended'], ended: ['running'] };
+/** Whether the chapter can become `to`; if not, `reason` is what it is now. */
+export const planMove = (chapter: Chapter, to: State): { ok: true } | { ok: false; reason: State } =>
+  MOVES[chapter.state].includes(to) ? { ok: true } : { ok: false, reason: chapter.state };
+
+function move(town: ChapterTown, to: Chapter) {
+  const plan = planMove(town.world.chapterNow, to.state);
+  if (!plan.ok) throw new Error(`The chapter can't become ${to.state}: ${plan.reason}`);
+  town.world.chapterNow = to;
+}
+
 /** Everyone holds 0 coins from now on, those away included (`coinsAway`). */
 function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
-  const { clock, chapter } = town.world;
+  const { clock, chapterNow: last } = town.world;
   // Later than the last one's, whatever the engine's clock says.
-  const id = Math.max(town.now, (chapter?.id ?? 0) + 1);
-  town.world.chapter = { id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS };
+  const id = Math.max(town.now, last.state === 'none' ? 1 : last.id + 1);
+  move(town, { state: 'running', id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS });
   for (const p of humans(town)) p.coins = 0;
   return [{ what: 'chapterBegan', day: 1, days: CHAPTER_DAYS, held: heldBy(town) }];
 }
 
-function end(town: ChapterTown, chapter: Chapter): ChapterHappened[] {
-  town.world.chapter = { ...chapter, ended: true };
+function end(town: ChapterTown): ChapterHappened[] {
+  // With none, there is nothing to end, and `move` refuses it.
+  move(town, { ...town.world.chapterNow, state: 'ended' } as Chapter);
   return [{ what: 'chapterEnded', held: heldBy(town) }];
 }
 
-/** A morning has come: the chapter's last one, or the one after it, which ends the chapter. */
-export function chapterMorning(town: ChapterTown): ChapterHappened[] {
-  const { chapter, clock } = town.world;
-  const today = chapterDay(chapter, clock);
-  if (!chapter || !today) return [];
-  if (today.day > today.days) return end(town, chapter);
-  return today.day === today.days ? [{ what: 'chapterLastDay', ...today, held: heldBy(town) }] : [];
+/**
+ * Another day is coming, `clock` being the town's clock as it will be: the chapter's last one, or one after it,
+ * which ends the chapter. `World.moveClock` calls it before the clock moves, so there is no day past the last.
+ */
+export function chapterMorning(town: ChapterTown, clock: Clock): ChapterHappened[] {
+  const { chapterNow: chapter } = town.world;
+  if (chapter.state !== 'running') return [];
+  const coming = dayOf(chapter, clock);
+  if (coming.day > coming.days) return end(town);
+  return coming.day === coming.days ? [{ what: 'chapterLastDay', ...coming, held: heldBy(town) }] : [];
 }
 
-type StartPlan = { ok: true } | { ok: false; reason: 'running' };
-type EndPlan = { ok: true; chapter: Chapter } | { ok: false; reason: 'notRunning' };
+/** Makes today a day of the chapter running, for trials; false, if it can't be. */
+export function makeToday({ world }: ChapterTown, day: number): boolean {
+  const { chapterNow: chapter, clock } = world;
+  if (chapter.state !== 'running' || !(day >= 1 && day <= chapter.days)) return false;
+  world.chapterNow = { ...chapter, firstDay: timeOfDay(clock).day - day + 1 };
+  return true;
+}
 
 // A host's (`testing:startChapter`, `testing:endChapter`): no player function sends them.
 export const chapterCommands = {
   startChapter: command({
     args: {},
-    plan: ({ world }): StartPlan => (chapterDay(world.chapter, world.clock) ? { ok: false, reason: 'running' } : { ok: true }),
+    plan: ({ world }) => planMove(world.chapterNow, 'running'),
     apply: (town) => start(town),
     error: () => 'A chapter is running',
   }),
   endChapter: command({
     args: {},
-    plan: ({ world: { chapter, clock } }): EndPlan => (chapter && chapterDay(chapter, clock) ? { ok: true, chapter } : { ok: false, reason: 'notRunning' }),
-    apply: (town, _, { chapter }) => end(town, chapter),
+    plan: ({ world }) => planMove(world.chapterNow, 'ended'),
+    apply: (town) => end(town),
     error: () => 'No chapter is running',
   }),
 };

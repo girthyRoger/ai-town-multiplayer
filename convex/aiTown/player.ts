@@ -100,7 +100,7 @@ import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValid
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
-import { ChapterMark, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, markOf } from './chapter';
+import { StoredMark, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
 import { townOf } from './command';
 import { tellChapter } from './happenings';
 import {
@@ -988,9 +988,9 @@ export class Player {
     moods?: boolean,
     coins?: number,
     // The chapter they left in, and whether they are new, or their CLI is told of none (town-3fb.1).
-    was: { chapter?: ChapterMark; isNew?: boolean; unaware?: boolean } = {},
+    was: { chapter?: StoredMark; isNew?: boolean; unaware?: boolean } = {},
   ) {
-    const held = coinsAway(game.world.chapter, { coins, chapter: was.chapter });
+    const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter });
     if (rests) energy ??= arrivalEnergy(game.world.clock);
     if (moods) mood ??= freshMood();
     if (tokenIdentifier) {
@@ -1060,8 +1060,8 @@ export class Player {
     );
     game.descriptionsModified = true;
     if (tokenIdentifier) {
-      const { chapter, clock } = game.world;
-      for (const told of chapterNews(chapter, clock, { mark: was.chapter, coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware })) tellChapter(game, playerId, told);
+      const { chapterNow, clock } = game.world;
+      for (const told of chapterNews(chapterNow, clock, { mark: loadMark(was.chapter), coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware })) tellChapter(game, playerId, told);
     }
     return playerId;
   }
@@ -1077,8 +1077,8 @@ export class Player {
       }
       conversation.arrivalGone(game, now, this.id, 'removed');
     }
-    const { chapter } = game.world;
-    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(chapter ? { chapter: markOf(chapter) } : {}) });
+    const chapter = markOf(game.world.chapterNow);
+    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(chapter ? { chapter } : {}) });
     game.world.players.delete(this.id);
   }
 
@@ -1260,7 +1260,7 @@ export const playerInputs = {
     args: { playerId, beganAway: v.optional(v.boolean()) },
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
-      if (player?.human) for (const told of chapterNewsOnKnowing(game.world.chapter, game.world.clock, args.beganAway)) tellChapter(game, player.id, told);
+      if (player?.human) for (const told of chapterNewsOnKnowing(game.world.chapterNow, game.world.clock, args.beganAway)) tellChapter(game, player.id, told);
       return null;
     },
   }),

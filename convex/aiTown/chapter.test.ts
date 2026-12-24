@@ -1,6 +1,6 @@
 // The chapter (town-3fb.1): its rules, and what the engine does with them. What players are told when
 // they come in, and the host's calls, are in convex/town.test.ts.
-import { CHAPTER_DAYS, chapterDay, chapterText } from './chapter';
+import { CHAPTER_DAYS, Chapter, chapterDay, chapterText, loadChapter, loadMark, markOf, planMove, storedChapter } from './chapter';
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
 import { World } from './world';
@@ -110,5 +110,90 @@ describe('the chapter (town-3fb.1)', () => {
     expect(t.game.takeDiff().keptCoins).toEqual([{ character: 'human p:1', coins: 5, chapter: { id } }]);
     t.input('join', { name: 'Back', character: 'f1', description: '', tokenIdentifier: 'human p:1', coins: 5, chapter: { id } });
     expect([...t.game.world.players.values()].at(-1)!.coins).toBe(5);
+  });
+});
+
+describe("the chapter's state is one value (town-gko.4)", () => {
+  const run = { id: 5, firstDay: 3, days: 168 };
+  const CHAPTERS: Chapter[] = [{ state: 'none' }, { state: 'running', ...run }, { state: 'ended', ...run }];
+
+  test('it goes from none to running, to ended, to running again, and no other way: refused with what it is (criterion 2)', () => {
+    const states = CHAPTERS.map((c) => c.state);
+    const allowed = CHAPTERS.flatMap((c) => states.filter((to) => planMove(c, to).ok).map((to) => `${c.state} to ${to}`));
+    expect(allowed).toEqual(['none to running', 'running to ended', 'ended to running']);
+    for (const c of CHAPTERS) for (const to of states) if (!planMove(c, to).ok) expect(planMove(c, to)).toEqual({ ok: false, reason: c.state });
+  });
+
+  test('it is stored as it was before it was one value, and read back the same (criterion 4)', () => {
+    expect(CHAPTERS.map(storedChapter)).toEqual([undefined, run, { ...run, ended: true }]);
+    expect(CHAPTERS.map((c) => loadChapter(storedChapter(c)))).toEqual(CHAPTERS);
+    expect(CHAPTERS.map(markOf)).toEqual([undefined, { id: 5 }, { id: 5, ended: true }]);
+    expect(CHAPTERS.map((c) => loadMark(markOf(c)))).toEqual([{ state: 'none' }, { state: 'running', id: 5 }, { state: 'ended', id: 5 }]);
+  });
+
+  // The world and the marks as the release before stored them, its last day two mornings off.
+  const deployedOver = () =>
+    coinsTown([{ id: 'p:1', coins: 12 }], { world: { clock: { time: NOON }, chapter: { id: 5, firstDay: 10 - 166, days: 168 } } });
+
+  test('a town deployed over a running chapter carries on: its day, who comes back to it, its last day and its end (criterion 4)', () => {
+    const t = deployedOver();
+    expect(t.game.world.chapterNow).toEqual({ state: 'running', id: 5, firstDay: -156, days: 168 });
+    expect(t.game.world.serialize().chapter).toEqual({ id: 5, firstDay: -156, days: 168 });
+    expect(t.attempt('startChapter')).toBe('A chapter is running');
+    const told = () => t.events('chapter').map(({ data, to }) => [to[0], chapterText(data as any)]);
+    const join = (name: string, was: object) => t.input('join', { name, character: 'f1', description: '', tokenIdentifier: name, ...was });
+    join('left in it', { coins: 4, chapter: { id: 5 } });
+    join('left in the one before', { coins: 9, chapter: { id: 4, ended: true } });
+    const [, same, earlier] = [...t.game.world.players.values()];
+    expect([same.coins, earlier.coins]).toEqual([4, 0]);
+    expect(told()).toEqual([
+      [same.id, 'A chapter is running: day 167 of 168. What counts is the coins you hold when it ends.'],
+      [earlier.id, 'A chapter began while you were away. It lasts 168 days, and this is day 167. What counts is the coins you hold when it ends.'],
+    ]);
+    t.input('startDay', {});
+    expect(told()[0]).toEqual(['p:1', 'It is day 168 of 168: the chapter ends with this day.']);
+    t.input('setClock', { phase: 'night' });
+    t.input('startDay', {});
+    expect(told()[0]).toEqual(['p:1', 'The chapter has ended. You held 12 coins.']);
+    expect(t.game.world.serialize().chapter).toEqual({ id: 5, firstDay: -156, days: 168, ended: true });
+  });
+
+  test('a town deployed over a chapter that has ended, or with none, can start one (criterion 4)', () => {
+    for (const chapter of [undefined, { id: 5, firstDay: -156, days: 168, ended: true }]) {
+      const t = coinsTown([{ id: 'p:1', coins: 12 }], { world: { clock: { time: NOON }, chapter } });
+      expect(t.attempt('endChapter')).toBe('No chapter is running');
+      t.input('startChapter');
+      expect([t.game.world.serialize().chapter, t.p('p:1').coins]).toEqual([{ id: 1000, firstDay: 10, days: 168 }, 0]);
+    }
+  });
+
+  const TURNS: Array<[string, (t: ReturnType<typeof deployedOver>) => void]> = [
+    ['the clock running on', (t) => { t.pass(DAY_MS / 2); t.pass(DAY_MS); }],
+    ['a step of many days', (t) => t.pass(5 * DAY_MS)],
+    ['a host starting a day', (t) => { t.input('startDay', {}); t.pass(1); t.input('startDay', {}); }],
+    ['a host setting the clock', (t) => ['morning', 'morning'].forEach((phase) => t.input('setClock', { phase }))],
+  ];
+  test.each(TURNS)('no day past its last is there for anything to read, whatever turns the day: %s (criterion 3)', (_, turn) => {
+    const t = deployedOver();
+    const { game } = t;
+    // Its day as the clock moves, and at everything that is recorded or written up from then on.
+    const days: unknown[] = [];
+    const look = () => days.push(chapterDay(game.world.chapter, game.world.clock)?.day ?? game.world.chapterNow.state);
+    const watch = <T extends object>(on: T, name: keyof T) => {
+      const was = on[name] as (...args: unknown[]) => unknown;
+      on[name] = function (this: unknown, ...args: unknown[]) {
+        look();
+        const answer = was.apply(on, args);
+        look();
+        return answer;
+      } as T[keyof T];
+    };
+    watch(game.world, 'moveClock');
+    watch(game, 'recordEvent');
+    watch(game, 'writeBoard');
+    watch(game, 'happened');
+    turn(t);
+    expect(days.at(-1)).toBe('ended');
+    expect([...new Set(days)].filter((d) => ![167, 168, 'ended'].includes(d as number))).toEqual([]);
   });
 });

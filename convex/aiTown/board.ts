@@ -13,7 +13,7 @@ import { Infer, v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import { COINS_CONTRACT } from '../contract';
-import { Chapter, ChapterMark, chapterDay, coinsAway, coinsText, hasVisited } from './chapter';
+import { Chapter, StoredMark, coinsAway, coinsText, dayOf, hasVisited, wasIn } from './chapter';
 import type { Clock } from './clock';
 import type { SerializedPlayer } from './player';
 
@@ -42,16 +42,16 @@ export const boardWritingValidator = v.object({
 });
 export type BoardWriting = Infer<typeof boardWritingValidator>;
 
-type Saved = { _id: string; name: string; coins?: number; chapter?: ChapterMark; timeInTown?: number; hunger?: unknown };
+type Saved = { _id: string; name: string; coins?: number; chapter?: StoredMark; timeInTown?: number; hunger?: unknown };
 
 /**
  * Who has how many coins, most first; equal coins share a place, in order of name. Everyone who has been
  * in the town, or with a chapter running or just ended, during it.
  */
-export function standings(characters: Saved[], held: BoardWriting['held'], chapter: Chapter | undefined, all = false): Standing[] {
+export function standings(characters: Saved[], held: BoardWriting['held'], chapter: Chapter, all = false): Standing[] {
   const inTown = new Map(held.map((h) => [h.character, h.coins]));
   const rows = characters
-    .filter((c) => inTown.has(c._id) || (chapter && !all ? c.chapter?.id === chapter.id : hasVisited(c)))
+    .filter((c) => inTown.has(c._id) || (chapter.state === 'none' || all ? hasVisited(c) : wasIn(chapter, c)))
     .map((c) => ({ name: c.name, coins: inTown.get(c._id) ?? coinsAway(chapter, c) }))
     .sort((a, b) => b.coins - a.coins || a.name.localeCompare(b.name));
   return rows.map(({ name, coins }) => ({ place: rows.findIndex((r) => r.coins === coins) + 1, name, coins }));
@@ -68,13 +68,13 @@ const boardOf = (db: DatabaseReader, worldId: Id<'worlds'>) =>
 export const loadBoard = boardOf;
 
 /** The coins of everyone who has been in the town: of those in it `held`, of those away as they left. */
-export function everyonesCoins(characters: Saved[], held: BoardWriting['held'], chapter: Chapter | undefined): BoardWriting['held'] {
+export function everyonesCoins(characters: Saved[], held: BoardWriting['held'], chapter: Chapter): BoardWriting['held'] {
   const inTown = new Set(held.map((h) => h.character));
   return [...held, ...characters.filter((c) => !inTown.has(c._id) && hasVisited(c)).map((c) => ({ character: c._id, coins: coinsAway(chapter, c) }))];
 }
 
 /** Writes the board up as a step is saved, once the coins of those who left in it are kept. */
-export async function saveBoard(db: DatabaseWriter, worldId: Id<'worlds'>, writing: BoardWriting, chapter: Chapter | undefined) {
+export async function saveBoard(db: DatabaseWriter, worldId: Id<'worlds'>, writing: BoardWriting, chapter: Chapter) {
   const row = { worldId, asOf: writing.asOf, standings: standings(await db.query('characters').collect(), writing.held, chapter) };
   const was = await boardOf(db, worldId);
   if (was) await db.replace(was._id, row);
@@ -92,8 +92,8 @@ const AS_OF: Record<AsOf, string> = {
 };
 
 /** What the board says, section by section. */
-export function boardSections(board: { asOf: AsOf; standings: Standing[] } | null, chapter: Chapter | undefined, clock: Clock | undefined): Section[] {
-  const today = chapterDay(chapter, clock);
+export function boardSections(board: { asOf: AsOf; standings: Standing[] } | null, chapter: Chapter, clock: Clock | undefined): Section[] {
+  const today = chapter.state === 'running' ? dayOf(chapter, clock) : undefined;
   const dayText = today ? `Day ${today.day} of ${today.days}. ` : '';
   const rows = board?.standings ?? [];
   return [

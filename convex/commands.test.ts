@@ -2,6 +2,7 @@
 // same start, leave the same world whether the engine applies them (Game.handleInput) or the player API
 // replays them while they are queued (carryState in convex/town.ts).
 import { boughtToday } from './aiTown/buyers';
+import { loadChapter, storedChapter } from './aiTown/chapter';
 import { COMMANDS } from './aiTown/commands';
 import { makeMap } from './aiTown/coinsTown.forTests';
 import { Game } from './aiTown/game';
@@ -38,7 +39,7 @@ function startWorld({ players = {}, world = {} }: Start): SerializedWorld {
 /** What the commands can change, and all else of the players: as the engine has it, and as the player API does. */
 const seen = (w: Pick<SerializedWorld, 'bought' | 'clock' | 'chapter'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>) =>
   // As JSON, since a field that is undefined is none in the database. The idle kick's time is the engine's own.
-  JSON.parse(JSON.stringify({ players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], bought: boughtToday(w.bought, w.clock), chapter: w.chapter }));
+  JSON.parse(JSON.stringify({ players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], bought: boughtToday(w.bought, w.clock), chapter: loadChapter(w.chapter) }));
 
 async function both(start: Start, queue: Input[]) {
   const saved = startWorld(start);
@@ -68,7 +69,7 @@ async function both(start: Start, queue: Input[]) {
   const world = await db.get(worldId);
   const carry = await carryState(db as any, engineId, world);
   const players = world.players.map((p: { id: string }) => carry.carrierOf(p.id));
-  const replayed = seen({ bought: carry.bought, clock: world.clock, chapter: carry.chapter }, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values());
+  const replayed = seen({ bought: carry.bought, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values());
   return { before, answers, engine: look(), replayed };
 }
 

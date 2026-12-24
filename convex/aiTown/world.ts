@@ -12,10 +12,10 @@ import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
 import { Offer, offerValidator } from './trades';
 import { Store, Stores, loadStores, storeValidator, tickStores } from './stores';
-import { Chapter, chapterValidator } from './chapter';
+import { Chapter, ChapterHappened, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
 import { PutBy, loadPutBy, putByValidator } from './putBy';
 import { heldIn } from './containers';
-import { Clock, PhaseId, advance, clockValidator, newClock } from './clock';
+import { Clock, PhaseId, advance, clockValidator, newClock, timeOfDay } from './clock';
 
 export const historicalLocations = v.array(
   v.object({
@@ -54,6 +54,9 @@ export const serializedWorld = {
 };
 export type SerializedWorld = ObjectType<typeof serializedWorld>;
 
+/** A new town day: the day before it, and what it brought to the chapter. */
+export type NewDay = { ended: number; chapter: ChapterHappened[] };
+
 export class World {
   nextId: number;
   conversations: Map<GameId<'conversations'>, Conversation>;
@@ -68,7 +71,7 @@ export class World {
   stores: Stores;
   putBy: PutBy;
   offers: Offer[];
-  chapter?: Chapter;
+  chapterNow: Chapter;
   clock: Clock;
 
   constructor(serialized: SerializedWorld) {
@@ -86,7 +89,7 @@ export class World {
     this.offers = structuredClone(serialized.offers ?? []);
     this.stores = loadStores(structuredClone(serialized.stores));
     this.putBy = loadPutBy(structuredClone(serialized.putBy));
-    this.chapter = serialized.chapter && { ...serialized.chapter };
+    this.chapterNow = loadChapter(serialized.chapter);
     this.clock = serialized.clock ? { ...serialized.clock } : newClock();
 
     if (historicalLocations) {
@@ -142,9 +145,21 @@ export class World {
     tickStores(this.stores, dt);
   }
 
-  // The clock moves on with game time; returns the time of day it has become, if it changed.
-  tickClock(dt: number): PhaseId | undefined {
-    return advance(this.clock, dt);
+  /** The chapter as it is stored. To ask what it is, `chapterNow`. */
+  get chapter(): StoredChapter | undefined {
+    return storedChapter(this.chapterNow);
+  }
+
+  /**
+   * The clock moves on by game time: the only way it does, by the tick or a host. Returns the time of day it has
+   * become, if it changed, and the new day, if one has come. What that day brings to the chapter is done first, so
+   * that a chapter whose last day is over has ended by then (town-gko.4); what follows is in morning.ts.
+   */
+  moveClock(dt: number): { phase?: PhaseId; newDay?: NewDay } {
+    const { day: ended } = timeOfDay(this.clock);
+    const coming = { time: this.clock.time + Math.max(0, dt) };
+    const newDay = timeOfDay(coming).day === ended ? undefined : { ended, chapter: chapterMorning({ world: this, players: () => this.players.values() }, coming) };
+    return { phase: advance(this.clock, dt), newDay };
   }
 
   // Who is eating at a thing, if anyone.
@@ -158,6 +173,7 @@ export class World {
   }
 
   serialize(): SerializedWorld {
+    const { chapter } = this;
     // Only of what is still there.
     const putBy = [...this.putBy.values()].filter(({ id, what }) => this.stacks.get(id)?.kind === what || heldIn(this.things, id, what) > 0);
     return {
@@ -179,7 +195,7 @@ export class World {
       ...(this.offers.length ? { offers: structuredClone(this.offers) } : {}),
       ...(this.stores.size ? { stores: structuredClone([...this.stores.values()] as Store[]) } : {}),
       ...(putBy.length ? { putBy: structuredClone(putBy) } : {}),
-      ...(this.chapter ? { chapter: { ...this.chapter } } : {}),
+      ...(chapter ? { chapter } : {}),
       clock: this.clock,
     };
   }

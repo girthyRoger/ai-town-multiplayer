@@ -190,7 +190,7 @@ import {
 import { Town, replay } from './aiTown/command';
 import { COMMANDS, isCommand } from './aiTown/commands';
 import { READABLES, boardSections, isReadable, loadBoard } from './aiTown/board';
-import { Chapter, beganWhileAway, coinsAway, hasVisited, standingView } from './aiTown/chapter';
+import { Chapter, beganWhileAway, coinsAway, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
 import { GROUP_MAX } from './aiTown/group';
@@ -689,7 +689,7 @@ export const character = query({
         ? { carrying: (me && myCarrying(world, me, carry).carrying) ?? null }
         : {}),
       // My coins (town-3fb.2), those I left with while out of the town.
-      ...(knows(args.contract, COINS_CONTRACT) ? { coins: me ? myCoins(me, carry) : coinsAway(world.chapter, tokenDoc) } : {}),
+      ...(knows(args.contract, COINS_CONTRACT) ? { coins: me ? myCoins(me, carry) : coinsAway(loadChapter(world.chapter), tokenDoc) } : {}),
       ...(doing ? { doing } : {}),
     };
   },
@@ -733,7 +733,7 @@ export const listen = mutation({
     }
     // And is told of the chapter running, once it knows about chapters (town-3fb.1).
     if (me && knows(args.contract, COINS_CONTRACT) && !knows(tokenDoc.contract, COINS_CONTRACT)) {
-      await sendInput(ctx, worldStatus, 'tellChapter', { playerId: me.id, ...(beganWhileAway(world.chapter, tokenDoc) ? { beganAway: true } : {}) });
+      await sendInput(ctx, worldStatus, 'tellChapter', { playerId: me.id, ...(beganWhileAway(loadChapter(world.chapter), tokenDoc) ? { beganAway: true } : {}) });
     }
     // A player whose CLI listens for rest's events has energy from then on (town-4rn.2).
     if (me && !me.energy && knows(args.contract, REST_CONTRACT)) {
@@ -1611,7 +1611,7 @@ export const read = mutation({
       throw new ConvexError(`There's nothing to read within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and nothing in view.'}`);
     }
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
-    return { kind: near.kind, sections: boardSections(await loadBoard(ctx.db, world._id), world.chapter, world.clock) };
+    return { kind: near.kind, sections: boardSections(await loadBoard(ctx.db, world._id), loadChapter(world.chapter), world.clock) };
   },
 });
 
@@ -2312,7 +2312,7 @@ type CarryState = {
   // Offers to trade waiting for an answer (town-3fb.5).
   offers: Offer[];
   // The chapter, as the host's commands leave it (town-gko.3). Its day is told by the saved world's: the clock is not replayed.
-  chapter?: Chapter;
+  chapterNow: Chapter;
 };
 // The inputs that end work and eating a bread, as the engine applies them.
 const ENDS_WORK = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn', 'till', 'plant', 'harvest', 'mill', 'bake']);
@@ -2335,7 +2335,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     [...carriers.values()].find((p) => p.crafting?.doing === 'baking' && p.crafting.thingId === thingId)?.id;
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], chapter: world.chapter },
+    world: { clock: world.clock, bought: world.bought, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], chapterNow: loadChapter(world.chapter) },
     now: 0,
     things,
     playerOf: (id) => carriers.get(id),
@@ -2416,8 +2416,8 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       if (planReap(soil, who).ok) who.farming = { doing: 'harvesting', left: REAP_MS, done: 0 };
     }
   }
-  const { bought, clock, offers, stores, chapter } = town.world;
-  return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), bakerOf, bought: boughtToday(bought, clock), offers, stores, chapter };
+  const { bought, clock, offers, stores, chapterNow } = town.world;
+  return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), bakerOf, bought: boughtToday(bought, clock), offers, stores, chapterNow };
 }
 const USES_THINGS = new Set<string>(['grab', 'put', 'mill', 'bake', 'sleep', 'leave']);
 
@@ -2443,7 +2443,7 @@ const myCoins = (me: WorldPlayer, carry: CarryState | undefined) => (carry?.carr
 
 /** My own standing (contract 0.4.9, town-3fb.7): my coins and the chapter's day. Of nobody else, and not my place. */
 const standingNow = (world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined, contract: string | undefined) =>
-  knows(contract, COINS_CONTRACT) ? { standing: standingView(myCoins(me, carry), world.chapter, world.clock) } : {};
+  knows(contract, COINS_CONTRACT) ? { standing: standingView(myCoins(me, carry), loadChapter(world.chapter), world.clock) } : {};
 
 /** What `town drop` does with it, to end a refusal with. */
 const dropHint = (carrying: Carrying) => `town drop ${spills(carrying.kind) ? 'tips it out' : 'puts it down'}.`;

@@ -20,7 +20,7 @@ import type { Offer } from './trades';
 /** What commands are planned on, and change: in the engine the world itself, in the replay copies. */
 export type Town = {
   // What outlives the command that made it is world state, a field here: offers now, loans later.
-  world: { clock?: Clock; bought?: Bought; stores: Stores; offers: Offer[]; chapter?: Chapter };
+  world: { clock?: Clock; bought?: Bought; stores: Stores; offers: Offer[]; chapterNow: Chapter };
   /** When it is, on the wall clock: in the replay, when the command was queued. */
   now: number;
   /** Where things are. */

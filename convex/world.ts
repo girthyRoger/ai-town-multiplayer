@@ -5,7 +5,7 @@ import { ENGINE_ACTION_DURATION, IDLE_WORLD_TIMEOUT, WORLD_HEARTBEAT_INTERVAL } 
 import { playerId } from './aiTown/ids';
 import { heldNow, standings } from './aiTown/board';
 import { shown } from './aiTown/stacks';
-import { chapterDay } from './aiTown/chapter';
+import { chapterDay, loadChapter } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
 
 export const defaultWorldStatus = query({
@@ -124,7 +124,7 @@ export const worldState = query({
         return { store, name, playerId: world.players.find((p) => p.human === character)?.id ?? null, items: items.map(shown) };
       }),
     );
-    const today = chapterDay(world.chapter, world.clock);
+    const chapter = loadChapter(world.chapter);
     // Who put down what is for the town's own log only (town-3fb.10).
     const { putBy: _, ...shownWorld } = world;
     return {
@@ -132,9 +132,9 @@ export const worldState = query({
       engine,
       stores: stores.filter((s) => s.items.length > 0),
       // Who has how many coins now, not as of the board's last writing (town-3fb.6).
-      standings: standings(await ctx.db.query('characters').collect(), heldNow(world.players), world.chapter, !today),
+      standings: standings(await ctx.db.query('characters').collect(), heldNow(world.players), chapter, chapter.state !== 'running'),
       // The chapter running: its day and how many it lasts (town-3fb.1); null: none is.
-      chapter: today ?? null,
+      chapter: chapterDay(world.chapter, world.clock) ?? null,
     };
   },
 });

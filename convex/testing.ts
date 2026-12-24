@@ -27,7 +27,7 @@ import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
 import { cantGive } from './aiTown/mood';
 import { timeOfDay } from './aiTown/clock';
-import { chapterDay } from './aiTown/chapter';
+import { dayOf, loadChapter } from './aiTown/chapter';
 
 // Clear all of the tables except for the embeddings cache.
 const excludedTables: Array<TableNames> = ['embeddingsCache'];
@@ -651,11 +651,11 @@ export const setClock = internalMutation({
   },
 });
 
-// The chapter's day (town-3fb.1), as last saved.
+// The chapter (town-3fb.1), as last saved.
 async function chapterNow(ctx: MutationCtx) {
   const { worldStatus } = await getDefaultWorld(ctx.db);
   const world = await ctx.db.get(worldStatus.worldId);
-  return { worldId: worldStatus.worldId, today: chapterDay(world?.chapter, world?.clock) };
+  return { worldId: worldStatus.worldId, chapter: loadChapter(world?.chapter), clock: world?.clock };
 }
 
 // For a host: starts a chapter of 168 town days, today being its day 1: `npx convex run
@@ -664,8 +664,11 @@ async function chapterNow(ctx: MutationCtx) {
 export const startChapter = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const { worldId, today } = await chapterNow(ctx);
-    if (today) throw new Error(`A chapter is running: day ${today.day} of ${today.days}. testing:endChapter ends it`);
+    const { worldId, chapter, clock } = await chapterNow(ctx);
+    if (chapter.state === 'running') {
+      const { day, days } = dayOf(chapter, clock);
+      throw new Error(`A chapter is running: day ${day} of ${days}. testing:endChapter ends it`);
+    }
     await insertInput(ctx, worldId, 'startChapter', {});
   },
 });
@@ -674,8 +677,8 @@ export const startChapter = internalMutation({
 export const endChapter = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const { worldId, today } = await chapterNow(ctx);
-    if (!today) throw new Error('No chapter is running');
+    const { worldId, chapter } = await chapterNow(ctx);
+    if (chapter.state !== 'running') throw new Error('No chapter is running');
     await insertInput(ctx, worldId, 'endChapter', {});
   },
 });
@@ -685,11 +688,11 @@ export const endChapter = internalMutation({
 export const writeBoard = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const { worldStatus } = await getDefaultWorld(ctx.db);
-    if ((await ctx.db.get(worldStatus.worldId))?.chapter?.ended) {
+    const { worldId, chapter } = await chapterNow(ctx);
+    if (chapter.state === 'ended') {
       throw new Error('The final standings of the chapter stay up until another starts');
     }
-    await insertInput(ctx, worldStatus.worldId, 'writeBoard', {});
+    await insertInput(ctx, worldId, 'writeBoard', {});
   },
 });
 
@@ -698,9 +701,9 @@ export const writeBoard = internalMutation({
 export const setChapterDay = internalMutation({
   args: { day: v.number() },
   handler: async (ctx, { day }) => {
-    const { worldId, today } = await chapterNow(ctx);
-    if (!today) throw new Error('No chapter is running');
-    if (!Number.isInteger(day) || day < 1 || day > today.days) throw new Error(`A day of the chapter is 1 to ${today.days}`);
+    const { worldId, chapter } = await chapterNow(ctx);
+    if (chapter.state !== 'running') throw new Error('No chapter is running');
+    if (!Number.isInteger(day) || day < 1 || day > chapter.days) throw new Error(`A day of the chapter is 1 to ${chapter.days}`);
     await insertInput(ctx, worldId, 'setChapterDay', { day });
   },
 });
