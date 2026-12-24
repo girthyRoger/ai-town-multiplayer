@@ -1,10 +1,9 @@
-import clsx from 'clsx';
 import { Doc, Id } from '../../convex/_generated/dataModel';
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Conversation } from '../../convex/aiTown/conversation';
 import { GameId } from '../../convex/aiTown/ids';
-import { useEffect, useRef } from 'react';
+import { ReactNode, useEffect, useRef } from 'react';
 
 export function Messages({
   worldId,
@@ -64,21 +63,13 @@ export function Messages({
   }
   const messageNodes: { time: number; node: React.ReactNode }[] = messages.map((m) => {
     const node = (
-      <div key={`text-${m._id}`} className="leading-tight mb-6">
-        <div className="flex gap-4">
-          <span className="uppercase flex-grow">{m.authorName}</span>
-          <time dateTime={m._creationTime.toString()}>
-            {new Date(m._creationTime).toLocaleString()}
-          </time>
-        </div>
-        <div className={clsx('bubble')}>
-          <p className="bg-white -mx-3 -my-1">{m.text}</p>
-        </div>
-      </div>
+      <Said key={`text-${m._id}`} name={m.authorName} at={m._creationTime}>
+        {m.text}
+      </Said>
     );
     return { node, time: m._creationTime };
   });
-  const tradeNodes: typeof messageNodes = trades.map((t) => ({ node: <TradeEntry key={`trade-${t.id}`} text={t.text} />, time: t.at }));
+  const tradeNodes: typeof messageNodes = trades.map((t) => ({ node: <Aside key={`trade-${t.id}`}>{t.text}</Aside>, time: t.at }));
   const lastMessageTs = [...messageNodes, ...tradeNodes].map((n) => n.time).reduce((a, b) => Math.max(a, b), 0);
 
   const membershipNodes: typeof messageNodes = [];
@@ -94,9 +85,7 @@ export function Messages({
       if (started) {
         membershipNodes.push({
           node: (
-            <div key={`joined-${playerId}`} className="leading-tight mb-6">
-              <p className="text-brown-700 text-center">{playerName} joined the conversation.</p>
-            </div>
+            <Aside key={`joined-${playerId}`}>{playerName} joined the conversation.</Aside>
           ),
           time: started,
         });
@@ -110,18 +99,14 @@ export function Messages({
       const started = conversation.doc.created;
       membershipNodes.push({
         node: (
-          <div key={`joined-${playerId}`} className="leading-tight mb-6">
-            <p className="text-brown-700 text-center">{playerName} joined the conversation.</p>
-          </div>
+          <Aside key={`joined-${playerId}`}>{playerName} joined the conversation.</Aside>
         ),
         time: started,
       });
       const ended = conversation.doc.ended;
       membershipNodes.push({
         node: (
-          <div key={`left-${playerId}`} className="leading-tight mb-6">
-            <p className="text-brown-700 text-center">{playerName} left the conversation.</p>
-          </div>
+          <Aside key={`left-${playerId}`}>{playerName} left the conversation.</Aside>
         ),
         // Always sort all "left" messages after the last message.
         // TODO: We can remove this once we want to support more than two participants per conversation.
@@ -132,54 +117,49 @@ export function Messages({
   const nodes = [...messageNodes, ...tradeNodes, ...membershipNodes];
   nodes.sort((a, b) => a.time - b.time);
   return (
-    <div className="chats text-base sm:text-sm">
-      <div className="bg-brown-200 text-black p-2">
-        {nodes.length > 0 && nodes.map((n) => n.node)}
-        {currentlyTyping && (
-          <div key="typing" className="leading-tight mb-6">
-            <div className="flex gap-4">
-              <span className="uppercase flex-grow">{currentlyTypingName}</span>
-              <time dateTime={currentlyTyping.since.toString()}>
-                {new Date(currentlyTyping.since).toLocaleString()}
-              </time>
-            </div>
-            <div className={clsx('bubble')}>
-              <p className="bg-white -mx-3 -my-1">
-                <i>typing...</i>
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
+    <div>
+      {nodes.map((n) => n.node)}
+      {currentlyTyping && (
+        <Said key="typing" name={currentlyTypingName} at={currentlyTyping.since}>
+          <i>typing...</i>
+        </Said>
+      )}
     </div>
   );
 }
 
-// One offer to trade and how it ended (town-3fb.5), as the comings and goings are shown.
-function TradeEntry({ text }: { text: string }) {
+/** The time alone today, with the day otherwise. */
+function timeText(at: number): string {
+  const time = new Date(at);
+  const today = time.toDateString() === new Date().toDateString();
+  return time.toLocaleString([], { ...(today ? {} : { day: 'numeric', month: 'short' }), hour: '2-digit', minute: '2-digit' });
+}
+
+/** What someone said, and when. */
+function Said({ name, at, children }: { name?: string; at: number; children: ReactNode }) {
   return (
-    <div className="leading-tight mb-6">
-      <p className="text-brown-700 text-center">{text}</p>
+    <div className="mb-3">
+      <div className="flex justify-between gap-4 text-sm text-brown-200">
+        <span className="uppercase truncate">{name}</span>
+        <time className="shrink-0" dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString()}>
+          {timeText(at)}
+        </time>
+      </div>
+      <p className="ui-speech mt-1 break-words">{children}</p>
     </div>
   );
 }
 
-/** The offers a character made or got outside a conversation, oldest first; nothing without any. */
-export function TradesOutside({ worldId, playerId, spaced }: { worldId: Id<'worlds'>; playerId: GameId<'players'>; spaced?: boolean }) {
-  const trades = useQuery(api.messages.listTrades, { worldId, of: { playerId } });
-  if (!trades?.length) return null;
+/** What happened in a conversation besides what was said: comings, goings, offers to trade and how they ended. */
+const Aside = ({ children }: { children: ReactNode }) => <p className="mb-3 text-center text-sm leading-tight text-brown-300">{children}</p>;
+
+/** A character's offers to trade and how they ended, the latest first. */
+export function Trades({ trades }: { trades: Array<{ id: string; text: string }> }) {
   return (
-    <div className={'mb-6' + (spaced ? ' mt-6' : '')}>
-      <div className="box flex-grow">
-        <h2 className="bg-brown-700 text-lg text-center">Trades</h2>
-      </div>
-      <div className="chats text-base sm:text-sm">
-        <div className="bg-brown-200 text-black p-2">
-          {trades.map((t) => (
-            <TradeEntry key={t.id} text={t.text} />
-          ))}
-        </div>
-      </div>
-    </div>
+    <ul className="flex flex-col gap-2">
+      {[...trades].reverse().map((t) => (
+        <li key={t.id}>{t.text}</li>
+      ))}
+    </ul>
   );
 }

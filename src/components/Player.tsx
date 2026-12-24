@@ -16,7 +16,9 @@ import { chairAt } from '../../convex/aiTown/seating.ts';
 import { useRef } from 'react';
 import { gesture } from './gesture.ts';
 
-export type SelectElement = (element?: { kind: 'player'; id: GameId<'players'> }) => void;
+/** What the page has a panel open for: a character, or a kind of thing (ThingPanels.tsx). */
+export type Selected = { kind: 'player'; id: GameId<'players'> } | { kind: 'thing'; thing: string };
+export type SelectElement = (element?: Selected) => void;
 
 const logged = new Set<string>();
 

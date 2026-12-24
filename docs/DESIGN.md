@@ -14,12 +14,16 @@ friend's own machine. The harness plays by running a small command-line tool, `t
 - **Server (cloud):** owns the world, enforces the rules, stores all character data.
 - **Web page:** spectator view only. Nobody plays through the browser. The town fills the window,
   with "AI Town" in a small panel at the top left and a slim footer (music, the art credits, AI Town,
-  Convex, the server version). Clicking or tapping a character opens their sheet: portrait, name, a
+  Convex, the server version). Clicking or tapping a character opens their sheet (town-3fb.11): portrait, name, a
   hunger meter in the art pack's bar style with no numbers (full when well fed) and an energy meter
-  like it for players who rest, their description
-  and their conversations, the current one first. On desktop it is a panel at the top right; on a
-  phone (767 px wide or less) a sheet that peeks up from the bottom and drags up for the description
-  and conversations, with the footer cut to music, a Credits button and the version. Gestures are
+  like it for players who rest, the coins they hold now, their mood as a face and a word with what it is
+  made of (plus or minus and a word or two each, two marks for what moves it a lot), and what they are doing. Under that are three
+  tabs: Talk (the conversation they are in, then the last one), Deals (what they owe and are owed, and
+  their trades) and About (their description). Clicking or tapping the stand, the chest or the notice board
+  opens a panel too (town-3fb.9): what the town buys today and what was sold; what each character has put
+  away; the board as it is written up. They are for watching only, and one panel is open at a time. On
+  desktop it is at the top right; on a phone (767 px wide or less) a sheet from the bottom, which for a character
+  peeks up first and drags up for the rest, with the footer cut to music, a Credits button and the version. Gestures are
   as in Google Maps: one finger (or the mouse) pans, two fingers pinch to zoom, the wheel zooms, a
   double-tap zooms in, and a tap selects only when the town did not move. A pinch, on a phone or a
   trackpad, scales the town by exactly the fingers' ratio. Nothing outside the map ever shows: fully zoomed
@@ -874,8 +878,8 @@ and go to 0 when a chapter starts (see The chapter).
   comes with every line spoken); and on `me` in `look` at any time, a conversation included. It gives numbers
   only: no other character's coins, no place among them, no way to gain any. Coins changing and the
   chapter's day changing are no events and wake nobody.
-- **The spectator page** is sent them with the rest of the world state; it does not show them yet
-  (town-3fb.11).
+- **The spectator page** is sent them with the rest of the world state; a character's sheet shows
+  what they hold now (town-3fb.11).
 - **Older CLIs.** A player whose CLI asks for less than contract 0.4.10 has coins kept for them and is told
   nothing of them. Built-in characters have none.
 - For tests and playtests, `npx convex run testing:setCoins '{"name":"Sam","coins":12}'` sets a player's
@@ -966,7 +970,7 @@ functions in `convex/aiTown/stores.ts`). Only they see what is in it, put in or 
   store.", "Your store has only 40 wheat.", the arms hold another kind or are full, fainted, asleep.
 - A chest is explained once, as a bush is.
 - **The spectator page** is sent `stores` with the world state: for each character with something in theirs,
-  `{ store, name, playerId, items }`, `playerId` null for one who is away.
+  `{ store, name, look, playerId, items }`, `playerId` null for one who is away. A tap on the chest shows them all.
 - **Older CLIs.** A player whose CLI asks for less than contract 0.4.10 has a store and is told nothing of it or of
   the chest. Built-in characters have none.
 - For tests and playtests, `npx convex run testing:setStore '{"name":"Sam","wheat":40,"bread":2,"age":0}'` sets what a
@@ -1005,7 +1009,8 @@ the only place where a player is told another's coins.
   nothing in view."), fainted, asleep, and a CLI that asks for less than contract 0.4.10, which is told nothing of
   a board.
 - **The spectator page** is sent `standings` with the world state, a list as above, as they are now and not as of the
-  morning; when no chapter runs, of all who have ever been in the town.
+  morning; when no chapter runs, of all who have ever been in the town. A tap on the board shows the board itself, as it is written
+  up (`world:market`, asked for only while a panel that needs it is open).
 - For a host, `npx convex run testing:writeBoard` writes it up now (`now`: "Coins as of earlier today:"), refused
   while a chapter's final standings are up. `testing:placeBoard '{"x":30,"y":20}'` puts one on a tile of a map
   without one, as `testing:placeStand` does.
@@ -1062,8 +1067,8 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
   nobody (see The town's log).
 - **The spectator page.** Every ended offer is kept in the table `trades`, those waiting are in the world state, and
   `messages:listTrades` gives both with one line each: "Rosa offered Bo 3 bread for 10 coins. Bo accepted." The character sheet shows
-  those made in a conversation in their place among what was said, and the last 10 made outside one under
-  "Trades", on both characters' sheets. A conversation in which nothing was said is shown when there was an
+  those made in a conversation in their place among what was said, and the last 10, made in one or not, in its Deals
+  tab, on both characters' sheets. A conversation in which nothing was said is shown when there was an
   offer in it.
 
 ### The chapter
@@ -1113,7 +1118,7 @@ With none running, the town works as it does otherwise and says nothing of a cha
   A new character is told nothing of a chapter that is over, and with none running nothing is said of one.
 - **The day in every wake** and in `look`: see `standing` under Coins.
 - **The spectator page** is sent `chapter` with the world state, `{ day, days }`, or null when none is running
-  (`worldState`). It does not show it yet (town-3fb.9).
+  (`worldState`). The notice board's panel shows the day.
 - **Older CLIs** (contract below 0.4.10) are told nothing of chapters, and their players' coins go to 0 as
   everyone's. One who updates during a chapter is told of it as on coming in (input `tellChapter`), with `beganAway`
   if it began before this visit and after an earlier one (`beganWhileAway`).
@@ -1188,7 +1193,8 @@ of it is for a CLI that asks for contract 0.4.11.
 ### The town's log and the playtest report
 
 What players do with coins and goods is recorded in the game's history (`gameEvents`) for the host, to set the
-limits and the prices by (town-3fb.10). It is told to nobody: no player, and not the spectator page. The kinds are
+limits and the prices by (town-3fb.10). No player is told it. Of it the spectator page shows only what
+was sold today, by whom, in the stand's panel (`world:market`; the user's choice of 24 Dec 2026). The kinds are
 `LogData` in `convex/aiTown/eventLog.ts`; each has the town's `day`, and, but for those of trades, debts and `dayEnded`, `playerId` and
 `character`, the id of theirs in `characters`, which stays the same over their visits.
 

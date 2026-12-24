@@ -92,7 +92,9 @@ export const aiTownTables = {
     to: v.array(v.string()),
     // The event itself (EventData in eventLog.ts).
     data: v.any(),
-  }).index('worldId', ['worldId']),
+  })
+    .index('worldId', ['worldId'])
+    .index('kind', ['worldId', 'kind']),
   // Each player's own numbered list of the events they were told, trimmed to about the last 500.
   // `player` is the token id of a CLI player (so the list carries on when they rejoin), else the
   // engine player id; `playerId` is the engine id they had when it happened.
