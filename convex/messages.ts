@@ -38,7 +38,7 @@ const TRADES_SHOWN = 10;
 export const listTrades = query({
   args: {
     worldId: v.id('worlds'),
-    of: v.union(v.object({ conversationId }), v.object({ playerId })),
+    of: v.union(v.object({ conversationId }), v.object({ playerId, all: v.optional(v.boolean()) })),
   },
   handler: async (ctx, { worldId, of }) => {
     type Row = Omit<Offer, 'left'> & { end?: End };
@@ -51,13 +51,14 @@ export const listTrades = query({
         .collect();
       rows = [...ended, ...open.filter((o) => o.conversationId === of.conversationId)];
     } else {
-      rows = open.filter((o) => !o.conversationId && [o.from, o.to].includes(of.playerId));
+      const shows = (o: { conversationId?: string }) => !!of.all || !o.conversationId;
+      rows = open.filter((o) => shows(o) && [o.from, o.to].includes(of.playerId));
       for (const side of ['from', 'to'] as const) {
-        const ended = await ctx.db
+        const mine = ctx.db
           .query('trades')
           .withIndex(side, (q) => q.eq('worldId', worldId).eq(side as 'from', of.playerId))
-          .order('desc')
-          .filter((q) => q.eq(q.field('conversationId'), undefined))
+          .order('desc');
+        const ended = await (of.all ? mine : mine.filter((q) => q.eq(q.field('conversationId'), undefined)))
           .take(TRADES_SHOWN);
         rows.push(...ended);
       }

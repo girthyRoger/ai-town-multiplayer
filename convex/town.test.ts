@@ -13,7 +13,7 @@ import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
 import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
-import { previousConversation, worldState } from './world';
+import { market, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
 import { characterDay } from './playtestDays';
@@ -1659,6 +1659,25 @@ describe('coins and the stand (town-3fb.2, town-3fb.3)', () => {
     expect(t.rows('inputs').filter((i) => i.name === 'sell')).toEqual([]);
   });
 
+  test("the page's shop panel is sent today's sales, one line for each character and kind, the latest first (town-3fb.9)", async () => {
+    const t = await sellers();
+    const sales = async () => (await (market as any)._handler({ db: t.db }, { worldId: t.worldId })).sales;
+    expect(await sales()).toEqual([]);
+    for (const [name, kind, count] of [['Tess', 'wheat', 4], ['Theo', 'bread', 1], ['Tess', 'wheat', 2]] as const) {
+      await t.carrying(kind, count, {}, name);
+      await t.now(name, sell);
+      await t.engineRun();
+    }
+    expect(await sales()).toEqual([
+      { buyer: 'stand', name: 'Tess', what: 'wheat', count: 6, coins: 6 },
+      { buyer: 'stand', name: 'Theo', what: 'bread', count: 1, coins: 5 },
+    ]);
+    // Another day: yesterday's are not today's.
+    const { clock } = await t.db.get(t.worldId);
+    await t.db.patch(t.worldId, { clock: { time: clock.time + DAY_MS } });
+    expect(await sales()).toEqual([]);
+  });
+
   test('move to stand walks to it when it is in view (town-3fb.3 criterion 11)', async () => {
     const t = await sellers([5, 9]);
     expect(await t.now('Tess', moveTo, { target: 'the stand' })).toMatchObject({ kind: 'thing', name: 'a stand', thingId: 'stand:1', destination: { x: 5, y: 8 }, already: false });
@@ -2072,6 +2091,8 @@ async function meadow(objects: Record<string, [number, number]>, at: Record<stri
   for (const [name, position] of Object.entries(at)) await t.patchPlayer(name, { position, lastInput: Date.now() + 3_600_000 });
   const on = (contract: string) => (name: string, fn: any, args: object = {}) => t.as(name, fn, { contract, ...args });
   const now = on(contract);
+  // What the page's panels are sent (town-3fb.9).
+  const panels = () => (market as any)._handler({ db: t.db }, { worldId: t.worldId });
   // What it was refused with, or 'done'.
   const refused = (fn: any, args: object = {}, name = 'Tess') => now(name, fn, args).then(() => 'done', (e: any) => e.data);
   const thing = async (kind: string, name = 'Tess') => (await now(name, look)).things.find((x: any) => x.kind === kind);
@@ -2088,7 +2109,7 @@ async function meadow(objects: Record<string, [number, number]>, at: Record<stri
     await on(as)(name, listen, { listener: name, follow: false, observe: true, done: true, after: r.upTo, afterWorld: r.worldId });
     return r;
   };
-  return { ...t, on, now, refused, thing, carrying, host, page, heard };
+  return { ...t, on, now, refused, thing, carrying, host, page, panels, heard };
 }
 const STALE = { age: 6 * 60 * 60_000 };
 
@@ -2289,8 +2310,8 @@ describe('the store (town-3fb.4)', () => {
     await t.now('Theo', leaveWorld);
     await t.engineRun();
     expect((await t.page()).stores).toEqual([
-      { store: 'chest', name: 'Tess', playerId: t.idOf('Tess'), items: [{ kind: 'wheat', count: 40 }, { kind: 'bread', count: 2, freshness: 'stale' }] },
-      { store: 'chest', name: 'Theo', playerId: null, items: [{ kind: 'flour', count: 1 }] },
+      { store: 'chest', name: 'Tess', look: expect.any(String), playerId: t.idOf('Tess'), items: [{ kind: 'wheat', count: 40 }, { kind: 'bread', count: 2, freshness: 'stale' }] },
+      { store: 'chest', name: 'Theo', look: expect.any(String), playerId: null, items: [{ kind: 'flour', count: 1 }] },
     ]);
     await t.host(setStore, { name: 'Theo', flour: 0 });
     expect((await t.page()).stores).toHaveLength(1);
@@ -2823,6 +2844,21 @@ describe('deals (town-g8u)', () => {
       expect((await t.db.get(t.worldId)).debts).toEqual([{ ...debt, owes: { character: bo, name: 'Bo' }, owed: { character: rosa, name: 'Rosa' }, offer }]);
       expect(t.logged('debtMade')).toEqual([{ kind: 'debtMade', debt: 1, characters: [bo, rosa], what: 'flour', count: 5, by: 20, offer, day: 1, to: [] }]);
       expect(t.logged('traded')).toMatchObject([{ got: [{ what: 'flour', count: 5, when: { by: 20 } }] }]);
+    });
+
+    test("the page's panels are sent what is owed and the board as it is written up; a settled debt is only on the board (town-3fb.11)", async () => {
+      const t = await lenders();
+      await t.deal();
+      const [rosa, bo] = [t.idOf('Rosa'), t.idOf('Bo')];
+      const debt = { number: 1, owes: { name: 'Bo', playerId: bo }, owed: { name: 'Rosa', playerId: rosa }, what: 'flour', left: 5, by: 20, state: 'outstanding' };
+      expect((await t.panels()).debts).toEqual([debt]);
+      expect((await t.panels()).board.map((s: any) => [s.kind, s.debts?.length])).toEqual([['standings', undefined], ['debts', 0]]);
+      await t.leave('Bo');
+      await t.host(writeBoard);
+      expect((await t.panels()).debts).toEqual([{ ...debt, owes: { name: 'Bo', playerId: null } }]);
+      expect((await t.panels()).board[1].debts).toMatchObject([{ number: 1, owes: 'Bo', left: 5 }]);
+      await t.db.patch(t.worldId, { debts: (await t.db.get(t.worldId)).debts.map((d: any) => ({ ...d, left: 0, state: 'paid' })) });
+      expect((await t.panels()).debts).toEqual([]);
     });
 
     test('either side can be owed, or both, by a day named or a number of days; each debt has the next number (criteria 1, 5, 11)', async () => {

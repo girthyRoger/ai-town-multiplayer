@@ -1,0 +1,88 @@
+import type { CSSProperties, ReactNode } from 'react';
+import clsx from 'clsx';
+import { artUrl } from '../art.ts';
+
+// The pieces every panel on the page is made of (town-3fb.9, town-3fb.11; the user's choices of 24 Dec 2026):
+// the art pack's wooden window with a plank for its title, plain dark insets for what is told, folder tabs,
+// slots for goods, and parchment, for the notice board alone. The art is built by npm run art
+// (data/art/manifest.json, "ui") and stretched from its edges in src/index.css; without it plain colours show.
+
+const UI = '/ai-town/assets/tiny/ui';
+const uiUrl = (name: string) => artUrl(`${UI}/${name}.png`);
+const PIECES = ['window', 'plank', 'tab', 'paper', 'speech', 'slot', 'bar', 'close'];
+
+/** The art of the pieces, for the style of whatever holds them: src/index.css draws them from it. */
+export const PANEL_ART = Object.fromEntries(PIECES.map((name) => [`--ui-${name}`, `url(${uiUrl(name)})`])) as CSSProperties;
+
+/** A picture of the page's art, at a whole number of screen px for each of its own. */
+export function Pixels({ name, w, h, scale = 2, className }: { name: string; w: number; h: number; scale?: number; className?: string }) {
+  return <img src={uiUrl(name)} alt="" className={clsx('shrink-0', className)} style={{ imageRendering: 'pixelated', width: w * scale, height: h * scale, maxWidth: 'none' }} />;
+}
+
+export function Title({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  return (
+    <div className="flex gap-3 items-center">
+      <h2 className="ui-plank flex-grow min-w-0 truncate text-center font-display text-3xl leading-none tracking-wider shadow-solid">{children}</h2>
+      <button type="button" className="ui-close shrink-0 pointer-events-auto" onClick={onClose} aria-label="Close" />
+    </div>
+  );
+}
+
+export const Label = ({ children }: { children: ReactNode }) => <h3 className="ui-label">{children}</h3>;
+
+/** One block of what is told, under its label if it has one. */
+export function Inset({ label, children, className }: { label?: string; children: ReactNode; className?: string }) {
+  return (
+    <section>
+      {label && <Label>{label}</Label>}
+      <div className={clsx('ui-inset', className)}>{children}</div>
+    </section>
+  );
+}
+
+/** Folder tabs: the open one is of a piece with the inset right under it. */
+export function Tabs<T extends string>({ tabs, open, onOpen }: { tabs: readonly T[]; open: T; onOpen: (tab: T) => void }) {
+  return (
+    <div className="flex items-end gap-1 px-2 shrink-0" role="tablist">
+      {tabs.map((tab) => (
+        <button key={tab} type="button" role="tab" aria-selected={tab === open} className="ui-tab flex-1 font-display text-xl" onClick={() => onOpen(tab)}>
+          {tab}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Coins({ count }: { count: number }) {
+  return (
+    <span className="ui-coins inline-flex items-center gap-2 font-display text-2xl leading-none" aria-label={`${count} ${count === 1 ? 'coin' : 'coins'}`}>
+      <Pixels name="coin" w={8} h={8} />
+      {count}
+    </span>
+  );
+}
+
+/** One kind of goods, in a slot: how many, or greyed when there are none. Without a count, the kind alone. */
+export function Slot({ kind, count, stale }: { kind: string; count?: number; stale?: boolean }) {
+  return (
+    <div className={clsx('ui-slot shrink-0', count === 0 && 'opacity-40')} title={count === undefined ? kind : `${count} ${stale ? 'stale ' : ''}${kind}`}>
+      <Pixels name={stale ? `${kind}-stale` : kind} w={16} h={16} />
+      {!!count && <b className="font-display">{count}</b>}
+    </div>
+  );
+}
+
+/** A character's face, small; an empty frame when how they look is not known. */
+export const Face = ({ look }: { look?: string | null }) => (
+  <div className="portrait-box ui-face shrink-0 overflow-hidden">{look && <Pixels name={`portrait-${look}`} w={48} h={48} scale={1} />}</div>
+);
+
+/** How much of a whole is left. */
+export function Bar({ part, whole }: { part: number; whole: number }) {
+  const filled = whole > 0 ? Math.max(0, Math.min(1, part / whole)) : 0;
+  return (
+    <div className="ui-bar" aria-hidden>
+      <div style={{ width: `${filled * 100}%` }} />
+    </div>
+  );
+}

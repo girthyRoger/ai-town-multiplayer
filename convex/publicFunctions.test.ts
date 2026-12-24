@@ -53,6 +53,7 @@ const APPROVED: Record<string, string> = {
   'town:recall': "player command: recall the character's own memories",
   // Spectator page (src/), over the WebSocket.
   'world:worldState': 'spectator page: the world to draw',
+  'world:market': 'spectator page: the board, what is owed and what was sold today, for its panels (town-3fb.9)',
   'world:gameDescriptions': 'spectator page: map and character descriptions',
   'world:defaultWorldStatus': 'spectator page: which world to show',
   'world:previousConversation': 'spectator page: a player detail panel',

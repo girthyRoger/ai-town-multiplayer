@@ -4,13 +4,15 @@ import PixiGame from './PixiGame.tsx';
 import { useElementSize, useMediaQuery } from 'usehooks-ts';
 import { Stage } from '@pixi/react';
 import { ConvexProvider, useConvex, useQuery } from 'convex/react';
-import { CharacterBody, CharacterTop } from './PlayerDetails.tsx';
+import { CharacterNow, CharacterTab, CharacterTop, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
+import { PANEL_TITLES, ThingPanel } from './ThingPanels.tsx';
+import { PANEL_ART, Tabs, Title } from './Panel.tsx';
+import type { Selected } from './Player.tsx';
 import BottomSheet from './BottomSheet.tsx';
 import { api } from '../../convex/_generated/api';
 import { useWorldHeartbeat } from '../hooks/useWorldHeartbeat.ts';
 import { useHistoricalTime } from '../hooks/useHistoricalTime.ts';
 import { DebugTimeManager } from './DebugTimeManager.tsx';
-import { GameId } from '../../convex/aiTown/ids.ts';
 import { useServerGame } from '../hooks/serverGame.ts';
 import TownClock from './TownClock.tsx';
 import { SCROLL_BAR } from '../scrollBar.ts';
@@ -21,13 +23,13 @@ export const SHOW_DEBUG_UI = !!import.meta.env.VITE_SHOW_DEBUG_UI;
 export const PHONE_QUERY = '(max-width: 767px)';
 
 // The town fills the window (town-f51). A character, once tapped or clicked, gets a panel at the
-// top right on desktop, or a bottom sheet on a phone; nothing shows while none is selected.
+// top right on desktop, or a bottom sheet on a phone; so do the stand, the chest and the board
+// (town-3fb.9). One is open at a time; nothing shows while none is selected.
 export default function Game({ footerHeight }: { footerHeight: number }) {
   const convex = useConvex();
-  const [selectedElement, setSelectedElement] = useState<{
-    kind: 'player';
-    id: GameId<'players'>;
-  }>();
+  const [selectedElement, setSelectedElement] = useState<Selected>();
+  // The sheet's open tab stays open from one character to the next.
+  const [tab, setTab] = useState<SheetTab>('Talk');
   // Which area the page shows (town-4rn.4): the town, or the room inside one building.
   const [viewing, setViewing] = useState<string>();
   const [gameWrapperRef, { width, height }] = useElementSize();
@@ -51,7 +53,11 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   }
   // A character who has left the town has no sheet.
   const selectedId =
-    selectedElement && game.world.players.has(selectedElement.id) ? selectedElement.id : undefined;
+    selectedElement?.kind === 'player' && game.world.players.has(selectedElement.id) ? selectedElement.id : undefined;
+  const selectedThing = selectedElement?.kind === 'thing' ? selectedElement.thing : undefined;
+  const title = selectedId ? game.playerDescriptions.get(selectedId)?.name ?? 'Someone' : selectedThing && PANEL_TITLES[selectedThing];
+  // The height a panel has between the top of the page and its footer.
+  const available = `calc(100% - ${footerHeight + 32}px)`;
   const close = () => setSelectedElement(undefined);
   const room = game.worldMap.areas.find((a) => a.id === viewing);
   return (
@@ -74,8 +80,8 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           </ConvexProvider>
         </Stage>
       </div>
-      {/* At the top right, where a selected character's panel goes: hidden while one is selected. */}
-      {!selectedId && <TownClock clock={game.world.clock} />}
+      {/* At the top right, where a panel goes: hidden while one is open. */}
+      {!title && <TownClock clock={game.world.clock} />}
       {room && (
         // Says where the page is; like a tap outside the room, it goes back to the town.
         <button
@@ -87,41 +93,59 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           Inside {room.name}: tap outside to leave
         </button>
       )}
-      {selectedId && !phone && (
+      {title && !phone && (
         <div
-          className="town-panel absolute right-4 top-4 z-10 w-96 flex flex-col text-brown-100"
-          style={{ maxHeight: `calc(100% - ${footerHeight + 32}px)` }}
+          className="ui-window absolute right-4 top-4 z-10 w-[400px] flex flex-col gap-3 p-1.5 text-brown-100"
+          // A character's sheet keeps its height from tab to tab; the others are as tall as what is in them.
+          style={{ ...PANEL_ART, maxHeight: available, ...(selectedId ? { height: `min(760px, ${available})` } : {}) }}
         >
-          <div className="shrink-0 p-4 pb-2">
-            <CharacterTop game={game} playerId={selectedId} onClose={close} />
-          </div>
-          <div
-            className="town-scroll flex flex-col overflow-y-auto px-4 pb-4 min-h-0"
-            style={SCROLL_BAR}
-            ref={scrollViewRef}
-          >
-            <CharacterBody
-              worldId={worldId}
-              game={game}
-              playerId={selectedId}
-              scrollViewRef={scrollViewRef}
-            />
-          </div>
+          <Title onClose={close}>{title}</Title>
+          {selectedId ? (
+            <>
+              <CharacterTop game={game} playerId={selectedId} />
+              <CharacterNow game={game} playerId={selectedId} />
+              <div className="flex flex-col min-h-0 flex-grow">
+                <Tabs tabs={SHEET_TABS} open={tab} onOpen={setTab} />
+                <div className="ui-inset town-scroll flex-grow min-h-0 overflow-y-auto" style={SCROLL_BAR} ref={scrollViewRef} key={`${selectedId}-${tab}`}>
+                  <CharacterTab tab={tab} worldId={worldId} game={game} playerId={selectedId} scrollViewRef={scrollViewRef} />
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="town-scroll flex flex-col gap-3 min-h-0 overflow-y-auto" style={SCROLL_BAR}>
+              <ThingPanel kind={selectedThing!} worldId={worldId} game={game} />
+            </div>
+          )}
         </div>
       )}
-      {selectedId && phone && (
+      {title && phone && (
         <BottomSheet
-          key={selectedId}
-          top={<CharacterTop game={game} playerId={selectedId} onClose={close} compact />}
+          key={selectedId ?? selectedThing}
+          fit={!selectedId}
+          top={
+            <div className="flex flex-col gap-3">
+              <Title onClose={close}>{title}</Title>
+              {selectedId && <CharacterTop game={game} playerId={selectedId} compact />}
+            </div>
+          }
           onClose={close}
           scrollRef={scrollViewRef}
         >
-          <CharacterBody
-            worldId={worldId}
-            game={game}
-            playerId={selectedId}
-            scrollViewRef={scrollViewRef}
-          />
+          {selectedId ? (
+            <div className="flex flex-col gap-3">
+              <CharacterNow game={game} playerId={selectedId} compact />
+              <div>
+                <Tabs tabs={SHEET_TABS} open={tab} onOpen={setTab} />
+                <div className="ui-inset min-h-[200px]">
+                  <CharacterTab key={tab} tab={tab} worldId={worldId} game={game} playerId={selectedId} scrollViewRef={scrollViewRef} />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <ThingPanel kind={selectedThing!} worldId={worldId} game={game} />
+            </div>
+          )}
         </BottomSheet>
       )}
     </>

@@ -1,6 +1,7 @@
 import { ReactNode, RefObject, useRef, useState } from 'react';
 import { useElementSize } from 'usehooks-ts';
 import { SCROLL_BAR } from '../scrollBar.ts';
+import { PANEL_ART } from './Panel.tsx';
 
 // The phone's character sheet (town-f51): it peeks up from the bottom showing `top`; drag it up (or
 // tap its handle) for `children`, with a strip of town still showing above; drag it down to go
@@ -15,13 +16,16 @@ export default function BottomSheet({
   children,
   onClose,
   scrollRef,
+  fit = false,
 }: {
   top: ReactNode;
   children: ReactNode;
   onClose: () => void;
   scrollRef: RefObject<HTMLDivElement>;
+  // No peek: it opens with all it holds showing, no taller than that, and a drag down closes it.
+  fit?: boolean;
 }) {
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useState(fit);
   const [dragY, setDragY] = useState<number | null>(null);
   const start = useRef<{ y: number; id: number } | null>(null);
   const [sheetRef, { height }] = useElementSize();
@@ -47,7 +51,9 @@ export default function BottomSheet({
     const dy = e.clientY - start.current.y;
     start.current = null;
     setDragY(null);
-    if (Math.abs(dy) < 6) setFull(!full);
+    if (fit) {
+      if (dy > DRAG_STEP) onClose();
+    } else if (Math.abs(dy) < 6) setFull(!full);
     else if (dy < -DRAG_STEP) setFull(true);
     else if (dy > DRAG_STEP) {
       if (full) setFull(false);
@@ -58,9 +64,10 @@ export default function BottomSheet({
   return (
     <div
       ref={sheetRef}
-      className="town-sheet fixed inset-x-0 bottom-0 z-20 flex flex-col text-brown-100"
+      className="ui-window ui-sheet fixed inset-x-0 bottom-0 z-20 flex flex-col text-brown-100"
       style={{
-        top: TOWN_STRIP,
+        ...PANEL_ART,
+        ...(fit ? { maxHeight: `calc(100% - ${TOWN_STRIP}px)` } : { top: TOWN_STRIP }),
         transform: `translateY(${offset}px)`,
         transition: dragY === null ? 'transform 200ms ease-out' : 'none',
         // Hidden until measured, so it doesn't flash all the way up before settling at the peek.
@@ -69,18 +76,18 @@ export default function BottomSheet({
     >
       <div
         ref={topRef}
-        className="shrink-0 px-4 pt-3 pb-3 touch-none select-none"
+        className="shrink-0 px-1 pt-1 pb-3 touch-none select-none"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
       >
-        <div className="mx-auto mb-3 h-[5px] w-12 rounded-full bg-[#96786a]" aria-hidden />
+        <div className="mx-auto mb-3 h-[5px] w-12 rounded-full bg-[#ffd3a0]" aria-hidden />
         {top}
       </div>
       <div
         ref={scrollRef}
-        className={'town-scroll flex flex-col px-4 pb-6 min-h-0 flex-grow ' + (full ? 'overflow-y-auto' : 'overflow-hidden')}
+        className={'town-scroll flex flex-col px-1 pb-6 min-h-0 flex-grow ' + (full ? 'overflow-y-auto' : 'overflow-hidden')}
         style={SCROLL_BAR}
       >
         {children}

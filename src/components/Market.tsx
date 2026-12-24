@@ -1,4 +1,5 @@
 import { Container, Graphics, Sprite } from '@pixi/react';
+import { Rectangle } from 'pixi.js';
 import { BOARD } from '../../convex/aiTown/board.ts';
 import { STAND } from '../../convex/aiTown/buyers.ts';
 import { CHEST } from '../../convex/aiTown/stores.ts';
@@ -31,6 +32,33 @@ function Chest() {
 function Top({ name }: { name: string }) {
   const texture = useArt(name);
   return texture ? <Sprite texture={texture} /> : null;
+}
+
+const hasPanel = (t: ThingDef, area: string | undefined) => (t.kind in TOPS || t.kind === CHEST) && t.area === area;
+
+/** What a thing covers as it is drawn, the rows above its base included: px of the map. */
+function boxOf({ kind, cells }: ThingDef, tileDim: number) {
+  const xs = cells.map(([x]) => x);
+  const ys = cells.map(([, y]) => y);
+  const top = Math.min(...ys) - (TOPS[kind]?.rows ?? 0);
+  return new Rectangle(Math.min(...xs) * tileDim, top * tileDim, (Math.max(...xs) - Math.min(...xs) + 1) * tileDim, (Math.max(...ys) - top + 1) * tileDim);
+}
+
+/** The stand, board or chest at a point (px of the map): all of it as drawn, not only the cells it blocks. */
+export const marketThingAt = (things: ThingDef[], area: string | undefined, { x, y }: Point, tileDim: number) =>
+  things.find((t) => hasPanel(t, area) && boxOf(t, tileDim).contains(x, y));
+
+/** A hand over what a click opens. Under the players, who are clicked first; the click itself is PixiGame's. */
+export function MarketHands({ things, area, tileDim }: Props) {
+  return (
+    <Container>
+      {things
+        .filter((t) => hasPanel(t, area))
+        .map((t) => (
+          <Container key={t.id} interactive={true} cursor="pointer" hitArea={boxOf(t, tileDim)} />
+        ))}
+    </Container>
+  );
 }
 
 type Props = { things: ThingDef[]; area: string | undefined; tileDim: number };

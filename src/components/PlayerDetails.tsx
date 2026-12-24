@@ -1,202 +1,169 @@
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Id } from '../../convex/_generated/dataModel';
-import closeImg from '../../assets/close.svg';
-import { Messages, TradesOutside } from './Messages';
+import { Messages, Trades } from './Messages';
 import { GameId } from '../../convex/aiTown/ids';
 import { ServerGame } from '../hooks/serverGame';
 import NeedMeter, { NEED_METERS } from './NeedMeter';
+import { Coins, Label, Pixels } from './Panel.tsx';
 import { doingLine } from '../doing.ts';
-import { artUrl } from '../art.ts';
-import { feelingsView, lowers, moodWord } from '../../convex/aiTown/mood.ts';
-import { feelingAboutThem } from '../feelings.ts';
+import { feelingsView, moodWord } from '../../convex/aiTown/mood.ts';
+import { amountText } from '../../convex/aiTown/debtWords.ts';
+import { FEELING_LABELS, feelingAboutThem, feelingMark } from '../feelings.ts';
 
-// A character's sheet (town-f51): the top (portrait, name, needs, mood) and the body (their feelings,
-// right under the word for their mood; what they are doing, their description, their conversations: the current one first, then the last one).
-// Desktop shows both in the panel at the top right; a phone shows the top in the bottom sheet's
-// peek and the body when the sheet is dragged up.
+// A character's sheet (town-f51; redesigned in town-3fb.11): what is seen at a glance (portrait, needs, coins,
+// mood, what they are doing), then three tabs: Talk (the conversation they are in, then the last one), Deals
+// (what they owe and are owed, and their trades) and About (their description). Desktop shows it in a panel at
+// the top right; a phone shows the top in the bottom sheet's peek and the rest when the sheet is dragged up.
 
-const UI = '/ai-town/assets/tiny/ui';
+export const SHEET_TABS = ['Talk', 'Deals', 'About'] as const;
+export type SheetTab = (typeof SHEET_TABS)[number];
 
-export function CharacterTop({
-  game,
-  playerId,
-  onClose,
-  compact,
-}: {
-  game: ServerGame;
-  playerId: GameId<'players'>;
-  onClose: () => void;
-  // The phone's peek: a smaller portrait beside the name and meter.
-  compact?: boolean;
-}) {
+type SheetProps = { game: ServerGame; playerId: GameId<'players'> };
+
+const nameIn = (game: ServerGame, id: string) => game.playerDescriptions.get(id as GameId<'players'>)?.name;
+
+function Mood({ word }: { word: string }) {
+  return (
+    <span className="flex items-center gap-2 font-display text-2xl leading-none capitalize">
+      <Pixels name={`mood-${word}`} w={10} h={9} />
+      {word}
+    </span>
+  );
+}
+
+/** `compact`: the phone's peek, which has the word for their mood too. */
+export function CharacterTop({ game, playerId, compact }: SheetProps & { compact?: boolean }) {
   const player = game.world.players.get(playerId);
-  const description = game.playerDescriptions.get(playerId);
   if (!player) return null;
-  const look = description?.character;
-  const portrait = (
-    <div
-      className={
-        'portrait-box shrink-0 flex items-end justify-center overflow-hidden ' +
-        (compact ? 'w-[104px] h-[104px]' : 'w-full h-[208px]')
-      }
-    >
-      {look && (
-        <img
-          src={artUrl(`${UI}/portrait-${look}.png`)}
-          alt=""
-          style={{ imageRendering: 'pixelated', width: compact ? 96 : 192, height: compact ? 96 : 192 }}
-        />
-      )}
+  const look = game.playerDescriptions.get(playerId)?.character;
+  return (
+    <div className="flex gap-3 items-stretch">
+      <div className="portrait-box shrink-0 flex items-end justify-center overflow-hidden w-[134px] h-[134px]">
+        {look && <Pixels name={`portrait-${look}`} w={64} h={64} />}
+      </div>
+      <div className="ui-inset flex-grow min-w-0 flex flex-col justify-evenly items-start">
+        {/* One meter per need the character has (hunger; energy for players who rest, town-4rn.8). */}
+        {NEED_METERS.map((need) => {
+          const value = need.value(player);
+          return value === undefined ? null : <NeedMeter key={need.id} need={need} value={value} scale={compact ? 3 : 4} />;
+        })}
+        {compact && player.mood && <Mood word={moodWord(player.mood)} />}
+        {/* Those they hold now; the board has them as they were written up. */}
+        {player.human && <Coins count={player.coins ?? 0} />}
+      </div>
     </div>
   );
-  const name = (
-    <h2
-      className={
-        'font-display tracking-wider shadow-solid truncate ' +
-        (compact ? 'text-3xl' : 'box bg-brown-700 p-2 text-4xl text-center flex-grow')
-      }
-    >
-      {description?.name}
-    </h2>
+}
+
+/** Their mood, what it is made of (town-eno.6, in the server's order), and what they are doing (town-4rn.10). */
+export function CharacterNow({ game, playerId, compact }: SheetProps & { compact?: boolean }) {
+  const player = game.world.players.get(playerId);
+  if (!player) return null;
+  // A built-in character's own activity ("reading a book"), while it lasts; otherwise the town's list.
+  const own = !game.world.playerConversation(player) && player.activity && player.activity.until > Date.now();
+  const doing = own
+    ? player.activity!.description
+    : doingLine(
+        { conversations: [...game.world.conversations.values()].map((c) => c.serialize()), draughts: [...game.world.draughts.values()] },
+        player,
+        (id) => nameIn(game, id) ?? 'someone',
+        (id) => game.worldMap.areas.find((a) => a.id === id)?.name,
+      );
+  const feelings = player.mood ? feelingsView(player.mood) : [];
+  const mood = !compact && player.mood && <Mood word={moodWord(player.mood)} />;
+  return (
+    <div className="ui-inset shrink-0">
+      {mood}
+      {feelings.length > 0 && (
+        <ul className={'grid grid-cols-2 gap-x-2 gap-y-1' + (mood ? ' mt-2' : '')} aria-label="Feelings">
+          {feelings.map((feeling) => {
+            const { sign, times } = feelingMark(feeling.id);
+            return (
+              <li key={feeling.id} className="flex items-center gap-1 whitespace-nowrap" title={feelingAboutThem(feeling)}>
+                <span className="flex w-[34px] shrink-0 justify-center" role="img" aria-label={sign === 'plus' ? 'lifts' : 'lowers'}>
+                  {Array.from({ length: times }, (_, i) => (
+                    <Pixels key={i} name={sign} w={11} h={sign === 'plus' ? 12 : 6} scale={1.5} />
+                  ))}
+                </span>
+                {FEELING_LABELS[feeling.id]}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className={'text-brown-200' + (mood || feelings.length > 0 ? ' mt-2 pt-2 border-t-2 border-[#4a2123]' : '')}>{doing}</p>
+    </div>
   );
-  const close = (
-    <button
-      className="button text-white shadow-solid text-2xl cursor-pointer pointer-events-auto shrink-0"
-      onClick={onClose}
-      aria-label="Close"
-    >
-      <span className="block h-full bg-clay-700">
-        <img className="w-5 h-5" src={closeImg} alt="" />
-      </span>
-    </button>
-  );
-  // One meter per need the character has (hunger; energy for players who rest, town-4rn.8).
-  const needs = NEED_METERS.flatMap((need) => {
-    const value = need.value(player);
-    return value === undefined ? [] : [{ need, value }];
-  });
-  // Mood (town-eno.1), for players who have one: its word, as they are told it.
-  const mood = player.mood && moodWord(player.mood);
-  if (compact) {
-    return (
-      <div className="flex gap-4 items-start">
-        {portrait}
-        <div className="flex flex-col gap-3 min-w-0 flex-grow pt-1">
-          <div className="flex items-start gap-2">
-            <div className="flex-grow min-w-0">{name}</div>
-            {close}
-          </div>
-          {needs.map(({ need, value }) => (
-            <div key={need.id} className="flex items-center gap-2">
-              <NeedMeter need={need} value={value} scale={3} />
-              <span className="text-sm uppercase">{need.label}</span>
-            </div>
-          ))}
-          {mood && (
-            <div className="flex items-center gap-2 text-sm uppercase">
-              <span>Mood</span>
-              <span>{mood}</span>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
+}
+
+/** What is under the open tab. */
+export function CharacterTab({ tab, ...props }: SheetProps & { tab: SheetTab; worldId: Id<'worlds'>; scrollViewRef: React.RefObject<HTMLDivElement> }) {
+  if (tab === 'Talk') return <Talk {...props} />;
+  if (tab === 'Deals') return <Deals {...props} />;
+  return <p>{props.game.playerDescriptions.get(props.playerId)?.description}</p>;
+}
+
+function Talk({ worldId, game, playerId, scrollViewRef }: SheetProps & { worldId: Id<'worlds'>; scrollViewRef: React.RefObject<HTMLDivElement> }) {
+  const player = game.world.players.get(playerId);
+  const conversation = player && game.world.playerConversation(player);
+  const previous = useQuery(api.world.previousConversation, { worldId, playerId });
+  const current = conversation?.participants.get(playerId)?.status.kind === 'participating' ? conversation : undefined;
+  const withWhom = (ids: Iterable<string>) => {
+    const names = [...ids].filter((id) => id !== playerId).flatMap((id) => nameIn(game, id) ?? []);
+    return names.length ? ` with ${names.join(' and ')}` : '';
+  };
+  if (!current && previous === null) return <p className="text-brown-200">No conversations yet.</p>;
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex gap-4 items-stretch">
-        {name}
-        {close}
-      </div>
-      {portrait}
-      {needs.map(({ need, value }) => (
-        <div key={need.id} className="flex justify-between items-center">
-          <span className="text-lg uppercase">{need.label}</span>
-          <NeedMeter need={need} value={value} scale={6} />
+      {current && (
+        <div>
+          <Label>Talking{withWhom(current.participants.keys())}</Label>
+          <Messages worldId={worldId} conversation={{ kind: 'active', doc: current }} scrollViewRef={scrollViewRef} />
         </div>
-      ))}
-      {mood && (
-        <div className="flex justify-between items-center text-lg uppercase">
-          <span>Mood</span>
-          <span>{mood}</span>
+      )}
+      {previous && (
+        <div>
+          <Label>
+            {current ? 'Before that' : 'Last talked'}
+            {withWhom(previous.participants)}
+          </Label>
+          <Messages worldId={worldId} conversation={{ kind: 'archived', doc: previous }} scrollViewRef={scrollViewRef} />
         </div>
       )}
     </div>
   );
 }
 
-export function CharacterBody({
-  worldId,
-  game,
-  playerId,
-  scrollViewRef,
-}: {
-  worldId: Id<'worlds'>;
-  game: ServerGame;
-  playerId: GameId<'players'>;
-  scrollViewRef: React.RefObject<HTMLDivElement>;
-}) {
-  const player = game.world.players.get(playerId);
-  const playerConversation = player && game.world.playerConversation(player);
-  const previousConversation = useQuery(api.world.previousConversation, { worldId, playerId });
-  const playerDescription = game.playerDescriptions.get(playerId);
-  if (!player) return null;
-  const playerStatus = playerConversation && playerConversation.participants.get(playerId)?.status;
-  const current = playerConversation && playerStatus?.kind === 'participating';
-  // A built-in character's own activity ("reading a book"), while it lasts; otherwise the town's list.
-  const own = !playerConversation && player.activity && player.activity.until > Date.now();
-  const doing = own
-    ? player.activity!.description
-    : doingLine(
-        { conversations: [...game.world.conversations.values()].map((c) => c.serialize()), draughts: [...game.world.draughts.values()] },
-        player,
-        (id) => game.playerDescriptions.get(id as GameId<'players'>)?.name ?? 'someone',
-        (id) => game.worldMap.areas.find((a) => a.id === id)?.name,
-      );
-  // What their mood is made of (town-eno.6), in the server's order, said about them. Here, not in the top, so
-  // that a long list scrolls with the body and leaves the phone's peek its height.
-  const feelings = player.mood ? feelingsView(player.mood) : [];
+function Deals({ worldId, playerId }: SheetProps & { worldId: Id<'worlds'> }) {
+  const market = useQuery(api.world.market, { worldId });
+  const trades = useQuery(api.messages.listTrades, { worldId, of: { playerId, all: true } });
+  if (!market || !trades) return null;
+  const sides = [
+    { label: 'Owes', debts: market.debts.filter((d) => d.owes.playerId === playerId), side: 'owed' as const },
+    { label: 'Is owed', debts: market.debts.filter((d) => d.owed.playerId === playerId), side: 'owes' as const },
+  ].filter(({ debts }) => debts.length > 0);
+  if (!sides.length && !trades.length) return <p className="text-brown-200">No deals yet.</p>;
+  const when = { outstanding: (by: number) => ` by day ${by}`, overdue: (by: number) => `, due day ${by}, overdue`, unpaid: () => ", unpaid at the chapter's end", paid: () => '', paidLate: () => '' };
   return (
-    <>
-      {feelings.length > 0 && (
-        <ul className="flex flex-col gap-1 mb-2 text-sm leading-tight" aria-label="Feelings">
-          {feelings.map((feeling) => (
-            <li key={feeling.id} className={lowers(feeling.id) ? 'text-brown-300' : 'text-brown-200'}>
-              {feelingAboutThem(feeling)}
-            </li>
+    <div className="flex flex-col gap-4">
+      {sides.map(({ label, debts, side }) => (
+        <div key={label}>
+          <Label>{label}</Label>
+          {debts.map((d) => (
+            <p key={d.number} className={d.state === 'outstanding' ? undefined : 'ui-late'}>
+              {d[side].name}: {amountText(d.what, d.left)}
+              {when[d.state](d.by)}
+            </p>
           ))}
-        </ul>
+        </div>
+      ))}
+      {trades.length > 0 && (
+        <div>
+          <Label>Trades</Label>
+          <Trades trades={trades} />
+        </div>
       )}
-      {/* What they are doing (town-4rn.10): always one line. */}
-      <div className="box flex-grow mt-2">
-        <h2 className="bg-brown-700 text-base sm:text-lg text-center">{doing}</h2>
-      </div>
-      <div className="desc my-6">
-        <p className="leading-tight -m-4 bg-brown-700 text-base sm:text-sm">
-          {playerDescription?.description}
-        </p>
-      </div>
-      {current && (
-        <Messages
-          worldId={worldId}
-          conversation={{ kind: 'active', doc: playerConversation }}
-          scrollViewRef={scrollViewRef}
-        />
-      )}
-      <TradesOutside worldId={worldId} playerId={playerId} spaced={current} />
-      {previousConversation && (
-        <>
-          <div className={'box flex-grow' + (current ? ' mt-6' : '')}>
-            <h2 className="bg-brown-700 text-lg text-center">Previous conversation</h2>
-          </div>
-          <Messages
-            worldId={worldId}
-            conversation={{ kind: 'archived', doc: previousConversation }}
-            scrollViewRef={scrollViewRef}
-          />
-        </>
-      )}
-    </>
+    </div>
   );
 }
