@@ -149,6 +149,28 @@ test('chairs face each other whichever way the table stands; one that is taken a
   expect(t.game.savedDraughts.at(-1)).toMatchObject({ pair: 'key-p:1|key-p:2', saved: { moves: 0 } });
 });
 
+test('a door gets a player up and ends their game; from one table to another, they leave the first', () => {
+  const near = (t: ReturnType<typeof town>, extra: any) => { t.game.worldMap.things = [...things, extra]; };
+  const playing = () => {
+    const t = town([player('p:1', floor(0)), player('p:2', floor(1))]);
+    t.input('askToPlay', { playerId: 'p:1', to: 'p:2', sit: { thingId: table.id, chair: 0 } });
+    t.input('askToPlay', { playerId: 'p:2', to: 'p:1', sit: { thingId: table.id, chair: 1 } });
+    return t;
+  };
+  const t = playing();
+  const door = things.find((x) => x.kind === DOOR && x.area === room)!;
+  near(t, { ...door, id: 'door:near', cells: [[left.x - 1, left.y]] });
+  t.input('useDoor', { playerId: 'p:1' });
+  expect([t.p('p:1').seat, t.p('p:1').inside]).toEqual([undefined, undefined]);
+  expect(t.game.world.draughts.get(table.id)?.finished).toMatchObject({ how: 'left' });
+  const u = playing();
+  near(u, { ...table, id: 'table:near', cells: table.cells.map(([x, y]) => [x, y + 1]) });
+  u.input('sit', { playerId: 'p:1', thingId: 'table:near', chair: 0 });
+  expect(u.p('p:1')).toMatchObject({ seat: { thingId: 'table:near' }, position: { x: left.x, y: left.y + 1 } });
+  expect(u.chairs()).toEqual([undefined, 'p:2']);
+  expect(u.game.world.draughts.get(table.id)?.finished).toMatchObject({ how: 'left' });
+});
+
 test('walking from a chair to the spot one gets up onto arrives there, and the town goes on', () => {
   const t = town([player('p:1', floor(0))]);
   t.sit('p:1', 1);

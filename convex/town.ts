@@ -35,6 +35,7 @@ import {
   matchName,
   nearestCell,
   viewFrom,
+  inSight,
   visiblePlayerIds,
   visionRules,
   walkTarget,
@@ -347,9 +348,11 @@ export const look = query({
       const activity = seenAt(carry?.carrierOf(playerId) ?? {});
       return activity ? { activity } : {};
     };
-    // Who a player in view plays draughts with (town-7lw.2): in view too, across the table.
+    // Who a player in sight plays draughts with (town-7lw.2): in view too, across the table. Someone
+    // told of only for their invite isn't seen playing.
     const playing = (playerId: string) => {
-      const game = knows(args.contract, DRAUGHTS_CONTRACT) && gameOf(world.draughts, playerId);
+      const them = world.players.find((p) => p.id === playerId);
+      const game = knows(args.contract, DRAUGHTS_CONTRACT) && me && them && inSight(me, them) && gameOf(world.draughts, playerId);
       return game ? { playing: game.other === me?.id ? 'you' : nameOf(game.other) } : {};
     };
     const things = (me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry) : [])
@@ -1458,7 +1461,7 @@ export const sit = mutation({
     const told = (table: ThingDef) => at(table).filter((p) => p && p !== me.id).map((p) => nameOf(p!));
     const mine = map?.things?.find((t) => t.id === (me.seat ?? claims.get(me.id))?.thingId);
     if (mine) return { already: true, with: told(mine) };
-    refuseIfMeeting(world, me, 'sit down');
+    await refuseIfMeeting(ctx, worldStatus.engineId, world, me, 'sit down');
     const table = seatingWithinReach(map?.things ?? [], me);
     if (!table) {
       const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => isSeating(t.kind));
@@ -1476,9 +1479,12 @@ export const sit = mutation({
 
 // Whether a CLI is told of a kind of thing one sits at; any other kind is no business of this.
 const knowsSeating = (contract: string | undefined, kind: string) => !isSeating(kind) || knows(contract, SEATING_KINDS[kind].contract);
-// An accepted invite walks you over: sitting down would leave the other waiting.
-function refuseIfMeeting(world: WorldDoc, me: WorldPlayer, what: string) {
-  if (world.conversations.some((c) => c.participants.some((m) => m.playerId === me.id && m.status.kind === 'walkingOver') && deriveConversationState(c)?.state === 'accepted')) {
+// An accepted invite walks you over: sitting down would leave the other waiting. So does one accepted
+// a moment ago that the engine has yet to apply, unless the two needn't walk.
+async function refuseIfMeeting(ctx: MutationCtx, engineId: Id<'engines'>, world: WorldDoc, me: WorldPlayer, what: string) {
+  const partner = (await goingIntoConversations(ctx, engineId, world)).get(me.id)?.partner;
+  const them = world.players.find((p) => p.id === partner);
+  if ((them && !closeEnough(me, them)) || world.conversations.some((c) => c.participants.some((m) => m.playerId === me.id && m.status.kind === 'walkingOver') && deriveConversationState(c)?.state === 'accepted')) {
     throw new ConvexError(`You can't ${what} while you're walking over to talk with someone.`);
   }
 }
@@ -1487,10 +1493,11 @@ function refuseIfMeeting(world: WorldDoc, me: WorldPlayer, what: string) {
 function keptByGame(world: WorldDoc, me: WorldPlayer, other: WorldPlayer, nameOf: (id: string) => string): string | undefined {
   const playing = closeEnough(me, other) ? undefined : mustStaySeated(world.draughts, me.id, other.id);
   if (!playing) return undefined;
+  // What they are doing is told only to someone who sees them, and an invite is not seeing.
   const against = nameOf(gameOf(world.draughts, playing)!.other);
   return playing === me.id
     ? `you're playing draughts with ${against}, and would have to leave the table. town draughts pause asks ${against} to stop for now.`
-    : visiblePlayerIds(me, world.players, world.conversations).has(playing)
+    : inSight(me, other)
       ? `${nameOf(playing)} is playing draughts. You can talk from right beside the chair.`
       : `${nameOf(playing)} can't come over now.`;
 }
@@ -1565,7 +1572,7 @@ async function askForGame(
 ) {
   const { world, me, nameOf } = opts;
   const map = await loadMap(ctx.db, world._id);
-  refuseIfMeeting(world, me, 'play draughts');
+  await refuseIfMeeting(ctx, opts.engineId, world, me, 'play draughts');
   // My chair, or the one I have just asked for.
   const claims = await queuedSits(ctx.db, opts.engineId, world);
   const seat = me.seat ?? claims.get(me.id);
@@ -1588,6 +1595,7 @@ async function askForGame(
   if (!character || !knows(character.contract, DRAUGHTS_CONTRACT)) {
     throw new ConvexError(`${them} can't play draughts${character ? ": their town CLI is older and doesn't know the game" : ''}.`);
   }
+  if (!inSight(me, player)) throw new ConvexError(`You can't see ${them} from here.`);
   if (gameOf(world.draughts, to)) throw new ConvexError(`${them} is playing draughts with someone else.`);
   if (across && arrivalIn(world, to)) throw new ConvexError(`${them} is getting up to join a conversation.`);
   if (state?.ask?.by === me.id && state.ask.to === to) throw new ConvexError(`You have already asked ${them}, and are waiting for an answer.`);

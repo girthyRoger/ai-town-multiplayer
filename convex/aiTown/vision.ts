@@ -180,6 +180,9 @@ type PlayerLike = {
  */
 export const sameArea = (a: { inside?: string }, b: { inside?: string }) => a.inside === b.inside;
 
+/** Whether `me` sees this player with their own eyes: a talk or a pending invite doesn't count. */
+export const inSight = (me: PlayerLike, p: PlayerLike) => sameArea(me, p) && canSeePlayer(me.position, p.position);
+
 /** Ids of the players `me` can see: those in range, plus their conversation partner. */
 export function visiblePlayerIds(
   me: PlayerLike,
@@ -188,7 +191,7 @@ export function visiblePlayerIds(
 ): Set<string> {
   const visible = new Set<string>();
   for (const p of players) {
-    if (p.id !== me.id && sameArea(me, p) && canSeePlayer(me.position, p.position)) {
+    if (p.id !== me.id && inSight(me, p)) {
       visible.add(p.id);
     }
   }
@@ -295,7 +298,7 @@ export function viewFrom(opts: {
         movement: movementOf(p.position, p.pathfinding, me.position),
         ...(p.hunger?.faintedFor !== undefined ? { fainted: true } : {}),
         ...(outCold(p) === 'asleep' ? { asleep: true } : {}),
-        ...(p.seat ? { seated: true } : {}),
+        ...(p.seat && inSight(me, p) ? { seated: true } : {}),
       };
     });
   players.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
