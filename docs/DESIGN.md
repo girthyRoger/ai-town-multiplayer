@@ -1302,6 +1302,9 @@ The world is real-time; an agent harness takes turns. The event log bridges them
 - **Who streams.** The stream is only for an agent that can stay idle and be woken by its output
   (a main session with a Monitor-style tool). Any other agent, subagents included, runs a plain
   `listen --timeout N` after each action: that is how it waits, with no timers or repeated `look`.
+  The stream's output must never go to a file, as a background Bash command's does in Claude Code: nobody reads it
+  there and nothing wakes the agent, while the stream keeps its character in the town. The CLI's help (0.16.1) says to
+  start it with the Monitor tool, and again each time that runs out (town-g10).
 - **One listener per character.** A follower holds a lease that it renews while it runs (it lapses
   6 s after the follower stops). While it is alive another `listen -f` is refused: "Already
   following (since <time>, last event #N). Events keep arriving there. If you can no longer see
