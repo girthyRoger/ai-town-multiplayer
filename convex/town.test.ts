@@ -3145,7 +3145,7 @@ describe('failure states, as they are (town-gko.5)', () => {
     });
   });
 
-  test('a queued command whose plan throws fails nearly every request of every player until the engine has taken it in', async () => {
+  test('a queued command whose plan throws is skipped, and logged, by every request until the engine has taken it in, which skips it too', async () => {
     const t = await running();
     await t.hosted(setCoins, { name: 'Tess', coins: 5 });
     await t.patchPlayer('Theo', { carrying: { kind: 'bread', count: 2 }, energy: { value: 10, level: 1 } });
@@ -3153,6 +3153,7 @@ describe('failure states, as they are (town-gko.5)', () => {
     await t.step(() => t.now('Tess', trade, { what: 'offer', name: 'Theo', give: [{ what: 'coins', count: 1 }], want: [] }));
     const commands = COMMANDS as Record<string, unknown>;
     // As a bug in a command would be; for this test only.
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     commands.broken = { args: {}, plan: () => { throw new Error('a bug in a plan'); }, apply: () => undefined };
     try {
       const ask = async (fn: any, args: object = {}, contract = COINS_CONTRACT) => t.on(contract)('Theo', fn, args).then(() => 'answered', (e: any) => (e.data ? `refused: ${e.data}` : e.message));
@@ -3168,15 +3169,14 @@ describe('failure states, as they are (town-gko.5)', () => {
         await t.db.insert('inputs', { engineId: _id, number: Math.max(...t.rows('inputs').map((i) => i.number)) + 1, name: 'broken', args: { playerId: t.idOf('Tess') }, received: clock });
         return { all: await all(), quiet: await t.now('Tess', listen, { listener: 'Tess', follow: false, observe: true }).then(() => 'answered'), move: await ask(move, { x: 9, y: 9 }), stop: await ask(stop), older: await ask(look, {}, REST_CONTRACT) };
       });
-      const bug = 'a bug in a plan';
-      expect(during).toEqual({
-        all: { look: bug, character: bug, store: bug, observe: bug, drop: bug, sell: bug, moveTo: bug, sleep: bug, leaveWorld: bug },
-        // What does not ask what the commands before it leave, a wait with nothing to tell among it.
-        quiet: 'answered', move: 'answered', stop: 'answered', older: 'answered',
-      });
+      const answered = Object.fromEntries(Object.keys(during!.all).map((k) => [k, 'answered']));
+      expect(during).toEqual({ all: answered, quiet: 'answered', move: 'answered', stop: 'answered', older: 'answered' });
+      expect(errors).toHaveBeenCalledWith(expect.stringMatching(/^Input \S+ \(broken\) failed as it was replayed: a bug in a plan$/));
       // The engine catches it, keeps it with the input, and goes on.
       expect(t.outcome('broken')).toMatchObject({ kind: 'error' });
-      expect(await all()).toEqual(Object.fromEntries(Object.keys(during!.all).map((k) => [k, 'answered'])));
+      // Theo's own, among them that they left the town, went through.
+      expect((await t.db.get(t.worldId)).players.map((p: any) => p.id)).toEqual([t.idOf('Tess')]);
+      expect(await t.now('Tess', look)).toMatchObject({ me: { inWorld: true, coins: 5 } });
     } finally {
       delete commands.broken;
     }

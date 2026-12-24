@@ -2349,7 +2349,13 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   for (const input of pending) {
     if (isCommand(input.name)) {
       town.now = input._creationTime;
-      replay(COMMANDS[input.name], town, input.args);
+      // As the engine does with one that throws (AbstractGame.runStep): it is kept in the server's log, and the
+      // ones after it go on.
+      try {
+        replay(COMMANDS[input.name], town, input.args);
+      } catch (e: any) {
+        console.error(`Input ${input._id} (${input.name}) failed as it was replayed: ${e.message}`);
+      }
       continue;
     }
     const args = input.args as {
