@@ -135,12 +135,14 @@ describe('tile classes', () => {
 
   test("the map's walkability agrees with the tile classes and sprites, apart from recorded exceptions", () => {
     // Expected: the tile's class says walkable and no sprite's walk footprint blocks the cell.
+    // The fire pit (town-8lk.3) blocks its cell and is no tile: the page draws it.
+    const pit = townMap.things.filter((t: { kind: string }) => t.kind === 'fire pit').flatMap((t: { cells: number[][] }) => t.cells.map(String));
     const disagree: string[] = [];
     for (let x = 0; x < townMap.townwidth; x++)
       for (let y = 0; y < map.height; y++) {
         const c = cellProps(map, x, y);
         const expected = tileProps(topTile(map, x, y))!.walkable && c.sprites.every((s) => s.walkable);
-        if (c.walkable !== expected) disagree.push(`${x},${y}`);
+        if (c.walkable !== (expected && !pit.includes(`${x},${y}`))) disagree.push(`${x},${y}`);
       }
     const recorded = exceptions.cells.map((c: { x: number; y: number }) => `${c.x},${c.y}`);
     expect(disagree.sort()).toEqual(recorded.sort());

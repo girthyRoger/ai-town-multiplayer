@@ -85,8 +85,9 @@ describe('places', () => {
     expect(cells('the crossroads')).toEqual(['34,26', '34,27', '35,26', '35,27']);
     for (const name of ['the bridge', 'the crossroads'])
       for (const [x, y] of place(name).cells) expect(cellProps(map, x, y).walkable).toBe(true);
-    // The green south of the crossroads is open: its wood was cleared, and stands south of the lake.
-    for (let x = 31; x <= 37; x++) for (let y = 28; y <= 32; y++) expect(cellProps(map, x, y)).toMatchObject({ walkable: true, blocksSight: false });
+    // The green south of the crossroads is open, but for the fire pit once the map has it (town-8lk.3): its wood was cleared, and stands south of the lake.
+    const pit = townMap.things.filter((t: { kind: string }) => t.kind === 'fire pit').flatMap((t: { cells: number[][] }) => t.cells.map(String));
+    for (let x = 31; x <= 37; x++) for (let y = 28; y <= 32; y++) if (!pit.includes(`${x},${y}`)) expect(cellProps(map, x, y)).toMatchObject({ walkable: true, blocksSight: false });
     for (const [, y] of place('the south treeline').cells) expect(y).toBeGreaterThanOrEqual(44);
     expect(place('the south treeline')).toMatchObject({ classId: 'vegetation.tree', height: 2, blocksSight: true });
   });
