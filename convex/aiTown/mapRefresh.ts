@@ -163,7 +163,8 @@ function mainWalkableArea(map: MapShape): Uint8Array {
   return Uint8Array.from(component, (c) => (c === main ? 1 : 0));
 }
 
-// Nearest walkable grid cell in the main area to `position`, searching breadth-first outwards
+// Nearest walkable grid cell to `position` in the main area, or, for someone in a room (`inside`,
+// areas.ts), on that room's floor: outside it they could use no door. Searches breadth-first outwards
 // from the cell the player is on. Prefers cells not occupied by another player
 // (`otherPositions`); only if there is none anywhere does it fall back to a
 // walkable cell that is occupied. Among cells at the same search distance, the
@@ -173,8 +174,11 @@ export function nearestWalkable(
   map: MapShape,
   position: Point,
   otherPositions: Point[] = [],
+  inside?: string,
 ): Point | null {
   const { width, height } = map;
+  const ground = groundOf(map, inside);
+  const allowed = ({ x, y }: Point) => ground(x, y) && (!!inside || inMainArea(map, { x, y }));
   const start = {
     x: Math.min(Math.max(Math.floor(position.x), 0), width - 1),
     y: Math.min(Math.max(Math.floor(position.y), 0), height - 1),
@@ -196,7 +200,7 @@ export function nearestWalkable(
     return best;
   };
   while (frontier.length > 0) {
-    const walkable = frontier.filter((cell) => isWalkable(map, cell) && inMainArea(map, cell));
+    const walkable = frontier.filter(allowed);
     const free = walkable.filter(
       (cell) => blockedWithPositions(cell, otherPositions, map as WorldMap) === null,
     );
@@ -260,6 +264,7 @@ export function pathCrossesBlocked(map: MapShape, path: Path, now: number): bool
 export type PlayerSnapshot = {
   id: string;
   position: Point;
+  inside?: string;
   pathfinding?: Pathfinding;
 };
 
@@ -283,7 +288,7 @@ export function planMapRefresh(map: MapShape, players: PlayerSnapshot[], now: nu
       const others = [...positions.entries()]
         .filter(([id]) => id !== player.id)
         .map(([, position]) => position);
-      const to = nearestWalkable(map, player.position, others);
+      const to = nearestWalkable(map, player.position, others, player.inside);
       if (to) {
         relocations.push({ playerId: player.id, from: player.position, to });
         positions.set(player.id, to);
