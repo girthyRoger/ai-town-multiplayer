@@ -3,12 +3,13 @@
 // what they were answered is done (town-gko.5). One sentence for each reason a plan names.
 
 import type { SellPlan } from './buyers';
-import { CONTAINERS, FillPlan, PutPlan } from './containers';
+import { CONTAINERS, FillPlan, OVEN, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, listNames } from './names';
 import { Carrying, DropPlan, GrabPlan, WATER, told } from './stacks';
 import type { ChopPlan } from './chopping';
 import type { FishPlan } from './fishing';
+import { FIRE_PIT } from './fires';
 import type { MakePlan } from './recipes';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 
@@ -191,6 +192,8 @@ export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking'
 const armsInTheWay = (plan: { reason: 'otherKind' | 'full'; holding: Carrying }, what: string) =>
   plan.reason === 'full' ? full(plan.holding) : `You're carrying ${told(plan.holding)}, and what you ${what} goes into your arms, which hold only one kind of thing at a time.`;
 
+const notLit = (kind: string) => `This ${kind} is not lit: there is no wood in it.`;
+
 export function bakeRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
   switch (plan.reason) {
     case 'already':
@@ -203,8 +206,30 @@ export function bakeRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking'
       return `${named(nameOf(plan.by))} is baking at this oven.`;
     case 'lacks':
       return `This oven has no ${plan.what.join(' and no ')} in it.`;
+    case 'fireOut':
+      return notLit(OVEN);
+    case 'notCarried':
+      return carryingNo(plan.what);
     default:
       return armsInTheWay(plan, 'bake');
+  }
+}
+
+/** `plan`: as `cook` is refused, so never for want of goods in the pit, nor for someone else at it. */
+export function cookRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking' }): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are cooking already.';
+    case 'talking':
+      return "You can't cook while you're in a conversation.";
+    case 'none':
+      return "There's no fire pit within reach.";
+    case 'fireOut':
+      return notLit(FIRE_PIT);
+    case 'notCarried':
+      return plan.holding ? `You're carrying ${told(plan.holding)}, and only ${plan.what} is cooked here.` : carryingNo(plan.what);
+    default:
+      return "You can't cook here now.";
   }
 }
 

@@ -1,4 +1,5 @@
 import { SavedGame, savedGameValidator, tickDraughts } from './draughts';
+import { groundOf } from './mapRefresh';
 import { perceptionEvents, Snapshot, snapshot } from './perception';
 import { noteConversation, scorer } from './salience';
 import { activityIn } from './commitment';
@@ -94,7 +95,7 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake', 'fish', 'chop']);
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake', 'fish', 'chop', 'cook']);
 const ENDS_A_WAIT = new Set<string>([
   'moveTo',
   'eat',
@@ -108,6 +109,7 @@ const ENDS_A_WAIT = new Set<string>([
   'bake',
   'fish',
   'chop',
+  'cook',
   'startConversation',
   'acceptInvite',
   'rejectInvite',
@@ -275,6 +277,9 @@ export class Game extends AbstractGame {
   happened(happened: Happened[]) {
     for (const h of happened) follow(this, h);
   }
+
+  /** Whether something can lie on a tile, for goods put down where someone is: ground of the area they are in. */
+  canLie = (who: { inside?: string }) => groundOf(this.worldMap, who.inside);
 
   /** Felled trees stand again (forest.ts): the CLI players who were moved off their ground. */
   treesStand(): string[] {

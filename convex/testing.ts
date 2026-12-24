@@ -16,7 +16,7 @@ import { detectMismatchedLLMProvider, fetchEmbedding } from './util/llm';
 import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
-import { RAW_FISH, STACK_KINDS, WOOD, isStackKind, spills, stackLimit } from './aiTown/stacks';
+import { COOKED_FISH, RAW_FISH, STACK_KINDS, WOOD, isStackKind, spills, stackLimit } from './aiTown/stacks';
 import { CONTAINERS, capacityOf } from './aiTown/containers';
 import { BUYERS, STAND } from './aiTown/buyers';
 import { BOARD } from './aiTown/board';
@@ -399,16 +399,16 @@ export const setTree = internalMutation({
 
 // For tests and playtests: what a character has in their store (town-3fb.4), in the town or not:
 // `npx convex run testing:setStore '{"name":"Sam","wheat":40,"bread":2}'`. Kinds not named stay as they
-// are; 0 takes them out. `age`: that of the bread and the raw fish, in ms of game time (stacks.ts).
+// are; 0 takes them out. `age`: that of the bread and the fish, in ms of game time (stacks.ts).
 export const setStore = internalMutation({
-  args: { name: v.string(), wheat: v.optional(v.number()), flour: v.optional(v.number()), bread: v.optional(v.number()), rawFish: v.optional(v.number()), wood: v.optional(v.number()), age: v.optional(v.number()) },
-  handler: async (ctx, { name, age, rawFish, ...others }) => {
+  args: { name: v.string(), wheat: v.optional(v.number()), flour: v.optional(v.number()), bread: v.optional(v.number()), rawFish: v.optional(v.number()), cookedFish: v.optional(v.number()), wood: v.optional(v.number()), age: v.optional(v.number()) },
+  handler: async (ctx, { name, age, rawFish, cookedFish, ...others }) => {
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const character = (await ctx.db.query('characters').collect()).find((c) => c.name === name);
     if (!character) {
       throw new Error(`No character named ${name}`);
     }
-    const counts = { ...others, ...(rawFish === undefined ? {} : { [RAW_FISH]: rawFish }) };
+    const counts = { ...others, ...(rawFish === undefined ? {} : { [RAW_FISH]: rawFish }), ...(cookedFish === undefined ? {} : { [COOKED_FISH]: cookedFish }) };
     for (const [kind, count] of Object.entries(counts)) {
       const most = storeHolds(CHEST, kind);
       if (!Number.isInteger(count) || count < 0 || count > most) {

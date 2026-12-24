@@ -77,7 +77,10 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `chopper`, and `stump`, the activity `chopping`, the event kinds `chopped` and `treeGrew`, both with `text`, and wood: the
 // kind `wood` wherever a kind of goods is told.
 // 0.4.14 adds the fire pit (town-8lk.3): the thing kind `fire pit` with `state` (`lit`, `out`) and `burns` (how long the
-// wood in it lasts, in words), and `put` of wood into it, answered with the same two.
+// wood in it lasts, in words), and `put` of wood into it, answered with the same two. And cooking (town-8lk.4): `cook`, the
+// activities `cooking` and `eating cooked fish`, the event kinds `cooked` (with `held` and `lies`, of the raw fish not
+// cooked) and `ateCookedFish`, both with `text`, and cooked fish: the kind `cooked fish` wherever a kind of goods is
+// told, and as the food of `eat`.
 export const SERVED_CONTRACTS = ['0.4.14', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

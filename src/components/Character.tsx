@@ -44,7 +44,7 @@ const DROPS: Record<string, number[]> = {
   carrywalk: WALK_DROP,
   lift: [4, 3, 1, 1],
 };
-// The pack's animation for each work (town-ryd.7). It has none for planting, milling or baking:
+// The pack's animation for each work (town-ryd.7). It has none for planting, milling, baking or cooking:
 // bending down to the ground, and lifting, stand in for them.
 const WORK_ANIMATIONS: Record<Work, { kind: string; frames?: number }> = {
   tilling: { kind: 'hoe' },
@@ -52,6 +52,7 @@ const WORK_ANIMATIONS: Record<Work, { kind: string; frames?: number }> = {
   harvesting: { kind: 'sickle' },
   milling: { kind: 'lift' },
   baking: { kind: 'lift' },
+  cooking: { kind: 'lift' },
   fishing: { kind: 'fish' },
   // Until the sheets have it (`axe` in data/art/manifest.json), standing with a plain axe (`Axe`).
   chopping: { kind: 'axe' },

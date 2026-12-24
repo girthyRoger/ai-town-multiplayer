@@ -14,7 +14,7 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { aThing } from './names';
 import type { Place } from './worldMap';
-import { BREAD, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, planGrab } from './stacks';
+import { Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isFood, isStackKind, planGrab } from './stacks';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
 import { FIRE_PIT, FireWord, fireShown } from './fires';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
@@ -82,7 +82,7 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
 export const BUSH_MEAL = 50;
 // Game time in which berries would fill the meter from 0 to 100.
 export const EAT_FILL_MS = 20_000;
-// Game time to eat one bread, whole or not at all; it fills the meter (town-ryd.6).
+// Game time to eat one bread, whole or not at all; it fills the meter (town-ryd.6). A cooked fish is as a bread (town-8lk.4).
 export const EAT_BREAD_MS = 5_000;
 // Game time from a bush going bare to its berries being back.
 export const REGROW_MS = 20 * 60_000;
@@ -121,11 +121,12 @@ export const thingState = v.object({
 });
 export type ThingState = Infer<typeof thingState>;
 
-// What a player is eating: at a bush, `thingId`; a bread, `breadLeft`, the game time left on it.
-export const eatingValidator = v.object({ thingId: v.optional(v.string()), breadLeft: v.optional(v.number()) });
+// What a player is eating: at a bush, `thingId`; a bread, `breadLeft`, the game time left on it;
+// another food, `food` too, its kind.
+export const eatingValidator = v.object({ thingId: v.optional(v.string()), breadLeft: v.optional(v.number()), food: v.optional(v.string()) });
 export type Eating = Infer<typeof eatingValidator>;
 
-// `gone`: the bread is no longer there.
+// `gone`: the food is no longer there.
 export type StopEatingReason = 'full' | 'bare' | 'moved' | 'stopped' | 'talking' | 'gone';
 
 export function berriesOf(states: Map<string, ThingState>, id: string): number {
@@ -309,13 +310,13 @@ export function thingsInView(opts: {
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
-      const canEat = free && stack.kind === BREAD && withinReach(opts.from, thing);
+      const canEat = free && isFood(stack.kind) && withinReach(opts.from, thing);
       const looks = freshness(stack);
       own = {
         state: 'on the ground',
         count: stack.count,
         ...(looks ? { freshness: looks } : {}),
-        actions: [...(canGrab ? ['grab'] : []), ...(canEat ? [`eat ${BREAD}`] : [])],
+        actions: [...(canGrab ? ['grab'] : []), ...(canEat ? [`eat ${stack.kind}`] : [])],
       };
     } else if (thing.kind === WATER) {
       own = { actions: hands && opts.water?.inReach && planFill(opts.states, viewer, {}).ok ? ['grab'] : [] };
@@ -328,7 +329,7 @@ export function thingsInView(opts: {
       own = { state: ovenWord(opts.states, thing.id, !!baker), actions: [...putHere(thing), ...(canBake ? ['bake'] : [])] };
     } else if (thing.kind === FIRE_PIT) {
       const { fire, burns } = fireShown(opts.states, thing);
-      own = { state: fire, ...(burns ? { burns } : {}), actions: putHere(thing) };
+      own = { state: fire, ...(burns ? { burns } : {}), actions: [...putHere(thing), ...(free && planMake('cooking', [thing], opts.states, viewer, () => undefined).ok ? ['cook'] : [])] };
     } else if (thing.kind === WINDMILL) {
       own = { actions: free && planMill([thing], viewer).ok ? ['mill'] : [] };
     } else if (thing.kind === FISHING_SPOT) {

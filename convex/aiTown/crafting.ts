@@ -1,18 +1,18 @@
 // Making one thing from another at a thing in the world: milling wheat into flour at a windmill
 // (town-ryd.5), and baking bread from flour and water at an oven (town-ryd.6; its rules are in recipes.ts). And
 // fishing, which makes raw fish of nothing but time (town-8lk.1; fishing.ts), and cutting a tree down for its wood
-// (town-8lk.2; chopping.ts). Each is an activity as tilling is (farming.ts): one at a time, ended by walking,
+// (town-8lk.2; chopping.ts). And cooking fish at a fire pit (town-8lk.4; recipes.ts too). Each is an activity as tilling is (farming.ts): one at a time, ended by walking,
 // stopping, talking, fainting or sleep, and its end is told.
 //
 // The rules here work on plain data, as in stacks.ts, so the engine and the player API (which
 // answers before the engine has applied the command) decide in the same way.
 
 import { Infer, v } from 'convex/values';
-import { FARMING_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT } from '../contract';
+import { FARMING_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT } from '../contract';
 import type { Actor } from './actor';
 import { thingsInReach } from './containers';
 import { CUT_SHORT, CutShort, FARM_WORK, FarmWork, Farming, farmWorkOf } from './farming';
-import { Carrying, RAW_FISH, WOOD, told } from './stacks';
+import { BREAD, COOKED_FISH, Carrying, RAW_FISH, WOOD, told } from './stacks';
 import type { StopEatingReason, ThingDef } from './things';
 
 export const WINDMILL = 'windmill';
@@ -24,12 +24,17 @@ const FLOUR = 'flour';
 export const MILL_MS = 1_000;
 /** Game time to bake one bread. */
 export const LOAF_MS = 20_000;
+/** Game time to cook one fish. */
+export const COOK_MS = 60_000;
 
 // What a player is making. Milling: the game time put in so far; it is done when that is enough for
 // all they carry. Baking: at which oven, the game time left on this bread, how many are done, and
 // how many were asked for (absent: as many as they can). Fishing: at which spot, the game time left to the
 // next fish, how many are caught, and what the time after it is worked out from. Chopping: which tree, the game
-// time left until it is down, how much wood it left (0 until then), and what that is worked out from.
+// time left until it is down, how much wood it left (0 until then), and what that is worked out from. Cooking: at
+// which fire pit, the game time left on this fish, how many are done, and the raw fish still on the fire.
+const rawValidator = v.object({ count: v.number(), age: v.optional(v.number()) });
+export type Raw = Infer<typeof rawValidator>;
 const seeded = { thingId: v.string(), left: v.number(), done: v.number(), seed: v.number() };
 export const craftingValidator = v.union(
   v.object({ doing: v.literal('milling'), worked: v.number() }),
@@ -40,15 +45,16 @@ export const craftingValidator = v.union(
     done: v.number(),
     count: v.optional(v.number()),
   }),
+  v.object({ doing: v.literal('cooking'), thingId: v.string(), left: v.number(), done: v.number(), raw: v.optional(rawValidator) }),
   v.object({ doing: v.literal('fishing'), ...seeded }),
   v.object({ doing: v.literal('chopping'), ...seeded }),
 );
 export type Crafting = Infer<typeof craftingValidator>;
 export type Craft = Crafting['doing'];
 /** The event that tells the end of each. */
-export const CRAFTED = { milling: 'milled', baking: 'baked', fishing: 'fished', chopping: 'chopped' } as const satisfies Record<Craft, string>;
+export const CRAFTED = { milling: 'milled', baking: 'baked', cooking: 'cooked', fishing: 'fished', chopping: 'chopped' } as const satisfies Record<Craft, string>;
 /** Work by a recipe (recipes.ts): goods in, one item after another out. */
-export type Making = Extract<Crafting, { doing: 'baking' }>;
+export type Making = Extract<Crafting, { doing: 'baking' | 'cooking' }>;
 /** Work that chance has a part in, begun by a command with a seed (chance.ts). */
 export type Seeded = Extract<Crafting, { seed: number }>;
 
@@ -62,17 +68,18 @@ export type Work = FarmWork | Craft;
 export const workOf = (p: { tilling?: unknown; farming?: { doing: Farming['doing'] }; crafting?: { doing: Craft } }): Work | undefined =>
   farmWorkOf(p) ?? p.crafting?.doing;
 
-/** What others see someone at who eats a bread (town-ryd.6), which is at no bush. */
+/** What others see someone at who eats a bread (town-ryd.6) or a cooked fish (town-8lk.4), which is at no bush. */
 export const EATING_BREAD = 'eating bread';
-/** What others are told a player is at, besides eating at a bush: work, or eating a bread. */
-export const seenAt = (p: Parameters<typeof workOf>[0] & { eating?: { breadLeft?: number } }) =>
-  p.eating?.breadLeft !== undefined ? EATING_BREAD : workOf(p);
+export const EATING_FISH = 'eating cooked fish';
+/** What others are told a player is at, besides eating at a bush: work, or eating what is carried. */
+export const seenAt = (p: Parameters<typeof workOf>[0] & { eating?: { breadLeft?: number; food?: string } }) =>
+  p.eating?.breadLeft !== undefined ? (p.eating.food === COOKED_FISH ? EATING_FISH : EATING_BREAD) : workOf(p);
 // All of it came with farming: a CLI from before it has no word for any.
 const FARMING_DOINGS: ReadonlySet<string> = new Set([...FARM_WORK, 'milling', 'baking', EATING_BREAD]);
 export const cameWithFarming = (activity: string) => FARMING_DOINGS.has(activity);
 /** The first contract with a word for what someone is at; undefined: it needs none. */
 export const doingSince = (activity: string) =>
-  activity === 'chopping' ? WOOD_CONTRACT : activity === 'fishing' ? FISHING_CONTRACT : cameWithFarming(activity) ? FARMING_CONTRACT : undefined;
+  activity === 'cooking' || activity === EATING_FISH ? FIRE_CONTRACT : activity === 'chopping' ? WOOD_CONTRACT : activity === 'fishing' ? FISHING_CONTRACT : cameWithFarming(activity) ? FARMING_CONTRACT : undefined;
 
 export type MillPlan =
   | { ok: true; count: number }
@@ -86,9 +93,9 @@ export function planMill(things: ThingDef[], who: Actor): MillPlan {
   return { ok: true, count: who.carrying.count };
 }
 
-// Why the work ended: done (all milled; as many baked as asked for), the oven ran out, no more bread
-// or raw fish fits in the arms, the arms hold something else now, the thing is no longer there, or cut short.
-export type CraftEndReason = 'done' | 'noFlour' | 'noWater' | 'neither' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
+// Why the work ended: done (all milled; as many baked as asked for), the oven ran out, its fire or
+// the pit's went out, no more bread or fish fits in the arms, the arms hold something else now, the thing is no longer there, or cut short.
+export type CraftEndReason = 'done' | 'noFlour' | 'noWater' | 'neither' | 'fireOut' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
 
 /**
  * Mills on for `dt` of game time. Returns why it is over, or undefined while it goes on. All of it or none: the arms
@@ -112,18 +119,19 @@ const WHY: Record<Exclude<CraftEndReason, 'done'>, string> = {
   noFlour: 'The flour ran out.',
   noWater: 'The water ran out.',
   neither: 'The flour and the water ran out.',
+  fireOut: 'The fire went out.',
   armsFull: 'You carry as much bread as you can.',
   otherKind: 'What you carry has changed.',
   gone: 'What you worked at is gone.',
 };
 
-/** How the end of eating a bread is told. */
-export const ateText = (reason: StopEatingReason) =>
+/** How the end of eating a bread, or a cooked fish, is told. */
+export const ateText = (reason: StopEatingReason, food: string = BREAD) =>
   reason === 'full'
-    ? 'You ate a bread, and you are full.'
+    ? `You ate a ${food}, and you are full.`
     : reason === 'moved' || reason === 'stopped' || reason === 'talking'
-      ? `You didn't finish the bread, and it is untouched. ${CUT_SHORT[reason]}`
-      : 'The bread you were eating is gone.';
+      ? `You didn't finish the ${food}, and it is untouched. ${CUT_SHORT[reason]}`
+      : `The ${food} you were eating is gone.`;
 
 /** `count`: how much wheat was milled. */
 export const milledText = (count: number, reason: CraftEndReason) =>
@@ -131,6 +139,19 @@ export const milledText = (count: number, reason: CraftEndReason) =>
 
 export const bakedText = (count: number, reason: CraftEndReason) =>
   `You baked ${count || 'no'} bread${reason === 'done' ? ', as many as you set out to' : ''}.${reason === 'done' ? '' : ` ${WHY[reason]}`}`;
+
+const COOKING_OVER: Partial<Record<CraftEndReason, string>> = {
+  armsFull: 'You carry as much cooked fish as you can.',
+  gone: 'The fire pit is gone.',
+};
+/** The end of cooking. `count`: how many were cooked. `held`, `lies`: of the raw fish that was not, how much they carry again, and how much lies where they were. */
+export const cookedText = (count: number, reason: CraftEndReason, held = 0, lies = 0) =>
+  [
+    `You cooked ${count || 'no'} fish${reason === 'done' ? ', all you had put on the fire' : ''}.`,
+    ...(reason === 'done' ? [] : [COOKING_OVER[reason] ?? WHY[reason as keyof typeof WHY]]),
+    ...(held ? [`You carry the ${told({ kind: RAW_FISH, count: held })} that ${held === 1 ? 'was' : 'were'} not cooked.`] : []),
+    ...(lies ? [`The ${told({ kind: RAW_FISH, count: lies })} that ${lies === 1 ? 'was' : 'were'} not cooked ${lies === 1 ? 'lies' : 'lie'} on the ground where you were.`] : []),
+  ].join(' ');
 
 /** Each fish as it is caught. `count`: how many they carry with it. */
 export const caughtText = (count: number) => `You caught a raw fish. You carry ${told({ kind: RAW_FISH, count })}.`;

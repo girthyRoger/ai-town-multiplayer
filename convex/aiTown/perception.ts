@@ -16,7 +16,7 @@ import { VISION } from '../constants';
 import { outCold } from './rest';
 import { isTree } from './trees';
 import { berriesOf, isCoinsThing, isFarmThing, placeBy, thingDistance, thingRange, ThingDef, ThingState } from './things';
-import { Craft, EATING_BREAD, Work, seenAt } from './crafting';
+import { Craft, EATING_BREAD, EATING_FISH, Work, seenAt } from './crafting';
 import { Farming, Soil, fieldsInView, isRipe } from './farming';
 import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea } from './vision';
 import type { Place } from './worldMap';
@@ -32,7 +32,7 @@ export const HEAR_TALKING_BELOW = 9;
 /** Something lies ahead of a walker within this angle of their heading. */
 export const TOWARDS_DEGREES = 22.5;
 
-export type Activity = 'standing' | 'walking' | 'eating' | typeof EATING_BREAD | Work | 'talking' | 'fainted' | 'asleep';
+export type Activity = 'standing' | 'walking' | 'eating' | typeof EATING_BREAD | typeof EATING_FISH | Work | 'talking' | 'fainted' | 'asleep';
 
 type PlayerLike = {
   id: string;
@@ -42,7 +42,7 @@ type PlayerLike = {
   sleep?: unknown;
   inside?: string;
   pathfinding?: { state: { kind: string; path?: number[][] } };
-  eating?: { thingId?: string; breadLeft?: number };
+  eating?: { thingId?: string; breadLeft?: number; food?: string };
   tilling?: unknown;
   farming?: { doing: Farming['doing'] };
   crafting?: { doing: Craft };

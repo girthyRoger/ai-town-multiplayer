@@ -61,7 +61,10 @@ import {
   WATER,
   WOOD,
   RAW_FISH,
-  breadFor,
+  foodFor,
+  isFood,
+  FOODS,
+  COOKED_FISH,
   checkCount,
   dropAll,
   droppedText,
@@ -205,7 +208,8 @@ import {
 import { Town, replay } from './aiTown/command';
 import { COMMANDS, isCommand } from './aiTown/commands';
 import { BOARD, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
-import { NO_STORE, bakeRefusal, carryingNo, chopRefusal, collectRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
+import { putDownWork } from './aiTown/work';
+import { NO_STORE, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
 import { Chapter, beganWhileAway, coinsAway, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Commitment, SHIELDS, WORK_COMMITMENTS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
@@ -1073,14 +1077,17 @@ export const eat = mutation({
     const reach = bushes.filter((t) => withinReach(me.position, t));
     const hasFood = (t: ThingInView) => t.kind === BERRY_BUSH && t.actions.length > 0;
     if (carry) {
-      const food = args.food === undefined ? undefined : (stackKindOf(args.food) ?? kindOf(args.food));
-      if (food === RAW_FISH && knowsStack(args.contract, RAW_FISH)) throw new ConvexError("Raw fish can't be eaten.");
+      const named = args.food === undefined ? undefined : (stackKindOf(args.food) ?? kindOf(args.food));
       const eater = meAfter(carry, me, 'eat', args.contract);
-      const bread = breadFor(carry.stacks.values(), eater);
-      if (food !== BREAD && food !== BERRY_BUSH) {
+      const foods = FOODS.filter((kind) => knowsStack(args.contract, kind));
+      const at = (kind: string) => foodFor(carry.stacks.values(), eater, kind);
+      // "fish" is the raw one everywhere else; here, the one that can be eaten, if there is one.
+      const food = named === RAW_FISH && !/raw/i.test(args.food!) && foods.includes(COOKED_FISH) && at(COOKED_FISH) ? COOKED_FISH : named;
+      if (food === RAW_FISH && knowsStack(args.contract, RAW_FISH)) throw new ConvexError("Raw fish can't be eaten.");
+      if (food !== BERRY_BUSH && !foods.some((kind) => kind === food)) {
         // Every command that works here and now, and no other.
-        const works = [...(bread ? [`town eat ${BREAD}`] : []), ...(reach.some(hasFood) ? ['town eat berries'] : [])];
-        const next = inView.find((t) => t.kind === BREAD || hasFood(t));
+        const works = [...foods.filter(at).map((kind) => `town eat ${kind}`), ...(reach.some(hasFood) ? ['town eat berries'] : [])];
+        const next = inView.find((t) => foods.includes(t.kind) || hasFood(t));
         const inArms = eater.carrying?.kind;
         const what = food === undefined ? 'Say what to eat' : `You can't eat "${args.food!.trim()}"`;
         throw new ConvexError(
@@ -1089,18 +1096,19 @@ export const eat = mutation({
             : `${food !== undefined ? `${what}. ` : inArms === RAW_FISH && knowsStack(args.contract, inArms) ? "Raw fish can't be eaten. " : ''}There's nothing to eat within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and none in view.'}`,
         );
       }
-      if (food === BREAD) {
-        if (eater.eating?.breadLeft !== undefined) return { kind: BREAD, already: true };
-        if (!bread) {
-          const next = inView.find((t) => t.kind === BREAD);
-          throw new ConvexError(`You carry no bread, and there's none within reach${next ? `. Nearest: ${describeThing(next)}.` : ' or in view.'}`);
+      if (food !== BERRY_BUSH) {
+        const kind = food!;
+        if (eater.eating?.breadLeft !== undefined && (eater.eating.food ?? BREAD) === kind) return { kind, already: true };
+        if (!at(kind)) {
+          const next = inView.find((t) => t.kind === kind);
+          throw new ConvexError(`You carry no ${kind}, and there's none within reach${next ? `. Nearest: ${describeThing(next)}.` : ' or in view.'}`);
         }
         if (me.hunger.value >= 100) {
           throw new ConvexError("You're full.");
         }
         await keepWorldAlive(ctx, worldStatus);
-        await sendInput(ctx, worldStatus, 'eat', { playerId: me.id, label: BREAD, ...because });
-        return { kind: BREAD, already: false };
+        await sendInput(ctx, worldStatus, 'eat', { playerId: me.id, ...(kind === BREAD ? {} : { food: kind }), label: kind, ...because });
+        return { kind, already: false };
       }
     }
     if (mine) {
@@ -1945,9 +1953,31 @@ export const bake = mutation({
   },
 });
 
+// Cook all the raw fish I carry at a lit fire pit within reach (town-8lk.4, aiTown/recipes.ts), one after another into
+// my arms; its end is told (`cooked`), with how many, why, and where the raw fish is that was not. Refused, with the
+// reason, as bake is. `count`: how many are on the fire.
+export const cook = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const because = reasonOf(args.because);
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    if (!knows(args.contract, FIRE_CONTRACT)) throw new ConvexError('Cooking needs a newer town CLI. Update the town CLI.');
+    refuseIfCantFarm(world, me, 'cook', args.contract);
+    const carry = await carryState(ctx.db, worldStatus.engineId, world);
+    const mine = meAfter(carry, me, 'cook', args.contract);
+    if (mine.crafting?.doing === 'cooking') return { count: mine.crafting.raw?.count ?? 0, already: true };
+    const map = await loadMap(ctx.db, world);
+    const plan = planMake('cooking', map?.things ?? [], carry.states, mine, () => undefined);
+    if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan, { refusal: cookRefusal, at: FIRE_PIT });
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'cook', { playerId: me.id, ...because, answered: { character: mine.human! } });
+    return { count: plan.raw!.count, already: false };
+  },
+});
+
 // Why work at a thing can't begin (aiTown/work.ts), in words: with nothing to work at in reach (`at`, a kind of
 // thing), pointing to the nearest in view; with the arms holding something else, how to put it down.
-type WorkRefused = { ok: false; reason: 'none' | 'lacks' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
+type WorkRefused = { ok: false; reason: 'none' | 'lacks' | 'fireOut' | 'notCarried' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 type AtWork<Refused> = {
   refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;
   at: string;
@@ -2332,7 +2362,7 @@ async function queuedCommitment(db: DatabaseReader, engineId: Id<'engines'>, me:
     else if (input.name === 'moveTo' && a.destination) queued = { kind: 'walk', since, ...(a.label ? { label: a.label } : {}), ...because };
     else if (input.name === 'eat') queued = { kind: 'eat', since, ...(a.label ? { label: a.label } : {}), ...because };
     else if (input.name === 'sleep') queued = { kind: 'sleep', since, ...because };
-    else if (input.name === 'till' || input.name === 'plant' || input.name === 'harvest' || input.name === 'mill' || input.name === 'bake' || input.name === 'fish' || input.name === 'chop')
+    else if (input.name === 'till' || input.name === 'plant' || input.name === 'harvest' || input.name === 'mill' || input.name === 'bake' || input.name === 'fish' || input.name === 'chop' || input.name === 'cook')
       queued = { kind: input.name, since, ...because };
     else if (input.name === 'joinIn') queued = { kind: 'join', since, ...(a.label ? { label: a.label } : {}), ...because };
   }
@@ -2428,12 +2458,13 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
   flour: stackEffect('Flour'),
   bread: `${stackEffect('Bread')} Carrying it or next to it, town eat bread eats one.`,
   [RAW_FISH]: `${stackEffect('Raw fish')} It can't be eaten.`,
+  [COOKED_FISH]: `${stackEffect('Cooked fish')} Carrying it or next to it, town eat cooked fish eats one.`,
   [FISHING_SPOT]:
     'A fishing spot: standing on one, with nothing in your arms but raw fish, town fish catches raw fish into your arms, one after another, until you stop or can carry no more. One character fishes at a spot at a time.',
   [WOOD]: `${stackEffect('Wood')} It never spoils.`,
   [TREE]: 'A tree: next to one, town chop cuts it down, which takes a while, and the wood it leaves lies where it stood, for anyone. One character cuts a tree at a time. A stump can be walked across, and in time is a tree again.',
   [FIRE_PIT]:
-    'A fire pit burns wood, for anyone to use: next to one, town put puts in the wood you carry, and it is lit while there is wood in it.',
+    'A fire pit burns wood, for anyone to use: next to one, town put puts in the wood you carry, and it is lit while there is wood in it. Next to a lit one, town cook cooks the raw fish you carry.',
   [WATER]:
     "Open water fills your buckets, one in each hand: next to it, town grab water fills both. Water can't lie on the ground: town drop tips it out.",
   [BARREL]:
@@ -2550,10 +2581,10 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const states = new Map((world.things ?? []).map((t) => [t.id, t]));
   // Where barrels, ovens, windmills, stands, water and open ground are, when a command needs it: one sent, or the
   // one asked for (`atThings`); and where the board is, which gives out what is kept (town-g8u.3).
-  const map = atThings || world.kept?.length || pending.some((i) => USES_THINGS.has(i.name) || isCommand(i.name)) ? await loadMap(db, world) : null;
+  const map = atThings || world.kept?.length || world.players.some((p) => p.crafting?.doing === 'cooking') || pending.some((i) => USES_THINGS.has(i.name) || isCommand(i.name)) ? await loadMap(db, world) : null;
   const names = map ? await loadPlayerInfo(db, world._id, world.players.map((p) => p.id)) : undefined;
   const things = map?.things ?? [];
-  const canLie = (who: WorldPlayer) => (map ? groundOf(map, who.inside) : () => true);
+  const canLie = (who: { inside?: string }) => (map ? groundOf(map, who.inside) : () => true);
   // Copies: applying a command changes only the copy's `carrying`, `coins`, `eating`, `sleep` and work.
   const carriers = new Map(world.players.map((p) => [p.id as string, { ...p }]));
   const workerOf = (doing: Parameters<typeof workerAt>[1]) => (thingId: string) => workerAt(carriers.values(), doing, thingId)?.id;
@@ -2564,6 +2595,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     now: 0,
     things,
     map: map ?? undefined,
+    canLie,
     playerOf: (id) => carriers.get(id),
     players: () => carriers.values(),
     nameOf: (id) => playerName(names ?? new Map(), id),
@@ -2574,6 +2606,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const dropOffers = (playerId: string) => {
     town.world.offers = town.world.offers.filter((o) => o.from !== playerId && o.to !== playerId);
   };
+  const ground = { stacks, canLie: town.canLie };
   for (const input of pending) {
     if (isCommand(input.name)) {
       town.now = input._creationTime;
@@ -2589,6 +2622,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     const args = input.args as {
       playerId: string;
       thingId?: string;
+      food?: string;
       x: number;
       y: number;
       crop?: string;
@@ -2598,6 +2632,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     // Stopping gets a sleeper up, so a stop sent after a sleep gives them their hands back.
     if (who?.sleep && input.name === 'moveTo' && !args.destination && canGetUp(who.sleep, who.energy)) delete who.sleep;
     if (who && input.name === 'leave') {
+      putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));
       dropOffers(who.id);
       carriers.delete(args.playerId);
@@ -2605,22 +2640,21 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     }
     if (!who || outCold(who)) continue;
     if (ENDS_WORK.has(input.name)) {
-      delete who.tilling;
-      delete who.farming;
-      delete who.crafting;
+      putDownWork(who, ground);
       delete who.eating;
     }
     if (input.name === 'sleep') {
       // As the engine refuses it: half rested will do beside a free bed (town-4rn.17).
       const bed = thingWithinReach(things, BED, who, (t) => [...carriers.values()].some((p) => p.sleep?.thingId === t.id));
       if (!who.energy || !maySleep(who.energy, bed ? 'bed' : 'ground') || inTalk(world, who)) continue;
+      putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));
       who.sleep = { ...(bed ? { on: 'bed', thingId: bed.id } : { on: 'ground' }), since: input._creationTime };
       dropOffers(who.id);
     } else if (input.name === 'mill') {
       if (planMill(things, who).ok) who.crafting = { doing: 'milling', worked: 0 };
     } else if (input.name === 'eat') {
-      who.eating = args.thingId ? { thingId: args.thingId } : { breadLeft: EAT_BREAD_MS };
+      who.eating = args.thingId ? { thingId: args.thingId } : { breadLeft: EAT_BREAD_MS, ...(args.food ? { food: args.food } : {}) };
     } else if (input.name === 'till') {
       const taken = [...carriers.values()].some((p) => p.tilling?.x === args.x && p.tilling.y === args.y);
       if (!taken && !who.carrying) who.tilling = { x: args.x, y: args.y, left: TILL_MS };
@@ -2648,8 +2682,8 @@ function meAfter(carry: CarryState, me: WorldPlayer, what: string, contract: str
 function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined) {
   const carrying = carry?.carrierOf(me.id)?.carrying;
   if (!carrying) return {};
-  const canEat = carrying.kind === BREAD && !outCold(me) && !inTalk(world, me);
-  return { carrying: { ...shown(carrying), ...(canEat ? { actions: [`eat ${BREAD}`] } : {}) } };
+  const canEat = isFood(carrying.kind) && !outCold(me) && !inTalk(world, me);
+  return { carrying: { ...shown(carrying), ...(canEat ? { actions: [`eat ${carrying.kind}`] } : {}) } };
 }
 
 /** My coins, once the sales I have sent are applied (town-3fb.2). */

@@ -35,6 +35,8 @@ const THINGS = [
   // In reach of all three but p:1.
   { id: 'fire-pit:1', kind: 'fire pit', cells: [[11, 6]] as Array<[number, number]> },
 ];
+const LIT = { id: 'fire-pit:1', burnsFor: 1_000_000 };
+const COOKING = { doing: 'cooking' as const, thingId: 'fire-pit:1', left: 9, done: 1, raw: { count: 2, age: 5 } };
 const talk = (...ids: string[]): SerializedWorld['conversations'][number] => ({
   id: 'c:50', creator: ids[0], created: 0, numMessages: 0, participants: ids.map((playerId) => ({ playerId, invited: 0, status: { kind: 'participating', started: 0 } })),
 });
@@ -197,6 +199,17 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['cutting it already', { players: { 'p:2': { crafting: { doing: 'chopping', thingId: 'tree:11,3', left: 9, done: 0, seed: 1 } } } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop: already"],
     ['in a conversation', { world: { conversations: [talk('p:1', 'p:2')] } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop: talking"],
     ['asleep', { players: { 'p:2': ASLEEP } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop while asleep"],
+    // The raw fish still on the fire lies where they stand, as the arms hold what is cooked.
+    ['in place of cooking', { players: { 'p:3': { carrying: { kind: 'cooked fish', count: 1 }, crafting: COOKING, commitment: { kind: 'cook', since: 0 } } }, world: { things: [LIT] } }, ['chop', { playerId: 'p:3', seed: 1 }], 'done'],
+  ],
+  cook: [
+    ['all they carry', { players: { 'p:3': { carrying: { kind: 'raw fish', count: 3, age: 9 } } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:3', because: 'supper' }], 'done'],
+    ['where someone cooks', { players: { 'p:3': { carrying: { kind: 'raw fish', count: 1 } }, 'p:2': { crafting: COOKING, commitment: { kind: 'cook', since: 0 } } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:3' }], 'done'],
+    ['a pit that is out', { players: { 'p:3': { carrying: { kind: 'raw fish', count: 3 } } } }, ['cook', { playerId: 'p:3' }], "Can't cook: fireOut"],
+    ['no raw fish carried', { players: { 'p:3': { carrying: bread(2) } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:3' }], "Can't cook: notCarried"],
+    ['no pit by them', { players: { 'p:1': { carrying: { kind: 'raw fish', count: 3 } } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:1' }], "Can't cook: none"],
+    ['cooking already', { players: { 'p:2': { crafting: COOKING } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:2' }], 'Already cooking'],
+    ['asleep', { players: { 'p:3': ASLEEP }, world: { things: [LIT] } }, ['cook', { playerId: 'p:3' }], "Can't work while asleep"],
   ],
   bake: [
     ['as many as can be, with empty arms', { world: { things: [OVEN] } }, ['bake', { playerId: 'p:3' }], 'done'],
@@ -313,7 +326,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     let seed = 11;
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     const pick = <T,>(list: readonly T[]): T => list[random(list.length)];
-    const KINDS = ['bread', 'wheat', 'flour', 'raw fish', 'wood'];
+    const KINDS = ['bread', 'wheat', 'flour', 'raw fish', 'cooked fish', 'wood'];
     const CLI = ['p:1', 'p:2', 'p:3'];
     const applied = new Set<string>();
     for (let round = 0; round < 600; round++) {
@@ -340,6 +353,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           fish: () => ({ seed: random(1000) }),
           chop: () => ({ seed: random(1000) }),
           bake: () => count,
+          cook: () => ({}),
           offerTrade: () => ({ to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}`, give: side(), want: side(), at: n }),
           answerTrade: () => ({ offer: `offer ${n - 1 - random(3)}`, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
           pay: () => ({ character: `human ${playerId}`, chapter: 5, debt: 1 + random(3), count: 1 + random(3), told: { to: 'someone', what: 'flour', left: 0, state: 'paid' } }),
@@ -353,7 +367,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         return [name, { playerId, ...make[name]() }];
       });
       const stacks = [lies(pick(KINDS), 1 + random(9), 10, 5), lies(pick(KINDS), 1 + random(9), 11, 4)];
-      const things = [{ id: 'barrel:1', water: 1 + random(25) }, readyOven({ flour: 1 + random(25), water: random(3) })];
+      const things = [{ id: 'barrel:1', water: 1 + random(25) }, readyOven({ flour: 1 + random(25), water: random(3) }), { id: 'fire-pit:1', burnsFor: 1 + random(4_000_000) }];
       const { answers, engine, replayed } = await both({ players, world: { stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(9) }] })) } }, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));

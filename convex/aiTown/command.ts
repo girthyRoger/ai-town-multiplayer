@@ -43,6 +43,8 @@ export type Town = {
   things: ThingDef[];
   /** The ground itself, for where open water is (water.ts); undefined: no map is loaded. */
   map?: Parameters<typeof waterInReach>[0];
+  /** Whether something can lie on a tile, for goods put down where someone is. */
+  canLie: (who: Actor) => (x: number, y: number) => boolean;
   /** undefined: not in the town. */
   playerOf: (id: string) => Actor | undefined;
   /** Everyone in the town. */
@@ -114,6 +116,7 @@ export const townOf = (game: Game, now: number): Town => ({
   now,
   things: game.worldMap.things,
   map: game.worldMap,
+  canLie: game.canLie,
   playerOf: (id) => game.world.players.get(parseGameId('players', id)),
   players: () => game.world.players.values(),
   nameOf: (id) => playerName(game.playerDescriptions, id),

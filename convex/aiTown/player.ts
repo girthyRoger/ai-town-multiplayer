@@ -38,17 +38,20 @@ import {
 import { inputHandler } from './inputHandler';
 import { characters } from '../../data/characters';
 import { PlayerDescription } from './playerDescription';
-import { groundOf, inMainArea, nearestWalkable } from './mapRefresh';
+import { inMainArea, nearestWalkable } from './mapRefresh';
 import { withinReach } from './reach';
 import {
   Carrying,
+  BREAD,
+  COOKED_FISH,
   RAW_FISH,
   WATER,
   aged,
-  breadFor,
   carryingValidator,
   dropAll,
-  eatBread,
+  eatFood,
+  foodFor,
+  isFood,
   spills,
   stackId,
 } from './stacks';
@@ -58,7 +61,7 @@ import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './st
 import { boughtToday, setBought } from './buyers';
 import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
 import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, planMill, workMill, workOf } from './crafting';
-import { workMake } from './recipes';
+import { Ground, OffTheFire, workMake } from './recipes';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
@@ -632,17 +635,17 @@ export class Player {
     }
   }
 
-  // A bread (town-ryd.6) is eaten whole or not at all: it is taken, and fills the meter, only at the
+  // A bread (town-ryd.6), or a cooked fish (town-8lk.4), is eaten whole or not at all: it is taken, and fills the meter, only at the
   // end, so one cut short is untouched.
   private tickBread(game: Game, dt: number, eating: Eating) {
-    if (!breadFor(game.world.stacks.values(), this)) {
+    if (!foodFor(game.world.stacks.values(), this, eating.food)) {
       this.stopEating(game, 'gone');
       return;
     }
     eating.breadLeft = (eating.breadLeft ?? 0) - dt;
     if (eating.breadLeft > 0) return;
-    const from = breadFor(game.world.stacks.values(), this);
-    eatBread(game.world.stacks, this);
+    const from = foodFor(game.world.stacks.values(), this, eating.food);
+    eatFood(game.world.stacks, this, eating.food);
     if (from && from !== 'arms') this.logPickedUp(game, from, 1, true);
     this.hunger = freshHunger(100);
     this.stopEating(game, 'full');
@@ -654,12 +657,14 @@ export class Player {
   }
 
   /** They are told how their eating ended. */
-  tellAte(game: Game, { thingId }: Eating, reason: StopEatingReason) {
+  tellAte(game: Game, { thingId, food }: Eating, reason: StopEatingReason) {
     if (thingId === undefined) {
       const state = HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
       // Eaten, it leaves a feeling (town-eno.2); cut short, it is untouched and so are they.
-      const felt = reason === 'full' && this.feel('ateBread');
-      game.recordEvent({ kind: 'ateBread', playerId: this.id, reason, state, ...(felt ? this.tellsOf('ateBread') : {}) }, [this.id]);
+      const ate = food === COOKED_FISH ? 'ateCookedFish' : 'ateBread';
+      const felt = reason === 'full' && this.feel(ate);
+      game.recordEvent({ kind: ate, playerId: this.id, reason, state, ...(felt ? this.tellsOf(ate) : {}) }, [this.id]);
+      if (food === COOKED_FISH && reason === 'full' && this.human) game.log({ kind: 'fishEaten', playerId: this.id, character: this.human, count: 1 });
       return;
     }
     game.recordEvent(
@@ -710,6 +715,12 @@ export class Player {
   private tickMaking(game: Game, dt: number, making: Making) {
     const { things, putBy } = game.world;
     const { thingId: oven, done: before } = making;
+    if (making.doing === 'cooking') {
+      const over = workMake(game.worldMap.things, things, this, making, dt);
+      const cooked = making.done - before;
+      if (cooked > 0 && this.human) game.log({ kind: 'fishCooked', playerId: this.id, character: this.human, pit: making.thingId, count: cooked });
+      return over;
+    }
     const [flour, water] = ['flour', WATER].map((what) => heldIn(things, oven, what));
     const over = workMake(game.worldMap.things, things, this, making, dt);
     // Whose flour and water it was, for the town's own log (town-3fb.10).
@@ -760,14 +771,20 @@ export class Player {
   }
 
   stopWork(game: Game, ended: FarmEndReason | CraftEndReason) {
-    const worked = putDownWork(this);
+    const worked = putDownWork(this, groundIn(game));
     if (worked) this.tellWorked(game, worked, ended);
   }
 
   /** They are told how their work ended, and what came of it. */
-  tellWorked(game: Game, { tilling, farming, crafting }: Worked, ended: FarmEndReason | CraftEndReason) {
+  tellWorked(game: Game, { tilling, farming, crafting, off }: Worked, ended: FarmEndReason | CraftEndReason) {
+    if (off) this.logOffTheFire(game, off);
     if (crafting) {
       const reason = ended as CraftEndReason;
+      if (crafting.doing === 'cooking') {
+        const { held = 0, lies = 0 } = off ?? {};
+        game.recordEvent({ kind: 'cooked', playerId: this.id, count: crafting.done, reason, ...(held ? { held } : {}), ...(lies ? { lies } : {}) }, [this.id]);
+        return;
+      }
       const count = crafting.doing === 'milling' ? (this.carrying?.count ?? 0) : crafting.done;
       game.recordEvent({ kind: CRAFTED[crafting.doing], playerId: this.id, count, reason }, [this.id]);
       return;
@@ -788,11 +805,21 @@ export class Player {
 
   // What they carry goes on the ground where they are, without their choosing (town-ryd.1, stacks.ts).
   dropCarried(game: Game): Carrying | undefined {
+    // Leaving as they cook: what is on the fire is taken off it first (recipes.ts).
+    if (this.crafting?.doing === 'cooking') {
+      const { off } = putDownWork(this, groundIn(game)) ?? {};
+      if (off) this.logOffTheFire(game, off);
+    }
     const { stacks } = game.world;
     const before = lying(stacks.values(), this.carrying?.kind ?? '');
-    const dropped = dropAll(stacks, this, groundOf(game.worldMap, this.inside));
+    const dropped = dropAll(stacks, this, game.canLie(this));
     if (dropped) this.logPutDown(game, before, dropped, true);
     return dropped;
+  }
+
+  // Raw fish that lies on the ground now is theirs, as what they drop is.
+  private logOffTheFire(game: Game, { kind, lies, before }: OffTheFire) {
+    if (lies) this.logPutDown(game, before, { kind, count: lies }, true);
   }
 
   // For the town's own log (town-3fb.10), told to nobody: what they laid on the ground, which is theirs
@@ -1186,6 +1213,8 @@ export class Player {
     };
   }
 }
+
+const groundIn = ({ world, canLie }: Game): Ground => ({ stacks: world.stacks, canLie });
 
 // Whose arms a host fills (`placeStack`): CLI players only, and not while out cold.
 function carrier(game: Game, id: string): Player {
@@ -1644,8 +1673,9 @@ export const playerInputs = {
   // (town-ryd.6), carried or on the ground within reach. The player API refuses first with a
   // pointer to another; this covers anything that changed in between.
   eat: inputHandler({
-    // `label`: the bush as the player is told it, or "bread"; `because`: their reason (town-a4x.4).
-    args: { playerId, thingId: v.optional(v.string()), label: v.optional(v.string()), because: v.optional(v.string()) },
+    // `food`: what is eaten of what they carry or lies in reach, bread if it is not said; `label`: the bush as the
+    // player is told it, or that food; `because`: their reason (town-a4x.4).
+    args: { playerId, thingId: v.optional(v.string()), food: v.optional(v.string()), label: v.optional(v.string()), because: v.optional(v.string()) },
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
       if (!player?.hunger) {
@@ -1658,8 +1688,9 @@ export const playerInputs = {
         throw new Error(`Can't eat while in a conversation`);
       }
       if (args.thingId === undefined) {
-        if (!breadFor(game.world.stacks.values(), player)) {
-          throw new Error(`No bread to eat`);
+        if (args.food !== undefined && !isFood(args.food)) throw new Error(`${args.food} is no food`);
+        if (!foodFor(game.world.stacks.values(), player, args.food)) {
+          throw new Error(`No ${args.food ?? BREAD} to eat`);
         }
       } else {
         const thing = game.worldMap.things.find((t) => t.id === args.thingId);
@@ -1679,7 +1710,7 @@ export const playerInputs = {
       }
       stopPlayer(player);
       player.stopWork(game, 'stopped');
-      player.eating = args.thingId === undefined ? { breadLeft: EAT_BREAD_MS } : { thingId: args.thingId };
+      player.eating = args.thingId === undefined ? { breadLeft: EAT_BREAD_MS, ...(args.food && args.food !== BREAD ? { food: args.food } : {}) } : { thingId: args.thingId };
       player.commitment = {
         kind: 'eat',
         since: now,

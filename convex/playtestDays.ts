@@ -32,6 +32,8 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   fishCaught: true,
   treeFelled: true,
   woodPut: true,
+  fishCooked: true,
+  fishEaten: true,
   dayEnded: true,
 };
 
@@ -118,6 +120,7 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
   const store = { uses: 0, put: {} as Counts, taken: {} as Counts };
   let boardReadings = 0;
   let fishCaught = 0;
+  const cookedFish = { cooked: 0, eaten: 0 };
   const trees = { felled: 0, wood: 0 };
   // Into fires, by the kind of thing they burn in.
   const woodBurned: Counts = {};
@@ -154,6 +157,8 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
       add(r.kind === 'storePut' ? store.put : store.taken, r.what, r.count);
     } else if (r.kind === 'boardRead') boardReadings += 1;
     else if (r.kind === 'fishCaught') fishCaught += r.count;
+    else if (r.kind === 'fishCooked') cookedFish.cooked += r.count;
+    else if (r.kind === 'fishEaten') cookedFish.eaten += r.count;
     else if (r.kind === 'treeFelled') {
       trees.felled += 1;
       trees.wood += r.count;
@@ -187,6 +192,7 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
     loaves,
     // Absent when nothing came of any.
     ...(fishCaught ? { fishCaught } : {}),
+    ...(cookedFish.cooked || cookedFish.eaten ? { cookedFish } : {}),
     ...(trees.felled ? { trees } : {}),
     ...(Object.keys(woodBurned).length ? { woodBurned } : {}),
     ...(debts ? { debts } : {}),

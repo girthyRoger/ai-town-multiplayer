@@ -64,7 +64,7 @@ for (const p of report.players) {
     console.log(`    offers made ${made} (${some(ends)}), received ${got} (${some(answers)})`);
     for (const [name, t] of Object.entries(d.trades)) console.log(`    trades with ${name} ${t.count}: gave ${some(t.gave)}; got ${some(t.got)}`);
     const from = Object.entries(d.tookFromOthers.from).map(([name, goods]) => `${name}: ${some(goods)}`).join('; ');
-    console.log(`    stacks picked up that another put down ${d.tookFromOthers.stacks}${from ? ` (${from})` : ''}; loaves baked ${d.loaves.baked}, from another's flour ${d.loaves.fromOthersFlour}${d.loaves.fromOthersFlour ? ` (${some(d.loaves.flourOf)})` : ''}; fish caught ${d.fishCaught ?? 0}; trees felled ${d.trees?.felled ?? 0} (wood ${d.trees?.wood ?? 0}); wood put on fires ${some(d.woodBurned ?? {})}`);
+    console.log(`    stacks picked up that another put down ${d.tookFromOthers.stacks}${from ? ` (${from})` : ''}; loaves baked ${d.loaves.baked}, from another's flour ${d.loaves.fromOthersFlour}${d.loaves.fromOthersFlour ? ` (${some(d.loaves.flourOf)})` : ''}; fish caught ${d.fishCaught ?? 0}, cooked ${d.cookedFish?.cooked ?? 0}, cooked fish eaten ${d.cookedFish?.eaten ?? 0}; trees felled ${d.trees?.felled ?? 0} (wood ${d.trees?.wood ?? 0}); wood put on fires ${some(d.woodBurned ?? {})}`);
     const b = d.debts;
     if (b) {
       const two = (s) => `${s.owing}/${s.owed}`;

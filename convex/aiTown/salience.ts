@@ -17,7 +17,7 @@ import { memoryKey } from '../playerMemory/core';
 import { CRITICAL_WORDS, storedLevel } from './needs';
 import { lowers, moodFell } from './mood';
 import type { Commitment } from './commitment';
-import { EATING_BREAD } from './crafting';
+import { EATING_BREAD, EATING_FISH } from './crafting';
 import type { EventData } from './eventLog';
 import { termsText } from './trades';
 import { TOWN_VOICE } from './names';
@@ -47,6 +47,9 @@ const ALWAYS = new Set([
   'fished',
   // Cutting a tree ending (town-8lk.2).
   'chopped',
+  // Cooking and eating a cooked fish ending (town-8lk.4).
+  'cooked',
+  'ateCookedFish',
   'woke',
   'waitEnded',
   'fainted',
@@ -202,6 +205,8 @@ const OWN = new Set([
   'caught',
   'fished',
   'chopped',
+  'cooked',
+  'ateCookedFish',
   'treeGrew',
   'spoiled',
   'storeSpoiled',
@@ -280,7 +285,7 @@ export function baseScore(
     const hunger = viewer.hunger ? storedLevel(viewer.hunger) : 0;
     const social = viewer.social ? storedLevel(viewer.social) : 0;
     // A ripe crop is not food yet.
-    const food = (data.kind === 'thingChanged' && data.change !== 'ripe') || (data.kind === 'activityChanged' && (data.activity === 'eating' || data.activity === EATING_BREAD));
+    const food = (data.kind === 'thingChanged' && data.change !== 'ripe') || (data.kind === 'activityChanged' && (data.activity === 'eating' || data.activity === EATING_BREAD || data.activity === EATING_FISH));
     if (hunger > 0 && food) sources.push(hunger >= 2 ? 0.9 : 0.7);
     const company =
       data.kind === 'inView' ||

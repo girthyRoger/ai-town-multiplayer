@@ -12,7 +12,7 @@
 // Water is carried in buckets, one in each hand, and is the one kind that cannot lie on the ground
 // (town-ryd.4): dropped, it is tipped out and gone. Where it comes from and goes is containers.ts.
 //
-// Bread keeps for a time and then spoils (town-ryd.6), and so does raw fish (town-8lk.1). A stack has
+// Bread keeps for a time and then spoils (town-ryd.6), and so do raw fish (town-8lk.1) and cooked fish (town-8lk.4). A stack has
 // one age, which runs faster out in the town than in a room, how much faster by its kind; put together,
 // stacks have the average of their ages, by how many are in each (town-8lk.8).
 //
@@ -21,7 +21,7 @@
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
-import { FISHING_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
+import { FIRE_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
 import { DAY_MS } from './clock';
 
 // Every kind of stack: how many fit in the arms or on a tile, and the names players may call it
@@ -33,6 +33,8 @@ export const WATER = 'water';
 export const BREAD = 'bread';
 // Goods, not food (town-8lk.1): caught at a fishing spot (fishing.ts).
 export const RAW_FISH = 'raw fish';
+// Food (town-8lk.4): raw fish cooked at a fire pit (recipes.ts).
+export const COOKED_FISH = 'cooked fish';
 // Goods too (town-8lk.2): what a felled tree leaves (chopping.ts).
 export const WOOD = 'wood';
 type StackKind = {
@@ -51,6 +53,8 @@ export const STACK_KINDS: Record<string, StackKind> = {
   [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], keepsMs: 7 * DAY_MS, outdoorsAgeing: 7, tradeable: true },
   // Two days in a room, one out in the town.
   [RAW_FISH]: { limit: 5, names: [RAW_FISH, 'fish'], keepsMs: 2 * DAY_MS, outdoorsAgeing: 2, tradeable: true, contract: FISHING_CONTRACT },
+  // Four days in a room, one out in the town.
+  [COOKED_FISH]: { limit: 5, names: [COOKED_FISH], keepsMs: 4 * DAY_MS, outdoorsAgeing: 4, tradeable: true, contract: FIRE_CONTRACT },
   [WOOD]: { limit: 15, names: [WOOD, 'log', 'logs'], tradeable: true, contract: WOOD_CONTRACT },
   // One unit is a bucket, one in each hand.
   [WATER]: { limit: 2, names: ['water'], spills: true },
@@ -322,15 +326,19 @@ export function dropAll(stacks: Map<string, Stack>, who: Carrier, canLie: (x: nu
   return count > 0 ? { ...carried, count } : undefined;
 }
 
-/** The bread a player would eat (town-ryd.6): what they carry, else the nearest stack within reach. */
-export function breadFor(stacks: Iterable<Stack>, who: Carrier): 'arms' | Stack | undefined {
-  if (who.carrying?.kind === BREAD) return 'arms';
-  return stacksInReach(stacks, who).find((s) => s.kind === BREAD);
+/** The goods that are eaten, one at a time, each a whole meal: bread (town-ryd.6) and cooked fish (town-8lk.4). */
+export const FOODS = [BREAD, COOKED_FISH];
+export const isFood = (kind: string) => FOODS.includes(kind);
+
+/** Where the bread, or another food, is that a player would eat: what they carry, else the nearest stack within reach. */
+export function foodFor(stacks: Iterable<Stack>, who: Carrier, food: string = BREAD): 'arms' | Stack | undefined {
+  if (who.carrying?.kind === food) return 'arms';
+  return stacksInReach(stacks, who).find((s) => s.kind === food);
 }
 
-/** Takes the bread a player has eaten, whole; false if there is none any more. */
-export function eatBread(stacks: Map<string, Stack>, who: Carrier): boolean {
-  const from = breadFor(stacks.values(), who);
+/** Takes the food a player has eaten, whole; false if there is none any more. */
+export function eatFood(stacks: Map<string, Stack>, who: Carrier, food: string = BREAD): boolean {
+  const from = foodFor(stacks.values(), who, food);
   if (!from) return false;
   if (from === 'arms') {
     const { count } = who.carrying!;
