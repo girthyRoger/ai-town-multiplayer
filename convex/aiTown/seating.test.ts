@@ -170,3 +170,16 @@ test('a door gets a player up and ends their game; from one table to another, th
   expect(u.chairs()).toEqual([undefined, 'p:2']);
   expect(u.game.world.draughts.get(table.id)?.finished).toMatchObject({ how: 'left' });
 });
+
+test('walking from a chair to the spot one gets up onto arrives there, and the town goes on', () => {
+  const t = town([player('p:1', floor(0))]);
+  t.sit('p:1', 1);
+  const { beside } = t.p('p:1').seat!;
+  t.game.events.length = 0;
+  t.input('moveTo', { playerId: 'p:1', destination: beside });
+  expect(() => t.pass(1000)).not.toThrow();
+  expect(t.p('p:1').position).toEqual(beside);
+  expect(t.p('p:1').seat ?? t.p('p:1').pathfinding ?? t.p('p:1').commitment).toBeUndefined();
+  const told = t.game.events.map(({ data }) => data as { kind: string }).filter(({ kind }) => kind === 'arrived' || kind === 'stopped');
+  expect(told).toMatchObject([{ kind: 'arrived', playerId: 'p:1', position: beside, destination: beside }]);
+});
