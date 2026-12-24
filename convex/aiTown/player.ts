@@ -756,8 +756,9 @@ export class Player {
       return;
     }
 
-    // Stop pathfinding if we've reached our destination.
-    if (pathfinding.state.kind === 'moving' && pointsEqual(pathfinding.destination, position)) {
+    // Stop pathfinding if we've reached our destination. Getting up from a chair can put a player on it
+    // before a route is planned; a route from there would have no length, which stops the engine.
+    if (pointsEqual(pathfinding.destination, position)) {
       stopPlayer(this);
       this.walkEnded(
         game,
@@ -1093,7 +1094,7 @@ function sitDown(game: Game, player: Player, thingId: string, chosen: number) {
   if (player.outCold) {
     throw new Error(`Can't sit down while ${player.outCold}`);
   }
-  if (player.seat) return;
+  if (player.seat?.thingId === thingId) return;
   if (game.world.walkingConversation(player)?.state()?.state === 'accepted') {
     throw new Error(`Can't sit down while walking over to a conversation partner`);
   }
@@ -1110,6 +1111,8 @@ function sitDown(game: Game, player: Player, thingId: string, chosen: number) {
   stopPlayer(player);
   player.stopWork(game, 'stopped');
   if (player.commitment?.kind === 'walk') delete player.commitment;
+  // From one seat to another: off the first, as whenever they get up.
+  player.standUp(game);
   const { position, facing } = chairAt(table, chair)!;
   const beside = cellsAround(position).find((cell) => blockedWithPositions(cell, [], game.worldMap) === null);
   player.seat = { thingId: table.id, kind: table.kind, chair, beside: beside ?? { ...player.position } };

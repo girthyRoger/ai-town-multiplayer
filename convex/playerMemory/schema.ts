@@ -1,7 +1,8 @@
 // Player memory (town-w80.1): what a CLI player's character has chosen to remember, in its own
 // words. Keyed by the player's character (the `characters` _id, as the event log keys CLI players),
 // so memories follow the character across rejoins and worlds. None of these tables is vacuumed
-// (crons.ts): a player's memories are never deleted, only ranked lower as they fade.
+// (crons.ts): a player's memories are never deleted, only ranked lower as they fade, or left out of
+// recall once the character has folded them into a newer one (town-w80.3).
 
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
@@ -26,6 +27,13 @@ export const playerMemoryTables = {
     // The character's time in town when it was last recalled (or kept), and how often recalled.
     lastRecalledClock: v.number(),
     recalls: v.number(),
+    // Consolidation (town-w80.3). `n`: the number the character knows it by, given when it is
+    // first listed as fading. `from`: on a memory the character folded older ones into, those
+    // memories. `foldedInto`: on a folded memory, the one that stands in for it; it stays stored
+    // but no longer comes up in recall or counts for the familiarity hint.
+    n: v.optional(v.number()),
+    from: v.optional(v.array(v.id('playerMemories'))),
+    foldedInto: v.optional(v.id('playerMemories')),
   }).index('player', ['player']),
 
   // A memory's embedding, written just after it is kept, for recall by meaning.
@@ -33,11 +41,13 @@ export const playerMemoryTables = {
     player: v.string(),
     memory: v.id('playerMemories'),
     embedding: v.array(v.float64()),
-  }).vectorIndex('embedding', {
-    vectorField: 'embedding',
-    filterFields: ['player'],
-    dimensions: EMBEDDING_DIMENSION,
-  }),
+  })
+    .index('memory', ['memory'])
+    .vectorIndex('embedding', {
+      vectorField: 'embedding',
+      filterFields: ['player'],
+      dimensions: EMBEDDING_DIMENSION,
+    }),
 
   // Which memories a person or place was part of, by normalised name: recall by name, and the
   // familiarity hint ("You have memories of Ana."), are one index read.
