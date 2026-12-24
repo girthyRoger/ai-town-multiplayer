@@ -27,6 +27,8 @@
   {"id":"prop","parent":"feature","name":"Prop","props":{"walkable":false,"height":1}},
   {"id":"prop.barrel","parent":"prop","name":"Barrels","props":{}},
   {"id":"prop.sign","parent":"prop","name":"Sign","props":{}},
+  {"id":"prop.stand","parent":"prop","name":"Stand","props":{}},
+  {"id":"prop.board","parent":"prop","name":"Board","props":{}},
   {"id":"structure","parent":"feature","name":"Structure","props":{"walkable":false,"blocksSight":true,"height":2}},
   {"id":"structure.house","parent":"structure","name":"House","props":{}},
   {"id":"structure.windmill","parent":"structure","name":"Windmill","props":{"height":4}},
@@ -50,7 +52,9 @@
   "sign": "prop.sign",
   "bedroom": "interior",
   "bakery": "structure.house",
-  "bakeryRoom": "interior"
+  "bakeryRoom": "interior",
+  "stand": {"class":"prop.stand","walkableRows":[0,1]},
+  "board": {"class":"prop.board","walkableRows":[0,0]}
  },
  "empty": ["empty"]
 }

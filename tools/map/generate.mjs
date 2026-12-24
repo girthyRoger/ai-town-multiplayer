@@ -250,6 +250,10 @@ const KINDS = {
   rock: () => ({ w: 1, h: 1, block: 1, stamp: { group: 'rocks', c: choice([0, 1]), r: 0 } }),
   barrel: () => ({ w: 2, h: 2, block: 1, stamp: { group: 'barrels', c: choice([0, 2, 4]), r: 0 } }),
   sign: () => ({ w: 1, h: 1, block: 1, stamp: { group: 'sign', c: 0, r: 0 } }),
+  // The stand and the board (town-3fb.9) block their bottom row only; the page draws the rows above it
+  // over whoever stands behind (src/components/Market.tsx).
+  stand: () => ({ w: 3, h: 3, block: 1, stamp: { group: 'stand', c: 0, r: 0 } }),
+  board: () => ({ w: 2, h: 2, block: 1, stamp: { group: 'board', c: 0, r: 0 } }),
   // A berry bush (town-3xm.2) is drawn bare (the plain green bush); the page draws its berries over it
   // while it has some. It is a thing in the world (exported as `things`), not scenery.
   berrybush: () => ({ w: 3, h: 2, block: 2, stamp: { group: 'bushes', c: 3, r: 0 } }),
@@ -332,7 +336,7 @@ for (const s of sprites) {
   }
 }
 // The furniture of a room that players use: its list in the layout, and the kind of thing it is.
-const FURNITURE = { beds: 'bed', barrels: 'barrel', ovens: 'oven', draughtsTables: 'draughts table' };
+const FURNITURE = { beds: 'bed', barrels: 'barrel', ovens: 'oven', draughtsTables: 'draughts table', chests: 'chest' };
 // A room's own furniture: its layout's, and what this building alone has (`furniture` in
 // objects.json, cells counted as the layout's), which the page draws over the shared room.
 const furnitureOf = (r, list) => [...(r.room[list] || []), ...(r.object.furniture?.[list] || [])];
@@ -366,12 +370,11 @@ for (const t of sprites.filter((s) => s.kind === 'tree')) {
   }
 }
 
-// Things: each berry bush, the stand (town-3fb.3), the chest (town-3fb.4) and the board (town-3fb.6), in
-// objects.json, in order (ids are stable while the order is kept). Its cells are those of the rows that block.
+// Things: each berry bush, the stand (town-3fb.3) and the board (town-3fb.6), in objects.json (the chest,
+// town-3fb.4, is a house's furniture), in order (ids are stable while the order is kept). Its cells are those of the rows that block.
 const THING_KINDS = {
   berrybush: { kind: 'berry bush', prefix: 'bush' },
   stand: { kind: 'stand', prefix: 'stand' },
-  chest: { kind: 'chest', prefix: 'chest' },
   board: { kind: 'board', prefix: 'board' },
 };
 const things = [];
