@@ -5,14 +5,14 @@ import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
 import { hostDo } from './auth';
 import { listTrades } from './messages';
-import { placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, setTree, startOver, startedOver } from './testing';
+import { placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, placeFirePit, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, setTree, startOver, startedOver } from './testing';
 import { CHOP_MS } from './aiTown/chopping';
 import { DAY_MS } from './aiTown/clock';
 import { keptItems, loadKept, tickKept } from './aiTown/kept';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
@@ -4860,5 +4860,90 @@ describe('cutting trees, and wood (town-8lk.2)', () => {
     const of = (name: string) => r.players.find((p: any) => p.name === name);
     expect(of('Tess').days[0]).toMatchObject({ trees: { felled: 1, wood: count } });
     expect(of('Theo').days[0].trees).toBeUndefined();
+  });
+});
+
+describe('the fire pit (town-8lk.3)', () => {
+  const PIT = 'fire pit';
+  // Tess and Theo on two sides of it, and Ann out of reach.
+  const camp = (contract = FIRE_CONTRACT) => meadow({ [PIT]: [6, 6] }, { Tess: { x: 5, y: 5 }, Theo: { x: 7, y: 7 }, Ann: { x: 10, y: 6 } }, contract);
+  const OLDER = [WOOD_CONTRACT, FISHING_CONTRACT, DEALS_CONTRACT, COINS_CONTRACT, FARMING_CONTRACT];
+
+  test('criteria 6 and 8: wood carried is put in, which lights it; everyone in view is shown it lit or out, and how long it will burn in words', async () => {
+    const t = await camp();
+    expect(await t.thing(PIT)).toMatchObject({ kind: PIT, state: 'out', actions: [], near: { name: 'the copse' } });
+    expect((await t.thing(PIT)).burns).toBeUndefined();
+    await t.carrying('wood', 7);
+    expect(await t.thing(PIT)).toMatchObject({ state: 'out', actions: ['put'] });
+    expect(await t.now('Tess', put, { count: 1 })).toEqual({ kind: 'wood', put: 1, into: PIT, state: 'lit', burns: 'up to a quarter of a day', holding: { kind: 'wood', count: 6 } });
+    // At once, and once the engine has taken it in; from any side, and from further off.
+    for (const _ of [1, 2]) {
+      for (const name of ['Tess', 'Theo', 'Ann']) expect(await t.thing(PIT, name)).toMatchObject({ state: 'lit', burns: 'up to a quarter of a day' });
+      await t.engineRun();
+    }
+    expect((await t.thing(PIT, 'Ann')).actions).toEqual([]);
+    // Someone else, from the other side; and what does not fit stays in the arms.
+    await t.carrying('wood', 2, {}, 'Theo');
+    expect(await t.now('Theo', put, { kind: 'the fire' })).toMatchObject({ put: 2, burns: 'up to a day', holding: null });
+    expect(await t.now('Tess', put)).toMatchObject({ put: 2, burns: 'more than a day', holding: { kind: 'wood', count: 4 } });
+    expect(await t.thing(PIT)).toMatchObject({ state: 'lit', actions: [] });
+    expect(await t.refused(put)).toBe('Nothing within reach has room for more wood.');
+    // No number of logs is told.
+    expect(JSON.stringify(await t.thing(PIT))).not.toMatch(/logs|burnsFor/);
+  });
+
+  test('criterion 5: a fire is nowhere but at the pit; and it takes only wood', async () => {
+    const t = await camp();
+    await t.carrying('wood', 2, {}, 'Ann');
+    expect(await t.refused(put, {}, 'Ann')).toBe("There's nothing that takes wood within reach. town drop puts it down.");
+    expect(await t.refused(put, { kind: 'campfire' }, 'Ann')).toBe("There's no fire pit within reach. Nearest: a fire pit 4 cells west, by the copse. town drop puts it down.");
+    await t.carrying('wheat', 2);
+    expect(await t.refused(put)).toBe("A fire pit takes only wood, and you're carrying 2 wheat. town drop puts it down.");
+    // One steps up to it, and not onto it.
+    expect(await t.now('Ann', moveTo, { target: 'fire pit' })).toMatchObject({ kind: 'thing', thingId: `${PIT}:1`, gap: 1 });
+  });
+
+  test('criterion 5: a host puts one up on open ground, on a map without one, and sets its logs; the page is sent it and what is in it', async () => {
+    const t = await meadow({});
+    await t.host(placeFirePit, { x: 6, y: 6 });
+    expect(await t.on(FIRE_CONTRACT)('Tess', look).then((l: any) => l.things.find((x: any) => x.kind === PIT))).toMatchObject({ state: 'out', cells: [[6, 6]] });
+    await t.host(setContents, { id: `${PIT}:trial`, wood: 3 });
+    const { things } = (await t.page()).world;
+    expect(things).toEqual([{ id: `${PIT}:trial`, burnsFor: expect.any(Number) }]);
+    await expect(t.host(setContents, { id: `${PIT}:trial`, wood: 6 })).rejects.toThrow(`${PIT}:trial holds 0 to 5 wood`);
+    const own = await camp();
+    await expect(own.host(placeFirePit, { x: 9, y: 9 })).rejects.toThrow('The map has a fire pit of its own');
+  });
+
+  test('its first time in view, what it is; the host\'s report counts the wood put in', async () => {
+    const t = await camp();
+    const from = Date.now() - 1000;
+    await t.carrying('wood', 3);
+    const { effects } = await t.now('Tess', listen, { listener: 'Tess', follow: false, observe: true }).then((r: any) => ({ effects: JSON.stringify(r) }));
+    expect(effects).toContain('A fire pit burns wood, for anyone to use: next to one, town put puts in the wood you carry, and it is lit while there is wood in it.');
+    await t.now('Tess', put);
+    await t.engineRun();
+    const r = await (report as any)._handler({ db: t.db }, { from, to: Date.now() + 1000 });
+    const of = (name: string) => r.players.find((p: any) => p.name === name).days[0];
+    expect(of('Tess').woodBurned).toEqual({ [PIT]: 3 });
+    expect(of('Theo').woodBurned).toBeUndefined();
+  });
+
+  test('a CLI from before it is told nothing of it', async () => {
+    const t = await camp();
+    await t.host(setContents, { id: `${PIT}:1`, wood: 3 });
+    await t.carrying('wheat', 2);
+    for (const older of OLDER) {
+      const as = t.on(older);
+      expect(JSON.stringify([await as('Tess', look), await as('Tess', listen, { listener: `old ${older}`, follow: false, observe: true })])).not.toMatch(/fire|burn/i);
+      const no = (fn: any, args: object) => as('Tess', fn, args).then(() => 'done', (e: any) => e.data);
+      expect(await no(put, { kind: 'fire pit' })).toBe('"fire pit" is nothing you can put things into.');
+      expect(await no(put, {})).toBe("There's nothing that takes wheat within reach. town drop puts it down.");
+      expect(await no(moveTo, { target: 'fire pit' })).not.toMatch(/a fire pit|Nearest|done/);
+    }
+    await t.carrying();
+    await t.patchPlayer('Tess', { position: { x: 5, y: 6 } });
+    expect(await t.refused(till, { direction: 'east' })).toBe('The tile to the east is part of a fire pit. Only plain grass can be tilled.');
+    expect(await t.on(WOOD_CONTRACT)('Tess', till, { direction: 'east' }).then(() => 'done', (e: any) => e.data)).toBe("The tile to the east isn't plain grass. Only plain grass can be tilled.");
   });
 });

@@ -53,6 +53,7 @@ import {
   stackId,
 } from './stacks';
 import { heldIn, setHeld } from './containers';
+import { hasFire, setLogs } from './fires';
 import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
 import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
@@ -1722,10 +1723,12 @@ export const playerInputs = {
     },
   }),
   // Host and development only (`testing:setContents`, which checks it first): how much water, and in
-  // an oven flour, a thing holds (town-ryd.4, town-ryd.6).
+  // an oven flour, a thing holds (town-ryd.4, town-ryd.6), and how many logs a fire (town-8lk.3).
   setContents: inputHandler({
-    args: { thingId: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()) },
-    handler: (game, now, { thingId, ...held }) => {
+    args: { thingId: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()) },
+    handler: (game, now, { thingId, wood, ...held }) => {
+      const fire = game.worldMap.things.find((t) => t.id === thingId && hasFire(t.kind));
+      if (fire && wood !== undefined) setLogs(game.world.things, fire, wood);
       for (const [kind, count] of Object.entries(held)) {
         if (count === undefined) continue;
         setHeld(game.world.things, thingId, kind, count);

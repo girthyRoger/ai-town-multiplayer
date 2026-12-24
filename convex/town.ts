@@ -92,6 +92,7 @@ import { WINDMILL, doingSince, planMill, seenAt, workOf, workerAt } from './aiTo
 import { planMake } from './aiTown/recipes';
 import { FishPlan, planFish } from './aiTown/fishing';
 import { seedOf } from './aiTown/chance';
+import { FIRE_PIT, fireShown } from './aiTown/fires';
 import { ChopPlan, planChop } from './aiTown/chopping';
 import { isFelled, openedTiles } from './aiTown/trees';
 import { waterInReach, waterInView } from './aiTown/water';
@@ -216,6 +217,7 @@ import {
   DEALS_CONTRACT,
   FISHING_CONTRACT,
   WOOD_CONTRACT,
+  FIRE_CONTRACT,
   DRAUGHTS_CONTRACT,
   FARMING_CONTRACT,
   FEELINGS_CONTRACT,
@@ -1211,15 +1213,16 @@ export const put = mutation({
     refuseIfFainted(me, 'put anything down', args.contract);
     const count = countOf(args.count);
     const into = args.kind === undefined ? undefined : kindOf(args.kind);
-    if (into !== undefined && !(into !== null && into in CONTAINERS)) {
+    if (into !== undefined && !(into !== null && into in CONTAINERS && knowsThing(args.contract, into))) {
       throw new ConvexError(`"${args.kind!.trim()}" is nothing you can put things into.`);
     }
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'put anything down', args.contract);
     const map = await loadMap(ctx.db, world);
-    const plan = planPut(map?.things ?? [], carry.states, mine, into, count);
+    // Of what they are told of alone.
+    const plan = planPut((map?.things ?? []).filter((t) => knowsThing(args.contract, t.kind)), carry.states, mine, into, count);
     if (!plan.ok) {
-      const why = putRefusal(plan, into);
+      const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind));
       switch (plan.reason) {
         case 'none': {
           // The nearest of what was named; else, for water, the nearest barrel (town-ryd.4, criterion 12).
@@ -1235,7 +1238,7 @@ export const put = mutation({
           throw new ConvexError(why);
       }
     }
-    const { id, kind } = plan.thing;
+    const { kind } = plan.thing;
     await keepWorldAlive(ctx, worldStatus);
     // The kind they are told, as in grab.
     await sendInput(ctx, worldStatus, 'put', { playerId: me.id, into: kind, ...(count === undefined ? {} : { count }), answered: answered(mine, plan.kind, plan.put, kind) });
@@ -1244,11 +1247,19 @@ export const put = mutation({
       kind: plan.kind,
       put: plan.put,
       into: kind,
-      state: kind === BARREL ? barrelWord(carry.states, id) : ovenWord(carry.states, id, !!carry.bakerOf(id)),
+      ...putInto(plan.thing, carry),
       holding: plan.holding ?? null,
     };
   },
 });
+
+/** What is in a thing once something is put into it, as it is told of in view. */
+function putInto(thing: ThingDef, { states, bakerOf }: CarryState) {
+  if (thing.kind === BARREL) return { state: barrelWord(states, thing.id) };
+  if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!bakerOf(thing.id)) };
+  const { fire, ...burns } = fireShown(states, thing);
+  return { state: fire, ...burns };
+}
 
 // My own store within reach (town-3fb.4): the chest, for now; the nearest. Nothing else tells what is in it.
 // `store` lists every kind it holds, how many I have there and how many it holds at most. It changes nothing,
@@ -1803,6 +1814,7 @@ export const till = mutation({
           if (problem.kind === TREE && felledAt(map, carry.states, x, y)) {
             throw new ConvexError(knows(args.contract, WOOD_CONTRACT) ? `${Tile} is part of a ${STUMP}. Only plain grass can be tilled.` : `${Tile} isn't plain grass. Only plain grass can be tilled.`);
           }
+          if (!knowsThing(args.contract, problem.kind)) throw new ConvexError(`${Tile} isn't plain grass. Only plain grass can be tilled.`);
           throw new ConvexError(`${Tile} is part of a ${problem.kind}. Only plain grass can be tilled.`);
         case 'notGrass':
           throw new ConvexError(`${Tile} isn't plain grass${problem.classId ? ` (${className(problem.classId)})` : ''}. Only plain grass can be tilled.`);
@@ -2111,9 +2123,9 @@ export const sit = mutation({
   },
 });
 
-// Whether a CLI is told of a kind of thing one sits at, that buys, that is a store or can be read, of a fishing spot, a tree or
-// a stump, and of a kind of stack; any other kind is no business of this.
-const KINDS_SINCE: Record<string, string | undefined> = { [FISHING_SPOT]: FISHING_CONTRACT, [TREE]: WOOD_CONTRACT, [STUMP]: WOOD_CONTRACT };
+// Whether a CLI is told of a kind of thing one sits at, that buys, that is a store or can be read, of a fishing spot, a tree, a stump
+// or a fire pit, and of a kind of stack; any other kind is no business of this.
+const KINDS_SINCE: Record<string, string | undefined> = { [FISHING_SPOT]: FISHING_CONTRACT, [TREE]: WOOD_CONTRACT, [STUMP]: WOOD_CONTRACT, [FIRE_PIT]: FIRE_CONTRACT };
 const knowsThing = (contract: string | undefined, kind: string) => {
   const since = isSeating(kind) ? SEATING_KINDS[kind].contract : isBuyer(kind) ? BUYERS[kind].contract : isStore(kind) ? STORES[kind].contract : isReadable(kind) ? READABLES[kind].contract : KINDS_SINCE[kind];
   return (!since || knows(contract, since)) && knowsStack(contract, kind);
@@ -2420,6 +2432,8 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
     'A fishing spot: standing on one, with nothing in your arms but raw fish, town fish catches raw fish into your arms, one after another, until you stop or can carry no more. One character fishes at a spot at a time.',
   [WOOD]: `${stackEffect('Wood')} It never spoils.`,
   [TREE]: 'A tree: next to one, town chop cuts it down, which takes a while, and the wood it leaves lies where it stood, for anyone. One character cuts a tree at a time. A stump can be walked across, and in time is a tree again.',
+  [FIRE_PIT]:
+    'A fire pit burns wood, for anyone to use: next to one, town put puts in the wood you carry, and it is lit while there is wood in it.',
   [WATER]:
     "Open water fills your buckets, one in each hand: next to it, town grab water fills both. Water can't lie on the ground: town drop tips it out.",
   [BARREL]:
@@ -2448,7 +2462,7 @@ async function effectsInWake(
   if (world.players.some((p) => p.id !== me.id && p.inside === me.inside && canSeePlayer(me.position, p.position))) kinds.push('person');
   const map = await loadMap(db, world);
   const seen = map ? thingsFrom(world, me, map, () => '', undefined, carry) : [];
-  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), FISHING_SPOT, TREE]) {
+  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), FISHING_SPOT, TREE, FIRE_PIT]) {
     if (!knowsThing(contract, kind)) continue;
     if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   }

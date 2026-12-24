@@ -76,7 +76,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // 0.4.13 adds wood (town-8lk.2): `chop`, the thing kinds `tree`, with `state` (`standing`, `being cut down`) and
 // `chopper`, and `stump`, the activity `chopping`, the event kinds `chopped` and `treeGrew`, both with `text`, and wood: the
 // kind `wood` wherever a kind of goods is told.
-export const SERVED_CONTRACTS = ['0.4.13', '0.3.0', '0.2.1'];
+// 0.4.14 adds the fire pit (town-8lk.3): the thing kind `fire pit` with `state` (`lit`, `out`) and `burns` (how long the
+// wood in it lasts, in words), and `put` of wood into it, answered with the same two.
+export const SERVED_CONTRACTS = ['0.4.14', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -100,6 +102,8 @@ export const DEALS_CONTRACT = '0.4.11';
 export const FISHING_CONTRACT = '0.4.12';
 /** The contract that adds cutting trees, and wood (town-8lk.2). */
 export const WOOD_CONTRACT = '0.4.13';
+/** The contract that adds the fire pit, cooking and cooked fish, and the oven's fire (town-8lk.3, town-8lk.4, town-8lk.6). */
+export const FIRE_CONTRACT = '0.4.14';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

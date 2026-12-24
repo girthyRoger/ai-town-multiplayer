@@ -19,6 +19,11 @@ export function Pixels({ name, w, h, scale = 2, className }: { name: string; w: 
   return <img src={uiUrl(name)} alt="" className={clsx('shrink-0', className)} style={{ imageRendering: 'pixelated', width: w * scale, height: h * scale, maxWidth: 'none' }} />;
 }
 
+/** The first frame, w by h, of a picture whose frames are side by side, or all of one that has no others. */
+export const Frame = ({ name, w, h, scale = 2 }: { name: string; w: number; h: number; scale?: number }) => (
+  <div className="shrink-0" style={{ width: w * scale, height: h * scale, imageRendering: 'pixelated', background: `#240d15 url(${uiUrl(name)}) 0 100% / auto ${h * scale}px no-repeat` }} />
+);
+
 export function Title({ children, onClose }: { children: ReactNode; onClose: () => void }) {
   return (
     <div className="flex gap-3 items-center">

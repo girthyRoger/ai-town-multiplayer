@@ -1,4 +1,4 @@
-import { COINS_CONTRACT, DEALS_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, SERVED_CONTRACTS, knows, verdictFor } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, SERVED_CONTRACTS, knows, verdictFor } from './contract';
 
 // Whether a server serving `served` can serve a CLI needing `needed` (docs/DESIGN.md §2, Versions).
 describe('player contract: which CLIs a server serves', () => {
@@ -22,10 +22,10 @@ describe('player contract: which CLIs a server serves', () => {
   });
 
   test('additions are ordered by number, not as text: each CLI knows its own and those before it', () => {
-    const since = [DRAUGHTS_CONTRACT, DREAM_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT];
-    expect(since).toEqual(['0.4.8', '0.4.9', '0.4.10', '0.4.11', '0.4.12', '0.4.13']);
-    expect(since.map((cli) => since.filter((c) => knows(cli, c)).length)).toEqual([1, 2, 3, 4, 5, 6]);
+    const since = [DRAUGHTS_CONTRACT, DREAM_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT];
+    expect(since).toEqual(['0.4.8', '0.4.9', '0.4.10', '0.4.11', '0.4.12', '0.4.13', '0.4.14']);
+    expect(since.map((cli) => since.filter((c) => knows(cli, c)).length)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(since.map((cli) => verdictFor(cli))).toEqual(since.map(() => fits));
-    expect(SERVED_CONTRACTS[0]).toBe(WOOD_CONTRACT);
+    expect(SERVED_CONTRACTS[0]).toBe(FIRE_CONTRACT);
   });
 });

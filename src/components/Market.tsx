@@ -2,6 +2,7 @@ import { Container, Graphics, Sprite } from '@pixi/react';
 import { Rectangle } from 'pixi.js';
 import { BOARD } from '../../convex/aiTown/board.ts';
 import { STAND } from '../../convex/aiTown/buyers.ts';
+import { FIRE_PIT } from '../../convex/aiTown/fires.ts';
 import { CHEST } from '../../convex/aiTown/stores.ts';
 import { ThingDef } from '../../convex/aiTown/things.ts';
 import { Point } from '../../convex/util/types.ts';
@@ -11,10 +12,9 @@ import { useArt } from '../hooks/useArt.ts';
 // bottom row blocks, so the rows above it are drawn again here, over whoever stands behind them. The
 // chest is all drawn here, under everyone: its room's image is shared with the other house.
 
-const TOPS: Record<string, { name: string; rows: number }> = {
-  [STAND]: { name: 'stand-top', rows: 2 },
-  [BOARD]: { name: 'board-top', rows: 1 },
-};
+const TOPS: Record<string, string> = { [STAND]: 'stand-top', [BOARD]: 'board-top' };
+// How many rows of a thing stand above the one that blocks. The campfire's is drawn in Campfire.tsx.
+const ROWS_ABOVE: Record<string, number> = { [STAND]: 2, [BOARD]: 1, [FIRE_PIT]: 1 };
 
 // The chest stands at the foot of a bed, as a footlocker (the user's choice of 24 Dec 2026): px up from its
 // own cell, so that it meets the footboard.
@@ -34,17 +34,17 @@ function Top({ name }: { name: string }) {
   return texture ? <Sprite texture={texture} /> : null;
 }
 
-const hasPanel = (t: ThingDef, area: string | undefined) => (t.kind in TOPS || t.kind === CHEST) && t.area === area;
+const hasPanel = (t: ThingDef, area: string | undefined) => (t.kind in ROWS_ABOVE || t.kind === CHEST) && t.area === area;
 
 /** What a thing covers as it is drawn, the rows above its base included: px of the map. */
 function boxOf({ kind, cells }: ThingDef, tileDim: number) {
   const xs = cells.map(([x]) => x);
   const ys = cells.map(([, y]) => y);
-  const top = Math.min(...ys) - (TOPS[kind]?.rows ?? 0);
+  const top = Math.min(...ys) - (ROWS_ABOVE[kind] ?? 0);
   return new Rectangle(Math.min(...xs) * tileDim, top * tileDim, (Math.max(...xs) - Math.min(...xs) + 1) * tileDim, (Math.max(...ys) - top + 1) * tileDim);
 }
 
-/** The stand, board or chest at a point (px of the map): all of it as drawn, not only the cells it blocks. */
+/** The stand, board, chest or campfire at a point (px of the map): all of it as drawn, not only the cells it blocks. */
 export const marketThingAt = (things: ThingDef[], area: string | undefined, { x, y }: Point, tileDim: number) =>
   things.find((t) => hasPanel(t, area) && boxOf(t, tileDim).contains(x, y));
 
@@ -80,10 +80,10 @@ export function Chests({ things, area, tileDim }: Props) {
 
 // Whether someone is behind a thing, or within a step of it: only then is its top drawn over them, so that
 // it never covers what is shown above someone in front of it (their hunger, what they say).
-const isBehind = ({ kind, cells }: ThingDef, { x, y }: Point) => {
+export const isBehind = ({ kind, cells }: ThingDef, { x, y }: Point) => {
   const [[x0, base]] = cells;
   const [x1] = cells[cells.length - 1];
-  return x > x0 - 1 && x < x1 + 1 && y < base && y > base - TOPS[kind].rows - 1;
+  return x > x0 - 1 && x < x1 + 1 && y < base && y > base - ROWS_ABOVE[kind] - 1;
 };
 
 /** What of the stand and the board is over whoever stands behind them. */
@@ -93,8 +93,8 @@ export function MarketTops({ things, area, tileDim, players }: Props & { players
       {things
         .filter((t) => t.kind in TOPS && t.area === area && players.some((p) => isBehind(t, p.position)))
         .map(({ id, kind, cells: [[x, y]] }) => (
-          <Container key={id} x={x * tileDim} y={(y - TOPS[kind].rows) * tileDim}>
-            <Top name={TOPS[kind].name} />
+          <Container key={id} x={x * tileDim} y={(y - ROWS_ABOVE[kind]) * tileDim}>
+            <Top name={TOPS[kind]} />
           </Container>
         ))}
     </Container>

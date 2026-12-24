@@ -31,6 +31,7 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   loafBaked: true,
   fishCaught: true,
   treeFelled: true,
+  woodPut: true,
   dayEnded: true,
 };
 
@@ -118,6 +119,8 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
   let boardReadings = 0;
   let fishCaught = 0;
   const trees = { felled: 0, wood: 0 };
+  // Into fires, by the kind of thing they burn in.
+  const woodBurned: Counts = {};
   const tookFromOthers = { stacks: 0, from: {} as Record<string, Counts> };
   const loaves = { baked: 0, fromOthersFlour: 0, flourOf: {} as Counts };
   const ofOthers = (shares: Share[]) => shares.filter((s) => s.character !== undefined && s.character !== me);
@@ -154,6 +157,8 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
     else if (r.kind === 'treeFelled') {
       trees.felled += 1;
       trees.wood += r.count;
+    } else if (r.kind === 'woodPut') {
+      add(woodBurned, r.thing, r.count);
     }
     else if (r.kind === 'pickedUp') {
       const others = ofOthers(r.from);
@@ -183,6 +188,7 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
     // Absent when nothing came of any.
     ...(fishCaught ? { fishCaught } : {}),
     ...(trees.felled ? { trees } : {}),
+    ...(Object.keys(woodBurned).length ? { woodBurned } : {}),
     ...(debts ? { debts } : {}),
   };
 }

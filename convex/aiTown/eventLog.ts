@@ -99,6 +99,8 @@ export type LogData =
   | (Doer & { kind: 'fishCaught'; spot: string; count: number })
   // A tree cut down (town-8lk.2): which, and the wood it left.
   | (Doer & { kind: 'treeFelled'; tree: string; count: number })
+  // Wood put into a fire (town-8lk.3); `thing`: the kind of thing it burns in.
+  | (Doer & { kind: 'woodPut'; thing: string; count: number })
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
   // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
   // so as the day ended (town-g8u.6).
@@ -1031,6 +1033,7 @@ export function tellEvent(
     case 'loafBaked':
     case 'fishCaught':
     case 'treeFelled':
+    case 'woodPut':
     case 'dayEnded':
       return base;
     case 'tradeOffer': {

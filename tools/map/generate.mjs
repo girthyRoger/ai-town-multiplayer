@@ -262,7 +262,11 @@ const KINDS = {
   // A berry bush (town-3xm.2) is drawn bare (the plain green bush); the page draws its berries over it
   // while it has some. It is a thing in the world (exported as `things`), not scenery.
   berrybush: () => ({ w: 3, h: 2, block: 2, stamp: { group: 'bushes', c: 3, r: 0 } }),
+  // The fire pit (town-8lk.3): one tile, with nothing stamped on it. The page draws it, lit or out (src/components/Campfire.tsx).
+  firepit: () => ({ w: 1, h: 1, block: 1 }),
 };
+const firepits = objects.filter((o) => o.kind === 'firepit');
+if (firepits.length > 1) fail(`objects.json: there is one firepit at most, not ${firepits.length}`);
 for (const o of objects) {
   // A fishing spot (town-8lk.1) is ground: nothing is stamped there, and it blocks nothing.
   if (o.kind === 'bridge' || o.kind === 'fishingspot') continue;
@@ -273,7 +277,8 @@ for (const o of objects) {
 }
 // No flower under a building with a door (the meadow has one where the bakery stands, town-ryd.7). It is
 // dropped here, not in design.txt, so the random sequence (and every other choice) is unchanged.
-const built = sprites.filter((s) => s.door);
+// Nor under the fire pit.
+const built = sprites.filter((s) => s.door || s.kind === 'firepit');
 for (let i = sprites.length - 1; i >= 0; i--) {
   const f = sprites[i];
   if (f.kind === 'flower' && built.some((b) => f.x >= b.x && f.x < b.x + b.w && f.bottom >= b.top && f.bottom <= b.bottom)) sprites.splice(i, 1);
@@ -343,10 +348,15 @@ function footOf(s) {
   return cells;
 }
 const block = (cells) => cells.forEach(([x, y]) => (blocked[x][y] = true));
-for (const s of sprites) if (!isTree(s)) block(footOf(s));
+for (const s of sprites) if (!isTree(s) && s.kind !== 'firepit') block(footOf(s));
 // Trees last (town-8lk.2): the cells of each that nothing else blocks are its own, and open once it is felled.
 const trees = sprites.filter(isTree).map((s) => ({ x: s.x, y: s.bottom, cells: footOf(s).filter(([x, y]) => !blocked[x][y]) }));
 for (const { cells } of trees) block(cells);
+// The fire pit stands on ground that is open but for it.
+for (const { x, y } of firepits) {
+  if (!(x >= 0 && x < W && y >= 0 && y < H) || blocked[x][y]) fail(`objects.json: the firepit cell (${x}, ${y}) is no open ground`);
+  block([[x, y]]);
+}
 // The furniture of a room that players use: its list in the layout, and the kind of thing it is.
 const FURNITURE = { beds: 'bed', barrels: 'barrel', ovens: 'oven', draughtsTables: 'draughts table', chests: 'chest' };
 // A room's own furniture: its layout's, and what this building alone has (`furniture` in
@@ -382,7 +392,7 @@ for (const t of sprites.filter((s) => s.kind === 'tree')) {
   }
 }
 
-// Things: each berry bush, the stand (town-3fb.3), the board (town-3fb.6) and each fishing spot (town-8lk.1), in
+// Things: each berry bush, the stand (town-3fb.3), the board (town-3fb.6), each fishing spot (town-8lk.1) and the fire pit (town-8lk.3), in
 // objects.json (the chest, town-3fb.4, is a house's furniture), in order (ids are stable while the order is kept).
 // Its cells are those of the rows that block, or, of a fishing spot, those given.
 const THING_KINDS = {
@@ -390,6 +400,7 @@ const THING_KINDS = {
   stand: { kind: 'stand', prefix: 'stand' },
   board: { kind: 'board', prefix: 'board' },
   fishingspot: { kind: 'fishing spot', prefix: 'fishing-spot' },
+  firepit: { kind: 'fire pit', prefix: 'fire-pit' },
 };
 // A fishing spot's cells: one or more, side by side (the owner chose single cells: someone asleep on one holds it);
 // each open ground with open water (`~`) next to it.

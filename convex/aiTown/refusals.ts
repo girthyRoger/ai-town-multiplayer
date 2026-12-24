@@ -122,7 +122,8 @@ export function fillRefusal(plan: No<FillPlan>): string {
   }
 }
 
-export function putRefusal(plan: No<PutPlan>, into?: string): string {
+/** `knows`: whether they are told of a kind of goods at all. */
+export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: string) => boolean = () => true): string {
   switch (plan.reason) {
     case 'empty':
       return NOTHING;
@@ -131,7 +132,7 @@ export function putRefusal(plan: No<PutPlan>, into?: string): string {
     case 'none':
       return `There's ${into ? `no ${into}` : `nothing that takes ${plan.holding.kind}`} within reach.`;
     case 'wrongKind':
-      return takesOnly(plan.into, Object.keys(CONTAINERS[plan.into]).join(' and '), plan.holding);
+      return takesOnly(plan.into, listNames(Object.keys(CONTAINERS[plan.into]).filter(knows)), plan.holding);
     case 'full':
       return `${into ? `No ${into}` : 'Nothing'} within reach has room for more ${plan.holding.kind}.`;
     case 'which':

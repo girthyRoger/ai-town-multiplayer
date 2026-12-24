@@ -389,11 +389,11 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
   for (const { id, x, y } of [...game.world.soil.values()]) {
     if (groundProblem(map, x, y)) game.world.soil.delete(id);
   }
-  // A barrel or an oven keeps what is in it by its id, wherever it stands now; one that is no
+  // A barrel, an oven or a fire keeps what is in it by its id, wherever it stands now; one that is no
   // longer on the map is gone, with what was in it (town-ryd.4, town-ryd.6).
   const kinds = new Map(map.things.map((t) => [t.id, t.kind]));
-  for (const { id, water, flour } of [...game.world.things.values()]) {
-    if ((water || flour) && !((kinds.get(id) ?? '') in CONTAINERS)) game.world.things.delete(id);
+  for (const { id, water, flour, burnsFor } of [...game.world.things.values()]) {
+    if ((water || flour || burnsFor) && !((kinds.get(id) ?? '') in CONTAINERS)) game.world.things.delete(id);
   }
   return { changed: true, relocated: plan.relocations, replanned: plan.replan };
 }

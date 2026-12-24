@@ -22,7 +22,7 @@ piece goes there too, so that every panel gets it.
 | `Tabs` | parts of one panel that are read one at a time | actions |
 | `Slot` | goods, with their count; greyed when there are none | anything that is not goods |
 | `Coins` | any number of coins | |
-| `Bar` | how much of a daily limit is left | needs: those are `NeedMeter` |
+| `Bar` | how much of a daily limit is left, or of the wood a fire can hold | needs: those are `NeedMeter` |
 | `Face` | a character in a list | |
 | `ui-speech` | words a character said | anything else |
 | `ui-paper` (parchment) | the notice board, as it is paper pinned up in the town | other panels |

@@ -23,6 +23,7 @@ import { BOARD } from './aiTown/board';
 import { CHEST, storeHolds } from './aiTown/stores';
 import { CROPS, groundProblem, soilStateValidator } from './aiTown/farming';
 import { groundOf, inMainArea } from './aiTown/mapRefresh';
+import { FIRE_PIT } from './aiTown/fires';
 import { FISHING_SPOT } from './aiTown/reach';
 import { isTree } from './aiTown/trees';
 import { waterEdge } from './aiTown/water';
@@ -305,10 +306,10 @@ export const setBought = internalMutation({
   },
 });
 
-// For tests and trials on a map without one: a stand, a chest or a board on one tile out in the town, or
+// For tests and trials on a map without one: a stand, a chest, a board or a fire pit on one tile out in the town, or
 // moved there: `npx convex run testing:placeStand '{"x":30,"y":20}'`, `testing:placeChest`,
-// `testing:placeBoard`. The town map has its own of each (town-3fb.9), and there this refuses.
-// It blocks its tile. The page draws a chest put there this way; of a stand or a board only the top, and
+// `testing:placeBoard`, `testing:placeFirePit`. The town map has its own of each (town-3fb.9), and there this refuses.
+// It blocks its tile. The page draws a chest or a fire pit put there this way; of a stand or a board only the top, and
 // only while someone is behind it. The next `map:refresh` takes it away.
 type Tile = { x: number; y: number };
 async function mapForTrial(ctx: MutationCtx, kind: string) {
@@ -347,6 +348,8 @@ const onTile = { x: v.number(), y: v.number() };
 export const placeStand = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, STAND, args) });
 export const placeBoard = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, BOARD, args) });
 export const placeChest = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, CHEST, args) });
+/** The fire pit (town-8lk.3): one tile, as the others. */
+export const placeFirePit = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, FIRE_PIT, args) });
 
 // For tests and trials on a map without one: a fishing spot (town-8lk.1), or moved there:
 // `npx convex run testing:placeFishingSpot '{"x":30,"y":20}'`. It is two tiles of open ground, each next to open
@@ -553,9 +556,10 @@ export const placeStack = internalMutation({
 
 // For tests and playtests (town-ryd.4, town-ryd.6): how much a barrel or an oven holds, in place of
 // what is in it: `npx convex run testing:setContents '{"id":"oven:bakery:1","flour":10,"water":10}'`.
-// What is not given stays as it is; 0 empties it.
+// What is not given stays as it is; 0 empties it. `wood` is the logs in a fire, none of them burnt down (town-8lk.3):
+// `npx convex run testing:setContents '{"id":"fire-pit:1","wood":3}'`.
 export const setContents = internalMutation({
-  args: { id: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()) },
+  args: { id: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()) },
   handler: async (ctx, { id, ...held }) => {
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const { worldId } = worldStatus;

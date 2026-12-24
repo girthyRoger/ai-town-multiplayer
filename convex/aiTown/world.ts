@@ -19,6 +19,7 @@ import type { ForestHappened, Happened } from './happenings';
 import { Chapter, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
 import { PutBy, loadPutBy, putByValidator } from './putBy';
 import { workerAt } from './crafting';
+import { tickFires } from './fires';
 import { tickTrees } from './trees';
 import { heldIn } from './containers';
 import { Clock, PhaseId, advance, clockValidator, newClock, timeOfDay } from './clock';
@@ -148,7 +149,7 @@ export class World {
   }
 
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
-  // Bare soil counts down to being grass again, and crops grow (farming.ts). Bread ages (stacks.ts), in stores too,
+  // Bare soil counts down to being grass again, and crops grow (farming.ts). Fires burn down (fires.ts). Bread ages (stacks.ts), in stores too,
   // and as the town keeps it. Felled trees grow back (trees.ts). It answers what has spoiled of what is kept, and
   // which trees are trees again.
   tickThings(dt: number): Array<KeptHappened | ForestHappened> {
@@ -157,6 +158,7 @@ export class World {
       state.bareFor -= dt;
       if (state.bareFor <= 0) this.things.delete(id);
     }
+    tickFires(this.things, dt);
     const grown = tickTrees(this.things, dt);
     tickSoil(this.soil, dt);
     tickStacks(this.stacks, dt);
