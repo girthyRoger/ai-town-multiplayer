@@ -1478,7 +1478,8 @@ plain functions on plain data, so that the engine and the player API decide alik
 ### How a command is added
 
 A command of a player is declared once, in the module of its domain (town-gko.2; the type is `Command` in
-`convex/aiTown/command.ts`). So far these are `sell`, `deposit`, `withdraw`, `offerTrade` and `answerTrade`; and, of a
+`convex/aiTown/command.ts`). So far these are `sell`, `deposit`, `withdraw`, `offerTrade`, `answerTrade`,
+`grab`, `drop` and `put` (`convex/aiTown/goods.ts`); and, of a
 host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or not alike in the engine and in the replay.
 
 - **The declaration** has the command's name and:
@@ -1487,9 +1488,11 @@ host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or n
   - `plan(town, args)`, what it would do or why not (see The shape of a plan).
   - `apply(town, args, plan)`, which does it. It changes `town` and nothing else. If it started, moved on or ended
     something that outlives it, it answers with what happened (see What follows from what happened).
-  - for the engine only: `applied`, what is logged of a command that is over at once (a sale, goods put in a store);
+  - for the engine only: `applied`, what is logged of a command that is over at once (a sale, goods put in a store,
+    who put down what lies there);
     `refused`, what is logged of one refused; and `error`, the text kept with a refused input when it is not the usual one.
-- **`town`** (`Town`) is all that a command is planned on and changes: the world's state, where things are, the players,
+- **`town`** (`Town`) is all that a command is planned on and changes: the world's state (what lies on the ground and what
+  is in things among it), where things and open water are, the players,
   who is in a conversation with whom, and the time. In the engine it is the world itself (`townOf`).
 - **Both run from it.** The engine makes its input from the declaration (`engineInputs`). The player API, which answers
   before the engine has caught up, replays the commands still queued from the same one, on copies (`carryState`, with
@@ -1503,7 +1506,7 @@ host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or n
   it or moves it on; what time does to it is not a command, and runs in the engine's tick (`tickTrades`) or as a new
   day comes (`chapterMorning`, called by `World.moveClock`). Something agreed
   to that then comes to nothing is no refusal: the plan is ok, and says that the offer is over and why.
-- **The older commands** (`grab`, `drop`, `put`, `mill`, `bake`, `till`, `plant`, `harvest`, `eat`, `sleep`) are not declared so:
+- **The older commands** (`mill`, `bake`, `till`, `plant`, `harvest`, `eat`, `sleep`) are not declared so:
   each is an input in `convex/aiTown/player.ts`, and replayed by hand in `carryState`.
 
 ### What follows from what happened

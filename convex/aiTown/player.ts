@@ -44,23 +44,18 @@ import {
   Carrying,
   WATER,
   aged,
-  applyDrop,
-  applyGrab,
   breadFor,
   carryingValidator,
   dropAll,
   eatBread,
-  planDrop,
-  planGrab,
   spills,
   stackId,
 } from './stacks';
-import { OVEN, applyFill, applyPut, heldIn, planFill, planPut, setHeld, waterSource } from './containers';
+import { heldIn, setHeld } from './containers';
 import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
-import { forgetPut, lying, noteLaid, notePut, noteTaken } from './putBy';
+import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
 import { CraftEndReason, Crafting, LOAF_MS, craftingValidator, planBake, planMill, workCraft, workOf } from './crafting';
-import { waterInReach } from './water';
 import { areaAt } from './areas';
 import {
   CROPS,
@@ -1115,7 +1110,7 @@ export class Player {
   }
 }
 
-// The player of a grab, a drop or a put: CLI players only, and not while out cold.
+// Whose arms a host fills (`placeStack`): CLI players only, and not while out cold.
 function carrier(game: Game, id: string): Player {
   const player = game.world.players.get(parseGameId('players', id));
   if (!player?.human) {
@@ -1126,10 +1121,6 @@ function carrier(game: Game, id: string): Player {
   }
   return player;
 }
-
-// Where a player would fill their buckets (town-ryd.4).
-const waterFor = (game: Game, player: Player) =>
-  waterSource(game.worldMap.things, game.world.things, player, waterInReach(game.worldMap, player));
 
 // Starts work (town-ryd.2, .3, .5 and .6): CLI players only, not while out cold or in a
 // conversation. Whatever else they were doing ends.
@@ -1593,62 +1584,6 @@ export const playerInputs = {
         ...(args.label ? { label: args.label } : {}),
         ...(args.because ? { because: args.because } : {}),
       };
-      return null;
-    },
-  }),
-  // Take from the stack within reach, or fill the buckets (`kind` water, town-ryd.4), and put what
-  // is carried on the ground (town-ryd.1). They take no time, and end nothing the player is doing. The player API refuses first, with the
-  // reason; this covers what changed in between.
-  grab: inputHandler({
-    args: { playerId, kind: v.optional(v.string()), count: v.optional(v.number()) },
-    handler: (game, now, args) => {
-      const player = carrier(game, args.playerId);
-      if (args.kind === WATER) {
-        const fill = planFill(game.world.things, player, waterFor(game, player), args.count);
-        if (!fill.ok) {
-          throw new Error(`Can't grab water: ${fill.reason}`);
-        }
-        applyFill(game.world.things, player, fill);
-        return null;
-      }
-      const plan = planGrab(game.world.stacks.values(), player, args.kind, args.count);
-      if (!plan.ok) {
-        throw new Error(`Can't grab: ${plan.reason}`);
-      }
-      applyGrab(game.world.stacks, player, plan);
-      player.logPickedUp(game, plan.stack, plan.taken);
-      return null;
-    },
-  }),
-  drop: inputHandler({
-    args: { playerId, count: v.optional(v.number()) },
-    handler: (game, now, args) => {
-      const player = carrier(game, args.playerId);
-      const plan = planDrop(game.world.stacks, player, args.count);
-      if (!plan.ok) {
-        throw new Error(`Can't drop: ${plan.reason}`);
-      }
-      const { kind } = plan.onTile;
-      const before = lying(game.world.stacks.values(), kind);
-      applyDrop(game.world.stacks, player, plan);
-      player.logPutDown(game, before, { kind, count: plan.put });
-      return null;
-    },
-  }),
-  // Put what is carried into a barrel or an oven within reach (town-ryd.4, town-ryd.6). As grab.
-  put: inputHandler({
-    args: { playerId, into: v.string(), count: v.optional(v.number()) },
-    handler: (game, now, args) => {
-      const player = carrier(game, args.playerId);
-      const plan = planPut(game.worldMap.things, game.world.things, player, args.into, args.count);
-      if (!plan.ok) {
-        throw new Error(`Can't put: ${plan.reason}`);
-      }
-      const { id, kind: into } = plan.thing;
-      const what = player.carrying!.kind;
-      const there = heldIn(game.world.things, id, what);
-      applyPut(game.world.things, player, plan);
-      if (into === OVEN) notePut(game.world.putBy, id, what, there, [{ character: player.human!, count: plan.put }]);
       return null;
     },
   }),

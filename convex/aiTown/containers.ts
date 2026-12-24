@@ -77,7 +77,7 @@ export function thingsInReach(things: ThingDef[], who: Actor, wanted: (kind: str
 // ---------------------------------------------------------------------------
 
 export type PutPlan =
-  | { ok: true; thing: ThingDef; put: number; holding?: Carrying }
+  | { ok: true; thing: ThingDef; kind: string; put: number; holding?: Carrying }
   // Why not: nothing carried; more was asked for than is carried; nothing (of that kind) in reach
   // that holds anything; what is in reach doesn't take this; it is full; more than one kind of
   // thing could take it, and none was named.
@@ -102,13 +102,13 @@ export function planPut(things: ThingDef[], states: States, who: Actor, into?: s
   if (kinds.length > 1) return { ok: false, reason: 'which', holding, kinds };
   const put = Math.min(count ?? holding.count, room(open[0]));
   const kept = holding.count - put;
-  return { ok: true, thing: open[0], put, ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}) };
+  return { ok: true, thing: open[0], kind: holding.kind, put, ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}) };
 }
 
 /** Does the put: the thing holds more, the arms less. */
 export function applyPut(states: States, who: Actor, plan: PutPlan & { ok: true }) {
-  const { kind } = who.carrying!;
-  setHeld(states, plan.thing.id, kind, heldIn(states, plan.thing.id, kind) + plan.put);
+  const { thing, kind, put } = plan;
+  setHeld(states, thing.id, kind, heldIn(states, thing.id, kind) + put);
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;
 }

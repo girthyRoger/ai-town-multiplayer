@@ -8,6 +8,7 @@ import { makeMap } from './aiTown/coinsTown.forTests';
 import { Game } from './aiTown/game';
 import { inputs } from './aiTown/inputs';
 import { SerializedPlayer } from './aiTown/player';
+import { TILE_CLASS } from '../data/tileClasses';
 import { World, SerializedWorld } from './aiTown/world';
 import { carryState } from './town';
 import { memoryDb } from './util/memoryDb.forTests';
@@ -19,12 +20,22 @@ const item = (count: number, what: string) => ({ what, count, when: 'now' as con
 const THINGS = [
   { id: 'chest:1', kind: 'chest', cells: [[9, 4]] as Array<[number, number]> },
   { id: 'stand:1', kind: 'stand', cells: [[10, 4]] as Array<[number, number]> },
+  { id: 'barrel:1', kind: 'barrel', cells: [[10, 6]] as Array<[number, number]> },
+  { id: 'oven:1', kind: 'oven', cells: [[12, 6]] as Array<[number, number]> },
 ];
 const talk = (...ids: string[]): SerializedWorld['conversations'][number] => ({
   id: 'c:50', creator: ids[0], created: 0, numMessages: 0, participants: ids.map((playerId) => ({ playerId, invited: 0, status: { kind: 'participating', started: 0 } })),
 });
 
-/** Rosa (p:1), Bo (p:2) and Cy (p:3) in a row by a chest and a stand, and a built-in character (p:9). */
+/** A chest, a stand and a barrel in reach of Rosa and Bo, a barrel and an oven in reach of Cy, and a tile of the pond in reach of Rosa. */
+function meadow() {
+  const map = makeMap(THINGS);
+  map.bgTiles[0][8][6] = Number(Object.entries(TILE_CLASS).find(([, c]) => c === 'water.open')![0]);
+  map.objectTiles[0][8][6] = 1;
+  return map;
+}
+
+/** Rosa (p:1), Bo (p:2) and Cy (p:3) in a row by them, and a built-in character (p:9). */
 function startWorld({ players = {}, world = {} }: Start): SerializedWorld {
   const ids = ['p:1', 'p:2', 'p:3', 'p:9'];
   const row = ids.map((id, i) => ({
@@ -43,7 +54,7 @@ const seen = (w: Pick<SerializedWorld, 'bought' | 'clock' | 'chapter'>, players:
 
 async function both(start: Start, queue: Input[]) {
   const saved = startWorld(start);
-  const map = makeMap(THINGS);
+  const map = meadow();
 
   const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
   const game = new Game(engine, 'world' as any, { world: structuredClone(saved), playerDescriptions: [], agentDescriptions: [], worldMap: map });
@@ -74,6 +85,7 @@ async function both(start: Start, queue: Input[]) {
 }
 
 const bread = (count: number, age = 60_000) => ({ kind: 'bread', count, age });
+const lies = (kind: string, count: number, x: number, y: number, age?: number) => ({ id: `stack:${x},${y}`, kind, count, x, y, ...(age ? { age } : {}) });
 const GIVE = [item(3, 'bread')];
 const WANT = [item(10, 'coins')];
 const offerFrom = (from: string, to: string, more: object = {}) => ({ id: `from ${from}`, from, to, give: GIVE, want: WANT, at: 5, left: 50_000, ...more });
@@ -106,6 +118,34 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['all of it', { world: { stores: [{ store: 'chest', character: 'human p:1', items: [bread(3)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'bread' }], 'done'],
     ['some, to what is carried', { players: { 'p:1': { carrying: bread(1, 90_000) } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [bread(3)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'bread', count: 2 }], 'done'],
     ["another's is not theirs", { world: { stores: [{ store: 'chest', character: 'human p:2', items: [bread(3)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'bread' }], "Can't withdraw: none"],
+  ],
+  grab: [
+    ['all of the nearest', { world: { stacks: [lies('wheat', 7, 9, 6), lies('bread', 2, 10, 5)] } }, ['grab', { playerId: 'p:1' }], 'done'],
+    ['some, onto older ones', { players: { 'p:1': { carrying: bread(1, 90_000) } }, world: { stacks: [lies('bread', 4, 9, 5)] } }, ['grab', { playerId: 'p:1', kind: 'bread', count: 2 }], 'done'],
+    ['none of that kind', { world: { stacks: [lies('wheat', 7, 9, 5)] } }, ['grab', { playerId: 'p:1', kind: 'bread' }], "Can't grab: none"],
+    ['the arms are full', { players: { 'p:1': { carrying: bread(5) } }, world: { stacks: [lies('bread', 4, 9, 5)] } }, ['grab', { playerId: 'p:1' }], "Can't grab: full"],
+    ['asleep', { players: { 'p:1': ASLEEP }, world: { stacks: [lies('wheat', 7, 9, 5)] } }, ['grab', { playerId: 'p:1' }], "Can't carry while asleep"],
+    ['a built-in character', { world: { stacks: [lies('wheat', 7, 12, 5)] } }, ['grab', { playerId: 'p:9' }], 'No CLI player p:9'],
+    ['water from the pond, though a barrel is in reach', { world: { things: [{ id: 'barrel:1', water: 9 }] } }, ['grab', { playerId: 'p:1', kind: 'water' }], 'done'],
+    ['water from a barrel', { world: { things: [{ id: 'barrel:1', water: 9 }] } }, ['grab', { playerId: 'p:2', kind: 'water', count: 1 }], 'done'],
+    ['water, and the barrel is empty', {}, ['grab', { playerId: 'p:2', kind: 'water' }], "Can't grab water: none"],
+    ['water, with bread in the arms', { players: { 'p:1': { carrying: bread(1) } } }, ['grab', { playerId: 'p:1', kind: 'water' }], "Can't grab water: otherKind"],
+    ['water, fainted', { players: { 'p:1': { hunger: { value: 0, faintedFor: 1 } } } }, ['grab', { playerId: 'p:1', kind: 'water' }], "Can't carry while fainted"],
+  ],
+  drop: [
+    ['all of it', { players: { 'p:1': { carrying: bread(5) } } }, ['drop', { playerId: 'p:1' }], 'done'],
+    ['some, onto older ones', { players: { 'p:1': { carrying: bread(5) } }, world: { stacks: [lies('bread', 1, 9, 5, 90_000)] } }, ['drop', { playerId: 'p:1', count: 2 }], 'done'],
+    ['water is gone', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } } }, ['drop', { playerId: 'p:1' }], 'done'],
+    ['from a chair', { players: { 'p:1': { carrying: bread(5), seat: { thingId: 'table:1', kind: 'draughts table', chair: 0, beside: { x: 9, y: 6 } } } } }, ['drop', { playerId: 'p:1' }], 'done'],
+    ['onto another kind', { players: { 'p:1': { carrying: bread(5) } }, world: { stacks: [lies('wheat', 1, 9, 5)] } }, ['drop', { playerId: 'p:1' }], "Can't drop: otherKind"],
+    ['nothing carried', {}, ['drop', { playerId: 'p:1' }], "Can't drop: empty"],
+  ],
+  put: [
+    ['water into a barrel, as much as it has room for', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { things: [{ id: 'barrel:1', water: 24 }] } }, ['put', { playerId: 'p:1', into: 'barrel' }], 'done'],
+    ['flour into an oven', { players: { 'p:3': { carrying: { kind: 'flour', count: 5 } } }, world: { things: [{ id: 'oven:1', flour: 2, water: 1 }] } }, ['put', { playerId: 'p:3', into: 'oven', count: 3 }], 'done'],
+    ['more than is carried', { players: { 'p:3': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:3', into: 'oven', count: 6 }], "Can't put: tooMany"],
+    ['flour into a barrel', { players: { 'p:3': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:3', into: 'barrel' }], "Can't put: wrongKind"],
+    ['no oven in reach', { players: { 'p:1': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:1', into: 'oven' }], "Can't put: none"],
   ],
   offerTrade: [
     ['one more offer', { players: ROSA_BO, world: { offers: [offerFrom('p:3', 'p:2')] } }, sending('p:1', 'p:2'), 'done'],
@@ -185,6 +225,9 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           sell: () => ({ kind: pick(KINDS), count: 1 + random(5) }),
           deposit: () => ({ store: 'chest', ...count }),
           withdraw: () => ({ store: 'chest', kind: pick(KINDS), ...count }),
+          grab: () => ({ ...(random(3) ? { kind: pick([...KINDS, 'water']) } : {}), ...count }),
+          drop: () => count,
+          put: () => ({ into: pick(['barrel', 'oven']), ...count }),
           offerTrade: () => ({ to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}`, give: side(), want: side(), at: n }),
           answerTrade: () => ({ offer: `offer ${n - 1 - random(3)}`, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
           startChapter: () => ({}),
@@ -195,7 +238,9 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         const name = random(10) ? pick((Object.keys(make) as Array<keyof typeof make>).filter((k) => !hosts.some((h) => h === k))) : pick(hosts);
         return [name, { playerId, ...make[name]() }];
       });
-      const { answers, engine, replayed } = await both({ players, world: { stores } }, queue);
+      const stacks = [lies(pick(KINDS), 1 + random(9), 10, 5), lies(pick(KINDS), 1 + random(9), 11, 4)];
+      const things = [{ id: 'barrel:1', water: 1 + random(25) }, { id: 'oven:1', flour: 1 + random(25) }];
+      const { answers, engine, replayed } = await both({ players, world: { stores, stacks, things } }, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));
     }

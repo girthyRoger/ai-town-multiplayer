@@ -13,18 +13,31 @@ import type { Game } from './game';
 import type { Happened } from './happenings';
 import { parseGameId } from './ids';
 import { outCold } from './rest';
+import type { Stack } from './stacks';
 import type { Stores } from './stores';
-import type { ThingDef } from './things';
+import type { ThingDef, ThingState } from './things';
 import type { Offer } from './trades';
+import type { waterInReach } from './water';
 
 /** What commands are planned on, and change: in the engine the world itself, in the replay copies. */
 export type Town = {
   // What outlives the command that made it is world state, a field here: offers now, loans later.
-  world: { clock?: Clock; bought?: Bought; stores: Stores; offers: Offer[]; chapterNow: Chapter };
+  // `stacks`: what lies on the ground; `things`: what is in or on a thing, by its id (a barrel's water).
+  world: {
+    clock?: Clock;
+    bought?: Bought;
+    stores: Stores;
+    offers: Offer[];
+    chapterNow: Chapter;
+    stacks: Map<string, Stack>;
+    things: Map<string, ThingState>;
+  };
   /** When it is, on the wall clock: in the replay, when the command was queued. */
   now: number;
   /** Where things are. */
   things: ThingDef[];
+  /** The ground itself, for where open water is (water.ts); undefined: no map is loaded. */
+  map?: Parameters<typeof waterInReach>[0];
   /** undefined: not in the town. */
   playerOf: (id: string) => Actor | undefined;
   /** Everyone in the town. */
@@ -49,8 +62,8 @@ export type Command<Args extends PropertyValidators, Plan extends AnyPlan> = {
   applied?: (game: Game, args: ObjectType<Args>, plan: Plan & { ok: true }) => void;
   /** In the engine only: what is logged of one refused. */
   refused?: (game: Game, args: ObjectType<Args>, plan: Plan & { ok: false }) => void;
-  /** The error the engine keeps with a refused input, if not the usual one. */
-  error?: (args: ObjectType<Args>, plan: Plan & { ok: false }) => string;
+  /** The error the engine keeps with a refused input; undefined: the usual one. */
+  error?: (args: ObjectType<Args>, plan: Plan & { ok: false }) => string | undefined;
 };
 
 /** Declares a command; it only helps the type checker. */
@@ -78,6 +91,7 @@ export const townOf = (game: Game, now: number): Town => ({
   world: game.world,
   now,
   things: game.worldMap.things,
+  map: game.worldMap,
   playerOf: (id) => game.world.players.get(parseGameId('players', id)),
   players: () => game.world.players.values(),
   talkOf: (a, b) =>
@@ -90,7 +104,7 @@ type AnyCommand = {
   apply: (town: Town, args: any, plan: any) => Happened[] | void;
   applied?: (game: Game, args: any, plan: any) => void;
   refused?: (game: Game, args: any, plan: any) => void;
-  error?: (args: any, plan: any) => string;
+  error?: (args: any, plan: any) => string | undefined;
 };
 
 /** The engine's inputs for some commands: each planned as the world is now and applied, and then what follows from it. */

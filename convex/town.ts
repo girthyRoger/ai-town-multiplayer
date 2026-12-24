@@ -58,8 +58,6 @@ import {
   STACK_KINDS,
   Stack,
   WATER,
-  applyDrop,
-  applyGrab,
   breadFor,
   checkCount,
   dropAll,
@@ -1209,13 +1207,12 @@ export const put = mutation({
       }
     }
     const { id, kind } = plan.thing;
-    const what = mine.carrying!.kind;
     await keepWorldAlive(ctx, worldStatus);
     // The kind they are told, as in grab.
     await sendInput(ctx, worldStatus, 'put', { playerId: me.id, into: kind, ...(count === undefined ? {} : { count }) });
     applyPut(carry.states, mine, plan);
     return {
-      kind: what,
+      kind: plan.kind,
       put: plan.put,
       into: kind,
       state: kind === BARREL ? barrelWord(carry.states, id) : ovenWord(carry.states, id, !!carry.bakerOf(id)),
@@ -2337,9 +2334,10 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     [...carriers.values()].find((p) => p.crafting?.doing === 'baking' && p.crafting.thingId === thingId)?.id;
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], chapterNow: loadChapter(world.chapter) },
+    world: { clock: world.clock, bought: world.bought, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], chapterNow: loadChapter(world.chapter), stacks, things: states },
     now: 0,
     things,
+    map: map ?? undefined,
     playerOf: (id) => carriers.get(id),
     players: () => carriers.values(),
     talkOf: (a, b) =>
@@ -2356,8 +2354,6 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     }
     const args = input.args as {
       playerId: string;
-      kind?: string;
-      into?: string;
       thingId?: string;
       count?: number;
       x: number;
@@ -2388,12 +2384,6 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       dropAll(stacks, who, canLie(who));
       who.sleep = { ...(bed ? { on: 'bed', thingId: bed.id } : { on: 'ground' }), since: input._creationTime };
       dropOffers(who.id);
-    } else if (input.name === 'grab' && args.kind === WATER) {
-      const plan = planFill(states, who, map ? waterSource(things, states, who, waterInReach(map, who)) : undefined, args.count);
-      if (plan.ok) applyFill(states, who, plan);
-    } else if (input.name === 'put') {
-      const plan = planPut(things, states, who, args.into, args.count);
-      if (plan.ok) applyPut(states, who, plan);
     } else if (input.name === 'mill') {
       if (planMill(things, who).ok) who.crafting = { doing: 'milling', worked: 0 };
     } else if (input.name === 'bake') {
@@ -2403,12 +2393,6 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       }
     } else if (input.name === 'eat') {
       who.eating = args.thingId ? { thingId: args.thingId } : { breadLeft: EAT_BREAD_MS };
-    } else if (input.name === 'grab') {
-      const plan = planGrab(stacks.values(), who, args.kind, args.count);
-      if (plan.ok) applyGrab(stacks, who, plan);
-    } else if (input.name === 'drop') {
-      const plan = planDrop(stacks, who, args.count);
-      if (plan.ok) applyDrop(stacks, who, plan);
     } else if (input.name === 'till') {
       const taken = [...carriers.values()].some((p) => p.tilling?.x === args.x && p.tilling.y === args.y);
       if (!taken && !who.carrying) who.tilling = { x: args.x, y: args.y, left: TILL_MS };
@@ -2421,7 +2405,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const { bought, clock, offers, stores, chapterNow } = town.world;
   return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), bakerOf, bought: boughtToday(bought, clock), offers, stores, chapterNow };
 }
-const USES_THINGS = new Set<string>(['grab', 'put', 'mill', 'bake', 'sleep', 'leave']);
+const USES_THINGS = new Set<string>(['mill', 'bake', 'sleep', 'leave']);
 
 // Me as the commands I sent before this one leave me, to do something with my hands. Refused when a
 // sleep or a leave among them comes first: the engine would refuse it, after I was told it is done.

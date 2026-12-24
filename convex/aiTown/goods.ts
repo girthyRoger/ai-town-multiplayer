@@ -1,0 +1,68 @@
+// The commands that move goods between a player's arms, the ground and what holds something, declared as
+// command.ts says (town-gko.2): grab, drop and put (town-ryd.1, town-ryd.4, town-ryd.6). The rules are in
+// stacks.ts and containers.ts. They take no time, and end nothing the player is doing. The player API refuses
+// first, with the reason; the engine's refusal covers what changed in between.
+
+import { v } from 'convex/values';
+import type { Actor } from './actor';
+import { Town, command, doer, handsOf } from './command';
+import { OVEN, applyFill, applyPut, heldIn, planFill, planPut, waterSource } from './containers';
+import { parseGameId } from './ids';
+import { notePut } from './putBy';
+import { WATER, applyDrop, applyGrab, planDrop, planGrab } from './stacks';
+import { waterInReach } from './water';
+
+/** Where a player would fill their buckets (town-ryd.4). */
+const waterFor = ({ things, world, map }: Town, who: Actor) => waterSource(things, world.things, who, map && waterInReach(map, who));
+
+export const goodsCommands = {
+  // From the stack within reach, or, with `kind` water, into the buckets.
+  grab: command({
+    args: { playerId: v.string(), kind: v.optional(v.string()), count: v.optional(v.number()) },
+    plan: (town, { playerId, kind, count }) => {
+      const hands = handsOf(town, playerId);
+      if (!hands.ok) return hands;
+      if (kind === WATER) return planFill(town.world.things, hands.who, waterFor(town, hands.who), count);
+      return planGrab(town.world.stacks.values(), hands.who, kind, count);
+    },
+    apply: ({ world, playerOf }, { playerId }, plan) => {
+      if ('source' in plan) applyFill(world.things, playerOf(playerId)!, plan);
+      else applyGrab(world.stacks, playerOf(playerId)!, plan);
+    },
+    applied: (game, { playerId }, plan) => {
+      if ('stack' in plan) game.world.players.get(parseGameId('players', playerId))!.logPickedUp(game, plan.stack, plan.taken);
+    },
+    error: ({ kind }, { reason }) =>
+      kind === WATER && (reason === 'none' || reason === 'otherKind' || reason === 'full') ? `Can't grab water: ${reason}` : undefined,
+  }),
+  // Onto the tile they stand on.
+  drop: command({
+    args: { playerId: v.string(), count: v.optional(v.number()) },
+    plan: (town, { playerId, count }) => {
+      const hands = handsOf(town, playerId);
+      return hands.ok ? planDrop(town.world.stacks, hands.who, count) : hands;
+    },
+    apply: ({ world, playerOf }, { playerId }, plan) => applyDrop(world.stacks, playerOf(playerId)!, plan),
+    applied: (game, { playerId }, { id, put, onTile: { kind, count }, spilled }) => {
+      // Water tipped out is nobody's.
+      if (spilled) return;
+      const by = doer(game, playerId);
+      notePut(game.world.putBy, id, kind, count - put, [{ character: by.character, count: put }]);
+      game.log({ kind: 'putDown', ...by, what: kind, count: put });
+    },
+  }),
+  // Into a barrel or an oven within reach.
+  put: command({
+    args: { playerId: v.string(), into: v.string(), count: v.optional(v.number()) },
+    plan: (town, { playerId, into, count }) => {
+      const hands = handsOf(town, playerId);
+      return hands.ok ? planPut(town.things, town.world.things, hands.who, into, count) : hands;
+    },
+    apply: ({ world, playerOf }, { playerId }, plan) => applyPut(world.things, playerOf(playerId)!, plan),
+    applied: (game, { playerId }, { thing, kind, put }) => {
+      if (thing.kind !== OVEN) return;
+      const { character } = doer(game, playerId);
+      notePut(game.world.putBy, thing.id, kind, heldIn(game.world.things, thing.id, kind) - put, [{ character, count: put }]);
+    },
+  }),
+};
