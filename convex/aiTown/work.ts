@@ -1,11 +1,11 @@
 // Beginning work at a thing, and putting down what one is at (town-8lk.1): eating, work on the soil or at a thing, and a walk. The rules here
-// work on plain data, as in stacks.ts, so that a command that starts something (fish, chop) can do it in the
+// work on plain data, as in stacks.ts, so that a command that starts something (fish, chop, bake) can do it in the
 // engine and in the player API's replay alike. Telling the end is the engine's (`Player.tellAte`, `tellWorked`).
 import type { Point } from '../util/types';
 import type { Actor } from './actor';
 import type { Town } from './command';
 import { WORK_COMMITMENTS } from './commitment';
-import { Seeded, workOf } from './crafting';
+import { Crafting, workOf } from './crafting';
 
 /** The work someone was at. */
 export type Worked = Pick<Actor, 'tilling' | 'farming' | 'crafting'>;
@@ -44,7 +44,7 @@ export function putDownWork(who: Actor): Worked | undefined {
 export type WorkHappened = { what: 'putDown'; playerId: string; was: PutDown };
 
 /** Someone begins work at a thing: they stand still, put down what they were at, and turn to `towards`. */
-export function beginWork(town: Town, playerId: string, crafting: Seeded, { because, towards }: { because?: string; towards?: Point }): WorkHappened[] {
+export function beginWork(town: Town, playerId: string, crafting: Crafting, { because, towards }: { because?: string; towards?: Point }): WorkHappened[] {
   const who = town.playerOf(playerId)!;
   standStill(who);
   const eating = putDownFood(who);

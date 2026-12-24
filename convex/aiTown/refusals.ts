@@ -9,6 +9,7 @@ import { aThing, listNames } from './names';
 import { Carrying, DropPlan, GrabPlan, WATER, told } from './stacks';
 import type { ChopPlan } from './chopping';
 import type { FishPlan } from './fishing';
+import type { MakePlan } from './recipes';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 
 type No<Plan> = Plan & { ok: false };
@@ -180,9 +181,29 @@ export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking'
     case 'taken':
       return `${named(nameOf(plan.by))} is fishing here.`;
     case 'otherKind':
-      return `You're carrying ${told(plan.holding)}, and what you catch goes into your arms, which hold only one kind of thing at a time.`;
     case 'full':
-      return full(plan.holding);
+      return armsInTheWay(plan, 'catch');
+  }
+}
+
+/** What the arms hold is in the way of what is made or caught. */
+const armsInTheWay = (plan: { reason: 'otherKind' | 'full'; holding: Carrying }, what: string) =>
+  plan.reason === 'full' ? full(plan.holding) : `You're carrying ${told(plan.holding)}, and what you ${what} goes into your arms, which hold only one kind of thing at a time.`;
+
+export function bakeRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are baking already.';
+    case 'talking':
+      return "You can't bake while you're in a conversation.";
+    case 'none':
+      return "There's no oven within reach.";
+    case 'taken':
+      return `${named(nameOf(plan.by))} is baking at this oven.`;
+    case 'lacks':
+      return `This oven has no ${plan.what.join(' and no ')} in it.`;
+    default:
+      return armsInTheWay(plan, 'bake');
   }
 }
 

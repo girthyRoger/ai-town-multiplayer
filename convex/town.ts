@@ -88,7 +88,8 @@ import {
   thingsInReach,
   waterSource,
 } from './aiTown/containers';
-import { LOAF_MS, WINDMILL, doingSince, planBake, planMill, seenAt, workOf, workerAt } from './aiTown/crafting';
+import { WINDMILL, doingSince, planMill, seenAt, workOf, workerAt } from './aiTown/crafting';
+import { planMake } from './aiTown/recipes';
 import { FishPlan, planFish } from './aiTown/fishing';
 import { seedOf } from './aiTown/chance';
 import { ChopPlan, planChop } from './aiTown/chopping';
@@ -203,7 +204,7 @@ import {
 import { Town, replay } from './aiTown/command';
 import { COMMANDS, isCommand } from './aiTown/commands';
 import { BOARD, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
-import { NO_STORE, carryingNo, chopRefusal, collectRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
+import { NO_STORE, bakeRefusal, carryingNo, chopRefusal, collectRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
 import { Chapter, beganWhileAway, coinsAway, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Commitment, SHIELDS, WORK_COMMITMENTS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
@@ -1924,45 +1925,44 @@ export const bake = mutation({
     const mine = meAfter(carry, me, 'bake', args.contract);
     if (mine.crafting?.doing === 'baking') return { count: mine.crafting.count ?? null, already: true };
     const map = await loadMap(ctx.db, world);
-    const plan = planBake(map?.things ?? [], carry.states, mine, carry.bakerOf);
-    if (!plan.ok) {
-      switch (plan.reason) {
-        case 'none':
-          throw new ConvexError(`There's no oven within reach${await nearestThing(ctx.db, world, me, carry, OVEN)}`);
-        case 'taken': {
-          const info = await loadPlayerInfo(ctx.db, world._id, [plan.by]);
-          throw new ConvexError(`${playerName(info, plan.by)} is baking at this oven.`);
-        }
-        case 'lacks':
-          throw new ConvexError(`This oven has no ${plan.what === 'both' ? 'flour and no water' : plan.what} in it.`);
-        case 'otherKind':
-          throw new ConvexError(`You're carrying ${told(plan.holding)}, and what you bake goes into your arms, which hold only one kind of thing at a time. ${dropHint(plan.holding)}`);
-        case 'full':
-          throw new ConvexError(`Your arms are full: ${told(plan.holding)} is as much as you can carry.`);
-      }
-    }
+    const plan = planMake('baking', map?.things ?? [], carry.states, mine, carry.bakerOf);
+    if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan, { refusal: bakeRefusal, at: OVEN });
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'bake', { playerId: me.id, ...(count === undefined ? {} : { count }), ...because });
     return { count: count ?? null, already: false };
   },
 });
 
+// Why work at a thing can't begin (aiTown/work.ts), in words: with nothing to work at in reach (`at`, a kind of
+// thing), pointing to the nearest in view; with the arms holding something else, how to put it down.
+type WorkRefused = { ok: false; reason: 'none' | 'lacks' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
+type AtWork<Refused> = {
+  refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;
+  at: string;
+  // Said to someone beside a thing that is used from on it alone.
+  besideIt?: string;
+};
+async function refuseWork<Refused extends WorkRefused>(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, plan: Refused, { refusal, at, besideIt }: AtWork<Refused>): Promise<never> {
+  const info = await loadPlayerInfo(db, world._id, plan.reason === 'taken' ? [plan.by] : []);
+  const why = refusal(plan, (id) => playerName(info, id));
+  if (plan.reason === 'otherKind') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
+  if (plan.reason !== 'none') throw new ConvexError(why);
+  const map = await loadMap(db, world);
+  const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === at);
+  const beside = besideIt && next && isAtWrongSide(me.position, next) ? ` ${besideIt}` : '';
+  throw new ConvexError(`${pointing(why, next)}${beside}`);
+}
+
 // A command that begins work in which chance has a part (aiTown/work.ts, `beginWork`): fish, chop. The number that chance
 // is worked out from is drawn here and sent with it, so that the engine and a replay come to the same (chance.ts).
-// Refused, with the reason; with nothing to work at in reach (`at`, a kind of thing), pointing to the nearest in view.
-type SeededPlan = { ok: true } | { ok: false; reason: 'none' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
-function seededWork<Plan extends SeededPlan>(
+function seededWork<Plan extends { ok: true } | WorkRefused>(
   name: 'fish' | 'chop',
   work: {
     // The first contract that knows of it, and what an older CLI is told.
     since: string;
     tooOld: string;
     plan: (on: { map: Awaited<ReturnType<typeof loadMap>>; mine: WorldPlayer; carry: CarryState }) => Plan;
-    refusal: (plan: Exclude<Plan, { ok: true }>, nameOf: (playerId: string) => string) => string;
-    at: string;
-    // Said to someone beside a thing that is used from on it alone.
-    besideIt?: string;
-  },
+  } & AtWork<Exclude<Plan, { ok: true }>>,
 ) {
   return mutation({
     args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
@@ -1976,15 +1976,7 @@ function seededWork<Plan extends SeededPlan>(
       if (mine.crafting && WORK_COMMITMENTS[mine.crafting.doing] === name) return { already: true };
       const map = await loadMap(ctx.db, world);
       const plan = work.plan({ map, mine, carry });
-      if (!plan.ok) {
-        const info = await loadPlayerInfo(ctx.db, world._id, plan.reason === 'taken' ? [plan.by] : []);
-        const why = work.refusal(plan as Exclude<Plan, { ok: true }>, (id) => playerName(info, id));
-        if (plan.reason === 'otherKind') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
-        if (plan.reason !== 'none') throw new ConvexError(why);
-        const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === work.at);
-        const beside = work.besideIt && next && isAtWrongSide(me.position, next) ? ` ${work.besideIt}` : '';
-        throw new ConvexError(`${pointing(why, next)}${beside}`);
-      }
+      if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan as Exclude<Plan, { ok: true }>, work);
       await keepWorldAlive(ctx, worldStatus);
       await sendInput(ctx, worldStatus, name, { playerId: me.id, seed: seedOf(Math.random()), ...because, answered: { character: mine.human! } });
       return { already: false };
@@ -2532,7 +2524,7 @@ type CarryState = {
   town: Town;
 };
 // The inputs that end work and eating a bread, as the engine applies them.
-const ENDS_WORK = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn', 'till', 'plant', 'harvest', 'mill', 'bake']);
+const ENDS_WORK = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn', 'till', 'plant', 'harvest', 'mill']);
 export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: WorldDoc, atThings = false): Promise<CarryState> {
   const engine = await db.get(engineId);
   const pending = await db
@@ -2583,7 +2575,6 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     const args = input.args as {
       playerId: string;
       thingId?: string;
-      count?: number;
       x: number;
       y: number;
       crop?: string;
@@ -2614,11 +2605,6 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       dropOffers(who.id);
     } else if (input.name === 'mill') {
       if (planMill(things, who).ok) who.crafting = { doing: 'milling', worked: 0 };
-    } else if (input.name === 'bake') {
-      const plan = planBake(things, states, who, bakerOf);
-      if (plan.ok) {
-        who.crafting = { doing: 'baking', thingId: plan.thing.id, left: LOAF_MS, done: 0, ...(args.count === undefined ? {} : { count: args.count }) };
-      }
     } else if (input.name === 'eat') {
       who.eating = args.thingId ? { thingId: args.thingId } : { breadLeft: EAT_BREAD_MS };
     } else if (input.name === 'till') {
@@ -2633,7 +2619,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const { bought, clock, offers, stores, chapterNow } = town.world;
   return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), bakerOf, fisherOf, chopperOf, bought: boughtToday(bought, clock), offers, stores, chapterNow, town };
 }
-const USES_THINGS = new Set<string>(['mill', 'bake', 'sleep', 'leave']);
+const USES_THINGS = new Set<string>(['mill', 'sleep', 'leave']);
 
 // Me as the commands I sent before this one leave me, to do something with my hands. Refused when a
 // sleep or a leave among them comes first: the engine would refuse it, after I was told it is done.

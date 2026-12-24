@@ -56,7 +56,8 @@ import { heldIn, setHeld } from './containers';
 import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
 import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
-import { CRAFTED, CraftEndReason, Crafting, LOAF_MS, Seeded, craftingValidator, planBake, planMill, workCraft, workOf } from './crafting';
+import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, planMill, workMill, workOf } from './crafting';
+import { workMake } from './recipes';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
@@ -701,17 +702,21 @@ export class Player {
       if (over === 'done') fellTree(game, game.worldMap.things.find((t) => t.id === crafting.thingId)!, crafting.done, this);
       return over;
     }
+    if (crafting.doing === 'milling') return workMill(game.worldMap.things, this, crafting, dt);
+    return this.tickMaking(game, dt, crafting);
+  }
+
+  private tickMaking(game: Game, dt: number, making: Making) {
     const { things, putBy } = game.world;
-    const at = crafting.doing === 'baking' ? { oven: crafting.thingId, done: crafting.done } : undefined;
-    const had = (what: string) => (at ? heldIn(things, at.oven, what) : 0);
-    const [flour, water] = [had('flour'), had(WATER)];
-    const over = workCraft(game.worldMap.things, things, this as this & { crafting: typeof crafting }, dt);
+    const { thingId: oven, done: before } = making;
+    const [flour, water] = ['flour', WATER].map((what) => heldIn(things, oven, what));
+    const over = workMake(game.worldMap.things, things, this, making, dt);
     // Whose flour and water it was, for the town's own log (town-3fb.10).
-    const count = at && crafting.doing === 'baking' ? crafting.done - at.done : 0;
-    if (at && count > 0 && this.human) {
+    const count = making.done - before;
+    if (count > 0 && this.human) {
       const { human: character, id: playerId } = this;
-      const from = (what: string, there: number) => noteTaken(putBy, at.oven, what, there, count, character);
-      game.log({ kind: 'loafBaked', playerId, character, oven: at.oven, count, flour: from('flour', flour), water: from(WATER, water) });
+      const from = (what: string, there: number) => noteTaken(putBy, oven, what, there, count, character);
+      game.log({ kind: 'loafBaked', playerId, character, oven, count, flour: from('flour', flour), water: from(WATER, water) });
     }
     return over;
   }
@@ -1188,7 +1193,7 @@ function carrier(game: Game, id: string): Player {
   return player;
 }
 
-// Starts work (town-ryd.2, .3, .5 and .6): CLI players only, not while out cold or in a
+// Starts work (town-ryd.2, .3 and .5): CLI players only, not while out cold or in a
 // conversation. Whatever else they were doing ends.
 function startWork(
   game: Game,
@@ -1736,9 +1741,8 @@ export const playerInputs = {
       return null;
     },
   }),
-  // Mill all the wheat carried, at a windmill within reach (town-ryd.5), and bake bread at an oven
-  // within reach (town-ryd.6), one after another, `count` of them or as many as can be. As farm
-  // work: the player API refuses first, with the reason; this covers what changed in between.
+  // Mill all the wheat carried, at a windmill within reach (town-ryd.5). As farm work: the player API refuses
+  // first, with the reason; this covers what changed in between.
   mill: inputHandler({
     args: { playerId, because: v.optional(v.string()) },
     handler: (game, now, args) => {
@@ -1748,20 +1752,6 @@ export const playerInputs = {
           throw new Error(`Can't mill: ${plan.reason}`);
         }
         return { crafting: { doing: 'milling', worked: 0 } };
-      });
-      return null;
-    },
-  }),
-  bake: inputHandler({
-    args: { playerId, count: v.optional(v.number()), because: v.optional(v.string()) },
-    handler: (game, now, args) => {
-      startWork(game, now, args, (player) => {
-        const plan = planBake(game.worldMap.things, game.world.things, player, (id) => game.world.bakerAt(id)?.id);
-        if (!plan.ok) {
-          throw new Error(`Can't bake: ${plan.reason}`);
-        }
-        const count = args.count === undefined ? {} : { count: args.count };
-        return { crafting: { doing: 'baking', thingId: plan.thing.id, left: LOAF_MS, done: 0, ...count } };
       });
       return null;
     },

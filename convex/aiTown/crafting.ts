@@ -1,6 +1,6 @@
 // Making one thing from another at a thing in the world: milling wheat into flour at a windmill
-// (town-ryd.5), and baking bread from flour and water at an oven (town-ryd.6). And fishing, which makes
-// raw fish of nothing but time (town-8lk.1; its rules are in fishing.ts), and cutting a tree down for its wood
+// (town-ryd.5), and baking bread from flour and water at an oven (town-ryd.6; its rules are in recipes.ts). And
+// fishing, which makes raw fish of nothing but time (town-8lk.1; fishing.ts), and cutting a tree down for its wood
 // (town-8lk.2; chopping.ts). Each is an activity as tilling is (farming.ts): one at a time, ended by walking,
 // stopping, talking, fainting or sleep, and its end is told.
 //
@@ -10,10 +10,10 @@
 import { Infer, v } from 'convex/values';
 import { FARMING_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT } from '../contract';
 import type { Actor } from './actor';
-import { OVEN, heldIn, setHeld, thingsInReach } from './containers';
+import { thingsInReach } from './containers';
 import { CUT_SHORT, CutShort, FARM_WORK, FarmWork, Farming, farmWorkOf } from './farming';
-import { BREAD, Carrying, RAW_FISH, WATER, WOOD, stackLimit, together, told } from './stacks';
-import type { StopEatingReason, ThingDef, ThingState } from './things';
+import { Carrying, RAW_FISH, WOOD, told } from './stacks';
+import type { StopEatingReason, ThingDef } from './things';
 
 export const WINDMILL = 'windmill';
 const WHEAT = 'wheat';
@@ -47,7 +47,8 @@ export type Crafting = Infer<typeof craftingValidator>;
 export type Craft = Crafting['doing'];
 /** The event that tells the end of each. */
 export const CRAFTED = { milling: 'milled', baking: 'baked', fishing: 'fished', chopping: 'chopped' } as const satisfies Record<Craft, string>;
-type Baking = Crafting & { doing: 'baking' };
+/** Work by a recipe (recipes.ts): goods in, one item after another out. */
+export type Making = Extract<Crafting, { doing: 'baking' }>;
 /** Work that chance has a part in, begun by a command with a seed (chance.ts). */
 export type Seeded = Extract<Crafting, { seed: number }>;
 
@@ -73,8 +74,6 @@ export const cameWithFarming = (activity: string) => FARMING_DOINGS.has(activity
 export const doingSince = (activity: string) =>
   activity === 'chopping' ? WOOD_CONTRACT : activity === 'fishing' ? FISHING_CONTRACT : cameWithFarming(activity) ? FARMING_CONTRACT : undefined;
 
-type States = Map<string, ThingState>;
-
 export type MillPlan =
   | { ok: true; count: number }
   // Why not: no windmill in reach; no wheat in the arms.
@@ -87,78 +86,21 @@ export function planMill(things: ThingDef[], who: Actor): MillPlan {
   return { ok: true, count: who.carrying.count };
 }
 
-type Lacks = 'flour' | 'water' | 'both';
-const lacks = (states: States, id: string): Lacks | undefined => {
-  const flour = heldIn(states, id, FLOUR) > 0;
-  const water = heldIn(states, id, WATER) > 0;
-  return flour ? (water ? undefined : 'water') : water ? 'flour' : 'both';
-};
-// Why the arms can't take another bread.
-const noRoom = (carrying: Carrying | undefined) =>
-  !carrying ? undefined : carrying.kind !== BREAD ? ('otherKind' as const) : carrying.count >= stackLimit(BREAD) ? ('full' as const) : undefined;
-
-export type BakePlan =
-  | { ok: true; thing: ThingDef }
-  // Why not: no oven in reach; someone else bakes there; it has no flour, or no water, or neither;
-  // the arms hold something else, or as much bread as they can.
-  | { ok: false; reason: 'none' }
-  | { ok: false; reason: 'taken'; by: string }
-  | { ok: false; reason: 'lacks'; what: Lacks }
-  | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
-
-/** Where a player would bake: the nearest oven in reach that is ready. `bakerOf`: anyone else baking at one. */
-export function planBake(things: ThingDef[], states: States, who: Actor, bakerOf: (thingId: string) => string | undefined): BakePlan {
-  const ovens = thingsInReach(things, who, (kind) => kind === OVEN);
-  if (!ovens.length) return { ok: false, reason: 'none' };
-  const thing = ovens.find((o) => !bakerOf(o.id) && !lacks(states, o.id));
-  if (!thing) {
-    const by = bakerOf(ovens[0].id);
-    return by ? { ok: false, reason: 'taken', by } : { ok: false, reason: 'lacks', what: lacks(states, ovens[0].id)! };
-  }
-  const problem = noRoom(who.carrying);
-  return problem ? { ok: false, reason: problem, holding: who.carrying! } : { ok: true, thing };
-}
-
 // Why the work ended: done (all milled; as many baked as asked for), the oven ran out, no more bread
 // or raw fish fits in the arms, the arms hold something else now, the thing is no longer there, or cut short.
 export type CraftEndReason = 'done' | 'noFlour' | 'noWater' | 'neither' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
-const RAN_OUT: Record<Lacks, CraftEndReason> = { flour: 'noFlour', water: 'noWater', both: 'neither' };
 
-/** Milling and baking (fishing: fishing.ts; chopping: chopping.ts). Works on for `dt` of game time. Returns why it is over, or undefined while it goes on. */
-export function workCraft(things: ThingDef[], states: States, who: Actor & { crafting: Exclude<Crafting, Seeded> }, dt: number): CraftEndReason | undefined {
-  const work = who.crafting;
-  return work.doing === 'milling' ? workMill(things, who, work, dt) : workBake(things, states, who, work, dt);
-}
-
-// All of it or none: the arms hold one kind, so a stack can't be milled in part.
-function workMill(things: ThingDef[], who: Actor, work: Crafting & { doing: 'milling' }, dt: number): CraftEndReason | undefined {
+/**
+ * Mills on for `dt` of game time. Returns why it is over, or undefined while it goes on. All of it or none: the arms
+ * hold one kind, so a stack can't be milled in part.
+ */
+export function workMill(things: ThingDef[], who: Actor, work: Crafting & { doing: 'milling' }, dt: number): CraftEndReason | undefined {
   const plan = planMill(things, who);
   if (!plan.ok) return plan.reason === 'none' ? 'gone' : 'otherKind';
   work.worked += dt;
   if (work.worked < plan.count * MILL_MS) return undefined;
   who.carrying = { kind: FLOUR, count: plan.count };
   return 'done';
-}
-
-// A bread uses its flour and water when it is done, so one cut short leaves them in the oven.
-function workBake(things: ThingDef[], states: States, who: Actor, work: Baking, dt: number): CraftEndReason | undefined {
-  for (let time = dt; ; ) {
-    if (!thingsInReach(things, who, (kind) => kind === OVEN).some((t) => t.id === work.thingId)) return 'gone';
-    if (work.count !== undefined && work.done >= work.count) return 'done';
-    const problem = noRoom(who.carrying);
-    if (problem) return problem === 'full' ? 'armsFull' : problem;
-    const missing = lacks(states, work.thingId);
-    if (missing) return RAN_OUT[missing];
-    if (time < work.left) {
-      work.left -= time;
-      return undefined;
-    }
-    time -= work.left;
-    for (const kind of [FLOUR, WATER]) setHeld(states, work.thingId, kind, heldIn(states, work.thingId, kind) - 1);
-    who.carrying = together(BREAD, who.carrying, { count: 1 });
-    work.done += 1;
-    work.left = LOAF_MS;
-  }
 }
 
 // ---------------------------------------------------------------------------

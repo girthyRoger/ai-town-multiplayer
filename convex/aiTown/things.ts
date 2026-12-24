@@ -23,7 +23,8 @@ import { planChop } from './chopping';
 import { isFelled, isTree } from './trees';
 import { planFish } from './fishing';
 import { CHEST, isStore, storeHolds } from './stores';
-import { WINDMILL, planBake, planMill } from './crafting';
+import { WINDMILL, planMill } from './crafting';
+import { planMake } from './recipes';
 import { Soil, SoilWord, countWords, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
@@ -316,7 +317,7 @@ export function thingsInView(opts: {
       own = { state: barrelWord(opts.states, thing.id), actions: [...(canFill ? ['grab'] : []), ...putHere(thing)] };
     } else if (thing.kind === OVEN) {
       const baker = opts.bakerOf?.(thing.id);
-      const canBake = free && planBake([thing], opts.states, viewer, () => baker).ok;
+      const canBake = free && planMake('baking', [thing], opts.states, viewer, () => baker).ok;
       own = { state: ovenWord(opts.states, thing.id, !!baker), actions: [...putHere(thing), ...(canBake ? ['bake'] : [])] };
     } else if (thing.kind === WINDMILL) {
       own = { actions: free && planMill([thing], viewer).ok ? ['mill'] : [] };
