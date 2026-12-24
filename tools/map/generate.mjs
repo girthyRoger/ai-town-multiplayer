@@ -45,6 +45,8 @@
 //   canopy row stays walkable (players pass behind the treetops). A forest cell with no tree
 //   trunk or lower canopy over it looks like grass and is walkable. In a dense wood the trees'
 //   bottom rows tile every cell (trees stand on every other row), so woods stay solid.
+//   Each tree is also a thing (`things`, kind tree, town-8lk.2): its cells are those it alone blocks,
+//   which are open ground while it is felled (convex/aiTown/trees.ts).
 //   Bushes likewise block by what is drawn, not by the bush cells (b) of the design: a 3x2 bush
 //   stands on a bush cell at every third column of every other row, never over a path, road,
 //   water or bridge cell (shifted left one or two columns when that keeps it clear, else left
@@ -328,17 +330,23 @@ for (let y = 0; y < H; y++) {
     if (ch !== '^' && raised(x, y - 1) && y > 0) blocked[x][y] = true; // rock face below a plateau
   }
 }
-for (const s of sprites) {
-  if (!s.block) continue;
-  for (let r = s.h - s.block; r < s.h; r++) {
+const isTree = (s) => s.kind === 'tree';
+/** The cells of the map that a sprite blocks: its bottom rows, where a stamp has art. */
+function footOf(s) {
+  const cells = [];
+  for (let r = s.h - (s.block || 0); r < s.h; r++) {
     for (let c = 0; c < s.w; c++) {
       const x = s.x + c, y = s.top + r;
-      if (!inMap(x, y)) continue;
-      if (s.stamp && transparent.has(stampTile(s, c, r))) continue;
-      blocked[x][y] = true;
+      if (inMap(x, y) && !(s.stamp && transparent.has(stampTile(s, c, r)))) cells.push([x, y]);
     }
   }
+  return cells;
 }
+const block = (cells) => cells.forEach(([x, y]) => (blocked[x][y] = true));
+for (const s of sprites) if (!isTree(s)) block(footOf(s));
+// Trees last (town-8lk.2): the cells of each that nothing else blocks are its own, and open once it is felled.
+const trees = sprites.filter(isTree).map((s) => ({ x: s.x, y: s.bottom, cells: footOf(s).filter(([x, y]) => !blocked[x][y]) }));
+for (const { cells } of trees) block(cells);
 // The furniture of a room that players use: its list in the layout, and the kind of thing it is.
 const FURNITURE = { beds: 'bed', barrels: 'barrel', ovens: 'oven', draughtsTables: 'draughts table', chests: 'chest' };
 // A room's own furniture: its layout's, and what this building alone has (`furniture` in
@@ -441,6 +449,13 @@ for (const s of sprites.filter((s) => s.kind === 'windmill')) {
   things.push({ id: `windmill:${id}`, kind: 'windmill', cells });
 }
 
+// Trees (town-8lk.2), each by the cell at the left of its trunk's row, so that an id stays with its tree when the
+// others change, and names its sprite: that whose bottom left cell it is (src/components/Trees.tsx).
+for (const { x, y, cells } of trees) {
+  if (!cells.length) fail(`the tree at (${x}, ${y}) stands on no ground of its own`);
+  things.push({ id: `tree:${x},${y}`, kind: 'tree', cells });
+}
+
 // ---- output ----
 const grid = (layers) =>
   '[\n' + layers.map((l) => '  [\n' + l.map((col) => `    [${col.join(',')}],`).join('\n') + '\n  ],').join('\n') + '\n]';
@@ -493,10 +508,9 @@ for (const [rel, text] of outputs) {
   stale.push(rel);
   if (!CHECK) fs.writeFileSync(url, text);
 }
-const trees = sprites.filter((s) => s.kind === 'tree').length;
 const blockedCount = blocked.flat().filter(Boolean).length;
 console.log(
-  `map ${GW}x${H} (town ${W}x${H}, ${rooms.length} rooms): ${bg.length} bg layers (${depth} prop layers), ${trees} trees, ` +
+  `map ${GW}x${H} (town ${W}x${H}, ${rooms.length} rooms): ${bg.length} bg layers (${depth} prop layers), ${trees.length} trees, ` +
     `${animatedsprites.length} animated sprites, ${blockedCount} blocked cells`,
 );
 if (overlaps.length) console.log(`note: ${overlaps.length} stamp(s) drawn under a tree they stand in front of:\n  ${overlaps.join('\n  ')}`);

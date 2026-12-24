@@ -7,6 +7,7 @@ import { CONTAINERS, FillPlan, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, listNames } from './names';
 import { Carrying, DropPlan, GrabPlan, WATER, told } from './stacks';
+import type { ChopPlan } from './chopping';
 import type { FishPlan } from './fishing';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 
@@ -152,6 +153,22 @@ export function dropRefusal(plan: No<DropPlan>, { seat }: { seat?: unknown }): s
   }
 }
 
+/** A name at the start of a sentence ("someone" out of view). */
+const named = (name: string) => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+
+export function chopRefusal(plan: No<ChopPlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are cutting a tree down already.';
+    case 'talking':
+      return "You can't chop while you're in a conversation.";
+    case 'none':
+      return "There's no tree within reach.";
+    case 'taken':
+      return `${named(nameOf(plan.by))} is cutting this tree down.`;
+  }
+}
+
 export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
   switch (plan.reason) {
     case 'already':
@@ -160,10 +177,8 @@ export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking'
       return "You can't fish while you're in a conversation.";
     case 'none':
       return "You're not at a fishing spot.";
-    case 'taken': {
-      const name = nameOf(plan.by);
-      return `${name.charAt(0).toUpperCase()}${name.slice(1)} is fishing here.`;
-    }
+    case 'taken':
+      return `${named(nameOf(plan.by))} is fishing here.`;
     case 'otherKind':
       return `You're carrying ${told(plan.holding)}, and what you catch goes into your arms, which hold only one kind of thing at a time.`;
     case 'full':

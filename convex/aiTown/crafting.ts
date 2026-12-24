@@ -1,18 +1,18 @@
 // Making one thing from another at a thing in the world: milling wheat into flour at a windmill
 // (town-ryd.5), and baking bread from flour and water at an oven (town-ryd.6). And fishing, which makes
-// raw fish of nothing but time (town-8lk.1; its rules are in fishing.ts). Each is an activity
-// as tilling is (farming.ts): one at a time, ended by walking, stopping, talking, fainting or sleep,
-// and its end is told.
+// raw fish of nothing but time (town-8lk.1; its rules are in fishing.ts), and cutting a tree down for its wood
+// (town-8lk.2; chopping.ts). Each is an activity as tilling is (farming.ts): one at a time, ended by walking,
+// stopping, talking, fainting or sleep, and its end is told.
 //
 // The rules here work on plain data, as in stacks.ts, so the engine and the player API (which
 // answers before the engine has applied the command) decide in the same way.
 
 import { Infer, v } from 'convex/values';
-import { FARMING_CONTRACT, FISHING_CONTRACT } from '../contract';
+import { FARMING_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT } from '../contract';
 import type { Actor } from './actor';
 import { OVEN, heldIn, setHeld, thingsInReach } from './containers';
 import { CUT_SHORT, CutShort, FARM_WORK, FarmWork, Farming, farmWorkOf } from './farming';
-import { BREAD, Carrying, RAW_FISH, WATER, stackLimit, together, told } from './stacks';
+import { BREAD, Carrying, RAW_FISH, WATER, WOOD, stackLimit, together, told } from './stacks';
 import type { StopEatingReason, ThingDef, ThingState } from './things';
 
 export const WINDMILL = 'windmill';
@@ -28,7 +28,9 @@ export const LOAF_MS = 20_000;
 // What a player is making. Milling: the game time put in so far; it is done when that is enough for
 // all they carry. Baking: at which oven, the game time left on this bread, how many are done, and
 // how many were asked for (absent: as many as they can). Fishing: at which spot, the game time left to the
-// next fish, how many are caught, and what the time after it is worked out from.
+// next fish, how many are caught, and what the time after it is worked out from. Chopping: which tree, the game
+// time left until it is down, how much wood it left (0 until then), and what that is worked out from.
+const seeded = { thingId: v.string(), left: v.number(), done: v.number(), seed: v.number() };
 export const craftingValidator = v.union(
   v.object({ doing: v.literal('milling'), worked: v.number() }),
   v.object({
@@ -38,19 +40,20 @@ export const craftingValidator = v.union(
     done: v.number(),
     count: v.optional(v.number()),
   }),
-  v.object({
-    doing: v.literal('fishing'),
-    thingId: v.string(),
-    left: v.number(),
-    done: v.number(),
-    seed: v.number(),
-  }),
+  v.object({ doing: v.literal('fishing'), ...seeded }),
+  v.object({ doing: v.literal('chopping'), ...seeded }),
 );
 export type Crafting = Infer<typeof craftingValidator>;
 export type Craft = Crafting['doing'];
 /** The event that tells the end of each. */
-export const CRAFTED = { milling: 'milled', baking: 'baked', fishing: 'fished' } as const satisfies Record<Craft, string>;
+export const CRAFTED = { milling: 'milled', baking: 'baked', fishing: 'fished', chopping: 'chopped' } as const satisfies Record<Craft, string>;
 type Baking = Crafting & { doing: 'baking' };
+/** Work that chance has a part in, begun by a command with a seed (chance.ts). */
+export type Seeded = Extract<Crafting, { seed: number }>;
+
+/** Who of these is at some work at a thing, if anyone: one at a time bakes at an oven, fishes at a spot, or cuts a tree. */
+export const workerAt = <P extends { crafting?: Crafting }>(players: Iterable<P>, doing: Exclude<Craft, 'milling'>, thingId: string): P | undefined =>
+  [...players].find(({ crafting }) => crafting?.doing === doing && crafting.thingId === thingId);
 
 /** Any work a player does with their hands, on the soil or at a thing. */
 export type Work = FarmWork | Craft;
@@ -67,7 +70,8 @@ export const seenAt = (p: Parameters<typeof workOf>[0] & { eating?: { breadLeft?
 const FARMING_DOINGS: ReadonlySet<string> = new Set([...FARM_WORK, 'milling', 'baking', EATING_BREAD]);
 export const cameWithFarming = (activity: string) => FARMING_DOINGS.has(activity);
 /** The first contract with a word for what someone is at; undefined: it needs none. */
-export const doingSince = (activity: string) => (activity === 'fishing' ? FISHING_CONTRACT : cameWithFarming(activity) ? FARMING_CONTRACT : undefined);
+export const doingSince = (activity: string) =>
+  activity === 'chopping' ? WOOD_CONTRACT : activity === 'fishing' ? FISHING_CONTRACT : cameWithFarming(activity) ? FARMING_CONTRACT : undefined;
 
 type States = Map<string, ThingState>;
 
@@ -120,8 +124,8 @@ export function planBake(things: ThingDef[], states: States, who: Actor, bakerOf
 export type CraftEndReason = 'done' | 'noFlour' | 'noWater' | 'neither' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
 const RAN_OUT: Record<Lacks, CraftEndReason> = { flour: 'noFlour', water: 'noWater', both: 'neither' };
 
-/** Milling and baking (fishing: fishing.ts). Works on for `dt` of game time. Returns why it is over, or undefined while it goes on. */
-export function workCraft(things: ThingDef[], states: States, who: Actor & { crafting: Exclude<Crafting, { doing: 'fishing' }> }, dt: number): CraftEndReason | undefined {
+/** Milling and baking (fishing: fishing.ts; chopping: chopping.ts). Works on for `dt` of game time. Returns why it is over, or undefined while it goes on. */
+export function workCraft(things: ThingDef[], states: States, who: Actor & { crafting: Exclude<Crafting, Seeded> }, dt: number): CraftEndReason | undefined {
   const work = who.crafting;
   return work.doing === 'milling' ? workMill(things, who, work, dt) : workBake(things, states, who, work, dt);
 }
@@ -196,3 +200,11 @@ const FISHING_OVER: Partial<Record<CraftEndReason, string>> = {
 /** The end of fishing. `count`: how many were caught. */
 export const fishedText = (count: number, reason: CraftEndReason) =>
   `You are no longer fishing. You caught ${count || 'no'} ${RAW_FISH}. ${FISHING_OVER[reason] ?? WHY[reason as keyof typeof WHY]}`;
+
+/** The end of cutting a tree. `count`: the wood it left where it stood; 0: it still stands. */
+export const choppedText = (count: number, reason: CraftEndReason) =>
+  reason === 'done'
+    ? `You cut the tree down. ${told({ kind: WOOD, count })} lies where it stood.`
+    : reason === 'gone'
+      ? 'You are no longer cutting: the tree is no longer standing.'
+      : `You didn't finish cutting the tree down, and it still stands. ${WHY[reason as keyof typeof WHY]}`;

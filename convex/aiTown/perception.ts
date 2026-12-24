@@ -14,6 +14,7 @@ import { distance } from '../util/geometry';
 import { Point } from '../util/types';
 import { VISION } from '../constants';
 import { outCold } from './rest';
+import { isTree } from './trees';
 import { berriesOf, isCoinsThing, isFarmThing, placeBy, thingDistance, thingRange, ThingDef, ThingState } from './things';
 import { Craft, EATING_BREAD, Work, seenAt } from './crafting';
 import { Farming, Soil, fieldsInView, isRipe } from './farming';
@@ -108,7 +109,7 @@ export function snapshot(
     out.players.set(p.id, { position: { ...p.position }, outward: outwardOf(p, talking) });
     if (p.eating?.thingId) out.eaters.set(p.eating.thingId, p.id);
   }
-  for (const t of things) out.berries.set(t.id, berriesOf(states, t.id) > 0);
+  for (const t of things) if (!isTree(t)) out.berries.set(t.id, berriesOf(states, t.id) > 0);
   for (const p of soil.values()) {
     if (!p.crop) continue;
     if (isRipe(p)) out.ripe.set(p.id, p.crop.kind);
@@ -157,7 +158,7 @@ function aheadOf(opts: {
     if (q.id === viewer.id || (sameArea(viewer, q) && canSeePlayer(viewer.position, q.position))) consider(q.position, { playerId: q.id });
   }
   for (const t of opts.things) {
-    // One line for every CLI, so no farm thing in it, nor the stand and the like; a windmill is named as a place, below.
+    // One line for every CLI, so no farm thing in it, nor the stand, a tree and the like; a windmill is named as a place, below.
     if (isFarmThing(t) || isCoinsThing(t)) continue;
     if (t.area === viewer.inside && thingDistance(t, viewer.position).distance <= thingRange(t)) {
       consider(thingDistance(t, walker.position).cell, { name: thingLabel(t, opts.places) });
@@ -280,8 +281,9 @@ export function perceptionEvents(
       );
     }
 
-    // Bushes in view.
+    // Bushes in view. A tree has nothing to tell here (town-8lk.2), and there are many.
     for (const thing of world.things) {
+      if (isTree(thing)) continue;
       if (thing.area !== viewer.inside) continue;
       const { distance: d } = thingDistance(thing, viewer.position);
       if (!(d <= thingRange(thing))) continue;

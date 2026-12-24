@@ -49,8 +49,10 @@ const WORK_ANIMATIONS: Record<Work, { kind: string; frames?: number }> = {
   baking: { kind: 'lift' },
   // Until the sheets have it (`fish` in data/art/manifest.json), standing with a plain rod (`Rod`).
   fishing: { kind: 'fish' },
+  // The same with `axe`, and a plain axe (`Axe`).
+  chopping: { kind: 'axe' },
 };
-const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05, fish: 0.05 } as Record<string, number>;
+const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05, fish: 0.05, axe: 0.14 } as Record<string, number>;
 // The sack that fills beside a miller, relative to (x, y).
 const SACK_AT = { x: 12, y: 7 };
 // The pack's fall (4 frames), played once: about half a second.
@@ -133,7 +135,8 @@ export const Character = ({
   // What is carried, drawn above the head as the pack does (town-ryd.1); no count. Water is in
   // buckets at hand level, one in each hand (town-ryd.4).
   carrying?: Carrying;
-  // Working the soil (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6), or fishing (town-8lk.1).
+  // Working the soil (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6), fishing (town-8lk.1), or cutting
+  // a tree (town-8lk.2).
   working?: Work;
   // Highlights the player.
   isViewer?: boolean;
@@ -213,6 +216,7 @@ export const Character = ({
         </>
       )}
       {atWork === 'fishing' && !drawn && <Rod direction={direction} />}
+      {atWork === 'chopping' && !drawn && <Axe direction={direction} />}
       {working === 'milling' && work && <StackItem item={{ kind: 'flour' }} x={SACK_AT.x * mirror} y={SACK_AT.y} />}
       {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top} />}
       {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top} />}
@@ -255,6 +259,28 @@ function Rod({ direction }: { direction: string }) {
       g.clear().lineStyle(1, ROD).moveTo(...hand).lineTo(...tip);
       g.lineStyle(0.5, LINE).lineTo(...float).lineStyle(0);
       g.beginFill(FLOAT).drawRect(float[0] - 1, float[1] - 1, 2, 2).endFill();
+    },
+    [direction],
+  );
+  return <Graphics draw={draw} />;
+}
+
+// Cutting a tree (town-8lk.2), likewise: a plain axe held out the way they face. Relative to (x, y): the hand, and
+// the end of the handle, where the head of the axe is.
+const HANDLE = 0x9a6b3f;
+const BLADE = 0xc9d1d6;
+const AXE_AT: Record<string, [hand: [number, number], end: [number, number]]> = {
+  right: [[4, 2], [11, -5]],
+  left: [[-4, 2], [-11, -5]],
+  down: [[4, 2], [8, 9]],
+  up: [[4, 0], [8, -9]],
+};
+function Axe({ direction }: { direction: string }) {
+  const draw = useCallback(
+    (g: PIXI.Graphics) => {
+      const [hand, end] = AXE_AT[direction] ?? AXE_AT.down;
+      g.clear().lineStyle(1.5, HANDLE).moveTo(...hand).lineTo(...end).lineStyle(0);
+      g.beginFill(BLADE).drawRect(end[0] - 2, end[1] - 1.5, 4, 3).endFill();
     },
     [direction],
   );

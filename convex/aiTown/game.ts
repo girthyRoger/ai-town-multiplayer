@@ -49,6 +49,7 @@ import { debtsUp } from './debts';
 import { coinsWaiting } from './kept';
 import { StoredMark, chapterMarkValidator, loadChapter } from './chapter';
 import { townOf } from './command';
+import { treesStand } from './forest';
 import { Happened, follow } from './happenings';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
@@ -93,7 +94,7 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake', 'fish']);
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake', 'fish', 'chop']);
 const ENDS_A_WAIT = new Set<string>([
   'moveTo',
   'eat',
@@ -106,6 +107,7 @@ const ENDS_A_WAIT = new Set<string>([
   'mill',
   'bake',
   'fish',
+  'chop',
   'startConversation',
   'acceptInvite',
   'rejectInvite',
@@ -180,6 +182,7 @@ export class Game extends AbstractGame {
 
     this.descriptionsModified = false;
     this.worldMap = new WorldMap(state.worldMap);
+    this.worldMap.setFelled(this.world.things);
     this.agentDescriptions = parseMap(state.agentDescriptions, AgentDescription, (a) => a.agentId);
     this.playerDescriptions = parseMap(
       state.playerDescriptions,
@@ -271,6 +274,11 @@ export class Game extends AbstractGame {
   /** What follows from what has happened, in order (happenings.ts). */
   happened(happened: Happened[]) {
     for (const h of happened) follow(this, h);
+  }
+
+  /** Felled trees stand again (forest.ts): the CLI players who were moved off their ground. */
+  treesStand(): string[] {
+    return treesStand(this);
   }
 
   /** For the town's own log, told to nobody (town-3fb.10). */

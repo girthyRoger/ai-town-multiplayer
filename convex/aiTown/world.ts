@@ -15,10 +15,11 @@ import { Debt, debtValidator } from './debt';
 import { Overdue, overdueNow } from './debts';
 import { KeptFor, KeptHappened, keptValidator, loadKept, tickKept } from './kept';
 import { Store, Stores, loadStores, storeValidator, tickStores } from './stores';
-import type { Happened } from './happenings';
+import type { ForestHappened, Happened } from './happenings';
 import { Chapter, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
 import { PutBy, loadPutBy, putByValidator } from './putBy';
-import { fisherAt } from './fishing';
+import { workerAt } from './crafting';
+import { tickTrees } from './trees';
 import { heldIn } from './containers';
 import { Clock, PhaseId, advance, clockValidator, newClock, timeOfDay } from './clock';
 
@@ -36,7 +37,7 @@ export const serializedWorld = {
   agents: v.array(v.object(serializedAgent)),
   historicalLocations: v.optional(historicalLocations),
   // State of things that are not as the map starts them: a bush with berries eaten (town-3xm.2),
-  // a barrel or an oven with something in it (town-ryd.4, town-ryd.6).
+  // a barrel or an oven with something in it (town-ryd.4, town-ryd.6), a felled tree (town-8lk.2).
   things: v.optional(v.array(thingState)),
   // The stacks lying on the ground (town-ryd.1).
   stacks: v.optional(v.array(stackValidator)),
@@ -148,17 +149,19 @@ export class World {
 
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
   // Bare soil counts down to being grass again, and crops grow (farming.ts). Bread ages (stacks.ts), in stores too,
-  // and as the town keeps it, of which it answers what has spoiled.
-  tickThings(dt: number): KeptHappened[] {
+  // and as the town keeps it. Felled trees grow back (trees.ts). It answers what has spoiled of what is kept, and
+  // which trees are trees again.
+  tickThings(dt: number): Array<KeptHappened | ForestHappened> {
     for (const [id, state] of this.things) {
       if (state.bareFor === undefined) continue;
       state.bareFor -= dt;
       if (state.bareFor <= 0) this.things.delete(id);
     }
+    const grown = tickTrees(this.things, dt);
     tickSoil(this.soil, dt);
     tickStacks(this.stacks, dt);
     tickStores(this.stores, dt);
-    return tickKept(this.kept, dt);
+    return [...(grown.length ? [{ what: 'treesGrown' as const, trees: grown }] : []), ...tickKept(this.kept, dt)];
   }
 
   /** The chapter as it is stored. To ask what it is, `chapterNow`. */
@@ -186,12 +189,7 @@ export class World {
 
   /** Who is baking at an oven, if anyone (town-ryd.6): one baker to an oven. */
   bakerAt(thingId: string): Player | undefined {
-    return [...this.players.values()].find((p) => p.crafting?.doing === 'baking' && p.crafting.thingId === thingId);
-  }
-
-  /** Who is fishing at a spot, if anyone (town-8lk.1): one fisher to a spot. */
-  fisherAt(thingId: string): Player | undefined {
-    return fisherAt(this.players.values(), thingId);
+    return workerAt(this.players.values(), 'baking', thingId);
   }
 
   serialize(): SerializedWorld {

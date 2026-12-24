@@ -29,6 +29,8 @@ const THINGS = [
   { id: 'board:1', kind: 'board', cells: [[18, 4]] as Array<[number, number]> },
   // Where p:1 stands, by the pond.
   { id: 'fishing-spot:1', kind: 'fishing spot', cells: [[9, 5], [8, 5]] as Array<[number, number]> },
+  // In reach of Bo and Cy.
+  { id: 'tree:11,3', kind: 'tree', cells: [[11, 4], [11, 3]] as Array<[number, number]> },
 ];
 const talk = (...ids: string[]): SerializedWorld['conversations'][number] => ({
   id: 'c:50', creator: ids[0], created: 0, numMessages: 0, participants: ids.map((playerId) => ({ playerId, invited: 0, status: { kind: 'participating', started: 0 } })),
@@ -179,6 +181,18 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['in a conversation', { world: { conversations: [talk('p:1', 'p:2')] } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish: talking"],
     ['asleep', { players: { 'p:1': ASLEEP } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish while asleep"],
   ],
+  chop: [
+    ['with empty arms', {}, ['chop', { playerId: 'p:2', seed: 7 }], 'done'],
+    ['with goods in the arms, and a reason', { players: { 'p:2': { carrying: bread(5) } } }, ['chop', { playerId: 'p:2', seed: 7, because: 'for a fire' }], 'done'],
+    ['in place of fishing', { players: { 'p:1': { position: { x: 10, y: 5 }, crafting: { doing: 'fishing', thingId: 'fishing-spot:1', left: 9, done: 0, seed: 1 }, commitment: { kind: 'fish', since: 0 } } } }, ['chop', { playerId: 'p:1', seed: 7 }], 'done'],
+    ['in place of eating a bread', { players: { 'p:2': { eating: { breadLeft: 10 }, commitment: { kind: 'eat', since: 0 } } } }, ['chop', { playerId: 'p:2', seed: 7 }], 'done'],
+    ['no tree by them', {}, ['chop', { playerId: 'p:1', seed: 7 }], "Can't chop: none"],
+    ['it is a stump', { world: { things: [{ id: 'tree:11,3', felledFor: 9 }] } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop: none"],
+    ['someone cuts it', { players: { 'p:3': { crafting: { doing: 'chopping', thingId: 'tree:11,3', left: 9, done: 0, seed: 1 } } } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop: taken"],
+    ['cutting it already', { players: { 'p:2': { crafting: { doing: 'chopping', thingId: 'tree:11,3', left: 9, done: 0, seed: 1 } } } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop: already"],
+    ['in a conversation', { world: { conversations: [talk('p:1', 'p:2')] } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop: talking"],
+    ['asleep', { players: { 'p:2': ASLEEP } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop while asleep"],
+  ],
   offerTrade: [
     ['one more offer', { players: ROSA_BO, world: { offers: [offerFrom('p:3', 'p:2')] } }, sending('p:1', 'p:2'), 'done'],
     ['in a conversation', { players: ROSA_BO, world: { conversations: [talk('p:1', 'p:2')] } }, sending('p:1', 'p:2'), 'done'],
@@ -281,7 +295,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     let seed = 7;
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     const pick = <T,>(list: readonly T[]): T => list[random(list.length)];
-    const KINDS = ['bread', 'wheat', 'flour', 'raw fish'];
+    const KINDS = ['bread', 'wheat', 'flour', 'raw fish', 'wood'];
     const CLI = ['p:1', 'p:2', 'p:3'];
     const applied = new Set<string>();
     for (let round = 0; round < 600; round++) {
@@ -306,6 +320,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           drop: () => count,
           put: () => ({ into: pick(['barrel', 'oven']), ...count }),
           fish: () => ({ seed: random(1000) }),
+          chop: () => ({ seed: random(1000) }),
           offerTrade: () => ({ to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}`, give: side(), want: side(), at: n }),
           answerTrade: () => ({ offer: `offer ${n - 1 - random(3)}`, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
           pay: () => ({ character: `human ${playerId}`, chapter: 5, debt: 1 + random(3), count: 1 + random(3), told: { to: 'someone', what: 'flour', left: 0, state: 'paid' } }),

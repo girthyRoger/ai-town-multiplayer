@@ -56,8 +56,10 @@ import { heldIn, setHeld } from './containers';
 import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
 import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
-import { CRAFTED, CraftEndReason, Crafting, LOAF_MS, craftingValidator, planBake, planMill, workCraft, workOf } from './crafting';
+import { CRAFTED, CraftEndReason, Crafting, LOAF_MS, Seeded, craftingValidator, planBake, planMill, workCraft, workOf } from './crafting';
+import { workChop } from './chopping';
 import { workFish } from './fishing';
+import { fellTree } from './forest';
 import { Worked, putDownFood, putDownWork } from './work';
 import { areaAt } from './areas';
 import {
@@ -674,7 +676,7 @@ export class Player {
 
   // Working the soil: tilling a tile (town-ryd.2), or planting or harvesting those within reach
   // (town-ryd.3); or milling (town-ryd.5) or baking (town-ryd.6). As eating, it ends when they walk
-  // or are in a conversation. And fishing (town-8lk.1).
+  // or are in a conversation. And fishing (town-8lk.1) and cutting a tree (town-8lk.2).
   tickWork(game: Game, dt: number) {
     if (!workOf(this)) return;
     if (this.pathfinding) {
@@ -694,6 +696,11 @@ export class Player {
 
   private tickCrafting(game: Game, dt: number, crafting: Crafting) {
     if (crafting.doing === 'fishing') return this.tickFishing(game, dt, crafting);
+    if (crafting.doing === 'chopping') {
+      const over = workChop(game.worldMap.things, game.world.things, this, crafting, dt);
+      if (over === 'done') fellTree(game, game.worldMap.things.find((t) => t.id === crafting.thingId)!, crafting.done, this);
+      return over;
+    }
     const { things, putBy } = game.world;
     const at = crafting.doing === 'baking' ? { oven: crafting.thingId, done: crafting.done } : undefined;
     const had = (what: string) => (at ? heldIn(things, at.oven, what) : 0);
@@ -710,7 +717,7 @@ export class Player {
   }
 
   // Each fish is told as it is caught, and noted for the town's own log (town-8lk.1).
-  private tickFishing(game: Game, dt: number, fishing: Crafting & { doing: 'fishing' }) {
+  private tickFishing(game: Game, dt: number, fishing: Seeded) {
     const before = fishing.done;
     const over = workFish(game.worldMap.things, this, fishing, dt);
     const caught = fishing.done - before;

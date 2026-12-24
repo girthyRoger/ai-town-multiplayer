@@ -26,9 +26,9 @@ import { fadingCount, hasMemoriesOf, readTownClock } from '../playerMemory/core'
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
 import { Carrying, droppedText } from './stacks';
-import { CraftEndReason, ateText, bakedText, caughtText, doingSince, fishedText, milledText } from './crafting';
+import { CraftEndReason, ateText, bakedText, caughtText, choppedText, doingSince, fishedText, milledText } from './crafting';
 import type { StopEatingReason } from './things';
 import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
 import { Clock, PhaseId, phaseDef, timeOfDay } from './clock';
@@ -38,6 +38,7 @@ import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { End, Side, Terms, ToldEnd, knowsTerms, offerText, overText, owesLater, tradedText } from './trades';
 import { spoiledText } from './stores';
+import { TREE_GREW } from './trees';
 import { ChapterTold, chapterDay, chapterText } from './chapter';
 import type { Waiting } from './board';
 import type { DebtNews, DebtState } from './debt';
@@ -96,6 +97,8 @@ export type LogData =
   | (Doer & { kind: 'loafBaked'; oven: string; count: number; flour: Share[]; water: Share[] })
   // Caught at a fishing spot (town-8lk.1).
   | (Doer & { kind: 'fishCaught'; spot: string; count: number })
+  // A tree cut down (town-8lk.2): which, and the wood it left.
+  | (Doer & { kind: 'treeFelled'; tree: string; count: number })
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
   // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
   // so as the day ended (town-g8u.6).
@@ -202,9 +205,11 @@ export type EventData =
   // Milling ended (town-ryd.5): `count` wheat carried, milled when `reason` is done. Baking ended
   // (town-ryd.6): `count` bread baked, and why it stopped.
   // Fishing ended (town-8lk.1): `count` caught, and why it did. And each fish as it is caught: `count`, how many
-  // they carry with it.
-  | { kind: 'milled' | 'baked' | 'fished'; playerId: string; count: number; reason: CraftEndReason }
+  // they carry with it. Cutting a tree ended (town-8lk.2): `count` wood left where it stood; 0: it still stands.
+  | { kind: 'milled' | 'baked' | 'fished' | 'chopped'; playerId: string; count: number; reason: CraftEndReason }
   | { kind: 'caught'; playerId: string; what: string; count: number }
+  // A tree grew back where they were (town-8lk.2), and they were moved beside it (forest.ts).
+  | { kind: 'treeGrew'; playerId: string }
   // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
   | { kind: 'ateBread'; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind }
   // The word for their mood changed (town-eno.1), up or down. `moved`: the feeling that moved it, by
@@ -570,6 +575,7 @@ const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
 const SINCE_COINS = ['chapter', 'storeSpoiled', 'tradeOffer', 'tradeDone', 'tradeOver'];
 const SINCE_DEALS = ['debt', 'keptSpoiled', 'notDone'];
 const SINCE_FISHING = ['caught', 'fished'];
+const SINCE_WOOD = ['chopped', 'treeGrew'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -584,6 +590,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_COINS.map((k) => [k, COINS_CONTRACT]),
   ...SINCE_DEALS.map((k) => [k, DEALS_CONTRACT]),
   ...SINCE_FISHING.map((k) => [k, FISHING_CONTRACT]),
+  ...SINCE_WOOD.map((k) => [k, WOOD_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -591,7 +598,7 @@ export const knowsKind = (contract: string | undefined, kind: string) =>
 
 // For a CLI from before farming, someone working the soil, milling, baking or eating a bread is
 // standing there, as anyone was whose activity it had no word for (town-ryd.2); so is someone fishing for one
-// from before that (town-8lk.1).
+// from before that (town-8lk.1), or cutting a tree (town-8lk.2).
 const seenDoing = (contract: string | undefined, activity: string) => {
   const since = doingSince(activity);
   return since && !knows(contract, since) ? 'standing' : activity;
@@ -989,6 +996,10 @@ export function tellEvent(
       };
     case 'fished':
       return { ...base, count: data.count, reason: data.reason, text: fishedText(data.count, data.reason) };
+    case 'chopped':
+      return { ...base, count: data.count, reason: data.reason, text: choppedText(data.count, data.reason) };
+    case 'treeGrew':
+      return { ...base, text: TREE_GREW };
     case 'caught':
       return { ...base, what: data.what, count: data.count, text: caughtText(data.count) };
     case 'milled':
@@ -1019,6 +1030,7 @@ export function tellEvent(
     case 'pickedUp':
     case 'loafBaked':
     case 'fishCaught':
+    case 'treeFelled':
     case 'dayEnded':
       return base;
     case 'tradeOffer': {

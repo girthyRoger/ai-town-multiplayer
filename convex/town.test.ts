@@ -1,17 +1,18 @@
 import { jest } from '@jest/globals';
-import { accept, bake, character, collect, deposit, pay, draughts, drop, eat, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
+import { accept, bake, character, chop, collect, deposit, pay, draughts, drop, eat, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
 import { Game, saveWorld } from './aiTown/game';
 import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
 import { hostDo } from './auth';
 import { listTrades } from './messages';
-import { placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, startOver, startedOver } from './testing';
+import { placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, setTree, startOver, startedOver } from './testing';
+import { CHOP_MS } from './aiTown/chopping';
 import { DAY_MS } from './aiTown/clock';
 import { keptItems, loadKept, tickKept } from './aiTown/kept';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
@@ -3876,8 +3877,8 @@ describe('the log and the report (town-3fb.10)', () => {
 describe('a command answered as done that the engine then refuses is told to its player (town-gko.5)', () => {
   type T = Awaited<ReturnType<typeof meadow>>;
   const at = { Tess: { x: 5, y: 5 } };
-  const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], board: [6, 5], barrel: [5, 6], oven: [6, 6], 'fishing spot': [5, 5] };
-  const place = (contract = FISHING_CONTRACT) => meadow(things, at, contract);
+  const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], board: [6, 5], barrel: [5, 6], oven: [6, 6], 'fishing spot': [5, 5], tree: [4, 4] };
+  const place = (contract = WOOD_CONTRACT) => meadow(things, at, contract);
   const world = async (t: T, more: object) => t.db.patch(t.worldId, more);
   const lies = (kind: string, count: number) => ({ stacks: [{ id: 'stack:5,5', kind, x: 5, y: 5, count }] });
   const keeps = async (t: T, items: object[]) => world(t, { kept: [{ character: t.rows('characters')[0]._id, items, told: true }] });
@@ -3902,6 +3903,7 @@ describe('a command answered as done that the engine then refuses is told to its
     ['grab', (t) => world(t, lies('wheat', 3)), grab, {}, { taken: 3 }, (t) => world(t, { stacks: [] }), { command: 'grab', what: 'wheat', count: 3, reason: 'none' }, "grab 3 wheat after all. Why, at the time: There's no wheat within reach."],
     ['grab, of water', (t) => world(t, { things: [{ id: 'barrel:1', water: 6 }] }), grab, { kind: 'water' }, { taken: 2 }, away, { command: 'grab', what: 'water', count: 2, reason: 'none' }, "grab 2 water after all. Why, at the time: There's no water within reach."],
     ['fish', async () => undefined, fish, {}, { already: false }, away, { command: 'fish', reason: 'none' }, "fish after all. Why, at the time: You're not at a fishing spot."],
+    ['chop', async () => undefined, chop, {}, { already: false }, away, { command: 'chop', reason: 'none' }, "chop after all. Why, at the time: There's no tree within reach."],
   ];
   test.each(ROWS)('%s', async (_what, before, fn, args, answer, between, told, text) => {
     const t = await place();
@@ -3921,7 +3923,7 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['collect', 'deposit', 'drop', 'fish', 'grab', 'put', 'sell', 'withdraw']);
+    expect(covered.map(([name]) => name).sort()).toEqual(['chop', 'collect', 'deposit', 'drop', 'fish', 'grab', 'put', 'sell', 'withdraw']);
     expect(new Set(ROWS.map((r) => (r[6] as any).command)).size).toBe(covered.length);
   });
 
@@ -4576,5 +4578,246 @@ describe('fishing (town-8lk.1)', () => {
     const of = (name: string) => r.players.find((p: any) => p.name === name);
     expect(of('Tess').days[0]).toMatchObject({ fishCaught: 3 });
     expect(of('Theo').days[0].fishCaught ?? 0).toBe(0);
+  });
+});
+
+describe('cutting trees, and wood (town-8lk.2)', () => {
+  const WOOD = 'wood';
+  type Cells = Array<[number, number]>;
+  const TREE = { id: 'tree:5,4', kind: 'tree', cells: [[5, 3], [6, 3], [5, 4], [6, 4]] as Cells };
+  const FAR = { id: 'tree:15,4', kind: 'tree', cells: [[15, 3], [16, 3], [15, 4], [16, 4]] as Cells };
+  // Tess under a tree at the edge of a wood, and Theo off to the side; another tree further east.
+  const grove = async (contract = WOOD_CONTRACT, at: Parameters<typeof meadow>[1] = { Tess: { x: 5, y: 5 }, Theo: { x: 9, y: 5 } }) => {
+    const t = await meadow({ board: [20, 20], chest: [2, 8] }, at, contract);
+    const [map] = t.rows('maps');
+    const objectTiles = structuredClone(map.objectTiles);
+    for (const [x, y] of [...TREE.cells, ...FAR.cells]) objectTiles[0][x][y] = 1;
+    const woods = { id: 'woods', name: 'the woods', classId: 'vegetation.tree', description: '', height: 2, blocksSight: true, cells: TREE.cells };
+    await t.db.patch(map._id, { objectTiles, places: [...map.places, woods], things: [...map.things, TREE, FAR] });
+    const as = (name: string, position: { x: number; y: number }) => t.patchPlayer(name, { position });
+    const told = async (name = 'Tess') => (await t.now(name, look)).things.filter((s: any) => ['tree', 'stump'].includes(s.kind));
+    // The engine takes the next step, in which the tree they cut comes down.
+    const down = async (name = 'Tess', seed = 7) => {
+      const { players } = await t.db.get(t.worldId);
+      const crafting = players.find((p: any) => p.id === t.idOf(name)).crafting;
+      await t.patchPlayer(name, { crafting: { ...crafting, left: 1, seed } });
+      await step();
+    };
+    const step = async () => {
+      await t.db.patch((await t.db.query('engines').first())._id, { currentTime: Date.now() - 1000 });
+      await t.engineRun();
+    };
+    const count = () => t.db.get(t.worldId).then((w: any) => w.stacks.find((s: any) => s.kind === WOOD)?.count);
+    return { ...t, at: as, told, down, step, count };
+  };
+
+  test('a tree within reach is shown, with chop; cut by someone, with who, and without it; the woods are told as ever (criterion 1)', async () => {
+    const t = await grove();
+    expect(await t.told()).toMatchObject([{ id: TREE.id, kind: 'tree', state: 'standing', distance: 1, actions: ['chop'] }]);
+    // Not of trees farther off, of which there are many.
+    expect(await t.told('Theo')).toEqual([]);
+    expect((await t.now('Theo', look)).places.map((p: any) => p.name)).toContain('the woods');
+    expect(await t.now('Tess', chop, { because: 'for a house' })).toEqual({ already: false });
+    await t.at('Theo', { x: 7, y: 4 });
+    // At once, and as the engine has taken it in.
+    for (const _ of [1, 2]) {
+      expect(await t.told('Theo')).toMatchObject([{ state: 'being cut down', chopper: 'Tess', actions: [] }]);
+      expect(await t.told()).toMatchObject([{ state: 'being cut down', chopper: 'you', actions: [] }]);
+      expect(await t.now('Tess', chop)).toEqual({ already: true });
+      await t.engineRun();
+    }
+    expect((await t.now('Theo', look)).players.find((p: any) => p.name === 'Tess')).toMatchObject({ activity: 'chopping' });
+    expect((await t.now('Tess', look)).me.doing).toEqual({ kind: 'chopping', text: 'chopping', because: 'for a house' });
+    expect(await t.refused(chop, {}, 'Theo')).toBe('Tess is cutting this tree down.');
+    const { players } = await t.db.get(t.worldId);
+    expect(players[0].crafting).toMatchObject({ doing: 'chopping', thingId: TREE.id });
+    expect(players[0].crafting.left).toBeGreaterThan(CHOP_MS - 5000);
+  });
+
+  test('refused with no standing tree in reach, with the nearest in view; and in a conversation (criteria 1, 3)', async () => {
+    const t = await grove();
+    expect(await t.refused(chop, {}, 'Theo')).toBe("There's no tree within reach. Nearest: a tree 3 cells west, by the woods.");
+    await t.at('Theo', { x: 38, y: 38 });
+    expect(await t.refused(chop, {}, 'Theo')).toBe("There's no tree within reach, and none in view.");
+    await t.host(setTree, { x: 6, y: 3, felled: true });
+    await t.engineRun();
+    expect(await t.refused(chop)).toBe("There's no tree within reach. Nearest: a tree 10 cells east, by the woods.");
+  });
+
+  test('its end is an event that wakes who waits, with how much wood lies there; the wood is picked up from where they stand (criteria 2, 4)', async () => {
+    const t = await grove();
+    await t.carrying('wheat', 2);
+    await t.now('Tess', chop);
+    await t.engineRun();
+    await t.heard('Tess');
+    await t.down();
+    const { events, wake } = await t.heard('Tess');
+    const count = await t.count();
+    expect(count).toBeGreaterThanOrEqual(6);
+    expect(count).toBeLessThanOrEqual(14);
+    expect(events).toMatchObject([{ kind: 'chopped', count, reason: 'done', text: `You cut the tree down. ${count} wood lies where it stood.`, wakes: true }]);
+    expect(wake.reasons.length).toBeGreaterThan(0);
+    // A stump, told as one, with the wood on it. Nothing is done with a stump.
+    expect(await t.told()).toMatchObject([{ id: TREE.id, kind: 'stump', cells: TREE.cells, actions: [] }]);
+    expect((await t.told())[0].state).toBeUndefined();
+    const { things, me } = await t.now('Tess', look);
+    expect(things.find((s: any) => s.kind === WOOD)).toMatchObject({ count, cells: [[5, 4]], near: { name: 'the woods' } });
+    expect(me.carrying).toMatchObject({ kind: 'wheat', count: 2 });
+    await t.at('Theo', { x: 4, y: 4 });
+    expect(await t.now('Theo', grab, { kind: 'logs' })).toMatchObject({ taken: count, holding: { kind: WOOD, count } });
+    // Nobody else was told that it fell.
+    expect((await t.heard('Theo')).events.filter((e: any) => /chopped|treeGrew/.test(e.kind))).toEqual([]);
+  });
+
+  test('town stop leaves the tree standing, and it is told', async () => {
+    const t = await grove();
+    await t.now('Tess', chop);
+    await t.engineRun();
+    await t.heard('Tess');
+    await t.now('Tess', stop);
+    await t.engineRun();
+    expect((await t.heard('Tess')).events).toMatchObject([{ kind: 'chopped', count: 0, reason: 'stopped', text: "You didn't finish cutting the tree down, and it still stands. You stopped." }]);
+  });
+
+  test('move to tree ends beside it; to a stump, and across it, once it is felled (criteria 1, 5)', async () => {
+    const t = await grove();
+    const going = await t.now('Theo', moveTo, { target: 'tree' });
+    expect(going).toMatchObject({ kind: 'thing', thingId: TREE.id, gap: 1 });
+    await t.at('Theo', { x: 9, y: 5 });
+    await t.host(setTree, { x: 5, y: 4, felled: true });
+    await t.engineRun();
+    expect(await t.now('Theo', moveTo, { target: 'stump' })).toMatchObject({ kind: 'thing', thingId: TREE.id });
+    // The ground it stood on is open for the player API and the engine both.
+    await t.at('Tess', { x: 5, y: 2 });
+    await t.now('Theo', leaveWorld);
+    await t.engineRun();
+    await t.at('Tess', { x: 5, y: 4 });
+    await t.engineRun();
+    expect((await t.now('Tess', look)).places[0]).toMatchObject({ name: 'the woods', distance: 0 });
+    await t.carrying(WOOD, 3);
+    expect((await t.now('Tess', drop)).put).toBe(3);
+  });
+
+  test('till refuses a tree and a stump, and tells an older CLI nothing of stumps', async () => {
+    const t = await grove();
+    expect(await t.refused(till, { direction: 'north' })).toBe('The tile to the north is part of a tree. Only plain grass can be tilled.');
+    await t.host(setTree, { x: 5, y: 4, felled: true });
+    await t.engineRun();
+    expect(await t.refused(till, { direction: 'north' })).toBe('The tile to the north is part of a stump. Only plain grass can be tilled.');
+    expect(await t.on(FISHING_CONTRACT)('Tess', till, { direction: 'north' }).then(() => 'done', (e: any) => e.data)).toBe("The tile to the north isn't plain grass. Only plain grass can be tilled.");
+  });
+
+  test('who stands on a stump as the tree grows back is moved, and told so (criterion 6)', async () => {
+    const t = await grove();
+    await t.db.patch(t.worldId, { things: [{ id: TREE.id, felledFor: 1 }] });
+    await t.at('Tess', { x: 6, y: 4 });
+    await t.heard('Tess');
+    await t.step();
+    const { players } = await t.db.get(t.worldId);
+    expect(TREE.cells).not.toContainEqual([players[0].position.x, players[0].position.y]);
+    expect((await t.heard('Tess')).events).toMatchObject([{ kind: 'treeGrew', text: 'A tree grew back where you were, and you were moved to the nearest free ground.', wakes: true }]);
+    expect((await t.told())[0]).toMatchObject({ kind: 'tree', state: 'standing' });
+  });
+
+  test('wood is kept in the store, up to 45, offered, owed and collected, with nothing special for it; the stand does not buy it (criterion 4)', async () => {
+    const t = await grove(WOOD_CONTRACT, { Tess: { x: 2, y: 9 }, Theo: { x: 3, y: 9 } });
+    await t.carrying(WOOD, 15);
+    expect(await t.now('Tess', deposit)).toMatchObject({ kind: WOOD, deposited: 15, store: { kind: WOOD, count: 15, holds: 45 } });
+    await t.engineRun();
+    expect(await t.now('Tess', withdraw, { kind: 'wood', count: 5 })).toMatchObject({ withdrawn: 5, holding: { kind: WOOD, count: 5 } });
+    await t.engineRun();
+    await t.now('Tess', trade, { what: 'offer', name: 'Theo', give: [{ what: 'logs', count: 5 }], want: [] });
+    expect((await t.now('Theo', trade, { what: 'accept' })).text).toBe('You gave Tess nothing and got 5 wood. You hold 0 coins.');
+    await t.host(startChapter);
+    await t.host(setChapterDay, { day: 13 });
+    await t.at('Tess', { x: 20, y: 21 });
+    await t.at('Theo', { x: 21, y: 20 });
+    await t.carrying('wheat', 2, {}, 'Theo');
+    await t.now('Theo', trade, { what: 'offer', name: 'Tess', give: [{ what: 'wheat', count: 2 }], want: [{ what: WOOD, count: 3, by: 20 }] });
+    await t.now('Tess', trade, { what: 'accept' });
+    await t.engineRun();
+    await t.at('Theo', { x: 10, y: 10 });
+    await t.carrying(WOOD, 3);
+    await t.now('Tess', pay, { debt: 1 });
+    await t.engineRun();
+    const { kept } = await t.db.get(t.worldId);
+    expect(kept[0].items).toEqual([{ kind: WOOD, count: 3 }]);
+    expect(tickKept(loadKept(structuredClone(kept)), 100 * DAY_MS)).toEqual([]);
+    await t.at('Theo', { x: 21, y: 20 });
+    expect(await t.now('Theo', collect)).toMatchObject({ kind: WOOD, count: 3 });
+
+    const market = await meadow({ stand: [5, 4] }, undefined, WOOD_CONTRACT);
+    await market.carrying(WOOD, 2);
+    expect(await market.refused(sell)).toMatch(/^The town does not buy wood\./);
+    expect(await market.refused(eat, { food: 'wood' })).toMatch(/wood/i);
+  });
+
+  test('a CLI from before it is told nothing of cutting, stumps or wood, and cannot pick wood up; the ground is open to it all the same', async () => {
+    const t = await grove();
+    await t.now('Tess', chop);
+    await t.engineRun();
+    for (const older of [FISHING_CONTRACT, DEALS_CONTRACT, COINS_CONTRACT, FARMING_CONTRACT]) {
+      expect(JSON.stringify(await t.on(older)('Theo', look))).not.toMatch(/chop|"tree"|cut/i);
+    }
+    await t.down();
+    await t.at('Theo', { x: 7, y: 4 });
+    for (const older of [FISHING_CONTRACT, DEALS_CONTRACT, COINS_CONTRACT, FARMING_CONTRACT]) {
+      const as = t.on(older);
+      expect(JSON.stringify([await as('Theo', look), await as('Theo', character)])).not.toMatch(/chop|stump|"tree"|"wood"/i);
+      for (const target of ['tree', 'stump']) expect(await as('Theo', moveTo, { target }).then(() => 'done', (e: any) => e.data)).not.toMatch(/a tree|a stump|Nearest|done/);
+      // Part of the name of the woods, as it was before there was wood.
+      expect(await as('Theo', moveTo, { target: 'wood' })).toMatchObject({ kind: 'place', name: 'the woods' });
+      expect(await as('Theo', chop).then(() => 'done', (e: any) => e.data)).toBe('Cutting trees needs a newer town CLI. Update the town CLI.');
+      expect(await as('Theo', grab).then(() => 'done', (e: any) => e.data)).not.toMatch(/wood/i);
+      const { events } = await as('Tess', listen, { listener: `old ${older}`, follow: false, observe: true });
+      expect(JSON.stringify(events)).not.toMatch(/chop|stump|wood lies/i);
+      // To the woods they can still go, and are there on its open ground.
+      expect(await as('Theo', moveTo, { target: 'the woods' })).toMatchObject({ already: true });
+    }
+  });
+
+  test('wood is not offered to, nor asked of, someone whose CLI does not know of it', async () => {
+    const t = await grove(WOOD_CONTRACT, { Tess: { x: 5, y: 5 }, Theo: { x: 5, y: 6 } });
+    await t.now('Theo', leaveWorld);
+    await t.engineRun();
+    await t.on(FISHING_CONTRACT)('Theo', join);
+    await t.engineRun();
+    await t.at('Theo', { x: 5, y: 6 });
+    await t.carrying(WOOD, 2);
+    const offer = { what: 'offer', name: 'Theo', give: [{ what: WOOD, count: 1 }], want: [] };
+    expect(await t.refused(trade, offer)).toBe("Theo can't trade wood: their town CLI is older and doesn't know of it.");
+    expect(await t.on(FISHING_CONTRACT)('Theo', trade, { ...offer, name: 'Tess' }).then(() => 'done', (e: any) => e.data)).toBe('"wood" can\'t be traded. What can be: coins, wheat, flour, bread, raw fish.');
+  });
+
+  test('a host fells a tree, and has it stand again', async () => {
+    const t = await grove();
+    await expect(t.host(setTree, { x: 9, y: 9, felled: true })).rejects.toThrow('No tree stands on (9, 9)');
+    await expect(t.host(setTree, { x: 5, y: 3, felled: true, wood: 16 })).rejects.toThrow('A tree that is felled leaves 0 to 15 wood');
+    await t.host(setTree, { x: 5, y: 3, felled: true, wood: 12 });
+    await t.engineRun();
+    expect(await t.count()).toBe(12);
+    expect((await t.db.get(t.worldId)).things.map((s: any) => s.id)).toEqual([TREE.id]);
+    // What the map has saved is as it was: what blocks is worked out from it and from the felled trees.
+    expect(t.rows('maps')[0].objectTiles[0][5][4]).toBe(1);
+    // The page is sent which trees are felled, with the rest of the world.
+    expect((await (worldState as any)._handler({ db: t.db }, { worldId: t.worldId })).world.things).toMatchObject([{ id: TREE.id, felledFor: expect.any(Number) }]);
+    await t.host(setTree, { x: 5, y: 3, felled: false });
+    await t.engineRun();
+    expect((await t.db.get(t.worldId)).things ?? []).toEqual([]);
+  });
+
+  test("the town's own log and the host's report count the trees felled and the wood they left, of each character on each town day", async () => {
+    const t = await grove();
+    const from = Date.now() - 1000;
+    await t.now('Tess', chop);
+    await t.engineRun();
+    await t.down();
+    const count = await t.count();
+    const tess = t.rows('characters').find((c) => c.name === 'Tess')._id;
+    expect(t.rows('gameEvents').filter((e) => e.kind === 'treeFelled').map((e) => e.data)).toEqual([{ kind: 'treeFelled', playerId: t.idOf('Tess'), character: tess, tree: TREE.id, count, day: 1 }]);
+    const r = await (report as any)._handler({ db: t.db }, { from, to: Date.now() + 1000 });
+    const of = (name: string) => r.players.find((p: any) => p.name === name);
+    expect(of('Tess').days[0]).toMatchObject({ trees: { felled: 1, wood: count } });
+    expect(of('Theo').days[0].trees).toBeUndefined();
   });
 });

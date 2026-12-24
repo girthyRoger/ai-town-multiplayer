@@ -7,6 +7,7 @@ import { DraughtsTables } from './DraughtsTable.tsx';
 import { Chests, MarketHands, MarketTops, marketThingAt } from './Market.tsx';
 import { Containers } from './Containers.tsx';
 import { FishingSpots } from './FishingSpots.tsx';
+import { isFelled } from '../../convex/aiTown/trees.ts';
 import { Stacks } from './Stacks.tsx';
 import { Soil } from './Farming.tsx';
 import PixiViewport from './PixiViewport.tsx';
@@ -109,7 +110,7 @@ export const PixiGame = (props: {
       {room && <Graphics draw={drawVoid} />}
       {/* Everything is placed by its position on the grid; the area's corner is the view's. */}
       <Container x={-region.x0 * tileDim} y={-region.y0 * tileDim}>
-        <PixiStaticMap map={map} region={region} />
+        <PixiStaticMap map={map} region={region} felled={new Set([...props.game.world.things.keys()].filter((id) => isFelled(props.game.world.things, id)))} />
         {!room && <Soil soil={props.game.world.soil} tileDim={tileDim} />}
         {!room && <BerryBushes map={map} states={props.game.world.things} />}
         <Containers

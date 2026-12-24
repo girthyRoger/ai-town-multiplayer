@@ -21,9 +21,9 @@ describe('stores (town-3fb.4)', () => {
     return { ...t, items, put };
   };
 
-  test('one table: a chest holds three times what the arms do of wheat, flour, bread and raw fish, and no water (criteria 3, 3a; town-8lk.1 criterion 7)', () => {
-    expect(STORES.chest.holds).toEqual({ wheat: 75, flour: 75, bread: 15, 'raw fish': 15 });
-    for (const kind of ['wheat', 'flour', 'bread', 'raw fish']) expect(storeHolds('chest', kind)).toBe(3 * stackLimit(kind));
+  test('one table: a chest holds three times what the arms do of wheat, flour, bread, raw fish and wood, and no water (criteria 3, 3a; town-8lk.1 criterion 7; town-8lk.2 criterion 4)', () => {
+    expect(STORES.chest.holds).toEqual({ wheat: 75, flour: 75, bread: 15, 'raw fish': 15, wood: 45 });
+    for (const kind of ['wheat', 'flour', 'bread', 'raw fish', 'wood']) expect(storeHolds('chest', kind)).toBe(3 * stackLimit(kind));
     expect([storeHolds('chest', 'water'), storeHolds('barrel', 'water')]).toEqual([0, 0]);
   });
 

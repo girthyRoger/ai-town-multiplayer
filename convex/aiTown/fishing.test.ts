@@ -2,7 +2,8 @@
 // in convex/town.test.ts, and the engine and the API's replay agreeing in convex/commands.test.ts.
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
-import { CATCH, nextCatch, seedOf } from './fishing';
+import { seedOf } from './chance';
+import { CATCH, nextCatch } from './fishing';
 import { BREAD, RAW_FISH, STACK_KINDS, freshness, stackLimit } from './stacks';
 import { BUYERS } from './buyers';
 

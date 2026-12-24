@@ -2,7 +2,8 @@
 // is a smart object from the moment a mechanic gives it an action (town-a4x.3), and `look` lists its
 // nearest edge in view once, not tile by tile. It never runs out.
 //
-// Where it is comes from the map's tiles, so it is worked out once for each map.
+// Where it is comes from the map's tiles, so it is worked out once for each map, and again as a tree falls or grows back
+// (town-8lk.2): then other ground can be got to, and the object layers are new ones.
 
 import { distance } from '../util/geometry';
 import { Point } from '../util/types';
@@ -28,7 +29,7 @@ const edges = new WeakMap<number[][][], Edge[]>();
  * from where that is out of view.
  */
 export function waterEdge(map: MapLike): Edge[] {
-  const known = edges.get(map.bgTiles);
+  const known = edges.get(map.objectTiles);
   if (known) return known;
   const ranges = new Map<string, number>();
   for (const { height, cells } of map.places ?? []) {
@@ -42,7 +43,7 @@ export function waterEdge(map: MapLike): Edge[] {
       if (bank) found.push({ x, y, range: ranges.get(`${x},${y}`) ?? sightRange(0, 1) });
     }
   }
-  edges.set(map.bgTiles, found);
+  edges.set(map.objectTiles, found);
   return found;
 }
 

@@ -6,14 +6,15 @@
 // hands over a bed's blanket, head towards the top). A new kind or pose is one name here and its
 // frame count and files in data/art/manifest.json ("characters").
 export const DIRS = ['down', 'up', 'right', 'left'];
-export const KINDS = ['walk', 'idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle', 'sit', 'fish'];
+export const KINDS = ['walk', 'idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle', 'sit', 'fish', 'axe'];
 export const POSES = ['sleep'];
 
 export function characterLayout(manifest) {
   const C = manifest.characters;
   const S = C.size;
   const count = Object.fromEntries([...KINDS, ...POSES].map((k) => [k, C[`${k}Frames`] ?? 0]));
-  // `fish` (town-8lk.1) has none until its art is in the manifest: no rows then, and the page draws a plain rod.
+  // `fish` (town-8lk.1) and `axe` (town-8lk.2) have none until their art is in the manifest: no rows then, and the
+  // page draws a plain rod or axe.
   const kinds = KINDS.filter((k) => count[k] > 0);
   const frames = [];
   kinds.forEach((kind, k) => {

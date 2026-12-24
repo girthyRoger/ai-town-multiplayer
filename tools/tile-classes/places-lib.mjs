@@ -179,8 +179,9 @@ export function resolvePlaces(config = placesConfig(), m = map) {
   }
 
   // Every blocked cell belongs to a place, an ignored area or a thing (a berry bush: things are found by
-  // kind, not named, town-3xm), so nothing solid goes unnamed by accident.
-  const thingCells = new Set((m.things || []).flatMap((t) => t.cells.map(([x, y]) => `${x},${y}`)));
+  // kind, not named, town-3xm), so nothing solid goes unnamed by accident. A tree is a thing too (town-8lk.2), and
+  // still stands in a named wood or an ignored area.
+  const thingCells = new Set((m.things || []).filter((t) => t.kind !== 'tree').flatMap((t) => t.cells.map(([x, y]) => `${x},${y}`)));
   const orphans = [];
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++)

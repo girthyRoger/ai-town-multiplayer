@@ -74,3 +74,8 @@ describe('fishing, on the sheet (town-8lk.1 criterion 13)', () => {
     expect(line({ carrying: { kind: 'raw fish', count: 1, age: STALE_FROM * STACK_KINDS['raw fish'].keepsMs! } })).toBe('Standing around, carrying 1 stale raw fish');
   });
 });
+
+test('cutting a tree, on the sheet, with what they hold (town-8lk.2)', () => {
+  expect(line({ crafting: { doing: 'chopping' } })).toBe('Chopping');
+  expect(line({ crafting: { doing: 'chopping' }, carrying: { kind: 'wood', count: 9 } })).toBe('Chopping, carrying 9 wood');
+});

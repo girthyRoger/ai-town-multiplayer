@@ -8,6 +8,10 @@ import type { ThingDef } from './things';
 
 export const STAND = 'stand';
 export const FISHING_SPOT = 'fishing spot';
+// A tree is cut from beside the cells it stands on (town-8lk.2, trees.ts), any of the 8 around each.
+export const TREE = 'tree';
+/** What a felled tree is told as. */
+export const STUMP = 'stump';
 
 // The kinds used only from in front, the row south of them: the stand has a counter (the user's choice
 // of 24 Dec 2026, town-3fb.9). Another is a name here.

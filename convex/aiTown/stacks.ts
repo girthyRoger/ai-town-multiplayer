@@ -21,7 +21,7 @@
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
-import { FISHING_CONTRACT, knows } from '../contract';
+import { FISHING_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
 import { DAY_MS } from './clock';
 
 // Every kind of stack: how many fit in the arms or on a tile, and the names players may call it
@@ -33,6 +33,8 @@ export const WATER = 'water';
 export const BREAD = 'bread';
 // Goods, not food (town-8lk.1): caught at a fishing spot (fishing.ts).
 export const RAW_FISH = 'raw fish';
+// Goods too (town-8lk.2): what a felled tree leaves (chopping.ts).
+export const WOOD = 'wood';
 type StackKind = {
   limit: number;
   names: string[];
@@ -49,6 +51,7 @@ export const STACK_KINDS: Record<string, StackKind> = {
   [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], keepsMs: 7 * DAY_MS, outdoorsAgeing: 7, tradeable: true },
   // Two days in a room, one out in the town.
   [RAW_FISH]: { limit: 5, names: [RAW_FISH, 'fish'], keepsMs: 2 * DAY_MS, outdoorsAgeing: 2, tradeable: true, contract: FISHING_CONTRACT },
+  [WOOD]: { limit: 15, names: [WOOD, 'log', 'logs'], tradeable: true, contract: WOOD_CONTRACT },
   // One unit is a bucket, one in each hand.
   [WATER]: { limit: 2, names: ['water'], spills: true },
 };

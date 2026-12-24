@@ -4,6 +4,7 @@
 // they are inputs in player.ts, and replayed one by one in `carryState`.
 import { sellCommands } from './buyers';
 import { chapterCommands } from './chapter';
+import { choppingCommands } from './choppingCommands';
 import { debtCommands } from './debts';
 import { fishingCommands } from './fishingCommands';
 import { goodsCommands } from './goods';
@@ -11,5 +12,5 @@ import { keptCommands } from './kept';
 import { storeCommands } from './stores';
 import { tradeCommands } from './trades';
 
-export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...fishingCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands };
+export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...fishingCommands, ...choppingCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands };
 export const isCommand = (name: string): name is keyof typeof COMMANDS => Object.hasOwn(COMMANDS, name);

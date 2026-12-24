@@ -15,7 +15,7 @@ import type { Actor } from './actor';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { depositRefusal, withdrawRefusal } from './refusals';
-import { BREAD, Carrying, Freshness, RAW_FISH, STACK_KINDS, aged, carryingValidator, freshness, stackLimit, together } from './stacks';
+import { BREAD, Carrying, Freshness, RAW_FISH, STACK_KINDS, WOOD, aged, carryingValidator, freshness, stackLimit, together } from './stacks';
 import type { ThingDef } from './things';
 
 export const CHEST = 'chest';
@@ -26,7 +26,7 @@ export const CHEST = 'chest';
 // the trials to set (town-3fb.10).
 export const STORES: Record<string, { holds: Record<string, number>; contract: string }> = {
   [CHEST]: {
-    holds: { wheat: 3 * stackLimit('wheat'), flour: 3 * stackLimit('flour'), [BREAD]: 3 * stackLimit(BREAD), [RAW_FISH]: 3 * stackLimit(RAW_FISH) },
+    holds: { wheat: 3 * stackLimit('wheat'), flour: 3 * stackLimit('flour'), [BREAD]: 3 * stackLimit(BREAD), [RAW_FISH]: 3 * stackLimit(RAW_FISH), [WOOD]: 3 * stackLimit(WOOD) },
     contract: COINS_CONTRACT,
   },
 };

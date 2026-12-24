@@ -6,7 +6,8 @@ import { artUrl } from '../art.ts';
 // once and shared by everything that draws it.
 const loaded = new Map<string, Promise<PIXI.BaseTexture | null>>();
 const ready = new Map<string, PIXI.BaseTexture | null>();
-function load(name: string) {
+/** The picture, or null when this machine has no such art. */
+export function loadArt(name: string) {
   let art = loaded.get(name);
   if (!art) {
     art = new Promise((resolve) => {
@@ -34,7 +35,7 @@ export function useArt(name: string, part?: { x: number; y: number; w: number; h
   const [, setLoads] = useState(0);
   useEffect(() => {
     let live = true;
-    if (!ready.has(name)) void load(name).then(() => live && setLoads((n) => n + 1));
+    if (!ready.has(name)) void loadArt(name).then(() => live && setLoads((n) => n + 1));
     return () => {
       live = false;
     };

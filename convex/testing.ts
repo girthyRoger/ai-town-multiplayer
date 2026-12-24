@@ -16,7 +16,7 @@ import { detectMismatchedLLMProvider, fetchEmbedding } from './util/llm';
 import { chatCompletion } from './util/llm';
 import { startConversationMessage } from './agent/conversation';
 import { GameId } from './aiTown/ids';
-import { RAW_FISH, STACK_KINDS, isStackKind, spills, stackLimit } from './aiTown/stacks';
+import { RAW_FISH, STACK_KINDS, WOOD, isStackKind, spills, stackLimit } from './aiTown/stacks';
 import { CONTAINERS, capacityOf } from './aiTown/containers';
 import { BUYERS, STAND } from './aiTown/buyers';
 import { BOARD } from './aiTown/board';
@@ -24,6 +24,7 @@ import { CHEST, storeHolds } from './aiTown/stores';
 import { CROPS, groundProblem, soilStateValidator } from './aiTown/farming';
 import { groundOf, inMainArea } from './aiTown/mapRefresh';
 import { FISHING_SPOT } from './aiTown/reach';
+import { isTree } from './aiTown/trees';
 import { waterEdge } from './aiTown/water';
 import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
@@ -369,11 +370,35 @@ export const placeFishingSpot = internalMutation({
   },
 });
 
+// For tests and playtests (town-8lk.2): fell a tree, named by any cell it stands on, or have it stand again:
+// `npx convex run testing:setTree '{"x":30,"y":20,"felled":true,"wood":10}'`. `wood`: what it leaves where it stood,
+// none if not given. A tree that is so already stays as it is.
+export const setTree = internalMutation({
+  args: { x: v.number(), y: v.number(), felled: v.boolean(), wood: v.optional(v.number()) },
+  handler: async (ctx, { x, y, felled, wood }) => {
+    const most = stackLimit(WOOD);
+    if (wood !== undefined && !(felled && Number.isInteger(wood) && wood >= 0 && wood <= most)) {
+      throw new Error(`A tree that is felled leaves 0 to ${most} wood`);
+    }
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const map = await ctx.db
+      .query('maps')
+      .withIndex('worldId', (q) => q.eq('worldId', worldId))
+      .unique();
+    const tree = map?.things?.find((t) => isTree(t) && t.cells.some(([cx, cy]) => cx === x && cy === y));
+    if (!tree) {
+      throw new Error(`No tree stands on (${x}, ${y})`);
+    }
+    await insertInput(ctx, worldId, 'setTree', { thingId: tree.id, felled, ...(wood === undefined ? {} : { wood }) });
+  },
+});
+
 // For tests and playtests: what a character has in their store (town-3fb.4), in the town or not:
 // `npx convex run testing:setStore '{"name":"Sam","wheat":40,"bread":2}'`. Kinds not named stay as they
 // are; 0 takes them out. `age`: that of the bread and the raw fish, in ms of game time (stacks.ts).
 export const setStore = internalMutation({
-  args: { name: v.string(), wheat: v.optional(v.number()), flour: v.optional(v.number()), bread: v.optional(v.number()), rawFish: v.optional(v.number()), age: v.optional(v.number()) },
+  args: { name: v.string(), wheat: v.optional(v.number()), flour: v.optional(v.number()), bread: v.optional(v.number()), rawFish: v.optional(v.number()), wood: v.optional(v.number()), age: v.optional(v.number()) },
   handler: async (ctx, { name, age, rawFish, ...others }) => {
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const character = (await ctx.db.query('characters').collect()).find((c) => c.name === name);
