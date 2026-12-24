@@ -151,7 +151,7 @@ function workBake(things: ThingDef[], states: States, who: Actor, work: Baking, 
     }
     time -= work.left;
     for (const kind of [FLOUR, WATER]) setHeld(states, work.thingId, kind, heldIn(states, work.thingId, kind) - 1);
-    who.carrying = together(BREAD, (who.carrying?.count ?? 0) + 1, who.carrying?.age);
+    who.carrying = together(BREAD, who.carrying, { count: 1 });
     work.done += 1;
     work.left = LOAF_MS;
   }

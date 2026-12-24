@@ -180,7 +180,7 @@ export function applyPay(town: Town, who: Actor, { debt, count, through }: PayPl
   } else {
     const given = who.carrying!;
     if (through) debt.owed.gone || keepGoods(world.kept, debt.owed.character, { ...given, count });
-    else other!.carrying = together(what, (other!.carrying?.count ?? 0) + count, other!.carrying?.age, given.age);
+    else other!.carrying = together(what, other!.carrying, { count, age: given.age });
     if (given.count > count) who.carrying = { ...given, count: given.count - count };
     else delete who.carrying;
   }

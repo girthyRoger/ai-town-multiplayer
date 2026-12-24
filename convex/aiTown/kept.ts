@@ -50,11 +50,11 @@ export function changeKept(kept: KeptFor, character: string, change: Partial<Kep
 
 export const keptItems = (kept: KeptFor, character: string | undefined): Carrying[] => (character === undefined ? undefined : kept.get(character)?.items) ?? [];
 
-/** Goods are kept for a character, with those of the kind there; all as old as the older of them. */
+/** Goods are kept for a character, put together with those of the kind there. */
 export function keepGoods(kept: KeptFor, character: string, { kind, count, age }: Carrying) {
   const items = keptItems(kept, character);
   const there = items.find((i) => i.kind === kind);
-  changeKept(kept, character, { items: [...items.filter((i) => i.kind !== kind), together(kind, (there?.count ?? 0) + count, there?.age, age)] });
+  changeKept(kept, character, { items: [...items.filter((i) => i.kind !== kind), together(kind, there, { count, age })] });
 }
 
 /** Coins are kept for a character who is away, of the chapter running. */
@@ -136,7 +136,7 @@ export function planCollect(things: ThingDef[], kept: KeptFor, who: Actor, kind?
   if (holding && room <= 0) return { ok: false, reason: 'full', holding };
   if (count !== undefined && count > there.count) return { ok: false, reason: 'tooMany', there };
   const taken = Math.min(count ?? there.count, room);
-  return { ok: true, kind: there.kind, taken, left: there.count - taken, holding: together(there.kind, (holding?.count ?? 0) + taken, holding?.age, there.age) };
+  return { ok: true, kind: there.kind, taken, left: there.count - taken, holding: together(there.kind, holding, { ...there, count: taken }) };
 }
 
 /** Does it: less is kept, and the arms hold more. */

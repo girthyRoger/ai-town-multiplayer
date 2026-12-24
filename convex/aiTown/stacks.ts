@@ -14,7 +14,7 @@
 //
 // Bread keeps for a time and then spoils (town-ryd.6), and so does raw fish (town-8lk.1). A stack has
 // one age, which runs faster out in the town than in a room, how much faster by its kind; put together,
-// stacks are as old as the older of them.
+// stacks have the average of their ages, by how many are in each (town-8lk.8).
 //
 // The rules here work on plain data, so the engine (the inputs `grab` and `drop`) and the player
 // API (which answers before the engine has applied the command) decide in the same way.
@@ -103,9 +103,18 @@ export function shown(c: Carrying): { kind: string; count: number; freshness?: F
   return { kind: c.kind, count: c.count, ...(state ? { freshness: state } : {}) };
 }
 
-/** `count` of a kind put together from what had these ages: as old as the oldest. */
-export function together(kind: string, count: number, ...ages: Array<number | undefined>): Carrying {
-  const age = Math.max(...ages.map((a) => a ?? 0));
+/**
+ * One stack of a kind, put together from these parts (undefined: nothing): all of it, its age the average of
+ * theirs, weighted by how many are in each (town-8lk.8). Every place that joins goods goes through here.
+ */
+export function together(kind: string, ...parts: Array<{ count: number; age?: number } | undefined>): Carrying {
+  let [count, age] = [0, 0];
+  for (const part of parts) {
+    if (!part?.count) continue;
+    count += part.count;
+    // Step by step from the age so far, so that what is of one age keeps it exactly.
+    age += (((part.age ?? 0) - age) * part.count) / count;
+  }
   return { kind, count, ...(age > 0 ? { age } : {}) };
 }
 
@@ -169,7 +178,7 @@ export function planGrab(stacks: Iterable<Stack>, who: Carrier, kind?: string, c
     stack,
     taken,
     left: stack.count - taken,
-    holding: together(stack.kind, (holding?.count ?? 0) + taken, holding?.age, stack.age),
+    holding: together(stack.kind, holding, { ...stack, count: taken }),
   };
 }
 
@@ -204,7 +213,7 @@ export function planDrop(stacks: Map<string, Stack>, who: Carrier, count?: numbe
     x,
     y,
     put,
-    onTile: together(holding.kind, (there?.count ?? 0) + put, there?.age, holding.age),
+    onTile: together(holding.kind, there, { ...holding, count: put }),
     ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}),
   };
 }
@@ -273,7 +282,7 @@ export function settle(
       const room = there ? (there.kind === item.kind ? limit - there.count : 0) : limit;
       if (left > 0 && room > 0) {
         const put = Math.min(left, room);
-        const onTile = together(item.kind, (there?.count ?? 0) + put, there?.age, item.age);
+        const onTile = together(item.kind, there, { ...item, count: put });
         stacks.set(id, { id, ...onTile, x: cell.x, y: cell.y, ...(area ? { area } : {}) });
         left -= put;
       }

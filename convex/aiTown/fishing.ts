@@ -81,7 +81,7 @@ export function workFish(things: ThingDef[], who: Actor, work: Fishing, dt: numb
       return undefined;
     }
     time -= work.left;
-    who.carrying = together(RAW_FISH, (who.carrying?.count ?? 0) + 1, who.carrying?.age);
+    who.carrying = together(RAW_FISH, who.carrying, { count: 1 });
     work.done += 1;
     Object.assign(work, nextCatch(work.seed));
   }

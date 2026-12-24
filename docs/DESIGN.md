@@ -767,7 +767,8 @@ Bread is baked at an oven, one flour and one water each, and is a whole meal (to
   `me.carrying` (`actions`).
 - **Keeping bread.** It lasts 7 town days in a room and 1 out in the town, carried or on the ground. A
   stack has one `age`, in game time as it passes in a room; out in the town it ages 7 times as fast
-  (`outdoorsAgeing` in its row of `STACK_KINDS`). Stacks put together take the older age; a split keeps it on both. Players are
+  (`outdoorsAgeing` in its row of `STACK_KINDS`). Stacks put together have one age, the average of theirs by how many
+  are in each (`together` in `stacks.ts`, which every join goes through); a split keeps it on both. Players are
   told only `freshness`: `fresh`, then `stale` from three quarters of its time (`STALE_FROM`); stale
   bread feeds as well. Spoiled bread is gone: one who carries it is told ("Your bread has spoiled.",
   event `spoiled`), nobody is told of a stack on the ground. It does not age while the town is empty.
@@ -1006,8 +1007,8 @@ functions in `convex/aiTown/stores.ts`). Only they see what is in it, put in or 
 - **Kept** in the world (`stores`: `{ store, character, items }`, `character` being the id in `characters`), so it stays
   when its character leaves, while the town is empty and through a map refresh. Leaving still drops what is
   carried; nothing goes in by itself.
-- **Bread and raw fish** age in it as in a room, wherever the chest stands; put with what is there of the kind, all takes the older
-  age. What has spoiled is gone, and noted (`spoiled`); its character is told when next within reach of the chest and
+- **Bread and raw fish** age in it as in a room, wherever the chest stands; put with what is there of the kind, all has the
+  average age (see Keeping bread). What has spoiled is gone, and noted (`spoiled`); its character is told when next within reach of the chest and
   awake, by the event kind `storeSpoiled` (`{ store, what, count }`, contract 0.4.10): "3 bread in your store has
   spoiled." It scores as bread spoiling in the arms does.
 - **`look`** lists a chest in view with no `state`, and never what is in it. Within reach its `actions` are `store`,
@@ -1086,8 +1087,8 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
   as an invite does (0.8: through anything but sleep), and the same offer again and again wears down.
 - **`accept`** checks both sides as they are then: each still has what they give (and bread offered as fresh is
   still fresh), they are still within reach, and the arms of each can take what they get once what they give has
-  left them, so two with full arms can swap. Then both sides move at once; bread put with bread takes the older
-  age. The reply is `{ did: 'traded', with, gave, got, coins, holding, text }`, and the other is told by `tradeDone`
+  left them, so two with full arms can swap. Then both sides move at once; bread put with bread has the
+  average age (see Keeping bread). The reply is `{ did: 'traded', with, gave, got, coins, holding, text }`, and the other is told by `tradeDone`
   (`{ with, gave, got, coins, text }`): "You gave Bo 3 fresh bread and got 10 coins. You hold 10 coins."
 - **If one check fails** nothing moves and the offer is over. The one whose side failed is told exactly why: "you no
   longer have 10 coins.", "you don't carry 2 flour.", "your bread is no longer fresh.", "your arms are full of

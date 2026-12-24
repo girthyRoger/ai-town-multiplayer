@@ -390,12 +390,12 @@ export function endOf(offer: Pick<Offer, 'from' | 'to'>, plan: TradePlan): End {
   }
 }
 
-/** What is given now moves at once, of both sides; bread put with bread takes the older age. */
+/** What is given now moves at once, of both sides, put together with what each carries. */
 export function applyTrade(from: Actor, to: Actor, { offer }: TradePlan & { ok: true }) {
   const [out, back] = [handOver(offer.give, from), handOver(offer.want, to)];
   const take = (who: Actor, kept: Carrying | undefined, got: Carrying[]) => {
     let carrying = kept;
-    for (const item of got) carrying = together(item.kind, (carrying?.count ?? 0) + item.count, carrying?.age, item.age);
+    for (const item of got) carrying = together(item.kind, carrying, item);
     if (carrying) who.carrying = carrying;
     else delete who.carrying;
   };

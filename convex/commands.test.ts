@@ -204,7 +204,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   pay: [
     ['some of it, in goods', { players: owes(), world: { chapter: RUNNING, debts: [debt()] } }, paying({ count: 2 }), 'done'],
     ['all of it, onto what the other carries', { players: owes({ carrying: { kind: 'flour', count: 5 } }, { carrying: { kind: 'flour', count: 1 } }), world: { chapter: RUNNING, debts: [debt()] } }, paying(), 'done'],
-    ['bread as old as the older', { players: owes({ carrying: bread(5) }, { carrying: bread(1, 90_000) }), world: { chapter: RUNNING, debts: [debt({ what: 'bread', count: 2, left: 2 })] } }, paying({ count: 2 }), 'done'],
+    ['bread onto bread of another age', { players: owes({ carrying: bread(5) }, { carrying: bread(1, 90_000) }), world: { chapter: RUNNING, debts: [debt({ what: 'bread', count: 2, left: 2 })] } }, paying({ count: 2 }), 'done'],
     ['in coins, to someone with their arms full, of the second debt', { players: owes({ coins: 9 }, { carrying: { kind: 'wheat', count: 25 } }), world: { chapter: RUNNING, debts: [debt(), debt({ number: 2, what: 'coins' })] } }, paying({ debt: 2 }), 'done'],
     ['more than is owed', { players: owes(), world: { chapter: RUNNING, debts: [debt({ left: 4 })] } }, paying(), "Can't pay: tooMany"],
     ['too little carried', { players: owes({ carrying: { kind: 'flour', count: 4 } }), world: { chapter: RUNNING, debts: [debt()] } }, paying(), "Can't pay: lacks"],

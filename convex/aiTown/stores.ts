@@ -141,11 +141,11 @@ export function planDeposit(inReach: string[], stores: Stores, who: Actor, count
   return { ok: true, store, kind, put, unstored: offered - put, ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}) };
 }
 
-/** Does it: the store holds more, all of it as old as the older of the two, and the arms less. */
+/** Does it: the store holds more, put together with what was there, and the arms less. */
 export function applyDeposit(stores: Stores, who: Actor, plan: DepositPlan & { ok: true }) {
   const { store, kind, put } = plan;
   const there = storedIn(stores, store, who.human, kind);
-  setStored(stores, store, who.human!, kind, together(kind, (there?.count ?? 0) + put, there?.age, who.carrying!.age));
+  setStored(stores, store, who.human!, kind, together(kind, there, { ...who.carrying!, count: put }));
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;
 }
@@ -174,7 +174,7 @@ export function planWithdraw(inReach: string[], stores: Stores, who: Actor, kind
   if (holding && room <= 0) return { ok: false, reason: 'full', holding };
   if (count !== undefined && count > there.count) return { ok: false, reason: 'tooMany', there: there.count };
   const taken = Math.min(count ?? there.count, room);
-  return { ok: true, store, kind, taken, left: there.count - taken, holding: together(kind, (holding?.count ?? 0) + taken, holding?.age, there.age) };
+  return { ok: true, store, kind, taken, left: there.count - taken, holding: together(kind, holding, { ...there, count: taken }) };
 }
 
 /** Does it: the store holds less, the arms more. */

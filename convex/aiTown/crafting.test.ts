@@ -267,6 +267,15 @@ describe('baking (town-ryd.6)', () => {
     expect(bake(full, {}, { kind: 'bread', count: 2 })).toEqual(['You baked 3 bread. You carry as much bread as you can.', 5, { id: 'oven:1', flour: 22, water: 22 }]);
   });
 
+  test('a loaf just baked brings the age of the bread carried down, by how many there are (town-8lk.8 criterion 1)', () => {
+    const t = town([{ id: 'p:1', at: [14, 4], carrying: { kind: 'bread', count: 1, age: 1000 } }], { things: [full] });
+    t.input('bake', { playerId: 'p:1', count: 1 });
+    (t.p('p:1').crafting as { left: number }).left = 1;
+    t.pass(1);
+    // 1007 as it is taken out: a thousandth of a second out in the town counts as seven.
+    expect(t.p('p:1').carrying).toEqual({ kind: 'bread', count: 2, age: 1007 / 2 });
+  });
+
   test('ended early, what is baked is kept and the one in the oven uses nothing; baking costs no energy but that of being awake (criteria 7, 10)', () => {
     const t = town([{ id: 'p:1', at: [14, 4] }, { id: 'p:2', at: [5, 15] }], { things: [full] });
     t.input('bake', { playerId: 'p:1' });
@@ -378,21 +387,21 @@ describe('keeping bread (town-ryd.6)', () => {
     expect(breads(t)).toEqual(['stack:12,13', 'stack:12,14']);
   });
 
-  test('one age a stack: put together they are as old as the older, split they keep it, and moved it goes on (criterion 17)', () => {
-    const t = town([{ id: 'p:1', at: [8, 15] }], { stacks: [stack('bread', 3, 8, 15, { age: 1000 }), stack('bread', 2, 8, 14, { age: 5000 })] });
+  test('one age a stack: put together it is the average by how many are in each, split they keep it, and moved it goes on (criterion 17; town-8lk.8 criteria 1, 3)', () => {
+    const t = town([{ id: 'p:1', at: [8, 15] }], { stacks: [stack('bread', 3, 8, 15, { age: 1000 }), stack('bread', 2, 8, 14, { age: 4000 })] });
     t.input('grab', { playerId: 'p:1', count: 1 });
     expect(t.p('p:1').carrying).toEqual({ kind: 'bread', count: 1, age: 1000 });
     t.p('p:1').position = { x: 8, y: 13 };
     t.input('grab', { playerId: 'p:1' });
-    expect(t.p('p:1').carrying).toEqual({ kind: 'bread', count: 3, age: 5000 });
+    expect(t.p('p:1').carrying).toEqual({ kind: 'bread', count: 3, age: 3000 });
     t.p('p:1').position = { x: 8, y: 15 };
     t.input('drop', { playerId: 'p:1', count: 2 });
-    expect([t.game.world.stacks.get('stack:8,15'), t.p('p:1').carrying]).toMatchObject([{ count: 4, age: 5000 }, { count: 1, age: 5000 }]);
+    expect([t.game.world.stacks.get('stack:8,15'), t.p('p:1').carrying]).toMatchObject([{ count: 4, age: 2000 }, { count: 1, age: 3000 }]);
     t.pass(100);
-    expect(t.p('p:1').carrying!.age).toBe(5000 + 100 * outdoors);
-    // Dropped by leaving, it keeps its age too.
+    expect(t.p('p:1').carrying!.age).toBe(3000 + 100 * outdoors);
+    // Dropped by leaving, it is put together in the same way: 4 of 2700 and 1 of 3700.
     t.input('leave', { playerId: 'p:1' });
-    expect(t.game.world.stacks.get('stack:8,15')).toMatchObject({ count: 5, age: 5700 });
+    expect(t.game.world.stacks.get('stack:8,15')).toMatchObject({ count: 5, age: 2900 });
   });
 
   test('fresh, then stale; stale bread feeds as well (criterion 18)', () => {

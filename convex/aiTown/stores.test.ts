@@ -59,15 +59,15 @@ describe('stores (town-3fb.4)', () => {
     expect(t.events().filter((e) => e.to.length)).toEqual([]);
   });
 
-  test('bread keeps as in a room, takes the older age, and wheat does not spoil; a save keeps it all (criteria 8, 9)', () => {
+  test('bread keeps as in a room, its age the average of what is put together, and wheat does not spoil; a save keeps it all (criteria 8, 9; town-8lk.8 criterion 1)', () => {
     const t = withChest();
     t.put('p:1', { kind: 'bread', count: 2, age: HOUR });
-    t.put('p:1', { kind: 'bread', count: 1, age: 3 * HOUR });
+    t.put('p:1', { kind: 'bread', count: 1, age: 4 * HOUR });
     t.put('p:1', { kind: 'wheat', count: 5 });
-    expect(t.items()).toEqual([{ kind: 'bread', count: 3, age: 3 * HOUR }, { kind: 'wheat', count: 5 }]);
+    expect(t.items()).toEqual([{ kind: 'bread', count: 3, age: 2 * HOUR }, { kind: 'wheat', count: 5 }]);
     // Next to a loaf left in the open, as the clock's slowest place does.
     t.p('p:2').inside = 'room';
-    t.p('p:2').carrying = { kind: 'bread', count: 1, age: 3 * HOUR };
+    t.p('p:2').carrying = { kind: 'bread', count: 1, age: 2 * HOUR };
     t.pass(HOUR);
     expect(t.items()![0].age).toBe(t.p('p:2').carrying!.age);
     const saved = new World(t.game.world.serialize());

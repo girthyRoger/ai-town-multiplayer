@@ -130,6 +130,15 @@ describe('fishing (town-8lk.1)', () => {
     expect(caught).toBeGreaterThanOrEqual(40);
   });
 
+  test('a fish just caught brings the age of those carried down, by how many there are (town-8lk.8 criteria 1, 2)', () => {
+    const t = pond([{ id: 'p:1', carrying: { kind: RAW_FISH, count: 3, age: 8000 } }]);
+    t.fish();
+    (t.p('p:1').crafting as { left: number }).left = 1;
+    t.pass(1);
+    // 8002 as it is caught: out in the town raw fish ages twice as fast as in a room.
+    expect(t.p('p:1').carrying).toEqual({ kind: RAW_FISH, count: 4, age: (3 * 8002) / 4 });
+  });
+
   test('refused with anything but raw fish in the arms, or five of them (criterion 6)', () => {
     const t = pond([{ id: 'p:1', carrying: { kind: 'wheat', count: 1 } }]);
     expect(t.fish()).toBe("Can't fish: otherKind");

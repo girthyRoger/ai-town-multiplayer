@@ -69,10 +69,10 @@ describe('trades (town-3fb.5)', () => {
     expect([t.has('p:1'), t.has('p:2')]).toMatchObject([[{ count: 2 }, 4], [{ count: 3 }, 9]]);
   });
 
-  test('bread put with bread takes the older age, and what is kept keeps its own (criterion 8)', () => {
+  test('bread put with bread has the average age, by how many of each, and what is kept keeps its own (criterion 8; town-8lk.8 criteria 1, 3)', () => {
     const t = trio(ROSA, { ...BO, carrying: { kind: 'bread', count: 1, age: 20 * MINUTE } });
     t.accept(t.offer(BREAD, PRICE));
-    expect([t.p('p:1').carrying!.age, t.p('p:2').carrying]).toEqual([10 * MINUTE, { kind: 'bread', count: 4, age: 20 * MINUTE }]);
+    expect([t.p('p:1').carrying!.age, t.p('p:2').carrying]).toEqual([10 * MINUTE, { kind: 'bread', count: 4, age: 12.5 * MINUTE }]);
   });
 
   describe('each check failing at agreement: nothing moves, the offer is over, and why is told to the one whose side failed alone (criteria 7, 9)', () => {
