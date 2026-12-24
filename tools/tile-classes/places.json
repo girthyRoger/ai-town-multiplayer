@@ -34,7 +34,7 @@
   {"id": "meadow", "name": "the meadow", "description": "Open grass in the middle of the map, north of the windmill and east of the east house.", "select": [{"rect": [36, 15, 52, 21], "chars": ".*"}]}
  ],
  "ignored": [
-  {"id": "boulders", "note": "The two boulders (2x2 rocks) by the west road and below the knoll: landmarks too small to tell players about.", "select": [{"rect": [20, 23, 21, 24]}, {"rect": [1, 37, 2, 38]}]},
+  {"id": "boulder", "note": "The boulder (a 2x2 rock) below the knoll: a landmark too small to tell players about.", "select": [{"rect": [1, 37, 2, 38]}]},
   {"id": "lone-props", "note": "Lone rocks and signs in the open: too small to tell players about.", "select": [{"cells": ["5,5", "5,11", "14,11", "8,12", "28,28", "53,36", "10,39", "58,42"]}]}
  ]
 }

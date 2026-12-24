@@ -16,7 +16,8 @@ const map = {
 };
 const place = (name: string) => PLACES.find((p) => p.name === name)!;
 
-// Agreed with the user 2026-12-14 (bead town-vwx, PLACE NAMES); the bakery 2026-12-22 (town-ryd.7).
+// Agreed with the user 2026-12-14 (bead town-vwx, PLACE NAMES); the bakery 2026-12-22 (town-ryd.7);
+// one windmill, called just that, 2026-12-24 (town-3fb.9).
 const AGREED = [
   'the bakery',
   'the bridge',
@@ -26,7 +27,6 @@ const AGREED = [
   'the crossroads',
   'the east green',
   'the east house',
-  'the east windmill',
   'the high pool',
   'the hollow',
   'the knoll',
@@ -40,7 +40,6 @@ const AGREED = [
   'the south cliffs',
   'the south road',
   'the south treeline',
-  'the south windmill',
   'the south woods',
   'the south-east woods',
   'the stream',
@@ -49,8 +48,8 @@ const AGREED = [
   'the west cliffs',
   'the west house',
   'the west road',
-  'the west windmill',
   'the west woods',
+  'the windmill',
 ];
 const RETIRED = [
   'the west tent',
@@ -62,6 +61,9 @@ const RETIRED = [
   'the north trail',
   'the woodland path',
   'the dirt track',
+  'the east windmill',
+  'the south windmill',
+  'the west windmill',
 ];
 
 describe('places', () => {
@@ -126,7 +128,7 @@ describe('places', () => {
         cells.filter((c) => c.blocksSight).length * 2 > cells.length,
       ]);
     }
-    expect(place('the east windmill')).toMatchObject({ height: 4, blocksSight: true });
+    expect(place('the windmill')).toMatchObject({ height: 4, blocksSight: true });
     expect(place('the north-west woods')).toMatchObject({ height: 2, blocksSight: true });
     expect(place('the lake')).toMatchObject({ height: 0, blocksSight: false });
   });

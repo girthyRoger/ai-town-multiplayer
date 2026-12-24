@@ -292,10 +292,10 @@ export const PLACES: Place[] = [
 /** Areas deliberately left out of PLACES (players are not told about them); with PLACES they hold every blocked cell. */
 export const IGNORED_AREAS: { id: string; classId: string; note: string; cells: number[][] }[] = [
   {
-    id: "boulders",
+    id: "boulder",
     classId: "rock.stone",
-    note: "The two boulders (2x2 rocks) by the west road and below the knoll: landmarks too small to tell players about.",
-    cells: [[20, 23], [21, 23], [20, 24], [21, 24], [1, 37], [2, 37], [1, 38], [2, 38]],
+    note: "The boulder (a 2x2 rock) below the knoll: a landmark too small to tell players about.",
+    cells: [[1, 37], [2, 37], [1, 38], [2, 38]],
   },
   {
     id: "lone-props",

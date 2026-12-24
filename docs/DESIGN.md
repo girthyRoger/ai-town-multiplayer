@@ -135,13 +135,14 @@ A character is only told about what it can see, and can only name what it can se
 - `invite` accepts only characters in view and `move to <name>` only characters and places in view,
   and the places named on the route of a road in view, seen or not (town-db9) ("You can't see X
   from here.", followed by what is in view: places, then characters, nearest first, e.g. "In view:
-  the west windmill, the lake, Rosa."). `move <x> <y>` works anywhere.
+  the windmill, the lake, Rosa."). `move <x> <y>` works anywhere.
 - `move to <name>`: being at a place (or person) means standing on it or right next to it (8
   neighbours). Already there: no move, "You're already at the cave." Otherwise the open spot on
   or next to it that is shortest to walk to, measured as the engine walks (A* in
   `movement.ts:findRoute`: steps of one cell east, west, north or south, each costing 1, over cells
   without an object tile; other players block only as destinations); a spot 2 cells out only when
-  it saves more than 3 steps. Moves read "Walking to the lake (25, 33) from (8, 39)." and arrival
+  it saves more than 3 steps. A stand is used only from in front (see The stand), so `move to stand` ends
+  in the row south of it, and next to it elsewhere is not yet there. Moves read "Walking to the lake (25, 33) from (8, 39)." and arrival
   "You arrived at the lake (25, 33)." If nothing on or next to it can be reached, the reachable
   spot nearest to it within 3 cells: "You can't reach the waterfall itself; you stopped 2 cells
   from it."
@@ -395,7 +396,8 @@ choice.
 ### Rooms inside the houses
 
 Each house has an inside (town-4rn.4): a small bedroom with three beds, two nightstands and a way
-out, the same layout in both for now. The bakery's (town-ryd.7) has an oven, two barrels and a
+out, the same layout in both for now; the west house also has a chest, at the foot of the middle bed (see The
+store). The bakery's (town-ryd.7) has an oven, two barrels and a
 counter, and no bed.
 
 - **A room is a pocket of the town's own grid.** The rooms sit in a strip east of the town
@@ -421,7 +423,8 @@ counter, and no bed.
   blocked. Next to a free bed, `sleep` is in it, at twice the ground's rate; one sleeper to a
   bed, so beside a taken bed it is the floor. The sleeper lies on the bed's own cell, so the
   floor beside it stays free; on waking they stand on the cell they got in from, or the free
-  cell nearest it. A map refresh leaves a sleeper in their bed. In `look` a bed is `free` or `taken`, with the sleeper's name.
+  cell nearest it. A map refresh leaves a sleeper in their bed, and moves anyone else in a room whose
+  cell it blocks to the nearest free floor of that room. In `look` a bed is `free` or `taken`, with the sleeper's name.
 - **`look` indoors.** `me.inside` is `{ id, name }`; people, beds and the door of that room are
   in view, and nothing else. `move <x> <y>` to a cell of another area is refused, with the way
   there ("town move door, then town door").
@@ -709,7 +712,8 @@ implied: there is none to find.
 
 Wheat is ground into flour at a windmill (town-ryd.5; `convex/aiTown/crafting.ts`).
 
-- **The three windmills** are things of the kind `windmill` as well as named places. A windmill's
+- **The windmill** in the bend of the south road is the town's only one since 24 Dec 2026 (town-3fb.9; there were
+  three). It is a thing of the kind `windmill` as well as a named place. A windmill's
   cells are its body, so next to any side of it is within reach. It has no state, and `look` offers
   `mill` on it when this player is in reach with wheat. `move to windmill` walks to the nearest in view.
 - **`mill`** turns all the wheat carried into as much flour, one game-second for each (`MILL_MS`), at no
@@ -718,7 +722,7 @@ Wheat is ground into flour at a windmill (town-ryd.5; `convex/aiTown/crafting.ts
 - **Cut short**, nothing is milled and the wheat is still carried (or dropped, by one who faints or
   falls asleep). The end is told by a `milled` event with `count`, `reason` and `text`: "You milled 12
   wheat into 12 flour.", "You didn't finish milling, and no flour was made. You moved away."
-- **Refusals**: no windmill within reach ("Nearest: the west windmill 5 cells east." or "none in
+- **Refusals**: no windmill within reach ("Nearest: the windmill 5 cells east." or "none in
   view"), no wheat in the arms, fainted, asleep, in a conversation. No reply says what flour is for.
 
 ### Oven and bread
@@ -882,8 +886,12 @@ and go to 0 when a chapter starts (see The chapter).
 The town buys wheat, flour and bread at a stand (town-3fb.3; the rules are plain functions in
 `convex/aiTown/buyers.ts`). Nobody keeps it, and it buys at any time of day.
 
-- **A stand** is a thing of the kind `stand`, from the map; next to it is within reach. The town map has
-  none yet (town-3fb.9).
+- **The stand** is a thing of the kind `stand`, from the map: by the road just east of the crossroads, on its north
+  side (town-3fb.9). It blocks its bottom row only, and characters can walk behind it.
+- **From in front only** (the user, 24 Dec 2026): within reach of a stand is the row south of it, its corners
+  included; behind it and at its sides, next to it or not, nothing can be sold. `convex/aiTown/reach.ts` is the one
+  place that says so (`withinReach`, and `hasFront` for which kinds have a front), for the engine, the player API,
+  what `look` offers and where `move to stand` ends. Every other thing is within reach from any side.
 - **`BUYERS`** is the one table of who buys: for each kind of thing, its goods, and for each good the price
   and how many a town day. The stand, the only row, pays 1 coin for a wheat (20 a day), 2 for a flour
   (15) and 5 for a bread (10); the numbers are placeholders for the trials (town-3fb.10). Another place
@@ -901,10 +909,10 @@ The town buys wheat, flour and bread at a stand (town-3fb.3; the rules are plain
   caught up (`carryState`).
 - **`look`** lists a stand in view with no `state`. Within reach it has `buys`, a list of
   `{ kind, price, wants }`, where `wants` is how many the town will still buy today; `sell` is among its
-  `actions` only when this player could sell now. `move to stand` walks to the nearest in view.
+  `actions` only when this player could sell now. `move to stand` walks to the front of the nearest in view.
 - **Refusals** give the reason, and point only to what is in view: "There's nothing that buys within
-  reach. Nearest: a stand 4 cells north, by the copse." (else "…, and nothing in view."), "The town does
-  not buy water.", "The town does not buy stale bread.", "The town has bought all the bread it wants
+  reach. Nearest: a stand 4 cells north, by the copse." (else "…, and nothing in view."; to one next to it but not in front, with
+  "It buys only from in front, on its south side." after it), "The town does not buy water.", "The town does not buy stale bread.", "The town has bought all the bread it wants
   today.", nothing carried, more asked for than is carried, fainted, asleep.
 - A stand is explained once, as a bush is. A sale, the limit being reached and the morning's fresh start
   are no events and wake nobody, and nobody sees another sell.
@@ -917,15 +925,16 @@ The town buys wheat, flour and bread at a stand (town-3fb.3; the rules are plain
   to be. Built-in characters don't sell.
 - For tests and playtests, `npx convex run testing:setBought '{"kind":"bread","count":10}'` sets how many
   the town has bought today. On a map without a stand, `testing:placeStand '{"x":30,"y":20}'` puts one on
-  a tile, or moves it there; the page does not draw it, and the next `map:refresh` takes it away.
+  a tile, or moves it there; the page draws only its top, while someone is behind it, and the next `map:refresh` takes it
+  away. On the town map, which has its own, it refuses, as `placeChest` and `placeBoard` do.
 
 ### The store
 
 Every CLI character has a store of their own from the start, in the chest (town-3fb.4; the rules are plain
 functions in `convex/aiTown/stores.ts`). Only they see what is in it, put in or take out.
 
-- **The chest** is a thing of the kind `chest`, from the map; next to it is within reach. The town map has none
-  yet (town-3fb.9).
+- **The chest** is a thing of the kind `chest`, from the map; next to it is within reach. The town's one is in the
+  west house, at the foot of the middle bed (town-3fb.9), so it is seen and used only in that room.
 - **`STORES`** is the one table of what kinds of thing are a store, what each holds for one character, and how
   much. The chest, the only row, holds 75 wheat, 75 flour and 15 bread, three times what the arms do, and no
   water; the numbers are placeholders for the trials (town-3fb.10). Another place that stores is a row there.
@@ -969,8 +978,8 @@ functions in `convex/aiTown/stores.ts`). Only they see what is in it, put in or 
 The town writes up on a board how many coins each character has (town-3fb.6; `convex/aiTown/board.ts`). It is
 the only place where a player is told another's coins.
 
-- **A board** is a thing of the kind `board`, from the map; next to it is within reach. The town map has none yet
-  (town-3fb.9).
+- **The board** is a thing of the kind `board`, from the map; next to it is within reach, from any side. It stands on
+  the corner of the road west of the bridge (town-3fb.9).
 - **`read`** reads what can be read within reach, the nearest; it names nothing, takes no time and ends nothing.
   `READABLES` is the one table of what can be read; the board is the only row. The reply is `{ kind, sections }`. A
   section has a `kind`, a `text` that says what it is and `lines` that say it all in words, so that a CLI can print one
@@ -1687,7 +1696,7 @@ The map (`data/town-map.js`) is a 64 × 48 grid of 16 px cells drawn from the Ti
 Each cell has background layers (what is drawn: grass, water, shore, paths, cliffs, the bridge, then
 prop stamps such as houses, mill bodies and rocks) and one object layer (the collision
 mask: any non-empty object tile blocks the cell). Animated sprites are drawn over the tiles: trees,
-the windmills' sails and the waterfall; the shore's water line animates in place. There is no
+the windmill's sails and the waterfall; the shore's water line animates in place. There is no
 campfire. When a world is created the map is copied into its `maps` document; movement reads the
 collision mask from there.
 
@@ -1712,8 +1721,8 @@ fetches the pack's zip from a private Spaces bucket before every spectator page 
 `data/town-map.js` and the map sheets' JSON (`data/animations/tiny-*.json`) from the committed design
 (`data/map/design.txt`, one character per cell, and `data/map/objects.json`) and the art tables,
 choosing edge tiles by their signatures and deriving the collision mask from the design and what is
-drawn (its header lists the rules: trees and bushes block where they are drawn, houses and mills
-their bottom three rows, and so on). Staging's deploy runs `npx convex run map:refresh` after every
+drawn (its header lists the rules: trees and bushes block where they are drawn, houses and mill
+bodies every cell they are drawn on, the stand and the board their bottom row, and so on). Staging's deploy runs `npx convex run map:refresh` after every
 functions deploy, so a running world picks up a changed map and places without a reset.
 
 **Tile classes** describe what is on the map, so the server can reason about it beyond "blocked or
@@ -1728,11 +1737,12 @@ authoritative):
 | Water: open water; waterfall (blocks sight, height 2) | no | | |
 | Rock: stones; cliff top and cliff face (block sight, height 2) | no | | 1 |
 | Vegetation: trees; bushes (height 1) | no | yes | 2 |
-| Prop: barrels, sign | no | | 1 |
+| Prop: barrels, sign, stand, board | no | | 1 |
 | Structure: house; windmill (height 4) | no | yes | 2 |
 
 Every atlas group of `data/art/manifest.json` has a class; stamp rows that do not block walking
-(barrel tops) get a walkable override. Houses and mill bodies block every cell their art covers, roofs
+(barrel tops, the rows of the stand and the board above their bottom one) get a walkable override; the page
+draws the tops of the stand and the board again over whoever is behind them (`src/components/Market.tsx`). Houses and mill bodies block every cell their art covers, roofs
 included: players are drawn above the map, so on a walkable roof they would appear to stand on it
 (the mill's sails, a separate sprite, block nothing). A sprite sheet with a class also
 has two **footprints**, cell rectangles relative to the sprite's top-left cell: *walk* (the cells it
@@ -1777,9 +1787,10 @@ browser does not use them.
 
 1. Change the design (`data/map/design.txt`, `data/map/objects.json`) and run `npm run map`. New pack
    tiles or sheets go into `data/art/manifest.json` first (append groups only, so atlas indices stay
-   stable), then `npm run art`, which needs the pack. An object of the kind `stand`,
-   `chest` or `board` in `objects.json` becomes a thing (`stand:1`, its cells those that block); its art and size are a row of
-   `KINDS` in `tools/map/generate.mjs`, still to be added with the asset (town-3fb.9).
+   stable), then `npm run art`, which needs the pack. An object of the kind `stand` or
+   `board` in `objects.json` becomes a thing (`stand:1`, its cells those that block); its art and size are a row of
+   `KINDS` in `tools/map/generate.mjs`. A chest is furniture of one house: `furniture.chests` of that house in
+   `objects.json`.
 2. Run `npm run tile-classes`. It stops on an atlas group or map tile without a class, or an invalid
    sprite entry: classify them in `tools/tile-classes/classes.json` and run it again. If a collision
    rule changed in `tools/map/generate.mjs`, mirror it there (the tile-classes test checks they agree).
@@ -1791,7 +1802,9 @@ browser does not use them.
    write the same tables.
 4. Deploy. Staging's deploy then runs `npx convex run map:refresh`: it queues the new map for the
    world's engine, so players, conversations and history are kept, and with nothing changed it does
-   nothing. Anyone standing on a cell that became blocked is moved to the nearest walkable cell.
+   nothing. Anyone standing on a cell that became blocked is moved to the nearest walkable cell of
+   the area they are in, the town or a room, without being told. A stack goes to the nearest ground that
+   can take it; soil on a cell that is no longer plain grass is gone, with its crop, and nobody is told.
    The refresh restarts the engine as it queues the map: right after a deploy the engine step in
    flight still runs the previous code, which would keep only the map fields it knows (it dropped
    the rooms when they first shipped), and a restarted engine applies the map on the new code.

@@ -216,6 +216,17 @@ describe('milling (town-ryd.5)', () => {
     expect(end((t) => t.pass(5000), { energy: { value: 0.005 } })).toEqual([`${none} You fell asleep.`, 'wheat']);
   });
 
+  test('a map refresh that takes the windmill away ends it: the wheat is kept, and they are told (town-3fb.9)', () => {
+    const t = town([{ id: 'p:1', at: [19, 5], carrying: { kind: 'wheat', count: 12 } }]);
+    t.input('mill', { playerId: 'p:1' });
+    t.pass(100);
+    t.input('refreshMap', { map: makeMap(THINGS.filter((x) => x !== MILL)) });
+    t.pass(16);
+    expect(t.told()).toEqual(["You didn't finish milling, and no flour was made. What you worked at is gone."]);
+    expect(t.p('p:1').carrying).toEqual({ kind: 'wheat', count: 12 });
+    expect(t.doing('p:1').kind).toBe('nothing');
+  });
+
   test('refused away from a windmill, without wheat, out cold, and to built-in characters (criteria 3, 11, 17)', () => {
     const wheat = { carrying: { kind: 'wheat', count: 3 } };
     const t = town([{ id: 'p:1', at: [17, 5], ...wheat }, { id: 'p:2', at: [19, 3] }, { id: 'p:3', at: [19, 6], ...wheat, energy: { value: 20, level: 2 }, sleep: { on: 'ground', since: 0 } }, { id: 'p:9', at: [21, 5] }]);
