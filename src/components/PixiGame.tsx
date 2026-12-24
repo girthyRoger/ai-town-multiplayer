@@ -119,7 +119,7 @@ export const PixiGame = (props: {
           isBaking={(id) => !!props.game.world.bakerAt(id)}
           tileDim={tileDim}
         />
-        <FishingSpots things={map.things} area={room?.id} tileDim={tileDim} />
+        <FishingSpots map={map} area={room?.id} />
         <Chests things={map.things} area={room?.id} tileDim={tileDim} />
         <MarketHands things={map.things} area={room?.id} tileDim={tileDim} />
         <DraughtsTables part="chairs" things={map.things} area={room?.id} tileDim={tileDim} />

@@ -810,10 +810,10 @@ are plain functions in `convex/aiTown/fishing.ts`, the command is in `fishingCom
 - **Older CLIs.** A player whose CLI asks for less than contract 0.4.12 is told nothing of a fishing spot, of raw fish on
   the ground, in others' arms or in lists of goods, of anyone fishing, nor of these events; they can't fish, can't pick raw fish up, and no
   offer with raw fish in it is made to them or by them. Built-in characters don't fish.
-- **On the page** a spot is drawn under everyone (`src/components/FishingSpots.tsx`), someone fishing faces the water,
-  and "Fishing" is what they are said to be doing. The pictures are of the art pack, and until the manifest has them plain shapes are drawn: `fishing-spot` (one tile, on each cell),
-  `raw-fish` and `raw-fish-stale` (`ui.images`, as `bread` and `bread-stale`), and the character animation `fish` (`fishFrames`, with its files
-  under `premade.fish` and `modular.fish`), whose stand-in is a rod drawn in code (`Character.tsx`).
+- **On the page** a spot is a small ripple going round on the water, just where the bobber of someone fishing there lands, under
+  everyone (`src/components/FishingSpots.tsx`; the page works out which side the water is on as the server does). Someone fishing
+  faces the water with the rod out (the character animation `fish`, whose frames are 64x64 for the line and the bobber), what
+  they have caught lies on the ground behind them, and "Fishing" is what they are said to be doing. Raw fish is a salmon.
 - For tests and playtests, `npx convex run testing:placeFishingSpot '{"x":30,"y":20}'` puts a spot on a tile at the water and
   one beside it, on a map without one, or moves it there; the next `map:refresh` takes it away. `testing:setStore` takes `rawFish`.
 
