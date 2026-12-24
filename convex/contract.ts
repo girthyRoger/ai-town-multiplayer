@@ -60,7 +60,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // and the event kinds `tradeOffer`, `tradeDone` and `tradeOver`. And the stages of wheat (town-3fb.12): `sprouting`,
 // `tall and green` and `turning gold` among a field's `states` and in its `plots`; an older CLI is sent `sown`
 // and `growing` for them.
-export const SERVED_CONTRACTS = ['0.4.9', '0.3.0', '0.2.1'];
+// 0.4.10 adds deals (epic town-g8u): in `trade`, an item owed by a day (`by`, or `in` a number of days) and
+// `debts` in its reply and on the event `tradeDone`; `debts` on look's `me`.
+export const SERVED_CONTRACTS = ['0.4.10', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -76,6 +78,8 @@ export const FEELINGS_CONTRACT = '0.4.7';
 export const DRAUGHTS_CONTRACT = '0.4.8';
 /** The contract that adds coins and the stand (town-3fb.2, town-3fb.3), and the rest of epic town-3fb. */
 export const COINS_CONTRACT = '0.4.9';
+/** The contract that adds deals: what is owed by a day (epic town-g8u). */
+export const DEALS_CONTRACT = '0.4.10';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

@@ -167,8 +167,10 @@ import {
   storesInReach,
 } from './aiTown/stores';
 import { distance } from './util/geometry';
+import { chapterToday, debtsView, writeDown } from './aiTown/debts';
 import {
   COINS,
+  GivenItem,
   OFFER_MS,
   Offer,
   Side,
@@ -179,6 +181,7 @@ import {
   lacking,
   offerView,
   overText,
+  owesLater,
   planTrade,
   readSide,
   replacedBy,
@@ -196,6 +199,7 @@ import { GROUP_MAX } from './aiTown/group';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
   COINS_CONTRACT,
+  DEALS_CONTRACT,
   DRAUGHTS_CONTRACT,
   FARMING_CONTRACT,
   FEELINGS_CONTRACT,
@@ -570,7 +574,9 @@ export const look = query({
               // With the chapter's day, as a wake tells it (town-3fb.7), but during a conversation too.
               ...standingNow(world, me, carry, args.contract),
               // Offers to trade made to me, and the one I have out (town-3fb.5).
-              ...(knows(args.contract, COINS_CONTRACT) && carry ? tradesView(carry.offers, me, nameOf) : {}),
+              ...(knows(args.contract, COINS_CONTRACT) && carry ? tradesView(offersKnown(carry.offers, args.contract), me, nameOf, chapterToday(carry.town.world)?.day) : {}),
+              // What I owe and am owed (town-g8u.1): told to nobody else here.
+              ...(knows(args.contract, DEALS_CONTRACT) && carry ? myDebts(me, carry) : {}),
               // What I am doing, and why (town-a4x.4).
               ...(doing ? { doing } : {}),
               // My needs as a wake tells them (contract 0.4.3, town-ol3.7): bands, and during a
@@ -1431,7 +1437,8 @@ export const sellOrRefuse = internalMutation({
 // place of the offer I have out or the one they made me; accept or decline an offer made to me, naming
 // whose when there are several; take back mine. It takes no time and ends nothing. Accepting checks both
 // sides as they are then: if one can't be met, nothing moves and the offer is over, and the reply says so,
-// with why only if it was my side.
+// with why only if it was my side. What a side owes by a day is written down as a debt as we agree (town-g8u.1).
+const givenItem = v.object({ what: v.string(), count: v.number(), by: v.optional(v.number()), in: v.optional(v.number()) });
 export const trade = mutation({
   args: {
     token: v.string(),
@@ -1439,8 +1446,9 @@ export const trade = mutation({
     what: v.union(v.literal('offer'), v.literal('accept'), v.literal('decline'), v.literal('cancel')),
     name: v.optional(v.string()),
     // With `offer`: what I give and what I want for it; empty or absent: nothing.
-    give: v.optional(v.array(v.object({ what: v.string(), count: v.number() }))),
-    want: v.optional(v.array(v.object({ what: v.string(), count: v.number() }))),
+    // `by`: owed by the end of that day of the chapter, or `in` that many days from today; neither: given now.
+    give: v.optional(v.array(givenItem)),
+    want: v.optional(v.array(givenItem)),
   },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
@@ -1455,12 +1463,18 @@ export const trade = mutation({
       const to = playerNamed(world, me, nameOf, args.name);
       if (!to) throw new ConvexError('Say who to trade with.');
       const them = nameOf(to);
-      const [give, want] = [sideOf(args.give), sideOf(args.want)];
+      const today = chapterToday(carry.town.world);
+      const dated = [...(args.give ?? []), ...(args.want ?? [])].some((i) => i.by !== undefined || i.in !== undefined);
+      if (dated && !knows(args.contract, DEALS_CONTRACT)) throw new ConvexError('An offer with a day needs a newer town CLI. Update the town CLI.');
+      const [give, want] = [sideOf(args.give, today), sideOf(args.want, today)];
       if (!give.length && !want.length) throw new ConvexError('There is nothing on either side of that offer.');
       const other = carry.carrierOf(to);
       if (!other) throw new ConvexError(`${them} is no longer in the town.`);
       const refused = await cantTradeWith(ctx.db, mine, other, them, args.contract);
       if (refused) throw new ConvexError(refused);
+      if (dated && !knows((await ctx.db.get(other.human as Id<'characters'>))?.contract, DEALS_CONTRACT)) {
+        throw new ConvexError(`${them} can't be offered anything owed by a day: their town CLI is older and doesn't know how.`);
+      }
       refuseIfLacking(give, mine);
       const offer: Offer = { id: `${me.id}/${Date.now()}`, from: me.id, to, give: asOffered(give, mine), want, at: Date.now(), left: OFFER_MS };
       while (carry.offers.some((o) => o.id === offer.id)) offer.id += '+';
@@ -1478,13 +1492,13 @@ export const trade = mutation({
           ? { replaced: replaced.map((o) => ({ mine: o.from === me.id, with: nameOf(o.from === me.id ? o.to : o.from), give: o.give, want: o.want })) }
           : {}),
         text: [
-          `You offer ${them} ${termsText(offer)}.`,
+          `You offer ${them} ${termsText(offer, today?.day)}.`,
           ...replaced.map((o) => (o.from === me.id ? `You no longer offer ${nameOf(o.to)} ${termsText(o)}.` : `${nameOf(o.from)}'s offer of ${termsText(o)} is over.`)),
         ].join(' '),
       };
     }
 
-    const offer = offerMeant(carry.offers, me.id, args.what, args.name, nameOf);
+    const offer = offerMeant(offersKnown(carry.offers, args.contract), me.id, args.what, args.name, nameOf);
     const them = nameOf(offer.from === me.id ? offer.to : offer.from);
     const answer = async (what: 'accept' | 'decline' | 'cancel', done?: boolean) => {
       await keepWorldAlive(ctx, worldStatus);
@@ -1497,19 +1511,22 @@ export const trade = mutation({
       return { did: how, with: them, give, want, text: overText(offer, { how }, nameOf, me.id) };
     }
     const maker = carry.carrierOf(offer.from);
-    const plan = planTrade(offer, maker, mine);
+    const plan = planTrade(offer, maker, mine, carry.town.world);
     await answer('accept', plan.ok);
     if (!plan.ok) {
       const end = endOf(offer, plan);
       return { did: 'over' as const, how: end.how, with: them, give, want, text: overText(offer, end, nameOf, me.id) };
     }
     applyTrade(maker!, mine, plan);
+    // As the engine will write them down, with the numbers they will have.
+    const made = writeDown({ ...carry.town, nameOf }, offer);
     const coins = mine.coins ?? 0;
     return {
       did: 'traded' as const,
       with: them,
       gave: want,
       got: give,
+      ...(made.length ? { debts: made.map(({ debt: { number, owes, what, count, by } }) => ({ number, mine: owes.character === mine.human, what, count, by })) } : {}),
       coins,
       holding: mine.carrying ? shown(mine.carrying) : null,
       text: tradedText(them, want, give, coins),
@@ -1546,8 +1563,8 @@ async function tradeAction(db: DatabaseReader, carry: CarryState | undefined, me
   return mine && other && !(await cantTradeWith(db, mine, other, nameOf(playerId), contract)) ? ['trade'] : [];
 }
 
-function sideOf(given: Array<{ what: string; count: number }> | undefined): Side {
-  const side = readSide(given ?? []);
+function sideOf(given: GivenItem[] | undefined, today: { day: number; days: number } | undefined): Side {
+  const side = readSide(given ?? [], today);
   if ('problem' in side) throw new ConvexError(side.problem);
   return side;
 }
@@ -1576,15 +1593,18 @@ function offerMeant(offers: Offer[], me: string, what: 'accept' | 'decline' | 'c
   throw new ConvexError(given && toMe.length ? `No offer from ${given} waits for your answer.` : 'No offer waits for your answer.');
 }
 
-// Offers to me, oldest first, and mine, with what answers each now, for `look`.
-function tradesView(offers: Offer[], me: WorldPlayer, nameOf: (id: string) => string) {
+/** An older CLI is shown no offer with something owed by a day (town-g8u.1). */
+const offersKnown = (offers: Offer[], contract: string | undefined) => (knows(contract, DEALS_CONTRACT) ? offers : offers.filter((o) => !owesLater(o)));
+
+// Offers to me, oldest first, and mine, with what answers each now, for `look`. `today`: of the chapter running.
+function tradesView(offers: Offer[], me: WorldPlayer, nameOf: (id: string) => string, today: number | undefined) {
   const toMe = offers.filter((o) => o.to === me.id).sort((a, b) => a.at - b.at);
   const mine = offers.find((o) => o.from === me.id);
   const view = (o: Offer, other: string) => ({ ...offerView(o), with: { playerId: other, name: nameOf(other) } });
   const actions = (o: Offer) => ['accept', 'decline'].map((what) => `trade ${what}${toMe.length > 1 ? ` ${nameOf(o.from)}` : ''}`);
   return {
-    ...(toMe.length ? { offers: toMe.map((o) => ({ ...view(o, o.from), text: `${nameOf(o.from)} offers you ${termsText(o)}.`, actions: actions(o) })) } : {}),
-    ...(mine ? { myOffer: { ...view(mine, mine.to), text: `You offer ${nameOf(mine.to)} ${termsText(mine)}.`, actions: ['trade cancel'] } } : {}),
+    ...(toMe.length ? { offers: toMe.map((o) => ({ ...view(o, o.from), text: `${nameOf(o.from)} offers you ${termsText(o, today)}.`, actions: actions(o) })) } : {}),
+    ...(mine ? { myOffer: { ...view(mine, mine.to), text: `You offer ${nameOf(mine.to)} ${termsText(mine, today)}.`, actions: ['trade cancel'] } } : {}),
   };
 }
 
@@ -2312,6 +2332,9 @@ type CarryState = {
   offers: Offer[];
   // The chapter, as the host's commands leave it (town-gko.3). Its day is told by the saved world's: the clock is not replayed.
   chapterNow: Chapter;
+  // All that commands are planned on, what characters owe each other among it (town-g8u.1). `things`, `map` and
+  // `nameOf` are filled in only if a command was queued: who plans on it gives their own.
+  town: Town;
 };
 // The inputs that end work and eating a bread, as the engine applies them.
 const ENDS_WORK = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn', 'till', 'plant', 'harvest', 'mill', 'bake']);
@@ -2326,6 +2349,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const states = new Map((world.things ?? []).map((t) => [t.id, t]));
   // Where barrels, ovens, windmills, stands, water and open ground are, when a command needs it.
   const map = pending.some((i) => USES_THINGS.has(i.name) || isCommand(i.name)) ? await loadMap(db, world._id) : null;
+  const names = map ? await loadPlayerInfo(db, world._id, world.players.map((p) => p.id)) : undefined;
   const things = map?.things ?? [];
   const canLie = (who: WorldPlayer) => (map ? groundOf(map, who.inside) : () => true);
   // Copies: applying a command changes only the copy's `carrying`, `coins`, `eating`, `sleep` and work.
@@ -2334,12 +2358,13 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     [...carriers.values()].find((p) => p.crafting?.doing === 'baking' && p.crafting.thingId === thingId)?.id;
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], chapterNow: loadChapter(world.chapter), stacks, things: states },
+    world: { clock: world.clock, bought: world.bought, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], chapterNow: loadChapter(world.chapter), stacks, things: states },
     now: 0,
     things,
     map: map ?? undefined,
     playerOf: (id) => carriers.get(id),
     players: () => carriers.values(),
+    nameOf: (id) => playerName(names ?? new Map(), id),
     talkOf: (a, b) =>
       world.conversations.find((c) => [a, b].every((id) => c.participants.some((m) => m.playerId === id && m.status.kind === 'participating')))?.id,
   };
@@ -2409,7 +2434,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     }
   }
   const { bought, clock, offers, stores, chapterNow } = town.world;
-  return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), bakerOf, bought: boughtToday(bought, clock), offers, stores, chapterNow };
+  return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), bakerOf, bought: boughtToday(bought, clock), offers, stores, chapterNow, town };
 }
 const USES_THINGS = new Set<string>(['mill', 'bake', 'sleep', 'leave']);
 
@@ -2432,6 +2457,12 @@ function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefi
 
 /** My coins, once the sales I have sent are applied (town-3fb.2). */
 const myCoins = (me: WorldPlayer, carry: CarryState | undefined) => (carry?.carrierOf(me.id) ?? me).coins ?? 0;
+
+/** What I owe and am owed, as the commands sent leave it (contract 0.4.10, town-g8u.1); absent: nothing. */
+function myDebts(me: WorldPlayer, { town }: CarryState) {
+  const mine = debtsView(town.world, me.human);
+  return mine.length ? { debts: mine } : {};
+}
 
 /** My own standing (contract 0.4.9, town-3fb.7): my coins and the chapter's day. Of nobody else, and not my place. */
 const standingNow = (world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined, contract: string | undefined) =>

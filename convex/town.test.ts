@@ -9,7 +9,7 @@ import { placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, set
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DRAUGHTS_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
@@ -2055,7 +2055,7 @@ describe('the chapter (town-3fb.1)', () => {
 
 // A meadow of 40 by 40 with things of one tile each, the copse at (5, 1), Tess at (5, 5) and Theo at
 // (7, 5), and more players where a test puts them, for the stories of epic town-3fb.
-async function meadow(objects: Record<string, [number, number]>, at: Record<string, { x: number; y: number }> = { Tess: { x: 5, y: 5 }, Theo: { x: 7, y: 5 } }) {
+async function meadow(objects: Record<string, [number, number]>, at: Record<string, { x: number; y: number }> = { Tess: { x: 5, y: 5 }, Theo: { x: 7, y: 5 } }, contract = COINS_CONTRACT) {
   const t = await town([]);
   const layer = (fill: number) => Array.from({ length: 40 }, () => Array(40).fill(fill));
   const tiles = layer(-1);
@@ -2063,11 +2063,11 @@ async function meadow(objects: Record<string, [number, number]>, at: Record<stri
   const places = [{ id: 'copse', name: 'the copse', classId: '', description: '', height: 0, blocksSight: false, cells: [[5, 1]] }];
   const things = Object.entries(objects).map(([kind, cell]) => ({ id: `${kind}:1`, kind, cells: [cell] }));
   await t.db.insert('maps', { worldId: t.worldId, width: 40, height: 40, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [layer(1)], objectTiles: [tiles], animatedSprites: [], places, things });
-  for (const name of Object.keys(at)) await t.joinAs(name, { contract: COINS_CONTRACT } as object);
+  for (const name of Object.keys(at)) await t.joinAs(name, { contract } as object);
   await t.engineRun();
   for (const [name, position] of Object.entries(at)) await t.patchPlayer(name, { position, lastInput: Date.now() + 3_600_000 });
   const on = (contract: string) => (name: string, fn: any, args: object = {}) => t.as(name, fn, { contract, ...args });
-  const now = on(COINS_CONTRACT);
+  const now = on(contract);
   // What it was refused with, or 'done'.
   const refused = (fn: any, args: object = {}, name = 'Tess') => now(name, fn, args).then(() => 'done', (e: any) => e.data);
   const thing = async (kind: string, name = 'Tess') => (await now(name, look)).things.find((x: any) => x.kind === kind);
@@ -2079,9 +2079,9 @@ async function meadow(objects: Record<string, [number, number]>, at: Record<stri
   };
   const page = () => (worldState as any)._handler({ db: t.db }, { worldId: t.worldId });
   // Everything told since they last listened.
-  const heard = async (name: string, contract = COINS_CONTRACT) => {
-    const r = await on(contract)(name, listen, { listener: name, follow: false, observe: true });
-    await on(contract)(name, listen, { listener: name, follow: false, observe: true, done: true, after: r.upTo, afterWorld: r.worldId });
+  const heard = async (name: string, as = contract) => {
+    const r = await on(as)(name, listen, { listener: name, follow: false, observe: true });
+    await on(as)(name, listen, { listener: name, follow: false, observe: true, done: true, after: r.upTo, afterWorld: r.worldId });
     return r;
   };
   return { ...t, on, now, refused, thing, carrying, host, page, heard };
@@ -2739,6 +2739,184 @@ describe('trades (town-3fb.5)', () => {
     await t.engineRun();
     expect(await trades({ conversationId: 'c:900' })).toEqual(['Rosa offered Bo 1 fresh bread for nothing. Bo declined.']);
     expect(await (previousConversation as any)._handler({ db: t.db }, { worldId: t.worldId, playerId: rosa })).toMatchObject({ id: 'c:900', numMessages: 0 });
+  });
+});
+
+describe('deals (town-g8u)', () => {
+  type Given = { what: string; count: number; by?: number; in?: number };
+  const [WHEAT, FLOUR] = [[{ what: 'wheat', count: 10 }], [{ what: 'flour', count: 5, by: 20 }]];
+  // Rosa at (5, 5), Bo next to them, Cy far off, with a board next to Rosa and Bo, on day 13 of a chapter.
+  const lenders = async (day = 13) => {
+    const t = await meadow({ board: [5, 4] }, { Rosa: { x: 5, y: 5 }, Bo: { x: 6, y: 5 }, Cy: { x: 30, y: 30 } }, DEALS_CONTRACT);
+    await t.host(startChapter);
+    await t.host(setChapterDay, { day });
+    await t.carrying('wheat', 12, {}, 'Rosa');
+    for (const name of ['Rosa', 'Bo', 'Cy']) await t.heard(name);
+    const offer = (from = 'Rosa', name = 'Bo', give: Given[] = WHEAT, want: Given[] = FLOUR) => t.now(from, trade, { what: 'offer', name, give, want });
+    const no = (args: object, name = 'Rosa') => t.refused(trade, { what: 'offer', name: 'Bo', give: WHEAT, want: FLOUR, ...args }, name);
+    const me = async (name: string) => (await t.now(name, look)).me;
+    const debts = async (name: string) => ((await me(name)).debts ?? []).map((d: any) => `${d.number}. ${d.text}`);
+    // What they are told of trades and debts, in words, since they last listened.
+    const DEALS = ['tradeOffer', 'tradeDone', 'tradeOver', 'debt', 'keptSpoiled', 'chapter'];
+    const told = async (name: string) => ((await t.heard(name)).events ?? []).filter((e: any) => DEALS.includes(e.kind)).map((e: any) => e.text);
+    // A deal agreed to: `from` gives and is owed by default.
+    const deal = async (from = 'Rosa', to = 'Bo', give: Given[] = WHEAT, want: Given[] = FLOUR) => {
+      await offer(from, to, give, want);
+      const r = await t.now(to, trade, { what: 'accept' });
+      await t.engineRun();
+      return r;
+    };
+    const logged = (...kinds: string[]) => t.rows('gameEvents').filter((e) => kinds.includes(e.kind)).map((e) => ({ ...e.data, to: e.to }));
+    const leave = async (name: string) => (await t.now(name, leaveWorld), await t.engineRun());
+    const comeIn = async (name: string, contract = DEALS_CONTRACT) => {
+      await t.on(contract)(name, join);
+      await t.engineRun();
+    };
+    // Morning after morning, from an hour that is no morning's first.
+    const mornings = async (n = 1) => {
+      for (let i = 0; i < n; i++) {
+        const { clock } = await t.db.get(t.worldId);
+        await t.db.patch(t.worldId, { clock: { time: clock.time + 60_000 } });
+        await t.host(startDay);
+      }
+    };
+    return { ...t, offer, no, me, debts, told, deal, logged, leave, comeIn, mornings };
+  };
+
+  describe('a side owed by a day (town-g8u.1)', () => {
+    test('the offer is shown with its day both ways, and agreed to; what is owed is written down and in the status of the two (criteria 1, 3 to 5, 7, 8, 11)', async () => {
+      const t = await lenders();
+      const terms = { give: [{ what: 'wheat', count: 10, when: 'now' }], want: [{ what: 'flour', count: 5, when: { by: 20 } }] };
+      expect(await t.offer()).toEqual({ did: 'offered', offer: expect.any(String), with: 'Bo', ...terms, secondsLeft: 60, text: 'You offer Bo 10 wheat for 5 flour by day 20, 7 days from now.' });
+      for (const _ of [1, 2]) {
+        expect((await t.me('Rosa')).myOffer.text).toBe('You offer Bo 10 wheat for 5 flour by day 20, 7 days from now.');
+        expect((await t.me('Bo')).offers).toMatchObject([{ ...terms, text: 'Rosa offers you 10 wheat for 5 flour by day 20, 7 days from now.' }]);
+        await t.engineRun();
+      }
+      expect((await t.told('Bo'))).toEqual(['Rosa offers you 10 wheat for 5 flour by day 20, 7 days from now.']);
+      // Bo has no flour, and nothing is checked of it.
+      expect(await t.now('Bo', trade, { what: 'accept' })).toEqual({
+        did: 'traded', with: 'Rosa', gave: terms.want, got: terms.give, coins: 0, holding: { kind: 'wheat', count: 10 },
+        debts: [{ number: 1, mine: true, what: 'flour', count: 5, by: 20 }],
+        text: 'You got 10 wheat from Rosa. You owe Rosa 5 flour by day 20.',
+      });
+      const debt = { number: 1, what: 'flour', count: 5, left: 5, by: 20, made: 13, state: 'outstanding' };
+      for (const _ of [1, 2]) {
+        expect(await t.me('Rosa')).toMatchObject({ carrying: { kind: 'wheat', count: 2 } });
+        expect((await t.me('Rosa')).debts).toEqual([{ ...debt, mine: false, with: { name: 'Bo' }, text: 'Bo owes you 5 flour by day 20, in 7 days.' }]);
+        expect((await t.me('Bo')).debts).toEqual([{ ...debt, mine: true, with: { name: 'Rosa' }, text: 'You owe Rosa 5 flour by day 20, in 7 days.' }]);
+        expect(JSON.stringify(await t.now('Cy', look))).not.toMatch(/debts|flour/);
+        await t.engineRun();
+      }
+      const { events } = await t.heard('Rosa');
+      expect(events.filter((e: any) => e.kind === 'tradeDone')).toMatchObject([
+        { with: { name: 'Bo' }, coins: 0, debts: [{ number: 1, mine: false, what: 'flour', count: 5, by: 20 }], text: 'You gave Bo 10 wheat. Bo owes you 5 flour by day 20.' },
+      ]);
+      expect(await t.told('Bo')).toEqual([]);
+      // As it is stored: the day of the chapter, and nothing of how far off it is.
+      const [rosa, bo] = t.rows('characters').map((c) => c._id);
+      const offer = expect.any(String);
+      expect((await t.db.get(t.worldId)).debts).toEqual([{ ...debt, owes: { character: bo, name: 'Bo' }, owed: { character: rosa, name: 'Rosa' }, offer }]);
+      expect(t.logged('debtMade')).toEqual([{ kind: 'debtMade', debt: 1, characters: [bo, rosa], what: 'flour', count: 5, by: 20, offer, day: 1, to: [] }]);
+      expect(t.logged('traded')).toMatchObject([{ got: [{ what: 'flour', count: 5, when: { by: 20 } }] }]);
+    });
+
+    test('either side can be owed, or both, by a day named or a number of days; each debt has the next number (criteria 1, 5, 11)', async () => {
+      const t = await lenders();
+      await t.host(setCoins, { name: 'Rosa', coins: 9 });
+      await t.carrying('bread', 3, {}, 'Bo');
+      const nobodys = [{ what: 'coins', count: 5, in: 0 }];
+      expect(await t.offer('Rosa', 'Bo', nobodys, [{ what: 'bread', count: 3 }])).toMatchObject({ give: [{ when: { by: 13 } }], text: 'You offer Bo 5 coins by day 13, today, for 3 bread.' });
+      await t.engineRun();
+      // Rosa's arms hold wheat: what is given now is checked as in any trade.
+      expect(await t.now('Bo', trade, { what: 'accept' })).toMatchObject({ did: 'over', how: 'failed', text: "Rosa's offer of 5 coins by day 13 for 3 bread came to nothing: Rosa cannot take what was agreed." });
+      await t.engineRun();
+      await t.carrying(undefined, 0, {}, 'Rosa');
+      expect(await t.deal('Rosa', 'Bo', nobodys, [{ what: 'bread', count: 3 }])).toMatchObject({ text: 'You gave Rosa 3 bread. Rosa owes you 5 coins by day 13.', coins: 0 });
+      expect(await t.offer('Rosa', 'Bo', [{ what: 'coins', count: 1, in: 1 }], [{ what: 'wheat', count: 40, in: 155 }])).toMatchObject({ text: 'You offer Bo 1 coin by day 14, 1 day from now, for 40 wheat by day 168, 155 days from now.' });
+      expect(await t.now('Bo', trade, { what: 'accept' })).toMatchObject({ debts: [{ number: 2, mine: false }, { number: 3, mine: true }], text: 'Rosa owes you 1 coin by day 14. You owe Rosa 40 wheat by day 168.' });
+      expect(await t.debts('Rosa')).toEqual(['1. You owe Bo 5 coins by day 13, today.', '2. You owe Bo 1 coin by day 14, in 1 day.', '3. Bo owes you 40 wheat by day 168, in 155 days.']);
+      // For nothing.
+      expect(await t.deal('Bo', 'Rosa', [], [{ what: 'coins', count: 2, by: 30 }])).toMatchObject({ text: 'You owe Bo 2 coins by day 30.' });
+      expect((await t.me('Rosa')).coins).toBe(9);
+    });
+
+    test('the day is one of the chapter running, from today to its last: refused else, with the days that can be named (criterion 2)', async () => {
+      const t = await lenders();
+      const can = 'The days that can be named are 13, today, to 168, the last of the chapter.';
+      const want = (item: object) => t.no({ want: [{ what: 'flour', count: 5, ...item }] });
+      expect(await want({ by: 12 })).toBe(`Day 12 can't be named. ${can}`);
+      expect(await want({ in: 156 })).toBe(`Day 169 can't be named. ${can}`);
+      expect(await want({ by: 14.5 })).toBe(`Day 14.5 can't be named. ${can}`);
+      expect(await want({ in: -1 })).toBe(`Day 12 can't be named. ${can}`);
+      expect(await want({ by: 14, in: 1 })).toBe('Say one day: by a day of the chapter, or in a number of days.');
+      expect(await t.no({ give: [{ what: 'coins', count: 5, by: 3 }] })).toBe(`Day 3 can't be named. ${can}`);
+      await t.host(setChapterDay, { day: 168 });
+      expect(await want({ by: 20 })).toBe("Day 20 can't be named. The day that can be named is 168, today.");
+      await t.host(endChapter);
+      expect(await want({ by: 168 })).toBe('No chapter is running, so nothing can be owed.');
+      expect(await want({ in: 1 })).toBe('No chapter is running, so nothing can be owed.');
+    });
+
+    test('declined, cancelled and replaced as any offer; over as its day passes or the chapter ends before it is agreed to (criterion 3)', async () => {
+      const t = await lenders();
+      const terms = '10 wheat for 5 flour by day 13';
+      const today = [{ what: 'flour', count: 5, in: 0 }];
+      await t.offer('Rosa', 'Bo', WHEAT, today);
+      expect(await t.now('Bo', trade, { what: 'decline' })).toMatchObject({ text: `You declined Rosa's offer of ${terms}.` });
+      await t.offer('Rosa', 'Bo', WHEAT, today);
+      await t.offer();
+      await t.engineRun();
+      expect((await t.told('Bo')).at(-1)).toBe(`Rosa offers you 10 wheat for 5 flour by day 20, 7 days from now, in place of ${terms}.`);
+      await t.offer('Rosa', 'Bo', WHEAT, today);
+      await t.engineRun();
+      await t.told('Rosa');
+      await t.told('Bo');
+      await t.mornings();
+      expect([await t.told('Rosa'), await t.told('Bo')]).toEqual([[`Your offer to Bo of ${terms} is over: day 13 has passed.`], [`Rosa's offer of ${terms} is over: day 13 has passed.`]]);
+      await t.offer('Rosa', 'Bo', WHEAT, today);
+      await t.host(setChapterDay, { day: 30 });
+      // The clock moved on before the answer was sent.
+      expect(await t.no({ what: 'accept' }, 'Bo')).toBe('No offer waits for your answer.');
+      await t.offer('Rosa', 'Bo', WHEAT, [{ what: 'flour', count: 5, by: 40 }]);
+      await t.engineRun();
+      await t.told('Rosa');
+      await t.host(endChapter);
+      expect(await t.told('Rosa')).toEqual(['The chapter has ended. You held 0 coins.', 'Your offer to Bo of 10 wheat for 5 flour by day 40 is over: the chapter has ended.']);
+      expect((await t.db.get(t.worldId)).debts).toBeUndefined();
+    });
+
+    test('a debt is of the two characters: it stands as either leaves and comes back (criterion 6)', async () => {
+      const t = await lenders();
+      await t.deal();
+      await t.leave('Bo');
+      expect(await t.debts('Rosa')).toEqual(['1. Bo owes you 5 flour by day 20, in 7 days.']);
+      await t.leave('Rosa');
+      await t.comeIn('Bo');
+      await t.comeIn('Rosa');
+      expect([await t.debts('Bo'), await t.debts('Rosa')]).toEqual([['1. You owe Rosa 5 flour by day 20, in 7 days.'], ['1. Bo owes you 5 flour by day 20, in 7 days.']]);
+    });
+
+    test('an older CLI cannot name a day, is offered none, and is shown nothing of debts; told so, as is the one offering (criterion 9)', async () => {
+      const t = await lenders();
+      const old = t.on(COINS_CONTRACT);
+      await expect(old('Rosa', trade, { what: 'offer', name: 'Bo', give: WHEAT, want: FLOUR })).rejects.toThrow('An offer with a day needs a newer town CLI. Update the town CLI.');
+      await t.deal();
+      await t.offer('Rosa', 'Bo', [{ what: 'wheat', count: 1 }], FLOUR);
+      await t.engineRun();
+      const seen = (await old('Bo', look)).me;
+      expect([seen.debts, seen.offers]).toEqual([undefined, undefined]);
+      await expect(old('Bo', trade, { what: 'accept' })).rejects.toThrow('No offer waits for your answer.');
+      // Bo's CLI as it last spoke, which is what an offer to them goes by.
+      const r = await t.heard('Bo', COINS_CONTRACT);
+      expect(JSON.stringify(r)).not.toMatch(/flour|day 20/);
+      expect(await t.no({})).toBe("Bo can't be offered anything owed by a day: their town CLI is older and doesn't know how.");
+      expect(await t.offer('Rosa', 'Bo', [{ what: 'wheat', count: 1 }], [])).toMatchObject({ did: 'offered' });
+      await t.engineRun();
+      expect((await old('Bo', look)).me.offers).toHaveLength(1);
+      // A new CLI is shown what was made before.
+      expect(await t.debts('Bo')).toHaveLength(1);
+    });
   });
 });
 

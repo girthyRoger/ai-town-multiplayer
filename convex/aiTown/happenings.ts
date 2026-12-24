@@ -4,11 +4,12 @@
 // this. `Game.happened` runs it, in order; the player API's replay of queued commands does not. What a new day
 // brings is laid out the same way in morning.ts.
 import type { ChapterHappened, ChapterTold } from './chapter';
+import type { DebtHappened } from './debts';
 import type { Game } from './game';
 import { parseGameId } from './ids';
 import { OfferHappened, endAsTold } from './trades';
 
-export type Happened = ChapterHappened | OfferHappened;
+export type Happened = ChapterHappened | OfferHappened | DebtHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -35,7 +36,7 @@ const FOLLOWS: Follows = {
   offerMade: (game, { offer: { id, from, to, give, want }, inPlaceOf }) => {
     game.recordEvent({ kind: 'tradeOffer', playerId: to, other: from, offer: id, give, want, ...(inPlaceOf ? { inPlaceOf } : {}) }, [to]);
   },
-  offerEnded: (game, { offer, end, newsTo }) => {
+  offerEnded: (game, { offer, end, newsTo, debts }) => {
     const { left: _, ...made } = offer;
     game.endedOffers.push({ ...made, end });
     const { id, from, to, give, want, conversationId: talk } = offer;
@@ -48,11 +49,17 @@ const FOLLOWS: Follows = {
       const other = playerId === from ? to : from;
       if (end.how === 'accepted') {
         const [gave, got] = playerId === from ? [give, want] : [want, give];
-        game.recordEvent({ kind: 'tradeDone', playerId, other, gave, got, coins: playerOf(game, playerId)?.coins ?? 0 }, [playerId]);
+        const mine = characterOf(playerId);
+        const owed = debts?.map(({ number, owes, what, count, by }) => ({ number, mine: owes.character === mine, what, count, by }));
+        game.recordEvent({ kind: 'tradeDone', playerId, other, gave, got, coins: playerOf(game, playerId)?.coins ?? 0, ...(owed ? { debts: owed } : {}) }, [playerId]);
       } else {
         game.recordEvent({ kind: 'tradeOver', playerId, other, mine: playerId === from, give, want, end: endAsTold(offer, end, playerId) }, [playerId]);
       }
     }
+  },
+  // The two are told as they are of the trade (`offerEnded`).
+  debtMade: (game, { debt: { number, owes, owed, what, count, by, offer } }) => {
+    game.log({ kind: 'debtMade', debt: number, characters: [owes.character, owed.character], what, count, by, offer });
   },
 };
 

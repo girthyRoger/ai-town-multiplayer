@@ -13,6 +13,7 @@
 import { Infer, v } from 'convex/values';
 import { Clock, timeOfDay } from './clock';
 import { Town, command } from './command';
+import { OfferHappened, datedOver } from './trades';
 
 /** How many town days a chapter lasts. */
 export const CHAPTER_DAYS = 168;
@@ -194,27 +195,28 @@ function move(town: ChapterTown, to: Chapter) {
   town.world.chapterNow = to;
 }
 
-/** Everyone holds 0 coins from now on, those away included (`coinsAway`). */
+/** Everyone holds 0 coins from now on, those away included (`coinsAway`), and nobody owes anything. */
 function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
   const { clock, chapterNow: last } = town.world;
   // Later than the last one's, whatever the engine's clock says.
   const id = Math.max(town.now, last.state === 'none' ? 1 : last.id + 1);
   move(town, { state: 'running', id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS });
   for (const p of humans(town)) p.coins = 0;
+  town.world.debts = [];
   return [{ what: 'chapterBegan', day: 1, days: CHAPTER_DAYS, held: heldBy(town) }];
 }
 
-function end(town: ChapterTown): ChapterHappened[] {
+function end(town: ChapterTown): Array<ChapterHappened | OfferHappened> {
   // With none, there is nothing to end, and `move` refuses it.
   move(town, { ...town.world.chapterNow, state: 'ended' } as Chapter);
-  return [{ what: 'chapterEnded', held: heldBy(town) }];
+  return [{ what: 'chapterEnded', held: heldBy(town) }, ...datedOver(town)];
 }
 
 /**
  * Another day is coming, `clock` being the town's clock as it will be: the chapter's last one, or one after it,
  * which ends the chapter. `World.moveClock` calls it before the clock moves, so there is no day past the last.
  */
-export function chapterMorning(town: ChapterTown, clock: Clock): ChapterHappened[] {
+export function chapterMorning(town: ChapterTown, clock: Clock): Array<ChapterHappened | OfferHappened> {
   const { chapterNow: chapter } = town.world;
   if (chapter.state !== 'running') return [];
   const coming = dayOf(chapter, clock);

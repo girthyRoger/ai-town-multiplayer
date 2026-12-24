@@ -17,6 +17,8 @@ type Input = [name: string, args: Record<string, unknown>];
 type Start = { players?: Record<string, Partial<SerializedPlayer>>; world?: Partial<SerializedWorld> };
 
 const item = (count: number, what: string) => ({ what, count, when: 'now' as const });
+const owed = (count: number, what: string, by: number) => ({ what, count, when: { by } });
+const RUNNING = { id: 5, firstDay: 1, days: 168 };
 const THINGS = [
   { id: 'chest:1', kind: 'chest', cells: [[9, 4]] as Array<[number, number]> },
   { id: 'stand:1', kind: 'stand', cells: [[10, 4]] as Array<[number, number]> },
@@ -48,9 +50,9 @@ function startWorld({ players = {}, world = {} }: Start): SerializedWorld {
 }
 
 /** What the commands can change, and all else of the players: as the engine has it, and as the player API does. */
-const seen = (w: Pick<SerializedWorld, 'bought' | 'clock' | 'chapter'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>) =>
+const seen = (w: Pick<SerializedWorld, 'bought' | 'clock' | 'chapter'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[]) =>
   // As JSON, since a field that is undefined is none in the database. The idle kick's time is the engine's own.
-  JSON.parse(JSON.stringify({ players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], bought: boughtToday(w.bought, w.clock), chapter: loadChapter(w.chapter) }));
+  JSON.parse(JSON.stringify({ players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, bought: boughtToday(w.bought, w.clock), chapter: loadChapter(w.chapter) }));
 
 async function both(start: Start, queue: Input[]) {
   const saved = startWorld(start);
@@ -60,7 +62,7 @@ async function both(start: Start, queue: Input[]) {
   const game = new Game(engine, 'world' as any, { world: structuredClone(saved), playerDescriptions: [], agentDescriptions: [], worldMap: map });
   const look = () => {
     const w = game.world.serialize();
-    return seen(w, w.players, w.stores ?? [], w.offers ?? [], w.stacks ?? [], w.things ?? []);
+    return seen(w, w.players, w.stores ?? [], w.offers ?? [], w.stacks ?? [], w.things ?? [], w.debts ?? []);
   };
   const before = look();
   const answers = queue.map(([name, args]) => {
@@ -80,7 +82,7 @@ async function both(start: Start, queue: Input[]) {
   const world = await db.get(worldId);
   const carry = await carryState(db as any, engineId, world);
   const players = world.players.map((p: { id: string }) => carry.carrierOf(p.id));
-  const replayed = seen({ bought: carry.bought, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values());
+  const replayed = seen({ bought: carry.bought, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values(), carry.town.world.debts);
   return { before, answers, engine: look(), replayed };
 }
 
@@ -92,6 +94,10 @@ const offerFrom = (from: string, to: string, more: object = {}) => ({ id: `from 
 const sending = (playerId: string, to: string, more: object = {}): Input => ['offerTrade', { playerId, to, offer: 'new', give: GIVE, want: WANT, at: 9, ...more }];
 const answering = (playerId: string, offer: string, what: string): Input => ['answerTrade', { playerId, offer, what, ...(what === 'accept' ? { done: true } : {}) }];
 const ROSA_BO = { 'p:1': { carrying: bread(5), coins: 1 }, 'p:2': { coins: 12 } };
+/** Bo owes Rosa 5 flour. */
+const debt = (more: object = {}) => ({
+  number: 1, owes: { character: 'human p:2', name: 'Bo' }, owed: { character: 'human p:1', name: 'Rosa' }, what: 'flour', count: 5, left: 5, by: 3, made: 1, offer: 'an offer', state: 'outstanding' as const, ...more,
+});
 const ASLEEP = { sleep: { on: 'ground' as const, since: 0 } };
 
 // For every declared command (the type checker asks for a new one here): from a start, what the engine answers.
@@ -154,12 +160,16 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['an offer back', { players: ROSA_BO, world: { offers: [offerFrom('p:2', 'p:1')] } }, sending('p:1', 'p:2'), 'done'],
     ['the other is asleep: it takes the place of the one before, and does not stand', { players: { ...ROSA_BO, 'p:2': ASLEEP }, world: { offers: [offerFrom('p:1', 'p:3')] } }, sending('p:1', 'p:2'), 'done'],
     ['what is given is not carried', { world: { offers: [offerFrom('p:1', 'p:3')] } }, sending('p:1', 'p:2'), 'done'],
+    ['owed by a day', { players: ROSA_BO, world: { chapter: RUNNING } }, sending('p:1', 'p:2', { want: [owed(9, 'flour', 1)] }), 'done'],
+    ['owed by a day that has passed: it does not stand', { players: ROSA_BO, world: { chapter: { ...RUNNING, firstDay: -5 }, offers: [offerFrom('p:1', 'p:3')] } }, sending('p:1', 'p:2', { want: [owed(9, 'flour', 6)] }), 'done'],
     ['to a built-in character', { players: ROSA_BO, world: { offers: [offerFrom('p:1', 'p:3')] } }, sending('p:1', 'p:9'), 'Only CLI players trade'],
   ],
   answerTrade: [
     ['accepted', { players: ROSA_BO, world: { offers: [offerFrom('p:1', 'p:2'), offerFrom('p:3', 'p:2')] } }, answering('p:2', 'from p:1', 'accept'), 'done'],
     ['accepted, and it fails', { players: { 'p:1': { carrying: bread(5) } }, world: { offers: [offerFrom('p:1', 'p:2')] } }, answering('p:2', 'from p:1', 'accept'), 'done'],
     ['accepted, and the maker is asleep', { players: { ...ROSA_BO, 'p:1': { carrying: bread(5), ...ASLEEP } }, world: { offers: [offerFrom('p:1', 'p:2')] } }, answering('p:2', 'from p:1', 'accept'), 'done'],
+    ['accepted, both sides owed', { players: ROSA_BO, world: { chapter: RUNNING, offers: [offerFrom('p:1', 'p:2', { give: [owed(9, 'bread', 3)], want: [owed(9, 'flour', 1)] })] } }, answering('p:2', 'from p:1', 'accept'), 'done'],
+    ['accepted, and the chapter it names a day of has ended', { players: ROSA_BO, world: { chapter: { ...RUNNING, ended: true }, offers: [offerFrom('p:1', 'p:2', { want: [owed(9, 'flour', 1)] })] } }, answering('p:2', 'from p:1', 'accept'), 'done'],
     ['declined', { players: ROSA_BO, world: { offers: [offerFrom('p:1', 'p:2')] } }, answering('p:2', 'from p:1', 'decline'), 'done'],
     ['cancelled', { players: ROSA_BO, world: { offers: [offerFrom('p:1', 'p:2')] } }, answering('p:1', 'from p:1', 'cancel'), 'done'],
     ["another's to answer", { players: ROSA_BO, world: { offers: [offerFrom('p:1', 'p:2')] } }, answering('p:3', 'from p:1', 'accept'), 'No offer from p:1 to accept'],
@@ -168,10 +178,12 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   startChapter: [
     ['the first', { players: ROSA_BO }, ['startChapter', {}], 'done'],
     ['another, on what an earlier one left', { players: ROSA_BO, world: { chapter: { id: 5000, firstDay: -200, days: 168, ended: true } } }, ['startChapter', {}], 'done'],
+    ['another: what was owed in the one before is over', { world: { chapter: { ...RUNNING, ended: true }, debts: [debt()] } }, ['startChapter', {}], 'done'],
     ['one is running: coins stay', { players: ROSA_BO, world: { chapter: { id: 5, firstDay: 1, days: 168 } } }, ['startChapter', {}], 'A chapter is running'],
   ],
   endChapter: [
     ['now: coins stay', { players: ROSA_BO, world: { chapter: { id: 5, firstDay: 1, days: 168 } } }, ['endChapter', {}], 'done'],
+    ['now: an offer with a day is over, and another is not', { players: ROSA_BO, world: { chapter: RUNNING, offers: [offerFrom('p:1', 'p:2', { want: [owed(9, 'flour', 1)] }), offerFrom('p:3', 'p:2')] } }, ['endChapter', {}], 'done'],
     ['none yet', { players: ROSA_BO }, ['endChapter', {}], 'No chapter is running'],
     ['it has ended', { players: ROSA_BO, world: { chapter: { id: 5, firstDay: 1, days: 168, ended: true } } }, ['endChapter', {}], 'No chapter is running'],
   ],
@@ -213,7 +225,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     const CLI = ['p:1', 'p:2', 'p:3'];
     const applied = new Set<string>();
     for (let round = 0; round < 400; round++) {
-      const side = () => (random(3) ? [item(1 + random(3), pick([...KINDS, 'coins', 'coins']))] : []);
+      const side = () => (random(3) ? [{ ...item(1 + random(3), pick([...KINDS, 'coins', 'coins'])), ...(random(3) ? {} : { when: { by: 1 + random(2) } }) }] : []);
       const players = Object.fromEntries(
         CLI.map((id) => [id, { coins: random(6), ...(random(4) ? { carrying: { kind: pick(KINDS), count: 1 + random(5) } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: 15, y: 5 } }) }]),
       );
@@ -240,7 +252,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       });
       const stacks = [lies(pick(KINDS), 1 + random(9), 10, 5), lies(pick(KINDS), 1 + random(9), 11, 4)];
       const things = [{ id: 'barrel:1', water: 1 + random(25) }, { id: 'oven:1', flour: 1 + random(25) }];
-      const { answers, engine, replayed } = await both({ players, world: { stores, stacks, things } }, queue);
+      const { answers, engine, replayed } = await both({ players, world: { stores, stacks, things, ...(round % 2 ? { chapter: RUNNING } : {}) } }, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));
     }

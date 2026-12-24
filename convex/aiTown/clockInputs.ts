@@ -24,8 +24,9 @@ export const clockInputs = {
         game.world.clock = newClock();
         // The first day again, on which nothing has been bought (town-3fb.3).
         delete game.world.bought;
-        // Nothing in anyone's store (town-3fb.4), and no chapter yet (town-3fb.1).
+        // Nothing in anyone's store (town-3fb.4), and no chapter yet (town-3fb.1), nor anything owed (town-g8u.1).
         game.world.stores.clear();
+        game.world.debts = [];
         game.world.chapterNow = NO_CHAPTER;
         newDayCome = { ended: before.day, chapter: [] };
       } else if (before.dayProgress > 0) {

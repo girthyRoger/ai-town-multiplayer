@@ -126,7 +126,7 @@ export const worldState = query({
     );
     const chapter = loadChapter(world.chapter);
     // Who put down what is for the town's own log only (town-3fb.10).
-    const { putBy: _, ...shownWorld } = world;
+    const { putBy: _, debts: __, ...shownWorld } = world;
     return {
       world: shownWorld,
       engine,

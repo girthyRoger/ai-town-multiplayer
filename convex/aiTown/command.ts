@@ -9,9 +9,11 @@ import type { Actor } from './actor';
 import type { Bought } from './buyers';
 import type { Chapter } from './chapter';
 import type { Clock } from './clock';
+import type { Debt } from './debtWords';
 import type { Game } from './game';
 import type { Happened } from './happenings';
 import { parseGameId } from './ids';
+import { playerName } from './names';
 import { outCold } from './rest';
 import type { Stack } from './stacks';
 import type { Stores } from './stores';
@@ -21,13 +23,14 @@ import type { waterInReach } from './water';
 
 /** What commands are planned on, and change: in the engine the world itself, in the replay copies. */
 export type Town = {
-  // What outlives the command that made it is world state, a field here: offers now, loans later.
+  // What outlives the command that made it is world state, a field here: offers, and debts.
   // `stacks`: what lies on the ground; `things`: what is in or on a thing, by its id (a barrel's water).
   world: {
     clock?: Clock;
     bought?: Bought;
     stores: Stores;
     offers: Offer[];
+    debts: Debt[];
     chapterNow: Chapter;
     stacks: Map<string, Stack>;
     things: Map<string, ThingState>;
@@ -42,6 +45,8 @@ export type Town = {
   playerOf: (id: string) => Actor | undefined;
   /** Everyone in the town. */
   players: () => Iterable<Actor & { id: string }>;
+  /** What someone in the town is called. */
+  nameOf: (id: string) => string;
   /** The conversation two players are in together. */
   talkOf: (a: string, b: string) => string | undefined;
 };
@@ -94,6 +99,7 @@ export const townOf = (game: Game, now: number): Town => ({
   map: game.worldMap,
   playerOf: (id) => game.world.players.get(parseGameId('players', id)),
   players: () => game.world.players.values(),
+  nameOf: (id) => playerName(game.playerDescriptions, id),
   talkOf: (a, b) =>
     [...game.world.conversations.values()].find((c) => [a, b].every((id) => c.participants.get(parseGameId('players', id))?.status.kind === 'participating'))?.id,
 });

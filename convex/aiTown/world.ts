@@ -11,8 +11,10 @@ import { Soil, plotValidator, tickSoil } from './farming';
 import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
 import { Offer, offerValidator } from './trades';
+import { Debt, debtValidator } from './debtWords';
 import { Store, Stores, loadStores, storeValidator, tickStores } from './stores';
-import { Chapter, ChapterHappened, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
+import type { Happened } from './happenings';
+import { Chapter, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
 import { PutBy, loadPutBy, putByValidator } from './putBy';
 import { heldIn } from './containers';
 import { Clock, PhaseId, advance, clockValidator, newClock, timeOfDay } from './clock';
@@ -47,6 +49,8 @@ export const serializedWorld = {
   putBy: v.optional(v.array(putByValidator)),
   // Offers to trade waiting for an answer (town-3fb.5), at most one from each player.
   offers: v.optional(v.array(offerValidator)),
+  // The debts of the chapter running, or of the last one (town-g8u.1), in the order they were made.
+  debts: v.optional(v.array(debtValidator)),
   // The chapter running, or the last one (town-3fb.1); absent: none has been started.
   chapter: v.optional(chapterValidator),
   // The town's clock (town-4rn.1); a world from before it starts at the first morning.
@@ -55,7 +59,7 @@ export const serializedWorld = {
 export type SerializedWorld = ObjectType<typeof serializedWorld>;
 
 /** A new town day: the day before it, and what it brought to the chapter. */
-export type NewDay = { ended: number; chapter: ChapterHappened[] };
+export type NewDay = { ended: number; chapter: Happened[] };
 
 export class World {
   nextId: number;
@@ -71,6 +75,7 @@ export class World {
   stores: Stores;
   putBy: PutBy;
   offers: Offer[];
+  debts: Debt[];
   chapterNow: Chapter;
   clock: Clock;
 
@@ -87,6 +92,7 @@ export class World {
     this.draughts = new Map((serialized.draughts ?? []).map((t) => [t.id, structuredClone(t)]));
     this.bought = serialized.bought && structuredClone(serialized.bought);
     this.offers = structuredClone(serialized.offers ?? []);
+    this.debts = structuredClone(serialized.debts ?? []);
     this.stores = loadStores(structuredClone(serialized.stores));
     this.putBy = loadPutBy(structuredClone(serialized.putBy));
     this.chapterNow = loadChapter(serialized.chapter);
@@ -193,6 +199,7 @@ export class World {
       ...(this.draughts.size ? { draughts: structuredClone([...this.draughts.values()]) } : {}),
       ...(this.bought ? { bought: structuredClone(this.bought) } : {}),
       ...(this.offers.length ? { offers: structuredClone(this.offers) } : {}),
+      ...(this.debts.length ? { debts: structuredClone(this.debts) } : {}),
       ...(this.stores.size ? { stores: structuredClone([...this.stores.values()] as Store[]) } : {}),
       ...(putBy.length ? { putBy: structuredClone(putBy) } : {}),
       ...(chapter ? { chapter } : {}),
