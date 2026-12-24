@@ -36,9 +36,9 @@ function startWorld({ players = {}, world = {} }: Start): SerializedWorld {
 }
 
 /** What the commands can change, and all else of the players: as the engine has it, and as the player API does. */
-const seen = (w: Pick<SerializedWorld, 'bought' | 'clock'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>) =>
+const seen = (w: Pick<SerializedWorld, 'bought' | 'clock' | 'chapter'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>) =>
   // As JSON, since a field that is undefined is none in the database. The idle kick's time is the engine's own.
-  JSON.parse(JSON.stringify({ players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], bought: boughtToday(w.bought, w.clock) }));
+  JSON.parse(JSON.stringify({ players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], bought: boughtToday(w.bought, w.clock), chapter: w.chapter }));
 
 async function both(start: Start, queue: Input[]) {
   const saved = startWorld(start);
@@ -64,11 +64,11 @@ async function both(start: Start, queue: Input[]) {
   const engineId = await db.insert('engines', { processedInputNumber: 6 });
   const worldId = await db.insert('worlds', saved);
   await db.insert('maps', { worldId, ...map });
-  for (const [i, [name, args]] of queue.entries()) await db.insert('inputs', { engineId, number: 7 + i, name, args });
+  for (const [i, [name, args]] of queue.entries()) await db.insert('inputs', { engineId, number: 7 + i, name, args, _creationTime: 1000 });
   const world = await db.get(worldId);
   const carry = await carryState(db as any, engineId, world);
   const players = world.players.map((p: { id: string }) => carry.carrierOf(p.id));
-  const replayed = seen({ bought: carry.bought, clock: world.clock }, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values());
+  const replayed = seen({ bought: carry.bought, clock: world.clock, chapter: carry.chapter }, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values());
   return { before, answers, engine: look(), replayed };
 }
 
@@ -124,6 +124,16 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ["another's to answer", { players: ROSA_BO, world: { offers: [offerFrom('p:1', 'p:2')] } }, answering('p:3', 'from p:1', 'accept'), 'No offer from p:1 to accept'],
     ['it has ended', { players: ROSA_BO }, answering('p:2', 'from p:1', 'accept'), 'No offer from p:1 to accept'],
   ],
+  startChapter: [
+    ['the first', { players: ROSA_BO }, ['startChapter', {}], 'done'],
+    ['another, on what an earlier one left', { players: ROSA_BO, world: { chapter: { id: 5000, firstDay: -200, days: 168, ended: true } } }, ['startChapter', {}], 'done'],
+    ['one is running: coins stay', { players: ROSA_BO, world: { chapter: { id: 5, firstDay: 1, days: 168 } } }, ['startChapter', {}], 'A chapter is running'],
+  ],
+  endChapter: [
+    ['now: coins stay', { players: ROSA_BO, world: { chapter: { id: 5, firstDay: 1, days: 168 } } }, ['endChapter', {}], 'done'],
+    ['none yet', { players: ROSA_BO }, ['endChapter', {}], 'No chapter is running'],
+    ['it has ended', { players: ROSA_BO, world: { chapter: { id: 5, firstDay: 1, days: 168, ended: true } } }, ['endChapter', {}], 'No chapter is running'],
+  ],
 };
 
 describe('the engine and the replay leave the same world (town-gko.2 criterion 4)', () => {
@@ -144,6 +154,16 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(replayed).toEqual(engine);
   });
 
+  test('a second start in the queue is refused, and takes nothing of what is earned after the first (town-gko.3 criterion 4)', async () => {
+    const sell: Input = ['sell', { playerId: 'p:1', kind: 'bread', count: 2 }];
+    const { answers, engine, replayed } = await both({ players: ROSA_BO }, [sell, ['startChapter', {}], sell, ['startChapter', {}]]);
+    expect(answers).toEqual(['done', 'done', 'done', 'A chapter is running']);
+    expect(replayed).toEqual(engine);
+    const coins = replayed.players.map((p: { coins?: number }) => p.coins ?? 0);
+    expect(coins).toEqual([expect.any(Number), 0, 0, 0]);
+    expect(coins[0]).toBeGreaterThan(0);
+  });
+
   test('queues of them, made up at random, each applied on what the ones before it leave', async () => {
     let seed = 7;
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
@@ -151,7 +171,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     const KINDS = ['bread', 'wheat', 'flour'];
     const CLI = ['p:1', 'p:2', 'p:3'];
     const applied = new Set<string>();
-    for (let round = 0; round < 150; round++) {
+    for (let round = 0; round < 400; round++) {
       const side = () => (random(3) ? [item(1 + random(3), pick([...KINDS, 'coins', 'coins']))] : []);
       const players = Object.fromEntries(
         CLI.map((id) => [id, { coins: random(6), ...(random(4) ? { carrying: { kind: pick(KINDS), count: 1 + random(5) } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: 15, y: 5 } }) }]),
@@ -166,8 +186,12 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           withdraw: () => ({ store: 'chest', kind: pick(KINDS), ...count }),
           offerTrade: () => ({ to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}`, give: side(), want: side(), at: n }),
           answerTrade: () => ({ offer: `offer ${n - 1 - random(3)}`, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
+          startChapter: () => ({}),
+          endChapter: () => ({}),
         };
-        const name = pick(Object.keys(make) as Array<keyof typeof make>);
+        // A host's now and then, so that coins are there to trade with.
+        const hosts = ['startChapter', 'endChapter'] as const;
+        const name = random(10) ? pick((Object.keys(make) as Array<keyof typeof make>).filter((k) => !hosts.some((h) => h === k))) : pick(hosts);
         return [name, { playerId, ...make[name]() }];
       });
       const { answers, engine, replayed } = await both({ players, world: { stores } }, queue);

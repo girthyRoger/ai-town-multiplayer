@@ -12,7 +12,7 @@
 
 import { Infer, v } from 'convex/values';
 import { Clock, timeOfDay } from './clock';
-import type { Game } from './game';
+import { Town, command } from './command';
 
 /** How many town days a chapter lasts. */
 export const CHAPTER_DAYS = 168;
@@ -111,51 +111,13 @@ export function chapterNews(
   return isNew ? [] : [...earlier, { what: 'ended', coins: 0, onEntering: true, missed: true }];
 }
 
-function tell(game: Game, playerId: string, told: ChapterTold) {
-  game.recordEvent({ kind: 'chapter', playerId, ...told }, [playerId]);
-}
-
-const humans = (game: Game) => [...game.world.players.values()].filter((p) => p.human);
-
-/** A host starts one: everyone holds 0 coins from now on, those away included. */
-export function startChapter(game: Game, now: number) {
-  const { clock, chapter } = game.world;
-  if (chapterDay(chapter, clock)) throw new Error('A chapter is running');
-  // Later than the last one's, whatever the engine's clock says.
-  const id = Math.max(now, (chapter?.id ?? 0) + 1);
-  const started: Chapter = { id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS };
-  game.world.chapter = started;
-  for (const p of humans(game)) {
-    p.coins = 0;
-    tell(game, p.id, { what: 'began', day: 1, days: started.days });
-  }
-  // The last one's final standings come down (town-3fb.6).
-  game.writeBoard('start');
-}
-
-export function endChapter(game: Game) {
-  const { chapter, clock } = game.world;
-  if (!chapter || !chapterDay(chapter, clock)) throw new Error('No chapter is running');
-  chapter.ended = true;
-  for (const p of humans(game)) tell(game, p.id, { what: 'ended', coins: p.coins ?? 0 });
-  game.writeBoard('end');
-}
-
-/** A morning has come: the chapter's last one is told, and the one after it ends the chapter. */
-export function chapterMorning(game: Game) {
-  const today = chapterDay(game.world.chapter, game.world.clock);
-  if (!today) return;
-  if (today.day > today.days) endChapter(game);
-  else if (today.day === today.days) for (const p of humans(game)) tell(game, p.id, { what: 'lastDay', ...today });
-}
-
 /**
- * Someone in the town has a CLI that is told of chapters, which theirs was not until now: they are told of the
- * one running as if they came in. `beganAway`: it began before this visit, after one they had made before.
+ * What someone in the town is told when their CLI turns out to be told of chapters, which theirs was not until
+ * now: of the one running, as if they came in. `beganAway`: it began before this visit, after one they had made before.
  */
-export function chapterOnKnowing(game: Game, playerId: string, beganAway?: boolean) {
-  const running = chapterDay(game.world.chapter, game.world.clock);
-  if (running) tell(game, playerId, { what: 'running', ...running, onEntering: true, ...(beganAway ? { beganAway } : {}) });
+export function chapterNewsOnKnowing(chapter: Chapter | undefined, clock: Clock, beganAway?: boolean): ChapterTold[] {
+  const running = chapterDay(chapter, clock);
+  return running ? [{ what: 'running', ...running, onEntering: true, ...(beganAway ? { beganAway } : {}) }] : [];
 }
 
 /** Whether the chapter began while someone now in the town was away, by what is kept of their last visit. */
@@ -164,7 +126,63 @@ export const beganWhileAway = (
   saved: { chapter?: ChapterMark; visitStartedAt?: number; timeInTown?: number; hunger?: unknown },
 ) => !!chapter && hasVisited(saved) && saved.chapter?.id !== chapter.id && (saved.visitStartedAt ?? 0) > chapter.id;
 
-/** Someone has come into the town: they are told what they have missed, and of the chapter running. */
-export function chapterOnEntering(game: Game, playerId: string, was: Parameters<typeof chapterNews>[2]) {
-  for (const told of chapterNews(game.world.chapter, game.world.clock, was)) tell(game, playerId, told);
+// ---------------------------------------------------------------------------
+// What moves it on. Each changes the chapter and, starting it, coins; and answers with what happened. Who is
+// told, and the board written up, follow from that in happenings.ts (town-gko.3).
+// ---------------------------------------------------------------------------
+
+/** The coins of each CLI player in the town, as it happened. */
+type Held = Array<{ playerId: string; coins: number }>;
+export type ChapterHappened =
+  | { what: 'chapterBegan'; day: number; days: number; held: Held }
+  | { what: 'chapterLastDay'; day: number; days: number; held: Held }
+  | { what: 'chapterEnded'; held: Held };
+
+/** What the chapter is moved on in: the world, and who is in the town. */
+type ChapterTown = Pick<Town, 'world' | 'players'>;
+
+const humans = (town: ChapterTown) => [...town.players()].filter((p) => p.human);
+const heldBy = (town: ChapterTown): Held => humans(town).map((p) => ({ playerId: p.id, coins: p.coins ?? 0 }));
+
+/** Everyone holds 0 coins from now on, those away included (`coinsAway`). */
+function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
+  const { clock, chapter } = town.world;
+  // Later than the last one's, whatever the engine's clock says.
+  const id = Math.max(town.now, (chapter?.id ?? 0) + 1);
+  town.world.chapter = { id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS };
+  for (const p of humans(town)) p.coins = 0;
+  return [{ what: 'chapterBegan', day: 1, days: CHAPTER_DAYS, held: heldBy(town) }];
 }
+
+function end(town: ChapterTown, chapter: Chapter): ChapterHappened[] {
+  town.world.chapter = { ...chapter, ended: true };
+  return [{ what: 'chapterEnded', held: heldBy(town) }];
+}
+
+/** A morning has come: the chapter's last one, or the one after it, which ends the chapter. */
+export function chapterMorning(town: ChapterTown): ChapterHappened[] {
+  const { chapter, clock } = town.world;
+  const today = chapterDay(chapter, clock);
+  if (!chapter || !today) return [];
+  if (today.day > today.days) return end(town, chapter);
+  return today.day === today.days ? [{ what: 'chapterLastDay', ...today, held: heldBy(town) }] : [];
+}
+
+type StartPlan = { ok: true } | { ok: false; reason: 'running' };
+type EndPlan = { ok: true; chapter: Chapter } | { ok: false; reason: 'notRunning' };
+
+// A host's (`testing:startChapter`, `testing:endChapter`): no player function sends them.
+export const chapterCommands = {
+  startChapter: command({
+    args: {},
+    plan: ({ world }): StartPlan => (chapterDay(world.chapter, world.clock) ? { ok: false, reason: 'running' } : { ok: true }),
+    apply: (town) => start(town),
+    error: () => 'A chapter is running',
+  }),
+  endChapter: command({
+    args: {},
+    plan: ({ world: { chapter, clock } }): EndPlan => (chapter && chapterDay(chapter, clock) ? { ok: true, chapter } : { ok: false, reason: 'notRunning' }),
+    apply: (town, _, { chapter }) => end(town, chapter),
+    error: () => 'No chapter is running',
+  }),
+};

@@ -190,7 +190,7 @@ import {
 import { Town, replay } from './aiTown/command';
 import { COMMANDS, isCommand } from './aiTown/commands';
 import { READABLES, boardSections, isReadable, loadBoard } from './aiTown/board';
-import { beganWhileAway, coinsAway, hasVisited, standingView } from './aiTown/chapter';
+import { Chapter, beganWhileAway, coinsAway, hasVisited, standingView } from './aiTown/chapter';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
 import { GROUP_MAX } from './aiTown/group';
@@ -2311,6 +2311,8 @@ type CarryState = {
   stores: Stores;
   // Offers to trade waiting for an answer (town-3fb.5).
   offers: Offer[];
+  // The chapter, as the host's commands leave it (town-gko.3). Its day is told by the saved world's: the clock is not replayed.
+  chapter?: Chapter;
 };
 // The inputs that end work and eating a bread, as the engine applies them.
 const ENDS_WORK = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn', 'till', 'plant', 'harvest', 'mill', 'bake']);
@@ -2333,9 +2335,11 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     [...carriers.values()].find((p) => p.crafting?.doing === 'baking' && p.crafting.thingId === thingId)?.id;
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, stores: loadStores(world.stores), offers: [...(world.offers ?? [])] },
+    world: { clock: world.clock, bought: world.bought, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], chapter: world.chapter },
+    now: 0,
     things,
     playerOf: (id) => carriers.get(id),
+    players: () => carriers.values(),
     talkOf: (a, b) =>
       world.conversations.find((c) => [a, b].every((id) => c.participants.some((m) => m.playerId === id && m.status.kind === 'participating')))?.id,
   };
@@ -2344,6 +2348,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   };
   for (const input of pending) {
     if (isCommand(input.name)) {
+      town.now = input._creationTime;
       replay(COMMANDS[input.name], town, input.args);
       continue;
     }
@@ -2358,8 +2363,6 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       crop?: string;
       destination?: unknown;
     };
-    // A chapter begins: nobody holds any coins (town-3fb.1).
-    if (input.name === 'startChapter') for (const p of carriers.values()) if (p.human) p.coins = 0;
     const who = carriers.get(args.playerId);
     // Stopping gets a sleeper up, so a stop sent after a sleep gives them their hands back.
     if (who?.sleep && input.name === 'moveTo' && !args.destination && canGetUp(who.sleep, who.energy)) delete who.sleep;
@@ -2413,8 +2416,8 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       if (planReap(soil, who).ok) who.farming = { doing: 'harvesting', left: REAP_MS, done: 0 };
     }
   }
-  const { bought, clock, offers, stores } = town.world;
-  return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), bakerOf, bought: boughtToday(bought, clock), offers, stores };
+  const { bought, clock, offers, stores, chapter } = town.world;
+  return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), bakerOf, bought: boughtToday(bought, clock), offers, stores, chapter };
 }
 const USES_THINGS = new Set<string>(['grab', 'put', 'mill', 'bake', 'sleep', 'leave']);
 

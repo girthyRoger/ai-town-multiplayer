@@ -13,9 +13,8 @@
 import { Infer, v } from 'convex/values';
 import type { Actor } from './actor';
 import { coinsText } from './chapter';
-import { command } from './command';
-import { conversationId, parseGameId } from './ids';
-import type { Game } from './game';
+import { Town, command } from './command';
+import { conversationId } from './ids';
 import { outCold } from './rest';
 import { Carrying, STACK_KINDS, freshness, isStackKind, stackKindOf, stackLimit, together, told, tradeable } from './stacks';
 
@@ -335,59 +334,38 @@ export const replacedBy = (offers: Offer[], { from, to }: Pick<Offer, 'from' | '
 export const offerView = ({ id, give, want, left }: Offer) => ({ id, give, want, secondsLeft: Math.max(0, Math.ceil(left / 1000)) });
 
 // ---------------------------------------------------------------------------
-// The engine
+// Offers made and over: each changes the offers and, traded, what the two hold, and answers with what happened.
+// Who is told, the log and the page's copy follow from that in happenings.ts (town-gko.3).
 // ---------------------------------------------------------------------------
 
-const playerOf = (game: Game, id: string) => game.world.players.get(parseGameId('players', id));
-
-/** What follows once an offer is over: it is logged, kept for the page, and told to those of the two in `tell`. */
-function offerEnded(game: Game, offer: Offer, end: End, tell: string[] = [offer.from, offer.to]) {
-  const { left: _, ...made } = offer;
-  game.endedOffers.push({ ...made, end });
-  const { id, from, to, give, want, conversationId: talk } = offer;
-  const characterOf = (playerId: string) => playerOf(game, playerId)?.human ?? '';
-  const row = { offer: id, playerId: from, other: to, characters: [characterOf(from), characterOf(to)], ...(talk ? { conversationId: talk } : {}) };
-  // The town's own log, told to nobody: with why exactly it failed.
-  if (end.how === 'accepted') game.log({ kind: 'traded', ...row, gave: give, got: want });
-  else game.log({ kind: 'offerEnded', ...row, give, want, end });
-  for (const playerId of tell) {
-    const other = playerId === from ? to : from;
-    if (end.how === 'accepted') {
-      const [gave, got] = playerId === from ? [give, want] : [want, give];
-      game.recordEvent({ kind: 'tradeDone', playerId, other, gave, got, coins: playerOf(game, playerId)?.coins ?? 0 }, [playerId]);
-    } else {
-      game.recordEvent({ kind: 'tradeOver', playerId, other, mine: playerId === from, give, want, end: endAsTold(offer, end, playerId) }, [playerId]);
-    }
-  }
-}
-
-/** Why an offer between two can't stand now, whatever is on it. */
-function endingNow(game: Game, offer: Offer): End | undefined {
-  const gone = parted(playerOf(game, offer.from), playerOf(game, offer.to));
-  return gone && endOf(offer, gone);
-}
+export type OfferHappened =
+  // `inPlaceOf`: what it replaces, to the one it is made to.
+  | { what: 'offerMade'; offer: Offer; inPlaceOf?: { mine: boolean } & Terms }
+  // `newsTo`: for whom of the two it is news. Not for one who was answered as it ended, who learns it from the
+  // offer in its place, or who never heard of it.
+  | { what: 'offerEnded'; offer: Offer; end: End; newsTo: string[] };
 
 const without = (offers: Offer[], ...gone: Offer[]) => offers.filter((o) => !gone.some((g) => g.id === o.id));
 
-/** An offer ends without a command of either. */
-function endOffer(game: Game, offer: Offer, end: End) {
-  game.world.offers = without(game.world.offers, offer);
-  offerEnded(game, offer, end);
+/** An offer is over; for both of the two it is news, unless told otherwise. */
+function endOffer(world: Town['world'], offer: Offer, end: End, newsTo = [offer.from, offer.to]): OfferHappened {
+  world.offers = without(world.offers, offer);
+  return { what: 'offerEnded', offer, end, newsTo };
 }
 
 /** Offers run out, or end as one of the two walks off, falls asleep or faints. */
-export function tickTrades(game: Game, dt: number) {
-  for (const offer of [...game.world.offers]) {
+export function tickTrades({ world, playerOf }: Town, dt: number): OfferHappened[] {
+  return [...world.offers].flatMap((offer) => {
     offer.left -= dt;
-    const end = endingNow(game, offer) ?? (offer.left <= 0 ? { how: 'lapsed' as const } : undefined);
-    if (end) endOffer(game, offer, end);
-  }
+    const gone = parted(playerOf(offer.from), playerOf(offer.to));
+    const end = gone ? endOf(offer, gone) : offer.left <= 0 ? { how: 'lapsed' as const } : undefined;
+    return end ? [endOffer(world, offer, end)] : [];
+  });
 }
 
 /** Someone is leaving the town: before they are gone from it. */
-export function tradesLeft(game: Game, playerId: string) {
-  for (const offer of game.world.offers.filter((o) => o.from === playerId || o.to === playerId)) endOffer(game, offer, { how: 'left', by: playerId });
-}
+export const tradesLeft = ({ world }: Pick<Town, 'world'>, playerId: string): OfferHappened[] =>
+  world.offers.filter((o) => o.from === playerId || o.to === playerId).map((offer) => endOffer(world, offer, { how: 'left', by: playerId }));
 
 // ---------------------------------------------------------------------------
 // The commands
@@ -419,21 +397,19 @@ export const tradeCommands = {
       return { ok: true, offer, replaces: replacedBy(world.offers, offer), ...(cant ? { cant } : {}) };
     },
     apply: ({ world }, _, { offer, replaces, cant }) => {
-      world.offers = [...without(world.offers, ...replaces), ...(cant ? [] : [offer])];
-    },
-    applied: (game, _, { offer, replaces, cant }) => {
-      const { from, to, give, want } = offer;
+      const { from, to } = offer;
       let inPlaceOf: ({ mine: boolean } & Terms) | undefined;
-      for (const old of replaces) {
+      const over = replaces.map((old) => {
         const countered = old.from === to;
         // Told in the new offer itself, if it is to the same player and stands.
         const told = !cant && (countered || old.to === to);
         if (told) inPlaceOf = countered || !inPlaceOf ? { mine: countered, give: old.give, want: old.want } : inPlaceOf;
-        offerEnded(game, old, { how: countered ? 'countered' : 'replaced' }, told ? [] : [countered ? to : old.to]);
-      }
+        return endOffer(world, old, { how: countered ? 'countered' : 'replaced' }, told ? [] : [countered ? to : old.to]);
+      });
       // The other never hears of one that can't stand.
-      if (cant) return offerEnded(game, offer, endOf(offer, cant), [from]);
-      game.recordEvent({ kind: 'tradeOffer', playerId: to, other: from, offer: offer.id, give, want, ...(inPlaceOf ? { inPlaceOf } : {}) }, [to]);
+      if (cant) return [...over, endOffer(world, offer, endOf(offer, cant), [from])];
+      world.offers = [...world.offers, offer];
+      return [...over, { what: 'offerMade', offer, ...(inPlaceOf ? { inPlaceOf } : {}) }];
     },
     error: () => 'Only CLI players trade',
   }),
@@ -450,15 +426,12 @@ export const tradeCommands = {
       if (!offer) return { ok: false, reason: 'noOffer' };
       return { ok: true, offer, ...(what === 'accept' ? { trade: planTrade(offer, playerOf(offer.from), playerOf(offer.to)) } : {}) };
     },
-    apply: ({ world, playerOf }, _, { offer, trade }) => {
-      if (trade?.ok) applyTrade(playerOf(offer.from)!, playerOf(offer.to)!, trade);
-      world.offers = without(world.offers, offer);
-    },
-    applied: (game, { playerId, what, done }, { offer, trade }) => {
-      const other = playerId === offer.from ? offer.to : offer.from;
-      if (!trade) return offerEnded(game, offer, { how: what === 'cancel' ? 'cancelled' : 'declined' }, [other]);
+    apply: ({ world, playerOf }, { playerId, what, done }, { offer, trade }) => {
+      const { from, to } = offer;
+      if (!trade) return [endOffer(world, offer, { how: what === 'cancel' ? 'cancelled' : 'declined' }, [playerId === from ? to : from])];
+      if (trade.ok) applyTrade(playerOf(from)!, playerOf(to)!, trade);
       // Who accepted has been answered already, unless it went otherwise than they were told.
-      offerEnded(game, offer, endOf(offer, trade), trade.ok === !!done ? [other] : [other, playerId]);
+      return [endOffer(world, offer, endOf(offer, trade), trade.ok === !!done ? [from] : [from, to])];
     },
     error: ({ offer, what }) => `No offer ${offer} to ${what}`,
   }),

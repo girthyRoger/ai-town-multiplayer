@@ -100,7 +100,9 @@ import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValid
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
-import { ChapterMark, chapterMarkValidator, chapterOnEntering, chapterOnKnowing, coinsAway, markOf } from './chapter';
+import { ChapterMark, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, markOf } from './chapter';
+import { townOf } from './command';
+import { tellChapter } from './happenings';
 import {
   Mood,
   SavedMood,
@@ -1058,13 +1060,14 @@ export class Player {
     );
     game.descriptionsModified = true;
     if (tokenIdentifier) {
-      chapterOnEntering(game, playerId, { mark: was.chapter, coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware });
+      const { chapter, clock } = game.world;
+      for (const told of chapterNews(chapter, clock, { mark: was.chapter, coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware })) tellChapter(game, playerId, told);
     }
     return playerId;
   }
 
   leave(game: Game, now: number) {
-    tradesLeft(game, this.id);
+    game.happened(tradesLeft(townOf(game, now), this.id));
     this.dropCarried(game);
     this.standUp(game, 'gone');
     // End our conversation and every pending invite to or from us if we're leaving the game.
@@ -1257,7 +1260,7 @@ export const playerInputs = {
     args: { playerId, beganAway: v.optional(v.boolean()) },
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
-      if (player?.human) chapterOnKnowing(game, player.id, args.beganAway);
+      if (player?.human) for (const told of chapterNewsOnKnowing(game.world.chapter, game.world.clock, args.beganAway)) tellChapter(game, player.id, told);
       return null;
     },
   }),

@@ -7,8 +7,10 @@
 import type { ObjectType, PropertyValidators } from 'convex/values';
 import type { Actor } from './actor';
 import type { Bought } from './buyers';
+import type { Chapter } from './chapter';
 import type { Clock } from './clock';
 import type { Game } from './game';
+import type { Happened } from './happenings';
 import { parseGameId } from './ids';
 import { outCold } from './rest';
 import type { Stores } from './stores';
@@ -18,11 +20,15 @@ import type { Offer } from './trades';
 /** What commands are planned on, and change: in the engine the world itself, in the replay copies. */
 export type Town = {
   // What outlives the command that made it is world state, a field here: offers now, loans later.
-  world: { clock?: Clock; bought?: Bought; stores: Stores; offers: Offer[] };
+  world: { clock?: Clock; bought?: Bought; stores: Stores; offers: Offer[]; chapter?: Chapter };
+  /** When it is, on the wall clock: in the replay, when the command was queued. */
+  now: number;
   /** Where things are. */
   things: ThingDef[];
   /** undefined: not in the town. */
   playerOf: (id: string) => Actor | undefined;
+  /** Everyone in the town. */
+  players: () => Iterable<Actor & { id: string }>;
   /** The conversation two players are in together. */
   talkOf: (a: string, b: string) => string | undefined;
 };
@@ -34,9 +40,12 @@ export type Command<Args extends PropertyValidators, Plan extends AnyPlan> = {
   args: Args;
   /** What it would do, or why not; it changes nothing. */
   plan: (town: Town, args: ObjectType<Args>) => Plan;
-  /** Does it. What it changes is in `town` alone, and nothing is told or logged here. */
-  apply: (town: Town, args: ObjectType<Args>, plan: Plan & { ok: true }) => void;
-  /** In the engine only, once it is applied: who is told, and what is logged. */
+  /**
+   * Does it. What it changes is in `town` alone, and nothing is told or logged here. If it started, ended or
+   * moved on something that outlives it, it answers with what happened: what follows is in happenings.ts.
+   */
+  apply: (town: Town, args: ObjectType<Args>, plan: Plan & { ok: true }) => Happened[] | void;
+  /** In the engine only, once it is applied: what is logged of a command that is over at once. */
   applied?: (game: Game, args: ObjectType<Args>, plan: Plan & { ok: true }) => void;
   /** In the engine only: what is logged of one refused. */
   refused?: (game: Game, args: ObjectType<Args>, plan: Plan & { ok: false }) => void;
@@ -64,10 +73,13 @@ function usualError(name: string, playerId: string, reason: string) {
   return `Can't ${name}: ${reason}`;
 }
 
-const townOf = (game: Game): Town => ({
+/** The town as the engine has it: the world itself. */
+export const townOf = (game: Game, now: number): Town => ({
   world: game.world,
+  now,
   things: game.worldMap.things,
   playerOf: (id) => game.world.players.get(parseGameId('players', id)),
+  players: () => game.world.players.values(),
   talkOf: (a, b) =>
     [...game.world.conversations.values()].find((c) => [a, b].every((id) => c.participants.get(parseGameId('players', id))?.status.kind === 'participating'))?.id,
 });
@@ -75,23 +87,23 @@ const townOf = (game: Game): Town => ({
 type AnyCommand = {
   args: PropertyValidators;
   plan: (town: Town, args: any) => AnyPlan;
-  apply: (town: Town, args: any, plan: any) => void;
+  apply: (town: Town, args: any, plan: any) => Happened[] | void;
   applied?: (game: Game, args: any, plan: any) => void;
   refused?: (game: Game, args: any, plan: any) => void;
   error?: (args: any, plan: any) => string;
 };
 
-/** The engine's inputs for some commands: each planned as the world is now, applied, then told and logged. */
+/** The engine's inputs for some commands: each planned as the world is now and applied, and then what follows from it. */
 export function engineInputs<Commands extends Record<string, AnyCommand>>(commands: Commands) {
   const input = ([name, def]: [string, AnyCommand]) => {
     const handler = (game: Game, now: number, args: any): null => {
-      const town = townOf(game);
+      const town = townOf(game, now);
       const plan = def.plan(town, args);
       if (!plan.ok) {
         def.refused?.(game, args, plan);
         throw new Error(def.error?.(args, plan) ?? usualError(name, args.playerId, plan.reason));
       }
-      def.apply(town, args, plan);
+      game.happened(def.apply(town, args, plan) ?? []);
       def.applied?.(game, args, plan);
       return null;
     };
@@ -102,7 +114,7 @@ export function engineInputs<Commands extends Record<string, AnyCommand>>(comman
   };
 }
 
-/** What a queued command will do, done on copies; nothing, if it will be refused. */
+/** What a queued command will do, done on copies, with nothing following from it; nothing, if it will be refused. */
 export function replay(def: AnyCommand, town: Town, args: unknown) {
   const plan = def.plan(town, args);
   if (plan.ok) def.apply(town, args, plan);

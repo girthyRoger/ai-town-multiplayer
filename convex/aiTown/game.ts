@@ -46,6 +46,8 @@ import { joiningOf, withdrawArrival } from './group';
 import { EndedOffer, endedOfferValidator, tickTrades } from './trades';
 import { AsOf, BoardWriting, boardWritingValidator, everyonesCoins, heldNow, saveBoard } from './board';
 import { ChapterMark, chapterMarkValidator } from './chapter';
+import { townOf } from './command';
+import { Happened, follow } from './happenings';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
 
@@ -257,6 +259,11 @@ export class Game extends AbstractGame {
     this.boardWriting = { asOf, held: heldNow(this.world.players.values()) };
   }
 
+  /** What follows from what has happened, in order (happenings.ts). */
+  happened(happened: Happened[]) {
+    for (const h of happened) follow(this, h);
+  }
+
   /** For the town's own log, told to nobody (town-3fb.10). */
   log(data: LogData) {
     this.events.push(logged(data, timeOfDay(this.world.clock).day));
@@ -383,7 +390,7 @@ export class Game extends AbstractGame {
       player.noticeStores(this);
     }
     // Once everyone is where they are now: offers end as the two part (town-3fb.5).
-    tickTrades(this, dt);
+    this.happened(tickTrades(townOf(this, now), dt));
     for (const conversation of this.world.conversations.values()) {
       conversation.tick(this, now);
     }

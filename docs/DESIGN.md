@@ -1459,17 +1459,19 @@ plain functions on plain data, so that the engine and the player API decide alik
 ### How a command is added
 
 A command of a player is declared once, in the module of its domain (town-gko.2; the type is `Command` in
-`convex/aiTown/command.ts`). So far these are `sell`, `deposit`, `withdraw`, `offerTrade` and `answerTrade`.
+`convex/aiTown/command.ts`). So far these are `sell`, `deposit`, `withdraw`, `offerTrade` and `answerTrade`; and, of a
+host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or not alike in the engine and in the replay.
 
 - **The declaration** has the command's name and:
   - `args`, the arguments of the input as it is queued. An input queued by the release before is still applied after a
     deploy, so a name stays as it is, and what is added to its arguments is optional.
   - `plan(town, args)`, what it would do or why not (see The shape of a plan).
-  - `apply(town, args, plan)`, which does it. It changes `town` and nothing else.
-  - for the engine only: `applied`, what follows once it is done (who is told, what is logged); `refused`, what is
-    logged of one refused; and `error`, the text kept with a refused input when it is not the usual one.
+  - `apply(town, args, plan)`, which does it. It changes `town` and nothing else. If it started, moved on or ended
+    something that outlives it, it answers with what happened (see What follows from what happened).
+  - for the engine only: `applied`, what is logged of a command that is over at once (a sale, goods put in a store);
+    `refused`, what is logged of one refused; and `error`, the text kept with a refused input when it is not the usual one.
 - **`town`** (`Town`) is all that a command is planned on and changes: the world's state, where things are, the players,
-  and who is in a conversation with whom. In the engine it is the world itself.
+  who is in a conversation with whom, and the time. In the engine it is the world itself (`townOf`).
 - **Both run from it.** The engine makes its input from the declaration (`engineInputs`). The player API, which answers
   before the engine has caught up, replays the commands still queued from the same one, on copies (`carryState`, with
   `replay`), and there nobody is told and nothing is logged. Neither names the commands: `COMMANDS` in
@@ -1479,10 +1481,36 @@ A command of a player is declared once, in the module of its domain (town-gko.2;
   add its cases to `convex/commands.test.ts`, which checks for every declared command that the engine and the replay
   leave the same world.
 - **State that outlives a command** (an offer now, a loan later) is a field of the world and of `Town`. A command makes
-  it or moves it on; what time does to it is not a command, and runs in the engine's tick (`tickTrades`). Something agreed
+  it or moves it on; what time does to it is not a command, and runs in the engine's tick (`tickTrades`) or as a new
+  day comes (`chapterMorning`). Something agreed
   to that then comes to nothing is no refusal: the plan is ok, and says that the offer is over and why.
 - **The older commands** (`grab`, `drop`, `put`, `mill`, `bake`, `till`, `plant`, `harvest`, `eat`, `sleep`) are not declared so:
   each is an input in `convex/aiTown/player.ts`, and replayed by hand in `carryState`.
+
+### What follows from what happened
+
+What a chapter, an offer and a new day bring is kept apart from the change itself (town-gko.3).
+
+- **A transition** changes its own state, in plain functions on `Town`, and answers with what happened, as plain data: a
+  list, in order, empty when nothing did. It tells nobody, logs nothing, and knows of nothing else that follows. It is the
+  same function whatever set it off: a command, the tick, someone leaving, a new day. Each module has the type of what can
+  happen in it:
+  - `ChapterHappened` (`chapter.ts`): `chapterBegan`, `chapterLastDay` and `chapterEnded`, each with the coins held by
+    each CLI player in the town (`held`). They come of the two commands and of `chapterMorning`.
+  - `OfferHappened` (`trades.ts`): `offerMade`, with the offer it takes the place of; and `offerEnded`, with how it ended
+    (`end`) and for whom of the two it is news (`newsTo`): not for one who was answered as it ended, who learns it from the
+    offer in its place, or who never heard of it. They come of the two commands, `tickTrades` and `tradesLeft`.
+- **What follows** is in `convex/aiTown/happenings.ts`, one row of `FOLLOWS` for each kind: who is told, what the town's
+  log gets, the copy kept for the page (`endedOffers`), the board written up. The type checker asks for a row for a new kind.
+  `Game.happened` runs it, in order, and is the only way there.
+- **The replay** in the player API runs the same transitions and drops what they answer, so coins going to 0 as a chapter
+  starts is written once.
+- **A new day** is laid out in the same way, in `convex/aiTown/morning.ts`: the clock turns, by the tick or by a host, and
+  `newDay` is the one place that says what it brings: the log's row, the chapter moved on, and then the board, unless it
+  shows a chapter's final standings.
+- **To add something that outlives a command** (a loan): its state on the world and on `Town`; its transitions in its
+  module, answering with what happened; its kinds in `Happened`, with their rows in `FOLLOWS`; and, if mornings move it on,
+  a line in `newDay`.
 
 ## 4. Deployment notes
 

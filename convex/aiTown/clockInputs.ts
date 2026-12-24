@@ -3,7 +3,6 @@ import { v } from 'convex/values';
 import { inputHandler } from './inputHandler';
 import { DAY_MS, PHASES, PhaseId, phaseStart, timeOfDay } from './clock';
 import { freshEnergy } from './energy';
-import { endChapter, startChapter } from './chapter';
 import { newDay } from './morning';
 
 export const clockInputs = {
@@ -63,21 +62,6 @@ export const clockInputs = {
       return null;
     },
   }),
-  // The chapter (town-3fb.1, `testing:startChapter`, `endChapter` and `setChapterDay`).
-  startChapter: inputHandler({
-    args: {},
-    handler: (game, now) => {
-      startChapter(game, now);
-      return null;
-    },
-  }),
-  endChapter: inputHandler({
-    args: {},
-    handler: (game) => {
-      endChapter(game);
-      return null;
-    },
-  }),
   // The town writes the board up now (town-3fb.6, `testing:writeBoard`).
   writeBoard: inputHandler({
     args: {},
@@ -87,7 +71,7 @@ export const clockInputs = {
       return null;
     },
   }),
-  // Which day of the chapter today is. Nobody is told: the days that follow go on from it.
+  // Which day of the chapter today is (`testing:setChapterDay`); starting and ending it are in chapter.ts. Nobody is told: the days that follow go on from it.
   setChapterDay: inputHandler({
     args: { day: v.number() },
     handler: (game, now, { day }) => {
