@@ -293,7 +293,7 @@ export const PLACES: Place[] = [
 export const IGNORED_AREAS: { id: string; classId: string; note: string; cells: number[][] }[] = [
   {
     id: "boulders",
-    classId: "ground.grass",
+    classId: "rock.stone",
     note: "The two boulders (2x2 rocks) by the west road and below the knoll: landmarks too small to tell players about.",
     cells: [[20, 23], [21, 23], [20, 24], [21, 24], [1, 37], [2, 37], [1, 38], [2, 38]],
   },
