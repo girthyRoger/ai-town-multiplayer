@@ -1,6 +1,9 @@
 import { jest } from '@jest/globals';
 import { accept, bake, character, deposit, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
-import { Game } from './aiTown/game';
+import { Game, saveWorld } from './aiTown/game';
+import { COMMANDS } from './aiTown/commands';
+import { loadInputs } from './engine/queries';
+import { hostDo } from './auth';
 import { listTrades } from './messages';
 import { placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, startOver, startedOver } from './testing';
 import { plotIn } from './aiTown/farming';
@@ -2942,5 +2945,310 @@ describe('the log and the report (town-3fb.10)', () => {
     } finally {
       time.mockRestore();
     }
+  });
+});
+
+// What happens today when something goes wrong between a player and the engine (town-gko.5): shown, not
+// judged. A test here that fails because the town now does better is to be changed with it.
+describe('failure states, as they are (town-gko.5)', () => {
+  let clock = 0;
+  beforeEach(() => {
+    clock = 1_000_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => clock);
+  });
+  afterEach(() => void jest.restoreAllMocks());
+
+  // Tess at (5, 5) between a stand at (5, 4) and a chest at (5, 6), Theo next to them, and the engine run as
+  // it runs in the town: a step a second, each simulating the time since the last one (AbstractGame.runStep).
+  const running = async (at: Record<string, { x: number; y: number }> = { Tess: { x: 5, y: 5 }, Theo: { x: 6, y: 5 } }) => {
+    const t = await meadow({ stand: [5, 4], chest: [5, 6] }, at);
+    const engineOf = async () => await t.db.query('engines').first();
+    const ctx = {
+      runQuery: (_ref: unknown, args: object) => (loadInputs as any)._handler({ db: t.db }, args),
+      runMutation: (_ref: unknown, args: object) => (saveWorld as any)._handler({ db: t.db }, args),
+    };
+    // `during`: what players send `late` ms into the second that the step then simulates.
+    const step = async <T,>(during?: () => Promise<T>, late = 990): Promise<T | undefined> => {
+      clock += late;
+      const answer = await during?.();
+      clock += 1000 - late;
+      const { engine, gameState } = await Game.load(t.db as any, t.worldId, (await engineOf()).generationNumber);
+      await new Game(engine, t.worldId, gameState).runStep(ctx as any, clock);
+      return answer;
+    };
+    // What the engine made of the last input of a name; nothing reads it but this.
+    const outcome = (name: string) => t.rows('inputs').filter((i) => i.name === name).at(-1)?.returnValue;
+    const news = async (name: string) => ((await t.heard(name)).events ?? []).filter((e: any) => !['inView', 'outOfView', 'joined', 'arrived', 'passedPlace', 'ateBread', 'chapter'].includes(e.kind));
+    const me = async (name = 'Tess') => {
+      const { coins, carrying } = (await t.now(name, look)).me;
+      return { coins, carrying: carrying ? `${carrying.count} ${carrying.kind}` : null };
+    };
+    const stored = async (name = 'Tess') => Object.fromEntries((await t.now(name, store)).items.map((i: any) => [i.kind, i.count]));
+    // A host's call, taken in by a step.
+    const hosted = (fn: any, args: object) => step(() => fn._handler({ db: t.db }, args));
+    await step();
+    for (const name of Object.keys(at)) await t.heard(name);
+    return { ...t, step, hosted, outcome, news, me, stored };
+  };
+  const failed = (message: string) => ({ kind: 'error', message });
+
+  describe('a character the host deletes', () => {
+    const deleted = async (away: boolean) => {
+      process.env.HOST_EMAILS = 'host@example.com';
+      const t = await running();
+      await t.hosted(setStore, { name: 'Tess', wheat: 40 });
+      await t.hosted(setCoins, { name: 'Tess', coins: 9 });
+      await t.carrying('bread', 2);
+      if (!away) await t.now('Tess', trade, { what: 'offer', name: 'Theo', give: [{ what: 'bread', count: 1 }], want: [] });
+      else await t.now('Tess', leaveWorld);
+      await t.step();
+      const tess = t.rows('characters').find((c) => c.name === 'Tess')._id;
+      const r = await (hostDo as any)._handler({ db: t.db, scheduler: { runAfter: async () => null } }, { host: 'host@example.com', action: 'deleteCharacter', value: tess });
+      expect(r).toEqual({ ok: true, message: 'Deleted Tess.' });
+      await t.step();
+      return { ...t, tess };
+    };
+
+    test.each([['in the town', false], ['away', true]])('%s: their coins are gone and their store stays in the world, shown with no name, for good', async (_, away) => {
+      const t = await deleted(away);
+      expect(t.rows('characters').map((c) => c.name)).toEqual(['Theo']);
+      const world = await t.db.get(t.worldId);
+      expect(world.players).toHaveLength(1);
+      expect(world.stores).toEqual([{ store: 'chest', character: t.tess, items: [{ kind: 'wheat', count: 40 }] }]);
+      const page = await t.page();
+      expect(page.stores).toEqual([{ store: 'chest', name: null, playerId: null, items: [{ kind: 'wheat', count: 40 }] }]);
+      expect(page.standings).toEqual([{ place: 1, name: 'Theo', coins: 0 }]);
+      // What they carried lies where they stood; their offer is over, and the other is told that they left.
+      expect(world.stacks).toMatchObject([{ kind: 'bread', count: 2, x: 5, y: 5 }]);
+      if (!away) expect((await t.news('Theo')).at(-1)).toMatchObject({ kind: 'tradeOver', how: 'left', by: 'them' });
+      expect(world.offers ?? []).toEqual([]);
+    });
+
+    test('someone new of the same name does not get their store', async () => {
+      const t = await deleted(true);
+      await t.joinAs('Tess', { contract: COINS_CONTRACT } as object);
+      await t.step();
+      await t.patchPlayer('Tess', {});
+      const id = t.rows('playerDescriptions').filter((d) => d.name === 'Tess').at(-1).playerId;
+      const world = await t.db.get(t.worldId);
+      await t.db.patch(t.worldId, { players: world.players.map((p: any) => (p.id === id ? { ...p, position: { x: 5, y: 5 } } : p)) });
+      const session = t.rows('sessions').at(-1);
+      expect(session.characterId).not.toBe(t.tess);
+      expect(await t.stored()).toEqual({ wheat: 0, flour: 0, bread: 0 });
+      expect((await t.db.get(t.worldId)).stores).toHaveLength(1);
+    });
+  });
+
+  test('sell is two steps: one that fails after the sale is sent answers with an error, and the sale stands; sent again, it sells again', async () => {
+    const t = await running();
+    await t.carrying('bread', 5);
+    const args = { token: 'tat_Tess', contract: COINS_CONTRACT, count: 2 };
+    const broken = {
+      runMutation: async (_ref: unknown, given: object) => {
+        await (sellOrRefuse as any)._handler({ db: t.db }, given);
+        throw new Error('the action was cut off');
+      },
+    };
+    const answer = await t.step(() => (sell as any)._handler(broken, args).then(() => 'done', (e: any) => e));
+    // No ConvexError: over HTTP the CLI is sent only that the server failed.
+    expect(answer).toBeInstanceOf(Error);
+    expect([(answer as any).message, (answer as any).data]).toEqual(['the action was cut off', undefined]);
+    expect(t.outcome('sell')).toEqual({ kind: 'ok', value: null });
+    expect(await t.me()).toEqual({ coins: 10, carrying: '3 bread' });
+    expect(t.rows('gameEvents').filter((e) => e.kind === 'sold')).toHaveLength(1);
+    // Nothing tells them that it went through.
+    expect(await t.news('Tess')).toEqual([]);
+    await t.step(() => t.now('Tess', sell, { count: 2 }));
+    expect(await t.me()).toEqual({ coins: 20, carrying: '1 bread' });
+  });
+
+  describe('a command that the engine refuses after its player was told that it is done', () => {
+    test('two at the stand for the last it wants, and a store filled by the command before, are answered rightly: each sees what is queued', async () => {
+      const t = await running();
+      await t.hosted(setBought, { kind: 'bread', count: 8 });
+      await t.carrying('bread', 2);
+      await t.carrying('bread', 2, {}, 'Theo');
+      const [first, second] = (await t.step(async () => [await t.now('Tess', sell), await t.refused(sell, {}, 'Theo')]))!;
+      expect([first.sold, second]).toEqual([2, 'The town has bought all the bread it wants today.']);
+      expect(t.outcome('sell')).toEqual({ kind: 'ok', value: null });
+      await t.hosted(setStore, { name: 'Tess', wheat: 70 });
+      await t.carrying('wheat', 10);
+      const [five, none] = (await t.step(async () => [await t.now('Tess', deposit, { count: 5 }), await t.refused(deposit)]))!;
+      expect([five.deposited, none]).toEqual([5, 'Your store is full of wheat: 75 is as much as it holds.']);
+      expect([await t.stored(), await t.me()]).toMatchObject([{ wheat: 75 }, { carrying: '5 wheat' }]);
+    });
+
+    // What the player API does not see coming is what only the engine's own time brings, and a host's commands.
+    const walkingOff = async (prepare: (t: Awaited<ReturnType<typeof running>>) => Promise<unknown>, send: (t: Awaited<ReturnType<typeof running>>) => Promise<any>) => {
+      const t = await running({ Tess: { x: 5, y: 5 } });
+      await prepare(t);
+      await t.now('Tess', move, { x: 15, y: 5 });
+      const x = async () => (await t.db.get(t.worldId)).players[0].position.x;
+      // As they were last saved the stand and the chest are in reach, and within the second no longer.
+      while ((await x()) + 0.99 * 0.75 <= 6.5) await t.step();
+      expect(Math.round(await x())).toBe(6);
+      const before = { ...(await t.me()), stores: (await t.db.get(t.worldId)).stores };
+      const answer = await t.step(() => send(t));
+      expect(await x()).toBeGreaterThan(6.5);
+      return { t, before, after: { ...(await t.me()), stores: (await t.db.get(t.worldId)).stores }, answer };
+    };
+    const walkers: Array<[string, string, Parameters<typeof walkingOff>[0], Parameters<typeof walkingOff>[1], object]> = [
+      ['sell', "Can't sell: none", (t) => t.carrying('bread', 5), (t) => t.now('Tess', sell), { sold: 5, coins: 25, holding: null }],
+      ['deposit', "Can't deposit: noStore", (t) => t.carrying('wheat', 5), (t) => t.now('Tess', deposit), { deposited: 5, holding: null }],
+      ['withdraw', "Can't withdraw: noStore", (t) => t.hosted(setStore, { name: 'Tess', wheat: 9 }), (t) => t.now('Tess', withdraw, { kind: 'wheat' }), { withdrawn: 9, holding: { kind: 'wheat', count: 9 } }],
+    ];
+    test.each(walkers)('%s, sent while walking out of reach: told that it is done, nothing has moved, and nobody says so', async (name, error, prepare, send, told) => {
+      const { t, before, after, answer } = await walkingOff(prepare, send);
+      expect(answer).toMatchObject(told);
+      expect(t.outcome(name)).toEqual(failed(error));
+      expect(after).toEqual(before);
+      expect(await t.news('Tess')).toEqual([]);
+    });
+
+    test('sell and deposit, as a bread in the arms is eaten up: the sale is refused, and the deposit is one less than was told', async () => {
+      const eating = async (send: (t: Awaited<ReturnType<typeof running>>) => Promise<any>) => {
+        const t = await running();
+        await t.patchPlayer('Tess', { carrying: { kind: 'bread', count: 5 }, hunger: { value: 40, level: 1 } });
+        await t.now('Tess', eat, { food: 'bread' });
+        const left = async () => (await t.db.get(t.worldId)).players[0].eating?.breadLeft;
+        do await t.step(); while (((await left()) ?? 0) > 900);
+        expect(await left()).toBeGreaterThan(0);
+        const answer = await t.step(() => send(t));
+        return { t, answer };
+      };
+      const sale = await eating((t) => t.now('Tess', sell));
+      expect(sale.answer).toMatchObject({ sold: 5, coins: 25, holding: null });
+      expect(sale.t.outcome('sell')).toEqual(failed("Can't sell: tooMany"));
+      expect(await sale.t.me()).toEqual({ coins: 0, carrying: '4 bread' });
+      const put = await eating((t) => t.now('Tess', deposit));
+      expect(put.answer).toMatchObject({ deposited: 5, store: { count: 5 } });
+      expect(put.t.outcome('deposit')).toEqual({ kind: 'ok', value: null });
+      expect(await put.t.stored()).toMatchObject({ bread: 4 });
+      for (const { t } of [sale, put]) expect(await t.news('Tess')).toEqual([]);
+    });
+
+    test("the stand's limit reached, a store filled or emptied by a host's command that the player API does not replay", async () => {
+      const t = await running();
+      await t.hosted(setStore, { name: 'Tess', bread: 3 });
+      await t.carrying('wheat', 5);
+      const sent = await t.step(async () => {
+        await (setBought as any)._handler({ db: t.db }, { kind: 'wheat', count: 20 });
+        await (setStore as any)._handler({ db: t.db }, { name: 'Tess', wheat: 75 });
+        return [await t.now('Tess', sell, { count: 2 }), await t.now('Tess', deposit), await t.now('Tess', withdraw, { kind: 'bread' })];
+      });
+      expect(sent).toMatchObject([{ sold: 2, coins: 2 }, { deposited: 3 }, { withdrawn: 3 }]);
+      expect(['sell', 'deposit', 'withdraw'].map(t.outcome)).toEqual([failed("Can't sell: enough"), failed("Can't deposit: full"), expect.objectContaining({ kind: 'error' })]);
+      expect(await t.me()).toEqual({ coins: 0, carrying: '5 wheat' });
+      // The refused sale is kept for the town's own log; the player is told nothing.
+      expect(t.rows('gameEvents').filter((e) => e.kind === 'saleRefused')).toMatchObject([{ to: [], data: { what: 'wheat', count: 2 } }]);
+      expect(await t.news('Tess')).toEqual([]);
+    });
+  });
+
+  test('a queued command whose plan throws fails nearly every request of every player until the engine has taken it in', async () => {
+    const t = await running();
+    await t.hosted(setCoins, { name: 'Tess', coins: 5 });
+    await t.patchPlayer('Theo', { carrying: { kind: 'bread', count: 2 }, energy: { value: 10, level: 1 } });
+    // Something for Theo to be woken by; Tess has nothing.
+    await t.step(() => t.now('Tess', trade, { what: 'offer', name: 'Theo', give: [{ what: 'coins', count: 1 }], want: [] }));
+    const commands = COMMANDS as Record<string, unknown>;
+    // As a bug in a command would be; for this test only.
+    commands.broken = { args: {}, plan: () => { throw new Error('a bug in a plan'); }, apply: () => undefined };
+    try {
+      const ask = async (fn: any, args: object = {}, contract = COINS_CONTRACT) => t.on(contract)('Theo', fn, args).then(() => 'answered', (e: any) => (e.data ? `refused: ${e.data}` : e.message));
+      const all = async () => ({
+        look: await ask(look), character: await ask(character), store: await ask(store),
+        observe: await ask(listen, { listener: 'Theo', follow: false, observe: true }),
+        drop: await ask(drop, { count: 1 }), sell: await ask(sell, { count: 1 }), moveTo: await ask(moveTo, { target: 'chest' }),
+        sleep: await ask(sleep), leaveWorld: await ask(leaveWorld),
+      });
+      const during = await t.step(async () => {
+        const { _id } = await t.db.query('engines').first();
+        // Tess's, say. Theo has sent nothing.
+        await t.db.insert('inputs', { engineId: _id, number: Math.max(...t.rows('inputs').map((i) => i.number)) + 1, name: 'broken', args: { playerId: t.idOf('Tess') }, received: clock });
+        return { all: await all(), quiet: await t.now('Tess', listen, { listener: 'Tess', follow: false, observe: true }).then(() => 'answered'), move: await ask(move, { x: 9, y: 9 }), stop: await ask(stop), older: await ask(look, {}, REST_CONTRACT) };
+      });
+      const bug = 'a bug in a plan';
+      expect(during).toEqual({
+        all: { look: bug, character: bug, store: bug, observe: bug, drop: bug, sell: bug, moveTo: bug, sleep: bug, leaveWorld: bug },
+        // What does not ask what the commands before it leave, a wait with nothing to tell among it.
+        quiet: 'answered', move: 'answered', stop: 'answered', older: 'answered',
+      });
+      // The engine catches it, keeps it with the input, and goes on.
+      expect(t.outcome('broken')).toMatchObject({ kind: 'error' });
+      expect(await all()).toEqual(Object.fromEntries(Object.keys(during!.all).map((k) => [k, 'answered'])));
+    } finally {
+      delete commands.broken;
+    }
+  });
+
+  describe('an accepted trade that ends otherwise than who accepted it was told is put right, for both', () => {
+    const offered = async (coins: number) => {
+      const t = await running();
+      await t.carrying('bread', 3);
+      await t.hosted(setCoins, { name: 'Theo', coins });
+      await t.step(() => t.now('Tess', trade, { what: 'offer', name: 'Theo', give: [{ what: 'bread', count: 3 }], want: [{ what: 'coins', count: 10 }] }));
+      for (const name of ['Tess', 'Theo']) await t.heard(name);
+      const both = async () => [await t.me('Tess'), await t.me('Theo')];
+      const texts = async () => Object.fromEntries(await Promise.all(['Tess', 'Theo'].map(async (name) => [name, (await t.news(name)).map((e: any) => `${e.kind}: ${e.text}`)])));
+      const accept = () => t.now('Theo', trade, { what: 'accept' });
+      return { ...t, both, texts, accept };
+    };
+
+    test('told that they traded, and it came to nothing', async () => {
+      const t = await offered(12);
+      const answer = await t.step(async () => {
+        await (setCoins as any)._handler({ db: t.db }, { name: 'Theo', coins: 4 });
+        return await t.accept();
+      });
+      expect(answer).toMatchObject({ did: 'traded', text: 'You gave Tess 10 coins and got 3 fresh bread. You hold 2 coins.' });
+      expect(await t.both()).toEqual([{ coins: 0, carrying: '3 bread' }, { coins: 4, carrying: null }]);
+      expect(await t.texts()).toEqual({
+        Tess: ['tradeOver: Your offer to Theo of 3 fresh bread for 10 coins came to nothing: Theo cannot give what was agreed.'],
+        Theo: ["tradeOver: Tess's offer of 3 fresh bread for 10 coins came to nothing: you don't have 10 coins."],
+      });
+    });
+
+    test('told that it came to nothing, and they traded', async () => {
+      const t = await offered(4);
+      const answer = await t.step(async () => {
+        await (setCoins as any)._handler({ db: t.db }, { name: 'Theo', coins: 12 });
+        return await t.accept();
+      });
+      expect(answer).toMatchObject({ did: 'over', how: 'failed' });
+      expect(await t.both()).toEqual([{ coins: 10, carrying: null }, { coins: 2, carrying: '3 bread' }]);
+      expect(await t.texts()).toEqual({
+        Tess: ['tradeDone: You gave Theo 3 fresh bread and got 10 coins. You hold 10 coins.'],
+        Theo: ['tradeDone: You gave Tess 10 coins and got 3 fresh bread. You hold 2 coins.'],
+      });
+    });
+
+    test('told that they traded, and the offer had lapsed just before: the engine refuses the answer, and the lapse is told to both', async () => {
+      const t = await offered(12);
+      const { offers } = await t.db.get(t.worldId);
+      await t.db.patch(t.worldId, { offers: [{ ...offers[0], left: 500 }] });
+      const answer = await t.step(t.accept);
+      expect(answer).toMatchObject({ did: 'traded' });
+      expect(t.outcome('answerTrade')).toEqual(failed(`No offer ${offers[0].id} to accept`));
+      expect(await t.both()).toEqual([{ coins: 0, carrying: '3 bread' }, { coins: 12, carrying: null }]);
+      expect(await t.texts()).toEqual({
+        Tess: ['tradeOver: Your offer to Theo of 3 fresh bread for 10 coins has lapsed.'],
+        Theo: ["tradeOver: Tess's offer of 3 fresh bread for 10 coins has lapsed."],
+      });
+    });
+  });
+
+  test('an offer to someone who has just left the town is refused at once; to one who is walking out of reach, its maker is told that it stands, and then what came of it', async () => {
+    const t = await running({ Tess: { x: 5, y: 5 }, Theo: { x: 6.4, y: 5 } });
+    await t.carrying('bread', 3);
+    const offer = { what: 'offer', name: 'Theo', give: [{ what: 'bread', count: 3 }], want: [] };
+    await t.now('Theo', move, { x: 20, y: 5 });
+    const answer = await t.step(() => t.now('Tess', trade, offer));
+    expect(answer).toMatchObject({ did: 'offered', secondsLeft: 60 });
+    expect((await t.now('Tess', look)).me.myOffer).toBeUndefined();
+    expect((await t.news('Tess')).filter((e: any) => e.kind.startsWith('trade')).map((e: any) => e.text)).toEqual(['Your offer to Theo of 3 fresh bread for nothing is over: you are no longer within reach of each other.']);
+    expect((await t.news('Theo')).filter((e: any) => e.kind.startsWith('trade')).map((e: any) => e.text)).toEqual([]);
+    await t.now('Theo', leaveWorld);
+    expect(await t.refused(trade, offer)).toBe('Theo is no longer in the town.');
   });
 });
