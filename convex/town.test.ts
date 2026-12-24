@@ -16,6 +16,7 @@ import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARM
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
+import { readyOven } from './aiTown/oven.forTests';
 import { memoryDb } from './util/memoryDb.forTests';
 import { characterDay } from './playtestDays';
 import { report } from './playtestReport';
@@ -1313,6 +1314,46 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
     expect(await t.now('Theo', bake)).toEqual({ count: null, already: false });
     expect(await t.refused(bake, {}, 'Una')).toBe("There's no oven within reach. Nearest: an oven 6 cells north, by the copse.");
     expect(await t.refused(bake, {}, 'Vic')).toBe("There's no oven within reach, and none in view.");
+  });
+
+  // Pinned before baking became a declared command and a row of the recipes; what is recorded of it is in
+  // convex/aiTown/baking.test.ts.
+  test('baking, pinned: what a player is answered, and what is said of the baker (town-8lk.4)', async () => {
+    const t = await bakers({ things: [oven(6, 4)], at: { Tess: [5, 5], Theo: [7, 5], Una: [6, 10], Vic: [30, 30] } });
+    const holding = (held: object) => t.db.patch(t.worldId, { things: [readyOven(held)] });
+    const reasons: string[] = [];
+    for (const held of [{}, { flour: 3 }, { water: 3 }]) {
+      await holding(held);
+      reasons.push(await t.refused(bake));
+    }
+    expect(reasons).toEqual(['This oven has no flour and no water in it.', 'This oven has no water in it.', 'This oven has no flour in it.']);
+    await holding({ flour: 3, water: 3 });
+    await t.carrying('wheat', 3);
+    expect(await t.refused(bake)).toBe("You're carrying 3 wheat, and what you bake goes into your arms, which hold only one kind of thing at a time. town drop puts it down.");
+    await t.carrying('bread', 5);
+    expect(await t.refused(bake)).toBe('Your arms are full: 5 bread is as much as you can carry.');
+    await t.carrying();
+    expect(await t.refused(bake, { count: 0 })).toBe('Give a whole number of at least 1, or none for all of it.');
+    expect(await t.refused(bake, {}, 'Una')).toBe("There's no oven within reach. Nearest: an oven 6 cells north, by the copse.");
+    expect(await t.refused(bake, {}, 'Vic')).toBe("There's no oven within reach, and none in view.");
+    expect(await t.on(REST_CONTRACT)('Tess', bake).catch((e: any) => e.data)).toBe('Farming needs a newer town CLI. Update the town CLI.');
+    const seen = async () => [(await t.now('Tess', look)).me.doing, (await t.now('Theo', look)).players.find((p: any) => p.name === 'Tess').activity, (await t.thing('oven:1')).state, (await t.thing('oven:1', 'Theo')).actions];
+    expect((await seen()).slice(1)).toEqual([undefined, 'ready to bake', ['bake']]);
+    expect(await t.now('Tess', bake, { count: 2, because: 'supper' })).toEqual({ count: 2, already: false });
+    const baking = [{ kind: 'baking', text: 'baking', because: 'supper' }, 'baking', 'baking', []];
+    expect(await seen()).toEqual(baking);
+    expect(await t.refused(bake, {}, 'Theo')).toBe('Tess is baking at this oven.');
+    expect(await t.now('Tess', bake)).toEqual({ count: 2, already: true });
+    await t.engineRun();
+    expect(await seen()).toEqual(baking);
+    // Out cold, or in a conversation.
+    await t.now('Tess', stop);
+    expect(await t.now('Theo', bake)).toEqual({ count: null, already: false });
+    await t.db.patch(t.worldId, inTalk([t.idOf('Tess'), t.idOf('Theo')]));
+    expect(await t.refused(bake)).toBe("You can't bake while you're in a conversation. Leave it first.");
+    await t.db.patch(t.worldId, { conversations: [] });
+    await t.patchPlayer('Tess', { sleep: { on: 'ground', since: 0 }, energy: { value: 50 } });
+    expect(await t.refused(bake)).toBe("You are asleep and can't bake. town stop wakes you.");
   });
 
   test('neither mill nor bake while out cold or in a conversation (town-ryd.5 criterion 11, town-ryd.6 criterion 9)', async () => {
