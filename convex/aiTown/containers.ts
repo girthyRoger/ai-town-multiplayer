@@ -8,20 +8,20 @@
 // answers before the engine has applied the command) decide in the same way.
 
 import type { Actor } from './actor';
-import { FIRE_PIT, MAX_LOGS, addLogs, logsIn } from './fires';
+import { FIRE_PIT, MAX_LOGS, OVEN, addLogs, isLit, logsIn } from './fires';
 import { Carrying, Stack, WATER, WOOD, stackLimit, stacksInReach } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import { withinReach } from './reach';
 import { nearestCell } from './vision';
 
 export const BARREL = 'barrel';
-export const OVEN = 'oven';
+export { OVEN };
 
 type Held = 'water' | 'flour';
 // What each kind of thing takes and how many of each. Another thing that holds something is a row here.
 export const CONTAINERS: Record<string, Partial<Record<Held | typeof WOOD, number>>> = {
   [BARREL]: { water: 25 },
-  [OVEN]: { flour: 25, water: 25 },
+  [OVEN]: { flour: 25, water: 25, [WOOD]: MAX_LOGS },
   [FIRE_PIT]: { [WOOD]: MAX_LOGS },
 };
 /** How many of a kind of stack a kind of thing holds; 0: it doesn't take it. */
@@ -52,12 +52,13 @@ export const barrelWord = (states: States, id: string): BarrelWord => {
   return share <= 0 ? 'empty' : LEVELS.find((l) => share >= l.from)!.word;
 };
 
-export type OvenWord = 'empty' | 'has flour, no water' | 'has water, no flour' | 'ready to bake' | 'baking';
+/** What is in an oven; whether it is lit is told besides (fires.ts). Only a lit one is ready. */
+export type OvenWord = 'empty' | 'has flour, no water' | 'has water, no flour' | 'has flour and water' | 'ready to bake' | 'baking';
 export function ovenWord(states: States, id: string, baking: boolean): OvenWord {
   if (baking) return 'baking';
   const flour = heldIn(states, id, 'flour') > 0;
   const water = heldIn(states, id, WATER) > 0;
-  return flour && water ? 'ready to bake' : flour ? 'has flour, no water' : water ? 'has water, no flour' : 'empty';
+  return flour && water ? (isLit(states, { id, kind: OVEN }) ? 'ready to bake' : 'has flour and water') : flour ? 'has flour, no water' : water ? 'has water, no flour' : 'empty';
 }
 
 type Cell = { x: number; y: number };

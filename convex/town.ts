@@ -441,7 +441,9 @@ export const look = query({
     const things = (me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry, debtActionsOf(me, carry, args.contract)) : [])
       // Trees stand all about: one is told of within reach alone (town-8lk.2).
       .filter((t) => knowsThing(args.contract, t.kind) && (t.kind !== TREE || withinReach(me!.position, t)))
-      .map((t) => (knows(args.contract, COINS_CONTRACT) ? t : inWordsBefore(t)));
+      .map((t) => (knows(args.contract, COINS_CONTRACT) ? t : inWordsBefore(t)))
+      // An older CLI knows nothing of fires; an oven says what is in it all the same (town-8lk.6).
+      .map(({ fire, burns, ...t }) => (knows(args.contract, FIRE_CONTRACT) ? { ...t, ...(fire ? { fire } : {}), ...(burns ? { burns } : {}) } : t));
     const view = me
       ? viewFrom({
           me,
@@ -1255,16 +1257,16 @@ export const put = mutation({
       kind: plan.kind,
       put: plan.put,
       into: kind,
-      ...putInto(plan.thing, carry),
+      ...putInto(plan.thing, carry, args.contract),
       holding: plan.holding ?? null,
     };
   },
 });
 
 /** What is in a thing once something is put into it, as it is told of in view. */
-function putInto(thing: ThingDef, { states, bakerOf }: CarryState) {
+function putInto(thing: ThingDef, { states, bakerOf }: CarryState, contract: string | undefined) {
   if (thing.kind === BARREL) return { state: barrelWord(states, thing.id) };
-  if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!bakerOf(thing.id)) };
+  if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!bakerOf(thing.id)), ...(knows(contract, FIRE_CONTRACT) ? fireShown(states, thing) : {}) };
   const { fire, ...burns } = fireShown(states, thing);
   return { state: fire, ...burns };
 }
@@ -1932,7 +1934,7 @@ export const mill = mutation({
 });
 
 // Bake bread at an oven within reach (town-ryd.6), one after another into my arms: `count` of them,
-// or until the flour or the water runs out or I can carry no more; its end is told (`baked`), with
+// or until the flour or the water runs out, the fire goes out (town-8lk.6) or I can carry no more; its end is told (`baked`), with
 // how many and why it stopped. Refused, with the reason, as mill is.
 export const bake = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), count: v.optional(v.number()), because: v.optional(v.string()) },
@@ -1946,9 +1948,9 @@ export const bake = mutation({
     if (mine.crafting?.doing === 'baking') return { count: mine.crafting.count ?? null, already: true };
     const map = await loadMap(ctx.db, world);
     const plan = planMake('baking', map?.things ?? [], carry.states, mine, carry.bakerOf);
-    if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan, { refusal: bakeRefusal, at: OVEN });
+    if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan, { refusal: (refused, nameOf) => bakeRefusal(refused, nameOf, args.contract), at: OVEN });
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'bake', { playerId: me.id, ...(count === undefined ? {} : { count }), ...because });
+    await sendInput(ctx, worldStatus, 'bake', { playerId: me.id, ...(count === undefined ? {} : { count }), ...because, answered: { character: mine.human! } });
     return { count: count ?? null, already: false };
   },
 });
@@ -2470,8 +2472,10 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
   [BARREL]:
     'A barrel holds water, for anyone to use: next to one, town put pours in what you carry, and town grab water fills your buckets from it.',
   [WINDMILL]: 'A windmill grinds wheat into flour: next to one, town mill grinds all the wheat you carry.',
-  [OVEN]:
-    'An oven bakes bread, one flour and one water each: next to one, town put loads the flour or the water you carry, and town bake bakes.',
+  [OVEN]: (contract) =>
+    knows(contract, FIRE_CONTRACT)
+      ? 'An oven bakes bread, one flour and one water each, while it is lit, and it is lit while there is wood in it: next to one, town put loads the flour, the water or the wood you carry, and town bake bakes.'
+      : 'An oven bakes bread, one flour and one water each, while it is lit: next to one, town put loads the flour or the water you carry, and town bake bakes.',
   [STAND]: `A stand: the town buys ${listNames(Object.keys(BUYERS[STAND].buys))} here. In front of one, on its south side, town sell sells what you carry.`,
   board: 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
   [CHEST]: (contract) => `A chest: you have a store of your own in it, for up to ${listNames(Object.entries(STORES[CHEST].holds).filter(([kind]) => knowsStack(contract, kind)).map(([kind, count]) => `${count} ${kind}`))}. Next to one, town store lists what is in yours, town deposit puts in what you carry, and town withdraw <kind> takes it out.`,

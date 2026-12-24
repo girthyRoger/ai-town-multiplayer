@@ -1,5 +1,5 @@
-// What a player makes of goods at a thing that is ready for it, one after another, into their arms: bread at an oven
-// (town-ryd.6), and cooked fish at a lit fire pit (town-8lk.4). Each is a row of `RECIPES`; the rest is the same for
+// What a player makes of goods at a thing that is ready for it, one after another, into their arms: bread at a lit
+// oven (town-ryd.6, town-8lk.6), and cooked fish at a lit fire pit (town-8lk.4). Each is a row of `RECIPES`; the rest is the same for
 // all. It is an activity as tilling is (crafting.ts): one at a time, ended by walking, stopping, talking, fainting or
 // sleep, and its end is told.
 //

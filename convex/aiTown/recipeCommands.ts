@@ -1,7 +1,7 @@
 // The commands that begin to make something by a recipe, declared as command.ts says. The rules are in recipes.ts. The
 // player API refuses first, with the reason; the engine's refusal covers what changed in between.
 import { v } from 'convex/values';
-import { Town, answeredAtOnce, command, handsOf } from './command';
+import { Town, answeredAtOnce, handsOf } from './command';
 import { Making, workerAt } from './crafting';
 import { MakePlan, RECIPES, making, planMake } from './recipes';
 import { bakeRefusal, cookRefusal } from './refusals';
@@ -33,8 +33,8 @@ const error = (doing: Making['doing'], reason: string) =>
   reason === 'asleep' || reason === 'fainted' ? `Can't work while ${reason}` : reason === 'talking' ? `Can't work while in a conversation` : reason === 'already' ? `Already ${doing}` : undefined;
 
 export const recipeCommands = {
-  // Bread, at an oven (town-ryd.6): `count` of them, or as many as can be.
-  bake: command({
+  // Bread, at a lit oven (town-ryd.6, town-8lk.6): `count` of them, or as many as can be.
+  bake: answeredAtOnce({
     args: { playerId: v.string(), count: v.optional(v.number()), because: v.optional(v.string()) },
     plan: (town, { playerId }) => plan(town, playerId, 'baking'),
     apply: (town, { playerId, ...how }, made) => begin(town, playerId, 'baking', made, how),

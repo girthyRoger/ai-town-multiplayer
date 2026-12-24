@@ -81,7 +81,12 @@ function town(players: Array<Partial<SerializedPlayer> & { id: string; at: Cell 
   };
   const doing = (id: string) => activityIn({ conversations: [] }, p(id), () => '');
   pass(0);
-  return { game, input, pass, p, events, told, refusal, doing, held: (id: string) => game.world.things.get(id) };
+  // What a thing holds, but for its fire (fires.ts).
+  const held = (id: string) => {
+    const { burnsFor: _, ...rest } = game.world.things.get(id) ?? { id };
+    return Object.keys(rest).length > 1 ? rest : undefined;
+  };
+  return { game, input, pass, p, events, told, refusal, doing, held };
 }
 const talk = (t: ReturnType<typeof town>, a: string, b: string) => {
   t.input('startConversation', { playerId: a, invitee: b });
@@ -173,8 +178,8 @@ describe('barrels (town-ryd.4)', () => {
     const word = (n: number) => barrelWord(new Map([['b', { id: 'b', water: n }]]), 'b');
     expect([0, 1, 9, 10, 19, 20, 24, 25].map(word)).toEqual(['empty', 'some water', 'some water', 'half full', 'half full', 'nearly full', 'nearly full', 'full']);
     const oven = (held: object, baking = false) => ovenWord(new Map([['o', { id: 'o', ...held }]]), 'o', baking);
-    expect([oven({}), oven({ flour: 1 }), oven({ water: 1 }), oven({ flour: 1, water: 1 }), oven({ flour: 1 }, true)]).toEqual([
-      'empty', 'has flour, no water', 'has water, no flour', 'ready to bake', 'baking',
+    expect([oven({}), oven({ flour: 1 }), oven({ water: 1 }), oven({ flour: 1, water: 1 }), oven({ flour: 1, water: 1, burnsFor: 1 }), oven({ flour: 1 }, true)]).toEqual([
+      'empty', 'has flour, no water', 'has water, no flour', 'has flour and water', 'ready to bake', 'baking',
     ]);
   });
 });
@@ -237,7 +242,9 @@ describe('milling (town-ryd.5)', () => {
 });
 
 describe('baking (town-ryd.6)', () => {
-  const full = { id: 'oven:1', flour: 25, water: 25 };
+  // Lit (town-8lk.6); what is said of an oven that is not is in oven.test.ts.
+  const LIT = { burnsFor: DAY_MS };
+  const full = { id: 'oven:1', flour: 25, water: 25, ...LIT };
 
   test('loaded one ingredient at a time, by several in order, and what does not fit stays (criteria 1, 2, 28)', () => {
     const t = town([{ id: 'p:1', at: [14, 4], carrying: { kind: 'flour', count: 20 } }, { id: 'p:2', at: [16, 4], carrying: { kind: 'flour', count: 9 } }, { id: 'p:3', at: [15, 5], carrying: water(2) }]);
@@ -251,7 +258,7 @@ describe('baking (town-ryd.6)', () => {
 
   test('20 seconds a bread, one after another, until the count, an ingredient runs out, or 5 are carried; the end says how many and why (criteria 5, 6, 26)', () => {
     const bake = (oven: object, args: object = {}, carrying?: { kind: string; count: number }) => {
-      const t = town([{ id: 'p:1', at: [14, 4], carrying }], { things: [{ id: 'oven:1', ...oven }] });
+      const t = town([{ id: 'p:1', at: [14, 4], carrying }], { things: [{ id: 'oven:1', ...LIT, ...oven }] });
       t.input('bake', { playerId: 'p:1', ...args });
       expect(t.doing('p:1')).toEqual({ kind: 'baking', text: 'baking' });
       t.pass(LOAF_MS - 1);
@@ -295,6 +302,7 @@ describe('baking (town-ryd.6)', () => {
     const t = town([{ id: 'p:1', at: [14, 4] }, { id: 'p:2', at: [16, 4] }, { id: 'p:3', at: [5, 5] }, { id: 'p:4', at: [15, 5], energy: { value: 5 }, sleep: { on: 'ground', since: 0 } }, { id: 'p:9', at: [15, 3] }]);
     const refused = (playerId: string) => t.refusal('bake', { playerId });
     expect(refused('p:3')).toBe("Can't bake: none");
+    t.input('setContents', { thingId: 'oven:1', wood: 1 });
     expect(refused('p:1')).toBe("Can't bake: lacks");
     t.input('setContents', { thingId: 'oven:1', flour: 5, water: 5 });
     t.p('p:2').carrying = { kind: 'flour', count: 1 };
@@ -425,7 +433,7 @@ describe('keeping bread (town-ryd.6)', () => {
 test('others in view see someone milling, baking and eating a bread; an older CLI, someone standing there (town-ryd.5 criteria 7, 17; town-ryd.6 criteria 26, 30)', async () => {
   const t = town(
     [{ id: 'p:1', at: [19, 5], carrying: { kind: 'wheat', count: 3 } }, { id: 'p:2', at: [17, 8] }],
-    { things: [{ id: 'oven:1', flour: 5, water: 5 }] },
+    { things: [{ id: 'oven:1', flour: 5, water: 5, burnsFor: DAY_MS }] },
   );
   const news: any[] = [];
   const seen = (act: () => void) => {

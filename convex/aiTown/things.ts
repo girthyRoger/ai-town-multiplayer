@@ -192,6 +192,8 @@ export type ThingInView = {
   // A draughts table: whether there is a chair to sit on. A fishing spot: whether someone is fishing there.
   // A tree: whether someone is cutting it down. A stump has none. A fire pit: whether it is lit.
   state?: 'berries' | 'bare' | 'free' | 'taken' | 'in use' | 'one chair free' | 'in' | 'out' | 'on the ground' | 'tilled' | 'standing' | 'being cut down' | FireWord | BarrelWord | OvenWord;
+  // An oven: whether it is lit (contract 0.4.14); a fire pit says so by its `state`.
+  fire?: FireWord;
   // A lit fire: how long the wood in it lasts, in words.
   burns?: string;
   // A stack: how many there are.
@@ -306,7 +308,7 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const who = (id: string | undefined) =>
       id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
-    let own: Pick<ThingInView, 'state' | 'burns' | 'count' | 'freshness' | 'buys' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'count' | 'freshness' | 'buys' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -326,7 +328,7 @@ export function thingsInView(opts: {
     } else if (thing.kind === OVEN) {
       const baker = opts.bakerOf?.(thing.id);
       const canBake = free && planMake('baking', [thing], opts.states, viewer, () => baker).ok;
-      own = { state: ovenWord(opts.states, thing.id, !!baker), actions: [...putHere(thing), ...(canBake ? ['bake'] : [])] };
+      own = { state: ovenWord(opts.states, thing.id, !!baker), ...fireShown(opts.states, thing), actions: [...putHere(thing), ...(canBake ? ['bake'] : [])] };
     } else if (thing.kind === FIRE_PIT) {
       const { fire, burns } = fireShown(opts.states, thing);
       own = { state: fire, ...(burns ? { burns } : {}), actions: [...putHere(thing), ...(free && planMake('cooking', [thing], opts.states, viewer, () => undefined).ok ? ['cook'] : [])] };

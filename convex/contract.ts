@@ -80,7 +80,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // wood in it lasts, in words), and `put` of wood into it, answered with the same two. And cooking (town-8lk.4): `cook`, the
 // activities `cooking` and `eating cooked fish`, the event kinds `cooked` (with `held` and `lies`, of the raw fish not
 // cooked) and `ateCookedFish`, both with `text`, and cooked fish: the kind `cooked fish` wherever a kind of goods is
-// told, and as the food of `eat`.
+// told, and as the food of `eat`. And the oven's fire (town-8lk.6): `fire` and, lit, `burns` on an oven in `look` and in the
+// reply to `put`, which takes wood there too. An older CLI's `bake` at an oven that is out is refused, telling it to update.
 export const SERVED_CONTRACTS = ['0.4.14', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

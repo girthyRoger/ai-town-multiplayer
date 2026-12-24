@@ -1084,7 +1084,7 @@ export function tellEvent(
       return { ...base, what: data.what, count: data.count, text: keptSpoiledText(data.what, data.count) };
     case 'notDone': {
       const { command, what, count, into, reason } = data;
-      return { ...base, command, ...(what === undefined ? {} : { what, count }), ...(into ? { into } : {}), reason, text: notDoneText(data) };
+      return { ...base, command, ...(what === undefined ? {} : { what, count }), ...(into ? { into } : {}), reason, text: notDoneText(data, tell.contract) };
     }
     case 'spoiled':
       return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };

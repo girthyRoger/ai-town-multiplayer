@@ -11,11 +11,14 @@ import { DAY_MS } from './clock';
 import type { ThingDef, ThingState } from './things';
 
 export const FIRE_PIT = 'fire pit';
+export const OVEN = 'oven';
 
 /** The kinds of thing with a fire, and how long one log burns in each. Another is a row here, and one in CONTAINERS. */
 export const FIRES: Record<string, { logMs: number }> = {
   // Six town hours: five logs last thirty.
   [FIRE_PIT]: { logMs: DAY_MS / 4 },
+  // Three: five last fifteen.
+  [OVEN]: { logMs: DAY_MS / 8 },
 };
 /** The most logs in a fire at once, the one burning among them. */
 export const MAX_LOGS = 5;

@@ -1229,7 +1229,7 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
   });
 
   test('with a barrel and an oven in reach, put with water must say which, and prints each command that works (town-ryd.4 criterion 9b, town-ryd.6 criterion 2)', async () => {
-    const t = await bakers({ things: [barrel(1, 5, 4), oven(6, 6)], states: [{ id: 'oven:1', flour: 2 }] });
+    const t = await bakers({ things: [barrel(1, 5, 4), oven(6, 6)], states: [readyOven({ flour: 2 })] });
     await t.carrying('water', 2);
     expect(await t.refused(put)).toBe('More than one thing within reach takes water. Say which: town put barrel, town put oven.');
     expect(await t.refused(put, { count: 1 })).toMatch('Say which: town put barrel 1, town put oven 1.');
@@ -1272,7 +1272,7 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
   test('an oven says what is in it in words, and offers put and bake only when I could do them now (town-ryd.6 criteria 4, 25)', async () => {
     const t = await bakers({ things: [oven(6, 4)] });
     const seen = async (state?: object) => {
-      if (state) await t.db.patch(t.worldId, { things: [{ id: 'oven:1', ...state }] });
+      if (state) await t.db.patch(t.worldId, { things: [{ id: 'oven:1', burnsFor: 9_000_000, ...state }] });
       const { state: word, actions } = await t.thing('oven:1');
       return [word, actions];
     };
@@ -1292,7 +1292,8 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
 
   test('bake says what was started and shows at once; the second baker, and every other refusal, gets the reason (town-ryd.6 criteria 5, 7, 8, 9, 27)', async () => {
     const t = await bakers({ things: [oven(6, 4)], at: { Tess: [5, 5], Theo: [7, 5], Una: [6, 10], Vic: [30, 30] } });
-    const holding = (held: object) => t.db.patch(t.worldId, { things: [{ id: 'oven:1', ...held }] });
+    const holding = (held: object) => t.db.patch(t.worldId, { things: [readyOven(held)] });
+    await holding({});
     expect(await t.refused(bake)).toBe('This oven has no flour and no water in it.');
     await holding({ flour: 3 });
     expect(await t.refused(bake)).toBe('This oven has no water in it.');
@@ -1357,7 +1358,7 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
   });
 
   test('neither mill nor bake while out cold or in a conversation (town-ryd.5 criterion 11, town-ryd.6 criterion 9)', async () => {
-    const t = await bakers({ things: [oven(6, 4), mill1(4, 4)], states: [{ id: 'oven:1', flour: 3, water: 3 }] });
+    const t = await bakers({ things: [oven(6, 4), mill1(4, 4)], states: [readyOven({ flour: 3, water: 3 })] });
     await t.db.patch(t.worldId, inTalk([t.idOf('Tess'), t.idOf('Theo')]));
     for (const [fn, what] of [[mill, 'mill'], [bake, 'bake']] as const) expect(await t.refused(fn)).toBe(`You can't ${what} while you're in a conversation. Leave it first.`);
     expect((await t.thing('oven:1')).actions).toEqual([]);
@@ -1437,7 +1438,7 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
   });
 
   test('a CLI from before farming is told nothing of it, can do none of it, and still eats at a bush without naming it (town-ryd.4 criterion 24, town-ryd.5 criterion 17, town-ryd.6 criteria 14b, 30)', async () => {
-    const t = await bakers({ pond: [5, 6], things: [barrel(1, 5, 3), oven(6, 4), mill1(4, 4), bush(5, 4)], states: [{ id: 'oven:1', flour: 3, water: 3 }], stacks: [loaf(2, 6, 6)] });
+    const t = await bakers({ pond: [5, 6], things: [barrel(1, 5, 3), oven(6, 4), mill1(4, 4), bush(5, 4)], states: [readyOven({ flour: 3, water: 3 })], stacks: [loaf(2, 6, 6)] });
     await t.patchPlayer('Tess', { hunger: { value: 40 } });
     await t.now('Theo', bake);
     await t.engineRun();
@@ -3851,6 +3852,8 @@ describe('the log and the report (town-3fb.10)', () => {
       await t.does('Bo', put, { kind: 'oven' });
       await t.holds('Bo', 'water', 2);
       await t.does('Bo', put, { kind: 'oven' });
+      await t.holds('Bo', 'wood', 1);
+      await t.does('Bo', put, { kind: 'oven' });
       await t.now('Bo', bake);
       await t.engineRun();
       // Twice, a bread that is as good as done, and a second for it.
@@ -3902,6 +3905,7 @@ describe('the log and the report (town-3fb.10)', () => {
           ...quiet, ...counts, day: 3, coins: 1, boardReadings: 2,
           tookFromOthers: { stacks: 1, from: { Rosa: { wheat: 5 } } },
           // Their own flour first, then Rosa's.
+          woodBurned: { oven: 1 },
           loaves: { baked: 2, fromOthersFlour: 1, flourOf: { Rosa: 1 } },
         },
       ]);
@@ -3944,6 +3948,7 @@ describe('a command answered as done that the engine then refuses is told to its
     ['grab', (t) => world(t, lies('wheat', 3)), grab, {}, { taken: 3 }, (t) => world(t, { stacks: [] }), { command: 'grab', what: 'wheat', count: 3, reason: 'none' }, "grab 3 wheat after all. Why, at the time: There's no wheat within reach."],
     ['grab, of water', (t) => world(t, { things: [{ id: 'barrel:1', water: 6 }] }), grab, { kind: 'water' }, { taken: 2 }, away, { command: 'grab', what: 'water', count: 2, reason: 'none' }, "grab 2 water after all. Why, at the time: There's no water within reach."],
     ['fish', async () => undefined, fish, {}, { already: false }, away, { command: 'fish', reason: 'none' }, "fish after all. Why, at the time: You're not at a fishing spot."],
+    ['bake', (t) => world(t, { things: [readyOven({ flour: 2, water: 2 })] }), bake, { count: 2 }, { count: 2 }, (t) => world(t, { things: [{ id: 'oven:1', flour: 2, water: 2 }] }), { command: 'bake', reason: 'fireOut' }, 'bake after all. Why, at the time: This oven is not lit: there is no wood in it.'],
     ['cook', async (t) => { await world(t, { things: [{ id: 'fire pit:1', burnsFor: 9_000_000 }] }); await t.carrying('raw fish', 2); }, cook, {}, { count: 2 }, (t) => world(t, { things: [] }), { command: 'cook', reason: 'fireOut' }, 'cook after all. Why, at the time: This fire pit is not lit: there is no wood in it.'],
     ['chop', async () => undefined, chop, {}, { already: false }, away, { command: 'chop', reason: 'none' }, "chop after all. Why, at the time: There's no tree within reach."],
   ];
@@ -3965,7 +3970,7 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['chop', 'collect', 'cook', 'deposit', 'drop', 'fish', 'grab', 'put', 'sell', 'withdraw']);
+    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'chop', 'collect', 'cook', 'deposit', 'drop', 'fish', 'grab', 'put', 'sell', 'withdraw']);
     expect(new Set(ROWS.map((r) => (r[6] as any).command)).size).toBe(covered.length);
   });
 
@@ -4861,6 +4866,88 @@ describe('cutting trees, and wood (town-8lk.2)', () => {
     const of = (name: string) => r.players.find((p: any) => p.name === name);
     expect(of('Tess').days[0]).toMatchObject({ trees: { felled: 1, wood: count } });
     expect(of('Theo').days[0].trees).toBeUndefined();
+  });
+});
+
+describe("the oven's fire (town-8lk.6)", () => {
+  // Tess and Theo next to an oven with flour and water in it, and no wood.
+  const bakery = async (contract = FIRE_CONTRACT) => {
+    const t = await meadow({ oven: [6, 6] }, { Tess: { x: 5, y: 5 }, Theo: { x: 7, y: 7 } }, contract);
+    await t.host(setContents, { id: 'oven:1', flour: 5, water: 5 });
+    return t;
+  };
+
+  test('criteria 12 and 13: out, it says so and baking is refused with that; wood carried is put in, and it is lit and bakes', async () => {
+    const t = await bakery();
+    expect(await t.thing('oven')).toMatchObject({ state: 'has flour and water', fire: 'out', actions: [] });
+    expect(await t.refused(bake)).toBe('This oven is not lit: there is no wood in it.');
+    await t.carrying('wood', 2);
+    expect((await t.thing('oven')).actions).toEqual(['put']);
+    expect(await t.now('Tess', put, { count: 1 })).toEqual({ kind: 'wood', put: 1, into: 'oven', state: 'ready to bake', fire: 'lit', burns: 'up to a quarter of a day', holding: { kind: 'wood', count: 1 } });
+    await t.engineRun();
+    await t.carrying();
+    for (const name of ['Tess', 'Theo']) expect(await t.thing('oven', name)).toMatchObject({ state: 'ready to bake', fire: 'lit', burns: 'up to a quarter of a day', actions: ['bake'] });
+    expect(await t.now('Tess', bake)).toEqual({ count: null, already: false });
+    await t.engineRun();
+    await t.heard('Tess');
+    // And it goes out while they bake.
+    await t.db.patch(t.worldId, { things: [{ id: 'oven:1', flour: 5, water: 5, burnsFor: 1 }] });
+    await t.db.patch((await t.db.query('engines').first())._id, { currentTime: Date.now() - 1000 });
+    await t.engineRun();
+    expect((await t.heard('Tess')).events).toMatchObject([{ kind: 'baked', count: 0, reason: 'fireOut', text: 'You baked no bread. The fire went out.' }]);
+    expect(await t.thing('oven')).toMatchObject({ state: 'has flour and water', fire: 'out' });
+  });
+
+  test('criterion 13: wood without flour or water bakes nothing, and what an oven takes is told', async () => {
+    const t = await bakery();
+    await t.host(setContents, { id: 'oven:1', flour: 0, wood: 1 });
+    expect(await t.refused(bake)).toBe('This oven has no flour in it.');
+    await t.carrying('wheat', 4);
+    expect(await t.refused(put)).toBe("An oven takes only flour, water and wood, and you're carrying 4 wheat. town drop puts it down.");
+    await expect(t.host(setContents, { id: 'oven:1', wood: 6 })).rejects.toThrow('oven:1 holds 0 to 5 wood');
+  });
+
+  test('criterion 14: the oven cooks no fish, and the fire pit bakes no bread', async () => {
+    const t = await meadow({ oven: [6, 6], 'fire pit': [20, 20] }, { Tess: { x: 5, y: 5 }, Theo: { x: 19, y: 19 } }, FIRE_CONTRACT);
+    for (const id of ['oven:1', 'fire pit:1']) await t.host(setContents, { id, wood: 2 });
+    await t.carrying('raw fish', 2);
+    expect(await t.refused(cook)).toBe("There's no fire pit within reach, and none in view.");
+    expect(await t.refused(put)).toBe("An oven takes only flour, water and wood, and you're carrying 2 raw fish. town drop puts it down.");
+    expect(await t.refused(bake, {}, 'Theo')).toBe("There's no oven within reach, and none in view.");
+  });
+
+  test('an older CLI is refused at an oven that is out, and told to update; at one someone lit, it bakes as before; it is told of no fire', async () => {
+    for (const older of [WOOD_CONTRACT, DEALS_CONTRACT, FARMING_CONTRACT]) {
+      const t = await bakery();
+      await t.now('Tess', leaveWorld);
+      await t.engineRun();
+      const as = t.on(older);
+      await as('Tess', join);
+      await t.engineRun();
+      await t.patchPlayer('Tess', { position: { x: 5, y: 5 }, lastInput: Date.now() + 3_600_000 });
+      const oven = async () => (await as('Tess', look)).things.find((x: any) => x.kind === 'oven');
+      const outcome = (fn: any, args: object = {}) => as('Tess', fn, args).then(() => 'done', (e: any) => e.data);
+      expect(await oven()).toMatchObject({ state: 'has flour and water', actions: [] });
+      expect(await outcome(bake)).toBe('This oven is not lit, and lighting it needs a newer town CLI. Update the town CLI.');
+      if (older !== WOOD_CONTRACT) {
+        await t.carrying('wheat', 1);
+        expect(await outcome(put)).toMatch(/^An oven takes only flour and water, and/);
+      }
+      await t.carrying('flour', 1);
+      expect(await as('Tess', put)).toEqual({ kind: 'flour', put: 1, into: 'oven', state: 'has flour and water', holding: null });
+      await t.host(setContents, { id: 'oven:1', wood: 1 });
+      expect(await oven()).toMatchObject({ state: 'ready to bake', actions: ['bake'] });
+      for (const word of ['fire', 'burns']) expect(await oven()).not.toHaveProperty(word);
+      expect(await as('Tess', bake)).toEqual({ count: null, already: false });
+      // Out before the engine has it: the same sentence, to a CLI that is told of such a thing at all.
+      await as('Tess', listen, { listener: older, follow: false, observe: true });
+      await t.db.patch(t.worldId, { things: [{ id: 'oven:1', flour: 6, water: 5 }] });
+      await t.engineRun();
+      const { events } = await as('Tess', listen, { listener: older, follow: false, observe: true });
+      expect(events.filter((e: any) => e.kind === 'notDone').map((e: any) => e.text)).toEqual(
+        older === FARMING_CONTRACT ? [] : ['You did not bake after all. Why, at the time: This oven is not lit, and lighting it needs a newer town CLI. Update the town CLI.'],
+      );
+    }
   });
 });
 

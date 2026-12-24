@@ -18,7 +18,6 @@ import { Store, Stores, loadStores, storeValidator, tickStores } from './stores'
 import type { ForestHappened, Happened } from './happenings';
 import { Chapter, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
 import { PutBy, loadPutBy, putByValidator } from './putBy';
-import { workerAt } from './crafting';
 import { tickFires } from './fires';
 import { tickTrees } from './trees';
 import { heldIn } from './containers';
@@ -187,11 +186,6 @@ export class World {
   // Who is eating at a thing, if anyone.
   eaterOf(thingId: string): Player | undefined {
     return [...this.players.values()].find((p) => p.eating?.thingId === thingId);
-  }
-
-  /** Who is baking at an oven, if anyone (town-ryd.6): one baker to an oven. */
-  bakerAt(thingId: string): Player | undefined {
-    return workerAt(this.players.values(), 'baking', thingId);
   }
 
   serialize(): SerializedWorld {
