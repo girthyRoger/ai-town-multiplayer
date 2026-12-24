@@ -12,7 +12,8 @@
 import { Infer, v } from 'convex/values';
 import { COINS_CONTRACT } from '../contract';
 import type { Actor } from './actor';
-import { Clock, timeOfDay } from './clock';
+import { Clock, dayGone, timeOfDay } from './clock';
+import { command, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { Carrying, freshness } from './stacks';
 import type { ThingDef } from './things';
@@ -113,3 +114,32 @@ export function applySell(today: Bought, who: Actor, plan: SellPlan & { ok: true
   else delete who.carrying;
   who.coins = (who.coins ?? 0) + plan.paid;
 }
+
+// Sell what is carried to what buys within reach; it takes no time. `kind` and `count`: what the player was
+// told is sold; `unsold`: how many more they offered. It goes into the history, told to nobody.
+export const sellCommands = {
+  sell: command({
+    args: { playerId: v.string(), kind: v.string(), count: v.number(), unsold: v.optional(v.number()) },
+    plan: (town, { playerId, kind, count }) => {
+      const hands = handsOf(town, playerId);
+      if (!hands.ok) return hands;
+      const { carrying } = hands.who;
+      if (carrying && carrying.kind !== kind) return { ok: false as const, reason: 'otherKind' as const };
+      return planSell(town.things, boughtToday(town.world.bought, town.world.clock), hands.who, count);
+    },
+    apply: ({ world, playerOf }, { playerId }, plan) => {
+      const today = boughtToday(world.bought, world.clock);
+      applySell(today, playerOf(playerId)!, plan);
+      world.bought = today;
+    },
+    applied: (game, args, { buyer, kind, sold, paid, unsold: unwanted }) => {
+      const unsold = unwanted + (args.unsold ?? 0);
+      const left = wants(boughtToday(game.world.bought, game.world.clock), buyer, kind);
+      game.log({ kind: 'sold', ...doer(game, args.playerId), buyer, what: kind, count: sold, coins: paid, gone: dayGone(game.world.clock), left, ...(unsold ? { unsold } : {}) });
+    },
+    refused: (game, { playerId, kind, count }, plan) => {
+      // The last of it went to another after they were told it is sold.
+      if (plan.reason === 'enough') game.log({ kind: 'saleRefused', ...doer(game, playerId), buyer: plan.buyer, what: kind, count, gone: dayGone(game.world.clock) });
+    },
+  }),
+};

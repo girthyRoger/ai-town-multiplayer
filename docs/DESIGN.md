@@ -1456,6 +1456,34 @@ plain functions on plain data, so that the engine and the player API decide alik
 - **What comes of a plan** that is stored or told is a value of its own, made from the plan: how an offer ended (`End`)
   is made by `endOf`.
 
+### How a command is added
+
+A command of a player is declared once, in the module of its domain (town-gko.2; the type is `Command` in
+`convex/aiTown/command.ts`). So far these are `sell`, `deposit`, `withdraw`, `offerTrade` and `answerTrade`.
+
+- **The declaration** has the command's name and:
+  - `args`, the arguments of the input as it is queued. An input queued by the release before is still applied after a
+    deploy, so a name stays as it is, and what is added to its arguments is optional.
+  - `plan(town, args)`, what it would do or why not (see The shape of a plan).
+  - `apply(town, args, plan)`, which does it. It changes `town` and nothing else.
+  - for the engine only: `applied`, what follows once it is done (who is told, what is logged); `refused`, what is
+    logged of one refused; and `error`, the text kept with a refused input when it is not the usual one.
+- **`town`** (`Town`) is all that a command is planned on and changes: the world's state, where things are, the players,
+  and who is in a conversation with whom. In the engine it is the world itself.
+- **Both run from it.** The engine makes its input from the declaration (`engineInputs`). The player API, which answers
+  before the engine has caught up, replays the commands still queued from the same one, on copies (`carryState`, with
+  `replay`), and there nobody is told and nothing is logged. Neither names the commands: `COMMANDS` in
+  `convex/aiTown/commands.ts` lists what each module declares.
+- **To add one:** declare it in its module; if the module is new, add it to `COMMANDS`; write its function in
+  `convex/town.ts`, which plans on what `carryState` gives, words the refusals and the reply, and queues the input; and
+  add its cases to `convex/commands.test.ts`, which checks for every declared command that the engine and the replay
+  leave the same world.
+- **State that outlives a command** (an offer now, a loan later) is a field of the world and of `Town`. A command makes
+  it or moves it on; what time does to it is not a command, and runs in the engine's tick (`tickTrades`). Something agreed
+  to that then comes to nothing is no refusal: the plan is ok, and says that the offer is over and why.
+- **The older commands** (`grab`, `drop`, `put`, `mill`, `bake`, `till`, `plant`, `harvest`, `eat`, `sleep`) are not declared so:
+  each is an input in `convex/aiTown/player.ts`, and replayed by hand in `carryState`.
+
 ## 4. Deployment notes
 
 No hostnames other than the staging one, and no addresses, keys, tokens, account ids or email

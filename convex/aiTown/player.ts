@@ -56,8 +56,8 @@ import {
   stackId,
 } from './stacks';
 import { OVEN, applyFill, applyPut, heldIn, planFill, planPut, setHeld, waterSource } from './containers';
-import { applyDeposit, applyWithdraw, isStore, planDeposit, planWithdraw, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
-import { applySell, boughtToday, planSell, setBought, wants } from './buyers';
+import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
+import { boughtToday, setBought } from './buyers';
 import { forgetPut, lying, noteLaid, notePut, noteTaken } from './putBy';
 import { CraftEndReason, Crafting, LOAF_MS, craftingValidator, planBake, planMill, workCraft, workOf } from './crafting';
 import { waterInReach } from './water';
@@ -98,7 +98,7 @@ import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from
 import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './draughts';
 import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValidator, sittersAt } from './seating';
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
-import { dayGone, timeOfDay } from './clock';
+import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
 import { ChapterMark, chapterMarkValidator, chapterOnEntering, chapterOnKnowing, coinsAway, markOf } from './chapter';
 import {
@@ -1645,62 +1645,6 @@ export const playerInputs = {
       const there = heldIn(game.world.things, id, what);
       applyPut(game.world.things, player, plan);
       if (into === OVEN) notePut(game.world.putBy, id, what, there, [{ character: player.human!, count: plan.put }]);
-      return null;
-    },
-  }),
-  // Into and out of their own store within reach (town-3fb.4). As grab. `store`: the kind of store they were
-  // told of. It goes into the history, told to nobody.
-  deposit: inputHandler({
-    args: { playerId, store: v.string(), count: v.optional(v.number()) },
-    handler: (game, now, args) => {
-      const player = carrier(game, args.playerId);
-      const near = storesInReach(game.worldMap.things, player).filter((s) => s === args.store);
-      const plan = planDeposit(near, game.world.stores, player, args.count);
-      if (!plan.ok) {
-        throw new Error(`Can't deposit: ${plan.reason}`);
-      }
-      applyDeposit(game.world.stores, player, plan);
-      game.log({ kind: 'storePut', playerId: player.id, character: player.human!, store: plan.store, what: plan.kind, count: plan.put });
-      return null;
-    },
-  }),
-  withdraw: inputHandler({
-    args: { playerId, store: v.string(), kind: v.string(), count: v.optional(v.number()) },
-    handler: (game, now, args) => {
-      const player = carrier(game, args.playerId);
-      const near = storesInReach(game.worldMap.things, player).filter((s) => s === args.store);
-      const plan = planWithdraw(near, game.world.stores, player, args.kind, args.count);
-      if (!plan.ok) {
-        throw new Error(`Can't withdraw: ${plan.reason}`);
-      }
-      applyWithdraw(game.world.stores, player, plan);
-      game.log({ kind: 'storeTaken', playerId: player.id, character: player.human!, store: plan.store, what: plan.kind, count: plan.taken });
-      return null;
-    },
-  }),
-  // Sell what is carried to what buys within reach (town-3fb.3). As grab. `kind` and `count`: what the
-  // player was told is sold; `unsold`: how many more they offered. It goes into the history, told to nobody.
-  sell: inputHandler({
-    args: { playerId, kind: v.string(), count: v.number(), unsold: v.optional(v.number()) },
-    handler: (game, now, args) => {
-      const player = carrier(game, args.playerId);
-      const who = { playerId: player.id, character: player.human! };
-      const gone = dayGone(game.world.clock);
-      const today = boughtToday(game.world.bought, game.world.clock);
-      if (player.carrying && player.carrying.kind !== args.kind) {
-        throw new Error(`Can't sell: otherKind`);
-      }
-      const plan = planSell(game.worldMap.things, today, player, args.count);
-      if (!plan.ok) {
-        // The last of it went to another after they were told it is sold.
-        if (plan.reason === 'enough') game.log({ kind: 'saleRefused', ...who, buyer: plan.buyer, what: args.kind, count: args.count, gone });
-        throw new Error(`Can't sell: ${plan.reason}`);
-      }
-      applySell(today, player, plan);
-      game.world.bought = today;
-      const { buyer, kind, sold, paid } = plan;
-      const unsold = plan.unsold + (args.unsold ?? 0);
-      game.log({ kind: 'sold', ...who, buyer, what: kind, count: sold, coins: paid, gone, left: wants(today, buyer, kind), ...(unsold ? { unsold } : {}) });
       return null;
     },
   }),

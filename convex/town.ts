@@ -170,7 +170,6 @@ import {
 import { distance } from './util/geometry';
 import {
   COINS,
-  End,
   OFFER_MS,
   Offer,
   Side,
@@ -188,6 +187,8 @@ import {
   termsText,
   tradedText,
 } from './aiTown/trades';
+import { Town, replay } from './aiTown/command';
+import { COMMANDS, isCommand } from './aiTown/commands';
 import { READABLES, boardSections, isReadable, loadBoard } from './aiTown/board';
 import { beganWhileAway, coinsAway, hasVisited, standingView } from './aiTown/chapter';
 import { Commitment, SHIELDS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
@@ -2313,7 +2314,7 @@ type CarryState = {
 };
 // The inputs that end work and eating a bread, as the engine applies them.
 const ENDS_WORK = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn', 'till', 'plant', 'harvest', 'mill', 'bake']);
-async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: WorldDoc): Promise<CarryState> {
+export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: WorldDoc): Promise<CarryState> {
   const engine = await db.get(engineId);
   const pending = await db
     .query('inputs')
@@ -2322,18 +2323,30 @@ async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: Wo
   const stacks = new Map((world.stacks ?? []).map((s) => [s.id, s]));
   const soil: Soil = new Map((world.soil ?? []).map((p) => [p.id, p]));
   const states = new Map((world.things ?? []).map((t) => [t.id, t]));
-  const bought = boughtToday(world.bought, world.clock);
-  const stores = loadStores(world.stores);
-  let offers = [...(world.offers ?? [])];
   // Where barrels, ovens, windmills, stands, water and open ground are, when a command needs it.
-  const map = pending.some((i) => USES_THINGS.has(i.name)) ? await loadMap(db, world._id) : null;
+  const map = pending.some((i) => USES_THINGS.has(i.name) || isCommand(i.name)) ? await loadMap(db, world._id) : null;
   const things = map?.things ?? [];
   const canLie = (who: WorldPlayer) => (map ? groundOf(map, who.inside) : () => true);
   // Copies: applying a command changes only the copy's `carrying`, `coins`, `eating`, `sleep` and work.
   const carriers = new Map(world.players.map((p) => [p.id as string, { ...p }]));
   const bakerOf = (thingId: string) =>
     [...carriers.values()].find((p) => p.crafting?.doing === 'baking' && p.crafting.thingId === thingId)?.id;
+  // What the commands declared in their own modules are planned on (aiTown/command.ts).
+  const town: Town = {
+    world: { clock: world.clock, bought: world.bought, stores: loadStores(world.stores), offers: [...(world.offers ?? [])] },
+    things,
+    playerOf: (id) => carriers.get(id),
+    talkOf: (a, b) =>
+      world.conversations.find((c) => [a, b].every((id) => c.participants.some((m) => m.playerId === id && m.status.kind === 'participating')))?.id,
+  };
+  const dropOffers = (playerId: string) => {
+    town.world.offers = town.world.offers.filter((o) => o.from !== playerId && o.to !== playerId);
+  };
   for (const input of pending) {
+    if (isCommand(input.name)) {
+      replay(COMMANDS[input.name], town, input.args);
+      continue;
+    }
     const args = input.args as {
       playerId: string;
       kind?: string;
@@ -2343,7 +2356,6 @@ async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: Wo
       x: number;
       y: number;
       crop?: string;
-      store?: string;
       destination?: unknown;
     };
     // A chapter begins: nobody holds any coins (town-3fb.1).
@@ -2353,7 +2365,7 @@ async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: Wo
     if (who?.sleep && input.name === 'moveTo' && !args.destination && canGetUp(who.sleep, who.energy)) delete who.sleep;
     if (who && input.name === 'leave') {
       dropAll(stacks, who, canLie(who));
-      offers = offers.filter((o) => o.from !== who.id && o.to !== who.id);
+      dropOffers(who.id);
       carriers.delete(args.playerId);
       continue;
     }
@@ -2370,33 +2382,13 @@ async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: Wo
       if (!who.energy || !maySleep(who.energy, bed ? 'bed' : 'ground') || inTalk(world, who)) continue;
       dropAll(stacks, who, canLie(who));
       who.sleep = { ...(bed ? { on: 'bed', thingId: bed.id } : { on: 'ground' }), since: input._creationTime };
-      offers = offers.filter((o) => o.from !== who.id && o.to !== who.id);
-    } else if (input.name === 'offerTrade') {
-      const { playerId: from, to, offer: id, give, want, at } = input.args as InputArgs<'offerTrade'>;
-      const gone = replacedBy(offers, { from, to });
-      offers = [...offers.filter((o) => !gone.includes(o)), { id, from, to, give, want, at, left: OFFER_MS }];
-    } else if (input.name === 'answerTrade') {
-      const answer = input.args as InputArgs<'answerTrade'>;
-      const offer = offers.find((o) => o.id === answer.offer);
-      const from = offer && carriers.get(offer.from);
-      const plan = offer && answer.what === 'accept' && planTrade(offer, from, who);
-      if (plan && plan.ok) applyTrade(from!, who, plan);
-      offers = offers.filter((o) => o !== offer);
-    } else if (input.name === 'deposit') {
-      const plan = planDeposit(storesInReach(things, who).filter((s) => s === args.store), stores, who, args.count);
-      if (plan.ok) applyDeposit(stores, who, plan);
-    } else if (input.name === 'withdraw') {
-      const plan = planWithdraw(storesInReach(things, who).filter((s) => s === args.store), stores, who, args.kind ?? '', args.count);
-      if (plan.ok) applyWithdraw(stores, who, plan);
+      dropOffers(who.id);
     } else if (input.name === 'grab' && args.kind === WATER) {
       const plan = planFill(states, who, map ? waterSource(things, states, who, waterInReach(map, who)) : undefined, args.count);
       if (plan.ok) applyFill(states, who, plan);
     } else if (input.name === 'put') {
       const plan = planPut(things, states, who, args.into, args.count);
       if (plan.ok) applyPut(states, who, plan);
-    } else if (input.name === 'sell') {
-      const plan = planSell(things, bought, who, args.count);
-      if (plan.ok && plan.kind === args.kind) applySell(bought, who, plan);
     } else if (input.name === 'mill') {
       if (planMill(things, who).ok) who.crafting = { doing: 'milling', worked: 0 };
     } else if (input.name === 'bake') {
@@ -2421,9 +2413,10 @@ async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: Wo
       if (planReap(soil, who).ok) who.farming = { doing: 'harvesting', left: REAP_MS, done: 0 };
     }
   }
-  return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), bakerOf, bought, offers, stores };
+  const { bought, clock, offers, stores } = town.world;
+  return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), bakerOf, bought: boughtToday(bought, clock), offers, stores };
 }
-const USES_THINGS = new Set<string>(['grab', 'put', 'deposit', 'withdraw', 'sell', 'mill', 'bake', 'sleep', 'leave']);
+const USES_THINGS = new Set<string>(['grab', 'put', 'mill', 'bake', 'sleep', 'leave']);
 
 // Me as the commands I sent before this one leave me, to do something with my hands. Refused when a
 // sleep or a leave among them comes first: the engine would refuse it, after I was told it is done.

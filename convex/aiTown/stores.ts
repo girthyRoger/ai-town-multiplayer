@@ -12,6 +12,7 @@
 import { Infer, v } from 'convex/values';
 import { COINS_CONTRACT } from '../contract';
 import type { Actor } from './actor';
+import { command, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { BREAD, Carrying, Freshness, STACK_KINDS, aged, carryingValidator, freshness, stackLimit, together } from './stacks';
 import type { ThingDef } from './things';
@@ -181,3 +182,30 @@ export function applyWithdraw(stores: Stores, who: Actor, plan: WithdrawPlan & {
   setStored(stores, plan.store, who.human!, plan.kind, plan.left > 0 ? { ...there, count: plan.left } : undefined);
   who.carrying = plan.holding;
 }
+
+// Into and out of a character's own store within reach; neither takes any time. `store`: the kind of store
+// they were told of. It goes into the history, told to nobody.
+export const storeCommands = {
+  deposit: command({
+    args: { playerId: v.string(), store: v.string(), count: v.optional(v.number()) },
+    plan: (town, { playerId, store, count }) => {
+      const hands = handsOf(town, playerId);
+      if (!hands.ok) return hands;
+      const near = storesInReach(town.things, hands.who).filter((s) => s === store);
+      return planDeposit(near, town.world.stores, hands.who, count);
+    },
+    apply: ({ world, playerOf }, { playerId }, plan) => applyDeposit(world.stores, playerOf(playerId)!, plan),
+    applied: (game, { playerId }, { store, kind, put }) => game.log({ kind: 'storePut', ...doer(game, playerId), store, what: kind, count: put }),
+  }),
+  withdraw: command({
+    args: { playerId: v.string(), store: v.string(), kind: v.string(), count: v.optional(v.number()) },
+    plan: (town, { playerId, store, kind, count }) => {
+      const hands = handsOf(town, playerId);
+      if (!hands.ok) return hands;
+      const near = storesInReach(town.things, hands.who).filter((s) => s === store);
+      return planWithdraw(near, town.world.stores, hands.who, kind, count);
+    },
+    apply: ({ world, playerOf }, { playerId }, plan) => applyWithdraw(world.stores, playerOf(playerId)!, plan),
+    applied: (game, { playerId }, { store, kind, taken }) => game.log({ kind: 'storeTaken', ...doer(game, playerId), store, what: kind, count: taken }),
+  }),
+};
