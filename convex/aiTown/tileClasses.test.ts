@@ -71,8 +71,8 @@ describe('tile classes', () => {
   });
 
   test('trees block their trunk and lower canopy; forest cells with no tree drawn are open; woods hide', () => {
-    // A tree on the north edge of the oak grove covering cells (31..32, 29..31).
-    const [x, y] = [31, 29];
+    // A tree of the south treeline covering cells (28..29, 43..45).
+    const [x, y] = [28, 43];
     expect(trees.some((t) => t.x === x * map.tileDim && t.y === y * map.tileDim)).toBe(true);
     expect(cellProps(map, x, y)).toMatchObject({ walkable: true, blocksSight: true, height: 2 }); // treetop
     expect(cellProps(map, x + 1, y + 1)).toMatchObject({ walkable: false, blocksSight: true }); // lower canopy
@@ -94,15 +94,15 @@ describe('tile classes', () => {
           expect([cx, cy, blocked]).toEqual([cx, cy, false]);
         }
       }
-    expect(forest).toBe(675);
+    expect(forest).toBe(639);
     expect(bare).toBeGreaterThan(100); // e.g. along the edges of the woods
     expect(cellProps(map, 10, 2)).toMatchObject({ classId: 'ground.grass', walkable: true });
   });
 
   test('bushes block where their art is drawn, not by their design cells, and stay off paths', () => {
-    // Grass under the bush art at the south treeline: blocked. A bush cell (b) beside it with no bush drawn: open.
-    expect([design[44][28], cellProps(map, 28, 44)]).toMatchObject(['.', { classId: 'vegetation.bush', walkable: false }]);
-    expect([design[46][23], cellProps(map, 23, 46)]).toMatchObject(['b', { classId: 'ground.grass', walkable: true }]);
+    // Grass under the bush art at the thicket: blocked. A bush cell (b) beside it with no bush drawn: open.
+    expect([design[24][15], cellProps(map, 15, 24)]).toMatchObject(['.', { classId: 'vegetation.bush', walkable: false }]);
+    expect([design[26][16], cellProps(map, 16, 26)]).toMatchObject(['b', { classId: 'ground.grass', walkable: true }]);
     // The path past the thicket shows no bush.
     expect(cellProps(map, 17, 24)).toMatchObject({ classId: 'ground.path', walkable: true });
   });
