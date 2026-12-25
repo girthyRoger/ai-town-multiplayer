@@ -30,7 +30,8 @@ import { HealthState, diedText, healthText } from './health';
 import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
 import { COOKED_FISH, Carrying, droppedText } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedText, doingSince, fishedText, milledText } from './crafting';
-import type { StopEatingReason } from './things';
+import { StopEatingReason, whereIs } from './things';
+import type { Direction } from './vision';
 import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
 import { Clock, PhaseId, phaseDef, timeOfDay } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
@@ -328,6 +329,8 @@ export type EventData =
       direction: string | null;
       cells: number;
     }
+  // Something of use came into view as the viewer moved (town-ntj): the fishing spot, the stand.
+  | { kind: 'seen'; viewer: string; thingId: string; thing: string; direction: string | null; cells: number }
   // Draughts (town-7lw.2): told to one of the two players, and to someone who can see the table.
   | ({ kind: 'draughts'; playerId: string; other: string } & DraughtsTold)
   | ({ kind: 'draughtsNews'; viewer: string; members: string[]; direction: string | null; cells: number } & DraughtsNews)
@@ -583,7 +586,7 @@ type Named = { playerId: string; name: string };
  * an older CLI would show each as "Something happened" (town-a4x.10). Withheld events still count
  * as delivered.
  */
-const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door']);
+const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door', 'seen']);
 const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
 const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
 const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ateBread', 'spoiled'];
@@ -595,7 +598,8 @@ const SINCE_DEALS = ['debt', 'keptSpoiled', 'notDone'];
 const SINCE_FISHING = ['caught', 'fished'];
 const SINCE_WOOD = ['chopped', 'treeGrew'];
 const SINCE_FIRE = ['cooked', 'ateCookedFish'];
-const SINCE_HEALTH = ['health', 'died', 'deathSeen'];
+// `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
+const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -1216,6 +1220,10 @@ export function tellEvent(
         cells: data.cells,
         ...(data.change === 'ripe' ? { text: `${data.thing.charAt(0).toUpperCase()}${data.thing.slice(1)} is ripe.` } : {}),
       };
+    case 'seen': {
+      const { thingId, thing, direction, cells } = data;
+      return { ...base, thingId, thing, direction, cells, text: `You see ${thing}, ${whereIs({ distance: cells, direction: direction as Direction | null, near: null })}.` };
+    }
     case 'joining':
       return { ...base, conversationId: data.conversationId, with: named(data.joiner) };
     case 'joined':

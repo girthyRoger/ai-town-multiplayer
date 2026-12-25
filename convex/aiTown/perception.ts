@@ -4,8 +4,8 @@
 // line of a conversation they are not in; within the public zone (5 <= d < 9) only that its
 // members are talking. Sight brings changes in view: someone starting or stopping walking,
 // eating or talking, or fainting, with the way they are heading and what lies ahead of them (seen,
-// never intended); a bush in view getting its berries back, a crop in view ripening. Told only to
-// CLI players.
+// never intended); something of use coming into view (town-ntj); a bush in view getting its berries
+// back, a crop in view ripening. Told only to CLI players.
 //
 // Changes in view are found by comparing the world at the start of an engine step with the world
 // at its end (Game.beginStep, Game.takeDiff); lines are overheard as they are said (messageEvents).
@@ -15,7 +15,7 @@ import { Point } from '../util/types';
 import { VISION } from '../constants';
 import { outCold } from './rest';
 import { isTree } from './trees';
-import { berriesOf, isCoinsThing, isFarmThing, placeBy, thingDistance, thingRange, ThingDef, ThingState } from './things';
+import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
 import { Craft, EATING_BREAD, EATING_FISH, Work, seenAt } from './crafting';
 import { Farming, Soil, fieldsInView, isRipe } from './farming';
 import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea } from './vision';
@@ -87,7 +87,7 @@ function outwardOf(p: PlayerLike, talking: Map<string, string[]>): Outward {
 
 /** The world as perception compares it: positions, what each player is seen doing, bushes, crops. */
 export type Snapshot = {
-  players: Map<string, { position: Point; outward: Outward }>;
+  players: Map<string, { position: Point; inside?: string; outward: Outward }>;
   talking: Map<string, string[]>;
   berries: Map<string, boolean>;
   eaters: Map<string, string>;
@@ -106,7 +106,7 @@ export function snapshot(
   const talking = talkingConversations(conversations);
   const out: Snapshot = { players: new Map(), talking, berries: new Map(), eaters: new Map(), unripe: new Set(), ripe: new Map() };
   for (const p of players) {
-    out.players.set(p.id, { position: { ...p.position }, outward: outwardOf(p, talking) });
+    out.players.set(p.id, { position: { ...p.position }, inside: p.inside, outward: outwardOf(p, talking) });
     if (p.eating?.thingId) out.eaters.set(p.eating.thingId, p.id);
   }
   for (const t of things) if (!isTree(t)) out.berries.set(t.id, berriesOf(states, t.id) > 0);
@@ -170,13 +170,33 @@ function aheadOf(opts: {
   return { heading, ...(best ? { towards: (best as { towards: Towards }).towards } : {}) };
 }
 
+/**
+ * The things of use that came into view as the viewer moved (town-ntj): the nearest of each kind by each place, so that
+ * a room with three beds is one bed. A door is told only to someone passing it outside, not to whoever just came through.
+ */
+function cameIntoView(was: { position: Point; inside?: string }, viewer: PlayerLike, things: ThingDef[], places: Place[]) {
+  const inViewOf = (t: ThingDef, from: { position: Point; inside?: string }) => t.area === from.inside && thingDistance(t, from.position).distance <= thingRange(t);
+  const nearest = new Map<string, { thing: ThingDef; cell: Point; distance: number; label: string }>();
+  if (was.inside === viewer.inside && distance(was.position, viewer.position) === 0) return [];
+  for (const thing of things) {
+    if (!isNotable(thing) || !inViewOf(thing, viewer) || inViewOf(thing, was)) continue;
+    if (thing.kind === DOOR && (viewer.inside || was.inside)) continue;
+    const at = thingDistance(thing, viewer.position);
+    const near = placeBy(thing, places);
+    const label = theThing({ kind: thing.kind, near });
+    const known = nearest.get(label);
+    if (!known || at.distance < known.distance) nearest.set(label, { thing, ...at, label });
+  }
+  return [...nearest.values()];
+}
+
 // Fainted or asleep, a player notices nothing (town-3xm.1, town-4rn.3).
 const perceives = (p: PlayerLike) => !!p.human && !outCold(p);
 
 /**
  * What each CLI player noticed between `before` (the start of an engine step) and the world now:
  * someone in view changing what they are doing (activityChanged), a conversation coming within
- * earshot (talkingNearby), and a bush in view getting its berries back, someone they can't see
+ * earshot (talkingNearby), something of use coming into view as they move (seen), and a bush in view getting its berries back, someone they can't see
  * starting or stopping eating at it, or a crop in view ripening (thingChanged).
  */
 export function perceptionEvents(
@@ -279,6 +299,11 @@ export function perceptionEvents(
           [viewer.id],
         ),
       );
+    }
+
+    for (const { thing, cell, distance: d, label } of cameIntoView(was, viewer, world.things, world.places)) {
+      const where = { direction: compassDirection(viewer.position, cell), cells: Math.round(d) };
+      events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, thing: label, ...where }, [viewer.id]));
     }
 
     // Bushes in view. A tree has nothing to tell here (town-8lk.2), and there are many.

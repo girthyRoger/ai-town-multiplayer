@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.16.0';
+export const SERVER_VERSION = '0.16.1';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -85,6 +85,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // 0.4.15 adds health (town-0jt.1): `health` with `state` (`healthy`, `weak`, `dying`) among look's `needs`, in `character` and
 // in a wake; the event kinds `health`, `died` and `deathSeen`, all with `text`; and the reason `died` that a conversation, a way into
 // one, work, a meal, an offer or a game of draughts is over for. A character on an older CLI has no health, and can't die.
+// The event kind `seen` (town-ntj: `thingId`, `thing`, `direction`, `cells` and `text`) is told to a CLI from 0.4.15 on, with no
+// addition of its own: a CLI prints the `text` of a kind it does not know.
 export const SERVED_CONTRACTS = ['0.4.15', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
