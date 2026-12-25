@@ -1021,7 +1021,7 @@ export function tellEvent(
     case 'tilled':
       return { ...base, position: { x: data.x, y: data.y }, reason: data.reason, text: tilledText(data.reason) };
     case 'planted':
-      return { ...base, crop: data.crop, tiles: data.tiles, reason: data.reason, text: plantedText(data.tiles, data.reason) };
+      return { ...base, crop: data.crop, tiles: data.tiles, reason: data.reason, text: plantedText(data.crop, data.tiles, data.reason) };
     case 'harvested':
       return {
         ...base,
