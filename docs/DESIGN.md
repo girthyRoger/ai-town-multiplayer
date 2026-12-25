@@ -1066,7 +1066,7 @@ and by whom.
 
 Every CLI player has coins, a whole number from 0 (town-3fb.2; `coins` on the player). They are gained
 by selling (see The stand), change hands in a trade (see Trades), the only way they pass between characters,
-and go to 0 when a chapter starts (see The chapter).
+go to 0 when a chapter starts (see The chapter), and are gone when their character dies (see Health).
 
 - **Kept with the character**, as hunger is: saved with their token when they leave the town, those of a
   sale in the same moment included, and there when they come back. A new character has 0. They are not
