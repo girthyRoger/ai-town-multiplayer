@@ -30,5 +30,6 @@
   {"kind":"stand","x":36,"y":25},
   {"kind":"board","x":19,"y":25},
   {"kind":"fishingspot","cells":[[38,37]],"near":"lake"},
-  {"kind":"fishingspot","cells":[[21,14]],"near":"waterfall"}
+  {"kind":"fishingspot","cells":[[21,14]],"near":"waterfall"},
+  {"kind":"firepit","x":34,"y":31}
 ]

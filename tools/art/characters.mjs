@@ -7,8 +7,10 @@
 // frame count and files in data/art/manifest.json ("characters"). A kind in `characters.big` has bigger frames,
 // with the character in the middle.
 export const DIRS = ['down', 'up', 'right', 'left'];
-export const KINDS = ['walk', 'idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle', 'sit', 'fish', 'axe'];
+export const KINDS = ['walk', 'idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle', 'sit', 'fish', 'axe', 'cast', 'reel', 'catch'];
 export const POSES = ['sleep'];
+// No row is wider: a kind with many big frames goes on below, so the sheets stay small.
+const ROW = 320;
 
 export function characterLayout(manifest) {
   const C = manifest.characters;
@@ -21,12 +23,13 @@ export function characterLayout(manifest) {
   let y = 0;
   kinds.forEach((kind) => {
     const s = size(kind);
+    const across = Math.floor(ROW / s);
     DIRS.forEach((dir) => {
       for (let i = 0; i < count[kind]; i++) {
         const anim = kind === 'walk' ? dir : `${kind}_${dir}`;
-        frames.push({ kind, dir, i, anim, name: `${anim}${i}`, x: i * s, y, s });
+        frames.push({ kind, dir, i, anim, name: `${anim}${i}`, x: (i % across) * s, y: y + Math.floor(i / across) * s, s });
       }
-      y += s;
+      y += Math.ceil(count[kind] / across) * s;
     });
   });
   POSES.forEach((kind) => {
