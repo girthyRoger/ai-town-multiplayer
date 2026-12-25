@@ -21,7 +21,7 @@ export { FISHING_SPOT };
 
 const MINUTE = 60_000;
 /** Game time to a catch: a bell curve, held to `least` and `most`. */
-export const CATCH = { mean: 10 * MINUTE, deviation: 3 * MINUTE, least: 2 * MINUTE, most: 15 * MINUTE };
+export const CATCH = { mean: 7 * MINUTE, deviation: 3 * MINUTE, least: 2 * MINUTE, most: 12 * MINUTE };
 
 /** The game time until the next fish, and the seed for the one after it. */
 export function nextCatch(seed: number): { left: number; seed: number } {
