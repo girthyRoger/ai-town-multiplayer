@@ -447,7 +447,7 @@ printf '%s' '<refreshToken>' | node town.mjs login https://staging.newmans.dev -
 
 The CI playtest in **Deploy (staging)** does exactly this with the CLI's latest release. It runs
 when the repository variable `STAGING_CLI_SMOKE` is `true`; the deploy itself does not depend
-on it.
+on it. Its characters are deleted afterwards, so the town's board does not list them.
 
 **Admin and deploys, over the admin hostname:** `staging-admin.newmans.dev` carries the whole
 backend as raw TCP, behind Access with the admin token as the only way in (no email login, and
