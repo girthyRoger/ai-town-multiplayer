@@ -890,8 +890,8 @@ Two kinds of thing burn wood: the fire pit (town-8lk.3) and the oven (town-8lk.6
 - **On the page** the fire pit is drawn lit or out (`src/components/Campfire.tsx`), before or behind who stands by it, and the oven's fire burns while there is wood
   in it (`Containers.tsx`). A tap on the pit opens the panel "Campfire", for watching only (`ThingPanels.tsx`): the fire, "Burning" with a bar of its wood out of five
   logs and "Goes out in about 12 hours" (town hours), or "Out" and "Needs wood to burn"; and the wood in it. It reads the same world state as the map does.
-  The pictures are of the art pack, and until the manifest has them plain shapes are drawn: `campfire-lit` (`ui.images`, 96 × 32, six frames of 16 × 32 side by
-  side), `campfire` (16 × 32, unlit), `wood` (16 × 16). The bottom 16 rows are the pit's own cell. The oven's `oven-lit` is as it was.
+  The pictures are `campfire-lit` (`ui.images`, 96 × 32, six frames of 16 × 32 side by side) and `campfire` (16 × 32, unlit: the same logs, charred).
+  The bottom 16 rows are the pit's own cell. Without the art pack plain shapes are drawn.
 - For tests and playtests, `npx convex run testing:placeFirePit '{"x":30,"y":20}'` puts the pit on open ground on a map without one, or moves it there; the next
   `map:refresh` takes it away. `testing:setContents '{"id":"fire-pit:1","wood":3}'` sets the logs in a fire, none of them burnt down (`fire pit:trial` is the id of one
   that was put up so).
@@ -916,7 +916,7 @@ Raw fish becomes cooked fish at a lit fire pit, and a cooked fish is a whole mea
 - **The log** has `fishCooked` and `fishEaten` (see The town's log).
 - **Older CLIs.** A player whose CLI asks for less than contract 0.4.14 is told nothing of cooking or cooked fish: to them, someone cooking is standing there. They can't cook, can't pick
   cooked fish up, and no offer with it in is made to them or by them. Built-in characters don't cook.
-- **On the page** someone cooking holds the pose of baking (`lift`). Cooked fish is `cooked-fish` and `cooked-fish-stale` (`ui.images`, 16 × 16), a plain shape until the manifest has them.
+- **On the page** someone cooking holds the pose of baking (`lift`). Cooked fish is `cooked-fish` and `cooked-fish-stale` (`ui.images`, 16 × 16), a plain shape without the art pack.
   `testing:setStore` takes `cookedFish`.
 
 ### Conversation states and endings

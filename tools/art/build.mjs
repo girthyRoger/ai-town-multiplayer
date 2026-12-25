@@ -335,6 +335,9 @@ function writeUi() {
         if ([0, 1, 2, 3].every((k) => img.data[i + k] === base.data[i + k])) img.data.fill(0, i, i + 4);
       }
     }
+    // `from`: nothing above this row. `swap`: colours for others, as [from, to] pairs.
+    if (r.from) img.data.fill(0, 0, r.from * r.w * 4);
+    if (r.swap) recolour(img, r.swap);
     // `wash`: the picture's greys (the mean of red, green and blue) times these three.
     if (r.wash) {
       for (let i = 0; i < img.data.length; i += 4) {
