@@ -441,6 +441,31 @@ export const setEnergy = internalMutation({
   },
 });
 
+// Development only: set a CLI player's health (town-0jt.1), as setHunger: `npx convex run testing:setHealth
+// '{"name":"Sam","value":30}'`. It falls only while they are starving (`setHunger` to 0). At 0 they die at the next
+// tick, unless their hunger is fine.
+export const setHealth = internalMutation({
+  args: { name: v.string(), value: v.number() },
+  handler: async (ctx, args) => {
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const descriptions = await ctx.db
+      .query('playerDescriptions')
+      .withIndex('worldId', (q) => q.eq('worldId', worldStatus.worldId))
+      .collect();
+    const world = await ctx.db.get(worldStatus.worldId);
+    const player = world?.players.find(
+      (p) => p.human && descriptions.some((d) => d.playerId === p.id && d.name === args.name),
+    );
+    if (!player) {
+      throw new Error(`No player named ${args.name} in the town`);
+    }
+    if (!player.health) {
+      throw new Error(`${args.name}'s CLI doesn't know about health`);
+    }
+    await insertInput(ctx, worldStatus.worldId, 'setHealth', { playerId: player.id, value: args.value });
+  },
+});
+
 // The player of this name whose CLI knows about mood, for the two tools below.
 async function playerWithMood(ctx: MutationCtx, name: string) {
   const { worldStatus } = await getDefaultWorld(ctx.db);
@@ -676,6 +701,7 @@ export const startOver = internalMutation({
         hunger: undefined,
         social: undefined,
         energy: undefined,
+        health: undefined,
         mood: undefined,
         coins: undefined,
         chapter: undefined,

@@ -81,9 +81,11 @@ export const joinEndReasonValidator = v.union(
   v.literal('removed'),
   // Fell asleep (town-4rn.3).
   v.literal('asleep'),
+  // Died (town-0jt.1).
+  v.literal('died'),
 );
 export type JoinEndReason = Infer<typeof joinEndReasonValidator>;
-export type MemberGoneReason = 'left' | 'removed' | 'fainted' | 'asleep';
+export type MemberGoneReason = 'left' | 'removed' | 'fainted' | 'asleep' | 'died';
 
 const members = (c: Conversation) => [...c.participants.keys()];
 

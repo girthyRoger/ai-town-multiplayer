@@ -49,6 +49,10 @@ import { AsOf, BoardWriting, Waiting, boardWritingValidator, everyonesCoins, hel
 import { debtsUp } from './debts';
 import { coinsWaiting } from './kept';
 import { StoredMark, chapterMarkValidator, loadChapter } from './chapter';
+import { hungerValidator } from './hunger';
+import { socialValidator } from './social';
+import { energyValidator } from './energy';
+import { healthValidator } from './health';
 import { townOf } from './command';
 import { treesStand } from './forest';
 import { Happened, follow } from './happenings';
@@ -62,6 +66,9 @@ const gameState = v.object({
   worldMap: v.object(serializedWorldMap),
 });
 type GameState = Infer<typeof gameState>;
+
+// The needs, and the health, of someone who died in the step they left in (town-0jt.1).
+const needsValidator = v.object({ hunger: v.optional(hungerValidator), social: v.optional(socialValidator), energy: v.optional(energyValidator), health: v.optional(healthValidator) });
 
 const gameStateDiff = v.object({
   world: v.object(serializedWorld),
@@ -84,7 +91,7 @@ const gameStateDiff = v.object({
   savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
   // Coins of the CLI players who left in the step, to be kept with their characters (town-3fb.2),
   // and the chapter they left in (town-3fb.1).
-  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), chapter: v.optional(chapterMarkValidator) }))),
+  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
   // Offers to trade that ended in the step (town-3fb.5).
   trades: v.optional(v.array(endedOfferValidator)),
   // The board written up in the step (town-3fb.6).
@@ -162,7 +169,9 @@ export class Game extends AbstractGame {
   // step they leave in are in no saved world.
   boardWriting?: BoardWriting;
   endedOffers: EndedOffer[] = [];
-  keptCoins: Array<{ character: string; coins: number; chapter?: StoredMark }> = [];
+  keptCoins: Array<{ character: string; coins: number; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
+  /** Who has died since the last save (engine ids). */
+  died = new Set<string>();
 
   numPathfinds: number;
   // The world as perception saw it at the start of this step (perception.ts, town-a4x.7).
@@ -387,6 +396,7 @@ export class Game extends AbstractGame {
       player.tickHunger(this, dt);
       player.tickSocial(this, dt);
       player.tickEnergy(this, now, dt);
+      player.tickHealth(this, now, dt);
     }
     this.happened(this.world.tickThings(dt));
     // After the soil's and the bread's own time, so what is tilled, sown or baked now starts whole.
@@ -499,6 +509,7 @@ export class Game extends AbstractGame {
     };
     this.savedDraughts = [];
     this.keptCoins = [];
+    this.died.clear();
     delete this.boardWriting;
     this.endedOffers = [];
     this.pendingOperations = [];
@@ -535,6 +546,7 @@ export class Game extends AbstractGame {
             ...(player.social ? { social: player.social } : {}),
             ...(player.energy ? { energy: player.energy } : {}),
             ...(player.mood ? { mood: player.mood } : {}),
+            ...(player.health ? { health: player.health } : {}),
             ...(token.visitStartedAt !== undefined
               ? {
                   timeInTown: (token.timeInTown ?? 0) + Math.max(0, Date.now() - token.visitStartedAt),
@@ -545,9 +557,9 @@ export class Game extends AbstractGame {
         }
       }
     }
-    for (const { character, coins, chapter } of diff.keptCoins ?? []) {
+    for (const { character, coins, chapter, needs } of diff.keptCoins ?? []) {
       const id = ctx.db.normalizeId('characters', character);
-      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter });
+      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter, ...needs });
     }
     for (const trade of diff.trades ?? []) {
       await ctx.db.insert('trades', { worldId, ...trade });

@@ -57,6 +57,8 @@ const ALWAYS = new Set([
   // Rest (town-4rn.3): falling asleep where you stand, and waking by yourself.
   'fellAsleep',
   'wokeUp',
+  // Dying (town-0jt.1).
+  'died',
   // Groups (town-a4x.8): the newcomer is in (their own joinEnded is below).
   'admitted',
 ]);
@@ -107,6 +109,8 @@ export const INTENSITY: Record<string, number> = {
   door: 0.4,
   // Your own game of draughts always gets through (town-7lw.2); one in view starting or ending.
   draughts: 1,
+  // Someone in view died (town-0jt.1): as loud as anything seen can be, so whoever waits or walks in sight of it is told.
+  deathSeen: 1,
   draughtsNews: 0.4,
   talkingNearby: 0.3,
   outOfView: 0.1,
@@ -123,8 +127,9 @@ export function proximityAt(d: number): number {
   return 0;
 }
 
-/** A need band that is critical (starving, very lonely) is a guaranteed break-through. */
+/** A need band that is critical (starving, very lonely) is a guaranteed break-through, and so are weak and dying (town-0jt.1). */
 const critical = (data: EventData) =>
+  (data.kind === 'health' && data.state !== 'healthy') ||
   (data.kind === 'hunger' || data.kind === 'social' || data.kind === 'energy') && CRITICAL_WORDS.has(data.state);
 
 /** A chapter beginning or ending, or told of on coming in, wakes whoever is told (town-3fb.1, town-3fb.7). */
@@ -140,6 +145,7 @@ export function intensityOf(data: EventData): number {
   if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data) || wentOtherwise(data)) return 1;
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
+  if (data.kind === 'health') return 0;
   if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return 0;
   return INTENSITY[data.kind] ?? 0.3;
 }
@@ -189,6 +195,8 @@ const OWN = new Set([
   'waitEnded',
   'social',
   'energy',
+  'health',
+  'died',
   'mood',
   'feeling',
   'fellAsleep',
@@ -270,7 +278,8 @@ export function baseScore(
               return at ? distance(viewer.position, at) : Infinity;
             })();
     proximity = data.kind === 'outOfView' ? 0 : proximityAt(cells);
-    const sources = [0.3];
+    // A death in view matters to whoever sees it, however little they know who died.
+    const sources = [data.kind === 'deathSeen' ? 1 : 0.3];
     const others = othersIn(data, viewer.id);
     // Your current activity's target: the person you wait for, the bush you wait on.
     const c = viewer.commitment;
@@ -418,7 +427,7 @@ async function noveltyFor(
 
 /**
  * Wakes whatever the shield (town-a4x.4, a4x.9): an activity's end (always the player's own),
- * fainting, coming round, being removed, a need reaching its critical band, and a chapter beginning
+ * fainting, coming round, dying, being removed, a need reaching its critical band, and a chapter beginning
  * or ending, or running as they come in.
  */
 export function guaranteed(data: EventData) {
@@ -427,7 +436,7 @@ export function guaranteed(data: EventData) {
 
 /** The player's own activity ending, as opposed to a break-through. */
 export function endsActivity(data: EventData) {
-  return (ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'fellAsleep' && data.kind !== 'removed') || ownJoinEnded(data) || (data.kind === 'draughts' && (data.what === 'over' || data.what === 'paused'));
+  return (ALWAYS.has(data.kind) && data.kind !== 'fainted' && data.kind !== 'fellAsleep' && data.kind !== 'died' && data.kind !== 'removed') || ownJoinEnded(data) || (data.kind === 'draughts' && (data.what === 'over' || data.what === 'paused'));
 }
 
 // ---------------------------------------------------------------------------

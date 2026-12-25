@@ -156,6 +156,7 @@ import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
 import { BUYERS, Bought, STAND, applySell, boughtToday, isBuyer, planSell } from './aiTown/buyers';
 import { FISHING_SPOT, STUMP, TREE, hasFront, isAtWrongSide, isStoodOn, withinReach } from './aiTown/reach';
 import { energyState } from './aiTown/energy';
+import { freshHealth, healthState } from './aiTown/health';
 import { SavedMood, feelingsView, moodWord } from './aiTown/mood';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating, sittersAt } from './aiTown/seating';
 import { draughtsView, gameOf, legalView, mustStaySeated, pairOf, playingText } from './aiTown/draughts';
@@ -222,6 +223,7 @@ import {
   FISHING_CONTRACT,
   WOOD_CONTRACT,
   FIRE_CONTRACT,
+  HEALTH_CONTRACT,
   DRAUGHTS_CONTRACT,
   FARMING_CONTRACT,
   FEELINGS_CONTRACT,
@@ -384,6 +386,8 @@ export const join = mutation({
       ...(knows(args.contract, REST_CONTRACT) ? { rests: true, ...(tokenDoc.energy ? { energy: tokenDoc.energy } : {}) } : {}),
       // And mood (town-eno.1), for a CLI that knows about it; a character new to it starts neutral.
       ...(knows(args.contract, MOOD_CONTRACT) ? { moods: true, ...(tokenDoc.mood ? { mood: tokenDoc.mood } : {}) } : {}),
+      // And health (town-0jt.1), for a CLI that knows about it; a character new to it is in full health.
+      ...(knows(args.contract, HEALTH_CONTRACT) ? { health: tokenDoc.health ?? freshHealth() } : {}),
       // And their coins (town-3fb.2), kept whatever their CLI knows; a new character has none.
       ...(tokenDoc.coins ? { coins: tokenDoc.coins } : {}),
       // And the chapter they left in (town-3fb.1), so that they are told what they missed; of the one
@@ -708,6 +712,7 @@ export const character = query({
     const social = me ? me.social : tokenDoc.social;
     const energy = me ? me.energy : tokenDoc.energy;
     const mood = me ? me.mood : tokenDoc.mood;
+    const health = me ? me.health : tokenDoc.health;
     // Contract 0.4 and later: needs as bands only, no numbers or timers (town-a4x.3).
     const bandsOnly = speaksAtLeast(args.contract, EPIC_CONTRACT);
     const description = me
@@ -735,6 +740,8 @@ export const character = query({
       ...(bandsOnly ? { social: social ? { state: socialState(social) } : null } : {}),
       // Energy (town-4rn.2), likewise; `asleep` while I sleep.
       ...(bandsOnly ? { energy: energy ? { state: energyState(energy), ...(me && outCold(me) === 'asleep' ? { asleep: true } : {}) } : null } : {}),
+      // Health (town-0jt.1), likewise.
+      ...(knows(args.contract, HEALTH_CONTRACT) ? { health: health ? { state: healthState(health) } : null } : {}),
       // Mood (town-eno.1), as a word, likewise.
       ...(knows(args.contract, MOOD_CONTRACT) ? { mood: mood ? { state: moodWord(mood) } : null } : {}),
       // What I feel and why, in words (town-eno.5): as in `look`, not during a conversation.
@@ -805,6 +812,13 @@ export const listen = mutation({
         playerId: me.id,
         ...(tokenDoc.mood ? { mood: tokenDoc.mood } : {}),
       });
+    }
+    // And health (town-0jt.1). With an older CLI, which can't tell them of it, they have none: it is kept as it was.
+    if (me && !me.health && knows(args.contract, HEALTH_CONTRACT)) {
+      await sendInput(ctx, worldStatus, 'startHealth', { playerId: me.id, ...(tokenDoc.health ? { health: tokenDoc.health } : {}) });
+    } else if (me?.health && !knows(args.contract, HEALTH_CONTRACT)) {
+      await ctx.db.patch(tokenDoc._id, { health: me.health });
+      await sendInput(ctx, worldStatus, 'stopHealth', { playerId: me.id });
     }
     const result = await listenForEvents(ctx.db, {
       worldId: world._id,
@@ -2422,14 +2436,17 @@ async function knownMarks(db: DatabaseReader, worldId: Id<'worlds'>, player: str
 
 // Needs in a wake, as bands (town-a4x.9): during a conversation only a critical one (starving,
 // very lonely, fainted); they show again when it ends. Mood (town-eno.1) is told with them, to a CLI
-// that knows about it, and no word of it is critical.
+// that knows about it, and no word of it is critical. Health (town-0jt.1) likewise, and weak and dying are told
+// during a conversation too, as they get through to a player whatever they are doing.
 function wakeNeeds(me: WorldPlayer, talking: boolean, contract: string | undefined) {
   const hunger = hungerState(me.hunger ?? freshHunger(100));
   const social = me.social ? socialState(me.social) : undefined;
   const energy = me.energy ? energyState(me.energy) : undefined;
+  const health = me.health && knows(contract, HEALTH_CONTRACT) ? healthState(me.health) : undefined;
   const critical = (s: string | undefined) => s === 'fainted' || (!!s && CRITICAL_WORDS.has(s));
   return {
     ...(!talking || critical(hunger) ? { hunger } : {}),
+    ...(health && (!talking || health !== 'healthy') ? { health } : {}),
     ...(social && (!talking || critical(social)) ? { social } : {}),
     ...(energy && (!talking || critical(energy)) ? { energy } : {}),
     ...(me.mood && !talking && knows(contract, MOOD_CONTRACT) ? { mood: moodWord(me.mood) } : {}),
@@ -4087,6 +4104,8 @@ async function refuseMessage(db: DatabaseReader, world: WorldDoc, me: WorldPlaye
           ? `: ${ending.byName} fainted`
           : ending.reason === 'asleep' && ending.byName
             ? `: ${ending.byName} fell asleep`
+          : ending.reason === 'died' && ending.byName
+            ? `: ${ending.byName} died`
           : ending.reason === 'timedOut'
             ? ': nobody spoke for two minutes'
             : '';
@@ -4206,6 +4225,8 @@ async function justClosedInvite(
       return e.by === 'you' ? `${w}'s invite was closed when you fainted` : `${w}'s invite was closed: ${w} fainted`;
     case 'asleep':
       return e.by === 'you' ? `${w}'s invite was closed when you fell asleep` : `${w}'s invite was closed: ${w} fell asleep`;
+    case 'died':
+      return e.by === 'you' ? `${w}'s invite was closed when you died` : `${w}'s invite was closed: ${w} died`;
     case 'removed':
       return `${w}'s invite was closed: ${w} left the town`;
     default:

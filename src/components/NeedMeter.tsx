@@ -1,7 +1,9 @@
 // A need's meter (town-f51; energy: town-4rn.8): the pack's bar with an icon socket, its green fill
 // as long as the need is met, and the need's icon in the socket. No numbers. The pieces are built by
 // npm run art (data/art/manifest.json, "ui"); the pixels are scaled by whole numbers so they stay
-// crisp. NEED_METERS is the one list of the needs the page shows: a new one is a line there.
+// crisp. NEED_METERS is the one list of the needs the page shows: a new one is a line there. Health
+// (town-0jt.1) is one of them here, with a fill of its own.
+import { useState } from 'react';
 import { Player } from '../../convex/aiTown/player.ts';
 import { artUrl } from '../art.ts';
 const UI = '/ai-town/assets/tiny/ui';
@@ -21,11 +23,14 @@ const pixelated = { imageRendering: 'pixelated' as const };
 // What goes in the socket: a picture built by npm run art (data/art/manifest.json, "ui"), with its
 // size in pixels and the frame row its top sits on (-1: one row above the frame); or a letter
 // drawn in the page's font while a need has no picture of its own.
-type Icon = { image: string; w: number; h: number; top: number } | { glyph: string };
+// A picture's own `glyph` stands in for it where the art is not there.
+type Icon = { image: string; w: number; h: number; top: number; glyph?: string } | { glyph: string };
 export type NeedMeterDef = {
   id: string;
   label: string;
   icon: Icon;
+  // What fills the track, as long as the track is: a picture, and the plain colour under it.
+  fill?: { image: string; colour: string };
   // Said when the meter is empty.
   empty: string;
   // The need's level, 0 to 100; undefined when this character does not have the need.
@@ -34,10 +39,24 @@ export type NeedMeterDef = {
 export const NEED_METERS: NeedMeterDef[] = [
   { id: 'hunger', label: 'Hunger', icon: { image: 'meter-icon', w: 10, h: 8, top: -1 }, empty: 'Starving', value: (p) => p.hunger?.value },
   { id: 'energy', label: 'Energy', icon: { image: 'energy-icon', w: 10, h: 9, top: -1 }, empty: 'Exhausted', value: (p) => p.energy?.value },
+  // Last, and only of players who have it (town-0jt.1). Until the manifest has its art (health-fill, health-icon)
+  // the plain colour and the letter show.
+  {
+    id: 'health',
+    label: 'Health',
+    icon: { image: 'health-icon', w: 10, h: 9, top: -1, glyph: '+' },
+    fill: { image: 'health-fill', colour: '#c8453b' },
+    empty: 'No health left',
+    value: (p) => p.health?.value,
+  },
 ];
+const FILL = { image: 'meter-fill', colour: '#6faa3c' };
 
 export default function NeedMeter({ need, value, scale }: { need: NeedMeterDef; value: number; scale: number }) {
   const k = scale;
+  const fill = need.fill ?? FILL;
+  const { icon } = need;
+  const [missing, setMissing] = useState(false);
   const filled = Math.round((Math.max(0, Math.min(100, value)) / 100) * TRACK.w);
   return (
     <div
@@ -50,6 +69,7 @@ export default function NeedMeter({ need, value, scale }: { need: NeedMeterDef; 
       aria-valuenow={Math.round(value)}
       title={value <= 0 ? need.empty : undefined}
     >
+      <div className="absolute" style={{ left: TRACK.x * k, top: (TOP + TRACK.y) * k, width: TRACK.w * k, height: TRACK.h * k, background: '#1c0a18' }} />
       <img
         src={artUrl(`${UI}/meter-frame.png`)}
         alt=""
@@ -58,25 +78,26 @@ export default function NeedMeter({ need, value, scale }: { need: NeedMeterDef; 
       />
       <div
         className="absolute overflow-hidden"
-        style={{ left: TRACK.x * k, top: (TOP + TRACK.y) * k, width: filled * k, height: TRACK.h * k }}
+        style={{ left: TRACK.x * k, top: (TOP + TRACK.y) * k, width: filled * k, height: TRACK.h * k, background: fill.colour }}
       >
         <img
-          src={artUrl(`${UI}/meter-fill.png`)}
+          src={artUrl(`${UI}/${fill.image}.png`)}
           alt=""
           style={{ ...pixelated, width: TRACK.w * k, height: TRACK.h * k, maxWidth: 'none' }}
         />
       </div>
-      {'image' in need.icon ? (
+      {'image' in icon && !(missing && icon.glyph) ? (
         <img
-          src={artUrl(`${UI}/${need.icon.image}.png`)}
+          src={artUrl(`${UI}/${icon.image}.png`)}
           alt=""
+          onError={() => setMissing(true)}
           className="absolute"
           style={{
             ...pixelated,
-            left: (SOCKET.x + Math.floor((SOCKET.w - need.icon.w) / 2)) * k,
-            top: (TOP + need.icon.top) * k,
-            width: need.icon.w * k,
-            height: need.icon.h * k,
+            left: (SOCKET.x + Math.floor((SOCKET.w - icon.w) / 2)) * k,
+            top: (TOP + icon.top) * k,
+            width: icon.w * k,
+            height: icon.h * k,
           }}
         />
       ) : (
@@ -85,7 +106,7 @@ export default function NeedMeter({ need, value, scale }: { need: NeedMeterDef; 
           className="absolute font-display text-brown-100 flex items-center justify-center"
           style={{ left: SOCKET.x * k, top: TOP * k, width: SOCKET.w * k, height: FRAME.h * k, fontSize: FRAME.h * k, lineHeight: 1, paddingTop: k }}
         >
-          {need.icon.glyph}
+          {icon.glyph}
         </span>
       )}
     </div>

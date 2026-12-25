@@ -341,7 +341,7 @@ export function planReap(soil: Soil, who: Farmer): ReapPlan {
 
 // Why farm work ended: done (the tile; or no such tile left in reach), the arms too full for it,
 // or cut short by something else. `spoiled`: the tile being tilled can't be soil any more.
-export type CutShort = 'moved' | 'stopped' | 'talking' | 'fainted' | 'asleep';
+export type CutShort = 'moved' | 'stopped' | 'talking' | 'fainted' | 'asleep' | 'died';
 export type FarmEndReason = 'done' | 'armsFull' | 'spoiled' | CutShort;
 
 /**
@@ -394,6 +394,7 @@ export const CUT_SHORT: Record<CutShort, string> = {
   talking: 'A conversation started.',
   fainted: 'You fainted.',
   asleep: 'You fell asleep.',
+  died: 'You died.',
 };
 const WHY: Record<Exclude<FarmEndReason, 'done'>, string> = {
   ...CUT_SHORT,

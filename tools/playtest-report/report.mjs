@@ -54,7 +54,7 @@ for (const p of report.players) {
   console.log(`  told ${p.told} events; ${p.wakes} wakes (${p.wakesPerHour ?? '-'} per hour in town, heartbeat only ${p.heartbeatOnlyShare ?? '-'}; ${Object.entries(p.wakeReasons).map(([k, n]) => `${k} ${n}`).join(', ') || '-'}); size ${q(p.wakeSize)} chars; one-shot timeouts ${p.timeouts}`);
   const c = p.conversations;
   console.log(`  conversations: ${c.talked} (${c.turns} turns) with ${c.partners.join(', ') || 'nobody'}; invites sent ${c.invitesSent}, accepted ${c.invitesAccepted}, declined ${c.invitesDeclined}`);
-  console.log(`  needs: hungry ${p.needs.hungry}, lonely ${p.needs.lonely}, fainted ${p.needs.faints}`);
+  console.log(`  needs: hungry ${p.needs.hungry}, lonely ${p.needs.lonely}, fainted ${p.needs.faints}, died ${p.needs.deaths}`);
   if (p.repeated.length) console.log(`  repeated (3+ in 10 min): ${p.repeated.join('; ')}`);
   p.days.forEach((d, i) => {
     console.log(`  ${dayName(i)}: coins at its end ${d.coins ?? '-'}; earned ${some(d.earned)}; commands ${d.commands}, wakes ${d.wakes}`);
@@ -65,6 +65,8 @@ for (const p of report.players) {
     for (const [name, t] of Object.entries(d.trades)) console.log(`    trades with ${name} ${t.count}: gave ${some(t.gave)}; got ${some(t.got)}`);
     const from = Object.entries(d.tookFromOthers.from).map(([name, goods]) => `${name}: ${some(goods)}`).join('; ');
     console.log(`    stacks picked up that another put down ${d.tookFromOthers.stacks}${from ? ` (${from})` : ''}; loaves baked ${d.loaves.baked}, from another's flour ${d.loaves.fromOthersFlour}${d.loaves.fromOthersFlour ? ` (${some(d.loaves.flourOf)})` : ''}; fish caught ${d.fishCaught ?? 0}, cooked ${d.cookedFish?.cooked ?? 0}, cooked fish eaten ${d.cookedFish?.eaten ?? 0}; trees felled ${d.trees?.felled ?? 0} (wood ${d.trees?.wood ?? 0}); wood put on fires ${some(d.woodBurned ?? {})}`);
+    const h = d.health;
+    if (h) console.log(`    deaths ${h.deaths}; minutes weak ${h.weakMinutes}, dying ${h.dyingMinutes}`);
     const b = d.debts;
     if (b) {
       const two = (s) => `${s.owing}/${s.owed}`;
