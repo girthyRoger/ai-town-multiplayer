@@ -58,6 +58,7 @@ import { treesStand } from './forest';
 import { Happened, follow } from './happenings';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
+import { moodValidator } from './mood';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
@@ -67,8 +68,8 @@ const gameState = v.object({
 });
 type GameState = Infer<typeof gameState>;
 
-// The needs, and the health, of someone who died in the step they left in (town-0jt.1).
-const needsValidator = v.object({ hunger: v.optional(hungerValidator), social: v.optional(socialValidator), energy: v.optional(energyValidator), health: v.optional(healthValidator) });
+// The needs, health and mood of someone who died in the step they left in (town-0jt.1).
+const needsValidator = v.object({ hunger: v.optional(hungerValidator), social: v.optional(socialValidator), energy: v.optional(energyValidator), health: v.optional(healthValidator), mood: v.optional(moodValidator) });
 
 const gameStateDiff = v.object({
   world: v.object(serializedWorld),

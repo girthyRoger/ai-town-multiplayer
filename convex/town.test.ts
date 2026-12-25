@@ -5264,7 +5264,7 @@ describe('health (town-0jt.1)', () => {
   test('criteria 7 to 10: dying, as its player is told it, and what they have after it; leaving in the same step keeps it', async () => {
     const t = await place();
     await t.host(setStore, { name: 'Tess', wheat: 9 });
-    await t.patchPlayer('Tess', { coins: 12, carrying: { kind: 'wheat', count: 3 }, social: { value: 3, level: 2 } });
+    await t.patchPlayer('Tess', { coins: 12, carrying: { kind: 'wheat', count: 3 }, social: { value: 3, level: 2 }, mood: { feelings: [{ kind: 'malnourished' }, { kind: 'ateBread', left: 1e9 }], level: 1 } });
     await t.heard('Tess');
     const before = await player(t);
     await dies(t);
@@ -5272,9 +5272,12 @@ describe('health (town-0jt.1)', () => {
     const died = events.find((e: any) => e.kind === 'died');
     expect(died).toEqual({
       seq: expect.any(Number), at: expect.any(Number), kind: 'died', position: { x: 30, y: 30 }, coins: 12, dropped: { kind: 'wheat', count: 3 }, wakes: true,
-      text: 'You starved: you had no health left, and you died. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (30, 30). Your needs and your health are full.',
+      text: 'You starved: you had no health left, and you died. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (30, 30). Your needs, your health and your mood are those of someone new to the town.',
     });
     expect(wake.needs).toMatchObject({ hunger: 'fine', social: 'fine', energy: 'fine', health: 'healthy' });
+    // Their mood is in that sentence: nothing else is told of it.
+    expect(events.filter((e: any) => ['mood', 'feeling'].includes(e.kind))).toEqual([]);
+    expect((await t.now('Tess', character)).mood).toMatchObject({ state: 'neutral' });
     const { me } = await t.now('Tess', look);
     expect(me).toMatchObject({ playerId: before.id, inWorld: true, position: { x: 30, y: 30 }, coins: 0 });
     // On the ground nearest where they stood: this meadow has the tile of the fishing spot blocked.
@@ -5283,7 +5286,7 @@ describe('health (town-0jt.1)', () => {
     await t.patchPlayer('Tess', { position: { x: 5, y: 5 } });
     expect((await t.now('Tess', store)).items[0]).toMatchObject({ kind: 'wheat', count: 9 });
     // Dead and gone in one step: they come back as after any death, and not to the health they had before it.
-    await t.patchPlayer('Tess', { hunger: { ...STARVING }, health: { value: 1e-5, level: 2 }, coins: 7, lastInput: 0 });
+    await t.patchPlayer('Tess', { hunger: { ...STARVING }, health: { value: 1e-5, level: 2 }, coins: 7, lastInput: 0, mood: { feelings: [{ kind: 'sleptOnGround', left: 1e9 }], level: 1 } });
     const [engine] = t.rows('engines');
     const { gameState } = await Game.load(t.db as any, t.worldId, engine.generationNumber);
     const game = new Game({ ...engine, currentTime: Date.now() - 1000 } as any, t.worldId, gameState);
@@ -5291,7 +5294,7 @@ describe('health (town-0jt.1)', () => {
     game.tick(Date.now());
     game.handleInput(Date.now(), 'leave', { playerId: t.idOf('Tess') });
     await Game.saveDiff({ db: t.db } as any, t.worldId, game.takeDiff());
-    expect(saved(t)).toMatchObject({ coins: 0, hunger: { value: 100 }, energy: { value: 100 }, health: { value: 100, level: 0 } });
+    expect(saved(t)).toMatchObject({ coins: 0, hunger: { value: 100 }, energy: { level: 0 }, health: { value: 100, level: 0 }, mood: { feelings: [], level: 2 } });
   });
 
   test('criterion 12: someone in view on an older CLI is told nothing of it, and why their talk is over in what they are told of that', async () => {

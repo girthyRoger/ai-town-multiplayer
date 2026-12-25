@@ -7,8 +7,8 @@
 // their hunger is better (35), and once hungry until it is fine (60). So what they read and what happens agree.
 //
 // At 0 they die (`die`, the one place that does it). It is no leaving: they are in the town as the same player, at
-// where an arrival is put, their needs and their health full, with nothing in their arms and no coins. What it ended,
-// and who is told, follows in happenings.ts.
+// where an arrival is put, with the needs, health and mood of someone new to the town (newcomer.ts), nothing in their
+// arms and no coins. What it ended, and who is told, follows in happenings.ts.
 //
 // Only a player whose CLI knows of health has it (contract 0.4.15), as with energy and mood.
 import { Infer } from 'convex/values';
@@ -16,12 +16,11 @@ import type { Point } from '../util/types';
 import type { Actor } from './actor';
 import { DAY_MS } from './clock';
 import type { Town } from './command';
-import { Energy, freshEnergy } from './energy';
-import { Hunger, HungerState, freshHunger, hungerState } from './hunger';
+import { Hunger, HungerState, hungerState } from './hunger';
 import { Meter, fill, meterValidator, spend, storedLevel } from './needs';
+import type { Stats } from './newcomer';
 import { lying } from './putBy';
 import type { Seat } from './seating';
-import { Social, setSocialTo } from './social';
 import { Carrying, dropAll } from './stacks';
 import { PutDown, putDownFood, putDownWork, standStill } from './work';
 
@@ -46,7 +45,7 @@ export function stepHealth(health: Health, hunger: Hunger, dt: number) {
 }
 
 /** Who can die: an actor with what dying changes besides. */
-type Mortal = Actor & { id: string; health?: Health; hunger?: Hunger; social?: Social; energy?: Energy; seat?: Seat; activity?: unknown };
+type Mortal = Actor & Partial<Stats> & { id: string; seat?: Seat; activity?: unknown };
 
 /**
  * Someone has died. `from`: where. `was`: what they were at. `dropped`: what they carried, and `lay`, what lay there of
@@ -64,8 +63,11 @@ export type HealthHappened = {
   seat?: Seat;
 };
 
-/** They die where they are, and are at `to` at once; undefined: there is no open ground in the town, and they stay. */
-export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now'>, who: Mortal, to: Point | undefined): HealthHappened {
+/**
+ * They die where they are, and are at `to` at once; undefined: there is no open ground in the town, and they stay.
+ * `fresh`: what someone new to the town has now, which they have from now on.
+ */
+export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now'>, who: Mortal, to: Point | undefined, fresh: Stats): HealthHappened {
   const { position, inside, seat, coins = 0 } = who;
   standStill(who);
   const eating = putDownFood(who);
@@ -83,10 +85,12 @@ export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now
     delete who.inside;
   }
   who.coins = 0;
-  who.health = freshHealth();
-  who.hunger = freshHunger(100);
-  if (who.social) who.social = setSocialTo(100);
-  if (who.energy) who.energy = freshEnergy();
+  who.health = fresh.health;
+  who.hunger = fresh.hunger;
+  who.social = fresh.social;
+  // An older CLI may not know of these.
+  if (who.energy) who.energy = fresh.energy;
+  if (who.mood) who.mood = fresh.mood;
   return { what: 'died', playerId: who.id, now, from: { position, ...(inside ? { inside } : {}) }, was, ...(dropped ? { dropped } : {}), lay, coins, ...(seat ? { seat } : {}) };
 }
 
@@ -112,6 +116,6 @@ export function diedText({ coins, at, talking }: { coins: number; at: Point; tal
     ...(coins ? [`The ${coins === 1 ? '1 coin you had is' : `${coins} coins you had are`} gone.`] : []),
     ...(talking ? ['The conversation you were in is over.'] : []),
     'Your memories, your store, what the town keeps for you and your debts are as they were.',
-    `You are in the town again, at (${Math.round(at.x)}, ${Math.round(at.y)}). Your needs and your health are full.`,
+    `You are in the town again, at (${Math.round(at.x)}, ${Math.round(at.y)}). Your needs, your health and your mood are those of someone new to the town.`,
   ].join(' ');
 }

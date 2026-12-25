@@ -247,7 +247,8 @@ characters have none, as they have no hunger, and don't die.
   | What | On dying |
   | --- | --- |
   | position | an open spot of the town chosen as for one who joins (`arrivalSpot` in `entrance.ts`), out of any house |
-  | hunger, company, energy, health | full |
+  | hunger, company, energy, health, mood | what a character entering for the first time has (`newcomerStats` in `newcomer.ts`, which `join` uses too): hunger and health full, company somewhere from 60 to 100, the energy of the time of day (see Day, night and rest), mood neutral |
+  | feelings | none, timed or held. No `mood` event follows: the `died` text says it. A conversation that dying ends leaves them no good talk; the others in it have theirs. There is no feeling of having died |
   | sleep | awake; the bed is free |
   | carried goods | on the ground where they died, as of one who falls asleep; water is spilled |
   | coins | 0, in a chapter or not: they are nowhere. The board shows it from its next writing |
@@ -255,7 +256,7 @@ characters have none, as they have no hunger, and don't die.
   | seat | given up; a game of draughts is lost |
   | conversation, invites, someone on the way into a conversation | over, with the reason *died*. A conversation of three goes on without them |
   | offers, either way | over, with the reason *died* |
-  | name, look, persona, memories, whom they know, store, what is kept at the board, debts either way, mood and timed feelings | as they were. *Malnourished* and *lonely* end with what held them. There is no feeling of having died |
+  | name, look, persona, memories, whom they know, store, what is kept at the board, debts either way, time in the town, and how worn what they are told is (`habituation`) | as they were |
 
 - **Who is told.** The player, first of all that follows from it, by a `died` event (`position`, `coins` lost, `dropped`, `talking` when they were in a conversation, `text`). It always wakes them.
   Whoever is awake and saw them where they died: `deathSeen`, "Bo died.", which wakes one who waits, stands or walks. The others in
@@ -413,6 +414,7 @@ It replaces the probe (town-eno.1), one number that things moved and that drifte
 - **A good talk** starts for a player when a conversation is over for them: it ends, for whatever reason,
   or they leave it while it goes on (a group, or the other still replying). They must have been talking
   in it, not only invited or on the way over, and someone must have spoken while they were.
+  Who dies in one has none of it (see Health).
 - **Time** is game time, so feelings stand still while the town is stopped. They are saved with the
   character, with the time left, and are there when they next join. As with the needs, what is saved is
   the state before the step they leave in, so a talk that ends by leaving the town leaves the one who

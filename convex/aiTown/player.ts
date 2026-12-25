@@ -37,6 +37,7 @@ import {
 } from './movement';
 import { inputHandler } from './inputHandler';
 import { characters } from '../../data/characters';
+import { newcomerStats } from './newcomer';
 import { PlayerDescription } from './playerDescription';
 import { arrivalSpot } from './entrance';
 import { withinReach } from './reach';
@@ -425,7 +426,7 @@ export class Player {
     if (was !== 'healthy') this.unwellFor = (this.unwellFor ?? 0) + dt;
     if (health.value <= 1e-6) {
       this.logUnwell(game, was);
-      game.happened([die(townOf(game, now), this, arrivalSpot(game, now) ?? undefined)]);
+      game.happened([die(townOf(game, now), this, arrivalSpot(game, now) ?? undefined, newcomerStats(game.world.clock))]);
       return;
     }
     const state = healthState(health);
@@ -1116,8 +1117,9 @@ export class Player {
     const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
     if (waiting && waiting.chapter === was.chapter?.id) coins = (coins ?? 0) + waiting.count;
     const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter });
-    if (rests) energy ??= arrivalEnergy(game.world.clock);
-    if (moods) mood ??= freshMood();
+    const fresh = newcomerStats(game.world.clock);
+    if (rests) energy ??= fresh.energy;
+    if (moods) mood ??= fresh.mood;
     if (tokenIdentifier) {
       let numHumans = 0;
       for (const player of game.world.players.values()) {
@@ -1154,7 +1156,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial(), ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held }
+          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held }
           : {}),
         lastInput: now,
         position,
@@ -1202,9 +1204,9 @@ export class Player {
     }
     this.logUnwell(game);
     const chapter = markOf(game.world.chapterNow);
-    // Who died in the step they leave in: their needs as they were before it are not theirs any more.
-    const { hunger, social, energy, health } = this;
-    const renewed = game.died.has(this.id) ? { needs: { ...(hunger ? { hunger } : {}), ...(social ? { social } : {}), ...(energy ? { energy } : {}), ...(health ? { health } : {}) } } : {};
+    // Who died in the step they leave in: their needs and mood as they were before it are not theirs any more.
+    const { hunger, social, energy, health, mood } = this;
+    const renewed = game.died.has(this.id) ? { needs: { ...(hunger ? { hunger } : {}), ...(social ? { social } : {}), ...(energy ? { energy } : {}), ...(health ? { health } : {}), ...(mood ? { mood } : {}) } } : {};
     if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(chapter ? { chapter } : {}), ...renewed });
     game.world.players.delete(this.id);
   }

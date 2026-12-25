@@ -1,4 +1,5 @@
 // Health, and dying of hunger (town-0jt.1): how the meter moves, what death takes, keeps and ends, and who is told.
+import { jest } from '@jest/globals';
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
 import { EventData, tellEvent } from './eventLog';
@@ -150,10 +151,10 @@ describe('what they are told', () => {
     const { x, y } = t.p('p:1').position;
     expect(died).toMatchObject({ coins: 12, dropped: { kind: 'wheat', count: 3 }, at: { x, y } });
     expect(text(died, 'p:1')).toBe(
-      `You starved: you had no health left, and you died. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (${x}, ${y}). Your needs and your health are full.`,
+      `You starved: you had no health left, and you died. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (${x}, ${y}). Your needs, your health and your mood are those of someone new to the town.`,
     );
     expect(diedText({ coins: 1, at: { x: 2, y: 3 }, talking: true }, 'You spilled 2 water.')).toBe(
-      'You starved: you had no health left, and you died. You spilled 2 water where you died. The 1 coin you had is gone. The conversation you were in is over. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (2, 3). Your needs and your health are full.',
+      'You starved: you had no health left, and you died. You spilled 2 water where you died. The 1 coin you had is gone. The conversation you were in is over. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (2, 3). Your needs, your health and your mood are those of someone new to the town.',
     );
     // It is a break-through, and first of what the tick told them.
     expect([guaranteed(died), endsActivity(died), stimulusOf(died)]).toEqual([true, false, null]);
@@ -213,20 +214,71 @@ describe('what death takes, keeps and ends', () => {
     expect(t.game.takeDiff().board!.held).toEqual([{ character: 'human p:1', coins: 0 }, { character: 'human p:2', coins: 5 }]);
   });
 
-  test('town-0jt.1, criteria 9 and 10: the same player, at once somewhere open in the town, their needs and health full; their feelings are theirs still', () => {
+  test('town-0jt.1, criteria 9 and 10: the same player, at once somewhere open in the town, awake', () => {
     const t = coinsTown(
-      [last('p:1', { inside: 'house', position: { x: 2, y: 2 }, social: { value: 5, level: 2 }, energy: { value: 5, level: 2 }, sleep: { on: 'bed', since: 0, thingId: 'bed:1', from: { x: 2, y: 3 } }, mood: { feelings: [{ kind: 'ateBread', left: 1e9 }], word: 'low' } as any, knowsDebts: true })],
+      [last('p:1', { inside: 'house', position: { x: 2, y: 2 }, energy: { value: 5, level: 2 }, sleep: { on: 'bed', since: 0, thingId: 'bed:1', from: { x: 2, y: 3 } }, knowsDebts: true })],
       { names: { 'p:1': 'Bo' }, things: [{ id: 'bed:1', kind: 'bed', cells: [[2, 2], [2, 1]], area: 'house' }] },
     );
     const { human } = t.p('p:1');
     t.pass(1);
     const p = t.p('p:1');
-    expect(p).toMatchObject({ human, coins: 0, knowsDebts: true, hunger: { value: 100, level: 0 }, social: { value: 100, level: 0 }, energy: { value: 100, level: 0 }, health: { value: 100, level: 0 } });
+    expect(p).toMatchObject({ human, coins: 0, knowsDebts: true });
     expect([p.inside, p.sleep, p.seat, p.commitment, p.carrying, p.pathfinding]).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
     expect(t.game.worldMap.objectTiles[0][p.position.x][p.position.y]).toBe(-1);
     expect(t.game.world.sleeperIn('bed:1')).toBeUndefined();
-    expect(p.mood!.feelings.map((f) => f.kind)).toEqual(['ateBread']);
     expect(t.game.playerDescriptions.get('p:1' as any)!.name).toBe('Bo');
+  });
+
+  const FELT = { feelings: [{ kind: 'malnourished' }, { kind: 'veryLonely' }, { kind: 'sleptOnGround', left: 1e9 }, { kind: 'ateBread', left: 1e9 }], level: 0 };
+  const stats = ({ hunger, social, energy, health, mood, unwellFor }: Partial<SerializedPlayer>) => structuredClone({ hunger, social, energy, health, mood, unwellFor });
+
+  test.each([['in the morning', 0, 100], ['at night', DAY_MS - 1, undefined]])('town-0jt.1: their needs, health and mood are what one who enters for the first time has, %s, and nothing more is told of it', (_when, time, energy) => {
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0.5);
+    try {
+      const worn = { social: { value: 5, level: 2 }, energy: { value: 5, level: 2 }, mood: FELT, unwellFor: 5000 };
+      const t = coinsTown([last('p:1', worn)], { world: { clock: { time } } });
+      t.events();
+      const { clock } = structuredClone(t.game.world.serialize());
+      t.pass(1);
+      const told = t.events().filter((e) => e.to.includes('p:1')).map((e) => e.data.kind);
+      expect(told.filter((kind) => kind !== 'timeOfDay')).toEqual(['died']);
+      const died = stats(t.p('p:1').serialize());
+      const other = coinsTown([], { world: { clock } });
+      other.input('join', { name: 'New', character: 'f1', description: '', tokenIdentifier: 'human new', rests: true, moods: true, health: full() });
+      const [arrival] = other.game.world.players.values();
+      expect(died).toEqual(stats(arrival.serialize()));
+      expect(died).toMatchObject({ hunger: full(), social: { value: 80, level: 0 }, health: full(), mood: { feelings: [], level: 2 } });
+      if (energy) expect(died.energy!.value).toBeCloseTo(energy);
+      else expect([died.energy!.level, died.energy!.value < 50]).toEqual([1, true]);
+      // Nor in the steps after it.
+      t.pass(1000);
+      expect(t.events('mood', 'feeling', 'energy', 'social', 'hunger', 'health')).toEqual([]);
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  test('town-0jt.1: a conversation that dying ends leaves them no good talk, and the others theirs, of two and of three', () => {
+    for (const ids of [['p:1', 'p:2'], ['p:1', 'p:2', 'p:3']]) {
+      const participants = ids.map((playerId) => ({ playerId, invited: 0, status: { kind: 'participating' as const, started: 0 } }));
+      const mood = () => ({ feelings: [], level: 2 });
+      const t = coinsTown([last('p:1', { mood: mood() }), { id: 'p:2', mood: mood() }, { id: 'p:3', mood: mood() }], {
+        world: { conversations: [{ id: 'c:1', creator: 'p:1', created: 0, numMessages: 1, lastMessage: { author: 'p:1', timestamp: 5 }, participants }] },
+      });
+      t.events();
+      t.pass(1);
+      expect(t.p('p:1').mood).toEqual(mood());
+      expect(t.events('feeling', 'mood').filter((e) => e.to.includes('p:1'))).toEqual([]);
+      // Of three, the other two talk on.
+      expect(t.p('p:2').mood!.feelings.map((f) => f.kind)).toEqual(ids.length === 2 ? ['goodTalk'] : []);
+    }
+  });
+
+  test('town-0jt.1: a character without energy or mood, as on an older CLI, is given none by dying', () => {
+    const t = coinsTown([last('p:1', { energy: undefined })]);
+    t.pass(1);
+    expect(of(t, 'p:1', 'died')).toHaveLength(1);
+    expect([t.p('p:1').energy, t.p('p:1').mood]).toEqual([undefined, undefined]);
   });
 
   test('town-0jt.1, criterion 11: a conversation ends for both, the other told why; one of three goes on; an invite and a way in close', () => {
