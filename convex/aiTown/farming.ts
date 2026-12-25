@@ -406,8 +406,10 @@ const tiles = (n: number) => (n === 0 ? 'no tiles' : n === 1 ? '1 tile' : `${n} 
 export const tilledText = (reason: FarmEndReason) =>
   reason === 'done' ? 'You tilled the soil.' : `You didn't finish tilling, and no soil was made. ${WHY[reason]}`;
 
-export const plantedText = (done: number, reason: FarmEndReason) =>
-  `You sowed ${tiles(done)}. ${reason === 'done' ? 'No bare soil is left within reach.' : WHY[reason]}`;
+/** How long a crop takes, told as it is sown (town-vbl): nobody need stand by it. */
+const ripensText = (crop: string) => `${crop[0].toUpperCase()}${crop.slice(1)} ripens in about ${Math.round(CROPS[crop].ripensMs / DAY_MS)} town days.`;
+export const plantedText = (crop: string, done: number, reason: FarmEndReason) =>
+  `You sowed ${tiles(done)}. ${done ? `${ripensText(crop)} ` : ''}${reason === 'done' ? 'No bare soil is left within reach.' : WHY[reason]}`;
 
 export const harvestedText = (done: number, gained: number, crop: string, reason: FarmEndReason) =>
   `You harvested ${tiles(done)}${done ? `: ${gained} ${crop}` : ''}. ${reason === 'done' ? `No ripe ${crop} is left within reach.` : reason === 'armsFull' ? 'Your arms have no room for more.' : WHY[reason]}`;

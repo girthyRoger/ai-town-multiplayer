@@ -272,7 +272,7 @@ describe('wheat (town-ryd.3)', () => {
     t.pass(SOW_MS);
     // Done with the last tile; the one out of reach stays bare.
     expect(t.soil()).toMatchObject({ '6,6': 'sown', '7,5': 'bare' });
-    expect(t.told()).toEqual(['You sowed 3 tiles. No bare soil is left within reach.']);
+    expect(t.told()).toEqual(['You sowed 3 tiles. Wheat ripens in about 7 town days. No bare soil is left within reach.']);
     expect(t.p('p:1').farming).toBeUndefined();
     // No energy beyond being awake: 15 seconds at a point a minute.
     expect(energy - t.p('p:1').energy!.value).toBeCloseTo(15 / 60);
@@ -286,7 +286,7 @@ describe('wheat (town-ryd.3)', () => {
     t.input('moveTo', { playerId: 'p:1', destination: null });
     t.p('p:2').energy = { value: 0.0001, level: 2 };
     t.pass(16);
-    expect(t.told()).toEqual(['You sowed 2 tiles. You stopped.', 'You harvested 5 tiles: 11 wheat. You fell asleep.']);
+    expect(t.told()).toEqual(['You sowed 2 tiles. Wheat ripens in about 7 town days. You stopped.', 'You harvested 5 tiles: 11 wheat. You fell asleep.']);
     expect(Object.values(t.soil()).filter((w) => w === 'sown')).toHaveLength(2);
     // Falling asleep drops it, as ever.
     expect([...t.game.world.stacks.values()]).toEqual([stack('wheat', 11, 15, 5)]);
