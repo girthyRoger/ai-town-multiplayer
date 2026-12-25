@@ -5,7 +5,7 @@ import { appendEvents, tellEvent } from './eventLog';
 import { SerializedPlayer } from './player';
 import { SerializedWorld } from './world';
 import { SerializedWorldMap } from './worldMap';
-import { BREAD, OUTDOORS_AGEING, STACK_KINDS, STALE_FROM, Stack, freshness, stackId } from './stacks';
+import { BREAD, STACK_KINDS, STALE_FROM, Stack, freshness, stackId } from './stacks';
 import { barrelWord, ovenWord } from './containers';
 import { LOAF_MS, MILL_MS } from './crafting';
 import { BUSH_MEAL, EAT_BREAD_MS } from './things';
@@ -81,7 +81,12 @@ function town(players: Array<Partial<SerializedPlayer> & { id: string; at: Cell 
   };
   const doing = (id: string) => activityIn({ conversations: [] }, p(id), () => '');
   pass(0);
-  return { game, input, pass, p, events, told, refusal, doing, held: (id: string) => game.world.things.get(id) };
+  // What a thing holds, but for its fire (fires.ts).
+  const held = (id: string) => {
+    const { burnsFor: _, ...rest } = game.world.things.get(id) ?? { id };
+    return Object.keys(rest).length > 1 ? rest : undefined;
+  };
+  return { game, input, pass, p, events, told, refusal, doing, held };
 }
 const talk = (t: ReturnType<typeof town>, a: string, b: string) => {
   t.input('startConversation', { playerId: a, invitee: b });
@@ -173,8 +178,8 @@ describe('barrels (town-ryd.4)', () => {
     const word = (n: number) => barrelWord(new Map([['b', { id: 'b', water: n }]]), 'b');
     expect([0, 1, 9, 10, 19, 20, 24, 25].map(word)).toEqual(['empty', 'some water', 'some water', 'half full', 'half full', 'nearly full', 'nearly full', 'full']);
     const oven = (held: object, baking = false) => ovenWord(new Map([['o', { id: 'o', ...held }]]), 'o', baking);
-    expect([oven({}), oven({ flour: 1 }), oven({ water: 1 }), oven({ flour: 1, water: 1 }), oven({ flour: 1 }, true)]).toEqual([
-      'empty', 'has flour, no water', 'has water, no flour', 'ready to bake', 'baking',
+    expect([oven({}), oven({ flour: 1 }), oven({ water: 1 }), oven({ flour: 1, water: 1 }), oven({ flour: 1, water: 1, burnsFor: 1 }), oven({ flour: 1 }, true)]).toEqual([
+      'empty', 'has flour, no water', 'has water, no flour', 'has flour and water', 'ready to bake', 'baking',
     ]);
   });
 });
@@ -237,7 +242,9 @@ describe('milling (town-ryd.5)', () => {
 });
 
 describe('baking (town-ryd.6)', () => {
-  const full = { id: 'oven:1', flour: 25, water: 25 };
+  // Lit (town-8lk.6); what is said of an oven that is not is in oven.test.ts.
+  const LIT = { burnsFor: DAY_MS };
+  const full = { id: 'oven:1', flour: 25, water: 25, ...LIT };
 
   test('loaded one ingredient at a time, by several in order, and what does not fit stays (criteria 1, 2, 28)', () => {
     const t = town([{ id: 'p:1', at: [14, 4], carrying: { kind: 'flour', count: 20 } }, { id: 'p:2', at: [16, 4], carrying: { kind: 'flour', count: 9 } }, { id: 'p:3', at: [15, 5], carrying: water(2) }]);
@@ -251,7 +258,7 @@ describe('baking (town-ryd.6)', () => {
 
   test('20 seconds a bread, one after another, until the count, an ingredient runs out, or 5 are carried; the end says how many and why (criteria 5, 6, 26)', () => {
     const bake = (oven: object, args: object = {}, carrying?: { kind: string; count: number }) => {
-      const t = town([{ id: 'p:1', at: [14, 4], carrying }], { things: [{ id: 'oven:1', ...oven }] });
+      const t = town([{ id: 'p:1', at: [14, 4], carrying }], { things: [{ id: 'oven:1', ...LIT, ...oven }] });
       t.input('bake', { playerId: 'p:1', ...args });
       expect(t.doing('p:1')).toEqual({ kind: 'baking', text: 'baking' });
       t.pass(LOAF_MS - 1);
@@ -265,6 +272,15 @@ describe('baking (town-ryd.6)', () => {
     expect(bake({ flour: 2, water: 2 })).toEqual(['You baked 2 bread. The flour and the water ran out.', 2, undefined]);
     expect(bake(full, { count: 2 })).toEqual(['You baked 2 bread, as many as you set out to.', 2, { id: 'oven:1', flour: 23, water: 23 }]);
     expect(bake(full, {}, { kind: 'bread', count: 2 })).toEqual(['You baked 3 bread. You carry as much bread as you can.', 5, { id: 'oven:1', flour: 22, water: 22 }]);
+  });
+
+  test('a loaf just baked brings the age of the bread carried down, by how many there are (town-8lk.8 criterion 1)', () => {
+    const t = town([{ id: 'p:1', at: [14, 4], carrying: { kind: 'bread', count: 1, age: 1000 } }], { things: [full] });
+    t.input('bake', { playerId: 'p:1', count: 1 });
+    (t.p('p:1').crafting as { left: number }).left = 1;
+    t.pass(1);
+    // 1007 as it is taken out: a thousandth of a second out in the town counts as seven.
+    expect(t.p('p:1').carrying).toEqual({ kind: 'bread', count: 2, age: 1007 / 2 });
   });
 
   test('ended early, what is baked is kept and the one in the oven uses nothing; baking costs no energy but that of being awake (criteria 7, 10)', () => {
@@ -286,6 +302,7 @@ describe('baking (town-ryd.6)', () => {
     const t = town([{ id: 'p:1', at: [14, 4] }, { id: 'p:2', at: [16, 4] }, { id: 'p:3', at: [5, 5] }, { id: 'p:4', at: [15, 5], energy: { value: 5 }, sleep: { on: 'ground', since: 0 } }, { id: 'p:9', at: [15, 3] }]);
     const refused = (playerId: string) => t.refusal('bake', { playerId });
     expect(refused('p:3')).toBe("Can't bake: none");
+    t.input('setContents', { thingId: 'oven:1', wood: 1 });
     expect(refused('p:1')).toBe("Can't bake: lacks");
     t.input('setContents', { thingId: 'oven:1', flour: 5, water: 5 });
     t.p('p:2').carrying = { kind: 'flour', count: 1 };
@@ -347,10 +364,11 @@ describe('eating (town-ryd.6)', () => {
 
 describe('keeping bread (town-ryd.6)', () => {
   const week = STACK_KINDS[BREAD].keepsMs!;
+  const outdoors = STACK_KINDS[BREAD].outdoorsAgeing!;
   const breads = (t: ReturnType<typeof town>) => [...t.game.world.stacks.keys()].sort();
 
   test('a week in a room, a day outdoors; carried, it ages where its carrier is; wheat and flour never spoil (criteria 16, 19, 21)', () => {
-    expect([week, week / OUTDOORS_AGEING]).toEqual([7 * DAY_MS, DAY_MS]);
+    expect([week, week / outdoors]).toEqual([7 * DAY_MS, DAY_MS]);
     const t = town(
       [{ id: 'p:1', at: [8, 15], carrying: { kind: 'bread', count: 2 } }, { id: 'p:2', at: [2, 22], inside: 'house', carrying: { kind: 'bread', count: 2 } }],
       { stacks: [stack('bread', 1, 12, 12), stack('bread', 1, 3, 23, { area: 'house' }), stack('wheat', 5, 12, 13), stack('flour', 5, 12, 14)] },
@@ -377,21 +395,21 @@ describe('keeping bread (town-ryd.6)', () => {
     expect(breads(t)).toEqual(['stack:12,13', 'stack:12,14']);
   });
 
-  test('one age a stack: put together they are as old as the older, split they keep it, and moved it goes on (criterion 17)', () => {
-    const t = town([{ id: 'p:1', at: [8, 15] }], { stacks: [stack('bread', 3, 8, 15, { age: 1000 }), stack('bread', 2, 8, 14, { age: 5000 })] });
+  test('one age a stack: put together it is the average by how many are in each, split they keep it, and moved it goes on (criterion 17; town-8lk.8 criteria 1, 3)', () => {
+    const t = town([{ id: 'p:1', at: [8, 15] }], { stacks: [stack('bread', 3, 8, 15, { age: 1000 }), stack('bread', 2, 8, 14, { age: 4000 })] });
     t.input('grab', { playerId: 'p:1', count: 1 });
     expect(t.p('p:1').carrying).toEqual({ kind: 'bread', count: 1, age: 1000 });
     t.p('p:1').position = { x: 8, y: 13 };
     t.input('grab', { playerId: 'p:1' });
-    expect(t.p('p:1').carrying).toEqual({ kind: 'bread', count: 3, age: 5000 });
+    expect(t.p('p:1').carrying).toEqual({ kind: 'bread', count: 3, age: 3000 });
     t.p('p:1').position = { x: 8, y: 15 };
     t.input('drop', { playerId: 'p:1', count: 2 });
-    expect([t.game.world.stacks.get('stack:8,15'), t.p('p:1').carrying]).toMatchObject([{ count: 4, age: 5000 }, { count: 1, age: 5000 }]);
+    expect([t.game.world.stacks.get('stack:8,15'), t.p('p:1').carrying]).toMatchObject([{ count: 4, age: 2000 }, { count: 1, age: 3000 }]);
     t.pass(100);
-    expect(t.p('p:1').carrying!.age).toBe(5000 + 100 * OUTDOORS_AGEING);
-    // Dropped by leaving, it keeps its age too.
+    expect(t.p('p:1').carrying!.age).toBe(3000 + 100 * outdoors);
+    // Dropped by leaving, it is put together in the same way: 4 of 2700 and 1 of 3700.
     t.input('leave', { playerId: 'p:1' });
-    expect(t.game.world.stacks.get('stack:8,15')).toMatchObject({ count: 5, age: 5700 });
+    expect(t.game.world.stacks.get('stack:8,15')).toMatchObject({ count: 5, age: 2900 });
   });
 
   test('fresh, then stale; stale bread feeds as well (criterion 18)', () => {
@@ -408,14 +426,14 @@ describe('keeping bread (town-ryd.6)', () => {
     const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true, currentTime: 100 * DAY_MS } as any;
     const later = new Game(engine, 'world' as any, { world: t.game.world.serialize(), playerDescriptions: [], agentDescriptions: [], worldMap: makeMap() });
     later.tick(100 * DAY_MS + 100);
-    expect(later.world.stacks.get('stack:5,14')?.age).toBe(100 * OUTDOORS_AGEING);
+    expect(later.world.stacks.get('stack:5,14')?.age).toBe(100 * outdoors);
   });
 });
 
 test('others in view see someone milling, baking and eating a bread; an older CLI, someone standing there (town-ryd.5 criteria 7, 17; town-ryd.6 criteria 26, 30)', async () => {
   const t = town(
     [{ id: 'p:1', at: [19, 5], carrying: { kind: 'wheat', count: 3 } }, { id: 'p:2', at: [17, 8] }],
-    { things: [{ id: 'oven:1', flour: 5, water: 5 }] },
+    { things: [{ id: 'oven:1', flour: 5, water: 5, burnsFor: DAY_MS }] },
   );
   const news: any[] = [];
   const seen = (act: () => void) => {

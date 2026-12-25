@@ -28,8 +28,8 @@ type Sitter = { id: string; seat?: Seat };
 type Chair = { position: Point; facing: { dx: number; dy: number } };
 type Table = Pick<ThingDef, 'id' | 'kind' | 'cells'>;
 
-/** Why a seat is given up: its player got up, left the town, or the map no longer has it there. */
-export type SeatLeft = 'left' | 'gone' | 'moved';
+/** Why a seat is given up: its player got up, left the town, died, or the map no longer has it there. */
+export type SeatLeft = 'left' | 'gone' | 'died' | 'moved';
 
 export type SeatingKind = {
   // Its chairs, from its cells: where each stands, and which way someone on it faces.

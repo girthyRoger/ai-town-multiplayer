@@ -43,6 +43,8 @@ export type Town = {
   things: ThingDef[];
   /** The ground itself, for where open water is (water.ts); undefined: no map is loaded. */
   map?: Parameters<typeof waterInReach>[0];
+  /** Whether something can lie on a tile, for goods put down where someone is. */
+  canLie: (who: Actor) => (x: number, y: number) => boolean;
   /** undefined: not in the town. */
   playerOf: (id: string) => Actor | undefined;
   /** Everyone in the town. */
@@ -51,6 +53,8 @@ export type Town = {
   nameOf: (id: string) => string;
   /** The conversation two players are in together. */
   talkOf: (a: string, b: string) => string | undefined;
+  /** Whether a player is in a conversation, or walking over to one. */
+  inTalk: (id: string) => boolean;
 };
 
 type AnyPlan = { ok: true } | { ok: false; reason: string };
@@ -81,7 +85,8 @@ export const command = <Args extends PropertyValidators, Plan extends AnyPlan>(d
 // What the player was answered is done, sent with a command by the player API. If the engine then refuses it, they
 // are told so, and why (the event `notDone`, town-gko.5). Absent: nobody was answered (a host's input, or one
 // queued by the release before), and nobody is told. `character`: whose it is, should they have left by then.
-const ANSWERED = { answered: v.optional(v.object({ character: v.string(), what: v.string(), count: v.number(), into: v.optional(v.string()) })) };
+// `what` and `count`: of the goods it is about, if it is about any.
+const ANSWERED = { answered: v.optional(v.object({ character: v.string(), what: v.optional(v.string()), count: v.optional(v.number()), into: v.optional(v.string()) })) };
 /** Declares a command that a player is answered at once is done: it says why it is refused, for when it then is not. */
 export const answeredAtOnce = <Args extends PropertyValidators, Plan extends AnyPlan>(def: Command<Args, Plan> & Required<Pick<Command<Args, Plan>, 'refusal'>>) => ({
   ...def,
@@ -111,11 +116,16 @@ export const townOf = (game: Game, now: number): Town => ({
   now,
   things: game.worldMap.things,
   map: game.worldMap,
+  canLie: game.canLie,
   playerOf: (id) => game.world.players.get(parseGameId('players', id)),
   players: () => game.world.players.values(),
   nameOf: (id) => playerName(game.playerDescriptions, id),
   talkOf: (a, b) =>
     [...game.world.conversations.values()].find((c) => [a, b].every((id) => c.participants.get(parseGameId('players', id))?.status.kind === 'participating'))?.id,
+  inTalk: (id) => {
+    const player = game.world.players.get(parseGameId('players', id));
+    return !!player && !!(game.world.activeConversation(player.id) || game.world.walkingConversation(player));
+  },
 });
 
 type AnyCommand = {

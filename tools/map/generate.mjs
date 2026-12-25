@@ -10,7 +10,10 @@
 //
 // Design cells (x = column, y = line): . grass  : dirt path  = paved road  ~ water
 //   ^ raised ground (cliff plateau top)  T forest  * flowers  b bush
-// objects.json: x, y is an object's bottom-left cell; bridge spans x0..x1 by y0..y1.
+//   t cleared wood: grass. Its trees are still chosen, and not drawn, so that the random sequence
+//     (and the look of every other tree, flower and bush) is as it was before the wood was cleared.
+// objects.json: x, y is an object's bottom-left cell; bridge spans x0..x1 by y0..y1; fishingspot lists the
+// `cells` one stands on to fish, each [x, y].
 //
 // bg layers (bgtiles[layer][x][y], -1 = empty):
 //   0 grass        every cell, a random full-grass tile
@@ -42,6 +45,8 @@
 //   canopy row stays walkable (players pass behind the treetops). A forest cell with no tree
 //   trunk or lower canopy over it looks like grass and is walkable. In a dense wood the trees'
 //   bottom rows tile every cell (trees stand on every other row), so woods stay solid.
+//   Each tree is also a thing (`things`, kind tree, town-8lk.2): its cells are those it alone blocks,
+//   which are open ground while it is felled (convex/aiTown/trees.ts).
 //   Bushes likewise block by what is drawn, not by the bush cells (b) of the design: a 3x2 bush
 //   stands on a bush cell at every third column of every other row, never over a path, road,
 //   water or bridge cell (shifted left one or two columns when that keeps it clear, else left
@@ -74,7 +79,7 @@ const H = rows.length;
 const W = rows[0].length;
 for (const [y, r] of rows.entries()) {
   if (r.length !== W) fail(`design.txt line ${y + 1} has ${r.length} cells, expected ${W}`);
-  const bad = r.replace(/[.:=~^T*b]/g, '');
+  const bad = r.replace(/[.:=~^Tt*b]/g, '');
   if (bad) fail(`design.txt line ${y + 1}: unknown cell characters "${bad}"`);
 }
 const T = manifest.tileSize;
@@ -216,10 +221,10 @@ for (let y = 0; y < H; y++) {
     // Keep trees off paths and water: the 2x3 tree must not cover any.
     let clear = true;
     for (const dx of [0, 1]) for (const dy of [0, 1, 2]) if (':=~'.includes(cell(x + dx, y - dy))) clear = false;
-    if (ch === 'T' && clear && (x + (Math.floor(y / 2) % 2)) % 2 === 0 && y % 2 === 1 && cell(x + 1, y) === 'T') {
+    if ('Tt'.includes(ch) && clear && (x + (Math.floor(y / 2) % 2)) % 2 === 0 && y % 2 === 1 && cell(x + 1, y) === ch) {
       const t = choice(TREES);
       const phase = Math.floor(random() * PHASES);
-      sprites.push({ kind: 'tree', bottom: y, x, top: y - 2, w: 2, h: 3, block: 2, anim: { sheet: 'tiny-trees', animation: `${t.animation}_${phase}` } });
+      if (ch === 'T') sprites.push({ kind: 'tree', bottom: y, x, top: y - 2, w: 2, h: 3, block: 2, anim: { sheet: 'tiny-trees', animation: `${t.animation}_${phase}` } });
     }
     if (ch === '*') {
       sprites.push({ kind: 'flower', bottom: y, x, top: y, w: 1, h: 1, stamp: { group: 'flowers', c: choice([1, 2, 3, 5, 6, 7]) - 1, r: choice([0, 1]) } });
@@ -257,9 +262,14 @@ const KINDS = {
   // A berry bush (town-3xm.2) is drawn bare (the plain green bush); the page draws its berries over it
   // while it has some. It is a thing in the world (exported as `things`), not scenery.
   berrybush: () => ({ w: 3, h: 2, block: 2, stamp: { group: 'bushes', c: 3, r: 0 } }),
+  // The fire pit (town-8lk.3): one tile, with nothing stamped on it. The page draws it, lit or out (src/components/Campfire.tsx).
+  firepit: () => ({ w: 1, h: 1, block: 1 }),
 };
+const firepits = objects.filter((o) => o.kind === 'firepit');
+if (firepits.length > 1) fail(`objects.json: there is one firepit at most, not ${firepits.length}`);
 for (const o of objects) {
-  if (o.kind === 'bridge') continue;
+  // A fishing spot (town-8lk.1) is ground: nothing is stamped there, and it blocks nothing.
+  if (o.kind === 'bridge' || o.kind === 'fishingspot') continue;
   const make = KINDS[o.kind];
   if (!make) fail(`objects.json: unknown kind ${o.kind}`);
   const k = make();
@@ -267,7 +277,8 @@ for (const o of objects) {
 }
 // No flower under a building with a door (the meadow has one where the bakery stands, town-ryd.7). It is
 // dropped here, not in design.txt, so the random sequence (and every other choice) is unchanged.
-const built = sprites.filter((s) => s.door);
+// Nor under the fire pit.
+const built = sprites.filter((s) => s.door || s.kind === 'firepit');
 for (let i = sprites.length - 1; i >= 0; i--) {
   const f = sprites[i];
   if (f.kind === 'flower' && built.some((b) => f.x >= b.x && f.x < b.x + b.w && f.bottom >= b.top && f.bottom <= b.bottom)) sprites.splice(i, 1);
@@ -324,16 +335,27 @@ for (let y = 0; y < H; y++) {
     if (ch !== '^' && raised(x, y - 1) && y > 0) blocked[x][y] = true; // rock face below a plateau
   }
 }
-for (const s of sprites) {
-  if (!s.block) continue;
-  for (let r = s.h - s.block; r < s.h; r++) {
+const isTree = (s) => s.kind === 'tree';
+/** The cells of the map that a sprite blocks: its bottom rows, where a stamp has art. */
+function footOf(s) {
+  const cells = [];
+  for (let r = s.h - (s.block || 0); r < s.h; r++) {
     for (let c = 0; c < s.w; c++) {
       const x = s.x + c, y = s.top + r;
-      if (!inMap(x, y)) continue;
-      if (s.stamp && transparent.has(stampTile(s, c, r))) continue;
-      blocked[x][y] = true;
+      if (inMap(x, y) && !(s.stamp && transparent.has(stampTile(s, c, r)))) cells.push([x, y]);
     }
   }
+  return cells;
+}
+const block = (cells) => cells.forEach(([x, y]) => (blocked[x][y] = true));
+for (const s of sprites) if (!isTree(s) && s.kind !== 'firepit') block(footOf(s));
+// Trees last (town-8lk.2): the cells of each that nothing else blocks are its own, and open once it is felled.
+const trees = sprites.filter(isTree).map((s) => ({ x: s.x, y: s.bottom, cells: footOf(s).filter(([x, y]) => !blocked[x][y]) }));
+for (const { cells } of trees) block(cells);
+// The fire pit stands on ground that is open but for it.
+for (const { x, y } of firepits) {
+  if (!(x >= 0 && x < W && y >= 0 && y < H) || blocked[x][y]) fail(`objects.json: the firepit cell (${x}, ${y}) is no open ground`);
+  block([[x, y]]);
 }
 // The furniture of a room that players use: its list in the layout, and the kind of thing it is.
 const FURNITURE = { beds: 'bed', barrels: 'barrel', ovens: 'oven', draughtsTables: 'draughts table', chests: 'chest' };
@@ -370,21 +392,40 @@ for (const t of sprites.filter((s) => s.kind === 'tree')) {
   }
 }
 
-// Things: each berry bush, the stand (town-3fb.3) and the board (town-3fb.6), in objects.json (the chest,
-// town-3fb.4, is a house's furniture), in order (ids are stable while the order is kept). Its cells are those of the rows that block.
+// Things: each berry bush, the stand (town-3fb.3), the board (town-3fb.6), each fishing spot (town-8lk.1) and the fire pit (town-8lk.3), in
+// objects.json (the chest, town-3fb.4, is a house's furniture), in order (ids are stable while the order is kept).
+// Its cells are those of the rows that block, or, of a fishing spot, those given.
 const THING_KINDS = {
   berrybush: { kind: 'berry bush', prefix: 'bush' },
   stand: { kind: 'stand', prefix: 'stand' },
   board: { kind: 'board', prefix: 'board' },
+  fishingspot: { kind: 'fishing spot', prefix: 'fishing-spot' },
+  firepit: { kind: 'fire pit', prefix: 'fire-pit' },
 };
+// A fishing spot's cells: one or more, side by side (the owner chose single cells: someone asleep on one holds it);
+// each open ground with open water (`~`) next to it.
+const isOpenWater = (x, y) => cell(x, y) === '~' && !underBridge(x, y);
+function spotCells({ cells = [] }) {
+  const at = JSON.stringify(cells);
+  if (cells.length < 1) fail(`objects.json: a fishingspot needs at least one cell: ${at}`);
+  for (const [x, y] of cells) {
+    if (!(x >= 0 && x < W && y >= 0 && y < H) || blocked[x][y]) fail(`objects.json: the fishingspot cell (${x}, ${y}) is no open ground`);
+    if (![[0, -1], [0, 1], [-1, 0], [1, 0]].some(([dx, dy]) => isOpenWater(x + dx, y + dy))) fail(`objects.json: the fishingspot cell (${x}, ${y}) has no open water to its north, south, west or east`);
+    if (cells.length > 1 && !cells.some(([cx, cy]) => Math.abs(cx - x) + Math.abs(cy - y) === 1)) fail(`objects.json: the fishingspot cells ${at} are not side by side`);
+  }
+  return cells;
+}
 const things = [];
 for (const o of objects) {
   const t = THING_KINDS[o.kind];
   if (!t) continue;
   const n = things.filter((x) => x.kind === t.kind).length + 1;
-  const k = KINDS[o.kind]();
-  const cells = [];
-  for (let c = 0; c < k.w; c++) for (let r = k.h - k.block; r < k.h; r++) cells.push([o.x + c, o.y - k.h + 1 + r]);
+  let cells = [];
+  if (o.kind === 'fishingspot') cells = spotCells(o);
+  else {
+    const k = KINDS[o.kind]();
+    for (let c = 0; c < k.w; c++) for (let r = k.h - k.block; r < k.h; r++) cells.push([o.x + c, o.y - k.h + 1 + r]);
+  }
   // `near`: the place it is said to be by, when that is not simply the nearest one (town-hld.42).
   things.push({ id: `${t.prefix}:${n}`, kind: t.kind, cells, ...(o.near ? { near: o.near } : {}) });
 }
@@ -417,6 +458,13 @@ for (const s of sprites.filter((s) => s.kind === 'windmill')) {
   const cells = [];
   for (let c = 0; c < s.w; c++) for (let r = 0; r < s.h; r++) if (!transparent.has(stampTile(s, c, r))) cells.push([s.x + c, s.top + r]);
   things.push({ id: `windmill:${id}`, kind: 'windmill', cells });
+}
+
+// Trees (town-8lk.2), each by the cell at the left of its trunk's row, so that an id stays with its tree when the
+// others change, and names its sprite: that whose bottom left cell it is (src/components/Trees.tsx).
+for (const { x, y, cells } of trees) {
+  if (!cells.length) fail(`the tree at (${x}, ${y}) stands on no ground of its own`);
+  things.push({ id: `tree:${x},${y}`, kind: 'tree', cells });
 }
 
 // ---- output ----
@@ -471,10 +519,9 @@ for (const [rel, text] of outputs) {
   stale.push(rel);
   if (!CHECK) fs.writeFileSync(url, text);
 }
-const trees = sprites.filter((s) => s.kind === 'tree').length;
 const blockedCount = blocked.flat().filter(Boolean).length;
 console.log(
-  `map ${GW}x${H} (town ${W}x${H}, ${rooms.length} rooms): ${bg.length} bg layers (${depth} prop layers), ${trees} trees, ` +
+  `map ${GW}x${H} (town ${W}x${H}, ${rooms.length} rooms): ${bg.length} bg layers (${depth} prop layers), ${trees.length} trees, ` +
     `${animatedsprites.length} animated sprites, ${blockedCount} blocked cells`,
 );
 if (overlaps.length) console.log(`note: ${overlaps.length} stamp(s) drawn under a tree they stand in front of:\n  ${overlaps.join('\n  ')}`);

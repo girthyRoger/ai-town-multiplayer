@@ -1,5 +1,5 @@
 // Things that hold something (town-ryd.4, town-ryd.6): a barrel holds water, an oven flour and
-// water. `put` moves what a player carries into one within reach; `grab` fills their buckets from
+// water, and a fire the wood it burns (town-8lk.3; fires.ts). `put` moves what a player carries into one within reach; `grab` fills their buckets from
 // open water (water.ts) or from a barrel. Both take no time. What is in a thing belongs to nobody
 // and stays as it is, also while the town is empty. How much there is is told in words, never in
 // numbers: it is judged by eye.
@@ -8,24 +8,27 @@
 // answers before the engine has applied the command) decide in the same way.
 
 import type { Actor } from './actor';
-import { Carrying, Stack, WATER, stackLimit, stacksInReach } from './stacks';
+import { FIRE_PIT, MAX_LOGS, OVEN, addLogs, isLit, logsIn } from './fires';
+import { Carrying, Stack, WATER, WOOD, stackLimit, stacksInReach } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import { withinReach } from './reach';
 import { nearestCell } from './vision';
 
 export const BARREL = 'barrel';
-export const OVEN = 'oven';
+export { OVEN };
 
 type Held = 'water' | 'flour';
 // What each kind of thing takes and how many of each. Another thing that holds something is a row here.
-export const CONTAINERS: Record<string, Partial<Record<Held, number>>> = {
+export const CONTAINERS: Record<string, Partial<Record<Held | typeof WOOD, number>>> = {
   [BARREL]: { water: 25 },
-  [OVEN]: { flour: 25, water: 25 },
+  [OVEN]: { flour: 25, water: 25, [WOOD]: MAX_LOGS },
+  [FIRE_PIT]: { [WOOD]: MAX_LOGS },
 };
 /** How many of a kind of stack a kind of thing holds; 0: it doesn't take it. */
 export const capacityOf = (container: string, kind: string) => CONTAINERS[container]?.[kind as Held] ?? 0;
 
 type States = Map<string, ThingState>;
+/** Of flour and water: wood burns down, so how much of it there is, is `logsIn` (fires.ts). */
 export const heldIn = (states: States, id: string, kind: string) => states.get(id)?.[kind as Held] ?? 0;
 
 /** Sets how many of a kind a thing holds. A thing that is as the map starts it has no state. */
@@ -49,12 +52,13 @@ export const barrelWord = (states: States, id: string): BarrelWord => {
   return share <= 0 ? 'empty' : LEVELS.find((l) => share >= l.from)!.word;
 };
 
-export type OvenWord = 'empty' | 'has flour, no water' | 'has water, no flour' | 'ready to bake' | 'baking';
+/** What is in an oven; whether it is lit is told besides (fires.ts). Only a lit one is ready. */
+export type OvenWord = 'empty' | 'has flour, no water' | 'has water, no flour' | 'has flour and water' | 'ready to bake' | 'baking';
 export function ovenWord(states: States, id: string, baking: boolean): OvenWord {
   if (baking) return 'baking';
   const flour = heldIn(states, id, 'flour') > 0;
   const water = heldIn(states, id, WATER) > 0;
-  return flour && water ? 'ready to bake' : flour ? 'has flour, no water' : water ? 'has water, no flour' : 'empty';
+  return flour && water ? (isLit(states, { id, kind: OVEN }) ? 'ready to bake' : 'has flour and water') : flour ? 'has flour, no water' : water ? 'has water, no flour' : 'empty';
 }
 
 type Cell = { x: number; y: number };
@@ -94,7 +98,7 @@ export function planPut(things: ThingDef[], states: States, who: Actor, into?: s
   if (!reach.length) return { ok: false, reason: 'none', holding };
   const takes = reach.filter((t) => capacityOf(t.kind, holding.kind) > 0);
   if (!takes.length) return { ok: false, reason: 'wrongKind', holding, into: reach[0].kind };
-  const room = (t: ThingDef) => capacityOf(t.kind, holding.kind) - heldIn(states, t.id, holding.kind);
+  const room = (t: ThingDef) => capacityOf(t.kind, holding.kind) - (holding.kind === WOOD ? logsIn(states, t) : heldIn(states, t.id, holding.kind));
   const open = takes.filter((t) => room(t) > 0);
   if (!open.length) return { ok: false, reason: 'full', holding, into: takes[0].kind };
   const kinds = [...new Set(open.map((t) => t.kind))];
@@ -107,7 +111,8 @@ export function planPut(things: ThingDef[], states: States, who: Actor, into?: s
 /** Does the put: the thing holds more, the arms less. */
 export function applyPut(states: States, who: Actor, plan: PutPlan & { ok: true }) {
   const { thing, kind, put } = plan;
-  setHeld(states, thing.id, kind, heldIn(states, thing.id, kind) + put);
+  if (kind === WOOD) addLogs(states, thing, put);
+  else setHeld(states, thing.id, kind, heldIn(states, thing.id, kind) + put);
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;
 }

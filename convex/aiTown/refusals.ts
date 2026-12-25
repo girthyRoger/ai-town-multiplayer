@@ -3,10 +3,15 @@
 // what they were answered is done (town-gko.5). One sentence for each reason a plan names.
 
 import type { SellPlan } from './buyers';
-import { CONTAINERS, FillPlan, PutPlan } from './containers';
+import { FIRE_CONTRACT, knows } from '../contract';
+import { CONTAINERS, FillPlan, OVEN, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, listNames } from './names';
 import { Carrying, DropPlan, GrabPlan, WATER, told } from './stacks';
+import type { ChopPlan } from './chopping';
+import type { FishPlan } from './fishing';
+import { FIRE_PIT } from './fires';
+import type { MakePlan } from './recipes';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 
 type No<Plan> = Plan & { ok: false };
@@ -41,14 +46,15 @@ export function sellRefusal(plan: No<SellPlan>): string {
   }
 }
 
-export function depositRefusal(plan: No<DepositPlan>): string {
+/** `known`: whether their CLI knows of a kind of goods. */
+export function depositRefusal(plan: No<DepositPlan>, known: (kind: string) => boolean = () => true): string {
   switch (plan.reason) {
     case 'noStore':
       return NO_STORE;
     case 'empty':
       return NOTHING;
     case 'wrongKind':
-      return takesOnly(plan.store, listNames(Object.keys(STORES[plan.store].holds)), plan.holding);
+      return takesOnly(plan.store, listNames(Object.keys(STORES[plan.store].holds).filter(known)), plan.holding);
     case 'tooMany':
       return only(plan.holding);
     case 'full': {
@@ -118,7 +124,8 @@ export function fillRefusal(plan: No<FillPlan>): string {
   }
 }
 
-export function putRefusal(plan: No<PutPlan>, into?: string): string {
+/** `knows`: whether they are told of a kind of goods at all. */
+export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: string) => boolean = () => true): string {
   switch (plan.reason) {
     case 'empty':
       return NOTHING;
@@ -127,7 +134,7 @@ export function putRefusal(plan: No<PutPlan>, into?: string): string {
     case 'none':
       return `There's ${into ? `no ${into}` : `nothing that takes ${plan.holding.kind}`} within reach.`;
     case 'wrongKind':
-      return takesOnly(plan.into, Object.keys(CONTAINERS[plan.into]).join(' and '), plan.holding);
+      return takesOnly(plan.into, listNames(Object.keys(CONTAINERS[plan.into]).filter(knows)), plan.holding);
     case 'full':
       return `${into ? `No ${into}` : 'Nothing'} within reach has room for more ${plan.holding.kind}.`;
     case 'which':
@@ -150,7 +157,91 @@ export function dropRefusal(plan: No<DropPlan>, { seat }: { seat?: unknown }): s
   }
 }
 
-/** What someone was answered is done, and then was not. */
-export type NotDone = { command: string; what: string; count: number; into?: string; reason: string; why: string };
-export const notDoneText = ({ command, what, count, into, why }: NotDone) =>
-  `You did not ${command} ${told({ kind: what, count })}${into ? ` into the ${into}` : ''} after all. Why, at the time: ${why}`;
+/** A name at the start of a sentence ("someone" out of view). */
+const named = (name: string) => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+
+export function chopRefusal(plan: No<ChopPlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are cutting a tree down already.';
+    case 'talking':
+      return "You can't chop while you're in a conversation.";
+    case 'none':
+      return "There's no tree within reach.";
+    case 'taken':
+      return `${named(nameOf(plan.by))} is cutting this tree down.`;
+  }
+}
+
+export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are fishing already.';
+    case 'talking':
+      return "You can't fish while you're in a conversation.";
+    case 'none':
+      return "You're not at a fishing spot.";
+    case 'taken':
+      return `${named(nameOf(plan.by))} is fishing here.`;
+    case 'otherKind':
+    case 'full':
+      return armsInTheWay(plan, 'catch');
+  }
+}
+
+/** What the arms hold is in the way of what is made or caught. */
+const armsInTheWay = (plan: { reason: 'otherKind' | 'full'; holding: Carrying }, what: string) =>
+  plan.reason === 'full' ? full(plan.holding) : `You're carrying ${told(plan.holding)}, and what you ${what} goes into your arms, which hold only one kind of thing at a time.`;
+
+const notLit = (kind: string) => `This ${kind} is not lit: there is no wood in it.`;
+
+// What a CLI from before wood's fires is told of an oven that is out (town-8lk.6): it can't see or carry wood.
+const NOT_LIT_BEFORE = 'This oven is not lit, and lighting it needs a newer town CLI. Update the town CLI.';
+
+/** `contract`: of the CLI it is told to; absent: of the newest. */
+export function bakeRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string, contract = FIRE_CONTRACT): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are baking already.';
+    case 'talking':
+      return "You can't bake while you're in a conversation.";
+    case 'none':
+      return "There's no oven within reach.";
+    case 'taken':
+      return `${named(nameOf(plan.by))} is baking at this oven.`;
+    case 'lacks':
+      return `This oven has no ${plan.what.join(' and no ')} in it.`;
+    case 'fireOut':
+      return knows(contract, FIRE_CONTRACT) ? notLit(OVEN) : NOT_LIT_BEFORE;
+    case 'notCarried':
+      return carryingNo(plan.what);
+    default:
+      return armsInTheWay(plan, 'bake');
+  }
+}
+
+/** `plan`: as `cook` is refused, so never for want of goods in the pit, nor for someone else at it. */
+export function cookRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking' }): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are cooking already.';
+    case 'talking':
+      return "You can't cook while you're in a conversation.";
+    case 'none':
+      return "There's no fire pit within reach.";
+    case 'fireOut':
+      return notLit(FIRE_PIT);
+    case 'notCarried':
+      return plan.holding ? `You're carrying ${told(plan.holding)}, and only ${plan.what} is cooked here.` : carryingNo(plan.what);
+    default:
+      return "You can't cook here now.";
+  }
+}
+
+/** What someone was answered is done, and then was not. `what` and `count`: of the goods it was about, if any. */
+export type NotDone = { command: string; what?: string; count?: number; into?: string; reason: string; why: string };
+/** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
+export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = FIRE_CONTRACT) => {
+  const why = command === 'bake' && reason === 'fireOut' && !knows(contract, FIRE_CONTRACT) ? NOT_LIT_BEFORE : saved;
+  return `You did not ${command}${what === undefined || count === undefined ? '' : ` ${told({ kind: what, count })}`}${into ? ` into the ${into}` : ''} after all. Why, at the time: ${why}`;
+};

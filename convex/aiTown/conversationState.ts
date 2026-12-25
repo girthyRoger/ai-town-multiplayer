@@ -43,6 +43,8 @@ export const endReasonValidator = v.union(
   v.literal('fainted'),
   // A player fell asleep (by that player) (town-4rn.3).
   v.literal('asleep'),
+  // A player died (by that player) (town-0jt.1).
+  v.literal('died'),
 );
 export type EndReason = Infer<typeof endReasonValidator>;
 

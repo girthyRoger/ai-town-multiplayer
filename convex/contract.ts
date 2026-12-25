@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.15.0';
+export const SERVER_VERSION = '0.16.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -70,7 +70,22 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // look's `me`, `pay` and `collect` among the board's `actions`, the sections `debts` and `kept` of what `read` tells, and the event
 // kind `keptSpoiled`. And the event kind `notDone` (town-gko.5), with `text`: a command that its player was answered is
 // done was refused after all.
-export const SERVED_CONTRACTS = ['0.4.11', '0.3.0', '0.2.1'];
+// 0.4.12 adds fishing (town-8lk.1): `fish`, the thing kind `fishing spot` with `state` (`free`, `in use`) and
+// `fisher`, the activity `fishing`, the event kinds `caught` and `fished`, both with `text`, and raw fish: the
+// kind `raw fish` wherever a kind of goods is told.
+// 0.4.13 adds wood (town-8lk.2): `chop`, the thing kinds `tree`, with `state` (`standing`, `being cut down`) and
+// `chopper`, and `stump`, the activity `chopping`, the event kinds `chopped` and `treeGrew`, both with `text`, and wood: the
+// kind `wood` wherever a kind of goods is told.
+// 0.4.14 adds the fire pit (town-8lk.3): the thing kind `fire pit` with `state` (`lit`, `out`) and `burns` (how long the
+// wood in it lasts, in words), and `put` of wood into it, answered with the same two. And cooking (town-8lk.4): `cook`, the
+// activities `cooking` and `eating cooked fish`, the event kinds `cooked` (with `held` and `lies`, of the raw fish not
+// cooked) and `ateCookedFish`, both with `text`, and cooked fish: the kind `cooked fish` wherever a kind of goods is
+// told, and as the food of `eat`. And the oven's fire (town-8lk.6): `fire` and, lit, `burns` on an oven in `look` and in the
+// reply to `put`, which takes wood there too. An older CLI's `bake` at an oven that is out is refused, telling it to update.
+// 0.4.15 adds health (town-0jt.1): `health` with `state` (`healthy`, `weak`, `dying`) among look's `needs`, in `character` and
+// in a wake; the event kinds `health`, `died` and `deathSeen`, all with `text`; and the reason `died` that a conversation, a way into
+// one, work, a meal, an offer or a game of draughts is over for. A character on an older CLI has no health, and can't die.
+export const SERVED_CONTRACTS = ['0.4.15', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -90,6 +105,14 @@ export const DREAM_CONTRACT = '0.4.9';
 export const COINS_CONTRACT = '0.4.10';
 /** The contract that adds deals: what is owed by a day (epic town-g8u). */
 export const DEALS_CONTRACT = '0.4.11';
+/** The contract that adds fishing, and raw fish (town-8lk.1). */
+export const FISHING_CONTRACT = '0.4.12';
+/** The contract that adds cutting trees, and wood (town-8lk.2). */
+export const WOOD_CONTRACT = '0.4.13';
+/** The contract that adds the fire pit, cooking and cooked fish, and the oven's fire (town-8lk.3, town-8lk.4, town-8lk.6). */
+export const FIRE_CONTRACT = '0.4.14';
+/** The contract that adds health, and dying (town-0jt.1). */
+export const HEALTH_CONTRACT = '0.4.15';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

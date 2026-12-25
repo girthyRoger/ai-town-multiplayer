@@ -1,8 +1,8 @@
 // Hunger (town-3xm.1): every CLI player has one meter from 100 (full) to 0 that runs down with game
 // time, the engine's ticks, so it stops while the town is paused or the player is out of it. It
 // becomes hungry at 50 or below and starving at 25 or below, and better again only at 60 and 35
-// (the bands of needs.ts, town-a4x.1). At 0 nothing more happens (town-eno.2): they stay starving
-// until they eat. Built-in characters have no meter.
+// (the bands of needs.ts, town-a4x.1). At 0 they stay starving until they eat; starving
+// takes their health (health.ts, town-0jt.1). Built-in characters have no meter.
 //
 // Until town-eno.2 a player fainted at 0 for a while. Nobody does now, but a world or character saved
 // before may hold someone fainted, who gets up at the first step (Player.tickHunger), so the state,

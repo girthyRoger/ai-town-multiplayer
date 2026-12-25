@@ -4,18 +4,25 @@
 // this. `Game.happened` runs it, in order; the player API's replay of queued commands does not. What a new day
 // brings is laid out the same way in morning.ts.
 import type { ChapterHappened, ChapterTold } from './chapter';
+import { distance } from '../util/geometry';
 import { DebtHappened, playerFor } from './debts';
 import { KeptHappened, changeKept, keptItems } from './kept';
 import type { Player } from './player';
 import type { Debt, DebtNews, DebtTold } from './debt';
 import type { Game } from './game';
+import type { HealthHappened } from './health';
 import { parseGameId } from './ids';
 import type { NotDone } from './refusals';
-import { COINS, OfferHappened, endAsTold } from './trades';
+import { SEATING_KINDS } from './seating';
+import { COINS, OfferHappened, endAsTold, tradesLeft } from './trades';
+import { canSeePlayer, compassDirection, sameArea } from './vision';
+import type { WorkHappened } from './work';
 
 /** The engine refused a command that its player was answered is done (command.ts). */
 type NotDoneHappened = { what: 'notDone'; playerId: string; character: string; notDone: NotDone };
-export type Happened = ChapterHappened | OfferHappened | DebtHappened | KeptHappened | NotDoneHappened;
+/** Felled trees have grown back (trees.ts); `trees`: their ids. */
+export type ForestHappened = { what: 'treesGrown'; trees: string[] };
+export type Happened = ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -124,6 +131,40 @@ const FOLLOWS: Follows = {
     if (!owed.gone) tellOfDebt(game, owed.character, { news: state, number, with: owes.name, mine: false, what, count: left, by });
   },
   notDone: (game, { playerId, character, notDone }) => game.recordEvent({ kind: 'notDone', playerId, character, ...notDone }, [playerId]),
+  // Whoever begins to fish or to cut a tree puts down what they were at.
+  putDown: (game, { playerId, was: { eating, ...worked } }) => {
+    const player = playerOf(game, playerId);
+    if (eating) player?.tellAte(game, eating, 'stopped');
+    if (Object.keys(worked).length) player?.tellWorked(game, worked, 'stopped');
+  },
+  // Who was on the ground of one is somewhere else now.
+  treesGrown: (game) => {
+    for (const playerId of game.treesStand()) game.recordEvent({ kind: 'treeGrew', playerId }, [playerId]);
+  },
+  // Who died is told first, and those who saw it; then what it ended is over, for them and for the others in it. They
+  // are the same player as before, already somewhere else.
+  died: (game, { playerId, now, from, was: { eating, ...worked }, dropped, lay, coins, seat }) => {
+    const player = playerOf(game, playerId)!;
+    game.died.add(playerId);
+    const talking = !!game.world.activeConversation(player.id);
+    const { position, human } = player;
+    game.recordEvent({ kind: 'died', playerId, coins, at: position, ...(dropped ? { dropped } : {}), ...(talking ? { talking } : {}) }, [playerId]);
+    if (human) game.log({ kind: 'death', playerId, character: human, coins, ...(dropped ? { what: dropped.kind, count: dropped.count } : {}) });
+    for (const viewer of game.world.players.values()) {
+      if (viewer.id === playerId || !viewer.human || viewer.outCold || !sameArea(viewer, from) || !canSeePlayer(viewer.position, from.position)) continue;
+      const where = { direction: compassDirection(viewer.position, from.position), cells: Math.round(distance(viewer.position, from.position)) };
+      game.recordEvent({ kind: 'deathSeen', viewer: viewer.id, other: playerId, ...where }, [viewer.id]);
+    }
+    if (eating) player.tellAte(game, eating, 'died');
+    if (Object.keys(worked).length) player.tellWorked(game, worked, 'died');
+    if (dropped) player.logPutDown(game, lay, dropped, true);
+    for (const conversation of [...game.world.conversations.values()]) {
+      if (conversation.participants.has(player.id)) conversation.memberGone(game, now, player, 'died');
+      conversation.arrivalGone(game, now, player.id, 'died');
+    }
+    game.happened(tradesLeft(game, playerId, 'died'));
+    if (seat) SEATING_KINDS[seat.kind]?.onLeave?.(game, player, 'died');
+  },
   // They are told next to the board (`Player.noticeKept`).
   keptSpoiled: (game, { character, kind, count }) => game.log({ kind: 'keptLost', character, what: kind, count }),
 };

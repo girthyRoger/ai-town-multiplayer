@@ -6,43 +6,70 @@
 // is made and unmade while the town runs.
 //
 // `grab` takes from the stack within reach into the arms; `drop` puts what is carried on the tile
-// the player stands on. Both take no time. A player who faints, falls asleep or leaves the town
+// the player stands on. Both take no time. A player who faints, falls asleep, dies or leaves the town
 // drops their stack where they are (`settle`).
 //
 // Water is carried in buckets, one in each hand, and is the one kind that cannot lie on the ground
 // (town-ryd.4): dropped, it is tipped out and gone. Where it comes from and goes is containers.ts.
 //
-// Bread keeps for a time and then spoils (town-ryd.6). A stack has one age, which runs faster out in
-// the town than in a room; put together, stacks are as old as the older of them.
+// Bread keeps for a time and then spoils (town-ryd.6), and so do raw fish (town-8lk.1) and cooked fish (town-8lk.4). A stack has
+// one age, which runs faster out in the town than in a room, how much faster by its kind; put together,
+// stacks have the average of their ages, by how many are in each (town-8lk.8).
 //
 // The rules here work on plain data, so the engine (the inputs `grab` and `drop`) and the player
 // API (which answers before the engine has applied the command) decide in the same way.
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
+import { FIRE_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
 import { DAY_MS } from './clock';
 
 // Every kind of stack: how many fit in the arms or on a tile, and the names players may call it
 // by. `spills`: it can't lie on the ground. `keepsMs`: the game time it lasts in a room; absent, it
-// never spoils. `tradeable`: players can trade it with each other (trades.ts); absent, they can't. A new
-// kind is a row here and its line in the player API's EFFECTS.
+// never spoils. `outdoorsAgeing`: how many times faster what spoils ages out in the town than in a room.
+// `tradeable`: players can trade it with each other (trades.ts); absent, they can't. `contract`: the first that
+// is told of it; absent, it came with carrying itself. A new kind is a row here and its line in the player API's EFFECTS.
 export const WATER = 'water';
 export const BREAD = 'bread';
-export const STACK_KINDS: Record<string, { limit: number; names: string[]; spills?: true; keepsMs?: number; tradeable?: true }> = {
+// Goods, not food (town-8lk.1): caught at a fishing spot (fishing.ts).
+export const RAW_FISH = 'raw fish';
+// Food (town-8lk.4): raw fish cooked at a fire pit (recipes.ts).
+export const COOKED_FISH = 'cooked fish';
+// Goods too (town-8lk.2): what a felled tree leaves (chopping.ts).
+export const WOOD = 'wood';
+type StackKind = {
+  limit: number;
+  names: string[];
+  spills?: true;
+  keepsMs?: number;
+  outdoorsAgeing?: number;
+  tradeable?: true;
+  contract?: string;
+};
+export const STACK_KINDS: Record<string, StackKind> = {
   wheat: { limit: 25, names: ['wheat'], tradeable: true },
   flour: { limit: 25, names: ['flour'], tradeable: true },
-  [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], keepsMs: 7 * DAY_MS, tradeable: true },
+  // A week in a room, a day out in the town.
+  [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], keepsMs: 7 * DAY_MS, outdoorsAgeing: 7, tradeable: true },
+  // Two days in a room, one out in the town.
+  [RAW_FISH]: { limit: 5, names: [RAW_FISH, 'fish'], keepsMs: 2 * DAY_MS, outdoorsAgeing: 2, tradeable: true, contract: FISHING_CONTRACT },
+  // Four days in a room, one out in the town.
+  [COOKED_FISH]: { limit: 5, names: [COOKED_FISH], keepsMs: 4 * DAY_MS, outdoorsAgeing: 4, tradeable: true, contract: FIRE_CONTRACT },
+  [WOOD]: { limit: 15, names: [WOOD, 'log', 'logs'], tradeable: true, contract: WOOD_CONTRACT },
   // One unit is a bucket, one in each hand.
   [WATER]: { limit: 2, names: ['water'], spills: true },
 };
-/** How many times faster what spoils ages out in the town than in a room: a day there, not a week. */
-export const OUTDOORS_AGEING = 7;
 /** It is stale from this share of the time it keeps. */
 export const STALE_FROM = 0.75;
 export const isStackKind = (kind: string) => Object.prototype.hasOwnProperty.call(STACK_KINDS, kind);
 export const stackLimit = (kind: string) => STACK_KINDS[kind]?.limit ?? 0;
 export const spills = (kind: string) => !!STACK_KINDS[kind]?.spills;
 export const tradeable = (kind: string) => !!STACK_KINDS[kind]?.tradeable;
+/** Whether a CLI is told of a kind of stack: any that came with carrying itself, and a later one if it knows it. */
+export const knowsStack = (contract: string | undefined, kind: string) => {
+  const since = STACK_KINDS[kind]?.contract;
+  return !since || knows(contract, since);
+};
 
 // A stack on a tile. Its id is its tile's, since a tile holds one stack.
 export const stackValidator = v.object({
@@ -83,17 +110,26 @@ export function shown(c: Carrying): { kind: string; count: number; freshness?: F
   return { kind: c.kind, count: c.count, ...(state ? { freshness: state } : {}) };
 }
 
-/** `count` of a kind put together from what had these ages: as old as the oldest. */
-export function together(kind: string, count: number, ...ages: Array<number | undefined>): Carrying {
-  const age = Math.max(...ages.map((a) => a ?? 0));
+/**
+ * One stack of a kind, put together from these parts (undefined: nothing): all of it, its age the average of
+ * theirs, weighted by how many are in each (town-8lk.8). Every place that joins goods goes through here.
+ */
+export function together(kind: string, ...parts: Array<{ count: number; age?: number } | undefined>): Carrying {
+  let [count, age] = [0, 0];
+  for (const part of parts) {
+    if (!part?.count) continue;
+    count += part.count;
+    // Step by step from the age so far, so that what is of one age keeps it exactly.
+    age += (((part.age ?? 0) - age) * part.count) / count;
+  }
   return { kind, count, ...(age > 0 ? { age } : {}) };
 }
 
 /** Something `dt` of game time older; undefined: it has spoiled. */
 export function aged<T extends { kind: string; age?: number }>(item: T, dt: number, indoors: boolean): T | undefined {
-  const { keepsMs } = STACK_KINDS[item.kind] ?? {};
+  const { keepsMs, outdoorsAgeing = 1 } = STACK_KINDS[item.kind] ?? {};
   if (keepsMs === undefined || dt <= 0) return item;
-  const age = (item.age ?? 0) + dt * (indoors ? 1 : OUTDOORS_AGEING);
+  const age = (item.age ?? 0) + dt * (indoors ? 1 : outdoorsAgeing);
   return age < keepsMs ? { ...item, age } : undefined;
 }
 
@@ -149,7 +185,7 @@ export function planGrab(stacks: Iterable<Stack>, who: Carrier, kind?: string, c
     stack,
     taken,
     left: stack.count - taken,
-    holding: together(stack.kind, (holding?.count ?? 0) + taken, holding?.age, stack.age),
+    holding: together(stack.kind, holding, { ...stack, count: taken }),
   };
 }
 
@@ -184,7 +220,7 @@ export function planDrop(stacks: Map<string, Stack>, who: Carrier, count?: numbe
     x,
     y,
     put,
-    onTile: together(holding.kind, (there?.count ?? 0) + put, there?.age, holding.age),
+    onTile: together(holding.kind, there, { ...holding, count: put }),
     ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}),
   };
 }
@@ -253,7 +289,7 @@ export function settle(
       const room = there ? (there.kind === item.kind ? limit - there.count : 0) : limit;
       if (left > 0 && room > 0) {
         const put = Math.min(left, room);
-        const onTile = together(item.kind, (there?.count ?? 0) + put, there?.age, item.age);
+        const onTile = together(item.kind, there, { ...item, count: put });
         stacks.set(id, { id, ...onTile, x: cell.x, y: cell.y, ...(area ? { area } : {}) });
         left -= put;
       }
@@ -290,15 +326,19 @@ export function dropAll(stacks: Map<string, Stack>, who: Carrier, canLie: (x: nu
   return count > 0 ? { ...carried, count } : undefined;
 }
 
-/** The bread a player would eat (town-ryd.6): what they carry, else the nearest stack within reach. */
-export function breadFor(stacks: Iterable<Stack>, who: Carrier): 'arms' | Stack | undefined {
-  if (who.carrying?.kind === BREAD) return 'arms';
-  return stacksInReach(stacks, who).find((s) => s.kind === BREAD);
+/** The goods that are eaten, one at a time, each a whole meal: bread (town-ryd.6) and cooked fish (town-8lk.4). */
+export const FOODS = [BREAD, COOKED_FISH];
+export const isFood = (kind: string) => FOODS.includes(kind);
+
+/** Where the bread, or another food, is that a player would eat: what they carry, else the nearest stack within reach. */
+export function foodFor(stacks: Iterable<Stack>, who: Carrier, food: string = BREAD): 'arms' | Stack | undefined {
+  if (who.carrying?.kind === food) return 'arms';
+  return stacksInReach(stacks, who).find((s) => s.kind === food);
 }
 
-/** Takes the bread a player has eaten, whole; false if there is none any more. */
-export function eatBread(stacks: Map<string, Stack>, who: Carrier): boolean {
-  const from = breadFor(stacks.values(), who);
+/** Takes the food a player has eaten, whole; false if there is none any more. */
+export function eatFood(stacks: Map<string, Stack>, who: Carrier, food: string = BREAD): boolean {
+  const from = foodFor(stacks.values(), who, food);
   if (!from) return false;
   if (from === 'arms') {
     const { count } = who.carrying!;

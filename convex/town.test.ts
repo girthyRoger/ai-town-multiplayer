@@ -1,20 +1,22 @@
 import { jest } from '@jest/globals';
-import { accept, bake, character, collect, deposit, pay, draughts, drop, eat, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
+import { accept, bake, character, chop, cook, collect, deposit, pay, draughts, drop, eat, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
 import { Game, saveWorld } from './aiTown/game';
 import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
 import { hostDo } from './auth';
 import { listTrades } from './messages';
-import { placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, startOver, startedOver } from './testing';
+import { setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, placeFirePit, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, setTree, startOver, startedOver } from './testing';
+import { CHOP_MS } from './aiTown/chopping';
 import { DAY_MS } from './aiTown/clock';
 import { keptItems, loadKept, tickKept } from './aiTown/kept';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
+import { readyOven } from './aiTown/oven.forTests';
 import { memoryDb } from './util/memoryDb.forTests';
 import { characterDay } from './playtestDays';
 import { report } from './playtestReport';
@@ -1227,7 +1229,7 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
   });
 
   test('with a barrel and an oven in reach, put with water must say which, and prints each command that works (town-ryd.4 criterion 9b, town-ryd.6 criterion 2)', async () => {
-    const t = await bakers({ things: [barrel(1, 5, 4), oven(6, 6)], states: [{ id: 'oven:1', flour: 2 }] });
+    const t = await bakers({ things: [barrel(1, 5, 4), oven(6, 6)], states: [readyOven({ flour: 2 })] });
     await t.carrying('water', 2);
     expect(await t.refused(put)).toBe('More than one thing within reach takes water. Say which: town put barrel, town put oven.');
     expect(await t.refused(put, { count: 1 })).toMatch('Say which: town put barrel 1, town put oven 1.');
@@ -1270,7 +1272,7 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
   test('an oven says what is in it in words, and offers put and bake only when I could do them now (town-ryd.6 criteria 4, 25)', async () => {
     const t = await bakers({ things: [oven(6, 4)] });
     const seen = async (state?: object) => {
-      if (state) await t.db.patch(t.worldId, { things: [{ id: 'oven:1', ...state }] });
+      if (state) await t.db.patch(t.worldId, { things: [{ id: 'oven:1', burnsFor: 9_000_000, ...state }] });
       const { state: word, actions } = await t.thing('oven:1');
       return [word, actions];
     };
@@ -1290,7 +1292,8 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
 
   test('bake says what was started and shows at once; the second baker, and every other refusal, gets the reason (town-ryd.6 criteria 5, 7, 8, 9, 27)', async () => {
     const t = await bakers({ things: [oven(6, 4)], at: { Tess: [5, 5], Theo: [7, 5], Una: [6, 10], Vic: [30, 30] } });
-    const holding = (held: object) => t.db.patch(t.worldId, { things: [{ id: 'oven:1', ...held }] });
+    const holding = (held: object) => t.db.patch(t.worldId, { things: [readyOven(held)] });
+    await holding({});
     expect(await t.refused(bake)).toBe('This oven has no flour and no water in it.');
     await holding({ flour: 3 });
     expect(await t.refused(bake)).toBe('This oven has no water in it.');
@@ -1314,8 +1317,48 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
     expect(await t.refused(bake, {}, 'Vic')).toBe("There's no oven within reach, and none in view.");
   });
 
+  // Pinned before baking became a declared command and a row of the recipes; what is recorded of it is in
+  // convex/aiTown/baking.test.ts.
+  test('baking, pinned: what a player is answered, and what is said of the baker (town-8lk.4)', async () => {
+    const t = await bakers({ things: [oven(6, 4)], at: { Tess: [5, 5], Theo: [7, 5], Una: [6, 10], Vic: [30, 30] } });
+    const holding = (held: object) => t.db.patch(t.worldId, { things: [readyOven(held)] });
+    const reasons: string[] = [];
+    for (const held of [{}, { flour: 3 }, { water: 3 }]) {
+      await holding(held);
+      reasons.push(await t.refused(bake));
+    }
+    expect(reasons).toEqual(['This oven has no flour and no water in it.', 'This oven has no water in it.', 'This oven has no flour in it.']);
+    await holding({ flour: 3, water: 3 });
+    await t.carrying('wheat', 3);
+    expect(await t.refused(bake)).toBe("You're carrying 3 wheat, and what you bake goes into your arms, which hold only one kind of thing at a time. town drop puts it down.");
+    await t.carrying('bread', 5);
+    expect(await t.refused(bake)).toBe('Your arms are full: 5 bread is as much as you can carry.');
+    await t.carrying();
+    expect(await t.refused(bake, { count: 0 })).toBe('Give a whole number of at least 1, or none for all of it.');
+    expect(await t.refused(bake, {}, 'Una')).toBe("There's no oven within reach. Nearest: an oven 6 cells north, by the copse.");
+    expect(await t.refused(bake, {}, 'Vic')).toBe("There's no oven within reach, and none in view.");
+    expect(await t.on(REST_CONTRACT)('Tess', bake).catch((e: any) => e.data)).toBe('Farming needs a newer town CLI. Update the town CLI.');
+    const seen = async () => [(await t.now('Tess', look)).me.doing, (await t.now('Theo', look)).players.find((p: any) => p.name === 'Tess').activity, (await t.thing('oven:1')).state, (await t.thing('oven:1', 'Theo')).actions];
+    expect((await seen()).slice(1)).toEqual([undefined, 'ready to bake', ['bake']]);
+    expect(await t.now('Tess', bake, { count: 2, because: 'supper' })).toEqual({ count: 2, already: false });
+    const baking = [{ kind: 'baking', text: 'baking', because: 'supper' }, 'baking', 'baking', []];
+    expect(await seen()).toEqual(baking);
+    expect(await t.refused(bake, {}, 'Theo')).toBe('Tess is baking at this oven.');
+    expect(await t.now('Tess', bake)).toEqual({ count: 2, already: true });
+    await t.engineRun();
+    expect(await seen()).toEqual(baking);
+    // Out cold, or in a conversation.
+    await t.now('Tess', stop);
+    expect(await t.now('Theo', bake)).toEqual({ count: null, already: false });
+    await t.db.patch(t.worldId, inTalk([t.idOf('Tess'), t.idOf('Theo')]));
+    expect(await t.refused(bake)).toBe("You can't bake while you're in a conversation. Leave it first.");
+    await t.db.patch(t.worldId, { conversations: [] });
+    await t.patchPlayer('Tess', { sleep: { on: 'ground', since: 0 }, energy: { value: 50 } });
+    expect(await t.refused(bake)).toBe("You are asleep and can't bake. town stop wakes you.");
+  });
+
   test('neither mill nor bake while out cold or in a conversation (town-ryd.5 criterion 11, town-ryd.6 criterion 9)', async () => {
-    const t = await bakers({ things: [oven(6, 4), mill1(4, 4)], states: [{ id: 'oven:1', flour: 3, water: 3 }] });
+    const t = await bakers({ things: [oven(6, 4), mill1(4, 4)], states: [readyOven({ flour: 3, water: 3 })] });
     await t.db.patch(t.worldId, inTalk([t.idOf('Tess'), t.idOf('Theo')]));
     for (const [fn, what] of [[mill, 'mill'], [bake, 'bake']] as const) expect(await t.refused(fn)).toBe(`You can't ${what} while you're in a conversation. Leave it first.`);
     expect((await t.thing('oven:1')).actions).toEqual([]);
@@ -1395,7 +1438,7 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
   });
 
   test('a CLI from before farming is told nothing of it, can do none of it, and still eats at a bush without naming it (town-ryd.4 criterion 24, town-ryd.5 criterion 17, town-ryd.6 criteria 14b, 30)', async () => {
-    const t = await bakers({ pond: [5, 6], things: [barrel(1, 5, 3), oven(6, 4), mill1(4, 4), bush(5, 4)], states: [{ id: 'oven:1', flour: 3, water: 3 }], stacks: [loaf(2, 6, 6)] });
+    const t = await bakers({ pond: [5, 6], things: [barrel(1, 5, 3), oven(6, 4), mill1(4, 4), bush(5, 4)], states: [readyOven({ flour: 3, water: 3 })], stacks: [loaf(2, 6, 6)] });
     await t.patchPlayer('Tess', { hunger: { value: 40 } });
     await t.now('Theo', bake);
     await t.engineRun();
@@ -2221,9 +2264,10 @@ describe('the store (town-3fb.4)', () => {
     expect(await t.now('Tess', withdraw, { kind: 'wheat' })).toEqual({ kind: 'wheat', withdrawn: 10, from: 'chest', store: { kind: 'wheat', count: 65, holds: 75 }, holding: { kind: 'wheat', count: 25 } });
     await t.engineRun();
     await t.carrying('bread', 1, STALE);
-    expect(await t.now('Tess', deposit)).toMatchObject({ store: { kind: 'bread', count: 4, holds: 15, freshness: 'stale' }, holding: null });
+    // One stale bread among three just baked: their average age is still that of fresh bread (town-8lk.8 criteria 1, 4).
+    expect(await t.now('Tess', deposit)).toMatchObject({ store: { kind: 'bread', count: 4, holds: 15, freshness: 'fresh' }, holding: null });
     await t.engineRun();
-    expect(await lists(t)).toBe('wheat 65 of 75, flour 0 of 75, bread 4 of 15 (stale)');
+    expect(await lists(t)).toBe('wheat 65 of 75, flour 0 of 75, bread 4 of 15 (fresh)');
   });
 
   test('every refusal says why, and points only at what is in view (criteria 7a, 16)', async () => {
@@ -3808,6 +3852,8 @@ describe('the log and the report (town-3fb.10)', () => {
       await t.does('Bo', put, { kind: 'oven' });
       await t.holds('Bo', 'water', 2);
       await t.does('Bo', put, { kind: 'oven' });
+      await t.holds('Bo', 'wood', 1);
+      await t.does('Bo', put, { kind: 'oven' });
       await t.now('Bo', bake);
       await t.engineRun();
       // Twice, a bread that is as good as done, and a second for it.
@@ -3859,6 +3905,7 @@ describe('the log and the report (town-3fb.10)', () => {
           ...quiet, ...counts, day: 3, coins: 1, boardReadings: 2,
           tookFromOthers: { stacks: 1, from: { Rosa: { wheat: 5 } } },
           // Their own flour first, then Rosa's.
+          woodBurned: { oven: 1 },
           loaves: { baked: 2, fromOthersFlour: 1, flourOf: { Rosa: 1 } },
         },
       ]);
@@ -3875,8 +3922,8 @@ describe('the log and the report (town-3fb.10)', () => {
 describe('a command answered as done that the engine then refuses is told to its player (town-gko.5)', () => {
   type T = Awaited<ReturnType<typeof meadow>>;
   const at = { Tess: { x: 5, y: 5 } };
-  const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], board: [6, 5], barrel: [5, 6], oven: [6, 6] };
-  const place = (contract = DEALS_CONTRACT) => meadow(things, at, contract);
+  const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], board: [6, 5], barrel: [5, 6], oven: [6, 6], 'fishing spot': [5, 5], tree: [4, 4], 'fire pit': [6, 4] };
+  const place = (contract = FIRE_CONTRACT) => meadow(things, at, contract);
   const world = async (t: T, more: object) => t.db.patch(t.worldId, more);
   const lies = (kind: string, count: number) => ({ stacks: [{ id: 'stack:5,5', kind, x: 5, y: 5, count }] });
   const keeps = async (t: T, items: object[]) => world(t, { kept: [{ character: t.rows('characters')[0]._id, items, told: true }] });
@@ -3900,6 +3947,10 @@ describe('a command answered as done that the engine then refuses is told to its
     ['drop', (t) => t.carrying('flour', 5), drop, {}, { put: 5 }, (t) => world(t, lies('wheat', 3)), { command: 'drop', what: 'flour', count: 5, reason: 'otherKind' }, "drop 5 flour after all. Why, at the time: There's a stack of 3 wheat where you stand, and a tile holds only one kind of thing."],
     ['grab', (t) => world(t, lies('wheat', 3)), grab, {}, { taken: 3 }, (t) => world(t, { stacks: [] }), { command: 'grab', what: 'wheat', count: 3, reason: 'none' }, "grab 3 wheat after all. Why, at the time: There's no wheat within reach."],
     ['grab, of water', (t) => world(t, { things: [{ id: 'barrel:1', water: 6 }] }), grab, { kind: 'water' }, { taken: 2 }, away, { command: 'grab', what: 'water', count: 2, reason: 'none' }, "grab 2 water after all. Why, at the time: There's no water within reach."],
+    ['fish', async () => undefined, fish, {}, { already: false }, away, { command: 'fish', reason: 'none' }, "fish after all. Why, at the time: You're not at a fishing spot."],
+    ['bake', (t) => world(t, { things: [readyOven({ flour: 2, water: 2 })] }), bake, { count: 2 }, { count: 2 }, (t) => world(t, { things: [{ id: 'oven:1', flour: 2, water: 2 }] }), { command: 'bake', reason: 'fireOut' }, 'bake after all. Why, at the time: This oven is not lit: there is no wood in it.'],
+    ['cook', async (t) => { await world(t, { things: [{ id: 'fire pit:1', burnsFor: 9_000_000 }] }); await t.carrying('raw fish', 2); }, cook, {}, { count: 2 }, (t) => world(t, { things: [] }), { command: 'cook', reason: 'fireOut' }, 'cook after all. Why, at the time: This fire pit is not lit: there is no wood in it.'],
+    ['chop', async () => undefined, chop, {}, { already: false }, away, { command: 'chop', reason: 'none' }, "chop after all. Why, at the time: There's no tree within reach."],
   ];
   test.each(ROWS)('%s', async (_what, before, fn, args, answer, between, told, text) => {
     const t = await place();
@@ -3919,7 +3970,7 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['collect', 'deposit', 'drop', 'grab', 'put', 'sell', 'withdraw']);
+    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'chop', 'collect', 'cook', 'deposit', 'drop', 'fish', 'grab', 'put', 'sell', 'withdraw']);
     expect(new Set(ROWS.map((r) => (r[6] as any).command)).size).toBe(covered.length);
   });
 
@@ -4352,5 +4403,999 @@ describe('the town map has a stand, a board and a chest (town-3fb.9)', () => {
     await (refresh as any)._handler({ db: t.db, scheduler }, {});
     await t.engineRun();
     expect(theThree(t.rows('maps')[0])).toEqual(THREE);
+  });
+});
+
+describe('fishing (town-8lk.1)', () => {
+  const RAW = 'raw fish';
+  // Tess on the spot, two tiles by the pond, and Theo beside it.
+  const pond = async (contract = FISHING_CONTRACT, at: Parameters<typeof meadow>[1] = { Tess: { x: 5, y: 5 }, Theo: { x: 5, y: 7 } }) => {
+    const t = await meadow({ board: [20, 20] }, at, contract);
+    const water = Number(Object.entries(TILE_CLASS).find(([, c]) => c === 'water.open')![0]);
+    const [map] = t.rows('maps');
+    const [bgTiles, objectTiles] = [structuredClone(map.bgTiles), structuredClone(map.objectTiles)];
+    for (const y of [4, 5, 6, 7]) [bgTiles[0][4][y], objectTiles[0][4][y]] = [water, 1];
+    await t.db.patch(map._id, { bgTiles, objectTiles, places: [...map.places, { id: 'pond', name: 'the pond', classId: '', description: '', height: 0, blocksSight: false, cells: [[4, 5]] }], things: [...map.things, { id: 'fishing-spot:1', kind: 'fishing spot', cells: [[5, 5], [5, 6]] }] });
+    const as = (name: string, position: { x: number; y: number }) => t.patchPlayer(name, { position });
+    const spot = (name = 'Tess') => t.thing('fishing spot', name);
+    const me = async (name = 'Tess') => (await t.now(name, look)).me;
+    // The next step of the engine takes this long: a catch is due within `ms`.
+    const due = async (name = 'Tess', left = 1) => {
+      const { players } = await t.db.get(t.worldId);
+      const crafting = players.find((p: any) => p.id === t.idOf(name)).crafting;
+      await t.patchPlayer(name, { crafting: { ...crafting, left } });
+      await t.db.patch((await t.db.query('engines').first())._id, { currentTime: Date.now() - 1000 });
+      await t.engineRun();
+    };
+    return { ...t, at: as, spot, me, due };
+  };
+  const SEEN = { id: 'fishing-spot:1', kind: 'fishing spot', cells: [[5, 5], [5, 6]] };
+
+  test('a spot in view is shown, with fish when I stand on it; in use, with who fishes there, and without fish for another (criteria 1, 2)', async () => {
+    const t = await pond();
+    expect(await t.spot()).toMatchObject({ ...SEEN, distance: 0, state: 'free', actions: ['fish'] });
+    expect(await t.spot('Theo')).toMatchObject({ ...SEEN, distance: 1, state: 'free', actions: [] });
+    expect(await t.now('Tess', fish, { because: 'for supper' })).toEqual({ already: false });
+    // At once, and as the engine has taken it in.
+    for (const _ of [1, 2]) {
+      expect(await t.spot('Theo')).toMatchObject({ state: 'in use', fisher: 'Tess', actions: [] });
+      expect(await t.spot()).toMatchObject({ state: 'in use', fisher: 'you', actions: [] });
+      expect(await t.now('Tess', fish)).toEqual({ already: true });
+      await t.engineRun();
+    }
+    const tess = (await t.now('Theo', look)).players.find((p: any) => p.name === 'Tess');
+    expect(tess).toMatchObject({ activity: 'fishing' });
+    expect((await t.me()).doing).toEqual({ kind: 'fishing', text: 'fishing', because: 'for supper' });
+    await t.at('Theo', { x: 5, y: 6 });
+    expect(await t.refused(fish, {}, 'Theo')).toBe('Tess is fishing here.');
+    await t.now('Tess', stop);
+    expect(await t.now('Theo', fish)).toEqual({ already: false });
+  });
+
+  test('they face the water as they begin (criterion 13)', async () => {
+    const t = await pond();
+    await t.now('Tess', fish);
+    await t.engineRun();
+    expect((await t.db.get(t.worldId)).players[0].facing).toEqual({ dx: -1, dy: 0 });
+  });
+
+  test('refused away from a spot, with the nearest one in view; with other goods in the arms, and with as much raw fish as they hold (criteria 1, 6)', async () => {
+    const t = await pond();
+    expect(await t.refused(fish, {}, 'Theo')).toBe("You're not at a fishing spot. Nearest: a fishing spot 1 cell north, by the pond. One fishes standing on it.");
+    await t.at('Theo', { x: 35, y: 35 });
+    expect(await t.refused(fish, {}, 'Theo')).toBe("You're not at a fishing spot, and none in view.");
+    await t.carrying('wheat', 3);
+    expect((await t.spot()).actions).toEqual([]);
+    expect(await t.refused(fish)).toBe("You're carrying 3 wheat, and what you catch goes into your arms, which hold only one kind of thing at a time. town drop puts it down.");
+    await t.carrying(RAW, 5);
+    expect((await t.spot()).actions).toEqual([]);
+    expect(await t.refused(fish)).toBe('Your arms are full: 5 raw fish is as much as you can carry.');
+    await t.carrying(RAW, 4);
+    expect((await t.spot()).actions).toEqual(['fish']);
+    expect(await t.now('Tess', fish)).toEqual({ already: false });
+  });
+
+  test('move to fishing spot ends where one can fish: on the spot, and on its other tile when someone stands on one (criterion 1)', async () => {
+    const t = await pond(FISHING_CONTRACT, { Tess: { x: 5, y: 5 }, Theo: { x: 10, y: 10 } });
+    const going = await t.now('Theo', moveTo, { target: 'fishing spot' });
+    expect(going).toMatchObject({ destination: { x: 5, y: 6 } });
+    await t.at('Theo', going.destination);
+    await t.patchPlayer('Theo', { pathfinding: undefined });
+    expect(await t.now('Theo', fish)).toEqual({ already: false });
+  });
+
+  test('each catch is an event that wakes who waits, and so is the end, saying why; the water never told out (criteria 3, 5)', async () => {
+    const t = await pond();
+    await t.carrying(RAW, 3);
+    await t.now('Tess', fish);
+    await t.engineRun();
+    await t.heard('Tess');
+    await t.due();
+    const one = await t.heard('Tess');
+    expect(one.events).toMatchObject([{ kind: 'caught', what: RAW, count: 4, text: 'You caught a raw fish. You carry 4 raw fish.', wakes: true }]);
+    expect(one.wake.reasons.length).toBeGreaterThan(0);
+    await t.due();
+    expect((await t.heard('Tess')).events.map((e: any) => e.text)).toEqual(['You caught a raw fish. You carry 5 raw fish.', 'You are no longer fishing. You caught 2 raw fish. You carry as much raw fish as you can.']);
+    expect(await t.me()).toMatchObject({ carrying: { kind: RAW, count: 5, freshness: 'fresh' } });
+    // Nobody else is told of either.
+    expect((await t.heard('Theo')).events.filter((e: any) => /caught|fished/.test(e.kind))).toEqual([]);
+  });
+
+  test('town stop ends it, and it is told (criteria 3, 5)', async () => {
+    const t = await pond();
+    await t.now('Tess', fish);
+    await t.engineRun();
+    await t.heard('Tess');
+    await t.now('Tess', stop);
+    await t.engineRun();
+    expect((await t.heard('Tess')).events).toMatchObject([{ kind: 'fished', count: 0, reason: 'stopped', text: 'You are no longer fishing. You caught no raw fish. You stopped.' }]);
+  });
+
+  test('eat refuses raw fish; it is put in the store and taken out, picked up, and offered (criterion 7)', async () => {
+    const t = await pond();
+    await t.carrying(RAW, 5);
+    expect(await t.refused(eat, { food: 'fish' })).toBe("Raw fish can't be eaten.");
+    expect(await t.refused(eat)).toBe("Raw fish can't be eaten. There's nothing to eat within reach, and none in view.");
+    expect((await t.now('Tess', drop, { count: 2 })).put).toBe(2);
+    await t.engineRun();
+    await t.at('Theo', { x: 5, y: 6 });
+    expect(await t.now('Theo', grab, { kind: 'fish' })).toMatchObject({ taken: 2, holding: { kind: RAW, count: 2 } });
+    await t.engineRun();
+    const wheat = [{ what: 'coins', count: 1 }];
+    expect(await t.now('Tess', trade, { what: 'offer', name: 'Theo', give: [{ what: RAW, count: 1 }], want: wheat })).toMatchObject({ text: 'You offer Theo 1 fresh raw fish for 1 coin.' });
+    const chest = await meadow({ chest: [6, 5] }, undefined, FISHING_CONTRACT);
+    await chest.carrying(RAW, 5);
+    expect(await chest.now('Tess', deposit)).toMatchObject({ kind: RAW, deposited: 5, store: { kind: RAW, count: 5, holds: 15 } });
+    await chest.engineRun();
+    expect(await chest.now('Tess', withdraw, { kind: RAW, count: 2 })).toMatchObject({ withdrawn: 2, holding: { kind: RAW, count: 2 } });
+  });
+
+  test('raw fish can be owed: it is brought to the board, kept there for the other and collected, with nothing special for it (criterion 7)', async () => {
+    const t = await pond(FISHING_CONTRACT, { Tess: { x: 20, y: 21 }, Theo: { x: 21, y: 20 } });
+    await t.host(startChapter);
+    await t.host(setChapterDay, { day: 13 });
+    await t.carrying('wheat', 2, {}, 'Theo');
+    await t.now('Theo', trade, { what: 'offer', name: 'Tess', give: [{ what: 'wheat', count: 2 }], want: [{ what: RAW, count: 3, by: 20 }] });
+    expect((await t.now('Tess', trade, { what: 'accept' })).text).toBe('You got 2 wheat from Theo. You owe Theo 3 raw fish by day 20.');
+    await t.engineRun();
+    await t.at('Theo', { x: 10, y: 10 });
+    await t.carrying(RAW, 3);
+    await t.now('Tess', pay, { debt: 1 });
+    await t.engineRun();
+    const { kept } = await t.db.get(t.worldId);
+    expect(kept[0].items).toMatchObject([{ kind: RAW, count: 3 }]);
+    // Two town days it is kept, as in a room (criterion 8).
+    expect(tickKept(loadKept(structuredClone(kept)), 2 * DAY_MS - 1000)).toEqual([]);
+    expect(tickKept(loadKept(structuredClone(kept)), 2 * DAY_MS)).toMatchObject([{ what: 'keptSpoiled', kind: RAW, count: 3 }]);
+    await t.at('Theo', { x: 21, y: 20 });
+    expect(await t.now('Theo', collect)).toMatchObject({ kind: RAW, count: 3 });
+  });
+
+  test('stale raw fish is shown so, and its owner is told as it is gone (criterion 8)', async () => {
+    const t = await pond();
+    await t.carrying(RAW, 2, { age: 2 * DAY_MS - 1 });
+    expect((await t.me()).carrying).toEqual({ kind: RAW, count: 2, freshness: 'stale' });
+    await t.heard('Tess');
+    await t.db.patch((await t.db.query('engines').first())._id, { currentTime: Date.now() - 1000 });
+    await t.engineRun();
+    expect((await t.me()).carrying).toBeUndefined();
+    expect((await t.heard('Tess')).events.map((e: any) => e.text)).toEqual(['Your raw fish has spoiled.']);
+  });
+
+  test('the stand does not buy it (criterion 9)', async () => {
+    const t = await meadow({ stand: [5, 4] }, undefined, FISHING_CONTRACT);
+    await t.carrying(RAW, 2);
+    expect(await t.refused(sell)).toMatch(/^The town does not buy raw fish\./);
+  });
+
+  test('a CLI from before fishing is told nothing of it: no spot, no raw fish, nobody fishing, no events, and no command (criterion 12)', async () => {
+    const t = await pond();
+    await t.db.patch(t.worldId, { stacks: [{ id: 'stack:5,6', kind: RAW, count: 2, x: 5, y: 6 }] });
+    await t.now('Tess', fish);
+    await t.engineRun();
+    await t.due();
+    for (const older of [DEALS_CONTRACT, COINS_CONTRACT, FARMING_CONTRACT]) {
+      const as = t.on(older);
+      expect(JSON.stringify([await as('Theo', look), await as('Theo', character)])).not.toMatch(/fish/i);
+      for (const target of ['fishing spot', 'raw fish']) expect(await as('Theo', moveTo, { target }).then(() => 'done', (e: any) => e.data)).not.toMatch(/a fishing spot|Nearest/);
+      expect(await as('Theo', fish).then(() => 'done', (e: any) => e.data)).toBe('Fishing needs a newer town CLI. Update the town CLI.');
+      expect(await as('Theo', grab).then(() => 'done', (e: any) => e.data)).not.toMatch(/fish/i);
+      const { events } = await as('Tess', listen, { listener: `old ${older}`, follow: false, observe: true });
+      expect(JSON.stringify(events)).not.toMatch(/fish/i);
+    }
+  });
+
+  test('raw fish is not offered to, nor asked of, someone whose CLI does not know of it (criterion 12)', async () => {
+    const t = await pond(FISHING_CONTRACT, { Tess: { x: 5, y: 5 }, Theo: { x: 5, y: 6 } });
+    await t.now('Theo', leaveWorld);
+    await t.engineRun();
+    await t.on(DEALS_CONTRACT)('Theo', join);
+    await t.engineRun();
+    await t.at('Theo', { x: 5, y: 6 });
+    await t.carrying(RAW, 2);
+    const offer = { what: 'offer', name: 'Theo', give: [{ what: RAW, count: 1 }], want: [] };
+    expect(await t.refused(trade, offer)).toBe("Theo can't trade raw fish: their town CLI is older and doesn't know of it.");
+    expect(await t.on(DEALS_CONTRACT)('Theo', trade, { ...offer, name: 'Tess' }).then(() => 'done', (e: any) => e.data)).toBe('"raw fish" can\'t be traded. What can be: coins, wheat, flour, bread.');
+  });
+
+  test('a host puts a spot by the water for a trial, two tiles of it, and moves it; it blocks nothing', async () => {
+    const t = await pond();
+    const [map] = t.rows('maps');
+    await expect(t.host(placeFishingSpot, { x: 5, y: 5 })).rejects.toThrow('The map has a fishing spot of its own');
+    await t.db.patch(map._id, { things: [] });
+    await t.host(placeFishingSpot, { x: 5, y: 7 });
+    const spots = () => t.rows('maps')[0].things;
+    expect(spots()).toEqual([{ id: 'fishing spot:trial', kind: 'fishing spot', cells: [[5, 7], [5, 6]] }]);
+    expect(t.rows('maps')[0].objectTiles[0][5][7]).toBe(-1);
+    await t.host(placeFishingSpot, { x: 3, y: 5 });
+    expect(spots()).toHaveLength(1);
+    expect(spots()[0].cells[0]).toEqual([3, 5]);
+    await expect(t.host(placeFishingSpot, { x: 12, y: 12 })).rejects.toThrow("A fishing spot can't be put on (12, 12): it is no open ground in the town next to open water");
+  });
+
+  test("the town's own log and the host's report count the fish of each character on each town day, and the time they fished (criterion 15)", async () => {
+    const t = await pond();
+    const from = Date.now() - 1000;
+    await t.now('Tess', fish);
+    await t.engineRun();
+    for (const _ of [1, 2, 3]) await t.due();
+    const tess = t.rows('characters').find((c) => c.name === 'Tess')._id;
+    expect(t.rows('gameEvents').filter((e) => e.kind === 'fishCaught').map((e) => e.data)).toEqual([1, 2, 3].map(() => ({ kind: 'fishCaught', playerId: t.idOf('Tess'), character: tess, spot: 'fishing-spot:1', count: 1, day: 1 })));
+    const r = await (report as any)._handler({ db: t.db }, { from, to: Date.now() + 1000 });
+    const of = (name: string) => r.players.find((p: any) => p.name === name);
+    expect(of('Tess').days[0]).toMatchObject({ fishCaught: 3 });
+    expect(of('Theo').days[0].fishCaught ?? 0).toBe(0);
+  });
+});
+
+describe('cutting trees, and wood (town-8lk.2)', () => {
+  const WOOD = 'wood';
+  type Cells = Array<[number, number]>;
+  const TREE = { id: 'tree:5,4', kind: 'tree', cells: [[5, 3], [6, 3], [5, 4], [6, 4]] as Cells };
+  const FAR = { id: 'tree:15,4', kind: 'tree', cells: [[15, 3], [16, 3], [15, 4], [16, 4]] as Cells };
+  // Tess under a tree at the edge of a wood, and Theo off to the side; another tree further east.
+  const grove = async (contract = WOOD_CONTRACT, at: Parameters<typeof meadow>[1] = { Tess: { x: 5, y: 5 }, Theo: { x: 9, y: 5 } }) => {
+    const t = await meadow({ board: [20, 20], chest: [2, 8] }, at, contract);
+    const [map] = t.rows('maps');
+    const objectTiles = structuredClone(map.objectTiles);
+    for (const [x, y] of [...TREE.cells, ...FAR.cells]) objectTiles[0][x][y] = 1;
+    const woods = { id: 'woods', name: 'the woods', classId: 'vegetation.tree', description: '', height: 2, blocksSight: true, cells: TREE.cells };
+    await t.db.patch(map._id, { objectTiles, places: [...map.places, woods], things: [...map.things, TREE, FAR] });
+    const as = (name: string, position: { x: number; y: number }) => t.patchPlayer(name, { position });
+    const told = async (name = 'Tess') => (await t.now(name, look)).things.filter((s: any) => ['tree', 'stump'].includes(s.kind));
+    // The engine takes the next step, in which the tree they cut comes down.
+    const down = async (name = 'Tess', seed = 7) => {
+      const { players } = await t.db.get(t.worldId);
+      const crafting = players.find((p: any) => p.id === t.idOf(name)).crafting;
+      await t.patchPlayer(name, { crafting: { ...crafting, left: 1, seed } });
+      await step();
+    };
+    const step = async () => {
+      await t.db.patch((await t.db.query('engines').first())._id, { currentTime: Date.now() - 1000 });
+      await t.engineRun();
+    };
+    const count = () => t.db.get(t.worldId).then((w: any) => w.stacks.find((s: any) => s.kind === WOOD)?.count);
+    return { ...t, at: as, told, down, step, count };
+  };
+
+  test('a tree within reach is shown, with chop; cut by someone, with who, and without it; the woods are told as ever (criterion 1)', async () => {
+    const t = await grove();
+    expect(await t.told()).toMatchObject([{ id: TREE.id, kind: 'tree', state: 'standing', distance: 1, actions: ['chop'] }]);
+    // Not of trees farther off, of which there are many.
+    expect(await t.told('Theo')).toEqual([]);
+    expect((await t.now('Theo', look)).places.map((p: any) => p.name)).toContain('the woods');
+    expect(await t.now('Tess', chop, { because: 'for a house' })).toEqual({ already: false });
+    await t.at('Theo', { x: 7, y: 4 });
+    // At once, and as the engine has taken it in.
+    for (const _ of [1, 2]) {
+      expect(await t.told('Theo')).toMatchObject([{ state: 'being cut down', chopper: 'Tess', actions: [] }]);
+      expect(await t.told()).toMatchObject([{ state: 'being cut down', chopper: 'you', actions: [] }]);
+      expect(await t.now('Tess', chop)).toEqual({ already: true });
+      await t.engineRun();
+    }
+    expect((await t.now('Theo', look)).players.find((p: any) => p.name === 'Tess')).toMatchObject({ activity: 'chopping' });
+    expect((await t.now('Tess', look)).me.doing).toEqual({ kind: 'chopping', text: 'chopping', because: 'for a house' });
+    expect(await t.refused(chop, {}, 'Theo')).toBe('Tess is cutting this tree down.');
+    const { players } = await t.db.get(t.worldId);
+    expect(players[0].crafting).toMatchObject({ doing: 'chopping', thingId: TREE.id });
+    expect(players[0].crafting.left).toBeGreaterThan(CHOP_MS - 5000);
+  });
+
+  test('refused with no standing tree in reach, with the nearest in view; and in a conversation (criteria 1, 3)', async () => {
+    const t = await grove();
+    expect(await t.refused(chop, {}, 'Theo')).toBe("There's no tree within reach. Nearest: a tree 3 cells west, by the woods.");
+    await t.at('Theo', { x: 38, y: 38 });
+    expect(await t.refused(chop, {}, 'Theo')).toBe("There's no tree within reach, and none in view.");
+    await t.host(setTree, { x: 6, y: 3, felled: true });
+    await t.engineRun();
+    expect(await t.refused(chop)).toBe("There's no tree within reach. Nearest: a tree 10 cells east, by the woods.");
+  });
+
+  test('its end is an event that wakes who waits, with how much wood lies there; the wood is picked up from where they stand (criteria 2, 4)', async () => {
+    const t = await grove();
+    await t.carrying('wheat', 2);
+    await t.now('Tess', chop);
+    await t.engineRun();
+    await t.heard('Tess');
+    await t.down();
+    const { events, wake } = await t.heard('Tess');
+    const count = await t.count();
+    expect(count).toBeGreaterThanOrEqual(6);
+    expect(count).toBeLessThanOrEqual(14);
+    expect(events).toMatchObject([{ kind: 'chopped', count, reason: 'done', text: `You cut the tree down. ${count} wood lies where it stood.`, wakes: true }]);
+    expect(wake.reasons.length).toBeGreaterThan(0);
+    // A stump, told as one, with the wood on it. Nothing is done with a stump.
+    expect(await t.told()).toMatchObject([{ id: TREE.id, kind: 'stump', cells: TREE.cells, actions: [] }]);
+    expect((await t.told())[0].state).toBeUndefined();
+    const { things, me } = await t.now('Tess', look);
+    expect(things.find((s: any) => s.kind === WOOD)).toMatchObject({ count, cells: [[5, 4]], near: { name: 'the woods' } });
+    expect(me.carrying).toMatchObject({ kind: 'wheat', count: 2 });
+    await t.at('Theo', { x: 4, y: 4 });
+    expect(await t.now('Theo', grab, { kind: 'logs' })).toMatchObject({ taken: count, holding: { kind: WOOD, count } });
+    // Nobody else was told that it fell.
+    expect((await t.heard('Theo')).events.filter((e: any) => /chopped|treeGrew/.test(e.kind))).toEqual([]);
+  });
+
+  test('town stop leaves the tree standing, and it is told', async () => {
+    const t = await grove();
+    await t.now('Tess', chop);
+    await t.engineRun();
+    await t.heard('Tess');
+    await t.now('Tess', stop);
+    await t.engineRun();
+    expect((await t.heard('Tess')).events).toMatchObject([{ kind: 'chopped', count: 0, reason: 'stopped', text: "You didn't finish cutting the tree down, and it still stands. You stopped." }]);
+  });
+
+  test('move to tree ends beside it; to a stump, and across it, once it is felled (criteria 1, 5)', async () => {
+    const t = await grove();
+    const going = await t.now('Theo', moveTo, { target: 'tree' });
+    expect(going).toMatchObject({ kind: 'thing', thingId: TREE.id, gap: 1 });
+    await t.at('Theo', { x: 9, y: 5 });
+    await t.host(setTree, { x: 5, y: 4, felled: true });
+    await t.engineRun();
+    expect(await t.now('Theo', moveTo, { target: 'stump' })).toMatchObject({ kind: 'thing', thingId: TREE.id });
+    // The ground it stood on is open for the player API and the engine both.
+    await t.at('Tess', { x: 5, y: 2 });
+    await t.now('Theo', leaveWorld);
+    await t.engineRun();
+    await t.at('Tess', { x: 5, y: 4 });
+    await t.engineRun();
+    expect((await t.now('Tess', look)).places[0]).toMatchObject({ name: 'the woods', distance: 0 });
+    await t.carrying(WOOD, 3);
+    expect((await t.now('Tess', drop)).put).toBe(3);
+  });
+
+  test('till refuses a tree and a stump, and tells an older CLI nothing of stumps', async () => {
+    const t = await grove();
+    expect(await t.refused(till, { direction: 'north' })).toBe('The tile to the north is part of a tree. Only plain grass can be tilled.');
+    await t.host(setTree, { x: 5, y: 4, felled: true });
+    await t.engineRun();
+    expect(await t.refused(till, { direction: 'north' })).toBe('The tile to the north is part of a stump. Only plain grass can be tilled.');
+    expect(await t.on(FISHING_CONTRACT)('Tess', till, { direction: 'north' }).then(() => 'done', (e: any) => e.data)).toBe("The tile to the north isn't plain grass. Only plain grass can be tilled.");
+  });
+
+  test('who stands on a stump as the tree grows back is moved, and told so (criterion 6)', async () => {
+    const t = await grove();
+    await t.db.patch(t.worldId, { things: [{ id: TREE.id, felledFor: 1 }] });
+    await t.at('Tess', { x: 6, y: 4 });
+    await t.heard('Tess');
+    await t.step();
+    const { players } = await t.db.get(t.worldId);
+    expect(TREE.cells).not.toContainEqual([players[0].position.x, players[0].position.y]);
+    expect((await t.heard('Tess')).events).toMatchObject([{ kind: 'treeGrew', text: 'A tree grew back where you were, and you were moved to the nearest free ground.', wakes: true }]);
+    expect((await t.told())[0]).toMatchObject({ kind: 'tree', state: 'standing' });
+  });
+
+  test('wood is kept in the store, up to 45, offered, owed and collected, with nothing special for it; the stand does not buy it (criterion 4)', async () => {
+    const t = await grove(WOOD_CONTRACT, { Tess: { x: 2, y: 9 }, Theo: { x: 3, y: 9 } });
+    await t.carrying(WOOD, 15);
+    expect(await t.now('Tess', deposit)).toMatchObject({ kind: WOOD, deposited: 15, store: { kind: WOOD, count: 15, holds: 45 } });
+    await t.engineRun();
+    expect(await t.now('Tess', withdraw, { kind: 'wood', count: 5 })).toMatchObject({ withdrawn: 5, holding: { kind: WOOD, count: 5 } });
+    await t.engineRun();
+    await t.now('Tess', trade, { what: 'offer', name: 'Theo', give: [{ what: 'logs', count: 5 }], want: [] });
+    expect((await t.now('Theo', trade, { what: 'accept' })).text).toBe('You gave Tess nothing and got 5 wood. You hold 0 coins.');
+    await t.host(startChapter);
+    await t.host(setChapterDay, { day: 13 });
+    await t.at('Tess', { x: 20, y: 21 });
+    await t.at('Theo', { x: 21, y: 20 });
+    await t.carrying('wheat', 2, {}, 'Theo');
+    await t.now('Theo', trade, { what: 'offer', name: 'Tess', give: [{ what: 'wheat', count: 2 }], want: [{ what: WOOD, count: 3, by: 20 }] });
+    await t.now('Tess', trade, { what: 'accept' });
+    await t.engineRun();
+    await t.at('Theo', { x: 10, y: 10 });
+    await t.carrying(WOOD, 3);
+    await t.now('Tess', pay, { debt: 1 });
+    await t.engineRun();
+    const { kept } = await t.db.get(t.worldId);
+    expect(kept[0].items).toEqual([{ kind: WOOD, count: 3 }]);
+    expect(tickKept(loadKept(structuredClone(kept)), 100 * DAY_MS)).toEqual([]);
+    await t.at('Theo', { x: 21, y: 20 });
+    expect(await t.now('Theo', collect)).toMatchObject({ kind: WOOD, count: 3 });
+
+    const market = await meadow({ stand: [5, 4] }, undefined, WOOD_CONTRACT);
+    await market.carrying(WOOD, 2);
+    expect(await market.refused(sell)).toMatch(/^The town does not buy wood\./);
+    expect(await market.refused(eat, { food: 'wood' })).toMatch(/wood/i);
+  });
+
+  test('a CLI from before it is told nothing of cutting, stumps or wood, and cannot pick wood up; the ground is open to it all the same', async () => {
+    const t = await grove();
+    await t.now('Tess', chop);
+    await t.engineRun();
+    for (const older of [FISHING_CONTRACT, DEALS_CONTRACT, COINS_CONTRACT, FARMING_CONTRACT]) {
+      expect(JSON.stringify(await t.on(older)('Theo', look))).not.toMatch(/chop|"tree"|cut/i);
+    }
+    await t.down();
+    await t.at('Theo', { x: 7, y: 4 });
+    for (const older of [FISHING_CONTRACT, DEALS_CONTRACT, COINS_CONTRACT, FARMING_CONTRACT]) {
+      const as = t.on(older);
+      expect(JSON.stringify([await as('Theo', look), await as('Theo', character)])).not.toMatch(/chop|stump|"tree"|"wood"/i);
+      for (const target of ['tree', 'stump']) expect(await as('Theo', moveTo, { target }).then(() => 'done', (e: any) => e.data)).not.toMatch(/a tree|a stump|Nearest|done/);
+      // Part of the name of the woods, as it was before there was wood.
+      expect(await as('Theo', moveTo, { target: 'wood' })).toMatchObject({ kind: 'place', name: 'the woods' });
+      expect(await as('Theo', chop).then(() => 'done', (e: any) => e.data)).toBe('Cutting trees needs a newer town CLI. Update the town CLI.');
+      expect(await as('Theo', grab).then(() => 'done', (e: any) => e.data)).not.toMatch(/wood/i);
+      const { events } = await as('Tess', listen, { listener: `old ${older}`, follow: false, observe: true });
+      expect(JSON.stringify(events)).not.toMatch(/chop|stump|wood lies/i);
+      // To the woods they can still go, and are there on its open ground.
+      expect(await as('Theo', moveTo, { target: 'the woods' })).toMatchObject({ already: true });
+    }
+  });
+
+  test('wood is not offered to, nor asked of, someone whose CLI does not know of it', async () => {
+    const t = await grove(WOOD_CONTRACT, { Tess: { x: 5, y: 5 }, Theo: { x: 5, y: 6 } });
+    await t.now('Theo', leaveWorld);
+    await t.engineRun();
+    await t.on(FISHING_CONTRACT)('Theo', join);
+    await t.engineRun();
+    await t.at('Theo', { x: 5, y: 6 });
+    await t.carrying(WOOD, 2);
+    const offer = { what: 'offer', name: 'Theo', give: [{ what: WOOD, count: 1 }], want: [] };
+    expect(await t.refused(trade, offer)).toBe("Theo can't trade wood: their town CLI is older and doesn't know of it.");
+    expect(await t.on(FISHING_CONTRACT)('Theo', trade, { ...offer, name: 'Tess' }).then(() => 'done', (e: any) => e.data)).toBe('"wood" can\'t be traded. What can be: coins, wheat, flour, bread, raw fish.');
+  });
+
+  test('a host fells a tree, and has it stand again', async () => {
+    const t = await grove();
+    await expect(t.host(setTree, { x: 9, y: 9, felled: true })).rejects.toThrow('No tree stands on (9, 9)');
+    await expect(t.host(setTree, { x: 5, y: 3, felled: true, wood: 16 })).rejects.toThrow('A tree that is felled leaves 0 to 15 wood');
+    await t.host(setTree, { x: 5, y: 3, felled: true, wood: 12 });
+    await t.engineRun();
+    expect(await t.count()).toBe(12);
+    expect((await t.db.get(t.worldId)).things.map((s: any) => s.id)).toEqual([TREE.id]);
+    // What the map has saved is as it was: what blocks is worked out from it and from the felled trees.
+    expect(t.rows('maps')[0].objectTiles[0][5][4]).toBe(1);
+    // The page is sent which trees are felled, with the rest of the world.
+    expect((await (worldState as any)._handler({ db: t.db }, { worldId: t.worldId })).world.things).toMatchObject([{ id: TREE.id, felledFor: expect.any(Number) }]);
+    await t.host(setTree, { x: 5, y: 3, felled: false });
+    await t.engineRun();
+    expect((await t.db.get(t.worldId)).things ?? []).toEqual([]);
+  });
+
+  test("the town's own log and the host's report count the trees felled and the wood they left, of each character on each town day", async () => {
+    const t = await grove();
+    const from = Date.now() - 1000;
+    await t.now('Tess', chop);
+    await t.engineRun();
+    await t.down();
+    const count = await t.count();
+    const tess = t.rows('characters').find((c) => c.name === 'Tess')._id;
+    expect(t.rows('gameEvents').filter((e) => e.kind === 'treeFelled').map((e) => e.data)).toEqual([{ kind: 'treeFelled', playerId: t.idOf('Tess'), character: tess, tree: TREE.id, count, day: 1 }]);
+    const r = await (report as any)._handler({ db: t.db }, { from, to: Date.now() + 1000 });
+    const of = (name: string) => r.players.find((p: any) => p.name === name);
+    expect(of('Tess').days[0]).toMatchObject({ trees: { felled: 1, wood: count } });
+    expect(of('Theo').days[0].trees).toBeUndefined();
+  });
+});
+
+describe("the oven's fire (town-8lk.6)", () => {
+  // Tess and Theo next to an oven with flour and water in it, and no wood.
+  const bakery = async (contract = FIRE_CONTRACT) => {
+    const t = await meadow({ oven: [6, 6] }, { Tess: { x: 5, y: 5 }, Theo: { x: 7, y: 7 } }, contract);
+    await t.host(setContents, { id: 'oven:1', flour: 5, water: 5 });
+    return t;
+  };
+
+  test('criteria 12 and 13: out, it says so and baking is refused with that; wood carried is put in, and it is lit and bakes', async () => {
+    const t = await bakery();
+    expect(await t.thing('oven')).toMatchObject({ state: 'has flour and water', fire: 'out', actions: [] });
+    expect(await t.refused(bake)).toBe('This oven is not lit: there is no wood in it.');
+    await t.carrying('wood', 2);
+    expect((await t.thing('oven')).actions).toEqual(['put']);
+    expect(await t.now('Tess', put, { count: 1 })).toEqual({ kind: 'wood', put: 1, into: 'oven', state: 'ready to bake', fire: 'lit', burns: 'up to a quarter of a day', holding: { kind: 'wood', count: 1 } });
+    await t.engineRun();
+    await t.carrying();
+    for (const name of ['Tess', 'Theo']) expect(await t.thing('oven', name)).toMatchObject({ state: 'ready to bake', fire: 'lit', burns: 'up to a quarter of a day', actions: ['bake'] });
+    expect(await t.now('Tess', bake)).toEqual({ count: null, already: false });
+    await t.engineRun();
+    await t.heard('Tess');
+    // And it goes out while they bake.
+    await t.db.patch(t.worldId, { things: [{ id: 'oven:1', flour: 5, water: 5, burnsFor: 1 }] });
+    await t.db.patch((await t.db.query('engines').first())._id, { currentTime: Date.now() - 1000 });
+    await t.engineRun();
+    expect((await t.heard('Tess')).events).toMatchObject([{ kind: 'baked', count: 0, reason: 'fireOut', text: 'You baked no bread. The fire went out.' }]);
+    expect(await t.thing('oven')).toMatchObject({ state: 'has flour and water', fire: 'out' });
+  });
+
+  test('criterion 13: wood without flour or water bakes nothing, and what an oven takes is told', async () => {
+    const t = await bakery();
+    await t.host(setContents, { id: 'oven:1', flour: 0, wood: 1 });
+    expect(await t.refused(bake)).toBe('This oven has no flour in it.');
+    await t.carrying('wheat', 4);
+    expect(await t.refused(put)).toBe("An oven takes only flour, water and wood, and you're carrying 4 wheat. town drop puts it down.");
+    await expect(t.host(setContents, { id: 'oven:1', wood: 6 })).rejects.toThrow('oven:1 holds 0 to 5 wood');
+  });
+
+  test('criterion 14: the oven cooks no fish, and the fire pit bakes no bread', async () => {
+    const t = await meadow({ oven: [6, 6], 'fire pit': [20, 20] }, { Tess: { x: 5, y: 5 }, Theo: { x: 19, y: 19 } }, FIRE_CONTRACT);
+    for (const id of ['oven:1', 'fire pit:1']) await t.host(setContents, { id, wood: 2 });
+    await t.carrying('raw fish', 2);
+    expect(await t.refused(cook)).toBe("There's no fire pit within reach, and none in view.");
+    expect(await t.refused(put)).toBe("An oven takes only flour, water and wood, and you're carrying 2 raw fish. town drop puts it down.");
+    expect(await t.refused(bake, {}, 'Theo')).toBe("There's no oven within reach, and none in view.");
+  });
+
+  test('an older CLI is refused at an oven that is out, and told to update; at one someone lit, it bakes as before; it is told of no fire', async () => {
+    for (const older of [WOOD_CONTRACT, DEALS_CONTRACT, FARMING_CONTRACT]) {
+      const t = await bakery();
+      await t.now('Tess', leaveWorld);
+      await t.engineRun();
+      const as = t.on(older);
+      await as('Tess', join);
+      await t.engineRun();
+      await t.patchPlayer('Tess', { position: { x: 5, y: 5 }, lastInput: Date.now() + 3_600_000 });
+      const oven = async () => (await as('Tess', look)).things.find((x: any) => x.kind === 'oven');
+      const outcome = (fn: any, args: object = {}) => as('Tess', fn, args).then(() => 'done', (e: any) => e.data);
+      expect(await oven()).toMatchObject({ state: 'has flour and water', actions: [] });
+      expect(await outcome(bake)).toBe('This oven is not lit, and lighting it needs a newer town CLI. Update the town CLI.');
+      if (older !== WOOD_CONTRACT) {
+        await t.carrying('wheat', 1);
+        expect(await outcome(put)).toMatch(/^An oven takes only flour and water, and/);
+      }
+      await t.carrying('flour', 1);
+      expect(await as('Tess', put)).toEqual({ kind: 'flour', put: 1, into: 'oven', state: 'has flour and water', holding: null });
+      await t.host(setContents, { id: 'oven:1', wood: 1 });
+      expect(await oven()).toMatchObject({ state: 'ready to bake', actions: ['bake'] });
+      for (const word of ['fire', 'burns']) expect(await oven()).not.toHaveProperty(word);
+      expect(await as('Tess', bake)).toEqual({ count: null, already: false });
+      // Out before the engine has it: the same sentence, to a CLI that is told of such a thing at all.
+      await as('Tess', listen, { listener: older, follow: false, observe: true });
+      await t.db.patch(t.worldId, { things: [{ id: 'oven:1', flour: 6, water: 5 }] });
+      await t.engineRun();
+      const { events } = await as('Tess', listen, { listener: older, follow: false, observe: true });
+      expect(events.filter((e: any) => e.kind === 'notDone').map((e: any) => e.text)).toEqual(
+        older === FARMING_CONTRACT ? [] : ['You did not bake after all. Why, at the time: This oven is not lit, and lighting it needs a newer town CLI. Update the town CLI.'],
+      );
+    }
+  });
+});
+
+describe('the fire pit (town-8lk.3)', () => {
+  const PIT = 'fire pit';
+  // Tess and Theo on two sides of it, and Ann out of reach.
+  const camp = (contract = FIRE_CONTRACT) => meadow({ [PIT]: [6, 6] }, { Tess: { x: 5, y: 5 }, Theo: { x: 7, y: 7 }, Ann: { x: 10, y: 6 } }, contract);
+  const OLDER = [WOOD_CONTRACT, FISHING_CONTRACT, DEALS_CONTRACT, COINS_CONTRACT, FARMING_CONTRACT];
+
+  test('criteria 6 and 8: wood carried is put in, which lights it; everyone in view is shown it lit or out, and how long it will burn in words', async () => {
+    const t = await camp();
+    expect(await t.thing(PIT)).toMatchObject({ kind: PIT, state: 'out', actions: [], near: { name: 'the copse' } });
+    expect((await t.thing(PIT)).burns).toBeUndefined();
+    await t.carrying('wood', 7);
+    expect(await t.thing(PIT)).toMatchObject({ state: 'out', actions: ['put'] });
+    expect(await t.now('Tess', put, { count: 1 })).toEqual({ kind: 'wood', put: 1, into: PIT, state: 'lit', burns: 'up to a quarter of a day', holding: { kind: 'wood', count: 6 } });
+    // At once, and once the engine has taken it in; from any side, and from further off.
+    for (const _ of [1, 2]) {
+      for (const name of ['Tess', 'Theo', 'Ann']) expect(await t.thing(PIT, name)).toMatchObject({ state: 'lit', burns: 'up to a quarter of a day' });
+      await t.engineRun();
+    }
+    expect((await t.thing(PIT, 'Ann')).actions).toEqual([]);
+    // Someone else, from the other side; and what does not fit stays in the arms.
+    await t.carrying('wood', 2, {}, 'Theo');
+    expect(await t.now('Theo', put, { kind: 'the fire' })).toMatchObject({ put: 2, burns: 'up to a day', holding: null });
+    expect(await t.now('Tess', put)).toMatchObject({ put: 2, burns: 'more than a day', holding: { kind: 'wood', count: 4 } });
+    expect(await t.thing(PIT)).toMatchObject({ state: 'lit', actions: [] });
+    expect(await t.refused(put)).toBe('Nothing within reach has room for more wood.');
+    // No number of logs is told.
+    expect(JSON.stringify(await t.thing(PIT))).not.toMatch(/logs|burnsFor/);
+  });
+
+  // Tess next to a lit pit with this much raw fish.
+  const fireside = async (count = 3, contract = FIRE_CONTRACT) => {
+    const t = await camp(contract);
+    await t.host(setContents, { id: `${PIT}:1`, wood: 2 });
+    await t.carrying('raw fish', count);
+    return t;
+  };
+  // The engine takes the next step, `ms` of game time on from the last.
+  const later = async (t: Awaited<ReturnType<typeof camp>>, ms = 1000) => {
+    await t.db.patch((await t.db.query('engines').first())._id, { currentTime: Date.now() - ms });
+    await t.engineRun();
+  };
+
+  test('town-8lk.4, criterion 9: cook puts all the raw fish carried on the fire; what is cooked comes into the arms, and the end is told', async () => {
+    const t = await fireside();
+    expect(await t.thing(PIT)).toMatchObject({ actions: ['cook'] });
+    expect(await t.now('Tess', cook, { because: 'supper' })).toEqual({ count: 3, already: false });
+    for (const _ of [1, 2]) {
+      const { me } = await t.now('Tess', look);
+      expect([me.carrying, me.doing]).toEqual([undefined, { kind: 'cooking', text: 'cooking', because: 'supper' }]);
+      expect((await t.now('Theo', look)).players.find((p: any) => p.name === 'Tess')).toMatchObject({ activity: 'cooking' });
+      expect(await t.now('Tess', cook)).toEqual({ count: 3, already: true });
+      await t.engineRun();
+    }
+    // Theo too, at the same fire.
+    await t.carrying('raw fish', 1, {}, 'Theo');
+    expect(await t.now('Theo', cook)).toEqual({ count: 1, already: false });
+    await t.engineRun();
+    await t.heard('Tess');
+    const { crafting } = (await t.db.get(t.worldId)).players[0];
+    await t.patchPlayer('Tess', { crafting: { ...crafting, left: 1, raw: { count: 1 }, done: 2 }, carrying: { kind: 'cooked fish', count: 2 } });
+    await later(t);
+    const { events } = await t.heard('Tess');
+    expect(events).toMatchObject([{ kind: 'cooked', count: 3, reason: 'done', text: 'You cooked 3 fish, all you had put on the fire.', wakes: true }]);
+    expect((await t.now('Tess', look)).me.carrying).toEqual({ kind: 'cooked fish', count: 3, freshness: 'fresh', actions: ['eat cooked fish'] });
+  });
+
+  test('town-8lk.4, criterion 9: refused at a pit that is out, away from one, and without raw fish', async () => {
+    const t = await camp();
+    await t.carrying('raw fish', 2);
+    expect(await t.refused(cook)).toBe('This fire pit is not lit: there is no wood in it.');
+    await t.host(setContents, { id: `${PIT}:1`, wood: 2 });
+    await t.carrying('wheat', 2);
+    expect(await t.refused(cook)).toBe("You're carrying 2 wheat, and only raw fish is cooked here.");
+    await t.carrying();
+    expect(await t.refused(cook)).toBe("You're not carrying any raw fish.");
+    expect(await t.refused(cook, {}, 'Ann')).toBe("There's no fire pit within reach. Nearest: a fire pit 4 cells west, by the copse.");
+  });
+
+  test('town-8lk.4: stopped midway, they are told where the raw fish is, at once and once the engine has it', async () => {
+    const t = await fireside();
+    await t.now('Tess', cook);
+    // Before the engine has taken in either.
+    await t.now('Tess', stop);
+    expect((await t.now('Tess', look)).me.carrying).toMatchObject({ kind: 'raw fish', count: 3 });
+    await t.engineRun();
+    expect((await t.heard('Tess')).events).toMatchObject([{ kind: 'cooked', count: 0, reason: 'stopped', held: 3, text: 'You cooked no fish. You stopped. You carry the 3 raw fish that were not cooked.' }]);
+    await t.now('Tess', cook);
+    await t.engineRun();
+    const { crafting } = (await t.db.get(t.worldId)).players[0];
+    await t.patchPlayer('Tess', { crafting: { ...crafting, raw: { count: 2 }, done: 1 }, carrying: { kind: 'cooked fish', count: 1 } });
+    await t.now('Tess', stop);
+    const lies = async () => (await t.now('Theo', look)).things.find((x: any) => x.kind === 'raw fish');
+    expect(await lies()).toMatchObject({ count: 2, cells: [[5, 5]] });
+    await t.engineRun();
+    expect(await lies()).toMatchObject({ count: 2, cells: [[5, 5]] });
+    expect((await t.heard('Tess')).events).toMatchObject([{ count: 1, lies: 2, text: 'You cooked 1 fish. You stopped. The 2 raw fish that were not cooked lie on the ground where you were.' }]);
+  });
+
+  test('town-8lk.4: the fire going out is why it ended', async () => {
+    const t = await fireside();
+    await t.now('Tess', cook);
+    await t.engineRun();
+    await t.heard('Tess');
+    await t.db.patch(t.worldId, { things: [{ id: `${PIT}:1`, burnsFor: 1 }] });
+    await later(t);
+    expect((await t.heard('Tess')).events).toMatchObject([{ kind: 'cooked', reason: 'fireOut', text: 'You cooked no fish. The fire went out. You carry the 3 raw fish that were not cooked.' }]);
+    expect(await t.thing(PIT)).toMatchObject({ state: 'out' });
+  });
+
+  test('town-8lk.4, criterion 10: cooked fish is eaten as bread is; "fish" is the one that can be eaten', async () => {
+    const t = await camp();
+    const hungry = () => t.patchPlayer('Tess', { hunger: { value: 20, level: 2 } });
+    await hungry();
+    await t.carrying('cooked fish', 2);
+    expect(await t.refused(eat)).toBe('Say what to eat. What works here: town eat cooked fish.');
+    expect(await t.now('Tess', eat, { food: 'fish' })).toEqual({ kind: 'cooked fish', already: false });
+    expect(await t.now('Tess', eat, { food: 'cooked fish' })).toEqual({ kind: 'cooked fish', already: true });
+    await t.engineRun();
+    expect((await t.now('Theo', look)).players.find((p: any) => p.name === 'Tess')).toMatchObject({ activity: 'eating cooked fish' });
+    await t.heard('Tess');
+    await t.patchPlayer('Tess', { eating: { breadLeft: 1, food: 'cooked fish' } });
+    await later(t);
+    const { events } = await t.heard('Tess');
+    expect(events[0]).toMatchObject({ kind: 'ateCookedFish', reason: 'full', text: expect.stringMatching(/^You ate a cooked fish, and you are full\./) });
+    expect((await t.now('Tess', character)).feelings.map((f: any) => f.text ?? f).join(' ')).toMatch(/ate a cooked fish/i);
+    await hungry();
+    await t.carrying('raw fish', 1);
+    for (const food of ['fish', 'raw fish']) expect(await t.refused(eat, { food })).toBe("Raw fish can't be eaten.");
+    expect(await t.refused(eat, { food: 'cooked fish' })).toBe("You carry no cooked fish, and there's none within reach or in view.");
+  });
+
+  test('town-8lk.4, criterion 11: cooked fish is dropped, picked up and traded, and the town does not buy it; the host\'s report counts what was cooked and eaten', async () => {
+    const t = await meadow({ stand: [5, 4], chest: [4, 5] }, { Tess: { x: 5, y: 5 }, Theo: { x: 6, y: 5 } }, FIRE_CONTRACT);
+    await t.carrying('cooked fish', 4);
+    expect(await t.refused(sell)).toMatch(/^The town does not buy cooked fish\./);
+    expect(await t.now('Tess', drop, { count: 1 })).toMatchObject({ put: 1 });
+    expect(await t.now('Theo', grab, { kind: 'cooked fish' })).toMatchObject({ taken: 1, holding: { kind: 'cooked fish', count: 1, freshness: 'fresh' } });
+    expect(await t.now('Tess', deposit, { count: 1 })).toMatchObject({ deposited: 1, store: { kind: 'cooked fish', count: 1, holds: 15 } });
+    await t.engineRun();
+    await t.now('Tess', trade, { what: 'offer', name: 'Theo', give: [{ what: 'cooked fish', count: 2 }], want: [] });
+    expect((await t.now('Theo', trade, { what: 'accept' })).text).toMatch(/got 2 (fresh )?cooked fish/);
+
+    const own = await fireside(1);
+    const from = Date.now() - 1000;
+    await own.now('Tess', cook);
+    await own.engineRun();
+    const { crafting } = (await own.db.get(own.worldId)).players[0];
+    await own.patchPlayer('Tess', { crafting: { ...crafting, left: 1 }, hunger: { value: 20, level: 2 } });
+    await later(own);
+    await own.now('Tess', eat, { food: 'cooked fish' });
+    await own.engineRun();
+    await own.patchPlayer('Tess', { eating: { breadLeft: 1, food: 'cooked fish' } });
+    await later(own);
+    const r = await (report as any)._handler({ db: own.db }, { from, to: Date.now() + 1000 });
+    expect(r.players.find((p: any) => p.name === 'Tess').days[0].cookedFish).toEqual({ cooked: 1, eaten: 1 });
+  });
+
+  test('town-8lk.4: a CLI from before it cannot cook, is told nothing of cooking or cooked fish, cannot pick it up, and is not traded it', async () => {
+    const t = await fireside();
+    await t.now('Tess', cook);
+    await t.engineRun();
+    await t.patchPlayer('Ann', { position: { x: 7, y: 5 } });
+    await t.db.patch(t.worldId, { stacks: [{ id: 'stack:8,5', kind: 'cooked fish', x: 8, y: 5, count: 2 }] });
+    for (const older of OLDER) {
+      const as = t.on(older);
+      expect(await as('Ann', cook).then(() => 'done', (e: any) => e.data)).toBe('Cooking needs a newer town CLI. Update the town CLI.');
+      expect(JSON.stringify([await as('Ann', look), await as('Ann', listen, { listener: `old ${older}`, follow: false, observe: true })])).not.toMatch(/cook/i);
+      expect(await as('Ann', grab).then(() => 'done', (e: any) => e.data)).not.toMatch(/cook|done/i);
+      expect(await as('Ann', eat, { food: 'cooked fish' }).then(() => 'done', (e: any) => e.data)).not.toMatch(/town eat cooked|carry no|done/);
+      expect(await as('Ann', moveTo, { target: 'cooked fish' }).then(() => 'done', (e: any) => e.data)).not.toMatch(/done/);
+    }
+    const two = await meadow({}, { Tess: { x: 5, y: 5 }, Theo: { x: 5, y: 6 } }, FIRE_CONTRACT);
+    await two.now('Theo', leaveWorld);
+    await two.engineRun();
+    await two.on(WOOD_CONTRACT)('Theo', join);
+    await two.engineRun();
+    await two.patchPlayer('Theo', { position: { x: 5, y: 6 }, lastInput: Date.now() + 3_600_000 });
+    await two.carrying('cooked fish', 2);
+    const offer = { what: 'offer', name: 'Theo', give: [{ what: 'cooked fish', count: 1 }], want: [] };
+    expect(await two.refused(trade, offer)).toBe("Theo can't trade cooked fish: their town CLI is older and doesn't know of it.");
+    expect(await two.on(WOOD_CONTRACT)('Theo', trade, { ...offer, name: 'Tess' }).then(() => 'done', (e: any) => e.data)).toBe('"cooked fish" can\'t be traded. What can be: coins, wheat, flour, bread, raw fish, wood.');
+  });
+
+  test('criterion 5: a fire is nowhere but at the pit; and it takes only wood', async () => {
+    const t = await camp();
+    await t.carrying('wood', 2, {}, 'Ann');
+    expect(await t.refused(put, {}, 'Ann')).toBe("There's nothing that takes wood within reach. town drop puts it down.");
+    expect(await t.refused(put, { kind: 'campfire' }, 'Ann')).toBe("There's no fire pit within reach. Nearest: a fire pit 4 cells west, by the copse. town drop puts it down.");
+    await t.carrying('wheat', 2);
+    expect(await t.refused(put)).toBe("A fire pit takes only wood, and you're carrying 2 wheat. town drop puts it down.");
+    // One steps up to it, and not onto it.
+    expect(await t.now('Ann', moveTo, { target: 'fire pit' })).toMatchObject({ kind: 'thing', thingId: `${PIT}:1`, gap: 1 });
+  });
+
+  test('criterion 5: a host puts one up on open ground, on a map without one, and sets its logs; the page is sent it and what is in it', async () => {
+    const t = await meadow({});
+    await t.host(placeFirePit, { x: 6, y: 6 });
+    expect(await t.on(FIRE_CONTRACT)('Tess', look).then((l: any) => l.things.find((x: any) => x.kind === PIT))).toMatchObject({ state: 'out', cells: [[6, 6]] });
+    await t.host(setContents, { id: `${PIT}:trial`, wood: 3 });
+    const { things } = (await t.page()).world;
+    expect(things).toEqual([{ id: `${PIT}:trial`, burnsFor: expect.any(Number) }]);
+    await expect(t.host(setContents, { id: `${PIT}:trial`, wood: 6 })).rejects.toThrow(`${PIT}:trial holds 0 to 5 wood`);
+    const own = await camp();
+    await expect(own.host(placeFirePit, { x: 9, y: 9 })).rejects.toThrow('The map has a fire pit of its own');
+  });
+
+  test('its first time in view, what it is; the host\'s report counts the wood put in', async () => {
+    const t = await camp();
+    const from = Date.now() - 1000;
+    await t.carrying('wood', 3);
+    const { effects } = await t.now('Tess', listen, { listener: 'Tess', follow: false, observe: true }).then((r: any) => ({ effects: JSON.stringify(r) }));
+    expect(effects).toContain('A fire pit burns wood, for anyone to use: next to one, town put puts in the wood you carry, and it is lit while there is wood in it.');
+    await t.now('Tess', put);
+    await t.engineRun();
+    const r = await (report as any)._handler({ db: t.db }, { from, to: Date.now() + 1000 });
+    const of = (name: string) => r.players.find((p: any) => p.name === name).days[0];
+    expect(of('Tess').woodBurned).toEqual({ [PIT]: 3 });
+    expect(of('Theo').woodBurned).toBeUndefined();
+  });
+
+  test('a CLI from before it is told nothing of it', async () => {
+    const t = await camp();
+    await t.host(setContents, { id: `${PIT}:1`, wood: 3 });
+    await t.carrying('wheat', 2);
+    for (const older of OLDER) {
+      const as = t.on(older);
+      expect(JSON.stringify([await as('Tess', look), await as('Tess', listen, { listener: `old ${older}`, follow: false, observe: true })])).not.toMatch(/fire|burn/i);
+      const no = (fn: any, args: object) => as('Tess', fn, args).then(() => 'done', (e: any) => e.data);
+      expect(await no(put, { kind: 'fire pit' })).toBe('"fire pit" is nothing you can put things into.');
+      expect(await no(put, {})).toBe("There's nothing that takes wheat within reach. town drop puts it down.");
+      expect(await no(moveTo, { target: 'fire pit' })).not.toMatch(/a fire pit|Nearest|done/);
+    }
+    await t.carrying();
+    await t.patchPlayer('Tess', { position: { x: 5, y: 6 } });
+    expect(await t.refused(till, { direction: 'east' })).toBe('The tile to the east is part of a fire pit. Only plain grass can be tilled.');
+    expect(await t.on(WOOD_CONTRACT)('Tess', till, { direction: 'east' }).then(() => 'done', (e: any) => e.data)).toBe("The tile to the east isn't plain grass. Only plain grass can be tilled.");
+  });
+});
+
+describe('health (town-0jt.1)', () => {
+  const STARVING = { value: 0, level: 2 };
+  const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], 'fishing spot': [5, 5] };
+  type T = Awaited<ReturnType<typeof meadow>>;
+  // Where someone is put after dying: far from everything.
+  let random: jest.SpiedFunction<typeof Math.random>;
+  beforeEach(() => void (random = jest.spyOn(Math, 'random').mockReturnValue(0.75)));
+  afterEach(() => random.mockRestore());
+  const place = (contract = HEALTH_CONTRACT, at?: Parameters<typeof meadow>[1]) => meadow(things, at, contract);
+  const player = async (t: T, name = 'Tess') => (await t.db.get(t.worldId)).players.find((p: any) => p.human === saved(t, name)._id);
+  const saved = (t: T, name = 'Tess') => t.rows('characters').find((c) => c.name === name);
+  /** The engine's next step takes this long, and takes in no command: those sent wait for the one after it. */
+  const elapse = async (t: T, ms: number) => {
+    const [engine] = t.rows('engines');
+    const { gameState } = await Game.load(t.db as any, t.worldId, engine.generationNumber);
+    const now = Date.now();
+    const game = new Game({ ...engine, currentTime: now - ms } as any, t.worldId, gameState);
+    game.beginStep(now);
+    game.tick(now);
+    await Game.saveDiff({ db: t.db } as any, t.worldId, game.takeDiff());
+  };
+  const dies = async (t: T, name = 'Tess') => {
+    await t.patchPlayer(name, { hunger: { ...STARVING }, health: { value: 1e-5, level: 2 } });
+    await elapse(t, 1000);
+  };
+
+  test('criterion 6: status has the word, by itself and in a wake; during a conversation only weak or dying; the page is sent the meter as it is of the others', async () => {
+    const t = await place();
+    const words = async () => [(await t.now('Tess', look)).me.needs.health, (await t.now('Tess', character)).health];
+    expect(await words()).toEqual(['healthy', { state: 'healthy' }]);
+    await t.host(setHealth, { name: 'Tess', value: 40 });
+    expect(await words()).toEqual(['weak', { state: 'weak' }]);
+    await t.host(setHealth, { name: 'Tess', value: 25 });
+    expect(await words()).toEqual(['dying', { state: 'dying' }]);
+    expect((await t.page()).world.players[0].health).toEqual({ value: 25, level: 2 });
+    // Theo is told nothing of it.
+    expect(JSON.stringify(await t.now('Theo', look))).not.toContain('dying');
+    const talk = { id: 'c:50', creator: t.idOf('Tess'), created: 0, numMessages: 0, participants: ['Tess', 'Theo'].map((name) => ({ playerId: t.idOf(name), invited: 0, status: { kind: 'participating', started: 0 } })) };
+    await t.db.patch(t.worldId, { conversations: [talk] });
+    expect([(await t.now('Tess', look)).me.needs, (await t.now('Theo', look)).me.needs]).toEqual([{ health: 'dying' }, {}]);
+    await expect(t.host(setHealth, { name: 'Nobody', value: 1 })).rejects.toThrow('No player named Nobody in the town');
+  });
+
+  test('criterion 6: becoming weak wakes an agent that waits, with the word among its needs; becoming healthy does not', async () => {
+    const t = await place();
+    await t.heard('Tess');
+    await t.host(setHunger, { name: 'Tess', value: 0 });
+    await t.patchPlayer('Tess', { health: { value: 50.001, level: 0 } });
+    await elapse(t, 1000);
+    const { events, wake } = await t.heard('Tess');
+    expect(events.filter((e: any) => e.kind === 'health')).toMatchObject([{ state: 'weak', was: 'healthy', text: 'You are weak.', wakes: true }]);
+    expect(wake.needs).toMatchObject({ hunger: 'starving', health: 'weak' });
+    await t.patchPlayer('Tess', { hunger: { value: 100, level: 0 }, health: { value: 59.999, level: 1 } });
+    await elapse(t, 1000);
+    const better = await t.now('Tess', listen, { listener: 'plain', follow: true, replace: true });
+    expect(better.events.filter((e: any) => e.kind === 'health')).toMatchObject([{ state: 'healthy', text: 'You are healthy again.', wakes: false }]);
+  });
+
+  test('criterion 5: it stands still while they are out of the town, saved as hunger is, and is there as they come back', async () => {
+    const t = await place();
+    await t.patchPlayer('Tess', { hunger: { ...STARVING }, health: { value: 42, level: 1 } });
+    await t.now('Tess', leaveWorld);
+    await t.engineRun();
+    expect(saved(t)).toMatchObject({ hunger: STARVING, health: { value: 42, level: 1 } });
+    expect((await t.now('Tess', character)).health).toEqual({ state: 'weak' });
+    await elapse(t, DAY_MS * 3);
+    await t.now('Tess', join);
+    await t.engineRun();
+    expect(await player(t)).toMatchObject({ hunger: STARVING, health: { value: 42, level: 1 } });
+  });
+
+  test('criteria 7 to 10: dying, as its player is told it, and what they have after it; leaving in the same step keeps it', async () => {
+    const t = await place();
+    await t.host(setStore, { name: 'Tess', wheat: 9 });
+    await t.patchPlayer('Tess', { coins: 12, carrying: { kind: 'wheat', count: 3 }, social: { value: 3, level: 2 }, mood: { feelings: [{ kind: 'malnourished' }, { kind: 'ateBread', left: 1e9 }], level: 1 } });
+    await t.heard('Tess');
+    const before = await player(t);
+    await dies(t);
+    const { events, wake } = await t.heard('Tess');
+    const died = events.find((e: any) => e.kind === 'died');
+    expect(died).toEqual({
+      seq: expect.any(Number), at: expect.any(Number), kind: 'died', position: { x: 30, y: 30 }, coins: 12, dropped: { kind: 'wheat', count: 3 }, wakes: true,
+      text: 'You starved: you had no health left, and you died. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (30, 30). Your needs, your health and your mood are those of someone new to the town.',
+    });
+    expect(wake.needs).toMatchObject({ hunger: 'fine', social: 'fine', energy: 'fine', health: 'healthy' });
+    // Their mood is in that sentence: nothing else is told of it.
+    expect(events.filter((e: any) => ['mood', 'feeling'].includes(e.kind))).toEqual([]);
+    expect((await t.now('Tess', character)).mood).toMatchObject({ state: 'neutral' });
+    const { me } = await t.now('Tess', look);
+    expect(me).toMatchObject({ playerId: before.id, inWorld: true, position: { x: 30, y: 30 }, coins: 0 });
+    // On the ground nearest where they stood: this meadow has the tile of the fishing spot blocked.
+    expect((await t.db.get(t.worldId)).stacks).toMatchObject([{ kind: 'wheat', count: 3, x: 6, y: 5 }]);
+    expect((await t.db.get(t.worldId)).stores).toMatchObject([{ items: [{ kind: 'wheat', count: 9 }] }]);
+    await t.patchPlayer('Tess', { position: { x: 5, y: 5 } });
+    expect((await t.now('Tess', store)).items[0]).toMatchObject({ kind: 'wheat', count: 9 });
+    // Dead and gone in one step: they come back as after any death, and not to the health they had before it.
+    await t.patchPlayer('Tess', { hunger: { ...STARVING }, health: { value: 1e-5, level: 2 }, coins: 7, lastInput: 0, mood: { feelings: [{ kind: 'sleptOnGround', left: 1e9 }], level: 1 } });
+    const [engine] = t.rows('engines');
+    const { gameState } = await Game.load(t.db as any, t.worldId, engine.generationNumber);
+    const game = new Game({ ...engine, currentTime: Date.now() - 1000 } as any, t.worldId, gameState);
+    game.world.players.get(t.idOf('Tess') as any)!.lastInput = Date.now();
+    game.tick(Date.now());
+    game.handleInput(Date.now(), 'leave', { playerId: t.idOf('Tess') });
+    await Game.saveDiff({ db: t.db } as any, t.worldId, game.takeDiff());
+    expect(saved(t)).toMatchObject({ coins: 0, hunger: { value: 100 }, energy: { level: 0 }, health: { value: 100, level: 0 }, mood: { feelings: [], level: 2 } });
+  });
+
+  test('criterion 12: someone in view on an older CLI is told nothing of it, and why their talk is over in what they are told of that', async () => {
+    const t = await place();
+    await t.on(FIRE_CONTRACT)('Theo', listen, { listener: 'Theo', follow: false, observe: true });
+    await t.engineRun();
+    const talk = { id: 'c:50', creator: t.idOf('Tess'), created: 0, numMessages: 1, lastMessage: { author: t.idOf('Tess'), timestamp: 5 }, participants: ['Tess', 'Theo'].map((name) => ({ playerId: t.idOf(name), invited: 0, status: { kind: 'participating', started: 0 } })) };
+    await t.db.patch(t.worldId, { conversations: [talk] });
+    await t.heard('Theo', FIRE_CONTRACT);
+    await dies(t);
+    const { events } = await t.heard('Theo', FIRE_CONTRACT);
+    expect(events.filter((e: any) => ['health', 'died', 'deathSeen'].includes(e.kind))).toEqual([]);
+    expect(events.filter((e: any) => e.kind === 'ended')).toMatchObject([{ reason: 'died', by: 'them', byName: 'Tess', reached: 'talking' }]);
+    // One whose CLI knows of it is told that too, and both read why nobody hears them.
+    expect(await t.refused(say, { text: 'Tess?', messageUuid: 'u' }, 'Theo')).toBe('The conversation with Tess has ended: Tess died. Nobody heard that.');
+    await t.patchPlayer('Tess', { position: { x: 5, y: 5 } });
+    await t.heard('Theo');
+    await t.engineRun();
+    await dies(t);
+    expect((await t.heard('Theo')).events.filter((e: any) => e.kind === 'deathSeen')).toMatchObject([{ with: { name: 'Tess' }, text: 'Tess died.', direction: 'west', cells: 2, wakes: true }]);
+  });
+
+  test('criterion 13: on a CLI from before it a character has no health, is told no word of it and cannot die; what it was is kept for a newer one', async () => {
+    const t = await place(FIRE_CONTRACT);
+    const older = t.on(FIRE_CONTRACT);
+    const newer = t.on(HEALTH_CONTRACT);
+    expect((await player(t)).health).toBeUndefined();
+    await t.patchPlayer('Tess', { hunger: { ...STARVING } });
+    for (let i = 0; i < 3; i++) await elapse(t, DAY_MS);
+    expect((await player(t)).health).toBeUndefined();
+    expect(t.rows('gameEvents').filter((e) => ['health', 'died', 'death', 'unwell'].includes(e.kind))).toEqual([]);
+    expect(JSON.stringify([await older('Tess', look), await older('Tess', character)])).not.toMatch(/health/);
+    await expect(t.host(setHealth, { name: 'Tess', value: 1 })).rejects.toThrow("Tess's CLI doesn't know about health");
+    // A newer one gives it, in full; it runs down; then the older one again: it stands still, and is there again after.
+    await newer('Tess', listen, { listener: 'new', follow: false });
+    await t.engineRun();
+    expect((await player(t)).health).toEqual({ value: 100, level: 0 });
+    await elapse(t, DAY_MS);
+    expect((await player(t)).health.value).toBeCloseTo(50);
+    await older('Tess', listen, { listener: 'old', follow: false });
+    await t.engineRun();
+    expect((await player(t)).health).toBeUndefined();
+    await elapse(t, DAY_MS * 3);
+    expect(saved(t).health.value).toBeCloseTo(50);
+    await newer('Tess', listen, { listener: 'newer', follow: false });
+    await t.engineRun();
+    expect((await player(t)).health.value).toBeCloseTo(50);
+    // Likewise by joining with the one and with the other.
+    await older('Tess', listen, { listener: 'older', follow: false });
+    await t.engineRun();
+    await older('Tess', leaveWorld);
+    await t.engineRun();
+    await older('Tess', join);
+    await t.engineRun();
+    expect([(await player(t)).health, saved(t).health.value]).toEqual([undefined, expect.closeTo(50)]);
+    await older('Tess', leaveWorld);
+    await t.engineRun();
+    await newer('Tess', join);
+    await t.engineRun();
+    expect((await player(t)).health.value).toBeCloseTo(50);
+  });
+
+  test.each([
+    ['sell', sell, {}, { kind: 'flour', count: 5 }, { command: 'sell', what: 'flour', count: 5, reason: 'none' }, "You did not sell 5 flour after all. Why, at the time: There's nothing that buys within reach."],
+    ['fish', fish, {}, undefined, { command: 'fish', reason: 'none' }, "You did not fish after all. Why, at the time: You're not at a fishing spot."],
+    ['deposit', deposit, {}, { kind: 'flour', count: 5 }, { command: 'deposit', what: 'flour', count: 5 }, "You did not deposit 5 flour after all. Why, at the time: There's no store within reach."],
+  ])('a command that waits as its player dies is refused, and they are told so: %s', async (_name, command, args, carrying, told, text) => {
+    const t = await place();
+    await t.patchPlayer('Tess', { carrying, coins: 2 });
+    await t.heard('Tess');
+    await t.now('Tess', command, args);
+    await dies(t);
+    await t.engineRun();
+    const { events } = await t.heard('Tess');
+    expect(events.filter((e: any) => ['died', 'notDone'].includes(e.kind))).toMatchObject([{ kind: 'died' }, { kind: 'notDone', ...told, text }]);
+    const { coins, crafting } = await player(t);
+    expect([coins, crafting]).toEqual([0, undefined]);
+  });
+
+  test("criterion 15: the host's report has deaths, and the minutes weak and dying, for each character and day", async () => {
+    const t = await place();
+    const from = Date.now() - 1000;
+    await t.patchPlayer('Tess', { hunger: { ...STARVING }, health: { value: 30, level: 1 } });
+    await elapse(t, 6 * 60_000);
+    await elapse(t, 60_000);
+    await dies(t);
+    await t.db.patch(t.worldId, { clock: { time: DAY_MS - 1 } });
+    await elapse(t, 1000);
+    const r = await (report as any)._handler({ db: t.db }, { from, to: Date.now() + 1000 });
+    const of = (name: string) => r.players.find((p: any) => p.name === name);
+    expect([of('Tess').days[0].health, of('Tess').needs.deaths]).toEqual([{ deaths: 1, weakMinutes: 6, dyingMinutes: 1 }, 1]);
+    expect([of('Theo').days[0].health, of('Theo').needs.deaths]).toEqual([undefined, 0]);
+  });
+
+  test('starting over leaves no health of before', async () => {
+    const t = await place();
+    await t.now('Tess', leaveWorld);
+    await t.now('Theo', leaveWorld);
+    await t.engineRun();
+    expect(saved(t).health).toBeDefined();
+    await (startOver as any)._handler({ db: t.db, scheduler: { runAfter: async () => undefined } }, { confirm: 'forget everything' });
+    expect(saved(t).health).toBeUndefined();
   });
 });

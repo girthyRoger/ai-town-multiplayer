@@ -15,7 +15,7 @@ import type { Actor } from './actor';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { depositRefusal, withdrawRefusal } from './refusals';
-import { BREAD, Carrying, Freshness, STACK_KINDS, aged, carryingValidator, freshness, stackLimit, together } from './stacks';
+import { BREAD, COOKED_FISH, Carrying, Freshness, RAW_FISH, STACK_KINDS, WOOD, aged, carryingValidator, freshness, stackLimit, together } from './stacks';
 import type { ThingDef } from './things';
 
 export const CHEST = 'chest';
@@ -26,7 +26,7 @@ export const CHEST = 'chest';
 // the trials to set (town-3fb.10).
 export const STORES: Record<string, { holds: Record<string, number>; contract: string }> = {
   [CHEST]: {
-    holds: { wheat: 3 * stackLimit('wheat'), flour: 3 * stackLimit('flour'), [BREAD]: 3 * stackLimit(BREAD) },
+    holds: { wheat: 3 * stackLimit('wheat'), flour: 3 * stackLimit('flour'), [BREAD]: 3 * stackLimit(BREAD), [RAW_FISH]: 3 * stackLimit(RAW_FISH), [COOKED_FISH]: 3 * stackLimit(COOKED_FISH), [WOOD]: 3 * stackLimit(WOOD) },
     contract: COINS_CONTRACT,
   },
 };
@@ -141,11 +141,11 @@ export function planDeposit(inReach: string[], stores: Stores, who: Actor, count
   return { ok: true, store, kind, put, unstored: offered - put, ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}) };
 }
 
-/** Does it: the store holds more, all of it as old as the older of the two, and the arms less. */
+/** Does it: the store holds more, put together with what was there, and the arms less. */
 export function applyDeposit(stores: Stores, who: Actor, plan: DepositPlan & { ok: true }) {
   const { store, kind, put } = plan;
   const there = storedIn(stores, store, who.human, kind);
-  setStored(stores, store, who.human!, kind, together(kind, (there?.count ?? 0) + put, there?.age, who.carrying!.age));
+  setStored(stores, store, who.human!, kind, together(kind, there, { ...who.carrying!, count: put }));
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;
 }
@@ -174,7 +174,7 @@ export function planWithdraw(inReach: string[], stores: Stores, who: Actor, kind
   if (holding && room <= 0) return { ok: false, reason: 'full', holding };
   if (count !== undefined && count > there.count) return { ok: false, reason: 'tooMany', there: there.count };
   const taken = Math.min(count ?? there.count, room);
-  return { ok: true, store, kind, taken, left: there.count - taken, holding: together(kind, (holding?.count ?? 0) + taken, holding?.age, there.age) };
+  return { ok: true, store, kind, taken, left: there.count - taken, holding: together(kind, holding, { ...there, count: taken }) };
 }
 
 /** Does it: the store holds less, the arms more. */

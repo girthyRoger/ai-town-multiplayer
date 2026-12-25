@@ -6,6 +6,7 @@
 //   ^  plateau top               |  rock face: a land cell right below a plateau (drawn and blocked as cliff)
 //   ~  water                     T  forest cell, or any land cell under a tree's trunk or lower canopy
 //   :  dirt path   =  paved road   .  grass   *  flowers   b  bush
+// (a cleared wood, t in the design, is grass)
 // Faces and trees take precedence over the design character (plateau tops, water and paths never hold trees).
 import fs from 'node:fs';
 import { atlas, cellGrid, classes, map, placedSprites, readRoot } from './lib.mjs';
@@ -16,7 +17,7 @@ export const placesConfig = () => JSON.parse(fs.readFileSync(new URL('./places.j
 export function cellKinds(m = map, cls = classes()) {
   const rows = readRoot('data/map/design.txt').split(/\r?\n/).map((r) => r.trimEnd()).filter((r) => r.length);
   const H = rows.length, W = rows[0].length;
-  const kinds = Array.from({ length: W }, (_, x) => Array.from({ length: H }, (_, y) => rows[y][x]));
+  const kinds = Array.from({ length: W }, (_, x) => Array.from({ length: H }, (_, y) => (rows[y][x] === 't' ? '.' : rows[y][x])));
   for (const s of placedSprites(m, cls)) {
     if (!s.def || s.def.class !== 'vegetation.tree') continue;
     for (let x = Math.max(0, s.x0); x <= Math.min(W - 1, s.x1); x++)
@@ -178,8 +179,9 @@ export function resolvePlaces(config = placesConfig(), m = map) {
   }
 
   // Every blocked cell belongs to a place, an ignored area or a thing (a berry bush: things are found by
-  // kind, not named, town-3xm), so nothing solid goes unnamed by accident.
-  const thingCells = new Set((m.things || []).flatMap((t) => t.cells.map(([x, y]) => `${x},${y}`)));
+  // kind, not named, town-3xm), so nothing solid goes unnamed by accident. A tree is a thing too (town-8lk.2), and
+  // still stands in a named wood or an ignored area.
+  const thingCells = new Set((m.things || []).filter((t) => t.kind !== 'tree').flatMap((t) => t.cells.map(([x, y]) => `${x},${y}`)));
   const orphans = [];
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++)

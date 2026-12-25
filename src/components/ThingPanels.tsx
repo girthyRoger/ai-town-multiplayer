@@ -5,22 +5,49 @@ import { BOARD } from '../../convex/aiTown/board.ts';
 import { BUYERS, STAND, boughtToday, isBuyer, offers } from '../../convex/aiTown/buyers.ts';
 import { coinsText } from '../../convex/aiTown/chapter.ts';
 import { boardDebtText } from '../../convex/aiTown/debtWords.ts';
+import { FIRE_PIT, MAX_LOGS, fireView } from '../../convex/aiTown/fires.ts';
+import { WOOD } from '../../convex/aiTown/stacks.ts';
 import { CHEST, STORES, isStore } from '../../convex/aiTown/stores.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
-import { Bar, Coins, Face, Inset, Slot } from './Panel.tsx';
+import { FIRE_FRAMES } from './Campfire.tsx';
+import { Bar, Coins, Face, Frame, Inset, Slot } from './Panel.tsx';
 
-// What a tap on a thing in the town opens (town-3fb.9): the stand, the chest and the notice board. For
+// What a tap on a thing in the town opens (town-3fb.9): the stand, the chest, the notice board and the campfire. For
 // watching only: nothing in them buys, sells or takes.
 
 /** The kinds of thing with a panel, and what it is titled. */
-export const PANEL_TITLES: Record<string, string> = { [STAND]: 'The stand', [CHEST]: 'The chest', [BOARD]: 'Notice board' };
+export const PANEL_TITLES: Record<string, string> = { [STAND]: 'The stand', [CHEST]: 'The chest', [BOARD]: 'Notice board', [FIRE_PIT]: 'Campfire' };
 
 type Props = { kind: string; worldId: Id<'worlds'>; game: ServerGame };
 
 export function ThingPanel(props: Props) {
   if (isBuyer(props.kind)) return <Shop {...props} />;
   if (isStore(props.kind)) return <Storage {...props} />;
+  if (props.kind === FIRE_PIT) return <Campfire {...props} />;
   return <Notices {...props} />;
+}
+
+// The one fire pit of the map (town-8lk.3). Its state is among the world's things, which the page is sent as they are.
+function Campfire({ game }: Props) {
+  const pit = game.worldMap.things.find((t) => t.kind === FIRE_PIT);
+  if (!pit) return null;
+  const { lit, logs, left, hours } = fireView(game.world.things, pit);
+  return (
+    <div className="flex flex-col gap-2">
+      <Inset className="flex gap-3 items-center">
+        <Frame name={lit ? 'campfire-lit' : 'campfire'} w={FIRE_FRAMES.w} h={FIRE_FRAMES.h} />
+        <div className="flex-grow min-w-0">
+          <div className="text-lg">{lit ? 'Burning' : 'Out'}</div>
+          {lit && <Bar part={left} whole={MAX_LOGS} />}
+          <p className="text-sm text-brown-200">{lit ? `Goes out in about ${hours} ${hours === 1 ? 'hour' : 'hours'}` : 'Needs wood to burn'}</p>
+        </div>
+      </Inset>
+      <Inset label="Wood" className="flex gap-3 items-center">
+        <Slot kind={WOOD} count={logs} />
+        <p>{logs > 0 ? `${logs} of ${MAX_LOGS} logs` : 'No wood in it'}</p>
+      </Inset>
+    </div>
+  );
 }
 
 function Shop({ kind: buyer, worldId, game }: Props) {

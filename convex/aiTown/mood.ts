@@ -59,6 +59,7 @@ export const FEELINGS = {
   goodTalk: { cause: 'had a good talk', starts: 'You had a good talk', ends: 'The good talk is behind you.', strength: 5, lastsMs: DAY_MS / 4 },
   sleptInBed: { cause: 'slept in a bed', starts: 'You slept in a bed', ends: 'The night in a bed is behind you.', strength: 10, lastsMs: DAY_MS, told: 'Sleeping in a bed has lifted your spirits.' },
   ateBread: { cause: 'ate a bread', starts: 'You ate a bread', ends: 'The bread you ate is behind you.', strength: 10, lastsMs: DAY_MS / 4, told: 'The bread lifted your spirits.' },
+  ateCookedFish: { cause: 'ate a cooked fish', starts: 'You ate a cooked fish', ends: 'The cooked fish you ate is behind you.', strength: 5, lastsMs: DAY_MS / 4 },
 } as const satisfies Record<string, FeelingDef>;
 export type FeelingKind = keyof typeof FEELINGS;
 /** The kinds that last a time: those that something happening starts. */

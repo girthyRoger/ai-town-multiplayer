@@ -438,6 +438,16 @@ Players' hunger runs down over 30 minutes of game time (see "Hunger" in
 npx convex run testing:setHunger '{"name":"Sam","value":51}'
 ```
 
+**To set a player's health (development)**
+
+A starving player's health runs down over 2 town days, and at none they die (see "Health" in
+[docs/DESIGN.md](./docs/DESIGN.md)). To see it sooner, set hunger to 0 as above, and health near a line
+(weak at 50, dying at 25; 0 dies at once):
+
+```bash
+npx convex run testing:setHealth '{"name":"Sam","value":26}'
+```
+
 **To set a player's energy, or the time of day (development)**
 
 Energy runs down over 60 minutes of game time and the day is as long (see "Day, night and rest" in

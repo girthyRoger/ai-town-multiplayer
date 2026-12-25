@@ -37,16 +37,17 @@ export function CharacterTop({ game, playerId, compact }: SheetProps & { compact
   const player = game.world.players.get(playerId);
   if (!player) return null;
   const look = game.playerDescriptions.get(playerId)?.character;
+  const meters = NEED_METERS.flatMap((need) => need.value(player) ?? []).length;
   return (
     <div className="flex gap-3 items-stretch">
       <div className="portrait-box shrink-0 flex items-end justify-center overflow-hidden w-[134px] h-[134px]">
         {look && <Pixels name={`portrait-${look}`} w={64} h={64} />}
       </div>
       <div className="ui-inset flex-grow min-w-0 flex flex-col justify-evenly items-start">
-        {/* One meter per need the character has (hunger; energy for players who rest, town-4rn.8). */}
+        {/* Health for those who have it (town-0jt.1), energy for players who rest (town-4rn.8), and hunger: with three they are a size smaller, so that the top is no taller. */}
         {NEED_METERS.map((need) => {
           const value = need.value(player);
-          return value === undefined ? null : <NeedMeter key={need.id} need={need} value={value} scale={compact ? 3 : 4} />;
+          return value === undefined ? null : <NeedMeter key={need.id} need={need} value={value} scale={compact || meters > 2 ? 3 : 4} />;
         })}
         {compact && player.mood && <Mood word={moodWord(player.mood)} />}
         {/* Those they hold now; the board has them as they were written up. */}

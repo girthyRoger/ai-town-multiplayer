@@ -1,4 +1,5 @@
 import { SavedGame, savedGameValidator, tickDraughts } from './draughts';
+import { groundOf } from './mapRefresh';
 import { perceptionEvents, Snapshot, snapshot } from './perception';
 import { noteConversation, scorer } from './salience';
 import { activityIn } from './commitment';
@@ -48,10 +49,16 @@ import { AsOf, BoardWriting, Waiting, boardWritingValidator, everyonesCoins, hel
 import { debtsUp } from './debts';
 import { coinsWaiting } from './kept';
 import { StoredMark, chapterMarkValidator, loadChapter } from './chapter';
+import { hungerValidator } from './hunger';
+import { socialValidator } from './social';
+import { energyValidator } from './energy';
+import { healthValidator } from './health';
 import { townOf } from './command';
+import { treesStand } from './forest';
 import { Happened, follow } from './happenings';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
+import { moodValidator } from './mood';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
@@ -60,6 +67,9 @@ const gameState = v.object({
   worldMap: v.object(serializedWorldMap),
 });
 type GameState = Infer<typeof gameState>;
+
+// The needs, health and mood of someone who died in the step they left in (town-0jt.1).
+const needsValidator = v.object({ hunger: v.optional(hungerValidator), social: v.optional(socialValidator), energy: v.optional(energyValidator), health: v.optional(healthValidator), mood: v.optional(moodValidator) });
 
 const gameStateDiff = v.object({
   world: v.object(serializedWorld),
@@ -82,7 +92,7 @@ const gameStateDiff = v.object({
   savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
   // Coins of the CLI players who left in the step, to be kept with their characters (town-3fb.2),
   // and the chapter they left in (town-3fb.1).
-  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), chapter: v.optional(chapterMarkValidator) }))),
+  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
   // Offers to trade that ended in the step (town-3fb.5).
   trades: v.optional(v.array(endedOfferValidator)),
   // The board written up in the step (town-3fb.6).
@@ -93,7 +103,7 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake']);
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake', 'fish', 'chop', 'cook']);
 const ENDS_A_WAIT = new Set<string>([
   'moveTo',
   'eat',
@@ -105,6 +115,9 @@ const ENDS_A_WAIT = new Set<string>([
   'harvest',
   'mill',
   'bake',
+  'fish',
+  'chop',
+  'cook',
   'startConversation',
   'acceptInvite',
   'rejectInvite',
@@ -157,7 +170,9 @@ export class Game extends AbstractGame {
   // step they leave in are in no saved world.
   boardWriting?: BoardWriting;
   endedOffers: EndedOffer[] = [];
-  keptCoins: Array<{ character: string; coins: number; chapter?: StoredMark }> = [];
+  keptCoins: Array<{ character: string; coins: number; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
+  /** Who has died since the last save (engine ids). */
+  died = new Set<string>();
 
   numPathfinds: number;
   // The world as perception saw it at the start of this step (perception.ts, town-a4x.7).
@@ -179,6 +194,7 @@ export class Game extends AbstractGame {
 
     this.descriptionsModified = false;
     this.worldMap = new WorldMap(state.worldMap);
+    this.worldMap.setFelled(this.world.things);
     this.agentDescriptions = parseMap(state.agentDescriptions, AgentDescription, (a) => a.agentId);
     this.playerDescriptions = parseMap(
       state.playerDescriptions,
@@ -270,6 +286,14 @@ export class Game extends AbstractGame {
   /** What follows from what has happened, in order (happenings.ts). */
   happened(happened: Happened[]) {
     for (const h of happened) follow(this, h);
+  }
+
+  /** Whether something can lie on a tile, for goods put down where someone is: ground of the area they are in. */
+  canLie = (who: { inside?: string }) => groundOf(this.worldMap, who.inside);
+
+  /** Felled trees stand again (forest.ts): the CLI players who were moved off their ground. */
+  treesStand(): string[] {
+    return treesStand(this);
   }
 
   /** For the town's own log, told to nobody (town-3fb.10). */
@@ -373,6 +397,7 @@ export class Game extends AbstractGame {
       player.tickHunger(this, dt);
       player.tickSocial(this, dt);
       player.tickEnergy(this, now, dt);
+      player.tickHealth(this, now, dt);
     }
     this.happened(this.world.tickThings(dt));
     // After the soil's and the bread's own time, so what is tilled, sown or baked now starts whole.
@@ -485,6 +510,7 @@ export class Game extends AbstractGame {
     };
     this.savedDraughts = [];
     this.keptCoins = [];
+    this.died.clear();
     delete this.boardWriting;
     this.endedOffers = [];
     this.pendingOperations = [];
@@ -521,6 +547,7 @@ export class Game extends AbstractGame {
             ...(player.social ? { social: player.social } : {}),
             ...(player.energy ? { energy: player.energy } : {}),
             ...(player.mood ? { mood: player.mood } : {}),
+            ...(player.health ? { health: player.health } : {}),
             ...(token.visitStartedAt !== undefined
               ? {
                   timeInTown: (token.timeInTown ?? 0) + Math.max(0, Date.now() - token.visitStartedAt),
@@ -531,9 +558,9 @@ export class Game extends AbstractGame {
         }
       }
     }
-    for (const { character, coins, chapter } of diff.keptCoins ?? []) {
+    for (const { character, coins, chapter, needs } of diff.keptCoins ?? []) {
       const id = ctx.db.normalizeId('characters', character);
-      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter });
+      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter, ...needs });
     }
     for (const trade of diff.trades ?? []) {
       await ctx.db.insert('trades', { worldId, ...trade });

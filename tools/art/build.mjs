@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng, createImage, blit, crop, shrink } from './png.mjs';
 import { ROOT, TABLES_PATH, loadManifest, manifestHash, pixiSheetJson, sheetLayouts } from './manifest.mjs';
 import { findPack, packCandidates } from './pack.mjs';
-import { KINDS, POSES, characterFiles, characterLayout, characterTs } from './characters.mjs';
+import { characterFiles, characterLayout, characterTs } from './characters.mjs';
 
 const rootDir = fileURLToPath(ROOT);
 const OUT_DIR = path.join(rootDir, 'public', 'assets', 'tiny');
@@ -290,16 +290,20 @@ function buildTileAnimation(name, ta) {
 // ---- characters ----
 // The sheet's layout is in characters.mjs (rows per kind and direction, then one-direction poses).
 function buildCharacter(look) {
-  const { S, frames, pxw, pxh } = characterLayout(manifest);
+  const { kinds, frames, pxw, pxh } = characterLayout(manifest);
   const img = createImage(pxw, pxh);
-  for (const kind of [...KINDS, ...POSES]) {
+  for (const kind of kinds) {
     for (const file of characterFiles(manifest, look, kind)) {
       const src = packImage(file.rel);
       for (const f of frames) {
         if (f.kind !== kind) continue;
         const [c, r] = file.at(f.dir === 'left' ? 'right' : f.dir, f.i);
-        if ((c + 1) * S > src.width || (r + 1) * S > src.height) fail(`${file.rel} has no frame (${c}, ${r})`);
-        blit(img, src, c * S, r * S, S, S, f.x, f.y, { flipX: f.dir === 'left' });
+        const from = file.size;
+        if ((c + 1) * from > src.width || (r + 1) * from > src.height) fail(`${file.rel} has no frame (${c}, ${r})`);
+        // The two frames share their middle: the smaller one is all of it, or all that is taken.
+        const w = Math.min(from, f.s);
+        const [inSrc, inOut] = [(from - w) / 2, (f.s - w) / 2];
+        blit(img, src, c * from + inSrc, r * from + inSrc, w, w, f.x + inOut, f.y + inOut, { flipX: f.dir === 'left' });
       }
     }
   }
@@ -331,6 +335,9 @@ function writeUi() {
         if ([0, 1, 2, 3].every((k) => img.data[i + k] === base.data[i + k])) img.data.fill(0, i, i + 4);
       }
     }
+    // `from`: nothing above this row. `swap`: colours for others, as [from, to] pairs.
+    if (r.from) img.data.fill(0, 0, r.from * r.w * 4);
+    if (r.swap) recolour(img, r.swap);
     // `wash`: the picture's greys (the mean of red, green and blue) times these three.
     if (r.wash) {
       for (let i = 0; i < img.data.length; i += 4) {

@@ -6,6 +6,7 @@ import { loadChapter, storedChapter } from './aiTown/chapter';
 import { COMMANDS } from './aiTown/commands';
 import type { Kept } from './aiTown/kept';
 import { STACK_KINDS } from './aiTown/stacks';
+import { readyOven } from './aiTown/oven.forTests';
 import { makeMap } from './aiTown/coinsTown.forTests';
 import { Game } from './aiTown/game';
 import { inputs } from './aiTown/inputs';
@@ -27,7 +28,15 @@ const THINGS = [
   { id: 'barrel:1', kind: 'barrel', cells: [[10, 6]] as Array<[number, number]> },
   { id: 'oven:1', kind: 'oven', cells: [[12, 6]] as Array<[number, number]> },
   { id: 'board:1', kind: 'board', cells: [[18, 4]] as Array<[number, number]> },
+  // Where p:1 stands, by the pond.
+  { id: 'fishing-spot:1', kind: 'fishing spot', cells: [[9, 5], [8, 5]] as Array<[number, number]> },
+  // In reach of Bo and Cy.
+  { id: 'tree:11,3', kind: 'tree', cells: [[11, 4], [11, 3]] as Array<[number, number]> },
+  // In reach of all three but p:1.
+  { id: 'fire-pit:1', kind: 'fire pit', cells: [[11, 6]] as Array<[number, number]> },
 ];
+const LIT = { id: 'fire-pit:1', burnsFor: 1_000_000 };
+const COOKING = { doing: 'cooking' as const, thingId: 'fire-pit:1', left: 9, done: 1, raw: { count: 2, age: 5 } };
 const talk = (...ids: string[]): SerializedWorld['conversations'][number] => ({
   id: 'c:50', creator: ids[0], created: 0, numMessages: 0, participants: ids.map((playerId) => ({ playerId, invited: 0, status: { kind: 'participating', started: 0 } })),
 });
@@ -104,6 +113,7 @@ const ROSA_BO = { 'p:1': { carrying: bread(5), coins: 1 }, 'p:2': { coins: 12 } 
 const debt = (more: object = {}) => ({
   number: 1, owes: { character: 'human p:2', name: 'Bo' }, owed: { character: 'human p:1', name: 'Rosa' }, what: 'flour', count: 5, left: 5, by: 3, made: 1, offer: 'an offer', state: 'outstanding' as const, ...more,
 });
+const OVEN = readyOven({ flour: 2, water: 1 });
 const AT_BOARD = { position: { x: 18, y: 5 } };
 const ASLEEP = { sleep: { on: 'ground' as const, since: 0 } };
 const owes = (bo: object = {}, rosa: object = {}) => ({ 'p:1': rosa, 'p:2': { carrying: { kind: 'flour', count: 9 }, ...bo } });
@@ -158,10 +168,63 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   ],
   put: [
     ['water into a barrel, as much as it has room for', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { things: [{ id: 'barrel:1', water: 24 }] } }, ['put', { playerId: 'p:1', into: 'barrel' }], 'done'],
+    ['wood into an oven, as much as there is room for', { players: { 'p:3': { carrying: { kind: 'wood', count: 5 } } }, world: { things: [{ ...OVEN, burnsFor: 1 }] } }, ['put', { playerId: 'p:3', into: 'oven' }], 'done'],
     ['flour into an oven', { players: { 'p:3': { carrying: { kind: 'flour', count: 5 } } }, world: { things: [{ id: 'oven:1', flour: 2, water: 1 }] } }, ['put', { playerId: 'p:3', into: 'oven', count: 3 }], 'done'],
     ['more than is carried', { players: { 'p:3': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:3', into: 'oven', count: 6 }], "Can't put: tooMany"],
     ['flour into a barrel', { players: { 'p:3': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:3', into: 'barrel' }], "Can't put: wrongKind"],
+    ['wood into the fire pit, as much as it has room for', { players: { 'p:2': { carrying: { kind: 'wood', count: 5 } } }, world: { things: [{ id: 'fire-pit:1', burnsFor: 1_000_000 }] } }, ['put', { playerId: 'p:2', into: 'fire pit' }], 'done'],
     ['no oven in reach', { players: { 'p:1': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:1', into: 'oven' }], "Can't put: none"],
+  ],
+  fish: [
+    ['with empty arms', {}, ['fish', { playerId: 'p:1', seed: 7 }], 'done'],
+    ['with some raw fish, and a reason', { players: { 'p:1': { carrying: { kind: 'raw fish', count: 4, age: 5 } } } }, ['fish', { playerId: 'p:1', seed: 7, because: 'supper' }], 'done'],
+    ['walking up to it', { players: { 'p:1': { speed: 1, pathfinding: { destination: { x: 3, y: 3 }, started: 0, state: { kind: 'needsPath' } }, commitment: { kind: 'walk', since: 0 } } } }, ['fish', { playerId: 'p:1', seed: 7 }], 'done'],
+    ['in place of eating a bread', { players: { 'p:1': { eating: { breadLeft: 10 }, commitment: { kind: 'eat', since: 0 } } } }, ['fish', { playerId: 'p:1', seed: 7 }], 'done'],
+    ['in place of tilling', { players: { 'p:1': { tilling: { x: 9, y: 5, left: 10 }, commitment: { kind: 'till', since: 0 } } } }, ['fish', { playerId: 'p:1', seed: 7 }], 'done'],
+    ['no spot where they stand', {}, ['fish', { playerId: 'p:2', seed: 7 }], "Can't fish: none"],
+    ['someone fishes there', { players: { 'p:2': { position: { x: 8, y: 5 }, crafting: { doing: 'fishing', thingId: 'fishing-spot:1', left: 9, done: 0, seed: 1 } } } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish: taken"],
+    ['fishing already', { players: { 'p:1': { crafting: { doing: 'fishing', thingId: 'fishing-spot:1', left: 9, done: 0, seed: 1 } } } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish: already"],
+    ['another kind is carried', { players: { 'p:1': { carrying: bread(5) } } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish: otherKind"],
+    ['the arms are full', { players: { 'p:1': { carrying: { kind: 'raw fish', count: 5 } } } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish: full"],
+    ['in a conversation', { world: { conversations: [talk('p:1', 'p:2')] } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish: talking"],
+    ['asleep', { players: { 'p:1': ASLEEP } }, ['fish', { playerId: 'p:1', seed: 7 }], "Can't fish while asleep"],
+  ],
+  chop: [
+    ['with empty arms', {}, ['chop', { playerId: 'p:2', seed: 7 }], 'done'],
+    ['with goods in the arms, and a reason', { players: { 'p:2': { carrying: bread(5) } } }, ['chop', { playerId: 'p:2', seed: 7, because: 'for a fire' }], 'done'],
+    ['in place of fishing', { players: { 'p:1': { position: { x: 10, y: 5 }, crafting: { doing: 'fishing', thingId: 'fishing-spot:1', left: 9, done: 0, seed: 1 }, commitment: { kind: 'fish', since: 0 } } } }, ['chop', { playerId: 'p:1', seed: 7 }], 'done'],
+    ['in place of eating a bread', { players: { 'p:2': { eating: { breadLeft: 10 }, commitment: { kind: 'eat', since: 0 } } } }, ['chop', { playerId: 'p:2', seed: 7 }], 'done'],
+    ['no tree by them', {}, ['chop', { playerId: 'p:1', seed: 7 }], "Can't chop: none"],
+    ['it is a stump', { world: { things: [{ id: 'tree:11,3', felledFor: 9 }] } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop: none"],
+    ['someone cuts it', { players: { 'p:3': { crafting: { doing: 'chopping', thingId: 'tree:11,3', left: 9, done: 0, seed: 1 } } } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop: taken"],
+    ['cutting it already', { players: { 'p:2': { crafting: { doing: 'chopping', thingId: 'tree:11,3', left: 9, done: 0, seed: 1 } } } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop: already"],
+    ['in a conversation', { world: { conversations: [talk('p:1', 'p:2')] } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop: talking"],
+    ['asleep', { players: { 'p:2': ASLEEP } }, ['chop', { playerId: 'p:2', seed: 7 }], "Can't chop while asleep"],
+    // The raw fish still on the fire lies where they stand, as the arms hold what is cooked.
+    ['in place of cooking', { players: { 'p:3': { carrying: { kind: 'cooked fish', count: 1 }, crafting: COOKING, commitment: { kind: 'cook', since: 0 } } }, world: { things: [LIT] } }, ['chop', { playerId: 'p:3', seed: 1 }], 'done'],
+  ],
+  cook: [
+    ['all they carry', { players: { 'p:3': { carrying: { kind: 'raw fish', count: 3, age: 9 } } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:3', because: 'supper' }], 'done'],
+    ['where someone cooks', { players: { 'p:3': { carrying: { kind: 'raw fish', count: 1 } }, 'p:2': { crafting: COOKING, commitment: { kind: 'cook', since: 0 } } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:3' }], 'done'],
+    ['a pit that is out', { players: { 'p:3': { carrying: { kind: 'raw fish', count: 3 } } } }, ['cook', { playerId: 'p:3' }], "Can't cook: fireOut"],
+    ['no raw fish carried', { players: { 'p:3': { carrying: bread(2) } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:3' }], "Can't cook: notCarried"],
+    ['no pit by them', { players: { 'p:1': { carrying: { kind: 'raw fish', count: 3 } } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:1' }], "Can't cook: none"],
+    ['cooking already', { players: { 'p:2': { crafting: COOKING } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:2' }], 'Already cooking'],
+    ['asleep', { players: { 'p:3': ASLEEP }, world: { things: [LIT] } }, ['cook', { playerId: 'p:3' }], "Can't work while asleep"],
+  ],
+  bake: [
+    ['as many as can be, with empty arms', { world: { things: [OVEN] } }, ['bake', { playerId: 'p:3' }], 'done'],
+    ['a count, with some bread, and a reason', { players: { 'p:3': { carrying: bread(2) } }, world: { things: [OVEN] } }, ['bake', { playerId: 'p:3', count: 2, because: 'supper' }], 'done'],
+    ['in place of eating a bread', { players: { 'p:3': { eating: { breadLeft: 10 }, commitment: { kind: 'eat', since: 0 } } }, world: { things: [OVEN] } }, ['bake', { playerId: 'p:3' }], 'done'],
+    ['in place of cutting a tree', { players: { 'p:3': { crafting: { doing: 'chopping', thingId: 'tree:11,3', left: 9, done: 0, seed: 1 }, commitment: { kind: 'chop', since: 0 } } }, world: { things: [OVEN] } }, ['bake', { playerId: 'p:3' }], 'done'],
+    ['no oven by them', { world: { things: [OVEN] } }, ['bake', { playerId: 'p:1' }], "Can't bake: none"],
+    ['someone bakes there', { players: { 'p:2': { position: { x: 13, y: 6 }, crafting: { doing: 'baking', thingId: 'oven:1', left: 9, done: 0 } } }, world: { things: [OVEN] } }, ['bake', { playerId: 'p:3' }], "Can't bake: taken"],
+    ['an oven that is out', { world: { things: [{ ...OVEN, burnsFor: undefined }] } }, ['bake', { playerId: 'p:3' }], "Can't bake: fireOut"],
+    ['no flour in it', { world: { things: [{ ...OVEN, flour: undefined }] } }, ['bake', { playerId: 'p:3' }], "Can't bake: lacks"],
+    ['another kind is carried', { players: { 'p:3': { carrying: { kind: 'wheat', count: 1 } } }, world: { things: [OVEN] } }, ['bake', { playerId: 'p:3' }], "Can't bake: otherKind"],
+    ['the arms are full', { players: { 'p:3': { carrying: bread(5) } }, world: { things: [OVEN] } }, ['bake', { playerId: 'p:3' }], "Can't bake: full"],
+    ['in a conversation', { world: { things: [OVEN], conversations: [talk('p:3', 'p:2')] } }, ['bake', { playerId: 'p:3' }], "Can't work while in a conversation"],
+    ['asleep', { players: { 'p:3': ASLEEP }, world: { things: [OVEN] } }, ['bake', { playerId: 'p:3' }], "Can't work while asleep"],
   ],
   offerTrade: [
     ['one more offer', { players: ROSA_BO, world: { offers: [offerFrom('p:3', 'p:2')] } }, sending('p:1', 'p:2'), 'done'],
@@ -188,7 +251,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   pay: [
     ['some of it, in goods', { players: owes(), world: { chapter: RUNNING, debts: [debt()] } }, paying({ count: 2 }), 'done'],
     ['all of it, onto what the other carries', { players: owes({ carrying: { kind: 'flour', count: 5 } }, { carrying: { kind: 'flour', count: 1 } }), world: { chapter: RUNNING, debts: [debt()] } }, paying(), 'done'],
-    ['bread as old as the older', { players: owes({ carrying: bread(5) }, { carrying: bread(1, 90_000) }), world: { chapter: RUNNING, debts: [debt({ what: 'bread', count: 2, left: 2 })] } }, paying({ count: 2 }), 'done'],
+    ['bread onto bread of another age', { players: owes({ carrying: bread(5) }, { carrying: bread(1, 90_000) }), world: { chapter: RUNNING, debts: [debt({ what: 'bread', count: 2, left: 2 })] } }, paying({ count: 2 }), 'done'],
     ['in coins, to someone with their arms full, of the second debt', { players: owes({ coins: 9 }, { carrying: { kind: 'wheat', count: 25 } }), world: { chapter: RUNNING, debts: [debt(), debt({ number: 2, what: 'coins' })] } }, paying({ debt: 2 }), 'done'],
     ['more than is owed', { players: owes(), world: { chapter: RUNNING, debts: [debt({ left: 4 })] } }, paying(), "Can't pay: tooMany"],
     ['too little carried', { players: owes({ carrying: { kind: 'flour', count: 4 } }), world: { chapter: RUNNING, debts: [debt()] } }, paying(), "Can't pay: lacks"],
@@ -262,13 +325,13 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
   });
 
   test('queues of them, made up at random, each applied on what the ones before it leave', async () => {
-    let seed = 7;
+    let seed = 11;
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     const pick = <T,>(list: readonly T[]): T => list[random(list.length)];
-    const KINDS = ['bread', 'wheat', 'flour'];
+    const KINDS = ['bread', 'wheat', 'flour', 'raw fish', 'cooked fish', 'wood'];
     const CLI = ['p:1', 'p:2', 'p:3'];
     const applied = new Set<string>();
-    for (let round = 0; round < 400; round++) {
+    for (let round = 0; round < 600; round++) {
       const side = () => (random(3) ? [{ ...item(1 + random(3), pick([...KINDS, 'coins', 'coins'])), ...(random(3) ? {} : { when: { by: 1 + random(2) } }) }] : []);
       const players = Object.fromEntries(
         CLI.map((id) => [id, { coins: random(6), ...(random(4) ? { carrying: { kind: pick(KINDS), count: 1 + random(5) } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }) }]),
@@ -288,7 +351,11 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           withdraw: () => ({ store: 'chest', kind: pick(KINDS), ...count }),
           grab: () => ({ ...(random(3) ? { kind: pick([...KINDS, 'water']) } : {}), ...count }),
           drop: () => count,
-          put: () => ({ into: pick(['barrel', 'oven']), ...count }),
+          put: () => ({ into: pick(['barrel', 'oven', 'fire pit']), ...count }),
+          fish: () => ({ seed: random(1000) }),
+          chop: () => ({ seed: random(1000) }),
+          bake: () => count,
+          cook: () => ({}),
           offerTrade: () => ({ to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}`, give: side(), want: side(), at: n }),
           answerTrade: () => ({ offer: `offer ${n - 1 - random(3)}`, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
           pay: () => ({ character: `human ${playerId}`, chapter: 5, debt: 1 + random(3), count: 1 + random(3), told: { to: 'someone', what: 'flour', left: 0, state: 'paid' } }),
@@ -302,7 +369,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         return [name, { playerId, ...make[name]() }];
       });
       const stacks = [lies(pick(KINDS), 1 + random(9), 10, 5), lies(pick(KINDS), 1 + random(9), 11, 4)];
-      const things = [{ id: 'barrel:1', water: 1 + random(25) }, { id: 'oven:1', flour: 1 + random(25) }];
+      const things = [{ id: 'barrel:1', water: 1 + random(25) }, readyOven({ flour: 1 + random(25), water: random(3) }), { id: 'fire-pit:1', burnsFor: 1 + random(4_000_000) }];
       const { answers, engine, replayed } = await both({ players, world: { stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(9) }] })) } }, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));

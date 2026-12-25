@@ -7,6 +7,8 @@ import * as tinyTrees from '../../data/animations/tiny-trees.json';
 import tinyShore from '../../data/animations/tiny-shore.json';
 import { loadSpritesheet } from './spritesheets.ts';
 import { artUrl } from '../art.ts';
+import { treeOf } from '../../convex/aiTown/trees.ts';
+import { loadArt } from '../hooks/useArt.ts';
 
 // The town's art is built from the licensed Tiny Farm RPG pack by `npm run art` into
 // /ai-town/assets/tiny/ (never committed); data/animations/*.json hold only frame positions.
@@ -21,6 +23,31 @@ const animations: Record<string, { spritesheet: any; url: string }> = {
   },
   'tiny-trees.json': { spritesheet: tinyTrees, url: '/ai-town/assets/tiny/tiny-trees.png' },
 };
+
+// The stump of a felled tree (town-8lk.2), in place of its sprite and as big, so that what stands in front of one still
+// does of the other. The pictures `stump-maple` and `stump-pine` are 32 x 48.
+const TREES = 'tiny-trees.json';
+const stumpPicture = (animation: string) => (animation.startsWith('pine') ? 'stump-pine' : 'stump-maple');
+const BARK = 0x6d4526;
+const CUT = 0xc89a5e;
+
+function stumpOf({ w, h, animation }: { w: number; h: number; animation: string }) {
+  const stump = new PIXI.Container();
+  void loadArt(stumpPicture(animation)).then((art) => {
+    if (stump.destroyed) return;
+    if (art) return void stump.addChild(new PIXI.Sprite(new PIXI.Texture(art)));
+    // Without the art pack: a plain stump at the trunk's foot.
+    const g = new PIXI.Graphics();
+    g.beginFill(BARK).drawRect(w / 2 - 6, h - 11, 12, 8).endFill();
+    g.beginFill(BARK).drawEllipse(w / 2, h - 3, 6, 2).endFill();
+    g.lineStyle(1, BARK).beginFill(CUT).drawEllipse(w / 2, h - 11, 6, 3).endFill();
+    stump.addChild(g);
+  });
+  return stump;
+}
+
+// Shows each tree of a drawn map as it is: standing, or felled.
+const showTrees = new WeakMap<PIXI.Container, (felled: ReadonlySet<string>) => void>();
 
 // Map sprites play at 6 frames a second (60 fps ticker).
 const SPRITE_SPEED = 0.1;
@@ -51,7 +78,8 @@ function tileAnimationTextures(): Map<number, { textures: PIXI.Texture[]; speed:
 export type Region = { x0: number; y0: number; x1: number; y1: number };
 
 export const PixiStaticMap = PixiComponent('StaticMap', {
-  create: (props: { map: WorldMap; region: Region; [k: string]: any }) => {
+  // `felled`: the ids of the trees that are felled now.
+  create: (props: { map: WorldMap; region: Region; felled: ReadonlySet<string>; [k: string]: any }) => {
     const map = props.map;
     const region = props.region;
     const inRegion = (x: number, y: number) => x >= region.x0 && x <= region.x1 && y >= region.y0 && y <= region.y1;
@@ -118,12 +146,31 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
         .sort((a, b) => a.s.y + a.s.h - (b.s.y + b.s.h) || a.i - b.i)
         .map(({ s }, rank) => [s, rank]),
     );
+    const trees = new Map<string, { sprite: (typeof map.animatedSprites)[number]; standing?: PIXI.Sprite; stump?: PIXI.Container }>();
+    let felled = props.felled;
+    const show = (id: string) => {
+      const tree = trees.get(id)!;
+      const isDown = felled.has(id);
+      if (isDown && !tree.stump) {
+        tree.stump = stumpOf(tree.sprite);
+        tree.stump.position.set(tree.sprite.x, tree.sprite.y);
+        tree.stump.zIndex = order.get(tree.sprite)!;
+        sprites.addChild(tree.stump);
+      }
+      if (tree.stump) tree.stump.visible = isDown;
+      if (tree.standing) tree.standing.visible = !isDown;
+    };
     for (const sprite of map.animatedSprites) {
       if (!inRegion(Math.floor(sprite.x / map.tileDim), Math.floor((sprite.y + sprite.h - 1) / map.tileDim))) continue;
       const animation = animations[sprite.sheet];
       if (!animation) {
         console.error('Could not find animation', sprite.sheet);
         continue;
+      }
+      const treeId = sprite.sheet === TREES ? treeOf(sprite, map.tileDim) : undefined;
+      if (treeId) {
+        trees.set(treeId, { sprite });
+        show(treeId);
       }
       // Each sheet is parsed once, however often the map is created.
       void loadSpritesheet(animation.url, animation.spritesheet).then((spriteSheet) => {
@@ -142,8 +189,17 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
         pixiSprite.zIndex = order.get(sprite)!;
         sprites.addChild(pixiSprite);
         pixiSprite.play();
+        if (treeId) {
+          trees.get(treeId)!.standing = pixiSprite;
+          show(treeId);
+        }
       });
     }
+    showTrees.set(container, (now) => {
+      const changed = [...trees.keys()].filter((id) => now.has(id) !== felled.has(id));
+      felled = now;
+      changed.forEach(show);
+    });
 
     container.x = 0;
     container.y = 0;
@@ -162,5 +218,6 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
 
   applyProps: (instance, oldProps, newProps) => {
     applyDefaultProps(instance, oldProps, newProps);
+    showTrees.get(instance)?.(newProps.felled);
   },
 });

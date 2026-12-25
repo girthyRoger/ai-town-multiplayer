@@ -21,9 +21,9 @@ describe('stores (town-3fb.4)', () => {
     return { ...t, items, put };
   };
 
-  test('one table: a chest holds three times what the arms do of wheat, flour and bread, and no water (criteria 3, 3a)', () => {
-    expect(STORES.chest.holds).toEqual({ wheat: 75, flour: 75, bread: 15 });
-    for (const kind of ['wheat', 'flour', 'bread']) expect(storeHolds('chest', kind)).toBe(3 * stackLimit(kind));
+  test('one table: a chest holds three times what the arms do of wheat, flour, bread, raw fish, cooked fish and wood, and no water (criteria 3, 3a; town-8lk.1 criterion 7; town-8lk.2 criterion 4; town-8lk.4 criterion 11)', () => {
+    expect(STORES.chest.holds).toEqual({ wheat: 75, flour: 75, bread: 15, 'raw fish': 15, 'cooked fish': 15, wood: 45 });
+    for (const kind of ['wheat', 'flour', 'bread', 'raw fish', 'cooked fish', 'wood']) expect(storeHolds('chest', kind)).toBe(3 * stackLimit(kind));
     expect([storeHolds('chest', 'water'), storeHolds('barrel', 'water')]).toEqual([0, 0]);
   });
 
@@ -59,15 +59,15 @@ describe('stores (town-3fb.4)', () => {
     expect(t.events().filter((e) => e.to.length)).toEqual([]);
   });
 
-  test('bread keeps as in a room, takes the older age, and wheat does not spoil; a save keeps it all (criteria 8, 9)', () => {
+  test('bread keeps as in a room, its age the average of what is put together, and wheat does not spoil; a save keeps it all (criteria 8, 9; town-8lk.8 criterion 1)', () => {
     const t = withChest();
     t.put('p:1', { kind: 'bread', count: 2, age: HOUR });
-    t.put('p:1', { kind: 'bread', count: 1, age: 3 * HOUR });
+    t.put('p:1', { kind: 'bread', count: 1, age: 4 * HOUR });
     t.put('p:1', { kind: 'wheat', count: 5 });
-    expect(t.items()).toEqual([{ kind: 'bread', count: 3, age: 3 * HOUR }, { kind: 'wheat', count: 5 }]);
+    expect(t.items()).toEqual([{ kind: 'bread', count: 3, age: 2 * HOUR }, { kind: 'wheat', count: 5 }]);
     // Next to a loaf left in the open, as the clock's slowest place does.
     t.p('p:2').inside = 'room';
-    t.p('p:2').carrying = { kind: 'bread', count: 1, age: 3 * HOUR };
+    t.p('p:2').carrying = { kind: 'bread', count: 1, age: 2 * HOUR };
     t.pass(HOUR);
     expect(t.items()![0].age).toBe(t.p('p:2').carrying!.age);
     const saved = new World(t.game.world.serialize());

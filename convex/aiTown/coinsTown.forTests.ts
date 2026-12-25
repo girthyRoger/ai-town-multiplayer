@@ -1,6 +1,7 @@
 // For tests only (not deployed, as its name has more than one dot): a small town with CLI players, and
 // built-in ones (ids from p:9 on), run by the engine itself, for the stories of epic town-3fb.
 import { Game } from './game';
+import { isStoodOn } from './reach';
 import { SerializedPlayer } from './player';
 import { SerializedWorld } from './world';
 import { SerializedWorldMap } from './worldMap';
@@ -11,7 +12,7 @@ export const NOW = 1000;
 export function makeMap(things: NonNullable<SerializedWorldMap['things']> = [], areas?: SerializedWorldMap['areas']): SerializedWorldMap {
   const layer = (fill: number) => Array.from({ length: SIZE }, () => Array(SIZE).fill(fill));
   const objects = layer(-1);
-  for (const { cells } of things) for (const [x, y] of cells) objects[x][y] = 0;
+  for (const { kind, cells } of things) if (!isStoodOn(kind)) for (const [x, y] of cells) objects[x][y] = 0;
   return { width: SIZE, height: SIZE, tileSetUrl: '', tileSetDimX: 32, tileSetDimY: 32, tileDim: 32, bgTiles: [layer(1)], objectTiles: [objects], animatedSprites: [], things, ...(areas ? { areas } : {}) };
 }
 

@@ -81,9 +81,11 @@ export const joinEndReasonValidator = v.union(
   v.literal('removed'),
   // Fell asleep (town-4rn.3).
   v.literal('asleep'),
+  // Died (town-0jt.1).
+  v.literal('died'),
 );
 export type JoinEndReason = Infer<typeof joinEndReasonValidator>;
-export type MemberGoneReason = 'left' | 'removed' | 'fainted' | 'asleep';
+export type MemberGoneReason = 'left' | 'removed' | 'fainted' | 'asleep' | 'died';
 
 const members = (c: Conversation) => [...c.participants.keys()];
 
@@ -385,7 +387,7 @@ export function endAllArrivals(game: Game, now: number, c: Conversation, reason:
 
 /** A member of a group of three or more goes: the rest go on, and are told. */
 export function dropMember(game: Game, now: number, c: Conversation, player: Player, reason: MemberGoneReason) {
-  c.goodTalk(game, player.id);
+  if (reason !== 'died') c.goodTalk(game, player.id);
   c.participants.delete(player.id);
   if (!c.formerMembers.includes(player.id)) c.formerMembers.push(player.id);
   if (c.isTyping?.playerId === player.id) delete c.isTyping;

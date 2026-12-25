@@ -1,5 +1,6 @@
 import { Infer, ObjectType, v } from 'convex/values';
-import { ThingDef, thingDef } from './things';
+import { ThingDef, ThingState, thingDef } from './things';
+import { openedTiles } from './trees';
 
 // `layer[position.x][position.y]` is the tileIndex or -1 if empty.
 const tileLayer = v.array(v.array(v.number()));
@@ -75,7 +76,9 @@ export class WorldMap {
   tileDim: number;
 
   bgTiles: TileLayer[];
+  // What blocks a cell now; `standing`: as the map has it, with every tree standing, which is what is saved.
   objectTiles: TileLayer[];
+  private standing: TileLayer[];
   animatedSprites: AnimatedSprite[];
   places: Place[];
   things: ThingDef[];
@@ -90,12 +93,17 @@ export class WorldMap {
     this.tileSetDimY = serialized.tileSetDimY;
     this.tileDim = serialized.tileDim;
     this.bgTiles = serialized.bgTiles;
-    this.objectTiles = serialized.objectTiles;
+    this.objectTiles = this.standing = serialized.objectTiles;
     this.animatedSprites = serialized.animatedSprites;
     this.places = serialized.places ?? [];
     this.things = serialized.things ?? [];
     this.areas = serialized.areas ?? [];
     this.townWidth = serialized.townWidth ?? serialized.width;
+  }
+
+  /** Opens the ground of the trees that are felled now (town-8lk.2), and closes that of all others. */
+  setFelled(states: Map<string, ThingState>) {
+    this.objectTiles = openedTiles(this.standing, this.things, states);
   }
 
   serialize(): SerializedWorldMap {
@@ -107,7 +115,7 @@ export class WorldMap {
       tileSetDimY: this.tileSetDimY,
       tileDim: this.tileDim,
       bgTiles: this.bgTiles,
-      objectTiles: this.objectTiles,
+      objectTiles: this.standing,
       animatedSprites: this.animatedSprites,
       places: this.places,
       things: this.things,

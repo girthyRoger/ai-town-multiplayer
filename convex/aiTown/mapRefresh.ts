@@ -28,6 +28,7 @@ import { lying, noteLaid, noteTaken } from './putBy';
 import { chairAt } from './seating';
 import { pointsEqual } from '../util/geometry';
 import { groundProblem } from './farming';
+import { isTree } from './trees';
 
 type MapShape = Pick<WorldMap, 'width' | 'height' | 'objectTiles'>;
 
@@ -313,36 +314,16 @@ export function planMapRefresh(map: MapShape, players: PlayerSnapshot[], now: nu
   return { relocations, replan };
 }
 
-export type RefreshResult = {
-  changed: boolean;
-  relocated: Array<{ playerId: string; from: Point; to: Point }>;
-  replanned: string[];
-};
-
-// Apply a new map to the running game. A no-op if the map is unchanged.
-// Players are not notified: no message, no wait state.
-export function applyMapRefresh(game: Game, now: number, serialized: SerializedWorldMap): RefreshResult {
-  if (worldMapsEqual(game.worldMap.serialize(), serialized)) {
-    return { changed: false, relocated: [], replanned: [] };
-  }
-  validateWorldMap(serialized);
-  const map = new WorldMap(serialized);
-  // A table that is gone or has moved: whoever sits at it gets up, back to the floor (town-7lw.1).
-  for (const p of game.world.players.values()) {
-    const table = p.seat && map.things.find((t) => t.id === p.seat!.thingId);
-    const chair = table?.kind === p.seat?.kind && table && chairAt(table, p.seat!.chair);
-    if (p.seat && !(chair && pointsEqual(chair.position, p.position))) p.standUp(game, 'moved');
-  }
+/**
+ * Ground has been blocked: whoever stands on it goes to the nearest free cell, with what lies on it, and whoever's path
+ * crosses it plans again. For a new map, and for a tree that has grown back (forest.ts). It tells nobody.
+ */
+export function clearBlocked(game: Game, now: number): RefreshPlan {
+  const map = game.worldMap;
   // A sleeper in a bed lies on the bed's cell, which is blocked like any furniture: they stay. So
   // does someone on a chair.
   const players = [...game.world.players.values()].filter((p) => !p.sleep?.thingId && !p.seat);
   const plan = planMapRefresh(map, players, now);
-
-  game.worldMap = map;
-  // Makes `takeDiff` write the new map to the `maps` document in the same
-  // mutation that saves the moved players.
-  game.descriptionsModified = true;
-
   for (const { playerId, to } of plan.relocations) {
     const player = game.world.players.get(playerId as any)!;
     player.position = to;
@@ -369,15 +350,50 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
     if (left > 0) stacks.set(stack.id, { ...stack, count: left });
     else stacks.delete(stack.id);
   }
+  return plan;
+}
+
+export type RefreshResult = {
+  changed: boolean;
+  relocated: Array<{ playerId: string; from: Point; to: Point }>;
+  replanned: string[];
+};
+
+// Apply a new map to the running game. A no-op if the map is unchanged.
+// Players are not notified: no message, no wait state.
+export function applyMapRefresh(game: Game, now: number, serialized: SerializedWorldMap): RefreshResult {
+  if (worldMapsEqual(game.worldMap.serialize(), serialized)) {
+    return { changed: false, relocated: [], replanned: [] };
+  }
+  validateWorldMap(serialized);
+  const map = new WorldMap(serialized);
+  // A table that is gone or has moved: whoever sits at it gets up, back to the floor (town-7lw.1).
+  for (const p of game.world.players.values()) {
+    const table = p.seat && map.things.find((t) => t.id === p.seat!.thingId);
+    const chair = table?.kind === p.seat?.kind && table && chairAt(table, p.seat!.chair);
+    if (p.seat && !(chair && pointsEqual(chair.position, p.position))) p.standUp(game, 'moved');
+  }
+  // A tree felled stays so where the new map has it too; of one that is gone, or stands somewhere else now, nothing
+  // is kept (town-8lk.2). An id is its tree's place.
+  const { things } = game.world;
+  const trees = new Set(map.things.filter(isTree).map((t) => t.id));
+  for (const { id, felledFor } of [...things.values()]) if (felledFor !== undefined && !trees.has(id)) things.delete(id);
+  map.setFelled(things);
+
+  game.worldMap = map;
+  // Makes `takeDiff` write the new map to the `maps` document in the same
+  // mutation that saves the moved players.
+  game.descriptionsModified = true;
+  const plan = clearBlocked(game, now);
   // Soil on a tile that is no longer plain grass is gone, with what grew in it (town-ryd.2).
   for (const { id, x, y } of [...game.world.soil.values()]) {
     if (groundProblem(map, x, y)) game.world.soil.delete(id);
   }
-  // A barrel or an oven keeps what is in it by its id, wherever it stands now; one that is no
+  // A barrel, an oven or a fire keeps what is in it by its id, wherever it stands now; one that is no
   // longer on the map is gone, with what was in it (town-ryd.4, town-ryd.6).
   const kinds = new Map(map.things.map((t) => [t.id, t.kind]));
-  for (const { id, water, flour } of [...game.world.things.values()]) {
-    if ((water || flour) && !((kinds.get(id) ?? '') in CONTAINERS)) game.world.things.delete(id);
+  for (const { id, water, flour, burnsFor } of [...game.world.things.values()]) {
+    if ((water || flour || burnsFor) && !((kinds.get(id) ?? '') in CONTAINERS)) game.world.things.delete(id);
   }
   return { changed: true, relocated: plan.relocations, replanned: plan.replan };
 }

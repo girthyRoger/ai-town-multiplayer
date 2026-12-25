@@ -7,10 +7,11 @@ import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { Town, answeredAtOnce, doer, handsOf } from './command';
 import { FillPlan, OVEN, applyFill, applyPut, heldIn, planFill, planPut, waterSource } from './containers';
+import { hasFire } from './fires';
 import { parseGameId } from './ids';
 import { notePut } from './putBy';
 import { dropRefusal, fillRefusal, grabRefusal, putRefusal } from './refusals';
-import { GrabPlan, WATER, applyDrop, applyGrab, planDrop, planGrab } from './stacks';
+import { GrabPlan, WATER, WOOD, applyDrop, applyGrab, planDrop, planGrab } from './stacks';
 import { waterInReach } from './water';
 
 /** Where a player would fill their buckets (town-ryd.4). */
@@ -54,7 +55,7 @@ export const goodsCommands = {
     },
     refusal: ({ playerId }, plan, town) => dropRefusal(plan, town.playerOf(playerId) ?? {}),
   }),
-  // Into a barrel or an oven within reach.
+  // Into a barrel, an oven or a fire within reach.
   put: answeredAtOnce({
     args: { playerId: v.string(), into: v.string(), count: v.optional(v.number()) },
     plan: (town, { playerId, into, count }) => {
@@ -63,8 +64,10 @@ export const goodsCommands = {
     },
     apply: ({ world, playerOf }, { playerId }, plan) => applyPut(world.things, playerOf(playerId)!, plan),
     applied: (game, { playerId }, { thing, kind, put }) => {
-      if (thing.kind !== OVEN) return;
-      const { character } = doer(game, playerId);
+      const by = doer(game, playerId);
+      if (kind === WOOD && hasFire(thing.kind)) game.log({ kind: 'woodPut', ...by, thing: thing.kind, count: put });
+      if (thing.kind !== OVEN || kind === WOOD) return;
+      const { character } = by;
       notePut(game.world.putBy, thing.id, kind, heldIn(game.world.things, thing.id, kind) - put, [{ character, count: put }]);
     },
     refusal: ({ into }, plan) => putRefusal(plan, into),

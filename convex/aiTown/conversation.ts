@@ -568,7 +568,8 @@ export class Conversation {
 
   // The conversation is over for a member (town-eno.2): it ends, or they leave it. They had a good
   // talk if they were talking in it and anyone, they included, spoke while they were: not after an
-  // invite that came to nothing, nor after standing there in silence. Returns whether they did.
+  // invite that came to nothing, nor after standing there in silence, nor if they died in it: they feel as
+  // someone new to the town does (town-0jt.1). Returns whether they did.
   goodTalk(game: Game, id: GameId<'players'>): boolean {
     const status = this.participants.get(id)?.status;
     if (status?.kind !== 'participating' || !this.lastMessage || this.lastMessage.timestamp < status.started) return false;
@@ -586,7 +587,7 @@ export class Conversation {
     causedBy: string[] = ending.by ? [ending.by] : [],
   ) {
     const derived = this.state();
-    const talked = [...this.participants.keys()].filter((id) => this.goodTalk(game, id));
+    const talked = [...this.participants.keys()].filter((id) => !(ending.reason === 'died' && ending.by === id) && this.goodTalk(game, id));
     // Newcomers on their way in are told it ended (town-a4x.8).
     endAllArrivals(game, now, this);
     const told = [...this.participants.keys()];
@@ -729,19 +730,19 @@ export class Conversation {
     this.end(game, now, { reason: 'left', by: player.id });
   }
 
-  // A member fainted or left the town (town-a4x.8): a group of three or more goes on without them;
-  // otherwise it ends (reason `fainted` or `removed`).
+  // A member fell asleep, died or left the town (town-a4x.8): a group of three or more goes on without
+  // them; otherwise it ends, with that reason.
   memberGone(game: Game, now: number, player: Player, reason: MemberGoneReason) {
     if (this.participants.size > 2 && this.state()?.state === 'talking') {
       dropMember(game, now, this, player, reason);
       return;
     }
-    if (reason === 'fainted' || reason === 'asleep') this.end(game, now, { reason, by: player.id });
+    if (reason === 'fainted' || reason === 'asleep' || reason === 'died') this.end(game, now, { reason, by: player.id });
     else this.remove(game, now, player);
   }
 
   // A player on their way in fainted or left the town: they don't join.
-  arrivalGone(game: Game, now: number, id: GameId<'players'>, reason: 'fainted' | 'asleep' | 'removed' | 'withdrawn') {
+  arrivalGone(game: Game, now: number, id: GameId<'players'>, reason: 'fainted' | 'asleep' | 'removed' | 'withdrawn' | 'died') {
     const arrival = this.arrivals.find((a) => a.playerId === id);
     if (arrival) endArrival(game, now, this, arrival, reason, [...this.participants.keys()], true);
   }

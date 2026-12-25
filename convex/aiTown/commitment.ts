@@ -44,7 +44,8 @@ export type WaitCondition = Infer<typeof waitConditionValidator>;
 export const commitmentValidator = v.object({
   // join: on the way into a group, or waiting there to be welcomed (town-a4x.8).
   // sleep: asleep by choice (town-4rn.3); its label is where ("on the ground").
-  // till, plant, harvest: working the soil (town-ryd.2, town-ryd.3); mill, bake (town-ryd.5, town-ryd.6).
+  // till, plant, harvest: working the soil (town-ryd.2, town-ryd.3); mill, bake (town-ryd.5, town-ryd.6);
+  // fish (town-8lk.1); chop (town-8lk.2); cook (town-8lk.4).
   kind: v.union(
     v.literal('walk'),
     v.literal('eat'),
@@ -57,6 +58,9 @@ export const commitmentValidator = v.object({
     v.literal('harvest'),
     v.literal('mill'),
     v.literal('bake'),
+    v.literal('fish'),
+    v.literal('chop'),
+    v.literal('cook'),
   ),
   // How it is told: where the walk goes ("the copse", "Rowan", "(30, 26)"), the bush eaten at
   // ("the berry bush by the copse") or "bread", who was invited.
@@ -76,6 +80,9 @@ export const WORK_COMMITMENTS = {
   harvesting: 'harvest',
   milling: 'mill',
   baking: 'bake',
+  fishing: 'fish',
+  chopping: 'chop',
+  cooking: 'cook',
 } as const satisfies Record<Work, Commitment['kind']>;
 
 export type WaitEndReason = 'condition' | 'timedOut';
@@ -152,7 +159,8 @@ export function activityOf(opts: {
   // On the way into a group (town-a4x.8): whose, and whether waiting there to be welcomed.
   joining?: { names: string[]; waiting: boolean; invited: boolean };
   eating: boolean;
-  // Tilling, planting or harvesting (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6).
+  // Tilling, planting or harvesting (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6),
+  // fishing (town-8lk.1) chopping (town-8lk.2) or cooking (town-8lk.4).
   working?: Work;
   walking: boolean;
   // On a chair (town-7lw.1): what that is, in its kind's words; and who they play draughts with (town-7lw.2).
@@ -241,6 +249,9 @@ export const SHIELDS: Record<ActivityKind, number> = {
   harvesting: 0.3,
   milling: 0.3,
   baking: 0.3,
+  fishing: 0.3,
+  chopping: 0.3,
+  cooking: 0.3,
   inviting: 0.3,
   joining: 0.3,
   talking: 0.6,

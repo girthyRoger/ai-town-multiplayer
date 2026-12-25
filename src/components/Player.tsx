@@ -115,7 +115,10 @@ export const Player = ({
   const table = player.seat && game.worldMap.things.find((t) => t.id === player.seat!.thingId);
   const chair = table && chairAt(table, player.seat!.chair);
   const at = bedAt ?? chair?.position ?? historicalLocation;
-  const facing = chair?.facing ?? { dx: historicalLocation.dx, dy: historicalLocation.dy };
+  // Where they are is replayed a little late, what they do is not: work shows once their walk has, and turned the way
+  // they stand now, or the first moments of it (a line thrown out, town-8lk.1) would face the wrong way.
+  const working = historicalLocation.speed > 0 ? undefined : workOf(player);
+  const facing = chair?.facing ?? (working ? player.facing : { dx: historicalLocation.dx, dy: historicalLocation.dy });
   return (
     <>
       <Character
@@ -131,7 +134,7 @@ export const Player = ({
         asleep={asleep ? (bed ? 'bed' : 'ground') : undefined}
         eating={eating && !bubble}
         carrying={player.carrying}
-        working={workOf(player)}
+        working={working}
         emoji={
           player.activity && player.activity.until > (historicalTime ?? Date.now())
             ? player.activity?.emoji

@@ -2,6 +2,7 @@ import * as PIXI from 'pixi.js';
 import { Container, Graphics, Sprite, useTick } from '@pixi/react';
 import { useCallback, useState } from 'react';
 import { BARREL, BarrelWord, OVEN, barrelWord } from '../../convex/aiTown/containers.ts';
+import { isLit } from '../../convex/aiTown/fires.ts';
 import { ThingDef, ThingState } from '../../convex/aiTown/things.ts';
 import { useArt } from '../hooks/useArt.ts';
 
@@ -44,7 +45,7 @@ const FLAME_HEART = 0xfff0a0;
 // the oven's tile (data/map/interiors.json).
 const LIT = { frames: 4, size: 32, x: -8, y: -18, ms: 130 };
 
-/** The fire of an oven someone bakes at, on the oven's tile. */
+/** The fire of an oven with wood in it (town-8lk.6), on the oven's tile. */
 function OvenFire() {
   const [ms, setMs] = useState(0);
   useTick((_, ticker) => setMs((t) => (t + ticker.deltaMS) % (LIT.frames * LIT.ms)));
@@ -81,13 +82,11 @@ export function Containers({
   things,
   states,
   area,
-  isBaking,
   tileDim,
 }: {
   things: ThingDef[];
   states: Map<string, ThingState>;
   area: string | undefined;
-  isBaking: (ovenId: string) => boolean;
   tileDim: number;
 }) {
   return (
@@ -97,7 +96,7 @@ export function Containers({
         .map(({ id, kind, cells: [[x, y]] }) => (
           <Container key={id} x={x * tileDim} y={y * tileDim}>
             {kind === BARREL && <BarrelWater level={barrelWord(states, id)} />}
-            {kind === OVEN && isBaking(id) && <OvenFire />}
+            {kind === OVEN && isLit(states, { id, kind }) && <OvenFire />}
           </Container>
         ))}
     </Container>

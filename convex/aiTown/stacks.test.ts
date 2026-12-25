@@ -5,7 +5,9 @@ import { tellEvent } from './eventLog';
 import { SerializedPlayer } from './player';
 import { SerializedWorld } from './world';
 import { SerializedWorldMap } from './worldMap';
-import { Carrying, Stack, applyDrop, applyGrab, checkCount, planDrop, planGrab, settle, stackId, stackKindOf, stacksInReach } from './stacks';
+import { STACK_KINDS, Carrying, Stack, applyDrop, applyGrab, checkCount, freshness, planDrop, planGrab, settle, shown, stackId, stackKindOf, stacksInReach, together } from './stacks';
+import { Stores, applyDeposit, applyWithdraw, planDeposit, planWithdraw, setStored, storedIn } from './stores';
+import { applyCollect, keepGoods, keptItems, loadKept, planCollect } from './kept';
 import { FARMING_CONTRACT, REST_CONTRACT } from '../contract';
 import { HUMAN_IDLE_TOO_LONG } from '../constants';
 
@@ -264,4 +266,85 @@ test('a map refresh moves a stack off a tile it blocks to the nearest walkable o
   for (let x = 3; x <= 7; x++) for (let y = 4; y <= 7; y++) building.push([x, y]);
   t.input('refreshMap', { map: makeMap(building) });
   expect(t.stacks()).toEqual(['12 wheat (5, 3)', '2 bread (12, 12)']);
+});
+
+describe('the age of goods put together (town-8lk.8)', () => {
+  const HOUR = 60 * 60_000;
+  const SPOILS = Object.keys(STACK_KINDS).filter((kind) => STACK_KINDS[kind].keepsMs);
+
+  test('is the average of the ages joined, weighted by how many of each; with nothing there, their own (criterion 1)', () => {
+    expect(together('bread', { count: 4, age: 100 }, { count: 1, age: 600 })).toEqual({ kind: 'bread', count: 5, age: 200 });
+    expect(together('bread', { count: 1, age: 100 }, { count: 4, age: 600 })).toEqual({ kind: 'bread', count: 5, age: 500 });
+    // One just made counts as of no age.
+    expect(together('bread', { count: 3, age: 800 }, { count: 1 })).toEqual({ kind: 'bread', count: 4, age: 600 });
+    expect(together('bread', undefined, { count: 2, age: 0.1 })).toEqual({ kind: 'bread', count: 2, age: 0.1 });
+    // Of one age, whatever the counts: exactly that.
+    expect(together('bread', { count: 3, age: 0.1 }, { count: 7, age: 0.1 }, { count: 1, age: 0.1 }).age).toBe(0.1);
+    expect(together('wheat', { count: 3 }, { count: 4 })).toEqual({ kind: 'wheat', count: 7 });
+  });
+
+  test.each(SPOILS)('%s: grabbed, dropped, settled, stored, taken out, kept, and collected (criteria 1, 2)', (kind) => {
+    const [OLD, NEW] = [{ kind, count: 1, age: 5 * HOUR }, { kind, count: 3, age: HOUR }];
+    const joined = { kind, count: 4, age: 2 * HOUR };
+    const me = () => ({ ...at(5, 5, { ...NEW }), human: 'rosa' }) as any;
+    const lies = () => ground({ ...stack(kind, 1, 5, 5), age: OLD.age });
+
+    const grabbing = me();
+    const from = lies();
+    applyGrab(from, grabbing, planGrab(from.values(), grabbing) as any);
+    expect(grabbing.carrying).toEqual(joined);
+
+    const onto = lies();
+    const dropping = me();
+    applyDrop(onto, dropping, planDrop(onto, dropping) as any);
+    expect(onto.get('stack:5,5')).toMatchObject(joined);
+
+    const under = lies();
+    settle(under, NEW, { x: 5, y: 5 }, undefined, () => true);
+    expect(under.get('stack:5,5')).toMatchObject(joined);
+
+    const stores: Stores = new Map();
+    const storing = me();
+    setStored(stores, 'chest', 'rosa', kind, OLD);
+    applyDeposit(stores, storing, planDeposit(['chest'], stores, storing) as any);
+    expect(storedIn(stores, 'chest', 'rosa', kind)).toEqual(joined);
+
+    const taking = me();
+    setStored(stores, 'chest', 'rosa', kind, OLD);
+    applyWithdraw(stores, taking, planWithdraw(['chest'], stores, taking, kind) as any);
+    expect(taking.carrying).toEqual(joined);
+
+    const kept = loadKept([]);
+    keepGoods(kept, 'rosa', OLD);
+    keepGoods(kept, 'rosa', NEW);
+    expect(keptItems(kept, 'rosa')).toEqual([joined]);
+    const board: any = { id: 'board:1', kind: 'board', cells: [[5, 4]] };
+    const collecting = { ...me(), carrying: { kind, count: 1, age: 7 * HOUR } };
+    applyCollect(kept, collecting, planCollect([board], kept, collecting, kind) as any);
+    expect(collecting.carrying).toEqual({ kind, count: 5, age: 3 * HOUR });
+  });
+
+  test('part of a stack, joined to another, counts for as many as are joined, not the whole stack (criteria 1, 3)', () => {
+    const stacks = ground({ ...stack('bread', 5, 5, 5), age: 400 });
+    const me = at(5, 5, { kind: 'bread', count: 3 });
+    applyGrab(stacks, me, planGrab(stacks.values(), me, undefined, 1) as any);
+    expect([me.carrying, stacks.get('stack:5,5')]).toMatchObject([{ count: 4, age: 100 }, { count: 4, age: 400 }]);
+  });
+
+  test('taking part of a stack leaves both parts with its age (criterion 3)', () => {
+    const stacks = ground({ ...stack('raw fish', 5, 5, 5), age: 400 });
+    const me = at(5, 5);
+    applyGrab(stacks, me, planGrab(stacks.values(), me, undefined, 2) as any);
+    expect([me.carrying, stacks.get('stack:5,5')]).toMatchObject([{ count: 2, age: 400 }, { count: 3, age: 400 }]);
+    applyDrop(stacks, { ...me, position: { x: 7, y: 7 } }, planDrop(stacks, { ...me, position: { x: 7, y: 7 } }, 1) as any);
+    expect(stacks.get('stack:7,7')).toMatchObject({ count: 1, age: 400 });
+  });
+
+  test('fresh and stale are told from that age: enough fresh ones make a stale one fresh, and enough stale ones a fresh one stale (criterion 4)', () => {
+    const { keepsMs } = STACK_KINDS.bread;
+    const old = 0.9 * keepsMs!;
+    expect(freshness({ kind: 'bread', age: old })).toBe('stale');
+    expect(shown(together('bread', { count: 1, age: old }, { count: 1 }))).toEqual({ kind: 'bread', count: 2, freshness: 'fresh' });
+    expect(shown(together('bread', { count: 9, age: old }, { count: 1 }))).toEqual({ kind: 'bread', count: 10, freshness: 'stale' });
+  });
 });

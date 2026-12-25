@@ -6,6 +6,7 @@ import { Point, Vector } from '../util/types';
 import { Game } from './game';
 import { GameId } from './ids';
 import { Player } from './player';
+import { standStill } from './work';
 import { WorldMap } from './worldMap';
 
 type PathCandidate = {
@@ -17,17 +18,13 @@ type PathCandidate = {
   prev?: PathCandidate;
 };
 
-export function stopPlayer(player: Player) {
-  delete player.pathfinding;
-  delete player.lastStop;
-  player.speed = 0;
-}
+export { standStill as stopPlayer };
 
 // A walk given up because the player made no progress for PATHFINDING_NO_PROGRESS_TIMEOUT: the
 // player stays where they are and the reason is kept for them to see (town-5gf).
 export function giveUpWalk(player: Player, now: number, reason: 'blocked') {
   const destination = player.pathfinding?.destination;
-  stopPlayer(player);
+  standStill(player);
   if (destination) {
     player.lastStop = { reason, destination, at: now };
   }

@@ -8,6 +8,7 @@ import { playerMemoryTables } from './playerMemory/schema';
 import { hungerValidator } from './aiTown/hunger';
 import { socialValidator } from './aiTown/social';
 import { energyValidator } from './aiTown/energy';
+import { healthValidator } from './aiTown/health';
 import { moodValidator } from './aiTown/mood';
 import { chapterMarkValidator } from './aiTown/chapter';
 
@@ -42,6 +43,8 @@ export default defineSchema({
     social: v.optional(socialValidator),
     // And their energy (town-4rn.2).
     energy: v.optional(energyValidator),
+    // And their health (town-0jt.1).
+    health: v.optional(healthValidator),
     // And their mood (town-eno.1).
     mood: v.optional(moodValidator),
     // And their coins (town-3fb.2); absent: none yet.

@@ -499,6 +499,7 @@ export type Approach = {
  * the reachable spot nearest to it within MAX_APPROACH_GAP cells (`stranded`). Null if none.
  * `front`: the target is used only from in front, the row south of it (reach.ts). Only cells south of it
  * count then, and a spot 2 cells out only as `stranded`, since nothing can be done there.
+ * `on`: the target is used only by standing on it. Only its own cells count then; one beside it only as `stranded`.
  */
 export function approachCell(
   map: GridMap,
@@ -506,6 +507,7 @@ export function approachCell(
   cells: Point[],
   occupied: Point[] = [],
   front = false,
+  on = false,
 ): Approach | null {
   const index = (x: number, y: number) => x * map.height + y;
   const start = {
@@ -528,7 +530,7 @@ export function approachCell(
     }
   }
   const startGap = gap.get(index(start.x, start.y));
-  if (startGap !== undefined && startGap <= 1) {
+  if (startGap !== undefined && startGap <= (on ? 0 : 1)) {
     return { ...start, gap: startGap, steps: 0, already: true, stranded: false };
   }
   const open = (x: number, y: number) =>
@@ -539,7 +541,7 @@ export function approachCell(
   const best: Array<Spot | undefined> = [];
   // The nearest walk among the spots on (gap 0) or right next to (gap 1) the target.
   const nearest = () =>
-    best[0] && best[1] ? (best[0].steps <= best[1].steps ? best[0] : best[1]) : best[0] ?? best[1];
+    on ? best[0] : best[0] && best[1] ? (best[0].steps <= best[1].steps ? best[0] : best[1]) : best[0] ?? best[1];
   const steps = new Int32Array(map.width * map.height).fill(-1);
   steps[index(start.x, start.y)] = 0;
   const queue: Point[] = [start];
@@ -580,12 +582,12 @@ export function approachCell(
     stranded,
   });
   if (near) {
-    return far && !front && far.steps + FAR_SPOT_MIN_SAVING < near.steps
+    return far && !front && !on && far.steps + FAR_SPOT_MIN_SAVING < near.steps
       ? pick(far, 2, false)
       : pick(near, near === best[0] ? 0 : 1, false);
   }
   // Nothing on or right next to it can be reached: the reachable spot nearest to it.
-  for (let g = 2; g <= MAX_APPROACH_GAP; g++) {
+  for (let g = on ? 1 : 2; g <= MAX_APPROACH_GAP; g++) {
     const spot = best[g];
     if (spot) {
       return pick(spot, g, true);
