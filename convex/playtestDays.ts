@@ -34,6 +34,8 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   woodPut: true,
   fishCooked: true,
   fishEaten: true,
+  death: true,
+  unwell: true,
   dayEnded: true,
 };
 
@@ -122,6 +124,7 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
   let fishCaught = 0;
   const cookedFish = { cooked: 0, eaten: 0 };
   const trees = { felled: 0, wood: 0 };
+  const health = { deaths: 0, weak: 0, dying: 0 };
   // Into fires, by the kind of thing they burn in.
   const woodBurned: Counts = {};
   const tookFromOthers = { stacks: 0, from: {} as Record<string, Counts> };
@@ -164,7 +167,8 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
       trees.wood += r.count;
     } else if (r.kind === 'woodPut') {
       add(woodBurned, r.thing, r.count);
-    }
+    } else if (r.kind === 'death') health.deaths += 1;
+    else if (r.kind === 'unwell') health[r.state] += r.ms;
     else if (r.kind === 'pickedUp') {
       const others = ofOthers(r.from);
       if (others.length) tookFromOthers.stacks += 1;
@@ -177,6 +181,7 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
       }
     }
   }
+  const minutes = (ms: number) => Math.round(ms / 6000) / 10;
   return {
     day,
     // At its end; null while it is not over, or for one who had never been in the town.
@@ -195,6 +200,8 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
     ...(cookedFish.cooked || cookedFish.eaten ? { cookedFish } : {}),
     ...(trees.felled ? { trees } : {}),
     ...(Object.keys(woodBurned).length ? { woodBurned } : {}),
+    // Deaths, and the minutes of game time they were weak and dying (town-0jt.1); of what still goes on, nothing yet.
+    ...(Object.values(health).some(Boolean) ? { health: { deaths: health.deaths, weakMinutes: minutes(health.weak), dyingMinutes: minutes(health.dying) } } : {}),
     ...(debts ? { debts } : {}),
   };
 }

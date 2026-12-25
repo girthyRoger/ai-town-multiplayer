@@ -68,7 +68,7 @@ async function lived() {
   const t = await deployment();
   await t.run(init, { numAgents: 0 });
   const theo = await t.signUp('Theo', {
-    persona: 'A baker.', character: 'f4', coins: 40, chapter: { id: 5 }, hunger: { value: 3, level: 2 }, social: { value: 3, level: 2 }, energy: { value: 3, level: 2 },
+    persona: 'A baker.', character: 'f4', coins: 40, chapter: { id: 5 }, hunger: { value: 3, level: 2 }, social: { value: 3, level: 2 }, energy: { value: 3, level: 2 }, health: { value: 3, level: 2 },
     mood: { feelings: [] }, contract: '0.4.4', lastPlayed: 7, startedAt: 7, timeInTown: 9_000_000, visitStartedAt: 8,
   });
   const tess = await t.signUp('Tess');

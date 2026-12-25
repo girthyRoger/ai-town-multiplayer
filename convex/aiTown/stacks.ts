@@ -6,7 +6,7 @@
 // is made and unmade while the town runs.
 //
 // `grab` takes from the stack within reach into the arms; `drop` puts what is carried on the tile
-// the player stands on. Both take no time. A player who faints, falls asleep or leaves the town
+// the player stands on. Both take no time. A player who faints, falls asleep, dies or leaves the town
 // drops their stack where they are (`settle`).
 //
 // Water is carried in buckets, one in each hand, and is the one kind that cannot lie on the ground

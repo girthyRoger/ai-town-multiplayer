@@ -82,7 +82,10 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // cooked) and `ateCookedFish`, both with `text`, and cooked fish: the kind `cooked fish` wherever a kind of goods is
 // told, and as the food of `eat`. And the oven's fire (town-8lk.6): `fire` and, lit, `burns` on an oven in `look` and in the
 // reply to `put`, which takes wood there too. An older CLI's `bake` at an oven that is out is refused, telling it to update.
-export const SERVED_CONTRACTS = ['0.4.14', '0.3.0', '0.2.1'];
+// 0.4.15 adds health (town-0jt.1): `health` with `state` (`healthy`, `weak`, `dying`) among look's `needs`, in `character` and
+// in a wake; the event kinds `health`, `died` and `deathSeen`, all with `text`; and the reason `died` that a conversation, a way into
+// one, work, a meal, an offer or a game of draughts is over for. A character on an older CLI has no health, and can't die.
+export const SERVED_CONTRACTS = ['0.4.15', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -108,6 +111,8 @@ export const FISHING_CONTRACT = '0.4.12';
 export const WOOD_CONTRACT = '0.4.13';
 /** The contract that adds the fire pit, cooking and cooked fish, and the oven's fire (town-8lk.3, town-8lk.4, town-8lk.6). */
 export const FIRE_CONTRACT = '0.4.14';
+/** The contract that adds health, and dying (town-0jt.1). */
+export const HEALTH_CONTRACT = '0.4.15';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

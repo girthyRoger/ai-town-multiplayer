@@ -35,7 +35,7 @@ const position = {
 export const savedGameValidator = v.object({ red: character, black: character, ...position });
 export type SavedGame = Infer<typeof savedGameValidator>;
 
-export const HOW_OVER = ['noPieces', 'noMoves', 'resigned', 'left', 'gone', 'tooSlow', 'agreed', 'quiet'] as const;
+export const HOW_OVER = ['noPieces', 'noMoves', 'resigned', 'left', 'gone', 'died', 'tooSlow', 'agreed', 'quiet'] as const;
 export type HowOver = (typeof HOW_OVER)[number];
 
 export const draughtsTableValidator = v.object({
@@ -112,6 +112,7 @@ const REASONS: Record<HowOver, (loser: string, has: string) => string> = {
   resigned: (loser) => `${loser} resigned`,
   left: (loser) => `${loser} left the table`,
   gone: (loser) => `${loser} left the town`,
+  died: (loser) => `${loser} died`,
   tooSlow: (loser) => `${loser} made no move for ${LOSE_AFTER_MS / 60_000} minutes`,
   agreed: () => 'you both agreed to it',
   quiet: () => `${QUIET_DRAW / 2} moves each with no capture and no man moved`,
@@ -256,8 +257,8 @@ export function pause(game: Game, table: DraughtsTable) {
   news(game, table.id, [g.ids.red, g.ids.black], { what: 'unfinished' });
 }
 
-/** A player loses: they resigned, left, or took too long. Nothing when they aren't playing. */
-export function lose(game: Game, player: { id: string }, how: 'resigned' | 'left' | 'gone' | 'tooSlow') {
+/** A player loses: they resigned, left, died, or took too long. Nothing when they aren't playing. */
+export function lose(game: Game, player: { id: string }, how: 'resigned' | 'left' | 'gone' | 'died' | 'tooSlow') {
   const playing = gameOf(game.world.draughts.values(), player.id);
   if (playing) finish(game, playing.table, otherSide(playing.side), how);
 }

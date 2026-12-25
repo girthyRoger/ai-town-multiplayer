@@ -38,7 +38,7 @@ import {
 import { inputHandler } from './inputHandler';
 import { characters } from '../../data/characters';
 import { PlayerDescription } from './playerDescription';
-import { inMainArea, nearestWalkable } from './mapRefresh';
+import { arrivalSpot } from './entrance';
 import { withinReach } from './reach';
 import {
   Carrying,
@@ -99,8 +99,9 @@ import {
   isFainted,
   upFromFaint,
 } from './hunger';
-import { Level, NEEDS, drain, fill, nextLevel, spend, storedLevel } from './needs';
+import { Level, NEEDS, drain, fill, meterAt, nextLevel, spend, storedLevel } from './needs';
 import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from './energy';
+import { Health, HealthState, die, freshHealth, healthState, healthValidator, stepHealth } from './health';
 import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './draughts';
 import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValidator, sittersAt } from './seating';
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
@@ -110,6 +111,7 @@ import { StoredMark, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, co
 import { townOf } from './command';
 import { partyGone } from './debts';
 import { sayOfDebt, takeDebtNews, tellChapter } from './happenings';
+import { logged } from './eventLog';
 import { atBoard, changeKept, takeKeptSpoiled } from './kept';
 import {
   Mood,
@@ -202,6 +204,10 @@ export const serializedPlayer = {
   // CLI players only (town-4rn.2): energy, and while they sleep, where and since when (town-4rn.3).
   energy: v.optional(energyValidator),
   sleep: v.optional(sleepValidator),
+  // CLI players only (town-0jt.1, health.ts), and for how long they have been weak, or dying, that the town's own
+  // log has not been given yet.
+  health: v.optional(healthValidator),
+  unwellFor: v.optional(v.number()),
   // Sitting on a chair (town-7lw.1, seating.ts).
   seat: v.optional(seatValidator),
   // CLI players only (town-eno.2): their feelings, whose sum is their mood. It has no effect on anything.
@@ -250,6 +256,8 @@ export class Player {
   social?: Social;
   energy?: Energy;
   sleep?: Sleep;
+  health?: Health;
+  unwellFor?: number;
   seat?: Seat;
   mood?: Mood;
   // Within a step only, so not saved (town-eno.5): the feelings held when the last one ended, those
@@ -279,6 +287,8 @@ export class Player {
     this.social = social;
     this.energy = serialized.energy;
     this.sleep = serialized.sleep;
+    this.health = serialized.health;
+    this.unwellFor = serialized.unwellFor;
     this.seat = serialized.seat;
     this.mood = serialized.mood && loadMood(serialized.mood);
     this.feltBefore = kindsHeld(this.mood);
@@ -403,6 +413,35 @@ export class Player {
     } else {
       this.tellEnergy(game, worse);
     }
+  }
+
+  // Health (town-0jt.1), after the needs, so that who ate in time lives: it moves by the hunger they have now
+  // (health.ts). Each change of band is told, and getting worse wakes a sleeper, as starving does. At none they die.
+  tickHealth(game: Game, now: number, dt: number) {
+    const { health, hunger } = this;
+    if (!health || !hunger || dt <= 0) return;
+    const was = healthState(health);
+    stepHealth(health, hunger, dt);
+    if (was !== 'healthy') this.unwellFor = (this.unwellFor ?? 0) + dt;
+    if (health.value <= 1e-6) {
+      this.logUnwell(game, was);
+      game.happened([die(townOf(game, now), this, arrivalSpot(game, now) ?? undefined)]);
+      return;
+    }
+    const state = healthState(health);
+    if (state === was) return;
+    this.logUnwell(game, was);
+    game.recordEvent({ kind: 'health', playerId: this.id, state, was }, [this.id]);
+    if (state === 'dying' || was === 'healthy') this.wakeUp(game, 'hungry');
+  }
+
+  // For the town's own log: how long they have been weak, or dying, since it was last given. `day`: the town's day it
+  // was in, when that is over.
+  logUnwell(game: Game, state: HealthState | undefined = this.health && healthState(this.health), day = timeOfDay(game.world.clock).day) {
+    const ms = this.unwellFor;
+    delete this.unwellFor;
+    if (!ms || !this.human || !state || state === 'healthy') return;
+    game.events.push(logged({ kind: 'unwell', playerId: this.id, character: this.human, state, ms }, day));
   }
 
   // Their energy got worse (tired, exhausted).
@@ -818,7 +857,7 @@ export class Player {
   }
 
   // Raw fish that lies on the ground now is theirs, as what they drop is.
-  private logOffTheFire(game: Game, { kind, lies, before }: OffTheFire) {
+  logOffTheFire(game: Game, { kind, lies, before }: OffTheFire) {
     if (lies) this.logPutDown(game, before, { kind, count: lies }, true);
   }
 
@@ -1070,6 +1109,8 @@ export class Player {
     was: { chapter?: StoredMark; isNew?: boolean; unaware?: boolean } = {},
     // Their CLI is told of debts (epic town-g8u).
     deals?: boolean,
+    // Their CLI knows of health (town-0jt.1): they have it, as saved or, new to it, full.
+    health?: Health,
   ) {
     // With what was paid to them while they were away (town-g8u.3), in the chapter they left in.
     const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
@@ -1091,24 +1132,7 @@ export class Player {
         throw new Error(`Only ${MAX_HUMAN_PLAYERS} human players allowed at once.`);
       }
     }
-    let position: Point | null = null;
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const candidate = {
-        x: Math.floor(Math.random() * game.worldMap.width),
-        y: Math.floor(Math.random() * game.worldMap.height),
-      };
-      // Never somewhere that can't be walked out of, like a bare forest cell walled in by trees (town-mim).
-      if (blocked(game, now, candidate) || !inMainArea(game.worldMap, candidate)) {
-        continue;
-      }
-      position = candidate;
-      break;
-    }
-    // About a third of the town map is open ground, so ten tries all miss one time in a hundred: then the open cell
-    // nearest its middle.
-    const { width, height } = game.worldMap;
-    const others = [...game.world.players.values()].map((p) => p.position);
-    position ??= nearestWalkable(game.worldMap, { x: Math.floor(width / 2), y: Math.floor(height / 2) }, others);
+    const position = arrivalSpot(game, now);
     if (!position) {
       throw new Error(`Failed to find a free position!`);
     }
@@ -1130,7 +1154,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial(), ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), coins: held }
+          ? { hunger: hunger ?? freshHunger(100), social: social ?? startingSocial(), ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held }
           : {}),
         lastInput: now,
         position,
@@ -1176,8 +1200,12 @@ export class Player {
       }
       conversation.arrivalGone(game, now, this.id, 'removed');
     }
+    this.logUnwell(game);
     const chapter = markOf(game.world.chapterNow);
-    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(chapter ? { chapter } : {}) });
+    // Who died in the step they leave in: their needs as they were before it are not theirs any more.
+    const { hunger, social, energy, health } = this;
+    const renewed = game.died.has(this.id) ? { needs: { ...(hunger ? { hunger } : {}), ...(social ? { social } : {}), ...(energy ? { energy } : {}), ...(health ? { health } : {}) } } : {};
+    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(chapter ? { chapter } : {}), ...renewed });
     game.world.players.delete(this.id);
   }
 
@@ -1195,6 +1223,8 @@ export class Player {
       ...(social ? { social } : {}),
       ...(energy ? { energy } : {}),
       ...(sleep ? { sleep } : {}),
+      ...(this.health ? { health: this.health } : {}),
+      ...(this.unwellFor ? { unwellFor: this.unwellFor } : {}),
       ...(this.seat ? { seat: this.seat } : {}),
       ...(mood ? { mood } : {}),
       ...(this.inside ? { inside: this.inside } : {}),
@@ -1323,6 +1353,8 @@ export const playerInputs = {
       unaware: v.optional(v.boolean()),
       // Whether it is told of debts (epic town-g8u).
       deals: v.optional(v.boolean()),
+      // And their health (town-0jt.1), when their CLI knows of it: as saved, or full.
+      health: v.optional(healthValidator),
     },
     handler: (game, now, args) => {
       Player.join(
@@ -1341,6 +1373,7 @@ export const playerInputs = {
         args.coins,
         { chapter: args.chapter, isNew: args.isNew, unaware: args.unaware },
         args.deals,
+        args.health,
       );
       return null;
     },
@@ -1460,6 +1493,40 @@ export const playerInputs = {
         throw new Error(`No player with energy: ${args.playerId}`);
       }
       player.energy = freshEnergy(args.value);
+      return null;
+    },
+  }),
+  // As startEnergy, for health (contract 0.4.15, town-0jt.1): as saved, or full.
+  startHealth: inputHandler({
+    args: { playerId, health: v.optional(healthValidator) },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (player?.human && !player.health) player.health = args.health ?? freshHealth();
+      return null;
+    },
+  }),
+  // They are played with an older CLI from now on, which can't tell them of their health: it neither falls nor
+  // rises, and they can't die. What it was is saved on the character.
+  stopHealth: inputHandler({
+    args: { playerId },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      player?.logUnwell(game);
+      delete player?.health;
+      return null;
+    },
+  }),
+  // Host and development only (`testing:setHealth`), as setHunger (town-0jt.1). 0: they die at the next tick, unless
+  // their hunger is fine.
+  setHealth: inputHandler({
+    args: { playerId, value: v.number() },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.health) {
+        throw new Error(`No player with health: ${args.playerId}`);
+      }
+      player.logUnwell(game);
+      player.health = meterAt(args.value);
       return null;
     },
   }),

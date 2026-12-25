@@ -77,7 +77,7 @@ const failureValidator = v.object({
 export type Failure = Infer<typeof failureValidator>;
 
 // How an offer ended. `replaced`: by another offer of its maker's; `countered`: by one back from the other.
-// `by`: who fell asleep, fainted or left. `dayPassed`, `chapterEnded`: of one with something owed by a day.
+// `by`: who fell asleep, fainted, left or died. `dayPassed`, `chapterEnded`: of one with something owed by a day.
 export const endValidator = v.object({
   how: v.union(
     v.literal('accepted'),
@@ -91,6 +91,7 @@ export const endValidator = v.object({
     v.literal('asleep'),
     v.literal('fainted'),
     v.literal('left'),
+    v.literal('died'),
     v.literal('dayPassed'),
     v.literal('chapterEnded'),
   ),
@@ -206,6 +207,8 @@ export function overText(offer: Pick<Offer, 'from' | 'to'> & Terms, ended: ToldE
       return `${it} is over: ${who} fainted.`;
     case 'left':
       return `${it} is over: ${who} left the town.`;
+    case 'died':
+      return `${it} is over: ${who} died.`;
     case 'dayPassed':
       return `${it} is over: day ${firstDay(offer)} has passed.`;
     case 'chapterEnded':
@@ -232,6 +235,7 @@ export function offerStory(offer: Pick<Offer, 'from' | 'to'> & Terms, end: End |
     asleep: `${by} fell asleep.`,
     fainted: `${by} fainted.`,
     left: `${by} left the town.`,
+    died: `${by} died.`,
     dayPassed: 'Its day passed.',
     chapterEnded: 'The chapter ended.',
     failed: end?.failure ? `It came to nothing: ${failureText(offer, end.failure, nameOf)}` : '',
@@ -448,9 +452,9 @@ export function tickTrades({ world, playerOf }: Town, dt: number): OfferHappened
   });
 }
 
-/** Someone is leaving the town: before they are gone from it. */
-export const tradesLeft = ({ world }: Pick<Town, 'world'>, playerId: string): OfferHappened[] =>
-  world.offers.filter((o) => o.from === playerId || o.to === playerId).map((offer) => endOffer(world, offer, { how: 'left', by: playerId }));
+/** Someone is leaving the town, before they are gone from it; or has died. */
+export const tradesLeft = ({ world }: Pick<Town, 'world'>, playerId: string, how: 'left' | 'died' = 'left'): OfferHappened[] =>
+  world.offers.filter((o) => o.from === playerId || o.to === playerId).map((offer) => endOffer(world, offer, { how, by: playerId }));
 
 // ---------------------------------------------------------------------------
 // The commands

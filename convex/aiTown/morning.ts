@@ -10,6 +10,8 @@ import type { NewDay } from './world';
 export function newDay(game: Game, { ended, chapter, overdue }: NewDay) {
   // For the town's own log (town-3fb.10). The coins of those away are added as the step is saved.
   const { day: next } = timeOfDay(game.world.clock);
+  // Each day's own share of how long someone was weak, or dying.
+  for (const player of game.world.players.values()) player.logUnwell(game, undefined, ended);
   game.events.push(makeEvent({ kind: 'dayEnded', day: ended, next, coins: heldNow(game.world.players.values()), ...game.coinsWaiting(), ...(overdue ? { overdue } : {}) }, []));
   game.happened(chapter);
   // The final standings of a chapter stay up until another starts (town-3fb.6).

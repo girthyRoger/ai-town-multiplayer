@@ -26,7 +26,8 @@ import { fadingCount, hasMemoriesOf, readTownClock } from '../playerMemory/core'
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, knows } from '../contract';
+import { HealthState, diedText, healthText } from './health';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
 import { COOKED_FISH, Carrying, droppedText } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedText, doingSince, fishedText, milledText } from './crafting';
 import type { StopEatingReason } from './things';
@@ -104,6 +105,10 @@ export type LogData =
   | (Doer & { kind: 'fishEaten'; count: number })
   // Wood put into a fire (town-8lk.3); `thing`: the kind of thing it burns in.
   | (Doer & { kind: 'woodPut'; thing: string; count: number })
+  // Someone died (town-0jt.1): the coins they had, which are gone, and what they dropped. And how long someone was
+  // weak, or dying, of game time: given as that ends, and as the day does.
+  | (Doer & { kind: 'death'; coins: number; what?: string; count?: number })
+  | (Doer & { kind: 'unwell'; state: 'weak' | 'dying'; ms: number })
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
   // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
   // so as the day ended (town-g8u.6).
@@ -192,6 +197,11 @@ export type EventData =
   // where to sleep instead. Only the ground rests a sleeper less than fully.
   | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; mood?: FeelingKind }
   | { kind: 'timeOfDay'; phase: PhaseId }
+  // Health (town-0jt.1) is in another band, better or worse; they died, and are `at` a place where one comes into the
+  // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
+  | { kind: 'health'; playerId: string; state: HealthState; was: HealthState }
+  | { kind: 'died'; playerId: string; at: Point; coins: number; dropped?: Carrying; talking?: boolean }
+  | { kind: 'deathSeen'; viewer: string; other: string; direction: string | null; cells: number }
   // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
   | {
       kind: 'stoppedEating';
@@ -585,6 +595,7 @@ const SINCE_DEALS = ['debt', 'keptSpoiled', 'notDone'];
 const SINCE_FISHING = ['caught', 'fished'];
 const SINCE_WOOD = ['chopped', 'treeGrew'];
 const SINCE_FIRE = ['cooked', 'ateCookedFish'];
+const SINCE_HEALTH = ['health', 'died', 'deathSeen'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -601,6 +612,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_FISHING.map((k) => [k, FISHING_CONTRACT]),
   ...SINCE_WOOD.map((k) => [k, WOOD_CONTRACT]),
   ...SINCE_FIRE.map((k) => [k, FIRE_CONTRACT]),
+  ...SINCE_HEALTH.map((k) => [k, HEALTH_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -947,6 +959,17 @@ export function tellEvent(
         state: data.state,
         text: data.state === 'exhausted' ? 'You are exhausted: sleep soon (town sleep), or you will fall asleep where you stand.' : 'You are tired. Sleeping restores you: town sleep.',
       };
+    case 'health':
+      return { ...base, state: data.state, was: data.was, text: healthText(data.state, data.was) };
+    case 'died': {
+      const { at: position, coins, talking } = data;
+      const drop = dropping(data.dropped);
+      return { ...base, position, coins, ...(drop ? { dropped: drop.dropped } : {}), ...(talking ? { talking } : {}), text: diedText(data, drop?.droppedText) };
+    }
+    case 'deathSeen': {
+      const who = named(data.other);
+      return { ...base, with: who, direction: data.direction, cells: data.cells, text: `${who.name} died.` };
+    }
     case 'fellAsleep': {
       const drop = dropping(data.dropped);
       return {
@@ -1050,6 +1073,8 @@ export function tellEvent(
     case 'woodPut':
     case 'fishCooked':
     case 'fishEaten':
+    case 'death':
+    case 'unwell':
     case 'dayEnded':
       return base;
     case 'tradeOffer': {
@@ -1264,6 +1289,7 @@ function wakes(e: PlayerEvent, data: EventData, busy: boolean) {
   }
   // Feeling better is told with whatever comes next (town-eno.1).
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return false;
+  if (data.kind === 'health' && data.state === 'healthy') return false;
   if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return false;
   // Someone coming into view, and what a player perceives around them (town-a4x.7), only matter
   // to a player with no invite or conversation (until wakes are decided by salience: town-a4x.9).

@@ -129,7 +129,7 @@ const WHY: Record<Exclude<CraftEndReason, 'done'>, string> = {
 export const ateText = (reason: StopEatingReason, food: string = BREAD) =>
   reason === 'full'
     ? `You ate a ${food}, and you are full.`
-    : reason === 'moved' || reason === 'stopped' || reason === 'talking'
+    : reason === 'moved' || reason === 'stopped' || reason === 'talking' || reason === 'died'
       ? `You didn't finish the ${food}, and it is untouched. ${CUT_SHORT[reason]}`
       : `The ${food} you were eating is gone.`;
 
