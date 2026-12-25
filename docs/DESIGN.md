@@ -820,6 +820,8 @@ are plain functions in `convex/aiTown/fishing.ts`, the command is in `fishingCom
   everyone (`src/components/FishingSpots.tsx`; the page works out which side the water is on as the server does). Someone fishing
   faces the water with the rod out (the character animation `fish`, whose frames are 64x64 for the line and the bobber), what
   they have caught lies on the ground behind them, and "Fishing" is what they are said to be doing. Raw fish is a salmon.
+  They throw the line out as they start (`cast`); for each fish they wind it in (`reel`), lift the fish out (`catch`) and throw it out
+  again (`useFishingAct` in `Character.tsx`). The page starts these itself when it sees fishing begin or the catch grow, so whoever was already fishing when the page opens waits.
 - For tests and playtests, `npx convex run testing:placeFishingSpot '{"x":30,"y":20}'` puts a spot on a tile at the water and
   one beside it, on a map without one, or moves it there; the next `map:refresh` takes it away. `testing:setStore` takes `rawFish`.
 

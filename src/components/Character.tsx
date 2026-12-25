@@ -61,6 +61,16 @@ const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05, fish: 0.05, axe: 0.14 
 const SACK_AT = { x: 12, y: 7 };
 // Where the fish caught so far lie, on the ground behind someone fishing, as both hands are on the rod.
 const CATCH_AT = { x: -12, y: 7 };
+// What someone fishing does between waits, each frame once: throw the line out as they start; and for each fish,
+// wind the line in, lift the fish out, look at it, and throw the line out again. The names are the sheet's kinds.
+type FishingAct = 'cast' | 'land';
+const FISHING_ACTS: Record<FishingAct, string[]> = {
+  cast: ['cast'],
+  land: ['reel', 'reel', 'reel', 'catch', 'cast'],
+};
+const ACT_SPEED = 0.14;
+// The last frame of `catch` stays this many frames longer.
+const HOLD_CATCH = 5;
 // The pack's fall (4 frames), played once: about half a second.
 const FALL_SPEED = 0.12;
 // The pack's idle loop: 200 ms a frame at 60 fps.
@@ -168,12 +178,27 @@ export const Character = ({
   const kind = sitting ? 'sit' : work ? work.kind : overhead ? (isMoving ? 'carrywalk' : 'carry') : isMoving ? 'walk' : 'idle';
   const animation = lying ? `dead_${direction}` : inBed ? 'sleep' : kind === 'walk' ? direction : `${kind}_${direction}`;
 
+  const caught = fishing ? carrying?.count ?? 0 : 0;
+  const [act, endAct] = useFishingAct(fishing, caught);
+  const acting = useMemo(() => {
+    const all = spriteSheet?.animations;
+    if (!act || !all?.[`cast_${direction}`]) return undefined;
+    const parts = FISHING_ACTS[act].map((kind) => {
+      const frames = all[`${kind}_${direction}`];
+      return kind === 'catch' ? [...frames, ...Array<PIXI.Texture>(HOLD_CATCH).fill(frames[frames.length - 1])] : frames;
+    });
+    // `landed`: the frame from which the fish is off the line, and on the ground.
+    return { textures: parts.flat(), landed: parts.slice(0, -1).flat().length };
+  }, [spriteSheet, act, direction]);
+  // Changes with what is played, so that each starts at its first frame.
+  const playing = acting ? `${act}_${caught}_${direction}` : animation;
+
   // The frame showing, so what is carried moves with the body.
-  const [shown, setShown] = useState({ animation, frame: 0 });
-  const frame = shown.animation === animation ? shown.frame : 0;
+  const [shown, setShown] = useState({ playing, frame: 0 });
+  const frame = shown.playing === playing ? shown.frame : 0;
   const onFrame = useCallback(
-    (frame: number) => setShown((was) => (was.animation === animation && was.frame === frame ? was : { animation, frame })),
-    [animation],
+    (frame: number) => setShown((was) => (was.playing === playing && was.frame === frame ? was : { playing, frame })),
+    [playing],
   );
   const drop = lying || inBed ? 0 : DROPS[kind]?.[frame] ?? 0;
 
@@ -194,6 +219,8 @@ export const Character = ({
   }, [spriteSheet, animation, direction, frames]);
 
   if (!textures) return null;
+  // The first fish is not on the ground until it is off the line.
+  const onGround = fishing && !(acting && act === 'land' && caught === 1 && frame < acting.landed);
 
   return (
     <Container x={x} y={y} hitArea={fishing ? BODY : null} interactive={true} pointertap={onClick} cursor="pointer">
@@ -203,12 +230,13 @@ export const Character = ({
       {/* Keyed by animation, so a change of direction or of walking/standing starts the new loop at
           its first frame (setting textures on a playing sprite would stop it). */}
       <AnimatedSprite
-        key={animation}
+        key={playing}
         isPlaying
-        textures={textures}
-        loop={!lying}
+        textures={acting?.textures ?? textures}
+        loop={!lying && !acting}
+        onComplete={endAct}
         animationSpeed={
-          lying ? FALL_SPEED : inBed ? SLEEP_SPEED : work ? WORK_SPEED[work.kind] : isMoving ? speed : IDLE_SPEED
+          acting ? ACT_SPEED : lying ? FALL_SPEED : inBed ? SLEEP_SPEED : work ? WORK_SPEED[work.kind] : isMoving ? speed : IDLE_SPEED
         }
         onFrameChange={onFrame}
         anchor={inBed ? SLEEP_ANCHOR : fishing ? FISHING_ANCHOR : ANCHOR}
@@ -223,7 +251,7 @@ export const Character = ({
           <NearHand body={textures[frame] ?? textures[0]} drop={drop} mirrored={mirror < 0} />
         </>
       )}
-      {fishing && carrying && <StackItem item={carrying} x={CATCH_AT.x * mirror} y={CATCH_AT.y} />}
+      {onGround && carrying && <StackItem item={carrying} x={CATCH_AT.x * mirror} y={CATCH_AT.y} />}
       {working === 'milling' && work && <StackItem item={{ kind: 'flour' }} x={SACK_AT.x * mirror} y={SACK_AT.y} />}
       {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top} />}
       {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top} />}
@@ -247,6 +275,17 @@ export const Character = ({
     </Container>
   );
 };
+
+/** What someone fishing is doing other than waiting, and how to end it. Someone already fishing when first seen waits. */
+function useFishingAct(fishing: boolean, caught: number): [FishingAct | undefined, () => void] {
+  const [was, setWas] = useState({ fishing, caught });
+  const [act, setAct] = useState<FishingAct>();
+  if (was.fishing !== fishing || was.caught !== caught) {
+    setWas({ fishing, caught });
+    setAct(!fishing ? undefined : !was.fishing ? 'cast' : caught > was.caught ? 'land' : act);
+  }
+  return [act, useCallback(() => setAct(undefined), [])];
+}
 
 /** The piece of a side view's frame that has the near hand in it, over the bucket it holds. */
 function NearHand({ body, drop, mirrored }: { body: PIXI.Texture; drop: number; mirrored: boolean }) {
