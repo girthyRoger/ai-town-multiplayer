@@ -15,8 +15,8 @@ friend's own machine. The harness plays by running a small command-line tool, `t
 - **Web page:** spectator view only. Nobody plays through the browser. The town fills the window,
   with "AI Town" in a small panel at the top left and a slim footer (music, the art credits, AI Town,
   Convex, the server version). Clicking or tapping a character opens their sheet (town-3fb.11): portrait, name, a
-  hunger meter in the art pack's bar style with no numbers (full when well fed), an energy meter
-  like it for players who rest, and a health bar for those who have health, the coins they hold now, their mood as a face and a word with what it is
+  health bar for those who have health, an energy meter for players who rest and a hunger meter (full when well fed),
+  all in the art pack's bar style with no numbers, the coins they hold now, their mood as a face and a word with what it is
   made of (plus or minus and a word or two each, two marks for what moves it a lot), and what they are doing. Under that are three
   tabs: Talk (the conversation they are in, then the last one), Deals (what they owe and are owed, and
   their trades) and About (their description). Clicking or tapping the stand, the chest or the notice board
@@ -290,9 +290,8 @@ page show them.
   with Rowan", "Standing around in the east house"): the order and cases are the server's
   `activityIn` (`convex/aiTown/commitment.ts`), the list the CLI's "You are:" line reads, told
   about someone else; `src/doing.ts` adds the page's wording and the room. The sheet shows a meter per need
-  (`NEED_METERS` in `src/components/NeedMeter.tsx`): hunger, energy for players who rest, and health for those who have it. Below them is the word for
+  (`NEED_METERS` in `src/components/NeedMeter.tsx`): health for those who have it, energy for players who rest, then hunger. Below them is the word for
   their mood (see Feelings and mood).
-  Energy's icon is a letter z until it has a picture of its own.
 - **In the CLI** (0.11.0). `town sleep` and `town door`; `town stop` gets a sleeper up. The You
   line says tired or exhausted and, in a room, which house; status shows the time of day and,
   indoors, leaves the town's map size out. `Next:` offers `town door` at a door and `town sleep`
@@ -1948,7 +1947,7 @@ without pixels: `data/art/tables.json` (each edge tile's neighbour signature), t
 data (`data/spritesheets/f1.ts`-`f8.ts`; `npm run art:characters` writes these alone, without the
 pack, from the sheet layout in `tools/art/characters.mjs`) and the UI and tile-animation sheets' JSON. It also writes
 the page's pieces to `public/assets/tiny/ui/` (the manifest's `ui`): the need meters' frame and
-fill, the clock's six dials, a portrait per look, the energy meter's lightning bolt (the pack's) and the hunger meter's casserole. The casserole is our own art, drawn by the
+fill, the clock's six dials, a portrait per look, the health meter's heart and red fill and the energy meter's lightning bolt (the pack's) and the hunger meter's casserole. The casserole is our own art, drawn by the
 town's host, not the pack's: it is committed in `data/art/own/` and copied as it is, so a fork that
 brings its own copy of the pack gets the whole page. The art files keep their names from build
 to build, so the page asks for each with its build's version (`?v=`, `src/art.ts`): a browser or

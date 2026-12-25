@@ -2,7 +2,7 @@
 // as long as the need is met, and the need's icon in the socket. No numbers. The pieces are built by
 // npm run art (data/art/manifest.json, "ui"); the pixels are scaled by whole numbers so they stay
 // crisp. NEED_METERS is the one list of the needs the page shows: a new one is a line there. Health
-// (town-0jt.1) is one of them here, with a fill of its own.
+// (town-0jt.1) is one of them here, with a fill of its own. The order is the user's choice.
 import { useState } from 'react';
 import { Player } from '../../convex/aiTown/player.ts';
 import { artUrl } from '../art.ts';
@@ -37,18 +37,17 @@ export type NeedMeterDef = {
   value: (player: Player) => number | undefined;
 };
 export const NEED_METERS: NeedMeterDef[] = [
-  { id: 'hunger', label: 'Hunger', icon: { image: 'meter-icon', w: 10, h: 8, top: -1 }, empty: 'Starving', value: (p) => p.hunger?.value },
-  { id: 'energy', label: 'Energy', icon: { image: 'energy-icon', w: 10, h: 9, top: -1 }, empty: 'Exhausted', value: (p) => p.energy?.value },
-  // Last, and only of players who have it (town-0jt.1). Until the manifest has its art (health-fill, health-icon)
-  // the plain colour and the letter show.
+  // Only of players who have it (town-0jt.1).
   {
     id: 'health',
     label: 'Health',
-    icon: { image: 'health-icon', w: 10, h: 9, top: -1, glyph: '+' },
+    icon: { image: 'health-icon', w: 10, h: 8, top: -1, glyph: '+' },
     fill: { image: 'health-fill', colour: '#c8453b' },
     empty: 'No health left',
     value: (p) => p.health?.value,
   },
+  { id: 'energy', label: 'Energy', icon: { image: 'energy-icon', w: 10, h: 9, top: -1 }, empty: 'Exhausted', value: (p) => p.energy?.value },
+  { id: 'hunger', label: 'Hunger', icon: { image: 'meter-icon', w: 10, h: 8, top: -1 }, empty: 'Starving', value: (p) => p.hunger?.value },
 ];
 const FILL = { image: 'meter-fill', colour: '#6faa3c' };
 
