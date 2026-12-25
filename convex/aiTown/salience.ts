@@ -105,6 +105,9 @@ export const INTENSITY: Record<string, number> = {
   inView: 0.4,
   thingChanged: 0.4,
   activityChanged: 0.3,
+  // Something of use coming into view (town-ntj): over the shield of walking, not of work, a meal or a talk; and once
+  // worn down, under that of walking until it has been out of mind for some minutes.
+  seen: 0.3,
   // Someone in view going through a door (town-4rn.4).
   door: 0.4,
   // Your own game of draughts always gets through (town-7lw.2); one in view starting or ending.
@@ -231,6 +234,8 @@ const OWN = new Set([
   'memberLeft',
   'joinEnded',
   'draughts',
+  // What I come to see as I move (town-ntj): as much news at the edge of my sight as beside me.
+  'seen',
 ]);
 
 /** The viewer as the scores need them: where they are, their needs and what they are doing. */
@@ -326,7 +331,7 @@ export const THINGS_HALF_LIFE = 10 * 60_000;
  * messages in your own conversation, whose text is always new).
  */
 export function stimulusOf(data: EventData): { key: string; content: string; halfLife: number } | null {
-  if (ALWAYS.has(data.kind) || OWN.has(data.kind) && data.kind !== 'invited' && data.kind !== 'tradeOffer' && data.kind !== 'partnerLeft') {
+  if (ALWAYS.has(data.kind) || OWN.has(data.kind) && data.kind !== 'seen' && data.kind !== 'invited' && data.kind !== 'tradeOffer' && data.kind !== 'partnerLeft') {
     return null;
   }
   switch (data.kind) {
@@ -351,6 +356,8 @@ export function stimulusOf(data: EventData): { key: string; content: string; hal
       return { key: `activity:${data.other}`, content: `${data.activity}|${data.heading ?? ''}`, halfLife: PEOPLE_HALF_LIFE };
     case 'thingChanged':
       return { key: `thing:${data.thingId}`, content: data.change, halfLife: THINGS_HALF_LIFE };
+    case 'seen':
+      return { key: `seen:${data.thingId}`, content: '', halfLife: THINGS_HALF_LIFE };
     // Background talk wears down by conversation; a new member makes it new (town-a4x.6 notes).
     case 'overheard':
     case 'talkingNearby':

@@ -47,6 +47,11 @@ export const isFarmThing = (thing: { kind: string }) => FARM_THINGS.includes(thi
 // in the player API).
 export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isStore(kind) || isReadable(kind) || [FISHING_SPOT, TREE, STUMP, FIRE_PIT].includes(kind);
 
+// The kinds a player is told of as they come into view (town-ntj): all that is of use, but for what there is too much of
+// (trees, stumps) or that comes and goes (what lies on the ground, tilled soil).
+const NOTABLE = [BERRY_BUSH, BED, DOOR, BARREL, OVEN, WINDMILL, FISHING_SPOT, FIRE_PIT];
+export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isSeating(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind);
+
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
 // away it can be seen (vision.ts, sightRange). A new kind is a row here, its state and actions in
 // thingsInView, and its verb in the player API.
