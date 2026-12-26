@@ -249,7 +249,7 @@ export type EventData =
   // Trades (town-3fb.5), each told to one of the two, `playerId`, about the `other`: an offer to them, a
   // trade done, an offer over without one (`mine`: they made it; `end` as they may know it). `give` and `want` are its maker's.
   | { kind: 'tradeOffer'; playerId: string; other: string; offer: string; give: Side; want: Side; inPlaceOf?: { mine: boolean } & Terms }
-  | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number; debts?: DebtMade[] }
+  | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number; stored?: { kind: string; count: number }; debts?: DebtMade[] }
   | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: ToldEnd }
   // A debt of theirs (epic town-g8u).
   | ({ kind: 'debt'; playerId: string } & DebtNews)
@@ -1093,9 +1093,9 @@ export function tellEvent(
       return { ...base, offer, with: them, give, want, ...(inPlaceOf ? { inPlaceOf } : {}), text: offerText(them.name, data, inPlaceOf, today) };
     }
     case 'tradeDone': {
-      const { gave, got, coins, debts } = data;
+      const { gave, got, coins, stored, debts } = data;
       const them = named(data.other);
-      return { ...base, with: them, gave, got, coins, ...(debts ? { debts } : {}), text: tradedText(them.name, gave, got, coins) };
+      return { ...base, with: them, gave, got, coins, ...(stored ? { stored } : {}), ...(debts ? { debts } : {}), text: tradedText(them.name, gave, got, coins, stored) };
     }
     case 'tradeOver': {
       const { mine, give, want, end } = data;

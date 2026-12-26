@@ -207,6 +207,7 @@ import {
   tradedText,
   traded,
 } from './aiTown/trades';
+import { countHeld } from './aiTown/belongings';
 import { Town, replay } from './aiTown/command';
 import { COMMANDS, isCommand } from './aiTown/commands';
 import { BOARD, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
@@ -1505,8 +1506,8 @@ export const trade = mutation({
       }
       const unknown = unknownGoods(theirs, { give, want });
       if (unknown) throw new ConvexError(`${them} can't trade ${unknown}: their town CLI is older and doesn't know of it.`);
-      refuseIfLacking(give, mine);
-      const offer: Offer = { id: `${me.id}/${Date.now()}`, from: me.id, to, give: asOffered(give, mine), want, at: Date.now(), left: OFFER_MS };
+      refuseIfLacking(give, mine, carry.stores);
+      const offer: Offer = { id: `${me.id}/${Date.now()}`, from: me.id, to, give: asOffered(give, mine, carry.stores), want, at: Date.now(), left: OFFER_MS };
       while (carry.offers.some((o) => o.id === offer.id)) offer.id += '+';
       const replaced = replacedBy(carry.offers, offer);
       await keepWorldAlive(ctx, worldStatus);
@@ -1547,7 +1548,8 @@ export const trade = mutation({
       const end = endOf(offer, plan);
       return { did: 'over' as const, how: end.how, with: them, give, want, text: overText(offer, end, nameOf, me.id) };
     }
-    applyTrade(maker!, mine, plan);
+    applyTrade(carry.stores, maker!, mine, plan);
+    const stored = plan.after.to.intoStore;
     // As the engine will write them down, with the numbers they will have.
     const made = writeDown({ ...carry.town, nameOf }, offer);
     const coins = mine.coins ?? 0;
@@ -1559,7 +1561,9 @@ export const trade = mutation({
       ...(made.length ? { debts: made.map(({ debt: { number, owes, what, count, by } }) => ({ number, mine: owes.character === mine.human, what, count, by })) } : {}),
       coins,
       holding: mine.carrying ? shown(mine.carrying) : null,
-      text: tradedText(them, want, give, coins),
+      // What of it my arms had no room for.
+      ...(stored ? { stored } : {}),
+      text: tradedText(them, want, give, coins, stored),
     };
   },
 });
@@ -1600,12 +1604,13 @@ function sideOf(given: GivenItem[] | undefined, today: { day: number; days: numb
 }
 
 // What I offer and don't have.
-function refuseIfLacking(give: Side, me: WorldPlayer) {
-  const short = lacking(give, me);
+function refuseIfLacking(give: Side, me: WorldPlayer, stores: Stores) {
+  const short = lacking(give, me, stores);
   if (!short) return;
   const { what } = short.item;
   if (what === COINS) throw new ConvexError(`You have only ${sideText([{ what, count: me.coins ?? 0, when: 'now' }])}.`);
-  throw new ConvexError(me.carrying?.kind === what ? `You're carrying only ${told(me.carrying)}.` : carryingNo(what));
+  const count = countHeld(stores, me, what);
+  throw new ConvexError(count ? `You have only ${count} ${what}, in your arms and your store together.` : `You have no ${what}, in your arms or your store.`);
 }
 
 // The offer an answer is about.
