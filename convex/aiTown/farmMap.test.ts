@@ -62,11 +62,13 @@ describe('the bakery (town-ryd.7)', () => {
       }
     const doorway = [start, ...out.cells].map(String);
     expect(reached.filter((c) => !doorway.includes(String(c))).length).toBe(29);
-    // The furnace, the two barrels and the counter block their cells; each can be reached.
+    // The oven, the two barrels, the bookshelf and the chest (town-3fb.13) block one cell each, and each can be used from right in front.
     const [x0, y0] = room.rect;
-    for (const [x, y] of [[6, 4], [3, 4], [4, 4], [8, 4], [9, 4]]) {
+    const furniture = Object.fromEntries(things.filter((t) => t.area === 'bakery' && t.kind !== DOOR).map((t) => [t.id, t.cells.map(([x, y]) => [x - x0, y - y0])]));
+    expect(furniture).toEqual({ 'barrel:bakery:1': [[3, 4]], 'barrel:bakery:2': [[4, 4]], 'oven:bakery:1': [[6, 4]], 'bookshelf:bakery:1': [[8, 4]], 'chest:bakery:1': [[9, 4]] });
+    for (const [[x, y]] of Object.values(furniture)) {
       expect(isWalkable(map, { x: x0 + x, y: y0 + y })).toBe(false);
-      expect(around([x0 + x, y0 + y]).some((c) => seen.has(String(c)))).toBe(true);
+      expect(seen.has(String([x0 + x, y0 + y + 1]))).toBe(true);
     }
   });
 });
@@ -114,7 +116,7 @@ describe('the town around it (town-ryd.7)', () => {
     }
   });
 
-  test('one stand, one board and one chest, each on blocked cells and open to use: the stand along its whole front, the board from the road, the chest in the west house (town-3fb.9)', () => {
+  test('one stand, one board and one chest, each on blocked cells and open to use: the stand along its whole front, the board from the road, the chest in the bakery (town-3fb.9, town-3fb.13)', () => {
     const of = (kind: string) => things.filter((t) => t.kind === kind);
     const [[stand], [board], [chest]] = [of('stand'), of('board'), of('chest')];
     expect([of('stand'), of('board'), of('chest')].map((x) => x.length)).toEqual([1, 1, 1]);
@@ -124,10 +126,10 @@ describe('the town around it (town-ryd.7)', () => {
     for (const at of front) expect([at, open([at.x, at.y]), withinReach(at, stand), props(at.x, at.y).classId]).toEqual([at, true, true, 'ground.path']);
     expect(withinReach({ x: 37, y: stand.cells[0][1] - 1 }, stand)).toBe(false);
     for (const [x, y] of board.cells) expect([x, open([x, y + 1]), withinReach({ x, y: y + 1 }, board)]).toEqual([x, true, true]);
-    expect(chest.area).toBe('west-house');
+    expect(chest.area).toBe('bakery');
     const beside = around(chest.cells[0]).filter(([x, y]) => isWalkable(map, { x, y }));
     expect(beside.length).toBeGreaterThan(1);
-    for (const [x, y] of beside) expect(areaAt(map.areas, { x, y })?.id).toBe('west-house');
+    for (const [x, y] of beside) expect(areaAt(map.areas, { x, y })?.id).toBe('bakery');
   });
 
   test('the pond, the stream and the lake each have walkable bank next to open water', () => {

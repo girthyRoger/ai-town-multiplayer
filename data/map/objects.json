@@ -19,7 +19,7 @@
   {"kind":"waterfall","x":23,"y":13},
   {"kind":"house10","x":37,"y":20,"id":"east-house","name":"the east house","inside":"bedroom","furniture":{"draughtsTables":[[[3,8],[4,8],[5,8]]]}},
   {"kind":"bridge","x0":23,"x1":27,"y0":26,"y1":27},
-  {"kind":"house10","x":13,"y":19,"id":"west-house","name":"the west house","inside":"bedroom","furniture":{"chests":[[[6,6]]]}},
+  {"kind":"house10","x":13,"y":19,"id":"west-house","name":"the west house","inside":"bedroom"},
   {"kind":"bakery","x":29,"y":25,"id":"bakery","name":"the bakery","inside":"bakeryRoom"},
   {"kind":"berrybush","x":5,"y":14},
   {"kind":"berrybush","x":1,"y":30},
