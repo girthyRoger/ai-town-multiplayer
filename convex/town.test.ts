@@ -5701,7 +5701,7 @@ describe('foods (town-eno.9)', () => {
     await t.heard('Tess');
     await elapse(t, 40_000);
     const [told] = (await t.heard('Tess')).events.filter((e: any) => e.kind === 'cooked');
-    expect(told).toMatchObject({ food: 'baked potato', count: 1, reason: 'ranOut', text: 'You cooked 1 baked potato. There is not enough in it for another.' });
+    expect(told).toMatchObject({ food: 'baked potato', count: 1, reason: 'ranOut', text: 'You cooked 1 baked potato. There is not enough left for another.' });
   });
 
   test('to an older CLI the oven is for bread and the pit for fish, whatever else is in them', async () => {
