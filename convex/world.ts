@@ -126,7 +126,7 @@ export const worldState = query({
         const id = ctx.db.normalizeId('characters', character);
         const saved = id && (await ctx.db.get(id));
         // `look`: for the face of one who is away.
-        return { store, name: saved?.name ?? null, look: saved?.character ?? null, playerId: world.players.find((p) => p.human === character)?.id ?? null, items: items.map(shown) };
+        return { store, name: saved?.name ?? null, look: saved?.character ?? null, playerId: world.players.find((p) => p.human === character)?.id ?? null, items: items.map((c) => shown(c)) };
       }),
     );
     const chapter = loadChapter(world.chapter);

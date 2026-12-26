@@ -135,6 +135,29 @@ export function nextToTill(ground: Ground, who: Pick<Actor, 'human'>, { from, pa
   return [...cells.values()].sort(nearestTo(from)).find((c) => !tillProblem(ground, who, c));
 }
 
+/**
+ * How many cells `nextToTill` would come to one after another, up to `atMost`, as things are now: what it reaches from where
+ * they stood, over grass that can be tilled and soil of theirs, side by side. Counted without the order, so once over the grass.
+ */
+export function cellsToTill(ground: Ground, who: Pick<Actor, 'human'>, { from, passed = [] }: Pick<Run, 'from' | 'passed'>, atMost: number): number {
+  const own = ({ x, y }: Spot) => {
+    const plot = ground.soil.get(plotId(x, y));
+    return !!plot && isOwn(plot, who);
+  };
+  const seen = new Set(passed);
+  const open = [from, ...besideOf(from), ...aroundOf(from).filter(own)];
+  let count = 0;
+  for (let cell = open.pop(); cell && count < atMost; cell = open.pop()) {
+    const id = plotId(cell.x, cell.y);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const grass = !tillProblem(ground, who, cell);
+    if (grass) count += 1;
+    if (grass || own(cell)) open.push(...besideOf(cell));
+  }
+  return count;
+}
+
 /** The tile a player stands on, or the one next to them in a direction. */
 export function tileAt(position: Point, direction?: Direction): { x: number; y: number } {
   const x = Math.round(position.x);
@@ -148,14 +171,16 @@ export const directionOf = (query: string): Direction | undefined =>
   DIRECTIONS.find((d) => d === query.trim().toLowerCase());
 
 // Why farm work ended: done (the tile; or no such cell left in the field), the arms too full for it,
-// the buckets empty, or cut short by something else. `spoiled`: the tile being tilled can't be soil any more.
+// the buckets empty, or cut short by something else. `spoiled`: the cell being tilled can't be soil any more.
 export type CutShort = 'moved' | 'stopped' | 'talking' | 'fainted' | 'asleep' | 'died';
 export type FarmEndReason = 'done' | 'armsFull' | 'empty' | 'spoiled' | CutShort;
 
+/** What `plant` is asked, a crop each, as the words after `town`. */
+export const plantActions = (crops: string[]) => crops.map((crop) => `plant ${crop}`);
 /** The crop a player means, of those they can plant; with none named, the only one there is. */
 export function cropToPlant(query: string | undefined, crops: Record<string, Pick<CropDef, 'names'>>): string | { problem: string } {
   const kinds = Object.keys(crops);
-  const can = `What can be planted: ${kinds.join(', ')}.`;
+  const can = `What can be planted: ${plantActions(kinds).map((action) => `town ${action}`).join(', ')}.`;
   const q = query?.trim().toLowerCase().replace(/^(a|an|the|some)\s+/, '');
   if (!q) return kinds.length === 1 ? kinds[0] : { problem: `Say what to plant. ${can}` };
   return kinds.find((k) => crops[k].names.includes(q)) ?? { problem: `You can't plant "${query!.trim()}". ${can}` };
@@ -178,7 +203,7 @@ const WHY: Record<Exclude<FarmEndReason, 'done'>, string> = {
   ...CUT_SHORT,
   armsFull: 'Your arms are full.',
   empty: 'Your buckets are empty.',
-  spoiled: "That tile can't be tilled any more.",
+  spoiled: "That cell can't be tilled any more.",
 };
 const cells = (n: number) => (n === 0 ? 'no cells' : n === 1 ? '1 cell' : `${n} cells`);
 
@@ -192,10 +217,14 @@ export function tilledText(reason: FarmEndReason, run?: { asked: number; tiles: 
 const oneTilledText = (reason: FarmEndReason) =>
   reason === 'done' ? 'You tilled the soil.' : `You didn't finish tilling, and no soil was made. ${WHY[reason]}`;
 
-/** How long a crop takes, told as it is sown (town-vbl): nobody need stand by it. */
-const ripensText = (crop: string) => `${crop[0].toUpperCase()}${crop.slice(1)} grows only while it is watered, and ripens after about ${Math.round(CROPS[crop].ripensMs / DAY_MS)} town days of that.`;
-export const plantedText = (crop: string, done: number, reason: FarmEndReason) =>
-  `You sowed ${cells(done)}. ${done ? `${ripensText(crop)} ` : ''}${reason === 'done' ? 'No bare soil is left in your field.' : WHY[reason]}`;
+/**
+ * What a crop needs, told as it is sown. How long it takes is for the farming book to tell (town-0jt.2); a CLI that can't
+ * buy one is told it here (`noBooks`), as it always was (town-vbl).
+ */
+const growsText = (crop: string, noBooks: boolean) =>
+  `${crop[0].toUpperCase()}${crop.slice(1)} grows only while it is watered${noBooks ? `, and ripens after about ${Math.round(CROPS[crop].ripensMs / DAY_MS)} town days of that` : ''}.`;
+export const plantedText = (crop: string, done: number, reason: FarmEndReason, noBooks = false) =>
+  `You sowed ${cells(done)}. ${done ? `${growsText(crop, noBooks)} ` : ''}${reason === 'done' ? 'No bare soil is left in your field.' : WHY[reason]}`;
 
 export const harvestedText = (done: number, gained: number, crop: string, reason: FarmEndReason) =>
   `You harvested ${cells(done)}${done ? `: ${told({ kind: crop, count: gained })}` : ''}. ${reason === 'done' ? `No ripe ${wordFor(crop, 0)} ${areSeveral(crop, 0) ? 'are' : 'is'} left in your field.` : reason === 'armsFull' ? 'Your arms have no room for more.' : WHY[reason]}`;

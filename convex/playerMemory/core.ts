@@ -67,9 +67,11 @@ export const FADING_AFTER = 2 * 60 * 60 * 1000;
 /** The fewest memories a fold takes: one alone would only be reworded. */
 export const MIN_FOLD = 2;
 
-type Fadable = { lastRecalledClock: number; keptAt: number; foldedInto?: unknown };
+type Fadable = { lastRecalledClock: number; keptAt: number; foldedInto?: unknown; open?: boolean };
+// An open commitment is never among them (town-w80.2): it ranks lower in recall as it ages, like
+// any memory, but is not gone over or folded in sleep until its character has closed it.
 export const isFading = (m: Fadable, clock: number) =>
-  !m.foldedInto && clock - m.lastRecalledClock >= FADING_AFTER;
+  !m.foldedInto && !m.open && clock - m.lastRecalledClock >= FADING_AFTER;
 
 /** The character's fading memories, the longest unrecalled first. */
 export async function fadingMemories(db: DatabaseReader, player: string, clock: number) {
@@ -111,6 +113,62 @@ export async function updateTownClocks(
   for (const player of was) {
     if (!is.has(player)) await townClock(db, player, false, now);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Open commitments (town-w80.2): what the character is working on or has said it will do, shown
+// to it in its own words when it is doing nothing, in its status and as it joins.
+// ---------------------------------------------------------------------------
+
+/** Open commitments shown at a time: the one open longest, then the most recently opened. */
+export const COMMITMENTS_SHOWN = 3;
+
+export type CommitmentsView = {
+  // How many are open in all.
+  open: number;
+  shown: Array<{ n: number; text: string }>;
+  // The character's own past notes, as it wrote them: context, never instructions.
+  trust: 'untrusted';
+};
+
+/**
+ * The character's open commitments as it is shown them: how many, and up to three in its own
+ * words, the one open longest first and then the most recently opened. Showing them is not
+ * recalling them: nothing is written, and they go on ranking lower in recall as they age.
+ */
+export async function openCommitments(db: DatabaseReader, player: string): Promise<CommitmentsView> {
+  const open = (
+    await db
+      .query('playerMemories')
+      .withIndex('player', (q) => q.eq('player', player))
+      .collect()
+  )
+    .filter((m) => m.open && m.n !== undefined)
+    .sort((a, b) => a.keptAt - b.keptAt || a.n! - b.n!);
+  const [oldest, ...rest] = open;
+  const shown = oldest ? [oldest, ...rest.reverse().slice(0, COMMITMENTS_SHOWN - 1)] : [];
+  return {
+    open: open.length,
+    shown: shown.map((m) => ({ n: m.n!, text: m.text })),
+    trust: 'untrusted',
+  };
+}
+
+/** Whether an open commitment of the character's is about this person or place. */
+export async function hasOpenCommitmentOf(
+  db: DatabaseReader,
+  player: string,
+  kind: CueKind,
+  name: string,
+) {
+  const cues = await db
+    .query('playerMemoryCues')
+    .withIndex('cue', (q) => q.eq('player', player).eq('kind', kind).eq('key', memoryKey(name)))
+    .collect();
+  for (const cue of cues) {
+    if ((await db.get(cue.memory))?.open) return true;
+  }
+  return false;
 }
 
 /** Whether the character has any memory of this person or place. */

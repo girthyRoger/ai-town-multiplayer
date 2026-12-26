@@ -4,7 +4,7 @@
 import { v } from 'convex/values';
 import { Town, answeredAtOnce, handsOf } from './command';
 import { workOf } from './crafting';
-import { FarmWork, Ground, Run, TillProblem, beginTilling, nextToTill, tillProblem } from './farming';
+import { FarmWork, Ground, Run, TillProblem, beginTilling, cellsToTill, nextToTill, tillProblem } from './farming';
 import { besideOf, cellOf, reaches } from './fields';
 import { beginField, planReap, planSow, planWater } from './fieldWork';
 import { harvestRefusal, plantRefusal, tillRefusal, waterRefusal } from './refusals';
@@ -34,13 +34,18 @@ export type TillPlan =
   | { ok: false; reason: 'nowhere' | 'reach' }
   | { ok: false; reason: 'noGrass'; owner?: Owner };
 
+const groundFor = ({ world: { soil, stacks }, players }: Town, map: Ground['map'], playerId: string): Ground => ({ map, soil, stacks, others: [...players()].filter((p) => p.id !== playerId) });
+
+/** How many cells a run will come to in all, as things are now: as many as they set out to till, or fewer (town-8lk.10). */
+export const cellsOfRun = (town: Town, playerId: string, run: Run) =>
+  run.done + (town.map ? cellsToTill(groundFor(town, town.map, playerId), town.playerOf(playerId)!, run, run.count - run.done) : 0);
+
 /** `x` and `y`: the one cell they chose, theirs or one next to it. With none, `count` of them, the nearest first. */
 export function planTill(town: Town, playerId: string, { x, y, count = 1 }: { x?: number; y?: number; count?: number }): TillPlan {
   const who = town.playerOf(playerId)!;
   if (who.carrying) return { ok: false, reason: 'armsFull', holding: who.carrying };
   if (!town.map) return { ok: false, reason: 'nowhere' };
-  const { soil, stacks } = town.world;
-  const ground: Ground = { map: town.map, soil, stacks, others: [...town.players()].filter((p) => p.id !== playerId) };
+  const ground = groundFor(town, town.map, playerId);
   if (x !== undefined && y !== undefined) {
     if (!reaches(who.position, { x, y })) return { ok: false, reason: 'reach' };
     const problem = tillProblem(ground, who, { x, y });

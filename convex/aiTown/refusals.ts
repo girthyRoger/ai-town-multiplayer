@@ -7,7 +7,7 @@ import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, knows } from '../contr
 import { CONTAINERS, FillPlan, OVEN, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, listNames } from './names';
-import { Carrying, DropPlan, GrabPlan, WATER, areSeveral, told } from './stacks';
+import { Carrying, DropPlan, GrabPlan, WATER, areSeveral, some, told } from './stacks';
 import type { ChopPlan } from './chopping';
 import type { ReapPlan, SowPlan, WaterPlan } from './fieldWork';
 import { fieldName } from './fields';
@@ -33,7 +33,7 @@ const takesOnly = (kind: string, takes: string, holding: Carrying) => {
   const thing = aThing(kind);
   return `${thing.charAt(0).toUpperCase()}${thing.slice(1)} takes only ${takes}, and you're carrying ${told(holding)}.`;
 };
-export const carryingNo = (kind: string) => `You're not carrying any ${kind}.`;
+export const carryingNo = (kind: string) => `You're not carrying any ${some(kind)}.`;
 
 export function sellRefusal(plan: No<SellPlan>): string {
   switch (plan.reason) {
@@ -42,16 +42,16 @@ export function sellRefusal(plan: No<SellPlan>): string {
     case 'empty':
       return NOTHING;
     case 'notBought':
-      return `The town does not buy ${plan.holding.kind}.`;
+      return `The town does not buy ${some(plan.holding.kind)}.`;
     case 'stale':
-      return `The town does not buy stale ${plan.holding.kind}.`;
+      return `The town does not buy stale ${some(plan.holding.kind)}.`;
     case 'tooMany':
       return only(plan.holding);
     case 'enough':
-      return `The town has bought all the ${plan.holding.kind} it wants today.`;
+      return `The town has bought all the ${some(plan.holding.kind)} it wants today.`;
     case 'which':
       // Not reached while the stand is the only buyer; the next one brings a way to name it.
-      return `More than one thing within reach buys ${plan.holding.kind}: ${listNames(plan.kinds.map(aThing))}.`;
+      return `More than one thing within reach buys ${some(plan.holding.kind)}: ${listNames(plan.kinds.map(aThing))}.`;
   }
 }
 
@@ -68,7 +68,7 @@ export function depositRefusal(plan: No<DepositPlan>, known: (kind: string) => b
       return only(plan.holding);
     case 'full': {
       const { kind } = plan.holding;
-      return `Your store is full of ${kind}: ${storeHolds(plan.store, kind)} is as much as it holds.`;
+      return `Your store is full of ${some(kind)}: ${storeHolds(plan.store, kind)} is as much as it holds.`;
     }
   }
 }
@@ -161,26 +161,26 @@ export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: strin
     case 'tooMany':
       return only(plan.holding);
     case 'none':
-      return `There's ${into ? `no ${into}` : `nothing that takes ${plan.holding.kind}`} within reach.`;
+      return `There's ${into ? `no ${into}` : `nothing that takes ${some(plan.holding.kind)}`} within reach.`;
     case 'wrongKind':
       return takesOnly(plan.into, listNames(Object.keys(CONTAINERS[plan.into]).filter(knows)), plan.holding);
     case 'full':
-      return `${into ? `No ${into}` : 'Nothing'} within reach has room for more ${plan.holding.kind}.`;
+      return `${into ? `No ${into}` : 'Nothing'} within reach has room for more ${some(plan.holding.kind)}.`;
     case 'which':
-      return `More than one thing within reach takes ${plan.holding.kind}.`;
+      return `More than one thing within reach takes ${some(plan.holding.kind)}.`;
   }
 }
 
-/** `where`: the tile, as they are told of it. */
+/** `where`: the cell, as they are told of it. */
 export function dropRefusal(plan: No<DropPlan>, { seat }: { seat?: unknown }): string {
   const where = seat ? 'beside your chair' : 'where you stand';
   switch (plan.reason) {
     case 'empty':
       return NOTHING;
     case 'otherKind':
-      return `There's a stack of ${told(plan.there)} ${where}, and a tile holds only one kind of thing.`;
+      return `There's a stack of ${told(plan.there)} ${where}, and a cell holds only one kind of thing.`;
     case 'tileFull':
-      return `The stack ${where} is full: ${told(plan.there)} is as much as a tile holds.`;
+      return `The stack ${where} is full: ${told(plan.there)} is as much as a cell holds.`;
     case 'tooMany':
       return only(plan.holding);
   }
@@ -195,7 +195,7 @@ const handsFull = (holding: Carrying, what: string) => `You need your hands free
 const notYours = ({ name }: Owner, what: string) => `This is ${name}'s field. Only ${name} can ${what} here.`;
 
 /** `where`: the cell, as they are told of it. */
-export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: string) => string, where = 'that tile'): string {
+export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: string) => string, where = 'that cell'): string {
   const Where = named(where);
   const only = 'Only plain grass can be tilled.';
   switch (plan.reason) {
@@ -222,7 +222,7 @@ export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: stri
     case 'soil':
       return `${Where} is tilled soil already.`;
     case 'stack':
-      return `There's a stack of ${told(plan.stack)} on ${where}: a tile holding a stack can't be tilled.`;
+      return `There's a stack of ${told(plan.stack)} on ${where}: a cell holding a stack can't be tilled.`;
     case 'taken':
       return `${named(nameOf(plan.by))} is tilling ${where}.`;
     case 'beside':

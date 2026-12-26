@@ -12,9 +12,9 @@ import { workOf } from './crafting';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { TILE_CLASS } from '../../data/tileClasses';
 import { DAY_MS } from './clock';
-import { FARMING_CONTRACT, REST_CONTRACT } from '../contract';
+import { FARMING_CONTRACT, FIELDS_CONTRACT, REST_CONTRACT } from '../contract';
 import { REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
-import { TILL_ENERGY, TILL_MS, cropToPlant, groundProblem } from './farming';
+import { TILL_ENERGY, TILL_MS, cellsToTill, cropToPlant, groundProblem } from './farming';
 import { Soil, fieldText, fieldsInView, yieldOf } from './fields';
 import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, Cell as Soiled, FALLOW_LASTS_MS, Plot, Planted, SOIL_LASTS_MS, SOIL_WORDS, inWordsBefore, pass, plotId, plotOf, reap, soilWord, sow, stageOf, tilled, water } from './soil';
 import { plotIn } from './soil.forTests';
@@ -69,17 +69,21 @@ function town(
   const game = new Game(engine, 'world' as any, { world, playerDescriptions: [], agentDescriptions: [], worldMap: opts.map ?? makeMap() });
   let now = 1000;
   const input = (name: any, args: any) => game.handleInput(now, name, args);
-  const pass = (ms: number) => game.tick((now += ms));
+  const pass = (ms: number) => {
+    // As at the start of each step of the engine: so many routes are looked for in one.
+    game.numPathfinds = 0;
+    game.tick((now += ms));
+  };
   const p = (id: string) => game.world.players.get(id as any)!;
   // In steps short enough to walk in, until someone has done their work.
   const work = (id: string, most = 60 * 60_000) => {
     for (let ms = 0; ms < most && workOf(p(id)); ms += 200) pass(200);
   };
   // The sentences of the farm work that ended so far.
-  const told = () =>
+  const told = (contract = FIELDS_CONTRACT) =>
     game.events
       .filter((e) => ['tilled', 'planted', 'harvested', 'watered'].includes(e.data.kind))
-      .map((e) => tellEvent(1, { at: 0, data: e.data } as any, e.to[0], (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract: FARMING_CONTRACT }).text);
+      .map((e) => tellEvent(1, { at: 0, data: e.data } as any, e.to[0], (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract }).text);
   // The soil as words, by tile.
   const soil = () => Object.fromEntries([...game.world.soil.values()].map((s) => [`${s.x},${s.y}`, soilWord(s.cell)]));
   const doing = (id: string) => activityIn({ conversations: [] }, p(id), () => '');
@@ -141,7 +145,7 @@ describe('tilling (town-ryd.2)', () => {
     expect(cut((t) => t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' }))).toBe(`${NO_SOIL} A conversation started.`);
     expect(cut((t) => t.input('sleep', { playerId: 'p:1' }), { energy: { value: 40, level: 1 } })).toBe(`${NO_SOIL} You fell asleep.`);
     // Something came onto the tile, or into the arms, in the meantime.
-    expect(cut((t) => (t.input('placeStack', { kind: 'bread', count: 1, to: { x: 5, y: 5 } }), t.pass(TILL_MS)))).toBe(`${NO_SOIL} That tile can't be tilled any more.`);
+    expect(cut((t) => (t.input('placeStack', { kind: 'bread', count: 1, to: { x: 5, y: 5 } }), t.pass(TILL_MS)))).toBe(`${NO_SOIL} That cell can't be tilled any more.`);
     expect(cut((t) => t.input('placeStack', { kind: 'bread', count: 1, to: { playerId: 'p:1' } }))).toBe(`${NO_SOIL} Your arms are full.`);
   });
 
@@ -228,6 +232,23 @@ describe('tilling several cells (town-8lk.10)', () => {
     t.work('p:1');
     expect(t.told()).toEqual(['You tilled 2 cells. 1 more could not be tilled here.']);
     expect(() => till(t, 3)).toThrow("Can't till: noGrass");
+  });
+
+  test('how many cells it will come to is known from the start, and as it goes on', () => {
+    // A pocket of grass with a stack in it, another's field at one end, and soil of their own between its two halves.
+    const tiles = block(0, 0, 20, 12).filter(({ x, y }) => x < 3 || x > 14 || y < 4 || y > 8 || (x === 8 && y !== 6)).map(({ x, y }): [number, number, number] => [x, y, PATH]);
+    const soil = [plot(8, 6), plot(13, 5, 'bare', 'p:2')];
+    const t = town([{ id: 'p:1', at: [5, 5] }], { map: makeMap({ tiles }), soil, stacks: [stack('wheat', 1, 10, 6)] });
+    const { map, stacks } = { map: t.game.worldMap, stacks: t.game.world.stacks };
+    const left = () => cellsToTill({ map, soil: t.game.world.soil, stacks, others: [] }, { human: 'p:1' }, { from: { x: 5, y: 5 } }, 999);
+    const all = left();
+    expect(cellsToTill({ map, soil: t.game.world.soil, stacks, others: [] }, { human: 'p:1' }, { from: { x: 5, y: 5 } }, 7)).toBe(7);
+    till(t, 999);
+    while (t.game.world.soil.size < soil.length + 6) t.pass(200);
+    expect(left()).toBe(all - 6);
+    t.p('p:1').energy = undefined;
+    t.work('p:1');
+    expect(t.game.events.filter((e) => e.data.kind === 'tilled').map((e) => e.data)).toMatchObject([{ asked: 999, tiles: all, reason: 'done' }]);
   });
 
   test('a strip of grass stays between fields of different owners, corner to corner too, and round a cell another is tilling (criterion 5)', () => {
@@ -367,7 +388,9 @@ describe('wheat (town-ryd.3)', () => {
     t.work('p:1');
     // The other field, also in view, is left as it is.
     expect(Object.entries(t.soil()).filter(([, word]) => word === 'bare')).toEqual([['5,7', 'bare']]);
-    expect(t.told()).toEqual(['You sowed 17 cells. Wheat grows only while it is watered, and ripens after about 7 town days of that. No bare soil is left in your field.']);
+    expect(t.told()).toEqual(['You sowed 17 cells. Wheat grows only while it is watered. No bare soil is left in your field.']);
+    // How long it takes is in the farming book (town-0jt.2); a CLI that can't buy one is told.
+    expect(t.told(FARMING_CONTRACT)).toEqual(['You sowed 17 cells. Wheat grows only while it is watered, and ripens after about 7 town days of that. No bare soil is left in your field.']);
     expect(t.p('p:1').farming).toBeUndefined();
     expect(t.game.events.map((e) => e.data.kind).filter((k) => k !== 'social')).toEqual(['planted']);
   });
@@ -391,7 +414,7 @@ describe('wheat (town-ryd.3)', () => {
     t.input('moveTo', { playerId: 'p:1', destination: null });
     t.p('p:2').energy = { value: 0.0001, level: 2 };
     t.pass(16);
-    expect(t.told()).toEqual(['You sowed 2 cells. Wheat grows only while it is watered, and ripens after about 7 town days of that. You stopped.', 'You harvested 5 cells: 11 wheat. You fell asleep.']);
+    expect(t.told()).toEqual(['You sowed 2 cells. Wheat grows only while it is watered. You stopped.', 'You harvested 5 cells: 11 wheat. You fell asleep.']);
     expect(Object.values(t.soil()).filter((w) => w === 'sown')).toHaveLength(2);
     // Falling asleep drops it, as ever.
     expect([...t.game.world.stacks.values()]).toEqual([stack('wheat', 11, 15, 5)]);
@@ -511,9 +534,9 @@ describe('wheat (town-ryd.3)', () => {
   test('the crop is named, or is the only one there is (criterion 1)', () => {
     const one = { wheat: CROPS.wheat };
     expect([cropToPlant(undefined, one), cropToPlant('the Wheat', CROPS), cropToPlant('potatoes', CROPS)]).toEqual(['wheat', 'wheat', 'potato']);
-    expect(cropToPlant('rocks', one)).toEqual({ problem: 'You can\'t plant "rocks". What can be planted: wheat.' });
+    expect(cropToPlant('rocks', one)).toEqual({ problem: 'You can\'t plant "rocks". What can be planted: town plant wheat.' });
     const two = { wheat: { names: ['wheat'] }, beans: { names: ['beans', 'bean'] } };
-    expect(cropToPlant(undefined, two)).toEqual({ problem: 'Say what to plant. What can be planted: wheat, beans.' });
+    expect(cropToPlant(undefined, two)).toEqual({ problem: 'Say what to plant. What can be planted: town plant wheat, town plant beans.' });
     expect(cropToPlant('bean', two)).toBe('beans');
   });
 });
@@ -622,7 +645,7 @@ describe('crops (town-eno.9)', () => {
     const crop = (kind: string, x: number) => block(x, 4, x + 2, 6, 'ripe').map((p) => plotOf(p.x, p.y, { is: 'ripe', crop: kind }, p.owner));
     const t = town([{ id: 'p:1', at: [5, 5] }], { soil: [...crop('potato', 4), ...crop('pumpkin', 7)] });
     expect(t.game.world.soil.fields()).toHaveLength(1);
-    expect(fieldText(t.game.world.soil.fields()[0], { human: 'p:1' })).toBe('Your field, 18 cells: 9 potato ripe; 9 pumpkin ripe.');
+    expect(fieldText(t.game.world.soil.fields()[0], { human: 'p:1' })).toBe('Your field, 18 cells: 9 of potatoes ripe; 9 of pumpkins ripe.');
     t.input('harvest', { playerId: 'p:1' });
     t.work('p:1');
     expect(t.p('p:1').carrying).toEqual({ kind: 'potato', count: 18 });
@@ -718,6 +741,14 @@ describe('what others notice of farming', () => {
     expect(t.p('p:1').commitment).toBeUndefined();
     const ended = t.game.events.find((e) => e.data.kind === 'waitEnded')!;
     expect(tellEvent(1, { at: 0, data: ended.data } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0).text).toBe('There is ripe wheat in view: you stop waiting.');
+    // For another crop, wheat ends nothing.
+    t.input('wait', { playerId: 'p:1', condition: { kind: 'ripe', crop: 'potato' } });
+    t.pass(100);
+    expect(t.doing('p:1').text).toBe('waiting until potatoes are ripe');
+    t.game.world.soil.set(plotId(6, 8), plotIn(6, 8, 'ripe', 'potato', 'p:1'));
+    t.pass(100);
+    const last = t.game.events.filter((e) => e.data.kind === 'waitEnded').pop()!;
+    expect(tellEvent(1, { at: 0, data: last.data } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0)).toMatchObject({ condition: 'potato', text: 'There are ripe potatoes in view: you stop waiting.' });
   });
 
   test('an older CLI is told only what it always was: someone working the soil is standing there (town-ryd.2 criteria 21, 23; town-ryd.3 criteria 26, 28)', async () => {

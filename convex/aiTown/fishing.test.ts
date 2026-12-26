@@ -136,8 +136,8 @@ describe('fishing (town-8lk.1)', () => {
     t.fish();
     (t.p('p:1').crafting as { left: number }).left = 1;
     t.pass(1);
-    // 8002 as it is caught: out in the town raw fish ages twice as fast as in a room.
-    expect(t.p('p:1').carrying).toEqual({ kind: RAW_FISH, count: 4, age: (3 * 8002) / 4 });
+    // 8001 as it is caught: raw fish ages out in the town as in a room.
+    expect(t.p('p:1').carrying).toEqual({ kind: RAW_FISH, count: 4, age: (3 * 8001) / 4 });
   });
 
   test('refused with anything but raw fish in the arms, or five of them (criterion 6)', () => {
@@ -164,7 +164,7 @@ describe('fishing (town-8lk.1)', () => {
     expect(t.p('p:1').carrying).toMatchObject({ kind: RAW_FISH, count: 1 });
   });
 
-  test('it keeps 1 town day out in the town and 2 in a room, is stale near the end, then is gone; bread, 2 and 7 (criterion 8; town-eno.9 criterion 11)', () => {
+  test('it keeps 2 town days, out in the town as in a room, is stale near the end, then is gone; bread, 2 and 7 (criterion 8; town-eno.9 criterion 11)', () => {
     const lasts = (kind: string, inside?: string) => {
       const t = pond([{ id: 'p:1', carrying: { kind, count: 1 }, ...(inside ? { inside } : {}) }]);
       let hours = 0;
@@ -179,10 +179,10 @@ describe('fishing (town-8lk.1)', () => {
       return { days: hours / 20, stale: stale! / 20 };
     };
     const [out, room] = [lasts(RAW_FISH), lasts(RAW_FISH, 'inn')];
-    expect([out.days, room.days]).toEqual([1, 2]);
-    expect(out.stale).toBeGreaterThan(0.5);
-    expect(out.stale).toBeLessThan(1);
-    expect(room.stale).toBeGreaterThan(1);
+    expect([out.days, room.days]).toEqual([2, 2]);
+    expect(out.stale).toBeGreaterThan(1);
+    expect(out.stale).toBeLessThan(2);
+    expect(room.stale).toBe(out.stale);
     expect([lasts(BREAD).days, lasts(BREAD, 'inn').days]).toEqual([2, 7]);
   });
 

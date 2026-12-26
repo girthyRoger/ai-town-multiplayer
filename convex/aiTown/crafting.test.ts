@@ -18,7 +18,7 @@ import { feesPaid } from './coinsTown.forTests';
 import { defaultWorldMap } from '../map';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { TILE_CLASS } from '../../data/tileClasses';
-import { FARMING_CONTRACT, REST_CONTRACT } from '../contract';
+import { FARMING_CONTRACT, FIRE_CONTRACT, REST_CONTRACT } from '../contract';
 
 const SIZE = 30;
 const WATER_TILE = Number(Object.entries(TILE_CLASS).find(([, c]) => c === 'water.open')![0]);
@@ -180,7 +180,7 @@ describe('barrels (town-ryd.4)', () => {
   test('how full it is, and what is in an oven, in words (criterion 15; town-ryd.6 criterion 4)', () => {
     const word = (n: number) => barrelWord(new Map([['b', { id: 'b', water: n }]]), 'b');
     expect([0, 1, 9, 10, 19, 20, 24, 25].map(word)).toEqual(['empty', 'some water', 'some water', 'half full', 'half full', 'nearly full', 'nearly full', 'full']);
-    const oven = (held: object, baking = false) => ovenWord(new Map([['o', { id: 'o', ...held }]]), 'o', baking);
+    const oven = (held: object, baking = false) => ovenWord(new Map([['o', { id: 'o', ...held }]]), 'o', baking, FIRE_CONTRACT);
     expect([oven({}), oven({ flour: 1 }), oven({ water: 1 }), oven({ flour: 1, water: 1 }), oven({ flour: 1, water: 1, burnsFor: 1 }), oven({ flour: 1 }, true)]).toEqual([
       'empty', 'has flour, no water', 'has water, no flour', 'has flour and water', 'ready to bake', 'baking',
     ]);

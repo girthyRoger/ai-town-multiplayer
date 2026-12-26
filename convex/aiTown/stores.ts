@@ -16,7 +16,7 @@ import type { Actor } from './actor';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { depositRefusal, withdrawRefusal } from './refusals';
-import { Carrying, Freshness, STACK_KINDS, aged, carryingValidator, freshness, spills, spoiledIn, stackLimit, together } from './stacks';
+import { Carrying, STACK_KINDS, Shown, aged, carryingValidator, shown, spills, spoiledIn, stackLimit, together } from './stacks';
 import type { ThingDef } from './things';
 
 export const CHEST = 'chest';
@@ -71,15 +71,15 @@ export function setStored(stores: Stores, store: string, character: string, kind
 export const STORED_KINDS = Object.keys(STACK_KINDS).filter((kind) => Object.keys(STORES).some((store) => storeHolds(store, kind)));
 
 /** What a player is told of one kind in their store: how many there are, how many it holds at most, and whether what spoils is fresh. */
-export type StoredView = { kind: string; count: number; holds: number; freshness?: Freshness };
-export function storedView(stores: Stores, store: string, character: string | undefined, kind: string): StoredView {
+export type StoredView = Shown & { holds: number };
+export function storedView(stores: Stores, store: string, character: string | undefined, kind: string, contract: string | undefined): StoredView {
   const item = storedIn(stores, store, character, kind);
-  const looks = item && freshness(item);
-  return { kind, count: item?.count ?? 0, holds: storeHolds(store, kind), ...(looks ? { freshness: looks } : {}) };
+  const { freshness: looks, ...goods } = shown(item ?? { kind, count: 0 }, contract);
+  return { ...goods, holds: storeHolds(store, kind), ...(item && looks ? { freshness: looks } : {}) };
 }
 /** Of every kind it holds, those there are none of too. */
-export const storeView = (stores: Stores, store: string, character: string | undefined) =>
-  Object.keys(STORES[store].holds).map((kind) => storedView(stores, store, character, kind));
+export const storeView = (stores: Stores, store: string, character: string | undefined, contract: string | undefined) =>
+  Object.keys(STORES[store].holds).map((kind) => storedView(stores, store, character, kind, contract));
 
 /** Game time passes in every store as in a room; what has spoiled is gone, and noted for its character. */
 export function tickStores(stores: Stores, dt: number) {

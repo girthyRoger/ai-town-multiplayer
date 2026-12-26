@@ -15,13 +15,13 @@ import type { Actor } from './actor';
 import { aThing } from './names';
 import type { Place } from './worldMap';
 import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, knows } from '../contract';
-import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, planGrab, stacksInReach, told } from './stacks';
+import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, planGrab, stacksInReach, told, toldTo } from './stacks';
 import { isFood } from './foods';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, waterSource } from './containers';
 import { FIRE_PIT, FireWord, fireShown } from './fires';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
 import { BOARD, BOOKSHELF, isReadable } from './board';
-import { BookView, bookActions, booksView } from './books';
+import { BookView, bookActions, booksView, shelfText } from './books';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
 import { planChop } from './chopping';
 import { isFelled, isTree } from './trees';
@@ -31,10 +31,10 @@ import { WINDMILL, planMill } from './crafting';
 import { planPick } from './picking';
 import { askedAs, foodsMade, planMake } from './recipes';
 import { FeeDue, RentView, feesDue, isRented, planRent, rentView } from './rents';
-import type { Farming } from './farming';
+import { type Farming, plantActions } from './farming';
 import { planReap, planSow, planWater } from './fieldWork';
 import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
-import { BEFORE_FIELDS, BEFORE_STAGES, SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
+import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
@@ -210,7 +210,7 @@ export type ThingInView = {
   kind: string;
   // A bush: whether it has berries. A bed: whether someone is asleep in it. A door: which way
   // it leads. A stack: that it lies on the ground. A field: that it is tilled (`states` says more).
-  // A barrel: how full it looks. An oven: what is in it. Open water, a windmill, a stand, a
+  // A barrel: how full it looks. An oven: whether someone bakes there. Open water, a windmill, a stand, a
   // chest and a board have none.
   // A draughts table: whether there is a chair to sit on. A fishing spot: whether someone is fishing there.
   // A tree: whether someone is cutting it down. A stump has none. A fire pit: whether it is lit.
@@ -219,8 +219,9 @@ export type ThingInView = {
   fire?: FireWord;
   // A lit fire: how long the wood in it lasts, in words.
   burns?: string;
-  // A stack: how many there are.
+  // A stack: how many there are, and that in words (`toldTo`).
   count?: number;
+  told?: string;
   // A stack of what spoils (town-ryd.6): how it looks.
   freshness?: Freshness;
   // A field (town-ryd.2): whose it is, by name (absent: nobody's), and whether that is the viewer (town-8lk.9); how many
@@ -233,8 +234,8 @@ export type ThingInView = {
   waiting?: number;
   plots?: Array<{ x: number; y: number; state: SoilWord; crop?: string; waiting?: boolean; wateredBy?: string }>;
   // What buys (town-3fb.3), told only within reach: the coins it pays for one of each kind, and how
-  // many it will still buy today.
-  buys?: Array<{ kind: string; price: number; wants: number }>;
+  // many it will still buy today, also in words.
+  buys?: Array<{ kind: string; price: number; wants: number; told?: string }>;
   // An oven or a fire pit: the kinds of goods in it, but for its wood (town-eno.9); a CLI that knows of the foods is told.
   holds?: string[];
   // What is used for a fee (town-0jt.3): the coins for a day, and whether they have paid for today.
@@ -366,7 +367,7 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const who = (id: string | undefined) =>
       id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
-    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -375,6 +376,7 @@ export function thingsInView(opts: {
       own = {
         state: 'on the ground',
         count: stack.count,
+        ...toldTo(opts.contract, stack),
         ...(looks ? { freshness: looks } : {}),
         actions: [...(canGrab ? ['grab'] : []), ...(canEat ? [`eat ${stack.kind}`] : [])],
       };
@@ -384,7 +386,7 @@ export function thingsInView(opts: {
       const canFill = hands && planFill(opts.states, viewer, waterSource([thing], opts.states, viewer, undefined)).ok;
       own = { state: barrelWord(opts.states, thing.id), actions: [...(canFill ? ['grab'] : []), ...putHere(thing)] };
     } else if (thing.kind === OVEN) {
-      own = { state: ovenWord(opts.states, thing.id, !!opts.makerOf?.(thing.id), knowsFoods), ...fireShown(opts.states, thing), ...goodsHere(thing), actions: [...putHere(thing), ...makeHere('bake', thing)] };
+      own = { state: ovenWord(opts.states, thing.id, !!opts.makerOf?.(thing.id), opts.contract), ...fireShown(opts.states, thing), ...goodsHere(thing), actions: [...putHere(thing), ...makeHere('bake', thing)] };
     } else if (thing.kind === FIRE_PIT) {
       const { fire, burns } = fireShown(opts.states, thing);
       own = { state: fire, ...(burns ? { burns } : {}), ...goodsHere(thing), actions: [...putHere(thing), ...makeHere('cook', thing)] };
@@ -408,7 +410,7 @@ export function thingsInView(opts: {
       own = { actions: [] };
     } else if (isBuyer(thing.kind)) {
       own = {
-        ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind, (kind) => knowsStack(opts.contract, kind)) } : {}),
+        ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind, (kind) => knowsStack(opts.contract, kind)).map((b) => ({ ...b, ...toldTo(opts.contract, { kind: b.kind, count: b.wants }) })) } : {}),
         actions: hands && planSell([thing], bought, viewer).ok ? ['sell'] : [],
       };
     } else if (isStore(thing.kind)) {
@@ -419,7 +421,8 @@ export function thingsInView(opts: {
       };
     } else if (thing.kind === BOOKSHELF) {
       const reader = { ...viewer, coins: opts.coins, books: opts.booksBought };
-      own = { books: booksView(reader), actions: hands ? bookActions(thing, reader) : [] };
+      const books = booksView(reader);
+      own = { books, text: shelfText(books), actions: hands ? bookActions(thing, reader) : [] };
     } else if (isReadable(thing.kind)) {
       // What is on it is told by reading it, next to it.
       own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(opts.debtActions ?? [])] : [] };
@@ -473,6 +476,9 @@ export function thingsInView(opts: {
   }
   // Each field once, not cell by cell. An action is offered when the player could do it now.
   const soil: Soil = opts.soil ?? new Soil();
+  const crops = Object.keys(CROPS).filter((crop) => knowsStack(opts.contract, crop));
+  // Each crop by name, as `bake` names foods; for an older CLI, whose crop is wheat, the verb alone.
+  const asCommands = (action: string) => (action === 'plant' && knows(opts.contract, FIELDS_CONTRACT) ? plantActions(crops) : [action]);
   const work = free && Object.entries({ plant: planSow(soil, viewer), harvest: planReap(soil, viewer), water: planWater(soil, viewer, opts.farmers ?? []) });
   for (const field of fieldsInView(soil, viewer)) {
     const { id, owner, plots } = field;
@@ -496,7 +502,7 @@ export function thingsInView(opts: {
       direction: compassDirection(opts.from, cell),
       nearest: cell,
       near: placeBy({ cells }, opts.places),
-      actions: work ? work.flatMap(([action, plan]) => (plan.ok && plan.field === field ? [action] : [])) : [],
+      actions: work ? work.flatMap(([action, plan]) => (plan.ok && plan.field === field ? asCommands(action) : [])) : [],
       cells,
       plots: plots.map(({ x, y, cell }, i) => ({
         x,
@@ -511,6 +517,26 @@ export function thingsInView(opts: {
   out.sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id));
   return out;
 }
+
+// What someone may look for in fields of their own, by the name that a refusal points to it with and `move` walks to it by:
+// the states of a cell that is it, and how one is told.
+const SOIL_SPOTS: Record<string, { one: string; states: SoilWord[] }> = {
+  'bare soil': { one: 'bare soil', states: ['bare', 'growing over'] },
+  'ripe crop': { one: 'a ripe crop', states: ['ripe'] },
+};
+/** The nearest cell of it to someone, among what they see; `one`: how it is told. */
+export function nearestSpot(inView: ThingInView[], from: Point, spot: string) {
+  const { one, states } = SOIL_SPOTS[spot];
+  return inView
+    .filter((t) => t.mine)
+    .flatMap((t) => {
+      const cells = (t.plots ?? []).filter((p) => states.includes(p.state)).map((p) => [p.x, p.y]);
+      return cells.length ? [{ id: t.id, kind: spot, one, near: t.near, ...nearestCell({ cells }, from) }] : [];
+    })
+    .sort((a, b) => a.distance - b.distance || a.cell.y - b.cell.y || a.cell.x - b.cell.x)[0];
+}
+/** Is `query` something looked for in one's own fields ("bare soil", "a ripe crop")? Returns its name. */
+export const spotOf = (query: string) => Object.keys(SOIL_SPOTS).find((spot) => spot === bareName(query));
 
 /** A field as a CLI on `contract` knows it: from before soil belonged to anyone, or before each stage had its word. Any other thing as it is. */
 export function fieldFor(t: ThingInView, contract: string | undefined): ThingInView {
@@ -541,9 +567,10 @@ export function describeThing(t: ThingInView): string {
   return `${isStackKind(t.kind) ? `a stack of ${told({ kind: t.kind, count: t.count ?? 0 })}` : aThing(t.kind)} ${whereIs(t)}`;
 }
 
+const bareName = (query: string) => query.trim().toLowerCase().replace(/^(a|an|the)\s+/, '').replace(/\s+/g, ' ');
 /** Is `query` a kind of thing ("berry bush", "the berry bushes", "bed", "the door")? Returns the kind. */
 export function kindOf(query: string): string | null {
-  const q = query.trim().toLowerCase().replace(/^(a|an|the)\s+/, '').replace(/\s+/g, ' ');
+  const q = bareName(query);
   for (const [kind, def] of Object.entries(THING_KINDS)) if (def.names.includes(q)) return kind;
   return null;
 }

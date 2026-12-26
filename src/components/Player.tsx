@@ -18,7 +18,7 @@ import { gesture } from './gesture.ts';
 import { PanelKind } from '../panels.ts';
 
 /** What the page has a panel open for: a character, a kind of thing, or the field that a cell of soil is in (ThingPanels.tsx). */
-export type Selected = { kind: 'player'; id: GameId<'players'> } | { kind: 'thing'; thing: PanelKind } | { kind: 'field'; plot: string };
+export type Selected = { kind: 'player'; id: GameId<'players'> } | { kind: 'thing'; thing: PanelKind } | { kind: 'field'; plot: string } | { kind: 'draughts' };
 export type SelectElement = (element?: Selected) => void;
 
 const logged = new Set<string>();

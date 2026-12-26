@@ -53,13 +53,13 @@ type StackKind = {
   tradeable?: true;
   contract?: string;
 } & ({ keepsMs: number; keepsOutdoorsMs: number } | { keepsMs?: undefined; keepsOutdoorsMs?: undefined });
-/** How long it keeps, in town days: in a room, and out in the town. No dish keeps under 2 there (town-eno.9). */
+/** How long it keeps, in town days: in a room, and out in the town. Nothing keeps under 2 there (town-eno.9). */
 const keeps = (indoors: number, outdoors: number) => ({ keepsMs: indoors * DAY_MS, keepsOutdoorsMs: outdoors * DAY_MS });
 export const STACK_KINDS: Record<string, StackKind> = {
   wheat: { limit: 25, names: ['wheat'], tradeable: true },
   flour: { limit: 25, names: ['flour'], tradeable: true },
   [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], ...keeps(7, 2), tradeable: true },
-  [RAW_FISH]: { limit: 5, names: [RAW_FISH, 'fish'], ...keeps(2, 1), tradeable: true, contract: FISHING_CONTRACT },
+  [RAW_FISH]: { limit: 5, names: [RAW_FISH, 'fish'], ...keeps(2, 2), tradeable: true, contract: FISHING_CONTRACT },
   [COOKED_FISH]: { limit: 5, names: [COOKED_FISH], ...keeps(4, 2), tradeable: true, contract: FIRE_CONTRACT },
   [WOOD]: { limit: 15, names: [WOOD, 'log', 'logs'], tradeable: true, contract: WOOD_CONTRACT },
   potato: { limit: 25, names: ['potato', 'potatoes'], tradeable: true, contract: FIELDS_CONTRACT },
@@ -113,12 +113,19 @@ export const wordFor = (kind: string, count: number): string => {
   const names = (STACK_KINDS[kind]?.names ?? []).filter((n) => n !== kind);
   return names.find((n) => (count === 1 ? severalOf(n).includes(kind) : severalOf(kind).includes(n))) ?? kind;
 };
+/** Goods of a kind, however many: "potatoes", "bread". */
+export const some = (kind: string) => wordFor(kind, 0);
 /** Whether so many are spoken of as several: "2 potatoes are", "2 bread is". */
 export const areSeveral = (kind: string, count: number) => count !== 1 && wordFor(kind, 1) !== wordFor(kind, count);
 /** "12 wheat", "1 potato", "18 potatoes"; with how they look: "18 stale potatoes". The one place where a count of goods is worded. */
 export const told = ({ kind, count }: { kind: string; count: number }, looks?: string) => `${count} ${looks ? `${looks} ` : ''}${wordFor(kind, count)}`;
+/** A count of goods in words, beside its numbers in a reply or in `look`, for a CLI that prints it as it is: "18 potatoes". */
+export const toldTo = (contract: string | undefined, goods: { kind: string; count: number }): { told?: string } => (knows(contract, FIELDS_CONTRACT) ? { told: told(goods) } : {});
 /** "3 bread in your store has spoiled." */
 export const spoiledIn = (where: string, kind: string, count: number) => `${told({ kind, count })} ${where} ${areSeveral(kind, count) ? 'have' : 'has'} spoiled.`;
+
+/** "Your potatoes have spoiled." */
+export const armsSpoiledText = (kind: string) => `Your ${some(kind)} ${areSeveral(kind, 0) ? 'have' : 'has'} spoiled.`;
 
 /** How a player is told that they no longer hold it, without their choosing. */
 export const droppedText = (c: Carrying) => `You ${spills(c.kind) ? 'spilled' : 'dropped'} ${told(c)}.`;
@@ -130,10 +137,11 @@ export function freshness({ kind, age = 0 }: { kind: string; age?: number }): Fr
   return keepsMs === undefined ? undefined : age >= STALE_FROM * keepsMs ? 'stale' : 'fresh';
 }
 
-/** What is carried as players are told it: never its age, only whether it is fresh. */
-export function shown(c: Carrying): { kind: string; count: number; freshness?: Freshness } {
+/** Goods as a player is told them: never their age, only whether they are fresh. */
+export type Shown = { kind: string; count: number; told?: string; freshness?: Freshness };
+export function shown(c: Carrying, contract?: string): Shown {
   const state = freshness(c);
-  return { kind: c.kind, count: c.count, ...(state ? { freshness: state } : {}) };
+  return { kind: c.kind, count: c.count, ...toldTo(contract, c), ...(state ? { freshness: state } : {}) };
 }
 
 /**

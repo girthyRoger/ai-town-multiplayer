@@ -13,13 +13,13 @@
 import { Infer, v } from 'convex/values';
 import { MoodWord, SavedMood, moodWord } from './mood';
 
-/** Each mood but neutral: how much of the usual time work takes, and what the player is told of it. */
+/** Each mood but neutral: how much of the usual time work takes, and what the player is told of it: of work, and of a sleep. */
 const WORK_SPEED = {
-  happy: { share: 3 / 4, text: "You're in high spirits and the work flies." },
-  content: { share: 7 / 8, text: "You're in good spirits and the work goes quickly." },
-  low: { share: 9 / 8, text: 'Your spirits are low and the work goes slowly.' },
-  miserable: { share: 5 / 4, text: 'You feel miserable and the work drags.' },
-} as const satisfies Record<Exclude<MoodWord, 'neutral'>, { share: number; text: string }>;
+  happy: { share: 3 / 4, work: "You're in high spirits and the work flies.", slept: "You're in high spirits and you slept deeply." },
+  content: { share: 7 / 8, work: "You're in good spirits and the work goes quickly.", slept: "You're in good spirits and you slept well." },
+  low: { share: 9 / 8, work: 'Your spirits are low and the work goes slowly.', slept: 'Your spirits are low and you slept poorly.' },
+  miserable: { share: 5 / 4, work: 'You feel miserable and the work drags.', slept: 'You feel miserable and you slept badly.' },
+} as const satisfies Record<Exclude<MoodWord, 'neutral'>, { share: number; work: string; slept: string }>;
 
 export const spiritsValidator = v.union(v.literal('happy'), v.literal('content'), v.literal('low'), v.literal('miserable'));
 export type Spirits = Infer<typeof spiritsValidator>;
@@ -40,5 +40,5 @@ export const workTime = (ms: number, { spirits }: InSpirits): number => (spirits
 /** A job as it begins: the game time left on its first piece, of `ms`, and the mood it is begun in. */
 export const timed = (ms: number, { spirits }: InSpirits): InSpirits & { left: number } => ({ left: workTime(ms, { spirits }), ...(spirits ? { spirits } : {}) });
 
-/** What the player is told of it: as the job starts, or, of a sleep, as they wake. Nothing says what would lift their mood. */
-export const spiritsText = ({ spirits }: InSpirits): string | undefined => spirits && WORK_SPEED[spirits].text;
+/** What the player is told of it: of `work` as the job starts, of how they `slept` as they wake. Nothing says what would lift their mood. */
+export const spiritsText = ({ spirits }: InSpirits, of: 'work' | 'slept'): string | undefined => spirits && WORK_SPEED[spirits][of];
