@@ -1147,6 +1147,8 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
       [[growing(5, low), growing(6, full), growing(7, low)], '3 sown. 2 of the watered cells are running low.', 2],
       [[growing(5, low), plot(6, 4, 'sown')], '1 sown; 1 waiting for water. 1 of the watered cells is running low.', 2],
       [[growing(5, full), growing(6, full)], '2 sown.', 0],
+      // Bare soil and a ripe crop need none.
+      [[growing(5, low), plot(6, 4, 'bare'), plot(7, 4, 'ripe')], '1 bare; 1 sown; 1 ripe. 1 of the watered cells is running low.', 1],
     ] as Array<[Plot[], string, number]>) {
       await t.layOut(cells);
       await t.patchPlayer('Tess', buckets);
