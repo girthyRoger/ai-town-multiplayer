@@ -10,7 +10,7 @@ import { tellEvent } from './eventLog';
 import { FeelingKind, Mood, MoodWord } from './mood';
 import { readyOven } from './oven.forTests';
 import { COLLAPSE_WAKE_AT, SLEEP_SPOTS, canGetUp } from './rest';
-import { FARMING_CONTRACT, FEELINGS_CONTRACT } from '../contract';
+import { HEALTH_CONTRACT, WORK_SPEED_CONTRACT } from '../contract';
 
 const SHARES: Array<[MoodWord, number]> = [['happy', 0.75], ['content', 0.875], ['neutral', 1], ['low', 1.125], ['miserable', 1.25]];
 const spiritsIn = (word: MoodWord) => (word === 'neutral' ? {} : { spirits: word });
@@ -147,8 +147,8 @@ describe('sleep goes by the mood they fell asleep in (town-eno.8 criterion 8)', 
     expect(t.p('p:1').sleep).toBeUndefined();
   });
 
-  test('told on waking, before the feeling it leaves; not in a neutral mood, to one without a mood, or on a CLI that knows none (criteria 6, 9)', () => {
-    const woken = (mood: Mood | undefined, contract = FEELINGS_CONTRACT) => {
+  test('told on waking, before the feeling it leaves; not in a neutral mood, to one without a mood, or on an older CLI (criteria 6, 9)', () => {
+    const woken = (mood: Mood | undefined, contract = WORK_SPEED_CONTRACT) => {
       const t = sleeper(mood, { value: 50 });
       t.pass(8 * 60_000);
       const [event] = t.events('wokeUp');
@@ -160,6 +160,6 @@ describe('sleep goes by the mood they fell asleep in (town-eno.8 criterion 8)', 
     expect(woken(moodOf('content'))).toBe(`${wakes} You're in good spirits and the work goes quickly. ${ground}`);
     expect(woken(moodOf('neutral'))).toBe(`${wakes} ${ground}`);
     expect(woken(undefined)).toBe(wakes);
-    expect(woken(moodOf('low'), FARMING_CONTRACT)).toBe(wakes);
+    expect(woken(moodOf('content'), HEALTH_CONTRACT)).toBe(`${wakes} ${ground}`);
   });
 });

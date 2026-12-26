@@ -226,6 +226,7 @@ import {
   WOOD_CONTRACT,
   FIRE_CONTRACT,
   HEALTH_CONTRACT,
+  WORK_SPEED_CONTRACT,
   DRAUGHTS_CONTRACT,
   FARMING_CONTRACT,
   FEELINGS_CONTRACT,
@@ -965,7 +966,7 @@ export const stop = mutation({
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination: null });
     // Getting up is waking, and no event tells of it: how their mood changed the speed of their rest is told here (town-eno.8).
-    const told = speedTold(me.sleep);
+    const told = speedTold(me.sleep, args.contract);
     return told.spiritsText ? told : null;
   },
 });
@@ -1803,9 +1804,9 @@ export const drop = mutation({
   },
 });
 
-/** How my mood changes the speed of the work I begin (town-eno.8, aiTown/workSpeed.ts), told in the reply; nothing in a neutral mood. */
-function speedTold(how: InSpirits | undefined): { spiritsText?: string } {
-  const text = how && spiritsText(how);
+/** How my mood changes the speed of the work I begin (town-eno.8, aiTown/workSpeed.ts), told in the reply to a CLI that knows of it; nothing in a neutral mood. */
+function speedTold(how: InSpirits | undefined, contract: string | undefined): { spiritsText?: string } {
+  const text = how && knows(contract, WORK_SPEED_CONTRACT) ? spiritsText(how) : undefined;
   return text ? { spiritsText: text } : {};
 }
 
@@ -1867,7 +1868,7 @@ export const till = mutation({
     await keepWorldAlive(ctx, worldStatus);
     const how = spiritsOf(mine);
     await sendInput(ctx, worldStatus, 'till', { playerId: me.id, x, y, ...because, ...how });
-    return { ...started, already: false, ...speedTold(how) };
+    return { ...started, already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -1897,7 +1898,7 @@ export const plant = mutation({
     await keepWorldAlive(ctx, worldStatus);
     const how = spiritsOf(mine);
     await sendInput(ctx, worldStatus, 'plant', { playerId: me.id, crop, ...because, ...how });
-    return { crop, tiles, already: false, ...speedTold(how) };
+    return { crop, tiles, already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -1930,7 +1931,7 @@ export const harvest = mutation({
     await keepWorldAlive(ctx, worldStatus);
     const how = spiritsOf(mine);
     await sendInput(ctx, worldStatus, 'harvest', { playerId: me.id, ...because, ...how });
-    return { tiles: ripe.filter((p) => p.crop!.kind === plan.holding.kind).length, already: false, ...speedTold(how) };
+    return { tiles: ripe.filter((p) => p.crop!.kind === plan.holding.kind).length, already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -1957,7 +1958,7 @@ export const mill = mutation({
     await keepWorldAlive(ctx, worldStatus);
     const how = spiritsOf(mine);
     await sendInput(ctx, worldStatus, 'mill', { playerId: me.id, ...because, ...how });
-    return { count: plan.count, already: false, ...speedTold(how) };
+    return { count: plan.count, already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -1980,7 +1981,7 @@ export const bake = mutation({
     await keepWorldAlive(ctx, worldStatus);
     const how = spiritsOf(mine);
     await sendInput(ctx, worldStatus, 'bake', { playerId: me.id, ...(count === undefined ? {} : { count }), ...because, ...how, answered: { character: mine.human! } });
-    return { count: count ?? null, already: false, ...speedTold(how) };
+    return { count: count ?? null, already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -2003,7 +2004,7 @@ export const cook = mutation({
     await keepWorldAlive(ctx, worldStatus);
     const how = spiritsOf(mine);
     await sendInput(ctx, worldStatus, 'cook', { playerId: me.id, ...because, ...how, answered: { character: mine.human! } });
-    return { count: plan.raw!.count, already: false, ...speedTold(how) };
+    return { count: plan.raw!.count, already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -2054,7 +2055,7 @@ function seededWork<Plan extends { ok: true } | WorkRefused>(
       await keepWorldAlive(ctx, worldStatus);
       const how = spiritsOf(mine);
       await sendInput(ctx, worldStatus, name, { playerId: me.id, seed: seedOf(Math.random()), ...because, ...how, answered: { character: mine.human! } });
-      return { already: false, ...speedTold(how) };
+      return { already: false, ...speedTold(how, args.contract) };
     },
   });
 }

@@ -763,7 +763,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     await sleepOut(t);
     // A night in a bed outlasts the bread (town-4rn.15), so the bread's ending is told first.
     const wokeInBed = (await news(t, 'p:1')).find((n) => n[0] === 'wokeUp')!;
-    expect([wokeInBed[0], wokeInBed[1], String(wokeInBed[2]).replace(/It is \w+\./, 'It is morning.')]).toEqual(['wokeUp', 'You slept in a bed: it lifts your mood somewhat.', "You wake up rested. It is morning. You're in good spirits and the work goes quickly. You slept in a bed: it lifts your mood somewhat."]);
+    expect([wokeInBed[0], wokeInBed[1], String(wokeInBed[2]).replace(/It is \w+\./, 'It is morning.')]).toEqual(['wokeUp', 'You slept in a bed: it lifts your mood somewhat.', 'You wake up rested. It is morning. You slept in a bed: it lifts your mood somewhat.']);
     await sleepOut(t, 'p:2');
     const drop = 'You slept on the ground: it lowers your mood a lot.';
     const [woke, low, ...more] = await news(t, 'p:2');

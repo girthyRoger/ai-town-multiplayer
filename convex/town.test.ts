@@ -12,7 +12,7 @@ import { keptItems, loadKept, tickKept } from './aiTown/kept';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, WORK_SPEED_CONTRACT } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
@@ -629,6 +629,9 @@ describe('mood (town-eno.1, town-eno.2)', () => {
 });
 
 describe('mood and the speed of work (town-eno.8)', () => {
+  // Served from the release that sets its number on.
+  beforeAll(() => void SERVED_CONTRACTS.unshift(WORK_SPEED_CONTRACT));
+  afterAll(() => void SERVED_CONTRACTS.shift());
   const FEELS = {
     low: { feelings: [{ kind: 'sleptOnGround', left: 9e6 }], level: 1 },
     content: { feelings: [{ kind: 'sleptInBed', left: 9e6 }, { kind: 'ateBread', left: 9e6 }], level: 3 },
@@ -647,8 +650,8 @@ describe('mood and the speed of work (town-eno.8)', () => {
     ['chop', chop, {}],
     ['fish', fish, {}],
   ];
-  const workshop = async (mood: keyof typeof FEELS | undefined, start: { carrying?: object; soil?: object[] } = {}) => {
-    const t = await meadow({ windmill: [4, 4], oven: [5, 4], 'fire pit': [6, 4], tree: [4, 5], 'fishing spot': [5, 5] }, undefined, HEALTH_CONTRACT);
+  const workshop = async (mood: keyof typeof FEELS | undefined, start: { carrying?: object; soil?: object[] } = {}, contract = WORK_SPEED_CONTRACT) => {
+    const t = await meadow({ windmill: [4, 4], oven: [5, 4], 'fire pit': [6, 4], tree: [4, 5], 'fishing spot': [5, 5] }, undefined, contract);
     await t.db.patch(t.worldId, { soil: start.soil ?? [], things: [readyOven({ flour: 3, water: 3 }), { id: 'fire pit:1', burnsFor: DAY_MS }].map((s) => (s.id === 'fire pit:1' ? s : { ...s, id: 'oven:1' })) });
     await t.patchPlayer('Tess', { mood: mood && FEELS[mood], carrying: start.carrying });
     const saved = async () => (await t.db.get(t.worldId)).players.find((p: any) => p.id === t.idOf('Tess'));
@@ -672,6 +675,15 @@ describe('mood and the speed of work (town-eno.8)', () => {
     }
     expect(new Set(seen).size).toBe(1);
     expect(seen[0]).not.toMatch(/spirits|mood/i);
+  });
+
+  test('an older CLI is told nothing of it, and the work goes by the mood all the same (criterion 9)', async () => {
+    const t = await workshop('low', {}, HEALTH_CONTRACT);
+    expect(await t.now('Tess', chop)).toEqual({ already: false });
+    await t.engineRun();
+    expect((await t.saved()).crafting).toMatchObject({ spirits: 'low' });
+    await t.patchPlayer('Tess', { crafting: undefined, sleep: { on: 'ground', since: 0, spirits: 'low' } });
+    expect(await t.now('Tess', stop)).toBeNull();
   });
 
   test('of a sleep nothing is said as it starts, and it is told to one who gets up by choice (criterion 6)', async () => {

@@ -491,10 +491,12 @@ A player's mood changes how long their timed work takes (town-eno.8; `WORK_SPEED
 - **Told** in the reply to the command, as `spiritsText`, not when they are at it already. For a sleep it comes with waking: in
   the `text` of `wokeUp`, or, for one who gets up by choice, in the reply to `stop`. It says nothing of what would lift the mood.
 - **Who**: players who have a mood. Others work at the usual speed, and nobody is told or shown anything of another's.
+- **Older CLIs.** A player whose CLI asks for less than `WORK_SPEED_CONTRACT` is told nothing of this. If they have a mood, it changes their
+  work all the same.
 - **One function**, `workTime(ms, job)`, says how long a piece of work takes in a job. To add timed work: spread `inSpirits` into the
   validators of its state and of its command's arguments; begin the state with `timed(MS, args)`, which gives `left` and
   `spirits`; give each piece after the first `workTime(MS, job)`; and in `convex/town.ts` queue `spiritsOf(mine)` with the command, and
-  add `speedTold` of it to the reply. A recipe is a row of `RECIPES`, whose `ms` goes through it already.
+  add `speedTold` of it to the reply, with the CLI's contract. A recipe is a row of `RECIPES`, whose `ms` goes through it already.
 
 ### Rooms inside the houses
 
