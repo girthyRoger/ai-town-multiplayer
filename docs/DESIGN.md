@@ -768,7 +768,8 @@ engine and the player API both decide with: the states of a cell in `convex/aiTo
   waiting for water." Where several crops grow, each is named: "8 of potatoes growing". Its `id` is that of its northernmost cell
   (the westernmost of those), so it changes as the field does.
 - **`move to tilled soil`** (also "soil", "field") walks to the nearest field in view ("You can't see
-  any tilled soil from here." with none). Tilled soil is explained once when it comes into view, as a bush is.
+  any tilled soil from here." with none). `move to bare soil`
+  and `move to ripe crop` walk to the nearest such cell of the player's own (`SOIL_SPOTS`), which is what `plant` and `harvest` point to. Tilled soil is explained once when it comes into view, as a bush is.
 - **Older CLIs.** Below contract 0.4.5 they can't till, plant or harvest, and are told nothing of soil, crops or who works
   them. Below 0.4.16 they can't water or till several cells, and are told nothing of owners, watering or the crops after
   wheat; what they are refused still says whose field it is. The rules hold for them all the same: their wheat needs water too.

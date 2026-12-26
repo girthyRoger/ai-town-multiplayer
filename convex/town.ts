@@ -33,7 +33,6 @@ import {
   compassDirection,
   findTarget,
   matchName,
-  nearestCell,
   viewFrom,
   inSight,
   visiblePlayerIds,
@@ -132,6 +131,8 @@ import {
   isFarmThing,
   isThingKind,
   kindOf,
+  nearestSpot,
+  spotOf,
   theThing,
   thingWithinReach,
   thingsInView,
@@ -1972,7 +1973,7 @@ export const plant = mutation({
       const why = plantRefusal(plan, crop);
       if (plan.reason === 'armsFull') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
       if (plan.reason !== 'none') throw new ConvexError(why);
-      throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(ctx.db, world, me, carry, 'bare soil', ['bare', 'growing over'])}`);
+      throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(ctx.db, world, me, carry, 'bare soil')}`);
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'plant', begun);
@@ -2002,7 +2003,7 @@ export const harvest = mutation({
       const why = harvestRefusal(plan);
       if (plan.reason === 'otherKind' || plan.reason === 'noRoom') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
       if (plan.reason !== 'none') throw new ConvexError(why);
-      throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(ctx.db, world, me, carry, 'a ripe crop', ['ripe'])}`);
+      throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(ctx.db, world, me, carry, 'ripe crop')}`);
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'harvest', begun);
@@ -2032,7 +2033,7 @@ export const water = mutation({
     const plan = withHands(farmingCommands.water.plan(carry.town, begun));
     if (!plan.ok) {
       const why = waterRefusal(plan, me);
-      if (plan.reason === 'noField') throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(ctx.db, world, me, carry, 'a field')}`);
+      if (plan.reason === 'noField') throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(ctx.db, world, me, carry)}`);
       throw new ConvexError(plan.reason === 'noWater' && plan.holding ? `${why} ${dropHint(plan.holding)}` : why);
     }
     await keepWorldAlive(ctx, worldStatus);
@@ -2991,17 +2992,14 @@ function refuseIfCantFarm(world: WorldDoc, me: WorldPlayer, what: string, contra
   }
 }
 
-// Where the nearest cell of theirs in view that is in one of these states is, to end a refusal with; with no states, of
-// anybody's field.
-async function nearestSoil(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, what: string, states?: string[]) {
+// Where the nearest field in view is, to end a refusal with; with a `spot` (things.ts), the nearest of that in their own.
+// `move` walks to either by the name it is told with.
+async function nearestSoil(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, spot?: string) {
   const map = await loadMap(db, world);
-  const found = (map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [])
-    .flatMap((t) => {
-      const cells = (t.mine || !states ? t.plots ?? [] : []).filter((p) => !states || states.includes(p.state)).map((p) => [p.x, p.y]);
-      return cells.length ? [{ near: t.near, ...nearestCell({ cells }, me.position) }] : [];
-    })
-    .sort((a, b) => a.distance - b.distance || a.cell.y - b.cell.y || a.cell.x - b.cell.x)[0];
-  return found ? `. Nearest: ${what} ${whereIs({ ...found, direction: compassDirection(me.position, found.cell) })}.` : ', and none in view.';
+  const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
+  const field = inView.find((t) => t.kind === SOIL);
+  const found = spot ? nearestSpot(inView, me.position, spot) : field && { ...field, one: 'a field', cell: field.nearest };
+  return found ? `. Nearest: ${found.one} ${whereIs({ ...found, direction: compassDirection(me.position, found.cell) })}.` : ', and none in view.';
 }
 
 // How many to grab, drop or put, or bake, checked; undefined: all of it.
@@ -3115,7 +3113,13 @@ export const moveTo = mutation({
       return found;
     };
     let memory: Remembered | undefined;
-    if (kind) {
+    // Bare soil or a ripe crop of my own (town-8lk.12), as `plant` and `harvest` point to it: the cell, not just the field.
+    const spot = carry && spotOf(args.target);
+    if (spot) {
+      const found = map && nearestSpot(thingsFrom(world, me, map, () => SOMEONE, undefined, carry), me.position, spot);
+      if (!found) throw new ConvexError(`You can't see any ${spot} of yours from here.`);
+      target = { kind: 'thing', name: `the ${spot}`, label: theThing(found), thingId: found.id, cells: [found.cell] };
+    } else if (kind) {
       const inView = map ? thingsFrom(world, me, map, (id) => playerName(info, id), undefined, carry).filter((t) => t.kind === kind) : [];
       if (inView.length === 0) memory = remembered();
       if (nearest && inView.length === 0 && !memory) {
@@ -3165,13 +3169,13 @@ export const moveTo = mutation({
     const cells = target.cells;
     const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
     const to = memory ? memory.kind : kind;
-    const spot = map && approachCell(map, me.position, cells, others, !!to && hasFront(to), !!to && isStoodOn(to));
-    if (!spot) {
+    const stop = map && approachCell(map, me.position, cells, others, !!to && hasFront(to), !!to && isStoodOn(to));
+    if (!stop) {
       throw new ConvexError(`You can't find a way to ${target.name} from here.`);
     }
-    const destination = { x: spot.x, y: spot.y };
+    const destination = { x: stop.x, y: stop.y };
     // Already there (on or right next to it): nothing to do (town-03d).
-    if (!spot.already) {
+    if (!stop.already) {
       await keepWorldAlive(ctx, worldStatus);
       await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination, label: target.label ?? target.name, ...because, ...(memory?.what === 'player' ? { seeking: memory.id } : {}) });
     }
@@ -3181,10 +3185,10 @@ export const moveTo = mutation({
       ...(target.thingId ? { thingId: target.thingId } : {}),
       destination,
       from: roundPoint(me.position),
-      already: spot.already,
+      already: stop.already,
       // Cells from the spot to the target; `stranded`: nothing at the target can be reached.
-      gap: spot.gap,
-      stranded: spot.stranded,
+      gap: stop.gap,
+      stranded: stop.stranded,
     };
   },
 });

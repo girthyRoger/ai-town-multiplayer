@@ -518,6 +518,26 @@ export function thingsInView(opts: {
   return out;
 }
 
+// What someone may look for in fields of their own, by the name that a refusal points to it with and `move` walks to it by:
+// the states of a cell that is it, and how one is told.
+const SOIL_SPOTS: Record<string, { one: string; states: SoilWord[] }> = {
+  'bare soil': { one: 'bare soil', states: ['bare', 'growing over'] },
+  'ripe crop': { one: 'a ripe crop', states: ['ripe'] },
+};
+/** The nearest cell of it to someone, among what they see; `one`: how it is told. */
+export function nearestSpot(inView: ThingInView[], from: Point, spot: string) {
+  const { one, states } = SOIL_SPOTS[spot];
+  return inView
+    .filter((t) => t.mine)
+    .flatMap((t) => {
+      const cells = (t.plots ?? []).filter((p) => states.includes(p.state)).map((p) => [p.x, p.y]);
+      return cells.length ? [{ id: t.id, kind: spot, one, near: t.near, ...nearestCell({ cells }, from) }] : [];
+    })
+    .sort((a, b) => a.distance - b.distance || a.cell.y - b.cell.y || a.cell.x - b.cell.x)[0];
+}
+/** Is `query` something looked for in one's own fields ("bare soil", "a ripe crop")? Returns its name. */
+export const spotOf = (query: string) => Object.keys(SOIL_SPOTS).find((spot) => spot === bareName(query));
+
 /** A field as a CLI on `contract` knows it: from before soil belonged to anyone, or before each stage had its word. Any other thing as it is. */
 export function fieldFor(t: ThingInView, contract: string | undefined): ThingInView {
   if (t.kind !== SOIL || knows(contract, FIELDS_CONTRACT)) return t;
@@ -547,9 +567,10 @@ export function describeThing(t: ThingInView): string {
   return `${isStackKind(t.kind) ? `a stack of ${told({ kind: t.kind, count: t.count ?? 0 })}` : aThing(t.kind)} ${whereIs(t)}`;
 }
 
+const bareName = (query: string) => query.trim().toLowerCase().replace(/^(a|an|the)\s+/, '').replace(/\s+/g, ' ');
 /** Is `query` a kind of thing ("berry bush", "the berry bushes", "bed", "the door")? Returns the kind. */
 export function kindOf(query: string): string | null {
-  const q = query.trim().toLowerCase().replace(/^(a|an|the)\s+/, '').replace(/\s+/g, ' ');
+  const q = bareName(query);
   for (const [kind, def] of Object.entries(THING_KINDS)) if (def.names.includes(q)) return kind;
   return null;
 }

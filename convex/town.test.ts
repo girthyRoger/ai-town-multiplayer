@@ -1167,6 +1167,24 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await carrying('wheat', 24)).toBe("You're carrying 24 wheat, and your arms have no room for more. town drop puts it down.");
   });
 
+  test('move walks to what plant, harvest and water say is nearest, by the name they give it: of my own soil, though another\'s is nearer', async () => {
+    const t = await farmers([plot(5, 8, 'ripe', 'Theo'), plot(6, 8, 'bare', 'Theo'), ...[10, 11, 12].map((y) => plot(12, y, 'sown')), plot(12, 13), plot(12, 14, 'ripe')]);
+    const walk = async (fn: any, args: object = {}) => {
+      const nearest = /Nearest: (.+?) \d+ cells/.exec(await t.refused(fn, args))![1];
+      const { destination } = await t.now('Tess', moveTo, { target: nearest });
+      await t.patchPlayer('Tess', { position: destination });
+      return [nearest, await t.now('Tess', fn, args).then((r: any) => r.already, (e: any) => e.data)];
+    };
+    expect(await walk(water)).toEqual(['a field', "You're not carrying any water."]);
+    await t.patchPlayer('Tess', { position: { x: 5, y: 5 } });
+    expect(await walk(plant, { crop: 'wheat' })).toEqual(['bare soil', false]);
+    await t.now('Tess', stop);
+    await t.patchPlayer('Tess', { position: { x: 5, y: 5 } });
+    expect(await walk(harvest)).toEqual(['a ripe crop', false]);
+    await t.patchPlayer('Tess', { position: { x: 5, y: 30 } });
+    expect(await t.refused(moveTo, { target: 'bare soil' })).toBe("You can't see any bare soil of yours from here.");
+  });
+
   test('move to tilled soil walks to the nearest field in view (town-ryd.2 criterion 14)', async () => {
     const t = await farmers([plot(5, 13), plot(11, 5), plot(35, 35)]);
     expect(await t.now('Tess', moveTo, { target: 'the field' })).toMatchObject({ kind: 'thing', name: 'the tilled soil', thingId: 'soil:11,5', already: false });
