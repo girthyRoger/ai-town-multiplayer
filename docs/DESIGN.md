@@ -1942,9 +1942,9 @@ releases** (decision bead town-587):
     still serves (picked from `SERVED_CONTRACTS` and each CLI release's contract). This never
     waits on the CLI: an addition serves older CLIs on the same line, and a breaking change ships
     expand-then-contract (below).
-  - A CLI change must work with the server's `main` (required). It is also played against the
-    latest server release, for information only: a CLI change may use a server addition that is
-    on `main` but not released yet.
+  - A CLI change must work with the server's `main` (required). It is not played against the
+    latest server release: a CLI change may use a server addition that is on `main` but not
+    released yet, so that run told nothing, and it was removed with CLI 0.19.0.
   - A server pull request that changes server code raises `SERVER_VERSION` above `main`'s (CI
     checks it, so two open pull requests cannot ship the same number). A pull request that will
     replace the staging droplet (a change to a file in its user_data) is flagged before it is
