@@ -16,14 +16,15 @@ import type { Seeded } from './crafting';
 import { FISHING_SPOT } from './reach';
 import { Carrying, RAW_FISH, stackLimit, together } from './stacks';
 import type { ThingDef } from './things';
+import { InSpirits, timed } from './workSpeed';
 
 export { FISHING_SPOT };
 
 const MINUTE = 60_000;
-/** Game time to a catch: a bell curve, held to `least` and `most` (town-8lk.15). */
+/** Game time to a catch, in a neutral mood: a bell curve, held to `least` and `most` (town-8lk.15). */
 export const CATCH = { mean: 5 * MINUTE, deviation: 2 * MINUTE, least: 2 * MINUTE, most: 9 * MINUTE };
 
-/** The game time until the next fish, and the seed for the one after it. */
+/** The game time until the next fish, in a neutral mood, and the seed for the one after it. */
 export function nextCatch(seed: number): { left: number; seed: number } {
   const a = chance(seed);
   const b = chance(a.seed);
@@ -31,6 +32,12 @@ export function nextCatch(seed: number): { left: number; seed: number } {
   const bell = Math.sqrt(-2 * Math.log(1 - a.value)) * Math.cos(2 * Math.PI * b.value);
   const time = Math.round(CATCH.mean + bell * CATCH.deviation);
   return { left: Math.min(CATCH.most, Math.max(CATCH.least, time)), seed: b.seed };
+}
+
+/** The same for someone fishing in the mood they began in (workSpeed.ts): the wait and its limits alike. */
+export function waitForFish(seed: number, how: InSpirits) {
+  const next = nextCatch(seed);
+  return { seed: next.seed, ...timed(next.left, how) };
 }
 
 /** Why the arms can't take another raw fish. */
@@ -68,6 +75,6 @@ export function workFish(things: ThingDef[], who: Actor, work: Seeded, dt: numbe
     time -= work.left;
     who.carrying = together(RAW_FISH, who.carrying, { count: 1 });
     work.done += 1;
-    Object.assign(work, nextCatch(work.seed));
+    Object.assign(work, waitForFish(work.seed, work));
   }
 }

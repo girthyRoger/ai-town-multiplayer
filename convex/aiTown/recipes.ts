@@ -19,6 +19,7 @@ import { FIRE_PIT, hasFire, isLit } from './fires';
 import { lying } from './putBy';
 import { BREAD, COOKED_FISH, Carrying, RAW_FISH, Stack, WATER, settle, stackLimit, together } from './stacks';
 import type { ThingDef, ThingState } from './things';
+import { InSpirits, timed, workTime } from './workSpeed';
 
 type States = Map<string, ThingState>;
 
@@ -29,7 +30,7 @@ export type Recipe = {
   takes: string[];
   from: 'thing' | 'arms';
   makes: string;
-  /** Game time for one. */
+  /** Game time for one, in a neutral mood (workSpeed.ts). */
   ms: number;
 };
 export const RECIPES: Record<Making['doing'], Recipe> = {
@@ -81,8 +82,8 @@ export function planMake(doing: Making['doing'], things: ThingDef[], states: Sta
 }
 
 /** The work as it begins. `count`: how many to make; absent: as many as can be. */
-export const making = (doing: Making['doing'], { thing, raw }: MakePlan & { ok: true }, count?: number): Making => {
-  const begun = { thingId: thing.id, left: RECIPES[doing].ms, done: 0 };
+export const making = (doing: Making['doing'], { thing, raw }: MakePlan & { ok: true }, { count, ...how }: { count?: number } & InSpirits): Making => {
+  const begun = { thingId: thing.id, done: 0, ...timed(RECIPES[doing].ms, how) };
   return doing === 'cooking' ? { doing, ...begun, raw } : { doing, ...begun, ...(count === undefined ? {} : { count }) };
 };
 
@@ -113,7 +114,7 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
     } else for (const kind of recipe.takes) setHeld(states, work.thingId, kind, heldIn(states, work.thingId, kind) - 1);
     who.carrying = together(recipe.makes, who.carrying, { count: 1 });
     work.done += 1;
-    work.left = recipe.ms;
+    work.left = workTime(recipe.ms, work);
   }
 }
 

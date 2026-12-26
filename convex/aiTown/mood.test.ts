@@ -566,7 +566,7 @@ describe('kept, and carried over from the probe (criteria 8 to 10, 12 to 14)', (
     });
   });
 
-  test('it changes nothing else: two players who differ only in mood fare the same (criterion 8)', async () => {
+  test('it changes nothing of their needs or their pace on foot while they are awake (criterion 8; what it changes is in workSpeed.test.ts)', async () => {
     const t = await town([{ id: 'p:1', at: [3, 3], mood: moodOf('sleptOnGround', 'malnourished'), ...tired }, { id: 'p:2', at: [6, 3], mood: moodOf('sleptInBed', 'ateBread', 'goodTalk'), ...tired }], both);
     await t.pass(10 * MIN, true);
     const rest = (id: string) => {
@@ -763,7 +763,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     await sleepOut(t);
     // A night in a bed outlasts the bread (town-4rn.15), so the bread's ending is told first.
     const wokeInBed = (await news(t, 'p:1')).find((n) => n[0] === 'wokeUp')!;
-    expect([wokeInBed[0], wokeInBed[1], String(wokeInBed[2]).replace(/It is \w+\./, 'It is morning.')]).toEqual(['wokeUp', 'You slept in a bed: it lifts your mood somewhat.', 'You wake up rested. It is morning. You slept in a bed: it lifts your mood somewhat.']);
+    expect([wokeInBed[0], wokeInBed[1], String(wokeInBed[2]).replace(/It is \w+\./, 'It is morning.')]).toEqual(['wokeUp', 'You slept in a bed: it lifts your mood somewhat.', "You wake up rested. It is morning. You're in good spirits and the work goes quickly. You slept in a bed: it lifts your mood somewhat."]);
     await sleepOut(t, 'p:2');
     const drop = 'You slept on the ground: it lowers your mood a lot.';
     const [woke, low, ...more] = await news(t, 'p:2');

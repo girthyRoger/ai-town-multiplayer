@@ -7,7 +7,7 @@
 // FEELINGS is the one table of them: a new source is a row, and whatever calls `startFeeling` (a
 // timed one) or a line in CONDITIONS (a held one).
 //
-// Mood is told as one of five words, never as the number, and changes nothing a character can do.
+// Mood is told as one of five words, never as the number. It changes how long timed work takes (workSpeed.ts), and nothing else.
 // Nothing told of it says what would lift it: only what happened to them, and how they feel. Each
 // feeling is told in words too (town-eno.5): its cause, its effect and how long it lasts, worked out
 // from its row and never as a number. The word is stored with the feelings, as a need's band is (needs.ts), with a gap on the way back.

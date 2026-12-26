@@ -321,7 +321,7 @@ page show them.
   60 at nightfall and is tired two minutes later, with half their energy left, and someone who slept
   at an odd hour is pulled back to the night within a day. Once tired it runs down slowly at any
   hour: exhausted after 30 more minutes, asleep on their feet after 60.
-- **Mood** is not a need, and changes nothing: see Feelings and mood, below.
+- **Mood** is not a need. It changes how fast a sleeper's energy fills, as it does all timed work: see Mood and the speed of work, below.
 - **Sleeping** (`rest.ts`). `sleep` puts a tired or exhausted player to sleep where they stand, on
   the ground ("You're not tired." otherwise; not while fainted or in a conversation). Next to a free
   bed a player who is no better than half rested (60, what the ground gives) may sleep too, so a poor
@@ -384,7 +384,8 @@ page show them.
 
 A CLI player's mood (`mood.ts`, town-eno.2) is the sum of their feelings: what has happened to them
 lately. It is told as one of five words, miserable, low, neutral, content or happy, never as the number
-behind it. **It has no effect on anything**: not on needs, speed, what can be done or what others see.
+behind it. **It changes how long timed work takes** (see Mood and the speed of work), and nothing else: not needs, walking,
+what can be done or what others see.
 It replaces the probe (town-eno.1), one number that things moved and that drifted back.
 
 - **A feeling** has a kind (its cause), a strength that lifts or lowers mood, and either a time it lasts
@@ -463,6 +464,37 @@ choice.
   wakes nobody, nor does one that leaves mood no lower (lonely after very lonely). A band event, its
   feeling and the change of word are saved in one step, so they are one wake.
 - **Company** is still sent as a need, `social`, to every CLI; one that shows feelings can leave it out there.
+
+#### Mood and the speed of work
+
+A player's mood changes how long their timed work takes (town-eno.8; `WORK_SPEED` in `convex/aiTown/workSpeed.ts`).
+
+| Mood | Time work takes | Told as it starts |
+| --- | --- | --- |
+| happy | three quarters | "You're in high spirits and the work flies." |
+| content | seven eighths | "You're in good spirits and the work goes quickly." |
+| neutral | as it is | nothing |
+| low | one and an eighth | "Your spirits are low and the work goes slowly." |
+| miserable | one and a quarter | "You feel miserable and the work drags." |
+
+- **The work** is tilling, planting, harvesting, milling, baking, cooking, chopping, fishing (the wait for each fish, its shortest
+  and longest among them) and sleeping. The times given for these elsewhere on this page are those of a neutral mood. Work added later
+  is changed too, unless its story says otherwise.
+- **Not changed**: walking, eating, conversations, and what the world does by itself. Nor anything but time: energy spent, what is
+  reaped, the wood of a tree and how many fish end a session are as they are.
+- **Sleeping**: energy fills faster or slower by the same share, on the ground and in a bed, so someone who fell asleep from
+  exhaustion can also get up sooner or later. A bed's sleeper who is rested at night still sleeps on until morning.
+- **Fixed as the job starts**, by the word for their mood then, for the whole of the command: every tile, loaf and fish of it, and a
+  sleep until waking. The word (`spirits`) is read by the player API as the command is given, queued with it, and kept
+  with the job (`tilling`, `farming`, `crafting`), so the engine, the replay and the reply agree. A sleep keeps it in `sleep`, as the
+  player falls asleep. A job without one, as those saved before this, takes the usual time.
+- **Told** in the reply to the command, as `spiritsText`, not when they are at it already. For a sleep it comes with waking: in
+  the `text` of `wokeUp`, or, for one who gets up by choice, in the reply to `stop`. It says nothing of what would lift the mood.
+- **Who**: players who have a mood. Others work at the usual speed, and nobody is told or shown anything of another's.
+- **One function**, `workTime(ms, job)`, says how long a piece of work takes in a job. To add timed work: spread `inSpirits` into the
+  validators of its state and of its command's arguments; begin the state with `timed(MS, args)`, which gives `left` and
+  `spirits`; give each piece after the first `workTime(MS, job)`; and in `convex/town.ts` queue `spiritsOf(mine)` with the command, and
+  add `speedTold` of it to the reply. A recipe is a row of `RECIPES`, whose `ms` goes through it already.
 
 ### Rooms inside the houses
 
@@ -856,7 +888,7 @@ are plain functions in `convex/aiTown/fishing.ts`, the command is in `fishingCom
   leaves it free.
 - **When a fish is caught** is chance: a bell curve of game time (`CATCH`), 5 minutes on average, deviation 2, and what falls outside
   2 to 9 minutes is taken as 2 or as 9 (town-8lk.15). The player API draws one number, `seed`, as the command is given, and queues it
-  with it. Every time follows from it (`nextCatch`), and the time left and the number for the next are kept in `crafting`, so the engine and the replay agree.
+  with it. Every time follows from it (`nextCatch`; their mood then changes it, limits and all, `waitForFish`), and the time left and the number for the next are kept in `crafting`, so the engine and the replay agree.
 - **Told**: a `caught` event for each fish, `{ what, count }`, `count` being those carried now: "You caught a raw fish. You carry
   3 raw fish."; and `fished` when it ends, with `count`, `reason` and `text`: "You are no longer fishing. You caught 3
   raw fish. You stopped." Both wake who waits.
