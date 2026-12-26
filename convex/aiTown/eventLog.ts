@@ -994,7 +994,7 @@ export function tellEvent(
       };
     }
     case 'wokeUp': {
-      const speed = knows(tell.contract, WORK_SPEED_CONTRACT) ? spiritsText(data) : undefined;
+      const speed = knows(tell.contract, WORK_SPEED_CONTRACT) ? spiritsText(data, 'slept') : undefined;
       const time = phaseDef(data.phase)?.id === 'night' ? 'It is still night.' : `It is ${data.phase}.`;
       return {
         ...base,

@@ -974,7 +974,7 @@ export const stop = mutation({
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination: null });
     // Getting up is waking, and no event tells of it: how their mood changed the speed of their rest is told here (town-eno.8).
-    const told = speedTold(me.sleep, args.contract);
+    const told = speedTold(me.sleep, args.contract, 'slept');
     return told.spiritsText ? told : null;
   },
 });
@@ -1812,9 +1812,9 @@ export const drop = mutation({
   },
 });
 
-/** How my mood changes the speed of the work I begin (town-eno.8, aiTown/workSpeed.ts), told in the reply to a CLI that knows of it; nothing in a neutral mood. */
-function speedTold(how: InSpirits | undefined, contract: string | undefined): { spiritsText?: string } {
-  const text = how && knows(contract, WORK_SPEED_CONTRACT) ? spiritsText(how) : undefined;
+/** How my mood changes the speed of the work I begin (town-eno.8, aiTown/workSpeed.ts), or changed that of the sleep I get up from, told in the reply to a CLI that knows of it; nothing in a neutral mood. */
+function speedTold(how: InSpirits | undefined, contract: string | undefined, of: 'work' | 'slept' = 'work'): { spiritsText?: string } {
+  const text = how && knows(contract, WORK_SPEED_CONTRACT) ? spiritsText(how, of) : undefined;
   return text ? { spiritsText: text } : {};
 }
 

@@ -684,7 +684,7 @@ describe('mood and the speed of work (town-eno.8)', () => {
   });
 
   test('of a sleep nothing is said as it starts, and it is told to one who gets up by choice (criterion 6)', async () => {
-    for (const [mood, reply] of [['low', { spiritsText: LOW }], ['neutral', null]] as const) {
+    for (const [mood, reply] of [['low', { spiritsText: 'Your spirits are low and you slept poorly.' }], ['neutral', null]] as const) {
       const t = await workshop(mood);
       await t.patchPlayer('Tess', { energy: { value: 30, level: 1 } });
       expect(await t.now('Tess', sleep)).toEqual({ on: 'ground', where: 'on the ground', already: false });

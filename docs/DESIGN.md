@@ -472,13 +472,13 @@ choice.
 
 A player's mood changes how long their timed work takes (town-eno.8; `WORK_SPEED` in `convex/aiTown/workSpeed.ts`).
 
-| Mood | Time work takes | Told as it starts |
-| --- | --- | --- |
-| happy | three quarters | "You're in high spirits and the work flies." |
-| content | seven eighths | "You're in good spirits and the work goes quickly." |
-| neutral | as it is | nothing |
-| low | one and an eighth | "Your spirits are low and the work goes slowly." |
-| miserable | one and a quarter | "You feel miserable and the work drags." |
+| Mood | Time work takes | Told as it starts | Told of a sleep, on waking |
+| --- | --- | --- | --- |
+| happy | three quarters | "You're in high spirits and the work flies." | "You're in high spirits and you slept deeply." |
+| content | seven eighths | "You're in good spirits and the work goes quickly." | "You're in good spirits and you slept well." |
+| neutral | as it is | nothing | nothing |
+| low | one and an eighth | "Your spirits are low and the work goes slowly." | "Your spirits are low and you slept poorly." |
+| miserable | one and a quarter | "You feel miserable and the work drags." | "You feel miserable and you slept badly." |
 
 - **The work** is tilling, planting, harvesting, milling, baking, cooking, chopping, fishing (the wait for each fish, its shortest
   and longest among them) and sleeping. The times given for these elsewhere on this page are those of a neutral mood. Work added later
@@ -491,7 +491,7 @@ A player's mood changes how long their timed work takes (town-eno.8; `WORK_SPEED
   sleep until waking. The word (`spirits`) is read by the player API as the command is given, queued with it, and kept
   with the job (`tilling`, `farming`, `crafting`), so the engine, the replay and the reply agree. A sleep keeps it in `sleep`, as the
   player falls asleep. A job without one, as those saved before this, takes the usual time.
-- **Told** in the reply to the command, as `spiritsText`, not when they are at it already. For a sleep it comes with waking: in
+- **Told** in the reply to the command, as `spiritsText`, not when they are at it already. For a sleep it comes with waking, in words of its own: in
   the `text` of `wokeUp`, or, for one who gets up by choice, in the reply to `stop`. It says nothing of what would lift the mood.
 - **Who**: players who have a mood. Others work at the usual speed, and nobody is told or shown anything of another's.
 - **Older CLIs.** A player whose CLI asks for less than `WORK_SPEED_CONTRACT` is told nothing of this. If they have a mood, it changes their
