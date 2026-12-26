@@ -135,6 +135,29 @@ export function nextToTill(ground: Ground, who: Pick<Actor, 'human'>, { from, pa
   return [...cells.values()].sort(nearestTo(from)).find((c) => !tillProblem(ground, who, c));
 }
 
+/**
+ * How many cells `nextToTill` would come to one after another, up to `atMost`, as things are now: what it reaches from where
+ * they stood, over grass that can be tilled and soil of theirs, side by side. Counted without the order, so once over the grass.
+ */
+export function cellsToTill(ground: Ground, who: Pick<Actor, 'human'>, { from, passed = [] }: Pick<Run, 'from' | 'passed'>, atMost: number): number {
+  const own = ({ x, y }: Spot) => {
+    const plot = ground.soil.get(plotId(x, y));
+    return !!plot && isOwn(plot, who);
+  };
+  const seen = new Set(passed);
+  const open = [from, ...besideOf(from), ...aroundOf(from).filter(own)];
+  let count = 0;
+  for (let cell = open.pop(); cell && count < atMost; cell = open.pop()) {
+    const id = plotId(cell.x, cell.y);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const grass = !tillProblem(ground, who, cell);
+    if (grass) count += 1;
+    if (grass || own(cell)) open.push(...besideOf(cell));
+  }
+  return count;
+}
+
 /** The tile a player stands on, or the one next to them in a direction. */
 export function tileAt(position: Point, direction?: Direction): { x: number; y: number } {
   const x = Math.round(position.x);

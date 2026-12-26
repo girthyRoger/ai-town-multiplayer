@@ -14,7 +14,7 @@ import { TILE_CLASS } from '../../data/tileClasses';
 import { DAY_MS } from './clock';
 import { FARMING_CONTRACT, FIELDS_CONTRACT, REST_CONTRACT } from '../contract';
 import { REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
-import { TILL_ENERGY, TILL_MS, cropToPlant, groundProblem } from './farming';
+import { TILL_ENERGY, TILL_MS, cellsToTill, cropToPlant, groundProblem } from './farming';
 import { Soil, fieldText, fieldsInView, yieldOf } from './fields';
 import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, Cell as Soiled, FALLOW_LASTS_MS, Plot, Planted, SOIL_LASTS_MS, SOIL_WORDS, inWordsBefore, pass, plotId, plotOf, reap, soilWord, sow, stageOf, tilled, water } from './soil';
 import { plotIn } from './soil.forTests';
@@ -69,7 +69,11 @@ function town(
   const game = new Game(engine, 'world' as any, { world, playerDescriptions: [], agentDescriptions: [], worldMap: opts.map ?? makeMap() });
   let now = 1000;
   const input = (name: any, args: any) => game.handleInput(now, name, args);
-  const pass = (ms: number) => game.tick((now += ms));
+  const pass = (ms: number) => {
+    // As at the start of each step of the engine: so many routes are looked for in one.
+    game.numPathfinds = 0;
+    game.tick((now += ms));
+  };
   const p = (id: string) => game.world.players.get(id as any)!;
   // In steps short enough to walk in, until someone has done their work.
   const work = (id: string, most = 60 * 60_000) => {
@@ -228,6 +232,23 @@ describe('tilling several cells (town-8lk.10)', () => {
     t.work('p:1');
     expect(t.told()).toEqual(['You tilled 2 cells. 1 more could not be tilled here.']);
     expect(() => till(t, 3)).toThrow("Can't till: noGrass");
+  });
+
+  test('how many cells it will come to is known from the start, and as it goes on', () => {
+    // A pocket of grass with a stack in it, another's field at one end, and soil of their own between its two halves.
+    const tiles = block(0, 0, 20, 12).filter(({ x, y }) => x < 3 || x > 14 || y < 4 || y > 8 || (x === 8 && y !== 6)).map(({ x, y }): [number, number, number] => [x, y, PATH]);
+    const soil = [plot(8, 6), plot(13, 5, 'bare', 'p:2')];
+    const t = town([{ id: 'p:1', at: [5, 5] }], { map: makeMap({ tiles }), soil, stacks: [stack('wheat', 1, 10, 6)] });
+    const { map, stacks } = { map: t.game.worldMap, stacks: t.game.world.stacks };
+    const left = () => cellsToTill({ map, soil: t.game.world.soil, stacks, others: [] }, { human: 'p:1' }, { from: { x: 5, y: 5 } }, 999);
+    const all = left();
+    expect(cellsToTill({ map, soil: t.game.world.soil, stacks, others: [] }, { human: 'p:1' }, { from: { x: 5, y: 5 } }, 7)).toBe(7);
+    till(t, 999);
+    while (t.game.world.soil.size < soil.length + 6) t.pass(200);
+    expect(left()).toBe(all - 6);
+    t.p('p:1').energy = undefined;
+    t.work('p:1');
+    expect(t.game.events.filter((e) => e.data.kind === 'tilled').map((e) => e.data)).toMatchObject([{ asked: 999, tiles: all, reason: 'done' }]);
   });
 
   test('a strip of grass stays between fields of different owners, corner to corner too, and round a cell another is tilling (criterion 5)', () => {

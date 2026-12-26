@@ -1110,6 +1110,22 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await t.refused(water, {}, 'Theo')).toMatch("There's no field within reach");
   });
 
+  test('till says how many cells it will till, and how many were asked for if that is more (town-8lk.10)', async () => {
+    const t = await farmers([]);
+    // Grass on four cells alone.
+    const [map] = t.rows('maps');
+    const path = map.bgTiles[0][6][6];
+    const only = [[5, 5], [5, 4], [4, 4], [9, 9]].map(String);
+    await t.db.patch(map._id, { bgTiles: [map.bgTiles[0].map((column: number[], x: number) => column.map((tile, y) => (only.includes(String([x, y])) ? tile : path)))] });
+    expect(await t.on(HEALTH_CONTRACT)('Tess', till)).toEqual({ x: 5, y: 5, direction: null, already: false });
+    await t.now('Tess', stop);
+    expect(await t.now('Tess', till, { count: 2 })).toEqual({ x: 5, y: 5, direction: null, count: 2, already: false });
+    await t.now('Tess', stop);
+    expect(await t.now('Tess', till, { count: 100_000 })).toEqual({ x: 5, y: 5, direction: null, count: 3, asked: 100_000, already: false });
+    await t.engineRun();
+    expect(await t.now('Tess', till)).toMatchObject({ count: 3, asked: 100_000, already: true });
+  });
+
   test('till is refused with the reason (town-ryd.2 criteria 3, 7)', async () => {
     const t = await farmers([plot(5, 4)]);
     await t.db.patch(t.worldId, { stacks: [{ id: 'stack:4,5', kind: 'wheat', count: 12, x: 4, y: 5 }] });

@@ -741,7 +741,8 @@ engine and the player API both decide with: the states of a cell in `convex/aiTo
   nearest cell of plain grass to where the player stood as they began, ties north first, of those that touch that cell or
   the field of theirs they began at, so what comes of it holds together. The rest is passed over. They are walked to a cell
   out of reach. Each cell takes 20 game-seconds, besides the walking, and 2 energy, and is theirs as it is done. The
-  reply is `{ x, y, direction: null, count, already }`, the first cell. The end is told once, by `tilled`: "You tilled 5
+  reply is `{ x, y, direction: null, count, asked?, already }`: the first cell, how many can be tilled there now, and, if that is
+  fewer, how many were asked for; they go on to that many all the same, should more be free by then. The end is told once, by `tilled`: "You tilled 5
   cells. 1 more could not be tilled here." Cut short, the cells done are kept: "You tilled 3 cells. You moved away."
 - **`till <direction>`** tills the one cell next to them that way, and is refused if it can't be. An older CLI's `till` with
   no direction is the cell they stand on.

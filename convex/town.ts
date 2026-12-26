@@ -111,8 +111,8 @@ import { FIRE_PIT, fireShown } from './aiTown/fires';
 import { ChopPlan, planChop } from './aiTown/chopping';
 import { isFelled, openedTiles } from './aiTown/trees';
 import { waterInReach, waterInView } from './aiTown/water';
-import { cropToPlant, directionOf, tileAt } from './aiTown/farming';
-import { farmingCommands } from './aiTown/farmingCommands';
+import { Run, cropToPlant, directionOf, tileAt } from './aiTown/farming';
+import { cellsOfRun, farmingCommands } from './aiTown/farmingCommands';
 import { fieldOfWork } from './aiTown/fieldWork';
 import { Field, Soil, fieldName } from './aiTown/fields';
 import { CROPS, isBare, loadPlot, thirst } from './aiTown/soil';
@@ -1890,7 +1890,7 @@ function speedTold(how: InSpirits | undefined, contract: string | undefined, of:
 // Till plain grass into soil of mine (town-ryd.2, town-8lk.10): `count` cells, one after another, the nearest first to
 // where I stand; or, with a `direction`, the one next to me in it. Its end is told (`tilled`), with how many; moving,
 // stopping or talking ends it, and the cells done are kept. Refused, with the reason. An older CLI's `till` without a
-// direction is the cell I stand on.
+// direction is the cell I stand on. `count` in the reply is how many can be tilled here now, and `asked` how many I asked for if that is more.
 export const till = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), direction: v.optional(v.string()), count: v.optional(v.number()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -1907,14 +1907,19 @@ export const till = mutation({
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'till', args.contract);
     const chosen = several ? undefined : tileAt(me.position, direction);
+    const map = await loadMap(ctx.db, world);
+    const town = townFor(carry, map, await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id)));
+    const runTold = (run: Run | undefined) => {
+      if (!run) return {};
+      const cells = cellsOfRun(town, me.id, run);
+      return { count: cells, ...(cells < run.count ? { asked: run.count } : {}) };
+    };
     if (mine.tilling) {
       const { x, y, run } = mine.tilling;
-      if (chosen ? chosen.x === x && chosen.y === y : run) return { x, y, direction: direction ?? null, ...(run ? { count: run.count } : {}), already: true };
+      if (chosen ? chosen.x === x && chosen.y === y : run) return { x, y, direction: direction ?? null, ...runTold(run), already: true };
       throw new ConvexError("You're still tilling another cell. You're told when it's done; town stop ends it.");
     }
-    const map = await loadMap(ctx.db, world);
     const begun = { playerId: me.id, ...(chosen ?? { count }), ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
-    const town = townFor(carry, map, await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id)));
     const plan = withHands(farmingCommands.till.plan(town, begun));
     if (!plan.ok) {
       const where = direction ? `the cell to the ${direction}` : 'the cell you stand on';
@@ -1924,7 +1929,7 @@ export const till = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'till', begun);
-    return { x: plan.x, y: plan.y, direction: direction ?? null, ...(count === undefined ? {} : { count }), already: false, ...speedTold(begun, args.contract) };
+    return { x: plan.x, y: plan.y, direction: direction ?? null, ...runTold(plan.run), already: false, ...speedTold(begun, args.contract) };
   },
 });
 
