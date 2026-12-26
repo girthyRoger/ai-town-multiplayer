@@ -65,7 +65,7 @@ export type WakeSummary = {
   reasons: WakeReason[];
   // Up to 3 events, highest final salience first (the guaranteed ones first of all).
   why: PlayerEvent[];
-  // The rest, by kind: up to 3 names, then a count.
+  // The rest, by kind: up to 3 names of whom or what they are about, then a count. Neither, of what is the player's own.
   more: Array<{ kind: string; names: string[]; others: number }>;
   // Lines overheard, in order; beyond 5 from one speaker, a count.
   heard: Array<PlayerEvent | { speaker: string; moreLines: number }>;
@@ -94,7 +94,9 @@ export function summarise(reasons: WakeReason[], items: Scored[]): WakeSummary {
     const both = i.told.kind === 'draughtsNews' ? (i.told as any).members.map((m: { name: string }) => m.name) : undefined;
     for (const name of both ?? [nameIn(i.told)]) {
       if (both && k.names.includes(name)) continue;
-      if (name && !k.names.includes(name) && k.names.length < NAMES_LIMIT) k.names.push(name);
+      // About nobody but the player themselves (their mood, their work): there is no other to count.
+      if (!name) continue;
+      if (!k.names.includes(name) && k.names.length < NAMES_LIMIT) k.names.push(name);
       else k.others += 1;
     }
     byKind.set(i.told.kind, k);
