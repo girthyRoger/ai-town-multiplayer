@@ -420,7 +420,8 @@ It replaces the probe (town-eno.1), one number that things moved and that drifte
   starts or ends.
 - **The wear of foods** (town-eno.3, `convex/aiTown/foodWear.ts`). A food eaten again and again lifts the spirits less. Each food has a level of its
   own: its feeling is full, then two thirds, then one third, then nothing. Eating it moves it one step on, and each town day in which it is not
-  eaten one step back. Eaten again while its feeling lasts, the feeling goes on as it was, neither stronger nor longer, and the food wears all the same.
+  eaten one step back; the day that begins with the meal is one in which it was. So bread once a town day does nothing from the fourth on, and bread every other day is
+  always as good as the first. Eaten again while its feeling lasts, the feeling goes on as it was, neither stronger nor longer, and the food wears all the same.
   Hunger is filled as ever. It holds for every food that leaves a feeling. It is told with the meal, in place of the feeling's sentence:
   "You've had a lot of bread lately, and it lifts your spirits less.", or "…, and it does nothing for your spirits."; never in numbers, nor what
   would do more. The event has `worn` (`less` or `nothing`) and `wornText`; a CLI from before is told of the meal alone. The level is `foodWear` in

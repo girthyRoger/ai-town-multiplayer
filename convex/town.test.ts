@@ -5662,7 +5662,7 @@ describe('foods (town-eno.9)', () => {
   test('a food had a lot of is told so with the meal, without numbers or what would do more; an older CLI is told of the meal (town-eno.3)', async () => {
     const eats = async (level: number, contract?: string) => {
       const t = await kitchen();
-      await t.patchPlayer('Tess', { hunger: { value: 30, level: 1 }, mood: { feelings: [], level: 2, foodWear: [{ food: 'bread', level, since: 0 }] }, carrying: { kind: 'bread', count: 1 } });
+      await t.patchPlayer('Tess', { hunger: { value: 30, level: 1 }, mood: { feelings: [], level: 2, foodWear: [{ food: 'bread', level, left: DAY_MS }] }, carrying: { kind: 'bread', count: 1 } });
       await t.now('Tess', eat, { food: 'bread' });
       await t.engineRun();
       await t.heard('Tess', contract);

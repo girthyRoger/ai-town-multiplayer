@@ -53,7 +53,7 @@ type StackKind = {
   tradeable?: true;
   contract?: string;
 } & ({ keepsMs: number; keepsOutdoorsMs: number } | { keepsMs?: undefined; keepsOutdoorsMs?: undefined });
-/** How long it keeps, in town days: in a room, and out in the town. No dish keeps under 2 there (the user, 26 Dec 2026). */
+/** How long it keeps, in town days: in a room, and out in the town. No dish keeps under 2 there (town-eno.9). */
 const keeps = (indoors: number, outdoors: number) => ({ keepsMs: indoors * DAY_MS, keepsOutdoorsMs: outdoors * DAY_MS });
 export const STACK_KINDS: Record<string, StackKind> = {
   wheat: { limit: 25, names: ['wheat'], tradeable: true },

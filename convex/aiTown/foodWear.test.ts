@@ -14,13 +14,14 @@ test('each time it is eaten a food lifts less, down to nothing; each town day wi
   expect(shares).toEqual([1, 2 / 3, 1 / 3, 0, 0]);
   expect(wearOf(worn, 'fish stew')).toBe(0);
   const after = (days: number) => wearOf(rest(worn, days * DAY_MS), 'bread');
-  expect([0.99, 1, 2, 2.99, 3, 9].map(after)).toEqual([3, 2, 1, 1, 0, 0]);
+  // The day that begins with the meal is one it was eaten in.
+  expect([1, 1.99, 2, 3, 3.99, 4, 9].map(after)).toEqual([3, 3, 2, 1, 1, 0, 0]);
   // In many small steps as in one, and eaten again its day starts afresh.
   let slow = worn;
-  for (let i = 0; i < 150; i++) slow = rest(slow, DAY_MS / 100);
-  expect(slow).toEqual([{ food: 'bread', level: 2, since: expect.closeTo(DAY_MS / 2, 0) }]);
-  expect(wear(slow, 'bread')).toEqual([{ food: 'bread', level: 3, since: 0 }]);
-  expect(rest(worn, 3 * DAY_MS)).toEqual([]);
+  for (let i = 0; i < 250; i++) slow = rest(slow, DAY_MS / 100);
+  expect(slow).toEqual([{ food: 'bread', level: 2, left: expect.closeTo(DAY_MS / 2, 0) }]);
+  expect(wear(slow, 'bread')).toEqual([{ food: 'bread', level: 3, left: 2 * DAY_MS }]);
+  expect(rest(worn, 4 * DAY_MS)).toEqual([]);
 });
 
 const HUNGRY = { value: 20, level: 2 as const };
@@ -47,25 +48,50 @@ test('again while its feeling lasts: hunger is filled, the feeling goes on as it
   const before = t.feelings()[0].left!;
   expect(t.eat()).toEqual(['nothing', 100]);
   expect(t.feelings()).toEqual([{ kind: 'ateBread', left: before - 5_000 }]);
-  expect(t.p('p:1').mood!.foodWear).toEqual([{ food: 'bread', level: 2, since: 0 }]);
+  expect(t.p('p:1').mood!.foodWear).toEqual([{ food: 'bread', level: 2, left: 2 * DAY_MS }]);
   // Another food is another matter.
   expect(t.eat('fish stew')[0]).toBeUndefined();
 });
 
+test.each([
+  ['once a town day', 1, [undefined, 'less', 'less', 'nothing', 'nothing']],
+  ['twice a town day', 0.5, [undefined, 'nothing', 'less', 'nothing', 'nothing']],
+  ['every other town day', 2, [undefined, undefined, undefined]],
+])('bread %s, as the engine runs', (_often, days, told) => {
+  const t = table();
+  const heard = told.map(() => {
+    const [worn] = t.eat();
+    // Kept awake and fed all the while.
+    for (let i = 0; i < days * 4; i++) {
+      t.p('p:1').energy = { value: 90 } as any;
+      t.p('p:1').hunger = { ...HUNGRY, value: 90 };
+      t.pass(DAY_MS / 4);
+    }
+    t.events();
+    return worn;
+  });
+  expect(heard).toEqual(told);
+});
+
 test('once the feeling is over it comes back weaker, by what is left of the wear', () => {
-  const t = table({ feelings: [], level: 2, foodWear: [{ food: 'bread', level: 2, since: 0 }] });
+  const t = table({ feelings: [], level: 2, foodWear: [{ food: 'bread', level: 2, left: DAY_MS }] });
   expect(t.eat()).toEqual(['less', 100]);
   expect(moodValue(t.p('p:1').mood!)).toBeCloseTo(10 / 3);
   expect(feelingsView(t.p('p:1').mood!)[0]).toMatchObject({ id: 'ateBread', effect: 'lifts your mood a little' });
-  const worn = table({ feelings: [], level: 2, foodWear: [{ food: 'bread', level: 3, since: 0 }] });
+  const worn = table({ feelings: [], level: 2, foodWear: [{ food: 'bread', level: 3, left: DAY_MS }] });
   expect([worn.eat(), worn.feelings()]).toEqual([['nothing', 100], []]);
 });
 
 test('kept with the character out of the town, where no time passes; taken with their feelings', () => {
-  const foodWear = [{ food: 'bread', level: 2, since: 5 }];
+  const foodWear = [{ food: 'bread', level: 2, left: 5 }];
   const saved = { feelings: [{ kind: 'ateBread', left: 9, share: 2 / 3 }], level: 2, foodWear };
   expect(loadMood(saved)).toEqual(saved);
   const t = table(saved);
-  t.input('clearFeelings', { playerId: 'p:1' });
+  t.input('startChapter');
+  t.input('endChapter');
+  t.p('p:1').hunger = { value: 0, level: 2 };
+  t.p('p:1').health = { value: 0, level: 0 };
+  t.pass(1000);
+  expect(t.events('died')).toHaveLength(1);
   expect(t.p('p:1').mood!.foodWear).toBeUndefined();
 });
