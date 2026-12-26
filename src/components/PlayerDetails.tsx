@@ -81,7 +81,7 @@ export function CharacterNow({ game, playerId, compact }: SheetProps & { compact
           {feelings.map((feeling) => {
             const { sign, times } = feelingMark(feeling.id);
             return (
-              <li key={feeling.id} className="flex items-center gap-1 whitespace-nowrap" title={feelingAboutThem(feeling)}>
+              <li key={feeling.text} className="flex items-center gap-1 whitespace-nowrap" title={feelingAboutThem(feeling)}>
                 <span className="flex w-[34px] shrink-0 justify-center" role="img" aria-label={sign === 'plus' ? 'lifts' : 'lowers'}>
                   {Array.from({ length: times }, (_, i) => (
                     <Pixels key={i} name={sign} w={11} h={sign === 'plus' ? 12 : 6} scale={1.5} />

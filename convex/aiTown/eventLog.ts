@@ -237,7 +237,7 @@ export type EventData =
   // A feeling started that no other event tells them of (town-eno.5): a good talk they ended
   // themselves, say. `noWorse`: their mood is no lower for it, as when lonely takes the place of very
   // lonely, so it wakes nobody.
-  | { kind: 'feeling'; playerId: string; feeling: FeelingKind; noWorse?: boolean }
+  | { kind: 'feeling'; playerId: string; feeling: FeelingKind; /** The name of whom it is about. */ who?: string; noWorse?: boolean }
   // What they carried has spoiled, all of it (town-ryd.6): only bread does.
   | { kind: 'spoiled'; playerId: string; what: string }
   // What they had in their store has spoiled since they were last next to it (town-3fb.4).
@@ -881,8 +881,8 @@ export function tellEvent(
     dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count }, droppedText: droppedText(dropped) } : undefined;
   // The feeling an event started, in one sentence, for a CLI that knows of feelings (town-eno.5).
   const tellsFeelings = knows(tell.contract, FEELINGS_CONTRACT);
-  const withFeeling = (feeling: FeelingKind | undefined) => {
-    const told = feeling && tellsFeelings ? feelingText(feeling) : undefined;
+  const withFeeling = (feeling: FeelingKind | undefined, who?: string) => {
+    const told = feeling && tellsFeelings ? feelingText(feeling, who) : undefined;
     return told ? { feelingText: told } : {};
   };
   // An event's sentence, and after it the feeling it started, also alone: in `feelingText`, and in
@@ -1061,7 +1061,7 @@ export function tellEvent(
     case 'mood':
       return { ...base, state: data.state, text: tellsFeelings ? moodMovedText(data.state, data.moved) : moodText(data.state) };
     case 'feeling': {
-      const told = withFeeling(data.feeling);
+      const told = withFeeling(data.feeling, data.who);
       return { ...base, text: told.feelingText, ...told };
     }
     // Only in the history (its `to` is empty): never in a player's list.
