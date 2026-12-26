@@ -5,7 +5,7 @@ import { boughtToday } from './aiTown/buyers';
 import { loadChapter, storedChapter } from './aiTown/chapter';
 import { COMMANDS } from './aiTown/commands';
 import type { Kept } from './aiTown/kept';
-import { STACK_KINDS } from './aiTown/stacks';
+import { STACK_KINDS, stackLimit } from './aiTown/stacks';
 import { readyOven } from './aiTown/oven.forTests';
 import { plotIn } from './aiTown/soil.forTests';
 import { feesPaid, makeMap } from './aiTown/coinsTown.forTests';
@@ -388,17 +388,17 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
 
   test('queues of them, made up at random, each applied on what the ones before it leave', async () => {
     let seed = 11;
-    // By the high digits: the low ones repeat themselves, and some commands then never come to anything.
-    const random = (n: number) => Math.floor(((seed = (seed * 48271) % 2147483647) / 2147483647) * n);
+    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     const pick = <T,>(list: readonly T[]): T => list[random(list.length)];
     const KINDS = ['bread', 'wheat', 'flour', 'raw fish', 'cooked fish', 'wood'];
     const ARMS = [...KINDS, 'potato', 'water'];
+    const armful = (kind: string, count: number) => ({ kind, count: Math.min(count, stackLimit(kind)) });
     const CLI = ['p:1', 'p:2', 'p:3'];
     const applied = new Set<string>();
     for (let round = 0; round < 600; round++) {
       const side = () => (random(3) ? [{ ...item(1 + random(3), pick([...KINDS, 'coins', 'coins'])), ...(random(3) ? {} : { when: { by: 1 + random(2) } }) }] : []);
       const players = Object.fromEntries(
-        CLI.map((id) => [id, { coins: random(8) ? random(6) : 12, ...(random(4) ? { carrying: { kind: pick(ARMS), count: 1 + random(2) } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }) }]),
+        CLI.map((id) => [id, { coins: random(8) ? random(6) : 12, ...(random(4) ? { carrying: armful(pick(ARMS), 1 + random(5)) } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }) }]),
       );
       const stores = CLI.map((id) => ({ store: 'chest', character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(15) }] }));
       const debts = [1, 2, 3].map((number) => {
