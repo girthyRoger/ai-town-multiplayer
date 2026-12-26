@@ -7,7 +7,8 @@ import { parseMap } from '../util/object';
 import { sortConversations } from './conversationState';
 import { ThingState, thingState } from './things';
 import { Stack, stackValidator, tickStacks } from './stacks';
-import { Soil, plotValidator, tickSoil } from './farming';
+import { Soil, tickSoil } from './fields';
+import { loadPlot, savedPlotValidator } from './soil';
 import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
 import { Offer, offerValidator } from './trades';
@@ -42,7 +43,7 @@ export const serializedWorld = {
   // The stacks lying on the ground (town-ryd.1).
   stacks: v.optional(v.array(stackValidator)),
   // The tilled soil and what grows in it, by tile (town-ryd.2, town-ryd.3).
-  soil: v.optional(v.array(plotValidator)),
+  soil: v.optional(v.array(savedPlotValidator)),
   // The games at the draughts tables (town-7lw.2).
   draughts: v.optional(v.array(draughtsTableValidator)),
   // What the town has bought on the last day it bought anything (town-3fb.3).
@@ -96,7 +97,7 @@ export class World {
     this.agents = parseMap(serialized.agents, Agent, (a) => a.id);
     this.things = new Map((serialized.things ?? []).map((t) => [t.id, { ...t }]));
     this.stacks = new Map((serialized.stacks ?? []).map((s) => [s.id, { ...s }]));
-    this.soil = new Map((serialized.soil ?? []).map((p) => [p.id, { ...p, ...(p.crop ? { crop: { ...p.crop } } : {}) }]));
+    this.soil = Soil.of((serialized.soil ?? []).map(loadPlot));
     this.draughts = new Map((serialized.draughts ?? []).map((t) => [t.id, structuredClone(t)]));
     this.bought = serialized.bought && structuredClone(serialized.bought);
     this.offers = structuredClone(serialized.offers ?? []);
@@ -148,7 +149,7 @@ export class World {
   }
 
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
-  // Bare soil counts down to being grass again, and crops grow (farming.ts). Fires burn down (fires.ts). Bread ages (stacks.ts), in stores too,
+  // Bare soil counts down to being grass again, and crops grow (soil.ts). Fires burn down (fires.ts). Bread ages (stacks.ts), in stores too,
   // and as the town keeps it. Felled trees grow back (trees.ts). It answers what has spoiled of what is kept, and
   // which trees are trees again.
   tickThings(dt: number): Array<KeptHappened | ForestHappened> {
@@ -205,7 +206,7 @@ export class World {
         })),
       ...(this.things.size ? { things: [...this.things.values()] } : {}),
       ...(this.stacks.size ? { stacks: [...this.stacks.values()] } : {}),
-      ...(this.soil.size ? { soil: [...this.soil.values()] } : {}),
+      ...(this.soil.size ? { soil: [...this.soil.values()].map((p) => ({ ...p })) } : {}),
       ...(this.draughts.size ? { draughts: structuredClone([...this.draughts.values()]) } : {}),
       ...(this.bought ? { bought: structuredClone(this.bought) } : {}),
       ...(this.offers.length ? { offers: structuredClone(this.offers) } : {}),

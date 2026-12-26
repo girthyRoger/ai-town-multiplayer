@@ -9,9 +9,13 @@ import { CollectPlan, itemsText } from './kept';
 import { aThing, listNames } from './names';
 import { Carrying, DropPlan, GrabPlan, WATER, told } from './stacks';
 import type { ChopPlan } from './chopping';
+import type { ReapPlan, SowPlan } from './farming';
+import type { TillPlan } from './farmingCommands';
+import type { Owner } from './soil';
 import type { FishPlan } from './fishing';
 import { FIRE_PIT } from './fires';
 import type { MakePlan } from './recipes';
+import { className } from './vision';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 
 type No<Plan> = Plan & { ok: false };
@@ -159,6 +163,80 @@ export function dropRefusal(plan: No<DropPlan>, { seat }: { seat?: unknown }): s
 
 /** A name at the start of a sentence ("someone" out of view). */
 const named = (name: string) => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+
+type NotNow = { reason: 'already' | 'talking' };
+const handsFull = (holding: Carrying, what: string) => `You need your hands free to ${what}, and you're carrying ${told(holding)}.`;
+const notYours = ({ name }: Owner, what: string) => `This is ${name}'s field. Only ${name} can ${what} here.`;
+
+/** `where`: the cell, as they are told of it. */
+export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: string) => string, where = 'that tile'): string {
+  const Where = named(where);
+  const only = 'Only plain grass can be tilled.';
+  switch (plan.reason) {
+    case 'already':
+      return 'You are tilling already.';
+    case 'talking':
+      return "You can't till while you're in a conversation.";
+    case 'armsFull':
+      return handsFull(plan.holding, 'till');
+    case 'nowhere':
+      return "There's nothing to till here.";
+    case 'reach':
+      return `${Where} is out of reach.`;
+    case 'outside':
+      return `${Where} is outside the town.`;
+    case 'indoors':
+      return `You can't till indoors. ${only}`;
+    case 'thing':
+      return `${Where} is part of a ${plan.kind}. ${only}`;
+    case 'notGrass':
+      return `${Where} isn't plain grass${plan.classId ? ` (${className(plan.classId)})` : ''}. ${only}`;
+    case 'blocked':
+      return `Something stands on ${where}. ${only}`;
+    case 'soil':
+      return `${Where} is tilled soil already.`;
+    case 'stack':
+      return `There's a stack of ${told(plan.stack)} on ${where}: a tile holding a stack can't be tilled.`;
+    case 'taken':
+      return `${named(nameOf(plan.by))} is tilling ${where}.`;
+  }
+}
+
+export function plantRefusal(plan: No<SowPlan> | NotNow | { reason: 'noCrop' }, crop = 'that'): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are planting already.';
+    case 'talking':
+      return "You can't plant while you're in a conversation.";
+    case 'noCrop':
+      return `You can't plant ${crop}.`;
+    case 'notYours':
+      return notYours(plan.owner, 'plant');
+    case 'armsFull':
+      return handsFull(plan.holding, 'plant');
+    case 'none':
+      return "There's no bare soil within reach.";
+  }
+}
+
+export function harvestRefusal(plan: No<ReapPlan> | NotNow): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are harvesting already.';
+    case 'talking':
+      return "You can't harvest while you're in a conversation.";
+    case 'notYours':
+      return notYours(plan.owner, 'harvest');
+    case 'none':
+      return "There's no ripe wheat within reach.";
+    case 'otherKind':
+      return oneKind(plan.holding);
+    case 'full':
+      return full(plan.holding);
+    case 'noRoom':
+      return `You're carrying ${told(plan.holding)}, and your arms have no room for more.`;
+  }
+}
 
 export function chopRefusal(plan: No<ChopPlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
   switch (plan.reason) {

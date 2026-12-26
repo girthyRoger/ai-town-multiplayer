@@ -1,7 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { Container, Graphics, Sprite } from '@pixi/react';
 import { useCallback } from 'react';
-import { CROPS, CropStage, Plot, growingOver, stageOf } from '../../convex/aiTown/farming.ts';
+import { CROPS, CropStage, Plot, growingOver, stageOf } from '../../convex/aiTown/soil.ts';
 import { useArt } from '../hooks/useArt.ts';
 import { soilTile } from '../soilTiles.ts';
 
@@ -181,15 +181,15 @@ export function Soil({ soil, tileDim }: { soil: Map<string, Plot>; tileDim: numb
   const has = (x: number, y: number) => tilled.has(`${x},${y}`);
   return (
     <Container>
-      {plots.map(({ id, x, y, bareFor, crop }) => (
+      {plots.map(({ id, x, y, cell }) => (
         <Container key={id} x={x * tileDim} y={y * tileDim}>
           <SoilTile
             tilled={(dx, dy) => has(x + dx, y + dy)}
-            overgrown={!crop && growingOver(bareFor)}
+            overgrown={growingOver(cell)}
             tileDim={tileDim}
           />
           {/* A page left open from before a crop was added does not know its stages: bare soil. */}
-          {crop && crop.kind in CROPS && <CropMarker kind={crop.kind} stage={stageOf(crop)} tileDim={tileDim} />}
+          {cell.is !== 'bare' && cell.crop in CROPS && <CropMarker kind={cell.crop} stage={stageOf(cell)} tileDim={tileDim} />}
         </Container>
       ))}
     </Container>

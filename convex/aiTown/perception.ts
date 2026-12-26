@@ -17,7 +17,8 @@ import { outCold } from './rest';
 import { isTree } from './trees';
 import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
 import { Craft, EATING_BREAD, EATING_FISH, Work, seenAt } from './crafting';
-import { Farming, Soil, fieldsInView, isRipe } from './farming';
+import { Farming } from './farming';
+import { Soil, fieldsInView } from './fields';
 import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea } from './vision';
 import type { Place } from './worldMap';
 import type { DatabaseWriter } from '../_generated/server';
@@ -101,7 +102,7 @@ export function snapshot(
   conversations: Iterable<ConversationLike>,
   things: ThingDef[],
   states: Map<string, ThingState>,
-  soil: Soil = new Map(),
+  soil: Soil = new Soil(),
 ): Snapshot {
   const talking = talkingConversations(conversations);
   const out: Snapshot = { players: new Map(), talking, berries: new Map(), eaters: new Map(), unripe: new Set(), ripe: new Map() };
@@ -111,9 +112,8 @@ export function snapshot(
   }
   for (const t of things) if (!isTree(t)) out.berries.set(t.id, berriesOf(states, t.id) > 0);
   for (const p of soil.values()) {
-    if (!p.crop) continue;
-    if (isRipe(p)) out.ripe.set(p.id, p.crop.kind);
-    else out.unripe.add(p.id);
+    if (p.cell.is === 'ripe') out.ripe.set(p.id, p.cell.crop);
+    else if (p.cell.is !== 'bare') out.unripe.add(p.id);
   }
   return out;
 }
@@ -211,8 +211,12 @@ export function perceptionEvents(
   },
 ): RecordedEvent[] {
   const after = snapshot(world.players, world.conversations, world.things, world.states);
-  const soil = world.soil ?? new Map();
-  const ripened = new Set([...before.unripe].filter((id) => soil.has(id) && isRipe(soil.get(id)!)));
+  const soil = world.soil ?? new Soil();
+  // The cells ripe now that were not, and the crop on each.
+  const ripened = new Map([...before.unripe].flatMap((id) => {
+    const cell = soil.get(id)?.cell;
+    return cell?.is === 'ripe' ? [[id, cell.crop] as const] : [];
+  }));
   const events: RecordedEvent[] = [];
   for (const viewer of world.players) {
     const was = before.players.get(viewer.id);
@@ -337,10 +341,10 @@ export function perceptionEvents(
     // the next is no news (town-ryd.3).
     for (const field of ripened.size ? fieldsInView(soil, viewer) : []) {
       const ripe = field.plots.filter((p) => ripened.has(p.id));
-      for (const crop of new Set(ripe.map((p) => p.crop!.kind))) {
+      for (const crop of new Set(ripe.map((p) => ripened.get(p.id)!))) {
         if (field.plots.some((p) => before.ripe.get(p.id) === crop)) continue;
         const { cell, distance: d } = nearestCell(
-          { cells: ripe.filter((p) => p.crop!.kind === crop).map((p) => [p.x, p.y]) },
+          { cells: ripe.filter((p) => ripened.get(p.id) === crop).map((p) => [p.x, p.y]) },
           viewer.position,
         );
         const label = thingLabel({ kind: crop, cells: field.plots.map((p) => [p.x, p.y]) }, world.places);

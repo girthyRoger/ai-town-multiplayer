@@ -71,28 +71,19 @@ import { Worked, putDownFood, putDownWork } from './work';
 import { inSpirits, spiritsOf, workTime } from './workSpeed';
 import { areaAt } from './areas';
 import {
-  CROPS,
   FarmEndReason,
   Farming,
   TILL_ENERGY,
   Tilling,
-  barePlot,
-  beginHarvesting,
-  beginPlanting,
-  beginTilling,
   farmingValidator,
   groundProblem,
-  planReap,
-  planSow,
-  plotId,
-  plotIn,
-  seesRipe,
-  soilStateValidator,
-  tileAt,
   tillProblem,
   tillingValidator,
   workSoil,
 } from './farming';
+import { seesRipe } from './fields';
+import { playerName } from './names';
+import { cellIn, nobodys, plotId, plotOf, soilStateValidator, tilled } from './soil';
 import {
   HUNGER_WORDS,
   Hunger,
@@ -807,7 +798,8 @@ export class Player {
       this.stopWork(game, 'spoiled');
       return;
     }
-    game.world.soil.set(plotId(x, y), barePlot(x, y));
+    const owner = { character: this.human!, name: playerName(game.playerDescriptions, this.id) };
+    game.world.soil.set(plotId(x, y), plotOf(x, y, tilled(), owner));
     this.stopWork(game, 'done');
     // At 0 they fall asleep on the next tick, as ever.
     if (this.energy) this.tellEnergy(game, spend(this.energy, TILL_ENERGY));
@@ -1273,13 +1265,13 @@ function carrier(game: Game, id: string): Player {
   return player;
 }
 
-// Starts work (town-ryd.2, .3 and .5): CLI players only, not while out cold or in a
+// Starts milling (town-ryd.5), the only work not declared as a command (command.ts) yet: CLI players only, not while out cold or in a
 // conversation. Whatever else they were doing ends.
 function startWork(
   game: Game,
   now: number,
   args: { playerId: string; because?: string },
-  plan: (player: Player) => { tilling: Tilling } | { farming: Farming } | { crafting: Crafting },
+  plan: (player: Player) => { crafting: Crafting },
 ) {
   const player = game.world.players.get(parseGameId('players', args.playerId));
   if (!player?.human) {
@@ -1423,6 +1415,8 @@ export const playerInputs = {
       for (const [key, store] of world.stores) if (store.character === character) world.stores.delete(key);
       world.kept.delete(character);
       partyGone(world, character);
+      // Their soil is nobody's: what grew in it is gone, and it is grass in time (town-8lk.9).
+      for (const p of [...world.soil.values()]) if (p.owner?.character === character) world.soil.set(p.id, nobodys(p.x, p.y));
       return null;
     },
   }),
@@ -1877,55 +1871,8 @@ export const playerInputs = {
       return null;
     },
   }),
-  // Till a tile of grass, their own or one next to it (town-ryd.2). As with eating, the player API
-  // refuses first, with the reason; this covers what changed in between, here and below.
-  till: inputHandler({
-    args: { playerId, x: v.number(), y: v.number(), because: v.optional(v.string()), ...inSpirits },
-    handler: (game, now, args) => {
-      startWork(game, now, args, (player) => {
-        const { x, y } = args;
-        const here = tileAt(player.position);
-        if (Math.abs(x - here.x) > 1 || Math.abs(y - here.y) > 1) {
-          throw new Error(`(${x}, ${y}) is out of reach`);
-        }
-        const problem = player.carrying ? { reason: 'armsFull' } : player.tillProblem(game, x, y);
-        if (problem) {
-          throw new Error(`Can't till: ${problem.reason}`);
-        }
-        return { tilling: beginTilling(x, y, args) };
-      });
-      return null;
-    },
-  }),
-  // Sow the bare soil within reach, and reap what is ripe there, tile after tile (town-ryd.3).
-  plant: inputHandler({
-    args: { playerId, crop: v.string(), because: v.optional(v.string()), ...inSpirits },
-    handler: (game, now, args) => {
-      startWork(game, now, args, (player) => {
-        const plan = planSow(game.world.soil, player);
-        if (!CROPS[args.crop] || !plan.ok) {
-          throw new Error(`Can't plant ${args.crop}${plan.ok ? '' : `: ${plan.reason}`}`);
-        }
-        return { farming: beginPlanting(args.crop, args) };
-      });
-      return null;
-    },
-  }),
-  harvest: inputHandler({
-    args: { playerId, because: v.optional(v.string()), ...inSpirits },
-    handler: (game, now, args) => {
-      startWork(game, now, args, (player) => {
-        const plan = planReap(game.world.soil, player);
-        if (!plan.ok) {
-          throw new Error(`Can't harvest: ${plan.reason}`);
-        }
-        return { farming: beginHarvesting(plan.holding.kind, args) };
-      });
-      return null;
-    },
-  }),
   // Host and development only (`testing:setSoil`, which checks it first): the soil of every tile of
-  // a rectangle that can be tilled, in place of what is there (town-ryd.2, town-ryd.3).
+  // a rectangle that can be tilled, in place of what is there (town-ryd.2, town-ryd.3); `owner`: whose it is (town-8lk.9).
   setSoil: inputHandler({
     args: {
       x: v.number(),
@@ -1934,12 +1881,13 @@ export const playerInputs = {
       y1: v.number(),
       state: soilStateValidator,
       crop: v.string(),
+      owner: v.optional(v.object({ character: v.string(), name: v.string() })),
     },
-    handler: (game, now, { x, y, x1, y1, state, crop }) => {
+    handler: (game, now, { x, y, x1, y1, state, crop, owner }) => {
       for (let cx = x; cx <= x1; cx++) {
         for (let cy = y; cy <= y1; cy++) {
-          const plot = groundProblem(game.worldMap, cx, cy) ? undefined : plotIn(cx, cy, state, crop);
-          if (plot) game.world.soil.set(plot.id, plot);
+          const cell = groundProblem(game.worldMap, cx, cy) ? undefined : cellIn(state, crop);
+          if (cell) game.world.soil.set(plotId(cx, cy), plotOf(cx, cy, cell, owner));
           else game.world.soil.delete(plotId(cx, cy));
         }
       }

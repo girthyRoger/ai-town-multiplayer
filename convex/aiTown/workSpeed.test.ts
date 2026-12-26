@@ -4,7 +4,8 @@ import { CHOP_MS } from './chopping';
 import { DAY_MS, PHASES } from './clock';
 import { coinsTown } from './coinsTown.forTests';
 import { COOK_MS, LOAF_MS, MILL_MS } from './crafting';
-import { REAP_MS, SOW_MS, TILL_MS, barePlot, plotIn } from './farming';
+import { REAP_MS, SOW_MS, TILL_MS } from './farming';
+import { plotIn } from './soil.forTests';
 import { nextCatch } from './fishing';
 import { tellEvent } from './eventLog';
 import { FeelingKind, Mood, MoodWord } from './mood';
@@ -31,20 +32,20 @@ const THINGS = [
 ];
 type Player = Partial<Parameters<typeof coinsTown>[0][number]>;
 /** One player at (9, 5), with all there is to work at in reach. */
-const workshop = (player: Player = {}, soil: Array<ReturnType<typeof barePlot>> = []) => {
+const workshop = (player: Player = {}, soil: Array<ReturnType<typeof plotIn>> = []) => {
   const t = coinsTown([{ id: 'p:1', ...player }], { things: THINGS, world: { soil, things: [readyOven({ flour: 5, water: 5 }), { id: 'fire-pit:1', burnsFor: DAY_MS }] } });
   t.events();
   return t;
 };
 const [a, b] = [nextCatch(7), nextCatch(nextCatch(7).seed)];
-const [bare, ripe] = [[barePlot(9, 5), barePlot(9, 6)], [plotIn(9, 5, 'ripe', 'wheat')!, plotIn(9, 6, 'ripe', 'wheat')!]];
+const [bare, ripe] = (['bare', 'ripe'] as const).map((state) => [5, 6].map((y) => plotIn(9, y, state, 'wheat', 'human p:1')));
 
 // Each: how it begins, the usual time of its pieces, and how many are done.
 type Town = ReturnType<typeof workshop>;
 const WORK: Array<[name: string, args: object, start: () => Town, pieces: number[], done: (t: Town) => number]> = [
   ['till', { x: 10, y: 5 }, () => workshop(), [TILL_MS], (t) => t.game.world.soil.size],
-  ['plant', { crop: 'wheat' }, () => workshop({}, structuredClone(bare)), [SOW_MS, SOW_MS], (t) => [...t.game.world.soil.values()].filter((p) => p.crop).length],
-  ['harvest', {}, () => workshop({}, structuredClone(ripe)), [REAP_MS, REAP_MS], (t) => [...t.game.world.soil.values()].filter((p) => !p.crop).length],
+  ['plant', { crop: 'wheat' }, () => workshop({}, structuredClone(bare)), [SOW_MS, SOW_MS], (t) => [...t.game.world.soil.values()].filter((p) => p.cell.is !== 'bare').length],
+  ['harvest', {}, () => workshop({}, structuredClone(ripe)), [REAP_MS, REAP_MS], (t) => [...t.game.world.soil.values()].filter((p) => p.cell.is === 'bare').length],
   ['mill', {}, () => workshop({ carrying: { kind: 'wheat', count: 8 } }), [8 * MILL_MS], (t) => (t.p('p:1').carrying?.kind === 'flour' ? 1 : 0)],
   ['bake', { count: 2 }, () => workshop(), [LOAF_MS, LOAF_MS], (t) => t.p('p:1').carrying?.count ?? 0],
   ['cook', {}, () => workshop({ carrying: { kind: 'raw fish', count: 2 } }), [COOK_MS, COOK_MS], (t) => t.p('p:1').carrying?.count ?? 0],

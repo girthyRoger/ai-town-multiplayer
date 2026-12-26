@@ -1,5 +1,5 @@
 // Beginning work at a thing, and putting down what one is at (town-8lk.1): eating, work on the soil or at a thing, and a walk. The rules here
-// work on plain data, as in stacks.ts, so that a command that starts something (fish, chop, bake, cook) can do it in the
+// work on plain data, as in stacks.ts, so that a command that starts something (fish, chop, bake, cook, till, plant, harvest) can do it in the
 // engine and in the player API's replay alike. Telling the end is the engine's (`Player.tellAte`, `tellWorked`).
 import type { Point } from '../util/types';
 import type { Actor } from './actor';
@@ -45,14 +45,17 @@ export function putDownWork(who: Actor, ground: Ground): Worked | undefined {
 /** What someone was at when they began something else is over, and they are told so (happenings.ts). */
 export type WorkHappened = { what: 'putDown'; playerId: string; was: PutDown };
 
-/** Someone begins work at a thing: they stand still, put down what they were at, and turn to `towards`. */
-export function beginWork(town: Town, playerId: string, crafting: Crafting, { because, towards }: { because?: string; towards?: Point }): WorkHappened[] {
+type Begun = { because?: string; towards?: Point };
+/** Someone begins work at a thing. */
+export const beginWork = (town: Town, playerId: string, crafting: Crafting, begun: Begun) => beginWorkOf(town, playerId, { crafting }, begun);
+/** Someone begins work, at a thing or on the soil: they stand still, put down what they were at, and turn to `towards`. */
+export function beginWorkOf(town: Town, playerId: string, work: Pick<Actor, 'tilling' | 'farming' | 'crafting'>, { because, towards }: Begun): WorkHappened[] {
   const who = town.playerOf(playerId)!;
   standStill(who);
   const eating = putDownFood(who);
   const was: PutDown = { ...(eating ? { eating } : {}), ...putDownWork(who, { stacks: town.world.stacks, canLie: town.canLie }) };
-  who.crafting = crafting;
-  who.commitment = { kind: WORK_COMMITMENTS[crafting.doing], since: town.now, ...(because ? { because } : {}) };
+  Object.assign(who, work);
+  who.commitment = { kind: WORK_COMMITMENTS[workOf(work)!], since: town.now, ...(because ? { because } : {}) };
   const [dx, dy] = towards ? [towards.x - Math.round(who.position.x), towards.y - Math.round(who.position.y)] : [0, 0];
   if (dx || dy) who.facing = { dx: Math.sign(dx), dy: dx ? 0 : Math.sign(dy) };
   return Object.keys(was).length ? [{ what: 'putDown', playerId, was }] : [];

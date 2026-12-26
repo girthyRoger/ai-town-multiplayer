@@ -7,6 +7,7 @@ import { COMMANDS } from './aiTown/commands';
 import type { Kept } from './aiTown/kept';
 import { STACK_KINDS } from './aiTown/stacks';
 import { readyOven } from './aiTown/oven.forTests';
+import { plotIn } from './aiTown/soil.forTests';
 import { makeMap } from './aiTown/coinsTown.forTests';
 import { Game } from './aiTown/game';
 import { inputs } from './aiTown/inputs';
@@ -36,6 +37,8 @@ const THINGS = [
   // In reach of all three but p:1.
   { id: 'fire-pit:1', kind: 'fire pit', cells: [[11, 6]] as Array<[number, number]> },
 ];
+/** A cell of soil that is a player's; `at`: where, in reach of Rosa unless told otherwise. */
+const soil = (state: Parameters<typeof plotIn>[2], whose = 'p:1', at: [number, number] = [9, 5]) => plotIn(...at, state, 'wheat', `human ${whose}`);
 const LIT = { id: 'fire-pit:1', burnsFor: 1_000_000 };
 const COOKING = { doing: 'cooking' as const, thingId: 'fire-pit:1', left: 9, done: 1, raw: { count: 2, age: 5 } };
 const talk = (...ids: string[]): SerializedWorld['conversations'][number] => ({
@@ -287,6 +290,29 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ["another's is not theirs", { players: { 'p:1': AT_BOARD }, world: { kept: [{ character: 'human p:2', items: [bread(5)] }] } }, ['collect', { playerId: 'p:1' }], "Can't collect: nothing"],
     ['no board in reach', { world: { kept: [{ character: 'human p:1', items: [bread(5)] }] } }, ['collect', { playerId: 'p:1' }], "Can't collect: noBoard"],
   ],
+  till: [
+    ['a cell beside them, as the release before queued it', {}, ['till', { playerId: 'p:1', x: 10, y: 5 }], 'done'],
+    ['in the mood it was sent in, for a reason', {}, ['till', { playerId: 'p:1', x: 10, y: 5, because: 'for wheat', spirits: 'low' }], 'done'],
+    ['another is tilling it', { players: { 'p:2': { tilling: { x: 10, y: 5, left: 9 } } } }, ['till', { playerId: 'p:1', x: 10, y: 5 }], "Can't till: taken"],
+    ['it is soil', { world: { soil: [soil('bare')] } }, ['till', { playerId: 'p:1', x: 9, y: 5 }], "Can't till: soil"],
+    ['out of reach', {}, ['till', { playerId: 'p:1', x: 12, y: 7 }], "Can't till: reach"],
+    ['with something in the arms', { players: { 'p:1': { carrying: bread(1) } } }, ['till', { playerId: 'p:1', x: 10, y: 5 }], "Can't till: armsFull"],
+    ['talking', { world: { conversations: [talk('p:1', 'p:2')] } }, ['till', { playerId: 'p:1', x: 10, y: 5 }], "Can't work while in a conversation"],
+  ],
+  plant: [
+    ['their own soil, as the release before queued it', { world: { soil: [soil('bare')] } }, ['plant', { playerId: 'p:1', crop: 'wheat' }], 'done'],
+    ["another's", { world: { soil: [soil('bare', 'p:2')] } }, ['plant', { playerId: 'p:1', crop: 'wheat' }], "Can't plant wheat: notYours"],
+    ["nobody's, saved before soil was anyone's", { world: { soil: [{ id: 'soil:9,5', x: 9, y: 5, bareFor: 9e5 }] } }, ['plant', { playerId: 'p:1', crop: 'wheat' }], "Can't plant wheat: none"],
+    ['no such crop', { world: { soil: [soil('bare')] } }, ['plant', { playerId: 'p:1', crop: 'rocks' }], "Can't plant rocks: noCrop"],
+    ['asleep', { players: { 'p:1': ASLEEP }, world: { soil: [soil('bare')] } }, ['plant', { playerId: 'p:1', crop: 'wheat' }], "Can't work while asleep"],
+  ],
+  harvest: [
+    ['their own', { world: { soil: [soil('ripe')] } }, ['harvest', { playerId: 'p:1' }], 'done'],
+    ['they were tilling, in the mood it was sent in', { players: { 'p:1': { tilling: { x: 10, y: 5, left: 9 } } }, world: { soil: [soil('ripe')] } }, ['harvest', { playerId: 'p:1', spirits: 'happy' }], 'done'],
+    ["another's", { world: { soil: [soil('ripe', 'p:2')] } }, ['harvest', { playerId: 'p:1' }], "Can't harvest: notYours"],
+    ['nothing ripe', { world: { soil: [soil('growing')] } }, ['harvest', { playerId: 'p:1' }], "Can't harvest: none"],
+    ['at it already', { players: { 'p:1': { farming: { doing: 'harvesting', crop: 'wheat', left: 9, done: 0 } } }, world: { soil: [soil('ripe')] } }, ['harvest', { playerId: 'p:1' }], "Can't harvest: already"],
+  ],
   startChapter: [
     ['the first', { players: ROSA_BO }, ['startChapter', {}], 'done'],
     ['another, on what an earlier one left', { players: ROSA_BO, world: { chapter: { id: 5000, firstDay: -200, days: 168, ended: true } } }, ['startChapter', {}], 'done'],
@@ -320,11 +346,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(replayed).toEqual(engine);
   });
 
-  // Not declared as commands yet, and replayed by hand: the work itself is begun alike.
+  // Not declared as a command yet, and replayed by hand: the work itself is begun alike.
   test.each([
-    ['till', { x: 10, y: 5 }, {}],
-    ['plant', { crop: 'wheat' }, { world: { soil: [{ id: 'soil:9,5', x: 9, y: 5, bareFor: 9e5 }] } }],
-    ['harvest', {}, { world: { soil: [{ id: 'soil:9,5', x: 9, y: 5, crop: { kind: 'wheat', age: 9e9 } }] } }],
     ['mill', {}, { players: { 'p:1': { position: { x: 13, y: 8 }, carrying: { kind: 'wheat', count: 3 } } } }],
   ] as Array<[string, object, Start]>)('%s, in the mood it was sent in: the work begun is the same (town-eno.8)', async (name, args, start) => {
     const work = ({ players: [{ tilling, farming, crafting }] }: any) => tilling ?? farming ?? crafting;
@@ -379,6 +402,9 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           chop: () => ({ seed: random(1000), ...mood }),
           bake: () => ({ ...count, ...mood }),
           cook: () => mood,
+          till: () => ({ x: 8 + random(5), y: 5 + random(2), ...mood }),
+          plant: () => ({ crop: 'wheat', ...mood }),
+          harvest: () => mood,
           offerTrade: () => ({ to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}`, give: side(), want: side(), at: n }),
           answerTrade: () => ({ offer: `offer ${n - 1 - random(3)}`, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
           pay: () => ({ character: `human ${playerId}`, chapter: 5, debt: 1 + random(3), count: 1 + random(3), told: { to: 'someone', what: 'flour', left: 0, state: 'paid' } }),
@@ -393,7 +419,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       });
       const stacks = [lies(pick(KINDS), 1 + random(9), 10, 5), lies(pick(KINDS), 1 + random(9), 11, 4)];
       const things = [{ id: 'barrel:1', water: 1 + random(25) }, readyOven({ flour: 1 + random(25), water: random(3) }), { id: 'fire-pit:1', burnsFor: 1 + random(4_000_000) }];
-      const { answers, engine, replayed } = await both({ players, world: { stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(9) }] })) } }, queue);
+      const field = CLI.flatMap((id, i) => (random(2) ? [soil(pick(['bare', 'ripe', 'growing']), id, [9 + i, 5])] : []));
+      const { answers, engine, replayed } = await both({ players, world: { soil: field, stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(9) }] })) } }, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));
     }
