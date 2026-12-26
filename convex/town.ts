@@ -1981,8 +1981,8 @@ export const plant = mutation({
 });
 
 // Reap the ripe crop of my field within reach into my arms (town-ryd.3, town-8lk.12), all of the field, cell after cell,
-// until none is left or the next would not fit; its end is told (`harvested`), with how much. `tiles`: how many cells of
-// it are ripe now. Refused as plant is.
+// until none is left or the next would not fit; its end is told (`harvested`), with how much. `crop`: the one it is
+// (one at a time); `tiles`: how many cells of it are ripe now. Refused as plant is.
 export const harvest = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -1991,8 +1991,11 @@ export const harvest = mutation({
     refuseIfCantFarm(world, me, 'harvest', args.contract);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'harvest', args.contract);
-    const ripe = (crop: string, field?: Field) => (field?.plots ?? []).filter(({ cell }) => cell.is === 'ripe' && cell.crop === crop).length;
-    if (workOf(mine) === 'harvesting') return { tiles: ripe(mine.farming!.crop!, fieldOfWork(carry.soil, mine, mine.farming!)), already: true };
+    const reaping = (crop: string, field?: Field) => ({
+      ...(knows(args.contract, FIELDS_CONTRACT) ? { crop } : {}),
+      tiles: (field?.plots ?? []).filter(({ cell }) => cell.is === 'ripe' && cell.crop === crop).length,
+    });
+    if (workOf(mine) === 'harvesting') return { ...reaping(mine.farming!.crop!, fieldOfWork(carry.soil, mine, mine.farming!)), already: true };
     const begun = { playerId: me.id, ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
     const plan = withHands(farmingCommands.harvest.plan(carry.town, begun));
     if (!plan.ok) {
@@ -2003,7 +2006,7 @@ export const harvest = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'harvest', begun);
-    return { tiles: ripe(plan.crop, plan.field), already: false, ...speedTold(begun, args.contract) };
+    return { ...reaping(plan.crop, plan.field), already: false, ...speedTold(begun, args.contract) };
   },
 });
 

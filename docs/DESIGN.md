@@ -812,7 +812,7 @@ waits before it withers, stages and yield. A new crop is a row; what is reaped i
   cells. Your buckets are empty. 6 cells of this field still wait."
 - **`harvest`** reaps every ripe cell of the player's own field within reach the same way, 2 game-seconds a cell, one crop at a
   time: the one in their arms, or else the nearest. A cell is reaped whole or not at all, so it stops when none is left or
-  the next would not fit in the arms. The reply is `{ tiles, already }`, how many cells of it are ripe now.
+  the next would not fit in the arms. The reply is `{ crop, tiles, already }`: which crop it is, and how many cells of it are ripe now.
 - **The end** is told by `planted`, `watered` or `harvested`, with `tiles`, `reason` and `text`, and `gained` (harvest) or `waiting`
   (watering): "You sowed 6 cells. Wheat grows only while it is watered. No bare
   soil is left in your field.", "You harvested 4 cells: 7 wheat. Your arms have no room for more." Cut short, what is done is

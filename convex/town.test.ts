@@ -1079,10 +1079,10 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await doing()).toEqual({ kind: 'planting', text: 'planting' });
     await t.engineRun();
     expect([await seen(), await t.now('Tess', plant, { crop: 'wheat' })]).toEqual(['planting', { crop: 'wheat', tiles: 1, already: true }]);
-    expect(await t.now('Tess', harvest)).toEqual({ tiles: 1, already: false });
+    expect(await t.on(HEALTH_CONTRACT)('Tess', harvest)).toEqual({ tiles: 1, already: false });
     expect(await doing()).toEqual({ kind: 'harvesting', text: 'harvesting' });
     await t.engineRun();
-    expect([await seen(), await t.now('Tess', harvest)]).toEqual(['harvesting', { tiles: 1, already: true }]);
+    expect([await seen(), await t.now('Tess', harvest)]).toEqual(['harvesting', { crop: 'wheat', tiles: 1, already: true }]);
     expect((await t.now('Theo', look)).me).not.toHaveProperty('activity');
   });
 
