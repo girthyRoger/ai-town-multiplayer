@@ -12,8 +12,8 @@
 // Water is carried in buckets, one in each hand, and is the one kind that cannot lie on the ground
 // (town-ryd.4): dropped, it is tipped out and gone. Where it comes from and goes is containers.ts.
 //
-// Bread keeps for a time and then spoils (town-ryd.6), and so do raw fish (town-8lk.1) and cooked fish (town-8lk.4). A stack has
-// one age, which runs faster out in the town than in a room, how much faster by its kind; put together,
+// Food keeps for a time and then spoils (town-ryd.6), and so does raw fish (town-8lk.1). How long is in its row, in a
+// room and out in the town. A stack has one age, which runs faster out in the town; put together,
 // stacks have the average of their ages, by how many are in each (town-8lk.8).
 //
 // The rules here work on plain data, so the engine (the inputs `grab` and `drop`) and the player
@@ -21,12 +21,12 @@
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
-import { FIRE_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
+import { FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
 import { DAY_MS } from './clock';
 
 // Every kind of stack: how many fit in the arms or on a tile, and the names players may call it
-// by. `spills`: it can't lie on the ground. `keepsMs`: the game time it lasts in a room; absent, it
-// never spoils. `outdoorsAgeing`: how many times faster what spoils ages out in the town than in a room.
+// by. `spills`: it can't lie on the ground. `keepsMs`: the game time it lasts in a room (and in a store), and
+// `keepsOutdoorsMs` out in the town; absent, it never spoils.
 // `tradeable`: players can trade it with each other (trades.ts); absent, they can't. `contract`: the first that
 // is told of it; absent, it came with carrying itself. A new kind is a row here and its line in the player API's EFFECTS.
 export const WATER = 'water';
@@ -37,25 +37,40 @@ export const RAW_FISH = 'raw fish';
 export const COOKED_FISH = 'cooked fish';
 // Goods too (town-8lk.2): what a felled tree leaves (chopping.ts).
 export const WOOD = 'wood';
+// Picked off a bush (town-eno.9; bushes.ts). Eaten there, they are no goods.
+export const BERRIES = 'berries';
+// The foods made of more than one thing or of what is grown (town-eno.9; recipes.ts, foods.ts).
+export const BAKED_POTATO = 'baked potato';
+export const PUMPKIN_SOUP = 'pumpkin soup';
+export const FISH_STEW = 'fish stew';
+export const FISH_TACOS = 'fish tacos';
+export const BLUEBERRY_MUFFIN = 'blueberry muffin';
+export const PUMPKIN_PIE = 'pumpkin pie';
 type StackKind = {
   limit: number;
   names: string[];
   spills?: true;
-  keepsMs?: number;
-  outdoorsAgeing?: number;
   tradeable?: true;
   contract?: string;
-};
+} & ({ keepsMs: number; keepsOutdoorsMs: number } | { keepsMs?: undefined; keepsOutdoorsMs?: undefined });
+/** How long it keeps, in town days: in a room, and out in the town. No dish keeps under 2 there (the user, 26 Dec 2026). */
+const keeps = (indoors: number, outdoors: number) => ({ keepsMs: indoors * DAY_MS, keepsOutdoorsMs: outdoors * DAY_MS });
 export const STACK_KINDS: Record<string, StackKind> = {
   wheat: { limit: 25, names: ['wheat'], tradeable: true },
   flour: { limit: 25, names: ['flour'], tradeable: true },
-  // A week in a room, a day out in the town.
-  [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], keepsMs: 7 * DAY_MS, outdoorsAgeing: 7, tradeable: true },
-  // Two days in a room, one out in the town.
-  [RAW_FISH]: { limit: 5, names: [RAW_FISH, 'fish'], keepsMs: 2 * DAY_MS, outdoorsAgeing: 2, tradeable: true, contract: FISHING_CONTRACT },
-  // Four days in a room, one out in the town.
-  [COOKED_FISH]: { limit: 5, names: [COOKED_FISH], keepsMs: 4 * DAY_MS, outdoorsAgeing: 4, tradeable: true, contract: FIRE_CONTRACT },
+  [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], ...keeps(7, 2), tradeable: true },
+  [RAW_FISH]: { limit: 5, names: [RAW_FISH, 'fish'], ...keeps(2, 1), tradeable: true, contract: FISHING_CONTRACT },
+  [COOKED_FISH]: { limit: 5, names: [COOKED_FISH], ...keeps(4, 2), tradeable: true, contract: FIRE_CONTRACT },
   [WOOD]: { limit: 15, names: [WOOD, 'log', 'logs'], tradeable: true, contract: WOOD_CONTRACT },
+  potato: { limit: 25, names: ['potato', 'potatoes'], tradeable: true, contract: FIELDS_CONTRACT },
+  pumpkin: { limit: 10, names: ['pumpkin', 'pumpkins'], tradeable: true, contract: FIELDS_CONTRACT },
+  [BERRIES]: { limit: 10, names: [BERRIES], ...keeps(3, 2), tradeable: true, contract: FOODS_CONTRACT },
+  [BAKED_POTATO]: { limit: 5, names: [BAKED_POTATO, 'baked potatoes'], ...keeps(4, 2), tradeable: true, contract: FOODS_CONTRACT },
+  [PUMPKIN_SOUP]: { limit: 5, names: [PUMPKIN_SOUP, 'soup'], ...keeps(3, 2), tradeable: true, contract: FOODS_CONTRACT },
+  [FISH_STEW]: { limit: 5, names: [FISH_STEW, 'stew'], ...keeps(5, 2), tradeable: true, contract: FOODS_CONTRACT },
+  [FISH_TACOS]: { limit: 5, names: [FISH_TACOS, 'fish taco', 'tacos', 'taco'], ...keeps(3, 2), tradeable: true, contract: FOODS_CONTRACT },
+  [BLUEBERRY_MUFFIN]: { limit: 5, names: [BLUEBERRY_MUFFIN, 'blueberry muffins', 'muffin', 'muffins'], ...keeps(7, 2), tradeable: true, contract: FOODS_CONTRACT },
+  [PUMPKIN_PIE]: { limit: 5, names: [PUMPKIN_PIE, 'pumpkin pies', 'pie', 'pies'], ...keeps(10, 3), tradeable: true, contract: FOODS_CONTRACT },
   // One unit is a bucket, one in each hand.
   [WATER]: { limit: 2, names: ['water'], spills: true },
 };
@@ -127,9 +142,10 @@ export function together(kind: string, ...parts: Array<{ count: number; age?: nu
 
 /** Something `dt` of game time older; undefined: it has spoiled. */
 export function aged<T extends { kind: string; age?: number }>(item: T, dt: number, indoors: boolean): T | undefined {
-  const { keepsMs, outdoorsAgeing = 1 } = STACK_KINDS[item.kind] ?? {};
+  const { keepsMs, keepsOutdoorsMs } = STACK_KINDS[item.kind] ?? {};
   if (keepsMs === undefined || dt <= 0) return item;
-  const age = (item.age ?? 0) + dt * (indoors ? 1 : outdoorsAgeing);
+  // The age is that of a room, so out in the town a time counts for as much of it as it is of the life there.
+  const age = (item.age ?? 0) + (indoors ? dt : (dt * keepsMs) / keepsOutdoorsMs);
   return age < keepsMs ? { ...item, age } : undefined;
 }
 

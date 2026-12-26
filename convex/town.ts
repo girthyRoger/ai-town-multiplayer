@@ -64,7 +64,14 @@ import {
   foodFor,
   isFood,
   FOODS,
+  BAKED_POTATO,
+  BERRIES,
+  BLUEBERRY_MUFFIN,
   COOKED_FISH,
+  FISH_STEW,
+  FISH_TACOS,
+  PUMPKIN_PIE,
+  PUMPKIN_SOUP,
   checkCount,
   dropAll,
   droppedText,
@@ -1098,7 +1105,7 @@ export const eat = mutation({
     const reach = bushes.filter((t) => withinReach(me.position, t));
     const hasFood = (t: ThingInView) => t.kind === BERRY_BUSH && t.actions.length > 0;
     if (carry) {
-      const named = args.food === undefined ? undefined : (stackKindOf(args.food) ?? kindOf(args.food));
+      const named = args.food === undefined ? undefined : goodsOrThing(args.food, false);
       const eater = meAfter(carry, me, 'eat', args.contract);
       const foods = FOODS.filter((kind) => knowsStack(args.contract, kind));
       const at = (kind: string) => foodFor(carry.stacks.values(), eater, kind);
@@ -1223,6 +1230,12 @@ export const grab = mutation({
     return { kind: plan.stack.kind, taken: plan.taken, left: plan.left, holding: shown(plan.holding) };
   },
 });
+
+/** The kind of goods or of thing a name is of. "Berries" are a bush's, unless the picked ones are meant (`picked`). */
+const goodsOrThing = (name: string, picked: boolean) => {
+  const goods = stackKindOf(name);
+  return goods && (goods !== BERRIES || picked) ? goods : kindOf(name);
+};
 
 /** A refusal for want of something within reach, with the nearest there is in view. */
 const pointing = (why: string, next: ThingInView | undefined | null, none = ', and none in view.') =>
@@ -2493,9 +2506,16 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
     'People in view can be talked with: town invite <name> asks a person in view to talk; town join-in <name> joins a conversation already going.',
   wheat: stackEffect('Wheat'),
   flour: stackEffect('Flour'),
-  bread: `${stackEffect('Bread')} Carrying it or next to it, town eat bread eats one.`,
+  bread: mealEffect('Bread'),
   [RAW_FISH]: `${stackEffect('Raw fish')} It can't be eaten.`,
-  [COOKED_FISH]: `${stackEffect('Cooked fish')} Carrying it or next to it, town eat cooked fish eats one.`,
+  [COOKED_FISH]: mealEffect('Cooked fish'),
+  [BERRIES]: stackEffect('Berries'),
+  [BAKED_POTATO]: mealEffect('Baked potato'),
+  [PUMPKIN_SOUP]: mealEffect('Pumpkin soup'),
+  [FISH_STEW]: mealEffect('Fish stew'),
+  [FISH_TACOS]: mealEffect('Fish tacos'),
+  [BLUEBERRY_MUFFIN]: mealEffect('Blueberry muffin'),
+  [PUMPKIN_PIE]: mealEffect('Pumpkin pie'),
   [FISHING_SPOT]:
     'A fishing spot: standing on one, with nothing in your arms but raw fish, town fish catches raw fish into your arms, one after another, until you stop or can carry no more. One character fishes at a spot at a time.',
   [WOOD]: `${stackEffect('Wood')} It never spoils.`,
@@ -2519,6 +2539,9 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
 };
 function stackEffect(kind: string) {
   return `${kind} lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down.`;
+}
+function mealEffect(kind: string) {
+  return `${stackEffect(kind)} Carrying it or next to it, town eat ${kind.toLowerCase()} eats one.`;
 }
 async function effectsInWake(
   db: DatabaseWriter,
@@ -2909,7 +2932,10 @@ export const moveTo = mutation({
     // windmill (town-ryd.5) or an oven (town-ryd.6), the draughts table (town-7lw.1) or a stand
     // (town-3fb.3), a fishing spot (town-8lk.1), a tree, a stump (town-8lk.2) and the like: the nearest in view. An older CLI knows none.
     const carry = knows(args.contract, FARMING_CONTRACT) ? await carryState(ctx.db, worldStatus.engineId, world) : undefined;
-    const named = stackKindOf(args.target) ?? kindOf(args.target);
+    // "berries" are those on a bush, or, with none in view, a stack of picked ones (town-eno.9).
+    const lying = map && carry && stackKindOf(args.target) === BERRIES && knowsStack(args.contract, BERRIES) ? thingsFrom(world, me, map, () => '', undefined, carry) : [];
+    const picked = lying.some((t) => t.kind === BERRIES) && !lying.some((t) => t.kind === BERRY_BUSH && t.state !== 'bare');
+    const named = goodsOrThing(args.target, picked);
     const lies = !!named && (isStackKind(named) || named === SOIL);
     const later = !!named && (isSeating(named) || isCoinsThing({ kind: named }));
     const nearest = lies || later || (!!named && isFarmThing({ kind: named }));

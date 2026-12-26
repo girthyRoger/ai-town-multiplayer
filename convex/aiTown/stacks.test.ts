@@ -5,7 +5,8 @@ import { tellEvent } from './eventLog';
 import { SerializedPlayer } from './player';
 import { SerializedWorld } from './world';
 import { SerializedWorldMap } from './worldMap';
-import { STACK_KINDS, Carrying, Stack, applyDrop, applyGrab, checkCount, freshness, planDrop, planGrab, settle, shown, stackId, stackKindOf, stacksInReach, together } from './stacks';
+import { DAY_MS } from './clock';
+import { STACK_KINDS, Carrying, Stack, aged, applyDrop, applyGrab, checkCount, freshness, planDrop, planGrab, settle, shown, stackId, stackKindOf, stacksInReach, together } from './stacks';
 import { Stores, applyDeposit, applyWithdraw, planDeposit, planWithdraw, setStored, storedIn } from './stores';
 import { applyCollect, keepGoods, keptItems, loadKept, planCollect } from './kept';
 import { FARMING_CONTRACT, REST_CONTRACT } from '../contract';
@@ -266,6 +267,22 @@ test('a map refresh moves a stack off a tile it blocks to the nearest walkable o
   for (let x = 3; x <= 7; x++) for (let y = 4; y <= 7; y++) building.push([x, y]);
   t.input('refreshMap', { map: makeMap(building) });
   expect(t.stacks()).toEqual(['12 wheat (5, 3)', '2 bread (12, 12)']);
+});
+
+test('how long each food keeps, in a room and out in the town, in town days; what grows never spoils (town-eno.9 criterion 11)', () => {
+  const days = Object.fromEntries(Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs, keepsOutdoorsMs }]) => (keepsMs ? [[kind, [keepsMs / DAY_MS, keepsOutdoorsMs! / DAY_MS]]] : [])));
+  expect(days).toEqual({
+    bread: [7, 2], 'raw fish': [2, 1], 'cooked fish': [4, 2], berries: [3, 2], 'baked potato': [4, 2], 'pumpkin soup': [3, 2], 'fish stew': [5, 2], 'fish tacos': [3, 2], 'blueberry muffin': [7, 2], 'pumpkin pie': [10, 3],
+  });
+  // Half its life out in the town, and then half of it in a room.
+  const half = aged({ kind: 'pumpkin pie', count: 1 }, 1.5 * DAY_MS, false)!;
+  expect([aged(half, 5 * DAY_MS - 1, true), aged(half, 5 * DAY_MS, true)]).toEqual([expect.any(Object), undefined]);
+});
+
+test('each kind of goods is called by names of its own', () => {
+  const names = Object.values(STACK_KINDS).flatMap((k) => k.names);
+  expect(new Set(names).size).toBe(names.length);
+  expect(['tacos', 'Pumpkin pies', 'potatoes', 'a pumpkin'].map(stackKindOf)).toEqual(['fish tacos', 'pumpkin pie', 'potato', 'pumpkin']);
 });
 
 describe('the age of goods put together (town-8lk.8)', () => {

@@ -15,7 +15,7 @@ import type { Actor } from './actor';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { depositRefusal, withdrawRefusal } from './refusals';
-import { BREAD, COOKED_FISH, Carrying, Freshness, RAW_FISH, STACK_KINDS, WOOD, aged, carryingValidator, freshness, stackLimit, together } from './stacks';
+import { BAKED_POTATO, BERRIES, BLUEBERRY_MUFFIN, BREAD, COOKED_FISH, Carrying, FISH_STEW, FISH_TACOS, Freshness, PUMPKIN_PIE, PUMPKIN_SOUP, RAW_FISH, STACK_KINDS, WOOD, aged, carryingValidator, freshness, stackLimit, together } from './stacks';
 import type { ThingDef } from './things';
 
 export const CHEST = 'chest';
@@ -26,7 +26,8 @@ export const CHEST = 'chest';
 // the trials to set (town-3fb.10).
 export const STORES: Record<string, { holds: Record<string, number>; contract: string }> = {
   [CHEST]: {
-    holds: { wheat: 3 * stackLimit('wheat'), flour: 3 * stackLimit('flour'), [BREAD]: 3 * stackLimit(BREAD), [RAW_FISH]: 3 * stackLimit(RAW_FISH), [COOKED_FISH]: 3 * stackLimit(COOKED_FISH), [WOOD]: 3 * stackLimit(WOOD) },
+    holds: { wheat: 3 * stackLimit('wheat'), flour: 3 * stackLimit('flour'), [BREAD]: 3 * stackLimit(BREAD), [RAW_FISH]: 3 * stackLimit(RAW_FISH), [COOKED_FISH]: 3 * stackLimit(COOKED_FISH), [WOOD]: 3 * stackLimit(WOOD),
+      ...Object.fromEntries([BERRIES, BAKED_POTATO, PUMPKIN_SOUP, FISH_STEW, FISH_TACOS, BLUEBERRY_MUFFIN, PUMPKIN_PIE].map((kind) => [kind, 3 * stackLimit(kind)])) },
     contract: COINS_CONTRACT,
   },
 };

@@ -279,8 +279,8 @@ describe('baking (town-ryd.6)', () => {
     t.input('bake', { playerId: 'p:1', count: 1 });
     (t.p('p:1').crafting as { left: number }).left = 1;
     t.pass(1);
-    // 1007 as it is taken out: a thousandth of a second out in the town counts as seven.
-    expect(t.p('p:1').carrying).toEqual({ kind: 'bread', count: 2, age: 1007 / 2 });
+    // 1003.5 as it is taken out: out in the town it keeps 2 days for the 7 in a room.
+    expect(t.p('p:1').carrying).toEqual({ kind: 'bread', count: 2, age: 1003.5 / 2 });
   });
 
   test('ended early, what is baked is kept and the one in the oven uses nothing; baking costs no energy but that of being awake (criteria 7, 10)', () => {
@@ -364,11 +364,11 @@ describe('eating (town-ryd.6)', () => {
 
 describe('keeping bread (town-ryd.6)', () => {
   const week = STACK_KINDS[BREAD].keepsMs!;
-  const outdoors = STACK_KINDS[BREAD].outdoorsAgeing!;
+  const outdoors = STACK_KINDS[BREAD].keepsOutdoorsMs!;
   const breads = (t: ReturnType<typeof town>) => [...t.game.world.stacks.keys()].sort();
 
-  test('a week in a room, a day outdoors; carried, it ages where its carrier is; wheat and flour never spoil (criteria 16, 19, 21)', () => {
-    expect([week, week / outdoors]).toEqual([7 * DAY_MS, DAY_MS]);
+  test('a week in a room, two days outdoors; carried, it ages where its carrier is; wheat and flour never spoil (criteria 16, 19, 21)', () => {
+    expect([week, outdoors]).toEqual([7 * DAY_MS, 2 * DAY_MS]);
     const t = town(
       [{ id: 'p:1', at: [8, 15], carrying: { kind: 'bread', count: 2 } }, { id: 'p:2', at: [2, 22], inside: 'house', carrying: { kind: 'bread', count: 2 } }],
       { stacks: [stack('bread', 1, 12, 12), stack('bread', 1, 3, 23, { area: 'house' }), stack('wheat', 5, 12, 13), stack('flour', 5, 12, 14)] },
@@ -380,7 +380,7 @@ describe('keeping bread (town-ryd.6)', () => {
         t.pass(Math.min(left, 60_000));
       }
     };
-    pass(DAY_MS - 1000);
+    pass(2 * DAY_MS - 1000);
     expect(breads(t)).toHaveLength(4);
     t.game.events = [];
     pass(1000);
@@ -388,7 +388,7 @@ describe('keeping bread (town-ryd.6)', () => {
     // The one who carried it is told; nobody of the stack on the ground.
     expect(t.game.events.filter((e) => e.data.kind === 'spoiled').map((e) => e.to)).toEqual([['p:1']]);
     expect(t.told()).toContain('Your bread has spoiled.');
-    pass(6 * DAY_MS - 1000);
+    pass(5 * DAY_MS - 1000);
     expect(t.p('p:2').carrying).toMatchObject({ count: 2 });
     pass(1000);
     expect(t.p('p:2').carrying).toBeUndefined();
@@ -406,10 +406,10 @@ describe('keeping bread (town-ryd.6)', () => {
     t.input('drop', { playerId: 'p:1', count: 2 });
     expect([t.game.world.stacks.get('stack:8,15'), t.p('p:1').carrying]).toMatchObject([{ count: 4, age: 2000 }, { count: 1, age: 3000 }]);
     t.pass(100);
-    expect(t.p('p:1').carrying!.age).toBe(3000 + 100 * outdoors);
-    // Dropped by leaving, it is put together in the same way: 4 of 2700 and 1 of 3700.
+    expect(t.p('p:1').carrying!.age).toBe(3000 + (100 * week) / outdoors);
+    // Dropped by leaving, it is put together in the same way: 4 of 2350 and 1 of 3350.
     t.input('leave', { playerId: 'p:1' });
-    expect(t.game.world.stacks.get('stack:8,15')).toMatchObject({ count: 5, age: 2900 });
+    expect(t.game.world.stacks.get('stack:8,15')).toMatchObject({ count: 5, age: 2550 });
   });
 
   test('fresh, then stale; stale bread feeds as well (criterion 18)', () => {
@@ -426,7 +426,7 @@ describe('keeping bread (town-ryd.6)', () => {
     const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true, currentTime: 100 * DAY_MS } as any;
     const later = new Game(engine, 'world' as any, { world: t.game.world.serialize(), playerDescriptions: [], agentDescriptions: [], worldMap: makeMap() });
     later.tick(100 * DAY_MS + 100);
-    expect(later.world.stacks.get('stack:5,14')?.age).toBe(100 * outdoors);
+    expect(later.world.stacks.get('stack:5,14')?.age).toBe((100 * week) / outdoors);
   });
 });
 
