@@ -174,10 +174,10 @@ export function planReap(soil: Soil, who: Actor): ReapPlan {
 
 export type WaterPlan =
   | ({ ok: true } & Start)
-  // Why not: no field in reach; no water in the arms; nothing in the field needs any.
+  // Why not: no field in reach; no water in the arms; nothing in the field needs any, or others are at every cell that does.
   | { ok: false; reason: 'noField' }
   | { ok: false; reason: 'noWater'; holding?: Carrying }
-  | { ok: false; reason: 'none'; field: Field };
+  | { ok: false; reason: 'none' | 'taken'; field: Field };
 
 /** The field to water, anybody's, and the cell of it to begin with. */
 export function planWater(soil: Soil, who: Actor, others: Others): WaterPlan {
@@ -185,5 +185,7 @@ export function planWater(soil: Soil, who: Actor, others: Others): WaterPlan {
   if (!fields.length) return { ok: false, reason: 'noField' };
   if (who.carrying?.kind !== WATER) return { ok: false, reason: 'noWater', ...(who.carrying ? { holding: who.carrying } : {}) };
   const first = firstCell(soil, who, { doing: 'watering' }, others);
-  return first ? { ok: true, ...first } : { ok: false, reason: 'none', field: fields[0] };
+  if (first) return { ok: true, ...first };
+  const taken = fields.find((f) => nextCell(f, who, { doing: 'watering' }));
+  return { ok: false, reason: taken ? 'taken' : 'none', field: taken ?? fields[0] };
 }

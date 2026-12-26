@@ -100,6 +100,7 @@ import {
   thingsInReach,
   waterSource,
 } from './aiTown/containers';
+import { positionAt } from './aiTown/movement';
 import { WINDMILL, doingSince, planMill, seenAt, workOf, workerAt } from './aiTown/crafting';
 import { FOODS, isFood } from './aiTown/foods';
 import { MakePlan, Recipe, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
@@ -2309,9 +2310,11 @@ export const sleep = mutation({
       throw new ConvexError("You don't need to sleep.");
     }
     // In the free bed within reach (town-4rn.4), else on the ground; the engine decides the same way.
+    // It has the walk they are on go on until now, so that is where they are, not where its last step saved them.
     const map = await loadMap(ctx.db, world);
-    const taken = new Set(world.players.map((p) => p.sleep?.thingId));
-    const bed = thingWithinReach(map?.things ?? [], BED, me, (t) => taken.has(t.id));
+    const carry = await carryState(ctx.db, worldStatus.engineId, world);
+    const taken = new Set(world.players.map((p) => p.id !== me.id && carry.carrierOf(p.id)?.sleep?.thingId));
+    const bed = thingWithinReach(map?.things ?? [], BED, { ...me, position: positionAt(me, Date.now()) }, (t) => taken.has(t.id));
     if (!maySleep(me.energy, bed ? 'bed' : 'ground')) {
       throw new ConvexError("You're not tired.");
     }
@@ -2607,7 +2610,10 @@ async function myActivity(db: DatabaseReader, engineId: Id<'engines'> | undefine
   const claim = me.seat ? undefined : (await queuedSits(db, engineId, world)).get(me.id);
   const kind = claim && (await loadMap(db, world))?.things?.find((t) => t.id === claim.thingId)?.kind;
   const soon = kind ? { ...me, seat: { kind }, pathfinding: undefined, commitment: undefined } : me;
-  return activityIn(world, soon, nameOf, await queuedCommitment(db, engineId, me));
+  const queued = await queuedCommitment(db, engineId, me);
+  // And a sleep just asked for: where it will be, a bed or the ground.
+  const sleeping = queued?.kind === 'sleep' && !me.sleep ? (await carryState(db, engineId, world)).carrierOf(me.id)?.sleep : me.sleep;
+  return activityIn(world, { ...soon, sleep: sleeping }, nameOf, queued);
 }
 
 // In a conversation, also one held over a game of draughts, which is told as the game.
@@ -2904,7 +2910,8 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     }
     if (input.name === 'sleep') {
       // As the engine refuses it: half rested will do beside a free bed (town-4rn.17).
-      const bed = thingWithinReach(things, BED, who, (t) => [...carriers.values()].some((p) => p.sleep?.thingId === t.id));
+      const here = { ...who, position: positionAt(who, input.received) };
+      const bed = thingWithinReach(things, BED, here, (t) => [...carriers.values()].some((p) => p.sleep?.thingId === t.id));
       if (!who.energy || !maySleep(who.energy, bed ? 'bed' : 'ground') || inTalk(world, who)) continue;
       putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));
@@ -3006,12 +3013,14 @@ function refuseIfCantFarm(world: WorldDoc, me: WorldPlayer, what: string, contra
   }
 }
 
-// Where the nearest field in view is, to end a refusal with; with a `spot` (things.ts), the nearest of that in their own.
+// Where the nearest field in view is, or their own if that is another, to end a refusal with; with a `spot` (things.ts), the nearest of that in their own.
 // `move` walks to either by the name it is told with.
 async function nearestSoil(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, spot?: string) {
   const map = await loadMap(db, world);
   const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
   const field = inView.find((t) => t.kind === SOIL);
+  const own = !spot && inView.find((t) => t.kind === SOIL && t.mine);
+  if (own && own !== field) return `. Your field is ${whereIs(own)}.`;
   const found = spot ? nearestSpot(inView, me.position, spot) : field && { ...field, one: 'a field', cell: field.nearest };
   return found ? `. Nearest: ${found.one} ${whereIs({ ...found, direction: compassDirection(me.position, found.cell) })}.` : ', and none in view.';
 }
@@ -3066,6 +3075,7 @@ function thingsFrom(
     // Also once a sleep I sent is applied.
     outCold: !!(outCold(me) ?? outCold(carry?.carrierOf(me.id))),
     soil: carry?.soil,
+    doing: carry && workOf(carry.carrierOf(me.id) ?? {}),
     farmers: carry && [...carry.town.players()].filter((p) => p.id !== me.id),
     talking: inTalk(world, me),
     debtActions,
@@ -3139,7 +3149,8 @@ export const moveTo = mutation({
       if (nearest && inView.length === 0 && !memory) {
         throw new ConvexError(`You can't see ${lies ? `any ${some(kind)}` : aThing(kind)} from here.`);
       }
-      const thing = nearest ? inView[0] : inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
+      // Of fields, their own before anyone else's.
+      const thing = nearest ? inView.find((t) => t.kind === SOIL && t.mine) ?? inView[0] : inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
       if (!thing && !memory) {
         if (inView.length === 0) {
           throw new ConvexError(`You can't see a ${kind} from here.${FURTHER_AFIELD}`);
@@ -4589,6 +4600,8 @@ async function justClosedInvite(
       return e.by === 'you' ? `${w}'s invite was closed when you fell asleep` : `${w}'s invite was closed: ${w} fell asleep`;
     case 'died':
       return e.by === 'you' ? `${w}'s invite was closed when you died` : `${w}'s invite was closed: ${w} died`;
+    case 'left':
+      return e.by === 'you' ? `${w}'s invite was closed when you went through a door` : `${w}'s invite was closed: ${w} went through a door`;
     case 'removed':
       return `${w}'s invite was closed: ${w} left the town`;
     default:

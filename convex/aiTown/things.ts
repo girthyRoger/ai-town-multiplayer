@@ -27,7 +27,7 @@ import { planChop } from './chopping';
 import { isFelled, isTree } from './trees';
 import { planFish } from './fishing';
 import { CHEST, isStore, storeHolds } from './stores';
-import { WINDMILL, planMill } from './crafting';
+import { WINDMILL, Work, planMill } from './crafting';
 import { planPick } from './picking';
 import { askedAs, foodsMade, planMake } from './recipes';
 import { FeeDue, RentView, feesDue, isRented, planRent, rentView } from './rents';
@@ -309,6 +309,8 @@ export function thingsInView(opts: {
   // The tilled soil (town-ryd.2), and whether the viewer is in a conversation, when it can't be worked.
   soil?: Soil;
   talking?: boolean;
+  // The work the viewer is at.
+  doing?: Work;
   // The other players at work on it: two don't water one cell (town-8lk.11).
   farmers?: Iterable<{ farming?: Farming }>;
   // Open water (town-ryd.4, water.ts): its nearest edge in view, and the nearest within reach.
@@ -474,12 +476,16 @@ export function thingsInView(opts: {
       cells: thing.cells,
     });
   }
-  // Each field once, not cell by cell. An action is offered when the player could do it now.
+  // Each field once, not cell by cell. An action is offered when the player could do it now, so not one they are at already.
   const soil: Soil = opts.soil ?? new Soil();
   const crops = Object.keys(CROPS).filter((crop) => knowsStack(opts.contract, crop));
   // Each crop by name, as `bake` names foods; for an older CLI, whose crop is wheat, the verb alone.
   const asCommands = (action: string) => (action === 'plant' && knows(opts.contract, FIELDS_CONTRACT) ? plantActions(crops) : [action]);
-  const work = free && Object.entries({ plant: planSow(soil, viewer), harvest: planReap(soil, viewer), water: planWater(soil, viewer, opts.farmers ?? []) });
+  const work = free && Object.entries({
+    ...(opts.doing === 'planting' ? {} : { plant: planSow(soil, viewer) }),
+    ...(opts.doing === 'harvesting' ? {} : { harvest: planReap(soil, viewer) }),
+    ...(opts.doing === 'watering' ? {} : { water: planWater(soil, viewer, opts.farmers ?? []) }),
+  });
   for (const field of fieldsInView(soil, viewer)) {
     const { id, owner, plots } = field;
     const waiting = plots.filter((p) => waits(p.cell)).length;

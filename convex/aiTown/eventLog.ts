@@ -1026,14 +1026,17 @@ export function tellEvent(
         ...base,
         reason: data.reason,
         phase: data.phase,
+        // How fast the rest came goes with how rested they are, before the time of day.
         ...withMood(
-          `${
+          [
             data.reason !== 'rested'
-              ? `Hunger wakes you: you are starving. ${time}`
+              ? 'Hunger wakes you: you are starving.'
               : data.half
-                ? `You wake up, only half rested due to sleeping on the ground. ${time}`
-                : `You wake up rested. ${time}`
-          }${speed ? ` ${speed}` : ''}`,
+                ? 'You wake up, only half rested due to sleeping on the ground.'
+                : 'You wake up rested.',
+            ...(speed ? [speed] : []),
+            time,
+          ].join(' '),
           data.mood,
         ),
       };

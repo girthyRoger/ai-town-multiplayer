@@ -730,15 +730,16 @@ export class Conversation {
     this.end(game, now, { reason: 'left', by: player.id });
   }
 
-  // A member fell asleep, died or left the town (town-a4x.8): a group of three or more goes on without
-  // them; otherwise it ends, with that reason.
+  // A member fell asleep, died, went through a door (`left`) or left the town (town-a4x.8): a group of three or more goes
+  // on without them; otherwise it ends, with that reason.
   memberGone(game: Game, now: number, player: Player, reason: MemberGoneReason) {
     if (this.participants.size > 2 && this.state()?.state === 'talking') {
       dropMember(game, now, this, player, reason);
       return;
     }
-    if (reason === 'fainted' || reason === 'asleep' || reason === 'died') this.end(game, now, { reason, by: player.id });
-    else this.remove(game, now, player);
+    if (reason === 'removed') this.remove(game, now, player);
+    else if (reason === 'left' && this.leaving) this.closeAfterLeave(game, now, 'left', player.id);
+    else this.end(game, now, { reason, by: player.id });
   }
 
   // A player on their way in fainted or left the town: they don't join.

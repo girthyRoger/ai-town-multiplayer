@@ -1,0 +1,21 @@
+// What a wake's summary says of the events past those it names (town-a4x.9).
+import type { EventData, PlayerEvent } from './eventLog';
+import { Scored, summarise } from './wake';
+
+describe('a wake with more than it names (town-a4x.9)', () => {
+  const scored = (seq: number, data: object, told: object = {}): Scored =>
+    ({ told: { seq, at: 0, kind: (data as EventData).kind, ...told } as PlayerEvent, data: data as EventData, base: 1 / seq, novelty: 1 });
+
+  test('the rest are counted by kind and whom they are about; what is about nobody but the player counts no others', () => {
+    const came = (seq: number, name: string) => scored(seq, { kind: 'inView', viewer: 'p:1', other: name }, { with: { playerId: name, name } });
+    const named = [1, 2, 3].map((n) => scored(n, { kind: 'arrived', playerId: 'p:1' }));
+    const own = [scored(4, { kind: 'mood', playerId: 'p:1' }), scored(5, { kind: 'feeling', playerId: 'p:1', feeling: 'goodTalk' }), scored(6, { kind: 'feeling', playerId: 'p:1', feeling: 'ateBread' })];
+    const { why, more } = summarise(['salient'], [...named, ...own, ...['Ada', 'Bo', 'Cy', 'Dee', 'Eve'].map((name, i) => came(7 + i, name))]);
+    expect(why).toHaveLength(3);
+    expect(more).toEqual([
+      { kind: 'mood', names: [], others: 0 },
+      { kind: 'feeling', names: [], others: 0 },
+      { kind: 'inView', names: ['Ada', 'Bo', 'Cy'], others: 2 },
+    ]);
+  });
+});

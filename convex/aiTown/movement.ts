@@ -1,11 +1,11 @@
 import { movementSpeed } from '../../data/characters';
 import { COLLISION_THRESHOLD } from '../constants';
-import { compressPath, distance, manhattanDistance, pointsEqual } from '../util/geometry';
+import { compressPath, distance, manhattanDistance, pathPosition, pointsEqual } from '../util/geometry';
 import { MinHeap } from '../util/minheap';
-import { Point, Vector } from '../util/types';
+import { Path, Point, Vector } from '../util/types';
 import { Game } from './game';
 import { GameId } from './ids';
-import { Player } from './player';
+import { Player, SerializedPlayer } from './player';
 import { standStill } from './work';
 import { WorldMap } from './worldMap';
 
@@ -19,6 +19,10 @@ type PathCandidate = {
 };
 
 export { standStill as stopPlayer };
+
+/** Where a player is at a moment since the last step of the engine saved them: further along the walk they are on, if any. */
+export const positionAt = ({ position, pathfinding }: Pick<SerializedPlayer, 'position' | 'pathfinding'>, now: number): Point =>
+  pathfinding?.state.kind === 'moving' ? pathPosition(pathfinding.state.path as Path, now).position : position;
 
 // A walk given up because the player made no progress for PATHFINDING_NO_PROGRESS_TIMEOUT: the
 // player stays where they are and the reason is kept for them to see (town-5gf).
