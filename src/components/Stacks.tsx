@@ -3,19 +3,31 @@ import { Container, Graphics, Sprite, Text } from '@pixi/react';
 import { useCallback } from 'react';
 import { COOKED_FISH, RAW_FISH, Stack, WATER, WOOD, freshness } from '../../convex/aiTown/stacks.ts';
 import { useArt } from '../hooks/useArt.ts';
+import { goodsPicture } from '../pictures.ts';
 
 // Stacks of things (town-ryd.1). However many there are, a stack is drawn as one item: on the
 // ground with its count in the tile's bottom-right corner, above a carrier's head without one
 // (town-ryd.7). Water is only ever carried, one item for each bucket (town-ryd.4).
 
-// The pack's picture of each kind (npm run art).
-const PICTURES: Record<string, string> = { wheat: 'wheat', flour: 'flour', bread: 'bread', [RAW_FISH]: 'raw-fish', [COOKED_FISH]: 'cooked-fish', [WOOD]: 'wood', [WATER]: 'bucket' };
-// And of what will soon spoil.
-const STALE_PICTURES: Record<string, string> = { bread: 'bread-stale', [RAW_FISH]: 'raw-fish-stale', [COOKED_FISH]: 'cooked-fish-stale' };
-
 // Without the art, or for a kind this page has no picture of: a plain marker, coloured by kind.
 const ITEM = { w: 8, h: 6 };
-const COLOURS: Record<string, number> = { wheat: 0xe3b83f, flour: 0xf4eedd, bread: 0x9c6233, [RAW_FISH]: 0x7fb2c9, [COOKED_FISH]: 0xc9803a, [WOOD]: 0x7a4e2a, potato: 0xb98a4e, pumpkin: 0xe07b1f };
+const COLOURS: Record<string, number> = {
+  wheat: 0xe3b83f,
+  flour: 0xf4eedd,
+  bread: 0x9c6233,
+  [RAW_FISH]: 0x7fb2c9,
+  [COOKED_FISH]: 0xc9803a,
+  [WOOD]: 0x7a4e2a,
+  potato: 0xb98a4e,
+  pumpkin: 0xe07b1f,
+  berries: 0xba1436,
+  'baked potato': 0x8a4f33,
+  'pumpkin soup': 0xffa214,
+  'fish stew': 0x4b7f3a,
+  'fish tacos': 0xe69c5a,
+  'blueberry muffin': 0x8a3fa0,
+  'pumpkin pie': 0xd9601f,
+};
 // Food or raw fish that will soon spoil (town-ryd.6): grey-green, as chosen in town-ryd.7.
 const STALE_COLOUR = 0x7f8a6a;
 // A kind this build of the page does not know yet still shows.
@@ -38,7 +50,7 @@ function drawBucket(g: PIXI.Graphics) {
 export function StackItem({ item, x, y }: { item: { kind: string; age?: number }; x: number; y: number }) {
   const { kind } = item;
   const stale = freshness(item) === 'stale';
-  const picture = useArt((stale && STALE_PICTURES[kind]) || (PICTURES[kind] ?? 'none'));
+  const picture = useArt(goodsPicture(kind, stale));
   const draw = useCallback(
     (g: PIXI.Graphics) => {
       g.clear();

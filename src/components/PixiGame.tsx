@@ -4,7 +4,7 @@ import { Player, SelectElement } from './Player.tsx';
 import { PixiStaticMap, Region } from './PixiStaticMap.tsx';
 import { BerryBushes } from './BerryBushes.tsx';
 import { DraughtsTables } from './DraughtsTable.tsx';
-import { MarketHands, MarketTops, marketThingAt } from './Market.tsx';
+import { MarketHands, MarketTops } from './Market.tsx';
 import { Containers } from './Containers.tsx';
 import { Campfires } from './Campfire.tsx';
 import { Firelight } from './Firelight.tsx';
@@ -19,6 +19,8 @@ import { SHOW_DEBUG_UI } from './Game.tsx';
 import { gesture } from './gesture.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
 import { Sky } from './Sky.tsx';
+import { panelAt } from '../panels.ts';
+import { plotId } from '../../convex/aiTown/soil.ts';
 
 // A tap that selected a character this recently is not also a tap on the house behind them.
 const CHARACTER_TAP_MS = 100;
@@ -54,6 +56,7 @@ export const PixiGame = (props: {
   const worldHeight = (region.y1 - region.y0 + 1) * tileDim;
   const players = [...props.game.world.players.values()].filter((p) => p.inside === room?.id);
   const { setViewing, setSelectedElement } = props;
+  const { soil } = props.game.world;
   const firelight = <Firelight things={map.things} states={props.game.world.things} area={room?.id} tileDim={tileDim} />;
 
   const onTap = useCallback(
@@ -62,10 +65,14 @@ export const PixiGame = (props: {
       // The view's own px to the grid's cell.
       const x = Math.floor(at.x / tileDim) + region.x0;
       const y = Math.floor(at.y / tileDim) + region.y0;
-      // The stand, the board, a chest or the campfire opens its panel (town-3fb.9, town-8lk.3).
-      const thing = marketThingAt(map.things, room?.id, { x: at.x + region.x0 * tileDim, y: at.y + region.y0 * tileDim }, tileDim);
+      // A thing with a panel opens it (town-3fb.9), and soil that of its field (town-8lk.17).
+      const thing = panelAt(map.things, room?.id, { x: at.x + region.x0 * tileDim, y: at.y + region.y0 * tileDim }, tileDim);
       if (thing) {
-        setSelectedElement({ kind: 'thing', thing: thing.kind });
+        setSelectedElement({ kind: 'thing', thing });
+        return;
+      }
+      if (!room && soil.has(plotId(x, y))) {
+        setSelectedElement({ kind: 'field', plot: plotId(x, y) });
         return;
       }
       if (!room) {
@@ -83,7 +90,7 @@ export const PixiGame = (props: {
       const doormat = map.things.some((t) => t.leads === room.id && t.to?.[0] === x && t.to?.[1] === y);
       if (!drawn || doormat) setViewing(undefined);
     },
-    [map, room, region.x0, region.y0, region.x1, region.y1, tileDim, setViewing, setSelectedElement],
+    [map, soil, room, region.x0, region.y0, region.x1, region.y1, tileDim, setViewing, setSelectedElement],
   );
 
   const drawVoid = useCallback(
@@ -114,7 +121,7 @@ export const PixiGame = (props: {
       {/* Everything is placed by its position on the grid; the area's corner is the view's. */}
       <Container x={-region.x0 * tileDim} y={-region.y0 * tileDim}>
         <PixiStaticMap map={map} region={region} felled={new Set([...props.game.world.things.keys()].filter((id) => isFelled(props.game.world.things, id)))} />
-        {!room && <Soil soil={props.game.world.soil} tileDim={tileDim} />}
+        {!room && <Soil soil={soil} tileDim={tileDim} />}
         {!room && <BerryBushes map={map} states={props.game.world.things} />}
         {/* A room is always bright: the light is on its floor and wall, behind the oven that gives it. */}
         {room && firelight}

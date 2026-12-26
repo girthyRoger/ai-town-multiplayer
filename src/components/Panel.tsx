@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import clsx from 'clsx';
 import { artUrl } from '../art.ts';
+import { goodsPicture } from '../pictures.ts';
 
 // The pieces every panel on the page is made of (town-3fb.9, town-3fb.11; the user's choices of 24 Dec 2026):
 // the art pack's wooden window with a plank for its title, plain dark insets for what is told, folder tabs,
@@ -19,9 +20,9 @@ export function Pixels({ name, w, h, scale = 2, className }: { name: string; w: 
   return <img src={uiUrl(name)} alt="" className={clsx('shrink-0', className)} style={{ imageRendering: 'pixelated', width: w * scale, height: h * scale, maxWidth: 'none' }} />;
 }
 
-/** The first frame, w by h, of a picture whose frames are side by side, or all of one that has no others. */
-export const Frame = ({ name, w, h, scale = 2 }: { name: string; w: number; h: number; scale?: number }) => (
-  <div className="shrink-0" style={{ width: w * scale, height: h * scale, imageRendering: 'pixelated', background: `#240d15 url(${uiUrl(name)}) 0 100% / auto ${h * scale}px no-repeat` }} />
+/** One frame, w by h, of a picture whose frames are side by side (`at`, from 0), or all of one that has no others. */
+export const Frame = ({ name, w, h, at = 0, scale = 2 }: { name: string; w: number; h: number; at?: number; scale?: number }) => (
+  <div className="shrink-0" style={{ width: w * scale, height: h * scale, imageRendering: 'pixelated', background: `#240d15 url(${uiUrl(name)}) ${-at * w * scale}px 100% / auto ${h * scale}px no-repeat` }} />
 );
 
 export function Title({ children, onClose }: { children: ReactNode; onClose: () => void }) {
@@ -69,11 +70,9 @@ export function Coins({ count }: { count: number }) {
 
 /** One kind of goods, in a slot: how many, or greyed when there are none. Without a count, the kind alone. */
 export function Slot({ kind, count, stale }: { kind: string; count?: number; stale?: boolean }) {
-  // As the art names them: raw fish is `raw-fish`.
-  const picture = kind.replaceAll(' ', '-');
   return (
     <div className={clsx('ui-slot shrink-0', count === 0 && 'opacity-40')} title={count === undefined ? kind : `${count} ${stale ? 'stale ' : ''}${kind}`}>
-      <Pixels name={stale ? `${picture}-stale` : picture} w={16} h={16} />
+      <Pixels name={goodsPicture(kind, stale)} w={16} h={16} />
       {!!count && <b className="font-display">{count}</b>}
     </div>
   );

@@ -1,41 +1,69 @@
+import type { ReactNode } from 'react';
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Id } from '../../convex/_generated/dataModel';
-import { BOARD } from '../../convex/aiTown/board.ts';
-import { BUYERS, STAND, boughtToday, isBuyer, offers } from '../../convex/aiTown/buyers.ts';
+import { BOARD, BOOKSHELF } from '../../convex/aiTown/board.ts';
+import { BOOKS } from '../../convex/aiTown/books.ts';
+import { BUYERS, STAND, boughtToday, offers } from '../../convex/aiTown/buyers.ts';
 import { coinsText } from '../../convex/aiTown/chapter.ts';
+import { WINDMILL } from '../../convex/aiTown/crafting.ts';
 import { boardDebtText } from '../../convex/aiTown/debtWords.ts';
-import { FIRE_PIT, MAX_LOGS, fireView } from '../../convex/aiTown/fires.ts';
+import { Field, cellsText, doneBy, fieldName, fieldParts } from '../../convex/aiTown/fields.ts';
+import { FIRE_PIT, MAX_LOGS, OVEN, fireView } from '../../convex/aiTown/fires.ts';
+import { listNames } from '../../convex/aiTown/names.ts';
+import { RENTS } from '../../convex/aiTown/rents.ts';
+import { CROPS, isBare, stageOf, waits } from '../../convex/aiTown/soil.ts';
 import { WOOD } from '../../convex/aiTown/stacks.ts';
-import { CHEST, STORES, isStore } from '../../convex/aiTown/stores.ts';
+import { CHEST, STORES } from '../../convex/aiTown/stores.ts';
+import type { PanelKind } from '../panels.ts';
+import { CROP_PICTURES } from '../pictures.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
 import { FIRE_FRAMES } from './Campfire.tsx';
 import { Bar, Coins, Face, Frame, Inset, Slot } from './Panel.tsx';
 
-// What a tap on a thing in the town opens (town-3fb.9): the stand, the chest, the notice board and the campfire. For
-// watching only: nothing in them buys, sells or takes.
-
-/** The kinds of thing with a panel, and what it is titled. */
-export const PANEL_TITLES: Record<string, string> = { [STAND]: 'The stand', [CHEST]: 'The chest', [BOARD]: 'Notice board', [FIRE_PIT]: 'Campfire' };
+// What a tap on a thing in the town, or on a field, opens (town-3fb.9, town-8lk.17). For watching only: nothing in them buys,
+// sells or takes. Which things have one, and their titles, are in panels.ts.
 
 type Props = { kind: string; worldId: Id<'worlds'>; game: ServerGame };
 
-export function ThingPanel(props: Props) {
-  if (isBuyer(props.kind)) return <Shop {...props} />;
-  if (isStore(props.kind)) return <Storage {...props} />;
-  if (props.kind === FIRE_PIT) return <Campfire {...props} />;
-  return <Notices {...props} />;
+const VIEWS: Record<PanelKind, (props: Props) => ReactNode> = {
+  [STAND]: Shop,
+  [CHEST]: Storage,
+  [BOARD]: Notices,
+  [FIRE_PIT]: Campfire,
+  [OVEN]: Oven,
+  [WINDMILL]: Fee,
+  [BOOKSHELF]: Books,
+};
+
+export function ThingPanel(props: Props & { kind: PanelKind }) {
+  const View = VIEWS[props.kind];
+  return <View {...props} />;
 }
 
-// The one fire pit of the map (town-8lk.3). Its state is among the world's things, which the page is sent as they are.
+type FirePictures = { lit: string; out: string; w: number; h: number };
 function Campfire({ game }: Props) {
-  const pit = game.worldMap.things.find((t) => t.kind === FIRE_PIT);
-  if (!pit) return null;
-  const { lit, logs, left, hours } = fireView(game.world.things, pit);
+  return <Fire game={game} kind={FIRE_PIT} pictures={{ lit: 'campfire-lit', out: 'campfire', w: FIRE_FRAMES.w, h: FIRE_FRAMES.h }} />;
+}
+
+function Oven(props: Props) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Fire game={props.game} kind={OVEN} pictures={{ lit: 'oven-lit', out: 'oven', w: 32, h: 32 }} />
+      <Fee {...props} />
+    </div>
+  );
+}
+
+// The map's one fire pit (town-8lk.3), or its one oven. Its state is among the world's things, which the page is sent as they are.
+function Fire({ game, kind, pictures }: { game: ServerGame; kind: string; pictures: FirePictures }) {
+  const thing = game.worldMap.things.find((t) => t.kind === kind);
+  if (!thing) return null;
+  const { lit, logs, left, hours } = fireView(game.world.things, thing);
   return (
     <div className="flex flex-col gap-2">
       <Inset className="flex gap-3 items-center">
-        <Frame name={lit ? 'campfire-lit' : 'campfire'} w={FIRE_FRAMES.w} h={FIRE_FRAMES.h} />
+        <Frame name={lit ? pictures.lit : pictures.out} w={pictures.w} h={pictures.h} />
         <div className="flex-grow min-w-0">
           <div className="text-lg">{lit ? 'Burning' : 'Out'}</div>
           {lit && <Bar part={left} whole={MAX_LOGS} />}
@@ -47,6 +75,65 @@ function Campfire({ game }: Props) {
         <p>{logs > 0 ? `${logs} of ${MAX_LOGS} logs` : 'No wood in it'}</p>
       </Inset>
     </div>
+  );
+}
+
+/** What a thing is rented for (town-0jt.3). Who has paid is not on the page: the server tells it to each for themselves. */
+function Fee({ kind }: Props) {
+  const { price, use } = RENTS[kind];
+  return (
+    <Inset label="Fee">
+      <div className="flex justify-between items-center text-lg">
+        A day to {use} here
+        <Coins count={price} />
+      </div>
+      <p className="text-sm text-brown-200">Each pays for themselves, until morning</p>
+    </Inset>
+  );
+}
+
+/** The bookshelf (town-0jt.2). Who has bought a book is not on the page either. */
+function Books() {
+  return (
+    <div className="flex flex-col gap-2">
+      {Object.entries(BOOKS).map(([book, { title, price }]) => (
+        <Inset key={book} className="flex gap-3 items-center">
+          <Frame name={`book-${book}`} w={16} h={16} />
+          <div className="flex-grow min-w-0 text-lg truncate">{title}</div>
+          <Coins count={price} />
+        </Inset>
+      ))}
+    </div>
+  );
+}
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A whole field, in the parts and words that `look` tells it in (fields.ts). */
+export function FieldPanel({ field }: { field: Field }) {
+  // A page left open from before a crop was added does not know its stages.
+  const known = { ...field, plots: field.plots.filter(({ cell }) => isBare(cell) || cell.crop in CROPS) };
+  return (
+    <Inset label={`${fieldName(field)}, ${cellsText(field)}`} className="flex flex-col gap-3">
+      {fieldParts(known).map(({ count, what, crop, plots }, i) => {
+        // Those that wait may have been watered by several, each cell by its last.
+        const by = [...new Set(plots.flatMap(({ cell }) => ('by' in cell && cell.by ? doneBy(cell.by) : [])))];
+        const [{ cell }] = plots;
+        const last = waits(cell) ? 'last watered' : 'watered';
+        const picture = crop ? CROP_PICTURES[crop] : undefined;
+        return (
+          <div key={i} className="flex gap-3 items-center">
+            <Frame name={picture?.name ?? 'soil-bare'} at={isBare(cell) ? 0 : picture?.shows[stageOf(cell)]} w={16} h={16} />
+            <div className="min-w-0">
+              <div className="text-lg">
+                {count} {what}
+              </div>
+              {crop && <p className="text-sm text-brown-200">{capital(crop) + (by.length ? `, ${last} by ${listNames(by)}` : '')}</p>}
+            </div>
+          </div>
+        );
+      })}
+    </Inset>
   );
 }
 
@@ -96,10 +183,11 @@ function Storage({ kind: store, worldId }: Props) {
           <Face look={look} />
           <div className="min-w-0">
             <h3 className="font-display text-xl leading-none mb-2 truncate">{name ?? 'Someone'}</h3>
-            <div className="flex gap-2">
+            {/* Only what there is: a store holds more kinds than fit in a panel (town-3fb.14). */}
+            <div className="flex flex-wrap gap-2">
               {Object.keys(STORES[store].holds).map((kind) => {
                 const item = items.find((it) => it.kind === kind);
-                return <Slot key={kind} kind={kind} count={item?.count ?? 0} stale={item?.freshness === 'stale'} />;
+                return item && <Slot key={kind} kind={kind} count={item.count} stale={item.freshness === 'stale'} />;
               })}
             </div>
           </div>

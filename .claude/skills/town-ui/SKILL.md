@@ -66,7 +66,7 @@ look (the market stall is under Beach). For panels, the best sheets are `UI/0.2.
 - A panel with tabs keeps its height from one to the next. One without is as tall as what is in it.
 - On a phone a character's sheet peeks first. A thing's panel opens whole (`fit` in `BottomSheet`).
 - A thing opens from a tap anywhere on it as drawn, with a hand cursor, and no margin around it
-  (`Market.tsx`: `marketThingAt`, `MarketHands`).
+  (`src/panels.ts`: `PANELS`, `panelAt`; the hands are `MarketHands` in `Market.tsx`).
 
 ## Before calling it done
 

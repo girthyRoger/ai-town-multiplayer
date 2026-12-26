@@ -1,0 +1,21 @@
+import { CropStage } from '../convex/aiTown/soil';
+import { WATER } from '../convex/aiTown/stacks';
+
+// Which of the page's pictures (data/art/manifest.json, `ui.images`) shows what.
+
+/**
+ * The picture of a kind of goods: named as the kind is, so a new kind needs only its picture in the manifest, and one
+ * of it `-stale` if it spoils. Until it has them it is drawn as a plain marker.
+ */
+export const goodsPicture = (kind: string, stale = false) => (kind === WATER ? 'bucket' : kind.replaceAll(' ', '-') + (stale ? '-stale' : ''));
+
+/** A crop's picture: 16x16 ones side by side, and which of them, from 0, shows each of its stages. */
+export type CropPicture = { name: string; shows: Partial<Record<CropStage, number>> };
+// Another crop is a row here, with every stage of its row in CROPS.
+export const CROP_PICTURES: Record<string, CropPicture> = {
+  wheat: { name: 'wheat-crop', shows: { sown: 0, sprouting: 1, growing: 2, 'tall and green': 3, 'turning gold': 4, ripe: 5 } },
+  // The pack's second is a seed as the first is, and it has none in flower.
+  potato: { name: 'potato-crop', shows: { sown: 0, sprouting: 2, growing: 3, bushy: 4, 'in flower': 4, ripe: 5 } },
+  // The pack's second is empty.
+  pumpkin: { name: 'pumpkin-crop', shows: { sown: 0, sprouting: 2, spreading: 3, 'in flower': 4, ripe: 5 } },
+};
