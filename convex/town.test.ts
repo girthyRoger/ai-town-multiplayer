@@ -629,9 +629,6 @@ describe('mood (town-eno.1, town-eno.2)', () => {
 });
 
 describe('mood and the speed of work (town-eno.8)', () => {
-  // Served from the release that sets its number on.
-  beforeAll(() => void SERVED_CONTRACTS.unshift(WORK_SPEED_CONTRACT));
-  afterAll(() => void SERVED_CONTRACTS.shift());
   const FEELS = {
     low: { feelings: [{ kind: 'sleptOnGround', left: 9e6 }], level: 1 },
     content: { feelings: [{ kind: 'sleptInBed', left: 9e6 }, { kind: 'ateBread', left: 9e6 }], level: 3 },

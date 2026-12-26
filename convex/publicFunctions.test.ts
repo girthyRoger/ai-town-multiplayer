@@ -56,6 +56,8 @@ const APPROVED: Record<string, string> = {
   'town:recall': "player command: recall the character's own memories",
   'town:dream': "player command: asleep, the character's own fading memories, numbered (town-w80.3)",
   'town:fold': "player command: asleep, fold some of the character's fading memories into one new memory (town-w80.3)",
+  'town:commit': "player command: keep an open commitment, in the character's own words (town-w80.2)",
+  'town:close': "player command: close one of the character's open commitments, in its own words (town-w80.2)",
   // Spectator page (src/), over the WebSocket.
   'world:worldState': 'spectator page: the world to draw',
   'world:market': 'spectator page: the board, what is owed and what was sold today, for its panels (town-3fb.9)',

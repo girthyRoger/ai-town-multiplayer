@@ -34,6 +34,18 @@ export const playerMemoryTables = {
     n: v.optional(v.number()),
     from: v.optional(v.array(v.id('playerMemories'))),
     foldedInto: v.optional(v.id('playerMemories')),
+    // A commitment (town-w80.2): what the character is working on or has said it will do, kept
+    // with `town commit`. `open`: set on a commitment alone; true until the character closes it
+    // (`town close`), false from then; nothing else closes it. It is closed by its `n`, given as
+    // it is kept: the same run of numbers as the fading memories', so one number never means two
+    // of a character's memories. `closedBy`, `closedAt`: the memory that closed it, in the
+    // character's own words, and when (wall clock). `closes`: on that closing memory, the number
+    // it closed. (Not to be confused with the engine's `commitment`, what a player is doing right
+    // now: aiTown/commitment.ts.)
+    open: v.optional(v.boolean()),
+    closedBy: v.optional(v.id('playerMemories')),
+    closedAt: v.optional(v.number()),
+    closes: v.optional(v.number()),
   }).index('player', ['player']),
 
   // A memory's embedding, written just after it is kept, for recall by meaning.

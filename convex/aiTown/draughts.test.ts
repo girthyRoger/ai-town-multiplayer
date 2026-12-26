@@ -3,7 +3,9 @@ import { Game } from './game';
 import { SerializedPlayer } from './player';
 import { defaultWorldMap } from '../map';
 import { START, Side, legalMoves, moveName, otherSide, playMove } from './draughtsRules';
-import { draughtsText, draughtsNewsText, draughtsView, playingText } from './draughts';
+import { draughtsText, draughtsNewsText, draughtsView, playingText, resultText } from './draughts';
+import { DAY_MS } from './clock';
+import { feelingText, feelingsView, moodValue } from './mood';
 import { DRAUGHTS_TABLE } from './seating';
 
 const map = defaultWorldMap();
@@ -228,4 +230,55 @@ test('an ask nobody answers lapses', () => {
   t.ask(1, 2);
   t.pass(120_000);
   expect(t.told().at(-1)).toBe("Rowan: Sorrel hasn't answered: you are no longer asking them to play draughts.");
+});
+
+test('winning lifts mood and losing lowers it for a day, once for each opponent (town-7lw.5)', () => {
+  const t = town();
+  for (const n of [1, 2, 3]) t.input('startMood', n);
+  const mood = (n: number) => t.game.world.players.get(`p:${n}` as any)!.mood!;
+  const felt = (n: number) => feelingsView(mood(n)).map((f) => f.text);
+  const news = () => t.game.events.filter((e) => e.data.kind === 'feeling').map(({ data: d, to }: any) => `${t.nameOf(to[0])}: ${feelingText(d.feeling, d.who)}`);
+  // `loser` gives up a game against `winner`; both get up after it.
+  const play = (winner: number, loser: number) => {
+    t.game.events = [];
+    t.ask(winner, loser);
+    t.ask(loser, winner);
+    t.input('draughtsResign', loser);
+    t.pass(1000);
+    for (const n of [winner, loser]) t.input('moveTo', n, { destination: null });
+  };
+  play(1, 2);
+  expect([felt(1), felt(2)]).toEqual([['Beat Sorrel at draughts: lifts your mood a little, for about a day.'], ['Lost to Rowan at draughts: lowers your mood a little, for about a day.']]);
+  expect(news().sort()).toEqual(['Rowan: You beat Sorrel at draughts: it lifts your mood a little.', 'Sorrel: You lost to Rowan at draughts: it lowers your mood a little.']);
+  // The same again, half a day on: told again, and the day starts afresh instead of adding up.
+  for (const n of [1, 2, 3]) t.game.world.players.get(`p:${n}` as any)!.tickFeelings(DAY_MS / 2);
+  play(1, 2);
+  expect(news()).toHaveLength(2);
+  expect([moodValue(mood(1)), moodValue(mood(2))]).toEqual([5, -5]);
+  expect(mood(1).feelings[0].left! > 0.9 * DAY_MS).toBe(true);
+  // Another opponent counts beside the first; losing to the first stands beside beating them.
+  play(1, 3);
+  expect([moodValue(mood(1)), felt(1).length]).toEqual([10, 2]);
+  play(2, 1);
+  expect([moodValue(mood(1)), moodValue(mood(2)), felt(1).length]).toEqual([5, 0, 3]);
+  // Neither a pause nor a draw leaves one.
+  const before = JSON.stringify([1, 2].map(felt));
+  for (const what of ['draw', 'pause']) {
+    t.ask(1, 2);
+    t.ask(2, 1);
+    for (const n of [1, 2]) t.input('draughtsAsk', n, { what });
+    t.pass(1000);
+    for (const n of [1, 2]) t.input('moveTo', n, { destination: null });
+  }
+  expect(JSON.stringify([1, 2].map(felt))).toBe(before);
+  // Saved with the character as it is.
+  expect(t.game.world.players.get('p:1' as any)!.serialize().mood).toMatchObject({ feelings: expect.arrayContaining([expect.objectContaining({ kind: 'wonAtDraughts', who: { key: 'key-2', name: 'Sorrel' } })]) });
+});
+
+test('a spectator reads how a finished game ended', () => {
+  const red = { key: 'a', name: 'Rowan' }, black = { key: 'b', name: 'Sorrel' };
+  const ended = (how: string, winner?: Side) => resultText({ red, black, board: START, turn: 'red', moves: 1, quiet: 0, how, ...(winner ? { winner } : {}) });
+  expect(ended('noPieces', 'red')).toEqual({ result: 'Rowan wins!', why: 'Sorrel has no pieces left.' });
+  expect(ended('tooSlow', 'black')).toEqual({ result: 'Sorrel wins!', why: 'Rowan made no move for 5 minutes.' });
+  expect(ended('agreed')).toEqual({ result: 'A draw', why: 'They both agreed to it.' });
 });
