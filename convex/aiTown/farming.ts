@@ -11,7 +11,8 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { areaAt } from './areas';
 import { DAY_MS } from './clock';
-import { Soil, aroundOf, besideOf, isOwn, nearestTo } from './fields';
+import { Field, Soil, aroundOf, besideOf, fieldName, isOwn, nearestTo } from './fields';
+import { listNames } from './names';
 import { CROPS, CropDef, Owner, plotId } from './soil';
 import { Stack, areSeveral, stackId, told, wordFor } from './stacks';
 import { cellProps } from './tileClasses';
@@ -187,8 +188,24 @@ export function cropToPlant(query: string | undefined, crops: Record<string, Pic
 }
 
 // ---------------------------------------------------------------------------
-// How the end of the work is told
+// How the work is told, as it starts and as it ends
 // ---------------------------------------------------------------------------
+
+/**
+ * As work on a field starts: the other fields in reach that it could have been, and how to choose. Those of one owner are
+ * told as one, and as "other" if the field begun on is theirs too: "Clover's field and your other field are also in reach;
+ * stand on a field to water that one." None: undefined.
+ */
+export function otherFieldsText(verb: 'plant' | 'water' | 'harvest', { field, otherFields }: { field: Field; otherFields: Field[] }, who?: Pick<Actor, 'human'>): string | undefined {
+  if (!otherFields.length) return undefined;
+  const byOwner = new Map<string | undefined, Field[]>();
+  for (const f of otherFields) byOwner.set(f.owner?.character, [...(byOwner.get(f.owner?.character) ?? []), f]);
+  const names = listNames([...byOwner].map(([owner, theirs]) => {
+    const noun = theirs.length > 1 ? 'fields' : 'field';
+    return fieldName(theirs[0], who, owner === field.owner?.character ? `other ${noun}` : noun);
+  }));
+  return `${names[0].toUpperCase()}${names.slice(1)} ${otherFields.length > 1 ? 'are' : 'is'} also in reach; stand on a field to ${verb} that one.`;
+}
 
 /** How any work a player does with their hands is cut short, told. */
 export const CUT_SHORT: Record<CutShort, string> = {

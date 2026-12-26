@@ -368,6 +368,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   ],
   water: [
     ["another's field, that waits", { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { soil: [soil('sown', 'p:2')] } }, ['water', { playerId: 'p:1' }], 'done'],
+    ['of two in reach, the one they stand on', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { soil: [soil('sown', 'p:2', [8, 4]), soil('sown')] } }, ['water', { playerId: 'p:1' }], 'done'],
     ['nothing in it needs any', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { soil: [soil('growing')] } }, ['water', { playerId: 'p:1' }], "Can't water: none"],
     ['no field in reach', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } } }, ['water', { playerId: 'p:1' }], "Can't water: noField"],
     ['no water', { world: { soil: [soil('sown')] } }, ['water', { playerId: 'p:1' }], "Can't water: noWater"],

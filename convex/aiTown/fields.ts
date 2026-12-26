@@ -129,9 +129,9 @@ export const nearestTo = (from: Point) => (a: Spot, b: Spot) =>
 
 export const isOwn = (plot: { owner?: Owner }, who: Pick<Actor, 'human'>) => !!plot.owner && plot.owner.character === who.human;
 
-/** "your field", "Rowan's field", "a field that is nobody's". */
-export const fieldName = ({ owner }: { owner?: Owner }, who?: Pick<Actor, 'human'>) =>
-  !owner ? "a field that is nobody's" : who && isOwn({ owner }, who) ? 'your field' : `${owner.name}'s field`;
+/** "your field", "Rowan's field", "a field that is nobody's". `noun`: for more of one owner's than one, "your other field". */
+export const fieldName = ({ owner }: { owner?: Owner }, who?: Pick<Actor, 'human'>, noun: 'field' | 'fields' | 'other field' | 'other fields' = 'field') =>
+  !owner ? "a field that is nobody's" : who && isOwn({ owner }, who) ? `your ${noun}` : `${owner.name}'s ${noun}`;
 
 /** Who did something to the soil, as someone is told: "you", or their name. */
 export const doneBy = ({ character, name }: Who, who?: Pick<Actor, 'human'>) => (who?.human === character ? 'you' : name);

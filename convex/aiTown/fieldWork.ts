@@ -116,12 +116,15 @@ export function fieldOfWork(soil: Soil, who: Actor, { doing, at }: Job): Field |
   return field && (!FIELD_WORK[doing].own || isOwn(field, who)) ? field : fieldsFor(soil, who, doing)[0];
 }
 
-/** Of the fields in reach that someone may do this on, the nearest with a cell for it, and the cell to begin with. */
-function firstCell(soil: Soil, who: Actor, job: Job, others?: Others): { plot: Plot; field: Field } | undefined {
-  for (const field of fieldsFor(soil, who, job.doing)) {
+/** Where to begin: the cell, its field, and the other fields in reach that they could have begun this on, nearest first. */
+type Start = { plot: Plot; field: Field; otherFields: Field[] };
+/** Of the fields in reach that someone may do this on, the nearest with a cell for it. */
+function firstCell(soil: Soil, who: Actor, job: Job, others?: Others): Start | undefined {
+  const [first, ...rest] = fieldsFor(soil, who, job.doing).flatMap((field) => {
     const plot = nextCell(field, who, job, others);
-    if (plot) return { plot, field };
-  }
+    return plot ? [{ plot, field }] : [];
+  });
+  return first && { ...first, otherFields: rest.map(({ field }) => field) };
 }
 
 /** Whose the soil in reach is, when none of it is one's own and some is another's. */
@@ -131,7 +134,7 @@ function notTheirs(soil: Soil, who: Actor): Owner | undefined {
 }
 
 export type SowPlan =
-  | { ok: true; plot: Plot; field: Field }
+  | ({ ok: true } & Start)
   // Why not: something in the arms; the soil in reach is another's; no field of theirs in reach has a bare cell.
   | { ok: false; reason: 'armsFull'; holding: Carrying }
   | { ok: false; reason: 'notYours'; owner: Owner }
@@ -147,7 +150,7 @@ export function planSow(soil: Soil, who: Actor): SowPlan {
 }
 
 export type ReapPlan =
-  | { ok: true; plot: Plot; field: Field; crop: string }
+  | ({ ok: true; crop: string } & Start)
   // Why not: the soil in reach is another's; nothing ripe in a field of theirs in reach; the arms hold another kind;
   // there is no room in them at all, or not for all that the next cell gives.
   | { ok: false; reason: 'notYours'; owner: Owner }
@@ -170,7 +173,7 @@ export function planReap(soil: Soil, who: Actor): ReapPlan {
 }
 
 export type WaterPlan =
-  | { ok: true; plot: Plot; field: Field }
+  | ({ ok: true } & Start)
   // Why not: no field in reach; no water in the arms; nothing in the field needs any.
   | { ok: false; reason: 'noField' }
   | { ok: false; reason: 'noWater'; holding?: Carrying }

@@ -111,7 +111,7 @@ import { FIRE_PIT, fireShown } from './aiTown/fires';
 import { ChopPlan, planChop } from './aiTown/chopping';
 import { isFelled, openedTiles } from './aiTown/trees';
 import { waterInReach, waterInView } from './aiTown/water';
-import { Run, cropToPlant, directionOf, tileAt } from './aiTown/farming';
+import { Run, cropToPlant, directionOf, otherFieldsText, tileAt } from './aiTown/farming';
 import { cellsOfRun, farmingCommands } from './aiTown/farmingCommands';
 import { fieldOfWork } from './aiTown/fieldWork';
 import { Field, Soil, fieldName } from './aiTown/fields';
@@ -1889,6 +1889,12 @@ function speedTold(how: InSpirits | undefined, contract: string | undefined, of:
   return text ? { spiritsText: text } : {};
 }
 
+/** The other fields in reach that the work I begin could have been on, and how to choose, told to a CLI that knows of owners (town-8lk.11); nothing with none. */
+function otherFieldsTold(verb: Parameters<typeof otherFieldsText>[0], plan: Parameters<typeof otherFieldsText>[1], me: { human?: string }, contract: string | undefined): { otherFieldsText?: string } {
+  const text = knows(contract, FIELDS_CONTRACT) ? otherFieldsText(verb, plan, me) : undefined;
+  return text ? { otherFieldsText: text } : {};
+}
+
 // Till plain grass into soil of mine (town-ryd.2, town-8lk.10): `count` cells, one after another, the nearest first to
 // where I stand; or, with a `direction`, the one next to me in it. Its end is told (`tilled`), with how many; moving,
 // stopping or talking ends it, and the cells done are kept. Refused, with the reason. An older CLI's `till` without a
@@ -1984,7 +1990,7 @@ export const plant = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'plant', begun);
-    return { crop, tiles: bare(plan.field), already: false, ...speedTold(begun, args.contract) };
+    return { crop, tiles: bare(plan.field), already: false, ...otherFieldsTold('plant', plan, me, args.contract), ...speedTold(begun, args.contract) };
   },
 });
 
@@ -2014,14 +2020,14 @@ export const harvest = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'harvest', begun);
-    return { ...reaping(plan.crop, plan.field), already: false, ...speedTold(begun, args.contract) };
+    return { ...reaping(plan.crop, plan.field), already: false, ...otherFieldsTold('harvest', plan, me, args.contract), ...speedTold(begun, args.contract) };
   },
 });
 
 // Water the field within reach, anybody's (town-8lk.11), with the water I carry, cell after cell, walking to those out of
 // reach: those that wait first, then those that need it soonest, until none does or my buckets are empty. Its end is told
 // (`watered`), with how many. `field`: whose it is, in words; `tiles`: how many of its cells are to be watered now.
-// Refused, with the reason.
+// `otherFieldsText`: the other fields in reach that could use water, if any, and how to choose. Refused, with the reason.
 export const water = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -2045,7 +2051,7 @@ export const water = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'water', begun);
-    return { ...told(plan.field), already: false, ...speedTold(begun, args.contract) };
+    return { ...told(plan.field), already: false, ...otherFieldsTold('water', plan, me, args.contract), ...speedTold(begun, args.contract) };
   },
 });
 
