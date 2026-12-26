@@ -27,9 +27,10 @@ import { CHEST, isStore, storeHolds } from './stores';
 import { WINDMILL, planMill } from './crafting';
 import { planMake } from './recipes';
 import { COINS_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
-import { planReap, planSow } from './farming';
-import { Soil, fieldName, fieldsInView, isOwn, soilInReach } from './fields';
-import { SoilWord, countWords, cropOf, inWordsBefore, soilWord } from './soil';
+import { Farming, planReap, planSow } from './farming';
+import { planWater } from './fieldWork';
+import { Soil, doneBy, fieldText, fieldsInView, isOwn, soilInReach } from './fields';
+import { SoilWord, countWords, cropOf, inWordsBefore, soilWord, waits } from './soil';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
@@ -214,7 +215,9 @@ export type ThingInView = {
   mine?: boolean;
   tiles?: number;
   states?: Partial<Record<SoilWord, number>>;
-  plots?: Array<{ x: number; y: number; state: SoilWord; crop?: string }>;
+  // `waiting`: how many of them wait for water, and which; and who watered each last: "you" or their name (town-8lk.11).
+  waiting?: number;
+  plots?: Array<{ x: number; y: number; state: SoilWord; crop?: string; waiting?: boolean; wateredBy?: string }>;
   // What buys (town-3fb.3), told only within reach: the coins it pays for one of each kind, and how
   // many it will still buy today.
   buys?: Array<{ kind: string; price: number; wants: number }>;
@@ -285,6 +288,8 @@ export function thingsInView(opts: {
   // The tilled soil (town-ryd.2), and whether the viewer is in a conversation, when it can't be worked.
   soil?: Soil;
   talking?: boolean;
+  // The other players at work on it: two don't water one cell (town-8lk.11).
+  farmers?: Iterable<{ farming?: Farming }>;
   // Open water (town-ryd.4, water.ts): its nearest edge in view, and the nearest within reach.
   water?: { inView?: Point; inReach?: Point };
   // Who is baking at an oven (town-ryd.6).
@@ -423,7 +428,10 @@ export function thingsInView(opts: {
   const reach = free ? new Set(soilInReach(soil, viewer).filter((p) => isOwn(p, viewer))) : undefined;
   const canSow = free && planSow(soil, viewer).ok;
   const reap = free ? planReap(soil, viewer) : undefined;
-  for (const { id, owner, plots } of fieldsInView(soil, viewer)) {
+  const watering = free ? planWater(soil, viewer, opts.farmers ?? []) : undefined;
+  for (const field of fieldsInView(soil, viewer)) {
+    const { id, owner, plots } = field;
+    const waiting = plots.filter((p) => waits(p.cell)).length;
     const cells = plots.map((p) => [p.x, p.y]);
     const { cell, distance: d } = nearestCell({ cells }, opts.from);
     const near = plots.filter((p) => reach?.has(p));
@@ -438,7 +446,8 @@ export function thingsInView(opts: {
       mine,
       tiles: plots.length,
       states,
-      text: fieldText(fieldName({ owner }, viewer), plots.length, states),
+      ...(waiting ? { waiting } : {}),
+      text: fieldText(field, viewer),
       distance: Math.round(d * 100) / 100,
       direction: compassDirection(opts.from, cell),
       nearest: cell,
@@ -446,9 +455,17 @@ export function thingsInView(opts: {
       actions: [
         ...(canSow && near.some((p) => p.cell.is === 'bare') ? ['plant'] : []),
         ...(reap?.ok && near.some((p) => p.cell.is === 'ripe' && p.cell.crop === reap.holding.kind) ? ['harvest'] : []),
+        ...(watering?.ok && watering.field === field ? ['water'] : []),
       ],
       cells,
-      plots: plots.map((p, i) => ({ x: p.x, y: p.y, state: words[i], ...(p.cell.is !== 'bare' ? { crop: cropOf(p.cell) } : {}) })),
+      plots: plots.map(({ x, y, cell }, i) => ({
+        x,
+        y,
+        state: words[i],
+        ...(cell.is !== 'bare' ? { crop: cropOf(cell) } : {}),
+        ...(waits(cell) ? { waiting: true } : {}),
+        ...('by' in cell && cell.by ? { wateredBy: doneBy(cell.by, viewer) } : {}),
+      })),
     });
   }
   out.sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id));
@@ -458,13 +475,10 @@ export function thingsInView(opts: {
 /** A field as a CLI on `contract` knows it: from before soil belonged to anyone, or before each stage had its word. Any other thing as it is. */
 export function fieldFor(t: ThingInView, contract: string | undefined): ThingInView {
   if (t.kind !== SOIL || knows(contract, FIELDS_CONTRACT)) return t;
-  const { owner: _owner, mine: _mine, text: _text, ...field } = t;
+  const { owner: _owner, mine: _mine, text: _text, waiting: _waiting, plots = [], actions, ...more } = t;
+  const field = { ...more, actions: actions.filter((a) => a !== 'water'), plots: plots.map(({ x, y, state, crop }) => ({ x, y, state, ...(crop ? { crop } : {}) })) };
   return knows(contract, COINS_CONTRACT) ? field : inWordsBefore(field);
 }
-
-/** "Rowan's field, 12 cells: 8 growing, 4 bare" */
-const fieldText = (name: string, size: number, states: Partial<Record<SoilWord, number>>) =>
-  `${name.charAt(0).toUpperCase()}${name.slice(1)}, ${size === 1 ? '1 cell' : `${size} cells`}: ${Object.entries(states).map(([word, n]) => `${n} ${word}`).join(', ')}.`;
 
 /** "4 cells north-west, by the copse" */
 export function whereIs(t: Pick<ThingInView, 'distance' | 'direction' | 'near'>): string {

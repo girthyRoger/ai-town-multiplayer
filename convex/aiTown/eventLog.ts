@@ -27,12 +27,12 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
 import { COOKED_FISH, Carrying, droppedText } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedText, doingSince, fishedText, milledText } from './crafting';
 import { StopEatingReason, whereIs } from './things';
 import type { Direction } from './vision';
-import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
+import { FarmEndReason, harvestedText, plantedText, tilledText, wateredText } from './farming';
 import { Clock, PhaseId, phaseDef, timeOfDay } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
 import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
@@ -220,6 +220,8 @@ export type EventData =
   | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason; tiles?: number; asked?: number }
   | { kind: 'planted'; playerId: string; crop: string; tiles: number; reason: FarmEndReason }
   | { kind: 'harvested'; playerId: string; crop: string; tiles: number; gained: number; reason: FarmEndReason }
+  // Watering a field ended (town-8lk.11): `tiles` watered; `waiting`: how many cells of it still wait; `spilt`: an open bucket was not empty.
+  | { kind: 'watered'; playerId: string; tiles: number; waiting: number; reason: FarmEndReason; spilt?: boolean }
   // Milling ended (town-ryd.5): `count` wheat carried, milled when `reason` is done. Baking ended
   // (town-ryd.6): `count` bread baked, and why it stopped.
   // Fishing ended (town-8lk.1): `count` caught, and why it did. And each fish as it is caught: `count`, how many
@@ -601,6 +603,7 @@ const SINCE_COINS = ['chapter', 'storeSpoiled', 'tradeOffer', 'tradeDone', 'trad
 const SINCE_DEALS = ['debt', 'keptSpoiled', 'notDone'];
 const SINCE_FISHING = ['caught', 'fished'];
 const SINCE_WOOD = ['chopped', 'treeGrew'];
+const SINCE_FIELDS = ['watered'];
 const SINCE_FIRE = ['cooked', 'ateCookedFish'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
 // So did `notThere` (town-9uw).
@@ -621,6 +624,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_FISHING.map((k) => [k, FISHING_CONTRACT]),
   ...SINCE_WOOD.map((k) => [k, WOOD_CONTRACT]),
   ...SINCE_FIRE.map((k) => [k, FIRE_CONTRACT]),
+  ...SINCE_FIELDS.map((k) => [k, FIELDS_CONTRACT]),
   ...SINCE_HEALTH.map((k) => [k, HEALTH_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
@@ -1042,6 +1046,10 @@ export function tellEvent(
         reason: data.reason,
         text: harvestedText(data.tiles, data.gained, data.crop, data.reason),
       };
+    case 'watered': {
+      const { tiles, waiting, reason, spilt } = data;
+      return { ...base, tiles, waiting, reason, ...(spilt ? { spilt } : {}), text: wateredText(tiles, reason, waiting, spilt) };
+    }
     case 'fished':
       return { ...base, count: data.count, reason: data.reason, text: fishedText(data.count, data.reason) };
     case 'chopped':

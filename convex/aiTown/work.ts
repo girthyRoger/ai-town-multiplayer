@@ -1,5 +1,5 @@
 // Beginning work at a thing, and putting down what one is at (town-8lk.1): eating, work on the soil or at a thing, and a walk. The rules here
-// work on plain data, as in stacks.ts, so that a command that starts something (fish, chop, bake, cook, till, plant, harvest) can do it in the
+// work on plain data, as in stacks.ts, so that a command that starts something (fish, chop, bake, cook, till, plant, water, harvest) can do it in the
 // engine and in the player API's replay alike. Telling the end is the engine's (`Player.tellAte`, `tellWorked`).
 import type { Point, Vector } from '../util/types';
 import type { Actor } from './actor';

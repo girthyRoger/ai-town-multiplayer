@@ -4,9 +4,10 @@
 import { v } from 'convex/values';
 import { Town, answeredAtOnce, handsOf } from './command';
 import { workOf } from './crafting';
-import { FarmWork, Ground, Run, TillProblem, beginHarvesting, beginPlanting, beginTilling, nextToTill, planReap, planSow, tillProblem } from './farming';
+import { FarmWork, Ground, Run, TillProblem, beginHarvesting, beginPlanting, beginTilling, beginWatering, nextToTill, planReap, planSow, tillProblem } from './farming';
 import { besideOf, cellOf, reaches } from './fields';
-import { harvestRefusal, plantRefusal, tillRefusal } from './refusals';
+import { planWater } from './fieldWork';
+import { harvestRefusal, plantRefusal, tillRefusal, waterRefusal } from './refusals';
 import { CROPS, Owner } from './soil';
 import type { Carrying } from './stacks';
 import { beginWorkOf } from './work';
@@ -83,6 +84,17 @@ export const farmingCommands = {
     apply: (town, { playerId, crop, because, spirits }, { plot }) => beginWorkOf(town, playerId, { farming: beginPlanting(crop, { spirits }) }, { because, towards: plot }),
     error: ({ crop }, { reason }) => failed(`plant ${crop}`, reason),
     refusal: ({ crop }, plan) => plantRefusal(plan, crop),
+  }),
+  // Water the field in reach, anybody's, cell after cell (town-8lk.11).
+  water: answeredAtOnce({
+    args: { playerId: v.string(), ...begun },
+    plan: (town, { playerId }) => {
+      const hands = farmer(town, playerId, 'watering');
+      return hands.ok ? planWater(town.world.soil, hands.who, [...town.players()].filter((p) => p.id !== playerId)) : hands;
+    },
+    apply: (town, { playerId, because, spirits }, { plot }) => beginWorkOf(town, playerId, { farming: beginWatering(plot, { spirits }) }, { because, towards: plot }),
+    error: (_, { reason }) => failed('water', reason),
+    refusal: (_, plan) => waterRefusal(plan),
   }),
   harvest: answeredAtOnce({
     args: { playerId: v.string(), ...begun },

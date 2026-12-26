@@ -8,7 +8,7 @@
 // answers before the engine has applied the command) decide in the same way.
 
 import { Infer, v } from 'convex/values';
-import { FARMING_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT } from '../contract';
+import { FARMING_CONTRACT, FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT } from '../contract';
 import type { Actor } from './actor';
 import { thingsInReach } from './containers';
 import { CUT_SHORT, CutShort, FARM_WORK, FarmWork, Farming, farmWorkOf } from './farming';
@@ -82,7 +82,7 @@ const FARMING_DOINGS: ReadonlySet<string> = new Set([...FARM_WORK, 'milling', 'b
 export const cameWithFarming = (activity: string) => FARMING_DOINGS.has(activity);
 /** The first contract with a word for what someone is at; undefined: it needs none. */
 export const doingSince = (activity: string) =>
-  activity === 'cooking' || activity === EATING_FISH ? FIRE_CONTRACT : activity === 'chopping' ? WOOD_CONTRACT : activity === 'fishing' ? FISHING_CONTRACT : cameWithFarming(activity) ? FARMING_CONTRACT : undefined;
+  activity === 'watering' ? FIELDS_CONTRACT : activity === 'cooking' || activity === EATING_FISH ? FIRE_CONTRACT : activity === 'chopping' ? WOOD_CONTRACT : activity === 'fishing' ? FISHING_CONTRACT : cameWithFarming(activity) ? FARMING_CONTRACT : undefined;
 
 export type MillPlan =
   | { ok: true; count: number }

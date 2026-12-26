@@ -86,7 +86,8 @@ import {
 } from './farming';
 import { reaches, seesRipe } from './fields';
 import { playerName } from './names';
-import { cellIn, nobodys, plotId, plotOf, soilStateValidator, tilled } from './soil';
+import { FIELD_WORK, fieldOfWork, nextCell } from './fieldWork';
+import { cellIn, nobodys, plotId, plotOf, soilStateValidator, tilled, waits } from './soil';
 import {
   HUNGER_WORDS,
   Hunger,
@@ -736,6 +737,8 @@ export class Player {
       this.stopWork(game, 'talking');
     } else if (this.tilling) {
       this.tickTilling(game, now, dt, this.tilling);
+    } else if (this.farming?.doing === 'watering') {
+      this.tickField(game, now, dt, this.farming, this.farming.doing);
     } else if (this.farming) {
       const over = workSoil(game.world.soil, this as this & { farming: Farming }, dt);
       if (over) this.stopWork(game, over);
@@ -813,7 +816,7 @@ export class Player {
       const at = run?.passed?.includes(id) ? 'noWay' : this.standsAt(game, now, tilling);
       if (at === 'walking') return;
       if (at === 'noWay') {
-        if (run && !run.passed?.includes(id)) run.passed = [...(run.passed ?? []), id];
+        this.passOver();
       } else {
         if (time < tilling.left) {
           tilling.left -= time;
@@ -833,11 +836,54 @@ export class Player {
     }
   }
 
+  // A field, cell after cell, walking to those out of reach (fieldWork.ts).
+  private tickField(game: Game, now: number, dt: number, work: Farming, doing: keyof typeof FIELD_WORK) {
+    const { soil, players } = game.world;
+    const { ms, stops, done } = FIELD_WORK[doing];
+    for (let time = dt; ; ) {
+      // On the way to a cell, unless there is nothing to do there any more.
+      const field = fieldOfWork(soil, this, work);
+      const plot = field && nextCell(field, this, { ...work, doing }, [...players.values()].filter((p) => p !== this));
+      const over = plot ? stops(this, work) : 'done';
+      if (!plot || over) return this.stopWork(game, over ?? 'done');
+      if (work.at?.x !== plot.x || work.at.y !== plot.y) {
+        if (this.pathfinding) stopPlayer(this);
+        work.at = { x: plot.x, y: plot.y };
+        this.turnTo(plot);
+      }
+      const at = this.standsAt(game, now, plot);
+      if (at === 'walking') return;
+      if (at === 'noWay') {
+        this.passOver();
+        continue;
+      }
+      if (time < work.left) {
+        work.left -= time;
+        return;
+      }
+      time -= work.left;
+      done(plot, this, work, this.asOwner(game));
+      work.done += 1;
+      work.left = workTime(ms, work);
+    }
+  }
+
+  /** The cell they are at, or on the way to, is not to be done after all: they can't get there. */
+  private passOver() {
+    const { tilling, farming } = this;
+    const [work, at] = tilling ? [tilling.run, tilling] : [farming, farming?.at];
+    if (work && at) work.passed = [...new Set([...(work.passed ?? []), plotId(at.x, at.y)])];
+  }
+
+  /** Who they are, as it is kept with the soil. */
+  private asOwner(game: Game) {
+    return { character: this.human!, name: playerName(game.playerDescriptions, this.id) };
+  }
+
   /** The cell is theirs, unless something came onto it since they began: a stack, or a new map. */
   private tillCell(game: Game, { x, y }: Tilling): boolean {
     if (tillProblem(this.groundToTill(game), this, { x, y })) return false;
-    const owner = { character: this.human!, name: playerName(game.playerDescriptions, this.id) };
-    game.world.soil.set(plotId(x, y), plotOf(x, y, tilled(), owner));
+    game.world.soil.set(plotId(x, y), plotOf(x, y, tilled(), this.asOwner(game)));
     if (this.energy) this.tellEnergy(game, spend(this.energy, TILL_ENERGY));
     return true;
   }
@@ -876,7 +922,12 @@ export class Player {
       const { x, y, run } = tilling;
       game.recordEvent({ kind: 'tilled', playerId: this.id, x, y, reason, ...(run ? { tiles: run.done, asked: run.count } : {}) }, [this.id]);
     } else if (farming) {
-      const { crop, done: tiles } = farming;
+      const { crop, done: tiles, bucket } = farming;
+      if (farming.doing === 'watering') {
+        const waiting = fieldOfWork(game.world.soil, this, farming)?.plots.filter((p) => waits(p.cell)).length ?? 0;
+        game.recordEvent({ kind: 'watered', playerId: this.id, tiles, waiting, reason, ...(bucket ? { spilt: true } : {}) }, [this.id]);
+        return;
+      }
       game.recordEvent(
         farming.doing === 'planting'
           ? { kind: 'planted', playerId: this.id, crop: crop!, tiles, reason }
@@ -1108,8 +1159,8 @@ export class Player {
   // A walk to the next cell of their work is over; if they can't work it from here, it is passed over.
   private walkedAtWork() {
     delete this.lastStop;
-    const run = this.tilling?.run;
-    if (run && !reaches(this.position, this.tilling!)) run.passed = [...(run.passed ?? []), plotId(this.tilling!.x, this.tilling!.y)];
+    const at = this.tilling ?? this.farming?.at;
+    if (at && !reaches(this.position, at)) this.passOver();
   }
 
   tickPosition(game: Game, now: number) {
@@ -1935,11 +1986,12 @@ export const playerInputs = {
       state: soilStateValidator,
       crop: v.string(),
       owner: v.optional(v.object({ character: v.string(), name: v.string() })),
+      watered: v.optional(v.boolean()),
     },
-    handler: (game, now, { x, y, x1, y1, state, crop, owner }) => {
+    handler: (game, now, { x, y, x1, y1, state, crop, owner, watered }) => {
       for (let cx = x; cx <= x1; cx++) {
         for (let cy = y; cy <= y1; cy++) {
-          const cell = groundProblem(game.worldMap, cx, cy) ? undefined : cellIn(state, crop);
+          const cell = groundProblem(game.worldMap, cx, cy) ? undefined : cellIn(state, crop, watered);
           if (cell) game.world.soil.set(plotId(cx, cy), plotOf(cx, cy, cell, owner));
           else game.world.soil.delete(plotId(cx, cy));
         }

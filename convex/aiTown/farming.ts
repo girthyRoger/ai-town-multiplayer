@@ -12,6 +12,7 @@ import type { Actor } from './actor';
 import { areaAt } from './areas';
 import { DAY_MS } from './clock';
 import { Soil, aroundOf, besideOf, isOwn, nearestTo, soilInReach, yieldOf } from './fields';
+import { WATER_MS } from './fieldWork';
 import { CROPS, CropDef, Owner, Plot, cropOf, plotId, reap, sow } from './soil';
 import { Carrying, Stack, stackId, stackLimit } from './stacks';
 import { cellProps } from './tileClasses';
@@ -38,9 +39,13 @@ export type Run = Infer<typeof runValidator>;
 export const tillingValidator = v.object({ x: v.number(), y: v.number(), left: v.number(), run: v.optional(runValidator), ...inSpirits });
 export type Tilling = Infer<typeof tillingValidator>;
 // Or working through the tiles within reach: the game time left on this one, how many are done, and
-// how much was reaped.
+// how much was reaped. Watering a field (town-8lk.11; fieldWork.ts), `at`: the cell they are at or on the way to; `passed`:
+// those they found no way to (plotId); `bucket`: how many cells the one they have opened still waters.
 export const farmingValidator = v.object({
-  doing: v.union(v.literal('planting'), v.literal('harvesting')),
+  doing: v.union(v.literal('planting'), v.literal('harvesting'), v.literal('watering')),
+  at: v.optional(v.object({ x: v.number(), y: v.number() })),
+  passed: v.optional(v.array(v.string())),
+  bucket: v.optional(v.number()),
   crop: v.optional(v.string()),
   left: v.number(),
   done: v.number(),
@@ -53,9 +58,10 @@ export type Farming = Infer<typeof farmingValidator>;
 export const beginTilling = ({ x, y, run }: { x: number; y: number; run?: Run }, how: InSpirits): Tilling => ({ x, y, ...(run ? { run } : {}), ...timed(TILL_MS, how) });
 export const beginPlanting = (crop: string, how: InSpirits): Farming => ({ doing: 'planting', crop, done: 0, ...timed(SOW_MS, how) });
 export const beginHarvesting = (crop: string, how: InSpirits): Farming => ({ doing: 'harvesting', crop, done: 0, gained: 0, ...timed(REAP_MS, how) });
+export const beginWatering = ({ x, y }: Spot, how: InSpirits): Farming => ({ doing: 'watering', at: { x, y }, done: 0, ...timed(WATER_MS, how) });
 
 export type FarmWork = 'tilling' | Farming['doing'];
-export const FARM_WORK: ReadonlySet<string> = new Set<FarmWork>(['tilling', 'planting', 'harvesting']);
+export const FARM_WORK: ReadonlySet<string> = new Set<FarmWork>(['tilling', 'planting', 'harvesting', 'watering']);
 /** The farm work a player is at, if any: how it is told, and what others see. */
 export const farmWorkOf = (p: { tilling?: unknown; farming?: { doing: Farming['doing'] } }): FarmWork | undefined =>
   p.tilling ? 'tilling' : p.farming?.doing;
@@ -203,9 +209,9 @@ export function planReap(soil: Soil, who: Actor): ReapPlan {
 }
 
 // Why farm work ended: done (the tile; or no such tile left in reach), the arms too full for it,
-// or cut short by something else. `spoiled`: the tile being tilled can't be soil any more.
+// the buckets empty, or cut short by something else. `spoiled`: the tile being tilled can't be soil any more.
 export type CutShort = 'moved' | 'stopped' | 'talking' | 'fainted' | 'asleep' | 'died';
-export type FarmEndReason = 'done' | 'armsFull' | 'spoiled' | CutShort;
+export type FarmEndReason = 'done' | 'armsFull' | 'empty' | 'spoiled' | CutShort;
 
 /**
  * Works through the tiles within reach for `dt` of game time, choosing each from the soil as it is
@@ -261,6 +267,7 @@ export const CUT_SHORT: Record<CutShort, string> = {
 const WHY: Record<Exclude<FarmEndReason, 'done'>, string> = {
   ...CUT_SHORT,
   armsFull: 'Your arms are full.',
+  empty: 'Your buckets are empty.',
   spoiled: "That tile can't be tilled any more.",
 };
 const tiles = (n: number) => (n === 0 ? 'no tiles' : n === 1 ? '1 tile' : `${n} tiles`);
@@ -278,9 +285,16 @@ const oneTilledText = (reason: FarmEndReason) =>
   reason === 'done' ? 'You tilled the soil.' : `You didn't finish tilling, and no soil was made. ${WHY[reason]}`;
 
 /** How long a crop takes, told as it is sown (town-vbl): nobody need stand by it. */
-const ripensText = (crop: string) => `${crop[0].toUpperCase()}${crop.slice(1)} ripens in about ${Math.round(CROPS[crop].ripensMs / DAY_MS)} town days.`;
+const ripensText = (crop: string) => `${crop[0].toUpperCase()}${crop.slice(1)} grows only while it is watered, and ripens after about ${Math.round(CROPS[crop].ripensMs / DAY_MS)} town days of that.`;
 export const plantedText = (crop: string, done: number, reason: FarmEndReason) =>
   `You sowed ${tiles(done)}. ${done ? `${ripensText(crop)} ` : ''}${reason === 'done' ? 'No bare soil is left within reach.' : WHY[reason]}`;
 
 export const harvestedText = (done: number, gained: number, crop: string, reason: FarmEndReason) =>
   `You harvested ${tiles(done)}${done ? `: ${gained} ${crop}` : ''}. ${reason === 'done' ? `No ripe ${crop} is left within reach.` : reason === 'armsFull' ? 'Your arms have no room for more.' : WHY[reason]}`;
+
+/** `waiting`: how many cells of the field still wait for water; `spilt`: a bucket they had opened was not empty. */
+export function wateredText(done: number, reason: FarmEndReason, waiting: number, spilt?: boolean): string {
+  const why = reason !== 'done' ? WHY[reason] : waiting ? undefined : 'Nothing else in this field needs water now.';
+  const still = waiting && `${cells(waiting)} of this field still ${waiting === 1 ? 'waits' : 'wait'}.`;
+  return [`You watered ${cells(done)}.`, why, spilt && 'What was left in the bucket you had opened is gone.', still].filter(Boolean).join(' ');
+}

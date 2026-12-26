@@ -10,6 +10,8 @@ import { aThing, listNames } from './names';
 import { Carrying, DropPlan, GrabPlan, WATER, told } from './stacks';
 import type { ChopPlan } from './chopping';
 import type { ReapPlan, SowPlan } from './farming';
+import type { WaterPlan } from './fieldWork';
+import { fieldName } from './fields';
 import type { TillPlan } from './farmingCommands';
 import type { Owner } from './soil';
 import type { FishPlan } from './fishing';
@@ -223,6 +225,22 @@ export function plantRefusal(plan: No<SowPlan> | NotNow | { reason: 'noCrop' }, 
       return handsFull(plan.holding, 'plant');
     case 'none':
       return "There's no bare soil within reach.";
+  }
+}
+
+/** `who`: whom it is told to, to whom a field of theirs is "your field". */
+export function waterRefusal(plan: No<WaterPlan> | NotNow, who?: { human?: string }): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are watering already.';
+    case 'talking':
+      return "You can't water a field while you're in a conversation.";
+    case 'noField':
+      return "There's no field within reach.";
+    case 'noWater':
+      return plan.holding ? `You're carrying ${told(plan.holding)}, and a field is watered with ${WATER}.` : carryingNo(WATER);
+    case 'none':
+      return `Nothing in ${plan.field.owner ? fieldName(plan.field, who) : 'this field'} needs water now.`;
   }
 }
 

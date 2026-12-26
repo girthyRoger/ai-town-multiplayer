@@ -40,6 +40,7 @@ const ALWAYS = new Set([
   'tilled',
   'planted',
   'harvested',
+  'watered',
   // Milling, baking and eating a bread ending (town-ryd.5, town-ryd.6).
   'milled',
   'baked',
@@ -211,6 +212,7 @@ const OWN = new Set([
   'tilled',
   'planted',
   'harvested',
+  'watered',
   'milled',
   'baked',
   'ateBread',

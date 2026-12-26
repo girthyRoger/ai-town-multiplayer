@@ -3,9 +3,13 @@
 // one. `undefined` is no soil at all: the cell is grass again. All of it runs on game time, so it stands still while
 // the town is stopped.
 //
-//   (grass) --till--> bare --sow--> growing --> ripe --reap--> bare
-//                      |
-//                      +--> (grass)
+//   (grass) --till--> bare --sow--> sown --water--> growing --> ripe --reap--> bare
+//                      |             |               |   ^
+//                      v             |               v   | water
+//                   (grass)          +---withers---- dry-+            (withered: bare)
+//
+// A crop grows only while it is watered (town-8lk.11): it waits, newly sown, for its first watering, and where it is
+// whenever one has run out, and withers if it waits too long.
 //
 // Who a cell belongs to, and what a field is, is in fields.ts; the work done on them in farming.ts.
 
@@ -23,8 +27,12 @@ export type CropStage = (typeof CROP_STAGES)[number];
 export type CropDef = {
   /** What players may call it. */
   names: string[];
-  /** Game time from sowing to ripe. */
+  /** Game time from sowing to ripe, of being watered. */
   ripensMs: number;
+  /** Game time a watering lasts; one before it has run out starts it afresh. */
+  waterLastsMs: number;
+  /** Game time it waits for water before it withers. */
+  withersMs: number;
   /** The stages in order, each from this share of the way to ripe. */
   stages: ReadonlyArray<{ word: CropStage; from: number }>;
   /** How many a cell gives, by how many cells of its field touch it side by side (0 to 4). */
@@ -36,6 +44,8 @@ export const CROPS: Record<string, CropDef> = {
   wheat: {
     names: ['wheat'],
     ripensMs: 7 * DAY_MS,
+    waterLastsMs: 2 * DAY_MS,
+    withersMs: 7 * DAY_MS,
     stages: [
       { word: 'sown', from: 0 },
       { word: 'sprouting', from: 0.1 },
@@ -52,29 +62,49 @@ export const CROPS: Record<string, CropDef> = {
 // The states of a cell, and the moves between them
 // ---------------------------------------------------------------------------
 
+// Who did something to the soil: the character (a player's `human`), and their name, for when they are not in the town
+// (as on a debt).
+const whoValidator = v.object({ character: v.string(), name: v.string() });
+export type Who = Infer<typeof whoValidator>;
+
 const cellValidator = v.union(
   // Nothing in it. `left`: game time until it is grass.
   v.object({ is: v.literal('bare'), left: v.number() }),
-  // `age`: the game time it has grown for.
-  v.object({ is: v.literal('growing'), crop: v.string(), age: v.number() }),
+  // It waits for its first watering. Here and below, `left`: game time until it withers.
+  v.object({ is: v.literal('sown'), crop: v.string(), left: v.number() }),
+  // `age`: the game time it has grown for; `water`: how much is left of its watering; `by`: who watered it last (absent: a host).
+  v.object({ is: v.literal('growing'), crop: v.string(), age: v.number(), water: v.number(), by: v.optional(whoValidator) }),
+  // Its watering has run out, and it waits at the age it has.
+  v.object({ is: v.literal('dry'), crop: v.string(), age: v.number(), left: v.number(), by: v.optional(whoValidator) }),
   // It waits to be reaped, for as long as it takes.
   v.object({ is: v.literal('ripe'), crop: v.string() }),
 );
 export type Cell = Infer<typeof cellValidator>;
 
 export const tilled = (): Cell => ({ is: 'bare', left: SOIL_LASTS_MS });
-export const sow = (crop: string): Cell => ({ is: 'growing', crop, age: 0 });
+export const sow = (crop: string): Cell => ({ is: 'sown', crop, left: CROPS[crop].withersMs });
 export const reap = (): Cell => tilled();
+const wither = (): Cell => tilled();
+/** A crop that is watered; one with nothing growing in it stays as it is. */
+export function water(cell: Cell, by?: Who): Cell {
+  if (cell.is === 'bare' || cell.is === 'ripe') return cell;
+  return { is: 'growing', crop: cell.crop, age: cell.is === 'sown' ? 0 : cell.age, water: CROPS[cell.crop].waterLastsMs, ...(by ? { by } : {}) };
+}
 
-/** A cell after `dt` of game time; undefined: it is grass. */
+/** A cell after `dt` of game time, through as many states as that takes; undefined: it is grass. */
 export function pass(cell: Cell, dt: number): Cell | undefined {
   switch (cell.is) {
     case 'bare':
-      return cell.left > dt ? { ...cell, left: cell.left - dt } : undefined;
+      return dt < cell.left ? { ...cell, left: cell.left - dt } : undefined;
+    case 'sown':
+    case 'dry':
+      return dt < cell.left ? { ...cell, left: cell.left - dt } : pass(wither(), dt - cell.left);
     case 'growing': {
-      const { crop } = cell;
-      const age = cell.age + dt;
-      return age < CROPS[crop].ripensMs ? { ...cell, age } : { is: 'ripe', crop };
+      const { crop, age, by } = cell;
+      const { ripensMs, withersMs } = CROPS[crop];
+      if (age + Math.min(dt, cell.water) >= ripensMs) return { is: 'ripe', crop };
+      if (dt < cell.water) return { ...cell, age: age + dt, water: cell.water - dt };
+      return pass({ is: 'dry', crop, age: age + cell.water, left: withersMs, ...(by ? { by } : {}) }, dt - cell.water);
     }
     case 'ripe':
       return cell;
@@ -83,6 +113,14 @@ export function pass(cell: Cell, dt: number): Cell | undefined {
       throw new Error(`No such soil: ${JSON.stringify(never)}`);
     }
   }
+}
+
+/** Whether a crop waits for water. */
+export const waits = (cell: Cell) => cell.is === 'sown' || cell.is === 'dry';
+/** Whether a cell is to be watered: it waits, or half its watering or more is gone; and by how much is left, which first. */
+export function thirst(cell: Cell): number | undefined {
+  if (waits(cell)) return 0;
+  return cell.is === 'growing' && cell.water <= CROPS[cell.crop].waterLastsMs / 2 ? cell.water : undefined;
 }
 
 /** The crop in a cell, if any. */
@@ -94,6 +132,7 @@ export const growingOver = (cell: Cell) => cell.is === 'bare' && cell.left <= GR
 export function stageOf(cell: Exclude<Cell, { is: 'bare' }>): CropStage {
   const { stages, ripensMs } = CROPS[cell.crop];
   if (cell.is === 'ripe') return stages[stages.length - 1].word;
+  if (cell.is === 'sown') return stages[0].word;
   return [...stages].reverse().find((s) => cell.age >= s.from * ripensMs)!.word;
 }
 
@@ -121,17 +160,15 @@ export function inWordsBefore<T extends { states?: Partial<Record<SoilWord, numb
 // As it is kept
 // ---------------------------------------------------------------------------
 
-// Who soil belongs to: the character (a player's `human`), who keeps it while away and through death, and their
-// name, for when they are not in the town (as on a debt).
-const ownerValidator = v.object({ character: v.string(), name: v.string() });
-export type Owner = Infer<typeof ownerValidator>;
+/** Who soil belongs to, who keeps it while away and through death. */
+export type Owner = Who;
 
 const plotValidator = v.object({
   id: v.string(),
   x: v.number(),
   y: v.number(),
   // Absent: nobody's (`nobodys`).
-  owner: v.optional(ownerValidator),
+  owner: v.optional(whoValidator),
   cell: cellValidator,
 });
 /** One cell of tilled soil: where, whose, and its state. `cell` is replaced as it moves on; the owner never changes. */
@@ -165,11 +202,15 @@ export const soilStateValidator = v.union(
   v.literal('ripe'),
 );
 
-/** A cell as a host sets it; undefined: no soil. */
-export function cellIn(state: Infer<typeof soilStateValidator>, crop: string): Cell | undefined {
+/**
+ * A cell as a host sets it; undefined: no soil. `watered`: just now, by nobody; without it, it waits. Not given: a crop
+ * is watered, and one newly sown is not.
+ */
+export function cellIn(state: Infer<typeof soilStateValidator>, crop: string, watered = state !== 'sown'): Cell | undefined {
   if (state === 'none') return undefined;
   if (state === 'bare') return tilled();
   if (state === 'ripe') return { is: 'ripe', crop };
-  const { stages, ripensMs } = CROPS[crop];
-  return { is: 'growing', crop, age: stages.find((s) => s.word === state)!.from * ripensMs };
+  const { stages, ripensMs, withersMs } = CROPS[crop];
+  const dry: Cell = state === 'sown' ? sow(crop) : { is: 'dry', crop, age: stages.find((s) => s.word === state)!.from * ripensMs, left: withersMs };
+  return watered ? water(dry) : dry;
 }

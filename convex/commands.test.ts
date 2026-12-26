@@ -308,6 +308,12 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['no such crop', { world: { soil: [soil('bare')] } }, ['plant', { playerId: 'p:1', crop: 'rocks' }], "Can't plant rocks: noCrop"],
     ['asleep', { players: { 'p:1': ASLEEP }, world: { soil: [soil('bare')] } }, ['plant', { playerId: 'p:1', crop: 'wheat' }], "Can't work while asleep"],
   ],
+  water: [
+    ["another's field, that waits", { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { soil: [soil('sown', 'p:2')] } }, ['water', { playerId: 'p:1' }], 'done'],
+    ['nothing in it needs any', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { soil: [soil('growing')] } }, ['water', { playerId: 'p:1' }], "Can't water: none"],
+    ['no field in reach', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } } }, ['water', { playerId: 'p:1' }], "Can't water: noField"],
+    ['no water', { world: { soil: [soil('sown')] } }, ['water', { playerId: 'p:1' }], "Can't water: noWater"],
+  ],
   harvest: [
     ['their own', { world: { soil: [soil('ripe')] } }, ['harvest', { playerId: 'p:1' }], 'done'],
     ['they were tilling, in the mood it was sent in', { players: { 'p:1': { tilling: { x: 10, y: 5, left: 9 } } }, world: { soil: [soil('ripe')] } }, ['harvest', { playerId: 'p:1', spirits: 'happy' }], 'done'],
@@ -376,12 +382,13 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     const pick = <T,>(list: readonly T[]): T => list[random(list.length)];
     const KINDS = ['bread', 'wheat', 'flour', 'raw fish', 'cooked fish', 'wood'];
+    const ARMS = [...KINDS, 'water'];
     const CLI = ['p:1', 'p:2', 'p:3'];
     const applied = new Set<string>();
     for (let round = 0; round < 600; round++) {
       const side = () => (random(3) ? [{ ...item(1 + random(3), pick([...KINDS, 'coins', 'coins'])), ...(random(3) ? {} : { when: { by: 1 + random(2) } }) }] : []);
       const players = Object.fromEntries(
-        CLI.map((id) => [id, { coins: random(6), ...(random(4) ? { carrying: { kind: pick(KINDS), count: 1 + random(5) } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }) }]),
+        CLI.map((id) => [id, { coins: random(6), ...(random(4) ? { carrying: { kind: pick(ARMS), count: 1 + random(2) } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }) }]),
       );
       const stores = CLI.map((id) => ({ store: 'chest', character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(15) }] }));
       const debts = [1, 2, 3].map((number) => {
@@ -389,7 +396,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         const count = 1 + random(4);
         return debt({ number, owes: { character: `human ${a}`, name: a }, owed: { character: `human ${a === b ? 'p:2' : b}`, name: b }, what: pick([...KINDS, 'coins']), count, left: count });
       });
-      const queue = Array.from({ length: 18 }, (_, n): Input => {
+      let offered: { offer: string; playerId: string } | undefined;
+      const queue = Array.from({ length: 12 }, (_, n): Input => {
         const playerId = pick(CLI);
         const count = random(2) ? { count: 1 + random(4) } : {};
         const mood = random(2) ? { spirits: pick(['happy', 'content', 'low', 'miserable']) } : {};
@@ -407,8 +415,14 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           till: () => ({ ...(random(2) ? { x: 8 + random(5), y: 5 + random(2) } : { count: 1 + random(4) }), ...mood }),
           plant: () => ({ crop: 'wheat', ...mood }),
           harvest: () => mood,
-          offerTrade: () => ({ to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}`, give: side(), want: side(), at: n }),
-          answerTrade: () => ({ offer: `offer ${n - 1 - random(3)}`, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
+          water: () => mood,
+          offerTrade: () => {
+            const to = pick(CLI.filter((id) => id !== playerId));
+            offered = { offer: `offer ${n}`, playerId: to };
+            return { to, offer: `offer ${n}`, give: side(), want: side(), at: n };
+          },
+          // Mostly by the one the last offer was made to, or few would come to anything.
+          answerTrade: () => ({ ...(random(4) && offered ? offered : { offer: `offer ${n - 1 - random(3)}` }), what: pick(['accept', 'accept', 'decline', 'cancel']) }),
           pay: () => ({ character: `human ${playerId}`, chapter: 5, debt: 1 + random(3), count: 1 + random(3), told: { to: 'someone', what: 'flour', left: 0, state: 'paid' } }),
           collect: () => ({ ...(random(2) ? { kind: pick(KINDS) } : {}), ...count }),
           startChapter: () => ({}),
@@ -421,7 +435,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       });
       const stacks = [lies(pick(KINDS), 1 + random(9), 10, 5), lies(pick(KINDS), 1 + random(9), 11, 4)];
       const things = [{ id: 'barrel:1', water: 1 + random(25) }, readyOven({ flour: 1 + random(25), water: random(3) }), { id: 'fire-pit:1', burnsFor: 1 + random(4_000_000) }];
-      const field = CLI.flatMap((id, i) => (random(2) ? [soil(pick(['bare', 'ripe', 'growing']), id, [9 + i, 5])] : []));
+      const field = CLI.flatMap((id, i) => (random(2) ? [soil(pick(['bare', 'ripe', 'sown']), id, [9 + i, 5])] : []));
       const { answers, engine, replayed } = await both({ players, world: { soil: field, stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(9) }] })) } }, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));
