@@ -3,6 +3,7 @@
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
 import { STACK_KINDS } from './stacks';
+import { storeHolds } from './stores';
 import { End, Item, OFFER_MS, handsReach, offerStory, overText, readSide, traded } from './trades';
 import { World } from './world';
 
@@ -75,18 +76,36 @@ describe('trades (town-3fb.5)', () => {
     expect([t.p('p:1').carrying!.age, t.p('p:2').carrying]).toEqual([10 * MINUTE, { kind: 'bread', count: 4, age: 12.5 * MINUTE }]);
   });
 
+  /** The store of one of them, with so many of a kind; all it holds, unless told otherwise. */
+  const stored = (playerId: string, kind: string, count = storeHolds('chest', kind)) => (t: Pick<ReturnType<typeof trio>, 'input'>) =>
+    t.input('setStore', { store: 'chest', character: `human ${playerId}`, kind, count });
+
+  test('from the store and the arms together, from anywhere, and more than an armful: it comes into free arms, and the rest into the store (town-3fb.14 criteria 2 to 4, 7)', () => {
+    const t = trio({ carrying: { kind: 'wheat', count: 20 } }, { coins: 12, carrying: { kind: 'flour', count: 1 } });
+    stored('p:1', 'wheat', 30)(t);
+    const held = () => ['human p:1', 'human p:2'].map((character) => Object.fromEntries([...t.game.world.stores.values()].filter((s) => s.character === character).flatMap((s) => s.items.map((i) => [i.kind, i.count]))));
+    // What is given leaves the arms first. Bo's hold flour, so all of it goes into the store.
+    t.accept(t.offer([item(45, 'wheat')], PRICE));
+    expect([t.has('p:1'), t.has('p:2'), held()]).toEqual([[undefined, 10], [{ kind: 'flour', count: 1 }, 2], [{ wheat: 5 }, { wheat: 45 }]]);
+    t.told();
+    // Free arms are filled, and the rest goes into the store.
+    t.p('p:1').carrying = undefined;
+    t.accept(t.offer([], [item(40, 'wheat')]));
+    expect([t.p('p:1').carrying, held()]).toEqual([{ kind: 'wheat', count: 25 }, [{ wheat: 20 }, { wheat: 5 }]]);
+    expect(t.told().find((e) => e.data.kind === 'tradeDone')!.data).toMatchObject({ playerId: 'p:1', stored: { kind: 'wheat', count: 15 } });
+  });
+
   describe('each check failing at agreement: nothing moves, the offer is over, and why is told to the one whose side failed alone (criteria 7, 9)', () => {
     const cases: Array<[string, { rosa?: object; bo?: object; give?: Item[]; want?: Item[]; then?: (t: ReturnType<typeof trio>) => void }, string, string]> = [
-      ['the maker no longer carries it', { then: (t) => t.input('drop', { playerId: 'p:1', count: 4 }) }, 'You no longer carry 3 bread.', 'Rosa cannot give what was agreed.'],
+      ['the maker no longer carries it', { then: (t) => t.input('drop', { playerId: 'p:1', count: 4 }) }, 'You no longer have 3 bread.', 'Rosa cannot give what was agreed.'],
       ['the maker no longer has the coins', { give: PRICE, want: [], rosa: { coins: 10 }, then: (t) => t.input('setCoins', { playerId: 'p:1', coins: 9 }) }, 'You no longer have 10 coins.', 'Rosa cannot give what was agreed.'],
       ['the other has too few coins', { bo: { coins: 9 } }, 'Bo cannot give what was agreed.', "You don't have 10 coins."],
-      ['the other does not carry it', { want: [item(2, 'flour')], bo: { carrying: { kind: 'flour', count: 1 } } }, 'Bo cannot give what was agreed.', "You don't carry 2 flour."],
-      ['the other has arms full of another kind', { bo: { coins: 12, carrying: { kind: 'wheat', count: 25 } } }, 'Bo cannot take what was agreed.', 'Your arms are full of wheat.'],
-      ['the other carries some of another kind', { bo: { coins: 12, carrying: { kind: 'wheat', count: 2 } } }, 'Bo cannot take what was agreed.', 'Your arms hold 2 wheat.'],
-      ['the other has no room for so many', { bo: { coins: 12, carrying: { kind: 'bread', count: 3 } } }, 'Bo cannot take what was agreed.', 'Your arms have no room for 3 more bread.'],
-      ['the maker keeps some, and gets another kind', { want: [item(1, 'flour')], bo: { carrying: { kind: 'flour', count: 1 } } }, 'Your arms hold 2 bread.', 'Rosa cannot take what was agreed.'],
+      ['the other does not carry it', { want: [item(2, 'flour')], bo: { carrying: { kind: 'flour', count: 1 } } }, 'Bo cannot give what was agreed.', "You don't have 2 flour."],
+      ['the other has arms of another kind and a full store', { bo: { coins: 12, carrying: { kind: 'wheat', count: 2 } }, then: stored('p:2', 'bread') }, 'Bo cannot take what was agreed.', 'You have no room for 3 bread, in your arms and your store together.'],
+      ['the other has no room for so many', { bo: { coins: 12, carrying: { kind: 'bread', count: 3 } }, then: stored('p:2', 'bread') }, 'Bo cannot take what was agreed.', 'You have no room for 3 bread, in your arms and your store together.'],
+      ['the maker keeps some, and gets another kind', { want: [item(1, 'flour')], bo: { carrying: { kind: 'flour', count: 1 } }, then: stored('p:1', 'flour') }, 'You have no room for 1 flour, in your arms and your store together.', 'Rosa cannot take what was agreed.'],
       ['fresh bread was offered, and it is stale now', { give: [{ ...item(3, 'bread'), freshness: 'fresh' }], then: (t) => (t.p('p:1').carrying = { kind: 'bread', count: 5, age: 0.8 * STACK_KINDS.bread.keepsMs! }) }, 'Your bread is no longer fresh.', 'Rosa cannot give what was agreed.'],
-      ['neither has what they give: one failure is told of', { bo: { coins: 9 }, then: (t) => t.input('drop', { playerId: 'p:1' }) }, 'You no longer carry 3 bread.', 'Rosa cannot give what was agreed.'],
+      ['neither has what they give: one failure is told of', { bo: { coins: 9 }, then: (t) => t.input('drop', { playerId: 'p:1' }) }, 'You no longer have 3 bread.', 'Rosa cannot give what was agreed.'],
     ];
     test.each(cases)('%s', (_, { rosa = ROSA, bo = BO, give = BREAD, want = PRICE, then }, toRosa, toBo) => {
       const t = trio(rosa, bo);
@@ -182,7 +201,7 @@ describe('trades (town-3fb.5)', () => {
     expect(t.over()).toEqual([['p:1', 'Your offer to Bo of 3 bread for 10 coins is over: you are no longer within reach of each other.']]);
     t.p('p:2').position = { x: 10, y: 5 };
     t.offer([item(6, 'bread')], PRICE);
-    expect(t.over()).toEqual([['p:1', 'Your offer to Bo of 6 bread for 10 coins came to nothing: you no longer carry 6 bread.']]);
+    expect(t.over()).toEqual([['p:1', 'Your offer to Bo of 6 bread for 10 coins came to nothing: you no longer have 6 bread.']]);
     expect(t.game.world.offers).toEqual([]);
   });
 

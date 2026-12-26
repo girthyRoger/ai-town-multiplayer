@@ -91,6 +91,11 @@ export type LogData =
   | { kind: 'keptLost'; character: string; what: string; count: number }
   // Into and out of their own store (town-3fb.4).
   | (Doer & { kind: 'storePut' | 'storeTaken'; store: string; what: string; count: number })
+  // A thing's fee paid for the day (town-0jt.3); `thing`: its kind.
+  | (Doer & { kind: 'rented'; thing: string; coins: number })
+  // A book bought, and one read (town-0jt.2).
+  | (Doer & { kind: 'bookBought'; book: string; coins: number })
+  | (Doer & { kind: 'bookRead'; book: string })
   // The board was read (town-3fb.6); `thing`: the kind of thing it was read on.
   | (Doer & { kind: 'boardRead'; thing: string })
   // A stack laid on the ground, `unasked` when they fell asleep or left; and one, or some of it, taken from
@@ -261,7 +266,7 @@ export type EventData =
   // Trades (town-3fb.5), each told to one of the two, `playerId`, about the `other`: an offer to them, a
   // trade done, an offer over without one (`mine`: they made it; `end` as they may know it). `give` and `want` are its maker's.
   | { kind: 'tradeOffer'; playerId: string; other: string; offer: string; give: Side; want: Side; inPlaceOf?: { mine: boolean } & Terms }
-  | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number; debts?: DebtMade[] }
+  | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number; stored?: { kind: string; count: number }; debts?: DebtMade[] }
   | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: ToldEnd }
   // A debt of theirs (epic town-g8u).
   | ({ kind: 'debt'; playerId: string } & DebtNews)
@@ -344,7 +349,8 @@ export type EventData =
       cells: number;
     }
   // Something of use came into view as the viewer moved (town-ntj): the fishing spot, the stand.
-  | { kind: 'seen'; viewer: string; thingId: string; thing: string; direction: string | null; cells: number }
+  // `since`: the contract that is told of that kind of thing, where it came after `seen` itself.
+  | { kind: 'seen'; viewer: string; thingId: string; since?: string; thing: string; direction: string | null; cells: number }
   // Draughts (town-7lw.2): told to one of the two players, and to someone who can see the table.
   | ({ kind: 'draughts'; playerId: string; other: string } & DraughtsTold)
   | ({ kind: 'draughtsNews'; viewer: string; members: string[]; direction: string | null; cells: number } & DraughtsNews)
@@ -656,6 +662,7 @@ function knowsEvent(contract: string | undefined, data: EventData) {
   if (data.kind === 'tradeOffer') return knowsTerms(contract, data) && knowsTerms(contract, data.inPlaceOf ?? {});
   if (data.kind === 'tradeOver') return knowsTerms(contract, data);
   if (data.kind === 'tradeDone') return knowsTerms(contract, { give: data.gave, want: data.got }) && (!data.debts || knows(contract, DEALS_CONTRACT));
+  if (data.kind === 'seen') return !data.since || knows(contract, data.since);
   // From standing to tilling, say, nothing changed for an older CLI.
   if (data.kind === 'activityChanged' && (doingSince(data.activity) || doingSince(data.was))) {
     return seenDoing(contract, data.activity) !== seenDoing(contract, data.was);
@@ -1099,6 +1106,9 @@ export function tellEvent(
     case 'saleRefused':
     case 'storePut':
     case 'storeTaken':
+    case 'rented':
+    case 'bookBought':
+    case 'bookRead':
     case 'boardRead':
     case 'putDown':
     case 'pickedUp':
@@ -1121,9 +1131,9 @@ export function tellEvent(
       return { ...base, offer, with: them, give, want, ...(inPlaceOf ? { inPlaceOf } : {}), text: offerText(them.name, data, inPlaceOf, today) };
     }
     case 'tradeDone': {
-      const { gave, got, coins, debts } = data;
+      const { gave, got, coins, stored, debts } = data;
       const them = named(data.other);
-      return { ...base, with: them, gave, got, coins, ...(debts ? { debts } : {}), text: tradedText(them.name, gave, got, coins) };
+      return { ...base, with: them, gave, got, coins, ...(stored ? { stored } : {}), ...(debts ? { debts } : {}), text: tradedText(them.name, gave, got, coins, stored) };
     }
     case 'tradeOver': {
       const { mine, give, want, end } = data;

@@ -14,6 +14,7 @@ import { waterInReach, waterInView } from './water';
 import { SHIELDS, activityIn } from './commitment';
 import { endsActivity } from './salience';
 import { DAY_MS } from './clock';
+import { feesPaid } from './coinsTown.forTests';
 import { defaultWorldMap } from '../map';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { TILE_CLASS } from '../../data/tileClasses';
@@ -48,6 +49,7 @@ function town(players: Array<Partial<SerializedPlayer> & { id: string; at: Cell 
     nextId: 100,
     conversations: [],
     agents: [],
+    rents: feesPaid(players.map((p) => p.id)),
     players: players.map(({ at: [x, y], ...p }) => ({
       ...(p.id === 'p:9' ? {} : { human: p.id, energy: { value: 90 }, hunger: { value: 90 } }),
       lastInput: 1e12,

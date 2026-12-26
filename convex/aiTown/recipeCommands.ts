@@ -5,6 +5,7 @@ import { Town, answeredAtOnce, handsOf } from './command';
 import { FIRST_MADE, MakePlan, RECIPES, Recipe, madeBy, makerAt, making, planMake } from './recipes';
 import { bakeRefusal, cookRefusal } from './refusals';
 import { nearestCell } from './vision';
+import { feesDue } from './rents';
 import { beginWork } from './work';
 import { InSpirits, inSpirits } from './workSpeed';
 
@@ -21,7 +22,7 @@ function plan(town: Town, playerId: string, doing: Recipe['doing'], food = FIRST
   if (already && RECIPES[food].from === 'arms') return { ok: false, reason: 'already' };
   // One who makes something else there makes this in its place; one who makes this has the place taken already.
   const makers = [...town.players()].filter((p) => already || p.id !== playerId);
-  const make = planMake(food, town.things, town.world.things, hands.who, (id) => makerAt(makers, id)?.id);
+  const make = planMake(food, town.things, town.world.things, hands.who, (id) => makerAt(makers, id)?.id, feesDue(town.world, hands.who.human));
   return make.ok && already ? { ok: false, reason: 'already' } : make;
 }
 

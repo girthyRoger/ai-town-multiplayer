@@ -19,7 +19,7 @@ import { GameId } from './aiTown/ids';
 import { COOKED_FISH, RAW_FISH, STACK_KINDS, WOOD, isStackKind, spills, stackLimit } from './aiTown/stacks';
 import { CONTAINERS, capacityOf } from './aiTown/containers';
 import { BUYERS, STAND } from './aiTown/buyers';
-import { BOARD } from './aiTown/board';
+import { BOARD, BOOKSHELF } from './aiTown/board';
 import { CHEST, storeHolds } from './aiTown/stores';
 import { CROPS, groundProblem, soilStateValidator } from './aiTown/farming';
 import { groundOf, inMainArea } from './aiTown/mapRefresh';
@@ -348,6 +348,8 @@ const onTile = { x: v.number(), y: v.number() };
 export const placeStand = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, STAND, args) });
 export const placeBoard = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, BOARD, args) });
 export const placeChest = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, CHEST, args) });
+/** The bookshelf (town-0jt.2): one tile, as the others. */
+export const placeBookshelf = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, BOOKSHELF, args) });
 /** The fire pit (town-8lk.3): one tile, as the others. */
 export const placeFirePit = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, FIRE_PIT, args) });
 
@@ -705,6 +707,7 @@ export const startOver = internalMutation({
         health: undefined,
         mood: undefined,
         coins: undefined,
+        books: undefined,
         chapter: undefined,
         startedAt: Date.now(),
         timeInTown: undefined,

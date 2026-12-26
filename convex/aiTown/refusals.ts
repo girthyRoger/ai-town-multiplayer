@@ -3,7 +3,7 @@
 // what they were answered is done (town-gko.5). One sentence for each reason a plan names.
 
 import type { SellPlan } from './buyers';
-import { FIRE_CONTRACT, FOODS_CONTRACT, knows } from '../contract';
+import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, knows } from '../contract';
 import { CONTAINERS, FillPlan, OVEN, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, listNames } from './names';
@@ -14,6 +14,8 @@ import { FIRE_PIT } from './fires';
 import type { PickPlan } from './picking';
 import type { MakePlan } from './recipes';
 import { FIRST_MADE } from './recipeTable';
+import { RENTS, unpaidText } from './rents';
+import type { MillPlan } from './crafting';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 
 type No<Plan> = Plan & { ok: false };
@@ -225,7 +227,7 @@ type MakeRefusal = No<MakePlan> | { reason: 'already' | 'talking' | 'noRecipe' }
 const makesNo = (kind: string, food: string) => `What is in this ${kind} does not make ${food}.`;
 
 /** `food`: what they would bake, if not bread. `contract`: of the CLI it is told to; absent: of the newest. */
-export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.baking, contract = FIRE_CONTRACT }: { food?: string; contract?: string } = {}): string {
+export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.baking, contract = ECONOMY_CONTRACT }: { food?: string; contract?: string } = {}): string {
   switch (plan.reason) {
     case 'already':
       return 'You are baking already.';
@@ -240,12 +242,30 @@ export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
     case 'lacks':
       if (food !== FIRST_MADE.baking) return makesNo(OVEN, food);
       return `This oven has no ${plan.what.join(' and no ')} in it.`;
+    case 'unpaid':
+      return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
     case 'fireOut':
       return knows(contract, FIRE_CONTRACT) ? notLit(OVEN) : NOT_LIT_BEFORE;
     case 'notCarried':
       return carryingNo(plan.what);
     default:
       return armsInTheWay(plan, 'bake');
+  }
+}
+
+/** `contract`: as for `bakeRefusal`. */
+export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking' }, contract = ECONOMY_CONTRACT): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are milling already.';
+    case 'talking':
+      return "You can't mill while you're in a conversation.";
+    case 'none':
+      return "There's no windmill within reach.";
+    case 'unpaid':
+      return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
+    case 'noWheat':
+      return plan.holding ? `You're carrying ${told(plan.holding)}, and a windmill grinds only wheat.` : carryingNo('wheat');
   }
 }
 
@@ -269,6 +289,8 @@ export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
     case 'notCarried':
       if (!plan.holding) return carryingNo(plan.what);
       return `You're carrying ${told(plan.holding)}, ${knows(contract, FOODS_CONTRACT) ? `not ${plan.what}` : `and only ${plan.what} is cooked here`}.`;
+    case 'unpaid':
+      return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
     default:
       return armsInTheWay(plan, 'cook');
   }
@@ -276,8 +298,14 @@ export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
 
 /** What someone was answered is done, and then was not. `what` and `count`: of the goods it was about, if any. */
 export type NotDone = { command: string; what?: string; count?: number; into?: string; reason: string; why: string };
+/** What an older CLI is told in place of the newest one's reason, where that names what it does not know. */
+function whyBefore(command: string, reason: string, contract: string): string | undefined {
+  if (command === 'bake' && reason === 'fireOut' && !knows(contract, FIRE_CONTRACT)) return NOT_LIT_BEFORE;
+  const rented = reason === 'unpaid' && Object.entries(RENTS).find(([, { use }]) => use === command);
+  return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ kind: rented[0], price: rented[1].price }, false) : undefined;
+}
 /** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
-export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = FIRE_CONTRACT) => {
-  const why = command === 'bake' && reason === 'fireOut' && !knows(contract, FIRE_CONTRACT) ? NOT_LIT_BEFORE : saved;
+export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = ECONOMY_CONTRACT) => {
+  const why = whyBefore(command, reason, contract) ?? saved;
   return `You did not ${command}${what === undefined || count === undefined ? '' : ` ${told({ kind: what, count })}`}${into ? ` into the ${into}` : ''} after all. Why, at the time: ${why}`;
 };

@@ -4,7 +4,7 @@ import { chapterDay } from './chapter';
 import { DAY_MS } from './clock';
 import { coinsTown, makeMap } from './coinsTown.forTests';
 import { STORES, storeHolds } from './stores';
-import { stackLimit } from './stacks';
+import { STACK_KINDS, stackLimit } from './stacks';
 import { World } from './world';
 
 const CHESTS = [{ id: 'chest:1', kind: 'chest', cells: [[9, 4]] as Array<[number, number]> }];
@@ -21,9 +21,9 @@ describe('stores (town-3fb.4)', () => {
     return { ...t, items, put };
   };
 
-  test('one table: a chest holds three times what the arms do of wheat, flour, bread, raw fish, cooked fish, wood, berries and the made foods, and no water (criteria 3, 3a; town-8lk.1 criterion 7; town-8lk.2 criterion 4; town-8lk.4 criterion 11; town-eno.9)', () => {
-    expect(STORES.chest.holds).toMatchObject({ wheat: 75, flour: 75, bread: 15, 'raw fish': 15, 'cooked fish': 15, wood: 45, berries: 30, 'pumpkin pie': 15 });
-    for (const kind of Object.keys(STORES.chest.holds)) expect(storeHolds('chest', kind)).toBe(3 * stackLimit(kind));
+  test('one table: a chest holds ten times what the arms do of each kind but water (town-3fb.14 criterion 7; town-3fb.4 criteria 3, 3a; town-8lk.1 criterion 7; town-8lk.2 criterion 4; town-8lk.4 criterion 11)', () => {
+    expect(STORES.chest.holds).toMatchObject({ wheat: 250, flour: 250, bread: 50, 'raw fish': 50, 'cooked fish': 50, wood: 150 });
+    for (const kind of Object.keys(STACK_KINDS).filter((k) => k !== 'water')) expect(storeHolds('chest', kind)).toBe(10 * stackLimit(kind));
     expect([storeHolds('chest', 'water'), storeHolds('barrel', 'water')]).toEqual([0, 0]);
   });
 

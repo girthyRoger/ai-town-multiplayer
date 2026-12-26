@@ -1,7 +1,7 @@
 // The foods made by a recipe (town-eno.9): every row is made of what it takes, where it says. Bread is in crafting.test.ts,
 // cooked fish in cooking.test.ts; what the player API answers and shows is in convex/town.test.ts.
 import { DAY_MS } from './clock';
-import { coinsTown } from './coinsTown.forTests';
+import { coinsTown, feesPaid } from './coinsTown.forTests';
 import { CONTAINERS, heldIn, setHeld } from './containers';
 import { FIRE_PIT, OVEN } from './fires';
 import { RECIPES } from './recipes';
@@ -14,7 +14,7 @@ function kitchen(at: string, goods: Record<string, number>, players: object[] = 
   const states = new Map<string, ThingState>(THINGS.map(({ id }) => [id, { id, burnsFor: DAY_MS }]));
   const { id } = THINGS.find((t) => t.kind === at)!;
   for (const [kind, count] of Object.entries(goods)) setHeld(states, id, kind, count);
-  const t = coinsTown(players.map((p, i) => ({ id: `p:${i + 1}`, ...p })), { things: THINGS, world: { things: [...states.values()] } });
+  const t = coinsTown(players.map((p, i) => ({ id: `p:${i + 1}`, ...p })), { things: THINGS, world: { rents: feesPaid(players.map((_, i) => `human p:${i + 1}`)), things: [...states.values()] } });
   t.events();
   return { ...t, left: (kind: string) => heldIn(t.game.world.things, id, kind) };
 }

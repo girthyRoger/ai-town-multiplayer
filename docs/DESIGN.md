@@ -82,11 +82,13 @@ This is the part to reimplement on another stack.
 | `mill` | Contract 0.4.5: mill the wheat I carry into flour at the windmill within reach (see Milling) |
 | `bake [<food>] [<count>]` | Contract 0.4.5: bake bread, or another food, at the oven within reach (see Oven and bread, and Foods) |
 | `pick [<count>]` | With the foods (`FOODS_CONTRACT`): pick berries off the bush within reach into the arms (see Berry bushes) |
+| `rent` | Contract 0.4.16: pay for the windmill or the oven within reach, for the rest of the town day (see Renting) |
 | `fish` | Contract 0.4.12: fish at the fishing spot I stand on (see Fishing) |
 | `chop` | Contract 0.4.13: cut down the tree I am next to (see Trees and wood) |
 | `cook [<food>] [<count>]` | Contract 0.4.14: cook all the raw fish I carry at the lit fire pit within reach (see Cooking), or a food made of what is in the pit (see Foods) |
 | `sell [<count>]` | Contract 0.4.10: sell what I carry to whatever buys within reach (see The stand) |
 | `read` | Contract 0.4.10: read the board within reach (see The board) |
+| `buy <book>`, `read <book>` | Contract 0.4.16: buy a book at the bookshelf within reach, and read one I have bought (see The bookshelf) |
 | `trade <name> <give> for <want>`, `trade accept\|decline [<name>]`, `trade cancel` | Contract 0.4.10: offer someone within reach a trade; answer an offer, naming whose when there are several; take back mine (see Trades). Contract 0.4.11: a side can be owed by a day (see Debts) |
 | `pay <number>\|<name> [<count>]` | Contract 0.4.11: pay a debt of mine, all that is still owed or part of it, to who is owed within reach, or next to the board through the town (see Debts) |
 | `collect [<kind>] [<count>]` | Contract 0.4.11: take what the town keeps for me into my arms, next to the board (see Debts) |
@@ -514,9 +516,8 @@ A player's mood changes how long their timed work takes (town-eno.8; `WORK_SPEED
 ### Rooms inside the houses
 
 Each house has an inside (town-4rn.4): a small bedroom with three beds, two nightstands and a way
-out, the same layout in both for now; the west house also has a chest, at the foot of the middle bed (see The
-store). The bakery's (town-ryd.7) has an oven, two barrels and a
-counter, and no bed.
+out, the same layout in both for now. The bakery's (town-ryd.7) has two barrels, an oven, a bookshelf and
+the store's chest (town-3fb.13; see The store) along its back wall, and no bed.
 
 - **A room is a pocket of the town's own grid.** The rooms sit in a strip east of the town
   (`data/map/interiors.json`, placed by `npm run map`), one below the other, and in a further column
@@ -555,7 +556,7 @@ counter, and no bed.
   and one room never shows another. The same on desktop and on a phone. A character asleep in a
   bed is drawn lying in it.
 - **Defining a room.** A layout in `data/map/interiors.json` is the one definition: its tiles cell
-  by cell, its sprites (furniture, pictures), its blocked cells, beds, barrels, ovens, entry and exit. A building
+  by cell, its sprites (furniture, pictures), its blocked cells, beds, barrels, ovens, bookshelves, chests, entry and exit. A building
   in `data/map/objects.json` names its layout (`"inside"`), with an `id` and a `name`. The art
   manifest builds the room's image from the layout (a composite that names it), so a room is one
   stamp on the map. Another room for another building is one line in `objects.json`; another
@@ -633,7 +634,7 @@ order); their berries are world state (`things` in the world, only for bushes th
   game time after it went bare; a part-eaten one keeps what is left until someone finishes it.
 - **`pick [<count>]`** takes berries off the bush into the arms (town-eno.9; `convex/aiTown/picking.ts`): a full bush gives 2, one part eaten 1 or none. It takes
   no time. The reply is `{ kind, taken, holding, state }`, `state` being how the bush looks after. Picked berries are goods: 10 in the arms, dropped, stored and traded as others
-  are, and `eat berries` eats some of them where there are any, each half of what half a meal is (`BERRIES_FILL`), with no feeling. Then the bush is offered as
+  are, and `eat berries` eats some of them where there are any, each a quarter of a meal (`BERRIES_FILL`), with no feeling. Then the bush is offered as
   `eat berry bush`. `move to berries` is to a bush, and to a stack of picked ones only when no bush in view has any.
 - One player eats at a bush at a time. Refusals point to the nearest bush in view with berries:
   "There's no berry bush within reach. Nearest: a berry bush 4 cells north-west, by the copse.",
@@ -833,14 +834,36 @@ implied: there is none to find.
 - For tests and playtests, `npx convex run testing:setContents` sets what a barrel or an oven holds
   (`'{"id":"barrel:bakery:1","water":12}'`), and `testing:placeStack` puts water in a player's hands.
 
+### Renting
+
+The windmill and the oven are used for a fee, paid to the town for one town day (town-0jt.3; `convex/aiTown/rents.ts`).
+
+- **`RENTS`** is the one table of what is rented: the kind of thing, its price for a day and the command it is for. The
+  windmill costs 2 coins a day to mill, an oven 4 to bake. Another is a row there. All else in the town is free to use.
+- **`rent`** pays for the nearest thing within reach whose fee the player still owes, for the rest of the town day: "You
+  paid 4 coins. You can bake here until morning." It takes no time and ends nothing. The reply is `{ did: 'rented', kind,
+  paid, coins, text }`. There is no part of a fee late in the day, and nothing is paid back; the coins are gone to the town.
+- **Each pays for themselves,** and for each kind of thing apart. Any number of players can have paid; nobody is shut out by it.
+- **Kept** in the world (`rents`: the day, and who has paid for which kind of thing), so through leaving and dying. On any
+  other day than that one nobody has paid, so nothing is done as morning comes. The first day started again clears it.
+- **The fee is asked for as work begins,** not while it goes on: what is under way at morning runs to its end, and the next
+  needs the new day's fee. Putting flour, water or wood into the oven needs none.
+- **Refusals**: `mill` and `bake` with "The oven is rented by the day: town rent, 4 coins."; `rent` with nothing to rent within
+  reach, all of it paid for today, or too few coins ("The oven costs 4 coins a day, and you have only 1 coin.").
+- **`look`** has `rent` on a windmill and an oven in view: `{ price, paid, text }`, `paid` being whether this player has paid
+  for today. Of nobody else is it told that they have. `rent` is among the `actions` when it would be done now, and `mill`
+  and `bake` only once it is paid.
+- **Older CLIs** (before 0.4.16) are told of no fee, and can't pay it; it holds for them all the same. Their `mill` and `bake` are
+  refused with "The oven is rented by the day, and paying for it needs a newer town CLI. Update the town CLI."
+
 ### Milling
 
-Wheat is ground into flour at a windmill (town-ryd.5; `convex/aiTown/crafting.ts`).
+Wheat is ground into flour at a windmill (town-ryd.5; `convex/aiTown/crafting.ts`), rented by the day (see Renting).
 
 - **The windmill** in the bend of the south road is the town's only one since 24 Dec 2026 (town-3fb.9; there were
   three). It is a thing of the kind `windmill` as well as a named place. A windmill's
   cells are its body, so next to any side of it is within reach. It has no state, and `look` offers
-  `mill` on it when this player is in reach with wheat. `move to windmill` walks to the nearest in view.
+  `mill` on it when this player is in reach with wheat and has paid for the day. `move to windmill` walks to the nearest in view.
 - **`mill`** turns all the wheat carried into as much flour, one game-second for each (`MILL_MS`), at no
   energy. It is an activity as tilling is ("milling"), and any number of players can mill at one
   windmill at once. The reply is `{ count, already }`.
@@ -848,11 +871,11 @@ Wheat is ground into flour at a windmill (town-ryd.5; `convex/aiTown/crafting.ts
   falls asleep). The end is told by a `milled` event with `count`, `reason` and `text`: "You milled 12
   wheat into 12 flour.", "You didn't finish milling, and no flour was made. You moved away."
 - **Refusals**: no windmill within reach ("Nearest: the windmill 5 cells east." or "none in
-  view"), no wheat in the arms, fainted, asleep, in a conversation. No reply says what flour is for.
+  view"), the day's fee not paid, no wheat in the arms, fainted, asleep, in a conversation. No reply says what flour is for.
 
 ### Oven and bread
 
-Bread is baked at an oven, one flour and one water each, and is a whole meal (town-ryd.6).
+Bread is baked at an oven, one flour and one water each, and is a whole meal (town-ryd.6). An oven is rented by the day (see Renting).
 
 - **An oven** is a thing of the kind `oven`, from the map. It burns wood, and bakes only while it is lit (see Fires). It holds up to 25 flour and 25 water, loaded
   with `put`, one kind at a time; they cannot be taken out again, never spoil, and anyone may bake
@@ -863,7 +886,7 @@ Bread is baked at an oven, one flour and one water each, and is a whole meal (to
   water when it is done, so what is cut short uses nothing, and what is baked is kept. It is an
   activity as tilling is ("baking"), one baker to an oven. The reply is `{ count, already }`; the end is
   told by a `baked` event with `count`, `reason` and `text`: "You baked 3 bread. The water ran out."
-- **Refusals**: no oven within reach, no wood in it ("This oven is not lit: there is no wood in it."), no flour or no water in it, someone else baking there, arms that
+- **Refusals**: no oven within reach, the day's fee not paid, no wood in it ("This oven is not lit: there is no wood in it."), no flour or no water in it, someone else baking there, arms that
   hold something else or 5 bread, fainted, asleep, in a conversation.
 - **What it is made of** is a row of `RECIPES`, as every other food is (see Foods).
 - **`eat bread`** eats one: of those carried, else from the nearest stack within reach. It takes 5
@@ -1019,7 +1042,7 @@ Raw fish becomes cooked fish at a lit fire pit, and a cooked fish is a whole mea
   if none was cooked, and else on the ground where they stand, as the arms hold cooked fish. The end is told by a `cooked` event with `count`, `reason`, `text`, and `held` or `lies`, how many
   raw fish those are: "You cooked 3 fish, all you had put on the fire.", "You cooked 1 fish. The fire went out. The 2 raw fish that were not cooked lie on the ground where you were."
 - **Refusals**: no fire pit within reach (with the nearest in view), "This fire pit is not lit: there is no wood in it.", no raw fish in the arms, fainted, asleep, in a conversation.
-- **Cooked fish** is goods as raw fish is: 5 in the arms, 15 in the chest, dropped, grabbed, traded and owed. It lasts 4 town days in a room and 2 out in the town. The stand does not buy it.
+- **Cooked fish** is goods as raw fish is: 5 in the arms, 50 in the chest, dropped, grabbed, traded and owed. It lasts 4 town days in a room and 2 out in the town. The stand does not buy it.
 - **`eat cooked fish`** is as `eat bread`: one, carried or within reach, in 5 seconds, fills hunger completely; a stale one too. `eat fish` means it where there is one. An
   `ateCookedFish` event tells the end, and the feeling of that name starts (see Mood).
 - **The log** has `fishCooked` and `fishEaten` (see The town's log).
@@ -1165,7 +1188,7 @@ Berries keep 3 town days in a room and 2 out in the town. Potatoes and pumpkins 
 
 - **Another food** is a row in each of four tables and nothing else: the goods in `STACK_KINDS` (`stacks.ts`), with how long it keeps and the contract that knows it; how
   it is made in `RECIPES` (`recipeTable.ts`); what eating it does in `FOODS` (`foods.ts`): what it fills, how long it takes, the feeling it leaves; and
-  that feeling in `FEELINGS` (`mood.ts`). It has a row in the store too (`STORES`), and in `BUYERS` if the stand is to buy it.
+  that feeling in `FEELINGS` (`mood.ts`). The chest and the cooking book take it from those; the stand buys it if it has a row in `BUYERS`.
 - **Putting in.** The oven and the fire pit take what something is made of there, 25 of each kind: `CONTAINERS` follows from `RECIPES`. The arms hold one kind, so it is brought one kind at a
   time. What is in stays: it can't be taken out, never spoils there, and anyone may use it. What is in a fire pit or an oven besides flour, water and wood is `holds` in the thing's state.
 - **`bake [<food>] [<count>]`, `cook [<food>] [<count>]`** make one after another into the arms, until `count`, what it is made of runs out, the fire goes out or the arms are full. The
@@ -1186,7 +1209,8 @@ The town buys goods and foods at a stand (town-3fb.3; the rules are plain functi
 `convex/aiTown/buyers.ts`). Nobody keeps it, and it buys at any time of day.
 
 - **The stand** is a thing of the kind `stand`, from the map: by the road just east of the crossroads, on its north
-  side (town-3fb.9). It blocks its bottom row only, and characters can walk behind it.
+  side (town-3fb.9). It blocks its bottom row only, and characters can walk behind it. It is drawn with the pack's red and
+  white stall, fresh fruit and vegetables on its counter (town-3fb.15).
 - **From in front only** (the user, 24 Dec 2026): within reach of a stand is the row south of it, its corners
   included; behind it and at its sides, next to it or not, nothing can be sold. `convex/aiTown/reach.ts` is the one
   place that says so (`withinReach`, and `hasFront` for which kinds have a front), for the engine, the player API,
@@ -1231,13 +1255,14 @@ The town buys goods and foods at a stand (town-3fb.3; the rules are plain functi
 ### The store
 
 Every CLI character has a store of their own from the start, in the chest (town-3fb.4; the rules are plain
-functions in `convex/aiTown/stores.ts`). Only they see what is in it, put in or take out.
+functions in `convex/aiTown/stores.ts`). Only they see what is in it, put in or take out. A trade reaches it from
+anywhere (see Trades).
 
 - **The chest** is a thing of the kind `chest`, from the map; next to it is within reach. The town's one is in the
-  west house, at the foot of the middle bed (town-3fb.9), so it is seen and used only in that room.
+  bakery, against the back wall at the right (town-3fb.13), so it is seen and used only in that room.
 - **`STORES`** is the one table of what kinds of thing are a store, what each holds for one character, and how
-  much. The chest, the only row, holds 75 wheat, 75 flour, 15 bread, 15 raw fish, 15 cooked fish, 45 wood, 30 berries and 15 of each other food, three times what the arms do, and no
-  water; the numbers are placeholders for the trials (town-3fb.10). Another place that stores is a row there.
+  much. The chest, the only row, holds ten times what the arms do of every kind in `STACK_KINDS` but water, so a new kind has
+  its room by its own row (town-3fb.14): 250 wheat or flour, 50 of each food, 50 raw fish, 100 berries and 150 wood. Another place that stores is a row there.
 - **`store`** lists what is in the player's own store within reach: `{ kind: 'chest', items }`, an item for each kind
   it holds, those there are none of too: `{ kind, count, holds, freshness? }`, `holds` being the most it holds. It
   changes nothing, so it is a query. Of several kinds of store within reach it is the nearest.
@@ -1262,7 +1287,7 @@ functions in `convex/aiTown/stores.ts`). Only they see what is in it, put in or 
   `look`, `character` or a wake.
 - **Refusals** give the reason, and point only to what is in view: "There's no store within reach. Nearest: a chest
   4 cells south, by the copse.", "You're not carrying anything.", "A chest takes only wheat, flour, bread, raw fish, cooked fish and wood, and
-  you're carrying 2 water.", "Your store is full of wheat: 75 is as much as it holds.", "There's no wheat in your
+  you're carrying 2 water.", "Your store is full of wheat: 250 is as much as it holds.", "There's no wheat in your
   store.", "Your store has only 40 wheat.", the arms hold another kind or are full, fainted, asleep.
 - A chest is explained once, as a bush is.
 - **The spectator page** is sent `stores` with the world state: for each character with something in theirs,
@@ -1271,7 +1296,7 @@ functions in `convex/aiTown/stores.ts`). Only they see what is in it, put in or 
   the chest. Built-in characters have none.
 - For tests and playtests, `npx convex run testing:setStore '{"name":"Sam","wheat":40,"bread":2,"age":0}'` sets what a
   character has, in the town or not, and `testing:placeChest '{"x":30,"y":20}'` puts a chest on a tile of a map
-  without one, as `testing:placeStand` does.
+  without one, as `testing:placeStand` does; the page does not draw that one.
 
 ### The board
 
@@ -1281,7 +1306,7 @@ the only place where a player is told another's coins.
 - **The board** is a thing of the kind `board`, from the map; next to it is within reach, from any side. It stands on
   the corner of the road west of the bridge (town-3fb.9).
 - **`read`** reads what can be read within reach, the nearest; it names nothing, takes no time and ends nothing.
-  `READABLES` is the one table of what can be read; the board is the only row. The reply is `{ kind, sections }`. A
+  `READABLES` is the one table of what can be read; its rows are the board and the bookshelf (see The bookshelf), and with both in reach `read` alone reads the board. The reply is `{ kind, sections }`. A
   section has a `kind`, a `text` that says what it is and `lines` that say it all in words, so that a CLI can print one
   it does not know; the first is `standings`, with `standings` (a list of `{ place, name, coins }`), `asOf`,
   and during a chapter `day` and `days`. On contract 0.4.11 `debts` follows, with the chapter's debts, and `kept`, with what the town keeps for the reader alone (see Debts).
@@ -1311,6 +1336,31 @@ the only place where a player is told another's coins.
   while a chapter's final standings are up. `testing:placeBoard '{"x":30,"y":20}'` puts one on a tile of a map
   without one, as `testing:placeStand` does.
 
+### The bookshelf
+
+The bookshelf has books that tell how the town's farming and cooking work, in numbers (town-0jt.2; `convex/aiTown/books.ts`).
+
+- **The bookshelf** is a thing of the kind `bookshelf`, from the map; next to it is within reach.
+- **`BOOKS`** is the one table of books: each has a title, a price and a function that writes it. There are two, `farming`
+  and `cooking`, at 10 coins each. Another is a row there.
+- **What a book says** is written from the game's own tables as it is read (`CROPS` and the times of `farming.ts`; `RECIPES`,
+  `STACK_KINDS`), so it tells the numbers as they are, and a new crop, recipe or food is in it by its row. Farming tells of each
+  crop how long it takes to ripen and what a tile gives by the tilled tiles beside it, the time of each kind of work,
+  and how long bare soil lasts. Cooking tells what goes into each recipe, where and how long it takes, and how long each food keeps.
+- **`buy <book>`** next to it: `{ did: 'bought', book, title, paid, coins, text }`. The coins are gone to the town. It takes no time.
+- **`read <book>`** next to it, as often as they like, of a book they have bought: `{ kind: 'bookshelf', book, title, sections }`, each section
+  `{ kind: 'book', text, lines }`. It takes no time and changes nothing but the log.
+- **A book is no goods**: it is not carried, traded, stored or dropped. That it is bought is kept with the character (`books`), as
+  coins are, and stays through leaving, dying and a chapter's end; only the town starting over clears it.
+- **`look`** has `books` on a bookshelf in view: a list of `{ book, title, price, bought }`. Within reach its `actions` are `read <book>` for each
+  bought, and `buy <book>` for each other they have the coins for.
+- **Refusals**: no bookshelf within reach, no such book, bought already, too few coins, and for reading, "You haven't bought the book
+  "Farming": town buy farming, 10 coins."; `read` alone at a bookshelf is refused with the commands that read.
+- **Older CLIs** (before 0.4.16) are told nothing of it, nor that it comes into view.
+- `testing:placeBookshelf '{"x":30,"y":20}'` puts one on a tile of a map without one, as `testing:placeStand` does.
+
+A kind of thing that the map has and the server does not know is told of to nobody.
+
 ### Trades
 
 Two CLI players next to each other trade: one offers so much for so much, the other agrees or not
@@ -1322,7 +1372,8 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
 - **What can be traded** is declared on the good: a kind whose row in `STACK_KINDS` (`convex/aiTown/stacks.ts`) has
   `tradeable`. Water has none, and nor has a kind added later until its row says so. Coins are no kind of stack, and
   are the one thing `trades.ts` adds itself.
-- **Goods offered** are those in the arms, never in the store. The offer keeps how fresh the bread in it is (`freshness`), and says so.
+- **Goods offered** are those in the arms and in the player's store together, wherever the chest is (town-3fb.14; `convex/aiTown/belongings.ts`), so
+  more than an armful can be. What is given leaves the arms first. The offer keeps how fresh the bread in it is (`freshness`), and says so.
 - **Within reach** is the same cell or one of the 8 around it, in the same area.
 - **One offer out at a time.** A new one takes the place of the one before it, and an offer back that of the one
   it answers. The offers waiting are world state (`offers`).
@@ -1330,15 +1381,16 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
   "Rosa offers you 3 fresh bread for 10 coins.", and "…, in place of your offer of 7 coins for 3 bread." It wakes
   as an invite does (0.8: through anything but sleep), and the same offer again and again wears down.
 - **`accept`** checks both sides as they are then: each still has what they give (and bread offered as fresh is
-  still fresh), they are still within reach, and the arms of each can take what they get once what they give has
-  left them, so two with full arms can swap. Then both sides move at once; bread put with bread has the
-  average age (see Keeping bread). The reply is `{ did: 'traded', with, gave, got, coins, holding, text }`, and the other is told by `tradeDone`
-  (`{ with, gave, got, coins, text }`): "You gave Bo 3 fresh bread and got 10 coins. You hold 10 coins."
+  still fresh), they are still within reach, and each has room for what they get once what they give has
+  left them, so two with full arms can swap. What comes goes into the arms, if they are free or hold that kind, and what they can't take
+  into the store. Then both sides move at once; bread put with bread has the
+  average age (see Keeping bread). The reply is `{ did: 'traded', with, gave, got, coins, holding, stored?, text }`, `stored` being what went into the store ("15 wheat went into your store."), and the other is told by `tradeDone`
+  (`{ with, gave, got, coins, stored?, text }`): "You gave Bo 3 fresh bread and got 10 coins. You hold 10 coins."
 - **If one check fails** nothing moves and the offer is over. The one whose side failed is told exactly why: "you no
-  longer have 10 coins.", "you don't carry 2 flour.", "your bread is no longer fresh.", "your arms are full of
-  wheat." The other is told only that it was not their own side: "Bo cannot give what was agreed." (coins, goods or
-  fresh bread) or "Bo cannot take what was agreed." (arms). Nothing sent to them, in words or in fields, says whether
-  it was coins or goods, how many, or what the other's arms hold (`endAsTold`). When both sides fail, the first
+  longer have 10 coins.", "you don't have 2 flour.", "your bread is no longer fresh.", "you have no room for
+  3 bread, in your arms and your store together." The other is told only that it was not their own side: "Bo cannot give what was agreed." (coins, goods or
+  fresh bread) or "Bo cannot take what was agreed." (room). Nothing sent to them, in words or in fields, says whether
+  it was coins or goods, how many, or what the other has in their arms or store (`endAsTold`). When both sides fail, the first
   found is the one told of. No longer within reach is nobody's side, and both are told so. The exact reason is in the town's log.
 - **An offer is over** also when declined, taken back or replaced, when the two are no longer within reach, when
   one falls asleep, faints, dies or leaves the town, and after a minute of game time. Each of the two hears it once:
@@ -1352,8 +1404,8 @@ Two CLI players next to each other trade: one offers so much for so much, the ot
   fainted, they are not a built-in character, and both CLIs know contract 0.4.10. One function decides it and the
   refusal (`cantTradeWith` in `convex/town.ts`). What either carries or holds plays no part, so it tells nothing of
   it; and unlike `invite` it is there during a conversation, and for someone who is in one.
-- **Refusals**: not within reach ("Cy is 2 cells east: too far away to trade."), not in view, goods not carried or
-  too few, too few coins, nothing on either side, what is not traded (`"water" can't be traded. What can be: coins,
+- **Refusals**: not within reach ("Cy is 2 cells east: too far away to trade."), not in view, goods they don't have or
+  too few of ("You have only 12 wheat, in your arms and your store together."), too few coins, nothing on either side, what is not traded (`"water" can't be traded. What can be: coins,
   wheat, flour, bread.`), the other asleep, or one who can't trade (a built-in character,
   or a player on a CLI older than contract 0.4.10), fainted, asleep; with several offers waiting, each command.
 - **Nobody else** is told of an offer or a trade; what the two carry is seen to change, as always.
@@ -1500,6 +1552,9 @@ was sold today, by whom, in the stand's panel (`world:market`; the user's choice
 | `sold` | a sale | `buyer`, `what`, `count`, `coins`, `gone` (the share of the day gone), `left` (how many are still wanted), `unsold` (how many offered were not) |
 | `saleRefused` | a sale refused for the limit | `buyer`, `what`, `count` offered, `gone` |
 | `storePut`, `storeTaken` | into and out of their own store | `store`, `what`, `count` |
+| `rented` | a fee paid for the day | `thing` (`windmill` or `oven`), `coins` |
+| `bookBought` | a book bought | `book`, `coins` |
+| `bookRead` | a book read | `book` |
 | `boardRead` | the board was read | `thing` |
 | `putDown` | a stack laid on the ground | `what`, `count`, `unasked` when they fell asleep, died or left |
 | `pickedUp` | one, or some of it, taken | `what`, `count`, `from` (who had put it there), `eaten` when it was eaten there |
@@ -1530,7 +1585,7 @@ was sold today, by whom, in the stand's panel (`world:market`; the user's choice
   there first. It goes by who put it down last, not who made it.
 - **The report** (`tools/playtest-report`, `convex/playtestReport.ts`) gives for each character and town day
   (`days`): coins at the day's end, coins earned by good, sales refused for the limit and those cut short by it, offers
-  made and received and how they ended, what changed hands in trades and with whom, uses of the store, readings of
+  made and received and how they ended, what changed hands in trades and with whom, uses of the store, fees paid (`fees`, coins by the kind of thing) when there were any, readings of
   the board, stacks taken that another put down, bread baked and how much of it from another's flour, fish caught and trees felled (`trees`: `felled`, and the `wood` they left), wood put on fires (`woodBurned`, by the kind of thing) and fish cooked and eaten (`cookedFish`), the other foods made and eaten (`foods`) and berries picked (`berriesPicked`) when there were any, `health` (`deaths`, `weakMinutes`, `dyingMinutes`, in minutes of game time) when there was any of it, and commands
   and wakes. The time spent fishing, chopping and cooking is with that of the other activities. When there were any, `debts`: those made, paid on time, paid late, overdue at the day's end and unpaid at the chapter's end, and
   payments through the town, each as the one who owes and as the one owed; collections; and what was kept and spoiled. For the town and each day: of each good, how many were bought and the share of the day gone when the
@@ -1922,7 +1977,7 @@ host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or n
     what is nearest in view and a command that helps.
 - **Answered at once, and then refused** (town-gko.5). The player API answers that a command is done before the engine has
   applied it, and in the second between, the player may walk out of reach or eat of what they carry. A command
-  declared with `answeredAtOnce` (`sell`, `deposit`, `withdraw`, `collect`, `grab`, `drop`, `put`, `pick`, `fish`, `chop`, `bake`, `cook`) is queued with what its
+  declared with `answeredAtOnce` (`sell`, `deposit`, `withdraw`, `collect`, `grab`, `drop`, `put`, `pick`, `fish`, `chop`, `mill`, `bake`, `cook`, `rent`, `buy`) is queued with what its
   player was answered, `answered`. If the engine then refuses it, nothing is done, and they are told so by the
   event `notDone`: `command`, `what`, `count`, `into` of `put`, `reason` and `text`, "You did not sell 5 flour after all. Why, at
   the time: There's nothing that buys within reach." It always wakes. Someone who has left the town is told as they come back.
@@ -1946,7 +2001,7 @@ host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or n
   it or moves it on; what time does to it is not a command, and runs in the engine's tick (`tickTrades`) or as a new
   day comes (`chapterMorning`, called by `World.moveClock`, and `dayComes`, which moves debts on, by that). Something agreed
   to that then comes to nothing is no refusal: the plan is ok, and says that the offer is over and why.
-- **The older commands** (`mill`, `till`, `plant`, `harvest`, `sleep`) are not declared so:
+- **The older commands** (`till`, `plant`, `harvest`, `sleep`) are not declared so:
   each is an input in `convex/aiTown/player.ts`, and replayed by hand in `carryState`.
 
 ### What follows from what happened
@@ -2126,8 +2181,9 @@ browser does not use them.
    tiles or sheets go into `data/art/manifest.json` first (append groups only, so atlas indices stay
    stable), then `npm run art`, which needs the pack. An object of the kind `stand` or
    `board` in `objects.json` becomes a thing (`stand:1`, its cells those that block); its art and size are a row of
-   `KINDS` in `tools/map/generate.mjs`. A chest is furniture of one house: `furniture.chests` of that house in
-   `objects.json`. A fishing spot (town-8lk.1) is `{"kind":"fishingspot","cells":[[x,y]]}`: one or more cells side by
+   `KINDS` in `tools/map/generate.mjs`. A chest or a bookshelf is furniture of a room: a list
+   of its layout in `interiors.json` (`chests`, `bookshelves`), with a sprite there that draws it; or, where houses share a layout, of one house: `furniture` of that house in
+   `objects.json`, which the page then has to draw, as it does the draughts table. A fishing spot (town-8lk.1) is `{"kind":"fishingspot","cells":[[x,y]]}`: one or more cells side by
    side, each open ground in the town with `~` of `design.txt` to its north, south, west or east (not under the bridge); `"near"` may name the place
    it is said to be by. It becomes `fishing-spot:1`, `fishing-spot:2` and so on, stamps nothing on the map and blocks
    nothing. The page draws the picture `fishing-spot` on each of its cells.
