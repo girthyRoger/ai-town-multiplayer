@@ -74,9 +74,9 @@ This is the part to reimplement on another stack.
 | `eat <food>` | `eat berries`: eat at the berry bush within reach until full (see Berry bushes); `eat bread`: eat a bread, carried or within reach (see Oven and bread); `eat cooked fish`, or any other food: the same (contract 0.4.14; see Cooking and Foods); `eat berries` with picked ones at hand: some of those. Before contract 0.4.5, `eat` alone: berries |
 | `grab [<kind>] [<count>]` | Contract 0.4.5: take from the stack within reach into my arms (see Carrying), or fill my buckets with `water` (see Water and barrels). |
 | `drop [<count>]` | Contract 0.4.5: put what I carry on the ground where I stand (see Carrying) |
-| `till [<count>]`, `till <direction>` | Contract 0.4.5: turn plain grass into soil of mine: `count` cells, one after another (0.4.16), or the one next to me that way (see Fields) |
+| `till [<count>]`, `till <direction>` | Contract 0.4.5: turn plain grass into soil of mine: `count` cells, one after another (0.4.17), or the one next to me that way (see Fields) |
 | `plant [<crop>]` | Contract 0.4.5: sow every bare cell of my field within reach (see Crops) |
-| `water` | Contract 0.4.16: water the field within reach, anybody's, with the water I carry (see Crops) |
+| `water` | Contract 0.4.17: water the field within reach, anybody's, with the water I carry (see Crops) |
 | `harvest` | Contract 0.4.5: reap what is ripe in my field within reach into my arms (see Crops) |
 | `put [<kind>] [<count>]` | Contract 0.4.5: put what I carry into the barrel or oven within reach (see Water and barrels); contract 0.4.14: wood into a fire pit or an oven (see Fires); and what food is made of (see Foods) |
 | `store` | Contract 0.4.10: list what is in my own store within reach, and how much it holds (see The store) |
@@ -85,13 +85,13 @@ This is the part to reimplement on another stack.
 | `mill` | Contract 0.4.5: mill the wheat I carry into flour at the windmill within reach (see Milling) |
 | `bake [<food>] [<count>]` | Contract 0.4.5: bake bread, or another food, at the oven within reach (see Oven and bread, and Foods) |
 | `pick [<count>]` | With the foods (`FOODS_CONTRACT`): pick berries off the bush within reach into the arms (see Berry bushes) |
-| `rent` | Contract 0.4.16: pay for the windmill or the oven within reach, for the rest of the town day (see Renting) |
+| `rent` | Contract 0.4.17: pay for the windmill or the oven within reach, for the rest of the town day (see Renting) |
 | `fish` | Contract 0.4.12: fish at the fishing spot I stand on (see Fishing) |
 | `chop` | Contract 0.4.13: cut down the tree I am next to (see Trees and wood) |
 | `cook [<food>] [<count>]` | Contract 0.4.14: cook all the raw fish I carry at the lit fire pit within reach (see Cooking), or a food made of what is in the pit (see Foods) |
 | `sell [<count>]` | Contract 0.4.10: sell what I carry to whatever buys within reach (see The stand) |
 | `read` | Contract 0.4.10: read the board within reach (see The board) |
-| `buy <book>`, `read <book>` | Contract 0.4.16: buy a book at the bookshelf within reach, and read one I have bought (see The bookshelf) |
+| `buy <book>`, `read <book>` | Contract 0.4.17: buy a book at the bookshelf within reach, and read one I have bought (see The bookshelf) |
 | `trade <name> <give> for <want>`, `trade accept\|decline [<name>]`, `trade cancel` | Contract 0.4.10: offer someone within reach a trade; answer an offer, naming whose when there are several; take back mine (see Trades). Contract 0.4.11: a side can be owed by a day (see Debts) |
 | `pay <number>\|<name> [<count>]` | Contract 0.4.11: pay a debt of mine, all that is still owed or part of it, to who is owed within reach, or next to the board through the town (see Debts) |
 | `collect [<kind>] [<count>]` | Contract 0.4.11: take what the town keeps for me into my arms, next to the board (see Debts) |
@@ -772,7 +772,7 @@ engine and the player API both decide with: the states of a cell in `convex/aiTo
   any tilled soil from here." with none). `move to bare soil`
   and `move to ripe crop` walk to the nearest such cell of the player's own (`SOIL_SPOTS`), which is what `plant` and `harvest` point to. Tilled soil is explained once when it comes into view, as a bush is.
 - **Older CLIs.** Below contract 0.4.5 they can't till, plant or harvest, and are told nothing of soil, crops or who works
-  them. Below 0.4.16 they can't water or till several cells, and are told nothing of owners, watering or the crops after
+  them. Below 0.4.17 they can't water or till several cells, and are told nothing of owners, watering or the crops after
   wheat; what they are refused still says whose field it is. The rules hold for them all the same: their wheat needs water too.
 - **Soil saved before it had an owner** is loaded as nobody's: bare, without its crop, and grass after a day (`loadPlot`).
 - A map refresh removes soil from a cell that is no longer plain grass, with what grew in it.
@@ -824,7 +824,7 @@ waits before it withers, stages and yield. A new crop is a row; what is reaped i
   `in flower` after `growing`; pumpkins are `spreading` and `in flower` after `sprouting`. They are words for what is seen,
   with no number and no time; how long a crop takes is in the farming book (see The bookshelf), and a CLI from before
   contract 0.4.17, which can't buy one, is told it as the crop is sown. They show wherever a field's state does: in `look` and on the page. No change of stage is told as an
-  event, but for a crop ripening in view (below). A CLI is sent only words it knows (`inWordsBefore`): below 0.4.16
+  event, but for a crop ripening in view (below). A CLI is sent only words it knows (`inWordsBefore`): below 0.4.17
   `growing` for those of the later crops, and below 0.4.10 `sown` for `sprouting` and `growing` for all others before `ripe`.
 - **`look`** offers `water`, `harvest` and, for each crop, `plant <crop>` on a field when this player could do it now (before contract 0.4.17, `plant` alone).
 - **Refusals** give the reason: another's field, arms not empty (to harvest: holding something else, full, or without
@@ -903,7 +903,7 @@ The windmill and the oven are used for a fee, paid to the town for one town day 
   for today, and `text` both: "4 coins a day, not paid for today". Of nobody else is it told that they have. `rent` is among the `actions` when it would be done now, and `mill`
   and `bake` only once it is paid.
 - **On the page** the panels of the windmill and the oven show the fee, and not who has paid: the page is not sent it.
-- **Older CLIs** (before 0.4.16) are told of no fee, and can't pay it; it holds for them all the same. Their `mill` and `bake` are
+- **Older CLIs** (before 0.4.17) are told of no fee, and can't pay it; it holds for them all the same. Their `mill` and `bake` are
   refused with "The oven is rented by the day, and paying for it needs a newer town CLI. Update the town CLI."
 
 ### Milling
@@ -1417,7 +1417,7 @@ The bookshelf has books that tell how the town's farming and cooking work, in nu
 - **What the books sell is told nowhere else** to a CLI that can buy them (contract 0.4.17): not how many of what bread is made of, where an oven is
   explained, nor how long a crop takes, as it is sown. An older CLI is told both, as it was.
 - **On the page** its panel has the books and their price. Who has bought one is not sent to the page.
-- **Older CLIs** (before 0.4.16) are told nothing of it, nor that it comes into view.
+- **Older CLIs** (before 0.4.17) are told nothing of it, nor that it comes into view.
 - `testing:placeBookshelf '{"x":30,"y":20}'` puts one on a tile of a map without one, as `testing:placeStand` does.
 
 A kind of thing that the map has and the server does not know is told of to nobody.

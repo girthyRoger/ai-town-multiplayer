@@ -95,6 +95,14 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // nothing; and `familiarOpen` beside `familiar` on the events `inView` and `arrived`.
 // 0.4.17 tells how mood changes the speed of work (town-eno.8): `spiritsText` in the reply to a command that begins timed work,
 // and to a `stop` that gets a sleeper up, and its sentence in the `text` of `wokeUp`.
+// And the chapter's economy. Fields (town-8lk.9 to .12): `water`, `count` as an argument of `till`, answered with how many
+// cells it will be (and `asked`, if that is fewer), the crops after wheat, `plant <crop>` among a field's `actions`, `crop`
+// in the reply to `harvest`, `wait` until any crop, `move` to `bare soil` and `ripe crop`, and the event kind `watered`.
+// Coins (town-0jt.2, town-0jt.3): `rent`, with `rent` (and its `text`) on a windmill and an oven; `buy`, `book` as an
+// argument of `read`, and the thing kind `bookshelf` with `books`; what the books sell is left out of other texts. Foods
+// (town-eno.3, town-eno.9): `pick`, `food` and `count` of `bake` and `cook`, answered with `food`, `count` (as asked for) and
+// `raw`; `holds` on an oven, whose `state` is then `free` or `baking` alone; and the event kind `ateFood`. And `told`, a count of
+// goods in words, beside `kind` and `count` wherever a reply or `look` gives the two.
 export const SERVED_CONTRACTS = ['0.4.17', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
