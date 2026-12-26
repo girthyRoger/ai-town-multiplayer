@@ -86,7 +86,7 @@ describe('fishing (town-8lk.1)', () => {
     }
   });
 
-  test('a catch takes 7 minutes on average, never under 2 nor over 12 (criterion 4)', () => {
+  test('a catch takes 5 minutes on average, never under 2 nor over 9 (criterion 4, town-8lk.15)', () => {
     let seed = seedOf(0.42);
     const times = Array.from({ length: 20_000 }, () => {
       const next = nextCatch(seed);
@@ -94,13 +94,13 @@ describe('fishing (town-8lk.1)', () => {
       return next.left / MINUTE;
     });
     expect(Math.min(...times)).toBeGreaterThanOrEqual(2);
-    expect(Math.max(...times)).toBeLessThanOrEqual(12);
+    expect(Math.max(...times)).toBeLessThanOrEqual(9);
     const mean = times.reduce((a, b) => a + b, 0) / times.length;
     const deviation = Math.sqrt(times.reduce((a, b) => a + (b - mean) ** 2, 0) / times.length);
-    expect(mean).toBeGreaterThan(6.8);
-    expect(mean).toBeLessThan(7.2);
-    expect(deviation).toBeGreaterThan(2.4);
-    expect(deviation).toBeLessThan(3);
+    expect(mean).toBeGreaterThan(4.9);
+    expect(mean).toBeLessThan(5.2);
+    expect(deviation).toBeGreaterThan(1.6);
+    expect(deviation).toBeLessThan(2);
     // The same number, the same times; another number, others.
     expect(nextCatch(7)).toEqual(nextCatch(7));
     expect(nextCatch(8).left).not.toBe(nextCatch(7).left);

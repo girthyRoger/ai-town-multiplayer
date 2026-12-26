@@ -3,17 +3,18 @@
 import { v } from 'convex/values';
 import { answeredAtOnce, handsOf } from './command';
 import { workerAt } from './crafting';
-import { FishPlan, nextCatch, planFish } from './fishing';
+import { FishPlan, planFish, waitForFish } from './fishing';
 import { fishRefusal } from './refusals';
 import { waterInReach } from './water';
 import { beginWork } from './work';
+import { inSpirits } from './workSpeed';
 
 type FishRefused = FishPlan | { ok: false; reason: 'already' | 'talking' } | Extract<ReturnType<typeof handsOf>, { ok: false }>;
 
 export const fishingCommands = {
   fish: answeredAtOnce({
     // `seed`: drawn by the player API, for when each fish is caught.
-    args: { playerId: v.string(), seed: v.number(), because: v.optional(v.string()) },
+    args: { playerId: v.string(), seed: v.number(), because: v.optional(v.string()), ...inSpirits },
     plan: (town, { playerId }): FishRefused => {
       const hands = handsOf(town, playerId);
       if (!hands.ok) return hands;
@@ -21,11 +22,11 @@ export const fishingCommands = {
       if (town.inTalk(playerId)) return { ok: false, reason: 'talking' };
       return planFish(town.things, hands.who, (id) => workerAt(town.players(), 'fishing', id)?.id);
     },
-    apply: (town, { playerId, seed, because }, { thing }) =>
+    apply: (town, { playerId, seed, because, spirits }, { thing }) =>
       beginWork(
         town,
         playerId,
-        { doing: 'fishing', thingId: thing.id, done: 0, ...nextCatch(seed) },
+        { doing: 'fishing', thingId: thing.id, done: 0, ...waitForFish(seed, { spirits }) },
         { because, towards: town.map && waterInReach(town.map, town.playerOf(playerId)!) },
       ),
     error: (_, { reason }) => (reason === 'asleep' || reason === 'fainted' ? `Can't fish while ${reason}` : undefined),

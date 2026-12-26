@@ -7,13 +7,14 @@ import { workerAt } from './crafting';
 import { chopRefusal } from './refusals';
 import { nearestCell } from './vision';
 import { beginWork } from './work';
+import { inSpirits, timed } from './workSpeed';
 
 type ChopRefused = ChopPlan | { ok: false; reason: 'already' | 'talking' } | Extract<ReturnType<typeof handsOf>, { ok: false }>;
 
 export const choppingCommands = {
   chop: answeredAtOnce({
     // `seed`: drawn by the player API, for how much wood the tree leaves.
-    args: { playerId: v.string(), seed: v.number(), because: v.optional(v.string()) },
+    args: { playerId: v.string(), seed: v.number(), because: v.optional(v.string()), ...inSpirits },
     plan: (town, { playerId }): ChopRefused => {
       const hands = handsOf(town, playerId);
       if (!hands.ok) return hands;
@@ -21,11 +22,11 @@ export const choppingCommands = {
       if (town.inTalk(playerId)) return { ok: false, reason: 'talking' };
       return planChop(town.things, town.world.things, hands.who, (id) => workerAt(town.players(), 'chopping', id)?.id);
     },
-    apply: (town, { playerId, seed, because }, { thing }) =>
+    apply: (town, { playerId, seed, because, spirits }, { thing }) =>
       beginWork(
         town,
         playerId,
-        { doing: 'chopping', thingId: thing.id, left: CHOP_MS, done: 0, seed },
+        { doing: 'chopping', thingId: thing.id, done: 0, seed, ...timed(CHOP_MS, { spirits }) },
         { because, towards: nearestCell(thing, town.playerOf(playerId)!.position).cell },
       ),
     error: (_, { reason }) => (reason === 'asleep' || reason === 'fainted' ? `Can't chop while ${reason}` : undefined),
