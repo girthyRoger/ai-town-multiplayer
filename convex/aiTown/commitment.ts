@@ -14,6 +14,7 @@ import { DraughtsTable, gameOf } from './draughts';
 import { SEATING_KINDS } from './seating';
 import { Craft, Work, workOf } from './crafting';
 import { isFood } from './foods';
+import { areSeveral, some } from './stacks';
 import { deriveConversationState, LiveConversationLike, partnerIn, sortConversations } from './conversationState';
 
 /** Longest reason a player can give with --because. */
@@ -30,7 +31,8 @@ export const waitConditionValidator = v.union(
   v.object({ kind: v.literal('free'), playerId: v.string(), name: v.string() }),
   // That bush (the nearest bare one in view when the wait started) has berries again.
   v.object({ kind: v.literal('berries'), thingId: v.string() }),
-  // Ripe wheat is in view (town-ryd.3).
+  // A ripe crop of that kind is in view (town-ryd.3); the second shape, for wheat, is from before there were others.
+  v.object({ kind: v.literal('ripe'), crop: v.string() }),
   v.object({ kind: v.literal('wheat') }),
   // That need gets worse than it was (hungry, lonely).
   v.object({ kind: v.literal('hungry') }),
@@ -40,6 +42,11 @@ export const waitConditionValidator = v.union(
   v.object({ kind: v.literal('while') }),
 );
 export type WaitCondition = Infer<typeof waitConditionValidator>;
+/** The crop a wait is for the ripeness of, if it is for one. */
+export const cropAwaited = (condition: WaitCondition): string | undefined =>
+  condition.kind === 'ripe' ? condition.crop : condition.kind === 'wheat' ? 'wheat' : undefined;
+/** What a wait is for, in the word it was asked for with. */
+export const awaited = (condition: WaitCondition): string => cropAwaited(condition) ?? condition.kind;
 
 export const commitmentValidator = v.object({
   // join: on the way into a group, or waiting there to be welcomed (town-a4x.8).
@@ -107,8 +114,11 @@ export function waitText(condition: WaitCondition, told: Told = 'you'): string {
       return `until ${condition.name} is free`;
     case 'berries':
       return 'until the berry bush has berries';
-    case 'wheat':
-      return 'until wheat is ripe';
+    case 'ripe':
+    case 'wheat': {
+      const crop = awaited(condition);
+      return `until ${some(crop)} ${areSeveral(crop, 0) ? 'are' : 'is'} ripe`;
+    }
     case 'hungry':
       return `until ${ARE[told]} hungry`;
     case 'lonely':
@@ -119,6 +129,9 @@ export function waitText(condition: WaitCondition, told: Told = 'you'): string {
       return 'for a while';
   }
 }
+
+/** "There is ripe wheat in view", "There are ripe potatoes in view". */
+export const ripeInView = (crop: string) => `There ${areSeveral(crop, 0) ? 'are' : 'is'} ripe ${some(crop)} in view`;
 
 /** How the end of a wait is told (town-a4x.4). */
 export function waitEndedText(condition: WaitCondition, reason: WaitEndReason): string {
@@ -131,8 +144,9 @@ export function waitEndedText(condition: WaitCondition, reason: WaitEndReason): 
       return `${condition.name} is free now: you stop waiting.`;
     case 'berries':
       return 'The berry bush has berries again: you stop waiting.';
+    case 'ripe':
     case 'wheat':
-      return 'There is ripe wheat in view: you stop waiting.';
+      return `${ripeInView(awaited(condition))}: you stop waiting.`;
     case 'hungry':
       return 'You are hungry now: you stop waiting.';
     case 'lonely':

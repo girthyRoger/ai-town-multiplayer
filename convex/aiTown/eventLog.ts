@@ -50,7 +50,7 @@ import { debtToldText } from './debtWords';
 import { keptSpoiledText } from './kept';
 import type { Share } from './putBy';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
-import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
+import { WaitCondition, awaited, WaitEndReason, waitEndedText, waitText } from './commitment';
 import { NotDone, notDoneText } from './refusals';
 import type { JoinEndReason, MemberGoneReason } from './group';
 import { Spirits, spiritsText } from './workSpeed';
@@ -1044,7 +1044,7 @@ export function tellEvent(
       return {
         ...base,
         reason: data.reason,
-        condition: data.condition.kind,
+        condition: awaited(data.condition),
         waited: waitText(data.condition),
         text: waitEndedText(data.condition, data.reason),
       };

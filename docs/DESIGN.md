@@ -832,10 +832,10 @@ waits before it withers, stages and yield. A new crop is a row; what is reaped i
   in reach they point to the nearest in view: "There's no bare soil within reach. Nearest: bare soil 4 cells north, by the
   copse.", else "There's no bare soil within reach, and none in view."
 - **Ripening in view** is told as a bush getting its berries back is: `thingChanged` with the change
-  `ripe` and the `crop`, once for a field and crop however many of its cells ripen together. `wait until` takes `wheat`, from
-  CLIs before 0.16.0 only, which offered it: players sowed and then stood waiting for days of town time
-  (town-3fb.12). It ends when ripe wheat is in view, and is refused with none growing in view, or some ripe
-  already.
+  `ripe` and the `crop`, once for a field and crop however many of its cells ripen together. `wait until` takes the
+  name of any crop (`until: 'potato'`; before contract 0.4.17 `wheat` alone). It ends when a ripe one is in view, and is
+  refused with none growing in view, or some ripe already. As any wait it runs out after a long while, which is far
+  shorter than a crop takes to grow.
 - **On the page** each crop is drawn from its own picture (`potato-crop` and so on), and `CROP_PICTURES` in `src/pictures.ts` says which part of it
   shows each stage: another crop is a row there. The pack's potato has no flowers, so it is drawn `in flower` as it is `bushy`; the panel has the word.
   Someone watering tips out a watering can (`water` in the character sheets) in place of the buckets they carry.

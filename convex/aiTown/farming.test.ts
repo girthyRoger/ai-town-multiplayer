@@ -741,6 +741,14 @@ describe('what others notice of farming', () => {
     expect(t.p('p:1').commitment).toBeUndefined();
     const ended = t.game.events.find((e) => e.data.kind === 'waitEnded')!;
     expect(tellEvent(1, { at: 0, data: ended.data } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0).text).toBe('There is ripe wheat in view: you stop waiting.');
+    // For another crop, wheat ends nothing.
+    t.input('wait', { playerId: 'p:1', condition: { kind: 'ripe', crop: 'potato' } });
+    t.pass(100);
+    expect(t.doing('p:1').text).toBe('waiting until potatoes are ripe');
+    t.game.world.soil.set(plotId(6, 8), plotIn(6, 8, 'ripe', 'potato', 'p:1'));
+    t.pass(100);
+    const last = t.game.events.filter((e) => e.data.kind === 'waitEnded').pop()!;
+    expect(tellEvent(1, { at: 0, data: last.data } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0)).toMatchObject({ condition: 'potato', text: 'There are ripe potatoes in view: you stop waiting.' });
   });
 
   test('an older CLI is told only what it always was: someone working the soil is standing there (town-ryd.2 criteria 21, 23; town-ryd.3 criteria 26, 28)', async () => {
