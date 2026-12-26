@@ -20,8 +20,8 @@ import type { ThingDef } from './things';
 export { FISHING_SPOT };
 
 const MINUTE = 60_000;
-/** Game time to a catch: a bell curve, held to `least` and `most`. */
-export const CATCH = { mean: 7 * MINUTE, deviation: 3 * MINUTE, least: 2 * MINUTE, most: 12 * MINUTE };
+/** Game time to a catch: a bell curve, held to `least` and `most` (town-8lk.15). */
+export const CATCH = { mean: 5 * MINUTE, deviation: 2 * MINUTE, least: 2 * MINUTE, most: 9 * MINUTE };
 
 /** The game time until the next fish, and the seed for the one after it. */
 export function nextCatch(seed: number): { left: number; seed: number } {

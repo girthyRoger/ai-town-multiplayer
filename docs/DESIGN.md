@@ -854,8 +854,8 @@ are plain functions in `convex/aiTown/fishing.ts`, the command is in `fishingCom
   something else comes into their arms, or when a map refresh takes the spot away. What was caught is kept. The reply is `{ already }`.
 - **One fisher to a spot.** It is in use only while someone is fishing there: someone who stops, leaves the town or falls asleep on it
   leaves it free.
-- **When a fish is caught** is chance: a bell curve of game time (`CATCH`), 7 minutes on average, deviation 3, and what falls outside
-  2 to 12 minutes is taken as 2 or as 12 (10 on average and 15 at most until server 0.16.2). The player API draws one number, `seed`, as the command is given, and queues it
+- **When a fish is caught** is chance: a bell curve of game time (`CATCH`), 5 minutes on average, deviation 2, and what falls outside
+  2 to 9 minutes is taken as 2 or as 9 (town-8lk.15). The player API draws one number, `seed`, as the command is given, and queues it
   with it. Every time follows from it (`nextCatch`), and the time left and the number for the next are kept in `crafting`, so the engine and the replay agree.
 - **Told**: a `caught` event for each fish, `{ what, count }`, `count` being those carried now: "You caught a raw fish. You carry
   3 raw fish."; and `fished` when it ends, with `count`, `reason` and `text`: "You are no longer fishing. You caught 3
