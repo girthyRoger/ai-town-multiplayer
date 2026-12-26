@@ -687,17 +687,23 @@ describe('mood and the speed of work (town-eno.8)', () => {
     expect(await t.now('Tess', chop)).toEqual({ already: false });
     await t.engineRun();
     expect((await t.saved()).crafting).toMatchObject({ spirits: 'low' });
-    await t.patchPlayer('Tess', { crafting: undefined, sleep: { on: 'ground', since: 0, spirits: 'low' } });
+    await t.patchPlayer('Tess', { crafting: undefined, sleep: { on: 'bed', since: 0, spirits: 'low' }, energy: { value: 100, level: 0 } });
     expect(await t.now('Tess', stop)).toBeNull();
   });
 
-  test('of a sleep nothing is said as it starts, and it is told to one who gets up by choice (criterion 6)', async () => {
+  test('of a sleep nothing is said as it starts, and one who gets up by choice is told once they have slept it out, not before (criterion 6)', async () => {
     for (const [mood, reply] of [['low', { spiritsText: 'Your spirits are low and you slept poorly.' }], ['neutral', null]] as const) {
       const t = await workshop(mood);
       await t.patchPlayer('Tess', { energy: { value: 30, level: 1 } });
       expect(await t.now('Tess', sleep)).toEqual({ on: 'ground', where: 'on the ground', already: false });
       await t.engineRun();
-      expect(await t.now('Tess', stop)).toEqual(reply);
+      const { sleep: asleep } = await t.saved();
+      expect(await t.now('Tess', stop)).toBeNull();
+      // Rested in a bed, they sleep on until morning, unless they choose to get up.
+      for (const [value, told] of [[99, null], [100, reply]] as const) {
+        await t.patchPlayer('Tess', { sleep: { ...asleep, on: 'bed' }, energy: { value, level: 0 } });
+        expect(await t.now('Tess', stop)).toEqual(told);
+      }
     }
   });
 });

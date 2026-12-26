@@ -510,7 +510,8 @@ A player's mood changes how long their timed work takes (town-eno.8; `WORK_SPEED
   with the job (`tilling`, `farming`, `crafting`), so the engine, the replay and the reply agree. A sleep keeps it in `sleep`, as the
   player falls asleep. A job without one, as those saved before this, takes the usual time.
 - **Told** in the reply to the command, as `spiritsText`, not when they are at it already. For a sleep it comes with waking, in words of its own: in
-  the `text` of `wokeUp`, or, for one who gets up by choice, in the reply to `stop`. It says nothing of what would lift the mood.
+  the `text` of `wokeUp`, or, for one who gets up by choice, in the reply to `stop`. It is told only of a sleep slept out
+  (`sleptOut` in `rest.ts`: as rested as one gets there), not to one who gets up after a moment or whom hunger wakes sooner. It says nothing of what would lift the mood.
 - **Who**: players who have a mood. Others work at the usual speed, and nobody is told or shown anything of another's.
 - **Older CLIs.** A player whose CLI asks for less than `WORK_SPEED_CONTRACT` is told nothing of this. If they have a mood, it changes their
   work all the same.

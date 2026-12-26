@@ -170,7 +170,7 @@ import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating, sittersAt } from '
 import { draughtsView, gameOf, legalView, mustStaySeated, pairOf, playingText } from './aiTown/draughts';
 import { closeEnough } from './aiTown/conversation';
 import { moveNamed } from './aiTown/draughtsRules';
-import { HANDS, SLEEP_SPOTS, canGetUp, isHands, maySleep, outCold, outColdText } from './aiTown/rest';
+import { HANDS, SLEEP_SPOTS, canGetUp, isHands, maySleep, outCold, outColdText, sleptOut } from './aiTown/rest';
 import { dayGone, timeView } from './aiTown/clock';
 import {
   CHEST,
@@ -988,7 +988,8 @@ export const stop = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination: null });
-    // Getting up is waking, and no event tells of it: how their mood changed the speed of their rest is told here (town-eno.8).
+    // Getting up is waking, and no event tells of it: how they slept is told here, if they slept it out (town-eno.8).
+    if (!me.sleep || !sleptOut(me.sleep.on, me.energy)) return null;
     const told = speedTold(me.sleep, args.contract, 'slept');
     return told.spiritsText ? told : null;
   },

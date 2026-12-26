@@ -167,4 +167,11 @@ describe('sleep goes by the mood they fell asleep in (town-eno.8 criterion 8)', 
     expect(woken(undefined)).toBe(wakes);
     expect(woken(moodOf('content'), HEALTH_CONTRACT)).toBe(`${wakes} ${ground}`);
   });
+
+  test('one whom hunger wakes before they are rested is not told how they slept (criterion 6)', () => {
+    const t = sleeper(moodOf('content'));
+    t.p('p:1').hunger = { value: 25.01, level: 1 };
+    for (let s = 0; s < 600 && t.p('p:1').sleep; s++) t.pass(1000);
+    expect(t.events('wokeUp').map((e) => e.data)).toEqual([{ kind: 'wokeUp', playerId: 'p:1', reason: 'hungry', phase: 'morning' }]);
+  });
 });
