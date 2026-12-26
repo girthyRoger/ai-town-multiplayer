@@ -112,7 +112,7 @@ export function rememberSeen(
 export type Remembered = {
   what: Lately['what'];
   id: string;
-  // Where the walk goes, in words, with how long ago it was seen; and as it is told while they walk.
+  // Where the walk goes, in words, with how long ago it was seen; and as it is told while they walk, to them and on the page to anyone.
   name: string;
   label: string;
   cells: Array<{ x: number; y: number }>;
@@ -154,7 +154,7 @@ export function findRemembered(opts: {
   const it = l.what === 'thing' ? theThing(asThing) : name;
   if (l.area === me.inside) {
     const seen = l.what === 'player' ? `where you saw ${it}` : `${it} you saw`;
-    return { what: l.what, id: l.id, name: `${seen} ${ago}`, label: seen, cells: cells.map(([x, y]) => ({ x, y })), kind: l.kind };
+    return { what: l.what, id: l.id, name: `${seen} ${ago}`, label: l.what === 'player' ? `where ${it} was` : it, cells: cells.map(([x, y]) => ({ x, y })), kind: l.kind };
   }
   // From a room the only way is out; from the town, into the room it was in.
   const door = things.find((t) => t.kind === DOOR && (me.inside ? t.area === me.inside : !t.area && t.leads === l.area));

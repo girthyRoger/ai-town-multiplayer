@@ -28,7 +28,7 @@ describe('what went out of view a moment ago (town-9uw)', () => {
     t.step({ 'p:1': { x: 8 } });
     expect(t.mine()).toEqual([]);
     t.step({ 'p:1': { x: 1 } });
-    expect(t.find('bed', 'bed', 20_000)).toMatchObject({ name: 'the bed you saw 20 seconds ago', label: 'the bed you saw', cells: [{ x: 18, y: 5 }], kind: 'bed' });
+    expect(t.find('bed', 'bed', 20_000)).toMatchObject({ name: 'the bed you saw 20 seconds ago', label: 'the bed', cells: [{ x: 18, y: 5 }], kind: 'bed' });
     expect(t.find('bed', 'bed', REMEMBERED_MS)).toBeUndefined();
     t.step({ 'p:1': { x: 8 } });
     expect(t.mine()).toEqual([]);
@@ -59,7 +59,7 @@ describe('what went out of view a moment ago (town-9uw)', () => {
   test('a person: where they were last seen, whichever of the two walked off; two that fit are asked about', () => {
     const t = town([], [{ id: 'p:2', position: { x: 5, y: 5 } }, { id: 'p:3', position: { x: 6, y: 6 } }]);
     t.step({ 'p:2': { x: 19, y: 19 } });
-    expect(t.find('clover')).toMatchObject({ what: 'player', name: 'where you saw Clover 1 second ago', cells: [{ x: 5, y: 5 }] });
+    expect(t.find('clover')).toMatchObject({ what: 'player', name: 'where you saw Clover 1 second ago', label: 'where Clover was', cells: [{ x: 5, y: 5 }] });
     t.step({ 'p:3': { x: 19, y: 18 } });
     expect(t.find('clo')).toEqual({ error: '"clo" could be Clover, Cloud.' });
   });
