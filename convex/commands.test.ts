@@ -7,7 +7,7 @@ import { COMMANDS } from './aiTown/commands';
 import type { Kept } from './aiTown/kept';
 import { STACK_KINDS } from './aiTown/stacks';
 import { readyOven } from './aiTown/oven.forTests';
-import { makeMap } from './aiTown/coinsTown.forTests';
+import { feesPaid, makeMap } from './aiTown/coinsTown.forTests';
 import { Game } from './aiTown/game';
 import { inputs } from './aiTown/inputs';
 import { SerializedPlayer } from './aiTown/player';
@@ -27,7 +27,10 @@ const THINGS = [
   { id: 'stand:1', kind: 'stand', cells: [[10, 4]] as Array<[number, number]> },
   { id: 'barrel:1', kind: 'barrel', cells: [[10, 6]] as Array<[number, number]> },
   { id: 'oven:1', kind: 'oven', cells: [[12, 6]] as Array<[number, number]> },
-  { id: 'windmill:1', kind: 'windmill', cells: [[13, 9]] as Array<[number, number]> },
+  // In reach of Rosa.
+  { id: 'windmill:1', kind: 'windmill', cells: [[8, 4]] as Array<[number, number]> },
+  // In reach of Cy.
+  { id: 'bookshelf:1', kind: 'bookshelf', cells: [[12, 4]] as Array<[number, number]> },
   { id: 'board:1', kind: 'board', cells: [[18, 4]] as Array<[number, number]> },
   // Where p:1 stands, by the pond.
   { id: 'fishing-spot:1', kind: 'fishing spot', cells: [[9, 5], [8, 5]] as Array<[number, number]> },
@@ -59,16 +62,16 @@ function startWorld({ players = {}, world = {} }: Start): SerializedWorld {
     ...players[id],
   }));
   // Saved once by the engine, so that both start from what is stored.
-  return new World({ nextId: 100, conversations: [], agents: [], players: row, ...world }).serialize();
+  return new World({ nextId: 100, conversations: [], agents: [], players: row, rents: feesPaid(['human p:3']), ...world }).serialize();
 }
 
 /** The goods and coins kept, by character; what they are to be told is the engine's own. */
 const whatIsKept = (kept: Iterable<Kept>) => [...kept].filter((k) => k.items.length || k.coins).map(({ character, items, coins }) => ({ character, items, coins }));
 
 /** What the commands can change, and all else of the players: as the engine has it, and as the player API does. */
-const seen = (w: Pick<SerializedWorld, 'bought' | 'clock' | 'chapter'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
+const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
   // As JSON, since a field that is undefined is none in the database. The idle kick's time is the engine's own.
-  JSON.parse(JSON.stringify({ players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), chapter: loadChapter(w.chapter) }));
+  JSON.parse(JSON.stringify({ players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), rents: w.rents, chapter: loadChapter(w.chapter) }));
 
 async function both(start: Start, queue: Input[]) {
   const saved = startWorld(start);
@@ -98,7 +101,7 @@ async function both(start: Start, queue: Input[]) {
   const world = await db.get(worldId);
   const carry = await carryState(db as any, engineId, world);
   const players = world.players.map((p: { id: string }) => carry.carrierOf(p.id));
-  const replayed = seen({ bought: carry.bought, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values(), carry.town.world.debts, carry.town.world.kept.values());
+  const replayed = seen({ bought: carry.bought, rents: carry.town.world.rents, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values(), carry.town.world.debts, carry.town.world.kept.values());
   return { before, answers, engine: look(), replayed };
 }
 
@@ -167,6 +170,25 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['from a chair', { players: { 'p:1': { carrying: bread(5), seat: { thingId: 'table:1', kind: 'draughts table', chair: 0, beside: { x: 9, y: 6 } } } } }, ['drop', { playerId: 'p:1' }], 'done'],
     ['onto another kind', { players: { 'p:1': { carrying: bread(5) } }, world: { stacks: [lies('wheat', 1, 9, 5)] } }, ['drop', { playerId: 'p:1' }], "Can't drop: otherKind"],
     ['nothing carried', {}, ['drop', { playerId: 'p:1' }], "Can't drop: empty"],
+  ],
+  mill: [
+    ['all the wheat, the fee being paid', { players: { 'p:1': { carrying: { kind: 'wheat', count: 5 } } }, world: { rents: feesPaid(['human p:1']) } }, ['mill', { playerId: 'p:1', because: 'supper' }], 'done'],
+    ['in a happy mood', { players: { 'p:1': { carrying: { kind: 'wheat', count: 5 } } }, world: { rents: feesPaid(['human p:1']) } }, ['mill', { playerId: 'p:1', spirits: 'happy' }], 'done'],
+    ['the fee was paid another day', { players: { 'p:1': { carrying: { kind: 'wheat', count: 5 } } }, world: { rents: feesPaid(['human p:1'], 7) } }, ['mill', { playerId: 'p:1' }], "Can't mill: unpaid"],
+    ['no wheat', { world: { rents: feesPaid(['human p:1']) } }, ['mill', { playerId: 'p:1' }], "Can't mill: noWheat"],
+    ['milling already', { players: { 'p:1': { carrying: { kind: 'wheat', count: 5 }, crafting: { doing: 'milling', worked: 9 } } } }, ['mill', { playerId: 'p:1' }], 'Already milling'],
+  ],
+  rent: [
+    ['the oven, beside what others have paid', { players: { 'p:2': { coins: 5, position: { x: 12, y: 5 } } } }, ['rent', { playerId: 'p:2', thing: 'oven' }], 'done'],
+    ['of a day that has passed, nothing is kept', { players: { 'p:1': { coins: 2 } }, world: { rents: feesPaid(['human p:1'], 7) } }, ['rent', { playerId: 'p:1', thing: 'windmill' }], 'done'],
+    ['too few coins', { players: { 'p:1': { coins: 1 } } }, ['rent', { playerId: 'p:1', thing: 'windmill' }], "Can't rent: coins"],
+    ['paid already', { players: { 'p:3': { coins: 9 } } }, ['rent', { playerId: 'p:3', thing: 'oven' }], "Can't rent: paid"],
+  ],
+  buy: [
+    ['a book, beside the one they have', { players: { 'p:3': { coins: 12, books: ['cooking'] } } }, ['buy', { playerId: 'p:3', book: 'farming' }], 'done'],
+    ['one they have', { players: { 'p:3': { coins: 12, books: ['cooking'] } } }, ['buy', { playerId: 'p:3', book: 'cooking' }], "Can't buy: bought"],
+    ['too few coins', { players: { 'p:3': { coins: 9 } } }, ['buy', { playerId: 'p:3', book: 'cooking' }], "Can't buy: coins"],
+    ['no bookshelf by them', { players: { 'p:1': { coins: 12 } } }, ['buy', { playerId: 'p:1', book: 'cooking' }], "Can't buy: noShelf"],
   ],
   put: [
     ['water into a barrel, as much as it has room for', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { things: [{ id: 'barrel:1', water: 24 }] } }, ['put', { playerId: 'p:1', into: 'barrel' }], 'done'],
@@ -325,7 +347,6 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     ['till', { x: 10, y: 5 }, {}],
     ['plant', { crop: 'wheat' }, { world: { soil: [{ id: 'soil:9,5', x: 9, y: 5, bareFor: 9e5 }] } }],
     ['harvest', {}, { world: { soil: [{ id: 'soil:9,5', x: 9, y: 5, crop: { kind: 'wheat', age: 9e9 } }] } }],
-    ['mill', {}, { players: { 'p:1': { position: { x: 13, y: 8 }, carrying: { kind: 'wheat', count: 3 } } } }],
   ] as Array<[string, object, Start]>)('%s, in the mood it was sent in: the work begun is the same (town-eno.8)', async (name, args, start) => {
     const work = ({ players: [{ tilling, farming, crafting }] }: any) => tilling ?? farming ?? crafting;
     for (const how of [{}, { spirits: 'low' }]) {
@@ -356,7 +377,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     for (let round = 0; round < 600; round++) {
       const side = () => (random(3) ? [{ ...item(1 + random(3), pick([...KINDS, 'coins', 'coins'])), ...(random(3) ? {} : { when: { by: 1 + random(2) } }) }] : []);
       const players = Object.fromEntries(
-        CLI.map((id) => [id, { coins: random(6), ...(random(4) ? { carrying: { kind: pick(KINDS), count: 1 + random(5) } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }) }]),
+        CLI.map((id) => [id, { coins: random(8) ? random(6) : 12, ...(random(4) ? { carrying: { kind: pick(KINDS), count: 1 + random(5) } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }) }]),
       );
       const stores = CLI.map((id) => ({ store: 'chest', character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(15) }] }));
       const debts = [1, 2, 3].map((number) => {
@@ -364,6 +385,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         const count = 1 + random(4);
         return debt({ number, owes: { character: `human ${a}`, name: a }, owed: { character: `human ${a === b ? 'p:2' : b}`, name: b }, what: pick([...KINDS, 'coins']), count, left: count });
       });
+      // The last offer made, for its answers.
+      let last = { offer: '', to: 'p:1' };
       const queue = Array.from({ length: 12 }, (_, n): Input => {
         const playerId = pick(CLI);
         const count = random(2) ? { count: 1 + random(4) } : {};
@@ -378,9 +401,12 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           fish: () => ({ seed: random(1000), ...mood }),
           chop: () => ({ seed: random(1000), ...mood }),
           bake: () => ({ ...count, ...mood }),
+          mill: () => mood,
+          buy: () => ({ book: pick(['farming', 'cooking']) }),
+          rent: () => ({ thing: pick(['oven', 'windmill']) }),
           cook: () => mood,
-          offerTrade: () => ({ to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}`, give: side(), want: side(), at: n }),
-          answerTrade: () => ({ offer: `offer ${n - 1 - random(3)}`, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
+          offerTrade: () => ({ ...(last = { to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}` }), give: side(), want: side(), at: n }),
+          answerTrade: () => ({ playerId: last.to, offer: last.offer, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
           pay: () => ({ character: `human ${playerId}`, chapter: 5, debt: 1 + random(3), count: 1 + random(3), told: { to: 'someone', what: 'flour', left: 0, state: 'paid' } }),
           collect: () => ({ ...(random(2) ? { kind: pick(KINDS) } : {}), ...count }),
           startChapter: () => ({}),
@@ -393,7 +419,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       });
       const stacks = [lies(pick(KINDS), 1 + random(9), 10, 5), lies(pick(KINDS), 1 + random(9), 11, 4)];
       const things = [{ id: 'barrel:1', water: 1 + random(25) }, readyOven({ flour: 1 + random(25), water: random(3) }), { id: 'fire-pit:1', burnsFor: 1 + random(4_000_000) }];
-      const { answers, engine, replayed } = await both({ players, world: { stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(9) }] })) } }, queue);
+      const { answers, engine, replayed } = await both({ players, world: { rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(9) }] })) } }, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));
     }

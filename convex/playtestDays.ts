@@ -25,6 +25,9 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   keptLost: true,
   storePut: true,
   storeTaken: true,
+  rented: true,
+  bookBought: true,
+  bookRead: true,
   boardRead: true,
   putDown: true,
   pickedUp: true,
@@ -120,6 +123,8 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
   const offersReceived: Counts = { count: 0, accepted: 0, declined: 0 };
   const trades: Record<string, { count: number; gave: Counts; got: Counts }> = {};
   const store = { uses: 0, put: {} as Counts, taken: {} as Counts };
+  // Paid to the town for the day's use of things, by kind.
+  const fees: Counts = {};
   let boardReadings = 0;
   let fishCaught = 0;
   const cookedFish = { cooked: 0, eaten: 0 };
@@ -158,7 +163,8 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
     else if (r.kind === 'storePut' || r.kind === 'storeTaken') {
       store.uses += 1;
       add(r.kind === 'storePut' ? store.put : store.taken, r.what, r.count);
-    } else if (r.kind === 'boardRead') boardReadings += 1;
+    } else if (r.kind === 'rented') add(fees, r.thing, r.coins);
+    else if (r.kind === 'boardRead') boardReadings += 1;
     else if (r.kind === 'fishCaught') fishCaught += r.count;
     else if (r.kind === 'fishCooked') cookedFish.cooked += r.count;
     else if (r.kind === 'fishEaten') cookedFish.eaten += r.count;
@@ -196,6 +202,7 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
     tookFromOthers,
     loaves,
     // Absent when nothing came of any.
+    ...(Object.keys(fees).length ? { fees } : {}),
     ...(fishCaught ? { fishCaught } : {}),
     ...(cookedFish.cooked || cookedFish.eaten ? { cookedFish } : {}),
     ...(trees.felled ? { trees } : {}),

@@ -130,10 +130,10 @@ export const worldState = query({
       }),
     );
     const chapter = loadChapter(world.chapter);
-    // Who put down what is for the town's own log only (town-3fb.10).
-    const { putBy: _, debts: __, kept, ...rest } = world;
-    // What each saw a moment ago is for them alone (town-9uw).
-    const shownWorld = { ...rest, players: world.players.map(({ lately: ___, ...p }) => p) };
+    // Who put down what is for the town's own log only (town-3fb.10); who has paid a day's fee, for them alone (town-0jt.3).
+    const { putBy: _, debts: __, rents: _rents, kept, ...rest } = world;
+    // What each saw a moment ago is for them alone (town-9uw), and so are the books they have bought (town-0jt.2).
+    const shownWorld = { ...rest, players: world.players.map(({ lately: ___, books: _books, ...p }) => p) };
     return {
       world: shownWorld,
       engine,

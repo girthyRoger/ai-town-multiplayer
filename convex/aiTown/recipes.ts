@@ -17,6 +17,7 @@ import { OVEN, heldIn, setHeld, thingsInReach } from './containers';
 import { COOK_MS, CraftEndReason, LOAF_MS, Making, Raw } from './crafting';
 import { FIRE_PIT, hasFire, isLit } from './fires';
 import { lying } from './putBy';
+import type { FeeDue, Unpaid } from './rents';
 import { BREAD, COOKED_FISH, Carrying, RAW_FISH, Stack, WATER, settle, stackLimit, together } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import { InSpirits, timed, workTime } from './workSpeed';
@@ -48,20 +49,23 @@ const noRoom = ({ makes }: Recipe, carrying: Carrying | undefined) =>
 
 export type MakePlan =
   | { ok: true; thing: ThingDef; raw?: Raw }
-  // Why not: no such thing in reach; someone else is at it; its fire is out; it lacks some of the goods; the arms don't
+  // Why not: no such thing in reach; its fee is not paid for today; someone else is at it; its fire is out; it lacks some of the goods; the arms don't
   // hold them; the arms hold something else, or as many as they can.
   | { ok: false; reason: 'none' | 'fireOut' }
+  | Unpaid
   | { ok: false; reason: 'taken'; by: string }
   | { ok: false; reason: 'lacks'; what: string[] }
   | { ok: false; reason: 'notCarried'; what: string; holding?: Carrying }
   | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 
-/** Where a player would make it: at the nearest thing in reach that is ready. `makerAt`: who else is at one. */
-export function planMake(doing: Making['doing'], things: ThingDef[], states: States, who: Actor, makerAt: (thingId: string) => string | undefined): MakePlan {
+/** Where a player would make it: at the nearest thing in reach that is ready. `makerAt`: who else is at one; `feeDue`: what they still have to pay to use one (rents.ts). */
+export function planMake(doing: Making['doing'], things: ThingDef[], states: States, who: Actor, makerAt: (thingId: string) => string | undefined, feeDue: FeeDue): MakePlan {
   const recipe = RECIPES[doing];
   const by = (t: ThingDef) => (recipe.from === 'thing' ? makerAt(t.id) : undefined);
   const reach = thingsInReach(things, who, (kind) => kind === recipe.at);
   if (!reach.length) return { ok: false, reason: 'none' };
+  const unpaid = feeDue(recipe.at);
+  if (unpaid) return unpaid;
   const thing = reach.find((t) => !by(t) && !isOut(states, t) && !missing(recipe, states, t.id).length);
   if (!thing) {
     const [nearest] = reach;

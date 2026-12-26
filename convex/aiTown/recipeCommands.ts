@@ -6,6 +6,7 @@ import { Making, workerAt } from './crafting';
 import { MakePlan, RECIPES, making, planMake } from './recipes';
 import { bakeRefusal, cookRefusal } from './refusals';
 import { nearestCell } from './vision';
+import { feesDue } from './rents';
 import { beginWork } from './work';
 import { InSpirits, inSpirits } from './workSpeed';
 
@@ -18,7 +19,7 @@ function plan(town: Town, playerId: string, doing: Making['doing']): MakeRefused
   // Already at it, the arms hold what comes of it, so that is asked first where the goods come out of them.
   const already = hands.who.crafting?.doing === doing;
   if (already && RECIPES[doing].from === 'arms') return { ok: false, reason: 'already' };
-  const make = planMake(doing, town.things, town.world.things, hands.who, (id) => workerAt(town.players(), doing, id)?.id);
+  const make = planMake(doing, town.things, town.world.things, hands.who, (id) => workerAt(town.players(), doing, id)?.id, feesDue(town.world, hands.who.human));
   return make.ok && already ? { ok: false, reason: 'already' } : make;
 }
 

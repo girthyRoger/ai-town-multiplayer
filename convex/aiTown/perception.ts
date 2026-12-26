@@ -15,7 +15,9 @@ import { Point } from '../util/types';
 import { VISION } from '../constants';
 import { outCold } from './rest';
 import { isTree } from './trees';
-import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
+import { HEALTH_CONTRACT, knows } from '../contract';
+import { READABLES, isReadable } from './board';
+import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, isThingKind, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
 import { Craft, EATING_BREAD, EATING_FISH, Work, seenAt } from './crafting';
 import { Farming, Soil, fieldsInView, isRipe } from './farming';
 import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea } from './vision';
@@ -159,7 +161,7 @@ function aheadOf(opts: {
   }
   for (const t of opts.things) {
     // One line for every CLI, so no farm thing in it, nor the stand, a tree and the like; a windmill is named as a place, below.
-    if (isFarmThing(t) || isCoinsThing(t)) continue;
+    if (!isThingKind(t.kind) || isFarmThing(t) || isCoinsThing(t)) continue;
     if (t.area === viewer.inside && thingDistance(t, viewer.position).distance <= thingRange(t)) {
       consider(thingDistance(t, walker.position).cell, { name: thingLabel(t, opts.places) });
     }
@@ -189,6 +191,12 @@ function cameIntoView(was: { position: Point; inside?: string }, viewer: PlayerL
   }
   return [...nearest.values()];
 }
+
+/** The contract that is told of a kind of thing, if a CLI that is told of what comes into view may not know it. */
+const sinceOf = ({ kind }: ThingDef) => {
+  const since = isReadable(kind) ? READABLES[kind].contract : undefined;
+  return since && !knows(HEALTH_CONTRACT, since) ? { since } : {};
+};
 
 // Fainted or asleep, a player notices nothing (town-3xm.1, town-4rn.3).
 const perceives = (p: PlayerLike) => !!p.human && !outCold(p);
@@ -303,7 +311,7 @@ export function perceptionEvents(
 
     for (const { thing, cell, distance: d, label } of cameIntoView(was, viewer, world.things, world.places)) {
       const where = { direction: compassDirection(viewer.position, cell), cells: Math.round(d) };
-      events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, thing: label, ...where }, [viewer.id]));
+      events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, ...sinceOf(thing), thing: label, ...where }, [viewer.id]));
     }
 
     // Bushes in view. A tree has nothing to tell here (town-8lk.2), and there are many.

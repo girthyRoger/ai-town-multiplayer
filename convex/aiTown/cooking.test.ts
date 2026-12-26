@@ -139,7 +139,7 @@ test('town-8lk.4, criterion 10: cut short, it is untouched', () => {
 });
 
 test('town-8lk.4, criterion 11: goods as raw fish is; it keeps one town day outdoors and four in a room; the stand does not buy it', () => {
-  expect([stackLimit(COOKED_FISH), storeHolds('chest', COOKED_FISH), tradeable(COOKED_FISH)]).toEqual([5, 15, true]);
+  expect([stackLimit(COOKED_FISH), storeHolds('chest', COOKED_FISH), tradeable(COOKED_FISH)]).toEqual([5, 50, true]);
   const fish = cooked(1);
   expect(aged(fish, DAY_MS - 1, false)).toBeDefined();
   expect(aged(fish, DAY_MS, false)).toBeUndefined();

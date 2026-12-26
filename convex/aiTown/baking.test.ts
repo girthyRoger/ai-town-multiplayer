@@ -1,7 +1,7 @@
 // What comes of baking, pinned (town-8lk.4) before it became a declared command and a row of the recipes: every
 // event as it is recorded and as it is told, the rows of the town's own log, and what the engine refuses with. What
 // a player is answered is pinned in convex/town.test.ts, "baking, pinned".
-import { coinsTown } from './coinsTown.forTests';
+import { coinsTown, feesPaid } from './coinsTown.forTests';
 import { LOAF_MS } from './crafting';
 import { tellEvent } from './eventLog';
 import { OVEN_1, readyOven } from './oven.forTests';
@@ -9,7 +9,7 @@ import { SERVED_CONTRACTS } from '../contract';
 
 type Players = Parameters<typeof coinsTown>[0];
 function bakery(players: Players, held: { flour?: number; water?: number }, putBy?: object) {
-  const t = coinsTown(players, { things: [OVEN_1], world: { things: [readyOven(held)], ...(putBy ? { putBy: putBy as any } : {}) } });
+  const t = coinsTown(players, { things: [OVEN_1], world: { rents: feesPaid(['human p:1', 'human p:2', 'human p:3']), things: [readyOven(held)], ...(putBy ? { putBy: putBy as any } : {}) } });
   t.events();
   const id = (playerId: string) => ({ playerId, name: playerId });
   return {

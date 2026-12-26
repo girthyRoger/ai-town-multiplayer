@@ -2,7 +2,7 @@
 // answers is in convex/town.test.ts, and the engine and the API's replay agreeing in convex/commands.test.ts.
 import { CHOP_MS } from './chopping';
 import { DAY_MS, PHASES } from './clock';
-import { coinsTown } from './coinsTown.forTests';
+import { coinsTown, feesPaid } from './coinsTown.forTests';
 import { COOK_MS, LOAF_MS, MILL_MS } from './crafting';
 import { REAP_MS, SOW_MS, TILL_MS, barePlot, plotIn } from './farming';
 import { nextCatch } from './fishing';
@@ -32,7 +32,7 @@ const THINGS = [
 type Player = Partial<Parameters<typeof coinsTown>[0][number]>;
 /** One player at (9, 5), with all there is to work at in reach. */
 const workshop = (player: Player = {}, soil: Array<ReturnType<typeof barePlot>> = []) => {
-  const t = coinsTown([{ id: 'p:1', ...player }], { things: THINGS, world: { soil, things: [readyOven({ flour: 5, water: 5 }), { id: 'fire-pit:1', burnsFor: DAY_MS }] } });
+  const t = coinsTown([{ id: 'p:1', ...player }], { things: THINGS, world: { rents: feesPaid(['human p:1']), soil, things: [readyOven({ flour: 5, water: 5 }), { id: 'fire-pit:1', burnsFor: DAY_MS }] } });
   t.events();
   return t;
 };
