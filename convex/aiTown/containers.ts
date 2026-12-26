@@ -7,6 +7,7 @@
 // The rules here work on plain data, as in stacks.ts, so the engine and the player API (which
 // answers before the engine has applied the command) decide in the same way.
 
+import { FOODS_CONTRACT, knows } from '../contract';
 import type { Actor } from './actor';
 import { FIRE_PIT, MAX_LOGS, OVEN, addLogs, isLit, logsIn } from './fires';
 import { madeIn } from './recipeTable';
@@ -75,14 +76,16 @@ export const barrelWord = (states: States, id: string): BarrelWord => {
   return share <= 0 ? 'empty' : LEVELS.find((l) => share >= l.from)!.word;
 };
 
-/** What is in an oven; whether it is lit is told besides (fires.ts). Only a lit one is ready. */
-export type OvenWord = 'empty' | 'has flour, no water' | 'has water, no flour' | 'no flour, no water' | 'has flour and water' | 'ready to bake' | 'baking';
-/** `tellsHolds`: told together with the other goods in it (`goodsIn`), so one with nothing but those is not called empty. */
-export function ovenWord(states: States, id: string, baking: boolean, tellsHolds = false): OvenWord {
+/** Whether someone is baking at an oven. What is in it is told beside that (`goodsIn`), and so is whether it is lit (fires.ts). */
+export type OvenWord = 'free' | 'baking' | OvenWordBefore;
+/** For a CLI from before the foods of town-eno.9, which is told of no `goodsIn`: what is in it, of what bread is made of. Only a lit one is ready. */
+type OvenWordBefore = 'empty' | 'has flour, no water' | 'has water, no flour' | 'has flour and water' | 'ready to bake';
+export function ovenWord(states: States, id: string, baking: boolean, contract: string | undefined): OvenWord {
   if (baking) return 'baking';
+  if (knows(contract, FOODS_CONTRACT)) return 'free';
   const flour = heldIn(states, id, 'flour') > 0;
   const water = heldIn(states, id, WATER) > 0;
-  return flour && water ? (isLit(states, { id, kind: OVEN }) ? 'ready to bake' : 'has flour and water') : flour ? 'has flour, no water' : water ? 'has water, no flour' : tellsHolds && states.get(id)?.holds?.length ? 'no flour, no water' : 'empty';
+  return flour && water ? (isLit(states, { id, kind: OVEN }) ? 'ready to bake' : 'has flour and water') : flour ? 'has flour, no water' : water ? 'has water, no flour' : 'empty';
 }
 
 type Cell = { x: number; y: number };

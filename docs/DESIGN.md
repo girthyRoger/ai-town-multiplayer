@@ -928,8 +928,10 @@ Bread is baked at an oven, one flour and one water each, and is a whole meal (to
 
 - **An oven** is a thing of the kind `oven`, from the map. It burns wood, and bakes only while it is lit (see Fires). It holds up to 25 flour and 25 water, loaded
   with `put`, one kind at a time; they cannot be taken out again, never spoil, and anyone may bake
-  with them. Its state is told in words: `empty`, `has flour, no water`, `has water, no flour`, `has flour and
-  water` (it is out), `ready to bake` (it is lit), `baking`; and `fire`, `lit` or `out`, with `burns` (contract 0.4.14).
+  with them. Its state is told in words, each thing once: `state` is `baking` while someone does and else
+  `free`; `holds` the kinds of goods in it (see Foods); and `fire`, `lit` or `out`, with `burns` (contract 0.4.14). Before
+  contract 0.4.17 there is no `holds`, and `state` is `empty`, `has flour, no water`, `has water, no flour`, `has flour and water` (it is out), `ready to bake`
+  (it is lit) or `baking`.
 - **`bake [<count>]`** bakes one bread after another into the arms, 20 game-seconds each (`LOAF_MS`),
   until `count`, until the flour or the water runs out, until the fire goes out, or until 5 are carried. Each uses its flour and
   water when it is done, so what is cut short uses nothing, and what is baked is kept. It is an
@@ -1249,7 +1251,7 @@ Berries keep 3 town days in a room and 2 out in the town. Potatoes and pumpkins 
   possible now no name is needed; with several the refusal lists the commands. `cook raw fish` is `cook cooked fish`. The replies have `food`; the ends are told by `baked` and `cooked`, with `food` when it is not bread or
   cooked fish, and the reason `ranOut`.
 - **`look`** has `holds` on an oven and a fire pit, the kinds of goods in it without how many, and among their `actions` each food that this player could make now, and no other:
-  `bake pumpkin pie`, `cook raw fish`. An oven with goods but neither flour nor water is `no flour, no water`.
+  `bake pumpkin pie`, `cook raw fish`.
 - **Recipes are not told.** A food that can't be made of what is in there is refused so, "What is in this oven does not make fish tacos.", and nothing says what is lacking.
 - **Eating** one is as eating a bread (`eatCommands`, `eating.ts`). The end is told by `ateFood` with `food`, `reason`, `state` and `text`; bread and cooked fish keep `ateBread` and `ateCookedFish`. Others see `eating pumpkin pie`.
 - **Older CLIs.** A player whose CLI asks for less than `FOODS_CONTRACT` is told nothing of these foods, of picked berries or of what else an oven or a pit holds; to them, someone who eats one is standing there.
