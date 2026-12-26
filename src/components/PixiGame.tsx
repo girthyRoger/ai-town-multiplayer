@@ -3,7 +3,7 @@ import { useCallback } from 'react';
 import { Player, SelectElement } from './Player.tsx';
 import { PixiStaticMap, Region } from './PixiStaticMap.tsx';
 import { BerryBushes } from './BerryBushes.tsx';
-import { DraughtsTables } from './DraughtsTable.tsx';
+import { DraughtsHands, DraughtsTables, draughtsTableAt } from './DraughtsTable.tsx';
 import { Chests, MarketHands, MarketTops, marketThingAt } from './Market.tsx';
 import { Containers } from './Containers.tsx';
 import { Campfires } from './Campfire.tsx';
@@ -63,7 +63,9 @@ export const PixiGame = (props: {
       const x = Math.floor(at.x / tileDim) + region.x0;
       const y = Math.floor(at.y / tileDim) + region.y0;
       // The stand, the board, a chest or the campfire opens its panel (town-3fb.9, town-8lk.3).
-      const thing = marketThingAt(map.things, room?.id, { x: at.x + region.x0 * tileDim, y: at.y + region.y0 * tileDim }, tileDim);
+      // The draughts table opens its board, close up (town-7lw.3).
+      const onMap = { x: at.x + region.x0 * tileDim, y: at.y + region.y0 * tileDim };
+      const thing = draughtsTableAt(map.things, room?.id, onMap, tileDim) ?? marketThingAt(map.things, room?.id, onMap, tileDim);
       if (thing) {
         setSelectedElement({ kind: 'thing', thing: thing.kind });
         return;
@@ -145,6 +147,7 @@ export const PixiGame = (props: {
           />
         ))}
         <DraughtsTables part="tables" things={map.things} area={room?.id} tileDim={tileDim} />
+        <DraughtsHands things={map.things} area={room?.id} tileDim={tileDim} />
         <Campfires layer="over" things={map.things} states={props.game.world.things} area={room?.id} tileDim={tileDim} players={players} />
         <MarketTops things={map.things} area={room?.id} tileDim={tileDim} players={players} />
       </Container>

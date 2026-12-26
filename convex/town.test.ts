@@ -629,9 +629,6 @@ describe('mood (town-eno.1, town-eno.2)', () => {
 });
 
 describe('mood and the speed of work (town-eno.8)', () => {
-  // Served from the release that sets its number on.
-  beforeAll(() => void SERVED_CONTRACTS.unshift(WORK_SPEED_CONTRACT));
-  afterAll(() => void SERVED_CONTRACTS.shift());
   const FEELS = {
     low: { feelings: [{ kind: 'sleptOnGround', left: 9e6 }], level: 1 },
     content: { feelings: [{ kind: 'sleptInBed', left: 9e6 }, { kind: 'ateBread', left: 9e6 }], level: 3 },
@@ -687,7 +684,7 @@ describe('mood and the speed of work (town-eno.8)', () => {
   });
 
   test('of a sleep nothing is said as it starts, and it is told to one who gets up by choice (criterion 6)', async () => {
-    for (const [mood, reply] of [['low', { spiritsText: LOW }], ['neutral', null]] as const) {
+    for (const [mood, reply] of [['low', { spiritsText: 'Your spirits are low and you slept poorly.' }], ['neutral', null]] as const) {
       const t = await workshop(mood);
       await t.patchPlayer('Tess', { energy: { value: 30, level: 1 } });
       expect(await t.now('Tess', sleep)).toEqual({ on: 'ground', where: 'on the ground', already: false });

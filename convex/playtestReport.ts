@@ -24,6 +24,25 @@ function quantiles(values: number[]) {
   return { n: s.length, min: r(s[0]), p50: r(at(0.5)), p90: r(at(0.9)), max: r(s[s.length - 1]) };
 }
 
+/**
+ * How long, of the stretches a character did nothing, it had no commitment open (town-w80.2), in
+ * ms. `idle`: those stretches, as [from, to]. A commitment is open from when it was kept until it
+ * was closed, or still.
+ */
+export function idleWithNoneOpen(idle: Array<[number, number]>, commitments: Array<{ keptAt: number; closedAt?: number }>) {
+  let ms = 0;
+  for (const [from, to] of idle) {
+    const cuts = [from, to, ...commitments.flatMap((c) => [c.keptAt, c.closedAt ?? Infinity])]
+      .filter((at) => at >= from && at <= to)
+      .sort((a, b) => a - b);
+    for (let i = 1; i < cuts.length; i++) {
+      const mid = (cuts[i - 1] + cuts[i]) / 2;
+      if (!commitments.some((c) => c.keptAt <= mid && mid < (c.closedAt ?? Infinity))) ms += cuts[i] - cuts[i - 1];
+    }
+  }
+  return ms;
+}
+
 export const report = internalQuery({
   args: { from: v.optional(v.number()), to: v.optional(v.number()) },
   handler: async (ctx, args) => {
@@ -100,14 +119,29 @@ export const report = internalQuery({
 
       // Time per activity in the window (idle fraction: doing nothing), away left out.
       const time: Record<string, number> = {};
+      // The stretches of doing nothing, for how long of them no commitment was open (town-w80.2).
+      const idle: Array<[number, number]> = [];
       let current: string | null = null;
       let since = from;
+      const spent = (until: number) => {
+        time[current!] = (time[current!] ?? 0) + (until - since);
+        if (current === 'nothing' && until > since) idle.push([since, until]);
+      };
       for (const a of activity) {
-        if (a.at > from && current) time[current] = (time[current] ?? 0) + (a.at - since);
+        if (a.at > from && current) spent(a.at);
         current = a.activity;
         since = Math.max(from, a.at);
       }
-      if (current) time[current] = (time[current] ?? 0) + (to - since);
+      if (current) spent(to);
+      // Commitments (town-w80.2): how many they opened and closed in the window. Counts only:
+      // what a commitment says is its character's own, and is not read here.
+      const pledged = (
+        await ctx.db
+          .query('playerMemories')
+          .withIndex('player', (q) => q.eq('player', character._id))
+          .collect()
+      ).filter((m) => m.open !== undefined);
+      const within = (at: number | undefined) => at !== undefined && at >= from && at <= to;
       delete time.away;
       const present = Object.values(time).reduce((a, b) => a + b, 0);
       const minutes = Object.fromEntries(Object.entries(time).map(([k, ms]) => [k, Math.round(ms / MIN)]));
@@ -165,6 +199,12 @@ export const report = internalQuery({
         scores,
         minutes,
         idleFraction: present ? Math.round(((time.nothing ?? 0) / present) * 100) / 100 : null,
+        commitments: {
+          opened: pledged.filter((m) => within(m.keptAt)).length,
+          closed: pledged.filter((m) => within(m.closedAt)).length,
+          openAtEnd: pledged.filter((m) => m.keptAt <= to && (m.closedAt === undefined || m.closedAt > to)).length,
+          idleNoneOpenMinutes: Math.round(idleWithNoneOpen(idle, pledged) / MIN),
+        },
         longestGapMinutes: Math.round(longestGap / MIN),
         commands: mine.length,
         repeated,

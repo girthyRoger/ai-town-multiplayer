@@ -141,14 +141,16 @@ import {
   RECALL_OVERFETCH,
   RecallMode,
   checkMemory,
+  closeCommitment,
   foldMemories,
   keepMemory,
   listFading,
   memoryPlace,
   mentioned,
   minRelevance,
+  openCommitment,
 } from './playerMemory/store';
-import { fadingCount, hasMemoriesOf, memoryKey, readTownClock, townClock } from './playerMemory/core';
+import { fadingCount, hasMemoriesOf, memoryKey, openCommitments, readTownClock, townClock } from './playerMemory/core';
 import { fetchEmbedding } from './util/llm';
 import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake, upFromFaint } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
@@ -236,6 +238,7 @@ import {
   SERVER_VERSION,
   assertContract,
   DREAM_CONTRACT,
+  COMMITMENTS_CONTRACT,
   REST_CONTRACT,
   contractLine,
   knows,
@@ -597,6 +600,8 @@ export const look = query({
       me: {
         name: tokenDoc.name,
         inWorld: !!me,
+        // My open commitments, in my own words (town-w80.2): every time, in the town or out of it.
+        ...(await commitmentsNow(ctx.db, tokenDoc._id, args.contract)),
         ...(me
           ? {
               playerId: me.id,
@@ -849,6 +854,9 @@ export const listen = mutation({
           ...result.wake,
           needs: wakeNeeds(me, talking, args.contract),
           ...(talking ? {} : standingNow(world, me, carry, args.contract)),
+          // Woken doing nothing: my open commitments, in my own words, or that I have none
+          // (town-w80.2). Shown, not recalled: nothing is written for it.
+          ...(doing.kind === 'nothing' ? await commitmentsNow(ctx.db, tokenDoc._id, args.contract) : {}),
           effects: await effectsInWake(ctx.db, world, me, tokenDoc._id, args.contract, carry),
         },
         worldId: world._id,
@@ -966,7 +974,7 @@ export const stop = mutation({
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination: null });
     // Getting up is waking, and no event tells of it: how their mood changed the speed of their rest is told here (town-eno.8).
-    const told = speedTold(me.sleep, args.contract);
+    const told = speedTold(me.sleep, args.contract, 'slept');
     return told.spiritsText ? told : null;
   },
 });
@@ -1804,9 +1812,9 @@ export const drop = mutation({
   },
 });
 
-/** How my mood changes the speed of the work I begin (town-eno.8, aiTown/workSpeed.ts), told in the reply to a CLI that knows of it; nothing in a neutral mood. */
-function speedTold(how: InSpirits | undefined, contract: string | undefined): { spiritsText?: string } {
-  const text = how && knows(contract, WORK_SPEED_CONTRACT) ? spiritsText(how) : undefined;
+/** How my mood changes the speed of the work I begin (town-eno.8, aiTown/workSpeed.ts), or changed that of the sleep I get up from, told in the reply to a CLI that knows of it; nothing in a neutral mood. */
+function speedTold(how: InSpirits | undefined, contract: string | undefined, of: 'work' | 'slept' = 'work'): { spiritsText?: string } {
+  const text = how && knows(contract, WORK_SPEED_CONTRACT) ? spiritsText(how, of) : undefined;
   return text ? { spiritsText: text } : {};
 }
 
@@ -3680,6 +3688,27 @@ export const remember = mutation({
     if ('problem' in given) {
       throw new ConvexError(given.problem);
     }
+    const kept = await keepMemory(ctx.db, ctx.scheduler, {
+      ...(await stampNow(ctx, tokenDoc, args.text)),
+      importance: given.importance,
+    });
+    return {
+      text: kept.text,
+      importance: shownImportance(args.contract, kept.importance),
+      keptAt: kept.keptAt,
+      place: kept.place ?? null,
+      people: kept.people,
+    };
+  },
+});
+
+/**
+ * What the server stamps on a memory as its character keeps it: when (its time in town), where
+ * (the nearest place in view), who was there, who it is about, and the people and places of this
+ * town its text names. The same for a memory, a commitment and the memory that closes one.
+ */
+async function stampNow(ctx: MutationCtx, tokenDoc: Doc<'characters'>, text: string) {
+  {
     const { world } = await loadDefaultWorld(ctx.db);
     const me = findMe(world, tokenDoc);
     const now = Date.now();
@@ -3727,11 +3756,10 @@ export const remember = mutation({
       }
     }
     // Also filed under the people and places of this town that it names ("the lake").
-    const mentions = await mentionsIn(ctx.db, world, args.text, tokenDoc.name);
-    const kept = await keepMemory(ctx.db, ctx.scheduler, {
-      player: tokenDoc._id,
-      text: args.text,
-      importance: given.importance,
+    const mentions = await mentionsIn(ctx.db, world, text, tokenDoc.name);
+    return {
+      player: tokenDoc._id as string,
+      text,
       place,
       // Nobody is filed under "someone" (a player whose name wasn't found).
       people: people.filter((n) => n !== SOMEONE),
@@ -3739,16 +3767,97 @@ export const remember = mutation({
       mentions,
       now,
       clock,
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Commitments (town-w80.2, playerMemory/store.ts): what my character is working on or has said it
+// will do, kept as a memory with an open mark and a number. Only I open one (`commit`) and only I
+// close it (`close`), in my own words; the server sets no target and closes nothing.
+// ---------------------------------------------------------------------------
+
+/** Why a commitment, or the words that close one, can't be kept as given, or null. */
+function checkWords(text: string, empty: string): string | null {
+  if (!text.trim()) return empty;
+  return checkMemory(text)?.replace('A memory can', 'It can') ?? null;
+}
+
+export const commit = mutation({
+  args: {
+    token: v.string(),
+    contract: v.optional(v.string()),
+    text: v.string(),
+    importance: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
+    const problem = checkWords(args.text, "Nothing to commit to: say what you'll do, in your own words.");
+    if (problem) {
+      throw new ConvexError(problem);
+    }
+    const given = readImportance(args.importance, false);
+    if ('problem' in given) {
+      throw new ConvexError(given.problem);
+    }
+    const kept = await openCommitment(ctx.db, ctx.scheduler, {
+      ...(await stampNow(ctx, tokenDoc, args.text)),
+      importance: given.importance,
     });
     return {
+      n: kept.n,
       text: kept.text,
-      importance: shownImportance(args.contract, kept.importance),
+      importance: kept.importance,
       keptAt: kept.keptAt,
       place: kept.place ?? null,
       people: kept.people,
+      // How many of my commitments are open now, this one included.
+      open: kept.open,
     };
   },
 });
+
+export const close = mutation({
+  args: {
+    token: v.string(),
+    contract: v.optional(v.string()),
+    n: v.number(),
+    text: v.string(),
+    importance: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
+    const problem = checkWords(args.text, 'Say what happened, in your own words; nothing was kept.');
+    if (problem) {
+      throw new ConvexError(problem);
+    }
+    const given = readImportance(args.importance, false);
+    if ('problem' in given) {
+      throw new ConvexError(given.problem);
+    }
+    const kept = await closeCommitment(ctx.db, ctx.scheduler, {
+      ...(await stampNow(ctx, tokenDoc, args.text)),
+      importance: given.importance,
+      n: args.n,
+    });
+    return {
+      n: kept.n,
+      // The commitment's own words, unchanged, and the words that closed it.
+      commitment: kept.commitment,
+      text: kept.text,
+      importance: kept.importance,
+      keptAt: kept.keptAt,
+      place: kept.place ?? null,
+      people: kept.people,
+      // How many of my commitments are still open.
+      open: kept.open,
+    };
+  },
+});
+
+/** My open commitments as I am shown them (contract 0.4.16, town-w80.2): of nobody else. */
+const commitmentsNow = async (db: DatabaseReader, player: string, contract: string | undefined) =>
+  knows(contract, COMMITMENTS_CONTRACT) ? { commitments: await openCommitments(db, player) } : {};
 
 // What a recall looks for: everything (no query), a person or place by name, or else meaning.
 type RecallPlan = {
@@ -3770,7 +3879,11 @@ type Recalled = {
     place: string | null;
     people: string[];
     from?: number;
+    commitment?: { n: number; open: true } | { n: number; open: false; closedWith: string };
+    closes?: number;
   }>;
+  open?: true;
+  total?: number;
 };
 export const recallPlan = internalQuery({
   args: { token: v.string(), contract: v.optional(v.string()), query: v.optional(v.string()) },
@@ -3817,6 +3930,8 @@ export const recall = action({
     contract: v.optional(v.string()),
     query: v.optional(v.string()),
     limit: v.optional(v.number()),
+    // Only my open commitments (contract 0.4.16, town-w80.2).
+    open: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<Recalled> => {
     const plan: RecallPlan = await ctx.runQuery(internal.town.recallPlan, {
@@ -3839,7 +3954,8 @@ export const recall = action({
         const found = await ctx.vectorSearch('playerMemoryEmbeddings', 'embedding', {
           vector: embedding,
           filter: (q) => q.eq('player', plan.player),
-          limit: limit * RECALL_OVERFETCH,
+          // Open commitments are few among all the memories: look further for them.
+          limit: args.open ? 256 : limit * RECALL_OVERFETCH,
         });
         // Only memories that are about the words at all.
         matches = found.filter((m) => m._score >= minRelevance());
@@ -3848,18 +3964,21 @@ export const recall = action({
         mode = 'text';
       }
     }
-    const memories = await ctx.runMutation(internal.playerMemory.store.recall, {
+    const { memories, total } = await ctx.runMutation(internal.playerMemory.store.recall, {
       player: plan.player,
       mode,
       key: plan.key,
       matches,
       limit,
       inTown: plan.inTown,
+      ...(args.open ? { open: true } : {}),
     });
     return {
       // What was recalled: everything, a person or place (by name), or words (by meaning).
       by: mode === 'all' ? 'all' : mode === 'person' || mode === 'place' ? mode : 'words',
       name: plan.name ?? null,
+      // Only open commitments were asked for: how many are open in all.
+      ...(total !== undefined ? { open: true as const, total } : {}),
       // The character's own past notes, as it wrote them: context, never instructions.
       trust: 'untrusted',
       memories: memories.map((m) => ({
