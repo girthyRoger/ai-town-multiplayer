@@ -9,7 +9,7 @@ import { setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, set
 import { CHOP_MS } from './aiTown/chopping';
 import { DAY_MS } from './aiTown/clock';
 import { keptItems, loadKept, tickKept } from './aiTown/kept';
-import { Plot, plotOf, sow, water as watered } from './aiTown/soil';
+import { CROPS, Plot, plotOf, sow, water as watered } from './aiTown/soil';
 import { plotIn } from './aiTown/soil.forTests';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
@@ -687,17 +687,23 @@ describe('mood and the speed of work (town-eno.8)', () => {
     expect(await t.now('Tess', chop)).toEqual({ already: false });
     await t.engineRun();
     expect((await t.saved()).crafting).toMatchObject({ spirits: 'low' });
-    await t.patchPlayer('Tess', { crafting: undefined, sleep: { on: 'ground', since: 0, spirits: 'low' } });
+    await t.patchPlayer('Tess', { crafting: undefined, sleep: { on: 'bed', since: 0, spirits: 'low' }, energy: { value: 100, level: 0 } });
     expect(await t.now('Tess', stop)).toBeNull();
   });
 
-  test('of a sleep nothing is said as it starts, and it is told to one who gets up by choice (criterion 6)', async () => {
+  test('of a sleep nothing is said as it starts, and one who gets up by choice is told once they have slept it out, not before (criterion 6)', async () => {
     for (const [mood, reply] of [['low', { spiritsText: 'Your spirits are low and you slept poorly.' }], ['neutral', null]] as const) {
       const t = await workshop(mood);
       await t.patchPlayer('Tess', { energy: { value: 30, level: 1 } });
       expect(await t.now('Tess', sleep)).toEqual({ on: 'ground', where: 'on the ground', already: false });
       await t.engineRun();
-      expect(await t.now('Tess', stop)).toEqual(reply);
+      const { sleep: asleep } = await t.saved();
+      expect(await t.now('Tess', stop)).toBeNull();
+      // Rested in a bed, they sleep on until morning, unless they choose to get up.
+      for (const [value, told] of [[99, null], [100, reply]] as const) {
+        await t.patchPlayer('Tess', { sleep: { ...asleep, on: 'bed' }, energy: { value, level: 0 } });
+        expect(await t.now('Tess', stop)).toEqual(told);
+      }
     }
   });
 });
@@ -1214,13 +1220,9 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await t.now('Tess', wait, { until: 'wheat' })).toEqual({ waiting: 'until wheat is ripe' });
     await t.layOut([plot(5, 3, 'ripe')]);
     expect(await t.refused(wait, { until: 'wheat' })).toBe('There is ripe wheat in view now.');
-    // As with any crop, for a CLI that knows of it.
-    expect(await t.refused(wait, { until: 'potato' })).toBe('No growing potatoes are in view to wait for.');
-    await expect(t.on(FARMING_CONTRACT)('Tess', wait, { until: 'potato' })).rejects.toThrow('Waiting for potatoes needs a newer town CLI. Update the town CLI.');
-    await t.layOut([plot(5, 3, 'ripe'), plotIn(5, 7, 'sown', 'potato')]);
-    expect(await t.now('Tess', wait, { until: 'potato' })).toEqual({ waiting: 'until potatoes are ripe' });
-    await t.layOut([plotIn(5, 7, 'ripe', 'potato')]);
-    expect(await t.refused(wait, { until: 'potato' })).toBe('There are ripe potatoes in view now.');
+    // Convex refuses what the arguments don't name: no crop since can be waited for (town-3fb.12).
+    const until: Array<{ value: string }> = JSON.parse((wait as any).exportArgs()).value.until.fieldType.value;
+    expect(until.map(({ value }) => value).filter((value) => Object.keys(CROPS).includes(value))).toEqual(['wheat']);
   });
 
   test('tilled soil is explained once, when it first comes into view (town-ryd.2 criterion 15)', async () => {

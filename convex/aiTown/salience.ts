@@ -16,7 +16,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { memoryKey } from '../playerMemory/core';
 import { CRITICAL_WORDS, storedLevel } from './needs';
 import { lowers, moodFell } from './mood';
-import { Commitment, cropAwaited } from './commitment';
+import { Commitment } from './commitment';
 import { foodSeen } from './foods';
 import type { EventData } from './eventLog';
 import { termsText } from './trades';
@@ -296,10 +296,9 @@ export function baseScore(
     const c = viewer.commitment;
     if (c?.kind === 'wait' && c.condition) {
       const cond = c.condition as Record<string, any>;
-      const crop = cropAwaited(c.condition);
       if (cond.kind === 'free' && others.includes(cond.playerId)) sources.push(0.9);
       if (cond.kind === 'berries' && d.thingId === cond.thingId) sources.push(0.9);
-      if (crop !== undefined && d.change === 'ripe' && (d.crop ?? 'wheat') === crop) sources.push(0.9);
+      if (cond.kind === 'wheat' && d.change === 'ripe' && (d.crop ?? 'wheat') === 'wheat') sources.push(0.9);
       if (cond.kind === 'someone' && data.kind === 'inView') sources.push(0.9);
     }
     // A need in a worse band: food when hungry, company when lonely.

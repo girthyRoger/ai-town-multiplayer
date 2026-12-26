@@ -36,6 +36,9 @@ export const SLEEP_SPOTS: Record<SleepSpotId, SleepSpot> = {
   bed: { id: 'bed', fillMs: 34 * MINUTE, fillTo: 100, untilMorning: true, told: 'in a bed' },
 };
 
+/** Whether a sleep is slept out: they are as rested as one gets there. Only then are they told how they slept (town-eno.8). */
+export const sleptOut = (on: SleepSpotId, energy: { value: number } | undefined) => !!energy && energy.value >= SLEEP_SPOTS[on].fillTo - 1e-6;
+
 /** Whether a sleeper as rested as they get there sleeps on: in a bed, until morning. */
 export const sleepsOn = (spot: SleepSpotId, clock: Clock | undefined) =>
   SLEEP_SPOTS[spot].untilMorning && timeOfDay(clock).dark;

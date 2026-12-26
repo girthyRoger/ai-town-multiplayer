@@ -1,5 +1,6 @@
 // Farming: tilling (town-ryd.2) and wheat (town-ryd.3), the rules and what the engine does with
 // them. What players are told by their commands is in convex/town.test.ts.
+import { jest } from '@jest/globals';
 import { Game } from './game';
 import { appendEvents, tellEvent } from './eventLog';
 import { SerializedPlayer } from './player';
@@ -13,7 +14,7 @@ import { memoryDb } from '../util/memoryDb.forTests';
 import { TILE_CLASS } from '../../data/tileClasses';
 import { DAY_MS } from './clock';
 import { FARMING_CONTRACT, FIELDS_CONTRACT, REST_CONTRACT } from '../contract';
-import { REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
+import { BUCKET_WATERS, REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
 import { TILL_ENERGY, TILL_MS, cellsToTill, cropToPlant, groundProblem } from './farming';
 import { Soil, fieldText, fieldsInView, yieldOf } from './fields';
 import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, Cell as Soiled, FALLOW_LASTS_MS, Plot, Planted, SOIL_LASTS_MS, SOIL_WORDS, inWordsBefore, pass, plotId, plotOf, reap, soilWord, sow, stageOf, tilled, water } from './soil';
@@ -660,6 +661,62 @@ describe('crops (town-eno.9)', () => {
   });
 });
 
+describe('a long job, run by the steps of the engine themselves', () => {
+  // As `runStep` runs them: a second at a time, ticks and all, so many routes looked for in each.
+  const engineOf = ({ game }: ReturnType<typeof town>) => {
+    // A coarser tick than the town's 16 ms, for the test to be quick.
+    game.tickDuration = 100;
+    game.engine.currentTime = 1000;
+    game.saveStep = async () => void game.takeDiff();
+    let number = 0;
+    let [now, inputs]: [number, object[]] = [1000, []];
+    const step = async () => {
+      await game.runStep({ runQuery: async () => inputs } as any, (now += game.stepDuration));
+      inputs = [];
+    };
+    return {
+      send: (name: string, args: object) => inputs.push({ _id: `i${number}`, number: number++, name, args, received: now }),
+      /** The time until all of them have done their work. */
+      work: async (...ids: string[]) => {
+        const start = now;
+        do await step();
+        while (ids.some((id) => workOf(game.world.players.get(id as any)!)) && now - start < 2 * DAY_MS);
+        return now - start;
+      },
+    };
+  };
+  beforeAll(() => void jest.spyOn(console, 'debug').mockImplementation(() => undefined));
+  afterAll(() => jest.restoreAllMocks());
+
+  test('till 40 comes to one field of 40 cells, and little of the time is walking (town-8lk.10)', async () => {
+    const t = town([{ id: 'p:1', at: [20, 20], energy: { value: 100 } }]);
+    const engine = engineOf(t);
+    engine.send('till', { playerId: 'p:1', count: 40 });
+    expect(await engine.work('p:1')).toBeLessThan(40 * TILL_MS * 1.25);
+    expect(t.game.world.soil.fields().map((f) => f.plots.length)).toEqual([40]);
+    expect(t.p('p:1').farming ?? t.p('p:1').tilling ?? t.p('p:1').sleep).toBeUndefined();
+  });
+
+  test('30 cells are watered in one go, with the water for it (town-8lk.11)', async () => {
+    const t = town([{ id: 'p:1', at: [20, 20], carrying: { kind: 'water', count: 30 / BUCKET_WATERS } }], { soil: block(20, 20, 25, 24, 'sown') });
+    const engine = engineOf(t);
+    engine.send('water', { playerId: 'p:1' });
+    expect(await engine.work('p:1')).toBeLessThan(30 * WATER_MS * 1.1);
+    expect([...t.game.world.soil.values()].map((p) => p.cell.is)).toEqual(Array(30).fill('growing'));
+  });
+
+  test('two who till towards each other keep a strip of grass between them (town-8lk.10 criterion 5)', async () => {
+    const t = town([{ id: 'p:1', at: [18, 20] }, { id: 'p:2', at: [22, 20] }]);
+    const engine = engineOf(t);
+    for (const playerId of ['p:1', 'p:2']) engine.send('till', { playerId, count: 20 });
+    await engine.work('p:1', 'p:2');
+    const soil = [...t.game.world.soil.values()];
+    const [mine, theirs] = ['p:1', 'p:2'].map((id) => soil.filter((p) => p.owner!.character === id));
+    expect([mine.length, theirs.length]).toEqual([20, 20]);
+    expect(Math.min(...mine.flatMap((a) => theirs.map((b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)))))).toBe(2);
+  });
+});
+
 describe('what others notice of farming', () => {
   // Players seeing what happens in one step, as their events tell it.
   const step = (t: ReturnType<typeof town>, act: () => void) => {
@@ -702,7 +759,9 @@ describe('what others notice of farming', () => {
     expect(tell.text).toBe('The wheat is ripe.');
     // To someone waiting for wheat it matters as much as berries to someone waiting for those.
     const waiter = { id: 'p:1', position: { x: 5, y: 5 }, commitment: { kind: 'wait' as const, since: 0, condition: { kind: 'wheat' as const } } };
-    expect(baseScore(events[0].data, waiter, () => 0, () => undefined).base).toBeGreaterThan(SHIELDS.waiting);
+    const score = (crop: string) => baseScore({ ...events[0].data, crop } as any, waiter, () => 0, () => undefined).base;
+    expect(score('wheat')).toBeGreaterThan(SHIELDS.waiting);
+    expect(score('potato')).toBeLessThan(score('wheat'));
     expect(step(t, () => t.pass(200))).toEqual([]);
   });
 
@@ -741,14 +800,6 @@ describe('what others notice of farming', () => {
     expect(t.p('p:1').commitment).toBeUndefined();
     const ended = t.game.events.find((e) => e.data.kind === 'waitEnded')!;
     expect(tellEvent(1, { at: 0, data: ended.data } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0).text).toBe('There is ripe wheat in view: you stop waiting.');
-    // For another crop, wheat ends nothing.
-    t.input('wait', { playerId: 'p:1', condition: { kind: 'ripe', crop: 'potato' } });
-    t.pass(100);
-    expect(t.doing('p:1').text).toBe('waiting until potatoes are ripe');
-    t.game.world.soil.set(plotId(6, 8), plotIn(6, 8, 'ripe', 'potato', 'p:1'));
-    t.pass(100);
-    const last = t.game.events.filter((e) => e.data.kind === 'waitEnded').pop()!;
-    expect(tellEvent(1, { at: 0, data: last.data } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0)).toMatchObject({ condition: 'potato', text: 'There are ripe potatoes in view: you stop waiting.' });
   });
 
   test('an older CLI is told only what it always was: someone working the soil is standing there (town-ryd.2 criteria 21, 23; town-ryd.3 criteria 26, 28)', async () => {

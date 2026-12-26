@@ -98,7 +98,7 @@ import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from
 import { Health, HealthState, die, freshHealth, healthState, healthValidator, stepHealth } from './health';
 import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './draughts';
 import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValidator, sittersAt } from './seating';
-import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn } from './rest';
+import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
 import { StoredMark, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
@@ -135,7 +135,6 @@ import {
   WAIT_A_WHILE_MS,
   WAIT_LONGEST_MS,
   WaitEndReason,
-  awaited,
   commitmentValidator,
   waitConditionValidator,
 } from './commitment';
@@ -408,7 +407,7 @@ export class Player {
       const spot = SLEEP_SPOTS[this.sleep.on];
       const short = spot.fillTo - energy.value;
       if (short > 0) fill(energy, Math.min(short, (dt * 100) / workTime(spot.fillMs, this.sleep)));
-      if (energy.value >= spot.fillTo - 1e-6) {
+      if (sleptOut(this.sleep.on, energy)) {
         if (short > 0) fill(energy, spot.fillTo - energy.value);
         if (!sleepsOn(this.sleep.on, game.world.clock)) this.wakeUp(game, 'rested');
       }
@@ -573,7 +572,8 @@ export class Player {
     // there. Woken by hunger, or up by choice, leaves none.
     const feeling = this.sleep.on === 'bed' ? 'sleptInBed' : 'sleptOnGround';
     const felt = reason === 'rested' && this.feel(feeling);
-    const { spirits } = this.sleep;
+    // How they slept is told of a sleep that rested them, not of one hunger cut short (town-eno.8).
+    const spirits = sleptOut(this.sleep.on, this.energy) ? this.sleep.spirits : undefined;
     this.leaveBed(game);
     delete this.sleep;
     if (this.commitment?.kind === 'sleep') delete this.commitment;
@@ -645,9 +645,8 @@ export class Player {
       }
       case 'berries':
         return berriesOf(game.world.things, condition.thingId) > 0;
-      case 'ripe':
       case 'wheat':
-        return seesRipe(game.world.soil, this, awaited(condition));
+        return seesRipe(game.world.soil, this, 'wheat');
       case 'hungry':
         return !!this.hunger && storedLevel(this.hunger) >= 1;
       case 'lonely':
