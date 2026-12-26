@@ -1,5 +1,5 @@
-// Things that hold something (town-ryd.4, town-ryd.6): a barrel holds water, an oven flour and
-// water, and a fire the wood it burns (town-8lk.3; fires.ts). `put` moves what a player carries into one within reach; `grab` fills their buckets from
+// Things that hold something (town-ryd.4, town-ryd.6): a barrel holds water, an oven and a fire pit what
+// something is made of there (town-eno.9; recipeTable.ts), and a fire the wood it burns (town-8lk.3; fires.ts). `put` moves what a player carries into one within reach; `grab` fills their buckets from
 // open water (water.ts) or from a barrel. Both take no time. What is in a thing belongs to nobody
 // and stays as it is, also while the town is empty. How much there is is told in words, never in
 // numbers: it is judged by eye.
@@ -9,7 +9,8 @@
 
 import type { Actor } from './actor';
 import { FIRE_PIT, MAX_LOGS, OVEN, addLogs, isLit, logsIn } from './fires';
-import { Carrying, Stack, WATER, WOOD, stackLimit, stacksInReach } from './stacks';
+import { madeIn } from './recipeTable';
+import { Carrying, Stack, WATER, WOOD, knowsStack, stackLimit, stacksInReach } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import { withinReach } from './reach';
 import { nearestCell } from './vision';
@@ -17,27 +18,49 @@ import { nearestCell } from './vision';
 export const BARREL = 'barrel';
 export { OVEN };
 
-type Held = 'water' | 'flour';
+// How many of each kind a thing holds.
+const HOLDS = 25;
+/** Of each kind of goods that something is made of there (recipeTable.ts). */
+const goodsFor = (container: string) => Object.fromEntries(madeIn(container).flatMap(([, { takes }]) => takes.map((kind) => [kind, HOLDS])));
 // What each kind of thing takes and how many of each. Another thing that holds something is a row here.
-export const CONTAINERS: Record<string, Partial<Record<Held | typeof WOOD, number>>> = {
-  [BARREL]: { water: 25 },
-  [OVEN]: { flour: 25, water: 25, [WOOD]: MAX_LOGS },
-  [FIRE_PIT]: { [WOOD]: MAX_LOGS },
+export const CONTAINERS: Record<string, Record<string, number>> = {
+  [BARREL]: { [WATER]: HOLDS },
+  [OVEN]: { ...goodsFor(OVEN), [WOOD]: MAX_LOGS },
+  [FIRE_PIT]: { ...goodsFor(FIRE_PIT), [WOOD]: MAX_LOGS },
 };
 /** How many of a kind of stack a kind of thing holds; 0: it doesn't take it. */
-export const capacityOf = (container: string, kind: string) => CONTAINERS[container]?.[kind as Held] ?? 0;
+export const capacityOf = (container: string, kind: string) => CONTAINERS[container]?.[kind] ?? 0;
+/** Whether a CLI is told that a kind of thing takes a kind of goods: it knows something that is made of them there, or they are for the fire. */
+export const knowsTaken = (contract: string | undefined, container: string, kind: string) => {
+  const uses = madeIn(container).filter(([, { takes }]) => takes.includes(kind));
+  return capacityOf(container, kind) > 0 && (!uses.length || uses.some(([makes]) => knowsStack(contract, makes)));
+};
 
 type States = Map<string, ThingState>;
-/** Of flour and water: wood burns down, so how much of it there is, is `logsIn` (fires.ts). */
-export const heldIn = (states: States, id: string, kind: string) => states.get(id)?.[kind as Held] ?? 0;
+// Flour and water have fields of their own in what is saved, as they had before there was anything else to put in; the rest is in `holds`.
+const isOwnField = (kind: string): kind is 'flour' | 'water' => kind === 'flour' || kind === WATER;
+/** Of all but wood, which burns down: how much of it there is, is `logsIn` (fires.ts). Nothing put into an oven or a fire pit spoils there. */
+export const heldIn = (states: States, id: string, kind: string) =>
+  (isOwnField(kind) ? states.get(id)?.[kind] : states.get(id)?.holds?.find((h) => h.kind === kind)?.count) ?? 0;
 
 /** Sets how many of a kind a thing holds. A thing that is as the map starts it has no state. */
 export function setHeld(states: States, id: string, kind: string, count: number) {
-  const { [kind as Held]: _, ...rest } = states.get(id) ?? { id };
-  const next = count > 0 ? { ...rest, [kind]: count } : rest;
+  const next: ThingState = { ...(states.get(id) ?? { id }) };
+  if (isOwnField(kind)) {
+    if (count > 0) next[kind] = count;
+    else delete next[kind];
+  } else {
+    const others = (next.holds ?? []).filter((h) => h.kind !== kind);
+    if (count > 0) next.holds = [...others, { kind, count }];
+    else if (others.length) next.holds = others;
+    else delete next.holds;
+  }
   if (Object.keys(next).length > 1) states.set(id, next);
   else states.delete(id);
 }
+/** The kinds of goods that lie in a thing, but for its wood, as a CLI is told them: never how many. */
+export const goodsIn = (states: States, { id, kind: container }: Pick<ThingDef, 'id' | 'kind'>, contract: string | undefined) =>
+  Object.keys(CONTAINERS[container] ?? {}).filter((kind) => kind !== WOOD && heldIn(states, id, kind) > 0 && knowsTaken(contract, container, kind));
 
 // How full a barrel looks, each word from this share of what it holds.
 export const LEVELS = [
@@ -53,12 +76,13 @@ export const barrelWord = (states: States, id: string): BarrelWord => {
 };
 
 /** What is in an oven; whether it is lit is told besides (fires.ts). Only a lit one is ready. */
-export type OvenWord = 'empty' | 'has flour, no water' | 'has water, no flour' | 'has flour and water' | 'ready to bake' | 'baking';
-export function ovenWord(states: States, id: string, baking: boolean): OvenWord {
+export type OvenWord = 'empty' | 'has flour, no water' | 'has water, no flour' | 'no flour, no water' | 'has flour and water' | 'ready to bake' | 'baking';
+/** `tellsHolds`: told together with the other goods in it (`goodsIn`), so one with nothing but those is not called empty. */
+export function ovenWord(states: States, id: string, baking: boolean, tellsHolds = false): OvenWord {
   if (baking) return 'baking';
   const flour = heldIn(states, id, 'flour') > 0;
   const water = heldIn(states, id, WATER) > 0;
-  return flour && water ? (isLit(states, { id, kind: OVEN }) ? 'ready to bake' : 'has flour and water') : flour ? 'has flour, no water' : water ? 'has water, no flour' : 'empty';
+  return flour && water ? (isLit(states, { id, kind: OVEN }) ? 'ready to bake' : 'has flour and water') : flour ? 'has flour, no water' : water ? 'has water, no flour' : tellsHolds && states.get(id)?.holds?.length ? 'no flour, no water' : 'empty';
 }
 
 type Cell = { x: number; y: number };
@@ -89,14 +113,24 @@ export type PutPlan =
   | { ok: false; reason: 'wrongKind' | 'full'; holding: Carrying; into: string }
   | { ok: false; reason: 'which'; holding: Carrying; kinds: string[] };
 
-/** What a put would do. `into`: the kind of thing meant, needed only when several kinds could take it. */
-export function planPut(things: ThingDef[], states: States, who: Actor, into?: string, count?: number): PutPlan {
+/**
+ * What a put would do. `into`: the kind of thing meant, needed only when several kinds could take it. `isTaken`: what
+ * they are told that a kind of thing takes (`knowsTaken`); the engine leaves nothing out.
+ */
+export function planPut(
+  things: ThingDef[],
+  states: States,
+  who: Actor,
+  into?: string,
+  count?: number,
+  isTaken: (container: string, kind: string) => boolean = (container, kind) => capacityOf(container, kind) > 0,
+): PutPlan {
   const holding = who.carrying;
   if (!holding) return { ok: false, reason: 'empty' };
   if (count !== undefined && count > holding.count) return { ok: false, reason: 'tooMany', holding };
   const reach = thingsInReach(things, who, (kind) => (into ? kind === into : kind in CONTAINERS));
   if (!reach.length) return { ok: false, reason: 'none', holding };
-  const takes = reach.filter((t) => capacityOf(t.kind, holding.kind) > 0);
+  const takes = reach.filter((t) => isTaken(t.kind, holding.kind));
   if (!takes.length) return { ok: false, reason: 'wrongKind', holding, into: reach[0].kind };
   const room = (t: ThingDef) => capacityOf(t.kind, holding.kind) - (holding.kind === WOOD ? logsIn(states, t) : heldIn(states, t.id, holding.kind));
   const open = takes.filter((t) => room(t) > 0);

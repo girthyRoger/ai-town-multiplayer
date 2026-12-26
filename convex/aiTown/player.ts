@@ -63,7 +63,7 @@ import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './st
 import { boughtToday, setBought } from './buyers';
 import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
 import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, beginMilling, craftingValidator, planMill, workMill, workOf } from './crafting';
-import { Ground, OffTheFire, workMake } from './recipes';
+import { Ground, OffTheFire, RECIPES, madeBy, workMake } from './recipes';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
@@ -758,22 +758,20 @@ export class Player {
 
   private tickMaking(game: Game, dt: number, making: Making) {
     const { things, putBy } = game.world;
-    const { thingId: oven, done: before } = making;
-    if (making.doing === 'cooking') {
-      const over = workMake(game.worldMap.things, things, this, making, dt);
-      const cooked = making.done - before;
-      if (cooked > 0 && this.human) game.log({ kind: 'fishCooked', playerId: this.id, character: this.human, pit: making.thingId, count: cooked });
-      return over;
-    }
-    const [flour, water] = ['flour', WATER].map((what) => heldIn(things, oven, what));
+    const { thingId: thing, done: before } = making;
+    const what = madeBy(making);
+    const { takes = [], from } = RECIPES[what] ?? {};
+    const there = takes.map((kind) => heldIn(things, thing, kind));
     const over = workMake(game.worldMap.things, things, this, making, dt);
-    // Whose flour and water it was, for the town's own log (town-3fb.10).
     const count = making.done - before;
-    if (count > 0 && this.human) {
-      const { human: character, id: playerId } = this;
-      const from = (what: string, there: number) => noteTaken(putBy, oven, what, there, count, character);
-      game.log({ kind: 'loafBaked', playerId, character, oven, count, flour: from('flour', flour), water: from(WATER, water) });
-    }
+    if (count <= 0 || !this.human) return over;
+    const who = { playerId: this.id, character: this.human };
+    // Whose goods they were, for the town's own log (town-3fb.10).
+    const of = from === 'thing' ? takes.map((kind, i) => ({ what: kind, from: noteTaken(putBy, thing, kind, there[i], count, who.character) })) : [];
+    // Bread and cooked fish have kinds of their own in the log, from before the others.
+    if (what === BREAD) game.log({ kind: 'loafBaked', ...who, oven: thing, count, flour: of[0].from, water: of[1].from });
+    else if (what === COOKED_FISH) game.log({ kind: 'fishCooked', ...who, pit: thing, count });
+    else game.log({ kind: 'foodMade', ...who, what, thing, count, of });
     return over;
   }
 
@@ -824,9 +822,11 @@ export class Player {
     if (off) this.logOffTheFire(game, off);
     if (crafting) {
       const reason = ended as CraftEndReason;
-      if (crafting.doing === 'cooking') {
+      if (crafting.doing === 'cooking' || crafting.doing === 'baking') {
         const { held = 0, lies = 0 } = off ?? {};
-        game.recordEvent({ kind: 'cooked', playerId: this.id, count: crafting.done, reason, ...(held ? { held } : {}), ...(lies ? { lies } : {}) }, [this.id]);
+        const { doing, makes: food, done: count } = crafting;
+        const told = { playerId: this.id, count, reason, ...(food ? { food } : {}) };
+        game.recordEvent(doing === 'baking' ? { kind: 'baked', ...told } : { kind: 'cooked', ...told, ...(held ? { held } : {}), ...(lies ? { lies } : {}) }, [this.id]);
         return;
       }
       const count = crafting.doing === 'milling' ? (this.carrying?.count ?? 0) : crafting.done;
@@ -1832,13 +1832,13 @@ export const playerInputs = {
     },
   }),
   // Host and development only (`testing:setContents`, which checks it first): how much water, and in
-  // an oven flour, a thing holds (town-ryd.4, town-ryd.6), and how many logs a fire (town-8lk.3).
+  // an oven flour, a thing holds (town-ryd.4, town-ryd.6), how many logs a fire (town-8lk.3), and how many of other `goods` (town-eno.9).
   setContents: inputHandler({
-    args: { thingId: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()) },
-    handler: (game, now, { thingId, wood, ...held }) => {
+    args: { thingId: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()), goods: v.optional(v.array(v.object({ kind: v.string(), count: v.number() }))) },
+    handler: (game, now, { thingId, wood, goods = [], ...held }) => {
       const fire = game.worldMap.things.find((t) => t.id === thingId && hasFire(t.kind));
       if (fire && wood !== undefined) setLogs(game.world.things, fire, wood);
-      for (const [kind, count] of Object.entries(held)) {
+      for (const [kind, count] of [...Object.entries(held), ...goods.map((g) => [g.kind, g.count] as const)]) {
         if (count === undefined) continue;
         setHeld(game.world.things, thingId, kind, count);
         forgetPut(game.world.putBy, thingId, kind);

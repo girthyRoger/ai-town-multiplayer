@@ -582,10 +582,11 @@ export const placeStack = internalMutation({
 // For tests and playtests (town-ryd.4, town-ryd.6): how much a barrel or an oven holds, in place of
 // what is in it: `npx convex run testing:setContents '{"id":"oven:bakery:1","flour":10,"water":10}'`.
 // What is not given stays as it is; 0 empties it. `wood` is the logs in a fire, none of them burnt down (town-8lk.3):
-// `npx convex run testing:setContents '{"id":"fire-pit:1","wood":3}'`.
+// `npx convex run testing:setContents '{"id":"fire-pit:1","wood":3}'`. `goods`: any other kind that something is made of there
+// (town-eno.9): `npx convex run testing:setContents '{"id":"fire-pit:1","goods":[{"kind":"pumpkin","count":2}]}'`.
 export const setContents = internalMutation({
-  args: { id: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()) },
-  handler: async (ctx, { id, ...held }) => {
+  args: { id: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()), goods: v.optional(v.array(v.object({ kind: v.string(), count: v.number() }))) },
+  handler: async (ctx, { id, goods, ...held }) => {
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const { worldId } = worldStatus;
     const map = await ctx.db
@@ -597,13 +598,13 @@ export const setContents = internalMutation({
     if (!thing) {
       throw new Error(`Nothing called ${id} holds anything. What does: ${holders.map((t) => t.id).join(', ')}`);
     }
-    for (const [kind, count] of Object.entries(held)) {
+    for (const [kind, count] of [...Object.entries(held), ...(goods ?? []).map((g) => [g.kind, g.count] as const)]) {
       const most = capacityOf(thing.kind, kind);
       if (count !== undefined && !(Number.isInteger(count) && count >= 0 && count <= most)) {
         throw new Error(`${id} holds ${most ? `0 to ${most}` : 'no'} ${kind}`);
       }
     }
-    await insertInput(ctx, worldId, 'setContents', { thingId: id, ...held });
+    await insertInput(ctx, worldId, 'setContents', { thingId: id, ...held, ...(goods ? { goods } : {}) });
   },
 });
 

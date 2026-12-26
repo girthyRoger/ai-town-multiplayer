@@ -29,7 +29,7 @@ import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
 import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
 import { COOKED_FISH, Carrying, droppedText } from './stacks';
-import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedText, doingSince, fishedText, milledText } from './crafting';
+import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
 import { StopEatingReason, whereIs } from './things';
 import type { Direction } from './vision';
 import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
@@ -107,6 +107,8 @@ export type LogData =
   // Raw fish cooked at a fire pit, and a cooked fish eaten (town-8lk.4).
   | (Doer & { kind: 'fishCooked'; pit: string; count: number })
   | (Doer & { kind: 'fishEaten'; count: number })
+  // Any other food made (town-eno.9), at which thing, and who had put there what it is made of.
+  | (Doer & { kind: 'foodMade'; what: string; thing: string; count: number; of: Array<{ what: string; from: Share[] }> })
   // Wood put into a fire (town-8lk.3); `thing`: the kind of thing it burns in.
   | (Doer & { kind: 'woodPut'; thing: string; count: number })
   // Someone died (town-0jt.1): the coins they had, which are gone, and what they dropped. And how long someone was
@@ -226,9 +228,11 @@ export type EventData =
   // (town-ryd.6): `count` bread baked, and why it stopped.
   // Fishing ended (town-8lk.1): `count` caught, and why it did. And each fish as it is caught: `count`, how many
   // they carry with it. Cutting a tree ended (town-8lk.2): `count` wood left where it stood; 0: it still stands.
-  | { kind: 'milled' | 'baked' | 'fished' | 'chopped'; playerId: string; count: number; reason: CraftEndReason }
+  // `food`, here and on `cooked`: what was made, if not bread or cooked fish (town-eno.9).
+  | { kind: 'milled' | 'fished' | 'chopped'; playerId: string; count: number; reason: CraftEndReason }
+  | { kind: 'baked'; playerId: string; count: number; reason: CraftEndReason; food?: string }
   // Cooking ended (town-8lk.4): `count` cooked; of the raw fish that was not, `held` are in their arms again and `lies` on the ground.
-  | { kind: 'cooked'; playerId: string; count: number; reason: CraftEndReason; held?: number; lies?: number }
+  | { kind: 'cooked'; playerId: string; count: number; reason: CraftEndReason; held?: number; lies?: number; food?: string }
   | { kind: 'caught'; playerId: string; what: string; count: number }
   // A tree grew back where they were (town-8lk.2), and they were moved beside it (forest.ts).
   | { kind: 'treeGrew'; playerId: string }
@@ -1046,7 +1050,8 @@ export function tellEvent(
     case 'chopped':
       return { ...base, count: data.count, reason: data.reason, text: choppedText(data.count, data.reason) };
     case 'cooked': {
-      const { count, reason, held, lies } = data;
+      const { count, reason, held, lies, food } = data;
+      if (food) return { ...base, food, count, reason, text: cookedFoodText(count, reason, food) };
       return { ...base, count, reason, ...(held ? { held } : {}), ...(lies ? { lies } : {}), text: cookedText(count, reason, held, lies) };
     }
     case 'treeGrew':
@@ -1054,8 +1059,9 @@ export function tellEvent(
     case 'caught':
       return { ...base, what: data.what, count: data.count, text: caughtText(data.count) };
     case 'milled':
+      return { ...base, count: data.count, reason: data.reason, text: milledText(data.count, data.reason) };
     case 'baked':
-      return { ...base, count: data.count, reason: data.reason, text: (data.kind === 'milled' ? milledText : bakedText)(data.count, data.reason) };
+      return { ...base, ...(data.food ? { food: data.food } : {}), count: data.count, reason: data.reason, text: bakedText(data.count, data.reason, data.food) };
     case 'ateBread':
       return { ...base, reason: data.reason, state: data.state, ...withMood(ateText(data.reason), data.mood) };
     case 'ateCookedFish':
@@ -1088,6 +1094,7 @@ export function tellEvent(
     case 'woodPut':
     case 'fishCooked':
     case 'fishEaten':
+    case 'foodMade':
     case 'death':
     case 'unwell':
     case 'dayEnded':

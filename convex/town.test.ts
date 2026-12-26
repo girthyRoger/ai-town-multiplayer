@@ -5293,6 +5293,17 @@ describe('the fire pit (town-8lk.3)', () => {
   });
 });
 
+/** The engine's next step takes this long, and takes in no command: those sent wait for the one after it. */
+const elapse = async (t: Awaited<ReturnType<typeof meadow>>, ms: number) => {
+  const [engine] = t.rows('engines');
+  const { gameState } = await Game.load(t.db as any, t.worldId, engine.generationNumber);
+  const now = Date.now();
+  const game = new Game({ ...engine, currentTime: now - ms } as any, t.worldId, gameState);
+  game.beginStep(now);
+  game.tick(now);
+  await Game.saveDiff({ db: t.db } as any, t.worldId, game.takeDiff());
+};
+
 describe('health (town-0jt.1)', () => {
   const STARVING = { value: 0, level: 2 };
   const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], 'fishing spot': [5, 5] };
@@ -5304,16 +5315,6 @@ describe('health (town-0jt.1)', () => {
   const place = (contract = HEALTH_CONTRACT, at?: Parameters<typeof meadow>[1]) => meadow(things, at, contract);
   const player = async (t: T, name = 'Tess') => (await t.db.get(t.worldId)).players.find((p: any) => p.human === saved(t, name)._id);
   const saved = (t: T, name = 'Tess') => t.rows('characters').find((c) => c.name === name);
-  /** The engine's next step takes this long, and takes in no command: those sent wait for the one after it. */
-  const elapse = async (t: T, ms: number) => {
-    const [engine] = t.rows('engines');
-    const { gameState } = await Game.load(t.db as any, t.worldId, engine.generationNumber);
-    const now = Date.now();
-    const game = new Game({ ...engine, currentTime: now - ms } as any, t.worldId, gameState);
-    game.beginStep(now);
-    game.tick(now);
-    await Game.saveDiff({ db: t.db } as any, t.worldId, game.takeDiff());
-  };
   const dies = async (t: T, name = 'Tess') => {
     await t.patchPlayer(name, { hunger: { ...STARVING }, health: { value: 1e-5, level: 2 } });
     await elapse(t, 1000);
@@ -5548,6 +5549,67 @@ describe('foods (town-eno.9)', () => {
     expect(await t.now('Tess', moveTo, { target: 'berries' })).toMatchObject({ thingId: 'berry bush:1' });
     await t.db.patch(t.worldId, { things: [{ id: 'berry bush:1', berries: 0, bareFor: 600_000 }] });
     expect(await t.now('Tess', moveTo, { target: 'berries' })).toMatchObject({ thingId: 'stack:7,7' });
+  });
+
+  const LIT = { burnsFor: 9_000_000 };
+  const oven = (more: object = {}) => ({ id: 'oven:1', ...LIT, ...more });
+  const pit = (more: object = {}) => ({ id: 'fire pit:1', ...LIT, ...more });
+  const some = (...kinds: string[]) => ({ holds: kinds.map((kind) => ({ kind, count: 2 })) });
+
+  test('look offers each food that could be made now by name; with several, one has to be named (criteria 6, 7)', async () => {
+    const t = await kitchen([oven({ flour: 3, water: 3, ...some('pumpkin') }), pit({ ...some('potato') })]);
+    expect(await t.thing('oven')).toMatchObject({ state: 'ready to bake', holds: ['flour', 'water', 'pumpkin'], actions: ['bake bread', 'bake pumpkin pie'] });
+    expect(await t.thing('fire pit')).toMatchObject({ holds: ['potato'], actions: ['cook baked potato'] });
+    expect(await t.refused(bake)).toBe('Say what to bake. What can be made here now: town bake bread, town bake pumpkin pie.');
+    // With one possible, no name is needed.
+    expect(await t.now('Tess', cook, { count: 1 })).toMatchObject({ food: 'baked potato', count: 1, already: false });
+    await t.engineRun();
+    expect(await t.now('Tess', cook)).toMatchObject({ food: 'baked potato', already: true });
+    expect((await t.saved()).crafting).toMatchObject({ doing: 'cooking', makes: 'baked potato', count: 1 });
+    expect(await t.now('Tess', bake, { food: 'Pumpkin Pie' })).toMatchObject({ food: 'pumpkin pie', count: null, already: false });
+    await t.engineRun();
+    expect((await t.saved()).crafting).toMatchObject({ doing: 'baking', makes: 'pumpkin pie' });
+    await t.patchPlayer('Theo', { position: { x: 6, y: 5 } });
+    expect(await t.refused(bake, { food: 'bread' }, 'Theo')).toBe('Tess is baking at this oven.');
+  });
+
+  test('what cannot be made is refused in words that give no recipe', async () => {
+    const t = await kitchen([oven({ flour: 3, water: 3 }), pit()]);
+    expect(await t.refused(bake, { food: 'fish tacos' })).toBe('What is in this oven does not make fish tacos.');
+    expect(await t.refused(cook, { food: 'fish stew' })).toBe('What is in this fire pit does not make fish stew.');
+    expect(await t.refused(cook)).toBe("There's nothing to cook here now: not in this fire pit, and not in your arms.");
+    expect(await t.refused(bake, { food: 'stone' })).toBe('You can\'t bake "stone". What can be: bread, fish tacos, blueberry muffin, pumpkin pie.');
+    await t.carrying('pumpkin', 2);
+    expect(await t.refused(bake, { food: 'bread' })).toContain("You're carrying 2 pumpkin");
+    // Raw fish is cooked from the arms still.
+    await t.carrying('raw fish', 2);
+    expect((await t.thing('fire pit')).actions).toEqual(['cook raw fish']);
+    expect(await t.now('Tess', cook, { food: 'raw fish' })).toMatchObject({ food: 'cooked fish', count: 2, already: false });
+  });
+
+  test('goods are put into either, and the end of making is told with the food', async () => {
+    const t = await kitchen([oven(), pit({ holds: [{ kind: 'potato', count: 1 }] })]);
+    await t.carrying('pumpkin', 2);
+    expect(await t.refused(put)).toMatch(/oven.*fire pit|fire pit.*oven/);
+    expect(await t.now('Tess', put, { kind: 'oven' })).toMatchObject({ kind: 'pumpkin', put: 2, into: 'oven', state: 'no flour, no water', holds: ['pumpkin'] });
+    await t.now('Tess', cook);
+    await t.engineRun();
+    await t.heard('Tess');
+    await elapse(t, 40_000);
+    const [told] = (await t.heard('Tess')).events.filter((e: any) => e.kind === 'cooked');
+    expect(told).toMatchObject({ food: 'baked potato', count: 1, reason: 'ranOut', text: 'You cooked 1 baked potato. There is not enough in it for another.' });
+  });
+
+  test('to an older CLI the oven is for bread and the pit for fish, whatever else is in them', async () => {
+    const t = await kitchen([oven({ flour: 3, water: 3, ...some('pumpkin') }), pit(some('potato'))]);
+    const of = async (kind: string) => (await t.older('Tess', look)).things.find((x: any) => x.kind === kind);
+    expect(await of('oven')).toMatchObject({ actions: ['bake'] });
+    expect(await of('fire pit')).toMatchObject({ actions: [] });
+    expect([await of('oven'), await of('fire pit')].some((x) => 'holds' in x)).toBe(false);
+    expect(await t.refusedOlder(cook)).toBe("You're not carrying any raw fish.");
+    expect(await t.older('Tess', bake, { count: 1 })).toEqual({ count: 1, already: false });
+    await t.patchPlayer('Theo', { carrying: { kind: 'cooked fish', count: 1 } });
+    expect(await t.older('Theo', put, { kind: 'oven' }).catch((e: any) => e.data)).not.toMatch(/berries|pumpkin/);
   });
 
   test('an older CLI is told nothing of picking and can do none of it', async () => {
