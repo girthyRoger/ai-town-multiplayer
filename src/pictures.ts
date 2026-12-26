@@ -9,6 +9,9 @@ import { WATER } from '../convex/aiTown/stacks';
  */
 export const goodsPicture = (kind: string, stale = false) => (kind === WATER ? 'bucket' : kind.replaceAll(' ', '-') + (stale ? '-stale' : ''));
 
+/** How big it is, px: a bucket is cut to its own pixels, as it hangs from a hand. */
+export const goodsSize = (kind: string) => (kind === WATER ? { w: 7, h: 9 } : { w: 16, h: 16 });
+
 /** A crop's picture: 16x16 ones side by side, and which of them, from 0, shows each of its stages. */
 export type CropPicture = { name: string; shows: Partial<Record<CropStage, number>> };
 // Another crop is a row here, with every stage of its row in CROPS.

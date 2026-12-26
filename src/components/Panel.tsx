@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import clsx from 'clsx';
 import { artUrl } from '../art.ts';
-import { goodsPicture } from '../pictures.ts';
+import { goodsPicture, goodsSize } from '../pictures.ts';
 
 // The pieces every panel on the page is made of (town-3fb.9, town-3fb.11; the user's choices of 24 Dec 2026):
 // the art pack's wooden window with a plank for its title, plain dark insets for what is told, folder tabs,
@@ -72,7 +72,7 @@ export function Coins({ count }: { count: number }) {
 export function Slot({ kind, count, stale }: { kind: string; count?: number; stale?: boolean }) {
   return (
     <div className={clsx('ui-slot shrink-0', count === 0 && 'opacity-40')} title={count === undefined ? kind : `${count} ${stale ? 'stale ' : ''}${kind}`}>
-      <Pixels name={goodsPicture(kind, stale)} w={16} h={16} />
+      <Pixels name={goodsPicture(kind, stale)} {...goodsSize(kind)} />
       {!!count && <b className="font-display">{count}</b>}
     </div>
   );

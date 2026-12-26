@@ -21,7 +21,7 @@ friend's own machine. The harness plays by running a small command-line tool, `t
   tabs: Talk (the conversation they are in, then the last one), Deals (what they owe and are owed, and
   their trades) and About (their description). Clicking or tapping some things in the town
   opens a panel too (town-3fb.9, town-8lk.17; `src/panels.ts` is the one table of them): the stand, what the town buys today and what was sold; the chest, what each character has put
-  away; the notice board as it is written up; the campfire and the oven, their fire and wood; the oven and the windmill, the day's fee; the bookshelf, its books and
+  away; the notice board as it is written up; the campfire and the oven, their fire, wood and what is in them; the oven and the windmill, the day's fee; the bookshelf, its books and
   their price; and tilled soil, the whole field it is in. They are for watching only, and one panel is open at a time. On
   desktop it is at the top right; on a phone (767 px wide or less) a sheet from the bottom, which for a character
   peeks up first and drags up for the rest, with the footer cut to music, a Credits button and the version. Gestures are

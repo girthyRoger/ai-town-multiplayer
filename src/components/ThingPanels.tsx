@@ -6,6 +6,7 @@ import { BOARD, BOOKSHELF } from '../../convex/aiTown/board.ts';
 import { BOOKS } from '../../convex/aiTown/books.ts';
 import { BUYERS, STAND, boughtToday, offers } from '../../convex/aiTown/buyers.ts';
 import { coinsText } from '../../convex/aiTown/chapter.ts';
+import { CONTAINERS, heldIn } from '../../convex/aiTown/containers.ts';
 import { WINDMILL } from '../../convex/aiTown/crafting.ts';
 import { boardDebtText } from '../../convex/aiTown/debtWords.ts';
 import { Field, cellsText, doneBy, fieldName, fieldParts } from '../../convex/aiTown/fields.ts';
@@ -60,6 +61,8 @@ function Fire({ game, kind, pictures }: { game: ServerGame; kind: string; pictur
   const thing = game.worldMap.things.find((t) => t.kind === kind);
   if (!thing) return null;
   const { lit, logs, left, hours } = fireView(game.world.things, thing);
+  const goods = Object.keys(CONTAINERS[kind]).flatMap((goodsKind) => (goodsKind === WOOD ? [] : { kind: goodsKind, count: heldIn(game.world.things, thing.id, goodsKind) }));
+  const inIt = goods.filter(({ count }) => count > 0);
   return (
     <div className="flex flex-col gap-2">
       <Inset className="flex gap-3 items-center">
@@ -73,6 +76,12 @@ function Fire({ game, kind, pictures }: { game: ServerGame; kind: string; pictur
       <Inset label="Wood" className="flex gap-3 items-center">
         <Slot kind={WOOD} count={logs} />
         <p>{logs > 0 ? `${logs} of ${MAX_LOGS} logs` : 'No wood in it'}</p>
+      </Inset>
+      <Inset label="Ingredients" className="flex flex-wrap gap-2">
+        {inIt.length === 0 && <p className="text-brown-200">Nothing in it.</p>}
+        {inIt.map((g) => (
+          <Slot key={g.kind} {...g} />
+        ))}
       </Inset>
     </div>
   );
@@ -142,21 +151,22 @@ function Shop({ kind: buyer, worldId, game }: Props) {
   const sales = market?.sales.filter((s) => s.buyer === buyer) ?? [];
   return (
     <>
-      <div className="flex flex-col gap-2">
+      {/* In one inset, and close together: the stand buys more kinds than fit in a panel otherwise. */}
+      <Inset className="flex flex-col gap-1.5">
         {offers(boughtToday(game.world.bought, game.world.clock), buyer).map(({ kind, price, wants }) => (
-          <Inset key={kind} className="flex gap-3 items-center">
+          <div key={kind} className="flex gap-3 items-center">
             <Slot kind={kind} />
             <div className="flex-grow min-w-0">
-              <div className="flex justify-between items-center text-lg capitalize">
+              <div className="flex justify-between items-center text-lg leading-tight capitalize">
                 {kind}
                 <Coins count={price} />
               </div>
               <Bar part={wants} whole={BUYERS[buyer].buys[kind].limit} />
-              <p className="text-sm text-brown-200">{wants > 0 ? `Wants ${wants} more today` : 'Has all it wants today'}</p>
+              <p className="text-sm leading-tight text-brown-200">{wants > 0 ? `Wants ${wants} more today` : 'Has all it wants today'}</p>
             </div>
-          </Inset>
+          </div>
         ))}
-      </div>
+      </Inset>
       {market && (
         <Inset label="Sold today">
           {sales.length === 0 && <p className="text-brown-200">Nothing yet.</p>}
