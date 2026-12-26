@@ -62,8 +62,6 @@ import {
   WOOD,
   RAW_FISH,
   foodFor,
-  isFood,
-  FOODS,
   BAKED_POTATO,
   BERRIES,
   BLUEBERRY_MUFFIN,
@@ -101,6 +99,7 @@ import {
   waterSource,
 } from './aiTown/containers';
 import { WINDMILL, beginMilling, doingSince, planMill, seenAt, workOf, workerAt } from './aiTown/crafting';
+import { FOODS, isFood } from './aiTown/foods';
 import { MakePlan, Recipe, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
 import { applyPick, planPick } from './aiTown/picking';
 import { FishPlan, planFish } from './aiTown/fishing';
@@ -130,7 +129,6 @@ import {
   BED,
   BERRY_BUSH,
   DOOR,
-  EAT_BREAD_MS,
   SOIL,
   ThingInView,
   ThingState,
@@ -629,7 +627,7 @@ export const look = query({
               // The game I play there, my moves included, or an ask for one (town-7lw.2).
               ...(knows(args.contract, DRAUGHTS_CONTRACT) ? draughtsView(world.draughts, me.id, nameOf) : {}),
               // Eating at a berry bush (town-3xm.2), or a bread (town-ryd.6).
-              ...(me.eating ? { eating: me.eating.thingId ? { thingId: me.eating.thingId, kind: BERRY_BUSH } : { kind: BREAD } } : {}),
+              ...(me.eating ? { eating: me.eating.thingId ? { thingId: me.eating.thingId, kind: BERRY_BUSH } : { kind: knows(args.contract, FOODS_CONTRACT) ? (me.eating.food ?? BREAD) : BREAD } } : {}),
               // The stack in my arms (town-ryd.1), and what can be done with it now.
               ...myCarrying(world, me, carry),
               // My coins (town-3fb.2): told to nobody else.
@@ -1108,18 +1106,19 @@ export const eat = mutation({
     const inView = map ? thingsFrom(world, me, map, (id) => playerName(info, id), queued, carry) : [];
     const bushes = inView.filter((t) => t.kind === BERRY_BUSH);
     const reach = bushes.filter((t) => withinReach(me.position, t));
-    const hasFood = (t: ThingInView) => t.kind === BERRY_BUSH && t.actions.length > 0;
+    const hasFood = (t: ThingInView) => t.kind === BERRY_BUSH && t.actions.some((a) => a.startsWith('eat'));
     if (carry) {
-      const named = args.food === undefined ? undefined : goodsOrThing(args.food, false);
       const eater = meAfter(carry, me, 'eat', args.contract);
-      const foods = FOODS.filter((kind) => knowsStack(args.contract, kind));
+      const foods = Object.keys(FOODS).filter((kind) => knowsStack(args.contract, kind));
       const at = (kind: string) => foodFor(carry.stacks.values(), eater, kind);
+      // "berries" are the picked ones where there are some, as "bread" is the one carried; the bush has a name of its own.
+      const named = args.food === undefined ? undefined : goodsOrThing(args.food, at(BERRIES) !== undefined && knowsStack(args.contract, BERRIES));
       // "fish" is the raw one everywhere else; here, the one that can be eaten, if there is one.
       const food = named === RAW_FISH && !/raw/i.test(args.food!) && foods.includes(COOKED_FISH) && at(COOKED_FISH) ? COOKED_FISH : named;
       if (food === RAW_FISH && knowsStack(args.contract, RAW_FISH)) throw new ConvexError("Raw fish can't be eaten.");
       if (food !== BERRY_BUSH && !foods.some((kind) => kind === food)) {
         // Every command that works here and now, and no other.
-        const works = [...foods.filter(at).map((kind) => `town eat ${kind}`), ...(reach.some(hasFood) ? ['town eat berries'] : [])];
+        const works = [...foods.filter(at).map((kind) => `town eat ${kind}`), ...(reach.some(hasFood) ? [at(BERRIES) && foods.includes(BERRIES) ? 'town eat berry bush' : 'town eat berries'] : [])];
         const next = inView.find((t) => foods.includes(t.kind) || hasFood(t));
         const inArms = eater.carrying?.kind;
         const what = food === undefined ? 'Say what to eat' : `You can't eat "${args.food!.trim()}"`;
@@ -2568,7 +2567,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
   bread: mealEffect('Bread'),
   [RAW_FISH]: `${stackEffect('Raw fish')} It can't be eaten.`,
   [COOKED_FISH]: mealEffect('Cooked fish'),
-  [BERRIES]: stackEffect('Berries'),
+  [BERRIES]: `${stackEffect('Berries')} Carrying them or next to them, town eat berries eats some.`,
   [BAKED_POTATO]: mealEffect('Baked potato'),
   [PUMPKIN_SOUP]: mealEffect('Pumpkin soup'),
   [FISH_STEW]: mealEffect('Fish stew'),
@@ -2695,7 +2694,7 @@ type CarryState = {
   town: Town;
 };
 // The inputs that end work and eating a bread, as the engine applies them.
-const ENDS_WORK = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn', 'till', 'plant', 'harvest', 'mill']);
+const ENDS_WORK = new Set<string>(['moveTo', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn', 'till', 'plant', 'harvest', 'mill']);
 export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: WorldDoc, atThings = false): Promise<CarryState> {
   const engine = await db.get(engineId);
   const pending = await db
@@ -2780,8 +2779,6 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       dropOffers(who.id);
     } else if (input.name === 'mill') {
       if (planMill(things, who).ok) who.crafting = beginMilling(args);
-    } else if (input.name === 'eat') {
-      who.eating = args.thingId ? { thingId: args.thingId } : { breadLeft: EAT_BREAD_MS, ...(args.food ? { food: args.food } : {}) };
     } else if (input.name === 'till') {
       const taken = [...carriers.values()].some((p) => p.tilling?.x === args.x && p.tilling.y === args.y);
       if (!taken && !who.carrying) who.tilling = beginTilling(args.x, args.y, args);

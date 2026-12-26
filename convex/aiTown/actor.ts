@@ -29,6 +29,8 @@ export type Actor = {
   tilling?: Tilling;
   farming?: Farming;
   crafting?: Crafting;
+  /** Of a CLI player: how full they are. */
+  hunger?: { value?: number };
   /** What they set out to do, and why. */
   commitment?: Commitment;
 } & MaybeOut;

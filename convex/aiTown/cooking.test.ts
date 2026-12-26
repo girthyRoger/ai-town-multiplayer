@@ -9,7 +9,7 @@ import { FIRE_PIT } from './fires';
 import { FEELINGS } from './mood';
 import { COOKED_FISH, RAW_FISH, aged, freshness, stackLimit, tradeable } from './stacks';
 import { storeHolds } from './stores';
-import { EAT_BREAD_MS } from './things';
+import { EAT_BREAD_MS } from './foods';
 
 const PIT = { id: 'fire-pit:1', kind: FIRE_PIT, cells: [[10, 6]] };
 const raw = (count: number, more: object = {}) => ({ carrying: { kind: RAW_FISH, count, ...more } });
@@ -116,7 +116,7 @@ test('town-8lk.4, criterion 10: eating one, carried or lying in reach, fills hun
   t.input('eat', { playerId: 'p:1', food: COOKED_FISH, label: COOKED_FISH });
   t.pass(EAT_BREAD_MS);
   expect([t.p('p:1').hunger?.value, t.p('p:1').carrying]).toMatchObject([100, cooked(1)]);
-  expect(t.p('p:1').mood?.feelings).toEqual([{ kind: 'ateCookedFish', left: DAY_MS / 4 }]);
+  expect(t.p('p:1').mood?.feelings).toEqual([{ kind: 'ateCookedFish', left: DAY_MS }]);
   expect(t.events('ateCookedFish', 'ateBread').map((e) => e.data)).toMatchObject([{ kind: 'ateCookedFish', playerId: 'p:1', reason: 'full', mood: 'ateCookedFish' }]);
   // As strong as a good talk, for as long as a bread's.
   expect([FEELINGS.ateCookedFish.strength, FEELINGS.ateCookedFish.lastsMs]).toEqual([FEELINGS.goodTalk.strength, FEELINGS.ateBread.lastsMs]);

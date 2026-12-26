@@ -710,7 +710,7 @@ describe('feelings, as a player is told them (town-eno.5)', () => {
   };
   const ground = { id: 'sleptOnGround', cause: 'slept on the ground', effect: 'lowers your mood a lot', lasts: 'for about a day', text: 'Slept on the ground: lowers your mood a lot, for about a day.' };
   const lonely = { id: 'lonely', cause: 'lonely', effect: 'lowers your mood somewhat', lasts: 'while you are lonely', text: 'Lonely: lowers your mood somewhat, while you are lonely.' };
-  const ate = { id: 'ateBread', cause: 'ate a bread', effect: 'lifts your mood somewhat', lasts: 'for a few hours', text: 'Ate a bread: lifts your mood somewhat, for a few hours.' };
+  const ate = { id: 'ateBread', cause: 'ate a bread', effect: 'lifts your mood somewhat', lasts: 'for about a day', text: 'Ate a bread: lifts your mood somewhat, for about a day.' };
   const mood = { feelings: [{ kind: 'ateBread', left: 60_000 }, { kind: 'lonely' }, { kind: 'sleptOnGround', left: 60_000 }], level: 1 };
 
   test('look and character list what I feel, in words, to a CLI that knows it; an older one sees none of it (criteria 1, 5, 6, 13)', async () => {
@@ -5610,6 +5610,40 @@ describe('foods (town-eno.9)', () => {
     expect(await t.older('Tess', bake, { count: 1 })).toEqual({ count: 1, already: false });
     await t.patchPlayer('Theo', { carrying: { kind: 'cooked fish', count: 1 } });
     expect(await t.older('Theo', put, { kind: 'oven' }).catch((e: any) => e.data)).not.toMatch(/berries|pumpkin/);
+  });
+
+  test('"eat berries" is of the picked ones where there are some, else at the bush (criterion 5)', async () => {
+    const t = await kitchen();
+    for (const name of ['Tess', 'Theo']) await t.patchPlayer(name, { hunger: { value: 30, level: 1 } });
+    await t.carrying('berries', 2);
+    const { me, things } = await t.now('Tess', look);
+    expect([me.carrying.actions, things.find((x: any) => x.kind === 'berry bush').actions]).toEqual([['eat berries'], ['eat berry bush', 'pick']]);
+    expect(await t.refused(eat)).toBe('Say what to eat. What works here: town eat berries, town eat berry bush.');
+    expect(await t.now('Tess', eat, { food: 'berries' })).toEqual({ kind: 'berries', already: false });
+    expect(await t.now('Tess', eat, { food: 'berries' })).toEqual({ kind: 'berries', already: true });
+    await t.engineRun();
+    expect((await t.now('Tess', look)).me.eating).toEqual({ kind: 'berries' });
+    await t.heard('Tess');
+    await elapse(t, 6_000);
+    const [told] = (await t.heard('Tess')).events.filter((e: any) => e.kind === 'ateFood');
+    expect(told).toMatchObject({ food: 'berries', reason: 'full', text: 'You ate some berries, and you are still hungry.' });
+    expect('feelingText' in told).toBe(false);
+    // An older CLI means the bush.
+    expect(await t.older('Tess', eat, { food: 'berries' })).toMatchObject({ kind: 'berry bush', already: false });
+  });
+
+  test('a food eaten is told with its feeling, and seen by others as what it is', async () => {
+    const t = await kitchen();
+    await t.patchPlayer('Tess', { hunger: { value: 30, level: 1 }, mood: { feelings: [], level: 2 }, carrying: { kind: 'pumpkin pie', count: 1 } });
+    await t.now('Tess', eat, { food: 'pumpkin pie' });
+    await t.engineRun();
+    const seen = async (as: any) => (await as('Theo', look)).players.find((p: any) => p.name === 'Tess').activity;
+    expect([await seen(t.now), await seen(t.older)]).toEqual(['eating pumpkin pie', undefined]);
+    await t.heard('Tess');
+    await elapse(t, 6_000);
+    const [told] = (await t.heard('Tess')).events.filter((e: any) => e.kind === 'ateFood');
+    const lift = 'You ate a pumpkin pie: it lifts your mood somewhat.';
+    expect(told).toMatchObject({ food: 'pumpkin pie', text: `You ate a pumpkin pie, and you are full. ${lift}`, feelingText: lift });
   });
 
   test('an older CLI is told nothing of picking and can do none of it', async () => {

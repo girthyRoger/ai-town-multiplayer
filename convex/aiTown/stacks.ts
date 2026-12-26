@@ -342,10 +342,6 @@ export function dropAll(stacks: Map<string, Stack>, who: Carrier, canLie: (x: nu
   return count > 0 ? { ...carried, count } : undefined;
 }
 
-/** The goods that are eaten, one at a time, each a whole meal: bread (town-ryd.6) and cooked fish (town-8lk.4). */
-export const FOODS = [BREAD, COOKED_FISH];
-export const isFood = (kind: string) => FOODS.includes(kind);
-
 /** Where the bread, or another food, is that a player would eat: what they carry, else the nearest stack within reach. */
 export function foodFor(stacks: Iterable<Stack>, who: Carrier, food: string = BREAD): 'arms' | Stack | undefined {
   if (who.carrying?.kind === food) return 'arms';

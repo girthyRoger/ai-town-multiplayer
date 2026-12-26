@@ -58,8 +58,15 @@ export const FEELINGS = {
   lonely: { cause: 'lonely', starts: 'You are lonely', ends: 'You are no longer lonely.', strength: -15, while: 'lonely' },
   goodTalk: { cause: 'had a good talk', starts: 'You had a good talk', ends: 'The good talk is behind you.', strength: 5, lastsMs: DAY_MS / 4 },
   sleptInBed: { cause: 'slept in a bed', starts: 'You slept in a bed', ends: 'The night in a bed is behind you.', strength: 10, lastsMs: DAY_MS, told: 'Sleeping in a bed has lifted your spirits.' },
-  ateBread: { cause: 'ate a bread', starts: 'You ate a bread', ends: 'The bread you ate is behind you.', strength: 10, lastsMs: DAY_MS / 4, told: 'The bread lifted your spirits.' },
-  ateCookedFish: { cause: 'ate a cooked fish', starts: 'You ate a cooked fish', ends: 'The cooked fish you ate is behind you.', strength: 5, lastsMs: DAY_MS / 4 },
+  ateBread: { cause: 'ate a bread', starts: 'You ate a bread', ends: 'The bread you ate is behind you.', strength: 10, lastsMs: DAY_MS, told: 'The bread lifted your spirits.' },
+  ateCookedFish: { cause: 'ate a cooked fish', starts: 'You ate a cooked fish', ends: 'The cooked fish you ate is behind you.', strength: 5, lastsMs: DAY_MS },
+  // The foods of more than one thing, or of what is grown (town-eno.9). Those of different foods add up.
+  ateBakedPotato: { cause: 'ate a baked potato', starts: 'You ate a baked potato', ends: 'The baked potato you ate is behind you.', strength: 5, lastsMs: DAY_MS },
+  atePumpkinSoup: { cause: 'ate a pumpkin soup', starts: 'You ate a pumpkin soup', ends: 'The pumpkin soup you ate is behind you.', strength: 10, lastsMs: DAY_MS },
+  ateFishTacos: { cause: 'ate some fish tacos', starts: 'You ate some fish tacos', ends: 'The fish tacos you ate are behind you.', strength: 10, lastsMs: DAY_MS },
+  ateFishStew: { cause: 'ate a fish stew', starts: 'You ate a fish stew', ends: 'The fish stew you ate is behind you.', strength: 15, lastsMs: DAY_MS },
+  ateBlueberryMuffin: { cause: 'ate a blueberry muffin', starts: 'You ate a blueberry muffin', ends: 'The blueberry muffin you ate is behind you.', strength: 15, lastsMs: DAY_MS },
+  atePumpkinPie: { cause: 'ate a pumpkin pie', starts: 'You ate a pumpkin pie', ends: 'The pumpkin pie you ate is behind you.', strength: 20, lastsMs: DAY_MS },
 } as const satisfies Record<string, FeelingDef>;
 export type FeelingKind = keyof typeof FEELINGS;
 /** The kinds that last a time: those that something happening starts. */

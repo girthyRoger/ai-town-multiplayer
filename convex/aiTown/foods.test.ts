@@ -1,0 +1,62 @@
+// Eating what is in FOODS (town-eno.9): each row fills hunger, leaves its feeling, and is told and logged. Eating at a
+// berry bush, and what the player API answers, is in convex/town.test.ts.
+import { DAY_MS } from './clock';
+import { coinsTown } from './coinsTown.forTests';
+import { FOODS } from './foods';
+import { FEELINGS, moodValue } from './mood';
+import { RECIPES } from './recipes';
+import { STACK_KINDS } from './stacks';
+
+const HUNGRY = { hunger: { value: 20, level: 2 as const }, mood: { feelings: [], level: 2 } };
+function table(carrying: object, more: object = {}) {
+  const t = coinsTown([{ id: 'p:1', ...HUNGRY, carrying, ...more } as any]);
+  t.events();
+  const eat = (food: string) => t.attempt('eat', { playerId: 'p:1', food, label: food });
+  return { ...t, eat };
+}
+
+test('every food made is eaten, and a food is goods', () => {
+  expect(Object.keys(FOODS).sort()).toEqual([...Object.keys(RECIPES), 'berries'].sort());
+  expect(Object.keys(FOODS).every((food) => STACK_KINDS[food].keepsMs)).toBe(true);
+});
+
+test.each([
+  ['bread', 10],
+  ['cooked fish', 5],
+  ['baked potato', 5],
+  ['pumpkin soup', 10],
+  ['fish tacos', 10],
+  ['fish stew', 15],
+  ['blueberry muffin', 15],
+  ['pumpkin pie', 20],
+])('town-eno.9, criterion 9: %s is a whole meal, and its feeling lasts one town day', (food, strength) => {
+  const t = table({ kind: food, count: 2 });
+  expect(t.eat(food)).toBe('done');
+  t.pass(5_000);
+  const { feeling, toldBy } = FOODS[food];
+  expect([t.p('p:1').hunger?.value, t.p('p:1').carrying?.count, t.p('p:1').mood?.feelings]).toEqual([100, 1, [{ kind: feeling, left: DAY_MS }]]);
+  expect(FEELINGS[feeling!].strength).toBe(strength);
+  expect(t.events(toldBy).map((e) => e.data)).toMatchObject([{ kind: toldBy, reason: 'full', mood: feeling, ...(toldBy === 'ateFood' ? { food } : {}) }]);
+});
+
+test('criterion 9: the feelings of different foods add up', () => {
+  const t = table({ kind: 'pumpkin pie', count: 1 });
+  for (const kind of ['pumpkin pie', 'fish stew']) {
+    t.p('p:1').carrying = { kind, count: 1 };
+    t.p('p:1').hunger = { value: 20, level: 2 };
+    t.eat(kind);
+    t.pass(5_000);
+  }
+  expect(moodValue(t.p('p:1').mood!)).toBe(35);
+});
+
+test('criterion 5: berries carried are half of half a meal each, and leave no feeling', () => {
+  const t = table({ kind: 'berries', count: 3 });
+  t.eat('berries');
+  t.pass(5_000);
+  expect([t.p('p:1').hunger?.value, t.p('p:1').carrying?.count, t.p('p:1').mood?.feelings]).toEqual([expect.closeTo(45, 0), 2, []]);
+  expect(t.events('ateFood', 'foodEaten').map((e) => e.data)).toMatchObject([
+    { kind: 'ateFood', food: 'berries', reason: 'full', state: 'hungry' },
+    { kind: 'foodEaten', what: 'berries', count: 1 },
+  ]);
+});

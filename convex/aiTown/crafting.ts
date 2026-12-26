@@ -13,7 +13,8 @@ import type { Actor } from './actor';
 import { thingsInReach } from './containers';
 import { COOK_MS, LOAF_MS } from './recipeTable';
 import { CUT_SHORT, CutShort, FARM_WORK, FarmWork, Farming, farmWorkOf } from './farming';
-import { BREAD, COOKED_FISH, Carrying, RAW_FISH, WOOD, told } from './stacks';
+import { FOODS, WHOLE_MEAL, eatingFood, foodSeen } from './foods';
+import { BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, told } from './stacks';
 import type { StopEatingReason, ThingDef } from './things';
 import { InSpirits, inSpirits, workTime } from './workSpeed';
 
@@ -63,18 +64,15 @@ export type Work = FarmWork | Craft;
 export const workOf = (p: { tilling?: unknown; farming?: { doing: Farming['doing'] }; crafting?: { doing: Craft } }): Work | undefined =>
   farmWorkOf(p) ?? p.crafting?.doing;
 
-/** What others see someone at who eats a bread (town-ryd.6) or a cooked fish (town-8lk.4), which is at no bush. */
-export const EATING_BREAD = 'eating bread';
-export const EATING_FISH = 'eating cooked fish';
-/** What others are told a player is at, besides eating at a bush: work, or eating what is carried. */
+/** What others are told a player is at, besides eating at a bush: work, or eating what is carried (foods.ts). */
 export const seenAt = (p: Parameters<typeof workOf>[0] & { eating?: { breadLeft?: number; food?: string } }) =>
-  p.eating?.breadLeft !== undefined ? (p.eating.food === COOKED_FISH ? EATING_FISH : EATING_BREAD) : workOf(p);
+  p.eating?.breadLeft !== undefined ? eatingFood(p.eating.food) : workOf(p);
 // All of it came with farming: a CLI from before it has no word for any.
-const FARMING_DOINGS: ReadonlySet<string> = new Set([...FARM_WORK, 'milling', 'baking', EATING_BREAD]);
+const FARMING_DOINGS: ReadonlySet<string> = new Set([...FARM_WORK, 'milling', 'baking', eatingFood(BREAD)]);
 export const cameWithFarming = (activity: string) => FARMING_DOINGS.has(activity);
 /** The first contract with a word for what someone is at; undefined: it needs none. */
 export const doingSince = (activity: string) =>
-  activity === 'cooking' || activity === EATING_FISH ? FIRE_CONTRACT : activity === 'chopping' ? WOOD_CONTRACT : activity === 'fishing' ? FISHING_CONTRACT : cameWithFarming(activity) ? FARMING_CONTRACT : undefined;
+  STACK_KINDS[foodSeen(activity) ?? '']?.contract ?? (activity === 'cooking' ? FIRE_CONTRACT : activity === 'chopping' ? WOOD_CONTRACT : activity === 'fishing' ? FISHING_CONTRACT : cameWithFarming(activity) ? FARMING_CONTRACT : undefined);
 
 export type MillPlan =
   | { ok: true; count: number }
@@ -125,13 +123,14 @@ const WHY: Record<Exclude<CraftEndReason, 'done'>, string> = {
   gone: 'What you worked at is gone.',
 };
 
-/** How the end of eating a bread, or a cooked fish, is told. */
-export const ateText = (reason: StopEatingReason, food: string = BREAD) =>
-  reason === 'full'
-    ? `You ate a ${food}, and you are full.`
-    : reason === 'moved' || reason === 'stopped' || reason === 'talking' || reason === 'died'
-      ? `You didn't finish the ${food}, and it is untouched. ${CUT_SHORT[reason]}`
-      : `The ${food} you were eating is gone.`;
+/** How the end of eating one of FOODS is told. `state`: the word for their hunger now. */
+export function ateText(reason: StopEatingReason, food: string, state: string): string {
+  const { one, many, fills } = FOODS[food] ?? { one: food, fills: WHOLE_MEAL };
+  if (reason === 'full') return `You ate ${one}${fills >= WHOLE_MEAL ? ', and you are full' : state === 'fine' ? '' : `, and you are still ${state}`}.`;
+  return reason === 'moved' || reason === 'stopped' || reason === 'talking' || reason === 'died'
+    ? `You didn't finish the ${food}, and ${many ? 'they are' : 'it is'} untouched. ${CUT_SHORT[reason]}`
+    : `The ${food} you were eating ${many ? 'are' : 'is'} gone.`;
+}
 
 /** `count`: how much wheat was milled. */
 export const milledText = (count: number, reason: CraftEndReason) =>

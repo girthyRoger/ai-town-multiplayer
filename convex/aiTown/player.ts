@@ -13,10 +13,8 @@ import { distance, pointsEqual, pathPosition } from '../util/geometry';
 import { Game } from './game';
 import { Lately, latelyValidator } from './lately';
 import {
-  EAT_BREAD_MS,
   EAT_FILL_MS,
   Eating,
-  REGROW_MS,
   StopEatingReason,
   berriesOf,
   setBerries,
@@ -41,22 +39,20 @@ import { characters } from '../../data/characters';
 import { newcomerStats } from './newcomer';
 import { PlayerDescription } from './playerDescription';
 import { arrivalSpot } from './entrance';
-import { withinReach } from './reach';
 import {
   Carrying,
   BREAD,
   COOKED_FISH,
   RAW_FISH,
-  WATER,
   aged,
   carryingValidator,
   dropAll,
   eatFood,
   foodFor,
-  isFood,
   spills,
   stackId,
 } from './stacks';
+import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
 import { hasFire, setLogs } from './fires';
 import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
@@ -662,7 +658,7 @@ export class Player {
       return;
     }
     if (thingId === undefined) {
-      this.tickBread(game, dt, this.eating!);
+      this.tickFood(game, dt, this.eating!);
       return;
     }
     const berries = berriesOf(game.world.things, thingId);
@@ -679,9 +675,9 @@ export class Player {
     }
   }
 
-  // A bread (town-ryd.6), or a cooked fish (town-8lk.4), is eaten whole or not at all: it is taken, and fills the meter, only at the
-  // end, so one cut short is untouched.
-  private tickBread(game: Game, dt: number, eating: Eating) {
+  // One of FOODS (foods.ts) is eaten whole or not at all: it is taken, and fills the meter, only at the end, so one cut
+  // short is untouched.
+  private tickFood(game: Game, dt: number, eating: Eating) {
     if (!foodFor(game.world.stacks.values(), this, eating.food)) {
       this.stopEating(game, 'gone');
       return;
@@ -691,7 +687,8 @@ export class Player {
     const from = foodFor(game.world.stacks.values(), this, eating.food);
     eatFood(game.world.stacks, this, eating.food);
     if (from && from !== 'arms') this.logPickedUp(game, from, 1, true);
-    this.hunger = freshHunger(100);
+    this.hunger = { ...this.hunger! };
+    fill(this.hunger, FOODS[eating.food ?? BREAD]?.fills ?? 0);
     this.stopEating(game, 'full');
   }
 
@@ -701,14 +698,18 @@ export class Player {
   }
 
   /** They are told how their eating ended. */
-  tellAte(game: Game, { thingId, food }: Eating, reason: StopEatingReason) {
+  tellAte(game: Game, { thingId, food = BREAD }: Eating, reason: StopEatingReason) {
     if (thingId === undefined) {
       const state = HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
       // Eaten, it leaves a feeling (town-eno.2); cut short, it is untouched and so are they.
-      const ate = food === COOKED_FISH ? 'ateCookedFish' : 'ateBread';
-      const felt = reason === 'full' && this.feel(ate);
-      game.recordEvent({ kind: ate, playerId: this.id, reason, state, ...(felt ? this.tellsOf(ate) : {}) }, [this.id]);
-      if (food === COOKED_FISH && reason === 'full' && this.human) game.log({ kind: 'fishEaten', playerId: this.id, character: this.human, count: 1 });
+      const { feeling, toldBy } = FOODS[food] ?? { toldBy: 'ateFood' };
+      const felt = reason === 'full' && !!feeling && this.feel(feeling);
+      const told = { playerId: this.id, reason, state, ...(felt ? this.tellsOf(feeling) : {}) };
+      game.recordEvent(toldBy === 'ateFood' ? { kind: toldBy, food, ...told } : { kind: toldBy, ...told }, [this.id]);
+      if (reason !== 'full' || !this.human) return;
+      const who = { playerId: this.id, character: this.human, count: 1 };
+      if (toldBy === 'ateCookedFish') game.log({ kind: 'fishEaten', ...who });
+      else if (toldBy === 'ateFood') game.log({ kind: 'foodEaten', what: food, ...who });
       return;
     }
     game.recordEvent(
@@ -1742,57 +1743,6 @@ export const playerInputs = {
         since: now,
         until: now + (args.condition.kind === 'while' ? WAIT_A_WHILE_MS : WAIT_LONGEST_MS),
         condition: args.condition,
-        ...(args.because ? { because: args.because } : {}),
-      };
-      return null;
-    },
-  }),
-  // Start eating at a berry bush within reach (town-3xm.2), or, with no `thingId`, a bread
-  // (town-ryd.6), carried or on the ground within reach. The player API refuses first with a
-  // pointer to another; this covers anything that changed in between.
-  eat: inputHandler({
-    // `food`: what is eaten of what they carry or lies in reach, bread if it is not said; `label`: the bush as the
-    // player is told it, or that food; `because`: their reason (town-a4x.4).
-    args: { playerId, thingId: v.optional(v.string()), food: v.optional(v.string()), label: v.optional(v.string()), because: v.optional(v.string()) },
-    handler: (game, now, args) => {
-      const player = game.world.players.get(parseGameId('players', args.playerId));
-      if (!player?.hunger) {
-        throw new Error(`No player with hunger: ${args.playerId}`);
-      }
-      if (player.outCold) {
-        throw new Error(`Can't eat while ${player.outCold}`);
-      }
-      if (game.world.activeConversation(player.id) || game.world.walkingConversation(player)) {
-        throw new Error(`Can't eat while in a conversation`);
-      }
-      if (args.thingId === undefined) {
-        if (args.food !== undefined && !isFood(args.food)) throw new Error(`${args.food} is no food`);
-        if (!foodFor(game.world.stacks.values(), player, args.food)) {
-          throw new Error(`No ${args.food ?? BREAD} to eat`);
-        }
-      } else {
-        const thing = game.worldMap.things.find((t) => t.id === args.thingId);
-        if (!thing || !withinReach(player.position, thing)) {
-          throw new Error(`Not next to ${args.thingId}`);
-        }
-        if (berriesOf(game.world.things, thing.id) <= 0) {
-          throw new Error(`${args.thingId} is bare`);
-        }
-        const eater = game.world.eaterOf(thing.id);
-        if (eater && eater.id !== player.id) {
-          throw new Error(`Someone else is eating at ${args.thingId}`);
-        }
-      }
-      if (player.hunger.value >= 100) {
-        throw new Error(`Already full`);
-      }
-      stopPlayer(player);
-      player.stopWork(game, 'stopped');
-      player.eating = args.thingId === undefined ? { breadLeft: EAT_BREAD_MS, ...(args.food && args.food !== BREAD ? { food: args.food } : {}) } : { thingId: args.thingId };
-      player.commitment = {
-        kind: 'eat',
-        since: now,
-        ...(args.label ? { label: args.label } : {}),
         ...(args.because ? { because: args.because } : {}),
       };
       return null;
