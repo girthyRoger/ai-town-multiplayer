@@ -158,7 +158,7 @@ test('a CLI that was in the town is told plainly: while it is cleared, and once 
   for (const [fn, args] of COMMANDS) expect(await t.refused('Tess', fn, args)).toBe('The town has not been set up yet');
   await t.background();
   expect(await t.refused('Tess', say, { text: 'Hello?' })).toBe('You are not in the town; join first');
-  expect((await t.as('Tess', look)).me).toEqual({ name: 'Tess', inWorld: false, moving: false });
+  expect((await t.as('Tess', look)).me).toEqual({ name: 'Tess', inWorld: false, moving: false, commitments: { open: 0, shown: [], trust: 'untrusted' } });
   // A stream that goes on from where it was: nothing to tell, and its player is out of the town.
   expect(await t.as('Tess', listen, { listener: 'x', follow: true, after: 40, afterWorld: 'worlds:old' })).toMatchObject({ status: 'ok', events: [], inWorld: false });
   await t.as('Tess', join);

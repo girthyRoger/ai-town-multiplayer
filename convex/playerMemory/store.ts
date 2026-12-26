@@ -20,7 +20,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { internal } from '../_generated/api';
 import { fetchEmbedding } from '../util/llm';
 import { makeRange, normalize } from '../util/ranking';
-import { CueKind, MIN_FOLD, fadingMemories, memoryKey, townClock } from './core';
+import { CueKind, MIN_FOLD, fadingMemories, memoryKey, openCommitments, townClock } from './core';
 import { memoryWeight, noteFamiliar } from '../aiTown/salience';
 import { DEFAULT_IMPORTANCE, IMPORTANCE, Importance, importanceStep, importanceWord } from './importance';
 
@@ -82,6 +82,9 @@ export async function keepMemory(
     partners?: string[];
     // People and places the text names: it is filed under them too.
     mentions?: Array<[CueKind, string]>;
+    // An open commitment, with its number; or the number of the one this memory closes (town-w80.2).
+    commitment?: number;
+    closes?: number;
     now: number;
     clock: number;
   },
@@ -97,6 +100,8 @@ export async function keepMemory(
     people,
     lastRecalledClock: memory.clock,
     recalls: 0,
+    ...(memory.commitment !== undefined ? { n: memory.commitment, open: true } : {}),
+    ...(memory.closes !== undefined ? { closes: memory.closes } : {}),
   };
   const id = await db.insert('playerMemories', doc);
   const all: Array<[CueKind, string]> = (memory.partners ?? []).map((p) => ['person', p]);
@@ -261,6 +266,19 @@ async function candidates(
   mode: RecallMode,
   key: string | undefined,
   matches: Array<{ _id: Id<'playerMemoryEmbeddings'>; _score: number }>,
+  // Only open commitments (`town recall --open`, town-w80.2).
+  onlyOpen = false,
+) {
+  const found = await candidatesOf(db, player, mode, key, matches);
+  return onlyOpen ? { ...found, memories: found.memories.filter((m) => m.open) } : found;
+}
+
+async function candidatesOf(
+  db: DatabaseReader,
+  player: string,
+  mode: RecallMode,
+  key: string | undefined,
+  matches: Array<{ _id: Id<'playerMemoryEmbeddings'>; _score: number }>,
 ) {
   const relevance = new Map<string, number>();
   if (mode === 'person' || mode === 'place') {
@@ -322,6 +340,7 @@ export async function recallMemories(
     limit: number;
     inTown: boolean;
     now: number;
+    open?: boolean;
   },
 ) {
   const clock = await townClock(db, args.player, args.inTown, args.now);
@@ -331,6 +350,7 @@ export async function recallMemories(
     args.mode,
     args.key,
     args.matches ?? [],
+    args.open,
   );
   const recalled = rankMemories(
     memories,
@@ -342,7 +362,26 @@ export async function recallMemories(
     // Recalling refreshes how well the character knows the people in it (town-a4x.5).
     await noteMemory(db, args.player, m, clock);
   }
-  return recalled.map((m) => shown(m, clock));
+  return await Promise.all(recalled.map((m) => shownWhole(db, m, clock)));
+}
+
+/**
+ * A recalled memory with what makes it a commitment (town-w80.2): open, with its number; or
+ * closed, with the words of the memory that closed it. And on a memory that closed one, which.
+ */
+async function shownWhole(db: DatabaseReader, m: Memory, clock: number) {
+  const closing = m.closedBy ? await db.get(m.closedBy) : null;
+  return {
+    ...shown(m, clock),
+    ...(m.open !== undefined && m.n !== undefined
+      ? {
+          commitment: m.open
+            ? { n: m.n, open: true as const }
+            : { n: m.n, open: false as const, closedWith: closing?.text ?? '' },
+        }
+      : {}),
+    ...(m.closes !== undefined ? { closes: m.closes } : {}),
+  };
 }
 
 /** A memory as its character is shown it. `from`: how many older memories it was folded from. */
@@ -421,6 +460,17 @@ export async function foldMemories(
   const { fading } = await fadingMemories(db, fold.player, fold.clock);
   const sources = numbers.map((n) => fading.find((m) => m.n === n));
   const unknown = numbers.filter((_, i) => !sources[i]);
+  // An open commitment is never folded (town-w80.2): its character closes it first. It is not
+  // among the fading memories, so its number is told apart here.
+  const { all } = unknown.length ? await memoriesOf(db, fold.player) : { all: [] };
+  const stillOpen = unknown.filter((n) => all.some((m) => m.open && m.n === n));
+  if (stillOpen.length) {
+    throw new ConvexError(
+      stillOpen.length > 1
+        ? `${stillOpen.join(', ')} are open commitments, not fading memories. Close them first; nothing was kept.`
+        : `${stillOpen[0]} is an open commitment, not a fading memory. Close it first; nothing was kept.`,
+    );
+  }
   if (unknown.length) {
     throw new ConvexError(
       `${unknown.join(', ')} ${unknown.length > 1 ? 'are' : 'is'} not among your fading memories; nothing was kept.`,
@@ -488,9 +538,97 @@ export const recall = internalMutation({
     ),
     limit: v.number(),
     inTown: v.boolean(),
+    open: v.optional(v.boolean()),
   },
-  handler: async (ctx, args) => recallMemories(ctx.db, { ...args, now: Date.now() }),
+  handler: async (ctx, args) => ({
+    memories: await recallMemories(ctx.db, { ...args, now: Date.now() }),
+    // With only open commitments asked for: how many are open in all.
+    ...(args.open ? { total: (await openCommitments(ctx.db, args.player)).open } : {}),
+  }),
 });
+
+// ---------------------------------------------------------------------------
+// Commitments (town-w80.2): what the character is working on or has said it will do. One is a
+// memory with an open mark and a number, kept with `town commit`; it stays open, however long,
+// until the character closes it with `town close`, in its own words, which are kept as a new
+// memory. Only open and closed: what came of it is whatever those words say. The server never
+// opens one, sets a target for one, tracks it or closes it.
+// ---------------------------------------------------------------------------
+
+type Stamp = {
+  player: string;
+  text: string;
+  importance?: Importance;
+  place?: string;
+  people: string[];
+  partners?: string[];
+  mentions?: Array<[CueKind, string]>;
+  now: number;
+  clock: number;
+};
+
+/** The character's memories, and those of them that are commitments, open or closed. */
+async function memoriesOf(db: DatabaseReader, player: string) {
+  const all = await db
+    .query('playerMemories')
+    .withIndex('player', (q) => q.eq('player', player))
+    .collect();
+  return { all, commitments: all.filter((m) => m.open !== undefined) };
+}
+
+/**
+ * Keep an open commitment, with the next number of the character's: one run of numbers for its
+ * commitments and its fading memories (listFading), so a number never means two of them.
+ */
+export async function openCommitment(db: DatabaseWriter, scheduler: Scheduler, memory: Stamp) {
+  const { all, commitments } = await memoriesOf(db, memory.player);
+  const n = Math.max(0, ...all.map((m) => m.n ?? 0)) + 1;
+  const kept = await keepMemory(db, scheduler, { ...memory, commitment: n });
+  return { ...kept, n, open: commitments.filter((m) => m.open).length + 1 };
+}
+
+/**
+ * Close one of the character's open commitments, by its number: the words are kept as a new
+ * memory, filed where the commitment was filed as well, and the commitment is marked closed. Its
+ * own text never changes.
+ */
+export async function closeCommitment(
+  db: DatabaseWriter,
+  scheduler: Scheduler,
+  closing: Stamp & { n: number },
+) {
+  const { commitments: mine } = await memoriesOf(db, closing.player);
+  const commitment = mine.find((m) => m.n === closing.n);
+  if (!commitment) {
+    throw new ConvexError(`You have no commitment ${closing.n}; nothing was kept.`);
+  }
+  if (!commitment.open) {
+    throw new ConvexError(`Commitment ${closing.n} is already closed; nothing was kept.`);
+  }
+  // Who and where the commitment is about: how it ended is found under them too.
+  const filed = (
+    await db
+      .query('playerMemoryCues')
+      .withIndex('cue', (q) => q.eq('player', closing.player))
+      .collect()
+  ).filter((c) => c.memory === commitment._id);
+  const { n, ...stamp } = closing;
+  const kept = await keepMemory(db, scheduler, {
+    ...stamp,
+    mentions: [
+      ...(closing.mentions ?? []),
+      ...filed.map((c) => [c.kind, c.key] as [CueKind, string]),
+    ],
+    closes: n,
+  });
+  await db.patch(commitment._id, { open: false, closedBy: kept._id, closedAt: closing.now });
+  return {
+    ...kept,
+    n,
+    commitment: commitment.text,
+    open: mine.filter((m) => m.open).length - 1,
+  };
+}
 
 export { RECALL_OVERFETCH };
 
