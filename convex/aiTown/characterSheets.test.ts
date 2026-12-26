@@ -19,7 +19,7 @@ describe('character sheets', () => {
     for (const sheet of sheets) {
       const { animations, frames } = sheet;
       for (const d of DIRECTIONS) {
-        for (const name of [d, ...['idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle'].map((k) => `${k}_${d}`)]) expect(animations?.[name]?.length).toBeGreaterThan(0);
+        for (const name of [d, ...['idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle', 'water'].map((k) => `${k}_${d}`)]) expect(animations?.[name]?.length).toBeGreaterThan(0);
       }
       expect(animations?.sleep).toEqual(['sleep0', 'sleep1']);
       // Each animation's frames exist, and each frame has its own place on the sheet.
