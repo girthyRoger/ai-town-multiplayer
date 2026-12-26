@@ -16,7 +16,7 @@ import { FARMING_CONTRACT, REST_CONTRACT } from '../contract';
 import { REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
 import { TILL_ENERGY, TILL_MS, cropToPlant, groundProblem } from './farming';
 import { Soil, fieldText, fieldsInView, yieldOf } from './fields';
-import { CROPS, Cell as Soiled, Plot, SOIL_LASTS_MS, SOIL_WORDS, inWordsBefore, pass, plotId, plotOf, soilWord, sow, stageOf, tilled, water } from './soil';
+import { CROPS, Cell as Soiled, FALLOW_LASTS_MS, Plot, Planted, SOIL_LASTS_MS, SOIL_WORDS, inWordsBefore, pass, plotId, plotOf, reap, soilWord, sow, stageOf, tilled, water } from './soil';
 import { plotIn } from './soil.forTests';
 
 const GRASS = 1;
@@ -41,7 +41,7 @@ const block = (x0: number, y0: number, x1: number, y1: number, state: Parameters
   return out;
 };
 /** Wheat that has grown for `age`, with water for all of its life. */
-const drenched = (age: number): Exclude<Soiled, { is: 'bare' }> => ({ is: 'growing', crop: 'wheat', age, water: 99 * DAY_MS });
+const drenched = (age: number): Planted => ({ is: 'growing', crop: 'wheat', age, water: 99 * DAY_MS });
 const soilOf = (plots: Plot[]) => Soil.of(plots);
 const stack = (kind: string, count: number, x: number, y: number): Stack => ({ id: stackId(x, y), kind, count, x, y });
 
@@ -266,8 +266,8 @@ describe('tilling several cells (town-8lk.10)', () => {
 });
 
 describe('soil (town-ryd.2)', () => {
-  test('bare soil shows it is growing over, and is grass again after 30 minutes, untold; planted soil never is (criteria 10, 11; town-ryd.3 criterion 9)', () => {
-    const t = town([{ id: 'p:1', at: [5, 5] }], { soil: [plot(5, 5), plot(6, 5, 'sown')] });
+  test('bare soil shows it is growing over, and is grass again after a day, or a week if it has been reaped, its owner there or not, untold; planted soil never is (criteria 10, 11; town-ryd.3 criterion 9; town-8lk.13)', () => {
+    const t = town([], { soil: [plot(5, 5), plot(6, 5, 'sown')] });
     t.pass(SOIL_LASTS_MS * 0.6);
     expect(t.soil()).toEqual({ '5,5': 'bare', '6,5': 'sown' });
     t.pass(SOIL_LASTS_MS * 0.1);
@@ -275,6 +275,18 @@ describe('soil (town-ryd.2)', () => {
     t.pass(SOIL_LASTS_MS * 0.3);
     expect(t.soil()).toEqual({ '6,5': 'sown' });
     expect(JSON.stringify(t.game.events)).not.toMatch(/soil|tilled|thingChanged/);
+    // After a crop, and that shows no sooner before its end. The field is one cell less.
+    const after = (days: number) => { const cell = pass(reap(), days * DAY_MS); return cell && soilWord(cell); };
+    expect([SOIL_LASTS_MS, FALLOW_LASTS_MS]).toEqual([DAY_MS, 7 * DAY_MS]);
+    expect([after(0), after(6.6), after(6.7), after(7)]).toEqual(['bare', 'bare', 'growing over', undefined]);
+    const field = town([], { soil: [plot(5, 5, 'sown'), plotOf(6, 5, reap(), plot(6, 5).owner), plot(7, 5, 'ripe')] });
+    expect(field.game.world.soil.fields().map((f) => f.plots.length)).toEqual([3]);
+    for (let day = 0; day < 7; day++) field.pass(DAY_MS);
+    expect(field.game.world.soil.fields().map((f) => f.plots.length)).toEqual([1, 1]);
+    // What withers leaves is as if never planted.
+    expect(field.soil()['5,5']).toBe('bare');
+    field.pass(DAY_MS);
+    expect(field.soil()).toEqual({ '7,5': 'ripe' });
   });
 
   test('time stands still while the town is stopped: soil and crops come back as they were saved (criterion 18; town-ryd.3 criterion 10)', () => {
@@ -441,7 +453,7 @@ describe('wheat (town-ryd.3)', () => {
     t.pass(1000);
     // Three tilled neighbours: 2.
     expect(t.p('p:1').carrying).toEqual({ kind: 'wheat', count: 2 });
-    expect(t.game.world.soil.get('soil:5,5')).toEqual(plotOf(5, 5, tilled(), plot(5, 5).owner));
+    expect(t.game.world.soil.get('soil:5,5')).toMatchObject({ cell: { is: 'fallow', left: FALLOW_LASTS_MS } });
     t.pass(REAP_MS);
     expect(t.told()).toEqual(['You harvested 2 cells: 3 wheat. No ripe wheat is left in your field.']);
     // The same tile again, with a neighbour that turns back to grass before it is reaped: 1.

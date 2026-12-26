@@ -3,10 +3,15 @@
 // one. `undefined` is no soil at all: the cell is grass again. All of it runs on game time, so it stands still while
 // the town is stopped.
 //
-//   (grass) --till--> bare --sow--> sown --water--> growing --> ripe --reap--> bare
-//                      |             |               |   ^
-//                      v             |               v   | water
-//                   (grass)          +---withers---- dry-+            (withered: bare)
+//   (grass) --till--> bare --sow--> sown --water--> growing --> ripe --reap--> fallow --sow--> sown
+//                      |             |               |   ^                       |
+//                      v             |               v   | water                 v
+//                   (grass)          +---withers---- dry-+                    (grass)
+//                                         |
+//                                         v
+//                                        bare
+//
+// `bare` has grown nothing, or what grew there withered; `fallow` has been reaped, and lasts longer (town-8lk.13).
 //
 // A crop grows only while it is watered (town-8lk.11): it waits, newly sown, for its first watering, and where it is
 // whenever one has run out, and withers if it waits too long.
@@ -17,9 +22,11 @@ import { Infer, v } from 'convex/values';
 import { DAY_MS } from './clock';
 
 // The numbers below, and those in CROPS, are placeholders for the playtest to tune (town-ryd.9).
-/** Game time until bare soil is grass again, and how much of it is left when that starts to show. */
-export const SOIL_LASTS_MS = 30 * 60_000;
-export const GROWING_OVER_MS = SOIL_LASTS_MS / 3;
+/** Game time until soil with nothing in it is grass again: never planted, and after a crop. */
+export const SOIL_LASTS_MS = DAY_MS;
+export const FALLOW_LASTS_MS = 7 * DAY_MS;
+/** How much of it is left when that starts to show. */
+export const GROWING_OVER_MS = DAY_MS / 3;
 
 // What wheat looks like as it grows, in order (town-3fb.12).
 export const CROP_STAGES = ['sown', 'sprouting', 'growing', 'tall and green', 'turning gold', 'ripe'] as const;
@@ -68,8 +75,9 @@ const whoValidator = v.object({ character: v.string(), name: v.string() });
 export type Who = Infer<typeof whoValidator>;
 
 const cellValidator = v.union(
-  // Nothing in it. `left`: game time until it is grass.
+  // Nothing in it, never planted or after a crop. `left`: game time until it is grass.
   v.object({ is: v.literal('bare'), left: v.number() }),
+  v.object({ is: v.literal('fallow'), left: v.number() }),
   // It waits for its first watering. Here and below, `left`: game time until it withers.
   v.object({ is: v.literal('sown'), crop: v.string(), left: v.number() }),
   // `age`: the game time it has grown for; `water`: how much is left of its watering; `by`: who watered it last (absent: a host).
@@ -81,13 +89,18 @@ const cellValidator = v.union(
 );
 export type Cell = Infer<typeof cellValidator>;
 
+type Empty = Extract<Cell, { is: 'bare' | 'fallow' }>;
+export type Planted = Exclude<Cell, Empty>;
+/** Whether nothing grows in a cell, so that it can be sown. */
+export const isBare = (cell: Cell): cell is Empty => cell.is === 'bare' || cell.is === 'fallow';
+
 export const tilled = (): Cell => ({ is: 'bare', left: SOIL_LASTS_MS });
 export const sow = (crop: string): Cell => ({ is: 'sown', crop, left: CROPS[crop].withersMs });
-export const reap = (): Cell => tilled();
+export const reap = (): Cell => ({ is: 'fallow', left: FALLOW_LASTS_MS });
 const wither = (): Cell => tilled();
 /** A crop that is watered; one with nothing growing in it stays as it is. */
 export function water(cell: Cell, by?: Who): Cell {
-  if (cell.is === 'bare' || cell.is === 'ripe') return cell;
+  if (isBare(cell) || cell.is === 'ripe') return cell;
   return { is: 'growing', crop: cell.crop, age: cell.is === 'sown' ? 0 : cell.age, water: CROPS[cell.crop].waterLastsMs, ...(by ? { by } : {}) };
 }
 
@@ -95,6 +108,7 @@ export function water(cell: Cell, by?: Who): Cell {
 export function pass(cell: Cell, dt: number): Cell | undefined {
   switch (cell.is) {
     case 'bare':
+    case 'fallow':
       return dt < cell.left ? { ...cell, left: cell.left - dt } : undefined;
     case 'sown':
     case 'dry':
@@ -124,12 +138,12 @@ export function thirst(cell: Cell): number | undefined {
 }
 
 /** The crop in a cell, if any. */
-export const cropOf = (cell: Cell): string | undefined => (cell.is === 'bare' ? undefined : cell.crop);
+export const cropOf = (cell: Cell): string | undefined => (isBare(cell) ? undefined : cell.crop);
 /** Whether bare soil is close to returning to grass. */
-export const growingOver = (cell: Cell) => cell.is === 'bare' && cell.left <= GROWING_OVER_MS;
+export const growingOver = (cell: Cell) => isBare(cell) && cell.left <= GROWING_OVER_MS;
 
 /** The stage a crop is at, as a word. */
-export function stageOf(cell: Exclude<Cell, { is: 'bare' }>): CropStage {
+export function stageOf(cell: Planted): CropStage {
   const { stages, ripensMs } = CROPS[cell.crop];
   if (cell.is === 'ripe') return stages[stages.length - 1].word;
   if (cell.is === 'sown') return stages[0].word;
@@ -143,7 +157,7 @@ export function stageOf(cell: Exclude<Cell, { is: 'bare' }>): CropStage {
 // A cell's state in words, never in times; in this order where a field's cells are counted.
 export const SOIL_WORDS = ['bare', 'growing over', ...CROP_STAGES] as const;
 export type SoilWord = (typeof SOIL_WORDS)[number];
-export const soilWord = (cell: Cell): SoilWord => (cell.is !== 'bare' ? stageOf(cell) : growingOver(cell) ? 'growing over' : 'bare');
+export const soilWord = (cell: Cell): SoilWord => (!isBare(cell) ? stageOf(cell) : growingOver(cell) ? 'growing over' : 'bare');
 /** How many cells are in each state, for those that some are in. */
 export const countWords = (words: SoilWord[]): Partial<Record<SoilWord, number>> =>
   Object.fromEntries(SOIL_WORDS.filter((w) => words.includes(w)).map((w) => [w, words.filter((x) => x === w).length]));

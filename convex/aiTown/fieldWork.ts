@@ -7,7 +7,7 @@
 import type { Actor } from './actor';
 import type { Farming } from './farming';
 import { Field, Soil, isOwn, nearestTo, soilInReach, yieldOf } from './fields';
-import { Cell, Owner, Plot, Who, cropOf, plotId, reap, sow, thirst, water } from './soil';
+import { Cell, Owner, Plot, Who, cropOf, isBare, plotId, reap, sow, thirst, water } from './soil';
 import { Carrying, WATER, stackLimit } from './stacks';
 import { InSpirits, timed } from './workSpeed';
 
@@ -38,7 +38,7 @@ export const FIELD_WORK: Record<FieldDoing, FieldWork> = {
   planting: {
     ms: SOW_MS,
     own: true,
-    wants: (cell) => (cell.is === 'bare' ? 0 : undefined),
+    wants: (cell) => (isBare(cell) ? 0 : undefined),
     stops: (who) => (who.carrying ? 'armsFull' : undefined),
     done: (_who, { crop }, _soil, plot) => {
       plot.cell = sow(crop!);

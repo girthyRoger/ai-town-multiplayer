@@ -7,7 +7,7 @@
 
 import { Point } from '../util/types';
 import type { Actor } from './actor';
-import { CROPS, Owner, Plot, SOIL_WORDS, Who, cropOf, pass, plotId, soilWord, waits } from './soil';
+import { CROPS, Owner, Plot, SOIL_WORDS, Who, cropOf, isBare, pass, plotId, soilWord, waits } from './soil';
 import { sightRange } from './vision';
 
 // Its id is that of its northernmost cell, of those the westernmost.
@@ -147,7 +147,7 @@ export function fieldText(field: Field, who?: Pick<Actor, 'human'>): string {
     const word = soilWord(cell);
     const what = waits(cell) ? 'waiting for water' : word;
     const watered = cell.is === 'growing' && cell.by ? `, watered by ${doneBy(cell.by, who)}` : '';
-    const text = `${several && cell.is !== 'bare' ? `${cell.crop} ` : ''}${what}${watered}`;
+    const text = `${several && !isBare(cell) ? `${cell.crop} ` : ''}${what}${watered}`;
     const { count, rank } = said.get(text) ?? { count: 0, rank: waits(cell) ? SOIL_WORDS.length : SOIL_WORDS.indexOf(word) };
     said.set(text, { count: count + 1, rank });
   }

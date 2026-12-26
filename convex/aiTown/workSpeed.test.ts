@@ -6,6 +6,7 @@ import { coinsTown } from './coinsTown.forTests';
 import { COOK_MS, LOAF_MS, MILL_MS } from './crafting';
 import { TILL_MS } from './farming';
 import { REAP_MS, SOW_MS } from './fieldWork';
+import { isBare } from './soil';
 import { plotIn } from './soil.forTests';
 import { nextCatch } from './fishing';
 import { tellEvent } from './eventLog';
@@ -45,8 +46,8 @@ const [bare, ripe] = (['bare', 'ripe'] as const).map((state) => [5, 6].map((y) =
 type Town = ReturnType<typeof workshop>;
 const WORK: Array<[name: string, args: object, start: () => Town, pieces: number[], done: (t: Town) => number]> = [
   ['till', { x: 10, y: 5 }, () => workshop(), [TILL_MS], (t) => t.game.world.soil.size],
-  ['plant', { crop: 'wheat' }, () => workshop({}, structuredClone(bare)), [SOW_MS, SOW_MS], (t) => [...t.game.world.soil.values()].filter((p) => p.cell.is !== 'bare').length],
-  ['harvest', {}, () => workshop({}, structuredClone(ripe)), [REAP_MS, REAP_MS], (t) => [...t.game.world.soil.values()].filter((p) => p.cell.is === 'bare').length],
+  ['plant', { crop: 'wheat' }, () => workshop({}, structuredClone(bare)), [SOW_MS, SOW_MS], (t) => [...t.game.world.soil.values()].filter((p) => !isBare(p.cell)).length],
+  ['harvest', {}, () => workshop({}, structuredClone(ripe)), [REAP_MS, REAP_MS], (t) => [...t.game.world.soil.values()].filter((p) => isBare(p.cell)).length],
   ['mill', {}, () => workshop({ carrying: { kind: 'wheat', count: 8 } }), [8 * MILL_MS], (t) => (t.p('p:1').carrying?.kind === 'flour' ? 1 : 0)],
   ['bake', { count: 2 }, () => workshop(), [LOAF_MS, LOAF_MS], (t) => t.p('p:1').carrying?.count ?? 0],
   ['cook', {}, () => workshop({ carrying: { kind: 'raw fish', count: 2 } }), [COOK_MS, COOK_MS], (t) => t.p('p:1').carrying?.count ?? 0],

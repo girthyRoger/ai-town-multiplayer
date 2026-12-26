@@ -1,7 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { Container, Graphics, Sprite } from '@pixi/react';
 import { useCallback } from 'react';
-import { CROPS, CropStage, Plot, growingOver, stageOf } from '../../convex/aiTown/soil.ts';
+import { CROPS, CropStage, Plot, growingOver, isBare, stageOf } from '../../convex/aiTown/soil.ts';
 import { useArt } from '../hooks/useArt.ts';
 import { soilTile } from '../soilTiles.ts';
 
@@ -189,7 +189,7 @@ export function Soil({ soil, tileDim }: { soil: Map<string, Plot>; tileDim: numb
             tileDim={tileDim}
           />
           {/* A page left open from before a crop was added does not know its stages: bare soil. */}
-          {cell.is !== 'bare' && cell.crop in CROPS && <CropMarker kind={cell.crop} stage={stageOf(cell)} tileDim={tileDim} />}
+          {!isBare(cell) && cell.crop in CROPS && <CropMarker kind={cell.crop} stage={stageOf(cell)} tileDim={tileDim} />}
         </Container>
       ))}
     </Container>

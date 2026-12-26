@@ -19,6 +19,7 @@ import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, placeBy, theThin
 import { Craft, EATING_BREAD, EATING_FISH, Work, seenAt } from './crafting';
 import { Farming } from './farming';
 import { Soil, fieldsInView } from './fields';
+import { isBare } from './soil';
 import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea } from './vision';
 import type { Place } from './worldMap';
 import type { DatabaseWriter } from '../_generated/server';
@@ -113,7 +114,7 @@ export function snapshot(
   for (const t of things) if (!isTree(t)) out.berries.set(t.id, berriesOf(states, t.id) > 0);
   for (const p of soil.values()) {
     if (p.cell.is === 'ripe') out.ripe.set(p.id, p.cell.crop);
-    else if (p.cell.is !== 'bare') out.unripe.add(p.id);
+    else if (!isBare(p.cell)) out.unripe.add(p.id);
   }
   return out;
 }

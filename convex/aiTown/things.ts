@@ -30,7 +30,7 @@ import { COINS_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
 import type { Farming } from './farming';
 import { planReap, planSow, planWater } from './fieldWork';
 import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
-import { SoilWord, countWords, cropOf, inWordsBefore, soilWord, waits } from './soil';
+import { SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
@@ -454,7 +454,7 @@ export function thingsInView(opts: {
         x,
         y,
         state: words[i],
-        ...(cell.is !== 'bare' ? { crop: cropOf(cell) } : {}),
+        ...(!isBare(cell) ? { crop: cropOf(cell) } : {}),
         ...(waits(cell) ? { waiting: true } : {}),
         ...('by' in cell && cell.by ? { wateredBy: doneBy(cell.by, viewer) } : {}),
       })),

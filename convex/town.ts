@@ -103,7 +103,7 @@ import { cropToPlant, directionOf, tileAt } from './aiTown/farming';
 import { farmingCommands } from './aiTown/farmingCommands';
 import { fieldOfWork } from './aiTown/fieldWork';
 import { Field, Soil, fieldName } from './aiTown/fields';
-import { loadPlot, thirst } from './aiTown/soil';
+import { isBare, loadPlot, thirst } from './aiTown/soil';
 import { aThing, listNames, playerName, SOMEONE } from './aiTown/names';
 import {
   BED,
@@ -1879,7 +1879,7 @@ export const plant = mutation({
     if (typeof crop === 'object') throw new ConvexError(crop.problem);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'plant', args.contract);
-    const bare = (field?: Field) => (field?.plots ?? []).filter((p) => p.cell.is === 'bare').length;
+    const bare = (field?: Field) => (field?.plots ?? []).filter((p) => isBare(p.cell)).length;
     if (workOf(mine) === 'planting') return { crop: mine.farming!.crop!, tiles: bare(fieldOfWork(carry.soil, mine, mine.farming!)), already: true };
     const begun = { playerId: me.id, crop, ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
     const plan = withHands(farmingCommands.plant.plan(carry.town, begun));
