@@ -230,7 +230,7 @@ export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: stri
     case 'besideWork':
       return `${Where} touches the one ${nameOf(plan.by)} is tilling, and ${STRIP}`;
     case 'noGrass':
-      return plan.owner ? `Nothing can be tilled here: ${plan.owner.name}'s field is too near, and ${STRIP}` : "There's no plain grass to till here.";
+      return plan.owner ? `Nothing can be tilled here: ${plan.owner.name}'s field is too near, and ${STRIP}` : "There's no plain grass to till here. Tilling needs it where you stand, right beside you, or beside a field of yours within reach.";
   }
 }
 
@@ -263,7 +263,10 @@ export function waterRefusal(plan: No<WaterPlan> | NotNow, who?: { human?: strin
     case 'noWater':
       return plan.holding ? `You're carrying ${told(plan.holding)}, and a field is watered with ${WATER}.` : carryingNo(WATER);
     case 'none':
-      return `Nothing in ${plan.field.owner ? fieldName(plan.field, who) : 'this field'} needs water now.`;
+    case 'taken': {
+      const field = plan.field.owner ? fieldName(plan.field, who) : 'this field';
+      return plan.reason === 'none' ? `Nothing in ${field} needs water now.` : `Every cell of ${field} that needs water is being watered already.`;
+    }
   }
 }
 

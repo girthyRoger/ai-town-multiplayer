@@ -506,6 +506,28 @@ describe('groups (town-a4x.8)', () => {
 });
 
 describe('day, night and rest (epic town-4rn)', () => {
+  test('sleep at the end of a walk to a bed says it is in the bed, as it is: it goes by where they are now, not where the last step saved them (town-4rn.4)', async () => {
+    const { db, worldId, joinAs, engineStep, engineRun, as, patchPlayer } = await town([]);
+    const layer = (fill: number) => Array.from({ length: 20 }, () => Array(20).fill(fill));
+    await db.insert('maps', { worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [layer(1)], objectTiles: [layer(-1)], animatedSprites: [], places: [], things: [{ id: 'bed:1', kind: 'bed', cells: [[5, 5]] }] });
+    await joinAs('Tess');
+    await engineStep();
+    const now = Date.now();
+    const path = [[5, 9, 0, -1, now - 2100], [5, 6, 0, -1, now - 100]];
+    await patchPlayer('Tess', {
+      energy: { value: 40, level: 1 },
+      lastInput: now + 3_600_000,
+      position: { x: 5, y: 7.5 },
+      pathfinding: { destination: { x: 5, y: 6 }, started: now - 2100, state: { kind: 'moving', path } },
+    });
+    expect(await as('Tess', sleep, { contract: epic })).toEqual({ on: 'bed', where: 'in a bed', already: false });
+    expect((await as('Tess', look, { contract: epic })).me.doing).toMatchObject({ text: 'asleep in a bed' });
+    // The engine has the walk go on until the command came, and decides from there.
+    await patchPlayer('Tess', { position: { x: 5, y: 6 } });
+    await engineRun();
+    expect((await as('Tess', look, { contract: epic })).me).toMatchObject({ asleep: true, sleepingOn: 'bed' });
+  });
+
   test('look tells the time of day as a word; character and needs tell energy as a band; sleep is refused unless tired, and a sleeper is told why they cannot act, is seen asleep, cannot be invited, and gets up with stop', async () => {
     const { db, worldId, joinAs, engineStep, engineRun, as, patchPlayer } = await town([]);
     await db.insert('maps', { worldId, width: 20, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [], animatedSprites: [], places: [], things: [] });
@@ -692,7 +714,7 @@ describe('mood and the speed of work (town-eno.8)', () => {
   });
 
   test('of a sleep nothing is said as it starts, and one who gets up by choice is told once they have slept it out, not before (criterion 6)', async () => {
-    for (const [mood, reply] of [['low', { spiritsText: 'Your spirits are low and you slept poorly.' }], ['neutral', null]] as const) {
+    for (const [mood, reply] of [['low', { spiritsText: 'Your spirits were low and rest came slowly.' }], ['neutral', null]] as const) {
       const t = await workshop(mood);
       await t.patchPlayer('Tess', { energy: { value: 30, level: 1 } });
       expect(await t.now('Tess', sleep)).toEqual({ on: 'ground', where: 'on the ground', already: false });
@@ -1116,6 +1138,37 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await t.refused(water, {}, 'Theo')).toMatch("There's no field within reach");
   });
 
+  test('what a field says of water, whether water is offered, and what it then does agree (town-8lk.11)', async () => {
+    const t = await farmers([]);
+    const growing = (x: number, water: number) => plotOf(x, 4, { is: 'growing', crop: 'wheat', age: DAY_MS / 2, water }, plot(x, 4).owner);
+    const buckets = { carrying: { kind: 'water', count: 2 } };
+    const [full, low] = [1.5 * DAY_MS, DAY_MS / 2];
+    for (const [cells, says, tiles] of [
+      [[growing(5, low), growing(6, full), growing(7, low)], '3 sown. 2 of the watered cells are running low.', 2],
+      [[growing(5, low), plot(6, 4, 'sown')], '1 sown; 1 waiting for water. 1 of the watered cells is running low.', 2],
+      [[growing(5, full), growing(6, full)], '2 sown.', 0],
+    ] as Array<[Plot[], string, number]>) {
+      await t.layOut(cells);
+      await t.patchPlayer('Tess', buckets);
+      expect((await t.fields())[0]).toMatchObject({ text: `Your field, ${cells.length} cells: ${says}`, actions: tiles ? ['water'] : [] });
+      if (!tiles) expect(await t.refused(water)).toBe('Nothing in your field needs water now.');
+      else {
+        expect(await t.now('Tess', water)).toMatchObject({ field: 'your field', tiles, already: false });
+        // At it already: not offered again.
+        expect((await t.fields())[0].actions).toEqual([]);
+        await t.now('Tess', stop);
+        await t.engineRun();
+      }
+    }
+    // The one cell that waits is being watered by another: the refusal says that, as the field still says it waits.
+    await t.layOut([plot(5, 4, 'sown')]);
+    await t.patchPlayer('Tess', buckets);
+    await t.patchPlayer('Theo', { ...buckets, position: { x: 6, y: 5 } });
+    await t.now('Theo', water);
+    expect((await t.fields())[0]).toMatchObject({ waiting: 1, actions: [] });
+    expect(await t.refused(water)).toBe('Every cell of your field that needs water is being watered already.');
+  });
+
   test('of several fields in reach that the work could be on, the one I stand on or the nearest is begun, and the reply names the others and says how to choose (town-8lk.11)', async () => {
     const t = await farmers([plot(6, 4, 'sown'), plot(7, 5, 'sown', 'Theo'), plot(5, 6, 'ripe', 'Theo')], { Tess: [6, 5], Theo: [20, 20] });
     const begin = async (fn: any, own: object, soil?: Plot[], args: object = {}, contract = FIELDS_CONTRACT) => {
@@ -1221,12 +1274,12 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
   test('move walks to what plant, harvest and water say is nearest, by the name they give it: of my own soil, though another\'s is nearer', async () => {
     const t = await farmers([plot(5, 8, 'ripe', 'Theo'), plot(6, 8, 'bare', 'Theo'), ...[10, 11, 12].map((y) => plot(12, y, 'sown')), plot(12, 13), plot(12, 14, 'ripe')]);
     const walk = async (fn: any, args: object = {}) => {
-      const nearest = /Nearest: (.+?) \d+ cells/.exec(await t.refused(fn, args))![1];
+      const nearest = /(?:Nearest: |Your )(.+?) (?:is )?\d+ cells/.exec(await t.refused(fn, args))![1];
       const { destination } = await t.now('Tess', moveTo, { target: nearest });
       await t.patchPlayer('Tess', { position: destination });
       return [nearest, await t.now('Tess', fn, args).then((r: any) => r.already, (e: any) => e.data)];
     };
-    expect(await walk(water)).toEqual(['a field', "You're not carrying any water."]);
+    expect(await walk(water)).toEqual(['field', "You're not carrying any water."]);
     await t.patchPlayer('Tess', { position: { x: 5, y: 5 } });
     expect(await walk(plant, { crop: 'wheat' })).toEqual(['bare soil', false]);
     await t.now('Tess', stop);
@@ -1239,6 +1292,10 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
   test('move to tilled soil walks to the nearest field in view (town-ryd.2 criterion 14)', async () => {
     const t = await farmers([plot(5, 13), plot(11, 5), plot(35, 35)]);
     expect(await t.now('Tess', moveTo, { target: 'the field' })).toMatchObject({ kind: 'thing', name: 'the tilled soil', thingId: 'soil:11,5', already: false });
+    // Their own before a nearer one of someone else's; a refusal points to the same.
+    await t.layOut([plot(8, 5, 'bare', 'Theo'), plot(11, 5)]);
+    expect(await t.now('Tess', moveTo, { target: 'tilled soil' })).toMatchObject({ thingId: 'soil:11,5' });
+    expect(await t.refused(water)).toMatch(/^There's no field within reach\. Your field is 6 cells east/);
     expect((await t.now('Tess', look)).me.doing.text).toBe('walking to the tilled soil by the copse');
   });
 

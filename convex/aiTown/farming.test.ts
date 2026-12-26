@@ -16,6 +16,7 @@ import { DAY_MS } from './clock';
 import { FARMING_CONTRACT, FIELDS_CONTRACT, REST_CONTRACT } from '../contract';
 import { BUCKET_WATERS, REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
 import { TILL_ENERGY, TILL_MS, cellsToTill, cropToPlant, groundProblem } from './farming';
+import { tillRefusal } from './refusals';
 import { Soil, fieldText, fieldsInView, yieldOf } from './fields';
 import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, Cell as Soiled, FALLOW_LASTS_MS, Plot, Planted, SOIL_LASTS_MS, SOIL_WORDS, inWordsBefore, pass, plotId, plotOf, reap, soilWord, sow, stageOf, tilled, water } from './soil';
 import { plotIn } from './soil.forTests';
@@ -233,6 +234,7 @@ describe('tilling several cells (town-8lk.10)', () => {
     t.work('p:1');
     expect(t.told()).toEqual(['You tilled 2 cells. 1 more could not be tilled here.']);
     expect(() => till(t, 3)).toThrow("Can't till: noGrass");
+    expect(tillRefusal({ ok: false, reason: 'noGrass' }, (id) => id)).toBe("There's no plain grass to till here. Tilling needs it where you stand, right beside you, or beside a field of yours within reach.");
   });
 
   test('how many cells it will come to is known from the start, and as it goes on', () => {
@@ -621,6 +623,12 @@ describe('watering (town-8lk.11)', () => {
     expect(fieldText(field)).toBe("Rowan's field, 12 cells: 8 sown, watered by Clover; 4 waiting for water.");
     expect(fieldText(field, { human: 'p:2' })).toMatch(/^Your field, 12 cells: 8 sown, watered by Clover;/);
     expect(fieldText(field, { human: 'p:3' })).toMatch('watered by you');
+    // Watered, but half of it or more is gone: they still grow, and could take water now, as those that wait do.
+    const running = (count: number) => [...soil.values()].slice(0, count).forEach((p) => Object.assign(p.cell, { water: DAY_MS }));
+    running(1);
+    expect(fieldText(field)).toBe("Rowan's field, 12 cells: 8 sown, watered by Clover; 4 waiting for water. 1 of the watered cells is running low.");
+    running(3);
+    expect(fieldText(field)).toMatch(/; 4 waiting for water\. 3 of the watered cells are running low\.$/);
   });
 });
 
