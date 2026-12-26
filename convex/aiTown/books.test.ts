@@ -25,15 +25,15 @@ test('the books tell the real numbers (criteria 6, 7)', () => {
     'Soil that was never planted is grass again after 1 town day, and soil that has grown a crop 7 town days after it was harvested.',
   ]);
   expect(said('cooking')).toEqual([
-    'Flour: 1 wheat, at a windmill. Each usually takes 1 second.',
-    'Bread: 1 flour and 1 water, put into it, at a lit oven. Each usually takes 20 seconds.',
-    'Fish tacos: 1 flour, 1 water and 1 cooked fish, put into it, at a lit oven. Each usually takes 1 minute.',
-    'Blueberry muffin: 1 flour, 1 water and 1 berry, put into it, at a lit oven. Each usually takes 3 minutes.',
-    'Pumpkin pie: 1 flour, 1 water and 1 pumpkin, put into it, at a lit oven. Each usually takes 5 minutes.',
-    'Cooked fish: 1 raw fish, out of your arms, at a lit fire pit. Each usually takes 1 minute.',
-    'Baked potato: 1 potato, put into it, at a lit fire pit. Each usually takes 30 seconds.',
-    'Pumpkin soup: 1 pumpkin and 1 water, put into it, at a lit fire pit. Each usually takes 1 minute.',
-    'Fish stew: 1 cooked fish, 1 potato and 1 water, put into it, at a lit fire pit. Each usually takes 3 minutes.',
+    'Flour, at a windmill: 1 wheat out of your arms. Each usually takes 1 second.',
+    'Bread, at a lit oven: 1 flour and 1 water put into it. Each usually takes 20 seconds.',
+    'Fish tacos, at a lit oven: 1 flour, 1 water and 1 cooked fish put into it. Each usually takes 1 minute.',
+    'Blueberry muffin, at a lit oven: 1 flour, 1 water and 1 berry put into it. Each usually takes 3 minutes.',
+    'Pumpkin pie, at a lit oven: 1 flour, 1 water and 1 pumpkin put into it. Each usually takes 5 minutes.',
+    'Cooked fish, at a lit fire pit: 1 raw fish out of your arms. Each usually takes 1 minute.',
+    'Baked potato, at a lit fire pit: 1 potato put into it. Each usually takes 30 seconds.',
+    'Pumpkin soup, at a lit fire pit: 1 pumpkin and 1 water put into it. Each usually takes 1 minute.',
+    'Fish stew, at a lit fire pit: 1 cooked fish, 1 potato and 1 water put into it. Each usually takes 3 minutes.',
     'A town day is 60 minutes.',
     'Bread keeps 7 town days in a room, and 2 town days out in the town.',
     'Raw fish keeps 2 town days in a room or out in the town.',
@@ -69,7 +69,7 @@ test('a new crop, food or recipe is in them by its row', () => {
     RECIPES['leek pie'] = { ...oven, takes: ['leek', 'flour', 'water'] };
     expect(said('farming')).toEqual(expect.arrayContaining([expect.stringMatching(/^Leek is ripe after 2 town days of being watered\./), 'A cell of leek gives 4, whatever is beside it.']));
     expect(said('cooking')).toEqual(
-      expect.arrayContaining(['Leek pie: 1 leek, 1 flour and 1 water, put into it, at a lit oven. Each usually takes 20 seconds.', 'Leek pie keeps 1 town day in a room, and 30 minutes out in the town.']),
+      expect.arrayContaining(['Leek pie, at a lit oven: 1 leek, 1 flour and 1 water put into it. Each usually takes 20 seconds.', 'Leek pie keeps 1 town day in a room, and 30 minutes out in the town.']),
     );
   } finally {
     delete CROPS.leek;
