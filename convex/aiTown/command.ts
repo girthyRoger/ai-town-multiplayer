@@ -10,11 +10,14 @@ import type { Bought } from './buyers';
 import type { Chapter } from './chapter';
 import type { Clock } from './clock';
 import type { Debt } from './debt';
+import type { groundProblem } from './farming';
+import type { Soil } from './fields';
 import type { Game } from './game';
 import type { Happened } from './happenings';
 import { parseGameId } from './ids';
 import type { KeptFor } from './kept';
 import { playerName } from './names';
+import type { Rents } from './rents';
 import { HANDS, isHands, outCold } from './rest';
 import type { Stack } from './stacks';
 import type { Stores } from './stores';
@@ -29,6 +32,7 @@ export type Town = {
   world: {
     clock?: Clock;
     bought?: Bought;
+    rents?: Rents;
     stores: Stores;
     offers: Offer[];
     debts: Debt[];
@@ -36,13 +40,14 @@ export type Town = {
     chapterNow: Chapter;
     stacks: Map<string, Stack>;
     things: Map<string, ThingState>;
+    soil: Soil;
   };
   /** When it is, on the wall clock: in the replay, when the command was queued. */
   now: number;
   /** Where things are. */
   things: ThingDef[];
-  /** The ground itself, for where open water is (water.ts); undefined: no map is loaded. */
-  map?: Parameters<typeof waterInReach>[0];
+  /** The ground itself, for where open water is (water.ts) and what can be tilled (farming.ts); undefined: no map is loaded. */
+  map?: Parameters<typeof waterInReach>[0] & Parameters<typeof groundProblem>[0];
   /** Whether something can lie on a tile, for goods put down where someone is. */
   canLie: (who: Actor) => (x: number, y: number) => boolean;
   /** undefined: not in the town. */

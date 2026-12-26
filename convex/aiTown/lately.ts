@@ -6,7 +6,7 @@
 import { Infer, v } from 'convex/values';
 import type { Point } from '../util/types';
 import { DOOR, SOIL, ThingDef, ThingState, placeBy, theThing, thingDistance, thingRange } from './things';
-import { Soil, fieldsInView } from './farming';
+import { Soil, fieldsInView } from './fields';
 import { Stack, WATER } from './stacks';
 import { STUMP, TREE, isFelled, isTree } from './trees';
 import { waterInView } from './water';
@@ -65,7 +65,7 @@ function wentOut(was: Spot, now: Spot, seen: Seen, at: number): Lately[] {
     const t: ThingDef = { id: s.id, kind: s.kind, cells: [[s.x, s.y]], area: s.area };
     if (lost(t)) thing(t);
   }
-  // A field is the tiles of it in view, so one is out of view when none of it is in view.
+  // A field is seen whole with any of it in view, so one is out of view when none of it is.
   if (seen.soil.size) {
     const still = new Set(fieldsInView(seen.soil, now).flatMap((f) => f.plots.map((p) => p.id)));
     for (const { id, plots } of fieldsInView(seen.soil, was)) {

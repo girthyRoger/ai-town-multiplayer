@@ -24,7 +24,7 @@ piece goes there too, so that every panel gets it.
 | `Coins` | any number of coins | |
 | `Bar` | how much of a daily limit is left, or of the wood a fire can hold | needs and health: those are `NeedMeter` |
 | `NeedMeter` (a row of `NEED_METERS`) | health, energy and hunger, in that order, on a character's sheet | anything with a number |
-| `Face` | a character in a list | |
+| `Face` | a character in a list, or the one a thing belongs to (a field's owner, at the top of its panel, with their name large) | |
 | `ui-speech` | words a character said | anything else |
 | `ui-paper` (parchment) | the notice board, as it is paper pinned up in the town | other panels |
 
@@ -66,7 +66,7 @@ look (the market stall is under Beach). For panels, the best sheets are `UI/0.2.
 - A panel with tabs keeps its height from one to the next. One without is as tall as what is in it.
 - On a phone a character's sheet peeks first. A thing's panel opens whole (`fit` in `BottomSheet`).
 - A thing opens from a tap anywhere on it as drawn, with a hand cursor, and no margin around it
-  (`Market.tsx`: `marketThingAt`, `MarketHands`).
+  (`src/panels.ts`: `PANELS`, `panelAt`; the hands are `MarketHands` in `Market.tsx`).
 
 ## Before calling it done
 

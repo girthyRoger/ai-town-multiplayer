@@ -27,14 +27,15 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
-import { COOKED_FISH, Carrying, droppedText } from './stacks';
-import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedText, doingSince, fishedText, milledText } from './crafting';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
+import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
+import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
 import { StopEatingReason, whereIs } from './things';
 import type { Direction } from './vision';
-import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
+import { FarmEndReason, harvestedText, plantedText, tilledText, wateredText } from './farming';
 import { Clock, PhaseId, phaseDef, timeOfDay } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
+import { Worn, wornText } from './foodWear';
 import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
@@ -52,6 +53,7 @@ import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './dr
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
 import { NotDone, notDoneText } from './refusals';
 import type { JoinEndReason, MemberGoneReason } from './group';
+import { Spirits, spiritsText } from './workSpeed';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
 export const PLAYER_EVENTS_KEPT = 500;
@@ -89,6 +91,11 @@ export type LogData =
   | { kind: 'keptLost'; character: string; what: string; count: number }
   // Into and out of their own store (town-3fb.4).
   | (Doer & { kind: 'storePut' | 'storeTaken'; store: string; what: string; count: number })
+  // A thing's fee paid for the day (town-0jt.3); `thing`: its kind.
+  | (Doer & { kind: 'rented'; thing: string; coins: number })
+  // A book bought, and one read (town-0jt.2).
+  | (Doer & { kind: 'bookBought'; book: string; coins: number })
+  | (Doer & { kind: 'bookRead'; book: string })
   // The board was read (town-3fb.6); `thing`: the kind of thing it was read on.
   | (Doer & { kind: 'boardRead'; thing: string })
   // A stack laid on the ground, `unasked` when they fell asleep or left; and one, or some of it, taken from
@@ -98,12 +105,18 @@ export type LogData =
   // Bread done at an oven, and who had put the flour and the water for it there.
   | (Doer & { kind: 'loafBaked'; oven: string; count: number; flour: Share[]; water: Share[] })
   // Caught at a fishing spot (town-8lk.1).
+  // Berries picked off a bush (town-eno.9).
+  | (Doer & { kind: 'berriesPicked'; bush: string; count: number })
   | (Doer & { kind: 'fishCaught'; spot: string; count: number })
   // A tree cut down (town-8lk.2): which, and the wood it left.
   | (Doer & { kind: 'treeFelled'; tree: string; count: number })
   // Raw fish cooked at a fire pit, and a cooked fish eaten (town-8lk.4).
   | (Doer & { kind: 'fishCooked'; pit: string; count: number })
   | (Doer & { kind: 'fishEaten'; count: number })
+  // Any other food but bread eaten (town-eno.9).
+  | (Doer & { kind: 'foodEaten'; what: string; count: number })
+  // Any other food made (town-eno.9), at which thing, and who had put there what it is made of.
+  | (Doer & { kind: 'foodMade'; what: string; thing: string; count: number; of: Array<{ what: string; from: Share[] }> })
   // Wood put into a fire (town-8lk.3); `thing`: the kind of thing it burns in.
   | (Doer & { kind: 'woodPut'; thing: string; count: number })
   // Someone died (town-0jt.1): the coins they had, which are gone, and what they dropped. And how long someone was
@@ -195,8 +208,9 @@ export type EventData =
   // `mood`, here and on ateBread: the feeling it left (FEELINGS, town-eno.2).
   // `half`: rested, but only as far as one gets where they slept (the ground, town-4rn.13). It
   // is told in the sentence only, with why (town-4rn.14): what happened to them, and nothing of
-  // where to sleep instead. Only the ground rests a sleeper less than fully.
-  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; mood?: FeelingKind }
+  // where to sleep instead. Only the ground rests a sleeper less than fully. `spirits`: the mood they fell
+  // asleep in, which changed how fast they rested (workSpeed.ts).
+  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; spirits?: Spirits; mood?: FeelingKind }
   | { kind: 'timeOfDay'; phase: PhaseId }
   // Health (town-0jt.1) is in another band, better or worse; they died, and are `at` a place where one comes into the
   // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
@@ -213,24 +227,31 @@ export type EventData =
       // The band when it stopped (town-a4x.1); missing on events from before it.
       state?: string;
     }
-  // Farm work ended: the tile being tilled (town-ryd.2), or the tiles within reach sown or reaped,
+  // Farm work ended: the cell being tilled (town-ryd.2), and of several how many were `asked` for and are done (town-8lk.10); or the tiles within reach sown or reaped,
   // `tiles` of them (town-ryd.3); `reason`: done, or what cut it short.
-  | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason }
+  | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason; tiles?: number; asked?: number }
   | { kind: 'planted'; playerId: string; crop: string; tiles: number; reason: FarmEndReason }
   | { kind: 'harvested'; playerId: string; crop: string; tiles: number; gained: number; reason: FarmEndReason }
+  // Watering a field ended (town-8lk.11): `tiles` watered; `waiting`: how many cells of it still wait; `spilt`: an open bucket was not empty.
+  | { kind: 'watered'; playerId: string; tiles: number; waiting: number; reason: FarmEndReason; spilt?: boolean }
   // Milling ended (town-ryd.5): `count` wheat carried, milled when `reason` is done. Baking ended
   // (town-ryd.6): `count` bread baked, and why it stopped.
   // Fishing ended (town-8lk.1): `count` caught, and why it did. And each fish as it is caught: `count`, how many
   // they carry with it. Cutting a tree ended (town-8lk.2): `count` wood left where it stood; 0: it still stands.
-  | { kind: 'milled' | 'baked' | 'fished' | 'chopped'; playerId: string; count: number; reason: CraftEndReason }
+  // `food`, here and on `cooked`: what was made, if not bread or cooked fish (town-eno.9).
+  | { kind: 'milled' | 'fished' | 'chopped'; playerId: string; count: number; reason: CraftEndReason }
+  | { kind: 'baked'; playerId: string; count: number; reason: CraftEndReason; food?: string }
   // Cooking ended (town-8lk.4): `count` cooked; of the raw fish that was not, `held` are in their arms again and `lies` on the ground.
-  | { kind: 'cooked'; playerId: string; count: number; reason: CraftEndReason; held?: number; lies?: number }
+  | { kind: 'cooked'; playerId: string; count: number; reason: CraftEndReason; held?: number; lies?: number; food?: string }
   | { kind: 'caught'; playerId: string; what: string; count: number }
   // A tree grew back where they were (town-8lk.2), and they were moved beside it (forest.ts).
   | { kind: 'treeGrew'; playerId: string }
   // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
   // `ateCookedFish`: likewise of a cooked fish (town-8lk.4).
-  | { kind: 'ateBread' | 'ateCookedFish'; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind }
+  // `worn`: they have had a lot of it lately (foodWear.ts, town-eno.3), so it lifted their spirits less, or not at all.
+  | { kind: 'ateBread' | 'ateCookedFish'; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind; worn?: Worn }
+  // Likewise of any other food (foods.ts, town-eno.9), `food`.
+  | { kind: 'ateFood'; food: string; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind; worn?: Worn }
   // The word for their mood changed (town-eno.1), up or down. `moved`: the feeling that moved it, by
   // starting or ending (town-eno.5); missing on events from before it.
   | { kind: 'mood'; playerId: string; state: MoodWord; was: MoodWord; moved?: Moved }
@@ -247,7 +268,7 @@ export type EventData =
   // Trades (town-3fb.5), each told to one of the two, `playerId`, about the `other`: an offer to them, a
   // trade done, an offer over without one (`mine`: they made it; `end` as they may know it). `give` and `want` are its maker's.
   | { kind: 'tradeOffer'; playerId: string; other: string; offer: string; give: Side; want: Side; inPlaceOf?: { mine: boolean } & Terms }
-  | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number; debts?: DebtMade[] }
+  | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number; stored?: { kind: string; count: number }; debts?: DebtMade[] }
   | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: ToldEnd }
   // A debt of theirs (epic town-g8u).
   | ({ kind: 'debt'; playerId: string } & DebtNews)
@@ -319,18 +340,20 @@ export type EventData =
       members?: string[];
     }
   // A bush in view got its berries back, or someone out of view started or stopped eating at it; or
-  // a crop in view ripened (town-ryd.3), `thingId` then the field's.
+  // a crop in view ripened (town-ryd.3), `thingId` then the field's; `crop`: which (absent, before town-eno.9: wheat).
   | {
       kind: 'thingChanged';
       viewer: string;
       thingId: string;
       thing: string;
       change: 'berries' | 'eating' | 'stoppedEating' | 'ripe';
+      crop?: string;
       direction: string | null;
       cells: number;
     }
   // Something of use came into view as the viewer moved (town-ntj): the fishing spot, the stand.
-  | { kind: 'seen'; viewer: string; thingId: string; thing: string; direction: string | null; cells: number }
+  // `since`: the contract that is told of that kind of thing, where it came after `seen` itself.
+  | { kind: 'seen'; viewer: string; thingId: string; since?: string; thing: string; direction: string | null; cells: number }
   // Draughts (town-7lw.2): told to one of the two players, and to someone who can see the table.
   | ({ kind: 'draughts'; playerId: string; other: string } & DraughtsTold)
   | ({ kind: 'draughtsNews'; viewer: string; members: string[]; direction: string | null; cells: number } & DraughtsNews)
@@ -599,7 +622,9 @@ const SINCE_COINS = ['chapter', 'storeSpoiled', 'tradeOffer', 'tradeDone', 'trad
 const SINCE_DEALS = ['debt', 'keptSpoiled', 'notDone'];
 const SINCE_FISHING = ['caught', 'fished'];
 const SINCE_WOOD = ['chopped', 'treeGrew'];
+const SINCE_FIELDS = ['watered'];
 const SINCE_FIRE = ['cooked', 'ateCookedFish'];
+const SINCE_FOODS = ['ateFood'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
 // So did `notThere` (town-9uw).
 const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere'];
@@ -619,7 +644,9 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_FISHING.map((k) => [k, FISHING_CONTRACT]),
   ...SINCE_WOOD.map((k) => [k, WOOD_CONTRACT]),
   ...SINCE_FIRE.map((k) => [k, FIRE_CONTRACT]),
+  ...SINCE_FIELDS.map((k) => [k, FIELDS_CONTRACT]),
   ...SINCE_HEALTH.map((k) => [k, HEALTH_CONTRACT]),
+  ...SINCE_FOODS.map((k) => [k, FOODS_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -635,11 +662,12 @@ const seenDoing = (contract: string | undefined, activity: string) => {
 /** Whether a CLI is told this event: it knows the kind, and what happened is news in its words. */
 function knowsEvent(contract: string | undefined, data: EventData) {
   if (!knowsKind(contract, data.kind)) return false;
-  if (data.kind === 'thingChanged' && data.change === 'ripe') return knows(contract, FARMING_CONTRACT);
+  if (data.kind === 'thingChanged' && data.change === 'ripe') return knows(contract, FARMING_CONTRACT) && knowsStack(contract, data.crop ?? 'wheat');
   // An older CLI is told of no offer with something owed by a day (town-g8u.1), or with goods it does not know (town-8lk.1).
   if (data.kind === 'tradeOffer') return knowsTerms(contract, data) && knowsTerms(contract, data.inPlaceOf ?? {});
   if (data.kind === 'tradeOver') return knowsTerms(contract, data);
   if (data.kind === 'tradeDone') return knowsTerms(contract, { give: data.gave, want: data.got }) && (!data.debts || knows(contract, DEALS_CONTRACT));
+  if (data.kind === 'seen') return !data.since || knows(contract, data.since);
   // From standing to tilling, say, nothing changed for an older CLI.
   if (data.kind === 'activityChanged' && (doingSince(data.activity) || doingSince(data.was))) {
     return seenDoing(contract, data.activity) !== seenDoing(contract, data.was);
@@ -878,7 +906,7 @@ export function tellEvent(
   const meter = (value: number) => (tell.bandsOnly ? {} : { hunger: Math.ceil(value) });
   // What they dropped or spilled, and its sentence, for a CLI that knows about carrying (town-ryd.1).
   const dropping = (dropped: Carrying | undefined) =>
-    dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count }, droppedText: droppedText(dropped) } : undefined;
+    dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count, ...toldTo(tell.contract, dropped) }, droppedText: droppedText(dropped) } : undefined;
   // The feeling an event started, in one sentence, for a CLI that knows of feelings (town-eno.5).
   const tellsFeelings = knows(tell.contract, FEELINGS_CONTRACT);
   const withFeeling = (feeling: FeelingKind | undefined, who?: string) => {
@@ -992,17 +1020,20 @@ export function tellEvent(
       };
     }
     case 'wokeUp': {
+      const speed = knows(tell.contract, WORK_SPEED_CONTRACT) ? spiritsText(data, 'slept') : undefined;
       const time = phaseDef(data.phase)?.id === 'night' ? 'It is still night.' : `It is ${data.phase}.`;
       return {
         ...base,
         reason: data.reason,
         phase: data.phase,
         ...withMood(
-          data.reason !== 'rested'
-            ? `Hunger wakes you: you are starving. ${time}`
-            : data.half
-              ? `You wake up, only half rested due to sleeping on the ground. ${time}`
-              : `You wake up rested. ${time}`,
+          `${
+            data.reason !== 'rested'
+              ? `Hunger wakes you: you are starving. ${time}`
+              : data.half
+                ? `You wake up, only half rested due to sleeping on the ground. ${time}`
+                : `You wake up rested. ${time}`
+          }${speed ? ` ${speed}` : ''}`,
           data.mood,
         ),
       };
@@ -1026,10 +1057,13 @@ export function tellEvent(
         state: data.state ?? hungerState({ value: data.hunger }),
       };
     // Farm work (town-ryd.2, town-ryd.3): each carries its sentence.
-    case 'tilled':
-      return { ...base, position: { x: data.x, y: data.y }, reason: data.reason, text: tilledText(data.reason) };
+    case 'tilled': {
+      const { x, y, reason, tiles, asked } = data;
+      const run = tiles === undefined || asked === undefined ? undefined : { tiles, asked };
+      return { ...base, position: { x, y }, reason, ...run, text: tilledText(reason, run) };
+    }
     case 'planted':
-      return { ...base, crop: data.crop, tiles: data.tiles, reason: data.reason, text: plantedText(data.crop, data.tiles, data.reason) };
+      return { ...base, crop: data.crop, tiles: data.tiles, reason: data.reason, text: plantedText(data.crop, data.tiles, data.reason, !knows(tell.contract, ECONOMY_CONTRACT)) };
     case 'harvested':
       return {
         ...base,
@@ -1039,12 +1073,17 @@ export function tellEvent(
         reason: data.reason,
         text: harvestedText(data.tiles, data.gained, data.crop, data.reason),
       };
+    case 'watered': {
+      const { tiles, waiting, reason, spilt } = data;
+      return { ...base, tiles, waiting, reason, ...(spilt ? { spilt } : {}), text: wateredText(tiles, reason, waiting, spilt) };
+    }
     case 'fished':
       return { ...base, count: data.count, reason: data.reason, text: fishedText(data.count, data.reason) };
     case 'chopped':
       return { ...base, count: data.count, reason: data.reason, text: choppedText(data.count, data.reason) };
     case 'cooked': {
-      const { count, reason, held, lies } = data;
+      const { count, reason, held, lies, food } = data;
+      if (food) return { ...base, food, count, reason, text: cookedFoodText(count, reason, food) };
       return { ...base, count, reason, ...(held ? { held } : {}), ...(lies ? { lies } : {}), text: cookedText(count, reason, held, lies) };
     }
     case 'treeGrew':
@@ -1052,12 +1091,20 @@ export function tellEvent(
     case 'caught':
       return { ...base, what: data.what, count: data.count, text: caughtText(data.count) };
     case 'milled':
+      return { ...base, count: data.count, reason: data.reason, text: milledText(data.count, data.reason) };
     case 'baked':
-      return { ...base, count: data.count, reason: data.reason, text: (data.kind === 'milled' ? milledText : bakedText)(data.count, data.reason) };
+      return { ...base, ...(data.food ? { food: data.food } : {}), count: data.count, reason: data.reason, text: bakedText(data.count, data.reason, data.food) };
     case 'ateBread':
-      return { ...base, reason: data.reason, state: data.state, ...withMood(ateText(data.reason), data.mood) };
     case 'ateCookedFish':
-      return { ...base, reason: data.reason, state: data.state, ...withMood(ateText(data.reason, COOKED_FISH), data.mood) };
+    case 'ateFood': {
+      const food = data.kind === 'ateFood' ? data.food : data.kind === 'ateBread' ? BREAD : COOKED_FISH;
+      const { reason, state, mood, worn } = data;
+      const text = ateText(reason, food, state);
+      // An older CLI is told the meal alone: what a food that has worn does is not what it knows of it.
+      const wear = worn && knows(tell.contract, FOODS_CONTRACT) ? { worn, wornText: wornText(food, worn) } : undefined;
+      const told = worn ? { text: wear ? `${text} ${wear.wornText}` : text, ...wear } : withMood(text, mood);
+      return { ...base, ...(data.kind === 'ateFood' ? { food } : {}), reason, state, ...told };
+    }
     case 'mood':
       return { ...base, state: data.state, text: tellsFeelings ? moodMovedText(data.state, data.moved) : moodText(data.state) };
     case 'feeling': {
@@ -1076,15 +1123,21 @@ export function tellEvent(
     case 'saleRefused':
     case 'storePut':
     case 'storeTaken':
+    case 'rented':
+    case 'bookBought':
+    case 'bookRead':
     case 'boardRead':
     case 'putDown':
     case 'pickedUp':
     case 'loafBaked':
+    case 'berriesPicked':
     case 'fishCaught':
     case 'treeFelled':
     case 'woodPut':
     case 'fishCooked':
     case 'fishEaten':
+    case 'foodMade':
+    case 'foodEaten':
     case 'death':
     case 'unwell':
     case 'dayEnded':
@@ -1095,9 +1148,9 @@ export function tellEvent(
       return { ...base, offer, with: them, give, want, ...(inPlaceOf ? { inPlaceOf } : {}), text: offerText(them.name, data, inPlaceOf, today) };
     }
     case 'tradeDone': {
-      const { gave, got, coins, debts } = data;
+      const { gave, got, coins, stored, debts } = data;
       const them = named(data.other);
-      return { ...base, with: them, gave, got, coins, ...(debts ? { debts } : {}), text: tradedText(them.name, gave, got, coins) };
+      return { ...base, with: them, gave, got, coins, ...(stored ? { stored } : {}), ...(debts ? { debts } : {}), text: tradedText(them.name, gave, got, coins, stored) };
     }
     case 'tradeOver': {
       const { mine, give, want, end } = data;
@@ -1124,7 +1177,7 @@ export function tellEvent(
       return { ...base, command, ...(what === undefined ? {} : { what, count }), ...(into ? { into } : {}), reason, text: notDoneText(data, tell.contract) };
     }
     case 'spoiled':
-      return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };
+      return { ...base, what: data.what, text: armsSpoiledText(data.what) };
     case 'inView':
       return {
         ...base,

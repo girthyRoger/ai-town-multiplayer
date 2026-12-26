@@ -12,13 +12,14 @@ import { Infer, v } from 'convex/values';
 import { Meter, storedLevel } from './needs';
 import { point } from '../util/types';
 import { Clock, timeOfDay } from './clock';
+import { inSpirits } from './workSpeed';
 
 const MINUTE = 60_000;
 
 export type SleepSpotId = 'ground' | 'bed';
 export type SleepSpot = {
   id: SleepSpotId;
-  /** The rate energy fills there: the game time it would take from 0 to 100. */
+  /** The rate energy fills there: the game time it would take from 0 to 100, in a neutral mood (workSpeed.ts). */
   fillMs: number;
   /**
    * How rested a sleeper gets there, 0 to 100: they wake by themselves when their energy reaches
@@ -35,6 +36,9 @@ export const SLEEP_SPOTS: Record<SleepSpotId, SleepSpot> = {
   bed: { id: 'bed', fillMs: 34 * MINUTE, fillTo: 100, untilMorning: true, told: 'in a bed' },
 };
 
+/** Whether a sleep is slept out: they are as rested as one gets there. Only then are they told how they slept (town-eno.8). */
+export const sleptOut = (on: SleepSpotId, energy: { value: number } | undefined) => !!energy && energy.value >= SLEEP_SPOTS[on].fillTo - 1e-6;
+
 /** Whether a sleeper as rested as they get there sleeps on: in a bed, until morning. */
 export const sleepsOn = (spot: SleepSpotId, clock: Clock | undefined) =>
   SLEEP_SPOTS[spot].untilMorning && timeOfDay(clock).dark;
@@ -46,18 +50,19 @@ export const sleepsOn = (spot: SleepSpotId, clock: Clock | undefined) =>
 export const maySleep = (energy: Meter, on: SleepSpotId) =>
   storedLevel(energy) >= 1 || (on === 'bed' && energy.value <= SLEEP_SPOTS.ground.fillTo + 1e-6);
 
-/** A player who fell asleep from exhaustion can't get up until their energy is back to this: 7.5 minutes on the ground. */
+/** A player who fell asleep from exhaustion can't get up until their energy is back to this: 7.5 minutes on the ground, in a neutral mood. */
 export const COLLAPSE_WAKE_AT = 11;
 
 // `on`: where (SLEEP_SPOTS); `thingId`: the bed; `since`: game time it started; `collapsed`: they
 // fell asleep where they stood, with their energy at 0; `from`: in a bed, the cell they got in
-// from, where they stand again on waking.
+// from, where they stand again on waking; `spirits`: the mood they fell asleep in, which says how fast energy fills (workSpeed.ts).
 export const sleepValidator = v.object({
   on: v.union(v.literal('ground'), v.literal('bed')),
   thingId: v.optional(v.string()),
   from: v.optional(point),
   since: v.number(),
   collapsed: v.optional(v.boolean()),
+  ...inSpirits,
 });
 export type Sleep = Infer<typeof sleepValidator>;
 

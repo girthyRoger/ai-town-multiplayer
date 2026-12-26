@@ -5,6 +5,7 @@
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
 import { STACK_KINDS } from './stacks';
+import { setStored, storeHolds } from './stores';
 import { OFFER_MS } from './trades';
 
 type Town = ReturnType<typeof coinsTown>;
@@ -381,10 +382,10 @@ trade {"id":"o24","from":"p:1","to":"p:2","give":[<3 bread>],"want":[<10 coins>]
 [p:3] {"kind":"tradeOffer","playerId":"p:3","other":"p:1","offer":"o25","give":[<1 bread>],"want":[]}
 = {"coins":[12,2,4,null],"offers":["o25"]}
 # answerTrade {"playerId":"p:3","offer":"o25","what":"accept","done":true}: done
-[] {"kind":"offerEnded","offer":"o25","playerId":"p:1","other":"p:3","characters":["human p:1","human p:3"],"give":[<1 bread>],"want":[],"end":{"how":"failed","failure":{"why":"arms","who":"to","item":<1 bread>,"holding":{"kind":"wheat","count":2}}},"day":1}
+[] {"kind":"offerEnded","offer":"o25","playerId":"p:1","other":"p:3","characters":["human p:1","human p:3"],"give":[<1 bread>],"want":[],"end":{"how":"failed","failure":{"why":"noRoom","who":"to","item":<1 bread>}},"day":1}
 [p:1] {"kind":"tradeOver","playerId":"p:1","other":"p:3","mine":true,"give":[<1 bread>],"want":[],"end":{"how":"failed","theirs":"take"}}
-[p:3] {"kind":"tradeOver","playerId":"p:3","other":"p:1","mine":false,"give":[<1 bread>],"want":[],"end":{"how":"failed","failure":{"why":"arms","who":"to","item":<1 bread>,"holding":{"kind":"wheat","count":2}}}}
-trade {"id":"o25","from":"p:1","to":"p:3","give":[<1 bread>],"want":[],"at":25,"end":{"how":"failed","failure":{"why":"arms","who":"to","item":<1 bread>,"holding":{"kind":"wheat","count":2}}}}
+[p:3] {"kind":"tradeOver","playerId":"p:3","other":"p:1","mine":false,"give":[<1 bread>],"want":[],"end":{"how":"failed","failure":{"why":"noRoom","who":"to","item":<1 bread>}}}
+trade {"id":"o25","from":"p:1","to":"p:3","give":[<1 bread>],"want":[],"at":25,"end":{"how":"failed","failure":{"why":"noRoom","who":"to","item":<1 bread>}}}
 = {"coins":[12,2,4,null]}
 # offerTrade {"playerId":"p:1","to":"p:3","offer":"o26","give":[{"what":"bread","count":1,"when":"now","freshness":"fresh"}],"want":[],"at":26}: done
 [p:3] {"kind":"tradeOffer","playerId":"p:3","other":"p:1","offer":"o26","give":[{"what":"bread","count":1,"when":"now","freshness":"fresh"}],"want":[]}
@@ -830,8 +831,9 @@ test('offers ending in each of their ways', () => {
   answer('p:2', 'accept', { done: true }); // p:1 has fainted; a tick would wake them, as nobody faints now
   delete u.p('p:1').hunger!.faintedFor;
   u.p('p:3').carrying = { kind: 'wheat', count: 2 };
+  setStored(u.game.world.stores, 'chest', 'human p:3', 'bread', { kind: 'bread', count: storeHolds('chest', 'bread') });
   offer('p:1', 'p:3', [item(1, 'bread')], []);
-  answer('p:3', 'accept', { done: true }); // arms with something else in them
+  answer('p:3', 'accept', { done: true }); // arms with something else in them, and a store that is full
   offer('p:1', 'p:3', [{ ...item(1, 'bread'), freshness: 'fresh' }], []);
   u.p('p:1').carrying!.age = 0.8 * STACK_KINDS.bread.keepsMs!;
   answer('p:3', 'accept', { done: true }); // stale since

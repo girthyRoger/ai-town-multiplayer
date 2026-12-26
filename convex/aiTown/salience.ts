@@ -16,8 +16,8 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { memoryKey } from '../playerMemory/core';
 import { CRITICAL_WORDS, storedLevel } from './needs';
 import { lowers, moodFell } from './mood';
-import type { Commitment } from './commitment';
-import { EATING_BREAD, EATING_FISH } from './crafting';
+import { Commitment } from './commitment';
+import { foodSeen } from './foods';
 import type { EventData } from './eventLog';
 import { termsText } from './trades';
 import { TOWN_VOICE } from './names';
@@ -40,6 +40,7 @@ const ALWAYS = new Set([
   'tilled',
   'planted',
   'harvested',
+  'watered',
   // Milling, baking and eating a bread ending (town-ryd.5, town-ryd.6).
   'milled',
   'baked',
@@ -51,6 +52,7 @@ const ALWAYS = new Set([
   // Cooking and eating a cooked fish ending (town-8lk.4).
   'cooked',
   'ateCookedFish',
+  'ateFood',
   'woke',
   'waitEnded',
   'fainted',
@@ -211,6 +213,7 @@ const OWN = new Set([
   'tilled',
   'planted',
   'harvested',
+  'watered',
   'milled',
   'baked',
   'ateBread',
@@ -219,6 +222,7 @@ const OWN = new Set([
   'chopped',
   'cooked',
   'ateCookedFish',
+  'ateFood',
   'treeGrew',
   'spoiled',
   'storeSpoiled',
@@ -294,14 +298,14 @@ export function baseScore(
       const cond = c.condition as Record<string, any>;
       if (cond.kind === 'free' && others.includes(cond.playerId)) sources.push(0.9);
       if (cond.kind === 'berries' && d.thingId === cond.thingId) sources.push(0.9);
-      if (cond.kind === 'wheat' && d.change === 'ripe') sources.push(0.9);
+      if (cond.kind === 'wheat' && d.change === 'ripe' && (d.crop ?? 'wheat') === 'wheat') sources.push(0.9);
       if (cond.kind === 'someone' && data.kind === 'inView') sources.push(0.9);
     }
     // A need in a worse band: food when hungry, company when lonely.
     const hunger = viewer.hunger ? storedLevel(viewer.hunger) : 0;
     const social = viewer.social ? storedLevel(viewer.social) : 0;
     // A ripe crop is not food yet.
-    const food = (data.kind === 'thingChanged' && data.change !== 'ripe') || (data.kind === 'activityChanged' && (data.activity === 'eating' || data.activity === EATING_BREAD || data.activity === EATING_FISH));
+    const food = (data.kind === 'thingChanged' && data.change !== 'ripe') || (data.kind === 'activityChanged' && (data.activity === 'eating' || foodSeen(data.activity)));
     if (hunger > 0 && food) sources.push(hunger >= 2 ? 0.9 : 0.7);
     const company =
       data.kind === 'inView' ||

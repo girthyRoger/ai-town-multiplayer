@@ -358,7 +358,7 @@ for (const { x, y } of firepits) {
   block([[x, y]]);
 }
 // The furniture of a room that players use: its list in the layout, and the kind of thing it is.
-const FURNITURE = { beds: 'bed', barrels: 'barrel', ovens: 'oven', draughtsTables: 'draughts table', chests: 'chest' };
+const FURNITURE = { beds: 'bed', barrels: 'barrel', ovens: 'oven', draughtsTables: 'draughts table', chests: 'chest', bookshelves: 'bookshelf' };
 // A room's own furniture: its layout's, and what this building alone has (`furniture` in
 // objects.json, cells counted as the layout's), which the page draws over the shared room.
 const furnitureOf = (r, list) => [...(r.room[list] || []), ...(r.object.furniture?.[list] || [])];
@@ -393,7 +393,7 @@ for (const t of sprites.filter((s) => s.kind === 'tree')) {
 }
 
 // Things: each berry bush, the stand (town-3fb.3), the board (town-3fb.6), each fishing spot (town-8lk.1) and the fire pit (town-8lk.3), in
-// objects.json (the chest, town-3fb.4, is a house's furniture), in order (ids are stable while the order is kept).
+// objects.json (the chest, town-3fb.4, is a room's furniture), in order (ids are stable while the order is kept).
 // Its cells are those of the rows that block, or, of a fishing spot, those given.
 const THING_KINDS = {
   berrybush: { kind: 'berry bush', prefix: 'bush' },

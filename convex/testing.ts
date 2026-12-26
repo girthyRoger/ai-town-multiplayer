@@ -19,9 +19,10 @@ import { GameId } from './aiTown/ids';
 import { COOKED_FISH, RAW_FISH, STACK_KINDS, WOOD, isStackKind, spills, stackLimit } from './aiTown/stacks';
 import { CONTAINERS, capacityOf } from './aiTown/containers';
 import { BUYERS, STAND } from './aiTown/buyers';
-import { BOARD } from './aiTown/board';
+import { BOARD, BOOKSHELF } from './aiTown/board';
 import { CHEST, storeHolds } from './aiTown/stores';
-import { CROPS, groundProblem, soilStateValidator } from './aiTown/farming';
+import { groundProblem } from './aiTown/farming';
+import { CROPS, soilStateValidator } from './aiTown/soil';
 import { groundOf, inMainArea } from './aiTown/mapRefresh';
 import { FIRE_PIT } from './aiTown/fires';
 import { FISHING_SPOT } from './aiTown/reach';
@@ -348,6 +349,8 @@ const onTile = { x: v.number(), y: v.number() };
 export const placeStand = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, STAND, args) });
 export const placeBoard = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, BOARD, args) });
 export const placeChest = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, CHEST, args) });
+/** The bookshelf (town-0jt.2): one tile, as the others. */
+export const placeBookshelf = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, BOOKSHELF, args) });
 /** The fire pit (town-8lk.3): one tile, as the others. */
 export const placeFirePit = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, FIRE_PIT, args) });
 
@@ -582,10 +585,11 @@ export const placeStack = internalMutation({
 // For tests and playtests (town-ryd.4, town-ryd.6): how much a barrel or an oven holds, in place of
 // what is in it: `npx convex run testing:setContents '{"id":"oven:bakery:1","flour":10,"water":10}'`.
 // What is not given stays as it is; 0 empties it. `wood` is the logs in a fire, none of them burnt down (town-8lk.3):
-// `npx convex run testing:setContents '{"id":"fire-pit:1","wood":3}'`.
+// `npx convex run testing:setContents '{"id":"fire-pit:1","wood":3}'`. `goods`: any other kind that something is made of there
+// (town-eno.9): `npx convex run testing:setContents '{"id":"fire-pit:1","goods":[{"kind":"pumpkin","count":2}]}'`.
 export const setContents = internalMutation({
-  args: { id: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()) },
-  handler: async (ctx, { id, ...held }) => {
+  args: { id: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()), goods: v.optional(v.array(v.object({ kind: v.string(), count: v.number() }))) },
+  handler: async (ctx, { id, goods, ...held }) => {
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const { worldId } = worldStatus;
     const map = await ctx.db
@@ -597,20 +601,22 @@ export const setContents = internalMutation({
     if (!thing) {
       throw new Error(`Nothing called ${id} holds anything. What does: ${holders.map((t) => t.id).join(', ')}`);
     }
-    for (const [kind, count] of Object.entries(held)) {
+    for (const [kind, count] of [...Object.entries(held), ...(goods ?? []).map((g) => [g.kind, g.count] as const)]) {
       const most = capacityOf(thing.kind, kind);
       if (count !== undefined && !(Number.isInteger(count) && count >= 0 && count <= most)) {
         throw new Error(`${id} holds ${most ? `0 to ${most}` : 'no'} ${kind}`);
       }
     }
-    await insertInput(ctx, worldId, 'setContents', { thingId: id, ...held });
+    await insertInput(ctx, worldId, 'setContents', { thingId: id, ...held, ...(goods ? { goods } : {}) });
   },
 });
 
 // For tests and playtests (town-ryd.2, town-ryd.3): make a tile soil in a state, or grass again
 // ("none"), in place of what is there: `npx convex run testing:setSoil '{"x":30,"y":20,"state":"ripe"}'`.
 // With x1 and y1, every tile of the rectangle from (x, y) to (x1, y1) that can be tilled; the others
-// are left as they are. Returns how many tiles that is.
+// are left as they are. `name`: the character whose soil it is, in the town or not (town-8lk.9); without it, nobody's,
+// which nobody can plant or harvest. `watered`: whether what grows there was watered just now or waits for water
+// (town-8lk.11); without it, a crop was, and one newly sown was not. Returns how many tiles that is.
 export const setSoil = internalMutation({
   args: {
     x: v.number(),
@@ -619,8 +625,10 @@ export const setSoil = internalMutation({
     y1: v.optional(v.number()),
     state: soilStateValidator,
     crop: v.optional(v.string()),
+    name: v.optional(v.string()),
+    watered: v.optional(v.boolean()),
   },
-  handler: async (ctx, { x, y, x1 = x, y1 = y, state, crop = 'wheat' }) => {
+  handler: async (ctx, { x, y, x1 = x, y1 = y, state, crop = 'wheat', name, watered }) => {
     if (!CROPS[crop]) {
       throw new Error(`No such crop: ${crop}. Crops: ${Object.keys(CROPS).join(', ')}`);
     }
@@ -643,7 +651,11 @@ export const setSoil = internalMutation({
     if (!tiles) {
       throw new Error(`Nothing from (${x}, ${y}) to (${x1}, ${y1}) is plain grass that can be tilled`);
     }
-    await insertInput(ctx, worldId, 'setSoil', { x, y, x1, y1, state, crop });
+    const character = name === undefined ? undefined : (await ctx.db.query('characters').collect()).find((c) => c.name === name);
+    if (name !== undefined && !character) {
+      throw new Error(`No character named ${name}`);
+    }
+    await insertInput(ctx, worldId, 'setSoil', { x, y, x1, y1, state, crop, ...(watered === undefined ? {} : { watered }), ...(character ? { owner: { character: character._id, name: character.name } } : {}) });
     return { tiles };
   },
 });
@@ -704,6 +716,7 @@ export const startOver = internalMutation({
         health: undefined,
         mood: undefined,
         coins: undefined,
+        books: undefined,
         chapter: undefined,
         startedAt: Date.now(),
         timeInTown: undefined,

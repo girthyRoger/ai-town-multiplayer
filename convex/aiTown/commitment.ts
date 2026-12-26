@@ -13,7 +13,7 @@ import { Farming } from './farming';
 import { DraughtsTable, gameOf } from './draughts';
 import { SEATING_KINDS } from './seating';
 import { Craft, Work, workOf } from './crafting';
-import { BREAD } from './stacks';
+import { isFood } from './foods';
 import { deriveConversationState, LiveConversationLike, partnerIn, sortConversations } from './conversationState';
 
 /** Longest reason a player can give with --because. */
@@ -30,7 +30,7 @@ export const waitConditionValidator = v.union(
   v.object({ kind: v.literal('free'), playerId: v.string(), name: v.string() }),
   // That bush (the nearest bare one in view when the wait started) has berries again.
   v.object({ kind: v.literal('berries'), thingId: v.string() }),
-  // Ripe wheat is in view (town-ryd.3).
+  // Ripe wheat is in view (town-ryd.3): from an older CLI only, and no other crop can be waited for (town-3fb.12).
   v.object({ kind: v.literal('wheat') }),
   // That need gets worse than it was (hungry, lonely).
   v.object({ kind: v.literal('hungry') }),
@@ -44,7 +44,7 @@ export type WaitCondition = Infer<typeof waitConditionValidator>;
 export const commitmentValidator = v.object({
   // join: on the way into a group, or waiting there to be welcomed (town-a4x.8).
   // sleep: asleep by choice (town-4rn.3); its label is where ("on the ground").
-  // till, plant, harvest: working the soil (town-ryd.2, town-ryd.3); mill, bake (town-ryd.5, town-ryd.6);
+  // till, plant, harvest, water: working the soil (town-ryd.2, town-ryd.3, town-8lk.11); mill, bake (town-ryd.5, town-ryd.6);
   // fish (town-8lk.1); chop (town-8lk.2); cook (town-8lk.4).
   kind: v.union(
     v.literal('walk'),
@@ -56,6 +56,7 @@ export const commitmentValidator = v.object({
     v.literal('till'),
     v.literal('plant'),
     v.literal('harvest'),
+    v.literal('water'),
     v.literal('mill'),
     v.literal('bake'),
     v.literal('fish'),
@@ -80,6 +81,7 @@ export const WORK_COMMITMENTS = {
   tilling: 'till',
   planting: 'plant',
   harvesting: 'harvest',
+  watering: 'water',
   milling: 'mill',
   baking: 'bake',
   fishing: 'fish',
@@ -161,7 +163,7 @@ export function activityOf(opts: {
   // On the way into a group (town-a4x.8): whose, and whether waiting there to be welcomed.
   joining?: { names: string[]; waiting: boolean; invited: boolean };
   eating: boolean;
-  // Tilling, planting or harvesting (town-ryd.2, town-ryd.3), milling or baking (town-ryd.5, town-ryd.6),
+  // Tilling, planting, watering or harvesting (town-ryd.2, town-ryd.3, town-8lk.11), milling or baking (town-ryd.5, town-ryd.6),
   // fishing (town-8lk.1) chopping (town-8lk.2) or cooking (town-8lk.4).
   working?: Work;
   walking: boolean;
@@ -216,7 +218,7 @@ export function activityOf(opts: {
   }
   if (opts.eating) {
     const what = c?.kind === 'eat' && c.label ? c.label : 'a berry bush';
-    return { kind: 'eating', text: `eating ${what === BREAD ? what : `at ${what}`}`, ...(c?.kind === 'eat' ? because : {}) };
+    return { kind: 'eating', text: `eating ${isFood(what) ? what : `at ${what}`}`, ...(c?.kind === 'eat' ? because : {}) };
   }
   if (opts.working) {
     return { kind: opts.working, text: opts.working, ...(c?.kind === WORK_COMMITMENTS[opts.working] ? because : {}) };
@@ -249,6 +251,7 @@ export const SHIELDS: Record<ActivityKind, number> = {
   tilling: 0.3,
   planting: 0.3,
   harvesting: 0.3,
+  watering: 0.3,
   milling: 0.3,
   baking: 0.3,
   fishing: 0.3,
@@ -283,7 +286,7 @@ export function activityIn(
     hunger?: { faintedFor?: number };
     sleep?: { on: string };
     seat?: { kind: string };
-    pathfinding?: { meeting?: unknown };
+    pathfinding?: { meeting?: unknown; atWork?: unknown };
     eating?: unknown;
     tilling?: unknown;
     farming?: { doing: Farming['doing'] };
@@ -294,7 +297,7 @@ export function activityIn(
   queued?: Commitment,
   told: Told = 'you',
 ) {
-  const walking = queued ? queued.kind === 'walk' : !!me.pathfinding && !me.pathfinding.meeting;
+  const walking = queued ? queued.kind === 'walk' : !!me.pathfinding && !me.pathfinding.meeting && !me.pathfinding.atWork;
   const eating = queued ? queued.kind === 'eat' : !!me.eating;
   const working = queued
     ? (Object.keys(WORK_COMMITMENTS) as Work[]).find((w) => WORK_COMMITMENTS[w] === queued.kind)

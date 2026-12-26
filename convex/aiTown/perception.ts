@@ -15,9 +15,14 @@ import { Point } from '../util/types';
 import { VISION } from '../constants';
 import { outCold } from './rest';
 import { isTree } from './trees';
-import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
-import { Craft, EATING_BREAD, EATING_FISH, Work, seenAt } from './crafting';
-import { Farming, Soil, fieldsInView, isRipe } from './farming';
+import { HEALTH_CONTRACT, knows } from '../contract';
+import { READABLES, isReadable } from './board';
+import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, isThingKind, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
+import { Craft, Work, seenAt } from './crafting';
+import type { EatingFood } from './foods';
+import { Farming } from './farming';
+import { Soil, fieldsInView } from './fields';
+import { isBare } from './soil';
 import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea } from './vision';
 import type { Place } from './worldMap';
 import type { DatabaseWriter } from '../_generated/server';
@@ -32,7 +37,7 @@ export const HEAR_TALKING_BELOW = 9;
 /** Something lies ahead of a walker within this angle of their heading. */
 export const TOWARDS_DEGREES = 22.5;
 
-export type Activity = 'standing' | 'walking' | 'eating' | typeof EATING_BREAD | typeof EATING_FISH | Work | 'talking' | 'fainted' | 'asleep';
+export type Activity = 'standing' | 'walking' | 'eating' | EatingFood | Work | 'talking' | 'fainted' | 'asleep';
 
 type PlayerLike = {
   id: string;
@@ -101,7 +106,7 @@ export function snapshot(
   conversations: Iterable<ConversationLike>,
   things: ThingDef[],
   states: Map<string, ThingState>,
-  soil: Soil = new Map(),
+  soil: Soil = new Soil(),
 ): Snapshot {
   const talking = talkingConversations(conversations);
   const out: Snapshot = { players: new Map(), talking, berries: new Map(), eaters: new Map(), unripe: new Set(), ripe: new Map() };
@@ -111,9 +116,8 @@ export function snapshot(
   }
   for (const t of things) if (!isTree(t)) out.berries.set(t.id, berriesOf(states, t.id) > 0);
   for (const p of soil.values()) {
-    if (!p.crop) continue;
-    if (isRipe(p)) out.ripe.set(p.id, p.crop.kind);
-    else out.unripe.add(p.id);
+    if (p.cell.is === 'ripe') out.ripe.set(p.id, p.cell.crop);
+    else if (!isBare(p.cell)) out.unripe.add(p.id);
   }
   return out;
 }
@@ -159,7 +163,7 @@ function aheadOf(opts: {
   }
   for (const t of opts.things) {
     // One line for every CLI, so no farm thing in it, nor the stand, a tree and the like; a windmill is named as a place, below.
-    if (isFarmThing(t) || isCoinsThing(t)) continue;
+    if (!isThingKind(t.kind) || isFarmThing(t) || isCoinsThing(t)) continue;
     if (t.area === viewer.inside && thingDistance(t, viewer.position).distance <= thingRange(t)) {
       consider(thingDistance(t, walker.position).cell, { name: thingLabel(t, opts.places) });
     }
@@ -190,6 +194,12 @@ function cameIntoView(was: { position: Point; inside?: string }, viewer: PlayerL
   return [...nearest.values()];
 }
 
+/** The contract that is told of a kind of thing, if a CLI that is told of what comes into view may not know it. */
+const sinceOf = ({ kind }: ThingDef) => {
+  const since = isReadable(kind) ? READABLES[kind].contract : undefined;
+  return since && !knows(HEALTH_CONTRACT, since) ? { since } : {};
+};
+
 // Fainted or asleep, a player notices nothing (town-3xm.1, town-4rn.3).
 const perceives = (p: PlayerLike) => !!p.human && !outCold(p);
 
@@ -211,8 +221,12 @@ export function perceptionEvents(
   },
 ): RecordedEvent[] {
   const after = snapshot(world.players, world.conversations, world.things, world.states);
-  const soil = world.soil ?? new Map();
-  const ripened = new Set([...before.unripe].filter((id) => soil.has(id) && isRipe(soil.get(id)!)));
+  const soil = world.soil ?? new Soil();
+  // The cells ripe now that were not, and the crop on each.
+  const ripened = new Map([...before.unripe].flatMap((id) => {
+    const cell = soil.get(id)?.cell;
+    return cell?.is === 'ripe' ? [[id, cell.crop] as const] : [];
+  }));
   const events: RecordedEvent[] = [];
   for (const viewer of world.players) {
     const was = before.players.get(viewer.id);
@@ -303,7 +317,7 @@ export function perceptionEvents(
 
     for (const { thing, cell, distance: d, label } of cameIntoView(was, viewer, world.things, world.places)) {
       const where = { direction: compassDirection(viewer.position, cell), cells: Math.round(d) };
-      events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, thing: label, ...where }, [viewer.id]));
+      events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, ...sinceOf(thing), thing: label, ...where }, [viewer.id]));
     }
 
     // Bushes in view. A tree has nothing to tell here (town-8lk.2), and there are many.
@@ -337,15 +351,15 @@ export function perceptionEvents(
     // the next is no news (town-ryd.3).
     for (const field of ripened.size ? fieldsInView(soil, viewer) : []) {
       const ripe = field.plots.filter((p) => ripened.has(p.id));
-      for (const crop of new Set(ripe.map((p) => p.crop!.kind))) {
+      for (const crop of new Set(ripe.map((p) => ripened.get(p.id)!))) {
         if (field.plots.some((p) => before.ripe.get(p.id) === crop)) continue;
         const { cell, distance: d } = nearestCell(
-          { cells: ripe.filter((p) => p.crop!.kind === crop).map((p) => [p.x, p.y]) },
+          { cells: ripe.filter((p) => ripened.get(p.id) === crop).map((p) => [p.x, p.y]) },
           viewer.position,
         );
         const label = thingLabel({ kind: crop, cells: field.plots.map((p) => [p.x, p.y]) }, world.places);
         const where = { direction: compassDirection(viewer.position, cell), cells: Math.round(d) };
-        events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: field.id, thing: label, change: 'ripe', ...where }, [viewer.id]));
+        events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: field.id, thing: label, change: 'ripe', crop, ...where }, [viewer.id]));
       }
     }
   }

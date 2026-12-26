@@ -1,7 +1,7 @@
 // The oven's fire (town-8lk.6): the rules, and what the engine does with them. What the player API answers and shows is in
 // convex/town.test.ts; baking at an oven that is lit, in baking.test.ts and crafting.test.ts.
 import { DAY_MS } from './clock';
-import { coinsTown } from './coinsTown.forTests';
+import { coinsTown, feesPaid } from './coinsTown.forTests';
 import { LOAF_MS } from './crafting';
 import { FIRE_PIT, MAX_LOGS, OVEN, fireShown, fireView } from './fires';
 import { OVEN_1, readyOven } from './oven.forTests';
@@ -13,7 +13,7 @@ const PIT = { id: 'fire-pit:1', kind: FIRE_PIT, cells: [[8, 6]] };
 const wood = (count: number) => ({ carrying: { kind: WOOD, count } });
 /** p:1 at (9, 5), next to the oven and the pit, and p:2 at (10, 5). */
 function bakery(players: Parameters<typeof coinsTown>[0] = [{ id: 'p:1' }], state: ThingState[] = []) {
-  const t = coinsTown(players, { things: [OVEN_1, PIT], world: { things: state } });
+  const t = coinsTown(players, { things: [OVEN_1, PIT], world: { rents: feesPaid(['human p:1', 'human p:2', 'human p:3']), things: state } });
   t.events();
   const fire = () => fireView(t.game.world.things, OVEN_1);
   return { ...t, fire, state: () => t.game.world.things.get(OVEN_1.id) };

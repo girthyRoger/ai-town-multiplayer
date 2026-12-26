@@ -54,6 +54,7 @@ describe('milling, baking and eating bread, on the sheet', () => {
 
   test('baking, and in which room', () => {
     expect(room({ crafting: { doing: 'baking' } })).toBe('Baking in the bakery');
+    expect(room({ crafting: { doing: 'baking', makes: 'pumpkin pie' } })).toBe('Baking pumpkin pie in the bakery');
     expect(room({ crafting: { doing: 'baking' }, carrying: { kind: 'bread', count: 2 } })).toBe(
       'Baking in the bakery, carrying 2 bread',
     );

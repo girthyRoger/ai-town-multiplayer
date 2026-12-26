@@ -13,7 +13,8 @@
     "or is empty (drawn as the void). `walk`: players can stand there. Everything else blocks.",
     "sprites: pack rects drawn over the tiles at room pixel positions, in order (furniture, pictures).",
     "blocked: floor cells furniture stands on. beds: each bed's cells; a bed is a thing players sleep in.",
-    "barrels, ovens: likewise, the things players store water in and bake at (town-ryd.4, town-ryd.6).",
+    "barrels, ovens, chests, bookshelves: likewise, the things players store water in, bake at, keep goods in and read at",
+    "(town-ryd.4, town-ryd.6, town-3fb.13). Each is drawn by its sprite, which may be wider than the cells it blocks.",
     "entry: the cell a player arrives on. exit: the cell of the way out (a door, as a thing).",
     "tools/art/manifest.mjs turns a layout into the composite image the atlas takes the room's tiles from."
   ],
@@ -79,7 +80,7 @@
       "exit": [7, 9]
     },
     "bakeryRoom": {
-      "_comment": "The user's choices of 22 Dec 2026 (town-ryd.7): the bedroom's shell with a stone furnace, two barrels and a counter without a sink. The way out is one cell left of centre, as the bakery's door. The furnace is the oven.",
+      "_comment": "The user's choices of 22 Dec 2026 (town-ryd.7) and 26 Dec 2026 (town-3fb.13): the bedroom's shell with a stone furnace, two barrels, a narrow bookshelf with blue books and the store's chest. The way out is one cell left of centre, as the bakery's door. The furnace is the oven.",
       "tileSource": "houseTiles",
       "rows": [
         ".............",
@@ -119,12 +120,14 @@
         { "what": "stone furnace, not lit", "src": "furnace", "x": 0, "y": 0, "w": 32, "h": 32, "at": [88, 46] },
         { "what": "barrel, empty", "src": "barrels", "x": 8, "y": 8, "w": 16, "h": 18, "at": [48, 60] },
         { "what": "barrel, empty", "src": "barrels", "x": 8, "y": 8, "w": 16, "h": 18, "at": [64, 60] },
-        { "what": "counter", "src": "counters", "x": 64, "y": 32, "w": 32, "h": 16, "at": [128, 62] },
+        { "what": "narrow bookshelf, blue books", "src": "school", "x": 244, "y": 91, "w": 24, "h": 26, "at": [120, 52] },
+        { "what": "chest, plain wooden", "src": "chests", "x": 232, "y": 0, "w": 16, "h": 16, "at": [145, 62] },
         { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [76, 131] }
       ],
-      "blocked": [[8, 4], [9, 4]],
       "barrels": [[[3, 4]], [[4, 4]]],
       "ovens": [[[6, 4]]],
+      "bookshelves": [[[8, 4]]],
+      "chests": [[[9, 4]]],
       "entry": [5, 8],
       "exit": [5, 9]
     }

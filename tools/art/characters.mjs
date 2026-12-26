@@ -7,7 +7,7 @@
 // frame count and files in data/art/manifest.json ("characters"). A kind in `characters.big` has bigger frames,
 // with the character in the middle.
 export const DIRS = ['down', 'up', 'right', 'left'];
-export const KINDS = ['walk', 'idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle', 'sit', 'fish', 'axe', 'cast', 'reel', 'catch'];
+export const KINDS = ['walk', 'idle', 'dead', 'carry', 'carrywalk', 'lift', 'hoe', 'sickle', 'sit', 'fish', 'axe', 'cast', 'reel', 'catch', 'water'];
 export const POSES = ['sleep'];
 // No row is wider: a kind with many big frames goes on below, so the sheets stay small.
 const ROW = 320;

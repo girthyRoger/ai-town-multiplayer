@@ -40,7 +40,7 @@ test('a refused plan says why by name, and can not be applied', () => {
     // @ts-expect-error a plan that may be refused
     applyFill(new Map(), who, plans.fill);
     // @ts-expect-error a plan that may be refused
-    applyTrade(who, who, plans.trade);
+    applyTrade(new Map(), who, who, plans.trade);
   };
 });
 
@@ -58,5 +58,6 @@ test('how an offer ended is made from the plan: each reason, and who or what it 
   expect(end(from, { ...to, ...at(8) })).toEqual({ how: 'apart' });
   expect(end(at(5), to)).toEqual({ how: 'failed', failure: { who: 'from', why: 'lacks', item: give } });
   expect(end(from, at(6))).toEqual({ how: 'failed', failure: { who: 'to', why: 'lacks', item: want } });
-  expect(end(from, { ...to, carrying: { kind: 'flour', count: 3 } })).toEqual({ how: 'failed', failure: { who: 'to', why: 'arms', item: give, holding: { kind: 'flour', count: 3 } } });
+  // No character, so no store to put it in.
+  expect(end(from, { ...to, carrying: { kind: 'flour', count: 3 } })).toEqual({ how: 'failed', failure: { who: 'to', why: 'noRoom', item: give } });
 });

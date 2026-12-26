@@ -1,6 +1,7 @@
 // Stores (town-3fb.4): what a character keeps out of their arms. A kind of thing that is a store holds
 // one for every CLI character, each reaching only their own; now only the chest. Next to it `store`
-// lists what is in it, `deposit` puts in and `withdraw` takes out; none takes any time. It takes dry goods,
+// lists what is in it, `deposit` puts in and `withdraw` takes out; none takes any time. A trade reaches it from
+// anywhere (belongings.ts). It takes dry goods,
 // so no water. What is in a store stays while its character is away.
 //
 // Stores are kept in the world by character, not on the player, who comes and goes: bread ages in them
@@ -15,18 +16,20 @@ import type { Actor } from './actor';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { depositRefusal, withdrawRefusal } from './refusals';
-import { BREAD, COOKED_FISH, Carrying, Freshness, RAW_FISH, STACK_KINDS, WOOD, aged, carryingValidator, freshness, stackLimit, together } from './stacks';
+import { Carrying, STACK_KINDS, Shown, aged, carryingValidator, shown, spills, spoiledIn, stackLimit, together } from './stacks';
 import type { ThingDef } from './things';
 
 export const CHEST = 'chest';
 
 // Every kind of thing that is a store: how many of each kind it holds for one character, the first
 // contract that is told of it. Another store is a row here, its name in THING_KINDS and its line in the
-// player API's EFFECTS. The chest holds three times what the arms do; the numbers are placeholders for
-// the trials to set (town-3fb.10).
+// player API's EFFECTS. The chest holds ten times what the arms do of each kind that is dry, so a new kind needs no
+// number here (town-3fb.14).
+const TIMES_THE_ARMS = 10;
+const dryGoods = Object.keys(STACK_KINDS).filter((kind) => !spills(kind));
 export const STORES: Record<string, { holds: Record<string, number>; contract: string }> = {
   [CHEST]: {
-    holds: { wheat: 3 * stackLimit('wheat'), flour: 3 * stackLimit('flour'), [BREAD]: 3 * stackLimit(BREAD), [RAW_FISH]: 3 * stackLimit(RAW_FISH), [COOKED_FISH]: 3 * stackLimit(COOKED_FISH), [WOOD]: 3 * stackLimit(WOOD) },
+    holds: Object.fromEntries(dryGoods.map((kind) => [kind, TIMES_THE_ARMS * stackLimit(kind)])),
     contract: COINS_CONTRACT,
   },
 };
@@ -68,15 +71,15 @@ export function setStored(stores: Stores, store: string, character: string, kind
 export const STORED_KINDS = Object.keys(STACK_KINDS).filter((kind) => Object.keys(STORES).some((store) => storeHolds(store, kind)));
 
 /** What a player is told of one kind in their store: how many there are, how many it holds at most, and whether what spoils is fresh. */
-export type StoredView = { kind: string; count: number; holds: number; freshness?: Freshness };
-export function storedView(stores: Stores, store: string, character: string | undefined, kind: string): StoredView {
+export type StoredView = Shown & { holds: number };
+export function storedView(stores: Stores, store: string, character: string | undefined, kind: string, contract: string | undefined): StoredView {
   const item = storedIn(stores, store, character, kind);
-  const looks = item && freshness(item);
-  return { kind, count: item?.count ?? 0, holds: storeHolds(store, kind), ...(looks ? { freshness: looks } : {}) };
+  const { freshness: looks, ...goods } = shown(item ?? { kind, count: 0 }, contract);
+  return { ...goods, holds: storeHolds(store, kind), ...(item && looks ? { freshness: looks } : {}) };
 }
 /** Of every kind it holds, those there are none of too. */
-export const storeView = (stores: Stores, store: string, character: string | undefined) =>
-  Object.keys(STORES[store].holds).map((kind) => storedView(stores, store, character, kind));
+export const storeView = (stores: Stores, store: string, character: string | undefined, contract: string | undefined) =>
+  Object.keys(STORES[store].holds).map((kind) => storedView(stores, store, character, kind, contract));
 
 /** Game time passes in every store as in a room; what has spoiled is gone, and noted for its character. */
 export function tickStores(stores: Stores, dt: number) {
@@ -106,7 +109,7 @@ export function takeSpoiled(stores: Stores, store: string, character: string) {
   return spoiled;
 }
 
-export const spoiledText = (kind: string, count: number) => `${count} ${kind} in your store has spoiled.`;
+export const spoiledText = (kind: string, count: number) => spoiledIn('in your store', kind, count);
 
 /** The kinds of store within a player's reach, nearest first. */
 export const storesInReach = (things: ThingDef[], who: Actor) => [...new Set(thingsInReach(things, who, isStore).map((t) => t.kind))];

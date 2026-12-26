@@ -126,14 +126,14 @@ export const worldState = query({
         const id = ctx.db.normalizeId('characters', character);
         const saved = id && (await ctx.db.get(id));
         // `look`: for the face of one who is away.
-        return { store, name: saved?.name ?? null, look: saved?.character ?? null, playerId: world.players.find((p) => p.human === character)?.id ?? null, items: items.map(shown) };
+        return { store, name: saved?.name ?? null, look: saved?.character ?? null, playerId: world.players.find((p) => p.human === character)?.id ?? null, items: items.map((c) => shown(c)) };
       }),
     );
     const chapter = loadChapter(world.chapter);
-    // Who put down what is for the town's own log only (town-3fb.10).
-    const { putBy: _, debts: __, kept, ...rest } = world;
-    // What each saw a moment ago is for them alone (town-9uw).
-    const shownWorld = { ...rest, players: world.players.map(({ lately: ___, ...p }) => p) };
+    // Who put down what is for the town's own log only (town-3fb.10); who has paid a day's fee, for them alone (town-0jt.3).
+    const { putBy: _, debts: __, rents: _rents, kept, ...rest } = world;
+    // What each saw a moment ago is for them alone (town-9uw), and so are the books they have bought (town-0jt.2).
+    const shownWorld = { ...rest, players: world.players.map(({ lately: ___, books: _books, ...p }) => p) };
     return {
       world: shownWorld,
       engine,
@@ -146,8 +146,8 @@ export const worldState = query({
   },
 });
 
-// The most sales of one day the page is sent, the latest: the stand buys 45 things a day at most.
-const SALES_SHOWN = 50;
+// The most sales of one day the page is sent, the latest: the stand buys 80 things a day at most.
+const SALES_SHOWN = 80;
 
 // What the page's panels show of the town's trading (town-3fb.9, town-3fb.11), asked for only while one is open:
 // the board as it is written up, the debts on which something is owed, and what was sold today, the latest first.

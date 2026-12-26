@@ -18,7 +18,7 @@ import { TREE, isFelled } from './trees';
 
 type States = Map<string, ThingState>;
 
-/** Game time to cut a tree down: 2 town hours. */
+/** Game time to cut a tree down, in a neutral mood (workSpeed.ts): 2 town hours. */
 export const CHOP_MS = DAY_MS / 12;
 /** The wood a tree leaves, each number as likely. Never more than one stack holds. */
 export const YIELD = { least: 6, most: 14 };

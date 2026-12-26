@@ -12,7 +12,7 @@
 import { Infer, v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
-import { COINS_CONTRACT } from '../contract';
+import { COINS_CONTRACT, ECONOMY_CONTRACT } from '../contract';
 import { Chapter, StoredMark, coinsAway, coinsText, dayOf, hasVisited, wasIn } from './chapter';
 import type { Clock } from './clock';
 import { BoardDebt, boardDebtValidator } from './debt';
@@ -20,10 +20,15 @@ import { boardDebtText } from './debtWords';
 import type { SerializedPlayer } from './player';
 
 export const BOARD = 'board';
+/** Where a character's books are read (town-0jt.2): what is in them is books.ts's. */
+export const BOOKSHELF = 'bookshelf';
 
 // Every kind of thing that can be read next to it, and the first contract that is told of it. Another is
 // a row here, its name in THING_KINDS, its line in the player API's EFFECTS, and its sections in `read`.
-export const READABLES: Record<string, { contract: string }> = { [BOARD]: { contract: COINS_CONTRACT } };
+export const READABLES: Record<string, { contract: string }> = {
+  [BOARD]: { contract: COINS_CONTRACT },
+  [BOOKSHELF]: { contract: ECONOMY_CONTRACT },
+};
 export const isReadable = (kind: string) => Object.hasOwn(READABLES, kind);
 
 // When what is on it was written up: as morning came, as a chapter started, as it ended (which stays

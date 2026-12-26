@@ -49,6 +49,8 @@ export default defineSchema({
     mood: v.optional(moodValidator),
     // And their coins (town-3fb.2); absent: none yet.
     coins: v.optional(v.number()),
+    // And the books they have bought (town-0jt.2), by their names in BOOKS; absent: none.
+    books: v.optional(v.array(v.string())),
     // The chapter they last left the town in (town-3fb.1): the one those coins are of, and what they
     // have been told of it. Absent: there was none.
     chapter: v.optional(chapterMarkValidator),

@@ -1,0 +1,49 @@
+// What is eaten of what is carried or lies in reach (town-ryd.6, town-8lk.4, town-eno.9), as plain data. Each is eaten whole or
+// not at all. Another food is a row here, the goods one in STACK_KINDS (stacks.ts), and its feeling one in FEELINGS (mood.ts).
+// Berries eaten at a bush are no goods, and go by things.ts.
+import type { TimedKind } from './mood';
+import { BAKED_POTATO, BERRIES, BLUEBERRY_MUFFIN, BREAD, COOKED_FISH, FISH_STEW, FISH_TACOS, PUMPKIN_PIE, PUMPKIN_SOUP } from './stacks';
+
+/** Game time to eat one. */
+export const EAT_BREAD_MS = 5_000;
+/** What a whole meal fills: the meter, from empty. */
+export const WHOLE_MEAL = 100;
+/** What berries picked off a bush fill, in meter points: a full bush, half a meal, gives two. */
+export const BERRIES_FILL = 25;
+
+export type Food = {
+  /** Points of the hunger meter it fills. */
+  fills: number;
+  /** Game time to eat it. */
+  ms: number;
+  /** One of it, as the player reads it: "You ate a bread". */
+  one: string;
+  /** Its name is of more than one: "the fish tacos ... are gone". */
+  many?: true;
+  /** The feeling it leaves (FEELINGS); absent: none. */
+  feeling?: TimedKind;
+  /** The kind of event that tells of it. Those with one of their own came before the others. */
+  toldBy: 'ateBread' | 'ateCookedFish' | 'ateFood';
+};
+const meal = { fills: WHOLE_MEAL, ms: EAT_BREAD_MS };
+export const FOODS: Record<string, Food> = {
+  [BREAD]: { ...meal, one: 'a bread', feeling: 'ateBread', toldBy: 'ateBread' },
+  [COOKED_FISH]: { ...meal, one: 'a cooked fish', feeling: 'ateCookedFish', toldBy: 'ateCookedFish' },
+  [BAKED_POTATO]: { ...meal, one: 'a baked potato', feeling: 'ateBakedPotato', toldBy: 'ateFood' },
+  [PUMPKIN_SOUP]: { ...meal, one: 'a pumpkin soup', feeling: 'atePumpkinSoup', toldBy: 'ateFood' },
+  [FISH_TACOS]: { ...meal, one: 'some fish tacos', many: true, feeling: 'ateFishTacos', toldBy: 'ateFood' },
+  [FISH_STEW]: { ...meal, one: 'a fish stew', feeling: 'ateFishStew', toldBy: 'ateFood' },
+  [BLUEBERRY_MUFFIN]: { ...meal, one: 'a blueberry muffin', feeling: 'ateBlueberryMuffin', toldBy: 'ateFood' },
+  [PUMPKIN_PIE]: { ...meal, one: 'a pumpkin pie', feeling: 'atePumpkinPie', toldBy: 'ateFood' },
+  [BERRIES]: { fills: BERRIES_FILL, ms: EAT_BREAD_MS, one: 'some berries', many: true, toldBy: 'ateFood' },
+};
+export const isFood = (kind: string) => Object.hasOwn(FOODS, kind);
+
+/** What others see someone at who eats one. */
+export type EatingFood = `eating ${string}`;
+export const eatingFood = (food: string = BREAD): EatingFood => `eating ${food}`;
+/** The food someone is seen eating; undefined: they are at something else. */
+export const foodSeen = (activity: string): string | undefined => {
+  const food = activity.startsWith('eating ') ? activity.slice('eating '.length) : undefined;
+  return food !== undefined && isFood(food) ? food : undefined;
+};

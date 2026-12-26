@@ -279,7 +279,7 @@ function finish(game: Game, table: DraughtsTable, winner: Side | undefined, how:
   for (const s of ['red', 'black'] as const) {
     tell(game, g.ids[s], g.ids[otherSide(s)], { what: 'over', result: !winner ? 'draw' : winner === s ? 'won' : 'lost', how });
     // It leaves each a feeling about the other (town-7lw.5), told by itself after this.
-    if (winner) game.world.players.get(parseGameId('players', g.ids[s]))?.feel(winner === s ? 'wonAtDraughts' : 'lostAtDraughts', undefined, g[otherSide(s)]);
+    if (winner) game.world.players.get(parseGameId('players', g.ids[s]))?.feel(winner === s ? 'wonAtDraughts' : 'lostAtDraughts', { who: g[otherSide(s)] });
   }
   news(game, table.id, [g.ids.red, g.ids.black], { what: 'over', ...(winner ? { winner: g.ids[winner] } : {}) });
 }

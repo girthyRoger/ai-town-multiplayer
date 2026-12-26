@@ -28,7 +28,7 @@ type Doer = {
   eating?: unknown;
   tilling?: unknown;
   farming?: { doing: Farming['doing'] };
-  crafting?: { doing: Craft };
+  crafting?: { doing: Craft; makes?: string };
   commitment?: Commitment;
   inside?: string;
   carrying?: Carrying;
@@ -49,6 +49,8 @@ export function doingLine(
 ): string {
   const activity = activityIn(world, player, nameOf, undefined, 'they');
   const room = player.inside && WITH_ROOM.includes(activity.kind) ? areaName(player.inside) : undefined;
-  const text = (SAID[activity.kind] ?? activity.text) + (room ? ` in ${room}` : '') + (player.carrying ? `, carrying ${carried(player.carrying)}` : '');
+  // Which food, where there are several (town-eno.9).
+  const making = player.crafting?.makes && activity.kind === player.crafting.doing ? ` ${player.crafting.makes}` : '';
+  const text = (SAID[activity.kind] ?? activity.text) + making + (room ? ` in ${room}` : '') + (player.carrying ? `, carrying ${carried(player.carrying)}` : '');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

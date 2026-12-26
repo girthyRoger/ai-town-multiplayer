@@ -50,13 +50,14 @@ const WORK_ANIMATIONS: Record<Work, { kind: string; frames?: number }> = {
   tilling: { kind: 'hoe' },
   planting: { kind: 'lift', frames: 2 },
   harvesting: { kind: 'sickle' },
+  watering: { kind: 'water' },
   milling: { kind: 'lift' },
   baking: { kind: 'lift' },
   cooking: { kind: 'lift' },
   fishing: { kind: 'fish' },
   chopping: { kind: 'axe' },
 };
-const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05, fish: 0.05, axe: 0.14 } as Record<string, number>;
+const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05, fish: 0.05, axe: 0.14, water: 0.1 } as Record<string, number>;
 // The sack that fills beside a miller, relative to (x, y).
 const SACK_AT = { x: 12, y: 7 };
 // Where the fish caught so far lie, on the ground behind someone fishing, as both hands are on the rod.
@@ -204,7 +205,8 @@ export const Character = ({
 
   const side = direction === 'left' || direction === 'right';
   const mirror = direction === 'left' ? -1 : 1;
-  const buckets = carrying?.kind === WATER ? BUCKETS_AT[side ? 'side' : 'front'].slice(0, carrying.count) : [];
+  // Someone tipping water out has it in the can of that animation.
+  const buckets = carrying?.kind === WATER && kind !== 'water' ? BUCKETS_AT[side ? 'side' : 'front'].slice(0, carrying.count) : [];
   // Only the near bucket of a side view hangs in front of the body.
   const bucket = (i: number) =>
     carrying && buckets[i] && <StackItem key={i} item={carrying} x={buckets[i].x * mirror} y={buckets[i].y + drop} />;

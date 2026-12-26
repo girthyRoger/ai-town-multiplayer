@@ -88,7 +88,7 @@ const FOLLOWS: Follows = {
   offerMade: (game, { offer: { id, from, to, give, want }, inPlaceOf }) => {
     game.recordEvent({ kind: 'tradeOffer', playerId: to, other: from, offer: id, give, want, ...(inPlaceOf ? { inPlaceOf } : {}) }, [to]);
   },
-  offerEnded: (game, { offer, end, newsTo, debts }) => {
+  offerEnded: (game, { offer, end, newsTo, debts, after }) => {
     const { left: _, ...made } = offer;
     game.endedOffers.push({ ...made, end });
     const { id, from, to, give, want, conversationId: talk } = offer;
@@ -103,7 +103,8 @@ const FOLLOWS: Follows = {
         const [gave, got] = playerId === from ? [give, want] : [want, give];
         const mine = characterOf(playerId);
         const owed = debts?.map(({ number, owes, what, count, by }) => ({ number, mine: owes.character === mine, what, count, by }));
-        game.recordEvent({ kind: 'tradeDone', playerId, other, gave, got, coins: playerOf(game, playerId)?.coins ?? 0, ...(owed ? { debts: owed } : {}) }, [playerId]);
+        const stored = after?.[playerId === from ? 'from' : 'to'].intoStore;
+        game.recordEvent({ kind: 'tradeDone', playerId, other, gave, got, coins: playerOf(game, playerId)?.coins ?? 0, ...(stored ? { stored } : {}), ...(owed ? { debts: owed } : {}) }, [playerId]);
       } else {
         game.recordEvent({ kind: 'tradeOver', playerId, other, mine: playerId === from, give, want, end: endAsTold(offer, end, playerId) }, [playerId]);
       }

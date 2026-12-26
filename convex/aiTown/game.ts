@@ -93,7 +93,7 @@ const gameStateDiff = v.object({
   savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
   // Coins of the CLI players who left in the step, to be kept with their characters (town-3fb.2),
   // and the chapter they left in (town-3fb.1).
-  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
+  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), books: v.optional(v.array(v.string())), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
   // Offers to trade that ended in the step (town-3fb.5).
   trades: v.optional(v.array(endedOfferValidator)),
   // The board written up in the step (town-3fb.6).
@@ -104,7 +104,7 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake', 'fish', 'chop', 'cook']);
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'water', 'harvest', 'mill', 'bake', 'fish', 'chop', 'cook']);
 const ENDS_A_WAIT = new Set<string>([
   'moveTo',
   'eat',
@@ -113,6 +113,7 @@ const ENDS_A_WAIT = new Set<string>([
   'useDoor',
   'till',
   'plant',
+  'water',
   'harvest',
   'mill',
   'bake',
@@ -171,7 +172,7 @@ export class Game extends AbstractGame {
   // step they leave in are in no saved world.
   boardWriting?: BoardWriting;
   endedOffers: EndedOffer[] = [];
-  keptCoins: Array<{ character: string; coins: number; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
+  keptCoins: Array<{ character: string; coins: number; books?: string[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
   /** Who has died since the last save (engine ids). */
   died = new Set<string>();
 
@@ -415,7 +416,7 @@ export class Game extends AbstractGame {
     // After the soil's and the bread's own time, so what is tilled, sown or baked now starts whole.
     for (const player of this.world.players.values()) {
       player.tickCarried(this, dt);
-      player.tickWork(this, dt);
+      player.tickWork(this, now, dt);
     }
     // The time of day changing is told to every CLI player who can notice it (town-4rn.1).
     const { phase, newDay: day } = this.world.moveClock(dt);
@@ -570,9 +571,9 @@ export class Game extends AbstractGame {
         }
       }
     }
-    for (const { character, coins, chapter, needs } of diff.keptCoins ?? []) {
+    for (const { character, coins, books, chapter, needs } of diff.keptCoins ?? []) {
       const id = ctx.db.normalizeId('characters', character);
-      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter, ...needs });
+      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter, ...(books ? { books } : {}), ...needs });
     }
     for (const trade of diff.trades ?? []) {
       await ctx.db.insert('trades', { worldId, ...trade });

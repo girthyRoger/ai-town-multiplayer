@@ -23,8 +23,9 @@ export const clockInputs = {
       let newDayCome: NewDay | undefined;
       if (args.first) {
         game.world.clock = newClock();
-        // The first day again, on which nothing has been bought (town-3fb.3).
+        // The first day again, on which nothing has been bought (town-3fb.3), nor any fee paid (town-0jt.3).
         delete game.world.bought;
+        delete game.world.rents;
         // Nothing in anyone's store (town-3fb.4), and no chapter yet (town-3fb.1), nor anything owed (town-g8u.1).
         game.world.stores.clear();
         game.world.debts = [];

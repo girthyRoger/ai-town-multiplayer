@@ -5,9 +5,9 @@ import { useElementSize, useMediaQuery } from 'usehooks-ts';
 import { Stage } from '@pixi/react';
 import { ConvexProvider, useConvex, useQuery } from 'convex/react';
 import { CharacterNow, CharacterTab, CharacterTop, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
-import { PANEL_TITLES, ThingPanel } from './ThingPanels.tsx';
+import { FieldOwner, FieldPanel, ThingPanel } from './ThingPanels.tsx';
+import { PANELS } from '../panels.ts';
 import DraughtsBoard from './DraughtsBoard.tsx';
-import { DRAUGHTS_TABLE } from '../../convex/aiTown/seating.ts';
 import { PANEL_ART, Tabs, Title } from './Panel.tsx';
 import type { Selected } from './Player.tsx';
 import BottomSheet from './BottomSheet.tsx';
@@ -25,8 +25,8 @@ export const SHOW_DEBUG_UI = !!import.meta.env.VITE_SHOW_DEBUG_UI;
 export const PHONE_QUERY = '(max-width: 767px)';
 
 // The town fills the window (town-f51). A character, once tapped or clicked, gets a panel at the
-// top right on desktop, or a bottom sheet on a phone; so do the stand, the chest and the board
-// (town-3fb.9). One is open at a time; nothing shows while none is selected.
+// top right on desktop, or a bottom sheet on a phone; so do the things of panels.ts
+// (town-3fb.9) and the fields. One is open at a time; nothing shows while none is selected.
 export default function Game({ footerHeight }: { footerHeight: number }) {
   const convex = useConvex();
   const [selectedElement, setSelectedElement] = useState<Selected>();
@@ -57,10 +57,17 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   const selectedId =
     selectedElement?.kind === 'player' && game.world.players.has(selectedElement.id) ? selectedElement.id : undefined;
   const selectedThing = selectedElement?.kind === 'thing' ? selectedElement.thing : undefined;
-  const title = selectedId ? game.playerDescriptions.get(selectedId)?.name ?? 'Someone' : selectedThing && PANEL_TITLES[selectedThing];
+  // The field as it is now, whatever has joined it since the tap; soil that is grass again has none.
+  const selectedField = selectedElement?.kind === 'field' ? game.world.soil.fieldOf(selectedElement.plot) : undefined;
+  const title = selectedId
+    ? game.playerDescriptions.get(selectedId)?.name ?? 'Someone'
+    : selectedThing
+      ? PANELS[selectedThing].title
+      : selectedField && 'Field';
   // The height a panel has between the top of the page and its footer.
   const available = `calc(100% - ${footerHeight + 32}px)`;
   const close = () => setSelectedElement(undefined);
+  const panel = selectedThing ? <ThingPanel kind={selectedThing} worldId={worldId} game={game} /> : selectedField && <FieldPanel field={selectedField} />;
   const room = game.worldMap.areas.find((a) => a.id === viewing);
   return (
     <>
@@ -95,7 +102,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           Inside {room.name}: tap outside to leave
         </button>
       )}
-      {selectedThing === DRAUGHTS_TABLE && (
+      {selectedElement?.kind === 'draughts' && (
         // The one draughts table of the map.
         <DraughtsBoard table={[...game.world.draughts.values()].find((t) => t.game ?? t.finished)} onClose={close} />
       )}
@@ -106,6 +113,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           style={{ ...PANEL_ART, maxHeight: available, ...(selectedId ? { height: `min(760px, ${available})` } : {}) }}
         >
           <Title onClose={close}>{title}</Title>
+          {selectedField && <FieldOwner field={selectedField} game={game} />}
           {selectedId ? (
             <>
               <CharacterTop game={game} playerId={selectedId} />
@@ -119,19 +127,20 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
             </>
           ) : (
             <div className="town-scroll flex flex-col gap-3 min-h-0 overflow-y-auto" style={SCROLL_BAR}>
-              <ThingPanel kind={selectedThing!} worldId={worldId} game={game} />
+              {panel}
             </div>
           )}
         </div>
       )}
       {title && phone && (
         <BottomSheet
-          key={selectedId ?? selectedThing}
+          key={selectedId ?? selectedThing ?? 'field'}
           fit={!selectedId}
           top={
             <div className="flex flex-col gap-3">
               <Title onClose={close}>{title}</Title>
               {selectedId && <CharacterTop game={game} playerId={selectedId} compact />}
+              {selectedField && <FieldOwner field={selectedField} game={game} />}
             </div>
           }
           onClose={close}
@@ -149,7 +158,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
             </div>
           ) : (
             <div className="flex flex-col gap-3">
-              <ThingPanel kind={selectedThing!} worldId={worldId} game={game} />
+              {panel}
             </div>
           )}
         </BottomSheet>
