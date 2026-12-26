@@ -814,14 +814,14 @@ waits before it withers, stages and yield. A new crop is a row; what is reaped i
   time: the one in their arms, or else the nearest. A cell is reaped whole or not at all, so it stops when none is left or
   the next would not fit in the arms. The reply is `{ tiles, already }`, how many cells of it are ripe now.
 - **The end** is told by `planted`, `watered` or `harvested`, with `tiles`, `reason` and `text`, and `gained` (harvest) or `waiting`
-  (watering): "You sowed 6 cells. Wheat grows only while it is watered, and ripens after about 7 town days of that. No bare
+  (watering): "You sowed 6 cells. Wheat grows only while it is watered. No bare
   soil is left in your field.", "You harvested 4 cells: 7 wheat. Your arms have no room for more." Cut short, what is done is
   kept.
 - **Its stages** (town-3fb.12) are in its row in `CROPS`, each from a share of the way to ripe: wheat is `sown` (0),
   `sprouting` (0.10), `growing` (0.35), `tall and green` (0.60), `turning gold` (0.85), `ripe` (1); potatoes are `bushy` and
   `in flower` after `growing`; pumpkins are `spreading` and `in flower` after `sprouting`. They are words for what is seen,
-  with no number and no time; how long a crop takes is told once, as it is sown (the user, 24 Dec 2026: players stood by
-  their fields waiting). They show wherever a field's state does: in `look` and on the page. No change of stage is told as an
+  with no number and no time; how long a crop takes is in the farming book (see The bookshelf), and a CLI from before
+  contract 0.4.17, which can't buy one, is told it as the crop is sown. They show wherever a field's state does: in `look` and on the page. No change of stage is told as an
   event, but for a crop ripening in view (below). A CLI is sent only words it knows (`inWordsBefore`): below 0.4.16
   `growing` for those of the later crops, and below 0.4.10 `sown` for `sprouting` and `growing` for all others before `ripe`.
 - **`look`** offers `plant`, `water` and `harvest` on a field when this player could do it now.
@@ -1409,6 +1409,8 @@ The bookshelf has books that tell how the town's farming and cooking work, in nu
   bought, and `buy <book>` for each other they have the coins for.
 - **Refusals**: no bookshelf within reach, no such book, bought already, too few coins, and for reading, "You haven't bought the book
   "Farming": town buy farming, 10 coins."; `read` alone at a bookshelf is refused with the commands that read.
+- **What the books sell is told nowhere else** to a CLI that can buy them (contract 0.4.17): not how many of what bread is made of, where an oven is
+  explained, nor how long a crop takes, as it is sown. An older CLI is told both, as it was.
 - **On the page** its panel has the books and their price. Who has bought one is not sent to the page.
 - **Older CLIs** (before 0.4.16) are told nothing of it, nor that it comes into view.
 - `testing:placeBookshelf '{"x":30,"y":20}'` puts one on a tile of a map without one, as `testing:placeStand` does.

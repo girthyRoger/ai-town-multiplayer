@@ -12,7 +12,7 @@ import { workOf } from './crafting';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { TILE_CLASS } from '../../data/tileClasses';
 import { DAY_MS } from './clock';
-import { FARMING_CONTRACT, REST_CONTRACT } from '../contract';
+import { FARMING_CONTRACT, FIELDS_CONTRACT, REST_CONTRACT } from '../contract';
 import { REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
 import { TILL_ENERGY, TILL_MS, cropToPlant, groundProblem } from './farming';
 import { Soil, fieldText, fieldsInView, yieldOf } from './fields';
@@ -76,10 +76,10 @@ function town(
     for (let ms = 0; ms < most && workOf(p(id)); ms += 200) pass(200);
   };
   // The sentences of the farm work that ended so far.
-  const told = () =>
+  const told = (contract = FIELDS_CONTRACT) =>
     game.events
       .filter((e) => ['tilled', 'planted', 'harvested', 'watered'].includes(e.data.kind))
-      .map((e) => tellEvent(1, { at: 0, data: e.data } as any, e.to[0], (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract: FARMING_CONTRACT }).text);
+      .map((e) => tellEvent(1, { at: 0, data: e.data } as any, e.to[0], (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract }).text);
   // The soil as words, by tile.
   const soil = () => Object.fromEntries([...game.world.soil.values()].map((s) => [`${s.x},${s.y}`, soilWord(s.cell)]));
   const doing = (id: string) => activityIn({ conversations: [] }, p(id), () => '');
@@ -367,7 +367,9 @@ describe('wheat (town-ryd.3)', () => {
     t.work('p:1');
     // The other field, also in view, is left as it is.
     expect(Object.entries(t.soil()).filter(([, word]) => word === 'bare')).toEqual([['5,7', 'bare']]);
-    expect(t.told()).toEqual(['You sowed 17 cells. Wheat grows only while it is watered, and ripens after about 7 town days of that. No bare soil is left in your field.']);
+    expect(t.told()).toEqual(['You sowed 17 cells. Wheat grows only while it is watered. No bare soil is left in your field.']);
+    // How long it takes is in the farming book (town-0jt.2); a CLI that can't buy one is told.
+    expect(t.told(FARMING_CONTRACT)).toEqual(['You sowed 17 cells. Wheat grows only while it is watered, and ripens after about 7 town days of that. No bare soil is left in your field.']);
     expect(t.p('p:1').farming).toBeUndefined();
     expect(t.game.events.map((e) => e.data.kind).filter((k) => k !== 'social')).toEqual(['planted']);
   });
@@ -391,7 +393,7 @@ describe('wheat (town-ryd.3)', () => {
     t.input('moveTo', { playerId: 'p:1', destination: null });
     t.p('p:2').energy = { value: 0.0001, level: 2 };
     t.pass(16);
-    expect(t.told()).toEqual(['You sowed 2 cells. Wheat grows only while it is watered, and ripens after about 7 town days of that. You stopped.', 'You harvested 5 cells: 11 wheat. You fell asleep.']);
+    expect(t.told()).toEqual(['You sowed 2 cells. Wheat grows only while it is watered. You stopped.', 'You harvested 5 cells: 11 wheat. You fell asleep.']);
     expect(Object.values(t.soil()).filter((w) => w === 'sown')).toHaveLength(2);
     // Falling asleep drops it, as ever.
     expect([...t.game.world.stacks.values()]).toEqual([stack('wheat', 11, 15, 5)]);

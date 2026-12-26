@@ -192,10 +192,14 @@ export function tilledText(reason: FarmEndReason, run?: { asked: number; tiles: 
 const oneTilledText = (reason: FarmEndReason) =>
   reason === 'done' ? 'You tilled the soil.' : `You didn't finish tilling, and no soil was made. ${WHY[reason]}`;
 
-/** How long a crop takes, told as it is sown (town-vbl): nobody need stand by it. */
-const ripensText = (crop: string) => `${crop[0].toUpperCase()}${crop.slice(1)} grows only while it is watered, and ripens after about ${Math.round(CROPS[crop].ripensMs / DAY_MS)} town days of that.`;
-export const plantedText = (crop: string, done: number, reason: FarmEndReason) =>
-  `You sowed ${cells(done)}. ${done ? `${ripensText(crop)} ` : ''}${reason === 'done' ? 'No bare soil is left in your field.' : WHY[reason]}`;
+/**
+ * What a crop needs, told as it is sown. How long it takes is for the farming book to tell (town-0jt.2); a CLI that can't
+ * buy one is told it here (`noBooks`), as it always was (town-vbl).
+ */
+const growsText = (crop: string, noBooks: boolean) =>
+  `${crop[0].toUpperCase()}${crop.slice(1)} grows only while it is watered${noBooks ? `, and ripens after about ${Math.round(CROPS[crop].ripensMs / DAY_MS)} town days of that` : ''}.`;
+export const plantedText = (crop: string, done: number, reason: FarmEndReason, noBooks = false) =>
+  `You sowed ${cells(done)}. ${done ? `${growsText(crop, noBooks)} ` : ''}${reason === 'done' ? 'No bare soil is left in your field.' : WHY[reason]}`;
 
 export const harvestedText = (done: number, gained: number, crop: string, reason: FarmEndReason) =>
   `You harvested ${cells(done)}${done ? `: ${told({ kind: crop, count: gained })}` : ''}. ${reason === 'done' ? `No ripe ${wordFor(crop, 0)} ${areSeveral(crop, 0) ? 'are' : 'is'} left in your field.` : reason === 'armsFull' ? 'Your arms have no room for more.' : WHY[reason]}`;

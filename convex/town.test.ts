@@ -5757,6 +5757,20 @@ describe('foods (town-eno.9)', () => {
     expect(JSON.stringify([await older.does(look), await older.does(store), await older.does(drop)])).not.toContain('"told"');
   });
 
+  test('at first sight an oven is explained without what bread is made of, which the cooking book sells; an older CLI is told it (town-0jt.2)', async () => {
+    const explained = async (contract: string) => {
+      const t = await kitchen();
+      const world = await t.db.get(t.worldId);
+      const id = t.idOf('Tess');
+      await appendEvents(t.db as any, t.worldId, [makeEvent({ kind: 'fainted', playerId: id, wakesIn: 1 }, [id])], () => world.players[0].human, scorer(t.db as any, t.worldId, world, Date.now()));
+      return (await t.heard('Tess', contract)).wake.effects.find((e: string) => e.startsWith('An oven'));
+    };
+    expect(await explained(FOODS_CONTRACT)).toBe(
+      'An oven bakes bread and other foods while it is lit, and it is lit while there is wood in it: next to one, town put loads what they are made of, or the wood you carry, and town bake <food> bakes. It is rented by the day: next to it, town rent pays 4 coins to bake there until morning.',
+    );
+    expect(await explained(HEALTH_CONTRACT)).toMatch(/^An oven bakes bread, one flour and one water each/);
+  });
+
   test('an older CLI is told nothing of picking and can do none of it', async () => {
     const t = await kitchen();
     await t.db.patch(t.worldId, { stacks: [{ id: 'stack:5,5', kind: 'berries', count: 2, x: 5, y: 5 }] });
