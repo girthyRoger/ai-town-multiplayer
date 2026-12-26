@@ -152,6 +152,9 @@ describe('the table and the sum (criteria 1 to 7, 11, 17)', () => {
       ['ateFishStew', 'ate a fish stew', 15, 1],
       ['ateBlueberryMuffin', 'ate a blueberry muffin', 15, 1],
       ['atePumpkinPie', 'ate a pumpkin pie', 20, 1],
+      // town-7lw.5: one for each opponent.
+      ['wonAtDraughts', 'beat {who} at draughts', 5, 1],
+      ['lostAtDraughts', 'lost to {who} at draughts', -5, 1],
     ]);
   });
 
@@ -608,7 +611,7 @@ describe('kept, and carried over from the probe (criteria 8 to 10, 12 to 14)', (
   test('its contract is still served, on the line of the newest (criterion 16; town-eno.5 criterion 17)', () => {
     expect(verdictFor(MOOD_CONTRACT)).toEqual({ compatible: true });
     expect(MOOD_CONTRACT).toBe('0.4.6');
-    expect([SERVED_CONTRACTS, FEELINGS_CONTRACT, SERVER_VERSION]).toEqual([['0.4.15', '0.3.0', '0.2.1'], '0.4.7', '0.16.3']);
+    expect([SERVED_CONTRACTS, FEELINGS_CONTRACT, SERVER_VERSION]).toEqual([['0.4.17', '0.3.0', '0.2.1'], '0.4.7', '0.17.1']);
   });
 });
 
@@ -688,9 +691,10 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     return { ...t, conversationId, say, leave };
   };
 
-  test('each in words: cause, effect, how long, and the whole (criteria 1 to 4, 6)', () => {
+  test('each of them in words: cause, effect, how long, and the whole (criteria 1 to 4, 6)', () => {
     // Those of the other foods are worded as these are (town-eno.9).
-    expect(KINDS.slice(0, 8).map((kind) => feelingView(kind))).toEqual([
+    const worded = KINDS.filter((kind) => !['ateBakedPotato', 'atePumpkinSoup', 'ateFishTacos', 'ateFishStew', 'ateBlueberryMuffin', 'atePumpkinPie'].includes(kind));
+    expect(worded.map((kind) => feelingView({ kind, who: { key: 'c:2', name: 'Sorrel' } }))).toEqual([
       { id: 'sleptOnGround', cause: 'slept on the ground', effect: 'lowers your mood a lot', lasts: 'for about a day', text: 'Slept on the ground: lowers your mood a lot, for about a day.' },
       { id: 'malnourished', cause: 'malnourished', effect: 'lowers your mood a lot', lasts: 'while you are starving', text: 'Malnourished: lowers your mood a lot, while you are starving.' },
       { id: 'veryLonely', cause: 'very lonely', effect: 'lowers your mood a lot', lasts: 'while you are very lonely', text: 'Very lonely: lowers your mood a lot, while you are very lonely.' },
@@ -699,13 +703,15 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
       { id: 'sleptInBed', cause: 'slept in a bed', effect: 'lifts your mood somewhat', lasts: 'for about a day', text: 'Slept in a bed: lifts your mood somewhat, for about a day.' },
       { id: 'ateBread', cause: 'ate a bread', effect: 'lifts your mood somewhat', lasts: 'for about a day', text: 'Ate a bread: lifts your mood somewhat, for about a day.' },
       { id: 'ateCookedFish', cause: 'ate a cooked fish', effect: 'lifts your mood a little', lasts: 'for about a day', text: 'Ate a cooked fish: lifts your mood a little, for about a day.' },
+      { id: 'wonAtDraughts', cause: 'beat Sorrel at draughts', effect: 'lifts your mood a little', lasts: 'for about a day', text: 'Beat Sorrel at draughts: lifts your mood a little, for about a day.' },
+      { id: 'lostAtDraughts', cause: 'lost to Sorrel at draughts', effect: 'lowers your mood a little', lasts: 'for about a day', text: 'Lost to Sorrel at draughts: lowers your mood a little, for about a day.' },
     ]);
   });
 
   test('the effect words follow the strength in the table (criterion 3)', () => {
     const at = (strength: number) => {
       const spy = jest.replaceProperty(FEELINGS.goodTalk as { strength: number }, 'strength', strength);
-      const { effect } = feelingView('goodTalk');
+      const { effect } = feelingView({ kind: 'goodTalk' });
       spy.restore();
       return effect;
     };
@@ -716,7 +722,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
   });
 
   test('the sentence for each starting, and for each ending (criteria 7, 8)', () => {
-    expect(KINDS.map(feelingText)).toEqual([
+    expect(KINDS.map((k) => feelingText(k, 'Sorrel'))).toEqual([
       'You slept on the ground: it lowers your mood a lot.',
       'You are malnourished: it lowers your mood a lot.',
       'You are very lonely: it lowers your mood a lot.',
@@ -731,8 +737,10 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
       'You ate a fish stew: it lifts your mood somewhat.',
       'You ate a blueberry muffin: it lifts your mood somewhat.',
       'You ate a pumpkin pie: it lifts your mood somewhat.',
+      'You beat Sorrel at draughts: it lifts your mood a little.',
+      'You lost to Sorrel at draughts: it lowers your mood a little.',
     ]);
-    expect(KINDS.map((feeling) => moodMovedText('neutral', { feeling, ended: true }))).toEqual([
+    expect(KINDS.map((feeling) => moodMovedText('neutral', { feeling, ended: true, who: 'Sorrel' }))).toEqual([
       'The night on the ground is behind you. You feel neutral.',
       'You are no longer malnourished. You feel neutral.',
       'You are no longer very lonely. You feel neutral.',
@@ -747,6 +755,8 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
       'The fish stew you ate is behind you. You feel neutral.',
       'The blueberry muffin you ate is behind you. You feel neutral.',
       'The pumpkin pie you ate is behind you. You feel neutral.',
+      'Beating Sorrel at draughts is behind you. You feel neutral.',
+      'Losing to Sorrel at draughts is behind you. You feel neutral.',
     ]);
     // A start is told by its own event, just before: here only the word (never the same news twice).
     expect(KINDS.map((feeling) => moodMovedText('low', { feeling }))).toEqual(KINDS.map(() => 'You feel low.'));
@@ -756,7 +766,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
 
   test('no number in anything told, and nothing that says what to do (criteria 3, 4, 6, 11)', () => {
     const all = KINDS.flatMap((feeling) => [
-      ...Object.values(feelingView(feeling)),
+      ...Object.values(feelingView({ kind: feeling })),
       feelingText(feeling)!,
       ...MOOD_WORDS.flatMap((w) => [moodMovedText(w, { feeling }), moodMovedText(w, { feeling, ended: true })]),
     ]);
@@ -885,7 +895,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
   test('only a drop starting or the word going down wakes a waiting player, once for one cause (criterion 10)', async () => {
     const base = (d: EventData) => baseScore(d, { id: 'p:1', position: { x: 0, y: 0 } }, () => 0, () => undefined).base;
     const wakes = KINDS.filter((feeling) => base({ kind: 'feeling', playerId: 'p:1', feeling }) > SHIELDS.waiting);
-    expect(wakes).toEqual(['sleptOnGround', 'malnourished', 'veryLonely', 'lonely']);
+    expect(wakes).toEqual(['sleptOnGround', 'malnourished', 'veryLonely', 'lonely', 'lostAtDraughts']);
     expect(base({ kind: 'feeling', playerId: 'p:1', feeling: 'lonely', noWorse: true })).toBe(0);
     // As much as a need getting worse, no more.
     expect(base({ kind: 'feeling', playerId: 'p:1', feeling: 'lonely' })).toBe(base({ kind: 'social', playerId: 'p:1', state: 'lonely' }));

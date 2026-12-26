@@ -635,9 +635,6 @@ describe('mood (town-eno.1, town-eno.2)', () => {
 });
 
 describe('mood and the speed of work (town-eno.8)', () => {
-  // Served from the release that sets its number on.
-  beforeAll(() => void SERVED_CONTRACTS.unshift(WORK_SPEED_CONTRACT));
-  afterAll(() => void SERVED_CONTRACTS.shift());
   const FEELS = {
     low: { feelings: [{ kind: 'sleptOnGround', left: 9e6 }], level: 1 },
     content: { feelings: [{ kind: 'sleptInBed', left: 9e6 }, { kind: 'ateBread', left: 9e6 }], level: 3 },
@@ -695,7 +692,7 @@ describe('mood and the speed of work (town-eno.8)', () => {
   });
 
   test('of a sleep nothing is said as it starts, and it is told to one who gets up by choice (criterion 6)', async () => {
-    for (const [mood, reply] of [['low', { spiritsText: LOW }], ['neutral', null]] as const) {
+    for (const [mood, reply] of [['low', { spiritsText: 'Your spirits are low and you slept poorly.' }], ['neutral', null]] as const) {
       const t = await workshop(mood);
       await t.patchPlayer('Tess', { energy: { value: 30, level: 1 } });
       expect(await t.now('Tess', sleep)).toEqual({ on: 'ground', where: 'on the ground', already: false });
@@ -955,9 +952,6 @@ describe('carrying (town-ryd.1)', () => {
 });
 
 describe('farming (town-ryd.2, town-ryd.3)', () => {
-  // Served from the release that sets its number on.
-  beforeAll(() => void SERVED_CONTRACTS.unshift(FIELDS_CONTRACT));
-  afterAll(() => void SERVED_CONTRACTS.shift());
   const plot = (x: number, y: number, state: Parameters<typeof plotIn>[2] = 'bare', whose = 'Tess') => plotIn(x, y, state, 'wheat', whose);
   const old = (x: number, y: number) => plotOf(x, y, { is: 'bare', left: 60_000 }, plot(x, y).owner);
   // Tess and Theo in a meadow with a copse at (5, 1), on the contract that knows about farming.
@@ -4081,7 +4075,6 @@ describe('the log and the report (town-3fb.10)', () => {
 });
 
 describe('a command answered as done that the engine then refuses is told to its player (town-gko.5)', () => {
-  serveEconomy();
   type T = Awaited<ReturnType<typeof meadow>>;
   const at = { Tess: { x: 5, y: 5 } };
   const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], board: [6, 5], barrel: [5, 6], oven: [6, 6], 'fishing spot': [5, 5], tree: [4, 4], 'fire pit': [6, 4], windmill: [6, 5], bookshelf: [6, 6] };
@@ -5572,9 +5565,6 @@ describe('health (town-0jt.1)', () => {
 });
 
 describe('foods (town-eno.9)', () => {
-  // Served from the release that sets its number on.
-  beforeAll(() => void SERVED_CONTRACTS.unshift(FOODS_CONTRACT));
-  afterAll(() => void SERVED_CONTRACTS.shift());
   /** Tess and Theo by a bush, an oven and a fire pit; an older CLI is Theo's when asked for with `older`. */
   const kitchen = async (things: object[] = []) => {
     const t = await meadow({ 'berry bush': [4, 4], oven: [5, 4], 'fire pit': [6, 4] }, undefined, FOODS_CONTRACT);
@@ -5754,15 +5744,7 @@ describe('foods (town-eno.9)', () => {
   });
 });
 
-// A CLI on a contract this server doesn't serve yet: the number is set at release (contract.ts).
-function serveEconomy() {
-  const served = SERVED_CONTRACTS[0];
-  beforeAll(() => void (SERVED_CONTRACTS[0] = ECONOMY_CONTRACT));
-  afterAll(() => void (SERVED_CONTRACTS[0] = served));
-}
-
 describe('renting the windmill and the oven (town-0jt.3)', () => {
-  serveEconomy();
   const mills = async () => {
     const t = await meadow({ windmill: [5, 4], oven: [6, 6] }, { Tess: { x: 5, y: 5 }, Theo: { x: 6, y: 5 } }, ECONOMY_CONTRACT);
     await t.db.patch(t.worldId, { rents: undefined, things: [readyOven({ flour: 5, water: 5 })] });
@@ -5805,7 +5787,6 @@ describe('renting the windmill and the oven (town-0jt.3)', () => {
 });
 
 describe('the bookshelf (town-0jt.2)', () => {
-  serveEconomy();
   const shelf = () => meadow({ bookshelf: [6, 4] }, { Tess: { x: 5, y: 5 }, Theo: { x: 7, y: 5 } }, ECONOMY_CONTRACT);
   const FARMING = { book: 'farming', title: 'Farming', price: 10 };
 

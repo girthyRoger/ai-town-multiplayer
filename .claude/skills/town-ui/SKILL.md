@@ -75,4 +75,7 @@ look (the market stall is under Beach). For panels, the best sheets are `UI/0.2.
 3. Update "Web page" in `docs/DESIGN.md`.
 
 Not yet in this language: the page's title, the clock, the "Inside …" button and the credits (`town-panel`), and the
-footer. The draughts board's close-up (town-7lw.3) is not built; it should use these pieces.
+footer.
+
+The draughts board close up (`DraughtsBoard.tsx`, town-7lw.3) is the one panel in the middle of the page, over a
+dimmed town, and the one a tap outside closes. Its board and pieces are our own pixel art.

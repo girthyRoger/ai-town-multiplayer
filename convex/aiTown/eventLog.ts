@@ -22,7 +22,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { Point } from '../util/types';
 import { canSeePlayer, nearestCell, shownDoing, viewFrom, visiblePlayerIds } from './vision';
 import { playerName, SOMEONE } from './names';
-import { fadingCount, hasMemoriesOf, readTownClock } from '../playerMemory/core';
+import { fadingCount, hasMemoriesOf, hasOpenCommitmentOf, readTownClock } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
@@ -258,7 +258,7 @@ export type EventData =
   // A feeling started that no other event tells them of (town-eno.5): a good talk they ended
   // themselves, say. `noWorse`: their mood is no lower for it, as when lonely takes the place of very
   // lonely, so it wakes nobody.
-  | { kind: 'feeling'; playerId: string; feeling: FeelingKind; noWorse?: boolean }
+  | { kind: 'feeling'; playerId: string; feeling: FeelingKind; /** The name of whom it is about. */ who?: string; noWorse?: boolean }
   // What they carried has spoiled, all of it (town-ryd.6): only bread does.
   | { kind: 'spoiled'; playerId: string; what: string }
   // What they had in their store has spoiled since they were last next to it (town-3fb.4).
@@ -829,6 +829,7 @@ const AT_PLACE = 2;
 /**
  * The familiarity hint (town-w80.1): someone coming into view, or a place arrived at, that the
  * player has memories of is marked `familiar` with its name. Nothing of the memories themselves.
+ * `familiarOpen`: one of them is an open commitment (town-w80.2); not which, nor what it says.
  */
 async function addFamiliarity(
   db: DatabaseReader,
@@ -840,7 +841,10 @@ async function addFamiliarity(
   for (const e of events) {
     if (e.kind === 'inView') {
       const name = (e.with as Named).name;
-      if (name !== SOMEONE && (await hasMemoriesOf(db, player, 'person', name))) e.familiar = name;
+      if (name !== SOMEONE && (await hasMemoriesOf(db, player, 'person', name))) {
+        e.familiar = name;
+        if (await hasOpenCommitmentOf(db, player, 'person', name)) e.familiarOpen = true;
+      }
     } else if (e.kind === 'arrived') {
       places ??=
         (
@@ -860,6 +864,7 @@ async function addFamiliarity(
       for (const p of near) {
         if (await hasMemoriesOf(db, player, 'place', p.name)) {
           e.familiar = p.name;
+          if (await hasOpenCommitmentOf(db, player, 'place', p.name)) e.familiarOpen = true;
           break;
         }
       }
@@ -904,8 +909,8 @@ export function tellEvent(
     dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count }, droppedText: droppedText(dropped) } : undefined;
   // The feeling an event started, in one sentence, for a CLI that knows of feelings (town-eno.5).
   const tellsFeelings = knows(tell.contract, FEELINGS_CONTRACT);
-  const withFeeling = (feeling: FeelingKind | undefined) => {
-    const told = feeling && tellsFeelings ? feelingText(feeling) : undefined;
+  const withFeeling = (feeling: FeelingKind | undefined, who?: string) => {
+    const told = feeling && tellsFeelings ? feelingText(feeling, who) : undefined;
     return told ? { feelingText: told } : {};
   };
   // An event's sentence, and after it the feeling it started, also alone: in `feelingText`, and in
@@ -1015,7 +1020,7 @@ export function tellEvent(
       };
     }
     case 'wokeUp': {
-      const speed = knows(tell.contract, WORK_SPEED_CONTRACT) ? spiritsText(data) : undefined;
+      const speed = knows(tell.contract, WORK_SPEED_CONTRACT) ? spiritsText(data, 'slept') : undefined;
       const time = phaseDef(data.phase)?.id === 'night' ? 'It is still night.' : `It is ${data.phase}.`;
       return {
         ...base,
@@ -1103,7 +1108,7 @@ export function tellEvent(
     case 'mood':
       return { ...base, state: data.state, text: tellsFeelings ? moodMovedText(data.state, data.moved) : moodText(data.state) };
     case 'feeling': {
-      const told = withFeeling(data.feeling);
+      const told = withFeeling(data.feeling, data.who);
       return { ...base, text: told.feelingText, ...told };
     }
     // Only in the history (its `to` is empty): never in a player's list.

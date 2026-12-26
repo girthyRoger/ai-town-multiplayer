@@ -161,7 +161,8 @@ describe('sleep goes by the mood they fell asleep in (town-eno.8 criterion 8)', 
     };
     const wakes = 'You wake up, only half rested due to sleeping on the ground. It is morning.';
     const ground = 'You slept on the ground: it lowers your mood a lot.';
-    expect(woken(moodOf('content'))).toBe(`${wakes} You're in good spirits and the work goes quickly. ${ground}`);
+    expect(woken(moodOf('content'))).toBe(`${wakes} You're in good spirits and you slept well. ${ground}`);
+    expect(woken(moodOf('low'))).toBe(`${wakes} Your spirits are low and you slept poorly. ${ground}`);
     expect(woken(moodOf('neutral'))).toBe(`${wakes} ${ground}`);
     expect(woken(undefined)).toBe(wakes);
     expect(woken(moodOf('content'), HEALTH_CONTRACT)).toBe(`${wakes} ${ground}`);

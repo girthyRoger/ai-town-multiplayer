@@ -11,6 +11,7 @@
 import { Infer, v } from 'convex/values';
 import type { Game } from './game';
 import type { Player } from './player';
+import { parseGameId } from './ids';
 import { START, QUIET_DRAW, Side, legalMoves, moveName, moveNamed, otherSide, piecesOf, playMove } from './draughtsRules';
 import { joiningOf } from './group';
 import { DRAUGHTS_TABLE, SeatLeft, tablemates } from './seating';
@@ -151,6 +152,13 @@ export function draughtsText(e: DraughtsTold, other: string): string {
   }
 }
 
+/** How a finished game ended, as a spectator reads it (town-7lw.3). */
+export function resultText({ red, black, winner, how }: NonNullable<DraughtsTable['finished']>): { result: string; why: string } {
+  const loser = winner && { red, black }[otherSide(winner)].name;
+  const why = how === 'agreed' ? 'they both agreed to it' : REASONS[how as HowOver]?.(loser ?? '', 'has') ?? '';
+  return { result: winner ? `${{ red, black }[winner].name} wins!` : 'A draw', why: why && `${why.charAt(0).toUpperCase()}${why.slice(1)}.` };
+}
+
 /** What others at hand are told. */
 export function draughtsNewsText(e: DraughtsNews, [one, two]: string[], winner: string | undefined, at: string): string {
   if (e.what === 'started') return `${one} and ${two} ${e.saved ? 'picked up their game' : 'started a game'} of draughts (${at}).`;
@@ -270,6 +278,8 @@ function finish(game: Game, table: DraughtsTable, winner: Side | undefined, how:
   game.savedDraughts.push({ pair: pairOf(g.red.key, g.black.key) });
   for (const s of ['red', 'black'] as const) {
     tell(game, g.ids[s], g.ids[otherSide(s)], { what: 'over', result: !winner ? 'draw' : winner === s ? 'won' : 'lost', how });
+    // It leaves each a feeling about the other (town-7lw.5), told by itself after this.
+    if (winner) game.world.players.get(parseGameId('players', g.ids[s]))?.feel(winner === s ? 'wonAtDraughts' : 'lostAtDraughts', { who: g[otherSide(s)] });
   }
   news(game, table.id, [g.ids.red, g.ids.black], { what: 'over', ...(winner ? { winner: g.ids[winner] } : {}) });
 }

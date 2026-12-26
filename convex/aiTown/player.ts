@@ -115,10 +115,11 @@ import {
   cantGive,
   Feeling,
   FeelingKind,
+  Who,
   feelMeal,
+  feelingKey,
   freshMood,
   holdFeelings,
-  kindsHeld,
   loadMood,
   moodFell,
   moodValidator,
@@ -262,10 +263,10 @@ export class Player {
   seat?: Seat;
   mood?: Mood;
   // Within a step only, so not saved (town-eno.5): the feelings held when the last one ended, those
-  // that something happening started since, and those whose start an event already tells of.
+  // that something happening started since, and those whose start an event already tells of (feelingKey).
   private feltBefore: Feeling[];
-  private begun = new Set<FeelingKind>();
-  private startTold = new Set<FeelingKind>();
+  private begun = new Set<string>();
+  private startTold = new Set<string>();
   inside?: string;
   commitment?: Commitment;
   lately?: Lately[];
@@ -461,10 +462,10 @@ export class Player {
   // Something happened that leaves a feeling (town-eno.2): it starts, or starts afresh. Returns whether
   // it did: only a player whose CLI knows about mood has feelings (input `startMood`), as with energy.
   // The word for their mood follows at the end of the step (settleMood).
-  feel(kind: TimedKind, left?: number): boolean {
+  // `who`: the character it is about, for a kind that is held once for each (town-7lw.5).
+  feel(kind: TimedKind, { left, who }: { left?: number; who?: Who } = {}): boolean {
     if (!this.mood) return false;
-    startFeeling(this.mood, kind, left);
-    this.begun.add(kind);
+    this.begun.add(feelingKey(startFeeling(this.mood, kind, { left, who })));
     return true;
   }
 
@@ -502,11 +503,13 @@ export class Player {
   settleMood(game: Game) {
     if (!this.mood) return;
     holdFeelings(this.mood, this);
-    for (const feeling of kindsHeld(this.mood)) {
-      const started = this.begun.has(feeling) || !this.feltBefore.some((f) => f.kind === feeling);
-      if (started && !this.startTold.has(feeling)) {
+    const before = this.feltBefore.map(feelingKey);
+    for (const feeling of this.mood.feelings) {
+      const key = feelingKey(feeling);
+      const started = this.begun.has(key) || !before.includes(key);
+      if (started && !this.startTold.has(key)) {
         const noWorse = moodValue(this.mood) >= strengthOf(this.feltBefore);
-        game.recordEvent({ kind: 'feeling', playerId: this.id, feeling, ...(noWorse ? { noWorse } : {}) }, [this.id]);
+        game.recordEvent({ kind: 'feeling', playerId: this.id, feeling: feeling.kind, ...(feeling.who ? { who: feeling.who.name } : {}), ...(noWorse ? { noWorse } : {}) }, [this.id]);
       }
     }
     const was = settleWord(this.mood);
@@ -1650,7 +1653,7 @@ export const playerInputs = {
       if (problem) {
         throw new Error(problem);
       }
-      player.feel(args.kind as TimedKind, args.left);
+      player.feel(args.kind as TimedKind, { left: args.left });
       return null;
     },
   }),
