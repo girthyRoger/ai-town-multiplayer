@@ -9,9 +9,10 @@ import { debtCommands } from './debts';
 import { fishingCommands } from './fishingCommands';
 import { goodsCommands } from './goods';
 import { keptCommands } from './kept';
+import { pickCommands } from './picking';
 import { recipeCommands } from './recipeCommands';
 import { storeCommands } from './stores';
 import { tradeCommands } from './trades';
 
-export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...fishingCommands, ...choppingCommands, ...recipeCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands };
+export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...pickCommands, ...fishingCommands, ...choppingCommands, ...recipeCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands };
 export const isCommand = (name: string): name is keyof typeof COMMANDS => Object.hasOwn(COMMANDS, name);

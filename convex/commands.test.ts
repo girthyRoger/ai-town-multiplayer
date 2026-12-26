@@ -33,6 +33,8 @@ const THINGS = [
   { id: 'fishing-spot:1', kind: 'fishing spot', cells: [[9, 5], [8, 5]] as Array<[number, number]> },
   // In reach of Bo and Cy.
   { id: 'tree:11,3', kind: 'tree', cells: [[11, 4], [11, 3]] as Array<[number, number]> },
+  // In reach of p:1.
+  { id: 'bush:1', kind: 'berry bush', cells: [[8, 6]] as Array<[number, number]> },
   // In reach of all three but p:1.
   { id: 'fire-pit:1', kind: 'fire pit', cells: [[11, 6]] as Array<[number, number]> },
 ];
@@ -176,6 +178,19 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['flour into a barrel', { players: { 'p:3': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:3', into: 'barrel' }], "Can't put: wrongKind"],
     ['wood into the fire pit, as much as it has room for', { players: { 'p:2': { carrying: { kind: 'wood', count: 5 } } }, world: { things: [{ id: 'fire-pit:1', burnsFor: 1_000_000 }] } }, ['put', { playerId: 'p:2', into: 'fire pit' }], 'done'],
     ['no oven in reach', { players: { 'p:1': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:1', into: 'oven' }], "Can't put: none"],
+  ],
+  pick: [
+    ['all a full bush gives', {}, ['pick', { playerId: 'p:1' }], 'done'],
+    ['some, onto older ones', { players: { 'p:1': { carrying: { kind: 'berries', count: 9, age: 7 } } } }, ['pick', { playerId: 'p:1', count: 1 }], 'done'],
+    ['what a bush part eaten has', { world: { things: [{ id: 'bush:1', berries: 30 }] } }, ['pick', { playerId: 'p:1' }], 'done'],
+    ['more than it has', { world: { things: [{ id: 'bush:1', berries: 30 }] } }, ['pick', { playerId: 'p:1', count: 2 }], "Can't pick: tooMany"],
+    ['too little on it', { world: { things: [{ id: 'bush:1', berries: 20 }] } }, ['pick', { playerId: 'p:1' }], "Can't pick: tooFew"],
+    ['a bare bush', { world: { things: [{ id: 'bush:1', berries: 0, bareFor: 9 }] } }, ['pick', { playerId: 'p:1' }], "Can't pick: bare"],
+    ['someone eats at it', { players: { 'p:2': { eating: { thingId: 'bush:1' } } } }, ['pick', { playerId: 'p:1' }], "Can't pick: taken"],
+    ['no bush by them', {}, ['pick', { playerId: 'p:2' }], "Can't pick: none"],
+    ['another kind is carried', { players: { 'p:1': { carrying: bread(5) } } }, ['pick', { playerId: 'p:1' }], "Can't pick: otherKind"],
+    ['the arms are full', { players: { 'p:1': { carrying: { kind: 'berries', count: 10 } } } }, ['pick', { playerId: 'p:1' }], "Can't pick: full"],
+    ['asleep', { players: { 'p:1': ASLEEP } }, ['pick', { playerId: 'p:1' }], "Can't carry while asleep"],
   ],
   fish: [
     ['with empty arms', {}, ['fish', { playerId: 'p:1', seed: 7 }], 'done'],
@@ -374,6 +389,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           withdraw: () => ({ store: 'chest', kind: pick(KINDS), ...count }),
           grab: () => ({ ...(random(3) ? { kind: pick([...KINDS, 'water']) } : {}), ...count }),
           drop: () => count,
+          pick: () => count,
           put: () => ({ into: pick(['barrel', 'oven', 'fire pit']), ...count }),
           fish: () => ({ seed: random(1000), ...mood }),
           chop: () => ({ seed: random(1000), ...mood }),

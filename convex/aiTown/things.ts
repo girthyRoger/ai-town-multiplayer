@@ -25,6 +25,7 @@ import { isFelled, isTree } from './trees';
 import { planFish } from './fishing';
 import { CHEST, isStore, storeHolds } from './stores';
 import { WINDMILL, planMill } from './crafting';
+import { planPick } from './picking';
 import { planMake } from './recipes';
 import { Soil, SoilWord, countWords, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
@@ -137,6 +138,12 @@ export type StopEatingReason = 'full' | 'bare' | 'moved' | 'stopped' | 'talking'
 export function berriesOf(states: Map<string, ThingState>, id: string): number {
   // A bush saved when a full one held more (100, before town-ryd.6) is a full one.
   return Math.min(BUSH_MEAL, states.get(id)?.berries ?? BUSH_MEAL);
+}
+
+/** Sets the berries left on a bush: picked or eaten bare, it regrows after REGROW_MS; a full one has no state. */
+export function setBerries(states: Map<string, ThingState>, id: string, left: number) {
+  if (left <= 1e-6) states.set(id, { id, berries: 0, bareFor: REGROW_MS });
+  else if (left < BUSH_MEAL) states.set(id, { id, berries: left });
 }
 
 /**
@@ -291,6 +298,8 @@ export function thingsInView(opts: {
   debtActions?: string[];
   // The viewer's CLI names what is eaten (town-ryd.6), so the action on a bush is "eat berries".
   namesFood?: boolean;
+  // The viewer's CLI knows of what came with FOODS_CONTRACT (town-eno.9): picking berries, and the foods made.
+  knowsFoods?: boolean;
 }): ThingInView[] {
   const out: ThingInView[] = [];
   const viewer = { position: opts.from, inside: opts.inside, carrying: opts.carrying };
@@ -396,7 +405,10 @@ export function thingsInView(opts: {
       own = {
         state: berries ? 'berries' : 'bare',
         ...(eatenBy ? { eatenBy } : {}),
-        actions: berries && (eater === undefined || eater === opts.meId) ? [opts.namesFood ? 'eat berries' : 'eat'] : [],
+        actions: [
+          ...(berries && (eater === undefined || eater === opts.meId) ? [opts.namesFood ? 'eat berries' : 'eat'] : []),
+          ...(opts.knowsFoods && hands && planPick([thing], opts.states, viewer, () => (eater === opts.meId ? undefined : eater)).ok ? ['pick'] : []),
+        ],
       };
     }
     out.push({

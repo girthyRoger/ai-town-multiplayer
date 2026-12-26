@@ -23,6 +23,7 @@ const APPROVED: Record<string, string> = {
   'town:draughts': 'player command: ask someone to play draughts, or agree; move, draw, pause, resign (town-7lw.2)',
   'town:door': 'player command: go through the door next to me, into a room or back out (town-4rn.4)',
   'town:grab': 'player command: take from the stack within reach into my arms (town-ryd.1)',
+  'town:pick': 'player command: pick berries off the bush within reach into my arms (town-eno.9)',
   'town:drop': 'player command: put what I carry on the ground where I stand (town-ryd.1)',
   'town:put': 'player command: put what I carry into the barrel or oven within reach (town-ryd.4)',
   'town:store': 'player command: what is in my own store within reach, and how much it holds; changes nothing (town-3fb.4)',

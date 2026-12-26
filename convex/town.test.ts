@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { accept, bake, character, chop, cook, collect, deposit, pay, draughts, drop, eat, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
+import { pick, accept, bake, character, chop, cook, collect, deposit, pay, draughts, drop, eat, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
 import { Game, saveWorld } from './aiTown/game';
 import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
@@ -12,7 +12,7 @@ import { keptItems, loadKept, tickKept } from './aiTown/kept';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, WORK_SPEED_CONTRACT } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, WORK_SPEED_CONTRACT } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
@@ -4072,8 +4072,9 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'chop', 'collect', 'cook', 'deposit', 'drop', 'fish', 'grab', 'put', 'sell', 'withdraw']);
-    expect(new Set(ROWS.map((r) => (r[6] as any).command)).size).toBe(covered.length);
+    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'chop', 'collect', 'cook', 'deposit', 'drop', 'fish', 'grab', 'pick', 'put', 'sell', 'withdraw']);
+    // `pick` needs a newer CLI: see foods.
+    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick']).size).toBe(covered.length);
   });
 
   test('asleep by then, or gone from the town, which they are told as they come back', async () => {
@@ -5499,5 +5500,62 @@ describe('health (town-0jt.1)', () => {
     expect(saved(t).health).toBeDefined();
     await (startOver as any)._handler({ db: t.db, scheduler: { runAfter: async () => undefined } }, { confirm: 'forget everything' });
     expect(saved(t).health).toBeUndefined();
+  });
+});
+
+describe('foods (town-eno.9)', () => {
+  // Served from the release that sets its number on.
+  beforeAll(() => void SERVED_CONTRACTS.unshift(FOODS_CONTRACT));
+  afterAll(() => void SERVED_CONTRACTS.shift());
+  /** Tess and Theo by a bush, an oven and a fire pit; an older CLI is Theo's when asked for with `older`. */
+  const kitchen = async (things: object[] = []) => {
+    const t = await meadow({ 'berry bush': [4, 4], oven: [5, 4], 'fire pit': [6, 4] }, undefined, FOODS_CONTRACT);
+    await t.db.patch(t.worldId, { things });
+    const older = t.on(HEALTH_CONTRACT);
+    const refusedOlder = (fn: any, args: object = {}) => older('Tess', fn, args).then(() => 'done', (e: any) => e.data);
+    const saved = async () => (await t.db.get(t.worldId)).players.find((p: any) => p.id === t.idOf('Tess'));
+    return { ...t, older, refusedOlder, saved };
+  };
+
+  test('pick takes berries off a bush into the arms, answered before the engine and after; "berries" to eat are the bush\'s (criterion 5)', async () => {
+    const t = await kitchen();
+    expect((await t.thing('berry bush')).actions).toEqual(['eat berries', 'pick']);
+    expect(await t.now('Tess', pick, { count: 1 })).toEqual({ kind: 'berries', taken: 1, holding: { kind: 'berries', count: 1, freshness: 'fresh' }, state: 'berries' });
+    expect(await t.now('Tess', pick)).toMatchObject({ taken: 1, holding: { count: 2 }, state: 'bare' });
+    expect(await t.refused(pick)).toBe('This berry bush is bare. No other berry bush with berries is in view. Try further afield: walk on and look again.');
+    await t.engineRun();
+    expect([(await t.saved()).carrying, (await t.thing('berry bush')).state]).toEqual([expect.objectContaining({ kind: 'berries', count: 2 }), 'bare']);
+    await t.carrying('wheat', 3);
+    await t.db.patch(t.worldId, { things: [] });
+    expect((await t.thing('berry bush')).actions).toEqual(['eat berries']);
+    expect(await t.refused(pick)).toBe("You're carrying 3 wheat, and you can carry only one kind of thing at a time. town drop puts it down.");
+  });
+
+  test('a pick answered as done that the engine then refuses is told to them (town-gko.5)', async () => {
+    const t = await kitchen();
+    await t.heard('Tess');
+    expect(await t.now('Tess', pick)).toMatchObject({ taken: 2 });
+    await t.patchPlayer('Tess', { position: { x: 20, y: 20 } });
+    await t.engineRun();
+    const [told] = (await t.heard('Tess')).events.filter((e: any) => e.kind === 'notDone');
+    expect(told).toMatchObject({ command: 'pick', what: 'berries', count: 2, reason: 'none', text: "You did not pick 2 berries after all. Why, at the time: There's no berry bush within reach." });
+  });
+
+  test('"move to berries" is to a bush with some, and with none in view to a stack of picked ones', async () => {
+    const t = await kitchen();
+    const lies = { id: 'stack:7,7', kind: 'berries', count: 2, x: 7, y: 7 };
+    await t.db.patch(t.worldId, { stacks: [lies] });
+    expect(await t.now('Tess', moveTo, { target: 'berries' })).toMatchObject({ thingId: 'berry bush:1' });
+    await t.db.patch(t.worldId, { things: [{ id: 'berry bush:1', berries: 0, bareFor: 600_000 }] });
+    expect(await t.now('Tess', moveTo, { target: 'berries' })).toMatchObject({ thingId: 'stack:7,7' });
+  });
+
+  test('an older CLI is told nothing of picking and can do none of it', async () => {
+    const t = await kitchen();
+    await t.db.patch(t.worldId, { stacks: [{ id: 'stack:5,5', kind: 'berries', count: 2, x: 5, y: 5 }] });
+    const seen = await t.older('Tess', look);
+    expect(seen.things.map((x: any) => [x.kind, x.actions])).toEqual(expect.arrayContaining([['berry bush', ['eat berries']]]));
+    expect(JSON.stringify(seen)).not.toMatch(/"berries","count"|pick/);
+    expect(await t.refusedOlder(pick)).toBe('Picking berries needs a newer town CLI. Update the town CLI.');
   });
 });

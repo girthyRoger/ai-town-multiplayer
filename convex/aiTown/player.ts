@@ -13,13 +13,13 @@ import { distance, pointsEqual, pathPosition } from '../util/geometry';
 import { Game } from './game';
 import { Lately, latelyValidator } from './lately';
 import {
-  BUSH_MEAL,
   EAT_BREAD_MS,
   EAT_FILL_MS,
   Eating,
   REGROW_MS,
   StopEatingReason,
   berriesOf,
+  setBerries,
   eatingValidator,
   BED,
   DOOR,
@@ -670,11 +670,7 @@ export class Player {
     hunger.value = Math.min(100, hunger.value + eaten);
     hunger.level = nextLevel(storedLevel(hunger), hunger.value);
     const left = berries - eaten;
-    if (left <= 1e-6) {
-      game.world.things.set(thingId, { id: thingId, berries: 0, bareFor: REGROW_MS });
-    } else if (left < BUSH_MEAL) {
-      game.world.things.set(thingId, { id: thingId, berries: left });
-    }
+    setBerries(game.world.things, thingId, left);
     if (hunger.value >= 100 - 1e-6) {
       hunger.value = 100;
       this.stopEating(game, 'full');

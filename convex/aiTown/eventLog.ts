@@ -99,6 +99,8 @@ export type LogData =
   // Bread done at an oven, and who had put the flour and the water for it there.
   | (Doer & { kind: 'loafBaked'; oven: string; count: number; flour: Share[]; water: Share[] })
   // Caught at a fishing spot (town-8lk.1).
+  // Berries picked off a bush (town-eno.9).
+  | (Doer & { kind: 'berriesPicked'; bush: string; count: number })
   | (Doer & { kind: 'fishCaught'; spot: string; count: number })
   // A tree cut down (town-8lk.2): which, and the wood it left.
   | (Doer & { kind: 'treeFelled'; tree: string; count: number })
@@ -1080,6 +1082,7 @@ export function tellEvent(
     case 'putDown':
     case 'pickedUp':
     case 'loafBaked':
+    case 'berriesPicked':
     case 'fishCaught':
     case 'treeFelled':
     case 'woodPut':

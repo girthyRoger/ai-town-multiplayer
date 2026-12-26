@@ -11,6 +11,7 @@ import { Carrying, DropPlan, GrabPlan, WATER, told } from './stacks';
 import type { ChopPlan } from './chopping';
 import type { FishPlan } from './fishing';
 import { FIRE_PIT } from './fires';
+import type { PickPlan } from './picking';
 import type { MakePlan } from './recipes';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 
@@ -109,6 +110,26 @@ export function grabRefusal(plan: No<GrabPlan>, kind?: string): string {
       return full(plan.holding);
     case 'tooMany':
       return `This stack has only ${told({ kind: plan.kind, count: plan.there })}.`;
+  }
+}
+
+/** Of berries off a bush (town-eno.9). */
+export function pickRefusal(plan: No<PickPlan>, nameOf: (playerId: string) => string): string {
+  switch (plan.reason) {
+    case 'none':
+      return "There's no berry bush within reach.";
+    case 'bare':
+      return 'This berry bush is bare.';
+    case 'tooFew':
+      return 'This berry bush has too few berries left to pick.';
+    case 'taken':
+      return `${named(nameOf(plan.by))} is eating at this bush.`;
+    case 'tooMany':
+      return `This berry bush has only ${told(plan.there)}.`;
+    case 'otherKind':
+      return oneKind(plan.holding);
+    case 'full':
+      return full(plan.holding);
   }
 }
 

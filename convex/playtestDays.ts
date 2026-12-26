@@ -29,6 +29,7 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   putDown: true,
   pickedUp: true,
   loafBaked: true,
+  berriesPicked: true,
   fishCaught: true,
   treeFelled: true,
   woodPut: true,

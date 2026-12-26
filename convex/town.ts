@@ -100,6 +100,7 @@ import {
 } from './aiTown/containers';
 import { WINDMILL, beginMilling, doingSince, planMill, seenAt, workOf, workerAt } from './aiTown/crafting';
 import { planMake } from './aiTown/recipes';
+import { applyPick, planPick } from './aiTown/picking';
 import { FishPlan, planFish } from './aiTown/fishing';
 import { seedOf } from './aiTown/chance';
 import { FIRE_PIT, fireShown } from './aiTown/fires';
@@ -131,6 +132,7 @@ import {
   SOIL,
   ThingInView,
   ThingState,
+  berriesOf,
   describeThing,
   isCoinsThing,
   isFarmThing,
@@ -218,7 +220,7 @@ import { COMMANDS, isCommand } from './aiTown/commands';
 import { BOARD, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
 import { putDownWork } from './aiTown/work';
 import { InSpirits, spiritsOf, spiritsText } from './aiTown/workSpeed';
-import { NO_STORE, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
+import { NO_STORE, pickRefusal, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
 import { Chapter, beganWhileAway, coinsAway, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Remembered, findRemembered } from './aiTown/lately';
@@ -230,6 +232,7 @@ import {
   COINS_CONTRACT,
   DEALS_CONTRACT,
   FISHING_CONTRACT,
+  FOODS_CONTRACT,
   WOOD_CONTRACT,
   FIRE_CONTRACT,
   HEALTH_CONTRACT,
@@ -452,7 +455,7 @@ export const look = query({
       const game = knows(args.contract, DRAUGHTS_CONTRACT) && me && them && inSight(me, them) && gameOf(world.draughts, playerId);
       return game ? { playing: game.other === me?.id ? 'you' : nameOf(game.other) } : {};
     };
-    const things = (me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry, debtActionsOf(me, carry, args.contract)) : [])
+    const things = (me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry, debtActionsOf(me, carry, args.contract), args.contract) : [])
       // Trees stand all about: one is told of within reach alone (town-8lk.2).
       .filter((t) => knowsThing(args.contract, t.kind) && (t.kind !== TREE || withinReach(me!.position, t)))
       .map((t) => (knows(args.contract, COINS_CONTRACT) ? t : inWordsBefore(t)))
@@ -1228,6 +1231,37 @@ export const grab = mutation({
     // The kind they are told, so that the engine can't take another if the stacks change in between.
     await sendInput(ctx, worldStatus, 'grab', { playerId: me.id, kind: plan.stack.kind, ...(count === undefined ? {} : { count }), answered: answered(mine, plan.stack.kind, plan.taken) });
     return { kind: plan.stack.kind, taken: plan.taken, left: plan.left, holding: shown(plan.holding) };
+  },
+});
+
+// Pick berries off a bush within reach into my arms (town-eno.9): all that are ripe for it, or `count`, as far as they fit. Like
+// grab, it takes no time. `state`: how the bush looks afterwards. Refused, with the reason, as eating there is.
+export const pick = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()), count: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    if (!knows(args.contract, FOODS_CONTRACT)) throw new ConvexError('Picking berries needs a newer town CLI. Update the town CLI.');
+    refuseIfFainted(me, 'pick anything', args.contract);
+    const count = countOf(args.count);
+    const carry = await carryState(ctx.db, worldStatus.engineId, world);
+    const mine = meAfter(carry, me, 'pick anything', args.contract);
+    const map = await loadMap(ctx.db, world);
+    const eaterAt = (id: string) => [...carry.town.players()].find((p) => p.eating?.thingId === id && p.id !== me.id)?.id;
+    const plan = planPick(map?.things ?? [], carry.states, mine, eaterAt, count);
+    if (!plan.ok) {
+      const info = await loadPlayerInfo(ctx.db, world._id, plan.reason === 'taken' ? [plan.by] : []);
+      const why = pickRefusal(plan, (id) => playerName(info, id));
+      if (plan.reason === 'otherKind') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
+      if (plan.reason === 'none' || plan.reason === 'bare' || plan.reason === 'tooFew' || plan.reason === 'taken') {
+        const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BERRY_BUSH && t.state === 'berries' && !withinReach(me.position, t));
+        throw new ConvexError(next ? `${why} Nearest: ${describeThing(next)}.` : `${why} ${noBushWithBerries(plan.reason !== 'none')}`);
+      }
+      throw new ConvexError(why);
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'pick', { playerId: me.id, ...(count === undefined ? {} : { count }), answered: answered(mine, BERRIES, plan.taken) });
+    applyPick(carry.states, mine, plan);
+    return { kind: BERRIES, taken: plan.taken, holding: shown(plan.holding), state: berriesOf(carry.states, plan.thing.id) > 0 ? ('berries' as const) : ('bare' as const) };
   },
 });
 
@@ -2495,8 +2529,10 @@ function feelingsNow(mood: SavedMood | undefined, talking: boolean, contract: st
 // that kind comes into view after none has been in view for EFFECT_GAP.
 const EFFECTS: Record<string, string | ((contract: string | undefined) => string)> = {
   // A bush is half a meal (town-ryd.6). An older CLI's `town eat` names no food (see effectsInWake).
-  'berry bush':
-    'A full berry bush is half a meal: next to one with berries, town eat berries eats from it; a bush eaten bare has no berries for a while.',
+  'berry bush': (contract) =>
+    `A full berry bush is half a meal: next to one with berries, town eat berries eats from it${
+      knows(contract, FOODS_CONTRACT) ? ', and town pick picks berries into your arms; a bush with none left' : '; a bush eaten bare'
+    } has no berries for a while.`,
   bed: 'A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.',
   [DRAUGHTS_TABLE]: 'The draughts table has two chairs, for two players to play draughts across it: next to it, town draughts <name> sits you down and asks someone to play, and town sit only sits down.',
   door: 'A door leads into a building, or back out: next to one, town door goes through it.',
@@ -2866,6 +2902,8 @@ function thingsFrom(
   carry?: CarryState,
   // Of their debts, next to the board, for a CLI that is told of them (epic town-g8u).
   debtActions?: string[],
+  // Their CLI's, for what is told of a thing that an older one has no word for (town-eno.9).
+  contract?: string,
 ): ThingInView[] {
   const visible = visiblePlayerIds(me, world.players, world.conversations);
   const eaters = new Map(queued);
@@ -2895,6 +2933,7 @@ function thingsFrom(
     soil: carry?.soil,
     talking: inTalk(world, me),
     debtActions,
+    knowsFoods: !!carry && !!contract && knows(contract, FOODS_CONTRACT),
     ...(carry
       ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, bakerOf: carry.bakerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, namesFood: true }
       : {}),
