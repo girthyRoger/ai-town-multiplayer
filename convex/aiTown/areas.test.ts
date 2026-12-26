@@ -167,6 +167,28 @@ describe('doors, rooms and beds (town-4rn.4)', () => {
     expect(isWalkable(map, t.p('p:2').position)).toBe(true);
   });
 
+  test('going through a door closes a pending invite, or a way to meet, as left by who went; only leaving the town says they left the town', () => {
+    const at = (x: number, y: number) => player('p:1', x, y, { inside: 'west-house' });
+    const [ox, oy] = outWest.cells[0];
+    // Who does what, how far it had got, and how it ends, with whom it is told to.
+    for (const [who, input, accepted, reason] of [
+      ['p:1', 'useDoor', false, 'left'],
+      ['p:2', 'useDoor', false, 'left'],
+      ['p:2', 'useDoor', true, 'left'],
+      ['p:2', 'leave', false, 'removed'],
+    ] as const) {
+      const t = town([at(ox, oy - 1), { ...at(ox - 1, oy - 1), id: 'p:2', human: 'key-p:2' }]);
+      t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
+      const [{ id }] = t.game.world.conversations.values();
+      if (accepted) t.input('acceptInvite', { playerId: 'p:2', conversationId: id });
+      t.game.events.length = 0;
+      t.input(input, { playerId: who });
+      expect(t.game.world.conversations.size).toBe(0);
+      expect(t.game.endedConversations).toMatchObject([{ endReason: reason, endedBy: who, reached: accepted ? 'accepted' : 'invited' }]);
+      expect(t.game.events.filter((e) => e.data.kind === 'ended').map((e) => [(e.data as any).reason, e.to])).toEqual([[reason, [who === 'p:1' ? 'p:2' : 'p:1']]]);
+    }
+  });
+
   test('a map refresh keeps those in a room in it: one where a chest now stands steps aside and can still go out; one asleep in a bed sleeps on, and wakes on the floor (town-3fb.9)', () => {
     const bed2 = things.find((t) => t.id === 'bed:west-house:2')!;
     const lying = { x: bed2.cells[0][0], y: bed2.cells[0][1] };

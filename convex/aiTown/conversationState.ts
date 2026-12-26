@@ -27,7 +27,8 @@ export const conversationStateValidator = v.union(
 //   timedOut   nobody answered in time, they did not reach each other in time, or (talking)
 //              nobody spoke for two minutes (town-a6y) (by nobody)
 //   left       a player left after accepting (by that player); when they were talking, the other
-//              player could still reply for a short time first (see afterLeave)
+//              player could still reply for a short time first (see afterLeave); or, before that, went
+//              through a door, away from the other, an invite not yet answered included
 //   removed    a player left the town (by that player)
 //   inConversation  a pending invite closed because one of its two players went into another
 //              conversation (by that player) (town-vfd)
