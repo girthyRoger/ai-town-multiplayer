@@ -211,7 +211,7 @@ import {
 import { countHeld } from './aiTown/belongings';
 import { Town, replay } from './aiTown/command';
 import { COMMANDS, isCommand } from './aiTown/commands';
-import { SHELF_EFFECT, WHICH_BOOK, applyBuy, bookRefusal, boughtBookText, planBuy, planRead, BOOKS } from './aiTown/books';
+import { BOOKS, WHICH_BOOK, applyBuy, bookRefusal, boughtBookText, planBuy, planRead, shelfEffect } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
 import { putDownWork } from './aiTown/work';
 import { NO_STORE, bakeRefusal, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, millRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
@@ -2569,7 +2569,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
       : 'An oven bakes bread, one flour and one water each, while it is lit: next to one, town put loads the flour or the water you carry, and town bake bakes.') + rentEffect(OVEN, contract),
   [STAND]: `A stand: the town buys ${listNames(Object.keys(BUYERS[STAND].buys))} here. In front of one, on its south side, town sell sells what you carry.`,
   board: 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
-  [BOOKSHELF]: SHELF_EFFECT,
+  [BOOKSHELF]: shelfEffect,
   [CHEST]: (contract) => `A chest: you have a store of your own in it, for up to ${listNames(Object.entries(STORES[CHEST].holds).filter(([kind]) => knowsStack(contract, kind)).map(([kind, count]) => `${count} ${kind}`))}. Next to one, town store lists what is in yours, town deposit puts in what you carry, and town withdraw <kind> takes it out.`,
   [SOIL]:
     'Tilled soil is ground where wheat can grow: next to it, town plant sows the bare tiles and town harvest reaps the ripe ones into your arms. Soil with nothing planted in it turns back to grass after a while.',

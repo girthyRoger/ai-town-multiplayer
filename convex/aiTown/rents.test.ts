@@ -1,8 +1,8 @@
 // Renting the windmill and the oven (town-0jt.3), as the engine does it. What players are told by the command is in
 // convex/town.test.ts.
-import { DAY_MS } from './clock';
+import { DAY_MS, timeOfDay } from './clock';
 import { coinsTown } from './coinsTown.forTests';
-import { MILL_MS, WINDMILL } from './crafting';
+import { LOAF_MS, MILL_MS, WINDMILL } from './crafting';
 import { OVEN_1, readyOven } from './oven.forTests';
 import { OVEN } from './fires';
 
@@ -47,4 +47,11 @@ test('what is under way at morning runs to its end, and the next needs the new d
   t.p('p:1').carrying = WHEAT;
   expect(t.attempt('mill', { playerId: 'p:1' })).toBe("Can't mill: unpaid");
   expect([t.rent('p:1', WINDMILL), t.attempt('mill', { playerId: 'p:1' })]).toEqual(['done', 'done']);
+  // So too of a loaf.
+  const o = town();
+  o.rent('p:2', OVEN);
+  o.input('bake', { playerId: 'p:2', count: 1 });
+  for (let i = 0; i < 20; i++) o.pass(LOAF_MS / 20);
+  expect([timeOfDay(o.game.world.clock).day, o.p('p:2').carrying]).toMatchObject([2, { kind: 'bread', count: 1 }]);
+  expect(o.attempt('bake', { playerId: 'p:2' })).toBe("Can't bake: unpaid");
 });

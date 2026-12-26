@@ -54,7 +54,7 @@ const farmingBook = (): BookSection[] => [
     DAY_LINE,
     ...Object.entries(CROPS).flatMap(([kind, { ripensMs, yields }]) => [`${capital(kind)} is ripe ${timeText(ripensMs)} after it is sown.`, yieldText(kind, yields)]),
   ]),
-  section('Soil', [`Tilling a tile takes ${timeText(TILL_MS)}, sowing one ${timeText(SOW_MS)}, and harvesting one ${timeText(REAP_MS)}.`, `Tilled soil with nothing planted in it is grass again after ${timeText(SOIL_LASTS_MS)}.`]),
+  section('Soil', [`Tilling a tile usually takes ${timeText(TILL_MS)}, sowing one ${timeText(SOW_MS)}, and harvesting one ${timeText(REAP_MS)}.`, `Tilled soil with nothing planted in it is grass again after ${timeText(SOIL_LASTS_MS)}.`]),
 ];
 
 /** How long what spoils keeps, in a room and out in the town. */
@@ -63,10 +63,10 @@ const keepsText = (kind: string, keepsMs: number, outdoorsAgeing = 1) =>
 
 const cookingBook = (): BookSection[] => [
   section('Recipes', [
-    `Flour: 1 wheat, at ${aThing(WINDMILL)}. Each takes ${timeText(MILL_MS)}.`,
+    `Flour: 1 wheat, at ${aThing(WINDMILL)}. Each usually takes ${timeText(MILL_MS)}.`,
     ...Object.values(RECIPES).map(({ at, takes, from, makes, ms }) => {
       const where = `${from === 'arms' ? 'out of your arms' : `put into it`}, at ${hasFire(at) ? `a lit ${at}` : aThing(at)}`;
-      return `${capital(makes)}: ${listNames(takes.map((kind) => `1 ${kind}`))}, ${where}. Each takes ${timeText(ms)}.`;
+      return `${capital(makes)}: ${listNames(takes.map((kind) => `1 ${kind}`))}, ${where}. Each usually takes ${timeText(ms)}.`;
     }),
   ]),
   section('How long food keeps', [DAY_LINE, ...Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs, outdoorsAgeing }]) => (keepsMs === undefined ? [] : [keepsText(kind, keepsMs, outdoorsAgeing)]))]),
@@ -152,4 +152,4 @@ export function bookRefusal(plan: (BuyPlan | ReadPlan) & { ok: false }): string 
 export const WHICH_BOOK = `Say which book: ${Object.keys(BOOKS).map((book) => `town read ${book}`).join(', ')}.`;
 
 /** What the bookshelf is, for the player API's EFFECTS. */
-export const SHELF_EFFECT = `A bookshelf has books for sale: ${Object.keys(BOOKS).map((book) => `${BOOKS[book].title} (${coinsText(BOOKS[book].price)})`).join(' and ')}. Next to it, town buy <book> buys one, and town read <book> reads one you have bought, as often as you like.`;
+export const shelfEffect = () => `A bookshelf has books for sale: ${Object.keys(BOOKS).map((book) => `${BOOKS[book].title} (${coinsText(BOOKS[book].price)})`).join(' and ')}. Next to it, town buy <book> buys one, and town read <book> reads one you have bought, as often as you like.`;
