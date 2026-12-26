@@ -27,9 +27,9 @@ import { CHEST, isStore, storeHolds } from './stores';
 import { WINDMILL, planMill } from './crafting';
 import { planMake } from './recipes';
 import { COINS_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
-import { Farming, planReap, planSow } from './farming';
-import { planWater } from './fieldWork';
-import { Soil, doneBy, fieldText, fieldsInView, isOwn, soilInReach } from './fields';
+import type { Farming } from './farming';
+import { planReap, planSow, planWater } from './fieldWork';
+import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
 import { SoilWord, countWords, cropOf, inWordsBefore, soilWord, waits } from './soil';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
@@ -425,16 +425,12 @@ export function thingsInView(opts: {
   }
   // Each field once, not cell by cell. An action is offered when the player could do it now.
   const soil: Soil = opts.soil ?? new Soil();
-  const reach = free ? new Set(soilInReach(soil, viewer).filter((p) => isOwn(p, viewer))) : undefined;
-  const canSow = free && planSow(soil, viewer).ok;
-  const reap = free ? planReap(soil, viewer) : undefined;
-  const watering = free ? planWater(soil, viewer, opts.farmers ?? []) : undefined;
+  const work = free && Object.entries({ plant: planSow(soil, viewer), harvest: planReap(soil, viewer), water: planWater(soil, viewer, opts.farmers ?? []) });
   for (const field of fieldsInView(soil, viewer)) {
     const { id, owner, plots } = field;
     const waiting = plots.filter((p) => waits(p.cell)).length;
     const cells = plots.map((p) => [p.x, p.y]);
     const { cell, distance: d } = nearestCell({ cells }, opts.from);
-    const near = plots.filter((p) => reach?.has(p));
     const words = plots.map((p) => soilWord(p.cell));
     const states = countWords(words);
     const mine = isOwn({ owner }, viewer);
@@ -452,11 +448,7 @@ export function thingsInView(opts: {
       direction: compassDirection(opts.from, cell),
       nearest: cell,
       near: placeBy({ cells }, opts.places),
-      actions: [
-        ...(canSow && near.some((p) => p.cell.is === 'bare') ? ['plant'] : []),
-        ...(reap?.ok && near.some((p) => p.cell.is === 'ripe' && p.cell.crop === reap.holding.kind) ? ['harvest'] : []),
-        ...(watering?.ok && watering.field === field ? ['water'] : []),
-      ],
+      actions: work ? work.flatMap(([action, plan]) => (plan.ok && plan.field === field ? [action] : [])) : [],
       cells,
       plots: plots.map(({ x, y, cell }, i) => ({
         x,

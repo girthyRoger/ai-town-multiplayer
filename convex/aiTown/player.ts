@@ -82,7 +82,6 @@ import {
   nextToTill,
   tillProblem,
   tillingValidator,
-  workSoil,
 } from './farming';
 import { reaches, seesRipe } from './fields';
 import { playerName } from './names';
@@ -737,11 +736,8 @@ export class Player {
       this.stopWork(game, 'talking');
     } else if (this.tilling) {
       this.tickTilling(game, now, dt, this.tilling);
-    } else if (this.farming?.doing === 'watering') {
-      this.tickField(game, now, dt, this.farming, this.farming.doing);
     } else if (this.farming) {
-      const over = workSoil(game.world.soil, this as this & { farming: Farming }, dt);
-      if (over) this.stopWork(game, over);
+      this.tickField(game, now, dt, this.farming);
     } else if (this.crafting) {
       const over = this.tickCrafting(game, dt, this.crafting);
       if (over) this.stopWork(game, over);
@@ -837,14 +833,14 @@ export class Player {
   }
 
   // A field, cell after cell, walking to those out of reach (fieldWork.ts).
-  private tickField(game: Game, now: number, dt: number, work: Farming, doing: keyof typeof FIELD_WORK) {
+  private tickField(game: Game, now: number, dt: number, work: Farming) {
     const { soil, players } = game.world;
-    const { ms, stops, done } = FIELD_WORK[doing];
+    const { ms, stops, done } = FIELD_WORK[work.doing];
     for (let time = dt; ; ) {
       // On the way to a cell, unless there is nothing to do there any more.
       const field = fieldOfWork(soil, this, work);
-      const plot = field && nextCell(field, this, { ...work, doing }, [...players.values()].filter((p) => p !== this));
-      const over = plot ? stops(this, work) : 'done';
+      const plot = field && nextCell(field, this, work, [...players.values()].filter((p) => p !== this));
+      const over = plot ? stops(this, work, soil, plot) : 'done';
       if (!plot || over) return this.stopWork(game, over ?? 'done');
       if (work.at?.x !== plot.x || work.at.y !== plot.y) {
         if (this.pathfinding) stopPlayer(this);
@@ -862,7 +858,7 @@ export class Player {
         return;
       }
       time -= work.left;
-      done(plot, this, work, this.asOwner(game));
+      done(this, work, soil, plot, this.asOwner(game));
       work.done += 1;
       work.left = workTime(ms, work);
     }

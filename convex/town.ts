@@ -102,7 +102,7 @@ import { waterInReach, waterInView } from './aiTown/water';
 import { cropToPlant, directionOf, tileAt } from './aiTown/farming';
 import { farmingCommands } from './aiTown/farmingCommands';
 import { fieldOfWork } from './aiTown/fieldWork';
-import { Field, Soil, fieldName, isOwn, soilInReach } from './aiTown/fields';
+import { Field, Soil, fieldName } from './aiTown/fields';
 import { loadPlot, thirst } from './aiTown/soil';
 import { aThing, listNames, playerName, SOMEONE } from './aiTown/names';
 import {
@@ -1866,9 +1866,9 @@ const townFor = (carry: CarryState, map: Doc<'maps'> | null, info: Awaited<Retur
 const felledAt = (map: Pick<Doc<'maps'>, 'things'>, states: Map<string, ThingState>, x: number, y: number) =>
   (map.things ?? []).some((t) => isFelled(states, t.id) && t.cells.some(([cx, cy]) => cx === x && cy === y));
 
-// Sow a crop in the bare soil within reach (town-ryd.3), one tile after another; its end is told
-// (`planted`), with how many. `tiles`: how many are bare within reach now. Refused, with the
-// reason; with no bare soil within reach, pointing to the nearest in view.
+// Sow a crop in the bare soil of my field within reach (town-ryd.3, town-8lk.12), all of the field, cell after cell,
+// walking to those out of reach; its end is told (`planted`), with how many. `tiles`: how many cells of it are bare now.
+// Refused, with the reason; with no bare soil of mine within reach, pointing to the nearest in view.
 export const plant = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), crop: v.optional(v.string()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -1879,8 +1879,8 @@ export const plant = mutation({
     if (typeof crop === 'object') throw new ConvexError(crop.problem);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'plant', args.contract);
-    const tiles = soilInReach(carry.soil, me).filter((p) => isOwn(p, me) && p.cell.is === 'bare').length;
-    if (workOf(mine) === 'planting') return { crop: mine.farming!.crop!, tiles, already: true };
+    const bare = (field?: Field) => (field?.plots ?? []).filter((p) => p.cell.is === 'bare').length;
+    if (workOf(mine) === 'planting') return { crop: mine.farming!.crop!, tiles: bare(fieldOfWork(carry.soil, mine, mine.farming!)), already: true };
     const begun = { playerId: me.id, crop, ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
     const plan = withHands(farmingCommands.plant.plan(carry.town, begun));
     if (!plan.ok) {
@@ -1891,13 +1891,13 @@ export const plant = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'plant', begun);
-    return { crop, tiles, already: false, ...speedTold(begun, args.contract) };
+    return { crop, tiles: bare(plan.field), already: false, ...speedTold(begun, args.contract) };
   },
 });
 
-// Reap the ripe crop within reach into my arms (town-ryd.3), one tile after another, until none is
-// left or the next would not fit; its end is told (`harvested`), with how much. `tiles`: how many
-// are ripe within reach now. Refused as plant is.
+// Reap the ripe crop of my field within reach into my arms (town-ryd.3, town-8lk.12), all of the field, cell after cell,
+// until none is left or the next would not fit; its end is told (`harvested`), with how much. `tiles`: how many cells of
+// it are ripe now. Refused as plant is.
 export const harvest = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -1906,8 +1906,8 @@ export const harvest = mutation({
     refuseIfCantFarm(world, me, 'harvest', args.contract);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'harvest', args.contract);
-    const ripe = soilInReach(carry.soil, me).flatMap(({ cell, owner }) => (isOwn({ owner }, me) && cell.is === 'ripe' ? [cell.crop] : []));
-    if (workOf(mine) === 'harvesting') return { tiles: ripe.length, already: true };
+    const ripe = (crop: string, field?: Field) => (field?.plots ?? []).filter(({ cell }) => cell.is === 'ripe' && cell.crop === crop).length;
+    if (workOf(mine) === 'harvesting') return { tiles: ripe(mine.farming!.crop!, fieldOfWork(carry.soil, mine, mine.farming!)), already: true };
     const begun = { playerId: me.id, ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
     const plan = withHands(farmingCommands.harvest.plan(carry.town, begun));
     if (!plan.ok) {
@@ -1918,7 +1918,7 @@ export const harvest = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'harvest', begun);
-    return { tiles: ripe.filter((crop) => crop === plan.holding.kind).length, already: false, ...speedTold(begun, args.contract) };
+    return { tiles: ripe(plan.crop, plan.field), already: false, ...speedTold(begun, args.contract) };
   },
 });
 
