@@ -53,13 +53,13 @@ type StackKind = {
   tradeable?: true;
   contract?: string;
 } & ({ keepsMs: number; keepsOutdoorsMs: number } | { keepsMs?: undefined; keepsOutdoorsMs?: undefined });
-/** How long it keeps, in town days: in a room, and out in the town. No dish keeps under 2 there (town-eno.9). */
+/** How long it keeps, in town days: in a room, and out in the town. Nothing keeps under 2 there (town-eno.9). */
 const keeps = (indoors: number, outdoors: number) => ({ keepsMs: indoors * DAY_MS, keepsOutdoorsMs: outdoors * DAY_MS });
 export const STACK_KINDS: Record<string, StackKind> = {
   wheat: { limit: 25, names: ['wheat'], tradeable: true },
   flour: { limit: 25, names: ['flour'], tradeable: true },
   [BREAD]: { limit: 5, names: ['bread', 'loaf', 'loaves'], ...keeps(7, 2), tradeable: true },
-  [RAW_FISH]: { limit: 5, names: [RAW_FISH, 'fish'], ...keeps(2, 1), tradeable: true, contract: FISHING_CONTRACT },
+  [RAW_FISH]: { limit: 5, names: [RAW_FISH, 'fish'], ...keeps(2, 2), tradeable: true, contract: FISHING_CONTRACT },
   [COOKED_FISH]: { limit: 5, names: [COOKED_FISH], ...keeps(4, 2), tradeable: true, contract: FIRE_CONTRACT },
   [WOOD]: { limit: 15, names: [WOOD, 'log', 'logs'], tradeable: true, contract: WOOD_CONTRACT },
   potato: { limit: 25, names: ['potato', 'potatoes'], tradeable: true, contract: FIELDS_CONTRACT },

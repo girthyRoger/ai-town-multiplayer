@@ -984,7 +984,7 @@ are plain functions in `convex/aiTown/fishing.ts`, the command is in `fishingCom
 - **Refusals**: not at a spot (with the nearest in view), someone else fishing there ("Bo is fishing here."), arms that hold something else or 5
   raw fish, fainted, asleep, in a conversation.
 - **Raw fish** is goods, not food: `eat` refuses it, "Raw fish can't be eaten." It is carried, dropped, grabbed, traded, owed and stored as
-  bread is; the stand does not buy it. It lasts 2 town days in a room and 1 out in the town, and stale and spoiled are as with bread.
+  bread is; the stand does not buy it. It lasts 2 town days, in a room and out in the town alike (nothing that spoils keeps under 2 there, town-eno.9), and stale and spoiled are as with bread.
 - **`look`** lists a spot in view with `state`, `free` or `in use`, and `fisher`, who is fishing there; `fish` is among its
   `actions` only when this player could fish now. It is explained once, as a bush is.
 - **The log.** Each catch is in the game's history as `fishCaught` (see The town's log).

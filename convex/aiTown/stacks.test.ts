@@ -272,7 +272,7 @@ test('a map refresh moves a stack off a tile it blocks to the nearest walkable o
 test('how long each food keeps, in a room and out in the town, in town days; what grows never spoils (town-eno.9 criterion 11)', () => {
   const days = Object.fromEntries(Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs, keepsOutdoorsMs }]) => (keepsMs ? [[kind, [keepsMs / DAY_MS, keepsOutdoorsMs! / DAY_MS]]] : [])));
   expect(days).toEqual({
-    bread: [7, 2], 'raw fish': [2, 1], 'cooked fish': [4, 2], berries: [3, 2], 'baked potato': [4, 2], 'pumpkin soup': [3, 2], 'fish stew': [5, 2], 'fish tacos': [3, 2], 'blueberry muffin': [7, 2], 'pumpkin pie': [10, 3],
+    bread: [7, 2], 'raw fish': [2, 2], 'cooked fish': [4, 2], berries: [3, 2], 'baked potato': [4, 2], 'pumpkin soup': [3, 2], 'fish stew': [5, 2], 'fish tacos': [3, 2], 'blueberry muffin': [7, 2], 'pumpkin pie': [10, 3],
   });
   // Half its life out in the town, and then half of it in a room.
   const half = aged({ kind: 'pumpkin pie', count: 1 }, 1.5 * DAY_MS, false)!;

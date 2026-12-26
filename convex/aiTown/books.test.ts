@@ -36,7 +36,7 @@ test('the books tell the real numbers (criteria 6, 7)', () => {
     'Fish stew: 1 cooked fish, 1 potato and 1 water, put into it, at a lit fire pit. Each usually takes 3 minutes.',
     'A town day is 60 minutes.',
     'Bread keeps 7 town days in a room, and 2 town days out in the town.',
-    'Raw fish keeps 2 town days in a room, and 1 town day out in the town.',
+    'Raw fish keeps 2 town days in a room or out in the town.',
     'Cooked fish keeps 4 town days in a room, and 2 town days out in the town.',
     'Berries keep 3 town days in a room, and 2 town days out in the town.',
     'Baked potato keeps 4 town days in a room, and 2 town days out in the town.',
