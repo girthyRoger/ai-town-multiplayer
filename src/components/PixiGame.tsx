@@ -4,7 +4,7 @@ import { Player, SelectElement } from './Player.tsx';
 import { PixiStaticMap, Region } from './PixiStaticMap.tsx';
 import { BerryBushes } from './BerryBushes.tsx';
 import { DraughtsTables } from './DraughtsTable.tsx';
-import { Chests, MarketHands, MarketTops, marketThingAt } from './Market.tsx';
+import { MarketHands, MarketTops, marketThingAt } from './Market.tsx';
 import { Containers } from './Containers.tsx';
 import { Campfires } from './Campfire.tsx';
 import { FishingSpots } from './FishingSpots.tsx';
@@ -121,7 +121,6 @@ export const PixiGame = (props: {
           tileDim={tileDim}
         />
         <FishingSpots map={map} area={room?.id} />
-        <Chests things={map.things} area={room?.id} tileDim={tileDim} />
         <Campfires layer="under" things={map.things} states={props.game.world.things} area={room?.id} tileDim={tileDim} players={players} />
         <MarketHands things={map.things} area={room?.id} tileDim={tileDim} />
         <DraughtsTables part="chairs" things={map.things} area={room?.id} tileDim={tileDim} />

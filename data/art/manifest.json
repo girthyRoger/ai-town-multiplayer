@@ -39,7 +39,7 @@
     "dressers": "Objects/Interior/Dressers.png",
     "interiorDecor": "Objects/Interior/Part 1 copiar.png",
     "rugs": "Objects/Interior/Part 11 copiar.png",
-    "counters": "Objects/Interior/Part 9 copiar.png",
+    "school": "Objects/Interior/School.png",
     "furnace": "Objects/Work Benches/Furnace.png",
     "blacksmith": "Objects/Exterior/Houses/NPCS houses/Blacksmith/Blacksmith2.png",
     "blacksmithObjects": "Objects/Exterior/Houses/NPCS houses/Blacksmith/Blacksmith objects.png",
@@ -81,7 +81,6 @@
     "flour": "Icons/Food Icons/Flour.png",
     "buckets": "Objects/Exterior/Wooden Buckets.png",
     "stalls": "Objects/Exterior/Beach/Tent.png",
-    "boxes": "Objects/Exterior/Box.png",
     "noticeBoards": "Objects/Exterior/Notice Boards.png",
     "chests": "Objects/Exterior/chest.png"
   },
@@ -115,15 +114,6 @@
         { "src": "millWindow", "x": 0, "y": 0, "w": 16, "h": 48, "at": [32, 63] },
         { "src": "millDoor", "x": 0, "y": 0, "w": 48, "h": 32, "at": [16, 80] }
       ]
-    },
-    "stand": {
-      "_comment": "The town's stand (town-3fb.9, the user's choices of 24 Dec 2026): the red and white stall with an empty counter, and the top of a box of wheat (the wheat and its rim, not the front) set into it against the left post. Row 2, the counter, blocks; the page draws rows 0-1 over whoever stands behind it (ui image stand-top).",
-      "w": 48,
-      "h": 48,
-      "layers": [
-        { "src": "stalls", "x": 288, "y": 48, "w": 48, "h": 48, "at": [0, 0] },
-        { "src": "boxes", "x": 48, "y": 128, "w": 16, "h": 10, "at": [6, 26] }
-      ]
     }
   },
   "groups": [
@@ -146,7 +136,7 @@
     { "name": "bedroom", "src": "bedroom", "col": 0, "row": 0, "w": 13, "h": 12 },
     { "name": "bakery", "src": "bakery", "col": 0, "row": 0, "w": 5, "h": 6 },
     { "name": "bakeryRoom", "src": "bakeryRoom", "col": 0, "row": 0, "w": 13, "h": 12 },
-    { "name": "stand", "src": "stand", "col": 0, "row": 0, "w": 3, "h": 3 },
+    { "name": "stand", "src": "stalls", "col": 6, "row": 3, "w": 3, "h": 3 },
     { "name": "board", "src": "noticeBoards", "col": 0, "row": 2, "w": 2, "h": 2 }
   ],
   "sheets": {
@@ -317,8 +307,8 @@
       "an empty column on each side to be as wide as the handle.",
       "draughts-table, chair-left, chair-right: the draughts table and the chair on each side of it, seats facing it",
       "(town-7lw.1, the user's choices of 22 Dec 2026). draughts-board is our own art, laid on the table (src/components/DraughtsTable.tsx).",
-      "stand-top, board-top: the upper rows of the stand and the board, drawn over whoever stands behind them;",
-      "chest: the plain wooden one, at the foot of the middle bed in the west house (town-3fb.9; src/components/Market.tsx).",
+      "stand-top, board-top: the upper rows of the stand and the board, drawn over whoever stands behind them",
+      "(src/components/Market.tsx). The stand is the red and white stall with fresh fruit and vegetables on it (town-3fb.15).",
       "The panels (src/components/Panel.tsx; the user's choices of 24 Dec 2026): window, plank, tab (its bottom edge cut",
       "off, so that it joins what is under it), paper, speech and bar are stretched from their edges; close, slot, coin,",
       "plus, minus and the five mood faces are cut to their own pixels."
@@ -354,9 +344,8 @@
       "bucket": { "src": "buckets", "x": 68, "y": 21, "w": 7, "h": 9 },
       "soil": { "src": "soil", "x": 192, "y": 0, "w": 192, "h": 64 },
       "wheat-crop": { "src": "wheatCrop", "x": 0, "y": 0, "w": 96, "h": 16 },
-      "stand-top": { "src": "stand", "x": 0, "y": 0, "w": 48, "h": 32 },
+      "stand-top": { "src": "stalls", "x": 96, "y": 48, "w": 48, "h": 32 },
       "board-top": { "src": "noticeBoards", "x": 0, "y": 32, "w": 32, "h": 16 },
-      "chest": { "src": "chests", "x": 232, "y": 0, "w": 16, "h": 16 },
       "window": { "src": "uiWindows", "x": 0, "y": 0, "w": 48, "h": 48 },
       "plank": { "src": "uiWindows", "x": 80, "y": 48, "w": 48, "h": 16 },
       "tab": { "src": "uiWindows", "x": 80, "y": 16, "w": 48, "h": 12 },
