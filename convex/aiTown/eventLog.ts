@@ -215,9 +215,9 @@ export type EventData =
       // The band when it stopped (town-a4x.1); missing on events from before it.
       state?: string;
     }
-  // Farm work ended: the tile being tilled (town-ryd.2), or the tiles within reach sown or reaped,
+  // Farm work ended: the cell being tilled (town-ryd.2), and of several how many were `asked` for and are done (town-8lk.10); or the tiles within reach sown or reaped,
   // `tiles` of them (town-ryd.3); `reason`: done, or what cut it short.
-  | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason }
+  | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason; tiles?: number; asked?: number }
   | { kind: 'planted'; playerId: string; crop: string; tiles: number; reason: FarmEndReason }
   | { kind: 'harvested'; playerId: string; crop: string; tiles: number; gained: number; reason: FarmEndReason }
   // Milling ended (town-ryd.5): `count` wheat carried, milled when `reason` is done. Baking ended
@@ -1026,8 +1026,11 @@ export function tellEvent(
         state: data.state ?? hungerState({ value: data.hunger }),
       };
     // Farm work (town-ryd.2, town-ryd.3): each carries its sentence.
-    case 'tilled':
-      return { ...base, position: { x: data.x, y: data.y }, reason: data.reason, text: tilledText(data.reason) };
+    case 'tilled': {
+      const { x, y, reason, tiles, asked } = data;
+      const run = tiles === undefined || asked === undefined ? undefined : { tiles, asked };
+      return { ...base, position: { x, y }, reason, ...run, text: tilledText(reason, run) };
+    }
     case 'planted':
       return { ...base, crop: data.crop, tiles: data.tiles, reason: data.reason, text: plantedText(data.crop, data.tiles, data.reason) };
     case 'harvested':

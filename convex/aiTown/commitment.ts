@@ -283,7 +283,7 @@ export function activityIn(
     hunger?: { faintedFor?: number };
     sleep?: { on: string };
     seat?: { kind: string };
-    pathfinding?: { meeting?: unknown };
+    pathfinding?: { meeting?: unknown; atWork?: unknown };
     eating?: unknown;
     tilling?: unknown;
     farming?: { doing: Farming['doing'] };
@@ -294,7 +294,7 @@ export function activityIn(
   queued?: Commitment,
   told: Told = 'you',
 ) {
-  const walking = queued ? queued.kind === 'walk' : !!me.pathfinding && !me.pathfinding.meeting;
+  const walking = queued ? queued.kind === 'walk' : !!me.pathfinding && !me.pathfinding.meeting && !me.pathfinding.atWork;
   const eating = queued ? queued.kind === 'eat' : !!me.eating;
   const working = queued
     ? (Object.keys(WORK_COMMITMENTS) as Work[]).find((w) => WORK_COMMITMENTS[w] === queued.kind)

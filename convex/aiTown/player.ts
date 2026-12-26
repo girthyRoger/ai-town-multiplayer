@@ -67,21 +67,24 @@ import { Ground, OffTheFire, workMake } from './recipes';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
-import { Worked, putDownFood, putDownWork } from './work';
+import { Worked, facingTo, putDownFood, putDownWork } from './work';
 import { inSpirits, spiritsOf, workTime } from './workSpeed';
 import { areaAt } from './areas';
 import {
   FarmEndReason,
   Farming,
+  Ground as GroundToTill,
   TILL_ENERGY,
+  TILL_MS,
   Tilling,
   farmingValidator,
   groundProblem,
+  nextToTill,
   tillProblem,
   tillingValidator,
   workSoil,
 } from './farming';
-import { seesRipe } from './fields';
+import { reaches, seesRipe } from './fields';
 import { playerName } from './names';
 import { cellIn, nobodys, plotId, plotOf, soilStateValidator, tilled } from './soil';
 import {
@@ -136,7 +139,7 @@ import {
   commitmentValidator,
   waitConditionValidator,
 } from './commitment';
-import { canSeePlayer, compassDirection, inSight, sameArea } from './vision';
+import { approachCell, canSeePlayer, compassDirection, inSight, sameArea } from './vision';
 import {
   SOCIAL_WORDS,
   Social,
@@ -153,6 +156,8 @@ const pathfinding = v.object({
   // A walk the engine does for the player to meet a conversation partner (town-6wn): the
   // conversation's id. Not reported as the player's own walk, and stopped when it ends.
   meeting: v.optional(v.string()),
+  // One the engine does for them to the next cell of the work they are at (town-8lk.12): not reported either.
+  atWork: v.optional(v.boolean()),
   state: v.union(
     v.object({
       kind: v.literal('needsPath'),
@@ -723,14 +728,14 @@ export class Player {
   // Working the soil: tilling a tile (town-ryd.2), or planting or harvesting those within reach
   // (town-ryd.3); or milling (town-ryd.5) or baking (town-ryd.6). As eating, it ends when they walk
   // or are in a conversation. And fishing (town-8lk.1) and cutting a tree (town-8lk.2).
-  tickWork(game: Game, dt: number) {
+  tickWork(game: Game, now: number, dt: number) {
     if (!workOf(this)) return;
-    if (this.pathfinding) {
+    if (this.pathfinding && !this.pathfinding.atWork) {
       this.stopWork(game, 'moved');
     } else if (game.world.activeConversation(this.id) || game.world.walkingConversation(this)) {
       this.stopWork(game, 'talking');
     } else if (this.tilling) {
-      this.tickTilling(game, dt, this.tilling);
+      this.tickTilling(game, now, dt, this.tilling);
     } else if (this.farming) {
       const over = workSoil(game.world.soil, this as this & { farming: Farming }, dt);
       if (over) this.stopWork(game, over);
@@ -784,30 +789,67 @@ export class Player {
     return over;
   }
 
-  // The soil is made, and the energy spent, only when the tile is done.
-  private tickTilling(game: Game, dt: number, tilling: Tilling) {
-    if (this.carrying) {
-      this.stopWork(game, 'armsFull');
-      return;
-    }
-    tilling.left -= dt;
-    if (tilling.left > 0) return;
-    const { x, y } = tilling;
-    // Something may have come onto the tile since they started: a stack, or a new map.
-    if (this.tillProblem(game, x, y)) {
-      this.stopWork(game, 'spoiled');
-      return;
-    }
-    const owner = { character: this.human!, name: playerName(game.playerDescriptions, this.id) };
-    game.world.soil.set(plotId(x, y), plotOf(x, y, tilled(), owner));
-    this.stopWork(game, 'done');
-    // At 0 they fall asleep on the next tick, as ever.
-    if (this.energy) this.tellEnergy(game, spend(this.energy, TILL_ENERGY));
+  /**
+   * Whether they are where they can work a cell from. If not they are walked there, and none of that is told; `noWay`:
+   * they can't get there.
+   */
+  private standsAt(game: Game, now: number, cell: { x: number; y: number }): 'there' | 'walking' | 'noWay' {
+    if (this.pathfinding) return 'walking';
+    if (reaches(this.position, cell)) return 'there';
+    const others = [...game.world.players.values()].filter((p) => p.id !== this.id).map((p) => p.position);
+    // Beside it, or, where that would be a long way round, on it.
+    const spot = [false, true].map((on) => approachCell(game.worldMap, this.position, [cell], others, false, on)).find((s) => s && reaches(s, cell));
+    if (!spot) return 'noWay';
+    movePlayer(game, now, this, { x: spot.x, y: spot.y }, false, undefined, true);
+    return 'walking';
   }
 
-  tillProblem(game: Game, x: number, y: number) {
-    const others = [...game.world.players.values()].filter((p) => p.id !== this.id);
-    return tillProblem(game.worldMap, game.world.soil, game.world.stacks, others, x, y);
+  // A cell is soil, and its energy spent, only when it is done; then comes the next, if they set out to till several.
+  private tickTilling(game: Game, now: number, dt: number, tilling: Tilling) {
+    const { run } = tilling;
+    for (let time = dt; ; ) {
+      if (this.carrying) return this.stopWork(game, 'armsFull');
+      const id = plotId(tilling.x, tilling.y);
+      const at = run?.passed?.includes(id) ? 'noWay' : this.standsAt(game, now, tilling);
+      if (at === 'walking') return;
+      if (at === 'noWay') {
+        if (run && !run.passed?.includes(id)) run.passed = [...(run.passed ?? []), id];
+      } else {
+        if (time < tilling.left) {
+          tilling.left -= time;
+          return;
+        }
+        time -= tilling.left;
+        const made = this.tillCell(game, tilling);
+        if (!run) return this.stopWork(game, made ? 'done' : 'spoiled');
+        if (made) run.done += 1;
+      }
+      const next = run && run.done < run.count ? nextToTill(this.groundToTill(game), this, run) : undefined;
+      if (!next) return this.stopWork(game, 'done');
+      Object.assign(tilling, next, { left: workTime(TILL_MS, tilling) });
+      this.turnTo(next);
+      // At 0 they fall asleep on the next tick, as ever.
+      if (this.energy && this.energy.value <= 0) return;
+    }
+  }
+
+  /** The cell is theirs, unless something came onto it since they began: a stack, or a new map. */
+  private tillCell(game: Game, { x, y }: Tilling): boolean {
+    if (tillProblem(this.groundToTill(game), this, { x, y })) return false;
+    const owner = { character: this.human!, name: playerName(game.playerDescriptions, this.id) };
+    game.world.soil.set(plotId(x, y), plotOf(x, y, tilled(), owner));
+    if (this.energy) this.tellEnergy(game, spend(this.energy, TILL_ENERGY));
+    return true;
+  }
+
+  private groundToTill(game: Game): GroundToTill {
+    const { soil, stacks, players } = game.world;
+    return { map: game.worldMap, soil, stacks, others: [...players.values()].filter((p) => p.id !== this.id) };
+  }
+
+  /** They face a cell; one they stand on, as before. */
+  private turnTo({ x, y }: { x: number; y: number }) {
+    this.facing = facingTo(this, { x, y }) ?? this.facing;
   }
 
   stopWork(game: Game, ended: FarmEndReason | CraftEndReason) {
@@ -831,7 +873,8 @@ export class Player {
     }
     const reason = ended as FarmEndReason;
     if (tilling) {
-      game.recordEvent({ kind: 'tilled', playerId: this.id, x: tilling.x, y: tilling.y, reason }, [this.id]);
+      const { x, y, run } = tilling;
+      game.recordEvent({ kind: 'tilled', playerId: this.id, x, y, reason, ...(run ? { tiles: run.done, asked: run.count } : {}) }, [this.id]);
     } else if (farming) {
       const { crop, done: tiles } = farming;
       game.recordEvent(
@@ -941,7 +984,7 @@ export class Player {
       this.walkEnded(
         game,
         { kind: 'arrived', position, destination: pathfinding.destination },
-        pathfinding.meeting,
+        pathfinding,
       );
       return;
     }
@@ -954,7 +997,7 @@ export class Player {
         // Walking over looks for a way again; nothing to keep for the player.
         stopPlayer(this);
       } else {
-        this.endShort(game, now, pathfinding.destination);
+        this.endShort(game, now, pathfinding);
       }
       return;
     }
@@ -998,7 +1041,7 @@ export class Player {
       if ((route === null && waitForWay) || next === 'wait') {
         pathfinding.state = { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
       } else if (next === 'end') {
-        this.endShort(game, now, pathfinding.destination);
+        this.endShort(game, now, pathfinding);
       } else if (next) {
         // The walk keeps its destination, and looks again from there.
         const back = findRoute(game, now, this, next);
@@ -1011,7 +1054,7 @@ export class Player {
         this.walkEnded(
           game,
           { kind: 'stopped', position, destination: pathfinding.destination, reason: 'unreachable' },
-          pathfinding.meeting,
+          pathfinding,
         );
       } else {
         if (route.newDestination && !waitForWay) {
@@ -1029,27 +1072,30 @@ export class Player {
 
   // Ends a walk the player asked for where they are, other players being in the way. Within half a
   // cell of the spot they are on it, as every position they are told says (town-hda).
-  endShort(game: Game, now: number, destination: Point) {
+  endShort(game: Game, now: number, walk: { destination: Point; atWork?: boolean }) {
     const { position } = this;
+    const { destination } = walk;
     if (pointsEqual({ x: Math.round(position.x), y: Math.round(position.y) }, destination)) {
       stopPlayer(this);
-      this.walkEnded(game, { kind: 'arrived', position, destination });
+      this.walkEnded(game, { kind: 'arrived', position, destination }, walk);
     } else {
       giveUpWalk(this, now, 'blocked');
-      this.walkEnded(game, { kind: 'stopped', position, destination, reason: 'blocked' });
+      this.walkEnded(game, { kind: 'stopped', position, destination, reason: 'blocked' }, walk);
     }
   }
 
   // The player is told when a walk they asked for arrives or stops short: not a walk the engine
-  // does for them to meet a conversation partner (`meeting`, town-6wn), nor their own `stop`.
+  // does for them to meet a conversation partner (`meeting`, town-6wn) or to work a cell (`atWork`), nor their own `stop`.
   walkEnded(
     game: Game,
     end:
       | { kind: 'arrived'; position: Point; destination: Point }
       | { kind: 'stopped'; position: Point; destination: Point; reason: 'blocked' | 'unreachable' },
-    meeting?: string,
+    { meeting, atWork }: { meeting?: string; atWork?: boolean } = {},
   ) {
-    if (!meeting) {
+    if (atWork) {
+      this.walkedAtWork();
+    } else if (!meeting) {
       game.recordEvent({ ...end, playerId: this.id }, [this.id]);
       // Someone who was walked to where they were last seen (town-9uw), and is not in view from there.
       const sought = this.commitment?.kind === 'walk' && end.kind === 'arrived' ? this.commitment.seeking : undefined;
@@ -1057,6 +1103,13 @@ export class Player {
       if (sought && !(them && inSight(this, them))) game.recordEvent({ kind: 'notThere', playerId: this.id, other: sought }, [this.id]);
       if (this.commitment?.kind === 'walk') delete this.commitment;
     }
+  }
+
+  // A walk to the next cell of their work is over; if they can't work it from here, it is passed over.
+  private walkedAtWork() {
+    delete this.lastStop;
+    const run = this.tilling?.run;
+    if (run && !reaches(this.position, this.tilling!)) run.passed = [...(run.passed ?? []), plotId(this.tilling!.x, this.tilling!.y)];
   }
 
   tickPosition(game: Game, now: number) {

@@ -293,6 +293,8 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   till: [
     ['a cell beside them, as the release before queued it', {}, ['till', { playerId: 'p:1', x: 10, y: 5 }], 'done'],
     ['in the mood it was sent in, for a reason', {}, ['till', { playerId: 'p:1', x: 10, y: 5, because: 'for wheat', spirits: 'low' }], 'done'],
+    ['several, the nearest first', { world: { soil: [soil('bare')] } }, ['till', { playerId: 'p:1', count: 3 }], 'done'],
+    ["next to another's field", { world: { soil: [soil('bare', 'p:2', [11, 5])] } }, ['till', { playerId: 'p:1', x: 10, y: 5 }], "Can't till: beside"],
     ['another is tilling it', { players: { 'p:2': { tilling: { x: 10, y: 5, left: 9 } } } }, ['till', { playerId: 'p:1', x: 10, y: 5 }], "Can't till: taken"],
     ['it is soil', { world: { soil: [soil('bare')] } }, ['till', { playerId: 'p:1', x: 9, y: 5 }], "Can't till: soil"],
     ['out of reach', {}, ['till', { playerId: 'p:1', x: 12, y: 7 }], "Can't till: reach"],
@@ -387,7 +389,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         const count = 1 + random(4);
         return debt({ number, owes: { character: `human ${a}`, name: a }, owed: { character: `human ${a === b ? 'p:2' : b}`, name: b }, what: pick([...KINDS, 'coins']), count, left: count });
       });
-      const queue = Array.from({ length: 12 }, (_, n): Input => {
+      const queue = Array.from({ length: 18 }, (_, n): Input => {
         const playerId = pick(CLI);
         const count = random(2) ? { count: 1 + random(4) } : {};
         const mood = random(2) ? { spirits: pick(['happy', 'content', 'low', 'miserable']) } : {};
@@ -402,7 +404,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           chop: () => ({ seed: random(1000), ...mood }),
           bake: () => ({ ...count, ...mood }),
           cook: () => mood,
-          till: () => ({ x: 8 + random(5), y: 5 + random(2), ...mood }),
+          till: () => ({ ...(random(2) ? { x: 8 + random(5), y: 5 + random(2) } : { count: 1 + random(4) }), ...mood }),
           plant: () => ({ crop: 'wheat', ...mood }),
           harvest: () => mood,
           offerTrade: () => ({ to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}`, give: side(), want: side(), at: n }),

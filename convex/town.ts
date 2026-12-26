@@ -216,6 +216,7 @@ import {
   FIRE_CONTRACT,
   HEALTH_CONTRACT,
   WORK_SPEED_CONTRACT,
+  FIELDS_CONTRACT,
   DRAUGHTS_CONTRACT,
   FARMING_CONTRACT,
   FEELINGS_CONTRACT,
@@ -1799,11 +1800,12 @@ function speedTold(how: InSpirits | undefined, contract: string | undefined): { 
   return text ? { spiritsText: text } : {};
 }
 
-// Till one tile of plain grass (town-ryd.2): the one I stand on, or the one next to me in a
-// direction. It takes a short time, and its end is told (`tilled`); moving, stopping or talking ends
-// it with no soil made. Refused, with the reason.
+// Till plain grass into soil of mine (town-ryd.2, town-8lk.10): `count` cells, one after another, the nearest first to
+// where I stand; or, with a `direction`, the one next to me in it. Its end is told (`tilled`), with how many; moving,
+// stopping or talking ends it, and the cells done are kept. Refused, with the reason. An older CLI's `till` without a
+// direction is the cell I stand on.
 export const till = mutation({
-  args: { token: v.string(), contract: v.optional(v.string()), direction: v.optional(v.string()), because: v.optional(v.string()) },
+  args: { token: v.string(), contract: v.optional(v.string()), direction: v.optional(v.string()), count: v.optional(v.number()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const because = reasonOf(args.because);
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
@@ -1812,27 +1814,30 @@ export const till = mutation({
     if (args.direction !== undefined && !direction) {
       throw new ConvexError(`"${args.direction.trim()}" is no direction. Directions: ${DIRECTIONS.join(', ')}; none for the tile you stand on.`);
     }
+    if (direction && args.count !== undefined) throw new ConvexError('Say how many cells to till, or the direction of one, not both.');
+    const several = !direction && knows(args.contract, FIELDS_CONTRACT);
+    const count = several ? countOf(args.count) ?? 1 : undefined;
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'till', args.contract);
-    const { x, y } = tileAt(me.position, direction);
-    const started = { x, y, direction: direction ?? null };
+    const chosen = several ? undefined : tileAt(me.position, direction);
     if (mine.tilling) {
-      if (mine.tilling.x === x && mine.tilling.y === y) return { ...started, already: true };
+      const { x, y, run } = mine.tilling;
+      if (chosen ? chosen.x === x && chosen.y === y : run) return { x, y, direction: direction ?? null, ...(run ? { count: run.count } : {}), already: true };
       throw new ConvexError("You're still tilling another tile. You're told when it's done; town stop ends it.");
     }
     const map = await loadMap(ctx.db, world);
-    const begun = { playerId: me.id, x, y, ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
-    const others = await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id));
-    const town = townFor(carry, map, others);
+    const begun = { playerId: me.id, ...(chosen ?? { count }), ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
+    const town = townFor(carry, map, await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id)));
     const plan = withHands(farmingCommands.till.plan(town, begun));
     if (!plan.ok) {
       const where = direction ? `the tile to the ${direction}` : 'the tile you stand on';
       if (plan.reason === 'armsFull') throw new ConvexError(`${tillRefusal(plan, town.nameOf)} ${dropHint(plan.holding)}`);
-      throw new ConvexError(tillRefusal(asKnown(plan, args.contract, !!map && felledAt(map, carry.states, x, y)), town.nameOf, where));
+      const felled = !!map && !!chosen && felledAt(map, carry.states, chosen.x, chosen.y);
+      throw new ConvexError(tillRefusal(asKnown(plan, args.contract, felled), town.nameOf, where));
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'till', begun);
-    return { ...started, already: false, ...speedTold(begun, args.contract) };
+    return { x: plan.x, y: plan.y, direction: direction ?? null, ...(count === undefined ? {} : { count }), already: false, ...speedTold(begun, args.contract) };
   },
 });
 

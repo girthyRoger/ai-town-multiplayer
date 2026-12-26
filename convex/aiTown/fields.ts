@@ -13,12 +13,16 @@ import { sightRange } from './vision';
 // Its id is that of its northernmost cell, of those the westernmost.
 export type Field = { id: string; owner?: Owner; plots: Plot[] };
 
-const BESIDE = [[0, -1], [-1, 0], [1, 0], [0, 1]];
+type Spot = { x: number; y: number };
+/** The four cells that touch one side by side. */
+export const besideOf = ({ x, y }: Spot): Spot[] => [[0, -1], [-1, 0], [1, 0], [0, 1]].map(([dx, dy]) => ({ x: x + dx, y: y + dy }));
+/** A cell and the eight around it. */
+export const aroundOf = ({ x, y }: Spot): Spot[] => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ({ x: x + dx, y: y + dy })));
 /** Whether two cells are one's own: soil that is nobody's is no one field with any other's. */
 const sameOwner = (a: Plot, b: Plot) => a.owner?.character === b.owner?.character;
 /** The cells of a field that touch one of it side by side, whatever is on them. */
 const touching = (soil: ReadonlyMap<string, Plot>, plot: Plot): Plot[] =>
-  BESIDE.map(([dx, dy]) => soil.get(plotId(plot.x + dx, plot.y + dy))).filter((p): p is Plot => !!p && sameOwner(p, plot));
+  besideOf(plot).map(({ x, y }) => soil.get(plotId(x, y))).filter((p): p is Plot => !!p && sameOwner(p, plot));
 
 /**
  * All the tilled soil of the town, by cell. Which cells make up a field is asked for every player and every step, and
@@ -87,7 +91,11 @@ export function tickSoil(soil: Soil, dt: number) {
 export const yieldOf = (soil: Soil, plot: Plot) => CROPS[cropOf(plot.cell)!].yields(touching(soil, plot).length);
 
 type Viewer = Pick<Actor, 'position' | 'inside'>;
-export const distanceTo = (from: Point, p: { x: number; y: number }) => Math.hypot(p.x - from.x, p.y - from.y);
+/** The cell someone stands on. */
+export const cellOf = ({ x, y }: Point): Spot => ({ x: Math.round(x), y: Math.round(y) });
+/** Whether a cell can be worked from where someone is: their own, and the 8 around it. */
+export const reaches = (from: Point, { x, y }: Spot) => Math.max(Math.abs(x - Math.round(from.x)), Math.abs(y - Math.round(from.y))) <= 1;
+export const distanceTo = (from: Point, p: Spot) => Math.hypot(p.x - from.x, p.y - from.y);
 
 /**
  * The fields a player can see. Soil lies flat, so it is seen from as far as a stack, and a larger field from further.
@@ -108,15 +116,14 @@ export const seesRipe = (soil: Soil, who: Viewer, crop: string) =>
 /** The soil within a player's reach (their cell and the 8 around it), nearest first, ties north first. */
 export function soilInReach(soil: Soil, who: Viewer): Plot[] {
   if (who.inside) return [];
-  const [x, y] = [Math.round(who.position.x), Math.round(who.position.y)];
-  return [-1, 0, 1]
-    .flatMap((dy) => [-1, 0, 1].map((dx) => soil.get(plotId(x + dx, y + dy))))
+  return aroundOf(cellOf(who.position))
+    .map(({ x, y }) => soil.get(plotId(x, y)))
     .filter((p): p is Plot => !!p)
     .sort(nearestTo(who.position));
 }
 
 /** Nearest first, ties north first and then west. */
-export const nearestTo = (from: Point) => (a: { x: number; y: number }, b: { x: number; y: number }) =>
+export const nearestTo = (from: Point) => (a: Spot, b: Spot) =>
   distanceTo(from, a) - distanceTo(from, b) || a.y - b.y || a.x - b.x;
 
 export const isOwn = (plot: { owner?: Owner }, who: Pick<Actor, 'human'>) => !!plot.owner && plot.owner.character === who.human;

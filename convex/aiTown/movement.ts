@@ -120,6 +120,8 @@ export function movePlayer(
   allowInConversation?: boolean,
   // The conversation this walk is for, when the engine walks the player to meet their partner.
   meeting?: string,
+  // The engine walks them to the next cell of the work they are at (town-8lk.12).
+  atWork?: boolean,
 ) {
   if (Math.floor(destination.x) !== destination.x || Math.floor(destination.y) !== destination.y) {
     throw new Error(`Non-integral destination: ${JSON.stringify(destination)}`);
@@ -147,6 +149,7 @@ export function movePlayer(
       kind: 'needsPath',
     },
     ...(meeting ? { meeting } : {}),
+    ...(atWork ? { atWork } : {}),
   };
   return;
 }

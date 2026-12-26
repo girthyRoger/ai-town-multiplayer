@@ -415,7 +415,7 @@ export class Game extends AbstractGame {
     // After the soil's and the bread's own time, so what is tilled, sown or baked now starts whole.
     for (const player of this.world.players.values()) {
       player.tickCarried(this, dt);
-      player.tickWork(this, dt);
+      player.tickWork(this, now, dt);
     }
     // The time of day changing is told to every CLI player who can notice it (town-4rn.1).
     const { phase, newDay: day } = this.world.moveClock(dt);

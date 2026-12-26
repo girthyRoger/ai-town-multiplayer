@@ -4,9 +4,10 @@
 import { v } from 'convex/values';
 import { Town, answeredAtOnce, handsOf } from './command';
 import { workOf } from './crafting';
-import { FarmWork, TillProblem, beginHarvesting, beginPlanting, beginTilling, planReap, planSow, tileAt, tillProblem } from './farming';
+import { FarmWork, Ground, Run, TillProblem, beginHarvesting, beginPlanting, beginTilling, nextToTill, planReap, planSow, tillProblem } from './farming';
+import { besideOf, cellOf, reaches } from './fields';
 import { harvestRefusal, plantRefusal, tillRefusal } from './refusals';
-import { CROPS } from './soil';
+import { CROPS, Owner } from './soil';
 import type { Carrying } from './stacks';
 import { beginWorkOf } from './work';
 import { inSpirits } from './workSpeed';
@@ -23,21 +24,32 @@ function farmer(town: Town, playerId: string, doing: FarmWork) {
 }
 
 export type TillPlan =
-  | { ok: true }
+  // The first cell; and how they go on from it, if they set out to till several (town-8lk.10).
+  | { ok: true; x: number; y: number; run?: Run }
   | (TillProblem & { ok: false })
-  // Why not, besides what is wrong with the ground: something in the arms; no map; the cell is not next to them.
+  // Why not, besides what is wrong with the one cell they chose: something in the arms; no map; the cell is not next to
+  // them; or, where they chose none, no cell here can be tilled (`owner`: for being too near this one's field).
   | { ok: false; reason: 'armsFull'; holding: Carrying }
-  | { ok: false; reason: 'nowhere' | 'reach' };
+  | { ok: false; reason: 'nowhere' | 'reach' }
+  | { ok: false; reason: 'noGrass'; owner?: Owner };
 
-export function planTill(town: Town, playerId: string, x: number, y: number): TillPlan {
+/** `x` and `y`: the one cell they chose, theirs or one next to it. With none, `count` of them, the nearest first. */
+export function planTill(town: Town, playerId: string, { x, y, count = 1 }: { x?: number; y?: number; count?: number }): TillPlan {
   const who = town.playerOf(playerId)!;
-  const here = tileAt(who.position);
-  if (Math.abs(x - here.x) > 1 || Math.abs(y - here.y) > 1) return { ok: false, reason: 'reach' };
   if (who.carrying) return { ok: false, reason: 'armsFull', holding: who.carrying };
   if (!town.map) return { ok: false, reason: 'nowhere' };
-  const others = [...town.players()].filter((p) => p.id !== playerId);
-  const problem = tillProblem(town.map, town.world.soil, town.world.stacks, others, x, y);
-  return problem ? { ok: false, ...problem } : { ok: true };
+  const { soil, stacks } = town.world;
+  const ground: Ground = { map: town.map, soil, stacks, others: [...town.players()].filter((p) => p.id !== playerId) };
+  if (x !== undefined && y !== undefined) {
+    if (!reaches(who.position, { x, y })) return { ok: false, reason: 'reach' };
+    const problem = tillProblem(ground, who, { x, y });
+    return problem ? { ok: false, ...problem } : { ok: true, x, y };
+  }
+  const from = cellOf(who.position);
+  const first = nextToTill(ground, who, { from });
+  if (first) return { ok: true, ...first, run: { from, count, done: 0 } };
+  const near = [from, ...besideOf(from)].map((cell) => tillProblem(ground, who, cell)).find((p) => p?.reason === 'beside');
+  return { ok: false, reason: 'noGrass', ...(near?.reason === 'beside' ? { owner: near.owner } : {}) };
 }
 
 /** The error the engine keeps, in the words it has always had. */
@@ -48,14 +60,14 @@ const failed = (what: string, reason: string) => {
 };
 
 export const farmingCommands = {
-  // Till a cell of grass, their own or one next to it (town-ryd.2).
+  // Till the cell of grass they chose, their own or one next to it (town-ryd.2), or several, one after another (town-8lk.10).
   till: answeredAtOnce({
-    args: { playerId: v.string(), x: v.number(), y: v.number(), ...begun },
-    plan: (town, { playerId, x, y }) => {
+    args: { playerId: v.string(), x: v.optional(v.number()), y: v.optional(v.number()), count: v.optional(v.number()), ...begun },
+    plan: (town, { playerId, x, y, count }) => {
       const hands = farmer(town, playerId, 'tilling');
-      return hands.ok ? planTill(town, playerId, x, y) : hands;
+      return hands.ok ? planTill(town, playerId, { x, y, count }) : hands;
     },
-    apply: (town, { playerId, x, y, because, spirits }) => beginWorkOf(town, playerId, { tilling: beginTilling(x, y, { spirits }) }, { because, towards: { x, y } }),
+    apply: (town, { playerId, because, spirits }, cell) => beginWorkOf(town, playerId, { tilling: beginTilling(cell, { spirits }) }, { because, towards: cell }),
     error: (_, { reason }) => failed('till', reason),
     refusal: (_, plan, town) => tillRefusal(plan, town.nameOf),
   }),

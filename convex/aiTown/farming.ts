@@ -11,7 +11,7 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { areaAt } from './areas';
 import { DAY_MS } from './clock';
-import { Soil, isOwn, soilInReach, yieldOf } from './fields';
+import { Soil, aroundOf, besideOf, isOwn, nearestTo, soilInReach, yieldOf } from './fields';
 import { CROPS, CropDef, Owner, Plot, cropOf, plotId, reap, sow } from './soil';
 import { Carrying, Stack, stackId, stackLimit } from './stacks';
 import { cellProps } from './tileClasses';
@@ -28,9 +28,14 @@ export const TILL_ENERGY = 2;
 export const SOW_MS = 5_000;
 export const REAP_MS = 2_000;
 
-// What a player is doing to the soil: the tile being tilled and the game time left on it. Here and below, `spirits`: the
+// What a player is doing to the soil: the cell being tilled and the game time left on it. Here and below, `spirits`: the
 // mood it was begun in, which says how long it takes (workSpeed.ts).
-export const tillingValidator = v.object({ x: v.number(), y: v.number(), left: v.number(), ...inSpirits });
+//
+// `run`: they till `count` cells one after another (town-8lk.10), the nearest first to where they stood as they began
+// (`from`); `done`: how many they have; `passed`: those they found no way to (plotId). Absent: one cell that they chose.
+const runValidator = v.object({ from: v.object({ x: v.number(), y: v.number() }), count: v.number(), done: v.number(), passed: v.optional(v.array(v.string())) });
+export type Run = Infer<typeof runValidator>;
+export const tillingValidator = v.object({ x: v.number(), y: v.number(), left: v.number(), run: v.optional(runValidator), ...inSpirits });
 export type Tilling = Infer<typeof tillingValidator>;
 // Or working through the tiles within reach: the game time left on this one, how many are done, and
 // how much was reaped.
@@ -45,7 +50,7 @@ export const farmingValidator = v.object({
 export type Farming = Infer<typeof farmingValidator>;
 
 /** Farm work as it begins, in the engine and in the player API's replay. */
-export const beginTilling = (x: number, y: number, how: InSpirits): Tilling => ({ x, y, ...timed(TILL_MS, how) });
+export const beginTilling = ({ x, y, run }: { x: number; y: number; run?: Run }, how: InSpirits): Tilling => ({ x, y, ...(run ? { run } : {}), ...timed(TILL_MS, how) });
 export const beginPlanting = (crop: string, how: InSpirits): Farming => ({ doing: 'planting', crop, done: 0, ...timed(SOW_MS, how) });
 export const beginHarvesting = (crop: string, how: InSpirits): Farming => ({ doing: 'harvesting', crop, done: 0, gained: 0, ...timed(REAP_MS, how) });
 
@@ -59,6 +64,7 @@ export const farmWorkOf = (p: { tilling?: unknown; farming?: { doing: Farming['d
 // Tilling
 // ---------------------------------------------------------------------------
 
+type Spot = { x: number; y: number };
 type MapLike = Pick<
   SerializedWorldMap,
   'width' | 'height' | 'bgTiles' | 'objectTiles' | 'animatedSprites' | 'tileDim' | 'things' | 'areas' | 'townWidth'
@@ -88,24 +94,45 @@ export type TillProblem =
   | { reason: 'soil' }
   | { reason: 'stack'; stack: Stack }
   // Another player is tilling it.
-  | { reason: 'taken'; by: string };
+  | { reason: 'taken'; by: string }
+  // It touches another's field, side by side or corner to corner, or the cell another is tilling (town-8lk.10).
+  | { reason: 'beside'; owner: Owner }
+  | { reason: 'besideWork'; by: string };
 
-/** Why a tile can't be tilled now, or undefined when it can. `others`: every player but the tiller. */
-export function tillProblem(
-  map: MapLike,
-  soil: Soil,
-  stacks: Map<string, Stack>,
-  others: Iterable<{ id: string; tilling?: Tilling }>,
-  x: number,
-  y: number,
-): TillProblem | undefined {
+type Others = Array<{ id: string; tilling?: Tilling }>;
+/** What tilling is planned on. `others`: every player but the tiller. */
+export type Ground = { map: MapLike; soil: Soil; stacks: Map<string, Stack>; others: Others };
+
+/** Why someone can't till a cell now, or undefined when they can. */
+export function tillProblem({ map, soil, stacks, others }: Ground, who: Pick<Actor, 'human'>, { x, y }: Spot): TillProblem | undefined {
   if (soil.has(plotId(x, y))) return { reason: 'soil' };
   const ground = groundProblem(map, x, y);
   if (ground) return ground;
   const stack = stacks.get(stackId(x, y));
   if (stack) return { reason: 'stack', stack };
-  const tiller = [...others].find((p) => p.tilling?.x === x && p.tilling.y === y);
-  return tiller && { reason: 'taken', by: tiller.id };
+  const tiller = others.find((p) => p.tilling?.x === x && p.tilling.y === y);
+  if (tiller) return { reason: 'taken', by: tiller.id };
+  const around = aroundOf({ x, y });
+  const owner = around.map((c) => soil.get(plotId(c.x, c.y))?.owner).find((o) => o && !isOwn({ owner: o }, who));
+  if (owner) return { reason: 'beside', owner };
+  const near = others.find(({ tilling }) => tilling && around.some((c) => c.x === tilling.x && c.y === tilling.y));
+  return near && { reason: 'besideWork', by: near.id };
+}
+
+/**
+ * The cell to till next, of those that can be: the nearest to where they stood as they began, ties north first, that is
+ * the cell they stood on, touches it side by side, or touches the field of theirs that was in reach of it then, which
+ * is what they have tilled since too. So what comes of it holds together.
+ */
+export function nextToTill(ground: Ground, who: Pick<Actor, 'human'>, { from, passed = [] }: Pick<Run, 'from' | 'passed'>): Spot | undefined {
+  const { soil } = ground;
+  const fields = new Set(aroundOf(from).flatMap(({ x, y }) => {
+    const field = soil.fieldOf(plotId(x, y));
+    return field && isOwn(field, who) ? [field] : [];
+  }));
+  const cells = new Map([from, ...besideOf(from), ...[...fields].flatMap((f) => f.plots.flatMap(besideOf))].map((c) => [plotId(c.x, c.y), c]));
+  for (const id of passed) cells.delete(id);
+  return [...cells.values()].sort(nearestTo(from)).find((c) => !tillProblem(ground, who, c));
 }
 
 /** The tile a player stands on, or the one next to them in a direction. */
@@ -238,7 +265,16 @@ const WHY: Record<Exclude<FarmEndReason, 'done'>, string> = {
 };
 const tiles = (n: number) => (n === 0 ? 'no tiles' : n === 1 ? '1 tile' : `${n} tiles`);
 
-export const tilledText = (reason: FarmEndReason) =>
+const cells = (n: number) => (n === 0 ? 'no cells' : n === 1 ? '1 cell' : `${n} cells`);
+
+/** `run`: how many they set out to till and how many they did; absent: one that they chose. */
+export function tilledText(reason: FarmEndReason, run?: { asked: number; tiles: number }): string {
+  if (!run || (!run.tiles && reason !== 'done')) return oneTilledText(reason);
+  const { asked, tiles } = run;
+  const more = asked - tiles;
+  return `You tilled ${cells(tiles)}.${reason === 'done' ? (more ? ` ${more}${tiles ? ' more' : ''} could not be tilled here.` : '') : ` ${WHY[reason]}`}`;
+}
+const oneTilledText = (reason: FarmEndReason) =>
   reason === 'done' ? 'You tilled the soil.' : `You didn't finish tilling, and no soil was made. ${WHY[reason]}`;
 
 /** How long a crop takes, told as it is sown (town-vbl): nobody need stand by it. */

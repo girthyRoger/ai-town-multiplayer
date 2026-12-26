@@ -164,6 +164,7 @@ export function dropRefusal(plan: No<DropPlan>, { seat }: { seat?: unknown }): s
 /** A name at the start of a sentence ("someone" out of view). */
 const named = (name: string) => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 
+const STRIP = "a strip of grass stays between one character's field and another's.";
 type NotNow = { reason: 'already' | 'talking' };
 const handsFull = (holding: Carrying, what: string) => `You need your hands free to ${what}, and you're carrying ${told(holding)}.`;
 const notYours = ({ name }: Owner, what: string) => `This is ${name}'s field. Only ${name} can ${what} here.`;
@@ -199,6 +200,12 @@ export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: stri
       return `There's a stack of ${told(plan.stack)} on ${where}: a tile holding a stack can't be tilled.`;
     case 'taken':
       return `${named(nameOf(plan.by))} is tilling ${where}.`;
+    case 'beside':
+      return `${Where} touches ${plan.owner.name}'s field, and ${STRIP}`;
+    case 'besideWork':
+      return `${Where} touches the one ${nameOf(plan.by)} is tilling, and ${STRIP}`;
+    case 'noGrass':
+      return plan.owner ? `Nothing can be tilled here: ${plan.owner.name}'s field is too near, and ${STRIP}` : "There's no plain grass to till here.";
   }
 }
 
