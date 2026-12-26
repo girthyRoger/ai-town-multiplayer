@@ -123,6 +123,8 @@ export const ECONOMY_CONTRACT = '0.4.16'; // provisional: set at release
 /** The contract that tells a player how their mood changes the speed of their work (town-eno.8): `spiritsText` in the reply that begins it, and to `stop`, and its sentence in the `text` of `wokeUp`. */
 export const WORK_SPEED_CONTRACT = '0.4.16'; // provisional: set at release
 export const FIELDS_CONTRACT = '0.4.16'; // provisional: set at release
+/** The contract that adds picked berries, the six foods of town-eno.9 and how foods wear (town-eno.3). */
+export const FOODS_CONTRACT = '0.4.16'; // provisional: set at release
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

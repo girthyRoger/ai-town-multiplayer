@@ -6,10 +6,11 @@
 import { coinsText } from './chapter';
 import type { BoardDebt, CantPay, Debt, DebtNews, Payment } from './debt';
 import { HANDS, outColdText } from './rest';
-import { told } from './stacks';
+import { areSeveral, told } from './stacks';
 
-/** "5 flour", "10 coins" */
-export const amountText = (what: string, count: number) => (what === 'coins' ? coinsText(count) : `${count} ${what}`);
+/** "5 flour", "10 coins", "3 fresh bread" */
+export const amountText = (what: string, count: number, looks?: string) => (what === 'coins' ? coinsText(count) : told({ kind: what, count }, looks));
+const areMany = (what: string, count: number) => (what === 'coins' ? count !== 1 : areSeveral(what, count));
 
 const daysText = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 /** Of a day of the chapter, today or later: "7 days from now", "today" */
@@ -35,7 +36,7 @@ export function debtText(debt: Debt, character: string, today?: number): string 
 }
 
 /** "5 flour is still owed", "10 coins are still owed" */
-const stillOwed = (what: string, left: number) => `${amountText(what, left)} ${what === 'coins' && left !== 1 ? 'are' : 'is'} still owed`;
+const stillOwed = (what: string, left: number) => `${amountText(what, left)} ${areMany(what, left) ? 'are' : 'is'} still owed`;
 
 /** Of a debt some of which is still owed: "3 flour is still owed by day 20.", "3 flour is still owed, due day 20, 6 days overdue." */
 const leftText = (what: string, left: number, by: number, today: number) => `${stillOwed(what, left)}${today > by ? overdueBy(by, today) : ` by day ${by}`}.`;
@@ -102,7 +103,7 @@ export function debtToldText(news: DebtNews): string {
     }
     case 'overdue': {
       const { with: other, mine, what, count, by } = news;
-      const many = what === 'coins' && count !== 1;
+      const many = areMany(what, count);
       return `The ${amountText(what, count)} ${mine ? `you owe ${other}` : `${other} owes you`} ${many ? 'were' : 'was'} due on day ${by}. ${many ? 'They are' : 'It is'} overdue.`;
     }
     case 'unpaid':

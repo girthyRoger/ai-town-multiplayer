@@ -5,7 +5,8 @@ import { tellEvent } from './eventLog';
 import { SerializedPlayer } from './player';
 import { SerializedWorld } from './world';
 import { SerializedWorldMap } from './worldMap';
-import { STACK_KINDS, Carrying, Stack, applyDrop, applyGrab, checkCount, freshness, planDrop, planGrab, settle, shown, stackId, stackKindOf, stacksInReach, together } from './stacks';
+import { DAY_MS } from './clock';
+import { STACK_KINDS, Carrying, Stack, aged, applyDrop, applyGrab, checkCount, freshness, planDrop, planGrab, settle, shown, spoiledIn, stackId, stackKindOf, stacksInReach, together, told } from './stacks';
 import { Stores, applyDeposit, applyWithdraw, planDeposit, planWithdraw, setStored, storedIn } from './stores';
 import { applyCollect, keepGoods, keptItems, loadKept, planCollect } from './kept';
 import { FARMING_CONTRACT, REST_CONTRACT } from '../contract';
@@ -268,6 +269,22 @@ test('a map refresh moves a stack off a tile it blocks to the nearest walkable o
   expect(t.stacks()).toEqual(['12 wheat (5, 3)', '2 bread (12, 12)']);
 });
 
+test('how long each food keeps, in a room and out in the town, in town days; what grows never spoils (town-eno.9 criterion 11)', () => {
+  const days = Object.fromEntries(Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs, keepsOutdoorsMs }]) => (keepsMs ? [[kind, [keepsMs / DAY_MS, keepsOutdoorsMs! / DAY_MS]]] : [])));
+  expect(days).toEqual({
+    bread: [7, 2], 'raw fish': [2, 1], 'cooked fish': [4, 2], berries: [3, 2], 'baked potato': [4, 2], 'pumpkin soup': [3, 2], 'fish stew': [5, 2], 'fish tacos': [3, 2], 'blueberry muffin': [7, 2], 'pumpkin pie': [10, 3],
+  });
+  // Half its life out in the town, and then half of it in a room.
+  const half = aged({ kind: 'pumpkin pie', count: 1 }, 1.5 * DAY_MS, false)!;
+  expect([aged(half, 5 * DAY_MS - 1, true), aged(half, 5 * DAY_MS, true)]).toEqual([expect.any(Object), undefined]);
+});
+
+test('each kind of goods is called by names of its own', () => {
+  const names = Object.values(STACK_KINDS).flatMap((k) => k.names);
+  expect(new Set(names).size).toBe(names.length);
+  expect(['tacos', 'Pumpkin pies', 'potatoes', 'a pumpkin'].map(stackKindOf)).toEqual(['fish tacos', 'pumpkin pie', 'potato', 'pumpkin']);
+});
+
 describe('the age of goods put together (town-8lk.8)', () => {
   const HOUR = 60 * 60_000;
   const SPOILS = Object.keys(STACK_KINDS).filter((kind) => STACK_KINDS[kind].keepsMs);
@@ -347,4 +364,16 @@ describe('the age of goods put together (town-8lk.8)', () => {
     expect(shown(together('bread', { count: 1, age: old }, { count: 1 }))).toEqual({ kind: 'bread', count: 2, freshness: 'fresh' });
     expect(shown(together('bread', { count: 9, age: old }, { count: 1 }))).toEqual({ kind: 'bread', count: 10, freshness: 'stale' });
   });
+});
+
+test('a count of goods is worded by the names of its row', () => {
+  const words = (kind: string) => [1, 18, 0].map((count) => told({ kind, count }));
+  expect(words('potato')).toEqual(['1 potato', '18 potatoes', '0 potatoes']);
+  expect(words('berries')).toEqual(['1 berry', '18 berries', '0 berries']);
+  expect(words('fish tacos')).toEqual(['1 fish taco', '18 fish tacos', '0 fish tacos']);
+  expect(words('bread')).toEqual(['1 bread', '18 bread', '0 bread']);
+  expect(['pumpkin', 'baked potato', 'pumpkin soup', 'fish stew', 'blueberry muffin', 'pumpkin pie', 'cooked fish', 'wood'].map((kind) => told({ kind, count: 2 }, 'fresh')))
+    .toEqual(['2 fresh pumpkins', '2 fresh baked potatoes', '2 fresh pumpkin soups', '2 fresh fish stews', '2 fresh blueberry muffins', '2 fresh pumpkin pies', '2 fresh cooked fish', '2 fresh wood']);
+  expect([spoiledIn('in your store', 'pumpkin pie', 2), spoiledIn('in your store', 'pumpkin pie', 1), spoiledIn('in your store', 'bread', 2)])
+    .toEqual(['2 pumpkin pies in your store have spoiled.', '1 pumpkin pie in your store has spoiled.', '2 bread in your store has spoiled.']);
 });

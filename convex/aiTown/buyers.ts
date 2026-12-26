@@ -1,5 +1,5 @@
 // Who buys what players carry, for coins (town-3fb.2, town-3fb.3): now only the stand, where the town
-// buys wheat, flour and bread at fixed prices, only so many of each a town day. Coins are a number on
+// buys goods at fixed prices, only so many of each a town day. Coins are a number on
 // the character (`coins` on the player), kept with them as their hunger is; nothing else gives or
 // takes any.
 //
@@ -36,6 +36,15 @@ export const BUYERS: Record<string, Buyer> = {
       wheat: { price: 1, limit: 20 },
       flour: { price: 2, limit: 15 },
       bread: { price: 5, limit: 10 },
+      potato: { price: 1, limit: 10 },
+      pumpkin: { price: 3, limit: 5 },
+      // A food always for more than what it is made of (town-eno.9).
+      'baked potato': { price: 2, limit: 5 },
+      'pumpkin soup': { price: 5, limit: 3 },
+      'fish tacos': { price: 8, limit: 3 },
+      'fish stew': { price: 9, limit: 3 },
+      'blueberry muffin': { price: 9, limit: 3 },
+      'pumpkin pie': { price: 12, limit: 3 },
     },
     contract: COINS_CONTRACT,
   },
@@ -65,9 +74,11 @@ const boughtOf = (today: Bought, buyer: string, kind: string) =>
 export const wants = (today: Bought, buyer: string, kind: string) =>
   Math.max(0, (BUYERS[buyer]?.buys[kind]?.limit ?? 0) - boughtOf(today, buyer, kind));
 
+/** The goods a buyer buys, of those that are `known`: an older CLI has no word for some. */
+export const goodsBought = (buyer: string, known: (kind: string) => boolean = () => true) => Object.entries(BUYERS[buyer].buys).filter(([kind]) => known(kind));
 /** What a buyer tells one within its reach (reach.ts). */
-export const offers = (today: Bought, buyer: string) =>
-  Object.entries(BUYERS[buyer].buys).map(([kind, { price }]) => ({ kind, price, wants: wants(today, buyer, kind) }));
+export const offers = (today: Bought, buyer: string, known?: (kind: string) => boolean) =>
+  goodsBought(buyer, known).map(([kind, { price }]) => ({ kind, price, wants: wants(today, buyer, kind) }));
 
 export type SellPlan =
   // `unsold`: how many of those offered it did not want.

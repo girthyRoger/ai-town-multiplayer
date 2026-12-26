@@ -13,7 +13,7 @@ import { areaAt } from './areas';
 import { DAY_MS } from './clock';
 import { Soil, aroundOf, besideOf, isOwn, nearestTo } from './fields';
 import { CROPS, CropDef, Owner, plotId } from './soil';
-import { Stack, stackId } from './stacks';
+import { Stack, areSeveral, stackId, told, wordFor } from './stacks';
 import { cellProps } from './tileClasses';
 import { DIRECTIONS, Direction } from './vision';
 import { InSpirits, inSpirits, timed } from './workSpeed';
@@ -198,7 +198,7 @@ export const plantedText = (crop: string, done: number, reason: FarmEndReason) =
   `You sowed ${cells(done)}. ${done ? `${ripensText(crop)} ` : ''}${reason === 'done' ? 'No bare soil is left in your field.' : WHY[reason]}`;
 
 export const harvestedText = (done: number, gained: number, crop: string, reason: FarmEndReason) =>
-  `You harvested ${cells(done)}${done ? `: ${gained} ${crop}` : ''}. ${reason === 'done' ? `No ripe ${crop} is left in your field.` : reason === 'armsFull' ? 'Your arms have no room for more.' : WHY[reason]}`;
+  `You harvested ${cells(done)}${done ? `: ${told({ kind: crop, count: gained })}` : ''}. ${reason === 'done' ? `No ripe ${wordFor(crop, 0)} ${areSeveral(crop, 0) ? 'are' : 'is'} left in your field.` : reason === 'armsFull' ? 'Your arms have no room for more.' : WHY[reason]}`;
 
 /** `waiting`: how many cells of the field still wait for water; `spilt`: a bucket they had opened was not empty. */
 export function wateredText(done: number, reason: FarmEndReason, waiting: number, spilt?: boolean): string {

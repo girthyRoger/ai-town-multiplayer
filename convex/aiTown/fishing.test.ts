@@ -164,7 +164,7 @@ describe('fishing (town-8lk.1)', () => {
     expect(t.p('p:1').carrying).toMatchObject({ kind: RAW_FISH, count: 1 });
   });
 
-  test('it keeps 1 town day out in the town and 2 in a room, is stale near the end, then is gone; bread is as it was (criterion 8)', () => {
+  test('it keeps 1 town day out in the town and 2 in a room, is stale near the end, then is gone; bread, 2 and 7 (criterion 8; town-eno.9 criterion 11)', () => {
     const lasts = (kind: string, inside?: string) => {
       const t = pond([{ id: 'p:1', carrying: { kind, count: 1 }, ...(inside ? { inside } : {}) }]);
       let hours = 0;
@@ -183,7 +183,7 @@ describe('fishing (town-8lk.1)', () => {
     expect(out.stale).toBeGreaterThan(0.5);
     expect(out.stale).toBeLessThan(1);
     expect(room.stale).toBeGreaterThan(1);
-    expect([lasts(BREAD).days, lasts(BREAD, 'inn').days]).toEqual([1, 7]);
+    expect([lasts(BREAD).days, lasts(BREAD, 'inn').days]).toEqual([2, 7]);
   });
 
   test('the stand does not buy it (criterion 9)', () => {

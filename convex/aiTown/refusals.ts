@@ -3,11 +3,11 @@
 // what they were answered is done (town-gko.5). One sentence for each reason a plan names.
 
 import type { SellPlan } from './buyers';
-import { ECONOMY_CONTRACT, FIRE_CONTRACT, knows } from '../contract';
+import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, knows } from '../contract';
 import { CONTAINERS, FillPlan, OVEN, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, listNames } from './names';
-import { Carrying, DropPlan, GrabPlan, WATER, told } from './stacks';
+import { Carrying, DropPlan, GrabPlan, WATER, areSeveral, told } from './stacks';
 import type { ChopPlan } from './chopping';
 import type { ReapPlan, SowPlan, WaterPlan } from './fieldWork';
 import { fieldName } from './fields';
@@ -15,7 +15,9 @@ import type { TillPlan } from './farmingCommands';
 import type { Owner } from './soil';
 import type { FishPlan } from './fishing';
 import { FIRE_PIT } from './fires';
+import type { PickPlan } from './picking';
 import type { MakePlan } from './recipes';
+import { FIRST_MADE } from './recipeTable';
 import { className } from './vision';
 import { RENTS, unpaidText } from './rents';
 import type { MillPlan } from './crafting';
@@ -102,7 +104,7 @@ export function collectRefusal(plan: No<CollectPlan>, kind?: string): string {
     case 'full':
       return full(plan.holding);
     case 'tooMany':
-      return `Only ${told(plan.there)} is kept for you.`;
+      return `Only ${told(plan.there)} ${areSeveral(plan.there.kind, plan.there.count) ? 'are' : 'is'} kept for you.`;
   }
 }
 
@@ -116,6 +118,26 @@ export function grabRefusal(plan: No<GrabPlan>, kind?: string): string {
       return full(plan.holding);
     case 'tooMany':
       return `This stack has only ${told({ kind: plan.kind, count: plan.there })}.`;
+  }
+}
+
+/** Of berries off a bush (town-eno.9). */
+export function pickRefusal(plan: No<PickPlan>, nameOf: (playerId: string) => string): string {
+  switch (plan.reason) {
+    case 'none':
+      return "There's no berry bush within reach.";
+    case 'bare':
+      return 'This berry bush is bare.';
+    case 'tooFew':
+      return 'This berry bush has too few berries left to pick.';
+    case 'taken':
+      return `${named(nameOf(plan.by))} is eating at this bush.`;
+    case 'tooMany':
+      return `This berry bush has only ${told(plan.there)}.`;
+    case 'otherKind':
+      return oneKind(plan.holding);
+    case 'full':
+      return full(plan.holding);
   }
 }
 
@@ -302,8 +324,12 @@ const notLit = (kind: string) => `This ${kind} is not lit: there is no wood in i
 // What a CLI from before wood's fires is told of an oven that is out (town-8lk.6): it can't see or carry wood.
 const NOT_LIT_BEFORE = 'This oven is not lit, and lighting it needs a newer town CLI. Update the town CLI.';
 
-/** `contract`: of the CLI it is told to; absent: of the newest. */
-export function bakeRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string, contract = ECONOMY_CONTRACT): string {
+type MakeRefusal = No<MakePlan> | { reason: 'already' | 'talking' | 'noRecipe' };
+/** What is in it is not what a food is made of. Which goods are lacking is said of bread alone: recipes are for the books to tell (town-0jt.2). */
+const makesNo = (kind: string, food: string) => `What is in this ${kind} does not make ${food}.`;
+
+/** `food`: what they would bake, if not bread. `contract`: of the CLI it is told to; absent: of the newest. */
+export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.baking, contract = ECONOMY_CONTRACT }: { food?: string; contract?: string } = {}): string {
   switch (plan.reason) {
     case 'already':
       return 'You are baking already.';
@@ -313,7 +339,10 @@ export function bakeRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking'
       return "There's no oven within reach.";
     case 'taken':
       return `${named(nameOf(plan.by))} is baking at this oven.`;
+    case 'noRecipe':
+      return "That can't be baked.";
     case 'lacks':
+      if (food !== FIRST_MADE.baking) return makesNo(OVEN, food);
       return `This oven has no ${plan.what.join(' and no ')} in it.`;
     case 'unpaid':
       return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
@@ -342,8 +371,8 @@ export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking'
   }
 }
 
-/** `plan`: as `cook` is refused, so never for want of goods in the pit, nor for someone else at it. */
-export function cookRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking' }): string {
+/** `food`: what they would cook, if not fish. */
+export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.cooking, contract = FOODS_CONTRACT }: { food?: string; contract?: string } = {}): string {
   switch (plan.reason) {
     case 'already':
       return 'You are cooking already.';
@@ -353,10 +382,19 @@ export function cookRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking'
       return "There's no fire pit within reach.";
     case 'fireOut':
       return notLit(FIRE_PIT);
+    case 'taken':
+      return `${named(nameOf(plan.by))} is cooking at this fire pit.`;
+    case 'noRecipe':
+      return "That can't be cooked.";
+    case 'lacks':
+      return makesNo(FIRE_PIT, food);
     case 'notCarried':
-      return plan.holding ? `You're carrying ${told(plan.holding)}, and only ${plan.what} is cooked here.` : carryingNo(plan.what);
+      if (!plan.holding) return carryingNo(plan.what);
+      return `You're carrying ${told(plan.holding)}, ${knows(contract, FOODS_CONTRACT) ? `not ${plan.what}` : `and only ${plan.what} is cooked here`}.`;
+    case 'unpaid':
+      return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
     default:
-      return "You can't cook here now.";
+      return armsInTheWay(plan, 'cook');
   }
 }
 

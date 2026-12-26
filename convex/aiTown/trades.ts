@@ -129,7 +129,7 @@ export type EndedOffer = Infer<typeof endedOfferValidator>;
 const byText = (by: number, today?: number) => ` by day ${by}${today !== undefined && by >= today ? `, ${fromNow(by, today)}` : ''}`;
 /** "3 fresh bread", "10 coins", "5 flour by day 20", "nothing" */
 export const sideText = (side: Side, today?: number) =>
-  side.map(({ what, count, when, freshness: looks }) => `${amountText(looks ? `${looks} ${what}` : what, count)}${when === 'now' ? '' : byText(when.by, today)}`).join(' and ') || 'nothing';
+  side.map(({ what, count, when, freshness: looks }) => `${amountText(what, count, looks)}${when === 'now' ? '' : byText(when.by, today)}`).join(' and ') || 'nothing';
 /** "10 wheat for 5 flour by day 20"; with `today`, how far off a day is too. */
 export const termsText = ({ give, want }: Terms, today?: number) =>
   `${sideText(give, today)}${today !== undefined && daysOf(give).some((by) => by >= today) ? ',' : ''} for ${sideText(want, today)}`;
@@ -155,7 +155,7 @@ export function failureText(offer: Pick<Offer, 'from' | 'to'>, { who, why, item,
     case 'arms': {
       const arms = you ? 'Your arms' : `${name}'s arms`;
       if (holding!.count >= stackLimit(holding!.kind)) return `${arms} are full of ${holding!.kind}.`;
-      return holding!.kind === item.what ? `${arms} have no room for ${item.count} more ${item.what}.` : `${arms} hold ${told(holding!)}.`;
+      return holding!.kind === item.what ? `${arms} have no room for ${told({ kind: item.what, count: item.count }, 'more')}.` : `${arms} hold ${told(holding!)}.`;
     }
   }
 }

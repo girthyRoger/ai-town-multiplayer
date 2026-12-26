@@ -146,8 +146,8 @@ export const worldState = query({
   },
 });
 
-// The most sales of one day the page is sent, the latest: the stand buys 45 things a day at most.
-const SALES_SHOWN = 50;
+// The most sales of one day the page is sent, the latest: the stand buys 80 things a day at most.
+const SALES_SHOWN = 80;
 
 // What the page's panels show of the town's trading (town-3fb.9, town-3fb.11), asked for only while one is open:
 // the board as it is written up, the debts on which something is owed, and what was sold today, the latest first.
