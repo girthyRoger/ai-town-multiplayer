@@ -9,6 +9,7 @@
 // their feelings, in their mood (mood.ts), and so is saved, and cleared as they die, with them. Hunger knows nothing of it.
 import { Infer, v } from 'convex/values';
 import { DAY_MS } from './clock';
+import { FOODS } from './foods';
 
 /** What is left of its feeling, by its level. */
 const LEFT = [1, 2 / 3, 1 / 3, 0] as const;
@@ -46,5 +47,7 @@ export const rest = (worn: FoodWear[], dt: number): FoodWear[] =>
 /** What a meal does for the spirits, if not all it can: less, or nothing. */
 export type Worn = 'less' | 'nothing';
 /** As it is told with the meal; never which food would do more. */
-export const wornText = (food: string, worn: Worn) =>
-  `You've had a lot of ${food} lately, and it ${worn === 'less' ? 'lifts your spirits less' : 'does nothing for your spirits'}.`;
+export function wornText(food: string, worn: Worn): string {
+  const [it, lifts, does] = FOODS[food]?.many ? ['they', 'lift', 'do'] : ['it', 'lifts', 'does'];
+  return `You've had a lot of ${food} lately, and ${it} ${worn === 'less' ? `${lifts} your spirits less` : `${does} nothing for your spirits`}.`;
+}

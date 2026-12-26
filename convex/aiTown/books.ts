@@ -89,10 +89,10 @@ const wearLines = () => {
 
 const cookingBook = (): BookSection[] => [
   section('Recipes', [
-    `Flour: 1 wheat, at ${aThing(WINDMILL)}. Each usually takes ${timeText(MILL_MS)}.`,
+    `Flour, at ${aThing(WINDMILL)}: 1 wheat out of your arms. Each usually takes ${timeText(MILL_MS)}.`,
     ...Object.entries(RECIPES).map(([makes, { at, takes, from, ms }]) => {
-      const where = `${from === 'arms' ? 'out of your arms' : `put into it`}, at ${hasFire(at) ? `a lit ${at}` : aThing(at)}`;
-      return `${capital(makes)}: ${listNames(takes.map((kind) => told({ kind, count: 1 })))}, ${where}. Each usually takes ${timeText(ms)}.`;
+      const where = `at ${hasFire(at) ? `a lit ${at}` : aThing(at)}`;
+      return `${capital(makes)}, ${where}: ${listNames(takes.map((kind) => told({ kind, count: 1 })))} ${from === 'arms' ? 'out of your arms' : 'put into it'}. Each usually takes ${timeText(ms)}.`;
     }),
   ]),
   section('How long food keeps', [DAY_LINE, ...Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs, keepsOutdoorsMs }]) => (keepsMs === undefined ? [] : [keepsText(kind, keepsMs, keepsOutdoorsMs)]))]),

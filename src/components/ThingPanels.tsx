@@ -14,7 +14,7 @@ import { FIRE_PIT, MAX_LOGS, OVEN, fireView } from '../../convex/aiTown/fires.ts
 import { listNames } from '../../convex/aiTown/names.ts';
 import { RENTS } from '../../convex/aiTown/rents.ts';
 import { CROPS, isBare, stageOf, waits } from '../../convex/aiTown/soil.ts';
-import { WOOD } from '../../convex/aiTown/stacks.ts';
+import { WOOD, told } from '../../convex/aiTown/stacks.ts';
 import { CHEST, STORES } from '../../convex/aiTown/stores.ts';
 import type { PanelKind } from '../panels.ts';
 import { CROP_PICTURES } from '../pictures.ts';
@@ -190,7 +190,7 @@ function Shop({ kind: buyer, worldId, game }: Props) {
           {sales.length === 0 && <p className="text-brown-200">Nothing yet.</p>}
           {sales.map((s) => (
             <p key={`${s.name}-${s.what}`}>
-              {s.name} sold {s.count} {s.what} for {coinsText(s.coins)}
+              {s.name} sold {told({ kind: s.what, count: s.count })} for {coinsText(s.coins)}
             </p>
           ))}
         </Inset>

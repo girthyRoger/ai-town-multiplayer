@@ -428,7 +428,7 @@ It replaces the probe (town-eno.1), one number that things moved and that drifte
   eaten one step back; the day that begins with the meal is one in which it was. So bread once a town day does nothing from the fourth on, and bread every other day is
   always as good as the first. Eaten again while its feeling lasts, the feeling goes on as it was, neither stronger nor longer, and the food wears all the same.
   Hunger is filled as ever. It holds for every food that leaves a feeling. It is told with the meal, in place of the feeling's sentence:
-  "You've had a lot of bread lately, and it lifts your spirits less.", or "…, and it does nothing for your spirits."; never in numbers, nor what
+  "You've had a lot of bread lately, and it lifts your spirits less.", or "…, and it does nothing for your spirits." ("they" of a food that is several, such as fish tacos); never in numbers, nor what
   would do more. The event has `worn` (`less` or `nothing`) and `wornText`; a CLI from before is told of the meal alone. The level is `foodWear` in
   the player's mood, and what a feeling has left of its strength is its `share`. So it goes by the player's game time, stands still while they are out of the town, is
   saved with the character, goes on from one chapter to the next, and is cleared with their feelings when they die or everything is forgotten.

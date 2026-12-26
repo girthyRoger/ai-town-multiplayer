@@ -121,7 +121,7 @@ const WHY: Record<Exclude<CraftEndReason, 'done'>, string> = {
   noWater: 'The water ran out.',
   neither: 'The flour and the water ran out.',
   // Of what is made of more than those (town-eno.9).
-  ranOut: 'There is not enough in it for another.',
+  ranOut: 'There is not enough left for another.',
   fireOut: 'The fire went out.',
   armsFull: 'You carry as much bread as you can.',
   otherKind: 'What you carry has changed.',

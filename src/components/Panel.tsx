@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import clsx from 'clsx';
+import { told } from '../../convex/aiTown/stacks.ts';
 import { artUrl } from '../art.ts';
 import { goodsPicture, goodsSize } from '../pictures.ts';
 
@@ -71,7 +72,7 @@ export function Coins({ count }: { count: number }) {
 /** One kind of goods, in a slot: how many, or greyed when there are none. Without a count, the kind alone. */
 export function Slot({ kind, count, stale }: { kind: string; count?: number; stale?: boolean }) {
   return (
-    <div className={clsx('ui-slot shrink-0', count === 0 && 'opacity-40')} title={count === undefined ? kind : `${count} ${stale ? 'stale ' : ''}${kind}`}>
+    <div className={clsx('ui-slot shrink-0', count === 0 && 'opacity-40')} title={count === undefined ? kind : told({ kind, count }, stale ? 'stale' : undefined)}>
       <Pixels name={goodsPicture(kind, stale)} {...goodsSize(kind)} />
       {!!count && <b className="font-display">{count}</b>}
     </div>

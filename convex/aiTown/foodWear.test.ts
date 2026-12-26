@@ -1,7 +1,7 @@
-// The wear of foods (town-eno.3): the levels by themselves, and what the engine does with them. The words are in convex/town.test.ts.
+// The wear of foods (town-eno.3): the levels by themselves, and what the engine does with them. The words as a player is told them are in convex/town.test.ts.
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
-import { FoodWear, rest, shareLeft, wear, wearOf } from './foodWear';
+import { FoodWear, rest, shareLeft, wear, wearOf, wornText } from './foodWear';
 import { feelingsView, loadMood, moodValue } from './mood';
 
 test('each time it is eaten a food lifts less, down to nothing; each town day without it gives one step back', () => {
@@ -22,6 +22,12 @@ test('each time it is eaten a food lifts less, down to nothing; each town day wi
   expect(slow).toEqual([{ food: 'bread', level: 2, left: expect.closeTo(DAY_MS / 2, 0) }]);
   expect(wear(slow, 'bread')).toEqual([{ food: 'bread', level: 3, left: 2 * DAY_MS }]);
   expect(rest(worn, 4 * DAY_MS)).toEqual([]);
+});
+
+test('a food that is several is told of as several', () => {
+  expect(wornText('fish tacos', 'nothing')).toBe("You've had a lot of fish tacos lately, and they do nothing for your spirits.");
+  expect(wornText('berries', 'less')).toBe("You've had a lot of berries lately, and they lift your spirits less.");
+  expect(wornText('fish stew', 'less')).toBe("You've had a lot of fish stew lately, and it lifts your spirits less.");
 });
 
 const HUNGRY = { value: 20, level: 2 as const };
