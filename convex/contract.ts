@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.17.1';
+export const SERVER_VERSION = '0.18.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -95,14 +95,19 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // nothing; and `familiarOpen` beside `familiar` on the events `inView` and `arrived`.
 // 0.4.17 tells how mood changes the speed of work (town-eno.8): `spiritsText` in the reply to a command that begins timed work,
 // and to a `stop` that gets a sleeper up, and its sentence in the `text` of `wokeUp`.
-// And the chapter's economy. Fields (town-8lk.9 to .12): `water`, `count` as an argument of `till`, answered with how many
-// cells it will be (and `asked`, if that is fewer), the crops after wheat, `plant <crop>` among a field's `actions`, `crop`
-// in the reply to `harvest`, `move` to `bare soil` and `ripe crop`, and the event kind `watered`.
-// Coins (town-0jt.2, town-0jt.3): `rent`, with `rent` (and its `text`) on a windmill and an oven; `buy`, `book` as an
-// argument of `read`, and the thing kind `bookshelf` with `books`; what the books sell is left out of other texts. Foods
-// (town-eno.3, town-eno.9): `pick`, `food` and `count` of `bake` and `cook`, answered with `food`, `count` (as asked for) and
-// `raw`; `holds` on an oven, whose `state` is then `free` or `baking` alone; and the event kind `ateFood`. And `told`, a count of
-// goods in words, beside `kind` and `count` wherever a reply or `look` gives the two.
+// And the chapter's economy. Fields (town-8lk.9 to .13): `water`, and the activity `watering`; `count` as an argument of
+// `till`, answered with how many cells it will be (and `asked`, if that is fewer), and `tiles` and `asked` on `tilled`; the
+// crops `potato` and `pumpkin`, goods as well, with `plant <crop>` among a field's `actions` and `crop` in the reply to
+// `harvest`; on a field `owner`, `mine`, `waiting` and `text`, and in its `plots` `waiting` and `wateredBy`; `otherFieldsText`
+// in the replies to `plant`, `water` and `harvest`; `move` to `bare soil` and `ripe crop`; and the event kind `watered`.
+// Coins (town-0jt.2, town-0jt.3): `rent`, with `rent` (`price`, `paid` and `text`) on a windmill and an oven; `buy`, `book` as an
+// argument of `read`, and the thing kind `bookshelf` with `books` and `text`; what the books sell is left out of other texts.
+// Foods (town-eno.3, town-eno.9): `pick`, and picked berries and six foods, goods as well, which `eat` takes by name;
+// `food` of `bake`, `food` and `count` of `cook`, both answered with `food`, `count` (as asked for) and, of raw fish, `raw`; each
+// food by name among the `actions` of an oven and a fire pit, and `food` on `baked` and `cooked`; `holds` on both and in the
+// reply to `put`, an oven's `state` being then `free` or `baking` alone; the event kind `ateFood`; and `worn` and `wornText` on
+// it, `ateBread` and `ateCookedFish`. And `told`, a count of goods in words, beside `kind` and `count` wherever a reply or
+// `look` gives the two. A trade reaches the store (town-3fb.14): `stored` in the reply to `trade` and on `tradeDone`, which a CLI may ignore.
 export const SERVED_CONTRACTS = ['0.4.17', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
@@ -134,14 +139,14 @@ export const HEALTH_CONTRACT = '0.4.15';
 /** The contract that adds commitments (town-w80.2). */
 export const COMMITMENTS_CONTRACT = '0.4.16';
 /** The contract that tells a player how their mood changes the speed of their work (town-eno.8): `spiritsText` in the reply that begins it, and to `stop`, and its sentence in the `text` of `wokeUp`. */
-export const WORK_SPEED_CONTRACT = '0.4.17'; // provisional: set at release
+export const WORK_SPEED_CONTRACT = '0.4.17';
 /** The contract that adds renting the windmill and the oven, and the bookshelf (town-0jt.3, town-0jt.2): `rent` and
  * `buy`, `book` of `read`; in `look`, `rent` on a windmill and an oven, and the kind `bookshelf` with `books`. */
-export const ECONOMY_CONTRACT = '0.4.17'; // provisional: set at release
+export const ECONOMY_CONTRACT = '0.4.17';
 /** The contract that adds fields of one's own, the crops potato and pumpkin, and watering (town-8lk.9 to town-8lk.13). */
-export const FIELDS_CONTRACT = '0.4.17'; // provisional: set at release
+export const FIELDS_CONTRACT = '0.4.17';
 /** The contract that adds picked berries, the six foods of town-eno.9 and how foods wear (town-eno.3). */
-export const FOODS_CONTRACT = '0.4.17'; // provisional: set at release
+export const FOODS_CONTRACT = '0.4.17';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';
