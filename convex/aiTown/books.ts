@@ -156,6 +156,8 @@ export function planRead(things: ThingDef[], who: Actor, name: string): ReadPlan
 /** The books on the shelf as a player sees them; and what they can do with each now, in reach of it. */
 export type BookView = Book & { bought: boolean };
 export const booksView = (who: { books?: string[] }): BookView[] => Object.keys(BOOKS).map((book) => ({ ...bookOf(book), bought: hasBought(who, book) }));
+/** The shelf in a line: "Farming, 10 coins; Cooking, bought". */
+export const shelfText = (books: BookView[]) => books.map(({ title, price, bought }) => `${title}, ${bought ? 'bought' : coinsText(price)}`).join('; ');
 export const bookActions = (shelf: ThingDef, who: Actor): string[] =>
   Object.keys(BOOKS).flatMap((book) => (planRead([shelf], who, book).ok ? [`read ${book}`] : planBuy([shelf], who, book).ok ? [`buy ${book}`] : []));
 

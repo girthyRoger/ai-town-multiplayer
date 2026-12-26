@@ -21,7 +21,7 @@ import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goo
 import { FIRE_PIT, FireWord, fireShown } from './fires';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
 import { BOARD, BOOKSHELF, isReadable } from './board';
-import { BookView, bookActions, booksView } from './books';
+import { BookView, bookActions, booksView, shelfText } from './books';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
 import { planChop } from './chopping';
 import { isFelled, isTree } from './trees';
@@ -421,7 +421,8 @@ export function thingsInView(opts: {
       };
     } else if (thing.kind === BOOKSHELF) {
       const reader = { ...viewer, coins: opts.coins, books: opts.booksBought };
-      own = { books: booksView(reader), actions: hands ? bookActions(thing, reader) : [] };
+      const books = booksView(reader);
+      own = { books, text: shelfText(books), actions: hands ? bookActions(thing, reader) : [] };
     } else if (isReadable(thing.kind)) {
       // What is on it is told by reading it, next to it.
       own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(opts.debtActions ?? [])] : [] };

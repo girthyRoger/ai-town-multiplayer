@@ -898,7 +898,7 @@ The windmill and the oven are used for a fee, paid to the town for one town day 
 - **Refusals**: `mill` and `bake` with "The oven is rented by the day: town rent, 4 coins."; `rent` with nothing to rent within
   reach, all of it paid for today, or too few coins ("The oven costs 4 coins a day, and you have only 1 coin.").
 - **`look`** has `rent` on a windmill and an oven in view: `{ price, paid, text }`, `paid` being whether this player has paid
-  for today. Of nobody else is it told that they have. `rent` is among the `actions` when it would be done now, and `mill`
+  for today, and `text` both: "4 coins a day, not paid for today". Of nobody else is it told that they have. `rent` is among the `actions` when it would be done now, and `mill`
   and `bake` only once it is paid.
 - **On the page** the panels of the windmill and the oven show the fee, and not who has paid: the page is not sent it.
 - **Older CLIs** (before 0.4.16) are told of no fee, and can't pay it; it holds for them all the same. Their `mill` and `bake` are
@@ -1405,7 +1405,7 @@ The bookshelf has books that tell how the town's farming and cooking work, in nu
   `{ kind: 'book', text, lines }`. It takes no time and changes nothing but the log.
 - **A book is no goods**: it is not carried, traded, stored or dropped. That it is bought is kept with the character (`books`), as
   coins are, and stays through leaving, dying and a chapter's end; only the town starting over clears it.
-- **`look`** has `books` on a bookshelf in view: a list of `{ book, title, price, bought }`. Within reach its `actions` are `read <book>` for each
+- **`look`** has `books` on a bookshelf in view: a list of `{ book, title, price, bought }`, and them in a line as its `text`: "Farming, 10 coins; Cooking, bought". Within reach its `actions` are `read <book>` for each
   bought, and `buy <book>` for each other they have the coins for.
 - **Refusals**: no bookshelf within reach, no such book, bought already, too few coins, and for reading, "You haven't bought the book
   "Farming": town buy farming, 10 coins."; `read` alone at a bookshelf is refused with the commands that read.

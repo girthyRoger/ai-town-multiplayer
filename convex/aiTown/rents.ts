@@ -85,10 +85,10 @@ export function rentRefusal(plan: RentPlan & { ok: false }): string {
   }
 }
 
-/** A thing with a fee as a player sees it: the fee, and whether they have paid for today; of nobody else. */
+/** A thing with a fee as a player sees it: the fee, and whether they have paid for today; of nobody else. `text`: "4 coins a day, not paid for today". */
 export type RentView = { price: number; paid: boolean; text: string };
 export function rentView(kind: string, feeDue: FeeDue): RentView {
-  const { price, use } = RENTS[kind];
+  const { price } = RENTS[kind];
   const paid = !feeDue(kind);
-  return { price, paid, text: `${coinsText(price)} a day to ${use} here. You have ${paid ? 'paid until morning' : 'not paid for today'}.` };
+  return { price, paid, text: `${coinsText(price)} a day, ${paid ? '' : 'not '}paid for today` };
 }

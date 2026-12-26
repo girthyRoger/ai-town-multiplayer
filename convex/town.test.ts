@@ -5792,7 +5792,7 @@ describe('renting the windmill and the oven (town-0jt.3)', () => {
 
   test('look tells the fee and whether I have paid; work is refused with the fee until then, and goes on after, before the engine has caught up and after (criteria 2, 4, 7)', async () => {
     const t = await mills();
-    expect(await t.thing('windmill')).toMatchObject({ actions: [], rent: { price: 2, paid: false, text: '2 coins a day to mill here. You have not paid for today.' } });
+    expect(await t.thing('windmill')).toMatchObject({ actions: [], rent: { price: 2, paid: false, text: '2 coins a day, not paid for today' } });
     expect(await t.refused(mill)).toBe('The windmill is rented by the day: town rent, 2 coins.');
     expect(await t.refused(bake, {}, 'Theo')).toBe('The oven is rented by the day: town rent, 4 coins.');
     expect(await t.refused(rent)).toBe('The windmill costs 2 coins a day, and you have none.');
@@ -5830,7 +5830,7 @@ describe('the bookshelf (town-0jt.2)', () => {
 
   test('look lists its books and which I have bought; I buy one once, and read it as often as I like, before the engine has caught up and after (criteria 1 to 3, 5)', async () => {
     const t = await shelf();
-    expect(await t.thing('bookshelf')).toMatchObject({ books: [{ ...FARMING, bought: false }, { book: 'cooking', title: 'Cooking', price: 10, bought: false }], actions: [] });
+    expect(await t.thing('bookshelf')).toMatchObject({ books: [{ ...FARMING, bought: false }, { book: 'cooking', title: 'Cooking', price: 10, bought: false }], text: 'Farming, 10 coins; Cooking, 10 coins', actions: [] });
     expect(await t.refused(buy, { book: 'farming' })).toBe('The book "Farming" costs 10 coins, and you have none.');
     expect(await t.refused(read, { book: 'farming' })).toBe('You haven\'t bought the book "Farming": town buy farming, 10 coins.');
     expect(await t.refused(read)).toBe('Say which book: town read farming, town read cooking.');
