@@ -7,7 +7,7 @@
 
 import { Point } from '../util/types';
 import type { Actor } from './actor';
-import { CROPS, Owner, Plot, SOIL_WORDS, Who, cropOf, isBare, pass, plotId, soilWord, waits } from './soil';
+import { CROPS, Owner, Plot, SOIL_WORDS, Who, cropOf, pass, plotId, soilWord, waits } from './soil';
 import { sightRange } from './vision';
 
 // Its id is that of its northernmost cell, of those the westernmost.
@@ -135,23 +135,34 @@ export const fieldName = ({ owner }: { owner?: Owner }, who?: Pick<Actor, 'human
 /** Who did something to the soil, as someone is told: "you", or their name. */
 export const doneBy = ({ character, name }: Who, who?: Pick<Actor, 'human'>) => (who?.human === character ? 'you' : name);
 
+/** Some of a field's cells that are told as one: how many, at what, of which crop (none: bare), and who watered those that grow. */
+export type FieldPart = { count: number; what: string; crop?: string; by?: string; plots: Plot[] };
+/** A field's cells as they are told, in the order of SOIL_WORDS, and those that wait for water last. */
+export function fieldParts({ plots }: Field, who?: Pick<Actor, 'human'>): FieldPart[] {
+  const parts = new Map<string, FieldPart & { rank: number }>();
+  for (const plot of plots) {
+    const { cell } = plot;
+    const word = soilWord(cell);
+    const what = waits(cell) ? 'waiting for water' : word;
+    const crop = cropOf(cell);
+    const by = cell.is === 'growing' && cell.by ? doneBy(cell.by, who) : undefined;
+    const key = JSON.stringify([what, crop, by]);
+    const part = parts.get(key) ?? { count: 0, what, ...(crop ? { crop } : {}), ...(by ? { by } : {}), plots: [], rank: waits(cell) ? SOIL_WORDS.length : SOIL_WORDS.indexOf(word) };
+    parts.set(key, { ...part, count: part.count + 1, plots: [...part.plots, plot] });
+  }
+  return [...parts.values()].sort((a, b) => a.rank - b.rank).map(({ rank: _, ...part }) => part);
+}
+
 /**
  * A field in words, for someone who sees it: "Rowan's field, 12 cells: 8 growing, watered by Clover; 4 waiting for water."
  * Where several crops grow in it, each is named: "8 wheat growing".
  */
 export function fieldText(field: Field, who?: Pick<Actor, 'human'>): string {
-  const { plots } = field;
-  const several = new Set(plots.map(({ cell }) => cropOf(cell)).filter(Boolean)).size > 1;
-  const said = new Map<string, { count: number; rank: number }>();
-  for (const { cell } of plots) {
-    const word = soilWord(cell);
-    const what = waits(cell) ? 'waiting for water' : word;
-    const watered = cell.is === 'growing' && cell.by ? `, watered by ${doneBy(cell.by, who)}` : '';
-    const text = `${several && !isBare(cell) ? `${cell.crop} ` : ''}${what}${watered}`;
-    const { count, rank } = said.get(text) ?? { count: 0, rank: waits(cell) ? SOIL_WORDS.length : SOIL_WORDS.indexOf(word) };
-    said.set(text, { count: count + 1, rank });
-  }
+  const parts = fieldParts(field, who);
+  const several = new Set(parts.flatMap(({ crop }) => crop ?? [])).size > 1;
+  const told = parts.map(({ count, what, crop, by }) => `${count} ${several && crop ? `${crop} ` : ''}${what}${by ? `, watered by ${by}` : ''}`);
   const name = fieldName(field, who);
-  const parts = [...said].sort(([, a], [, b]) => a.rank - b.rank).map(([text, { count }]) => `${count} ${text}`);
-  return `${name.charAt(0).toUpperCase()}${name.slice(1)}, ${plots.length === 1 ? '1 cell' : `${plots.length} cells`}: ${parts.join('; ')}.`;
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}, ${cellsText(field)}: ${told.join('; ')}.`;
 }
+/** "1 cell", "12 cells". */
+export const cellsText = ({ plots }: Pick<Field, 'plots'>) => (plots.length === 1 ? '1 cell' : `${plots.length} cells`);

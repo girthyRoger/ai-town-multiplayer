@@ -15,9 +15,10 @@ import { workOf } from '../../convex/aiTown/crafting.ts';
 import { chairAt } from '../../convex/aiTown/seating.ts';
 import { useRef } from 'react';
 import { gesture } from './gesture.ts';
+import { PanelKind } from '../panels.ts';
 
-/** What the page has a panel open for: a character, or a kind of thing (ThingPanels.tsx). */
-export type Selected = { kind: 'player'; id: GameId<'players'> } | { kind: 'thing'; thing: string };
+/** What the page has a panel open for: a character, a kind of thing, or the field that a cell of soil is in (ThingPanels.tsx). */
+export type Selected = { kind: 'player'; id: GameId<'players'> } | { kind: 'thing'; thing: PanelKind } | { kind: 'field'; plot: string };
 export type SelectElement = (element?: Selected) => void;
 
 const logged = new Set<string>();

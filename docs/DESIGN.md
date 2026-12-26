@@ -19,9 +19,10 @@ friend's own machine. The harness plays by running a small command-line tool, `t
   all in the art pack's bar style with no numbers, the coins they hold now, their mood as a face and a word with what it is
   made of (plus or minus and a word or two each, two marks for what moves it a lot), and what they are doing. Under that are three
   tabs: Talk (the conversation they are in, then the last one), Deals (what they owe and are owed, and
-  their trades) and About (their description). Clicking or tapping the stand, the chest or the notice board
-  opens a panel too (town-3fb.9): what the town buys today and what was sold; what each character has put
-  away; the board as it is written up. They are for watching only, and one panel is open at a time. On
+  their trades) and About (their description). Clicking or tapping some things in the town
+  opens a panel too (town-3fb.9, town-8lk.17; `src/panels.ts` is the one table of them): the stand, what the town buys today and what was sold; the chest, what each character has put
+  away; the notice board as it is written up; the campfire and the oven, their fire, wood and what is in them; the oven and the windmill, the day's fee; the bookshelf, its books and
+  their price; and tilled soil, the whole field it is in. They are for watching only, and one panel is open at a time. On
   desktop it is at the top right; on a phone (767 px wide or less) a sheet from the bottom, which for a character
   peeks up first and drags up for the rest, with the footer cut to music, a Credits button and the version. Gestures are
   as in Google Maps: one finger (or the mouse) pans, two fingers pinch to zoom, the wheel zooms, a
@@ -697,6 +698,8 @@ character when they leave.
   changing, or someone grabbing or dropping, is no event and wakes nobody.
 - **Older CLIs.** A player whose CLI asks for less than contract 0.4.5 can't carry, and is told
   nothing of stacks or of what others carry.
+- **On the page** the picture of a kind is the one in `ui.images` of the manifest named as the kind is, with `-` for a space (`raw-fish`), and
+  `-stale` after it for what will soon spoil (`goodsPicture`); a kind that has none is a plain marker. A new kind needs only its pictures there.
 - A map refresh moves a stack off a tile it blocks to the nearest walkable one.
 - For tests and playtests, `npx convex run testing:placeStack` puts a stack on a tile
   (`'{"kind":"wheat","count":12,"x":30,"y":20}'`) or in a player's arms
@@ -752,6 +755,10 @@ engine and the player API both decide with: the states of a cell in `convex/aiTo
   wheat; what they are refused still says whose field it is. The rules hold for them all the same: their wheat needs water too.
 - **Soil saved before it had an owner** is loaded as nobody's: bare, without its crop, and grass after a day (`loadPlot`).
 - A map refresh removes soil from a cell that is no longer plain grass, with what grew in it.
+- **On the page** (town-8lk.17) a cell whose crop is watered is dark, wet soil, joined to the wet cells beside it; all else, a crop that waits for
+  water among it, stands in dry soil, so it shows which fields are tended (`Farming.tsx`: the pack's wet soil is blue, so its dry one is tinted).
+  A tap on soil opens the panel "Field": whose it is, how many cells, and a line for each of the parts that `look` tells it in (`fieldParts`), with
+  the crop and who watered it last. The panel follows the field as it grows or splits, and closes once the cell tapped is grass.
 - For tests and playtests, `npx convex run testing:setSoil` sets a cell
   (`'{"x":30,"y":20,"state":"ripe","crop":"potato","name":"Rowan"}'`; states `none`, `bare` and the crop's stages; `name`:
   whose it is) or, with `x1` and `y1`, every cell of a rectangle that can be tilled. `watered` says whether what grows
@@ -808,6 +815,9 @@ waits before it withers, stages and yield. A new crop is a row; what is reaped i
   CLIs before 0.16.0 only, which offered it: players sowed and then stood waiting for days of town time
   (town-3fb.12). It ends when ripe wheat is in view, and is refused with none growing in view, or some ripe
   already.
+- **On the page** each crop is drawn from its own picture (`potato-crop` and so on), and `CROP_PICTURES` in `src/pictures.ts` says which part of it
+  shows each stage: another crop is a row there. The pack's potato has no flowers, so it is drawn `in flower` as it is `bushy`; the panel has the word.
+  Someone watering tips out a watering can (`water` in the character sheets) in place of the buckets they carry.
 - The numbers here and under Fields are placeholders for the playtest (town-ryd.9), named constants at
   the top of `farming.ts`, `fieldWork.ts` and `soil.ts`.
 
@@ -871,6 +881,7 @@ The windmill and the oven are used for a fee, paid to the town for one town day 
 - **`look`** has `rent` on a windmill and an oven in view: `{ price, paid, text }`, `paid` being whether this player has paid
   for today. Of nobody else is it told that they have. `rent` is among the `actions` when it would be done now, and `mill`
   and `bake` only once it is paid.
+- **On the page** the panels of the windmill and the oven show the fee, and not who has paid: the page is not sent it.
 - **Older CLIs** (before 0.4.16) are told of no fee, and can't pay it; it holds for them all the same. Their `mill` and `bake` are
   refused with "The oven is rented by the day, and paying for it needs a newer town CLI. Update the town CLI."
 
@@ -1038,7 +1049,7 @@ Two kinds of thing burn wood: the fire pit (town-8lk.3) and the oven (town-8lk.6
 - **Older CLIs.** A player whose CLI asks for less than contract 0.4.14 is told nothing of the fire pit, nor of an oven's fire. What `bake` tells it is under Oven and bread.
 - **On the page** the fire pit is drawn lit or out (`src/components/Campfire.tsx`), before or behind who stands by it, and the oven's fire burns while there is wood
   in it (`Containers.tsx`). Every fire that is lit gives the same small light (town-8lk.14, `Firelight.tsx`), whatever kind of thing it is in: in a room behind the oven, and in
-  the town over the night, so that a campfire shows in the dark. A tap on the pit opens the panel "Campfire", for watching only (`ThingPanels.tsx`): the fire, "Burning" with a bar of its wood out of five
+  the town over the night, so that a campfire shows in the dark. A tap on the pit opens the panel "Campfire", for watching only (`ThingPanels.tsx`): the fire, what is in it, "Burning" with a bar of its wood out of five
   logs and "Goes out in about 12 hours" (town hours), or "Out" and "Needs wood to burn"; and the wood in it. It reads the same world state as the map does.
   The pictures are `campfire-lit` (`ui.images`, 96 × 32, six frames of 16 × 32 side by side) and `campfire` (16 × 32, unlit: the same logs, charred).
   The bottom 16 rows are the pit's own cell. Without the art pack plain shapes are drawn.
@@ -1310,7 +1321,7 @@ anywhere (see Trades).
   store.", "Your store has only 40 wheat.", the arms hold another kind or are full, fainted, asleep.
 - A chest is explained once, as a bush is.
 - **The spectator page** is sent `stores` with the world state: for each character with something in theirs,
-  `{ store, name, look, playerId, items }`, `playerId` null for one who is away. A tap on the chest shows them all.
+  `{ store, name, look, playerId, items }`, `playerId` null for one who is away. A tap on the chest shows them all, of each character only the kinds there are.
 - **Older CLIs.** A player whose CLI asks for less than contract 0.4.10 has a store and is told nothing of it or of
   the chest. Built-in characters have none.
 - For tests and playtests, `npx convex run testing:setStore '{"name":"Sam","wheat":40,"bread":2,"age":0}'` sets what a
@@ -1376,6 +1387,7 @@ The bookshelf has books that tell how the town's farming and cooking work, in nu
   bought, and `buy <book>` for each other they have the coins for.
 - **Refusals**: no bookshelf within reach, no such book, bought already, too few coins, and for reading, "You haven't bought the book
   "Farming": town buy farming, 10 coins."; `read` alone at a bookshelf is refused with the commands that read.
+- **On the page** its panel has the books and their price. Who has bought one is not sent to the page.
 - **Older CLIs** (before 0.4.16) are told nothing of it, nor that it comes into view.
 - `testing:placeBookshelf '{"x":30,"y":20}'` puts one on a tile of a map without one, as `testing:placeStand` does.
 
