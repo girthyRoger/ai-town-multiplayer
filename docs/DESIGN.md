@@ -745,6 +745,8 @@ engine and the player API both decide with: the states of a cell in `convex/aiTo
   cells. 1 more could not be tilled here." Cut short, the cells done are kept: "You tilled 3 cells. You moved away."
 - **`till <direction>`** tills the one cell next to them that way, and is refused if it can't be. An older CLI's `till` with
   no direction is the cell they stand on.
+- **A place on the ground is told as a cell**, never a tile, whatever CLI it is told to; the names of fields in a reply (`tiles`, `onTile`) are as they
+  were.
 - **Only plain grass** (the tile class `ground.grass`) out in the town, with nothing standing on it. Not indoors, part of a
   thing, soil already, a cell holding a stack, or one another player is tilling. Of two players at one cell the first
   has it, also before the engine has applied the first command.

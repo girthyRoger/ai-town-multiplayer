@@ -171,16 +171,16 @@ export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: strin
   }
 }
 
-/** `where`: the tile, as they are told of it. */
+/** `where`: the cell, as they are told of it. */
 export function dropRefusal(plan: No<DropPlan>, { seat }: { seat?: unknown }): string {
   const where = seat ? 'beside your chair' : 'where you stand';
   switch (plan.reason) {
     case 'empty':
       return NOTHING;
     case 'otherKind':
-      return `There's a stack of ${told(plan.there)} ${where}, and a tile holds only one kind of thing.`;
+      return `There's a stack of ${told(plan.there)} ${where}, and a cell holds only one kind of thing.`;
     case 'tileFull':
-      return `The stack ${where} is full: ${told(plan.there)} is as much as a tile holds.`;
+      return `The stack ${where} is full: ${told(plan.there)} is as much as a cell holds.`;
     case 'tooMany':
       return only(plan.holding);
   }
@@ -195,7 +195,7 @@ const handsFull = (holding: Carrying, what: string) => `You need your hands free
 const notYours = ({ name }: Owner, what: string) => `This is ${name}'s field. Only ${name} can ${what} here.`;
 
 /** `where`: the cell, as they are told of it. */
-export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: string) => string, where = 'that tile'): string {
+export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: string) => string, where = 'that cell'): string {
   const Where = named(where);
   const only = 'Only plain grass can be tilled.';
   switch (plan.reason) {
@@ -222,7 +222,7 @@ export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: stri
     case 'soil':
       return `${Where} is tilled soil already.`;
     case 'stack':
-      return `There's a stack of ${told(plan.stack)} on ${where}: a tile holding a stack can't be tilled.`;
+      return `There's a stack of ${told(plan.stack)} on ${where}: a cell holding a stack can't be tilled.`;
     case 'taken':
       return `${named(nameOf(plan.by))} is tilling ${where}.`;
     case 'beside':

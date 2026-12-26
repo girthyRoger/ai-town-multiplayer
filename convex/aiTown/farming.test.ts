@@ -141,7 +141,7 @@ describe('tilling (town-ryd.2)', () => {
     expect(cut((t) => t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' }))).toBe(`${NO_SOIL} A conversation started.`);
     expect(cut((t) => t.input('sleep', { playerId: 'p:1' }), { energy: { value: 40, level: 1 } })).toBe(`${NO_SOIL} You fell asleep.`);
     // Something came onto the tile, or into the arms, in the meantime.
-    expect(cut((t) => (t.input('placeStack', { kind: 'bread', count: 1, to: { x: 5, y: 5 } }), t.pass(TILL_MS)))).toBe(`${NO_SOIL} That tile can't be tilled any more.`);
+    expect(cut((t) => (t.input('placeStack', { kind: 'bread', count: 1, to: { x: 5, y: 5 } }), t.pass(TILL_MS)))).toBe(`${NO_SOIL} That cell can't be tilled any more.`);
     expect(cut((t) => t.input('placeStack', { kind: 'bread', count: 1, to: { playerId: 'p:1' } }))).toBe(`${NO_SOIL} Your arms are full.`);
   });
 

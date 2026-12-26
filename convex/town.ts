@@ -1887,7 +1887,7 @@ export const till = mutation({
     refuseIfCantFarm(world, me, 'till', args.contract);
     const direction = args.direction === undefined ? undefined : directionOf(args.direction);
     if (args.direction !== undefined && !direction) {
-      throw new ConvexError(`"${args.direction.trim()}" is no direction. Directions: ${DIRECTIONS.join(', ')}; none for the tile you stand on.`);
+      throw new ConvexError(`"${args.direction.trim()}" is no direction. Directions: ${DIRECTIONS.join(', ')}; none for the cell you stand on.`);
     }
     if (direction && args.count !== undefined) throw new ConvexError('Say how many cells to till, or the direction of one, not both.');
     const several = !direction && knows(args.contract, FIELDS_CONTRACT);
@@ -1898,14 +1898,14 @@ export const till = mutation({
     if (mine.tilling) {
       const { x, y, run } = mine.tilling;
       if (chosen ? chosen.x === x && chosen.y === y : run) return { x, y, direction: direction ?? null, ...(run ? { count: run.count } : {}), already: true };
-      throw new ConvexError("You're still tilling another tile. You're told when it's done; town stop ends it.");
+      throw new ConvexError("You're still tilling another cell. You're told when it's done; town stop ends it.");
     }
     const map = await loadMap(ctx.db, world);
     const begun = { playerId: me.id, ...(chosen ?? { count }), ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
     const town = townFor(carry, map, await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id)));
     const plan = withHands(farmingCommands.till.plan(town, begun));
     if (!plan.ok) {
-      const where = direction ? `the tile to the ${direction}` : 'the tile you stand on';
+      const where = direction ? `the cell to the ${direction}` : 'the cell you stand on';
       if (plan.reason === 'armsFull') throw new ConvexError(`${tillRefusal(plan, town.nameOf)} ${dropHint(plan.holding)}`);
       const felled = !!map && !!chosen && felledAt(map, carry.states, chosen.x, chosen.y);
       throw new ConvexError(tillRefusal(asKnown(plan, args.contract, felled), town.nameOf, where));

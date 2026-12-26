@@ -843,12 +843,12 @@ describe('carrying (town-ryd.1)', () => {
 
     await t.patchPlayer('Tess', { position: { x: 5, y: 2 }, carrying: { kind: 'bread', count: 2 } });
     expect(await refused(grab)).toBe("You're carrying 2 bread, and you can carry only one kind of thing at a time. town drop puts it down.");
-    expect(await refused(drop)).toBe("There's a stack of 12 wheat where you stand, and a tile holds only one kind of thing.");
+    expect(await refused(drop)).toBe("There's a stack of 12 wheat where you stand, and a cell holds only one kind of thing.");
     await t.patchPlayer('Tess', { carrying: { kind: 'wheat', count: 25 } });
     expect(await refused(grab)).toBe('Your arms are full: 25 wheat is as much as you can carry.');
     expect(await refused(drop, { count: 26 })).toBe("You're carrying only 25 wheat.");
     await t.db.patch(t.worldId, { stacks: [stack('wheat', 25, 5, 2)] });
-    expect(await refused(drop)).toBe('The stack where you stand is full: 25 wheat is as much as a tile holds.');
+    expect(await refused(drop)).toBe('The stack where you stand is full: 25 wheat is as much as a cell holds.');
     await t.patchPlayer('Tess', { hunger: { value: 0, level: 2, faintedFor: 90_000 } });
     expect(await refused(grab)).toBe("You have fainted from hunger and can't grab anything until you come round, after a while.");
   });
@@ -1072,7 +1072,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await doing()).toEqual({ kind: 'tilling', text: 'tilling', because: 'for wheat' });
     expect((await t.now('Tess', character)).doing).toMatchObject({ kind: 'tilling' });
     expect(await t.now('Tess', till, { direction: 'north-west' })).toMatchObject({ already: true });
-    expect(await t.refused(till)).toBe("You're still tilling another tile. You're told when it's done; town stop ends it.");
+    expect(await t.refused(till)).toBe("You're still tilling another cell. You're told when it's done; town stop ends it.");
     await t.engineRun();
     expect([(await doing()).kind, await seen()]).toEqual(['tilling', 'tilling']);
     expect(await t.now('Tess', plant, { crop: 'wheat' })).toEqual({ crop: 'wheat', tiles: 1, already: false });
@@ -1113,13 +1113,13 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     const t = await farmers([plot(5, 4)]);
     await t.db.patch(t.worldId, { stacks: [{ id: 'stack:4,5', kind: 'wheat', count: 12, x: 4, y: 5 }] });
     const tilling = (direction?: string) => t.refused(till, direction ? { direction } : {});
-    expect(await tilling('north')).toBe('The tile to the north is tilled soil already.');
-    expect(await tilling('west')).toBe("There's a stack of 12 wheat on the tile to the west: a tile holding a stack can't be tilled.");
-    expect(await tilling('south-west')).toBe('The tile to the south-west is part of a berry bush. Only plain grass can be tilled.');
-    expect(await tilling('south-east')).toBe("The tile to the south-east isn't plain grass (dirt path). Only plain grass can be tilled.");
+    expect(await tilling('north')).toBe('The cell to the north is tilled soil already.');
+    expect(await tilling('west')).toBe("There's a stack of 12 wheat on the cell to the west: a cell holding a stack can't be tilled.");
+    expect(await tilling('south-west')).toBe('The cell to the south-west is part of a berry bush. Only plain grass can be tilled.');
+    expect(await tilling('south-east')).toBe("The cell to the south-east isn't plain grass (dirt path). Only plain grass can be tilled.");
     expect(await tilling('up')).toMatch(/^"up" is no direction\. Directions: east, /);
     await t.patchPlayer('Tess', { position: { x: 0, y: 0 } });
-    expect(await tilling('north')).toBe('The tile to the north is outside the town.');
+    expect(await tilling('north')).toBe('The cell to the north is outside the town.');
     await t.patchPlayer('Tess', { position: { x: 5, y: 5 }, carrying: { kind: 'bread', count: 2 } });
     expect(await tilling()).toBe("You need your hands free to till, and you're carrying 2 bread. town drop puts it down.");
     await t.patchPlayer('Tess', { carrying: undefined, hunger: { value: 0, level: 2, faintedFor: 90_000 } });
@@ -1134,7 +1134,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
   test('two players at one tile before the engine has applied the first: the second is refused, until the first stops (town-ryd.2 criterion 19)', async () => {
     const t = await farmers([]);
     await t.now('Tess', till, { direction: 'east' });
-    expect(await t.refused(till, { direction: 'west' }, 'Theo')).toBe('Tess is tilling the tile to the west.');
+    expect(await t.refused(till, { direction: 'west' }, 'Theo')).toBe('Tess is tilling the cell to the west.');
     await t.now('Tess', stop);
     expect(await t.now('Theo', till, { direction: 'west' })).toMatchObject({ x: 6, y: 5 });
   });
@@ -4099,7 +4099,7 @@ describe('a command answered as done that the engine then refuses is told to its
     ['collect, of several kinds now', (t) => keeps(t, [flour]), collect, {}, { count: 5 }, (t) => keeps(t, [flour, wheat]), { command: 'collect', what: 'flour', count: 5, reason: 'which' }, 'collect 5 flour after all. Why, at the time: More than one kind of thing is kept for you: 5 flour, 5 wheat.'],
     ['put, into the oven', (t) => t.carrying('flour', 5), put, { kind: 'oven', count: 1 }, { put: 1 }, away, { command: 'put', what: 'flour', count: 1, into: 'oven', reason: 'none' }, "put 1 flour into the oven after all. Why, at the time: There's no oven within reach."],
     ['put, into the barrel', (t) => t.carrying('water', 2), put, { kind: 'barrel' }, { put: 2 }, (t) => t.carrying('flour', 1), { command: 'put', what: 'water', count: 2, into: 'barrel', reason: 'wrongKind' }, "put 2 water into the barrel after all. Why, at the time: A barrel takes only water, and you're carrying 1 flour."],
-    ['drop', (t) => t.carrying('flour', 5), drop, {}, { put: 5 }, (t) => world(t, lies('wheat', 3)), { command: 'drop', what: 'flour', count: 5, reason: 'otherKind' }, "drop 5 flour after all. Why, at the time: There's a stack of 3 wheat where you stand, and a tile holds only one kind of thing."],
+    ['drop', (t) => t.carrying('flour', 5), drop, {}, { put: 5 }, (t) => world(t, lies('wheat', 3)), { command: 'drop', what: 'flour', count: 5, reason: 'otherKind' }, "drop 5 flour after all. Why, at the time: There's a stack of 3 wheat where you stand, and a cell holds only one kind of thing."],
     ['grab', (t) => world(t, lies('wheat', 3)), grab, {}, { taken: 3 }, (t) => world(t, { stacks: [] }), { command: 'grab', what: 'wheat', count: 3, reason: 'none' }, "grab 3 wheat after all. Why, at the time: There's no wheat within reach."],
     ['grab, of water', (t) => world(t, { things: [{ id: 'barrel:1', water: 6 }] }), grab, { kind: 'water' }, { taken: 2 }, away, { command: 'grab', what: 'water', count: 2, reason: 'none' }, "grab 2 water after all. Why, at the time: There's no water within reach."],
     ['fish', async () => undefined, fish, {}, { already: false }, away, { command: 'fish', reason: 'none' }, "fish after all. Why, at the time: You're not at a fishing spot."],
@@ -4109,7 +4109,7 @@ describe('a command answered as done that the engine then refuses is told to its
     ['buy', (t) => t.patchPlayer('Tess', { coins: 12 }), buy, { book: 'farming' }, { paid: 10 }, away, { command: 'buy', reason: 'noShelf' }, "buy after all. Why, at the time: There's no bookshelf within reach."],
     ['cook', async (t) => { await world(t, { things: [{ id: 'fire pit:1', burnsFor: 9_000_000 }] }); await t.carrying('raw fish', 2); }, cook, {}, { count: 2 }, (t) => world(t, { things: [] }), { command: 'cook', reason: 'fireOut' }, 'cook after all. Why, at the time: This fire pit is not lit: there is no wood in it.'],
     ['chop', async () => undefined, chop, {}, { already: false }, away, { command: 'chop', reason: 'none' }, "chop after all. Why, at the time: There's no tree within reach."],
-    ['till', async () => undefined, till, { direction: 'south-west' }, { already: false }, away, { command: 'till', reason: 'reach' }, 'till after all. Why, at the time: That tile is out of reach.'],
+    ['till', async () => undefined, till, { direction: 'south-west' }, { already: false }, away, { command: 'till', reason: 'reach' }, 'till after all. Why, at the time: That cell is out of reach.'],
     ['plant', (t) => t.layOut([plotIn(4, 6, 'bare', 'wheat', 'Tess')]), plant, { crop: 'wheat' }, { already: false }, (t) => t.layOut([plotIn(4, 6, 'sown', 'wheat', 'Tess')]), { command: 'plant', reason: 'none' }, "plant after all. Why, at the time: There's no bare soil within reach."],
     ['water', async (t) => { await t.layOut([plotIn(4, 6, 'sown', 'wheat', 'Tess')]); await t.carrying('water', 2); }, water, {}, { already: false }, (t) => t.carrying(), { command: 'water', reason: 'noWater' }, "water after all. Why, at the time: You're not carrying any water."],
     ['harvest', (t) => t.layOut([plotIn(4, 6, 'ripe', 'wheat', 'Tess')]), harvest, {}, { already: false }, (t) => t.carrying('flour', 1), { command: 'harvest', reason: 'otherKind' }, "harvest after all. Why, at the time: You're carrying 1 flour, and you can carry only one kind of thing at a time."],
@@ -4910,11 +4910,11 @@ describe('cutting trees, and wood (town-8lk.2)', () => {
 
   test('till refuses a tree and a stump, and tells an older CLI nothing of stumps', async () => {
     const t = await grove();
-    expect(await t.refused(till, { direction: 'north' })).toBe('The tile to the north is part of a tree. Only plain grass can be tilled.');
+    expect(await t.refused(till, { direction: 'north' })).toBe('The cell to the north is part of a tree. Only plain grass can be tilled.');
     await t.host(setTree, { x: 5, y: 4, felled: true });
     await t.engineRun();
-    expect(await t.refused(till, { direction: 'north' })).toBe('The tile to the north is part of a stump. Only plain grass can be tilled.');
-    expect(await t.on(FISHING_CONTRACT)('Tess', till, { direction: 'north' }).then(() => 'done', (e: any) => e.data)).toBe("The tile to the north isn't plain grass. Only plain grass can be tilled.");
+    expect(await t.refused(till, { direction: 'north' })).toBe('The cell to the north is part of a stump. Only plain grass can be tilled.');
+    expect(await t.on(FISHING_CONTRACT)('Tess', till, { direction: 'north' }).then(() => 'done', (e: any) => e.data)).toBe("The cell to the north isn't plain grass. Only plain grass can be tilled.");
   });
 
   test('who stands on a stump as the tree grows back is moved, and told so (criterion 6)', async () => {
@@ -5348,8 +5348,8 @@ describe('the fire pit (town-8lk.3)', () => {
     }
     await t.carrying();
     await t.patchPlayer('Tess', { position: { x: 5, y: 6 } });
-    expect(await t.refused(till, { direction: 'east' })).toBe('The tile to the east is part of a fire pit. Only plain grass can be tilled.');
-    expect(await t.on(WOOD_CONTRACT)('Tess', till, { direction: 'east' }).then(() => 'done', (e: any) => e.data)).toBe("The tile to the east isn't plain grass. Only plain grass can be tilled.");
+    expect(await t.refused(till, { direction: 'east' })).toBe('The cell to the east is part of a fire pit. Only plain grass can be tilled.');
+    expect(await t.on(WOOD_CONTRACT)('Tess', till, { direction: 'east' }).then(() => 'done', (e: any) => e.data)).toBe("The cell to the east isn't plain grass. Only plain grass can be tilled.");
   });
 });
 

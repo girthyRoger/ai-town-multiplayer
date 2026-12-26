@@ -148,7 +148,7 @@ export const directionOf = (query: string): Direction | undefined =>
   DIRECTIONS.find((d) => d === query.trim().toLowerCase());
 
 // Why farm work ended: done (the tile; or no such cell left in the field), the arms too full for it,
-// the buckets empty, or cut short by something else. `spoiled`: the tile being tilled can't be soil any more.
+// the buckets empty, or cut short by something else. `spoiled`: the cell being tilled can't be soil any more.
 export type CutShort = 'moved' | 'stopped' | 'talking' | 'fainted' | 'asleep' | 'died';
 export type FarmEndReason = 'done' | 'armsFull' | 'empty' | 'spoiled' | CutShort;
 
@@ -178,7 +178,7 @@ const WHY: Record<Exclude<FarmEndReason, 'done'>, string> = {
   ...CUT_SHORT,
   armsFull: 'Your arms are full.',
   empty: 'Your buckets are empty.',
-  spoiled: "That tile can't be tilled any more.",
+  spoiled: "That cell can't be tilled any more.",
 };
 const cells = (n: number) => (n === 0 ? 'no cells' : n === 1 ? '1 cell' : `${n} cells`);
 
