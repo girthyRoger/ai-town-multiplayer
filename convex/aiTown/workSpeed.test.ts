@@ -159,13 +159,13 @@ describe('sleep goes by the mood they fell asleep in (town-eno.8 criterion 8)', 
       const told = tellEvent(0, { _id: 'e', at: 0, data: event.data } as any, 'p:1', (id: string) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract }) as any;
       return told.text;
     };
-    const wakes = 'You wake up, only half rested due to sleeping on the ground. It is morning.';
+    const wakes = 'You wake up, only half rested due to sleeping on the ground.';
     const ground = 'You slept on the ground: it lowers your mood a lot.';
-    expect(woken(moodOf('content'))).toBe(`${wakes} You're in good spirits and you slept well. ${ground}`);
-    expect(woken(moodOf('low'))).toBe(`${wakes} Your spirits are low and you slept poorly. ${ground}`);
-    expect(woken(moodOf('neutral'))).toBe(`${wakes} ${ground}`);
-    expect(woken(undefined)).toBe(wakes);
-    expect(woken(moodOf('content'), HEALTH_CONTRACT)).toBe(`${wakes} ${ground}`);
+    expect(woken(moodOf('content'))).toBe(`${wakes} You were in good spirits and rest came quickly. It is morning. ${ground}`);
+    expect(woken(moodOf('low'))).toBe(`${wakes} Your spirits were low and rest came slowly. It is morning. ${ground}`);
+    expect(woken(moodOf('neutral'))).toBe(`${wakes} It is morning. ${ground}`);
+    expect(woken(undefined)).toBe(`${wakes} It is morning.`);
+    expect(woken(moodOf('content'), HEALTH_CONTRACT)).toBe(`${wakes} It is morning. ${ground}`);
   });
 
   test('one whom hunger wakes before they are rested is not told how they slept (criterion 6)', () => {
