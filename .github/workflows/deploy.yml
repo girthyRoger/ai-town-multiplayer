@@ -266,8 +266,31 @@ jobs:
             echo "::endgroup::"
           done
 
-      # Removing the CI player's email signs it out and deletes nothing else; the host page lists it
-      # until a host deletes the character.
-      - name: Sign the playtest player out
+      # The email first, which signs its characters out; then the characters themselves, which the
+      # town's board would list for good. Only those of this run's email. One that can't be deleted
+      # is a warning, not a failed deploy: the town itself is fine.
+      - name: Delete the playtest's characters
+        continue-on-error: true
+        timeout-minutes: 3
         if: always() && steps.playtest.outcome != 'skipped' && steps.playtest.outcome != ''
-        run: npx convex run auth:hostDo "{\"host\":\"deploy\",\"action\":\"removeEmail\",\"value\":\"$PLAYER_EMAIL\"}" > /dev/null || echo "::warning::Could not sign out $PLAYER; remove $PLAYER_EMAIL on the host page."
+        run: |
+          host() { npx convex run auth:hostDo "{\"host\":\"deploy\",\"action\":\"$1\",\"value\":\"$2\"}" 2>&1; }
+          ours() {
+            npx convex data characters --format jsonLines --limit 10000 | node -e '
+              let s = "";
+              process.stdin.on("data", (d) => (s += d)).on("end", () => {
+                for (const line of s.split("\n").filter((l) => l.startsWith("{"))) {
+                  const c = JSON.parse(line);
+                  if (c.owner === process.env.PLAYER_EMAIL) console.log(c._id);
+                }
+              });'
+          }
+          host removeEmail "$PLAYER_EMAIL" > /dev/null || echo "::warning::Could not sign out $PLAYER; remove $PLAYER_EMAIL on the host page."
+          # More than one try: a delete can meet the running town's own writes.
+          for _ in 1 2 3; do
+            ids=$(ours) || { sleep 3; continue; }
+            [ -n "$ids" ] || { echo "None of $PLAYER's characters are left."; exit 0; }
+            for id in $ids; do host deleteCharacter "$id" | grep -o 'Deleted [^"]*' || true; done
+          done
+          if ids=$(ours) && [ -z "$ids" ]; then echo "None of $PLAYER's characters are left."; exit 0; fi
+          echo "::warning::Could not delete the characters of $PLAYER_EMAIL; delete them on the host page."
