@@ -28,7 +28,7 @@ import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
 import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
-import { BREAD, COOKED_FISH, Carrying, droppedText, knowsStack } from './stacks';
+import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
 import { StopEatingReason, whereIs } from './things';
 import type { Direction } from './vision';
@@ -906,7 +906,7 @@ export function tellEvent(
   const meter = (value: number) => (tell.bandsOnly ? {} : { hunger: Math.ceil(value) });
   // What they dropped or spilled, and its sentence, for a CLI that knows about carrying (town-ryd.1).
   const dropping = (dropped: Carrying | undefined) =>
-    dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count }, droppedText: droppedText(dropped) } : undefined;
+    dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count, ...toldTo(tell.contract, dropped) }, droppedText: droppedText(dropped) } : undefined;
   // The feeling an event started, in one sentence, for a CLI that knows of feelings (town-eno.5).
   const tellsFeelings = knows(tell.contract, FEELINGS_CONTRACT);
   const withFeeling = (feeling: FeelingKind | undefined, who?: string) => {
@@ -1177,7 +1177,7 @@ export function tellEvent(
       return { ...base, command, ...(what === undefined ? {} : { what, count }), ...(into ? { into } : {}), reason, text: notDoneText(data, tell.contract) };
     }
     case 'spoiled':
-      return { ...base, what: data.what, text: `Your ${data.what} has spoiled.` };
+      return { ...base, what: data.what, text: armsSpoiledText(data.what) };
     case 'inView':
       return {
         ...base,

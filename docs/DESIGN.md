@@ -765,7 +765,7 @@ engine and the player API both decide with: the states of a cell in `convex/aiTo
   (a name; absent: nobody's), `mine`, `tiles` (how many cells), `states` (how many in each state), `waiting` (how many wait
   for water), distance, direction and `nearest` to its nearest cell, `near`, `actions`, `cells`, `plots` (each cell's `state`,
   `crop`, `waiting`, and `wateredBy`: "you" or a name), and `text`: "Rowan's field, 12 cells: 8 growing, watered by Clover; 4
-  waiting for water." Where several crops grow, each is named: "8 wheat growing". Its `id` is that of its northernmost cell
+  waiting for water." Where several crops grow, each is named: "8 of potatoes growing". Its `id` is that of its northernmost cell
   (the westernmost of those), so it changes as the field does.
 - **`move to tilled soil`** (also "soil", "field") walks to the nearest field in view ("You can't see
   any tilled soil from here." with none). Tilled soil is explained once when it comes into view, as a bush is.
@@ -1238,6 +1238,9 @@ Berries keep 3 town days in a room and 2 out in the town. Potatoes and pumpkins 
   it is made in `RECIPES` (`recipeTable.ts`); what eating it does in `FOODS` (`foods.ts`): what it fills, how long it takes, the feeling it leaves; and
   that feeling in `FEELINGS` (`mood.ts`). The chest and the cooking book, which tells the recipe, how long it keeps and what eating it does, take it from those; the stand buys it if it has a row in `BUYERS`.
 - **A count of goods** is worded in one place, `told` in `stacks.ts`: "18 potatoes", "1 berry", "3 bread". A kind has a word for several if its `names` have one.
+  A CLI from contract 0.4.17 on is sent those words, so that it words no count itself: `told` beside `kind` and `count` wherever a reply or `look` has the two (`shown`,
+  `toldTo`): what is carried, held, dropped, stored or kept, and a stack in view; in `buys` it words `wants`. In a reply that moves goods, `told` beside its own number
+  (`taken`, `put`, `deposited`, `withdrawn`, `sold`, collect's and mill's `count`) words that one. Offers, debts and events have their whole sentence in `text`.
 - **Putting in.** The oven and the fire pit take what something is made of there, 25 of each kind: `CONTAINERS` follows from `RECIPES`. The arms hold one kind, so it is brought one kind at a
   time. What is in stays: it can't be taken out, never spoils there, and anyone may use it. What is in a fire pit or an oven besides flour, water and wood is `holds` in the thing's state.
 - **`bake [<food>] [<count>]`, `cook [<food>] [<count>]`** make one after another into the arms, until `count`, what it is made of runs out, the fire goes out or the arms are full. The

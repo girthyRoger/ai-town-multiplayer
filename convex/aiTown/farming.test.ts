@@ -622,7 +622,7 @@ describe('crops (town-eno.9)', () => {
     const crop = (kind: string, x: number) => block(x, 4, x + 2, 6, 'ripe').map((p) => plotOf(p.x, p.y, { is: 'ripe', crop: kind }, p.owner));
     const t = town([{ id: 'p:1', at: [5, 5] }], { soil: [...crop('potato', 4), ...crop('pumpkin', 7)] });
     expect(t.game.world.soil.fields()).toHaveLength(1);
-    expect(fieldText(t.game.world.soil.fields()[0], { human: 'p:1' })).toBe('Your field, 18 cells: 9 potato ripe; 9 pumpkin ripe.');
+    expect(fieldText(t.game.world.soil.fields()[0], { human: 'p:1' })).toBe('Your field, 18 cells: 9 of potatoes ripe; 9 of pumpkins ripe.');
     t.input('harvest', { playerId: 'p:1' });
     t.work('p:1');
     expect(t.p('p:1').carrying).toEqual({ kind: 'potato', count: 18 });

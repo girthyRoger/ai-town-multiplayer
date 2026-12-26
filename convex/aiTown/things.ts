@@ -15,7 +15,7 @@ import type { Actor } from './actor';
 import { aThing } from './names';
 import type { Place } from './worldMap';
 import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, knows } from '../contract';
-import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, planGrab, stacksInReach, told } from './stacks';
+import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, planGrab, stacksInReach, told, toldTo } from './stacks';
 import { isFood } from './foods';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, waterSource } from './containers';
 import { FIRE_PIT, FireWord, fireShown } from './fires';
@@ -219,8 +219,9 @@ export type ThingInView = {
   fire?: FireWord;
   // A lit fire: how long the wood in it lasts, in words.
   burns?: string;
-  // A stack: how many there are.
+  // A stack: how many there are, and that in words (`toldTo`).
   count?: number;
+  told?: string;
   // A stack of what spoils (town-ryd.6): how it looks.
   freshness?: Freshness;
   // A field (town-ryd.2): whose it is, by name (absent: nobody's), and whether that is the viewer (town-8lk.9); how many
@@ -233,8 +234,8 @@ export type ThingInView = {
   waiting?: number;
   plots?: Array<{ x: number; y: number; state: SoilWord; crop?: string; waiting?: boolean; wateredBy?: string }>;
   // What buys (town-3fb.3), told only within reach: the coins it pays for one of each kind, and how
-  // many it will still buy today.
-  buys?: Array<{ kind: string; price: number; wants: number }>;
+  // many it will still buy today, also in words.
+  buys?: Array<{ kind: string; price: number; wants: number; told?: string }>;
   // An oven or a fire pit: the kinds of goods in it, but for its wood (town-eno.9); a CLI that knows of the foods is told.
   holds?: string[];
   // What is used for a fee (town-0jt.3): the coins for a day, and whether they have paid for today.
@@ -366,7 +367,7 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const who = (id: string | undefined) =>
       id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
-    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -375,6 +376,7 @@ export function thingsInView(opts: {
       own = {
         state: 'on the ground',
         count: stack.count,
+        ...toldTo(opts.contract, stack),
         ...(looks ? { freshness: looks } : {}),
         actions: [...(canGrab ? ['grab'] : []), ...(canEat ? [`eat ${stack.kind}`] : [])],
       };
@@ -408,7 +410,7 @@ export function thingsInView(opts: {
       own = { actions: [] };
     } else if (isBuyer(thing.kind)) {
       own = {
-        ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind, (kind) => knowsStack(opts.contract, kind)) } : {}),
+        ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind, (kind) => knowsStack(opts.contract, kind)).map((b) => ({ ...b, ...toldTo(opts.contract, { kind: b.kind, count: b.wants }) })) } : {}),
         actions: hands && planSell([thing], bought, viewer).ok ? ['sell'] : [],
       };
     } else if (isStore(thing.kind)) {

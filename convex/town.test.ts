@@ -5578,7 +5578,7 @@ describe('foods (town-eno.9)', () => {
   test('pick takes berries off a bush into the arms, answered before the engine and after; "berries" to eat are the bush\'s (criterion 5)', async () => {
     const t = await kitchen();
     expect((await t.thing('berry bush')).actions).toEqual(['eat berries', 'pick']);
-    expect(await t.now('Tess', pick, { count: 1 })).toEqual({ kind: 'berries', taken: 1, holding: { kind: 'berries', count: 1, freshness: 'fresh' }, state: 'berries' });
+    expect(await t.now('Tess', pick, { count: 1 })).toEqual({ kind: 'berries', taken: 1, told: '1 berry', holding: { kind: 'berries', count: 1, told: '1 berry', freshness: 'fresh' }, state: 'berries' });
     expect(await t.now('Tess', pick)).toMatchObject({ taken: 1, holding: { count: 2 }, state: 'bare' });
     expect(await t.refused(pick)).toBe('This berry bush is bare. No other berry bush with berries is in view. Try further afield: walk on and look again.');
     await t.engineRun();
@@ -5731,7 +5731,30 @@ describe('foods (town-eno.9)', () => {
     expect(await t.now('Tess', sell)).toMatchObject({ kind: 'pumpkin pie', sold: 3, paid: 36, unsold: 1 });
     await t.engineRun();
     await t.carrying('fish stew', 1, STALE);
-    expect(await t.refused(sell)).toContain('The town does not buy stale fish stew.');
+    expect(await t.refused(sell)).toContain('The town does not buy stale fish stews.');
+  });
+
+  test('a count of goods comes with its words, in look and in every reply that moves goods; an older CLI is told the numbers alone', async () => {
+    const run = async (contract: string) => {
+      const t = await meadow({ stand: [5, 4], chest: [4, 4] }, undefined, contract);
+      const stacks = [{ id: 'stack:5,5', kind: 'wheat', count: 1, x: 5, y: 5 }, { id: 'stack:4,5', kind: 'potato', count: 18, x: 4, y: 5 }];
+      await t.db.patch(t.worldId, { stacks });
+      return { t, does: (fn: any, args: object = {}) => t.now('Tess', fn, args) };
+    };
+    const { t, does } = await run(FIELDS_CONTRACT);
+    expect(await t.thing('potato')).toMatchObject({ count: 18, told: '18 potatoes' });
+    expect((await t.thing('stand')).buys).toEqual(expect.arrayContaining([{ kind: 'potato', price: 1, wants: 10, told: '10 potatoes' }]));
+    expect(await does(grab, { kind: 'potato', count: 3 })).toEqual({ kind: 'potato', taken: 3, told: '3 potatoes', left: 15, holding: { kind: 'potato', count: 3, told: '3 potatoes' } });
+    expect((await does(look)).me.carrying).toMatchObject({ told: '3 potatoes' });
+    expect(await does(deposit, { count: 1 })).toMatchObject({ deposited: 1, told: '1 potato', store: { count: 1, told: '1 potato' }, holding: { told: '2 potatoes' } });
+    expect((await does(store)).items).toEqual(expect.arrayContaining([{ kind: 'potato', count: 1, told: '1 potato', holds: 250 }, { kind: 'pumpkin', count: 0, told: '0 pumpkins', holds: 100 }]));
+    expect(await does(withdraw, { kind: 'potato' })).toMatchObject({ withdrawn: 1, told: '1 potato' });
+    expect(await does(sell, { count: 1 })).toMatchObject({ sold: 1, told: '1 potato' });
+    expect(await does(leaveWorld)).toMatchObject({ dropped: { kind: 'potato', count: 2, told: '2 potatoes' } });
+
+    const older = await run(HEALTH_CONTRACT);
+    expect(await older.does(grab)).toEqual({ kind: 'wheat', taken: 1, left: 0, holding: { kind: 'wheat', count: 1 } });
+    expect(JSON.stringify([await older.does(look), await older.does(store), await older.does(drop)])).not.toContain('"told"');
   });
 
   test('an older CLI is told nothing of picking and can do none of it', async () => {
@@ -5766,7 +5789,7 @@ describe('renting the windmill and the oven (town-0jt.3)', () => {
     expect(await after()).toEqual([[true, ['mill']], [false, ['rent']]]);
     await t.engineRun();
     expect(await after()).toEqual([[true, ['mill']], [false, ['rent']]]);
-    expect(await t.now('Tess', mill)).toEqual({ count: 3, already: false });
+    expect(await t.now('Tess', mill)).toEqual({ count: 3, told: '3 wheat', already: false });
     // The other thing in reach is the next to be paid for.
     expect(await t.now('Tess', rent)).toMatchObject({ kind: 'oven', paid: 4, coins: 3, text: 'You paid 4 coins. You can bake here until morning.' });
     expect(await t.refused(rent)).toBe('You have paid for the windmill today. You can mill here until morning.');

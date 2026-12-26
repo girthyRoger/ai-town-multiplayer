@@ -8,6 +8,7 @@
 import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { CROPS, Owner, Plot, SOIL_WORDS, Who, cropOf, pass, plotId, soilWord, waits } from './soil';
+import { some } from './stacks';
 import { sightRange } from './vision';
 
 // Its id is that of its northernmost cell, of those the westernmost.
@@ -155,12 +156,12 @@ export function fieldParts({ plots }: Field, who?: Pick<Actor, 'human'>): FieldP
 
 /**
  * A field in words, for someone who sees it: "Rowan's field, 12 cells: 8 growing, watered by Clover; 4 waiting for water."
- * Where several crops grow in it, each is named: "8 wheat growing".
+ * Where several crops grow in it, each is named: "8 of potatoes growing".
  */
 export function fieldText(field: Field, who?: Pick<Actor, 'human'>): string {
   const parts = fieldParts(field, who);
   const several = new Set(parts.flatMap(({ crop }) => crop ?? [])).size > 1;
-  const told = parts.map(({ count, what, crop, by }) => `${count} ${several && crop ? `${crop} ` : ''}${what}${by ? `, watered by ${by}` : ''}`);
+  const told = parts.map(({ count, what, crop, by }) => `${count}${several && crop ? ` of ${some(crop)}` : ''} ${what}${by ? `, watered by ${by}` : ''}`);
   const name = fieldName(field, who);
   return `${name.charAt(0).toUpperCase()}${name.slice(1)}, ${cellsText(field)}: ${told.join('; ')}.`;
 }

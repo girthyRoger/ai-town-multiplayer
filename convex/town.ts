@@ -76,10 +76,14 @@ import {
   knowsStack,
   planDrop,
   planGrab,
+  Shown,
   shown,
+  some,
   spills,
   stackKindOf,
   told,
+  toldTo,
+  wordFor,
 } from './aiTown/stacks';
 import {
   BARREL,
@@ -439,7 +443,7 @@ export const look = query({
     const carry = knows(args.contract, FARMING_CONTRACT) ? await carryState(ctx.db, worldStatus.engineId, world) : undefined;
     const carried = (playerId: string) => {
       const carrying = carry?.carrierOf(playerId)?.carrying;
-      return carrying && knowsStack(args.contract, carrying.kind) ? { carrying: shown(carrying) } : {};
+      return carrying && knowsStack(args.contract, carrying.kind) ? { carrying: shown(carrying, args.contract) } : {};
     };
     // Someone working is seen at it (town-ryd.2, .3, .5 and .6), and someone eating a bread; who
     // eats at a bush is told with the bush. Of what their CLI has no word for, nothing.
@@ -633,7 +637,7 @@ export const look = query({
               // Eating at a berry bush (town-3xm.2), or a bread (town-ryd.6).
               ...(me.eating ? { eating: me.eating.thingId ? { thingId: me.eating.thingId, kind: BERRY_BUSH } : { kind: knows(args.contract, FOODS_CONTRACT) ? (me.eating.food ?? BREAD) : BREAD } } : {}),
               // The stack in my arms (town-ryd.1), and what can be done with it now.
-              ...myCarrying(world, me, carry),
+              ...myCarrying(world, me, carry, args.contract),
               // My coins (town-3fb.2): told to nobody else.
               ...(knows(args.contract, COINS_CONTRACT) ? { coins: myCoins(me, carry) } : {}),
               // With the chapter's day, as a wake tells it (town-3fb.7), but during a conversation too.
@@ -641,7 +645,7 @@ export const look = query({
               // Offers to trade made to me, and the one I have out (town-3fb.5).
               ...(knows(args.contract, COINS_CONTRACT) && carry ? tradesView(offersKnown(carry.offers, args.contract), me, nameOf, chapterToday(carry.town.world)?.day) : {}),
               // What I owe and am owed (town-g8u.1): told to nobody else here.
-              ...(knows(args.contract, DEALS_CONTRACT) && carry ? { ...myDebts(me, carry), ...myKept(me, carry) } : {}),
+              ...(knows(args.contract, DEALS_CONTRACT) && carry ? { ...myDebts(me, carry), ...myKept(me, carry, args.contract) } : {}),
               // What I am doing, and why (town-a4x.4).
               ...(doing ? { doing } : {}),
               // My needs as a wake tells them (contract 0.4.3, town-ol3.7): bands, and during a
@@ -765,7 +769,7 @@ export const character = query({
       ...feelingsNow(mood, !!doing && !!me && !!world && talkingNow(world, me, doing.kind), args.contract),
       // What I carry (town-ryd.1): nothing while out of the town, as it is dropped on leaving.
       ...(knows(args.contract, FARMING_CONTRACT)
-        ? { carrying: (me && myCarrying(world, me, carry).carrying) ?? null }
+        ? { carrying: (me && myCarrying(world, me, carry, args.contract).carrying) ?? null }
         : {}),
       // My coins (town-3fb.2), those I left with while out of the town.
       ...(knows(args.contract, COINS_CONTRACT) ? { coins: me ? myCoins(me, carry) : coinsAway(loadChapter(world.chapter), withWaiting([tokenDoc], coinsWaiting(world.kept ?? []))[0]) } : {}),
@@ -1140,7 +1144,7 @@ export const eat = mutation({
         if (eater.eating?.breadLeft !== undefined && (eater.eating.food ?? BREAD) === kind) return { kind, already: true };
         if (!at(kind)) {
           const next = inView.find((t) => t.kind === kind);
-          throw new ConvexError(`You carry no ${kind}, and there's none within reach${next ? `. Nearest: ${describeThing(next)}.` : ' or in view.'}`);
+          throw new ConvexError(`You carry no ${some(kind)}, and there's none within reach${next ? `. Nearest: ${describeThing(next)}.` : ' or in view.'}`);
         }
         if (me.hunger.value >= 100) {
           throw new ConvexError("You're full.");
@@ -1224,7 +1228,7 @@ export const grab = mutation({
       applyFill(carry.states, mine, fill);
       const barrel = fill.source.barrel;
       // How the barrel looks afterwards; open water never runs out, so it has nothing to say.
-      return { kind: WATER, taken: fill.taken, holding: fill.holding, ...(barrel ? { from: BARREL, state: barrelWord(carry.states, barrel.id) } : {}) };
+      return { kind: WATER, taken: fill.taken, ...toldTo(args.contract, { kind: WATER, count: fill.taken }), holding: shown(fill.holding, args.contract), ...(barrel ? { from: BARREL, state: barrelWord(carry.states, barrel.id) } : {}) };
     }
     const plan = planGrab(stacks, mine, kind, count);
     if (!plan.ok) {
@@ -1238,7 +1242,7 @@ export const grab = mutation({
     await keepWorldAlive(ctx, worldStatus);
     // The kind they are told, so that the engine can't take another if the stacks change in between.
     await sendInput(ctx, worldStatus, 'grab', { playerId: me.id, kind: plan.stack.kind, ...(count === undefined ? {} : { count }), answered: answered(mine, plan.stack.kind, plan.taken) });
-    return { kind: plan.stack.kind, taken: plan.taken, left: plan.left, holding: shown(plan.holding) };
+    return { kind: plan.stack.kind, taken: plan.taken, ...toldTo(args.contract, { kind: plan.stack.kind, count: plan.taken }), left: plan.left, holding: shown(plan.holding, args.contract) };
   },
 });
 
@@ -1269,7 +1273,7 @@ export const pick = mutation({
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'pick', { playerId: me.id, ...(count === undefined ? {} : { count }), answered: answered(mine, BERRIES, plan.taken) });
     applyPick(carry.states, mine, plan);
-    return { kind: BERRIES, taken: plan.taken, holding: shown(plan.holding), state: berriesOf(carry.states, plan.thing.id) > 0 ? ('berries' as const) : ('bare' as const) };
+    return { kind: BERRIES, taken: plan.taken, ...toldTo(args.contract, { kind: BERRIES, count: plan.taken }), holding: shown(plan.holding, args.contract), state: berriesOf(carry.states, plan.thing.id) > 0 ? ('berries' as const) : ('bare' as const) };
   },
 });
 
@@ -1330,9 +1334,10 @@ export const put = mutation({
     return {
       kind: plan.kind,
       put: plan.put,
+      ...toldTo(args.contract, { kind: plan.kind, count: plan.put }),
       into: kind,
       ...putInto(plan.thing, carry, args.contract),
-      holding: plan.holding ?? null,
+      holding: plan.holding ? shown(plan.holding, args.contract) : null,
     };
   },
 });
@@ -1364,7 +1369,7 @@ export const store = query({
     const map = await loadMap(ctx.db, world);
     const [kind] = storesInReach(map?.things ?? [], mine);
     if (!kind) refuseNoStoreInReach(world, me, map, carry);
-    return { kind, items: storeView(carry.stores, kind, mine.human).filter((i) => knowsStack(args.contract, i.kind)) };
+    return { kind, items: storeView(carry.stores, kind, mine.human, args.contract).filter((i) => knowsStack(args.contract, i.kind)) };
   },
 });
 
@@ -1392,9 +1397,10 @@ export const deposit = mutation({
     return {
       kind: plan.kind,
       deposited: plan.put,
+      ...toldTo(args.contract, { kind: plan.kind, count: plan.put }),
       into: plan.store,
-      store: storedView(carry.stores, plan.store, mine.human, plan.kind),
-      holding: plan.holding ? shown(plan.holding) : null,
+      store: storedView(carry.stores, plan.store, mine.human, plan.kind, args.contract),
+      holding: plan.holding ? shown(plan.holding, args.contract) : null,
       ...(plan.unstored ? { unstored: plan.unstored } : {}),
     };
   },
@@ -1428,9 +1434,10 @@ export const withdraw = mutation({
     return {
       kind,
       withdrawn: plan.taken,
+      ...toldTo(args.contract, { kind, count: plan.taken }),
       from: plan.store,
-      store: storedView(carry.stores, plan.store, mine.human, kind),
-      holding: shown(plan.holding),
+      store: storedView(carry.stores, plan.store, mine.human, kind, args.contract),
+      holding: shown(plan.holding, args.contract),
     };
   },
 });
@@ -1456,10 +1463,11 @@ const sellArgs = { token: v.string(), contract: v.optional(v.string()), count: v
 type Sold = {
   kind: string;
   sold: number;
+  told?: string;
   to: string;
   paid: number;
   coins: number;
-  holding: ReturnType<typeof shown> | null;
+  holding: Shown | null;
   unsold?: number;
   text?: string;
 };
@@ -1507,11 +1515,12 @@ export const sellOrRefuse = internalMutation({
     return {
       kind,
       sold,
+      ...toldTo(args.contract, { kind, count: sold }),
       to: plan.buyer,
       paid,
       coins: mine.coins ?? 0,
-      holding: holding ? shown(holding) : null,
-      ...(unsold ? { unsold, text: `The town wanted only ${sold} more ${kind} today.` } : {}),
+      holding: holding ? shown(holding, args.contract) : null,
+      ...(unsold ? { unsold, text: `The town wanted only ${sold} more ${wordFor(kind, sold)} today.` } : {}),
     };
   },
 });
@@ -1615,7 +1624,7 @@ export const trade = mutation({
       got: give,
       ...(made.length ? { debts: made.map(({ debt: { number, owes, what, count, by } }) => ({ number, mine: owes.character === mine.human, what, count, by })) } : {}),
       coins,
-      holding: mine.carrying ? shown(mine.carrying) : null,
+      holding: mine.carrying ? shown(mine.carrying, args.contract) : null,
       // What of it my arms had no room for.
       ...(stored ? { stored } : {}),
       text: tradedText(them, want, give, coins, stored),
@@ -1665,7 +1674,7 @@ function refuseIfLacking(give: Side, me: WorldPlayer, stores: Stores) {
   const { what } = short.item;
   if (what === COINS) throw new ConvexError(`You have only ${sideText([{ what, count: me.coins ?? 0, when: 'now' }])}.`);
   const count = countHeld(stores, me, what);
-  throw new ConvexError(count ? `You have only ${told({ kind: what, count })}, in your arms and your store together.` : `You have no ${what}, in your arms or your store.`);
+  throw new ConvexError(count ? `You have only ${told({ kind: what, count })}, in your arms and your store together.` : `You have no ${some(what)}, in your arms or your store.`);
 }
 
 // The offer an answer is about.
@@ -1737,7 +1746,7 @@ export const pay = mutation({
       state,
       ...(through ? { through } : {}),
       coins: mine.coins ?? 0,
-      holding: mine.carrying ? shown(mine.carrying) : null,
+      holding: mine.carrying ? shown(mine.carrying, args.contract) : null,
       text: paidText({ number, with: to, what, count, left, by, day: after.day, through, gone: debt.owed.gone }),
     };
   },
@@ -1766,7 +1775,7 @@ function payAction(carry: CarryState | undefined, me: WorldPlayer, playerId: str
 }
 
 const GOODS = traded().filter((k) => k !== COINS);
-type KeptSection = { kind: 'kept'; text: string; lines: string[]; items: Array<ReturnType<typeof shown>> };
+type KeptSection = { kind: 'kept'; text: string; lines: string[]; items: Shown[] };
 
 // Take what the town keeps for me into my arms, next to the board (town-g8u.3): of the kind named, or the only
 // one there is, all of it or `count`; what doesn't fit stays kept. It takes no time. Refused, with the reason.
@@ -1800,8 +1809,9 @@ export const collect = mutation({
       did: 'collected' as const,
       kind: plan.kind,
       count: plan.taken,
+      ...toldTo(args.contract, { kind: plan.kind, count: plan.taken }),
       left: plan.left,
-      holding: shown(plan.holding),
+      holding: shown(plan.holding, args.contract),
       text: `You collected ${told({ kind: plan.kind, count: plan.taken })}.${items.length ? ` ${keptText(items)}` : ''}`,
     };
   },
@@ -1840,7 +1850,7 @@ export const read = mutation({
       sections.push(...debtsSection(board, loadChapter(world.chapter)));
       // What the town keeps for me, told to me alone (town-g8u.3).
       const items = keptItems((await carryState(ctx.db, worldStatus.engineId, world)).town.world.kept, me.human);
-      if (items.length) sections.push({ kind: 'kept', text: keptText(items), lines: [], items: items.map(shown) });
+      if (items.length) sections.push({ kind: 'kept', text: keptText(items), lines: [], items: items.map((i) => shown(i, args.contract)) });
     }
     return { kind: near.kind, sections };
   },
@@ -1862,10 +1872,11 @@ export const drop = mutation({
     if (!plan.ok) throw new ConvexError(dropRefusal(plan, after));
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'drop', { playerId: me.id, ...(count === undefined ? {} : { count }), answered: answered(after, plan.onTile.kind, plan.put) });
+    const dropped = { kind: plan.onTile.kind, put: plan.put, ...toldTo(args.contract, { kind: plan.onTile.kind, count: plan.put }) };
     if (plan.spilled) {
-      return { kind: plan.onTile.kind, put: plan.put, onTile: 0, holding: null, spilled: true, text: `You tipped out ${told({ kind: plan.onTile.kind, count: plan.put })}: it is gone.` };
+      return { ...dropped, onTile: 0, holding: null, spilled: true, text: `You tipped out ${told({ kind: plan.onTile.kind, count: plan.put })}: it is gone.` };
     }
-    return { kind: plan.onTile.kind, put: plan.put, onTile: plan.onTile.count, holding: plan.holding ? shown(plan.holding) : null, ...(after.seat ? { beside: true } : {}) };
+    return { ...dropped, onTile: plan.onTile.count, holding: plan.holding ? shown(plan.holding, args.contract) : null, ...(after.seat ? { beside: true } : {}) };
   },
 });
 
@@ -2038,14 +2049,15 @@ export const mill = mutation({
     refuseIfCantFarm(world, me, 'mill', args.contract);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'mill', args.contract);
-    if (workOf(mine) === 'milling') return { count: mine.carrying?.count ?? 0, already: true };
+    const toMill = (count: number) => ({ count, ...toldTo(args.contract, { kind: 'wheat', count }) });
+    if (workOf(mine) === 'milling') return { ...toMill(mine.carrying?.count ?? 0), already: true };
     const map = await loadMap(ctx.db, world);
     const plan = planMill(map?.things ?? [], mine, feesDue(carry.town.world, mine.human));
     if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan, { refusal: (refused) => millRefusal(refused, args.contract), at: WINDMILL });
     await keepWorldAlive(ctx, worldStatus);
     const how = spiritsOf(mine);
     await sendInput(ctx, worldStatus, 'mill', { playerId: me.id, ...because, ...how, answered: { character: mine.human! } });
-    return { count: plan.count, already: false, ...speedTold(how, args.contract) };
+    return { ...toMill(plan.count), already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -2693,7 +2705,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
       : knows(contract, FIRE_CONTRACT)
       ? 'An oven bakes bread, one flour and one water each, while it is lit, and it is lit while there is wood in it: next to one, town put loads the flour, the water or the wood you carry, and town bake bakes.'
       : 'An oven bakes bread, one flour and one water each, while it is lit: next to one, town put loads the flour or the water you carry, and town bake bakes.') + rentEffect(OVEN, contract),
-  [STAND]: (contract) => `A stand: the town buys ${listNames(goodsBought(STAND, (kind) => knowsStack(contract, kind)).map(([kind]) => kind))} here. In front of one, on its south side, town sell sells what you carry.`,
+  [STAND]: (contract) => `A stand: the town buys ${listNames(goodsBought(STAND, (kind) => knowsStack(contract, kind)).map(([kind]) => some(kind)))} here. In front of one, on its south side, town sell sells what you carry.`,
   board: 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
   [BOOKSHELF]: shelfEffect,
   [CHEST]: (contract) => `A chest: you have a store of your own in it, for up to ${listNames(Object.entries(STORES[CHEST].holds).filter(([kind]) => knowsStack(contract, kind)).map(([kind, count]) => told({ kind, count })))}. Next to one, town store lists what is in yours, town deposit puts in what you carry, and town withdraw <kind> takes it out.`,
@@ -2897,11 +2909,11 @@ function meAfter(carry: CarryState, me: WorldPlayer, what: string, contract: str
 }
 
 // What I carry, and what I could do with it now (town-ryd.6): eat a bread, as a whole command.
-function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined) {
+function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined, contract: string | undefined) {
   const carrying = carry?.carrierOf(me.id)?.carrying;
   if (!carrying) return {};
   const canEat = isFood(carrying.kind) && !outCold(me) && !inTalk(world, me);
-  return { carrying: { ...shown(carrying), ...(canEat ? { actions: [`eat ${carrying.kind}`] } : {}) } };
+  return { carrying: { ...shown(carrying, contract), ...(canEat ? { actions: [`eat ${carrying.kind}`] } : {}) } };
 }
 
 /** My coins, once the sales I have sent are applied (town-3fb.2). */
@@ -2914,10 +2926,10 @@ function myDebts(me: WorldPlayer, { town }: CarryState) {
 }
 
 /** What the town keeps for me (contract 0.4.11, town-g8u.3): all of it next to the board, and elsewhere only that something is. */
-function myKept(me: WorldPlayer, { town, carrierOf }: CarryState) {
+function myKept(me: WorldPlayer, { town, carrierOf }: CarryState, contract: string | undefined) {
   const items = keptItems(town.world.kept, me.human);
   if (!items.length) return {};
-  if (atBoard(town.things, carrierOf(me.id) ?? me)) return { kept: { text: keptText(items), items: items.map(shown) } };
+  if (atBoard(town.things, carrierOf(me.id) ?? me)) return { kept: { text: keptText(items), items: items.map((i) => shown(i, contract)) } };
   return town.world.kept.get(me.human!)?.told ? { kept: { text: KEPT_SOMEWHERE } } : {};
 }
 
@@ -2941,12 +2953,12 @@ async function willDrop(
   world: WorldDoc,
   me: WorldPlayer,
   contract: string | undefined,
-): Promise<{ dropped?: Carrying; spilled?: true; droppedText?: string }> {
+): Promise<{ dropped?: Shown; spilled?: true; droppedText?: string }> {
   if (!knows(contract, FARMING_CONTRACT)) return {};
   const dropped = (await carryState(ctx.db, worldStatus.engineId, world)).carrierOf(me.id)?.carrying;
   if (!dropped) return {};
   const { kind, count } = dropped;
-  return { dropped: { kind, count }, ...(spills(dropped.kind) ? { spilled: true, droppedText: droppedText(dropped) } : {}) };
+  return { dropped: { kind, count, ...toldTo(contract, dropped) }, ...(spills(dropped.kind) ? { spilled: true, droppedText: droppedText(dropped) } : {}) };
 }
 
 function refuseIfNoCarrying(contract: string | undefined) {
@@ -3104,7 +3116,7 @@ export const moveTo = mutation({
       const inView = map ? thingsFrom(world, me, map, (id) => playerName(info, id), undefined, carry).filter((t) => t.kind === kind) : [];
       if (inView.length === 0) memory = remembered();
       if (nearest && inView.length === 0 && !memory) {
-        throw new ConvexError(`You can't see ${lies ? `any ${kind}` : aThing(kind)} from here.`);
+        throw new ConvexError(`You can't see ${lies ? `any ${some(kind)}` : aThing(kind)} from here.`);
       }
       const thing = nearest ? inView[0] : inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
       if (!thing && !memory) {

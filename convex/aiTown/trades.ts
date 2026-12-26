@@ -20,7 +20,7 @@ import type { Debt } from './debt';
 import { amountText, fromNow } from './debtWords';
 import { conversationId } from './ids';
 import { outCold } from './rest';
-import { Carrying, STACK_KINDS, freshness, isStackKind, knowsStack, stackKindOf, stackLimit, told, tradeable } from './stacks';
+import { Carrying, STACK_KINDS, areSeveral, freshness, isStackKind, knowsStack, some, stackKindOf, stackLimit, told, tradeable, wordFor } from './stacks';
 import type { Stores } from './stores';
 
 export const COINS = 'coins';
@@ -149,12 +149,12 @@ export function failureText(offer: Pick<Offer, 'from' | 'to'>, { who, why, item,
       return had ? `${you ? 'You no longer have' : `${name} no longer has`} ${what}.` : `${you ? "You don't have" : `${name} doesn't have`} ${what}.`;
     }
     case 'stale':
-      return `${you ? 'Your' : `${name}'s`} ${item.what} is no longer fresh.`;
+      return `${you ? 'Your' : `${name}'s`} ${wordFor(item.what, item.count)} ${areSeveral(item.what, item.count) ? 'are' : 'is'} no longer fresh.`;
     case 'noRoom':
       return you ? `You have no room for ${what}, in your arms and your store together.` : `${name} has no room for ${what}.`;
     case 'arms': {
       const arms = you ? 'Your arms' : `${name}'s arms`;
-      if (holding!.count >= stackLimit(holding!.kind)) return `${arms} are full of ${holding!.kind}.`;
+      if (holding!.count >= stackLimit(holding!.kind)) return `${arms} are full of ${some(holding!.kind)}.`;
       return holding!.kind === item.what ? `${arms} have no room for ${told({ kind: item.what, count: item.count }, 'more')}.` : `${arms} hold ${told(holding!)}.`;
     }
   }
