@@ -441,7 +441,7 @@
       "and the bobber reach beyond 32x32. The modular rods have 64x64 frames, the other layers 32x32 (modular.frame).",
       "axe: cutting a tree (town-8lk.2), drawn from the same layers as the sickle.",
       "cast, reel, catch: throwing the line out, winding it in, and the fish coming up on it (town-8lk.1), 64x64 as fish.",
-      "water: tipping out a watering can (town-8lk.17), 8 frames, the can among them. The premade looks have a green can; the modular layers have none."
+      "water: tipping out a watering can (town-8lk.17), 8 frames, the can among them. The premade looks' can is green; the modular set has no green one, so theirs is the grey one."
     ],
     "size": 32,
     "walkFrames": 6,

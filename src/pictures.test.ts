@@ -1,11 +1,11 @@
-import { readFileSync } from 'fs';
 import { BOOKS } from '../convex/aiTown/books';
 import { CROPS } from '../convex/aiTown/soil';
 import { STACK_KINDS } from '../convex/aiTown/stacks';
+import manifest from '../data/art/manifest.json';
 import { CROP_PICTURES, goodsPicture } from './pictures';
 
 // A picture that is missing shows as a plain marker, or as nothing: easy to overlook on a running page.
-const { images } = (JSON.parse(readFileSync('data/art/manifest.json', 'utf8')) as { ui: { images: Record<string, { w: number }> } }).ui;
+const images: Record<string, { w: number }> = manifest.ui.images;
 
 test('all goods have a picture, and those that spoil a stale one', () => {
   const wanted = Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs }]) => [goodsPicture(kind), ...(keepsMs === undefined ? [] : [goodsPicture(kind, true)])]);

@@ -7,7 +7,7 @@
 
 import { Point } from '../util/types';
 import type { Actor } from './actor';
-import { CROPS, Owner, Plot, SOIL_WORDS, Who, cropOf, isBare, pass, plotId, soilWord, waits } from './soil';
+import { CROPS, Owner, Plot, SOIL_WORDS, Who, cropOf, pass, plotId, soilWord, waits } from './soil';
 import { sightRange } from './vision';
 
 // Its id is that of its northernmost cell, of those the westernmost.
