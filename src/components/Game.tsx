@@ -5,7 +5,7 @@ import { useElementSize, useMediaQuery } from 'usehooks-ts';
 import { Stage } from '@pixi/react';
 import { ConvexProvider, useConvex, useQuery } from 'convex/react';
 import { CharacterNow, CharacterTab, CharacterTop, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
-import { FieldPanel, ThingPanel } from './ThingPanels.tsx';
+import { FieldOwner, FieldPanel, ThingPanel } from './ThingPanels.tsx';
 import { PANELS } from '../panels.ts';
 import DraughtsBoard from './DraughtsBoard.tsx';
 import { PANEL_ART, Tabs, Title } from './Panel.tsx';
@@ -113,6 +113,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           style={{ ...PANEL_ART, maxHeight: available, ...(selectedId ? { height: `min(760px, ${available})` } : {}) }}
         >
           <Title onClose={close}>{title}</Title>
+          {selectedField && <FieldOwner field={selectedField} game={game} />}
           {selectedId ? (
             <>
               <CharacterTop game={game} playerId={selectedId} />
@@ -139,6 +140,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
             <div className="flex flex-col gap-3">
               <Title onClose={close}>{title}</Title>
               {selectedId && <CharacterTop game={game} playerId={selectedId} compact />}
+              {selectedField && <FieldOwner field={selectedField} game={game} />}
             </div>
           }
           onClose={close}

@@ -24,7 +24,7 @@ piece goes there too, so that every panel gets it.
 | `Coins` | any number of coins | |
 | `Bar` | how much of a daily limit is left, or of the wood a fire can hold | needs and health: those are `NeedMeter` |
 | `NeedMeter` (a row of `NEED_METERS`) | health, energy and hunger, in that order, on a character's sheet | anything with a number |
-| `Face` | a character in a list | |
+| `Face` | a character in a list, or the one a thing belongs to (a field's owner, at the top of its panel, with their name large) | |
 | `ui-speech` | words a character said | anything else |
 | `ui-paper` (parchment) | the notice board, as it is paper pinned up in the town | other panels |
 

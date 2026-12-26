@@ -9,7 +9,7 @@ import { coinsText } from '../../convex/aiTown/chapter.ts';
 import { CONTAINERS, heldIn } from '../../convex/aiTown/containers.ts';
 import { WINDMILL } from '../../convex/aiTown/crafting.ts';
 import { boardDebtText } from '../../convex/aiTown/debtWords.ts';
-import { Field, cellsText, doneBy, fieldName, fieldParts } from '../../convex/aiTown/fields.ts';
+import { Field, cellsText, doneBy, fieldParts } from '../../convex/aiTown/fields.ts';
 import { FIRE_PIT, MAX_LOGS, OVEN, fireView } from '../../convex/aiTown/fires.ts';
 import { listNames } from '../../convex/aiTown/names.ts';
 import { RENTS } from '../../convex/aiTown/rents.ts';
@@ -118,12 +118,30 @@ function Books() {
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/**
+ * Whose a field is, which leads its panel (town-8lk.17), in the town or away. The page is still sent how those who left look,
+ * a row for each time they came: the last is how they look now. Names are unique. A long name wraps: it is never cut.
+ */
+export function FieldOwner({ field, game }: { field: Field; game: ServerGame }) {
+  const { owner } = field;
+  const look = owner && [...game.playerDescriptions.values()].filter((d) => d.name === owner.name).pop()?.character;
+  return (
+    <Inset label="Owner" className="flex gap-3 items-center">
+      {owner && <Face look={look} />}
+      <div className="min-w-0">
+        <h3 className="font-display text-3xl leading-none break-words">{owner?.name ?? 'Nobody'}</h3>
+        <p className="mt-1 text-sm text-brown-200">{cellsText(field)}</p>
+      </div>
+    </Inset>
+  );
+}
+
 /** A whole field, in the parts and words that `look` tells it in (fields.ts). */
 export function FieldPanel({ field }: { field: Field }) {
   // A page left open from before a crop was added does not know its stages.
   const known = { ...field, plots: field.plots.filter(({ cell }) => isBare(cell) || cell.crop in CROPS) };
   return (
-    <Inset label={`${fieldName(field)}, ${cellsText(field)}`} className="flex flex-col gap-3">
+    <Inset className="flex flex-col gap-3">
       {fieldParts(known).map(({ count, what, crop, plots }, i) => {
         // Those that wait may have been watered by several, each cell by its last.
         const by = [...new Set(plots.flatMap(({ cell }) => ('by' in cell && cell.by ? doneBy(cell.by) : [])))];
