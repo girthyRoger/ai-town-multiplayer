@@ -1,5 +1,6 @@
 // Farming: tilling (town-ryd.2) and wheat (town-ryd.3), the rules and what the engine does with
 // them. What players are told by their commands is in convex/town.test.ts.
+import { jest } from '@jest/globals';
 import { Game } from './game';
 import { appendEvents, tellEvent } from './eventLog';
 import { SerializedPlayer } from './player';
@@ -13,7 +14,7 @@ import { memoryDb } from '../util/memoryDb.forTests';
 import { TILE_CLASS } from '../../data/tileClasses';
 import { DAY_MS } from './clock';
 import { FARMING_CONTRACT, FIELDS_CONTRACT, REST_CONTRACT } from '../contract';
-import { REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
+import { BUCKET_WATERS, REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
 import { TILL_ENERGY, TILL_MS, cellsToTill, cropToPlant, groundProblem } from './farming';
 import { Soil, fieldText, fieldsInView, yieldOf } from './fields';
 import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, Cell as Soiled, FALLOW_LASTS_MS, Plot, Planted, SOIL_LASTS_MS, SOIL_WORDS, inWordsBefore, pass, plotId, plotOf, reap, soilWord, sow, stageOf, tilled, water } from './soil';
@@ -657,6 +658,62 @@ describe('crops (town-eno.9)', () => {
     expect(t.told()).toEqual(['You harvested 9 cells: 18 potatoes. No ripe potatoes are left in your field.', 'You harvested 9 cells: 9 pumpkins. No ripe pumpkins are left in your field.']);
     t.pass(30 * DAY_MS);
     expect([...t.game.world.stacks.values()]).toMatchObject([{ kind: 'potato', count: 18 }, { kind: 'pumpkin', count: 9 }]);
+  });
+});
+
+describe('a long job, run by the steps of the engine themselves', () => {
+  // As `runStep` runs them: a second at a time, ticks and all, so many routes looked for in each.
+  const engineOf = ({ game }: ReturnType<typeof town>) => {
+    // A coarser tick than the town's 16 ms, for the test to be quick.
+    game.tickDuration = 100;
+    game.engine.currentTime = 1000;
+    game.saveStep = async () => void game.takeDiff();
+    let number = 0;
+    let [now, inputs]: [number, object[]] = [1000, []];
+    const step = async () => {
+      await game.runStep({ runQuery: async () => inputs } as any, (now += game.stepDuration));
+      inputs = [];
+    };
+    return {
+      send: (name: string, args: object) => inputs.push({ _id: `i${number}`, number: number++, name, args, received: now }),
+      /** The time until all of them have done their work. */
+      work: async (...ids: string[]) => {
+        const start = now;
+        do await step();
+        while (ids.some((id) => workOf(game.world.players.get(id as any)!)) && now - start < 2 * DAY_MS);
+        return now - start;
+      },
+    };
+  };
+  beforeAll(() => void jest.spyOn(console, 'debug').mockImplementation(() => undefined));
+  afterAll(() => jest.restoreAllMocks());
+
+  test('till 40 comes to one field of 40 cells, and little of the time is walking (town-8lk.10)', async () => {
+    const t = town([{ id: 'p:1', at: [20, 20], energy: { value: 100 } }]);
+    const engine = engineOf(t);
+    engine.send('till', { playerId: 'p:1', count: 40 });
+    expect(await engine.work('p:1')).toBeLessThan(40 * TILL_MS * 1.25);
+    expect(t.game.world.soil.fields().map((f) => f.plots.length)).toEqual([40]);
+    expect(t.p('p:1').farming ?? t.p('p:1').tilling ?? t.p('p:1').sleep).toBeUndefined();
+  });
+
+  test('30 cells are watered in one go, with the water for it (town-8lk.11)', async () => {
+    const t = town([{ id: 'p:1', at: [20, 20], carrying: { kind: 'water', count: 30 / BUCKET_WATERS } }], { soil: block(20, 20, 25, 24, 'sown') });
+    const engine = engineOf(t);
+    engine.send('water', { playerId: 'p:1' });
+    expect(await engine.work('p:1')).toBeLessThan(30 * WATER_MS * 1.1);
+    expect([...t.game.world.soil.values()].map((p) => p.cell.is)).toEqual(Array(30).fill('growing'));
+  });
+
+  test('two who till towards each other keep a strip of grass between them (town-8lk.10 criterion 5)', async () => {
+    const t = town([{ id: 'p:1', at: [18, 20] }, { id: 'p:2', at: [22, 20] }]);
+    const engine = engineOf(t);
+    for (const playerId of ['p:1', 'p:2']) engine.send('till', { playerId, count: 20 });
+    await engine.work('p:1', 'p:2');
+    const soil = [...t.game.world.soil.values()];
+    const [mine, theirs] = ['p:1', 'p:2'].map((id) => soil.filter((p) => p.owner!.character === id));
+    expect([mine.length, theirs.length]).toEqual([20, 20]);
+    expect(Math.min(...mine.flatMap((a) => theirs.map((b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)))))).toBe(2);
   });
 });
 
