@@ -131,7 +131,9 @@ export const worldState = query({
     );
     const chapter = loadChapter(world.chapter);
     // Who put down what is for the town's own log only (town-3fb.10).
-    const { putBy: _, debts: __, kept, ...shownWorld } = world;
+    const { putBy: _, debts: __, kept, ...rest } = world;
+    // What each saw a moment ago is for them alone (town-9uw).
+    const shownWorld = { ...rest, players: world.players.map(({ lately: ___, ...p }) => p) };
     return {
       world: shownWorld,
       engine,

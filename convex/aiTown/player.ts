@@ -11,6 +11,7 @@ import {
 } from '../constants';
 import { distance, pointsEqual, pathPosition } from '../util/geometry';
 import { Game } from './game';
+import { Lately, latelyValidator } from './lately';
 import {
   BUSH_MEAL,
   EAT_BREAD_MS,
@@ -143,7 +144,7 @@ import {
   commitmentValidator,
   waitConditionValidator,
 } from './commitment';
-import { canSeePlayer, compassDirection, sameArea } from './vision';
+import { canSeePlayer, compassDirection, inSight, sameArea } from './vision';
 import {
   SOCIAL_WORDS,
   Social,
@@ -227,6 +228,8 @@ export const serializedPlayer = {
   coins: v.optional(v.number()),
   // Their CLI is told of debts (epic town-g8u): what they are to be told waits until it is (kept.ts).
   knowsDebts: v.optional(v.boolean()),
+  // CLI players only (town-9uw): what went out of their view a moment ago, which they can still walk to by name (lately.ts).
+  lately: v.optional(v.array(latelyValidator)),
   // CLI players only: tilling a tile (town-ryd.2), or planting or harvesting the soil within reach
   // (town-ryd.3). One activity at a time, ended as eating is.
   tilling: v.optional(tillingValidator),
@@ -268,6 +271,7 @@ export class Player {
   private startTold = new Set<FeelingKind>();
   inside?: string;
   commitment?: Commitment;
+  lately?: Lately[];
   eating?: Eating;
   carrying?: Carrying;
   coins?: number;
@@ -299,6 +303,7 @@ export class Player {
     // One saved before coins existed has none yet.
     if (human) this.coins = serialized.coins ?? 0;
     this.knowsDebts = serialized.knowsDebts;
+    this.lately = serialized.lately;
     this.tilling = serialized.tilling;
     this.farming = serialized.farming;
     this.crafting = serialized.crafting;
@@ -1051,6 +1056,10 @@ export class Player {
   ) {
     if (!meeting) {
       game.recordEvent({ ...end, playerId: this.id }, [this.id]);
+      // Someone who was walked to where they were last seen (town-9uw), and is not in view from there.
+      const sought = this.commitment?.kind === 'walk' && end.kind === 'arrived' ? this.commitment.seeking : undefined;
+      const them = sought && game.world.players.get(parseGameId('players', sought));
+      if (sought && !(them && inSight(this, them))) game.recordEvent({ kind: 'notThere', playerId: this.id, other: sought }, [this.id]);
       if (this.commitment?.kind === 'walk') delete this.commitment;
     }
   }
@@ -1235,6 +1244,7 @@ export class Player {
       ...(this.carrying ? { carrying: this.carrying } : {}),
       ...(this.coins !== undefined ? { coins: this.coins } : {}),
       ...(this.knowsDebts ? { knowsDebts: true } : {}),
+      ...(this.lately?.length ? { lately: this.lately } : {}),
       ...(this.tilling ? { tilling: this.tilling } : {}),
       ...(this.farming ? { farming: this.farming } : {}),
       ...(this.crafting ? { crafting: this.crafting } : {}),
@@ -1940,6 +1950,8 @@ export const playerInputs = {
       // Where the walk goes as the player is told it, and their reason (town-a4x.4).
       label: v.optional(v.string()),
       because: v.optional(v.string()),
+      // Who is walked to where they were last seen (town-9uw).
+      seeking: v.optional(playerId),
     },
     handler: (game, now, args) => {
       const playerId = parseGameId('players', args.playerId);
@@ -1980,6 +1992,7 @@ export const playerInputs = {
           since: now,
           ...(args.label ? { label: args.label } : {}),
           ...(args.because ? { because: args.because } : {}),
+          ...(args.seeking ? { seeking: args.seeking } : {}),
         };
       } else {
         stopPlayer(player);

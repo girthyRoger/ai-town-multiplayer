@@ -335,6 +335,8 @@ export type EventData =
   | ({ kind: 'draughts'; playerId: string; other: string } & DraughtsTold)
   | ({ kind: 'draughtsNews'; viewer: string; members: string[]; direction: string | null; cells: number } & DraughtsNews)
   | { kind: 'arrived'; playerId: string; position: Point; destination: Point }
+  // Someone they walked to where they last saw them, not in view from there (town-9uw).
+  | { kind: 'notThere'; playerId: string; other: string }
   | {
       kind: 'stopped';
       playerId: string;
@@ -599,7 +601,8 @@ const SINCE_FISHING = ['caught', 'fished'];
 const SINCE_WOOD = ['chopped', 'treeGrew'];
 const SINCE_FIRE = ['cooked', 'ateCookedFish'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
-const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen'];
+// So did `notThere` (town-9uw).
+const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -1257,6 +1260,10 @@ export function tellEvent(
       };
     case 'arrived':
       return { ...base, position: data.position, destination: data.destination };
+    case 'notThere': {
+      const other = named(data.other);
+      return { ...base, with: other, text: `${other.name} is not in view here now.` };
+    }
     case 'stopped':
       return { ...base, position: data.position, destination: data.destination, reason: data.reason };
   }
