@@ -68,7 +68,7 @@ import { workChop } from './chopping';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
 import { Worked, facingTo, putDownFood, putDownWork } from './work';
-import { inSpirits, spiritsOf, workTime } from './workSpeed';
+import { spiritsOf, workTime } from './workSpeed';
 import { areaAt } from './areas';
 import {
   FarmEndReason,
@@ -132,7 +132,6 @@ import {
 } from './mood';
 import {
   Commitment,
-  WORK_COMMITMENTS,
   WAIT_A_WHILE_MS,
   WAIT_LONGEST_MS,
   WaitEndReason,
