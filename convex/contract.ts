@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.16.3';
+export const SERVER_VERSION = '0.17.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -89,7 +89,11 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // addition of its own: a CLI prints the `text` of a kind it does not know.
 // Nor has the event kind `notThere` (town-9uw: `with` and `text`), nor what `moveTo` answers for something seen a moment ago:
 // its `name` says so ("the bed you saw 20 seconds ago"), and a CLI prints that.
-export const SERVED_CONTRACTS = ['0.4.15', '0.3.0', '0.2.1'];
+// 0.4.16 adds commitments (town-w80.2): `commit` and `close`; `open` as an argument of `recall`, with `total` in its
+// reply; on a recalled memory `commitment` (`n`, `open` and, closed, `closedWith`) and `closes`; `commitments` (`open`,
+// a count, and `shown`, up to three with `n` and `text`) on look's `me` and in a wake that finds the player doing
+// nothing; and `familiarOpen` beside `familiar` on the events `inView` and `arrived`.
+export const SERVED_CONTRACTS = ['0.4.16', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -117,6 +121,8 @@ export const WOOD_CONTRACT = '0.4.13';
 export const FIRE_CONTRACT = '0.4.14';
 /** The contract that adds health, and dying (town-0jt.1). */
 export const HEALTH_CONTRACT = '0.4.15';
+/** The contract that adds commitments (town-w80.2). */
+export const COMMITMENTS_CONTRACT = '0.4.16';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

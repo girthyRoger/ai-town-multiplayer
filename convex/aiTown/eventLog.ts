@@ -22,7 +22,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { Point } from '../util/types';
 import { canSeePlayer, nearestCell, shownDoing, viewFrom, visiblePlayerIds } from './vision';
 import { playerName, SOMEONE } from './names';
-import { fadingCount, hasMemoriesOf, readTownClock } from '../playerMemory/core';
+import { fadingCount, hasMemoriesOf, hasOpenCommitmentOf, readTownClock } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
@@ -801,6 +801,7 @@ const AT_PLACE = 2;
 /**
  * The familiarity hint (town-w80.1): someone coming into view, or a place arrived at, that the
  * player has memories of is marked `familiar` with its name. Nothing of the memories themselves.
+ * `familiarOpen`: one of them is an open commitment (town-w80.2); not which, nor what it says.
  */
 async function addFamiliarity(
   db: DatabaseReader,
@@ -812,7 +813,10 @@ async function addFamiliarity(
   for (const e of events) {
     if (e.kind === 'inView') {
       const name = (e.with as Named).name;
-      if (name !== SOMEONE && (await hasMemoriesOf(db, player, 'person', name))) e.familiar = name;
+      if (name !== SOMEONE && (await hasMemoriesOf(db, player, 'person', name))) {
+        e.familiar = name;
+        if (await hasOpenCommitmentOf(db, player, 'person', name)) e.familiarOpen = true;
+      }
     } else if (e.kind === 'arrived') {
       places ??=
         (
@@ -832,6 +836,7 @@ async function addFamiliarity(
       for (const p of near) {
         if (await hasMemoriesOf(db, player, 'place', p.name)) {
           e.familiar = p.name;
+          if (await hasOpenCommitmentOf(db, player, 'place', p.name)) e.familiarOpen = true;
           break;
         }
       }
