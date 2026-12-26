@@ -77,7 +77,6 @@ import {
   planGrab,
   Shown,
   shown,
-  areSeveral,
   some,
   spills,
   stackKindOf,
