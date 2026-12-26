@@ -7,6 +7,7 @@ import { MakePlan, RECIPES, making, planMake } from './recipes';
 import { bakeRefusal, cookRefusal } from './refusals';
 import { nearestCell } from './vision';
 import { beginWork } from './work';
+import { InSpirits, inSpirits } from './workSpeed';
 
 type MakeRefused = MakePlan | { ok: false; reason: 'already' | 'talking' } | Extract<ReturnType<typeof handsOf>, { ok: false }>;
 
@@ -21,11 +22,11 @@ function plan(town: Town, playerId: string, doing: Making['doing']): MakeRefused
   return make.ok && already ? { ok: false, reason: 'already' } : make;
 }
 
-function begin(town: Town, playerId: string, doing: Making['doing'], made: MakePlan & { ok: true }, { count, because }: { count?: number; because?: string }) {
+function begin(town: Town, playerId: string, doing: Making['doing'], made: MakePlan & { ok: true }, { because, ...how }: { count?: number; because?: string } & InSpirits) {
   const who = town.playerOf(playerId)!;
   // Out of the arms, onto the fire.
   if (made.raw) delete who.carrying;
-  return beginWork(town, playerId, making(doing, made, count), { because, towards: nearestCell(made.thing, who.position).cell });
+  return beginWork(town, playerId, making(doing, made, how), { because, towards: nearestCell(made.thing, who.position).cell });
 }
 
 // As the engine has always said it, of all work.
@@ -35,17 +36,17 @@ const error = (doing: Making['doing'], reason: string) =>
 export const recipeCommands = {
   // Bread, at a lit oven (town-ryd.6, town-8lk.6): `count` of them, or as many as can be.
   bake: answeredAtOnce({
-    args: { playerId: v.string(), count: v.optional(v.number()), because: v.optional(v.string()) },
+    args: { playerId: v.string(), count: v.optional(v.number()), because: v.optional(v.string()), ...inSpirits },
     plan: (town, { playerId }) => plan(town, playerId, 'baking'),
-    apply: (town, { playerId, ...how }, made) => begin(town, playerId, 'baking', made, how),
+    apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'baking', made, { count, because, spirits }),
     error: (_, { reason }) => error('baking', reason),
     refusal: (_, refused, town) => bakeRefusal(refused, town.nameOf),
   }),
   // Fish, at a lit fire pit (town-8lk.4): all the raw fish they carry.
   cook: answeredAtOnce({
-    args: { playerId: v.string(), because: v.optional(v.string()) },
+    args: { playerId: v.string(), because: v.optional(v.string()), ...inSpirits },
     plan: (town, { playerId }) => plan(town, playerId, 'cooking'),
-    apply: (town, { playerId, because }, made) => begin(town, playerId, 'cooking', made, { because }),
+    apply: (town, { playerId, because, spirits }, made) => begin(town, playerId, 'cooking', made, { because, spirits }),
     error: (_, { reason }) => error('cooking', reason),
     refusal: (_, refused) => cookRefusal(refused),
   }),

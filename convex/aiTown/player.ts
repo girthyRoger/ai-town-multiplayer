@@ -62,23 +62,24 @@ import { hasFire, setLogs } from './fires';
 import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
 import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
-import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, planMill, workMill, workOf } from './crafting';
+import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, beginMilling, craftingValidator, planMill, workMill, workOf } from './crafting';
 import { Ground, OffTheFire, workMake } from './recipes';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
 import { Worked, putDownFood, putDownWork } from './work';
+import { inSpirits, spiritsOf, workTime } from './workSpeed';
 import { areaAt } from './areas';
 import {
   CROPS,
   FarmEndReason,
   Farming,
-  REAP_MS,
-  SOW_MS,
   TILL_ENERGY,
-  TILL_MS,
   Tilling,
   barePlot,
+  beginHarvesting,
+  beginPlanting,
+  beginTilling,
   farmingValidator,
   groundProblem,
   planReap,
@@ -212,7 +213,7 @@ export const serializedPlayer = {
   unwellFor: v.optional(v.number()),
   // Sitting on a chair (town-7lw.1, seating.ts).
   seat: v.optional(seatValidator),
-  // CLI players only (town-eno.2): their feelings, whose sum is their mood. It has no effect on anything.
+  // CLI players only (town-eno.2): their feelings, whose sum is their mood. It changes how long timed work takes (workSpeed.ts).
   mood: v.optional(moodValidator),
   // The room they are in (town-4rn.4, an area's id); absent: out in the town. Set and cleared
   // only by going through a door.
@@ -406,7 +407,7 @@ export class Player {
       // above that already (a host started a new day) is kept, and they wake.
       const spot = SLEEP_SPOTS[this.sleep.on];
       const short = spot.fillTo - energy.value;
-      if (short > 0) fill(energy, Math.min(short, (dt * 100) / spot.fillMs));
+      if (short > 0) fill(energy, Math.min(short, (dt * 100) / workTime(spot.fillMs, this.sleep)));
       if (energy.value >= spot.fillTo - 1e-6) {
         if (short > 0) fill(energy, spot.fillTo - energy.value);
         if (!sleepsOn(this.sleep.on, game.world.clock)) this.wakeUp(game, 'rested');
@@ -535,6 +536,7 @@ export class Player {
       since: now,
       ...(bed ? { thingId: bed.id, from: { ...this.position } } : {}),
       ...(opts.collapsed ? { collapsed: true } : {}),
+      ...spiritsOf(this),
     };
     if (bed) this.position = { x: bed.cells[0][0], y: bed.cells[0][1] };
     if (opts.collapsed) delete this.commitment;
@@ -560,12 +562,13 @@ export class Player {
     // there. Woken by hunger, or up by choice, leaves none.
     const feeling = this.sleep.on === 'bed' ? 'sleptInBed' : 'sleptOnGround';
     const felt = reason === 'rested' && this.feel(feeling);
+    const { spirits } = this.sleep;
     this.leaveBed(game);
     delete this.sleep;
     if (this.commitment?.kind === 'sleep') delete this.commitment;
     if (reason) {
       game.recordEvent(
-        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase, ...(half ? { half } : {}), ...(felt ? this.tellsOf(feeling) : {}) },
+        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase, ...(half ? { half } : {}), ...(spirits ? { spirits } : {}), ...(felt ? this.tellsOf(feeling) : {}) },
         [this.id],
       );
     }
@@ -1862,14 +1865,14 @@ export const playerInputs = {
   // Mill all the wheat carried, at a windmill within reach (town-ryd.5). As farm work: the player API refuses
   // first, with the reason; this covers what changed in between.
   mill: inputHandler({
-    args: { playerId, because: v.optional(v.string()) },
+    args: { playerId, because: v.optional(v.string()), ...inSpirits },
     handler: (game, now, args) => {
       startWork(game, now, args, (player) => {
         const plan = planMill(game.worldMap.things, player);
         if (!plan.ok) {
           throw new Error(`Can't mill: ${plan.reason}`);
         }
-        return { crafting: { doing: 'milling', worked: 0 } };
+        return { crafting: beginMilling(args) };
       });
       return null;
     },
@@ -1877,7 +1880,7 @@ export const playerInputs = {
   // Till a tile of grass, their own or one next to it (town-ryd.2). As with eating, the player API
   // refuses first, with the reason; this covers what changed in between, here and below.
   till: inputHandler({
-    args: { playerId, x: v.number(), y: v.number(), because: v.optional(v.string()) },
+    args: { playerId, x: v.number(), y: v.number(), because: v.optional(v.string()), ...inSpirits },
     handler: (game, now, args) => {
       startWork(game, now, args, (player) => {
         const { x, y } = args;
@@ -1889,34 +1892,34 @@ export const playerInputs = {
         if (problem) {
           throw new Error(`Can't till: ${problem.reason}`);
         }
-        return { tilling: { x, y, left: TILL_MS } };
+        return { tilling: beginTilling(x, y, args) };
       });
       return null;
     },
   }),
   // Sow the bare soil within reach, and reap what is ripe there, tile after tile (town-ryd.3).
   plant: inputHandler({
-    args: { playerId, crop: v.string(), because: v.optional(v.string()) },
+    args: { playerId, crop: v.string(), because: v.optional(v.string()), ...inSpirits },
     handler: (game, now, args) => {
       startWork(game, now, args, (player) => {
         const plan = planSow(game.world.soil, player);
         if (!CROPS[args.crop] || !plan.ok) {
           throw new Error(`Can't plant ${args.crop}${plan.ok ? '' : `: ${plan.reason}`}`);
         }
-        return { farming: { doing: 'planting', crop: args.crop, left: SOW_MS, done: 0 } };
+        return { farming: beginPlanting(args.crop, args) };
       });
       return null;
     },
   }),
   harvest: inputHandler({
-    args: { playerId, because: v.optional(v.string()) },
+    args: { playerId, because: v.optional(v.string()), ...inSpirits },
     handler: (game, now, args) => {
       startWork(game, now, args, (player) => {
         const plan = planReap(game.world.soil, player);
         if (!plan.ok) {
           throw new Error(`Can't harvest: ${plan.reason}`);
         }
-        return { farming: { doing: 'harvesting', crop: plan.holding.kind, left: REAP_MS, done: 0, gained: 0 } };
+        return { farming: beginHarvesting(plan.holding.kind, args) };
       });
       return null;
     },

@@ -14,6 +14,7 @@ import { thingsInReach } from './containers';
 import { CUT_SHORT, CutShort, FARM_WORK, FarmWork, Farming, farmWorkOf } from './farming';
 import { BREAD, COOKED_FISH, Carrying, RAW_FISH, WOOD, told } from './stacks';
 import type { StopEatingReason, ThingDef } from './things';
+import { InSpirits, inSpirits, workTime } from './workSpeed';
 
 export const WINDMILL = 'windmill';
 const WHEAT = 'wheat';
@@ -32,20 +33,22 @@ export const COOK_MS = 60_000;
 // how many were asked for (absent: as many as they can). Fishing: at which spot, the game time left to the
 // next fish, how many are caught, and what the time after it is worked out from. Chopping: which tree, the game
 // time left until it is down, how much wood it left (0 until then), and what that is worked out from. Cooking: at
-// which fire pit, the game time left on this fish, how many are done, and the raw fish still on the fire.
+// which fire pit, the game time left on this fish, how many are done, and the raw fish still on the fire. And of each,
+// `spirits`: the mood it was begun in, which says how long it takes (workSpeed.ts).
 const rawValidator = v.object({ count: v.number(), age: v.optional(v.number()) });
 export type Raw = Infer<typeof rawValidator>;
-const seeded = { thingId: v.string(), left: v.number(), done: v.number(), seed: v.number() };
+const seeded = { thingId: v.string(), left: v.number(), done: v.number(), seed: v.number(), ...inSpirits };
 export const craftingValidator = v.union(
-  v.object({ doing: v.literal('milling'), worked: v.number() }),
+  v.object({ doing: v.literal('milling'), worked: v.number(), ...inSpirits }),
   v.object({
     doing: v.literal('baking'),
     thingId: v.string(),
     left: v.number(),
     done: v.number(),
     count: v.optional(v.number()),
+    ...inSpirits,
   }),
-  v.object({ doing: v.literal('cooking'), thingId: v.string(), left: v.number(), done: v.number(), raw: v.optional(rawValidator) }),
+  v.object({ doing: v.literal('cooking'), thingId: v.string(), left: v.number(), done: v.number(), raw: v.optional(rawValidator), ...inSpirits }),
   v.object({ doing: v.literal('fishing'), ...seeded }),
   v.object({ doing: v.literal('chopping'), ...seeded }),
 );
@@ -97,6 +100,9 @@ export function planMill(things: ThingDef[], who: Actor): MillPlan {
 // the pit's went out, no more bread or fish fits in the arms, the arms hold something else now, the thing is no longer there, or cut short.
 export type CraftEndReason = 'done' | 'noFlour' | 'noWater' | 'neither' | 'fireOut' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
 
+/** Milling as it begins, in the engine and in the player API's replay. */
+export const beginMilling = ({ spirits }: InSpirits): Crafting => ({ doing: 'milling', worked: 0, ...(spirits ? { spirits } : {}) });
+
 /**
  * Mills on for `dt` of game time. Returns why it is over, or undefined while it goes on. All of it or none: the arms
  * hold one kind, so a stack can't be milled in part.
@@ -105,7 +111,7 @@ export function workMill(things: ThingDef[], who: Actor, work: Crafting & { doin
   const plan = planMill(things, who);
   if (!plan.ok) return plan.reason === 'none' ? 'gone' : 'otherKind';
   work.worked += dt;
-  if (work.worked < plan.count * MILL_MS) return undefined;
+  if (work.worked < workTime(plan.count * MILL_MS, work)) return undefined;
   who.carrying = { kind: FLOUR, count: plan.count };
   return 'done';
 }

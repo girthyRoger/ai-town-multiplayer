@@ -566,7 +566,7 @@ describe('kept, and carried over from the probe (criteria 8 to 10, 12 to 14)', (
     });
   });
 
-  test('it changes nothing else: two players who differ only in mood fare the same (criterion 8)', async () => {
+  test('it changes nothing of their needs or their pace on foot while they are awake (criterion 8; what it changes is in workSpeed.test.ts)', async () => {
     const t = await town([{ id: 'p:1', at: [3, 3], mood: moodOf('sleptOnGround', 'malnourished'), ...tired }, { id: 'p:2', at: [6, 3], mood: moodOf('sleptInBed', 'ateBread', 'goodTalk'), ...tired }], both);
     await t.pass(10 * MIN, true);
     const rest = (id: string) => {

@@ -7,6 +7,7 @@ import { DraughtsTables } from './DraughtsTable.tsx';
 import { Chests, MarketHands, MarketTops, marketThingAt } from './Market.tsx';
 import { Containers } from './Containers.tsx';
 import { Campfires } from './Campfire.tsx';
+import { Firelight } from './Firelight.tsx';
 import { FishingSpots } from './FishingSpots.tsx';
 import { isFelled } from '../../convex/aiTown/trees.ts';
 import { Stacks } from './Stacks.tsx';
@@ -53,6 +54,7 @@ export const PixiGame = (props: {
   const worldHeight = (region.y1 - region.y0 + 1) * tileDim;
   const players = [...props.game.world.players.values()].filter((p) => p.inside === room?.id);
   const { setViewing, setSelectedElement } = props;
+  const firelight = <Firelight things={map.things} states={props.game.world.things} area={room?.id} tileDim={tileDim} />;
 
   const onTap = useCallback(
     (at: { x: number; y: number }) => {
@@ -114,6 +116,8 @@ export const PixiGame = (props: {
         <PixiStaticMap map={map} region={region} felled={new Set([...props.game.world.things.keys()].filter((id) => isFelled(props.game.world.things, id)))} />
         {!room && <Soil soil={props.game.world.soil} tileDim={tileDim} />}
         {!room && <BerryBushes map={map} states={props.game.world.things} />}
+        {/* A room is always bright: the light is on its floor and wall, behind the oven that gives it. */}
+        {room && firelight}
         <Containers
           things={map.things}
           states={props.game.world.things}
@@ -146,6 +150,8 @@ export const PixiGame = (props: {
       </Container>
       {/* The day's light, over the town and everyone in it (town-4rn.11). A room is lit. */}
       {!room && <Sky clock={props.game.world.clock} />}
+      {/* In the town a fire lights what is round it, so its light is over the night, which would put it out. The town's corner is the view's. */}
+      {!room && firelight}
     </PixiViewport>
   );
 };
