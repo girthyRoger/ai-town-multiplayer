@@ -778,7 +778,8 @@ engine and the player API both decide with: the states of a cell in `convex/aiTo
 - A map refresh removes soil from a cell that is no longer plain grass, with what grew in it.
 - **On the page** (town-8lk.17) a cell whose crop is watered is dark, wet soil, joined to the wet cells beside it; all else, a crop that waits for
   water among it, stands in dry soil, so it shows which fields are tended (`Farming.tsx`: the pack's wet soil is blue, so its dry one is tinted).
-  A tap on soil opens the panel "Field": whose it is, how many cells, and a line for each of the parts that `look` tells it in (`fieldParts`), with
+  A tap on soil opens the panel "Field". Its owner leads it, and stays in sight as the rest scrolls: their face and name, in the town or
+  away, or "Nobody", with how many cells under it. Then comes a line for each of the parts that `look` tells it in (`fieldParts`), with
   the crop and who watered it last. The panel follows the field as it grows or splits, and closes once the cell tapped is grass.
 - For tests and playtests, `npx convex run testing:setSoil` sets a cell
   (`'{"x":30,"y":20,"state":"ripe","crop":"potato","name":"Rowan"}'`; states `none`, `bare` and the crop's stages; `name`:
