@@ -1,7 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { Container, Graphics, Sprite } from '@pixi/react';
 import { useCallback } from 'react';
-import { CROPS, CropStage, Plot, growingOver, stageOf } from '../../convex/aiTown/farming.ts';
+import { CROPS, CropStage, Plot, growingOver, isBare, stageOf } from '../../convex/aiTown/soil.ts';
 import { useArt } from '../hooks/useArt.ts';
 import { soilTile } from '../soilTiles.ts';
 
@@ -97,20 +97,23 @@ const EAR = 0xf6cf4a;
 // Where the plants of a tile stand: the foot of each, px from its corner; back row first.
 const PLANTS = [[3, 8], [8, 8], [13, 8], [5, 15], [10, 15]];
 
-// How each stage of each crop is drawn. A crop with no drawing of its own is drawn as wheat.
-const CROP_DRAWINGS: Record<string, Record<CropStage, (g: PIXI.Graphics) => void>> = {
-  wheat: {
-    sown: (g) => {
+// How each stage of wheat is drawn, first to last. A crop with no drawing of its own is drawn as wheat (`drawnAt`).
+const CROP_DRAWINGS: Record<string, Array<(g: PIXI.Graphics) => void>> = {
+  wheat: [
+    // sown
+    (g) => {
       g.beginFill(SEED);
       for (const [x, y] of PLANTS) g.drawRect(x - 1, y - 3, 2, 2);
       g.endFill();
     },
-    sprouting: (g) => {
+    // sprouting
+    (g) => {
       g.beginFill(GREEN);
       for (const [x, y] of PLANTS) g.drawRect(x, y - 3, 1, 3);
       g.endFill();
     },
-    growing: (g) => {
+    // growing
+    (g) => {
       g.beginFill(GREEN);
       for (const [x, y] of PLANTS) {
         g.drawRect(x, y - 5, 1, 5);
@@ -119,7 +122,8 @@ const CROP_DRAWINGS: Record<string, Record<CropStage, (g: PIXI.Graphics) => void
       }
       g.endFill();
     },
-    'tall and green': (g) => {
+    // tall and green
+    (g) => {
       g.beginFill(GREEN);
       for (const [x, y] of PLANTS) {
         g.drawRect(x, y - 8, 1, 8);
@@ -128,7 +132,8 @@ const CROP_DRAWINGS: Record<string, Record<CropStage, (g: PIXI.Graphics) => void
       }
       g.endFill();
     },
-    'turning gold': (g) => {
+    // turning gold
+    (g) => {
       for (const [x, y] of PLANTS) {
         g.beginFill(GREEN);
         g.drawRect(x, y - 5, 1, 5);
@@ -137,7 +142,8 @@ const CROP_DRAWINGS: Record<string, Record<CropStage, (g: PIXI.Graphics) => void
         g.endFill();
       }
     },
-    ripe: (g) => {
+    // ripe
+    (g) => {
       for (const [x, y] of PLANTS) {
         g.beginFill(STALK);
         g.drawRect(x, y - 5, 1, 5);
@@ -146,30 +152,37 @@ const CROP_DRAWINGS: Record<string, Record<CropStage, (g: PIXI.Graphics) => void
         g.endFill();
       }
     },
-  },
+  ],
 };
+
+/** Which of `count` pictures, seed to ripe, shows a crop at a stage: where that comes among its own. */
+function drawnAt(kind: string, stage: CropStage, count: number) {
+  const { stages } = CROPS[kind];
+  return Math.round((stages.findIndex((s) => s.word === stage) / (stages.length - 1)) * (count - 1));
+}
 
 function PlainCrop({ kind, stage }: { kind: string; stage: CropStage }) {
   const draw = useCallback(
     (g: PIXI.Graphics) => {
       g.clear();
-      (CROP_DRAWINGS[kind] ?? CROP_DRAWINGS.wheat)[stage](g);
+      const drawings = CROP_DRAWINGS[kind] ?? CROP_DRAWINGS.wheat;
+      drawings[drawnAt(kind, stage, drawings.length)](g);
     },
     [kind, stage],
   );
   return <Graphics draw={draw} />;
 }
 
-// Each crop's picture and which of its 16x16 stages, seed to ripe, is shown for each of the game's:
-// wheat has six of each (town-ryd.7, town-3fb.12). A crop with none of its own is drawn as wheat.
-const CROP_PICTURES: Record<string, { name: string } & Record<CropStage, number>> = {
-  wheat: { name: 'wheat-crop', sown: 0, sprouting: 1, growing: 2, 'tall and green': 3, 'turning gold': 4, ripe: 5 },
+// Each crop's picture and how many 16x16 stages it has, seed to ripe: wheat has six, as the game does (town-ryd.7,
+// town-3fb.12). A crop with none of its own is drawn as wheat.
+const CROP_PICTURES: Record<string, { name: string; stages: number }> = {
+  wheat: { name: 'wheat-crop', stages: 6 },
 };
 
 /** What stands on a tile: a crop at a stage. */
 function CropMarker({ kind, stage, tileDim }: { kind: string; stage: CropStage; tileDim: number }) {
   const crop = CROP_PICTURES[kind] ?? CROP_PICTURES.wheat;
-  const picture = useArt(crop.name, { x: crop[stage] * tileDim, y: 0, w: tileDim, h: tileDim });
+  const picture = useArt(crop.name, { x: drawnAt(kind, stage, crop.stages) * tileDim, y: 0, w: tileDim, h: tileDim });
   if (picture === undefined) return null;
   return picture ? <Sprite texture={picture} /> : <PlainCrop kind={kind} stage={stage} />;
 }
@@ -181,15 +194,15 @@ export function Soil({ soil, tileDim }: { soil: Map<string, Plot>; tileDim: numb
   const has = (x: number, y: number) => tilled.has(`${x},${y}`);
   return (
     <Container>
-      {plots.map(({ id, x, y, bareFor, crop }) => (
+      {plots.map(({ id, x, y, cell }) => (
         <Container key={id} x={x * tileDim} y={y * tileDim}>
           <SoilTile
             tilled={(dx, dy) => has(x + dx, y + dy)}
-            overgrown={!crop && growingOver(bareFor)}
+            overgrown={growingOver(cell)}
             tileDim={tileDim}
           />
           {/* A page left open from before a crop was added does not know its stages: bare soil. */}
-          {crop && crop.kind in CROPS && <CropMarker kind={crop.kind} stage={stageOf(crop)} tileDim={tileDim} />}
+          {!isBare(cell) && cell.crop in CROPS && <CropMarker kind={cell.crop} stage={stageOf(cell)} tileDim={tileDim} />}
         </Container>
       ))}
     </Container>

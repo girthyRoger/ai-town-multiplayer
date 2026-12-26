@@ -14,7 +14,7 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { aThing } from './names';
 import type { Place } from './worldMap';
-import { Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isFood, isStackKind, planGrab } from './stacks';
+import { Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isFood, isStackKind, knowsStack, planGrab } from './stacks';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
 import { FIRE_PIT, FireWord, fireShown } from './fires';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
@@ -27,8 +27,12 @@ import { planFish } from './fishing';
 import { CHEST, isStore, storeHolds } from './stores';
 import { WINDMILL, planMill } from './crafting';
 import { planMake } from './recipes';
+import { COINS_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
 import { FeeDue, RentView, feesDue, isRented, planRent, rentView } from './rents';
-import { Soil, SoilWord, countWords, fieldsInView, isBare, isRipe, planReap, planSow, soilInReach, soilWord } from './farming';
+import type { Farming } from './farming';
+import { planReap, planSow, planWater } from './fieldWork';
+import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
+import { BEFORE_FIELDS, BEFORE_STAGES, SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
@@ -211,10 +215,15 @@ export type ThingInView = {
   count?: number;
   // A stack of what spoils (town-ryd.6): how it looks.
   freshness?: Freshness;
-  // A field (town-ryd.2): how many of its tiles are in view, how many are in each state, and each.
+  // A field (town-ryd.2): whose it is, by name (absent: nobody's), and whether that is the viewer (town-8lk.9); how many
+  // cells it has, in view or not, how many are in each state, and each. Its `text` says it all.
+  owner?: string;
+  mine?: boolean;
   tiles?: number;
   states?: Partial<Record<SoilWord, number>>;
-  plots?: Array<{ x: number; y: number; state: SoilWord; crop?: string }>;
+  // `waiting`: how many of them wait for water, and which; and who watered each last: "you" or their name (town-8lk.11).
+  waiting?: number;
+  plots?: Array<{ x: number; y: number; state: SoilWord; crop?: string; waiting?: boolean; wateredBy?: string }>;
   // What buys (town-3fb.3), told only within reach: the coins it pays for one of each kind, and how
   // many it will still buy today.
   buys?: Array<{ kind: string; price: number; wants: number }>;
@@ -284,9 +293,13 @@ export function thingsInView(opts: {
   stacks?: Iterable<Stack>;
   carrying?: Carrying;
   outCold?: boolean;
+  // The viewer's character, whose soil is theirs (town-8lk.9).
+  character?: string;
   // The tilled soil (town-ryd.2), and whether the viewer is in a conversation, when it can't be worked.
   soil?: Soil;
   talking?: boolean;
+  // The other players at work on it: two don't water one cell (town-8lk.11).
+  farmers?: Iterable<{ farming?: Farming }>;
   // Open water (town-ryd.4, water.ts): its nearest edge in view, and the nearest within reach.
   water?: { inView?: Point; inReach?: Point };
   // Who is baking at an oven (town-ryd.6).
@@ -308,7 +321,7 @@ export function thingsInView(opts: {
   namesFood?: boolean;
 }): ThingInView[] {
   const out: ThingInView[] = [];
-  const viewer = { position: opts.from, inside: opts.inside, carrying: opts.carrying };
+  const viewer = { position: opts.from, inside: opts.inside, carrying: opts.carrying, ...(opts.character === undefined ? {} : { human: opts.character }) };
   const stacks = new Map([...(opts.stacks ?? [])].map((s) => [s.id, s]));
   const lying = [...stacks.values()].map((s): ThingDef => ({ id: s.id, kind: s.kind, cells: [[s.x, s.y]], area: s.area }));
   // Water's edge is told once, however long it is, and only where it is in view (water.ts).
@@ -433,36 +446,53 @@ export function thingsInView(opts: {
       cells: thing.cells,
     });
   }
-  // Each field once, not tile by tile. An action is offered when the player could do it now.
-  const soil: Soil = opts.soil ?? new Map();
-  const reach = free ? soilInReach(soil, viewer) : [];
-  const canSow = free && planSow(soil, viewer).ok;
-  const reap = free ? planReap(soil, viewer) : undefined;
-  for (const { id, plots } of fieldsInView(soil, viewer)) {
+  // Each field once, not cell by cell. An action is offered when the player could do it now.
+  const soil: Soil = opts.soil ?? new Soil();
+  const work = free && Object.entries({ plant: planSow(soil, viewer), harvest: planReap(soil, viewer), water: planWater(soil, viewer, opts.farmers ?? []) });
+  for (const field of fieldsInView(soil, viewer)) {
+    const { id, owner, plots } = field;
+    const waiting = plots.filter((p) => waits(p.cell)).length;
     const cells = plots.map((p) => [p.x, p.y]);
     const { cell, distance: d } = nearestCell({ cells }, opts.from);
-    const mine = reach.filter((p) => plots.includes(p));
-    const words = plots.map(soilWord);
+    const words = plots.map((p) => soilWord(p.cell));
+    const states = countWords(words);
+    const mine = isOwn({ owner }, viewer);
     out.push({
       id,
       kind: SOIL,
       state: 'tilled',
+      ...(owner ? { owner: owner.name } : {}),
+      mine,
       tiles: plots.length,
-      states: countWords(words),
+      states,
+      ...(waiting ? { waiting } : {}),
+      text: fieldText(field, viewer),
       distance: Math.round(d * 100) / 100,
       direction: compassDirection(opts.from, cell),
       nearest: cell,
       near: placeBy({ cells }, opts.places),
-      actions: [
-        ...(canSow && mine.some(isBare) ? ['plant'] : []),
-        ...(reap?.ok && mine.some((p) => isRipe(p) && p.crop!.kind === reap.holding.kind) ? ['harvest'] : []),
-      ],
+      actions: work ? work.flatMap(([action, plan]) => (plan.ok && plan.field === field ? [action] : [])) : [],
       cells,
-      plots: plots.map((p, i) => ({ x: p.x, y: p.y, state: words[i], ...(p.crop ? { crop: p.crop.kind } : {}) })),
+      plots: plots.map(({ x, y, cell }, i) => ({
+        x,
+        y,
+        state: words[i],
+        ...(!isBare(cell) ? { crop: cropOf(cell) } : {}),
+        ...(waits(cell) ? { waiting: true } : {}),
+        ...('by' in cell && cell.by ? { wateredBy: doneBy(cell.by, viewer) } : {}),
+      })),
     });
   }
   out.sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id));
   return out;
+}
+
+/** A field as a CLI on `contract` knows it: from before soil belonged to anyone, or before each stage had its word. Any other thing as it is. */
+export function fieldFor(t: ThingInView, contract: string | undefined): ThingInView {
+  if (t.kind !== SOIL || knows(contract, FIELDS_CONTRACT)) return t;
+  const { owner: _owner, mine: _mine, text: _text, waiting: _waiting, plots = [], actions, ...more } = t;
+  const field = { ...more, actions: actions.filter((a) => a !== 'water'), plots: plots.map(({ x, y, state, crop }) => ({ x, y, state, ...(crop && knowsStack(contract, crop) ? { crop } : {}) })) };
+  return inWordsBefore(field, knows(contract, COINS_CONTRACT) ? BEFORE_FIELDS : BEFORE_STAGES);
 }
 
 /** "4 cells north-west, by the copse" */

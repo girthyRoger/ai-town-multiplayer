@@ -72,9 +72,10 @@ This is the part to reimplement on another stack.
 | `eat <food>` | `eat berries`: eat at the berry bush within reach until full (see Berry bushes); `eat bread`: eat a bread, carried or within reach (see Oven and bread); `eat cooked fish`: the same (contract 0.4.14; see Cooking). Before contract 0.4.5, `eat` alone: berries |
 | `grab [<kind>] [<count>]` | Contract 0.4.5: take from the stack within reach into my arms (see Carrying), or fill my buckets with `water` (see Water and barrels). |
 | `drop [<count>]` | Contract 0.4.5: put what I carry on the ground where I stand (see Carrying) |
-| `till [<direction>]` | Contract 0.4.5: turn the grass tile I stand on, or the one next to me that way, into soil (see Tilling) |
-| `plant [<crop>]` | Contract 0.4.5: sow the bare soil within reach (see Wheat) |
-| `harvest` | Contract 0.4.5: reap the ripe wheat within reach into my arms (see Wheat) |
+| `till [<count>]`, `till <direction>` | Contract 0.4.5: turn plain grass into soil of mine: `count` cells, one after another (0.4.16), or the one next to me that way (see Fields) |
+| `plant [<crop>]` | Contract 0.4.5: sow every bare cell of my field within reach (see Crops) |
+| `water` | Contract 0.4.16: water the field within reach, anybody's, with the water I carry (see Crops) |
+| `harvest` | Contract 0.4.5: reap what is ripe in my field within reach into my arms (see Crops) |
 | `put [<kind>] [<count>]` | Contract 0.4.5: put what I carry into the barrel or oven within reach (see Water and barrels); contract 0.4.14: wood into a fire pit or an oven (see Fires) |
 | `store` | Contract 0.4.10: list what is in my own store within reach, and how much it holds (see The store) |
 | `deposit [<count>]` | Contract 0.4.10: put what I carry into my own store within reach (see The store) |
@@ -636,7 +637,7 @@ There is no unseen inventory: others see what is carried, and nothing of it is k
 character when they leave.
 
 - **A stack** is a number of one kind. `STACK_KINDS` is the one table of kinds and limits: wheat
-  25, flour 25, bread 5, raw fish 5, cooked fish 5, wood 15 (and water, which is carried but cannot lie on the ground: see Water and
+  25, flour 25, bread 5, raw fish 5, cooked fish 5, wood 15, potato 25, pumpkin 10 (and water, which is carried but cannot lie on the ground: see Water and
   barrels). A kind's row also says whether players can trade it (`tradeable`: all but water; see
   Trades), a kind without that cannot be traded; how long it keeps in a room (`keepsMs`; absent, it never spoils) and how
   many times as fast it ages out in the town (`outdoorsAgeing`); and the first contract whose CLIs know of it
@@ -684,97 +685,113 @@ character when they leave.
   (`'{"kind":"wheat","count":12,"name":"Sam"}'`), in place of what is there. It is internal:
   players can't reach it.
 
-### Tilling
+### Fields
 
-A player turns grass into soil, one tile at a time (town-ryd.2; the rules of soil and crops are
-plain functions in `convex/aiTown/farming.ts`, which the engine and the player API both decide with).
+A player turns grass into soil, and it is theirs (town-ryd.2, town-8lk.9). The rules are plain functions, which the
+engine and the player API both decide with: the states of a cell in `convex/aiTown/soil.ts`, what a field is in
+`fields.ts`, the work in `farming.ts` (tilling) and `fieldWork.ts` (planting, watering, harvesting), and the commands in
+`farmingCommands.ts`.
 
-- **`till [<direction>]`** tills the tile the player stands on, or the one next to them in one of the
-  eight directions. It takes 20 game-seconds and is an activity as eating is: one at a time, told
-  as "tilling", with eating's shield. The reply is `{ x, y, direction, already }`. When the tile is
-  done it costs 2 energy, on top of being awake, and a `tilled` event tells it ("You tilled the
-  soil."), which wakes the player as the end of a meal does.
-- **Cut short** by walking, `stop`, starting something else, a conversation, fainting or falling
-  asleep, it makes no soil and costs no energy. The same event says why, in `reason` and `text`:
-  "You didn't finish tilling, and no soil was made. A conversation started."
-- **Only plain grass** (the tile class `ground.grass`) out in the town, with nothing standing on it.
-  Refused with the reason: other ground, indoors, part of a thing, soil already, a tile holding a
-  stack, a tile another player is tilling. Of two players at one tile the first has it, also before
-  the engine has applied the first command. Tilling needs empty arms, and nobody tills while
-  fainted, asleep or in a conversation. A second `till` before the first tile is done is refused, so
-  it is not lost.
-- **Soil** is world state, by tile (`soil` in the world: `{ id, x, y, bareFor?, crop? }`). It blocks
-  nobody, belongs to nobody, and there is no limit on how much there is. Bare soil is grass again
-  30 game-minutes after it was tilled or last reaped, untold; for the last third of them its state is
-  `growing over`. All of this is game time, so it stands still while the town is empty. A stack can
-  lie on soil.
-- **A field** is the tilled tiles that touch side by side, not corner to corner. `look` lists each
-  field once under `things`, never tile by tile: `kind` `tilled soil`, `tiles` (how many), `states`
-  (how many in each state: `bare`, `growing over`, and wheat's stages, see Wheat), distance, direction and
-  `nearest` to its nearest tile, `near`, `actions`, `cells`, and `plots` with each tile's state. A
-  field is seen by the rule of flat things, and only its tiles within that range are listed and
-  counted: all that is told of it comes from the tiles in view, so nothing says that it reaches further.
-  Its `id` is that of the northernmost tile in view (the westernmost of those), so it can change as the
-  player walks; two ends joined out of view are two fields.
+- **Soil belongs to who tilled it.** Only they plant and harvest there: "This is Rowan's field. Only Rowan can plant
+  here." Anyone may water it, and walk on it. It is kept while its owner is away and through death, and there is no limit
+  on how much one has. It ends when the cell is grass again. The soil of a character the host deletes is nobody's: bare,
+  not to be planted, in nobody's way, and grass in time.
+- **A field** is one owner's cells that touch side by side, not corner to corner. So it grows, joins another of theirs,
+  shrinks and splits by itself; nothing is saved of it. `Soil.fields()` works the fields out once and keeps them until a
+  cell comes or goes.
+- **`till [<count>]`** tills that many cells one after another; no count is one (town-8lk.10). Each time it takes the
+  nearest cell of plain grass to where the player stood as they began, ties north first, of those that touch that cell or
+  the field of theirs they began at, so what comes of it holds together. The rest is passed over. They are walked to a cell
+  out of reach. Each cell takes 20 game-seconds, besides the walking, and 2 energy, and is theirs as it is done. The
+  reply is `{ x, y, direction: null, count, already }`, the first cell. The end is told once, by `tilled`: "You tilled 5
+  cells. 1 more could not be tilled here." Cut short, the cells done are kept: "You tilled 3 cells. You moved away."
+- **`till <direction>`** tills the one cell next to them that way, and is refused if it can't be. An older CLI's `till` with
+  no direction is the cell they stand on.
+- **Only plain grass** (the tile class `ground.grass`) out in the town, with nothing standing on it. Not indoors, part of a
+  thing, soil already, a cell holding a stack, or one another player is tilling. Of two players at one cell the first
+  has it, also before the engine has applied the first command.
+- **A strip of grass stays between owners.** Nobody tills a cell that touches another character's field, side by side or
+  corner to corner, or the cell another is tilling now. Nobody's soil keeps nobody away.
+- **Work on the soil** (`tilling`, `planting`, `watering`, `harvesting`) is an activity as eating is: one at a time, with
+  eating's shield, ended by walking, `stop`, starting something else, a conversation, fainting or falling asleep. Tilling
+  and planting need empty arms. The walks from cell to cell are part of it (`pathfinding.atWork`): no `arrived` or
+  `stopped` is told of them, and a cell nobody can get to is passed over. Others see the activity in `look`, and are told
+  of its start and stop (`activityChanged`).
+- **How long soil lasts** (town-8lk.13). Never planted, it is grass again after 1 town day. Soil that has grown a crop
+  lasts 7 town days after it was reaped, and starts anew at every harvest. Planted soil does not go. This is game time, and
+  waits for nobody: it runs on while the owner is away. For the last third of a day the state is `growing over`; that it
+  is grass is not told.
+- **`look`** lists each field once under `things`, whole when any cell of it is in view: `kind` `tilled soil`, `owner`
+  (a name; absent: nobody's), `mine`, `tiles` (how many cells), `states` (how many in each state), `waiting` (how many wait
+  for water), distance, direction and `nearest` to its nearest cell, `near`, `actions`, `cells`, `plots` (each cell's `state`,
+  `crop`, `waiting`, and `wateredBy`: "you" or a name), and `text`: "Rowan's field, 12 cells: 8 growing, watered by Clover; 4
+  waiting for water." Where several crops grow, each is named: "8 wheat growing". Its `id` is that of its northernmost cell
+  (the westernmost of those), so it changes as the field does.
 - **`move to tilled soil`** (also "soil", "field") walks to the nearest field in view ("You can't see
-  any tilled soil from here." with none).
-- People in view who work the soil have `activity` in `look` (`tilling`, `planting`, `harvesting`),
-  and starting and stopping are told as eating is (`activityChanged`).
-- Tilled soil is explained once when it comes into view, as a bush is. No reply says where to till
-  or how much.
-- **Older CLIs.** A player whose CLI asks for less than contract 0.4.5 can't till, plant or harvest,
-  and is told nothing of soil, crops or who works them: to them, someone tilling is standing there.
-  Built-in characters do none of it.
-- A map refresh removes soil from a tile that is no longer plain grass, with what grew in it.
-- For tests and playtests, `npx convex run testing:setSoil` sets a tile
-  (`'{"x":30,"y":20,"state":"ripe"}'`; states `none`, `bare` and wheat's stages) or, with
-  `x1` and `y1`, every tile of a rectangle that can be tilled. It is internal: players can't reach it.
+  any tilled soil from here." with none). Tilled soil is explained once when it comes into view, as a bush is.
+- **Older CLIs.** Below contract 0.4.5 they can't till, plant or harvest, and are told nothing of soil, crops or who works
+  them. Below 0.4.16 they can't water or till several cells, and are told nothing of owners, watering or the crops after
+  wheat; what they are refused still says whose field it is. The rules hold for them all the same: their wheat needs water too.
+- **Soil saved before it had an owner** is loaded as nobody's: bare, without its crop, and grass after a day (`loadPlot`).
+- A map refresh removes soil from a cell that is no longer plain grass, with what grew in it.
+- For tests and playtests, `npx convex run testing:setSoil` sets a cell
+  (`'{"x":30,"y":20,"state":"ripe","crop":"potato","name":"Rowan"}'`; states `none`, `bare` and the crop's stages; `name`:
+  whose it is) or, with `x1` and `y1`, every cell of a rectangle that can be tilled. `watered` says whether what grows
+  there was just watered or waits. It is internal: players can't reach it.
 
-### Wheat
+### Crops
 
-Wheat is sown in tilled soil, ripens by itself, and is reaped into the arms (town-ryd.3). `CROPS` in
-`convex/aiTown/farming.ts` is the one table of crops: names, time to ripen, stages and yield. Wheat is
-the only row; what is reaped is a stack of the same kind, with its limit in `STACK_KINDS`.
+`CROPS` in `convex/aiTown/soil.ts` is the one table of crops: names, time to ripen, how long a watering lasts, how long it
+waits before it withers, stages and yield. A new crop is a row; what is reaped is a stack of the same kind, with its row in
+`STACK_KINDS`.
 
-- **`plant [<crop>]`** sows the bare soil within reach (the player's tile and the 8 around it), one tile
-  after another, 5 game-seconds a tile, nearest first, ties north first. It needs empty arms, and no
-  seeds and no energy. With no crop named it sows the only one there is; once there are more, it is
-  refused with their names. The reply is `{ crop, tiles, already }`, `tiles` how many are bare within
-  reach now.
-- **Growing.** Wheat ripens 7 town days (420 game-minutes) after it was sown, by day and night, with
-  no tending. Ripe wheat stays ripe, planted soil does not grow over, and walking on it does no harm.
-- **Its stages** (town-3fb.12) are its row in `CROPS`, each from a share of the way to ripe: `sown` (0),
-  `sprouting` (0.10), `growing` (0.35), `tall and green` (0.60), `turning gold` (0.85), `ripe` (1). They are
-  words for what is seen, with no number and no time; how long wheat takes is told once, as it is sown (the user,
-  24 Dec 2026: players stood by their fields waiting). They show wherever a field's state does: in `look`
-  and on the page, which has a picture for each. No change of stage is told as an event, but for wheat
-  ripening in view (below): a player learns it by looking. A CLI that asks for less than contract 0.4.10 knows
-  three of the words, and is sent `sown` for `sprouting`, and `growing` for `tall and green` and
-  `turning gold` (`inWordsBefore`).
-- **`harvest`** reaps the ripe wheat within reach the same way, 2 game-seconds a tile. Anyone may
-  harvest any wheat. A tile is reaped whole or not at all: it stops when none is left within reach or
-  the next tile's wheat would not fit in the arms. The reply is `{ tiles, already }`, `tiles` how many
-  are ripe within reach now. A reaped tile is bare soil again, with its 30 minutes anew.
-- **More from soil that touches.** A tile yields 1 wheat, 2 if it touches two or three tilled tiles
-  side by side, 3 if it touches four, whatever is on them, counted when it is reaped. Players are not
-  told a yield before they reap.
-- **Both are activities** as tilling is ("planting", "harvesting"), and what is done when they are cut
-  short is kept. Each tile is chosen when it is its turn, so of two players at the same tiles each
-  goes on to what the other leaves. The end is told by a `planted` or `harvested` event with `tiles`,
-  `gained` (harvest), `reason` and `text`: "You sowed 6 tiles. Wheat ripens in about 7 town days. No bare soil is left within reach.",
-  "You harvested 4 tiles: 7 wheat. Your arms have no room for more."
-- **`look`** offers `plant` and `harvest` on a field when this player could do it now.
-- **Refusals** give the reason: arms not empty (to harvest: holding something else, full, or without
-  room for more), fainted, asleep, in a conversation. With none in reach they point to the
-  nearest tile in view: "There's no bare soil within reach. Nearest: bare soil 4 cells north, by the
+| | Ripe after | A watering lasts | A cell gives |
+| --- | --- | --- | --- |
+| wheat | 7 town days | 2 town days | 1; 2 if two or three cells of the field touch it side by side; 3 if four do |
+| potato (town-eno.9) | 4 | 4 | 2 |
+| pumpkin (town-eno.9) | 10 | 1 | 1 |
+
+- **A cell** is in one of these states (`Cell`), and every way from one to the next is a function in `soil.ts`: `bare`, never
+  planted; `fallow`, bare after a crop; `sown`, waiting for its first watering; `growing`, watered; `dry`, waiting for
+  water; `ripe`. Players are told both of the first two as bare. A field can hold several crops, a cell one.
+- **Growing needs water** (town-8lk.11). A crop grows only while its watering lasts; then it waits at the stage it is at, and
+  goes on from there. Watering again starts the time afresh and adds nothing to it. After 7 town days of waiting it
+  withers: the cell is bare, as if never planted. Ripe crops need no water, and stay ripe.
+- **`plant [<crop>]`** sows every bare cell of the player's own field within reach (town-8lk.12), 5 game-seconds a cell, nearest
+  first, walking from one to the next. It needs empty arms, and no seeds and no energy. With no crop named it is refused with
+  their names; an older CLI's sows wheat. The reply is `{ crop, tiles, already }`, `tiles` how many cells are bare now.
+- **`water`** waters the field within reach, anybody's, 1 game-minute a cell, with no energy. A bucket waters 5 cells, so full
+  arms 10; it is taken from the arms as its first cell is watered, and what is left in it when the work ends is lost.
+  Waiting cells come first, then those whose water runs out soonest. Passed over are ripe cells, and those with more than
+  half of their crop's watering left. Two at one field water different cells. The reply is `{ field, tiles, already }`: whose
+  field, in words, and how many cells are to be watered. The end is told to who watered, not to the owner: "You watered 10
+  cells. Your buckets are empty. 6 cells of this field still wait."
+- **`harvest`** reaps every ripe cell of the player's own field within reach the same way, 2 game-seconds a cell, one crop at a
+  time: the one in their arms, or else the nearest. A cell is reaped whole or not at all, so it stops when none is left or
+  the next would not fit in the arms. The reply is `{ tiles, already }`, how many cells of it are ripe now.
+- **The end** is told by `planted`, `watered` or `harvested`, with `tiles`, `reason` and `text`, and `gained` (harvest) or `waiting`
+  (watering): "You sowed 6 cells. Wheat grows only while it is watered, and ripens after about 7 town days of that. No bare
+  soil is left in your field.", "You harvested 4 cells: 7 wheat. Your arms have no room for more." Cut short, what is done is
+  kept.
+- **Its stages** (town-3fb.12) are in its row in `CROPS`, each from a share of the way to ripe: wheat is `sown` (0),
+  `sprouting` (0.10), `growing` (0.35), `tall and green` (0.60), `turning gold` (0.85), `ripe` (1); potatoes are `bushy` and
+  `in flower` after `growing`; pumpkins are `spreading` and `in flower` after `sprouting`. They are words for what is seen,
+  with no number and no time; how long a crop takes is told once, as it is sown (the user, 24 Dec 2026: players stood by
+  their fields waiting). They show wherever a field's state does: in `look` and on the page. No change of stage is told as an
+  event, but for a crop ripening in view (below). A CLI is sent only words it knows (`inWordsBefore`): below 0.4.16
+  `growing` for those of the later crops, and below 0.4.10 `sown` for `sprouting` and `growing` for all others before `ripe`.
+- **`look`** offers `plant`, `water` and `harvest` on a field when this player could do it now.
+- **Refusals** give the reason: another's field, arms not empty (to harvest: holding something else, full, or without
+  room for more; to water: no water), fainted, asleep, in a conversation, nothing in the field that needs water. With none
+  in reach they point to the nearest in view: "There's no bare soil within reach. Nearest: bare soil 4 cells north, by the
   copse.", else "There's no bare soil within reach, and none in view."
 - **Ripening in view** is told as a bush getting its berries back is: `thingChanged` with the change
-  `ripe`, once for a field however many of its tiles ripen together. `wait until` takes `wheat`, from
+  `ripe` and the `crop`, once for a field and crop however many of its cells ripen together. `wait until` takes `wheat`, from
   CLIs before 0.16.0 only, which offered it: players sowed and then stood waiting for days of town time
   (town-3fb.12). It ends when ripe wheat is in view, and is refused with none growing in view, or some ripe
   already.
-- The numbers here and under Tilling are placeholders for the playtest (town-ryd.9), named constants at
-  the top of `farming.ts`.
+- The numbers here and under Fields are placeholders for the playtest (town-ryd.9), named constants at
+  the top of `farming.ts`, `fieldWork.ts` and `soil.ts`.
 
 ### Water and barrels
 
@@ -1235,7 +1252,7 @@ anywhere (see Trades).
 - **What is in a store** is told by `store`, and of the one kind in the replies to `deposit` and `withdraw`; not in
   `look`, `character` or a wake.
 - **Refusals** give the reason, and point only to what is in view: "There's no store within reach. Nearest: a chest
-  4 cells south, by the copse.", "You're not carrying anything.", "A chest takes only wheat, flour, bread, raw fish, cooked fish and wood, and
+  4 cells south, by the copse.", "You're not carrying anything.", "A chest takes only wheat, flour, bread, raw fish, cooked fish, wood, potato and pumpkin, and
   you're carrying 2 water.", "Your store is full of wheat: 250 is as much as it holds.", "There's no wheat in your
   store.", "Your store has only 40 wheat.", the arms hold another kind or are full, fainted, asleep.
 - A chest is explained once, as a bush is.
@@ -1292,9 +1309,9 @@ The bookshelf has books that tell how the town's farming and cooking work, in nu
 - **The bookshelf** is a thing of the kind `bookshelf`, from the map; next to it is within reach.
 - **`BOOKS`** is the one table of books: each has a title, a price and a function that writes it. There are two, `farming`
   and `cooking`, at 10 coins each. Another is a row there.
-- **What a book says** is written from the game's own tables as it is read (`CROPS` and the times of `farming.ts`; `RECIPES`,
+- **What a book says** is written from the game's own tables as it is read (`CROPS` and the times of `soil.ts`, `farming.ts` and `fieldWork.ts`; `RECIPES`,
   `STACK_KINDS`), so it tells the numbers as they are, and a new crop, recipe or food is in it by its row. Farming tells of each
-  crop how long it takes to ripen and what a tile gives by the tilled tiles beside it, the time of each kind of work,
+  crop how long it takes to ripen, how long a watering lasts, when it withers and what a cell gives, the time of each kind of work,
   and how long bare soil lasts. Cooking tells what goes into each recipe, where and how long it takes, and how long each food keeps.
 - **`buy <book>`** next to it: `{ did: 'bought', book, title, paid, coins, text }`. The coins are gone to the town. It takes no time.
 - **`read <book>`** next to it, as often as they like, of a book they have bought: `{ kind: 'bookshelf', book, title, sections }`, each section
@@ -1578,7 +1595,7 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   or stopping short with the reason (blocked, can't be reached); being removed for inactivity;
   becoming hungry or starving (see Hunger); health getting worse or better, dying, and seeing someone die (see Health); becoming tired or exhausted,
   falling asleep, waking up, and the time of day changing (see Day, night and rest); farm work,
-  milling, baking and eating a bread ending, and carried bread spoiling (see Tilling to Oven and bread); a fish caught,
+  milling, baking and eating a bread ending, and carried bread spoiling (see Fields to Oven and bread); a fish caught,
   and fishing ending (see Fishing); cutting a tree ending, and being moved as one grows back (see Trees and wood); cooking and eating a cooked fish ending (see Cooking). A
   character's own actions are not news to it: it is not told about its own invite, accept, decline,
   leave, messages, `stop` or quitting, nor about an ending it caused.
@@ -1907,7 +1924,7 @@ plain functions on plain data, so that the engine and the player API decide alik
 
 A command of a player is declared once, in the module of its domain (town-gko.2; the type is `Command` in
 `convex/aiTown/command.ts`). So far these are `sell`, `deposit`, `withdraw`, `offerTrade`, `answerTrade`,
-`grab`, `drop` and `put` (`convex/aiTown/goods.ts`), `pay` (`debts.ts`), `collect` (`kept.ts`), `fish` (`fishingCommands.ts`), `chop` (`choppingCommands.ts`), and `bake` and `cook` (`recipeCommands.ts`); and, of a
+`grab`, `drop` and `put` (`convex/aiTown/goods.ts`), `pay` (`debts.ts`), `collect` (`kept.ts`), `till`, `plant`, `water` and `harvest` (`farmingCommands.ts`), `fish` (`fishingCommands.ts`), `chop` (`choppingCommands.ts`), and `bake` and `cook` (`recipeCommands.ts`); and, of a
 host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or not alike in the engine and in the replay.
 
 - **The declaration** has the command's name and:
@@ -1923,7 +1940,7 @@ host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or n
     what is nearest in view and a command that helps.
 - **Answered at once, and then refused** (town-gko.5). The player API answers that a command is done before the engine has
   applied it, and in the second between, the player may walk out of reach or eat of what they carry. A command
-  declared with `answeredAtOnce` (`sell`, `deposit`, `withdraw`, `collect`, `grab`, `drop`, `put`, `fish`, `chop`, `mill`, `bake`, `cook`, `rent`, `buy`) is queued with what its
+  declared with `answeredAtOnce` (`sell`, `deposit`, `withdraw`, `collect`, `grab`, `drop`, `put`, `till`, `plant`, `water`, `harvest`, `fish`, `chop`, `mill`, `bake`, `cook`, `rent`, `buy`) is queued with what its
   player was answered, `answered`. If the engine then refuses it, nothing is done, and they are told so by the
   event `notDone`: `command`, `what`, `count`, `into` of `put`, `reason` and `text`, "You did not sell 5 flour after all. Why, at
   the time: There's nothing that buys within reach." It always wakes. Someone who has left the town is told as they come back.
@@ -1947,7 +1964,7 @@ host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or n
   it or moves it on; what time does to it is not a command, and runs in the engine's tick (`tickTrades`) or as a new
   day comes (`chapterMorning`, called by `World.moveClock`, and `dayComes`, which moves debts on, by that). Something agreed
   to that then comes to nothing is no refusal: the plan is ok, and says that the offer is over and why.
-- **The older commands** (`till`, `plant`, `harvest`, `eat`, `sleep`) are not declared so:
+- **The older commands** (`eat`, `sleep`) are not declared so:
   each is an input in `convex/aiTown/player.ts`, and replayed by hand in `carryState`.
 
 ### What follows from what happened

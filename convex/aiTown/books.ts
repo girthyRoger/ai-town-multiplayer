@@ -13,10 +13,12 @@ import { coinsText } from './chapter';
 import { DAY_MS } from './clock';
 import { thingsInReach } from './containers';
 import { MILL_MS, WINDMILL } from './crafting';
-import { CROPS, REAP_MS, SOIL_LASTS_MS, SOW_MS, TILL_MS } from './farming';
+import { TILL_MS } from './farming';
+import { BUCKET_WATERS, REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
 import { hasFire } from './fires';
 import { aThing, listNames } from './names';
 import { RECIPES } from './recipes';
+import { CROPS, FALLOW_LASTS_MS, SOIL_LASTS_MS } from './soil';
 import { STACK_KINDS } from './stacks';
 import type { ThingDef } from './things';
 
@@ -40,21 +42,28 @@ export function timeText(ms: number): string {
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 const DAY_LINE = `A town day is ${some(DAY_MS / 60_000, 'minute')}.`;
 
-/** How many a tile gives, by how many tilled tiles touch it: those that give as many are told together. */
+/** How many a cell gives, by how many cells of its field touch it: those that give as many are told together. */
 function yieldText(kind: string, yields: (touching: number) => number): string {
   const byCount = new Map<number, number[]>();
   for (const touching of [0, 1, 2, 3, 4]) byCount.set(yields(touching), [...(byCount.get(yields(touching)) ?? []), touching]);
-  if (byCount.size === 1) return `A tile of ${kind} gives ${yields(0)}, whatever is beside it.`;
+  if (byCount.size === 1) return `A cell of ${kind} gives ${yields(0)}, whatever is beside it.`;
   const each = [...byCount].map(([count, touching]) => `${count} with ${listNames(touching.map(String)).replace(/ and /, ' or ')}`);
-  return `What a tile of ${kind} gives goes by how many of the 4 tiles beside it are tilled: ${each.join(', ')}.`;
+  return `What a cell of ${kind} gives goes by how many of the 4 cells beside it are of the same field: ${each.join(', ')}.`;
 }
 
 const farmingBook = (): BookSection[] => [
   section('Crops', [
     DAY_LINE,
-    ...Object.entries(CROPS).flatMap(([kind, { ripensMs, yields }]) => [`${capital(kind)} is ripe ${timeText(ripensMs)} after it is sown.`, yieldText(kind, yields)]),
+    'A crop grows only while it is watered. One newly sown waits for its first watering, and one whose watering has run out waits as it is; a ripe one needs no water.',
+    ...Object.entries(CROPS).flatMap(([kind, { ripensMs, waterLastsMs, withersMs, yields }]) => [
+      `${capital(kind)} is ripe after ${timeText(ripensMs)} of being watered. A watering lasts ${timeText(waterLastsMs)}, and after ${timeText(withersMs)} without water it withers.`,
+      yieldText(kind, yields),
+    ]),
   ]),
-  section('Soil', [`Tilling a tile usually takes ${timeText(TILL_MS)}, sowing one ${timeText(SOW_MS)}, and harvesting one ${timeText(REAP_MS)}.`, `Tilled soil with nothing planted in it is grass again after ${timeText(SOIL_LASTS_MS)}.`]),
+  section('Soil', [
+    `Tilling a cell usually takes ${timeText(TILL_MS)}, sowing one ${timeText(SOW_MS)}, watering one ${timeText(WATER_MS)}, and harvesting one ${timeText(REAP_MS)}. A bucket waters ${some(BUCKET_WATERS, 'cell')}.`,
+    `Soil that was never planted is grass again after ${timeText(SOIL_LASTS_MS)}, and soil that has grown a crop ${timeText(FALLOW_LASTS_MS)} after it was harvested.`,
+  ]),
 ];
 
 /** How long what spoils keeps, in a room and out in the town. */

@@ -30,7 +30,6 @@ import {
   approachCell,
   DIRECTIONS,
   canSeePlayer,
-  className,
   compassDirection,
   findTarget,
   matchName,
@@ -100,22 +99,11 @@ import { FIRE_PIT, fireShown } from './aiTown/fires';
 import { ChopPlan, planChop } from './aiTown/chopping';
 import { isFelled, openedTiles } from './aiTown/trees';
 import { waterInReach, waterInView } from './aiTown/water';
-import {
-  Soil,
-  cropToPlant,
-  directionOf,
-  isBare,
-  inWordsBefore,
-  isRipe,
-  planReap,
-  planSow,
-  soilInReach,
-  tileAt,
-  tillProblem,
-  beginHarvesting,
-  beginPlanting,
-  beginTilling,
-} from './aiTown/farming';
+import { cropToPlant, directionOf, tileAt } from './aiTown/farming';
+import { farmingCommands } from './aiTown/farmingCommands';
+import { fieldOfWork } from './aiTown/fieldWork';
+import { Field, Soil, fieldName } from './aiTown/fields';
+import { CROPS, isBare, loadPlot, thirst } from './aiTown/soil';
 import { aThing, listNames, playerName, SOMEONE } from './aiTown/names';
 import {
   BED,
@@ -126,6 +114,7 @@ import {
   ThingInView,
   ThingState,
   describeThing,
+  fieldFor,
   isCoinsThing,
   isFarmThing,
   isThingKind,
@@ -164,7 +153,7 @@ import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating, sittersAt } from '
 import { draughtsView, gameOf, legalView, mustStaySeated, pairOf, playingText } from './aiTown/draughts';
 import { closeEnough } from './aiTown/conversation';
 import { moveNamed } from './aiTown/draughtsRules';
-import { SLEEP_SPOTS, canGetUp, maySleep, outCold, outColdText } from './aiTown/rest';
+import { HANDS, SLEEP_SPOTS, canGetUp, isHands, maySleep, outCold, outColdText } from './aiTown/rest';
 import { dayGone, timeView } from './aiTown/clock';
 import {
   CHEST,
@@ -215,7 +204,7 @@ import { BOOKS, WHICH_BOOK, applyBuy, bookRefusal, boughtBookText, planBuy, plan
 import { BOARD, BOOKSHELF, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
 import { putDownWork } from './aiTown/work';
 import { InSpirits, spiritsOf, spiritsText } from './aiTown/workSpeed';
-import { NO_STORE, bakeRefusal, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, millRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
+import { NO_STORE, bakeRefusal, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
 import { Chapter, beganWhileAway, coinsAway, coinsText, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Remembered, findRemembered } from './aiTown/lately';
@@ -232,6 +221,7 @@ import {
   HEALTH_CONTRACT,
   ECONOMY_CONTRACT,
   WORK_SPEED_CONTRACT,
+  FIELDS_CONTRACT,
   DRAUGHTS_CONTRACT,
   FARMING_CONTRACT,
   FEELINGS_CONTRACT,
@@ -455,7 +445,7 @@ export const look = query({
     const things = (me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry, debtActionsOf(me, carry, args.contract)) : [])
       // Trees stand all about: one is told of within reach alone (town-8lk.2).
       .filter((t) => knowsThing(args.contract, t.kind) && (t.kind !== TREE || withinReach(me!.position, t)))
-      .map((t) => (knows(args.contract, COINS_CONTRACT) ? t : inWordsBefore(t)))
+      .map((t) => fieldFor(t, args.contract))
       // An older CLI knows nothing of fires; an oven says what is in it all the same (town-8lk.6).
       .map(({ fire, burns, ...t }) => (knows(args.contract, FIRE_CONTRACT) ? { ...t, ...(fire ? { fire } : {}), ...(burns ? { burns } : {}) } : t))
       // Nor of fees (town-0jt.3): what they are for is not among its actions until it is paid, which it can't be.
@@ -1828,11 +1818,12 @@ function speedTold(how: InSpirits | undefined, contract: string | undefined): { 
   return text ? { spiritsText: text } : {};
 }
 
-// Till one tile of plain grass (town-ryd.2): the one I stand on, or the one next to me in a
-// direction. It takes a short time, and its end is told (`tilled`); moving, stopping or talking ends
-// it with no soil made. Refused, with the reason.
+// Till plain grass into soil of mine (town-ryd.2, town-8lk.10): `count` cells, one after another, the nearest first to
+// where I stand; or, with a `direction`, the one next to me in it. Its end is told (`tilled`), with how many; moving,
+// stopping or talking ends it, and the cells done are kept. Refused, with the reason. An older CLI's `till` without a
+// direction is the cell I stand on.
 export const till = mutation({
-  args: { token: v.string(), contract: v.optional(v.string()), direction: v.optional(v.string()), because: v.optional(v.string()) },
+  args: { token: v.string(), contract: v.optional(v.string()), direction: v.optional(v.string()), count: v.optional(v.number()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const because = reasonOf(args.because);
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
@@ -1841,88 +1832,89 @@ export const till = mutation({
     if (args.direction !== undefined && !direction) {
       throw new ConvexError(`"${args.direction.trim()}" is no direction. Directions: ${DIRECTIONS.join(', ')}; none for the tile you stand on.`);
     }
+    if (direction && args.count !== undefined) throw new ConvexError('Say how many cells to till, or the direction of one, not both.');
+    const several = !direction && knows(args.contract, FIELDS_CONTRACT);
+    const count = several ? countOf(args.count) ?? 1 : undefined;
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'till', args.contract);
-    const { x, y } = tileAt(me.position, direction);
-    const started = { x, y, direction: direction ?? null };
+    const chosen = several ? undefined : tileAt(me.position, direction);
     if (mine.tilling) {
-      if (mine.tilling.x === x && mine.tilling.y === y) return { ...started, already: true };
+      const { x, y, run } = mine.tilling;
+      if (chosen ? chosen.x === x && chosen.y === y : run) return { x, y, direction: direction ?? null, ...(run ? { count: run.count } : {}), already: true };
       throw new ConvexError("You're still tilling another tile. You're told when it's done; town stop ends it.");
     }
-    refuseIfHandsFull(mine.carrying, 'till');
     const map = await loadMap(ctx.db, world);
-    if (!map) throw new ConvexError("There's nothing to till here.");
-    const others = world.players.filter((p) => p.id !== me.id).flatMap((p) => carry.carrierOf(p.id) ?? []);
-    const problem = tillProblem(map, carry.soil, carry.stacks, others, x, y);
-    if (problem) {
-      const tile = direction ? `the tile to the ${direction}` : 'the tile you stand on';
-      const Tile = tile.charAt(0).toUpperCase() + tile.slice(1);
-      switch (problem.reason) {
-        case 'outside':
-          throw new ConvexError(`${Tile} is outside the town.`);
-        case 'indoors':
-          throw new ConvexError("You can't till indoors. Only plain grass can be tilled.");
-        case 'thing':
-          // An older CLI is told nothing of stumps (town-8lk.2).
-          if (problem.kind === TREE && felledAt(map, carry.states, x, y)) {
-            throw new ConvexError(knows(args.contract, WOOD_CONTRACT) ? `${Tile} is part of a ${STUMP}. Only plain grass can be tilled.` : `${Tile} isn't plain grass. Only plain grass can be tilled.`);
-          }
-          if (!knowsThing(args.contract, problem.kind)) throw new ConvexError(`${Tile} isn't plain grass. Only plain grass can be tilled.`);
-          throw new ConvexError(`${Tile} is part of a ${problem.kind}. Only plain grass can be tilled.`);
-        case 'notGrass':
-          throw new ConvexError(`${Tile} isn't plain grass${problem.classId ? ` (${className(problem.classId)})` : ''}. Only plain grass can be tilled.`);
-        case 'blocked':
-          throw new ConvexError(`Something stands on ${tile}. Only plain grass can be tilled.`);
-        case 'soil':
-          throw new ConvexError(`${Tile} is tilled soil already.`);
-        case 'stack':
-          throw new ConvexError(`There's a stack of ${told(problem.stack)} on ${tile}: a tile holding a stack can't be tilled.`);
-        case 'taken': {
-          const info = await loadPlayerInfo(ctx.db, world._id, [problem.by]);
-          throw new ConvexError(`${playerName(info, problem.by)} is tilling ${tile}.`);
-        }
-      }
+    const begun = { playerId: me.id, ...(chosen ?? { count }), ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
+    const town = townFor(carry, map, await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id)));
+    const plan = withHands(farmingCommands.till.plan(town, begun));
+    if (!plan.ok) {
+      const where = direction ? `the tile to the ${direction}` : 'the tile you stand on';
+      if (plan.reason === 'armsFull') throw new ConvexError(`${tillRefusal(plan, town.nameOf)} ${dropHint(plan.holding)}`);
+      const felled = !!map && !!chosen && felledAt(map, carry.states, chosen.x, chosen.y);
+      throw new ConvexError(tillRefusal(asKnown(plan, args.contract, felled), town.nameOf, where));
     }
     await keepWorldAlive(ctx, worldStatus);
-    const how = spiritsOf(mine);
-    await sendInput(ctx, worldStatus, 'till', { playerId: me.id, x, y, ...because, ...how });
-    return { ...started, already: false, ...speedTold(how, args.contract) };
+    await sendInput(ctx, worldStatus, 'till', begun);
+    return { x: plan.x, y: plan.y, direction: direction ?? null, ...(count === undefined ? {} : { count }), already: false, ...speedTold(begun, args.contract) };
   },
+});
+
+/** A command's plan, their hands being free for it: `meAfter` has seen to that. */
+function withHands<Plan extends { ok: true } | { ok: false; reason: string }>(plan: Plan) {
+  if (!plan.ok && isHands(plan.reason)) throw new ConvexError(HANDS[plan.reason]);
+  return plan as Exclude<Plan, { ok: false; reason: keyof typeof HANDS }>;
+}
+
+/** Why a tile can't be tilled, as a CLI is told it that may not know what stands there: a felled tree is a stump. */
+function asKnown<Plan extends { reason: string; kind?: string }>(plan: Plan, contract: string | undefined, felled: boolean): Plan | { ok: false; reason: 'notGrass'; classId: null } {
+  if (plan.reason !== 'thing') return plan;
+  const kind = plan.kind === TREE && felled ? STUMP : plan.kind!;
+  return knowsThing(contract, kind) ? { ...plan, kind } : { ok: false, reason: 'notGrass', classId: null };
+}
+
+/** What a command is planned on as it is given: as the ones sent before it leave the town. */
+const townFor = (carry: CarryState, map: Doc<'maps'> | null, info: Awaited<ReturnType<typeof loadPlayerInfo>>): Town => ({
+  ...carry.town,
+  things: map?.things ?? [],
+  map: map ?? undefined,
+  nameOf: (id) => playerName(info, id),
 });
 
 const felledAt = (map: Pick<Doc<'maps'>, 'things'>, states: Map<string, ThingState>, x: number, y: number) =>
   (map.things ?? []).some((t) => isFelled(states, t.id) && t.cells.some(([cx, cy]) => cx === x && cy === y));
 
-// Sow a crop in the bare soil within reach (town-ryd.3), one tile after another; its end is told
-// (`planted`), with how many. `tiles`: how many are bare within reach now. Refused, with the
-// reason; with no bare soil within reach, pointing to the nearest in view.
+// Sow a crop in the bare soil of my field within reach (town-ryd.3, town-8lk.12), all of the field, cell after cell,
+// walking to those out of reach; its end is told (`planted`), with how many. `tiles`: how many cells of it are bare now.
+// Refused, with the reason; with no bare soil of mine within reach, pointing to the nearest in view.
 export const plant = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), crop: v.optional(v.string()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const because = reasonOf(args.because);
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     refuseIfCantFarm(world, me, 'plant', args.contract);
-    const crop = cropToPlant(args.crop);
+    const crop = cropToPlant(args.crop, Object.fromEntries(Object.entries(CROPS).filter(([kind]) => knowsStack(args.contract, kind))));
     if (typeof crop === 'object') throw new ConvexError(crop.problem);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'plant', args.contract);
-    const tiles = soilInReach(carry.soil, me).filter(isBare).length;
-    if (workOf(mine) === 'planting') return { crop: mine.farming!.crop!, tiles, already: true };
-    const plan = planSow(carry.soil, mine);
+    const bare = (field?: Field) => (field?.plots ?? []).filter((p) => isBare(p.cell)).length;
+    if (workOf(mine) === 'planting') return { crop: mine.farming!.crop!, tiles: bare(fieldOfWork(carry.soil, mine, mine.farming!)), already: true };
+    const begun = { playerId: me.id, crop, ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
+    const plan = withHands(farmingCommands.plant.plan(carry.town, begun));
     if (!plan.ok) {
-      if (plan.reason === 'armsFull') refuseIfHandsFull(plan.holding, 'plant');
-      throw new ConvexError(`There's no bare soil within reach${await nearestSoil(ctx.db, world, me, carry, 'bare soil', ['bare', 'growing over'])}`);
+      const why = plantRefusal(plan, crop);
+      if (plan.reason === 'armsFull') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
+      if (plan.reason !== 'none') throw new ConvexError(why);
+      throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(ctx.db, world, me, carry, 'bare soil', ['bare', 'growing over'])}`);
     }
     await keepWorldAlive(ctx, worldStatus);
-    const how = spiritsOf(mine);
-    await sendInput(ctx, worldStatus, 'plant', { playerId: me.id, crop, ...because, ...how });
-    return { crop, tiles, already: false, ...speedTold(how, args.contract) };
+    await sendInput(ctx, worldStatus, 'plant', begun);
+    return { crop, tiles: bare(plan.field), already: false, ...speedTold(begun, args.contract) };
   },
 });
 
-// Reap the ripe crop within reach into my arms (town-ryd.3), one tile after another, until none is
-// left or the next would not fit; its end is told (`harvested`), with how much. `tiles`: how many
-// are ripe within reach now. Refused as plant is.
+// Reap the ripe crop of my field within reach into my arms (town-ryd.3, town-8lk.12), all of the field, cell after cell,
+// until none is left or the next would not fit; its end is told (`harvested`), with how much. `tiles`: how many cells of
+// it are ripe now. Refused as plant is.
 export const harvest = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -1931,25 +1923,50 @@ export const harvest = mutation({
     refuseIfCantFarm(world, me, 'harvest', args.contract);
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'harvest', args.contract);
-    const ripe = soilInReach(carry.soil, me).filter(isRipe);
-    if (workOf(mine) === 'harvesting') return { tiles: ripe.length, already: true };
-    const plan = planReap(carry.soil, mine);
+    const ripe = (crop: string, field?: Field) => (field?.plots ?? []).filter(({ cell }) => cell.is === 'ripe' && cell.crop === crop).length;
+    if (workOf(mine) === 'harvesting') return { tiles: ripe(mine.farming!.crop!, fieldOfWork(carry.soil, mine, mine.farming!)), already: true };
+    const begun = { playerId: me.id, ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
+    const plan = withHands(farmingCommands.harvest.plan(carry.town, begun));
     if (!plan.ok) {
-      switch (plan.reason) {
-        case 'none':
-          throw new ConvexError(`There's no ripe wheat within reach${await nearestSoil(ctx.db, world, me, carry, 'ripe wheat', ['ripe'])}`);
-        case 'otherKind':
-          throw new ConvexError(`You're carrying ${told(plan.holding)}, and you can carry only one kind of thing at a time. ${dropHint(plan.holding)}`);
-        case 'full':
-          throw new ConvexError(`Your arms are full: ${told(plan.holding)} is as much as you can carry.`);
-        case 'noRoom':
-          throw new ConvexError(`You're carrying ${told(plan.holding)}, and your arms have no room for more. ${dropHint(plan.holding)}`);
-      }
+      const why = harvestRefusal(plan);
+      if (plan.reason === 'otherKind' || plan.reason === 'noRoom') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
+      if (plan.reason !== 'none') throw new ConvexError(why);
+      throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(ctx.db, world, me, carry, 'a ripe crop', ['ripe'])}`);
     }
     await keepWorldAlive(ctx, worldStatus);
-    const how = spiritsOf(mine);
-    await sendInput(ctx, worldStatus, 'harvest', { playerId: me.id, ...because, ...how });
-    return { tiles: ripe.filter((p) => p.crop!.kind === plan.holding.kind).length, already: false, ...speedTold(how, args.contract) };
+    await sendInput(ctx, worldStatus, 'harvest', begun);
+    return { tiles: ripe(plan.crop, plan.field), already: false, ...speedTold(begun, args.contract) };
+  },
+});
+
+// Water the field within reach, anybody's (town-8lk.11), with the water I carry, cell after cell, walking to those out of
+// reach: those that wait first, then those that need it soonest, until none does or my buckets are empty. Its end is told
+// (`watered`), with how many. `field`: whose it is, in words; `tiles`: how many of its cells are to be watered now.
+// Refused, with the reason.
+export const water = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const because = reasonOf(args.because);
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    if (!knows(args.contract, FIELDS_CONTRACT)) throw new ConvexError('Watering needs a newer town CLI. Update the town CLI.');
+    refuseIfCantFarm(world, me, 'water a field', args.contract);
+    const carry = await carryState(ctx.db, worldStatus.engineId, world);
+    const mine = meAfter(carry, me, 'water a field', args.contract);
+    const told = (field: Field) => ({ field: fieldName(field, me), tiles: field.plots.filter((p) => thirst(p.cell) !== undefined).length });
+    if (workOf(mine) === 'watering') {
+      const field = fieldOfWork(carry.soil, mine, mine.farming!);
+      return { ...(field ? told(field) : { field: null, tiles: 0 }), already: true };
+    }
+    const begun = { playerId: me.id, ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
+    const plan = withHands(farmingCommands.water.plan(carry.town, begun));
+    if (!plan.ok) {
+      const why = waterRefusal(plan, me);
+      if (plan.reason === 'noField') throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(ctx.db, world, me, carry, 'a field')}`);
+      throw new ConvexError(plan.reason === 'noWater' && plan.holding ? `${why} ${dropHint(plan.holding)}` : why);
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'water', begun);
+    return { ...told(plan.field), already: false, ...speedTold(begun, args.contract) };
   },
 });
 
@@ -2572,6 +2589,8 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
   [FISHING_SPOT]:
     'A fishing spot: standing on one, with nothing in your arms but raw fish, town fish catches raw fish into your arms, one after another, until you stop or can carry no more. One character fishes at a spot at a time.',
   [WOOD]: `${stackEffect('Wood')} It never spoils.`,
+  potato: `${stackEffect('Potatoes', 'lie')} They never spoil, and can't be eaten raw.`,
+  pumpkin: `${stackEffect('Pumpkins', 'lie')} They never spoil, and can't be eaten raw.`,
   [TREE]: 'A tree: next to one, town chop cuts it down, which takes a while, and the wood it leaves lies where it stood, for anyone. One character cuts a tree at a time. A stump can be walked across, and in time is a tree again.',
   [FIRE_PIT]:
     'A fire pit burns wood, for anyone to use: next to one, town put puts in the wood you carry, and it is lit while there is wood in it. Next to a lit one, town cook cooks the raw fish you carry.',
@@ -2588,14 +2607,16 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
   board: 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
   [BOOKSHELF]: shelfEffect,
   [CHEST]: (contract) => `A chest: you have a store of your own in it, for up to ${listNames(Object.entries(STORES[CHEST].holds).filter(([kind]) => knowsStack(contract, kind)).map(([kind, count]) => `${count} ${kind}`))}. Next to one, town store lists what is in yours, town deposit puts in what you carry, and town withdraw <kind> takes it out.`,
-  [SOIL]:
-    'Tilled soil is ground where wheat can grow: next to it, town plant sows the bare tiles and town harvest reaps the ripe ones into your arms. Soil with nothing planted in it turns back to grass after a while.',
+  [SOIL]: (contract) =>
+    knows(contract, FIELDS_CONTRACT)
+      ? 'Tilled soil is ground where crops grow, and a field belongs to who tilled it: town till makes plain grass into soil of yours, and next to your field town plant <crop> sows its bare cells and town harvest reaps the ripe ones into your arms. A crop grows only while it is watered: next to any field, with water in your buckets, town water waters it. Soil with nothing planted in it turns back to grass after a while.'
+      : 'Tilled soil is ground where wheat can grow: next to it, town plant sows the bare tiles and town harvest reaps the ripe ones into your arms. Soil with nothing planted in it turns back to grass after a while.',
 };
 /** Of a thing used for a fee (town-0jt.3), for a CLI that can pay it. */
 const rentEffect = (kind: string, contract: string | undefined) =>
   knows(contract, ECONOMY_CONTRACT) ? ` It is rented by the day: next to it, town rent pays ${coinsText(RENTS[kind].price)} to ${RENTS[kind].use} there until morning.` : '';
-function stackEffect(kind: string) {
-  return `${kind} lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down.`;
+function stackEffect(kind: string, lie: 'lies' | 'lie' = 'lies') {
+  return `${kind} ${lie} in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down.`;
 }
 async function effectsInWake(
   db: DatabaseWriter,
@@ -2685,7 +2706,7 @@ type CarryState = {
   town: Town;
 };
 // The inputs that end work and eating a bread, as the engine applies them.
-const ENDS_WORK = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn', 'till', 'plant', 'harvest']);
+const ENDS_WORK = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn']);
 export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: WorldDoc, atThings = false): Promise<CarryState> {
   const engine = await db.get(engineId);
   const pending = await db
@@ -2693,7 +2714,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     .withIndex('byInputNumber', (q) => q.eq('engineId', engineId).gt('number', engine?.processedInputNumber ?? -1))
     .collect();
   const stacks = new Map((world.stacks ?? []).map((s) => [s.id, s]));
-  const soil: Soil = new Map((world.soil ?? []).map((p) => [p.id, p]));
+  const soil = Soil.of((world.soil ?? []).map(loadPlot));
   const states = new Map((world.things ?? []).map((t) => [t.id, t]));
   // Where barrels, ovens, windmills, stands, water and open ground are, when a command needs it: one sent, or the
   // one asked for (`atThings`); and where the board is, which gives out what is kept (town-g8u.3).
@@ -2707,7 +2728,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const [bakerOf, fisherOf, chopperOf] = [workerOf('baking'), workerOf('fishing'), workerOf('chopping')];
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states },
+    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states, soil },
     now: 0,
     things,
     map: map ?? undefined,
@@ -2739,9 +2760,6 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       playerId: string;
       thingId?: string;
       food?: string;
-      x: number;
-      y: number;
-      crop?: string;
       destination?: unknown;
     } & InSpirits;
     const who = carriers.get(args.playerId);
@@ -2769,14 +2787,6 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       dropOffers(who.id);
     } else if (input.name === 'eat') {
       who.eating = args.thingId ? { thingId: args.thingId } : { breadLeft: EAT_BREAD_MS, ...(args.food ? { food: args.food } : {}) };
-    } else if (input.name === 'till') {
-      const taken = [...carriers.values()].some((p) => p.tilling?.x === args.x && p.tilling.y === args.y);
-      if (!taken && !who.carrying) who.tilling = beginTilling(args.x, args.y, args);
-    } else if (input.name === 'plant') {
-      if (args.crop && planSow(soil, who).ok) who.farming = beginPlanting(args.crop, args);
-    } else if (input.name === 'harvest') {
-      const plan = planReap(soil, who);
-      if (plan.ok) who.farming = beginHarvesting(plan.holding.kind, args);
     }
   }
   const { bought, clock, offers, stores, chapterNow } = town.world;
@@ -2873,18 +2883,13 @@ function refuseIfCantFarm(world: WorldDoc, me: WorldPlayer, what: string, contra
   }
 }
 
-function refuseIfHandsFull(carrying: Carrying | undefined, what: string) {
-  if (carrying) {
-    throw new ConvexError(`You need your hands free to ${what}, and you're carrying ${told(carrying)}. ${dropHint(carrying)}`);
-  }
-}
-
-// Where the nearest tile of soil in view that is in one of these states is, to end a refusal with.
-async function nearestSoil(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, what: string, states: string[]) {
+// Where the nearest cell of theirs in view that is in one of these states is, to end a refusal with; with no states, of
+// anybody's field.
+async function nearestSoil(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, what: string, states?: string[]) {
   const map = await loadMap(db, world);
   const found = (map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [])
     .flatMap((t) => {
-      const cells = (t.plots ?? []).filter((p) => states.includes(p.state)).map((p) => [p.x, p.y]);
+      const cells = (t.mine || !states ? t.plots ?? [] : []).filter((p) => !states || states.includes(p.state)).map((p) => [p.x, p.y]);
       return cells.length ? [{ near: t.near, ...nearestCell({ cells }, me.position) }] : [];
     })
     .sort((a, b) => a.distance - b.distance || a.cell.y - b.cell.y || a.cell.x - b.cell.x)[0];
@@ -2935,9 +2940,11 @@ function thingsFrom(
     areaName: (id) => areaName(map.areas, id),
     stacks: carry?.stacks.values(),
     carrying: carry?.carrierOf(me.id)?.carrying,
+    character: me.human,
     // Also once a sleep I sent is applied.
     outCold: !!(outCold(me) ?? outCold(carry?.carrierOf(me.id))),
     soil: carry?.soil,
+    farmers: carry && [...carry.town.players()].filter((p) => p.id !== me.id),
     talking: inTalk(world, me),
     debtActions,
     ...(carry

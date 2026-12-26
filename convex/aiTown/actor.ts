@@ -24,7 +24,7 @@ export type Actor = {
   human?: string;
   facing?: Vector;
   /** Where they walk, how fast, and why their last walk ended short. */
-  pathfinding?: unknown;
+  pathfinding?: { atWork?: boolean };
   speed?: number;
   lastStop?: unknown;
   eating?: Eating;

@@ -1,11 +1,12 @@
 // Every command declared as command.ts says (town-gko.2). The engine's inputs (inputs.ts) and the player
 // API's replay of those still queued (`carryState` in convex/town.ts) both run from this list. The older
-// commands (till, plant, harvest, eat, sleep) are not on it yet:
+// commands (eat, sleep) are not on it yet:
 // they are inputs in player.ts, and replayed one by one in `carryState`.
 import { sellCommands } from './buyers';
 import { chapterCommands } from './chapter';
 import { choppingCommands } from './choppingCommands';
 import { debtCommands } from './debts';
+import { farmingCommands } from './farmingCommands';
 import { fishingCommands } from './fishingCommands';
 import { goodsCommands } from './goods';
 import { keptCommands } from './kept';
@@ -16,5 +17,5 @@ import { rentCommands } from './rentCommands';
 import { storeCommands } from './stores';
 import { tradeCommands } from './trades';
 
-export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...fishingCommands, ...choppingCommands, ...millingCommands, ...recipeCommands, ...rentCommands, ...bookCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands };
+export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...farmingCommands, ...fishingCommands, ...choppingCommands, ...millingCommands, ...recipeCommands, ...rentCommands, ...bookCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands };
 export const isCommand = (name: string): name is keyof typeof COMMANDS => Object.hasOwn(COMMANDS, name);
