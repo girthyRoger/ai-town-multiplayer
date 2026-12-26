@@ -1116,6 +1116,35 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await t.refused(water, {}, 'Theo')).toMatch("There's no field within reach");
   });
 
+  test('of several fields in reach that the work could be on, the one I stand on or the nearest is begun, and the reply names the others and says how to choose (town-8lk.11)', async () => {
+    const t = await farmers([plot(6, 4, 'sown'), plot(7, 5, 'sown', 'Theo'), plot(5, 6, 'ripe', 'Theo')], { Tess: [6, 5], Theo: [20, 20] });
+    const begin = async (fn: any, own: object, soil?: Plot[], args: object = {}, contract = FIELDS_CONTRACT) => {
+      if (soil) await t.layOut(soil);
+      await t.patchPlayer('Tess', { carrying: undefined, ...own });
+      const reply = await t.on(contract)('Tess', fn, args);
+      await t.now('Tess', stop);
+      await t.engineRun();
+      return reply;
+    };
+    const buckets = { carrying: { kind: 'water', count: 2 } };
+    const choose = (verb: string) => `also in reach; stand on a field to ${verb} that one.`;
+    // Beside both: the ripe one needs no water, and is not named.
+    expect(await begin(water, buckets)).toEqual({ field: 'your field', tiles: 1, already: false, otherFieldsText: `Theo's field is ${choose('water')}` });
+    // On either, that one.
+    expect(await begin(water, { ...buckets, position: { x: 7, y: 5 } })).toMatchObject({ field: "Theo's field", otherFieldsText: `Your field is ${choose('water')}` });
+    expect(await begin(water, { ...buckets, position: { x: 6, y: 4 } })).toMatchObject({ field: 'your field', otherFieldsText: `Theo's field is ${choose('water')}` });
+    // Only one could use water.
+    expect(await begin(water, buckets, [plot(6, 4, 'sown'), plot(7, 5, 'ripe', 'Theo')])).toEqual({ field: 'your field', tiles: 1, already: false });
+    // More of mine, that touch corner to corner.
+    const mine = (state: 'sown' | 'bare' | 'ripe') => [plot(6, 5, state), plot(5, 4, state)];
+    expect(await begin(water, { ...buckets, position: { x: 6, y: 5 } }, [...mine('sown'), plot(7, 4, 'sown', 'Theo')])).toMatchObject({ field: 'your field', otherFieldsText: `Your other field and Theo's field are ${choose('water')}` });
+    expect(await begin(water, buckets, [...mine('sown'), plot(7, 4, 'sown')])).toMatchObject({ otherFieldsText: `Your other fields are ${choose('water')}` });
+    // To plant and to harvest, only mine count; and an older CLI is told nothing of it.
+    expect(await begin(plant, {}, [...mine('bare'), plot(7, 4, 'bare', 'Theo')], { crop: 'wheat' })).toEqual({ crop: 'wheat', tiles: 1, already: false, otherFieldsText: `Your other field is ${choose('plant')}` });
+    expect(await begin(harvest, {}, mine('ripe'))).toEqual({ crop: 'wheat', tiles: 1, already: false, otherFieldsText: `Your other field is ${choose('harvest')}` });
+    expect(await begin(harvest, {}, undefined, {}, HEALTH_CONTRACT)).toEqual({ tiles: 1, already: false });
+  });
+
   test('till says how many cells it will till, and how many were asked for if that is more (town-8lk.10)', async () => {
     const t = await farmers([]);
     // Grass on four cells alone.

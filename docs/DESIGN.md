@@ -807,16 +807,21 @@ waits before it withers, stages and yield. A new crop is a row; what is reaped i
   withers: the cell is bare, as if never planted. Ripe crops need no water, and stay ripe.
 - **`plant [<crop>]`** sows every bare cell of the player's own field within reach (town-8lk.12), 5 game-seconds a cell, nearest
   first, walking from one to the next. It needs empty arms, and no seeds and no energy. With no crop named it is refused with
-  the command for each; an older CLI's sows wheat. The reply is `{ crop, tiles, already }`, `tiles` how many cells are bare now.
+  the command for each; an older CLI's sows wheat. The reply is `{ crop, tiles, already }`, `tiles` how many cells are bare now;
+  and `otherFieldsText` (see `water`).
 - **`water`** waters the field within reach, anybody's, 1 game-minute a cell, with no energy. A bucket waters 5 cells, so full
   arms 10; it is taken from the arms as its first cell is watered, and what is left in it when the work ends is lost.
   Waiting cells come first, then those whose water runs out soonest. Passed over are ripe cells, and those with more than
-  half of their crop's watering left. Two at one field water different cells. The reply is `{ field, tiles, already }`: whose
-  field, in words, and how many cells are to be watered. The end is told to who watered, not to the owner: "You watered 10
+  half of their crop's watering left. Two at one field water different cells. Of several fields within reach it takes the
+  nearest with a cell to water, so the one the player stands on; no field can be named. The reply is
+  `{ field, tiles, already, otherFieldsText? }`: whose field, in words, and how many cells are to be watered; and as the work
+  starts, if it could have been on other fields within reach too, which, and how to choose: "Clover's field and your other field are
+  also in reach; stand on a field to water that one." `plant` and `harvest` say the same of the player's own fields, to a CLI from contract 0.4.17. The end is told to who watered, not to the owner: "You watered 10
   cells. Your buckets are empty. 6 cells of this field still wait."
 - **`harvest`** reaps every ripe cell of the player's own field within reach the same way, 2 game-seconds a cell, one crop at a
   time: the one in their arms, or else the nearest. A cell is reaped whole or not at all, so it stops when none is left or
-  the next would not fit in the arms. The reply is `{ crop, tiles, already }`: which crop it is, and how many cells of it are ripe now.
+  the next would not fit in the arms. The reply is `{ crop, tiles, already }`: which crop it is, and how many cells of it are ripe now;
+  and `otherFieldsText` (see `water`).
 - **The end** is told by `planted`, `watered` or `harvested`, with `tiles`, `reason` and `text`, and `gained` (harvest) or `waiting`
   (watering): "You sowed 6 cells. Wheat grows only while it is watered. No bare
   soil is left in your field.", "You harvested 4 cells: 7 wheat. Your arms have no room for more." Cut short, what is done is
