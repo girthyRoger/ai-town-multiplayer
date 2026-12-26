@@ -944,7 +944,8 @@ Two kinds of thing burn wood: the fire pit (town-8lk.3) and the oven (town-8lk.6
 - **The log** has a row `woodPut` for each `put` of wood, and the report counts it as wood burned, by the kind of thing (see The town's log).
 - **Older CLIs.** A player whose CLI asks for less than contract 0.4.14 is told nothing of the fire pit, nor of an oven's fire. What `bake` tells it is under Oven and bread.
 - **On the page** the fire pit is drawn lit or out (`src/components/Campfire.tsx`), before or behind who stands by it, and the oven's fire burns while there is wood
-  in it (`Containers.tsx`). A tap on the pit opens the panel "Campfire", for watching only (`ThingPanels.tsx`): the fire, "Burning" with a bar of its wood out of five
+  in it (`Containers.tsx`). Every fire that is lit gives the same small light (town-8lk.14, `Firelight.tsx`), whatever kind of thing it is in: in a room behind the oven, and in
+  the town over the night, so that a campfire shows in the dark. A tap on the pit opens the panel "Campfire", for watching only (`ThingPanels.tsx`): the fire, "Burning" with a bar of its wood out of five
   logs and "Goes out in about 12 hours" (town hours), or "Out" and "Needs wood to burn"; and the wood in it. It reads the same world state as the map does.
   The pictures are `campfire-lit` (`ui.images`, 96 × 32, six frames of 16 × 32 side by side) and `campfire` (16 × 32, unlit: the same logs, charred).
   The bottom 16 rows are the pit's own cell. Without the art pack plain shapes are drawn.
