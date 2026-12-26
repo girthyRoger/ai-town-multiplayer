@@ -1088,7 +1088,7 @@ Raw fish becomes cooked fish at a lit fire pit, and a cooked fish is a whole mea
   (`recipeCommands.ts`). Milling is not a row: it turns all the wheat in the arms at once, or none.
 - **`cook`** cooks all the raw fish carried, one after another, 60 game-seconds each (`COOK_MS`). It is an activity as baking is ("cooking"). The arms hold one kind of thing, so the raw fish
   is on the fire from the start (`raw` in `crafting`, the player's own), and what is cooked comes into the arms, one at a time, fresh however old the raw fish was. Any number of
-  players cook at one pit at once. The reply is `{ count, already }`, `count` being how many are on the fire.
+  players cook at one pit at once. The reply is as `bake`'s (see Foods); before contract 0.4.17 it is `{ count, already }`, `count` being how many are on the fire.
 - **Ended early** (walking, `stop`, a wait, falling asleep, a conversation, leaving, the fire going out), what is cooked is kept, and the raw fish not cooked is as it was: in the arms again
   if none was cooked, and else on the ground where they stand, as the arms hold cooked fish. The end is told by a `cooked` event with `count`, `reason`, `text`, and `held` or `lies`, how many
   raw fish those are: "You cooked 3 fish, all you had put on the fire.", "You cooked 1 fish. The fire went out. The 2 raw fish that were not cooked lie on the ground where you were."
@@ -1248,7 +1248,8 @@ Berries keep 3 town days in a room and 2 out in the town. Potatoes and pumpkins 
   time. What is in stays: it can't be taken out, never spoils there, and anyone may use it. What is in a fire pit or an oven besides flour, water and wood is `holds` in the thing's state.
 - **`bake [<food>] [<count>]`, `cook [<food>] [<count>]`** make one after another into the arms, until `count`, what it is made of runs out, the fire goes out or the arms are full. The
   goods of one are used when it is done. One player at a time makes something of what is in an oven or a pit; raw fish is still cooked out of the arms, by any number at once. With one food
-  possible now no name is needed; with several the refusal lists the commands. `cook raw fish` is `cook cooked fish`. The replies have `food`; the ends are told by `baked` and `cooked`, with `food` when it is not bread or
+  possible now no name is needed; with several the refusal lists the commands. `cook raw fish` is `cook cooked fish`. The replies are `{ food, count, told?, raw?, already }`: `food` what is made, `count` how many of it
+  were asked for (null: as many as can be), and `raw` the raw fish on the fire, all that was carried whatever the count; the ends are told by `baked` and `cooked`, with `food` when it is not bread or
   cooked fish, and the reason `ranOut`.
 - **`look`** has `holds` on an oven and a fire pit, the kinds of goods in it without how many, and among their `actions` each food that this player could make now, and no other:
   `bake pumpkin pie`, `cook raw fish`.

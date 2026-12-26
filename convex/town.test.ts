@@ -4126,7 +4126,7 @@ describe('a command answered as done that the engine then refuses is told to its
     ['mill, and the day that was paid for is over', (t) => t.carrying('wheat', 5), mill, {}, { count: 5 }, (t) => world(t, { rents: undefined }), { command: 'mill', reason: 'unpaid' }, 'mill after all. Why, at the time: The windmill is rented by the day: town rent, 2 coins.'],
     ['rent', async (t) => { await world(t, { rents: undefined }); await t.patchPlayer('Tess', { coins: 4 }); }, rent, {}, { paid: 2 }, (t) => t.patchPlayer('Tess', { coins: 1 }), { command: 'rent', reason: 'coins' }, 'rent after all. Why, at the time: The windmill costs 2 coins a day, and you have only 1 coin.'],
     ['buy', (t) => t.patchPlayer('Tess', { coins: 12 }), buy, { book: 'farming' }, { paid: 10 }, away, { command: 'buy', reason: 'noShelf' }, "buy after all. Why, at the time: There's no bookshelf within reach."],
-    ['cook', async (t) => { await world(t, { things: [{ id: 'fire pit:1', burnsFor: 9_000_000 }] }); await t.carrying('raw fish', 2); }, cook, {}, { count: 2 }, (t) => world(t, { things: [] }), { command: 'cook', reason: 'fireOut' }, 'cook after all. Why, at the time: This fire pit is not lit: there is no wood in it.'],
+    ['cook', async (t) => { await world(t, { things: [{ id: 'fire pit:1', burnsFor: 9_000_000 }] }); await t.carrying('raw fish', 2); }, cook, {}, { raw: { count: 2 } }, (t) => world(t, { things: [] }), { command: 'cook', reason: 'fireOut' }, 'cook after all. Why, at the time: This fire pit is not lit: there is no wood in it.'],
     ['chop', async () => undefined, chop, {}, { already: false }, away, { command: 'chop', reason: 'none' }, "chop after all. Why, at the time: There's no tree within reach."],
     ['till', async () => undefined, till, { direction: 'south-west' }, { already: false }, away, { command: 'till', reason: 'reach' }, 'till after all. Why, at the time: That cell is out of reach.'],
     ['plant', (t) => t.layOut([plotIn(4, 6, 'bare', 'wheat', 'Tess')]), plant, { crop: 'wheat' }, { already: false }, (t) => t.layOut([plotIn(4, 6, 'sown', 'wheat', 'Tess')]), { command: 'plant', reason: 'none' }, "plant after all. Why, at the time: There's no bare soil within reach."],
@@ -5638,7 +5638,7 @@ describe('foods (town-eno.9)', () => {
     expect(await t.thing('fire pit')).toMatchObject({ holds: ['potato'], actions: ['cook baked potato'] });
     expect(await t.refused(bake)).toBe('Say what to bake. What can be made here now: town bake bread, town bake pumpkin pie.');
     // With one possible, no name is needed.
-    expect(await t.now('Tess', cook, { count: 1 })).toMatchObject({ food: 'baked potato', count: 1, already: false });
+    expect(await t.now('Tess', cook, { count: 1 })).toEqual({ food: 'baked potato', count: 1, told: '1 baked potato', already: false });
     await t.engineRun();
     expect(await t.now('Tess', cook)).toMatchObject({ food: 'baked potato', already: true });
     expect((await t.saved()).crafting).toMatchObject({ doing: 'cooking', makes: 'baked potato', count: 1 });
@@ -5661,7 +5661,11 @@ describe('foods (town-eno.9)', () => {
     // Raw fish is cooked from the arms still.
     await t.carrying('raw fish', 2);
     expect((await t.thing('fire pit')).actions).toEqual(['cook raw fish']);
-    expect(await t.now('Tess', cook, { food: 'raw fish' })).toMatchObject({ food: 'cooked fish', count: 2, already: false });
+    // All of it is on the fire, so of a count asked for nothing is said: `count` is how many were asked for, as it is of any food.
+    const fish = { food: 'cooked fish', count: null, raw: { kind: 'raw fish', count: 2, told: '2 raw fish', freshness: 'fresh' } };
+    expect(await t.now('Tess', cook, { food: 'raw fish', count: 1 })).toEqual({ ...fish, already: false });
+    await t.engineRun();
+    expect(await t.now('Tess', cook)).toEqual({ ...fish, already: true });
   });
 
   test('goods are put into either, and the end of making is told with the food', async () => {

@@ -2068,23 +2068,20 @@ export const mill = mutation({
 // Bake bread, or another food, at an oven within reach (town-ryd.6, town-eno.9), one after another into my arms: `count` of
 // them, or until what it is made of runs out, the fire goes out (town-8lk.6) or I can carry no more; its end is told (`baked`),
 // with how many and why it stopped. Refused, with the reason, as mill is. `food`: what is made; not needed when only one could be.
+// `count` in the reply is how many were asked for, null for as many as can be.
 export const bake = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), food: v.optional(v.string()), count: v.optional(v.number()), because: v.optional(v.string()) },
-  handler: async (ctx, args) => {
-    const { food, count, already, ...told } = await make(ctx, 'bake', args);
-    return { ...food, count: count ?? null, already, ...told };
-  },
+  handler: (ctx, args) => make(ctx, 'bake', args),
 });
 
 // Cook at a lit fire pit within reach (town-8lk.4, aiTown/recipes.ts), one after another into my arms: all the raw fish I
 // carry, or a food made of what is in the pit (town-eno.9), as bake does. Its end is told (`cooked`), with how many, why, and
-// where the raw fish is that was not. Refused, with the reason, as bake is. `count`: how many fish are on the fire, or as in bake.
+// where the raw fish is that was not. Refused, with the reason, as bake is. `raw`: the raw fish on the fire, all of it whatever `count`.
 export const cook = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), food: v.optional(v.string()), count: v.optional(v.number()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
     if (!knows(args.contract, FIRE_CONTRACT)) throw new ConvexError('Cooking needs a newer town CLI. Update the town CLI.');
-    const { food, count, raw, already, ...told } = await make(ctx, 'cook', args);
-    return { ...food, count: raw ?? count ?? null, already, ...told };
+    return make(ctx, 'cook', args);
   },
 });
 
@@ -2103,9 +2100,13 @@ async function make(ctx: MutationCtx, verb: keyof typeof MAKING, args: { token: 
   const named = !newer || args.food === undefined ? undefined : foodNamed(doing, args.food);
   if (newer && args.food !== undefined && !named) throw new ConvexError(`You can't ${verb} "${args.food.trim()}". What can be: ${foods.map(askedAs).join(', ')}.`);
   const now = mine.crafting?.doing === doing ? mine.crafting : undefined;
-  const toldOf = (makes: string) => ({ food: newer ? { food: makes } : {} });
+  // An older CLI is told `count` alone, which of fish is how many are on the fire.
+  const begun = (makes: string, asked: number | undefined, raw: Omit<Carrying, 'kind'> | undefined) =>
+    newer
+      ? { food: makes, count: asked ?? null, ...(asked === undefined ? {} : toldTo(args.contract, { kind: makes, count: asked })), ...(raw ? { raw: shown({ kind: RECIPES[makes].takes[0], ...raw }, args.contract) } : {}) }
+      : { count: (RECIPES[makes].from === 'arms' ? (raw?.count ?? 0) : asked) ?? null };
   if (now && (!named || named === madeBy(now))) {
-    return { ...toldOf(madeBy(now)), count: now.count, raw: RECIPES[madeBy(now)].from === 'arms' ? (now.raw?.count ?? 0) : undefined, already: true };
+    return { ...begun(madeBy(now), now.count, now.raw), already: true };
   }
   const map = await loadMap(ctx.db, world);
   const others = (thingId: string) => makerAt([...carry.town.players()].filter((p) => p.id !== me.id), thingId)?.id;
@@ -2126,9 +2127,9 @@ async function make(ctx: MutationCtx, verb: keyof typeof MAKING, args: { token: 
   await keepWorldAlive(ctx, worldStatus);
   const how = spiritsOf(mine);
   // Raw fish goes on the fire all together, so there is no count of it.
-  const counted = plan.raw || count === undefined ? {} : { count };
-  await sendInput(ctx, worldStatus, verb, { playerId: me.id, ...(newer ? { food } : {}), ...counted, ...because, ...how, answered: { character: mine.human! } });
-  return { ...toldOf(food), ...counted, raw: plan.raw?.count, already: false, ...speedTold(how, args.contract) };
+  const asked = plan.raw ? undefined : count;
+  await sendInput(ctx, worldStatus, verb, { playerId: me.id, ...(newer ? { food } : {}), ...(asked === undefined ? {} : { count: asked }), ...because, ...how, answered: { character: mine.human! } });
+  return { ...begun(food, asked, plan.raw), already: false, ...speedTold(how, args.contract) };
 }
 
 // A book I have bought, next to a bookshelf (town-0jt.2): as often as I like, and it takes no time.
