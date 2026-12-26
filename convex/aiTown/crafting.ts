@@ -8,13 +8,13 @@
 // answers before the engine has applied the command) decide in the same way.
 
 import { Infer, v } from 'convex/values';
-import { FARMING_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT } from '../contract';
+import { FARMING_CONTRACT, FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT } from '../contract';
 import type { Actor } from './actor';
 import { thingsInReach } from './containers';
 import { COOK_MS, LOAF_MS } from './recipeTable';
 import { CUT_SHORT, CutShort, FARM_WORK, FarmWork, Farming, farmWorkOf } from './farming';
 import { FOODS, WHOLE_MEAL, eatingFood, foodSeen } from './foods';
-import { BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, told } from './stacks';
+import { BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told, wordFor } from './stacks';
 import type { FeeDue, Unpaid } from './rents';
 import type { StopEatingReason, ThingDef } from './things';
 import { InSpirits, inSpirits, workTime } from './workSpeed';
@@ -73,7 +73,7 @@ const FARMING_DOINGS: ReadonlySet<string> = new Set([...FARM_WORK, 'milling', 'b
 export const cameWithFarming = (activity: string) => FARMING_DOINGS.has(activity);
 /** The first contract with a word for what someone is at; undefined: it needs none. */
 export const doingSince = (activity: string) =>
-  STACK_KINDS[foodSeen(activity) ?? '']?.contract ?? (activity === 'cooking' ? FIRE_CONTRACT : activity === 'chopping' ? WOOD_CONTRACT : activity === 'fishing' ? FISHING_CONTRACT : cameWithFarming(activity) ? FARMING_CONTRACT : undefined);
+  STACK_KINDS[foodSeen(activity) ?? '']?.contract ?? (activity === 'watering' ? FIELDS_CONTRACT : activity === 'cooking' ? FIRE_CONTRACT : activity === 'chopping' ? WOOD_CONTRACT : activity === 'fishing' ? FISHING_CONTRACT : cameWithFarming(activity) ? FARMING_CONTRACT : undefined);
 
 export type MillPlan =
   | { ok: true; count: number }
@@ -143,7 +143,7 @@ export const milledText = (count: number, reason: CraftEndReason) =>
 
 /** The end of making some food out of what is in an oven or a fire pit. `did`: baked, or cooked. */
 const madeText = (did: string, count: number, reason: CraftEndReason, food: string) =>
-  `You ${did} ${count || 'no'} ${food}${reason === 'done' ? ', as many as you set out to' : ''}.${reason === 'done' ? '' : ` ${reason === 'armsFull' ? `You carry as much ${food} as you can.` : WHY[reason]}`}`;
+  `You ${did} ${count ? told({ kind: food, count }) : `no ${wordFor(food, 0)}`}${reason === 'done' ? ', as many as you set out to' : ''}.${reason === 'done' ? '' : ` ${reason === 'armsFull' ? `You carry as ${areSeveral(food, 0) ? 'many' : 'much'} ${wordFor(food, 0)} as you can.` : WHY[reason]}`}`;
 export const bakedText = (count: number, reason: CraftEndReason, food: string = BREAD) => madeText('baked', count, reason, food);
 
 const COOKING_OVER: Partial<Record<CraftEndReason, string>> = {

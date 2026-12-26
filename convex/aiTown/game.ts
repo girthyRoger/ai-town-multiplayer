@@ -104,7 +104,7 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'harvest', 'mill', 'bake', 'fish', 'chop', 'cook']);
+const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'water', 'harvest', 'mill', 'bake', 'fish', 'chop', 'cook']);
 const ENDS_A_WAIT = new Set<string>([
   'moveTo',
   'eat',
@@ -113,6 +113,7 @@ const ENDS_A_WAIT = new Set<string>([
   'useDoor',
   'till',
   'plant',
+  'water',
   'harvest',
   'mill',
   'bake',
@@ -415,7 +416,7 @@ export class Game extends AbstractGame {
     // After the soil's and the bread's own time, so what is tilled, sown or baked now starts whole.
     for (const player of this.world.players.values()) {
       player.tickCarried(this, dt);
-      player.tickWork(this, dt);
+      player.tickWork(this, now, dt);
     }
     // The time of day changing is told to every CLI player who can notice it (town-4rn.1).
     const { phase, newDay: day } = this.world.moveClock(dt);

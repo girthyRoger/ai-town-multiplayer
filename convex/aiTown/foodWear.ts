@@ -32,6 +32,9 @@ export const wear = (worn: FoodWear[] | undefined, food: string): FoodWear[] => 
   { food, level: levelFrom(wearOf(worn, food) + 1), left: DAY_MS + REST_MS },
 ];
 
+/** How a food wears, for the cooking book: the share of its feeling each time it is eaten in a row, from the first. */
+export const LADDER: readonly number[] = LEFT;
+
 /** `dt` of game time passes. */
 export const rest = (worn: FoodWear[], dt: number): FoodWear[] =>
   worn.flatMap(({ food, level, left }) => {

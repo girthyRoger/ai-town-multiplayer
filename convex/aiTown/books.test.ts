@@ -3,7 +3,7 @@
 import { BOOKS, timeText } from './books';
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
-import { CROPS } from './farming';
+import { CROPS } from './soil';
 import { RECIPES } from './recipes';
 import { STACK_KINDS } from './stacks';
 import { THING_KINDS, thingsInView } from './things';
@@ -14,16 +14,21 @@ const said = (book: string) => BOOKS[book].write().flatMap((s) => s.lines);
 test('the books tell the real numbers (criteria 6, 7)', () => {
   expect(said('farming')).toEqual([
     'A town day is 60 minutes.',
-    'Wheat is ripe 7 town days after it is sown.',
-    'What a tile of wheat gives goes by how many of the 4 tiles beside it are tilled: 1 with 0 or 1, 2 with 2 or 3, 3 with 4.',
-    'Tilling a tile usually takes 20 seconds, sowing one 5 seconds, and harvesting one 2 seconds.',
-    'Tilled soil with nothing planted in it is grass again after 30 minutes.',
+    'A crop grows only while it is watered. One newly sown waits for its first watering, and one whose watering has run out waits as it is; a ripe one needs no water.',
+    'Wheat is ripe after 7 town days of being watered. A watering lasts 2 town days, and after 7 town days without water it withers.',
+    'What a cell of wheat gives goes by how many of the 4 cells beside it are of the same field: 1 with 0 or 1, 2 with 2 or 3, 3 with 4.',
+    'Potato is ripe after 4 town days of being watered. A watering lasts 4 town days, and after 7 town days without water it withers.',
+    'A cell of potato gives 2, whatever is beside it.',
+    'Pumpkin is ripe after 10 town days of being watered. A watering lasts 1 town day, and after 7 town days without water it withers.',
+    'A cell of pumpkin gives 1, whatever is beside it.',
+    'Tilling a cell usually takes 20 seconds, sowing one 5 seconds, watering one 1 minute, and harvesting one 2 seconds. A bucket waters 5 cells.',
+    'Soil that was never planted is grass again after 1 town day, and soil that has grown a crop 7 town days after it was harvested.',
   ]);
   expect(said('cooking')).toEqual([
     'Flour: 1 wheat, at a windmill. Each usually takes 1 second.',
     'Bread: 1 flour and 1 water, put into it, at a lit oven. Each usually takes 20 seconds.',
     'Fish tacos: 1 flour, 1 water and 1 cooked fish, put into it, at a lit oven. Each usually takes 1 minute.',
-    'Blueberry muffin: 1 flour, 1 water and 1 berries, put into it, at a lit oven. Each usually takes 3 minutes.',
+    'Blueberry muffin: 1 flour, 1 water and 1 berry, put into it, at a lit oven. Each usually takes 3 minutes.',
     'Pumpkin pie: 1 flour, 1 water and 1 pumpkin, put into it, at a lit oven. Each usually takes 5 minutes.',
     'Cooked fish: 1 raw fish, out of your arms, at a lit fire pit. Each usually takes 1 minute.',
     'Baked potato: 1 potato, put into it, at a lit fire pit. Each usually takes 30 seconds.',
@@ -40,6 +45,18 @@ test('the books tell the real numbers (criteria 6, 7)', () => {
     'Fish tacos keep 3 town days in a room, and 2 town days out in the town.',
     'Blueberry muffin keeps 7 town days in a room, and 2 town days out in the town.',
     'Pumpkin pie keeps 10 town days in a room, and 3 town days out in the town.',
+    'The feelings that different foods leave add up. All your feelings together make you content from 15, and happy from 35.',
+    'Bread fills you up and lifts your spirits by 10, for 1 town day.',
+    'Cooked fish fills you up and lifts your spirits by 5, for 1 town day.',
+    'Baked potato fills you up and lifts your spirits by 5, for 1 town day.',
+    'Pumpkin soup fills you up and lifts your spirits by 10, for 1 town day.',
+    'Fish tacos fill you up and lift your spirits by 10, for 1 town day.',
+    'Fish stew fills you up and lifts your spirits by 15, for 1 town day.',
+    'Blueberry muffin fills you up and lifts your spirits by 15, for 1 town day.',
+    'Pumpkin pie fills you up and lifts your spirits by 20, for 1 town day.',
+    'Berries fill 25% of you and leave no feeling.',
+    'The same food again and again lifts your spirits less: the first gives all it can, and the next ones 67%, 33% and nothing. Eaten again while its feeling lasts, it adds nothing to it, and counts all the same.',
+    'Each town day without that food takes it one step back. The town day that begins with eating it is not one without it.',
   ]);
   expect([1.5 * DAY_MS, 90_000].map(timeText)).toEqual(['1.5 town days', '1 minute 30 seconds']);
 });
@@ -50,7 +67,7 @@ test('a new crop, food or recipe is in them by its row', () => {
     CROPS.leek = { ...CROPS.wheat, ripensMs: 2 * DAY_MS, yields: () => 4 };
     STACK_KINDS['leek pie'] = { ...bread, keepsMs: DAY_MS, keepsOutdoorsMs: DAY_MS / 2 };
     RECIPES['leek pie'] = { ...oven, takes: ['leek', 'flour', 'water'] };
-    expect(said('farming')).toEqual(expect.arrayContaining(['Leek is ripe 2 town days after it is sown.', 'A tile of leek gives 4, whatever is beside it.']));
+    expect(said('farming')).toEqual(expect.arrayContaining([expect.stringMatching(/^Leek is ripe after 2 town days of being watered\./), 'A cell of leek gives 4, whatever is beside it.']));
     expect(said('cooking')).toEqual(
       expect.arrayContaining(['Leek pie: 1 leek, 1 flour and 1 water, put into it, at a lit oven. Each usually takes 20 seconds.', 'Leek pie keeps 1 town day in a room, and 30 minutes out in the town.']),
     );

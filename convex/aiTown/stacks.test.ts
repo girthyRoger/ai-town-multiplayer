@@ -6,7 +6,7 @@ import { SerializedPlayer } from './player';
 import { SerializedWorld } from './world';
 import { SerializedWorldMap } from './worldMap';
 import { DAY_MS } from './clock';
-import { STACK_KINDS, Carrying, Stack, aged, applyDrop, applyGrab, checkCount, freshness, planDrop, planGrab, settle, shown, stackId, stackKindOf, stacksInReach, together } from './stacks';
+import { STACK_KINDS, Carrying, Stack, aged, applyDrop, applyGrab, checkCount, freshness, planDrop, planGrab, settle, shown, spoiledIn, stackId, stackKindOf, stacksInReach, together, told } from './stacks';
 import { Stores, applyDeposit, applyWithdraw, planDeposit, planWithdraw, setStored, storedIn } from './stores';
 import { applyCollect, keepGoods, keptItems, loadKept, planCollect } from './kept';
 import { FARMING_CONTRACT, REST_CONTRACT } from '../contract';
@@ -364,4 +364,16 @@ describe('the age of goods put together (town-8lk.8)', () => {
     expect(shown(together('bread', { count: 1, age: old }, { count: 1 }))).toEqual({ kind: 'bread', count: 2, freshness: 'fresh' });
     expect(shown(together('bread', { count: 9, age: old }, { count: 1 }))).toEqual({ kind: 'bread', count: 10, freshness: 'stale' });
   });
+});
+
+test('a count of goods is worded by the names of its row', () => {
+  const words = (kind: string) => [1, 18, 0].map((count) => told({ kind, count }));
+  expect(words('potato')).toEqual(['1 potato', '18 potatoes', '0 potatoes']);
+  expect(words('berries')).toEqual(['1 berry', '18 berries', '0 berries']);
+  expect(words('fish tacos')).toEqual(['1 fish taco', '18 fish tacos', '0 fish tacos']);
+  expect(words('bread')).toEqual(['1 bread', '18 bread', '0 bread']);
+  expect(['pumpkin', 'baked potato', 'pumpkin soup', 'fish stew', 'blueberry muffin', 'pumpkin pie', 'cooked fish', 'wood'].map((kind) => told({ kind, count: 2 }, 'fresh')))
+    .toEqual(['2 fresh pumpkins', '2 fresh baked potatoes', '2 fresh pumpkin soups', '2 fresh fish stews', '2 fresh blueberry muffins', '2 fresh pumpkin pies', '2 fresh cooked fish', '2 fresh wood']);
+  expect([spoiledIn('in your store', 'pumpkin pie', 2), spoiledIn('in your store', 'pumpkin pie', 1), spoiledIn('in your store', 'bread', 2)])
+    .toEqual(['2 pumpkin pies in your store have spoiled.', '1 pumpkin pie in your store has spoiled.', '2 bread in your store has spoiled.']);
 });

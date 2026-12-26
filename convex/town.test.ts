@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { pick, accept, bake, buy, character, chop, cook, collect, deposit, pay, draughts, drop, eat, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, rent, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
+import { pick, accept, bake, buy, character, chop, cook, collect, deposit, pay, draughts, drop, eat, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, rent, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, water, welcome, withdraw } from './town';
 import { Game, saveWorld } from './aiTown/game';
 import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
@@ -9,10 +9,11 @@ import { setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, set
 import { CHOP_MS } from './aiTown/chopping';
 import { DAY_MS } from './aiTown/clock';
 import { keptItems, loadKept, tickKept } from './aiTown/kept';
-import { plotIn } from './aiTown/farming';
+import { Plot, plotOf, sow, water as watered } from './aiTown/soil';
+import { plotIn } from './aiTown/soil.forTests';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
@@ -85,6 +86,9 @@ async function town(agentLooks: string[]) {
     await db.patch(worldId, { players: world.players.map((p: any) => (ids.includes(p.id) ? { ...p, ...fields } : p)) });
   };
   const idOf = (name: string) => rows('playerDescriptions').find((d) => d.name === name).playerId as string;
+  /** The town's soil, that of someone in the tests being that character's. */
+  const layOut = (soil: Plot[]) =>
+    db.patch(worldId, { soil: soil.map((p) => (p.owner ? { ...p, owner: { ...p.owner, character: rows('characters').find((c) => c.name === p.owner!.name)._id } } : p)) });
   // The engine itself taking in the inputs sent since its last step, and saving, as it does.
   const engineRun = async () => {
     const { engine, gameState } = await Game.load(db as any, worldId, (await db.get(engineId)).generationNumber);
@@ -109,7 +113,7 @@ async function town(agentLooks: string[]) {
       .filter((e: any) => e.kind !== 'inView' && e.kind !== 'outOfView')
       .map((e: any) => [e.kind, e.with?.name, e.reason, e.by].filter(Boolean).join(' '));
   };
-  return { db, rows, worldId, joinAs, engineStep, engineRun, as, patchPlayer, idOf, told };
+  return { db, rows, worldId, joinAs, engineStep, engineRun, as, patchPlayer, idOf, told, layOut };
 }
 
 describe('join: a player with no look of their own gets the least-worn one', () => {
@@ -641,10 +645,11 @@ describe('mood and the speed of work (town-eno.8)', () => {
   };
   const LOW = 'Your spirits are low and the work goes slowly.';
   const CONTENT = "You're in good spirits and the work goes quickly.";
-  const soil = (state: 'bare' | 'ripe') => [plotIn(5, 5, state, 'wheat')!];
-  const WORK: Array<[string, any, { args?: object; carrying?: object; soil?: object[] }]> = [
+  const soil = (state: 'bare' | 'sown' | 'ripe') => [plotIn(5, 5, state, 'wheat', 'Tess')];
+  const WORK: Array<[string, any, { args?: object; carrying?: object; soil?: Plot[] }]> = [
     ['till', till, { args: { direction: 'south' } }],
-    ['plant', plant, { soil: soil('bare') }],
+    ['plant', plant, { args: { crop: 'wheat' }, soil: soil('bare') }],
+    ['water', water, { carrying: { kind: 'water', count: 2 }, soil: soil('sown') }],
     ['harvest', harvest, { soil: soil('ripe') }],
     ['mill', mill, { carrying: { kind: 'wheat', count: 3 } }],
     ['bake', bake, {}],
@@ -652,9 +657,10 @@ describe('mood and the speed of work (town-eno.8)', () => {
     ['chop', chop, {}],
     ['fish', fish, {}],
   ];
-  const workshop = async (mood: keyof typeof FEELS | undefined, start: { carrying?: object; soil?: object[] } = {}, contract = WORK_SPEED_CONTRACT) => {
+  const workshop = async (mood: keyof typeof FEELS | undefined, start: { carrying?: object; soil?: Plot[] } = {}, contract = WORK_SPEED_CONTRACT) => {
     const t = await meadow({ windmill: [4, 4], oven: [5, 4], 'fire pit': [6, 4], tree: [4, 5], 'fishing spot': [5, 5] }, undefined, contract);
-    await t.db.patch(t.worldId, { soil: start.soil ?? [], things: [readyOven({ flour: 3, water: 3 }), { id: 'fire pit:1', burnsFor: DAY_MS }].map((s) => (s.id === 'fire pit:1' ? s : { ...s, id: 'oven:1' })) });
+    await t.layOut(start.soil ?? []);
+    await t.db.patch(t.worldId, { things: [readyOven({ flour: 3, water: 3 }), { id: 'fire pit:1', burnsFor: DAY_MS }].map((s) => (s.id === 'fire pit:1' ? s : { ...s, id: 'oven:1' })) });
     await t.patchPlayer('Tess', { mood: mood && FEELS[mood], carrying: start.carrying });
     const saved = async () => (await t.db.get(t.worldId)).players.find((p: any) => p.id === t.idOf('Tess'));
     return { ...t, saved };
@@ -949,10 +955,13 @@ describe('carrying (town-ryd.1)', () => {
 });
 
 describe('farming (town-ryd.2, town-ryd.3)', () => {
-  const plot = (x: number, y: number, state: Parameters<typeof plotIn>[2] = 'bare') => plotIn(x, y, state, 'wheat')!;
-  const old = (x: number, y: number) => ({ ...plot(x, y), bareFor: 60_000 });
+  // Served from the release that sets its number on.
+  beforeAll(() => void SERVED_CONTRACTS.unshift(FIELDS_CONTRACT));
+  afterAll(() => void SERVED_CONTRACTS.shift());
+  const plot = (x: number, y: number, state: Parameters<typeof plotIn>[2] = 'bare', whose = 'Tess') => plotIn(x, y, state, 'wheat', whose);
+  const old = (x: number, y: number) => plotOf(x, y, { is: 'bare', left: 60_000 }, plot(x, y).owner);
   // Tess and Theo in a meadow with a copse at (5, 1), on the contract that knows about farming.
-  const farmers = async (soil: object[], at: Record<string, [number, number]> = { Tess: [5, 5], Theo: [7, 5] }) => {
+  const farmers = async (soil: Plot[], at: Record<string, [number, number]> = { Tess: [5, 5], Theo: [7, 5] }) => {
     const t = await town([]);
     const layer = (fill: number) => Array.from({ length: 40 }, () => Array(40).fill(fill));
     const ground = layer(1);
@@ -964,9 +973,9 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     for (const name of Object.keys(at)) await t.joinAs(name);
     await t.engineStep();
     for (const [name, [x, y]] of Object.entries(at)) await t.patchPlayer(name, { position: { x, y }, lastInput: Date.now() + 3_600_000 });
-    await t.db.patch(t.worldId, { soil });
+    await t.layOut(soil);
     const on = (contract: string) => (name: string, fn: any, args: object = {}) => t.as(name, fn, { contract, ...args });
-    const now = on(FARMING_CONTRACT);
+    const now = on(FIELDS_CONTRACT);
     const refused = (fn: any, args: object = {}, name = 'Tess') => now(name, fn, args).then(() => 'done', (e: any) => e.data);
     const fields = async (name = 'Tess') => (await now(name, look)).things.filter((x: any) => x.kind === 'tilled soil');
     return { ...t, on, now, refused, fields };
@@ -984,7 +993,11 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
         kind: 'tilled soil',
         state: 'tilled',
         tiles: 5,
+        owner: 'Tess',
+        mine: true,
+        waiting: 1,
         states: { bare: 1, 'growing over': 1, sown: 1, growing: 1, ripe: 1 },
+        text: 'Your field, 5 cells: 1 bare; 1 growing over; 1 growing; 1 ripe; 1 waiting for water.',
         distance: 2.24,
         direction: 'north-east',
         nearest: { x: 7, y: 4 },
@@ -997,9 +1010,9 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
       expect.objectContaining({ id: 'soil:10,5', tiles: 1, states: { bare: 1 } }),
     ]);
     // In words only: no times, no yields.
-    expect(JSON.stringify(seen)).not.toMatch(/bareFor|age|left|yield/);
+    expect(JSON.stringify(seen)).not.toMatch(/\bage|left|yield/);
     // The same for every viewer.
-    expect((await t.fields('Theo'))[0]).toMatchObject({ id: 'soil:7,3', tiles: 5, states: seen[0].states });
+    expect((await t.fields('Theo'))[0]).toMatchObject({ id: 'soil:7,3', tiles: 5, states: seen[0].states, owner: 'Tess', mine: false, text: "Tess's field, 5 cells: 1 bare; 1 growing over; 1 growing; 1 ripe; 1 waiting for water." });
   });
 
   test('look counts the tiles at each stage of wheat; an older CLI is sent sown, growing and ripe only, and no refusal names a stage (town-3fb.12 criteria 2, 6)', async () => {
@@ -1007,6 +1020,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     const t = await farmers([plot(3, 3), ...stages.map((s, i) => plot(4 + i, 3, s))]);
     const field = async (contract: string) => (await t.on(contract)('Tess', look)).things.find((x: any) => x.kind === 'tilled soil');
     const now = await field(COINS_CONTRACT);
+    for (const later of ['owner', 'mine', 'text']) expect(now).not.toHaveProperty(later);
     expect(now.tiles).toBe(7);
     expect(Object.entries(now.states)).toEqual([['bare', 1], ...stages.map((s) => [s, 1])]);
     expect(now.plots.find((p: any) => p.x === 7)).toEqual({ x: 7, y: 3, state: 'tall and green', crop: 'wheat' });
@@ -1020,10 +1034,23 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     }
     // Wheat at any stage before ripe is refused alike, and is there to wait for from an older CLI.
     for (const stage of stages.slice(0, -1)) {
-      await t.db.patch(t.worldId, { soil: [plot(5, 4, stage)] });
-      expect(await t.refused(harvest)).toBe("There's no ripe wheat within reach, and none in view.");
+      await t.layOut([plot(5, 4, stage)]);
+      expect(await t.refused(harvest)).toBe("There's no ripe crop within reach, and none in view.");
       expect(await t.now('Tess', wait, { until: 'wheat' })).toEqual({ waiting: 'until wheat is ripe' });
     }
+  });
+
+  test('there are three crops to plant; an older CLI plants wheat, and sees no crop it does not know (town-eno.9 criterion 1)', async () => {
+    const t = await farmers([plot(5, 4), plotIn(8, 4, 'in flower', 'pumpkin', 'Tess')]);
+    expect(await t.refused(plant)).toBe('Say what to plant. What can be planted: wheat, potato, pumpkin.');
+    expect((await t.fields())[1].plots).toEqual([{ x: 8, y: 4, state: 'in flower', crop: 'pumpkin' }]);
+    const older = await t.on(FIRE_CONTRACT)('Tess', look);
+    expect(older.things.find((x: any) => x.id === 'soil:8,4').plots).toEqual([{ x: 8, y: 4, state: 'growing' }]);
+    expect(JSON.stringify(older)).not.toMatch(/pumpkin|in flower/);
+    expect(await t.on(FIRE_CONTRACT)('Tess', plant, { crop: 'potato' }).catch((e: any) => e.data)).toBe('You can\'t plant "potato". What can be planted: wheat.');
+    expect(await t.on(FIRE_CONTRACT)('Tess', plant)).toEqual({ crop: 'wheat', tiles: 1, already: false });
+    await t.now('Tess', stop);
+    expect(await t.now('Tess', plant, { crop: 'potatoes' })).toEqual({ crop: 'potato', tiles: 1, already: false });
   });
 
   test('look offers plant and harvest only when I could do them now (town-ryd.3 criteria 3, 12)', async () => {
@@ -1054,7 +1081,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await t.refused(till)).toBe("You're still tilling another tile. You're told when it's done; town stop ends it.");
     await t.engineRun();
     expect([(await doing()).kind, await seen()]).toEqual(['tilling', 'tilling']);
-    expect(await t.now('Tess', plant)).toEqual({ crop: 'wheat', tiles: 1, already: false });
+    expect(await t.now('Tess', plant, { crop: 'wheat' })).toEqual({ crop: 'wheat', tiles: 1, already: false });
     expect(await doing()).toEqual({ kind: 'planting', text: 'planting' });
     await t.engineRun();
     expect([await seen(), await t.now('Tess', plant, { crop: 'wheat' })]).toEqual(['planting', { crop: 'wheat', tiles: 1, already: true }]);
@@ -1063,6 +1090,29 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     await t.engineRun();
     expect([await seen(), await t.now('Tess', harvest)]).toEqual(['harvesting', { tiles: 1, already: true }]);
     expect((await t.now('Theo', look)).me).not.toHaveProperty('activity');
+  });
+
+  test("water: anybody's field in reach, offered while I carry water, and shown with who watered it; not for an older CLI (town-8lk.11 criteria 4, 6, 7)", async () => {
+    const t = await farmers([plot(5, 4, 'sown'), plot(6, 4, 'ripe'), plot(20, 20, 'sown')]);
+    expect(await t.refused(water, {}, 'Theo')).toBe("You're not carrying any water.");
+    expect((await t.fields('Theo'))[0].actions).toEqual([]);
+    await t.patchPlayer('Theo', { carrying: { kind: 'water', count: 2 } });
+    expect((await t.fields('Theo'))[0]).toMatchObject({ actions: ['water'], waiting: 1, text: "Tess's field, 2 cells: 1 ripe; 1 waiting for water." });
+    const before = (await t.on(FIRE_CONTRACT)('Theo', look)).things.find((x: any) => x.kind === 'tilled soil');
+    expect(JSON.stringify(before)).not.toMatch(/water|waiting/);
+    expect(await t.on(FIRE_CONTRACT)('Theo', water).catch((e: any) => e.data)).toBe('Watering needs a newer town CLI. Update the town CLI.');
+    expect(await t.now('Theo', water)).toEqual({ field: "Tess's field", tiles: 1, already: false });
+    expect(await t.now('Theo', water)).toMatchObject({ already: true });
+    await t.engineRun();
+    expect((await t.now('Tess', look)).players[0].activity).toBe('watering');
+    await t.layOut([plotOf(5, 4, watered(sow('wheat'), { character: (await t.db.get(t.worldId)).players[1].human, name: 'Theo' }), plot(5, 4).owner)]);
+    expect((await t.fields())[0]).toMatchObject({ text: 'Your field, 1 cell: 1 sown, watered by Theo.', plots: [{ state: 'sown', wateredBy: 'Theo' }] });
+    await t.now('Theo', stop);
+    expect(await t.refused(water, {}, 'Theo')).toBe("There's no field within reach. Nearest: a field 2 cells north-west, by the copse.");
+    await t.patchPlayer('Theo', { position: { x: 6, y: 5 } });
+    expect(await t.refused(water, {}, 'Theo')).toBe("Nothing in Tess's field needs water now.");
+    await t.patchPlayer('Theo', { position: { x: 7, y: 15 } });
+    expect(await t.refused(water, {}, 'Theo')).toMatch("There's no field within reach");
   });
 
   test('till is refused with the reason (town-ryd.2 criteria 3, 7)', async () => {
@@ -1098,27 +1148,27 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
   test('commands are answered on what the ones before them leave', async () => {
     const t = await farmers([plot(5, 4)]);
     await t.patchPlayer('Tess', { carrying: { kind: 'bread', count: 2 } });
-    expect(await t.refused(plant)).toBe("You need your hands free to plant, and you're carrying 2 bread. town drop puts it down.");
+    expect(await t.refused(plant, { crop: 'wheat' })).toBe("You need your hands free to plant, and you're carrying 2 bread. town drop puts it down.");
     await t.now('Tess', drop);
-    expect(await t.now('Tess', plant)).toMatchObject({ tiles: 1 });
+    expect(await t.now('Tess', plant, { crop: 'wheat' })).toMatchObject({ tiles: 1 });
     await t.now('Tess', grab);
     expect(await t.refused(till)).toMatch('You need your hands free to till');
   });
 
   test('plant and harvest are refused with the reason, pointing only at what is in view (town-ryd.3 criteria 4, 14, 23)', async () => {
     const t = await farmers([plot(5, 2, 'ripe'), plot(5, 1), plot(35, 35), plot(36, 35, 'ripe')]);
-    expect(await t.refused(plant)).toBe("There's no bare soil within reach. Nearest: bare soil 4 cells north, by the copse.");
-    expect(await t.refused(harvest)).toBe("There's no ripe wheat within reach. Nearest: ripe wheat 3 cells north, by the copse.");
-    expect(await t.refused(plant, { crop: 'rocks' })).toBe('You can\'t plant "rocks". What can be planted: wheat.');
+    expect(await t.refused(plant, { crop: 'wheat' })).toBe("There's no bare soil within reach. Nearest: bare soil 4 cells north, by the copse.");
+    expect(await t.refused(harvest)).toBe("There's no ripe crop within reach. Nearest: a ripe crop 3 cells north, by the copse.");
+    expect(await t.refused(plant, { crop: 'rocks' })).toBe('You can\'t plant "rocks". What can be planted: wheat, potato, pumpkin.');
     // There is a field in the town, out of view: not a word of it.
     await t.patchPlayer('Tess', { position: { x: 5, y: 20 } });
-    expect(await t.refused(plant)).toBe("There's no bare soil within reach, and none in view.");
-    expect(await t.refused(harvest)).toBe("There's no ripe wheat within reach, and none in view.");
+    expect(await t.refused(plant, { crop: 'wheat' })).toBe("There's no bare soil within reach, and none in view.");
+    expect(await t.refused(harvest)).toBe("There's no ripe crop within reach, and none in view.");
     expect(await t.refused(moveTo, { target: 'soil' })).toBe("You can't see any tilled soil from here.");
     const carrying = async (kind: string, count: number) => (await t.patchPlayer('Tess', { position: { x: 5, y: 3 }, carrying: { kind, count } }), t.refused(harvest));
     expect(await carrying('bread', 2)).toBe("You're carrying 2 bread, and you can carry only one kind of thing at a time. town drop puts it down.");
     expect(await carrying('wheat', 25)).toBe('Your arms are full: 25 wheat is as much as you can carry.');
-    await t.db.patch(t.worldId, { soil: [plot(5, 2, 'ripe'), plot(4, 2), plot(6, 2)] });
+    await t.layOut([plot(5, 2, 'ripe'), plot(4, 2), plot(6, 2)]);
     expect(await carrying('wheat', 24)).toBe("You're carrying 24 wheat, and your arms have no room for more. town drop puts it down.");
   });
 
@@ -1131,9 +1181,9 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
   test('wait until wheat needs wheat growing in view (town-ryd.3 criterion 21)', async () => {
     const t = await farmers([plot(5, 3), plot(35, 35, 'growing')]);
     expect(await t.refused(wait, { until: 'wheat' })).toBe('No growing wheat is in view to wait for.');
-    await t.db.patch(t.worldId, { soil: [plot(5, 3, 'sown')] });
+    await t.layOut([plot(5, 3, 'sown')]);
     expect(await t.now('Tess', wait, { until: 'wheat' })).toEqual({ waiting: 'until wheat is ripe' });
-    await t.db.patch(t.worldId, { soil: [plot(5, 3, 'ripe')] });
+    await t.layOut([plot(5, 3, 'ripe')]);
     expect(await t.refused(wait, { until: 'wheat' })).toBe('There is ripe wheat in view now.');
   });
 
@@ -1156,7 +1206,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
   });
 
   test('a CLI from before farming is told nothing of it, and cannot farm (town-ryd.2 criterion 21, town-ryd.3 criterion 26)', async () => {
-    const t = await farmers([plot(5, 4), plot(6, 4, 'ripe')]);
+    const t = await farmers([plot(5, 4), plot(6, 4, 'ripe', 'Theo')]);
     await t.now('Theo', harvest);
     await t.engineRun();
     for (const older of [REST_CONTRACT, contract]) {
@@ -4034,8 +4084,8 @@ describe('a command answered as done that the engine then refuses is told to its
   serveEconomy();
   type T = Awaited<ReturnType<typeof meadow>>;
   const at = { Tess: { x: 5, y: 5 } };
-  const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], board: [6, 5], barrel: [5, 6], oven: [6, 6], 'fishing spot': [5, 5], tree: [4, 4], 'fire pit': [6, 4], windmill: [4, 6], bookshelf: [6, 6] };
-  const place = (contract = ECONOMY_CONTRACT) => meadow(things, at, contract);
+  const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], board: [6, 5], barrel: [5, 6], oven: [6, 6], 'fishing spot': [5, 5], tree: [4, 4], 'fire pit': [6, 4], windmill: [6, 5], bookshelf: [6, 6] };
+  const place = (contract = FIELDS_CONTRACT) => meadow(things, at, contract);
   const world = async (t: T, more: object) => t.db.patch(t.worldId, more);
   const lies = (kind: string, count: number) => ({ stacks: [{ id: 'stack:5,5', kind, x: 5, y: 5, count }] });
   const keeps = async (t: T, items: object[]) => world(t, { kept: [{ character: t.rows('characters')[0]._id, items, told: true }] });
@@ -4066,6 +4116,10 @@ describe('a command answered as done that the engine then refuses is told to its
     ['buy', (t) => t.patchPlayer('Tess', { coins: 12 }), buy, { book: 'farming' }, { paid: 10 }, away, { command: 'buy', reason: 'noShelf' }, "buy after all. Why, at the time: There's no bookshelf within reach."],
     ['cook', async (t) => { await world(t, { things: [{ id: 'fire pit:1', burnsFor: 9_000_000 }] }); await t.carrying('raw fish', 2); }, cook, {}, { count: 2 }, (t) => world(t, { things: [] }), { command: 'cook', reason: 'fireOut' }, 'cook after all. Why, at the time: This fire pit is not lit: there is no wood in it.'],
     ['chop', async () => undefined, chop, {}, { already: false }, away, { command: 'chop', reason: 'none' }, "chop after all. Why, at the time: There's no tree within reach."],
+    ['till', async () => undefined, till, { direction: 'south-west' }, { already: false }, away, { command: 'till', reason: 'reach' }, 'till after all. Why, at the time: That tile is out of reach.'],
+    ['plant', (t) => t.layOut([plotIn(4, 6, 'bare', 'wheat', 'Tess')]), plant, { crop: 'wheat' }, { already: false }, (t) => t.layOut([plotIn(4, 6, 'sown', 'wheat', 'Tess')]), { command: 'plant', reason: 'none' }, "plant after all. Why, at the time: There's no bare soil within reach."],
+    ['water', async (t) => { await t.layOut([plotIn(4, 6, 'sown', 'wheat', 'Tess')]); await t.carrying('water', 2); }, water, {}, { already: false }, (t) => t.carrying(), { command: 'water', reason: 'noWater' }, "water after all. Why, at the time: You're not carrying any water."],
+    ['harvest', (t) => t.layOut([plotIn(4, 6, 'ripe', 'wheat', 'Tess')]), harvest, {}, { already: false }, (t) => t.carrying('flour', 1), { command: 'harvest', reason: 'otherKind' }, "harvest after all. Why, at the time: You're carrying 1 flour, and you can carry only one kind of thing at a time."],
   ];
   test.each(ROWS)('%s', async (_what, before, fn, args, answer, between, told, text) => {
     const t = await place();
@@ -4085,7 +4139,7 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'buy', 'chop', 'collect', 'cook', 'deposit', 'drop', 'fish', 'grab', 'mill', 'pick', 'put', 'rent', 'sell', 'withdraw']);
+    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'buy', 'chop', 'collect', 'cook', 'deposit', 'drop', 'fish', 'grab', 'harvest', 'mill', 'pick', 'plant', 'put', 'rent', 'sell', 'till', 'water', 'withdraw']);
     // `pick` needs a newer CLI: see foods.
     expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick']).size).toBe(covered.length);
   });

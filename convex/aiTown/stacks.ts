@@ -64,10 +64,10 @@ export const STACK_KINDS: Record<string, StackKind> = {
   [WOOD]: { limit: 15, names: [WOOD, 'log', 'logs'], tradeable: true, contract: WOOD_CONTRACT },
   potato: { limit: 25, names: ['potato', 'potatoes'], tradeable: true, contract: FIELDS_CONTRACT },
   pumpkin: { limit: 10, names: ['pumpkin', 'pumpkins'], tradeable: true, contract: FIELDS_CONTRACT },
-  [BERRIES]: { limit: 10, names: [BERRIES], ...keeps(3, 2), tradeable: true, contract: FOODS_CONTRACT },
+  [BERRIES]: { limit: 10, names: [BERRIES, 'berry'], ...keeps(3, 2), tradeable: true, contract: FOODS_CONTRACT },
   [BAKED_POTATO]: { limit: 5, names: [BAKED_POTATO, 'baked potatoes'], ...keeps(4, 2), tradeable: true, contract: FOODS_CONTRACT },
-  [PUMPKIN_SOUP]: { limit: 5, names: [PUMPKIN_SOUP, 'soup'], ...keeps(3, 2), tradeable: true, contract: FOODS_CONTRACT },
-  [FISH_STEW]: { limit: 5, names: [FISH_STEW, 'stew'], ...keeps(5, 2), tradeable: true, contract: FOODS_CONTRACT },
+  [PUMPKIN_SOUP]: { limit: 5, names: [PUMPKIN_SOUP, 'pumpkin soups', 'soup'], ...keeps(3, 2), tradeable: true, contract: FOODS_CONTRACT },
+  [FISH_STEW]: { limit: 5, names: [FISH_STEW, 'fish stews', 'stew'], ...keeps(5, 2), tradeable: true, contract: FOODS_CONTRACT },
   [FISH_TACOS]: { limit: 5, names: [FISH_TACOS, 'fish taco', 'tacos', 'taco'], ...keeps(3, 2), tradeable: true, contract: FOODS_CONTRACT },
   [BLUEBERRY_MUFFIN]: { limit: 5, names: [BLUEBERRY_MUFFIN, 'blueberry muffins', 'muffin', 'muffins'], ...keeps(7, 2), tradeable: true, contract: FOODS_CONTRACT },
   [PUMPKIN_PIE]: { limit: 5, names: [PUMPKIN_PIE, 'pumpkin pies', 'pie', 'pies'], ...keeps(10, 3), tradeable: true, contract: FOODS_CONTRACT },
@@ -106,8 +106,19 @@ export type Carrying = Infer<typeof carryingValidator>;
 
 export const stackId = (x: number, y: number) => `stack:${x},${y}`;
 
-/** "12 wheat", "1 bread" */
-export const told = (c: { kind: string; count: number }) => `${c.count} ${c.kind}`;
+// Its row's names have the word for one of it and for several, where they differ from the kind: "potatoes", "berry".
+const severalOf = (one: string) => [`${one}s`, `${one}es`, one.replace(/y$/, 'ies')];
+/** What `count` of a kind is called: "potato", "potatoes"; "bread" however many. */
+export const wordFor = (kind: string, count: number): string => {
+  const names = (STACK_KINDS[kind]?.names ?? []).filter((n) => n !== kind);
+  return names.find((n) => (count === 1 ? severalOf(n).includes(kind) : severalOf(kind).includes(n))) ?? kind;
+};
+/** Whether so many are spoken of as several: "2 potatoes are", "2 bread is". */
+export const areSeveral = (kind: string, count: number) => count !== 1 && wordFor(kind, 1) !== wordFor(kind, count);
+/** "12 wheat", "1 potato", "18 potatoes"; with how they look: "18 stale potatoes". The one place where a count of goods is worded. */
+export const told = ({ kind, count }: { kind: string; count: number }, looks?: string) => `${count} ${looks ? `${looks} ` : ''}${wordFor(kind, count)}`;
+/** "3 bread in your store has spoiled." */
+export const spoiledIn = (where: string, kind: string, count: number) => `${told({ kind, count })} ${where} ${areSeveral(kind, count) ? 'have' : 'has'} spoiled.`;
 
 /** How a player is told that they no longer hold it, without their choosing. */
 export const droppedText = (c: Carrying) => `You ${spills(c.kind) ? 'spilled' : 'dropped'} ${told(c)}.`;

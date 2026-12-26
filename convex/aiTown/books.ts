@@ -13,12 +13,16 @@ import { coinsText } from './chapter';
 import { DAY_MS } from './clock';
 import { thingsInReach } from './containers';
 import { MILL_MS, WINDMILL } from './crafting';
-import { CROPS, REAP_MS, SOIL_LASTS_MS, SOW_MS, TILL_MS } from './farming';
+import { TILL_MS } from './farming';
+import { BUCKET_WATERS, REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
 import { hasFire } from './fires';
-import { FOODS } from './foods';
+import { LADDER } from './foodWear';
+import { FOODS, Food, WHOLE_MEAL } from './foods';
+import { FEELINGS, FIRST_AT, SECOND_AT } from './mood';
 import { aThing, listNames } from './names';
 import { RECIPES } from './recipes';
-import { STACK_KINDS } from './stacks';
+import { CROPS, FALLOW_LASTS_MS, SOIL_LASTS_MS } from './soil';
+import { STACK_KINDS, told } from './stacks';
 import type { ThingDef } from './things';
 
 /** One part of a book, as `read` tells it. */
@@ -41,36 +45,62 @@ export function timeText(ms: number): string {
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 const DAY_LINE = `A town day is ${some(DAY_MS / 60_000, 'minute')}.`;
 
-/** How many a tile gives, by how many tilled tiles touch it: those that give as many are told together. */
+/** How many a cell gives, by how many cells of its field touch it: those that give as many are told together. */
 function yieldText(kind: string, yields: (touching: number) => number): string {
   const byCount = new Map<number, number[]>();
   for (const touching of [0, 1, 2, 3, 4]) byCount.set(yields(touching), [...(byCount.get(yields(touching)) ?? []), touching]);
-  if (byCount.size === 1) return `A tile of ${kind} gives ${yields(0)}, whatever is beside it.`;
+  if (byCount.size === 1) return `A cell of ${kind} gives ${yields(0)}, whatever is beside it.`;
   const each = [...byCount].map(([count, touching]) => `${count} with ${listNames(touching.map(String)).replace(/ and /, ' or ')}`);
-  return `What a tile of ${kind} gives goes by how many of the 4 tiles beside it are tilled: ${each.join(', ')}.`;
+  return `What a cell of ${kind} gives goes by how many of the 4 cells beside it are of the same field: ${each.join(', ')}.`;
 }
 
 const farmingBook = (): BookSection[] => [
   section('Crops', [
     DAY_LINE,
-    ...Object.entries(CROPS).flatMap(([kind, { ripensMs, yields }]) => [`${capital(kind)} is ripe ${timeText(ripensMs)} after it is sown.`, yieldText(kind, yields)]),
+    'A crop grows only while it is watered. One newly sown waits for its first watering, and one whose watering has run out waits as it is; a ripe one needs no water.',
+    ...Object.entries(CROPS).flatMap(([kind, { ripensMs, waterLastsMs, withersMs, yields }]) => [
+      `${capital(kind)} is ripe after ${timeText(ripensMs)} of being watered. A watering lasts ${timeText(waterLastsMs)}, and after ${timeText(withersMs)} without water it withers.`,
+      yieldText(kind, yields),
+    ]),
   ]),
-  section('Soil', [`Tilling a tile usually takes ${timeText(TILL_MS)}, sowing one ${timeText(SOW_MS)}, and harvesting one ${timeText(REAP_MS)}.`, `Tilled soil with nothing planted in it is grass again after ${timeText(SOIL_LASTS_MS)}.`]),
+  section('Soil', [
+    `Tilling a cell usually takes ${timeText(TILL_MS)}, sowing one ${timeText(SOW_MS)}, watering one ${timeText(WATER_MS)}, and harvesting one ${timeText(REAP_MS)}. A bucket waters ${some(BUCKET_WATERS, 'cell')}.`,
+    `Soil that was never planted is grass again after ${timeText(SOIL_LASTS_MS)}, and soil that has grown a crop ${timeText(FALLOW_LASTS_MS)} after it was harvested.`,
+  ]),
 ];
 
 /** How long what spoils keeps, in a room and out in the town. */
 const keepsText = (kind: string, keepsMs: number, keepsOutdoorsMs = keepsMs) =>
   `${capital(kind)} ${FOODS[kind]?.many ? 'keep' : 'keeps'} ${timeText(keepsMs)} in a room${keepsOutdoorsMs === keepsMs ? ' or out in the town' : `, and ${timeText(keepsOutdoorsMs)} out in the town`}.`;
 
+/** What eating one does. */
+const mealText = (kind: string, { fills, many, feeling }: Food) => {
+  const [fill, lift, leave] = many ? ['fill', 'lift', 'leave'] : ['fills', 'lifts', 'leaves'];
+  const def = feeling && FEELINGS[feeling];
+  return `${capital(kind)} ${fill} ${fills >= WHOLE_MEAL ? 'you up' : `${Math.round((100 * fills) / WHOLE_MEAL)}% of you`} and ${def ? `${lift} your spirits by ${def.strength}, for ${timeText(def.lastsMs)}` : `${leave} no feeling`}.`;
+};
+const wearLines = () => {
+  const shares = LADDER.slice(1).map((share) => (share ? `${Math.round(share * 100)}%` : 'nothing'));
+  return [
+    `The same food again and again lifts your spirits less: the first gives all it can, and the next ones ${listNames(shares)}. Eaten again while its feeling lasts, it adds nothing to it, and counts all the same.`,
+    'Each town day without that food takes it one step back. The town day that begins with eating it is not one without it.',
+  ];
+};
+
 const cookingBook = (): BookSection[] => [
   section('Recipes', [
     `Flour: 1 wheat, at ${aThing(WINDMILL)}. Each usually takes ${timeText(MILL_MS)}.`,
     ...Object.entries(RECIPES).map(([makes, { at, takes, from, ms }]) => {
       const where = `${from === 'arms' ? 'out of your arms' : `put into it`}, at ${hasFire(at) ? `a lit ${at}` : aThing(at)}`;
-      return `${capital(makes)}: ${listNames(takes.map((kind) => `1 ${kind}`))}, ${where}. Each usually takes ${timeText(ms)}.`;
+      return `${capital(makes)}: ${listNames(takes.map((kind) => told({ kind, count: 1 })))}, ${where}. Each usually takes ${timeText(ms)}.`;
     }),
   ]),
   section('How long food keeps', [DAY_LINE, ...Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs, keepsOutdoorsMs }]) => (keepsMs === undefined ? [] : [keepsText(kind, keepsMs, keepsOutdoorsMs)]))]),
+  section('What food does for you', [
+    `The feelings that different foods leave add up. All your feelings together make you content from ${FIRST_AT}, and happy from ${SECOND_AT}.`,
+    ...Object.entries(FOODS).map(([kind, food]) => mealText(kind, food)),
+    ...wearLines(),
+  ]),
 ];
 
 /** Every book, by the word it is bought and read with. Another is a row here. */

@@ -1,0 +1,157 @@
+// The town's soil and its fields (town-8lk.9). Soil belongs to whoever tilled it, and a field is one owner's cells that
+// touch side by side: it grows as they till beside it, two of theirs become one as they join, and it shrinks or
+// splits as cells turn back to grass. A cell's state is in soil.ts, and the work done on it in farming.ts.
+//
+// The rules here work on plain data, as in stacks.ts, so the engine and the player API (which
+// answers before the engine has applied the command) decide in the same way.
+
+import { Point } from '../util/types';
+import type { Actor } from './actor';
+import { CROPS, Owner, Plot, SOIL_WORDS, Who, cropOf, isBare, pass, plotId, soilWord, waits } from './soil';
+import { sightRange } from './vision';
+
+// Its id is that of its northernmost cell, of those the westernmost.
+export type Field = { id: string; owner?: Owner; plots: Plot[] };
+
+type Spot = { x: number; y: number };
+/** The four cells that touch one side by side. */
+export const besideOf = ({ x, y }: Spot): Spot[] => [[0, -1], [-1, 0], [1, 0], [0, 1]].map(([dx, dy]) => ({ x: x + dx, y: y + dy }));
+/** A cell and the eight around it. */
+export const aroundOf = ({ x, y }: Spot): Spot[] => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ({ x: x + dx, y: y + dy })));
+/** Whether two cells are one's own: soil that is nobody's is no one field with any other's. */
+const sameOwner = (a: Plot, b: Plot) => a.owner?.character === b.owner?.character;
+/** The cells of a field that touch one of it side by side, whatever is on them. */
+const touching = (soil: ReadonlyMap<string, Plot>, plot: Plot): Plot[] =>
+  besideOf(plot).map(({ x, y }) => soil.get(plotId(x, y))).filter((p): p is Plot => !!p && sameOwner(p, plot));
+
+/**
+ * All the tilled soil of the town, by cell. Which cells make up a field is asked for every player and every step, and
+ * changes only as a cell is tilled or turns to grass: it is worked out then, here, whoever changed it.
+ */
+export class Soil extends Map<string, Plot> {
+  private known?: { fields: Field[]; of: Map<string, Field> };
+
+  static of(plots: Iterable<Plot>): Soil {
+    const soil = new Soil();
+    for (const p of plots) soil.set(p.id, p);
+    return soil;
+  }
+  set(id: string, plot: Plot) {
+    if (this.get(id) !== plot) this.known = undefined;
+    return super.set(id, plot);
+  }
+  delete(id: string) {
+    if (this.has(id)) this.known = undefined;
+    return super.delete(id);
+  }
+  clear() {
+    this.known = undefined;
+    super.clear();
+  }
+
+  private index() {
+    if (this.known) return this.known;
+    const of = new Map<string, Field>();
+    const fields: Field[] = [];
+    for (const first of [...this.values()].sort((a, b) => a.y - b.y || a.x - b.x)) {
+      if (of.has(first.id)) continue;
+      const field: Field = { id: first.id, ...(first.owner ? { owner: first.owner } : {}), plots: [first] };
+      of.set(first.id, field);
+      for (const plot of field.plots) {
+        for (const next of touching(this, plot)) {
+          if (of.has(next.id)) continue;
+          of.set(next.id, field);
+          field.plots.push(next);
+        }
+      }
+      fields.push(field);
+    }
+    return (this.known = { fields, of });
+  }
+  /** The fields, northernmost first. */
+  fields(): Field[] {
+    return this.index().fields;
+  }
+  /** The field a cell is in. */
+  fieldOf(plotId: string): Field | undefined {
+    return this.index().of.get(plotId);
+  }
+}
+
+/** Game time passing over the soil. */
+export function tickSoil(soil: Soil, dt: number) {
+  for (const plot of soil.values()) {
+    const next = pass(plot.cell, dt);
+    if (next) plot.cell = next;
+    else soil.delete(plot.id);
+  }
+}
+
+/** What reaping a cell would give, as the soil is now. */
+export const yieldOf = (soil: Soil, plot: Plot) => CROPS[cropOf(plot.cell)!].yields(touching(soil, plot).length);
+
+type Viewer = Pick<Actor, 'position' | 'inside'>;
+/** The cell someone stands on. */
+export const cellOf = ({ x, y }: Point): Spot => ({ x: Math.round(x), y: Math.round(y) });
+/** Whether a cell can be worked from where someone is: their own, and the 8 around it. */
+export const reaches = (from: Point, { x, y }: Spot) => Math.max(Math.abs(x - Math.round(from.x)), Math.abs(y - Math.round(from.y))) <= 1;
+export const distanceTo = (from: Point, p: Spot) => Math.hypot(p.x - from.x, p.y - from.y);
+
+/**
+ * The fields a player can see. Soil lies flat, so it is seen from as far as a stack, and a larger field from further.
+ * With any of it in view they are told of the whole field. There is none in a room.
+ */
+export function fieldsInView(soil: Soil, who: Viewer): Field[] {
+  if (who.inside) return [];
+  return soil.fields().filter(({ plots }) => {
+    const range = sightRange(0, plots.length);
+    return plots.some((p) => distanceTo(who.position, p) <= range);
+  });
+}
+
+/** Whether a ripe crop of a kind is in a field in a player's view. */
+export const seesRipe = (soil: Soil, who: Viewer, crop: string) =>
+  fieldsInView(soil, who).some((f) => f.plots.some(({ cell }) => cell.is === 'ripe' && cell.crop === crop));
+
+/** The soil within a player's reach (their cell and the 8 around it), nearest first, ties north first. */
+export function soilInReach(soil: Soil, who: Viewer): Plot[] {
+  if (who.inside) return [];
+  return aroundOf(cellOf(who.position))
+    .map(({ x, y }) => soil.get(plotId(x, y)))
+    .filter((p): p is Plot => !!p)
+    .sort(nearestTo(who.position));
+}
+
+/** Nearest first, ties north first and then west. */
+export const nearestTo = (from: Point) => (a: Spot, b: Spot) =>
+  distanceTo(from, a) - distanceTo(from, b) || a.y - b.y || a.x - b.x;
+
+export const isOwn = (plot: { owner?: Owner }, who: Pick<Actor, 'human'>) => !!plot.owner && plot.owner.character === who.human;
+
+/** "your field", "Rowan's field", "a field that is nobody's". */
+export const fieldName = ({ owner }: { owner?: Owner }, who?: Pick<Actor, 'human'>) =>
+  !owner ? "a field that is nobody's" : who && isOwn({ owner }, who) ? 'your field' : `${owner.name}'s field`;
+
+/** Who did something to the soil, as someone is told: "you", or their name. */
+export const doneBy = ({ character, name }: Who, who?: Pick<Actor, 'human'>) => (who?.human === character ? 'you' : name);
+
+/**
+ * A field in words, for someone who sees it: "Rowan's field, 12 cells: 8 growing, watered by Clover; 4 waiting for water."
+ * Where several crops grow in it, each is named: "8 wheat growing".
+ */
+export function fieldText(field: Field, who?: Pick<Actor, 'human'>): string {
+  const { plots } = field;
+  const several = new Set(plots.map(({ cell }) => cropOf(cell)).filter(Boolean)).size > 1;
+  const said = new Map<string, { count: number; rank: number }>();
+  for (const { cell } of plots) {
+    const word = soilWord(cell);
+    const what = waits(cell) ? 'waiting for water' : word;
+    const watered = cell.is === 'growing' && cell.by ? `, watered by ${doneBy(cell.by, who)}` : '';
+    const text = `${several && !isBare(cell) ? `${cell.crop} ` : ''}${what}${watered}`;
+    const { count, rank } = said.get(text) ?? { count: 0, rank: waits(cell) ? SOIL_WORDS.length : SOIL_WORDS.indexOf(word) };
+    said.set(text, { count: count + 1, rank });
+  }
+  const name = fieldName(field, who);
+  const parts = [...said].sort(([, a], [, b]) => a.rank - b.rank).map(([text, { count }]) => `${count} ${text}`);
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}, ${plots.length === 1 ? '1 cell' : `${plots.length} cells`}: ${parts.join('; ')}.`;
+}

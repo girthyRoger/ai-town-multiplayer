@@ -15,7 +15,7 @@ const STALE_PICTURES: Record<string, string> = { bread: 'bread-stale', [RAW_FISH
 
 // Without the art, or for a kind this page has no picture of: a plain marker, coloured by kind.
 const ITEM = { w: 8, h: 6 };
-const COLOURS: Record<string, number> = { wheat: 0xe3b83f, flour: 0xf4eedd, bread: 0x9c6233, [RAW_FISH]: 0x7fb2c9, [COOKED_FISH]: 0xc9803a, [WOOD]: 0x7a4e2a };
+const COLOURS: Record<string, number> = { wheat: 0xe3b83f, flour: 0xf4eedd, bread: 0x9c6233, [RAW_FISH]: 0x7fb2c9, [COOKED_FISH]: 0xc9803a, [WOOD]: 0x7a4e2a, potato: 0xb98a4e, pumpkin: 0xe07b1f };
 // Food or raw fish that will soon spoil (town-ryd.6): grey-green, as chosen in town-ryd.7.
 const STALE_COLOUR = 0x7f8a6a;
 // A kind this build of the page does not know yet still shows.
