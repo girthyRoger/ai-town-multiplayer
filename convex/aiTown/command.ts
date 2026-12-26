@@ -17,6 +17,7 @@ import type { Happened } from './happenings';
 import { parseGameId } from './ids';
 import type { KeptFor } from './kept';
 import { playerName } from './names';
+import type { Rents } from './rents';
 import { HANDS, isHands, outCold } from './rest';
 import type { Stack } from './stacks';
 import type { Stores } from './stores';
@@ -31,6 +32,7 @@ export type Town = {
   world: {
     clock?: Clock;
     bought?: Bought;
+    rents?: Rents;
     stores: Stores;
     offers: Offer[];
     debts: Debt[];

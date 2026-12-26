@@ -19,6 +19,8 @@ export type Actor = {
   /** On a chair: where they get up to, and put things down. */
   seat?: { beside: Point };
   coins?: number;
+  /** The books they have bought (books.ts). */
+  books?: string[];
   human?: string;
   facing?: Vector;
   /** Where they walk, how fast, and why their last walk ended short. */

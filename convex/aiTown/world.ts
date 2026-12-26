@@ -11,6 +11,7 @@ import { Soil, tickSoil } from './fields';
 import { loadPlot, savedPlotValidator } from './soil';
 import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
+import { Rents, rentsValidator } from './rents';
 import { Offer, offerValidator } from './trades';
 import { Debt, debtValidator } from './debt';
 import { Overdue, overdueNow } from './debts';
@@ -48,6 +49,8 @@ export const serializedWorld = {
   draughts: v.optional(v.array(draughtsTableValidator)),
   // What the town has bought on the last day it bought anything (town-3fb.3).
   bought: v.optional(boughtValidator),
+  // Who has paid to use what on the last day anyone did (town-0jt.3).
+  rents: v.optional(rentsValidator),
   // What each CLI character has in their stores (town-3fb.4), in the town or not.
   stores: v.optional(v.array(storeValidator)),
   // Who put down the stacks, and who filled the ovens (town-3fb.10), for the town's own log only.
@@ -80,6 +83,7 @@ export class World {
   soil: Soil;
   draughts: Map<string, DraughtsTable>;
   bought?: Bought;
+  rents?: Rents;
   stores: Stores;
   putBy: PutBy;
   offers: Offer[];
@@ -100,6 +104,7 @@ export class World {
     this.soil = Soil.of((serialized.soil ?? []).map(loadPlot));
     this.draughts = new Map((serialized.draughts ?? []).map((t) => [t.id, structuredClone(t)]));
     this.bought = serialized.bought && structuredClone(serialized.bought);
+    this.rents = serialized.rents && structuredClone(serialized.rents);
     this.offers = structuredClone(serialized.offers ?? []);
     this.debts = structuredClone(serialized.debts ?? []);
     this.kept = loadKept(structuredClone(serialized.kept));
@@ -209,6 +214,7 @@ export class World {
       ...(this.soil.size ? { soil: [...this.soil.values()].map((p) => ({ ...p })) } : {}),
       ...(this.draughts.size ? { draughts: structuredClone([...this.draughts.values()]) } : {}),
       ...(this.bought ? { bought: structuredClone(this.bought) } : {}),
+      ...(this.rents ? { rents: structuredClone(this.rents) } : {}),
       ...(this.offers.length ? { offers: structuredClone(this.offers) } : {}),
       ...(this.debts.length ? { debts: structuredClone(this.debts) } : {}),
       ...(this.kept.size ? { kept: structuredClone([...this.kept.values()]) } : {}),

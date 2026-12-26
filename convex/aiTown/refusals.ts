@@ -3,7 +3,7 @@
 // what they were answered is done (town-gko.5). One sentence for each reason a plan names.
 
 import type { SellPlan } from './buyers';
-import { FIRE_CONTRACT, knows } from '../contract';
+import { ECONOMY_CONTRACT, FIRE_CONTRACT, knows } from '../contract';
 import { CONTAINERS, FillPlan, OVEN, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, listNames } from './names';
@@ -17,6 +17,8 @@ import type { FishPlan } from './fishing';
 import { FIRE_PIT } from './fires';
 import type { MakePlan } from './recipes';
 import { className } from './vision';
+import { RENTS, unpaidText } from './rents';
+import type { MillPlan } from './crafting';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 
 type No<Plan> = Plan & { ok: false };
@@ -301,7 +303,7 @@ const notLit = (kind: string) => `This ${kind} is not lit: there is no wood in i
 const NOT_LIT_BEFORE = 'This oven is not lit, and lighting it needs a newer town CLI. Update the town CLI.';
 
 /** `contract`: of the CLI it is told to; absent: of the newest. */
-export function bakeRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string, contract = FIRE_CONTRACT): string {
+export function bakeRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string, contract = ECONOMY_CONTRACT): string {
   switch (plan.reason) {
     case 'already':
       return 'You are baking already.';
@@ -313,12 +315,30 @@ export function bakeRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking'
       return `${named(nameOf(plan.by))} is baking at this oven.`;
     case 'lacks':
       return `This oven has no ${plan.what.join(' and no ')} in it.`;
+    case 'unpaid':
+      return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
     case 'fireOut':
       return knows(contract, FIRE_CONTRACT) ? notLit(OVEN) : NOT_LIT_BEFORE;
     case 'notCarried':
       return carryingNo(plan.what);
     default:
       return armsInTheWay(plan, 'bake');
+  }
+}
+
+/** `contract`: as for `bakeRefusal`. */
+export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking' }, contract = ECONOMY_CONTRACT): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are milling already.';
+    case 'talking':
+      return "You can't mill while you're in a conversation.";
+    case 'none':
+      return "There's no windmill within reach.";
+    case 'unpaid':
+      return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
+    case 'noWheat':
+      return plan.holding ? `You're carrying ${told(plan.holding)}, and a windmill grinds only wheat.` : carryingNo('wheat');
   }
 }
 
@@ -342,8 +362,14 @@ export function cookRefusal(plan: No<MakePlan> | { reason: 'already' | 'talking'
 
 /** What someone was answered is done, and then was not. `what` and `count`: of the goods it was about, if any. */
 export type NotDone = { command: string; what?: string; count?: number; into?: string; reason: string; why: string };
+/** What an older CLI is told in place of the newest one's reason, where that names what it does not know. */
+function whyBefore(command: string, reason: string, contract: string): string | undefined {
+  if (command === 'bake' && reason === 'fireOut' && !knows(contract, FIRE_CONTRACT)) return NOT_LIT_BEFORE;
+  const rented = reason === 'unpaid' && Object.entries(RENTS).find(([, { use }]) => use === command);
+  return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ kind: rented[0], price: rented[1].price }, false) : undefined;
+}
 /** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
-export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = FIRE_CONTRACT) => {
-  const why = command === 'bake' && reason === 'fireOut' && !knows(contract, FIRE_CONTRACT) ? NOT_LIT_BEFORE : saved;
+export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = ECONOMY_CONTRACT) => {
+  const why = whyBefore(command, reason, contract) ?? saved;
   return `You did not ${command}${what === undefined || count === undefined ? '' : ` ${told({ kind: what, count })}`}${into ? ` into the ${into}` : ''} after all. Why, at the time: ${why}`;
 };

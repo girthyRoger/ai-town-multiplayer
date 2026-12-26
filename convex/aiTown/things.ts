@@ -18,7 +18,8 @@ import { Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isFood, isSt
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
 import { FIRE_PIT, FireWord, fireShown } from './fires';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
-import { BOARD, isReadable } from './board';
+import { BOARD, BOOKSHELF, isReadable } from './board';
+import { BookView, bookActions, booksView } from './books';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
 import { planChop } from './chopping';
 import { isFelled, isTree } from './trees';
@@ -27,6 +28,7 @@ import { CHEST, isStore, storeHolds } from './stores';
 import { WINDMILL, planMill } from './crafting';
 import { planMake } from './recipes';
 import { COINS_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
+import { FeeDue, RentView, feesDue, isRented, planRent, rentView } from './rents';
 import type { Farming } from './farming';
 import { planReap, planSow, planWater } from './fieldWork';
 import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
@@ -73,6 +75,8 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   [CHEST]: { names: ['chest', 'chests'], height: 1 },
   // The town writes up here who has how many coins (town-3fb.6, board.ts); on posts, as tall as a person.
   [BOARD]: { names: ['board', 'boards', 'notice board', 'noticeboard'], height: 2 },
+  // The town's books, for sale and to read (town-0jt.2, books.ts); as tall as a person.
+  [BOOKSHELF]: { names: [BOOKSHELF, 'bookshelves', 'shelf', 'shelves', 'book shelf', 'books', 'bookcase'], height: 2 },
   // As tall as the building, which is seen from as far (its place, "the windmill").
   [WINDMILL]: { names: ['windmill', 'windmills'], height: 4 },
   // Ground at the water's edge (town-8lk.1, fishing.ts).
@@ -87,6 +91,8 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   ...Object.fromEntries(Object.entries(STACK_KINDS).map(([kind, { names }]) => [kind, { names, height: 0 }])),
   [SOIL]: { names: ['tilled soil', 'soil', 'field', 'fields'], height: 0 },
 };
+/** Whether there is such a kind; one a map has and the game does not is told of to nobody. */
+export const isThingKind = (kind: string) => Object.hasOwn(THING_KINDS, kind);
 // Berries in a full bush, in meter points: half a meal.
 export const BUSH_MEAL = 50;
 // Game time in which berries would fill the meter from 0 to 100.
@@ -221,6 +227,10 @@ export type ThingInView = {
   // What buys (town-3fb.3), told only within reach: the coins it pays for one of each kind, and how
   // many it will still buy today.
   buys?: Array<{ kind: string; price: number; wants: number }>;
+  // What is used for a fee (town-0jt.3): the coins for a day, and whether they have paid for today.
+  rent?: RentView;
+  // The books on a bookshelf (town-0jt.2), and which they have bought.
+  books?: BookView[];
   // Someone eating at it: "you", their name, or "someone" out of view.
   eatenBy?: string;
   // Someone asleep in it: "you" or their name.
@@ -300,6 +310,11 @@ export function thingsInView(opts: {
   chopperOf?: (thingId: string) => string | undefined;
   // What has been bought today (town-3fb.3); absent: nothing.
   bought?: Bought;
+  // What they still have to pay today to use a kind of thing (rents.ts; absent: all of it), and the coins they have for it.
+  feeDue?: FeeDue;
+  coins?: number;
+  // The books they have bought (books.ts).
+  booksBought?: string[];
   // What they can do of their debts next to the board (epic town-g8u): pay, collect.
   debtActions?: string[];
   // The viewer's CLI names what is eaten (town-ryd.6), so the action on a bush is "eat berries".
@@ -316,6 +331,7 @@ export function thingsInView(opts: {
   const hands = !opts.outCold;
   const free = hands && !opts.talking;
   const bought = opts.bought ?? boughtToday(undefined, undefined);
+  const feeDue = opts.feeDue ?? feesDue({}, undefined);
   const put = planPut(opts.things, opts.states, viewer);
   const putHere = (thing: ThingDef) =>
     hands && planPut([thing], opts.states, viewer).ok ? [!put.ok && put.reason === 'which' ? `put ${thing.kind}` : 'put'] : [];
@@ -326,7 +342,7 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const who = (id: string | undefined) =>
       id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
-    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'count' | 'freshness' | 'buys' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'count' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -345,13 +361,13 @@ export function thingsInView(opts: {
       own = { state: barrelWord(opts.states, thing.id), actions: [...(canFill ? ['grab'] : []), ...putHere(thing)] };
     } else if (thing.kind === OVEN) {
       const baker = opts.bakerOf?.(thing.id);
-      const canBake = free && planMake('baking', [thing], opts.states, viewer, () => baker).ok;
+      const canBake = free && planMake('baking', [thing], opts.states, viewer, () => baker, feeDue).ok;
       own = { state: ovenWord(opts.states, thing.id, !!baker), ...fireShown(opts.states, thing), actions: [...putHere(thing), ...(canBake ? ['bake'] : [])] };
     } else if (thing.kind === FIRE_PIT) {
       const { fire, burns } = fireShown(opts.states, thing);
-      own = { state: fire, ...(burns ? { burns } : {}), actions: [...putHere(thing), ...(free && planMake('cooking', [thing], opts.states, viewer, () => undefined).ok ? ['cook'] : [])] };
+      own = { state: fire, ...(burns ? { burns } : {}), actions: [...putHere(thing), ...(free && planMake('cooking', [thing], opts.states, viewer, () => undefined, feeDue).ok ? ['cook'] : [])] };
     } else if (thing.kind === WINDMILL) {
-      own = { actions: free && planMill([thing], viewer).ok ? ['mill'] : [] };
+      own = { actions: free && planMill([thing], viewer, feeDue).ok ? ['mill'] : [] };
     } else if (thing.kind === FISHING_SPOT) {
       const fisher = opts.fisherOf?.(thing.id);
       own = {
@@ -379,6 +395,9 @@ export function thingsInView(opts: {
       own = {
         actions: hands && withinReach(opts.from, thing) ? ['store', ...(carrying && storeHolds(thing.kind, carrying.kind) ? ['deposit'] : []), 'withdraw'] : [],
       };
+    } else if (thing.kind === BOOKSHELF) {
+      const reader = { ...viewer, coins: opts.coins, books: opts.booksBought };
+      own = { books: booksView(reader), actions: hands ? bookActions(thing, reader) : [] };
     } else if (isReadable(thing.kind)) {
       // What is on it is told by reading it, next to it.
       own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(opts.debtActions ?? [])] : [] };
@@ -402,7 +421,7 @@ export function thingsInView(opts: {
     } else if (thing.kind === DOOR) {
       const leadsTo = opts.areaName?.(thing.leads);
       own = { state: thing.area ? 'out' : 'in', ...(leadsTo ? { leadsTo } : {}), actions: ['door'] };
-    } else {
+    } else if (thing.kind === BERRY_BUSH) {
       const berries = berriesOf(opts.states, thing.id) > 0;
       const eater = opts.eaterOf(thing.id);
       const eatenBy = who(eater);
@@ -411,7 +430,11 @@ export function thingsInView(opts: {
         ...(eatenBy ? { eatenBy } : {}),
         actions: berries && (eater === undefined || eater === opts.meId) ? [opts.namesFood ? 'eat berries' : 'eat'] : [],
       };
+    } else {
+      // A map can have a kind that this server does not know yet.
+      continue;
     }
+    if (isRented(thing.kind)) own = { ...own, rent: rentView(thing.kind, feeDue), actions: [...own.actions, ...(hands && planRent([thing], feeDue, { ...viewer, coins: opts.coins }).ok ? ['rent'] : [])] };
     out.push({
       id: thing.id,
       kind: thing.kind,
