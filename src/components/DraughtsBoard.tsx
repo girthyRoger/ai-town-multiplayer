@@ -79,7 +79,6 @@ function usePieces(position: Position | undefined): ShownPiece[] {
     };
     if (!timer.current) step();
     // `id` is the position: the page parses the world anew at every change of anything in it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   useEffect(
     () => () => {

@@ -872,7 +872,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
   test('only a drop starting or the word going down wakes a waiting player, once for one cause (criterion 10)', async () => {
     const base = (d: EventData) => baseScore(d, { id: 'p:1', position: { x: 0, y: 0 } }, () => 0, () => undefined).base;
     const wakes = KINDS.filter((feeling) => base({ kind: 'feeling', playerId: 'p:1', feeling }) > SHIELDS.waiting);
-    expect(wakes).toEqual(['sleptOnGround', 'malnourished', 'veryLonely', 'lonely']);
+    expect(wakes).toEqual(['sleptOnGround', 'malnourished', 'veryLonely', 'lonely', 'lostAtDraughts']);
     expect(base({ kind: 'feeling', playerId: 'p:1', feeling: 'lonely', noWorse: true })).toBe(0);
     // As much as a need getting worse, no more.
     expect(base({ kind: 'feeling', playerId: 'p:1', feeling: 'lonely' })).toBe(base({ kind: 'social', playerId: 'p:1', state: 'lonely' }));
