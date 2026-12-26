@@ -3,11 +3,12 @@
 // familiarity hint). The recall action itself only adds the embedding model and vector search.
 import { jest } from '@jest/globals';
 import { getFunctionName } from 'convex/server';
-import { dream, fold, look, recall as townRecall, recallPlan, remember, sleep } from '../town';
+import { close, commit, dream, fold, listen as townListen, look, recall as townRecall, recallPlan, remember, sleep } from '../town';
 import { migrateImportanceWords, recall } from './store';
 import { Game } from '../aiTown/game';
 import { appendEvents, listen, makeEvent, readEvents } from '../aiTown/eventLog';
-import { DRAUGHTS_CONTRACT, SERVED_CONTRACTS } from '../contract';
+import { DRAUGHTS_CONTRACT, HEALTH_CONTRACT, SERVED_CONTRACTS } from '../contract';
+import { idleWithNoneOpen } from '../playtestReport';
 import { hashSecret } from '../util/signIn';
 import { memoryDb } from '../util/memoryDb.forTests';
 
@@ -105,11 +106,17 @@ async function town() {
   // What `town recall` returns, without the embedding model (names, or everything).
   const recallAs = async (query?: string, limit = 3) => {
     const plan = await (recallPlan as any)._handler(ctx, { token, contract, query });
-    return (await (recall as any)._handler(ctx, { ...plan, limit })) as Array<{
+    return (await (recall as any)._handler(ctx, { ...plan, limit })).memories as Array<{
       text: string;
       importance: string;
       inTownAgoMs: number;
     }>;
+  };
+  // `town recall --open`: only open commitments, and how many are open in all.
+  const recallOpen = async (query?: string) => {
+    const plan = await (recallPlan as any)._handler(ctx, { token, contract, query });
+    const r = await (recall as any)._handler(ctx, { ...plan, limit: 10, open: true });
+    return { total: r.total as number, texts: r.memories.map((m: any) => m.text).sort() as string[], memories: r.memories as any[] };
   };
   // `town recall` itself (the action), as a CLI on contract `as` gets it.
   const handlers: Record<string, any> = {
@@ -142,7 +149,7 @@ async function town() {
     await db.patch(worldId, { players });
   };
   const as = (fn: any, args: any = {}, by = contract) => fn._handler(ctx, { token, contract: by, ...args });
-  return { db, rows, ctx, sam, worldId, token, keep, recallAs, recallAction, setSamInTown, setSamAsleep, as };
+  return { db, rows, ctx, sam, worldId, token, keep, recallAs, recallOpen, recallAction, setSamInTown, setSamAsleep, as };
 }
 
 describe('town remember and town recall', () => {
@@ -514,5 +521,160 @@ describe('town dream', () => {
     } finally {
       now.mockRestore();
     }
+  });
+});
+
+// Commitments (town-w80.2): `town commit`, `town close`, `town recall --open`, and what a character
+// doing nothing is shown.
+describe('commitments', () => {
+  const T0 = 1_000_000;
+  const inView = (other: string) =>
+    makeEvent(
+      { kind: 'inView', viewer: 'p:1', other, position: { x: 6, y: 5 }, distance: 1, direction: 'east', status: 'free', movement: 'standing', controlledBy: 'agent' },
+      ['p:1'],
+    );
+
+  test('a commitment is a memory with a number, open until its character closes it in its own words; nothing else closes it', async () => {
+    const now = jest.spyOn(Date, 'now');
+    try {
+      now.mockReturnValue(T0);
+      const t = await town();
+      expect(await t.as(commit, { text: 'Reap the wheat by the mill when it is ripe.' })).toEqual({
+        n: 1,
+        text: 'Reap the wheat by the mill when it is ripe.',
+        importance: 'notable',
+        keptAt: T0,
+        place: 'the lake',
+        people: ['Ana', 'Rosa'],
+        open: 1,
+      });
+      now.mockReturnValue(T0 + 1000);
+      expect(await t.as(commit, { text: 'Bring Ana a loaf.', importance: 'important' })).toMatchObject({ n: 2, importance: 'important', open: 2 });
+      await expect(t.as(commit, { text: ' ' })).rejects.toThrow('Nothing to commit to');
+      // What town remember keeps is just a memory.
+      await t.keep('Quiet afternoon.');
+      expect(await t.recallOpen()).toMatchObject({ total: 2, texts: ['Bring Ana a loaf.', 'Reap the wheat by the mill when it is ripe.'] });
+      expect((await t.recallOpen('Ana')).memories).toMatchObject([{ text: 'Bring Ana a loaf.', commitment: { n: 2, open: true } }]);
+      expect((await t.recallOpen('the mill')).texts).toEqual(['Reap the wheat by the mill when it is ripe.']);
+
+      // Closing keeps a new memory, in its own words; the commitment's text stays as it was.
+      now.mockReturnValue(T0 + 2000);
+      expect(await t.as(close, { n: 2, text: 'Gave her the loaf at the lake.' })).toMatchObject({
+        n: 2,
+        commitment: 'Bring Ana a loaf.',
+        text: 'Gave her the loaf at the lake.',
+        open: 1,
+      });
+      await expect(t.as(close, { n: 2, text: 'Again.' })).rejects.toThrow('Commitment 2 is already closed; nothing was kept.');
+      await expect(t.as(close, { n: 7, text: 'Never was.' })).rejects.toThrow('You have no commitment 7; nothing was kept.');
+      await expect(t.as(close, { n: 1, text: ' ' })).rejects.toThrow('Say what happened');
+      const stored = t.rows('playerMemories');
+      expect(stored.map((m: any) => [m.text, m.open ?? null, m.closes ?? null])).toEqual([
+        ['Reap the wheat by the mill when it is ripe.', true, null],
+        ['Bring Ana a loaf.', false, null],
+        ['Quiet afternoon.', null, null],
+        ['Gave her the loaf at the lake.', null, 2],
+      ]);
+      // Recalled, a closed one says so, with the words that closed it; how it ended is found under Ana too.
+      const ofAna = (await (recall as any)._handler(t.ctx, { ...(await (recallPlan as any)._handler(t.ctx, { token: t.token, contract, query: 'Ana' })), limit: 10 })).memories;
+      expect(ofAna.find((m: any) => m.text === 'Bring Ana a loaf.').commitment).toEqual({ n: 2, open: false, closedWith: 'Gave her the loaf at the lake.' });
+      expect(ofAna.find((m: any) => m.closes === 2).text).toBe('Gave her the loaf at the lake.');
+      expect(await t.recallOpen()).toMatchObject({ total: 1, texts: ['Reap the wheat by the mill when it is ripe.'] });
+      // A number is never used again.
+      expect((await t.as(commit, { text: 'Mend the fence.' })).n).toBe(3);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test('status shows the one open longest and the two newest, in the character’s words, or that there are none; showing is not recalling', async () => {
+    const now = jest.spyOn(Date, 'now');
+    try {
+      now.mockReturnValue(T0);
+      const t = await town();
+      expect((await t.as(look)).me.commitments).toEqual({ open: 0, shown: [], trust: 'untrusted' });
+      for (const [i, text] of ['Reap the wheat.', 'Bring Ana a loaf.', 'Mend the fence.', 'Ask Bo about the mill.'].entries()) {
+        now.mockReturnValue(T0 + i * 1000);
+        await t.as(commit, { text });
+      }
+      expect((await t.as(look)).me.commitments).toEqual({
+        open: 4,
+        shown: [
+          { n: 1, text: 'Reap the wheat.' },
+          { n: 4, text: 'Ask Bo about the mill.' },
+          { n: 3, text: 'Mend the fence.' },
+        ],
+        trust: 'untrusted',
+      });
+      // Out of the town too; and a CLI from before commitments is told nothing of them.
+      await t.setSamInTown(false);
+      expect((await t.as(look)).me.commitments.open).toBe(4);
+      expect(await t.as(look, {}, HEALTH_CONTRACT)).not.toHaveProperty('me.commitments');
+      expect(t.rows('playerMemories').map((m: any) => [m.recalls, m.lastRecalledClock - m.keptClock])).toEqual([[0, 0], [0, 0], [0, 0], [0, 0]]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test('a wake that finds the character doing nothing shows them too', async () => {
+    const t = await town();
+    await t.as(commit, { text: 'Reap the wheat.' });
+    const r = await t.as(townListen, { listener: 'l1', observe: true });
+    expect(r.wake.commitments).toEqual({ open: 1, shown: [{ n: 1, text: 'Reap the wheat.' }], trust: 'untrusted' });
+    expect(t.rows('playerMemories')[0].recalls).toBe(0);
+  });
+
+  test('the hint says when an open commitment is about who comes into view, never what it is', async () => {
+    const t = await town();
+    const hint = async (listener: string) => {
+      await appendEvents(t.db as any, t.worldId, [inView('p:2')], () => t.sam);
+      const r: any = await listen(t.db as any, { worldId: t.worldId, player: t.sam, listener, follow: true, replace: true });
+      const e = r.events[r.events.length - 1];
+      return [e.familiar ?? null, e.familiarOpen ?? null];
+    };
+    await t.keep('Ana told me the lake freezes in winter.');
+    expect(await hint('a')).toEqual(['Ana', null]);
+    await t.as(commit, { text: 'Bring Ana a loaf.' });
+    expect(await hint('b')).toEqual(['Ana', true]);
+    await t.as(close, { n: 1, text: 'Gave it to her.' });
+    expect(await hint('c')).toEqual(['Ana', null]);
+  });
+
+  test('an open commitment is not gone over or folded in sleep; closed, it fades like any memory', async () => {
+    const now = jest.spyOn(Date, 'now');
+    try {
+      now.mockReturnValue(T0);
+      const t = await town();
+      await t.setSamInTown(false);
+      await t.setSamInTown(true);
+      await t.as(commit, { text: 'Reap the wheat.' });
+      await t.as(commit, { text: 'Mend the fence.' });
+      await t.keep('Ana told me the lake freezes in winter.');
+      await t.keep('Quiet afternoon.');
+      now.mockReturnValue(T0 + 3 * HOUR);
+      await t.setSamAsleep(true);
+      // Numbers go on from the commitments': one number never means two memories.
+      const listed = await t.as(dream);
+      expect(listed.memories.map((m: any) => [m.n, m.text])).toEqual([
+        [3, 'Ana told me the lake freezes in winter.'],
+        [4, 'Quiet afternoon.'],
+      ]);
+      expect((await t.as(sleep)).fading).toBe(2);
+      await expect(t.as(fold, { text: 'All of it.', from: [1, 3, 4] })).rejects.toThrow('1 is an open commitment, not a fading memory. Close it first; nothing was kept.');
+      expect(t.rows('playerMemories')).toHaveLength(4);
+      // Closed, it is ordinary history: it fades from when it was last kept or recalled, and can be folded.
+      await t.setSamAsleep(false);
+      await t.as(close, { n: 2, text: 'The fence is mended.' });
+      await t.setSamAsleep(true);
+      expect((await t.as(dream)).memories.map((m: any) => m.n)).toEqual([2, 3, 4]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test('the playtest counts idle time with no commitment open', () => {
+    // Idle 0-100 and 200-300; a commitment open 50-250, another from 280 on.
+    expect(idleWithNoneOpen([[0, 100], [200, 300]], [{ keptAt: 50, closedAt: 250 }, { keptAt: 280 }])).toBe(50 + 30);
+    expect(idleWithNoneOpen([[0, 100]], [])).toBe(100);
   });
 });
