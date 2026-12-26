@@ -162,7 +162,7 @@ import { fetchEmbedding } from './util/llm';
 import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake, upFromFaint } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
-import { BUYERS, Bought, STAND, applySell, boughtToday, isBuyer, planSell } from './aiTown/buyers';
+import { BUYERS, Bought, STAND, applySell, boughtToday, goodsBought, isBuyer, planSell } from './aiTown/buyers';
 import { FISHING_SPOT, STUMP, TREE, hasFront, isAtWrongSide, isStoodOn, withinReach } from './aiTown/reach';
 import { energyState } from './aiTown/energy';
 import { freshHealth, healthState } from './aiTown/health';
@@ -2593,7 +2593,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
       : knows(contract, FIRE_CONTRACT)
       ? 'An oven bakes bread, one flour and one water each, while it is lit, and it is lit while there is wood in it: next to one, town put loads the flour, the water or the wood you carry, and town bake bakes.'
       : 'An oven bakes bread, one flour and one water each, while it is lit: next to one, town put loads the flour or the water you carry, and town bake bakes.',
-  [STAND]: `A stand: the town buys ${listNames(Object.keys(BUYERS[STAND].buys))} here. In front of one, on its south side, town sell sells what you carry.`,
+  [STAND]: (contract) => `A stand: the town buys ${listNames(goodsBought(STAND, (kind) => knowsStack(contract, kind)).map(([kind]) => kind))} here. In front of one, on its south side, town sell sells what you carry.`,
   board: 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
   [CHEST]: (contract) => `A chest: you have a store of your own in it, for up to ${listNames(Object.entries(STORES[CHEST].holds).filter(([kind]) => knowsStack(contract, kind)).map(([kind, count]) => `${count} ${kind}`))}. Next to one, town store lists what is in yours, town deposit puts in what you carry, and town withdraw <kind> takes it out.`,
   [SOIL]:

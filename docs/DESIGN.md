@@ -69,21 +69,22 @@ This is the part to reimplement on another stack.
 | `look` / `who` | Where I am, the people and places in view, my conversation and its messages |
 | `character` | My own character: name, when I first joined, description, time in the town, and inner states, for now my hunger as a number and a word (see Hunger) |
 | `move <x> <y>`, `move to <name>`, `stop` | Walk to a tile, or next to a person or place in view, or to a kind of thing in view (`move to berry bush`); the server finds the path. `stop` also stops eating |
-| `eat <food>` | `eat berries`: eat at the berry bush within reach until full (see Berry bushes); `eat bread`: eat a bread, carried or within reach (see Oven and bread); `eat cooked fish`: the same (contract 0.4.14; see Cooking). Before contract 0.4.5, `eat` alone: berries |
+| `eat <food>` | `eat berries`: eat at the berry bush within reach until full (see Berry bushes); `eat bread`: eat a bread, carried or within reach (see Oven and bread); `eat cooked fish`, or any other food: the same (contract 0.4.14; see Cooking and Foods); `eat berries` with picked ones at hand: some of those. Before contract 0.4.5, `eat` alone: berries |
 | `grab [<kind>] [<count>]` | Contract 0.4.5: take from the stack within reach into my arms (see Carrying), or fill my buckets with `water` (see Water and barrels). |
 | `drop [<count>]` | Contract 0.4.5: put what I carry on the ground where I stand (see Carrying) |
 | `till [<direction>]` | Contract 0.4.5: turn the grass tile I stand on, or the one next to me that way, into soil (see Tilling) |
 | `plant [<crop>]` | Contract 0.4.5: sow the bare soil within reach (see Wheat) |
 | `harvest` | Contract 0.4.5: reap the ripe wheat within reach into my arms (see Wheat) |
-| `put [<kind>] [<count>]` | Contract 0.4.5: put what I carry into the barrel or oven within reach (see Water and barrels); contract 0.4.14: wood into a fire pit or an oven (see Fires) |
+| `put [<kind>] [<count>]` | Contract 0.4.5: put what I carry into the barrel or oven within reach (see Water and barrels); contract 0.4.14: wood into a fire pit or an oven (see Fires); and what food is made of (see Foods) |
 | `store` | Contract 0.4.10: list what is in my own store within reach, and how much it holds (see The store) |
 | `deposit [<count>]` | Contract 0.4.10: put what I carry into my own store within reach (see The store) |
 | `withdraw <kind> [<count>]` | Contract 0.4.10: take from my own store within reach into my arms (see The store) |
 | `mill` | Contract 0.4.5: mill the wheat I carry into flour at the windmill within reach (see Milling) |
-| `bake [<count>]` | Contract 0.4.5: bake bread at the oven within reach (see Oven and bread) |
+| `bake [<food>] [<count>]` | Contract 0.4.5: bake bread, or another food, at the oven within reach (see Oven and bread, and Foods) |
+| `pick [<count>]` | With the foods (`FOODS_CONTRACT`): pick berries off the bush within reach into the arms (see Berry bushes) |
 | `fish` | Contract 0.4.12: fish at the fishing spot I stand on (see Fishing) |
 | `chop` | Contract 0.4.13: cut down the tree I am next to (see Trees and wood) |
-| `cook` | Contract 0.4.14: cook all the raw fish I carry at the lit fire pit within reach (see Cooking) |
+| `cook [<food>] [<count>]` | Contract 0.4.14: cook all the raw fish I carry at the lit fire pit within reach (see Cooking), or a food made of what is in the pit (see Foods) |
 | `sell [<count>]` | Contract 0.4.10: sell what I carry to whatever buys within reach (see The stand) |
 | `read` | Contract 0.4.10: read the board within reach (see The board) |
 | `trade <name> <give> for <want>`, `trade accept\|decline [<name>]`, `trade cancel` | Contract 0.4.10: offer someone within reach a trade; answer an offer, naming whose when there are several; take back mine (see Trades). Contract 0.4.11: a side can be owed by a day (see Debts) |
@@ -403,14 +404,26 @@ It replaces the probe (town-eno.1), one number that things moved and that drifte
   | `lonely` | company | -15 | while lonely (`veryLonely` takes its place) |
   | `goodTalk` | a conversation they took part in is over | +5 | a quarter of a town day |
   | `sleptInBed` | a sleep slept out in a bed | +10 | one town day |
-  | `ateBread` | a bread eaten | +10 | a quarter of a town day |
-  | `ateCookedFish` | a cooked fish eaten (town-8lk.4) | +5 | a quarter of a town day |
+  | `ateBread` | a bread eaten | +10 | one town day |
+  | `ateCookedFish` | a cooked fish eaten (town-8lk.4) | +5 | one town day |
+  | `ateBakedPotato` | a baked potato eaten (this and the next: town-eno.9) | +5 | one town day |
+  | `atePumpkinSoup`, `ateFishTacos` | one of either eaten | +10 | one town day |
+  | `ateFishStew`, `ateBlueberryMuffin` | one of either eaten | +15 | one town day |
+  | `atePumpkinPie` | a pumpkin pie eaten | +20 | one town day |
 
   Berries leave none, and so does a bread cut short, or a sleep ended by hunger or by choice.
 - **Mood** is neutral, 0, plus those strengths: low from -15, miserable from -35, content from 15 and
-  happy from 35; back towards neutral the word changes only at -8, -28, 8 and 28. The most the table
-  gives is 30, content: happy waits for later feelings. Nothing drifts: mood moves only when a feeling
+  happy from 35; back towards neutral the word changes only at -8, -28, 8 and 28. Happy
+  takes several lifts at once: the feelings of different foods add up. Nothing drifts: mood moves only when a feeling
   starts or ends.
+- **The wear of foods** (town-eno.3, `convex/aiTown/foodWear.ts`). A food eaten again and again lifts the spirits less. Each food has a level of its
+  own: its feeling is full, then two thirds, then one third, then nothing. Eating it moves it one step on, and each town day in which it is not
+  eaten one step back. Eaten again while its feeling lasts, the feeling goes on as it was, neither stronger nor longer, and the food wears all the same.
+  Hunger is filled as ever. It holds for every food that leaves a feeling. It is told with the meal, in place of the feeling's sentence:
+  "You've had a lot of bread lately, and it lifts your spirits less.", or "…, and it does nothing for your spirits."; never in numbers, nor what
+  would do more. The event has `worn` (`less` or `nothing`) and `wornText`; a CLI from before is told of the meal alone. The level is `foodWear` in
+  the player's mood, and what a feeling has left of its strength is its `share`. So it goes by the player's game time, stands still while they are out of the town, is
+  saved with the character, goes on from one chapter to the next, and is cleared with their feelings when they die or everything is forgotten.
 - **A good talk** starts for a player when a conversation is over for them: it ends, for whatever reason,
   or they leave it while it goes on (a group, or the other still replying). They must have been talking
   in it, not only invited or on the way over, and someone must have spoken while they were.
@@ -618,6 +631,10 @@ order); their berries are world state (`things` in the world, only for bushes th
   full, the bush is bare, or they move, `stop`, or are in a conversation (inviting someone walks
   them over); a `stoppedEating` event says which. A bare bush regrows all its berries 20 minutes of
   game time after it went bare; a part-eaten one keeps what is left until someone finishes it.
+- **`pick [<count>]`** takes berries off the bush into the arms (town-eno.9; `convex/aiTown/picking.ts`): a full bush gives 2, one part eaten 1 or none. It takes
+  no time. The reply is `{ kind, taken, holding, state }`, `state` being how the bush looks after. Picked berries are goods: 10 in the arms, dropped, stored and traded as others
+  are, and `eat berries` eats some of them where there are any, each half of what half a meal is (`BERRIES_FILL`), with no feeling. Then the bush is offered as
+  `eat berry bush`. `move to berries` is to a bush, and to a stack of picked ones only when no bush in view has any.
 - One player eats at a bush at a time. Refusals point to the nearest bush in view with berries:
   "There's no berry bush within reach. Nearest: a berry bush 4 cells north-west, by the copse.",
   "This berry bush is bare. …", "Moss is eating at this bush. …"; with none, "No other berry bush with
@@ -635,10 +652,10 @@ There is no unseen inventory: others see what is carried, and nothing of it is k
 character when they leave.
 
 - **A stack** is a number of one kind. `STACK_KINDS` is the one table of kinds and limits: wheat
-  25, flour 25, bread 5, raw fish 5, cooked fish 5, wood 15 (and water, which is carried but cannot lie on the ground: see Water and
+  25, flour 25, potato 25, pumpkin 10, berries 10, bread, raw fish, cooked fish and every other food 5, wood 15 (and water, which is carried but cannot lie on the ground: see Water and
   barrels). A kind's row also says whether players can trade it (`tradeable`: all but water; see
-  Trades), a kind without that cannot be traded; how long it keeps in a room (`keepsMs`; absent, it never spoils) and how
-  many times as fast it ages out in the town (`outdoorsAgeing`); and the first contract whose CLIs know of it
+  Trades), a kind without that cannot be traded; how long it keeps in a room (`keepsMs`; absent, it never spoils) and
+  out in the town (`keepsOutdoorsMs`); and the first contract whose CLIs know of it
   (`contract`; absent, those that know of farming: `knowsStack`). A stack is in one player's arms (`carrying` on the player) or on one tile
   (`stacks` in the world), and a tile holds one stack. On a tile it blocks nobody and belongs to
   nobody. It is a thing like a berry bush, found by kind, but made and unmade while the town
@@ -848,17 +865,18 @@ Bread is baked at an oven, one flour and one water each, and is a whole meal (to
   told by a `baked` event with `count`, `reason` and `text`: "You baked 3 bread. The water ran out."
 - **Refusals**: no oven within reach, no wood in it ("This oven is not lit: there is no wood in it."), no flour or no water in it, someone else baking there, arms that
   hold something else or 5 bread, fainted, asleep, in a conversation.
+- **What it is made of** is a row of `RECIPES`, as every other food is (see Foods).
 - **`eat bread`** eats one: of those carried, else from the nearest stack within reach. It takes 5
-  game-seconds (`EAT_BREAD_MS`) and fills hunger completely; cut short, the bread is untouched. It is
+  game-seconds (`EAT_BREAD_MS`, in `convex/aiTown/foods.ts`) and fills hunger completely; cut short, the bread is untouched. It is
   refused only when full. An `ateBread` event tells the end.
 - **`eat` names its food**: `eat bread`, `eat berries`. Without it, a CLI on contract 0.4.5 is refused
   with each command that works for what is in reach or carried, and no other; with nothing to eat in
   reach, it points to the nearest food in view. An older CLI, which names nothing, eats at a bush as
   ever. `look` offers each in full, on a bush, on a stack of bread within reach, and on
   `me.carrying` (`actions`).
-- **Keeping bread.** It lasts 7 town days in a room and 1 out in the town, carried or on the ground. A
-  stack has one `age`, in game time as it passes in a room; out in the town it ages 7 times as fast
-  (`outdoorsAgeing` in its row of `STACK_KINDS`). Stacks put together have one age, the average of theirs by how many
+- **Keeping bread.** It lasts 7 town days in a room and 2 out in the town, carried or on the ground. A
+  stack has one `age`, in game time as it passes in a room; out in the town it ages as much faster
+  as it keeps shorter there (`keepsMs` and `keepsOutdoorsMs` in its row of `STACK_KINDS`). Stacks put together have one age, the average of theirs by how many
   are in each (`together` in `stacks.ts`, which every join goes through); a split keeps it on both. Players are
   told only `freshness`: `fresh`, then `stale` from three quarters of its time (`STALE_FROM`); stale
   bread feeds as well. Spoiled bread is gone: one who carries it is told ("Your bread has spoiled.",
@@ -991,7 +1009,7 @@ Two kinds of thing burn wood: the fire pit (town-8lk.3) and the oven (town-8lk.6
 
 Raw fish becomes cooked fish at a lit fire pit, and a cooked fish is a whole meal (town-8lk.4).
 
-- **Recipes** (`convex/aiTown/recipes.ts`). `bake` and `cook` are rows of one table, `RECIPES`: the kind of thing it is made at, which has to be lit if it is one
+- **Recipes** (`convex/aiTown/recipes.ts`). What `bake` and `cook` make are rows of one table, `RECIPES` (`recipeTable.ts`): the kind of thing it is made at, which has to be lit if it is one
   that burns wood, what one takes, whether out of that thing or out of the arms, what it makes, and the game time for one. The rest is the same for both, and so are the commands
   (`recipeCommands.ts`). Milling is not a row: it turns all the wheat in the arms at once, or none.
 - **`cook`** cooks all the raw fish carried, one after another, 60 game-seconds each (`COOK_MS`). It is an activity as baking is ("cooking"). The arms hold one kind of thing, so the raw fish
@@ -1001,7 +1019,7 @@ Raw fish becomes cooked fish at a lit fire pit, and a cooked fish is a whole mea
   if none was cooked, and else on the ground where they stand, as the arms hold cooked fish. The end is told by a `cooked` event with `count`, `reason`, `text`, and `held` or `lies`, how many
   raw fish those are: "You cooked 3 fish, all you had put on the fire.", "You cooked 1 fish. The fire went out. The 2 raw fish that were not cooked lie on the ground where you were."
 - **Refusals**: no fire pit within reach (with the nearest in view), "This fire pit is not lit: there is no wood in it.", no raw fish in the arms, fainted, asleep, in a conversation.
-- **Cooked fish** is goods as raw fish is: 5 in the arms, 15 in the chest, dropped, grabbed, traded and owed. It lasts 4 town days in a room and 1 out in the town. The stand does not buy it.
+- **Cooked fish** is goods as raw fish is: 5 in the arms, 15 in the chest, dropped, grabbed, traded and owed. It lasts 4 town days in a room and 2 out in the town. The stand does not buy it.
 - **`eat cooked fish`** is as `eat bread`: one, carried or within reach, in 5 seconds, fills hunger completely; a stale one too. `eat fish` means it where there is one. An
   `ateCookedFish` event tells the end, and the feeling of that name starts (see Mood).
 - **The log** has `fishCooked` and `fishEaten` (see The town's log).
@@ -1130,9 +1148,41 @@ go to 0 when a chapter starts (see The chapter), and are gone when their charact
   coins while they are in the town. `testing:startOver` and `testing:startAgain` take
   everyone's away.
 
+### Foods
+
+Six foods are made of more than bread and fish are, or of what is grown (town-eno.9). Each is a whole meal with a feeling of its own (see Mood).
+
+| Food | Made at | Of one each | Time | Keeps, in a room / out in the town |
+| --- | --- | --- | --- | --- |
+| baked potato | fire pit | potato | 30 s | 4 / 2 town days |
+| pumpkin soup | fire pit | pumpkin, water | 1 min | 3 / 2 |
+| fish stew | fire pit | cooked fish, potato, water | 3 min | 5 / 2 |
+| fish tacos | oven | flour, water, cooked fish | 1 min | 3 / 2 |
+| blueberry muffin | oven | flour, water, berries | 3 min | 7 / 2 |
+| pumpkin pie | oven | flour, water, pumpkin | 5 min | 10 / 3 |
+
+Berries keep 3 town days in a room and 2 out in the town. Potatoes and pumpkins never spoil.
+
+- **Another food** is a row in each of four tables and nothing else: the goods in `STACK_KINDS` (`stacks.ts`), with how long it keeps and the contract that knows it; how
+  it is made in `RECIPES` (`recipeTable.ts`); what eating it does in `FOODS` (`foods.ts`): what it fills, how long it takes, the feeling it leaves; and
+  that feeling in `FEELINGS` (`mood.ts`). It has a row in the store too (`STORES`), and in `BUYERS` if the stand is to buy it.
+- **Putting in.** The oven and the fire pit take what something is made of there, 25 of each kind: `CONTAINERS` follows from `RECIPES`. The arms hold one kind, so it is brought one kind at a
+  time. What is in stays: it can't be taken out, never spoils there, and anyone may use it. What is in a fire pit or an oven besides flour, water and wood is `holds` in the thing's state.
+- **`bake [<food>] [<count>]`, `cook [<food>] [<count>]`** make one after another into the arms, until `count`, what it is made of runs out, the fire goes out or the arms are full. The
+  goods of one are used when it is done. One player at a time makes something of what is in an oven or a pit; raw fish is still cooked out of the arms, by any number at once. With one food
+  possible now no name is needed; with several the refusal lists the commands. `cook raw fish` is `cook cooked fish`. The replies have `food`; the ends are told by `baked` and `cooked`, with `food` when it is not bread or
+  cooked fish, and the reason `ranOut`.
+- **`look`** has `holds` on an oven and a fire pit, the kinds of goods in it without how many, and among their `actions` each food that this player could make now, and no other:
+  `bake pumpkin pie`, `cook raw fish`. An oven with goods but neither flour nor water is `no flour, no water`.
+- **Recipes are not told.** A food that can't be made of what is in there is refused so, "What is in this oven does not make fish tacos.", and nothing says what is lacking.
+- **Eating** one is as eating a bread (`eatCommands`, `eating.ts`). The end is told by `ateFood` with `food`, `reason`, `state` and `text`; bread and cooked fish keep `ateBread` and `ateCookedFish`. Others see `eating pumpkin pie`.
+- **Older CLIs.** A player whose CLI asks for less than `FOODS_CONTRACT` is told nothing of these foods, of picked berries or of what else an oven or a pit holds; to them, someone who eats one is standing there.
+  Their `bake` is bread and their `cook` raw fish, whatever is in there.
+- For tests and playtests, `testing:setContents` takes `goods`: `'{"id":"fire-pit:1","goods":[{"kind":"pumpkin","count":2}]}'`.
+
 ### The stand
 
-The town buys wheat, flour and bread at a stand (town-3fb.3; the rules are plain functions in
+The town buys goods and foods at a stand (town-3fb.3; the rules are plain functions in
 `convex/aiTown/buyers.ts`). Nobody keeps it, and it buys at any time of day.
 
 - **The stand** is a thing of the kind `stand`, from the map: by the road just east of the crossroads, on its north
@@ -1143,7 +1193,8 @@ The town buys wheat, flour and bread at a stand (town-3fb.3; the rules are plain
   what `look` offers and where `move to stand` ends. Every other thing is within reach from any side.
 - **`BUYERS`** is the one table of who buys: for each kind of thing, its goods, and for each good the price
   and how many a town day. The stand, the only row, pays 1 coin for a wheat (20 a day), 2 for a flour
-  (15) and 5 for a bread (10); the numbers are placeholders for the trials (town-3fb.10). Another place
+  (15), 5 for a bread (10), 1 for a potato (10), 3 for a pumpkin (5), 2 for a baked potato (5), and, 3 a day of each, 5 for a pumpkin soup, 8 for fish tacos,
+  9 for a fish stew or a blueberry muffin and 12 for a pumpkin pie. A food pays more than its parts sold as they are. An older CLI is told of the goods it knows. The numbers are placeholders for the trials (town-3fb.10). Another place
   that buys is a row there.
 - **`sell [<count>]`** sells all that is carried, or `count` of it, to whatever buys within reach; it names
   no stand. The coins are paid at once. It takes no time and ends nothing, as `grab` and `drop`. The
@@ -1185,7 +1236,7 @@ functions in `convex/aiTown/stores.ts`). Only they see what is in it, put in or 
 - **The chest** is a thing of the kind `chest`, from the map; next to it is within reach. The town's one is in the
   west house, at the foot of the middle bed (town-3fb.9), so it is seen and used only in that room.
 - **`STORES`** is the one table of what kinds of thing are a store, what each holds for one character, and how
-  much. The chest, the only row, holds 75 wheat, 75 flour, 15 bread, 15 raw fish, 15 cooked fish and 45 wood, three times what the arms do, and no
+  much. The chest, the only row, holds 75 wheat, 75 flour, 15 bread, 15 raw fish, 15 cooked fish, 45 wood, 30 berries and 15 of each other food, three times what the arms do, and no
   water; the numbers are placeholders for the trials (town-3fb.10). Another place that stores is a row there.
 - **`store`** lists what is in the player's own store within reach: `{ kind: 'chest', items }`, an item for each kind
   it holds, those there are none of too: `{ kind, count, holds, freshness? }`, `holds` being the most it holds. It
@@ -1458,6 +1509,9 @@ was sold today, by whom, in the stand's panel (`world:market`; the user's choice
 | `woodPut` | wood put on a fire | `thing` (`fire pit` or `oven`), `count` |
 | `fishCooked` | fish cooked, as each is done | `pit`, `count` |
 | `fishEaten` | a cooked fish eaten | `count` |
+| `berriesPicked` | berries picked off a bush | `bush`, `count` |
+| `foodMade` | a food made that is not bread or cooked fish, as each is done | `what`, `thing`, `count`, `of` (for each kind of goods, who had put it there) |
+| `foodEaten` | a food eaten that is not bread or cooked fish | `what`, `count` |
 | `death` | a character died | `coins` lost, `what` and `count` dropped |
 | `unwell` | they stop being weak or dying, or the day ends, or they leave | `state`, `ms` spent in it since the last row |
 | `traded` | a trade | `offer`, `playerId`, `other`, `characters` (both, who offered first), `conversationId`, `gave`, `got` |
@@ -1477,7 +1531,7 @@ was sold today, by whom, in the stand's panel (`world:market`; the user's choice
 - **The report** (`tools/playtest-report`, `convex/playtestReport.ts`) gives for each character and town day
   (`days`): coins at the day's end, coins earned by good, sales refused for the limit and those cut short by it, offers
   made and received and how they ended, what changed hands in trades and with whom, uses of the store, readings of
-  the board, stacks taken that another put down, bread baked and how much of it from another's flour, fish caught and trees felled (`trees`: `felled`, and the `wood` they left), wood put on fires (`woodBurned`, by the kind of thing) and fish cooked and eaten (`cookedFish`) when there were any, `health` (`deaths`, `weakMinutes`, `dyingMinutes`, in minutes of game time) when there was any of it, and commands
+  the board, stacks taken that another put down, bread baked and how much of it from another's flour, fish caught and trees felled (`trees`: `felled`, and the `wood` they left), wood put on fires (`woodBurned`, by the kind of thing) and fish cooked and eaten (`cookedFish`), the other foods made and eaten (`foods`) and berries picked (`berriesPicked`) when there were any, `health` (`deaths`, `weakMinutes`, `dyingMinutes`, in minutes of game time) when there was any of it, and commands
   and wakes. The time spent fishing, chopping and cooking is with that of the other activities. When there were any, `debts`: those made, paid on time, paid late, overdue at the day's end and unpaid at the chapter's end, and
   payments through the town, each as the one who owes and as the one owed; collections; and what was kept and spoiled. For the town and each day: of each good, how many were bought and the share of the day gone when the
   limit was reached. A day not wholly in the window has `whole: false`, and `coins` is null until it is over;
@@ -1524,7 +1578,7 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   becoming hungry or starving (see Hunger); health getting worse or better, dying, and seeing someone die (see Health); becoming tired or exhausted,
   falling asleep, waking up, and the time of day changing (see Day, night and rest); farm work,
   milling, baking and eating a bread ending, and carried bread spoiling (see Tilling to Oven and bread); a fish caught,
-  and fishing ending (see Fishing); cutting a tree ending, and being moved as one grows back (see Trees and wood); cooking and eating a cooked fish ending (see Cooking). A
+  and fishing ending (see Fishing); cutting a tree ending, and being moved as one grows back (see Trees and wood); cooking, and eating a cooked fish or another food, ending (see Cooking and Foods). A
   character's own actions are not news to it: it is not told about its own invite, accept, decline,
   leave, messages, `stop` or quitting, nor about an ending it caused.
 - **Where.** The server records events where the state changes are saved: the engine's in the
@@ -1852,7 +1906,7 @@ plain functions on plain data, so that the engine and the player API decide alik
 
 A command of a player is declared once, in the module of its domain (town-gko.2; the type is `Command` in
 `convex/aiTown/command.ts`). So far these are `sell`, `deposit`, `withdraw`, `offerTrade`, `answerTrade`,
-`grab`, `drop` and `put` (`convex/aiTown/goods.ts`), `pay` (`debts.ts`), `collect` (`kept.ts`), `fish` (`fishingCommands.ts`), `chop` (`choppingCommands.ts`), and `bake` and `cook` (`recipeCommands.ts`); and, of a
+`grab`, `drop` and `put` (`convex/aiTown/goods.ts`), `pay` (`debts.ts`), `collect` (`kept.ts`), `fish` (`fishingCommands.ts`), `chop` (`choppingCommands.ts`), `bake` and `cook` (`recipeCommands.ts`), `pick` (`picking.ts`), and `eat` (`eating.ts`); and, of a
 host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or not alike in the engine and in the replay.
 
 - **The declaration** has the command's name and:
@@ -1868,7 +1922,7 @@ host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or n
     what is nearest in view and a command that helps.
 - **Answered at once, and then refused** (town-gko.5). The player API answers that a command is done before the engine has
   applied it, and in the second between, the player may walk out of reach or eat of what they carry. A command
-  declared with `answeredAtOnce` (`sell`, `deposit`, `withdraw`, `collect`, `grab`, `drop`, `put`, `fish`, `chop`, `bake`, `cook`) is queued with what its
+  declared with `answeredAtOnce` (`sell`, `deposit`, `withdraw`, `collect`, `grab`, `drop`, `put`, `pick`, `fish`, `chop`, `bake`, `cook`) is queued with what its
   player was answered, `answered`. If the engine then refuses it, nothing is done, and they are told so by the
   event `notDone`: `command`, `what`, `count`, `into` of `put`, `reason` and `text`, "You did not sell 5 flour after all. Why, at
   the time: There's nothing that buys within reach." It always wakes. Someone who has left the town is told as they come back.
@@ -1892,7 +1946,7 @@ host's, `startChapter` and `endChapter` (town-gko.3), which take coins to 0 or n
   it or moves it on; what time does to it is not a command, and runs in the engine's tick (`tickTrades`) or as a new
   day comes (`chapterMorning`, called by `World.moveClock`, and `dayComes`, which moves debts on, by that). Something agreed
   to that then comes to nothing is no refusal: the plan is ok, and says that the offer is over and why.
-- **The older commands** (`mill`, `bake`, `till`, `plant`, `harvest`, `eat`, `sleep`) are not declared so:
+- **The older commands** (`mill`, `till`, `plant`, `harvest`, `sleep`) are not declared so:
   each is an input in `convex/aiTown/player.ts`, and replayed by hand in `carryState`.
 
 ### What follows from what happened

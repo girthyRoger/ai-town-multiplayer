@@ -1973,7 +1973,7 @@ describe('coins and the stand (town-3fb.2, town-3fb.3)', () => {
     expect(await t.now('Tess', sell)).toMatchObject({ sold: 1, coins: 35, unsold: 1 });
     for (const coins of [-1, 1.5]) await expect(t.host(setCoins, { name: 'Tess', coins })).rejects.toThrow('Coins are a whole number, 0 or more');
     await expect(t.host(setCoins, { name: 'Nobody', coins: 1 })).rejects.toThrow('No player named Nobody in the town');
-    await expect(t.host(setBought, { kind: 'water', count: 1 })).rejects.toThrow('A stand does not buy water. It buys: wheat, flour, bread');
+    await expect(t.host(setBought, { kind: 'water', count: 1 })).rejects.toThrow('A stand does not buy water. It buys: wheat, flour, bread, potato, pumpkin, baked potato, pumpkin soup, fish tacos, fish stew, blueberry muffin, pumpkin pie');
     await expect(t.host(setBought, { kind: 'bread', count: 11 })).rejects.toThrow('A stand buys 0 to 10 bread a day');
   });
 
@@ -3971,7 +3971,8 @@ describe('the log and the report (town-3fb.10)', () => {
       const r = await (report as any)._handler({ db: t.db }, { from, to: clock + 1000 });
 
       expect(r.days.map((d: any) => [d.day, d.whole])).toEqual([[1, false], [one, true], [two, true], [4, false]]);
-      const limits = (i: number) => r.days[i].limits.map((l: any) => [l.good, l.bought, l.reached]);
+      // The first three goods the stand buys; the others are none of them sold here.
+      const limits = (i: number) => r.days[i].limits.slice(0, 3).map((l: any) => [l.good, l.bought, l.reached]);
       expect(limits(1)).toEqual([['wheat', 20, 0.4], ['flour', 0, null], ['bread', 1, null]]);
       expect(limits(2)).toEqual([['wheat', 0, null], ['flour', 0, null], ['bread', 0, null]]);
       const of = (name: string) => r.players.find((p: any) => p.name === name);
@@ -5663,6 +5664,18 @@ describe('foods (town-eno.9)', () => {
     expect(await eats(3)).toMatchObject({ worn: 'nothing', wornText: nothing, text: `${meal} ${nothing}` });
     const old = await eats(1, HEALTH_CONTRACT);
     expect([old.text, 'worn' in old, 'moodText' in old]).toEqual([meal, false, false]);
+  });
+
+  test('the stand buys the foods, and names to an older CLI only what it knows (criterion 10)', async () => {
+    const t = await meadow({ stand: [5, 4] }, undefined, FOODS_CONTRACT);
+    const bought = async (as: any) => (await as('Tess', look)).things.find((x: any) => x.kind === 'stand').buys.map((b: any) => b.kind);
+    expect(await bought(t.on(HEALTH_CONTRACT))).toEqual(['wheat', 'flour', 'bread']);
+    expect(await bought(t.now)).toHaveLength(11);
+    await t.carrying('pumpkin pie', 4);
+    expect(await t.now('Tess', sell)).toMatchObject({ kind: 'pumpkin pie', sold: 3, paid: 36, unsold: 1 });
+    await t.engineRun();
+    await t.carrying('fish stew', 1, STALE);
+    expect(await t.refused(sell)).toContain('The town does not buy stale fish stew.');
   });
 
   test('an older CLI is told nothing of picking and can do none of it', async () => {
