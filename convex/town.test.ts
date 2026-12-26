@@ -290,6 +290,39 @@ describe('berry bushes (town-3xm.2)', () => {
     await expect(as('Tess', eat)).rejects.toThrow(none);
     await expect(as('Theo', moveTo, { target: 'bush' })).rejects.toThrow('No berry bush with berries is in view. Try further afield: walk on and look again.');
   });
+
+  test('move to a thing, a place or a person that went out of view a moment ago; the walk to where someone was asks for them (town-9uw)', async () => {
+    const { db, rows, worldId, joinAs, engineStep, as, patchPlayer, idOf } = await town([]);
+    const layer = Array.from({ length: 60 }, () => Array(20).fill(-1));
+    const things = [{ id: 'bush:1', kind: 'berry bush', cells: [[3, 3]] }];
+    const places = [{ id: 'knoll', name: 'the knoll', classId: 'x', description: '', height: 0, blocksSight: false, cells: [[6, 3]] }];
+    await db.insert('maps', { worldId, width: 60, height: 20, tileSetUrl: '', tileSetDimX: 0, tileSetDimY: 0, tileDim: 16, bgTiles: [], objectTiles: [layer], animatedSprites: [], places, things });
+    for (const name of ['Tess', 'Theo']) await joinAs(name);
+    await engineStep();
+    await patchPlayer('Tess', { position: { x: 50, y: 10 } });
+    await patchPlayer('Theo', { position: { x: 5, y: 15 } });
+    const to = (target: string) => as('Tess', moveTo, { target });
+    const refusals = ["You can't see a berry bush from here.", "You can't see knoll from here.", "You can't see Theo from here."];
+    const refused = async () => {
+      for (const [i, target] of ['bush', 'knoll', 'Theo'].entries()) await expect(to(target)).rejects.toThrow(refusals[i]);
+    };
+    await refused();
+    const seen = (ago: number) =>
+      patchPlayer('Tess', {
+        lately: [
+          { what: 'thing', id: 'bush:1', kind: 'berry bush', cells: [[3, 3]], at: Date.now() - ago },
+          { what: 'place', id: 'knoll', at: Date.now() - ago },
+          { what: 'player', id: idOf('Theo'), cells: [[40, 10]], at: Date.now() - ago },
+        ],
+      });
+    await seen(20_000);
+    expect(await to('bush')).toMatchObject({ kind: 'thing', thingId: 'bush:1', name: expect.stringMatching(/^the berry bush.* you saw 2\d seconds ago$/), already: false });
+    expect(await to('knoll')).toMatchObject({ kind: 'place', name: expect.stringMatching(/^the knoll you saw 2\d seconds ago$/) });
+    expect(await to('Theo')).toMatchObject({ kind: 'place', name: expect.stringMatching(/^where you saw Theo 2\d seconds ago$/), destination: { y: 10 } });
+    expect(rows('inputs').filter((i) => i.name === 'moveTo').map((i) => i.args.seeking)).toEqual([undefined, undefined, idOf('Theo')]);
+    await seen(61_000);
+    await refused();
+  });
 });
 
 describe('conversations', () => {

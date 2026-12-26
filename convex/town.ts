@@ -213,6 +213,7 @@ import { putDownWork } from './aiTown/work';
 import { NO_STORE, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
 import { Chapter, beganWhileAway, coinsAway, hasVisited, loadChapter, standingView } from './aiTown/chapter';
+import { Remembered, findRemembered } from './aiTown/lately';
 import { Commitment, SHIELDS, WORK_COMMITMENTS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
 import { GROUP_MAX } from './aiTown/group';
@@ -2859,7 +2860,16 @@ function thingsFrom(
   });
 }
 
-// Walk to a player or place the caller can see, by name: to the spot on or next to it that is
+// Something seen a moment ago, as a target. Where a player was is a place: they may have gone.
+const asTarget = ({ what, id, name, label, cells }: Remembered) => ({
+  kind: what === 'player' ? ('place' as const) : what,
+  name,
+  label,
+  cells,
+  ...(what === 'thing' ? { thingId: id } : {}),
+});
+
+// Walk to a player or place the caller can see, or saw a moment ago (town-9uw), by name: to the spot on or next to it that is
 // shortest to walk to, or nowhere if already there (see approachCell); to a stand, in front of it; to a fishing spot, onto it.
 export const moveTo = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), target: v.string(), because: v.optional(v.string()) },
@@ -2888,25 +2898,36 @@ export const moveTo = mutation({
     const known = (later || !nearest || !!carry) && (!named || knowsThing(args.contract, named));
     const kind = known ? named : null;
     let target: { kind: 'player' | 'place' | 'thing'; name: string; label?: string; cells: Array<{ x: number; y: number }>; thingId?: string };
+    // What is not in view, and went out of it a moment ago (town-9uw, lately.ts): asked for only where the answer would be
+    // that it can't be seen.
+    const remembered = () => {
+      const found = map
+        ? findRemembered({ me, query: args.target, kind, now: Date.now(), nameOf: (id) => info.get(id)?.name, things: map.things ?? [], places: map.places ?? [], areas: map.areas })
+        : undefined;
+      if (found && 'error' in found) throw new ConvexError(found.error);
+      return found;
+    };
+    let memory: Remembered | undefined;
     if (kind) {
       const inView = map ? thingsFrom(world, me, map, (id) => playerName(info, id), undefined, carry).filter((t) => t.kind === kind) : [];
-      if (nearest && inView.length === 0) {
+      if (inView.length === 0) memory = remembered();
+      if (nearest && inView.length === 0 && !memory) {
         throw new ConvexError(`You can't see ${lies ? `any ${kind}` : aThing(kind)} from here.`);
       }
       const thing = nearest ? inView[0] : inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
-      if (!thing) {
+      if (!thing && !memory) {
         if (inView.length === 0) {
           throw new ConvexError(`You can't see a ${kind} from here.${FURTHER_AFIELD}`);
         }
         const here = inView.some((t) => withinReach(me.position, t));
         throw new ConvexError(here ? `This ${kind} is bare. ${noBushWithBerries(true)}` : noBushWithBerries(false));
       }
-      target = {
+      target = memory ? asTarget(memory) : {
         kind: 'thing',
         name: lies ? `the ${kind}` : aThing(kind),
-        label: theThing(thing),
-        thingId: thing.id,
-        cells: thing.cells.map(([x, y]) => ({ x, y })),
+        label: theThing(thing!),
+        thingId: thing!.id,
+        cells: thing!.cells.map(([x, y]) => ({ x, y })),
       };
     } else {
       const found = findTarget({
@@ -2919,20 +2940,25 @@ export const moveTo = mutation({
         ...(map ? { map: { width: map.townWidth ?? map.width, height: map.height } } : {}),
       });
       if ('error' in found) {
-        throw new ConvexError(found.error);
+        // A name that fits several in view is asked about as ever.
+        memory = found.several ? undefined : remembered();
+        if (!memory) throw new ConvexError(found.error);
+        target = asTarget(memory);
+      } else {
+        target = {
+          kind: found.kind,
+          name: found.name,
+          cells:
+            found.kind === 'player'
+              ? [{ x: Math.round(found.position.x), y: Math.round(found.position.y) }]
+              : found.place.cells.map(([x, y]) => ({ x, y })),
+        };
       }
-      target = {
-        kind: found.kind,
-        name: found.name,
-        cells:
-          found.kind === 'player'
-            ? [{ x: Math.round(found.position.x), y: Math.round(found.position.y) }]
-            : found.place.cells.map(([x, y]) => ({ x, y })),
-      };
     }
     const cells = target.cells;
     const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
-    const spot = map && approachCell(map, me.position, cells, others, !!kind && hasFront(kind), !!kind && isStoodOn(kind));
+    const to = memory ? memory.kind : kind;
+    const spot = map && approachCell(map, me.position, cells, others, !!to && hasFront(to), !!to && isStoodOn(to));
     if (!spot) {
       throw new ConvexError(`You can't find a way to ${target.name} from here.`);
     }
@@ -2940,7 +2966,7 @@ export const moveTo = mutation({
     // Already there (on or right next to it): nothing to do (town-03d).
     if (!spot.already) {
       await keepWorldAlive(ctx, worldStatus);
-      await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination, label: target.label ?? target.name, ...because });
+      await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination, label: target.label ?? target.name, ...because, ...(memory?.what === 'player' ? { seeking: memory.id } : {}) });
     }
     return {
       kind: target.kind,
