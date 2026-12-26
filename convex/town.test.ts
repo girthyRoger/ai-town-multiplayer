@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { accept, bake, character, chop, cook, collect, deposit, pay, draughts, drop, eat, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
+import { accept, bake, character, chop, cook, collect, deposit, pay, draughts, drop, eat, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, rent, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, welcome, withdraw } from './town';
 import { Game, saveWorld } from './aiTown/game';
 import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
@@ -12,11 +12,12 @@ import { keptItems, loadKept, tickKept } from './aiTown/kept';
 import { plotIn } from './aiTown/farming';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
 import { readyOven } from './aiTown/oven.forTests';
+import { feesPaid } from './aiTown/coinsTown.forTests';
 import { memoryDb } from './util/memoryDb.forTests';
 import { characterDay } from './playtestDays';
 import { report } from './playtestReport';
@@ -1134,7 +1135,7 @@ describe('water, milling and bread (town-ryd.4, town-ryd.5, town-ryd.6)', () => 
     for (const name of Object.keys(at)) await t.joinAs(name);
     await t.engineStep();
     for (const [name, [x, y]] of Object.entries(at)) await t.patchPlayer(name, { position: { x, y }, lastInput: Date.now() + 3_600_000 });
-    await t.db.patch(t.worldId, { things: states, stacks });
+    await t.db.patch(t.worldId, { things: states, stacks, rents: feesPaid(t.rows('characters').map((c) => c._id as string)) });
     const on = (contract: string) => (name: string, fn: any, args: object = {}) => t.as(name, fn, { contract, ...args });
     const now = on(FARMING_CONTRACT);
     const refused = (fn: any, args: object = {}, name = 'Tess') => now(name, fn, args).then(() => 'done', (e: any) => e.data);
@@ -2233,6 +2234,8 @@ async function meadow(objects: Record<string, [number, number]>, at: Record<stri
   for (const name of Object.keys(at)) await t.joinAs(name, { contract } as object);
   await t.engineRun();
   for (const [name, position] of Object.entries(at)) await t.patchPlayer(name, { position, lastInput: Date.now() + 3_600_000 });
+  // The tests are not of fees, but for those of town-0jt.3.
+  await t.db.patch(t.worldId, { rents: feesPaid(t.rows('characters').map((c) => c._id as string)) });
   const on = (contract: string) => (name: string, fn: any, args: object = {}) => t.as(name, fn, { contract, ...args });
   const now = on(contract);
   // What the page's panels are sent (town-3fb.9).
@@ -3753,7 +3756,7 @@ describe('the log and the report (town-3fb.10)', () => {
     const [rosa, bo, cy] = t.rows('characters').map((c) => c._id as string);
     const log = () => t.rows('gameEvents').filter((e) => LOG.includes(e.kind));
     const last = (kind: string) => log().filter((e) => e.kind === kind).at(-1).data;
-    const at = async (share: number, day = 1) => void (await t.db.patch(t.worldId, { clock: { time: (day - 1 + share) * HOUR } }));
+    const at = async (share: number, day = 1) => void (await t.db.patch(t.worldId, { clock: { time: (day - 1 + share) * HOUR }, rents: feesPaid([rosa, bo, cy], day) }));
     // A command, and the engine taking it in.
     const does = async (name: string, fn: any, args: object = {}) => {
       const r = await t.now(name, fn, args);
@@ -3871,6 +3874,7 @@ describe('the log and the report (town-3fb.10)', () => {
       await t.does('Bo', trade, { what: 'accept' });
       await t.does('Rosa', sell);
       await t.host(startDay);
+      await t.db.patch(t.worldId, { rents: feesPaid([t.bo], 3) });
       // Day 3: Rosa stores flour, takes some, puts the rest in the oven and drops wheat; Bo takes and bakes.
       await t.holds('Rosa', 'flour', 6);
       await t.does('Rosa', deposit, { count: 5 });
@@ -3953,10 +3957,11 @@ describe('the log and the report (town-3fb.10)', () => {
 });
 
 describe('a command answered as done that the engine then refuses is told to its player (town-gko.5)', () => {
+  serveEconomy();
   type T = Awaited<ReturnType<typeof meadow>>;
   const at = { Tess: { x: 5, y: 5 } };
-  const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], board: [6, 5], barrel: [5, 6], oven: [6, 6], 'fishing spot': [5, 5], tree: [4, 4], 'fire pit': [6, 4] };
-  const place = (contract = FIRE_CONTRACT) => meadow(things, at, contract);
+  const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], board: [6, 5], barrel: [5, 6], oven: [6, 6], 'fishing spot': [5, 5], tree: [4, 4], 'fire pit': [6, 4], windmill: [4, 6] };
+  const place = (contract = ECONOMY_CONTRACT) => meadow(things, at, contract);
   const world = async (t: T, more: object) => t.db.patch(t.worldId, more);
   const lies = (kind: string, count: number) => ({ stacks: [{ id: 'stack:5,5', kind, x: 5, y: 5, count }] });
   const keeps = async (t: T, items: object[]) => world(t, { kept: [{ character: t.rows('characters')[0]._id, items, told: true }] });
@@ -3982,6 +3987,8 @@ describe('a command answered as done that the engine then refuses is told to its
     ['grab, of water', (t) => world(t, { things: [{ id: 'barrel:1', water: 6 }] }), grab, { kind: 'water' }, { taken: 2 }, away, { command: 'grab', what: 'water', count: 2, reason: 'none' }, "grab 2 water after all. Why, at the time: There's no water within reach."],
     ['fish', async () => undefined, fish, {}, { already: false }, away, { command: 'fish', reason: 'none' }, "fish after all. Why, at the time: You're not at a fishing spot."],
     ['bake', (t) => world(t, { things: [readyOven({ flour: 2, water: 2 })] }), bake, { count: 2 }, { count: 2 }, (t) => world(t, { things: [{ id: 'oven:1', flour: 2, water: 2 }] }), { command: 'bake', reason: 'fireOut' }, 'bake after all. Why, at the time: This oven is not lit: there is no wood in it.'],
+    ['mill, and the day that was paid for is over', (t) => t.carrying('wheat', 5), mill, {}, { count: 5 }, (t) => world(t, { rents: undefined }), { command: 'mill', reason: 'unpaid' }, 'mill after all. Why, at the time: The windmill is rented by the day: town rent, 2 coins.'],
+    ['rent', async (t) => { await world(t, { rents: undefined }); await t.patchPlayer('Tess', { coins: 4 }); }, rent, {}, { paid: 2 }, (t) => t.patchPlayer('Tess', { coins: 1 }), { command: 'rent', reason: 'coins' }, 'rent after all. Why, at the time: The windmill costs 2 coins a day, and you have only 1 coin.'],
     ['cook', async (t) => { await world(t, { things: [{ id: 'fire pit:1', burnsFor: 9_000_000 }] }); await t.carrying('raw fish', 2); }, cook, {}, { count: 2 }, (t) => world(t, { things: [] }), { command: 'cook', reason: 'fireOut' }, 'cook after all. Why, at the time: This fire pit is not lit: there is no wood in it.'],
     ['chop', async () => undefined, chop, {}, { already: false }, away, { command: 'chop', reason: 'none' }, "chop after all. Why, at the time: There's no tree within reach."],
   ];
@@ -4003,7 +4010,7 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'chop', 'collect', 'cook', 'deposit', 'drop', 'fish', 'grab', 'put', 'sell', 'withdraw']);
+    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'chop', 'collect', 'cook', 'deposit', 'drop', 'fish', 'grab', 'mill', 'put', 'rent', 'sell', 'withdraw']);
     expect(new Set(ROWS.map((r) => (r[6] as any).command)).size).toBe(covered.length);
   });
 
@@ -5430,5 +5437,55 @@ describe('health (town-0jt.1)', () => {
     expect(saved(t).health).toBeDefined();
     await (startOver as any)._handler({ db: t.db, scheduler: { runAfter: async () => undefined } }, { confirm: 'forget everything' });
     expect(saved(t).health).toBeUndefined();
+  });
+});
+
+// A CLI on a contract this server doesn't serve yet: the number is set at release (contract.ts).
+function serveEconomy() {
+  const served = SERVED_CONTRACTS[0];
+  beforeAll(() => void (SERVED_CONTRACTS[0] = ECONOMY_CONTRACT));
+  afterAll(() => void (SERVED_CONTRACTS[0] = served));
+}
+
+describe('renting the windmill and the oven (town-0jt.3)', () => {
+  serveEconomy();
+  const mills = async () => {
+    const t = await meadow({ windmill: [5, 4], oven: [6, 6] }, { Tess: { x: 5, y: 5 }, Theo: { x: 6, y: 5 } }, ECONOMY_CONTRACT);
+    await t.db.patch(t.worldId, { rents: undefined, things: [readyOven({ flour: 5, water: 5 })] });
+    await t.carrying('wheat', 3);
+    return t;
+  };
+
+  test('look tells the fee and whether I have paid; work is refused with the fee until then, and goes on after, before the engine has caught up and after (criteria 2, 4, 7)', async () => {
+    const t = await mills();
+    expect(await t.thing('windmill')).toMatchObject({ actions: [], rent: { price: 2, paid: false, text: '2 coins a day to mill here. You have not paid for today.' } });
+    expect(await t.refused(mill)).toBe('The windmill is rented by the day: town rent, 2 coins.');
+    expect(await t.refused(bake, {}, 'Theo')).toBe('The oven is rented by the day: town rent, 4 coins.');
+    expect(await t.refused(rent)).toBe('The windmill costs 2 coins a day, and you have none.');
+    await t.patchPlayer('Tess', { coins: 9 });
+    await t.patchPlayer('Theo', { coins: 4 });
+    expect((await t.thing('windmill')).actions).toEqual(['rent']);
+    expect(await t.now('Tess', rent)).toEqual({ did: 'rented', kind: 'windmill', paid: 2, coins: 7, text: 'You paid 2 coins. You can mill here until morning.' });
+    const after = async () => [await t.thing('windmill'), await t.thing('windmill', 'Theo')].map((x: any) => [x.rent.paid, x.actions]);
+    expect(await after()).toEqual([[true, ['mill']], [false, ['rent']]]);
+    await t.engineRun();
+    expect(await after()).toEqual([[true, ['mill']], [false, ['rent']]]);
+    expect(await t.now('Tess', mill)).toEqual({ count: 3, already: false });
+    // The other thing in reach is the next to be paid for.
+    expect(await t.now('Tess', rent)).toMatchObject({ kind: 'oven', paid: 4, coins: 3, text: 'You paid 4 coins. You can bake here until morning.' });
+    expect(await t.refused(rent)).toBe('You have paid for the windmill today. You can mill here until morning.');
+    await t.patchPlayer('Tess', { position: { x: 20, y: 5 } });
+    expect(await t.refused(rent)).toMatch(/^There's nothing to rent within reach/);
+  });
+
+  test('an older CLI is told of no fee, and that paying needs a newer one', async () => {
+    const t = await mills();
+    const old = t.on(FIRE_CONTRACT);
+    await t.patchPlayer('Tess', { coins: 9 });
+    const windmill = (await old('Tess', look)).things.find((x: any) => x.kind === 'windmill');
+    expect(windmill).toMatchObject({ actions: [] });
+    expect(windmill).not.toHaveProperty('rent');
+    await expect(old('Tess', mill)).rejects.toMatchObject({ data: 'The windmill is rented by the day, and paying for it needs a newer town CLI. Update the town CLI.' });
+    await expect(old('Tess', rent)).rejects.toMatchObject({ data: 'Renting needs a newer town CLI. Update the town CLI.' });
   });
 });

@@ -89,6 +89,8 @@ export type LogData =
   | { kind: 'keptLost'; character: string; what: string; count: number }
   // Into and out of their own store (town-3fb.4).
   | (Doer & { kind: 'storePut' | 'storeTaken'; store: string; what: string; count: number })
+  // A thing's fee paid for the day (town-0jt.3); `thing`: its kind.
+  | (Doer & { kind: 'rented'; thing: string; coins: number })
   // The board was read (town-3fb.6); `thing`: the kind of thing it was read on.
   | (Doer & { kind: 'boardRead'; thing: string })
   // A stack laid on the ground, `unasked` when they fell asleep or left; and one, or some of it, taken from
@@ -1071,6 +1073,7 @@ export function tellEvent(
     case 'saleRefused':
     case 'storePut':
     case 'storeTaken':
+    case 'rented':
     case 'boardRead':
     case 'putDown':
     case 'pickedUp':

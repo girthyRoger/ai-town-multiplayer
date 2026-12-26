@@ -12,6 +12,7 @@ import { FARMING_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT } from
 import type { Actor } from './actor';
 import { thingsInReach } from './containers';
 import { CUT_SHORT, CutShort, FARM_WORK, FarmWork, Farming, farmWorkOf } from './farming';
+import type { FeeDue, Unpaid } from './rents';
 import { BREAD, COOKED_FISH, Carrying, RAW_FISH, WOOD, told } from './stacks';
 import type { StopEatingReason, ThingDef } from './things';
 
@@ -83,12 +84,16 @@ export const doingSince = (activity: string) =>
 
 export type MillPlan =
   | { ok: true; count: number }
-  // Why not: no windmill in reach; no wheat in the arms.
+  // Why not: no windmill in reach; its fee is not paid for today; no wheat in the arms.
   | { ok: false; reason: 'none' }
+  | Unpaid
   | { ok: false; reason: 'noWheat'; holding?: Carrying };
 
-export function planMill(things: ThingDef[], who: Actor): MillPlan {
+/** What beginning to mill would do. `feeDue`: what they still have to pay for it (rents.ts). */
+export function planMill(things: ThingDef[], who: Actor, feeDue: FeeDue): MillPlan {
   if (!thingsInReach(things, who, (kind) => kind === WINDMILL).length) return { ok: false, reason: 'none' };
+  const unpaid = feeDue(WINDMILL);
+  if (unpaid) return unpaid;
   if (who.carrying?.kind !== WHEAT) return { ok: false, reason: 'noWheat', ...(who.carrying ? { holding: who.carrying } : {}) };
   return { ok: true, count: who.carrying.count };
 }
@@ -99,10 +104,10 @@ export type CraftEndReason = 'done' | 'noFlour' | 'noWater' | 'neither' | 'fireO
 
 /**
  * Mills on for `dt` of game time. Returns why it is over, or undefined while it goes on. All of it or none: the arms
- * hold one kind, so a stack can't be milled in part.
+ * hold one kind, so a stack can't be milled in part. The fee was asked for as it began (town-0jt.3).
  */
 export function workMill(things: ThingDef[], who: Actor, work: Crafting & { doing: 'milling' }, dt: number): CraftEndReason | undefined {
-  const plan = planMill(things, who);
+  const plan = planMill(things, who, () => undefined);
   if (!plan.ok) return plan.reason === 'none' ? 'gone' : 'otherKind';
   work.worked += dt;
   if (work.worked < plan.count * MILL_MS) return undefined;

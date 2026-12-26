@@ -1,5 +1,6 @@
 // For tests only (not deployed, as its name has more than one dot): a small town with CLI players, and
 // built-in ones (ids from p:9 on), run by the engine itself, for the stories of epic town-3fb.
+import { RENTS } from './rents';
 import { Game } from './game';
 import { isStoodOn } from './reach';
 import { SerializedPlayer } from './player';
@@ -15,6 +16,9 @@ export function makeMap(things: NonNullable<SerializedWorldMap['things']> = [], 
   for (const { kind, cells } of things) if (!isStoodOn(kind)) for (const [x, y] of cells) objects[x][y] = 0;
   return { width: SIZE, height: SIZE, tileSetUrl: '', tileSetDimX: 32, tileSetDimY: 32, tileDim: 32, bgTiles: [layer(1)], objectTiles: [objects], animatedSprites: [], things, ...(areas ? { areas } : {}) };
 }
+
+/** As when these characters have paid every fee of a town day (town-0jt.3), for the tests that are not of fees. */
+export const feesPaid = (characters: string[], day = 1) => ({ day, paid: characters.flatMap((character) => Object.keys(RENTS).map((thing) => ({ character, thing }))) });
 
 /** Players stand in a row from (9, 5) on, unless told otherwise. */
 export function coinsTown(

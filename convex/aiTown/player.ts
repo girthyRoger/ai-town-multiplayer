@@ -62,7 +62,7 @@ import { hasFire, setLogs } from './fires';
 import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
 import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
-import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, planMill, workMill, workOf } from './crafting';
+import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, workMill, workOf } from './crafting';
 import { Ground, OffTheFire, workMake } from './recipes';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
@@ -1276,7 +1276,7 @@ function startWork(
   game: Game,
   now: number,
   args: { playerId: string; because?: string },
-  plan: (player: Player) => { tilling: Tilling } | { farming: Farming } | { crafting: Crafting },
+  plan: (player: Player) => { tilling: Tilling } | { farming: Farming },
 ) {
   const player = game.world.players.get(parseGameId('players', args.playerId));
   if (!player?.human) {
@@ -1856,21 +1856,6 @@ export const playerInputs = {
         throw new Error(`No ${store} holds ${count} ${kind}`);
       }
       setStored(game.world.stores, store, character, kind, count > 0 ? { kind, count, ...(age ? { age } : {}) } : undefined);
-      return null;
-    },
-  }),
-  // Mill all the wheat carried, at a windmill within reach (town-ryd.5). As farm work: the player API refuses
-  // first, with the reason; this covers what changed in between.
-  mill: inputHandler({
-    args: { playerId, because: v.optional(v.string()) },
-    handler: (game, now, args) => {
-      startWork(game, now, args, (player) => {
-        const plan = planMill(game.worldMap.things, player);
-        if (!plan.ok) {
-          throw new Error(`Can't mill: ${plan.reason}`);
-        }
-        return { crafting: { doing: 'milling', worked: 0 } };
-      });
       return null;
     },
   }),

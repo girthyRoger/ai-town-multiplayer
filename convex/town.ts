@@ -93,6 +93,7 @@ import {
 } from './aiTown/containers';
 import { WINDMILL, doingSince, planMill, seenAt, workOf, workerAt } from './aiTown/crafting';
 import { planMake } from './aiTown/recipes';
+import { RENTS, applyRent, feesDue, isRented, planRent, rentRefusal, rentedText } from './aiTown/rents';
 import { FishPlan, planFish } from './aiTown/fishing';
 import { seedOf } from './aiTown/chance';
 import { FIRE_PIT, fireShown } from './aiTown/fires';
@@ -210,9 +211,9 @@ import { Town, replay } from './aiTown/command';
 import { COMMANDS, isCommand } from './aiTown/commands';
 import { BOARD, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
 import { putDownWork } from './aiTown/work';
-import { NO_STORE, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
+import { NO_STORE, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, millRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
-import { Chapter, beganWhileAway, coinsAway, hasVisited, loadChapter, standingView } from './aiTown/chapter';
+import { Chapter, beganWhileAway, coinsAway, coinsText, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Remembered, findRemembered } from './aiTown/lately';
 import { Commitment, SHIELDS, WORK_COMMITMENTS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
@@ -225,6 +226,7 @@ import {
   WOOD_CONTRACT,
   FIRE_CONTRACT,
   HEALTH_CONTRACT,
+  ECONOMY_CONTRACT,
   DRAUGHTS_CONTRACT,
   FARMING_CONTRACT,
   FEELINGS_CONTRACT,
@@ -448,7 +450,9 @@ export const look = query({
       .filter((t) => knowsThing(args.contract, t.kind) && (t.kind !== TREE || withinReach(me!.position, t)))
       .map((t) => (knows(args.contract, COINS_CONTRACT) ? t : inWordsBefore(t)))
       // An older CLI knows nothing of fires; an oven says what is in it all the same (town-8lk.6).
-      .map(({ fire, burns, ...t }) => (knows(args.contract, FIRE_CONTRACT) ? { ...t, ...(fire ? { fire } : {}), ...(burns ? { burns } : {}) } : t));
+      .map(({ fire, burns, ...t }) => (knows(args.contract, FIRE_CONTRACT) ? { ...t, ...(fire ? { fire } : {}), ...(burns ? { burns } : {}) } : t))
+      // Nor of fees (town-0jt.3): what they are for is not among its actions until it is paid, which it can't be.
+      .map(({ rent, ...t }) => (!rent ? t : knows(args.contract, ECONOMY_CONTRACT) ? { ...t, rent } : { ...t, actions: t.actions.filter((a) => a !== 'rent') }));
     const view = me
       ? viewFrom({
           me,
@@ -1935,15 +1939,10 @@ export const mill = mutation({
     const mine = meAfter(carry, me, 'mill', args.contract);
     if (workOf(mine) === 'milling') return { count: mine.carrying?.count ?? 0, already: true };
     const map = await loadMap(ctx.db, world);
-    const plan = planMill(map?.things ?? [], mine);
-    if (!plan.ok) {
-      if (plan.reason === 'none') {
-        throw new ConvexError(`There's no windmill within reach${await nearestThing(ctx.db, world, me, carry, WINDMILL)}`);
-      }
-      throw new ConvexError(plan.holding ? `You're carrying ${told(plan.holding)}, and a windmill grinds only wheat.` : "You're not carrying any wheat.");
-    }
+    const plan = planMill(map?.things ?? [], mine, feesDue(carry.town.world, mine.human));
+    if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan, { refusal: (refused) => millRefusal(refused, args.contract), at: WINDMILL });
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'mill', { playerId: me.id, ...because });
+    await sendInput(ctx, worldStatus, 'mill', { playerId: me.id, ...because, answered: { character: mine.human! } });
     return { count: plan.count, already: false };
   },
 });
@@ -1962,7 +1961,7 @@ export const bake = mutation({
     const mine = meAfter(carry, me, 'bake', args.contract);
     if (mine.crafting?.doing === 'baking') return { count: mine.crafting.count ?? null, already: true };
     const map = await loadMap(ctx.db, world);
-    const plan = planMake('baking', map?.things ?? [], carry.states, mine, carry.bakerOf);
+    const plan = planMake('baking', map?.things ?? [], carry.states, mine, carry.bakerOf, feesDue(carry.town.world, mine.human));
     if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan, { refusal: (refused, nameOf) => bakeRefusal(refused, nameOf, args.contract), at: OVEN });
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'bake', { playerId: me.id, ...(count === undefined ? {} : { count }), ...because, answered: { character: mine.human! } });
@@ -1984,7 +1983,7 @@ export const cook = mutation({
     const mine = meAfter(carry, me, 'cook', args.contract);
     if (mine.crafting?.doing === 'cooking') return { count: mine.crafting.raw?.count ?? 0, already: true };
     const map = await loadMap(ctx.db, world);
-    const plan = planMake('cooking', map?.things ?? [], carry.states, mine, () => undefined);
+    const plan = planMake('cooking', map?.things ?? [], carry.states, mine, () => undefined, feesDue(carry.town.world, mine.human));
     if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan, { refusal: cookRefusal, at: FIRE_PIT });
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'cook', { playerId: me.id, ...because, answered: { character: mine.human! } });
@@ -1992,9 +1991,33 @@ export const cook = mutation({
   },
 });
 
+// Pay what a thing within reach costs for the rest of the town day (town-0jt.3): the windmill, to mill there, or the oven,
+// to bake. Each pays for themselves, and until morning it is not asked for again. Like grab, it takes no time.
+export const rent = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    if (!knows(args.contract, ECONOMY_CONTRACT)) throw new ConvexError('Renting needs a newer town CLI. Update the town CLI.');
+    refuseIfFainted(me, 'rent anything', args.contract);
+    const carry = await carryState(ctx.db, worldStatus.engineId, world);
+    const mine = meAfter(carry, me, 'rent anything', args.contract);
+    const map = await loadMap(ctx.db, world);
+    const plan = planRent(map?.things ?? [], feesDue(carry.town.world, mine.human), mine);
+    if (!plan.ok) {
+      const why = rentRefusal(plan);
+      if (plan.reason !== 'none') throw new ConvexError(why);
+      throw new ConvexError(pointing(why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isRented(t.kind)), ', and nothing in view.'));
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'rent', { playerId: me.id, thing: plan.kind, answered: { character: mine.human! } });
+    applyRent(carry.town.world, mine, plan);
+    return { did: 'rented' as const, kind: plan.kind, paid: plan.price, coins: mine.coins ?? 0, text: rentedText(plan) };
+  },
+});
+
 // Why work at a thing can't begin (aiTown/work.ts), in words: with nothing to work at in reach (`at`, a kind of
 // thing), pointing to the nearest in view; with the arms holding something else, how to put it down.
-type WorkRefused = { ok: false; reason: 'none' | 'lacks' | 'fireOut' | 'notCarried' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
+type WorkRefused = { ok: false; reason: 'none' | 'lacks' | 'fireOut' | 'notCarried' | 'noWheat' | 'unpaid' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 type AtWork<Refused> = {
   refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;
   at: string;
@@ -2489,17 +2512,20 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
     "Open water fills your buckets, one in each hand: next to it, town grab water fills both. Water can't lie on the ground: town drop tips it out.",
   [BARREL]:
     'A barrel holds water, for anyone to use: next to one, town put pours in what you carry, and town grab water fills your buckets from it.',
-  [WINDMILL]: 'A windmill grinds wheat into flour: next to one, town mill grinds all the wheat you carry.',
+  [WINDMILL]: (contract) => `A windmill grinds wheat into flour: next to one, town mill grinds all the wheat you carry.${rentEffect(WINDMILL, contract)}`,
   [OVEN]: (contract) =>
-    knows(contract, FIRE_CONTRACT)
+    (knows(contract, FIRE_CONTRACT)
       ? 'An oven bakes bread, one flour and one water each, while it is lit, and it is lit while there is wood in it: next to one, town put loads the flour, the water or the wood you carry, and town bake bakes.'
-      : 'An oven bakes bread, one flour and one water each, while it is lit: next to one, town put loads the flour or the water you carry, and town bake bakes.',
+      : 'An oven bakes bread, one flour and one water each, while it is lit: next to one, town put loads the flour or the water you carry, and town bake bakes.') + rentEffect(OVEN, contract),
   [STAND]: `A stand: the town buys ${listNames(Object.keys(BUYERS[STAND].buys))} here. In front of one, on its south side, town sell sells what you carry.`,
   board: 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
   [CHEST]: (contract) => `A chest: you have a store of your own in it, for up to ${listNames(Object.entries(STORES[CHEST].holds).filter(([kind]) => knowsStack(contract, kind)).map(([kind, count]) => `${count} ${kind}`))}. Next to one, town store lists what is in yours, town deposit puts in what you carry, and town withdraw <kind> takes it out.`,
   [SOIL]:
     'Tilled soil is ground where wheat can grow: next to it, town plant sows the bare tiles and town harvest reaps the ripe ones into your arms. Soil with nothing planted in it turns back to grass after a while.',
 };
+/** Of a thing used for a fee (town-0jt.3), for a CLI that can pay it. */
+const rentEffect = (kind: string, contract: string | undefined) =>
+  knows(contract, ECONOMY_CONTRACT) ? ` It is rented by the day: next to it, town rent pays ${coinsText(RENTS[kind].price)} to ${RENTS[kind].use} there until morning.` : '';
 function stackEffect(kind: string) {
   return `${kind} lies in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down.`;
 }
@@ -2591,7 +2617,7 @@ type CarryState = {
   town: Town;
 };
 // The inputs that end work and eating a bread, as the engine applies them.
-const ENDS_WORK = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn', 'till', 'plant', 'harvest', 'mill']);
+const ENDS_WORK = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn', 'till', 'plant', 'harvest']);
 export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: WorldDoc, atThings = false): Promise<CarryState> {
   const engine = await db.get(engineId);
   const pending = await db
@@ -2613,7 +2639,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const [bakerOf, fisherOf, chopperOf] = [workerOf('baking'), workerOf('fishing'), workerOf('chopping')];
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states },
+    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states },
     now: 0,
     things,
     map: map ?? undefined,
@@ -2673,8 +2699,6 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       dropAll(stacks, who, canLie(who));
       who.sleep = { ...(bed ? { on: 'bed', thingId: bed.id } : { on: 'ground' }), since: input._creationTime };
       dropOffers(who.id);
-    } else if (input.name === 'mill') {
-      if (planMill(things, who).ok) who.crafting = { doing: 'milling', worked: 0 };
     } else if (input.name === 'eat') {
       who.eating = args.thingId ? { thingId: args.thingId } : { breadLeft: EAT_BREAD_MS, ...(args.food ? { food: args.food } : {}) };
     } else if (input.name === 'till') {
@@ -2689,7 +2713,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const { bought, clock, offers, stores, chapterNow } = town.world;
   return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), bakerOf, fisherOf, chopperOf, bought: boughtToday(bought, clock), offers, stores, chapterNow, town };
 }
-const USES_THINGS = new Set<string>(['mill', 'sleep', 'leave']);
+const USES_THINGS = new Set<string>(['sleep', 'leave']);
 
 // Me as the commands I sent before this one leave me, to do something with my hands. Refused when a
 // sleep or a leave among them comes first: the engine would refuse it, after I was told it is done.
@@ -2855,7 +2879,7 @@ function thingsFrom(
     talking: inTalk(world, me),
     debtActions,
     ...(carry
-      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, bakerOf: carry.bakerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, namesFood: true }
+      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, bakerOf: carry.bakerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, feeDue: feesDue(carry.town.world, me.human), coins: myCoins(me, carry), namesFood: true }
       : {}),
   });
 }
