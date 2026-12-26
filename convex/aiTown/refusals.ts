@@ -254,7 +254,7 @@ export function harvestRefusal(plan: No<ReapPlan> | NotNow): string {
     case 'notYours':
       return notYours(plan.owner, 'harvest');
     case 'none':
-      return "There's no ripe wheat within reach.";
+      return "There's no ripe crop within reach.";
     case 'otherKind':
       return oneKind(plan.holding);
     case 'full':

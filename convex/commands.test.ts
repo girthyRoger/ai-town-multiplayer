@@ -388,10 +388,11 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
 
   test('queues of them, made up at random, each applied on what the ones before it leave', async () => {
     let seed = 11;
-    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    // By the high digits: the low ones repeat themselves, and some commands then never come to anything.
+    const random = (n: number) => Math.floor(((seed = (seed * 48271) % 2147483647) / 2147483647) * n);
     const pick = <T,>(list: readonly T[]): T => list[random(list.length)];
     const KINDS = ['bread', 'wheat', 'flour', 'raw fish', 'cooked fish', 'wood'];
-    const ARMS = [...KINDS, 'water'];
+    const ARMS = [...KINDS, 'potato', 'water'];
     const CLI = ['p:1', 'p:2', 'p:3'];
     const applied = new Set<string>();
     for (let round = 0; round < 600; round++) {
@@ -426,7 +427,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           rent: () => ({ thing: pick(['oven', 'windmill']) }),
           cook: () => mood,
           till: () => ({ ...(random(2) ? { x: 8 + random(5), y: 5 + random(2) } : { count: 1 + random(4) }), ...mood }),
-          plant: () => ({ crop: 'wheat', ...mood }),
+          plant: () => ({ crop: pick(['wheat', 'potato', 'pumpkin']), ...mood }),
           harvest: () => mood,
           water: () => mood,
           offerTrade: () => ({ ...(last = { to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}` }), give: side(), want: side(), at: n }),

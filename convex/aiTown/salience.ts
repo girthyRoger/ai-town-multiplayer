@@ -296,7 +296,7 @@ export function baseScore(
       const cond = c.condition as Record<string, any>;
       if (cond.kind === 'free' && others.includes(cond.playerId)) sources.push(0.9);
       if (cond.kind === 'berries' && d.thingId === cond.thingId) sources.push(0.9);
-      if (cond.kind === 'wheat' && d.change === 'ripe') sources.push(0.9);
+      if (cond.kind === 'wheat' && d.change === 'ripe' && (d.crop ?? 'wheat') === 'wheat') sources.push(0.9);
       if (cond.kind === 'someone' && data.kind === 'inView') sources.push(0.9);
     }
     // A need in a worse band: food when hungry, company when lonely.

@@ -14,7 +14,7 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { aThing } from './names';
 import type { Place } from './worldMap';
-import { Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isFood, isStackKind, planGrab } from './stacks';
+import { Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isFood, isStackKind, knowsStack, planGrab } from './stacks';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
 import { FIRE_PIT, FireWord, fireShown } from './fires';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
@@ -32,7 +32,7 @@ import { FeeDue, RentView, feesDue, isRented, planRent, rentView } from './rents
 import type { Farming } from './farming';
 import { planReap, planSow, planWater } from './fieldWork';
 import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
-import { SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
+import { BEFORE_FIELDS, BEFORE_STAGES, SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
@@ -491,8 +491,8 @@ export function thingsInView(opts: {
 export function fieldFor(t: ThingInView, contract: string | undefined): ThingInView {
   if (t.kind !== SOIL || knows(contract, FIELDS_CONTRACT)) return t;
   const { owner: _owner, mine: _mine, text: _text, waiting: _waiting, plots = [], actions, ...more } = t;
-  const field = { ...more, actions: actions.filter((a) => a !== 'water'), plots: plots.map(({ x, y, state, crop }) => ({ x, y, state, ...(crop ? { crop } : {}) })) };
-  return knows(contract, COINS_CONTRACT) ? field : inWordsBefore(field);
+  const field = { ...more, actions: actions.filter((a) => a !== 'water'), plots: plots.map(({ x, y, state, crop }) => ({ x, y, state, ...(crop && knowsStack(contract, crop) ? { crop } : {}) })) };
+  return inWordsBefore(field, knows(contract, COINS_CONTRACT) ? BEFORE_FIELDS : BEFORE_STAGES);
 }
 
 /** "4 cells north-west, by the copse" */

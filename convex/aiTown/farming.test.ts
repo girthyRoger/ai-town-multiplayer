@@ -16,7 +16,7 @@ import { FARMING_CONTRACT, REST_CONTRACT } from '../contract';
 import { REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
 import { TILL_ENERGY, TILL_MS, cropToPlant, groundProblem } from './farming';
 import { Soil, fieldText, fieldsInView, yieldOf } from './fields';
-import { CROPS, Cell as Soiled, FALLOW_LASTS_MS, Plot, Planted, SOIL_LASTS_MS, SOIL_WORDS, inWordsBefore, pass, plotId, plotOf, reap, soilWord, sow, stageOf, tilled, water } from './soil';
+import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, Cell as Soiled, FALLOW_LASTS_MS, Plot, Planted, SOIL_LASTS_MS, SOIL_WORDS, inWordsBefore, pass, plotId, plotOf, reap, soilWord, sow, stageOf, tilled, water } from './soil';
 import { plotIn } from './soil.forTests';
 
 const GRASS = 1;
@@ -426,11 +426,13 @@ describe('wheat (town-ryd.3)', () => {
   });
 
   test('a field in the words of an older CLI: sprouting is sown, tall and green and turning gold are growing (town-3fb.12 criterion 6)', () => {
-    const before = inWordsBefore({ states: {}, plots: SOIL_WORDS.map((state) => ({ state })) });
-    expect(before.states).toEqual({ bare: 1, 'growing over': 1, sown: 2, growing: 3, ripe: 1 });
-    expect(before.plots.map((p) => p.state)).toEqual(['bare', 'growing over', 'sown', 'sown', 'growing', 'growing', 'growing', 'ripe']);
+    const field = { states: {}, plots: SOIL_WORDS.map((state) => ({ state })) };
+    const wheats = { bare: 1, 'growing over': 1, sown: 1, sprouting: 1, 'tall and green': 1, 'turning gold': 1, ripe: 1 };
+    // Spreading, bushy and in flower are of the crops after wheat.
+    expect(inWordsBefore(field, BEFORE_FIELDS).states).toEqual({ ...wheats, growing: 4 });
+    expect(inWordsBefore(field, BEFORE_STAGES).states).toEqual({ bare: 1, 'growing over': 1, sown: 2, growing: 6, ripe: 1 });
     const barrel: { kind: string; plots?: [] } = { kind: 'barrel' };
-    expect(inWordsBefore(barrel)).toBe(barrel);
+    expect(inWordsBefore(barrel, BEFORE_STAGES)).toBe(barrel);
   });
 
   test('a tile yields 1, 2 with two or three tilled neighbours, 3 with four, whatever is on them (criterion 17)', () => {
@@ -507,8 +509,9 @@ describe('wheat (town-ryd.3)', () => {
   });
 
   test('the crop is named, or is the only one there is (criterion 1)', () => {
-    expect([cropToPlant(undefined), cropToPlant('the Wheat')]).toEqual(['wheat', 'wheat']);
-    expect(cropToPlant('rocks')).toEqual({ problem: 'You can\'t plant "rocks". What can be planted: wheat.' });
+    const one = { wheat: CROPS.wheat };
+    expect([cropToPlant(undefined, one), cropToPlant('the Wheat', CROPS), cropToPlant('potatoes', CROPS)]).toEqual(['wheat', 'wheat', 'potato']);
+    expect(cropToPlant('rocks', one)).toEqual({ problem: 'You can\'t plant "rocks". What can be planted: wheat.' });
     const two = { wheat: { names: ['wheat'] }, beans: { names: ['beans', 'bean'] } };
     expect(cropToPlant(undefined, two)).toEqual({ problem: 'Say what to plant. What can be planted: wheat, beans.' });
     expect(cropToPlant('bean', two)).toBe('beans');
@@ -597,6 +600,43 @@ describe('watering (town-8lk.11)', () => {
   });
 });
 
+describe('crops (town-eno.9)', () => {
+  const at = (cell: Soiled, days: number) => pass(cell, days * DAY_MS);
+
+  test('each ripens in its own time, for as long as it is watered, and withers without (criteria 2, 4)', () => {
+    // [days to ripe, days a watering lasts]
+    const rows = { wheat: [7, 2], potato: [4, 4], pumpkin: [10, 1] };
+    expect(Object.keys(CROPS)).toEqual(Object.keys(rows));
+    for (const [crop, [ripens, lasts]] of Object.entries(rows)) {
+      let cell = sow(crop);
+      for (let days = 0; days < ripens; days += lasts) cell = at(water(cell), Math.min(lasts, ripens - days))!;
+      expect(cell).toEqual({ is: 'ripe', crop });
+      expect(at(water(sow(crop)), lasts + 1)!.is).toBe(lasts >= ripens ? 'ripe' : 'dry');
+      expect(at(sow(crop), 7)).toEqual(tilled());
+      const { stages, ripensMs } = CROPS[crop];
+      expect(stages.map((s) => stageOf({ is: 'growing', crop, age: s.from * ripensMs, water: 1 }))).toEqual(stages.map((s) => s.word));
+    }
+  });
+
+  test('a cell gives 2 potatoes or 1 pumpkin, whatever touches it; each harvest is of one crop, and neither spoils (criteria 1, 3)', () => {
+    const crop = (kind: string, x: number) => block(x, 4, x + 2, 6, 'ripe').map((p) => plotOf(p.x, p.y, { is: 'ripe', crop: kind }, p.owner));
+    const t = town([{ id: 'p:1', at: [5, 5] }], { soil: [...crop('potato', 4), ...crop('pumpkin', 7)] });
+    expect(t.game.world.soil.fields()).toHaveLength(1);
+    expect(fieldText(t.game.world.soil.fields()[0], { human: 'p:1' })).toBe('Your field, 18 cells: 9 potato ripe; 9 pumpkin ripe.');
+    t.input('harvest', { playerId: 'p:1' });
+    t.work('p:1');
+    expect(t.p('p:1').carrying).toEqual({ kind: 'potato', count: 18 });
+    expect(() => t.input('eat', { playerId: 'p:1', food: 'potato' })).toThrow();
+    t.input('drop', { playerId: 'p:1' });
+    t.input('harvest', { playerId: 'p:1' });
+    t.work('p:1');
+    expect(t.p('p:1').carrying).toEqual({ kind: 'pumpkin', count: 9 });
+    expect(t.told()).toEqual(['You harvested 9 cells: 18 potato. No ripe potato is left in your field.', 'You harvested 9 cells: 9 pumpkin. No ripe pumpkin is left in your field.']);
+    t.pass(30 * DAY_MS);
+    expect([...t.game.world.stacks.values()]).toMatchObject([{ kind: 'potato', count: 18 }, { kind: 'pumpkin', count: 9 }]);
+  });
+});
+
 describe('what others notice of farming', () => {
   // Players seeing what happens in one step, as their events tell it.
   const step = (t: ReturnType<typeof town>, act: () => void) => {
@@ -633,7 +673,7 @@ describe('what others notice of farming', () => {
     const t = town([{ id: 'p:1', at: [5, 5] }, { id: 'p:2', at: [30, 30] }], { soil: [nearlyRipe(5, 8), nearlyRipe(6, 8), plot(5, 9, 'sown')] });
     const events = step(t, () => t.pass(200));
     expect(events.map((e) => [e.to, e.data])).toEqual([
-      [['p:1'], { kind: 'thingChanged', viewer: 'p:1', thingId: 'soil:5,8', thing: 'the wheat', change: 'ripe', direction: 'south', cells: 3 }],
+      [['p:1'], { kind: 'thingChanged', viewer: 'p:1', thingId: 'soil:5,8', thing: 'the wheat', change: 'ripe', crop: 'wheat', direction: 'south', cells: 3 }],
     ]);
     const tell = tellEvent(1, { at: 0, data: events[0].data } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract: FARMING_CONTRACT });
     expect(tell.text).toBe('The wheat is ripe.');
@@ -691,7 +731,7 @@ describe('what others notice of farming', () => {
     const to = ['p:1', 'p:2'];
     const news = [
       { kind: 'tilled', playerId: 'x', x: 1, y: 1, reason: 'done' },
-      { kind: 'thingChanged', viewer: 'x', thingId: 'soil:1,1', thing: 'the wheat', change: 'ripe', direction: 'east', cells: 2 },
+      { kind: 'thingChanged', viewer: 'x', thingId: 'soil:1,1', thing: 'the wheat', change: 'ripe', crop: 'wheat', direction: 'east', cells: 2 },
       change('tilling', 'standing'),
       change('planting', 'tilling'),
       change('harvesting', 'walking'),

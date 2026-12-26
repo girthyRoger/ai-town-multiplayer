@@ -152,8 +152,8 @@ export const directionOf = (query: string): Direction | undefined =>
 export type CutShort = 'moved' | 'stopped' | 'talking' | 'fainted' | 'asleep' | 'died';
 export type FarmEndReason = 'done' | 'armsFull' | 'empty' | 'spoiled' | CutShort;
 
-/** The crop a player means; with none named, the only one there is. */
-export function cropToPlant(query: string | undefined, crops: Record<string, Pick<CropDef, 'names'>> = CROPS): string | { problem: string } {
+/** The crop a player means, of those they can plant; with none named, the only one there is. */
+export function cropToPlant(query: string | undefined, crops: Record<string, Pick<CropDef, 'names'>>): string | { problem: string } {
   const kinds = Object.keys(crops);
   const can = `What can be planted: ${kinds.join(', ')}.`;
   const q = query?.trim().toLowerCase().replace(/^(a|an|the|some)\s+/, '');

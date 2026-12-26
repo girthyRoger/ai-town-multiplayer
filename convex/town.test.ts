@@ -645,10 +645,11 @@ describe('mood and the speed of work (town-eno.8)', () => {
   };
   const LOW = 'Your spirits are low and the work goes slowly.';
   const CONTENT = "You're in good spirits and the work goes quickly.";
-  const soil = (state: 'bare' | 'ripe') => [plotIn(5, 5, state, 'wheat', 'Tess')];
+  const soil = (state: 'bare' | 'sown' | 'ripe') => [plotIn(5, 5, state, 'wheat', 'Tess')];
   const WORK: Array<[string, any, { args?: object; carrying?: object; soil?: Plot[] }]> = [
     ['till', till, { args: { direction: 'south' } }],
-    ['plant', plant, { soil: soil('bare') }],
+    ['plant', plant, { args: { crop: 'wheat' }, soil: soil('bare') }],
+    ['water', water, { carrying: { kind: 'water', count: 2 }, soil: soil('sown') }],
     ['harvest', harvest, { soil: soil('ripe') }],
     ['mill', mill, { carrying: { kind: 'wheat', count: 3 } }],
     ['bake', bake, {}],
@@ -1034,9 +1035,22 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     // Wheat at any stage before ripe is refused alike, and is there to wait for from an older CLI.
     for (const stage of stages.slice(0, -1)) {
       await t.layOut([plot(5, 4, stage)]);
-      expect(await t.refused(harvest)).toBe("There's no ripe wheat within reach, and none in view.");
+      expect(await t.refused(harvest)).toBe("There's no ripe crop within reach, and none in view.");
       expect(await t.now('Tess', wait, { until: 'wheat' })).toEqual({ waiting: 'until wheat is ripe' });
     }
+  });
+
+  test('there are three crops to plant; an older CLI plants wheat, and sees no crop it does not know (town-eno.9 criterion 1)', async () => {
+    const t = await farmers([plot(5, 4), plotIn(8, 4, 'in flower', 'pumpkin', 'Tess')]);
+    expect(await t.refused(plant)).toBe('Say what to plant. What can be planted: wheat, potato, pumpkin.');
+    expect((await t.fields())[1].plots).toEqual([{ x: 8, y: 4, state: 'in flower', crop: 'pumpkin' }]);
+    const older = await t.on(FIRE_CONTRACT)('Tess', look);
+    expect(older.things.find((x: any) => x.id === 'soil:8,4').plots).toEqual([{ x: 8, y: 4, state: 'growing' }]);
+    expect(JSON.stringify(older)).not.toMatch(/pumpkin|in flower/);
+    expect(await t.on(FIRE_CONTRACT)('Tess', plant, { crop: 'potato' }).catch((e: any) => e.data)).toBe('You can\'t plant "potato". What can be planted: wheat.');
+    expect(await t.on(FIRE_CONTRACT)('Tess', plant)).toEqual({ crop: 'wheat', tiles: 1, already: false });
+    await t.now('Tess', stop);
+    expect(await t.now('Tess', plant, { crop: 'potatoes' })).toEqual({ crop: 'potato', tiles: 1, already: false });
   });
 
   test('look offers plant and harvest only when I could do them now (town-ryd.3 criteria 3, 12)', async () => {
@@ -1067,7 +1081,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await t.refused(till)).toBe("You're still tilling another tile. You're told when it's done; town stop ends it.");
     await t.engineRun();
     expect([(await doing()).kind, await seen()]).toEqual(['tilling', 'tilling']);
-    expect(await t.now('Tess', plant)).toEqual({ crop: 'wheat', tiles: 1, already: false });
+    expect(await t.now('Tess', plant, { crop: 'wheat' })).toEqual({ crop: 'wheat', tiles: 1, already: false });
     expect(await doing()).toEqual({ kind: 'planting', text: 'planting' });
     await t.engineRun();
     expect([await seen(), await t.now('Tess', plant, { crop: 'wheat' })]).toEqual(['planting', { crop: 'wheat', tiles: 1, already: true }]);
@@ -1134,22 +1148,22 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
   test('commands are answered on what the ones before them leave', async () => {
     const t = await farmers([plot(5, 4)]);
     await t.patchPlayer('Tess', { carrying: { kind: 'bread', count: 2 } });
-    expect(await t.refused(plant)).toBe("You need your hands free to plant, and you're carrying 2 bread. town drop puts it down.");
+    expect(await t.refused(plant, { crop: 'wheat' })).toBe("You need your hands free to plant, and you're carrying 2 bread. town drop puts it down.");
     await t.now('Tess', drop);
-    expect(await t.now('Tess', plant)).toMatchObject({ tiles: 1 });
+    expect(await t.now('Tess', plant, { crop: 'wheat' })).toMatchObject({ tiles: 1 });
     await t.now('Tess', grab);
     expect(await t.refused(till)).toMatch('You need your hands free to till');
   });
 
   test('plant and harvest are refused with the reason, pointing only at what is in view (town-ryd.3 criteria 4, 14, 23)', async () => {
     const t = await farmers([plot(5, 2, 'ripe'), plot(5, 1), plot(35, 35), plot(36, 35, 'ripe')]);
-    expect(await t.refused(plant)).toBe("There's no bare soil within reach. Nearest: bare soil 4 cells north, by the copse.");
-    expect(await t.refused(harvest)).toBe("There's no ripe wheat within reach. Nearest: ripe wheat 3 cells north, by the copse.");
-    expect(await t.refused(plant, { crop: 'rocks' })).toBe('You can\'t plant "rocks". What can be planted: wheat.');
+    expect(await t.refused(plant, { crop: 'wheat' })).toBe("There's no bare soil within reach. Nearest: bare soil 4 cells north, by the copse.");
+    expect(await t.refused(harvest)).toBe("There's no ripe crop within reach. Nearest: a ripe crop 3 cells north, by the copse.");
+    expect(await t.refused(plant, { crop: 'rocks' })).toBe('You can\'t plant "rocks". What can be planted: wheat, potato, pumpkin.');
     // There is a field in the town, out of view: not a word of it.
     await t.patchPlayer('Tess', { position: { x: 5, y: 20 } });
-    expect(await t.refused(plant)).toBe("There's no bare soil within reach, and none in view.");
-    expect(await t.refused(harvest)).toBe("There's no ripe wheat within reach, and none in view.");
+    expect(await t.refused(plant, { crop: 'wheat' })).toBe("There's no bare soil within reach, and none in view.");
+    expect(await t.refused(harvest)).toBe("There's no ripe crop within reach, and none in view.");
     expect(await t.refused(moveTo, { target: 'soil' })).toBe("You can't see any tilled soil from here.");
     const carrying = async (kind: string, count: number) => (await t.patchPlayer('Tess', { position: { x: 5, y: 3 }, carrying: { kind, count } }), t.refused(harvest));
     expect(await carrying('bread', 2)).toBe("You're carrying 2 bread, and you can carry only one kind of thing at a time. town drop puts it down.");
@@ -4102,7 +4116,7 @@ describe('a command answered as done that the engine then refuses is told to its
     ['cook', async (t) => { await world(t, { things: [{ id: 'fire pit:1', burnsFor: 9_000_000 }] }); await t.carrying('raw fish', 2); }, cook, {}, { count: 2 }, (t) => world(t, { things: [] }), { command: 'cook', reason: 'fireOut' }, 'cook after all. Why, at the time: This fire pit is not lit: there is no wood in it.'],
     ['chop', async () => undefined, chop, {}, { already: false }, away, { command: 'chop', reason: 'none' }, "chop after all. Why, at the time: There's no tree within reach."],
     ['till', async () => undefined, till, { direction: 'south-west' }, { already: false }, away, { command: 'till', reason: 'reach' }, 'till after all. Why, at the time: That tile is out of reach.'],
-    ['plant', (t) => t.layOut([plotIn(4, 6, 'bare', 'wheat', 'Tess')]), plant, {}, { already: false }, (t) => t.layOut([plotIn(4, 6, 'sown', 'wheat', 'Tess')]), { command: 'plant', reason: 'none' }, "plant after all. Why, at the time: There's no bare soil within reach."],
+    ['plant', (t) => t.layOut([plotIn(4, 6, 'bare', 'wheat', 'Tess')]), plant, { crop: 'wheat' }, { already: false }, (t) => t.layOut([plotIn(4, 6, 'sown', 'wheat', 'Tess')]), { command: 'plant', reason: 'none' }, "plant after all. Why, at the time: There's no bare soil within reach."],
     ['water', async (t) => { await t.layOut([plotIn(4, 6, 'sown', 'wheat', 'Tess')]); await t.carrying('water', 2); }, water, {}, { already: false }, (t) => t.carrying(), { command: 'water', reason: 'noWater' }, "water after all. Why, at the time: You're not carrying any water."],
     ['harvest', (t) => t.layOut([plotIn(4, 6, 'ripe', 'wheat', 'Tess')]), harvest, {}, { already: false }, (t) => t.carrying('flour', 1), { command: 'harvest', reason: 'otherKind' }, "harvest after all. Why, at the time: You're carrying 1 flour, and you can carry only one kind of thing at a time."],
   ];

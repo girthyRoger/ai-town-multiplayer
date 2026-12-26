@@ -358,7 +358,7 @@ export function perceptionEvents(
         );
         const label = thingLabel({ kind: crop, cells: field.plots.map((p) => [p.x, p.y]) }, world.places);
         const where = { direction: compassDirection(viewer.position, cell), cells: Math.round(d) };
-        events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: field.id, thing: label, change: 'ripe', ...where }, [viewer.id]));
+        events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: field.id, thing: label, change: 'ripe', crop, ...where }, [viewer.id]));
       }
     }
   }

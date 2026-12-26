@@ -28,7 +28,7 @@ import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
 import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
-import { COOKED_FISH, Carrying, droppedText } from './stacks';
+import { COOKED_FISH, Carrying, droppedText, knowsStack } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedText, doingSince, fishedText, milledText } from './crafting';
 import { StopEatingReason, whereIs } from './things';
 import type { Direction } from './vision';
@@ -328,13 +328,14 @@ export type EventData =
       members?: string[];
     }
   // A bush in view got its berries back, or someone out of view started or stopped eating at it; or
-  // a crop in view ripened (town-ryd.3), `thingId` then the field's.
+  // a crop in view ripened (town-ryd.3), `thingId` then the field's; `crop`: which (absent, before town-eno.9: wheat).
   | {
       kind: 'thingChanged';
       viewer: string;
       thingId: string;
       thing: string;
       change: 'berries' | 'eating' | 'stoppedEating' | 'ripe';
+      crop?: string;
       direction: string | null;
       cells: number;
     }
@@ -647,7 +648,7 @@ const seenDoing = (contract: string | undefined, activity: string) => {
 /** Whether a CLI is told this event: it knows the kind, and what happened is news in its words. */
 function knowsEvent(contract: string | undefined, data: EventData) {
   if (!knowsKind(contract, data.kind)) return false;
-  if (data.kind === 'thingChanged' && data.change === 'ripe') return knows(contract, FARMING_CONTRACT);
+  if (data.kind === 'thingChanged' && data.change === 'ripe') return knows(contract, FARMING_CONTRACT) && knowsStack(contract, data.crop ?? 'wheat');
   // An older CLI is told of no offer with something owed by a day (town-g8u.1), or with goods it does not know (town-8lk.1).
   if (data.kind === 'tradeOffer') return knowsTerms(contract, data) && knowsTerms(contract, data.inPlaceOf ?? {});
   if (data.kind === 'tradeOver') return knowsTerms(contract, data);

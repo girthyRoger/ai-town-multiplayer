@@ -28,8 +28,8 @@ export const FALLOW_LASTS_MS = 7 * DAY_MS;
 /** How much of it is left when that starts to show. */
 export const GROWING_OVER_MS = DAY_MS / 3;
 
-// What wheat looks like as it grows, in order (town-3fb.12).
-export const CROP_STAGES = ['sown', 'sprouting', 'growing', 'tall and green', 'turning gold', 'ripe'] as const;
+// What crops look like as they grow (town-3fb.12), in an order that has each crop's in theirs.
+export const CROP_STAGES = ['sown', 'sprouting', 'growing', 'tall and green', 'turning gold', 'spreading', 'bushy', 'in flower', 'ripe'] as const;
 export type CropStage = (typeof CROP_STAGES)[number];
 export type CropDef = {
   /** What players may call it. */
@@ -40,7 +40,7 @@ export type CropDef = {
   waterLastsMs: number;
   /** Game time it waits for water before it withers. */
   withersMs: number;
-  /** The stages in order, each from this share of the way to ripe. */
+  /** The stages in order, from `sown` to `ripe`, each from this share of the way to ripe. */
   stages: ReadonlyArray<{ word: CropStage; from: number }>;
   /** How many a cell gives, by how many cells of its field touch it side by side (0 to 4). */
   yields: (touching: number) => number;
@@ -62,6 +62,37 @@ export const CROPS: Record<string, CropDef> = {
       { word: 'ripe', from: 1 },
     ],
     yields: (touching) => (touching >= 4 ? 3 : touching >= 2 ? 2 : 1),
+  },
+  // Quick, and in little need of water (town-eno.9).
+  potato: {
+    names: ['potato', 'potatoes'],
+    ripensMs: 4 * DAY_MS,
+    waterLastsMs: 4 * DAY_MS,
+    withersMs: 7 * DAY_MS,
+    stages: [
+      { word: 'sown', from: 0 },
+      { word: 'sprouting', from: 0.1 },
+      { word: 'growing', from: 0.35 },
+      { word: 'bushy', from: 0.6 },
+      { word: 'in flower', from: 0.85 },
+      { word: 'ripe', from: 1 },
+    ],
+    yields: () => 2,
+  },
+  // Slow, and watered every day (town-eno.9).
+  pumpkin: {
+    names: ['pumpkin', 'pumpkins'],
+    ripensMs: 10 * DAY_MS,
+    waterLastsMs: DAY_MS,
+    withersMs: 7 * DAY_MS,
+    stages: [
+      { word: 'sown', from: 0 },
+      { word: 'sprouting', from: 0.1 },
+      { word: 'spreading', from: 0.4 },
+      { word: 'in flower', from: 0.75 },
+      { word: 'ripe', from: 1 },
+    ],
+    yields: () => 1,
   },
 };
 
@@ -161,12 +192,15 @@ export const soilWord = (cell: Cell): SoilWord => (!isBare(cell) ? stageOf(cell)
 /** How many cells are in each state, for those that some are in. */
 export const countWords = (words: SoilWord[]): Partial<Record<SoilWord, number>> =>
   Object.fromEntries(SOIL_WORDS.filter((w) => words.includes(w)).map((w) => [w, words.filter((x) => x === w).length]));
-// What a CLI from before a stage had a word of its own is sent for it (town-3fb.12).
-const WORDS_BEFORE: Partial<Record<SoilWord, SoilWord>> = { sprouting: 'sown', 'tall and green': 'growing', 'turning gold': 'growing' };
-/** A field as a CLI is sent it that knows only the stages sown, growing and ripe; any other thing as it is. */
-export function inWordsBefore<T extends { states?: Partial<Record<SoilWord, number>>; plots?: Array<{ state: SoilWord }> }>(thing: T): T {
+// What a CLI is sent for a word it does not know: from before the crops after wheat (town-eno.9), and from before every
+// stage had a word (town-3fb.12), when there were sown, growing and ripe.
+type InTheirWords = Partial<Record<SoilWord, SoilWord>>;
+export const BEFORE_FIELDS: InTheirWords = { spreading: 'growing', bushy: 'growing', 'in flower': 'growing' };
+export const BEFORE_STAGES: InTheirWords = { ...BEFORE_FIELDS, sprouting: 'sown', 'tall and green': 'growing', 'turning gold': 'growing' };
+/** A field in the words that a CLI knows. */
+export function inWordsBefore<T extends { states?: Partial<Record<SoilWord, number>>; plots?: Array<{ state: SoilWord }> }>(thing: T, words: InTheirWords): T {
   if (!thing.plots) return thing;
-  const plots = thing.plots.map((p) => ({ ...p, state: WORDS_BEFORE[p.state] ?? p.state }));
+  const plots = thing.plots.map((p) => ({ ...p, state: words[p.state] ?? p.state }));
   return { ...thing, plots, states: countWords(plots.map((p) => p.state)) };
 }
 
@@ -213,6 +247,9 @@ export const soilStateValidator = v.union(
   v.literal('growing'),
   v.literal('tall and green'),
   v.literal('turning gold'),
+  v.literal('spreading'),
+  v.literal('bushy'),
+  v.literal('in flower'),
   v.literal('ripe'),
 );
 
@@ -225,6 +262,8 @@ export function cellIn(state: Infer<typeof soilStateValidator>, crop: string, wa
   if (state === 'bare') return tilled();
   if (state === 'ripe') return { is: 'ripe', crop };
   const { stages, ripensMs, withersMs } = CROPS[crop];
-  const dry: Cell = state === 'sown' ? sow(crop) : { is: 'dry', crop, age: stages.find((s) => s.word === state)!.from * ripensMs, left: withersMs };
+  const stage = stages.find((s) => s.word === state);
+  if (!stage) throw new Error(`No ${crop} is ever ${state}. Its stages: ${stages.map((s) => s.word).join(', ')}`);
+  const dry: Cell = state === 'sown' ? sow(crop) : { is: 'dry', crop, age: stage.from * ripensMs, left: withersMs };
   return watered ? water(dry) : dry;
 }

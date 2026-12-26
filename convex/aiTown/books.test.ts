@@ -17,6 +17,10 @@ test('the books tell the real numbers (criteria 6, 7)', () => {
     'A crop grows only while it is watered. One newly sown waits for its first watering, and one whose watering has run out waits as it is; a ripe one needs no water.',
     'Wheat is ripe after 7 town days of being watered. A watering lasts 2 town days, and after 7 town days without water it withers.',
     'What a cell of wheat gives goes by how many of the 4 cells beside it are of the same field: 1 with 0 or 1, 2 with 2 or 3, 3 with 4.',
+    'Potato is ripe after 4 town days of being watered. A watering lasts 4 town days, and after 7 town days without water it withers.',
+    'A cell of potato gives 2, whatever is beside it.',
+    'Pumpkin is ripe after 10 town days of being watered. A watering lasts 1 town day, and after 7 town days without water it withers.',
+    'A cell of pumpkin gives 1, whatever is beside it.',
     'Tilling a cell usually takes 20 seconds, sowing one 5 seconds, watering one 1 minute, and harvesting one 2 seconds. A bucket waters 5 cells.',
     'Soil that was never planted is grass again after 1 town day, and soil that has grown a crop 7 town days after it was harvested.',
   ]);
