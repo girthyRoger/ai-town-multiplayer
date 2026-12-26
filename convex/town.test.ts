@@ -5646,6 +5646,25 @@ describe('foods (town-eno.9)', () => {
     expect(told).toMatchObject({ food: 'pumpkin pie', text: `You ate a pumpkin pie, and you are full. ${lift}`, feelingText: lift });
   });
 
+  test('a food had a lot of is told so with the meal, without numbers or what would do more; an older CLI is told of the meal (town-eno.3)', async () => {
+    const eats = async (level: number, contract?: string) => {
+      const t = await kitchen();
+      await t.patchPlayer('Tess', { hunger: { value: 30, level: 1 }, mood: { feelings: [], level: 2, foodWear: [{ food: 'bread', level, since: 0 }] }, carrying: { kind: 'bread', count: 1 } });
+      await t.now('Tess', eat, { food: 'bread' });
+      await t.engineRun();
+      await t.heard('Tess', contract);
+      await elapse(t, 6_000);
+      return (await t.heard('Tess', contract)).events.filter((e: any) => e.kind === 'ateBread')[0];
+    };
+    const less = "You've had a lot of bread lately, and it lifts your spirits less.";
+    const nothing = "You've had a lot of bread lately, and it does nothing for your spirits.";
+    const meal = 'You ate a bread, and you are full.';
+    expect(await eats(1)).toMatchObject({ worn: 'less', wornText: less, text: `${meal} ${less}` });
+    expect(await eats(3)).toMatchObject({ worn: 'nothing', wornText: nothing, text: `${meal} ${nothing}` });
+    const old = await eats(1, HEALTH_CONTRACT);
+    expect([old.text, 'worn' in old, 'moodText' in old]).toEqual([meal, false, false]);
+  });
+
   test('an older CLI is told nothing of picking and can do none of it', async () => {
     const t = await kitchen();
     await t.db.patch(t.worldId, { stacks: [{ id: 'stack:5,5', kind: 'berries', count: 2, x: 5, y: 5 }] });

@@ -35,6 +35,7 @@ import type { Direction } from './vision';
 import { FarmEndReason, harvestedText, plantedText, tilledText } from './farming';
 import { Clock, PhaseId, phaseDef, timeOfDay } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
+import { Worn, wornText } from './foodWear';
 import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
@@ -240,9 +241,10 @@ export type EventData =
   | { kind: 'treeGrew'; playerId: string }
   // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
   // `ateCookedFish`: likewise of a cooked fish (town-8lk.4).
-  | { kind: 'ateBread' | 'ateCookedFish'; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind }
+  // `worn`: they have had a lot of it lately (foodWear.ts, town-eno.3), so it lifted their spirits less, or not at all.
+  | { kind: 'ateBread' | 'ateCookedFish'; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind; worn?: Worn }
   // Likewise of any other food (foods.ts, town-eno.9), `food`.
-  | { kind: 'ateFood'; food: string; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind }
+  | { kind: 'ateFood'; food: string; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind; worn?: Worn }
   // The word for their mood changed (town-eno.1), up or down. `moved`: the feeling that moved it, by
   // starting or ending (town-eno.5); missing on events from before it.
   | { kind: 'mood'; playerId: string; state: MoodWord; was: MoodWord; moved?: Moved }
@@ -1072,7 +1074,12 @@ export function tellEvent(
     case 'ateCookedFish':
     case 'ateFood': {
       const food = data.kind === 'ateFood' ? data.food : data.kind === 'ateBread' ? BREAD : COOKED_FISH;
-      return { ...base, ...(data.kind === 'ateFood' ? { food } : {}), reason: data.reason, state: data.state, ...withMood(ateText(data.reason, food, data.state), data.mood) };
+      const { reason, state, mood, worn } = data;
+      const text = ateText(reason, food, state);
+      // An older CLI is told the meal alone: what a food that has worn does is not what it knows of it.
+      const wear = worn && knows(tell.contract, FOODS_CONTRACT) ? { worn, wornText: wornText(food, worn) } : undefined;
+      const told = worn ? { text: wear ? `${text} ${wear.wornText}` : text, ...wear } : withMood(text, mood);
+      return { ...base, ...(data.kind === 'ateFood' ? { food } : {}), reason, state, ...told };
     }
     case 'mood':
       return { ...base, state: data.state, text: tellsFeelings ? moodMovedText(data.state, data.moved) : moodText(data.state) };

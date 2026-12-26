@@ -253,11 +253,12 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
       { kind: 'mood', state: 'content', text: 'You feel content.' },
     ]);
     expect(Object.keys(events[1]).sort()).toEqual(['at', 'kind', 'seq', 'state', 'text', 'wakes']);
-    // Again: said again, its time starts afresh, and the word is the same.
+    // Again, while it lasts: the word is the same.
     await t.pass(MIN);
     await eat(t);
-    expect(await t.texts('p:1')).toEqual(['You ate a bread, and you are full. The bread lifted your spirits.']);
-    expect(t.p('p:1').mood!.feelings).toContainEqual({ kind: 'ateBread', left: DAY_MS });
+    // It wears (town-eno.3), and the feeling that lasts goes on as it was; this CLI is told of the meal alone.
+    expect(await t.texts('p:1')).toEqual(['You ate a bread, and you are full.']);
+    expect(t.p('p:1').mood!.feelings).toContainEqual({ kind: 'ateBread', left: DAY_MS - MIN - EAT_BREAD_MS });
     expect(kindsOf(t.p('p:1').mood)).toEqual(['ateBread', 'sleptInBed']);
   });
 

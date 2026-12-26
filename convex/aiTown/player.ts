@@ -52,6 +52,7 @@ import {
   spills,
   stackId,
 } from './stacks';
+import type { Worn } from './foodWear';
 import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
 import { hasFire, setLogs } from './fires';
@@ -118,7 +119,9 @@ import {
   TimedKind,
   ageFeelings,
   cantGive,
+  Feeling,
   FeelingKind,
+  feelMeal,
   freshMood,
   holdFeelings,
   kindsHeld,
@@ -263,7 +266,7 @@ export class Player {
   mood?: Mood;
   // Within a step only, so not saved (town-eno.5): the feelings held when the last one ended, those
   // that something happening started since, and those whose start an event already tells of.
-  private feltBefore: FeelingKind[];
+  private feltBefore: Feeling[];
   private begun = new Set<FeelingKind>();
   private startTold = new Set<FeelingKind>();
   inside?: string;
@@ -293,7 +296,7 @@ export class Player {
     this.unwellFor = serialized.unwellFor;
     this.seat = serialized.seat;
     this.mood = serialized.mood && loadMood(serialized.mood);
-    this.feltBefore = kindsHeld(this.mood);
+    this.feltBefore = [...(this.mood?.feelings ?? [])];
     this.inside = serialized.inside;
     this.commitment = serialized.commitment;
     this.carrying = serialized.carrying;
@@ -466,6 +469,15 @@ export class Player {
     return true;
   }
 
+  // A food that leaves a feeling was eaten (town-eno.3): it starts as strong as they are used to the food, or not at all.
+  // Returns what the event of the meal tells of it.
+  private feelFood(food: string, kind: TimedKind): { mood?: FeelingKind; worn?: Worn } {
+    if (!this.mood) return {};
+    const { started, worn } = feelMeal(this.mood, kind, food);
+    if (started) this.begun.add(kind);
+    return { ...(started ? this.tellsOf(kind) : {}), ...(worn ? { worn } : {}) };
+  }
+
   // For the event that tells this player of what started a feeling: it carries the feeling too
   // (town-eno.5), so no event of its own follows. Nothing for a player without a mood.
   tellsOf<K extends FeelingKind>(kind: K): { mood?: K } {
@@ -477,7 +489,7 @@ export class Player {
   // Their CLI turns out to know about mood: as saved, or neutral. What they come with is not news.
   startMood(saved?: SavedMood) {
     this.mood = saved ? loadMood(saved) : freshMood();
-    this.feltBefore = kindsHeld(this.mood);
+    this.feltBefore = [...this.mood.feelings];
   }
 
   // Game time passes for their feelings, whatever they are doing.
@@ -492,7 +504,7 @@ export class Player {
     if (!this.mood) return;
     holdFeelings(this.mood, this);
     for (const feeling of kindsHeld(this.mood)) {
-      const started = this.begun.has(feeling) || !this.feltBefore.includes(feeling);
+      const started = this.begun.has(feeling) || !this.feltBefore.some((f) => f.kind === feeling);
       if (started && !this.startTold.has(feeling)) {
         const noWorse = moodValue(this.mood) >= strengthOf(this.feltBefore);
         game.recordEvent({ kind: 'feeling', playerId: this.id, feeling, ...(noWorse ? { noWorse } : {}) }, [this.id]);
@@ -504,7 +516,7 @@ export class Player {
       const moved = whatMoved(this.feltBefore, this.mood, moodFell(was, state));
       game.recordEvent({ kind: 'mood', playerId: this.id, state, was, ...(moved ? { moved } : {}) }, [this.id]);
     }
-    this.feltBefore = kindsHeld(this.mood);
+    this.feltBefore = [...this.mood.feelings];
     this.begun.clear();
     this.startTold.clear();
   }
@@ -703,8 +715,7 @@ export class Player {
       const state = HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
       // Eaten, it leaves a feeling (town-eno.2); cut short, it is untouched and so are they.
       const { feeling, toldBy } = FOODS[food] ?? { toldBy: 'ateFood' };
-      const felt = reason === 'full' && !!feeling && this.feel(feeling);
-      const told = { playerId: this.id, reason, state, ...(felt ? this.tellsOf(feeling) : {}) };
+      const told = { playerId: this.id, reason, state, ...(reason === 'full' && feeling ? this.feelFood(food, feeling) : {}) };
       game.recordEvent(toldBy === 'ateFood' ? { kind: toldBy, food, ...told } : { kind: toldBy, ...told }, [this.id]);
       if (reason !== 'full' || !this.human) return;
       const who = { playerId: this.id, character: this.human, count: 1 };
@@ -1570,7 +1581,7 @@ export const playerInputs = {
       return null;
     },
   }),
-  // Likewise (`testing:clearFeelings`). Those held under a condition come back while it holds.
+  // Likewise (`testing:clearFeelings`), and no food is worn any more (town-eno.3). Those held under a condition come back while it holds.
   clearFeelings: inputHandler({
     args: { playerId },
     handler: (game, now, args) => {
@@ -1579,6 +1590,7 @@ export const playerInputs = {
         throw new Error(`No player with a mood: ${args.playerId}`);
       }
       player.mood.feelings = [];
+      delete player.mood.foodWear;
       return null;
     },
   }),
