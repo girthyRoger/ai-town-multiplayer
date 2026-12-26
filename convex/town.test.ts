@@ -9,7 +9,7 @@ import { setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, set
 import { CHOP_MS } from './aiTown/chopping';
 import { DAY_MS } from './aiTown/clock';
 import { keptItems, loadKept, tickKept } from './aiTown/kept';
-import { Plot, plotOf, sow, water as watered } from './aiTown/soil';
+import { CROPS, Plot, plotOf, sow, water as watered } from './aiTown/soil';
 import { plotIn } from './aiTown/soil.forTests';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
@@ -1214,13 +1214,9 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await t.now('Tess', wait, { until: 'wheat' })).toEqual({ waiting: 'until wheat is ripe' });
     await t.layOut([plot(5, 3, 'ripe')]);
     expect(await t.refused(wait, { until: 'wheat' })).toBe('There is ripe wheat in view now.');
-    // As with any crop, for a CLI that knows of it.
-    expect(await t.refused(wait, { until: 'potato' })).toBe('No growing potatoes are in view to wait for.');
-    await expect(t.on(FARMING_CONTRACT)('Tess', wait, { until: 'potato' })).rejects.toThrow('Waiting for potatoes needs a newer town CLI. Update the town CLI.');
-    await t.layOut([plot(5, 3, 'ripe'), plotIn(5, 7, 'sown', 'potato')]);
-    expect(await t.now('Tess', wait, { until: 'potato' })).toEqual({ waiting: 'until potatoes are ripe' });
-    await t.layOut([plotIn(5, 7, 'ripe', 'potato')]);
-    expect(await t.refused(wait, { until: 'potato' })).toBe('There are ripe potatoes in view now.');
+    // Convex refuses what the arguments don't name: no crop since can be waited for (town-3fb.12).
+    const until: Array<{ value: string }> = JSON.parse((wait as any).exportArgs()).value.until.fieldType.value;
+    expect(until.map(({ value }) => value).filter((value) => Object.keys(CROPS).includes(value))).toEqual(['wheat']);
   });
 
   test('tilled soil is explained once, when it first comes into view (town-ryd.2 criterion 15)', async () => {

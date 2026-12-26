@@ -97,7 +97,7 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // and to a `stop` that gets a sleeper up, and its sentence in the `text` of `wokeUp`.
 // And the chapter's economy. Fields (town-8lk.9 to .12): `water`, `count` as an argument of `till`, answered with how many
 // cells it will be (and `asked`, if that is fewer), the crops after wheat, `plant <crop>` among a field's `actions`, `crop`
-// in the reply to `harvest`, `wait` until any crop, `move` to `bare soil` and `ripe crop`, and the event kind `watered`.
+// in the reply to `harvest`, `move` to `bare soil` and `ripe crop`, and the event kind `watered`.
 // Coins (town-0jt.2, town-0jt.3): `rent`, with `rent` (and its `text`) on a windmill and an oven; `buy`, `book` as an
 // argument of `read`, and the thing kind `bookshelf` with `books`; what the books sell is left out of other texts. Foods
 // (town-eno.3, town-eno.9): `pick`, `food` and `count` of `bake` and `cook`, answered with `food`, `count` (as asked for) and

@@ -135,7 +135,6 @@ import {
   WAIT_A_WHILE_MS,
   WAIT_LONGEST_MS,
   WaitEndReason,
-  awaited,
   commitmentValidator,
   waitConditionValidator,
 } from './commitment';
@@ -645,9 +644,8 @@ export class Player {
       }
       case 'berries':
         return berriesOf(game.world.things, condition.thingId) > 0;
-      case 'ripe':
       case 'wheat':
-        return seesRipe(game.world.soil, this, awaited(condition));
+        return seesRipe(game.world.soil, this, 'wheat');
       case 'hungry':
         return !!this.hunger && storedLevel(this.hunger) >= 1;
       case 'lonely':

@@ -225,7 +225,7 @@ import { NO_STORE, pickRefusal, bakeRefusal, chopRefusal, collectRefusal, cookRe
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
 import { Chapter, beganWhileAway, coinsAway, coinsText, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Remembered, findRemembered } from './aiTown/lately';
-import { Commitment, SHIELDS, WORK_COMMITMENTS, WaitCondition, activityIn, checkBecause, ripeInView, waitText } from './aiTown/commitment';
+import { Commitment, SHIELDS, WORK_COMMITMENTS, WaitCondition, activityIn, checkBecause, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
 import { GROUP_MAX } from './aiTown/group';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
@@ -995,7 +995,7 @@ export const stop = mutation({
 });
 
 // Wait (town-a4x.4): until someone comes, until <name> is free, until the nearest bare berry bush in
-// view has berries, until a crop is ripe in view (`until`: its name), until hungry or lonely, or for a while. Standing still; anything else the
+// view has berries, until wheat is ripe in view, until hungry or lonely, or for a while. Standing still; anything else the
 // player does ends it, and its end is told. Refused, with the reason, when it can't apply.
 export const wait = mutation({
   args: {
@@ -1005,7 +1005,8 @@ export const wait = mutation({
       v.literal('someone'),
       v.literal('free'),
       v.literal('berries'),
-      ...Object.keys(CROPS).map((crop) => v.literal(crop)),
+      // From an older CLI, and no other crop (town-3fb.12): a crop takes days, and players stood waiting.
+      v.literal('wheat'),
       v.literal('hungry'),
       v.literal('lonely'),
       v.literal('tired'),
@@ -1055,17 +1056,14 @@ export const wait = mutation({
       case 'while':
         condition = { kind: 'while' };
         break;
-      // A crop, as the validator has no other.
-      default: {
-        const crop = args.until;
+      case 'wheat': {
         refuseIfNoFarming(args.contract);
-        if (!knowsStack(args.contract, crop)) throw new ConvexError(`Waiting for ${some(crop)} needs a newer town CLI. Update the town CLI.`);
         const carry = await carryState(ctx.db, worldStatus.engineId, world);
         const map = await loadMap(ctx.db, world);
-        const growing = (map ? thingsFrom(world, me, map, nameOf, undefined, carry) : []).flatMap((t) => (t.plots ?? []).filter((p) => p.crop === crop));
-        if (!growing.length) throw new ConvexError(`No growing ${some(crop)} ${areSeveral(crop, 0) ? 'are' : 'is'} in view to wait for.`);
-        if (growing.some((p) => p.state === 'ripe')) throw new ConvexError(`${ripeInView(crop)} now.`);
-        condition = { kind: 'ripe', crop };
+        const wheat = (map ? thingsFrom(world, me, map, nameOf, undefined, carry) : []).flatMap((t) => (t.plots ?? []).filter((p) => p.crop === 'wheat'));
+        if (!wheat.length) throw new ConvexError('No growing wheat is in view to wait for.');
+        if (wheat.some((p) => p.state === 'ripe')) throw new ConvexError('There is ripe wheat in view now.');
+        condition = { kind: 'wheat' };
         break;
       }
       case 'hungry':
