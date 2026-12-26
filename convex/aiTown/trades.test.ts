@@ -228,25 +228,26 @@ describe('trades (town-3fb.5)', () => {
     expect([at(5, 5), at(6, 6), at(6.4, 5), at(7, 5), at(6.6, 5), at(5, 5, 'inn')].map((other) => handsReach(at(5, 5), other))).toEqual([true, true, true, false, false, false]);
   });
 
+  const GOODS = ['coins', 'wheat', 'flour', 'bread', 'raw fish', 'cooked fish', 'wood', 'potato', 'pumpkin', 'berries', 'baked potato', 'pumpkin soup', 'fish stew', 'fish tacos', 'blueberry muffin', 'pumpkin pie'];
   test('a side is one kind at most, of what can be carried or coins, a whole number of it (criteria 1, 16)', () => {
     expect(readSide([])).toEqual([]);
     expect([readSide([{ what: 'Coin', count: 1 }]), readSide([{ what: 'loaves of bread', count: 1 }]), readSide([{ what: 'breads', count: 2 }])].map((s) => Array.isArray(s))).toContain(true);
     expect(readSide([{ what: 'coins', count: 10 }])).toEqual([{ what: 'coins', count: 10, when: 'now' }]);
-    expect(readSide([{ what: 'gold', count: 1 }])).toEqual({ problem: '"gold" can\'t be traded. What can be: coins, wheat, flour, bread, raw fish, cooked fish, wood, potato, pumpkin.' });
-    expect(readSide([{ what: 'water', count: 1 }])).toEqual({ problem: '"water" can\'t be traded. What can be: coins, wheat, flour, bread, raw fish, cooked fish, wood, potato, pumpkin.' });
+    expect(readSide([{ what: 'gold', count: 1 }])).toEqual({ problem: `"gold" can't be traded. What can be: ${GOODS.join(', ')}.` });
+    expect(readSide([{ what: 'water', count: 1 }])).toEqual({ problem: `"water" can't be traded. What can be: ${GOODS.join(', ')}.` });
     expect(readSide([{ what: 'wheat', count: 1.5 }])).toEqual({ problem: 'Say how many wheat, as a whole number of at least 1.' });
     expect(readSide([{ what: 'wheat', count: 1 }, { what: 'coins', count: 1 }])).toEqual({ problem: 'Each side of an offer is one kind of thing, or nothing.' });
   });
 
   test('what can be traded is what its row in STACK_KINDS says is tradeable, and coins: a kind added without it is not', () => {
-    expect(traded()).toEqual(['coins', 'wheat', 'flour', 'bread', 'raw fish', 'cooked fish', 'wood', 'potato', 'pumpkin']);
+    expect(traded()).toEqual(GOODS);
     expect(STACK_KINDS.water.tradeable).toBeUndefined();
     try {
       STACK_KINDS.stone = { limit: 3, names: ['stone'] };
-      expect(readSide([{ what: 'stone', count: 1 }])).toEqual({ problem: '"stone" can\'t be traded. What can be: coins, wheat, flour, bread, raw fish, cooked fish, wood, potato, pumpkin.' });
+      expect(readSide([{ what: 'stone', count: 1 }])).toEqual({ problem: `"stone" can't be traded. What can be: ${GOODS.join(', ')}.` });
       STACK_KINDS.stone.tradeable = true;
       expect(readSide([{ what: 'stone', count: 1 }])).toEqual([{ what: 'stone', count: 1, when: 'now' }]);
-      expect(traded()).toEqual(['coins', 'wheat', 'flour', 'bread', 'raw fish', 'cooked fish', 'wood', 'potato', 'pumpkin', 'stone']);
+      expect(traded()).toEqual([...GOODS, 'stone']);
     } finally {
       delete STACK_KINDS.stone;
     }

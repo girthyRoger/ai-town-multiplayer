@@ -13,7 +13,7 @@ import { Farming } from './farming';
 import { DraughtsTable, gameOf } from './draughts';
 import { SEATING_KINDS } from './seating';
 import { Craft, Work, workOf } from './crafting';
-import { BREAD } from './stacks';
+import { isFood } from './foods';
 import { deriveConversationState, LiveConversationLike, partnerIn, sortConversations } from './conversationState';
 
 /** Longest reason a player can give with --because. */
@@ -218,7 +218,7 @@ export function activityOf(opts: {
   }
   if (opts.eating) {
     const what = c?.kind === 'eat' && c.label ? c.label : 'a berry bush';
-    return { kind: 'eating', text: `eating ${what === BREAD ? what : `at ${what}`}`, ...(c?.kind === 'eat' ? because : {}) };
+    return { kind: 'eating', text: `eating ${isFood(what) ? what : `at ${what}`}`, ...(c?.kind === 'eat' ? because : {}) };
   }
   if (opts.working) {
     return { kind: opts.working, text: opts.working, ...(c?.kind === WORK_COMMITMENTS[opts.working] ? because : {}) };

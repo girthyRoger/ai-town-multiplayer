@@ -9,7 +9,7 @@ import { FIRE_PIT } from './fires';
 import { FEELINGS } from './mood';
 import { COOKED_FISH, RAW_FISH, aged, freshness, stackLimit, tradeable } from './stacks';
 import { storeHolds } from './stores';
-import { EAT_BREAD_MS } from './things';
+import { EAT_BREAD_MS } from './foods';
 
 const PIT = { id: 'fire-pit:1', kind: FIRE_PIT, cells: [[10, 6]] };
 const raw = (count: number, more: object = {}) => ({ carrying: { kind: RAW_FISH, count, ...more } });
@@ -116,7 +116,7 @@ test('town-8lk.4, criterion 10: eating one, carried or lying in reach, fills hun
   t.input('eat', { playerId: 'p:1', food: COOKED_FISH, label: COOKED_FISH });
   t.pass(EAT_BREAD_MS);
   expect([t.p('p:1').hunger?.value, t.p('p:1').carrying]).toMatchObject([100, cooked(1)]);
-  expect(t.p('p:1').mood?.feelings).toEqual([{ kind: 'ateCookedFish', left: DAY_MS / 4 }]);
+  expect(t.p('p:1').mood?.feelings).toEqual([{ kind: 'ateCookedFish', left: DAY_MS }]);
   expect(t.events('ateCookedFish', 'ateBread').map((e) => e.data)).toMatchObject([{ kind: 'ateCookedFish', playerId: 'p:1', reason: 'full', mood: 'ateCookedFish' }]);
   // As strong as a good talk, for as long as a bread's.
   expect([FEELINGS.ateCookedFish.strength, FEELINGS.ateCookedFish.lastsMs]).toEqual([FEELINGS.goodTalk.strength, FEELINGS.ateBread.lastsMs]);
@@ -138,14 +138,14 @@ test('town-8lk.4, criterion 10: cut short, it is untouched', () => {
   expect(t.events('ateCookedFish').map((e) => e.data)).toMatchObject([{ reason: 'stopped' }]);
 });
 
-test('town-8lk.4, criterion 11: goods as raw fish is; it keeps one town day outdoors and four in a room; the stand does not buy it', () => {
+test('town-8lk.4, criterion 11: goods as raw fish is; it keeps two town days outdoors and four in a room (town-eno.9 criterion 11); the stand does not buy it', () => {
   expect([stackLimit(COOKED_FISH), storeHolds('chest', COOKED_FISH), tradeable(COOKED_FISH)]).toEqual([5, 50, true]);
   const fish = cooked(1);
-  expect(aged(fish, DAY_MS - 1, false)).toBeDefined();
-  expect(aged(fish, DAY_MS, false)).toBeUndefined();
+  expect(aged(fish, 2 * DAY_MS - 1, false)).toBeDefined();
+  expect(aged(fish, 2 * DAY_MS, false)).toBeUndefined();
   expect(aged(fish, 4 * DAY_MS - 1, true)).toBeDefined();
   expect(aged(fish, 4 * DAY_MS, true)).toBeUndefined();
-  expect(freshness(aged(fish, 0.75 * DAY_MS, false)!)).toBe('stale');
+  expect(freshness(aged(fish, 1.5 * DAY_MS, false)!)).toBe('stale');
   expect(Object.values(BUYERS).some(({ buys }) => COOKED_FISH in buys)).toBe(false);
   // Fresh off the fire, however old the raw fish was.
   const t = camp([{ id: 'p:1', ...raw(1, { age: DAY_MS }) }]);

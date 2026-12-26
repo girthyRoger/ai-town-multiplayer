@@ -16,7 +16,7 @@ import type { Actor } from './actor';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { depositRefusal, withdrawRefusal } from './refusals';
-import { Carrying, Freshness, STACK_KINDS, aged, carryingValidator, freshness, spills, stackLimit, together } from './stacks';
+import { Carrying, Freshness, STACK_KINDS, aged, carryingValidator, freshness, spills, spoiledIn, stackLimit, together } from './stacks';
 import type { ThingDef } from './things';
 
 export const CHEST = 'chest';
@@ -109,7 +109,7 @@ export function takeSpoiled(stores: Stores, store: string, character: string) {
   return spoiled;
 }
 
-export const spoiledText = (kind: string, count: number) => `${count} ${kind} in your store has spoiled.`;
+export const spoiledText = (kind: string, count: number) => spoiledIn('in your store', kind, count);
 
 /** The kinds of store within a player's reach, nearest first. */
 export const storesInReach = (things: ThingDef[], who: Actor) => [...new Set(thingsInReach(things, who, isStore).map((t) => t.kind))];

@@ -13,13 +13,11 @@ import { distance, pointsEqual, pathPosition } from '../util/geometry';
 import { Game } from './game';
 import { Lately, latelyValidator } from './lately';
 import {
-  BUSH_MEAL,
-  EAT_BREAD_MS,
   EAT_FILL_MS,
   Eating,
-  REGROW_MS,
   StopEatingReason,
   berriesOf,
+  setBerries,
   eatingValidator,
   BED,
   DOOR,
@@ -41,29 +39,28 @@ import { characters } from '../../data/characters';
 import { newcomerStats } from './newcomer';
 import { PlayerDescription } from './playerDescription';
 import { arrivalSpot } from './entrance';
-import { withinReach } from './reach';
 import {
   Carrying,
   BREAD,
   COOKED_FISH,
   RAW_FISH,
-  WATER,
   aged,
   carryingValidator,
   dropAll,
   eatFood,
   foodFor,
-  isFood,
   spills,
   stackId,
 } from './stacks';
+import type { Worn } from './foodWear';
+import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
 import { hasFire, setLogs } from './fires';
 import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
 import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
 import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, workMill, workOf } from './crafting';
-import { Ground, OffTheFire, workMake } from './recipes';
+import { Ground, OffTheFire, RECIPES, madeBy, workMake } from './recipes';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
@@ -116,7 +113,9 @@ import {
   TimedKind,
   ageFeelings,
   cantGive,
+  Feeling,
   FeelingKind,
+  feelMeal,
   freshMood,
   holdFeelings,
   kindsHeld,
@@ -264,7 +263,7 @@ export class Player {
   mood?: Mood;
   // Within a step only, so not saved (town-eno.5): the feelings held when the last one ended, those
   // that something happening started since, and those whose start an event already tells of.
-  private feltBefore: FeelingKind[];
+  private feltBefore: Feeling[];
   private begun = new Set<FeelingKind>();
   private startTold = new Set<FeelingKind>();
   inside?: string;
@@ -295,7 +294,7 @@ export class Player {
     this.unwellFor = serialized.unwellFor;
     this.seat = serialized.seat;
     this.mood = serialized.mood && loadMood(serialized.mood);
-    this.feltBefore = kindsHeld(this.mood);
+    this.feltBefore = [...(this.mood?.feelings ?? [])];
     this.inside = serialized.inside;
     this.commitment = serialized.commitment;
     this.carrying = serialized.carrying;
@@ -469,6 +468,15 @@ export class Player {
     return true;
   }
 
+  // A food that leaves a feeling was eaten (town-eno.3): it starts as strong as they are used to the food, or not at all.
+  // Returns what the event of the meal tells of it.
+  private feelFood(food: string, kind: TimedKind): { mood?: FeelingKind; worn?: Worn } {
+    if (!this.mood) return {};
+    const { started, worn } = feelMeal(this.mood, kind, food);
+    if (started) this.begun.add(kind);
+    return { ...(started ? this.tellsOf(kind) : {}), ...(worn ? { worn } : {}) };
+  }
+
   // For the event that tells this player of what started a feeling: it carries the feeling too
   // (town-eno.5), so no event of its own follows. Nothing for a player without a mood.
   tellsOf<K extends FeelingKind>(kind: K): { mood?: K } {
@@ -480,7 +488,7 @@ export class Player {
   // Their CLI turns out to know about mood: as saved, or neutral. What they come with is not news.
   startMood(saved?: SavedMood) {
     this.mood = saved ? loadMood(saved) : freshMood();
-    this.feltBefore = kindsHeld(this.mood);
+    this.feltBefore = [...this.mood.feelings];
   }
 
   // Game time passes for their feelings, whatever they are doing.
@@ -495,7 +503,7 @@ export class Player {
     if (!this.mood) return;
     holdFeelings(this.mood, this);
     for (const feeling of kindsHeld(this.mood)) {
-      const started = this.begun.has(feeling) || !this.feltBefore.includes(feeling);
+      const started = this.begun.has(feeling) || !this.feltBefore.some((f) => f.kind === feeling);
       if (started && !this.startTold.has(feeling)) {
         const noWorse = moodValue(this.mood) >= strengthOf(this.feltBefore);
         game.recordEvent({ kind: 'feeling', playerId: this.id, feeling, ...(noWorse ? { noWorse } : {}) }, [this.id]);
@@ -507,7 +515,7 @@ export class Player {
       const moved = whatMoved(this.feltBefore, this.mood, moodFell(was, state));
       game.recordEvent({ kind: 'mood', playerId: this.id, state, was, ...(moved ? { moved } : {}) }, [this.id]);
     }
-    this.feltBefore = kindsHeld(this.mood);
+    this.feltBefore = [...this.mood.feelings];
     this.begun.clear();
     this.startTold.clear();
   }
@@ -661,7 +669,7 @@ export class Player {
       return;
     }
     if (thingId === undefined) {
-      this.tickBread(game, dt, this.eating!);
+      this.tickFood(game, dt, this.eating!);
       return;
     }
     const berries = berriesOf(game.world.things, thingId);
@@ -669,11 +677,7 @@ export class Player {
     hunger.value = Math.min(100, hunger.value + eaten);
     hunger.level = nextLevel(storedLevel(hunger), hunger.value);
     const left = berries - eaten;
-    if (left <= 1e-6) {
-      game.world.things.set(thingId, { id: thingId, berries: 0, bareFor: REGROW_MS });
-    } else if (left < BUSH_MEAL) {
-      game.world.things.set(thingId, { id: thingId, berries: left });
-    }
+    setBerries(game.world.things, thingId, left);
     if (hunger.value >= 100 - 1e-6) {
       hunger.value = 100;
       this.stopEating(game, 'full');
@@ -682,9 +686,9 @@ export class Player {
     }
   }
 
-  // A bread (town-ryd.6), or a cooked fish (town-8lk.4), is eaten whole or not at all: it is taken, and fills the meter, only at the
-  // end, so one cut short is untouched.
-  private tickBread(game: Game, dt: number, eating: Eating) {
+  // One of FOODS (foods.ts) is eaten whole or not at all: it is taken, and fills the meter, only at the end, so one cut
+  // short is untouched.
+  private tickFood(game: Game, dt: number, eating: Eating) {
     if (!foodFor(game.world.stacks.values(), this, eating.food)) {
       this.stopEating(game, 'gone');
       return;
@@ -694,7 +698,8 @@ export class Player {
     const from = foodFor(game.world.stacks.values(), this, eating.food);
     eatFood(game.world.stacks, this, eating.food);
     if (from && from !== 'arms') this.logPickedUp(game, from, 1, true);
-    this.hunger = freshHunger(100);
+    this.hunger = { ...this.hunger! };
+    fill(this.hunger, FOODS[eating.food ?? BREAD]?.fills ?? 0);
     this.stopEating(game, 'full');
   }
 
@@ -704,14 +709,17 @@ export class Player {
   }
 
   /** They are told how their eating ended. */
-  tellAte(game: Game, { thingId, food }: Eating, reason: StopEatingReason) {
+  tellAte(game: Game, { thingId, food = BREAD }: Eating, reason: StopEatingReason) {
     if (thingId === undefined) {
       const state = HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
       // Eaten, it leaves a feeling (town-eno.2); cut short, it is untouched and so are they.
-      const ate = food === COOKED_FISH ? 'ateCookedFish' : 'ateBread';
-      const felt = reason === 'full' && this.feel(ate);
-      game.recordEvent({ kind: ate, playerId: this.id, reason, state, ...(felt ? this.tellsOf(ate) : {}) }, [this.id]);
-      if (food === COOKED_FISH && reason === 'full' && this.human) game.log({ kind: 'fishEaten', playerId: this.id, character: this.human, count: 1 });
+      const { feeling, toldBy } = FOODS[food] ?? { toldBy: 'ateFood' };
+      const told = { playerId: this.id, reason, state, ...(reason === 'full' && feeling ? this.feelFood(food, feeling) : {}) };
+      game.recordEvent(toldBy === 'ateFood' ? { kind: toldBy, food, ...told } : { kind: toldBy, ...told }, [this.id]);
+      if (reason !== 'full' || !this.human) return;
+      const who = { playerId: this.id, character: this.human, count: 1 };
+      if (toldBy === 'ateCookedFish') game.log({ kind: 'fishEaten', ...who });
+      else if (toldBy === 'ateFood') game.log({ kind: 'foodEaten', what: food, ...who });
       return;
     }
     game.recordEvent(
@@ -760,22 +768,20 @@ export class Player {
 
   private tickMaking(game: Game, dt: number, making: Making) {
     const { things, putBy } = game.world;
-    const { thingId: oven, done: before } = making;
-    if (making.doing === 'cooking') {
-      const over = workMake(game.worldMap.things, things, this, making, dt);
-      const cooked = making.done - before;
-      if (cooked > 0 && this.human) game.log({ kind: 'fishCooked', playerId: this.id, character: this.human, pit: making.thingId, count: cooked });
-      return over;
-    }
-    const [flour, water] = ['flour', WATER].map((what) => heldIn(things, oven, what));
+    const { thingId: thing, done: before } = making;
+    const what = madeBy(making);
+    const { takes = [], from } = RECIPES[what] ?? {};
+    const there = takes.map((kind) => heldIn(things, thing, kind));
     const over = workMake(game.worldMap.things, things, this, making, dt);
-    // Whose flour and water it was, for the town's own log (town-3fb.10).
     const count = making.done - before;
-    if (count > 0 && this.human) {
-      const { human: character, id: playerId } = this;
-      const from = (what: string, there: number) => noteTaken(putBy, oven, what, there, count, character);
-      game.log({ kind: 'loafBaked', playerId, character, oven, count, flour: from('flour', flour), water: from(WATER, water) });
-    }
+    if (count <= 0 || !this.human) return over;
+    const who = { playerId: this.id, character: this.human };
+    // Whose goods they were, for the town's own log (town-3fb.10).
+    const of = from === 'thing' ? takes.map((kind, i) => ({ what: kind, from: noteTaken(putBy, thing, kind, there[i], count, who.character) })) : [];
+    // Bread and cooked fish have kinds of their own in the log, from before the others.
+    if (what === BREAD) game.log({ kind: 'loafBaked', ...who, oven: thing, count, flour: of[0].from, water: of[1].from });
+    else if (what === COOKED_FISH) game.log({ kind: 'fishCooked', ...who, pit: thing, count });
+    else game.log({ kind: 'foodMade', ...who, what, thing, count, of });
     return over;
   }
 
@@ -907,9 +913,11 @@ export class Player {
     if (off) this.logOffTheFire(game, off);
     if (crafting) {
       const reason = ended as CraftEndReason;
-      if (crafting.doing === 'cooking') {
+      if (crafting.doing === 'cooking' || crafting.doing === 'baking') {
         const { held = 0, lies = 0 } = off ?? {};
-        game.recordEvent({ kind: 'cooked', playerId: this.id, count: crafting.done, reason, ...(held ? { held } : {}), ...(lies ? { lies } : {}) }, [this.id]);
+        const { doing, makes: food, done: count } = crafting;
+        const told = { playerId: this.id, count, reason, ...(food ? { food } : {}) };
+        game.recordEvent(doing === 'baking' ? { kind: 'baked', ...told } : { kind: 'cooked', ...told, ...(held ? { held } : {}), ...(lies ? { lies } : {}) }, [this.id]);
         return;
       }
       const count = crafting.doing === 'milling' ? (this.carrying?.count ?? 0) : crafting.done;
@@ -1646,7 +1654,7 @@ export const playerInputs = {
       return null;
     },
   }),
-  // Likewise (`testing:clearFeelings`). Those held under a condition come back while it holds.
+  // Likewise (`testing:clearFeelings`), and no food is worn any more (town-eno.3). Those held under a condition come back while it holds.
   clearFeelings: inputHandler({
     args: { playerId },
     handler: (game, now, args) => {
@@ -1655,6 +1663,7 @@ export const playerInputs = {
         throw new Error(`No player with a mood: ${args.playerId}`);
       }
       player.mood.feelings = [];
+      delete player.mood.foodWear;
       return null;
     },
   }),
@@ -1824,57 +1833,6 @@ export const playerInputs = {
       return null;
     },
   }),
-  // Start eating at a berry bush within reach (town-3xm.2), or, with no `thingId`, a bread
-  // (town-ryd.6), carried or on the ground within reach. The player API refuses first with a
-  // pointer to another; this covers anything that changed in between.
-  eat: inputHandler({
-    // `food`: what is eaten of what they carry or lies in reach, bread if it is not said; `label`: the bush as the
-    // player is told it, or that food; `because`: their reason (town-a4x.4).
-    args: { playerId, thingId: v.optional(v.string()), food: v.optional(v.string()), label: v.optional(v.string()), because: v.optional(v.string()) },
-    handler: (game, now, args) => {
-      const player = game.world.players.get(parseGameId('players', args.playerId));
-      if (!player?.hunger) {
-        throw new Error(`No player with hunger: ${args.playerId}`);
-      }
-      if (player.outCold) {
-        throw new Error(`Can't eat while ${player.outCold}`);
-      }
-      if (game.world.activeConversation(player.id) || game.world.walkingConversation(player)) {
-        throw new Error(`Can't eat while in a conversation`);
-      }
-      if (args.thingId === undefined) {
-        if (args.food !== undefined && !isFood(args.food)) throw new Error(`${args.food} is no food`);
-        if (!foodFor(game.world.stacks.values(), player, args.food)) {
-          throw new Error(`No ${args.food ?? BREAD} to eat`);
-        }
-      } else {
-        const thing = game.worldMap.things.find((t) => t.id === args.thingId);
-        if (!thing || !withinReach(player.position, thing)) {
-          throw new Error(`Not next to ${args.thingId}`);
-        }
-        if (berriesOf(game.world.things, thing.id) <= 0) {
-          throw new Error(`${args.thingId} is bare`);
-        }
-        const eater = game.world.eaterOf(thing.id);
-        if (eater && eater.id !== player.id) {
-          throw new Error(`Someone else is eating at ${args.thingId}`);
-        }
-      }
-      if (player.hunger.value >= 100) {
-        throw new Error(`Already full`);
-      }
-      stopPlayer(player);
-      player.stopWork(game, 'stopped');
-      player.eating = args.thingId === undefined ? { breadLeft: EAT_BREAD_MS, ...(args.food && args.food !== BREAD ? { food: args.food } : {}) } : { thingId: args.thingId };
-      player.commitment = {
-        kind: 'eat',
-        since: now,
-        ...(args.label ? { label: args.label } : {}),
-        ...(args.because ? { because: args.because } : {}),
-      };
-      return null;
-    },
-  }),
   // Host and development only (`testing:setBought`, which checks it first): how many of a kind have
   // been bought today (town-3fb.3).
   setBought: inputHandler({
@@ -1909,13 +1867,13 @@ export const playerInputs = {
     },
   }),
   // Host and development only (`testing:setContents`, which checks it first): how much water, and in
-  // an oven flour, a thing holds (town-ryd.4, town-ryd.6), and how many logs a fire (town-8lk.3).
+  // an oven flour, a thing holds (town-ryd.4, town-ryd.6), how many logs a fire (town-8lk.3), and how many of other `goods` (town-eno.9).
   setContents: inputHandler({
-    args: { thingId: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()) },
-    handler: (game, now, { thingId, wood, ...held }) => {
+    args: { thingId: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()), goods: v.optional(v.array(v.object({ kind: v.string(), count: v.number() }))) },
+    handler: (game, now, { thingId, wood, goods = [], ...held }) => {
       const fire = game.worldMap.things.find((t) => t.id === thingId && hasFire(t.kind));
       if (fire && wood !== undefined) setLogs(game.world.things, fire, wood);
-      for (const [kind, count] of Object.entries(held)) {
+      for (const [kind, count] of [...Object.entries(held), ...goods.map((g) => [g.kind, g.count] as const)]) {
         if (count === undefined) continue;
         setHeld(game.world.things, thingId, kind, count);
         forgetPut(game.world.putBy, thingId, kind);

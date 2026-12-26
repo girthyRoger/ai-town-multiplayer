@@ -14,8 +14,10 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { aThing } from './names';
 import type { Place } from './worldMap';
-import { Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isFood, isStackKind, knowsStack, planGrab } from './stacks';
-import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, planPut, waterSource } from './containers';
+import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, knows } from '../contract';
+import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, planGrab, stacksInReach, told } from './stacks';
+import { isFood } from './foods';
+import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, waterSource } from './containers';
 import { FIRE_PIT, FireWord, fireShown } from './fires';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
 import { BOARD, BOOKSHELF, isReadable } from './board';
@@ -26,8 +28,8 @@ import { isFelled, isTree } from './trees';
 import { planFish } from './fishing';
 import { CHEST, isStore, storeHolds } from './stores';
 import { WINDMILL, planMill } from './crafting';
-import { planMake } from './recipes';
-import { COINS_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
+import { planPick } from './picking';
+import { askedAs, foodsMade, planMake } from './recipes';
 import { FeeDue, RentView, feesDue, isRented, planRent, rentView } from './rents';
 import type { Farming } from './farming';
 import { planReap, planSow, planWater } from './fieldWork';
@@ -97,8 +99,6 @@ export const isThingKind = (kind: string) => Object.hasOwn(THING_KINDS, kind);
 export const BUSH_MEAL = 50;
 // Game time in which berries would fill the meter from 0 to 100.
 export const EAT_FILL_MS = 20_000;
-// Game time to eat one bread, whole or not at all; it fills the meter (town-ryd.6). A cooked fish is as a bread (town-8lk.4).
-export const EAT_BREAD_MS = 5_000;
 // Game time from a bush going bare to its berries being back.
 export const REGROW_MS = 20 * 60_000;
 const heightOf = (thing: { kind: string }) => THING_KINDS[thing.kind]?.height ?? 1;
@@ -129,6 +129,8 @@ export const thingState = v.object({
   // Units in a barrel or an oven (containers.ts).
   water: v.optional(v.number()),
   flour: v.optional(v.number()),
+  // Goods of any other kind in an oven or a fire pit (town-eno.9).
+  holds: v.optional(v.array(v.object({ kind: v.string(), count: v.number() }))),
   // A fire (fires.ts): the game time for which all the wood in it lasts; absent: it is out.
   burnsFor: v.optional(v.number()),
   // Game time left until a felled tree is a tree again (trees.ts); absent: it stands.
@@ -137,7 +139,7 @@ export const thingState = v.object({
 export type ThingState = Infer<typeof thingState>;
 
 // What a player is eating: at a bush, `thingId`; a bread, `breadLeft`, the game time left on it;
-// another food, `food` too, its kind.
+// another food (foods.ts), `food` too, its kind.
 export const eatingValidator = v.object({ thingId: v.optional(v.string()), breadLeft: v.optional(v.number()), food: v.optional(v.string()) });
 export type Eating = Infer<typeof eatingValidator>;
 
@@ -147,6 +149,12 @@ export type StopEatingReason = 'full' | 'bare' | 'moved' | 'stopped' | 'talking'
 export function berriesOf(states: Map<string, ThingState>, id: string): number {
   // A bush saved when a full one held more (100, before town-ryd.6) is a full one.
   return Math.min(BUSH_MEAL, states.get(id)?.berries ?? BUSH_MEAL);
+}
+
+/** Sets the berries left on a bush: picked or eaten bare, it regrows after REGROW_MS; a full one has no state. */
+export function setBerries(states: Map<string, ThingState>, id: string, left: number) {
+  if (left <= 1e-6) states.set(id, { id, berries: 0, bareFor: REGROW_MS });
+  else if (left < BUSH_MEAL) states.set(id, { id, berries: left });
 }
 
 /**
@@ -227,6 +235,8 @@ export type ThingInView = {
   // What buys (town-3fb.3), told only within reach: the coins it pays for one of each kind, and how
   // many it will still buy today.
   buys?: Array<{ kind: string; price: number; wants: number }>;
+  // An oven or a fire pit: the kinds of goods in it, but for its wood (town-eno.9); a CLI that knows of the foods is told.
+  holds?: string[];
   // What is used for a fee (town-0jt.3): the coins for a day, and whether they have paid for today.
   rent?: RentView;
   // The books on a bookshelf (town-0jt.2), and which they have bought.
@@ -302,8 +312,8 @@ export function thingsInView(opts: {
   farmers?: Iterable<{ farming?: Farming }>;
   // Open water (town-ryd.4, water.ts): its nearest edge in view, and the nearest within reach.
   water?: { inView?: Point; inReach?: Point };
-  // Who is baking at an oven (town-ryd.6).
-  bakerOf?: (thingId: string) => string | undefined;
+  // Who is making something of what is in an oven or a fire pit (town-ryd.6, town-eno.9).
+  makerOf?: (thingId: string) => string | undefined;
   // Who is fishing at a spot (town-8lk.1).
   fisherOf?: (thingId: string) => string | undefined;
   // Who is cutting a tree down (town-8lk.2).
@@ -319,6 +329,9 @@ export function thingsInView(opts: {
   debtActions?: string[];
   // The viewer's CLI names what is eaten (town-ryd.6), so the action on a bush is "eat berries".
   namesFood?: boolean;
+  // The contract of the viewer's CLI, for what an older one has no word for (town-eno.9): picking berries, and the
+  // foods made besides bread and cooked fish. Absent: it is told of none.
+  contract?: string;
 }): ThingInView[] {
   const out: ThingInView[] = [];
   const viewer = { position: opts.from, inside: opts.inside, carrying: opts.carrying, ...(opts.character === undefined ? {} : { human: opts.character }) };
@@ -332,9 +345,20 @@ export function thingsInView(opts: {
   const free = hands && !opts.talking;
   const bought = opts.bought ?? boughtToday(undefined, undefined);
   const feeDue = opts.feeDue ?? feesDue({}, undefined);
-  const put = planPut(opts.things, opts.states, viewer);
+  const knowsFoods = knows(opts.contract, FOODS_CONTRACT);
+  const isTaken = (container: string, kind: string) => knowsTaken(opts.contract, container, kind);
+  const put = planPut(opts.things, opts.states, viewer, undefined, undefined, isTaken);
+  // What could be made there now: each by name, and for an older CLI the one food it knows, by the verb alone.
+  const makeHere = (verb: 'bake' | 'cook', thing: ThingDef) => {
+    const foods = foodsMade(verb === 'bake' ? 'baking' : 'cooking', (kind) => knowsStack(opts.contract, kind));
+    const can = free ? foods.filter((makes) => planMake(makes, [thing], opts.states, viewer, (id) => opts.makerOf?.(id), feeDue).ok) : [];
+    return knowsFoods ? can.map((makes) => `${verb} ${askedAs(makes)}`) : can.length ? [verb] : [];
+  };
+  // Berries picked already are what "eat berries" eats, so the bush is offered by its own name.
+  const picked = knowsFoods && (opts.carrying?.kind === BERRIES || stacksInReach(stacks.values(), viewer).some((s) => s.kind === BERRIES));
+  const goodsHere = (thing: ThingDef) => (knowsFoods ? { holds: goodsIn(opts.states, thing, opts.contract) } : {});
   const putHere = (thing: ThingDef) =>
-    hands && planPut([thing], opts.states, viewer).ok ? [!put.ok && put.reason === 'which' ? `put ${thing.kind}` : 'put'] : [];
+    hands && planPut([thing], opts.states, viewer, undefined, undefined, isTaken).ok ? [!put.ok && put.reason === 'which' ? `put ${thing.kind}` : 'put'] : [];
   const chopperOf = opts.chopperOf ?? (() => undefined);
   for (const thing of [...opts.things.filter((t) => !isTree(t)), ...treesTold(opts.things, opts.states, viewer, chopperOf), ...lying, ...water]) {
     if (thing.area !== opts.inside) continue;
@@ -342,7 +366,7 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const who = (id: string | undefined) =>
       id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
-    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'count' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -360,12 +384,10 @@ export function thingsInView(opts: {
       const canFill = hands && planFill(opts.states, viewer, waterSource([thing], opts.states, viewer, undefined)).ok;
       own = { state: barrelWord(opts.states, thing.id), actions: [...(canFill ? ['grab'] : []), ...putHere(thing)] };
     } else if (thing.kind === OVEN) {
-      const baker = opts.bakerOf?.(thing.id);
-      const canBake = free && planMake('baking', [thing], opts.states, viewer, () => baker, feeDue).ok;
-      own = { state: ovenWord(opts.states, thing.id, !!baker), ...fireShown(opts.states, thing), actions: [...putHere(thing), ...(canBake ? ['bake'] : [])] };
+      own = { state: ovenWord(opts.states, thing.id, !!opts.makerOf?.(thing.id), knowsFoods), ...fireShown(opts.states, thing), ...goodsHere(thing), actions: [...putHere(thing), ...makeHere('bake', thing)] };
     } else if (thing.kind === FIRE_PIT) {
       const { fire, burns } = fireShown(opts.states, thing);
-      own = { state: fire, ...(burns ? { burns } : {}), actions: [...putHere(thing), ...(free && planMake('cooking', [thing], opts.states, viewer, () => undefined, feeDue).ok ? ['cook'] : [])] };
+      own = { state: fire, ...(burns ? { burns } : {}), ...goodsHere(thing), actions: [...putHere(thing), ...makeHere('cook', thing)] };
     } else if (thing.kind === WINDMILL) {
       own = { actions: free && planMill([thing], viewer, feeDue).ok ? ['mill'] : [] };
     } else if (thing.kind === FISHING_SPOT) {
@@ -386,7 +408,7 @@ export function thingsInView(opts: {
       own = { actions: [] };
     } else if (isBuyer(thing.kind)) {
       own = {
-        ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind) } : {}),
+        ...(withinReach(opts.from, thing) ? { buys: offers(bought, thing.kind, (kind) => knowsStack(opts.contract, kind)) } : {}),
         actions: hands && planSell([thing], bought, viewer).ok ? ['sell'] : [],
       };
     } else if (isStore(thing.kind)) {
@@ -428,7 +450,10 @@ export function thingsInView(opts: {
       own = {
         state: berries ? 'berries' : 'bare',
         ...(eatenBy ? { eatenBy } : {}),
-        actions: berries && (eater === undefined || eater === opts.meId) ? [opts.namesFood ? 'eat berries' : 'eat'] : [],
+        actions: [
+          ...(berries && (eater === undefined || eater === opts.meId) ? [opts.namesFood ? (picked ? 'eat berry bush' : 'eat berries') : 'eat'] : []),
+          ...(knowsFoods && hands && planPick([thing], opts.states, viewer, () => (eater === opts.meId ? undefined : eater)).ok ? ['pick'] : []),
+        ],
       };
     } else {
       // A map can have a kind that this server does not know yet.
@@ -513,7 +538,7 @@ export const theThing = (t: Pick<ThingInView, 'kind' | 'near'>) =>
 export function describeThing(t: ThingInView): string {
   if (t.kind === WINDMILL && t.near) return `${theThing(t)} ${whereIs({ ...t, near: null })}`;
   if (t.kind === WATER) return `${t.kind} ${whereIs(t)}`;
-  return `${isStackKind(t.kind) ? `a stack of ${t.count} ${t.kind}` : aThing(t.kind)} ${whereIs(t)}`;
+  return `${isStackKind(t.kind) ? `a stack of ${told({ kind: t.kind, count: t.count ?? 0 })}` : aThing(t.kind)} ${whereIs(t)}`;
 }
 
 /** Is `query` a kind of thing ("berry bush", "the berry bushes", "bed", "the door")? Returns the kind. */

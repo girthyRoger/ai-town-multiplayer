@@ -27,21 +27,46 @@ test('the books tell the real numbers (criteria 6, 7)', () => {
   expect(said('cooking')).toEqual([
     'Flour: 1 wheat, at a windmill. Each usually takes 1 second.',
     'Bread: 1 flour and 1 water, put into it, at a lit oven. Each usually takes 20 seconds.',
+    'Fish tacos: 1 flour, 1 water and 1 cooked fish, put into it, at a lit oven. Each usually takes 1 minute.',
+    'Blueberry muffin: 1 flour, 1 water and 1 berry, put into it, at a lit oven. Each usually takes 3 minutes.',
+    'Pumpkin pie: 1 flour, 1 water and 1 pumpkin, put into it, at a lit oven. Each usually takes 5 minutes.',
     'Cooked fish: 1 raw fish, out of your arms, at a lit fire pit. Each usually takes 1 minute.',
+    'Baked potato: 1 potato, put into it, at a lit fire pit. Each usually takes 30 seconds.',
+    'Pumpkin soup: 1 pumpkin and 1 water, put into it, at a lit fire pit. Each usually takes 1 minute.',
+    'Fish stew: 1 cooked fish, 1 potato and 1 water, put into it, at a lit fire pit. Each usually takes 3 minutes.',
     'A town day is 60 minutes.',
-    'Bread keeps 7 town days in a room, and 1 town day out in the town.',
+    'Bread keeps 7 town days in a room, and 2 town days out in the town.',
     'Raw fish keeps 2 town days in a room, and 1 town day out in the town.',
-    'Cooked fish keeps 4 town days in a room, and 1 town day out in the town.',
+    'Cooked fish keeps 4 town days in a room, and 2 town days out in the town.',
+    'Berries keep 3 town days in a room, and 2 town days out in the town.',
+    'Baked potato keeps 4 town days in a room, and 2 town days out in the town.',
+    'Pumpkin soup keeps 3 town days in a room, and 2 town days out in the town.',
+    'Fish stew keeps 5 town days in a room, and 2 town days out in the town.',
+    'Fish tacos keep 3 town days in a room, and 2 town days out in the town.',
+    'Blueberry muffin keeps 7 town days in a room, and 2 town days out in the town.',
+    'Pumpkin pie keeps 10 town days in a room, and 3 town days out in the town.',
+    'The feelings that different foods leave add up. All your feelings together make you content from 15, and happy from 35.',
+    'Bread fills you up and lifts your spirits by 10, for 1 town day.',
+    'Cooked fish fills you up and lifts your spirits by 5, for 1 town day.',
+    'Baked potato fills you up and lifts your spirits by 5, for 1 town day.',
+    'Pumpkin soup fills you up and lifts your spirits by 10, for 1 town day.',
+    'Fish tacos fill you up and lift your spirits by 10, for 1 town day.',
+    'Fish stew fills you up and lifts your spirits by 15, for 1 town day.',
+    'Blueberry muffin fills you up and lifts your spirits by 15, for 1 town day.',
+    'Pumpkin pie fills you up and lifts your spirits by 20, for 1 town day.',
+    'Berries fill 25% of you and leave no feeling.',
+    'The same food again and again lifts your spirits less: the first gives all it can, and the next ones 67%, 33% and nothing. Eaten again while its feeling lasts, it adds nothing to it, and counts all the same.',
+    'Each town day without that food takes it one step back. The town day that begins with eating it is not one without it.',
   ]);
   expect([1.5 * DAY_MS, 90_000].map(timeText)).toEqual(['1.5 town days', '1 minute 30 seconds']);
 });
 
 test('a new crop, food or recipe is in them by its row', () => {
-  const [oven, bread] = [RECIPES.baking, STACK_KINDS.bread];
+  const [oven, bread] = [RECIPES.bread, STACK_KINDS.bread];
   try {
     CROPS.leek = { ...CROPS.wheat, ripensMs: 2 * DAY_MS, yields: () => 4 };
-    STACK_KINDS['leek pie'] = { ...bread, keepsMs: DAY_MS, outdoorsAgeing: 2 };
-    (RECIPES as Record<string, typeof oven>).pies = { ...oven, takes: ['leek', 'flour', 'water'], makes: 'leek pie' };
+    STACK_KINDS['leek pie'] = { ...bread, keepsMs: DAY_MS, keepsOutdoorsMs: DAY_MS / 2 };
+    RECIPES['leek pie'] = { ...oven, takes: ['leek', 'flour', 'water'] };
     expect(said('farming')).toEqual(expect.arrayContaining([expect.stringMatching(/^Leek is ripe after 2 town days of being watered\./), 'A cell of leek gives 4, whatever is beside it.']));
     expect(said('cooking')).toEqual(
       expect.arrayContaining(['Leek pie: 1 leek, 1 flour and 1 water, put into it, at a lit oven. Each usually takes 20 seconds.', 'Leek pie keeps 1 town day in a room, and 30 minutes out in the town.']),
@@ -49,7 +74,7 @@ test('a new crop, food or recipe is in them by its row', () => {
   } finally {
     delete CROPS.leek;
     delete STACK_KINDS['leek pie'];
-    delete (RECIPES as Record<string, unknown>).pies;
+    delete RECIPES['leek pie'];
   }
 });
 

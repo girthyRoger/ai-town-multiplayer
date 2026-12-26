@@ -18,7 +18,7 @@ import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { debtToldValidator } from './debt';
 import { collectRefusal } from './refusals';
-import { Carrying, aged, carryingValidator, freshness, stackLimit, told, together } from './stacks';
+import { Carrying, aged, carryingValidator, freshness, spoiledIn, stackLimit, told, together } from './stacks';
 import type { ThingDef } from './things';
 
 export const keptValidator = v.object({
@@ -107,7 +107,7 @@ export const itemsText = (items: Carrying[]) =>
     .join(', ');
 export const keptText = (items: Carrying[]) => `Kept for you: ${itemsText(items)}.`;
 export const KEPT_SOMEWHERE = 'Something is kept for you at the board.';
-export const keptSpoiledText = (kind: string, count: number) => `${count} ${kind} kept for you has spoiled.`;
+export const keptSpoiledText = (kind: string, count: number) => spoiledIn('kept for you', kind, count);
 
 // ---------------------------------------------------------------------------
 // Collecting

@@ -2,53 +2,59 @@
 // player API refuses first, with the reason; the engine's refusal covers what changed in between.
 import { v } from 'convex/values';
 import { Town, answeredAtOnce, handsOf } from './command';
-import { Making, workerAt } from './crafting';
-import { MakePlan, RECIPES, making, planMake } from './recipes';
+import { FIRST_MADE, MakePlan, RECIPES, Recipe, madeBy, makerAt, making, planMake } from './recipes';
 import { bakeRefusal, cookRefusal } from './refusals';
 import { nearestCell } from './vision';
 import { feesDue } from './rents';
 import { beginWork } from './work';
 import { InSpirits, inSpirits } from './workSpeed';
 
-type MakeRefused = MakePlan | { ok: false; reason: 'already' | 'talking' } | Extract<ReturnType<typeof handsOf>, { ok: false }>;
+type MakeRefused = MakePlan | { ok: false; reason: 'already' | 'talking' | 'noRecipe' } | Extract<ReturnType<typeof handsOf>, { ok: false }>;
 
-function plan(town: Town, playerId: string, doing: Making['doing']): MakeRefused {
+function plan(town: Town, playerId: string, doing: Recipe['doing'], food = FIRST_MADE[doing]): MakeRefused {
   const hands = handsOf(town, playerId);
   if (!hands.ok) return hands;
   if (town.inTalk(playerId)) return { ok: false, reason: 'talking' };
+  if (RECIPES[food]?.doing !== doing) return { ok: false, reason: 'noRecipe' };
   // Already at it, the arms hold what comes of it, so that is asked first where the goods come out of them.
-  const already = hands.who.crafting?.doing === doing;
-  if (already && RECIPES[doing].from === 'arms') return { ok: false, reason: 'already' };
-  const make = planMake(doing, town.things, town.world.things, hands.who, (id) => workerAt(town.players(), doing, id)?.id, feesDue(town.world, hands.who.human));
+  const { crafting } = hands.who;
+  const already = crafting?.doing === doing && madeBy(crafting) === food;
+  if (already && RECIPES[food].from === 'arms') return { ok: false, reason: 'already' };
+  // One who makes something else there makes this in its place; one who makes this has the place taken already.
+  const makers = [...town.players()].filter((p) => already || p.id !== playerId);
+  const make = planMake(food, town.things, town.world.things, hands.who, (id) => makerAt(makers, id)?.id, feesDue(town.world, hands.who.human));
   return make.ok && already ? { ok: false, reason: 'already' } : make;
 }
 
-function begin(town: Town, playerId: string, doing: Making['doing'], made: MakePlan & { ok: true }, { because, ...how }: { count?: number; because?: string } & InSpirits) {
+function begin(town: Town, playerId: string, made: MakePlan & { ok: true }, { because, ...how }: { count?: number; because?: string } & InSpirits) {
   const who = town.playerOf(playerId)!;
   // Out of the arms, onto the fire.
   if (made.raw) delete who.carrying;
-  return beginWork(town, playerId, making(doing, made, how), { because, towards: nearestCell(made.thing, who.position).cell });
+  return beginWork(town, playerId, making(made, how), { because, towards: nearestCell(made.thing, who.position).cell });
 }
 
 // As the engine has always said it, of all work.
-const error = (doing: Making['doing'], reason: string) =>
+const error = (doing: Recipe['doing'], reason: string) =>
   reason === 'asleep' || reason === 'fainted' ? `Can't work while ${reason}` : reason === 'talking' ? `Can't work while in a conversation` : reason === 'already' ? `Already ${doing}` : undefined;
 
+// `food`: what is made; absent, as in one queued by the release before, the first of its kind. `count`: how many, or as many as can be.
+const args = { playerId: v.string(), food: v.optional(v.string()), count: v.optional(v.number()), because: v.optional(v.string()), ...inSpirits };
+
 export const recipeCommands = {
-  // Bread, at a lit oven (town-ryd.6, town-8lk.6): `count` of them, or as many as can be.
+  // At a lit oven (town-ryd.6, town-8lk.6, town-eno.9).
   bake: answeredAtOnce({
-    args: { playerId: v.string(), count: v.optional(v.number()), because: v.optional(v.string()), ...inSpirits },
-    plan: (town, { playerId }) => plan(town, playerId, 'baking'),
-    apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'baking', made, { count, because, spirits }),
+    args,
+    plan: (town, { playerId, food }) => plan(town, playerId, 'baking', food),
+    apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, made, { count, because, spirits }),
     error: (_, { reason }) => error('baking', reason),
-    refusal: (_, refused, town) => bakeRefusal(refused, town.nameOf),
+    refusal: ({ food }, refused, town) => bakeRefusal(refused, town.nameOf, { food }),
   }),
-  // Fish, at a lit fire pit (town-8lk.4): all the raw fish they carry.
+  // At a lit fire pit (town-8lk.4, town-eno.9): all the raw fish they carry, or what is in it.
   cook: answeredAtOnce({
-    args: { playerId: v.string(), because: v.optional(v.string()), ...inSpirits },
-    plan: (town, { playerId }) => plan(town, playerId, 'cooking'),
-    apply: (town, { playerId, because, spirits }, made) => begin(town, playerId, 'cooking', made, { because, spirits }),
+    args,
+    plan: (town, { playerId, food }) => plan(town, playerId, 'cooking', food),
+    apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, made, { count, because, spirits }),
     error: (_, { reason }) => error('cooking', reason),
-    refusal: (_, refused) => cookRefusal(refused),
+    refusal: ({ food }, refused, town) => cookRefusal(refused, town.nameOf, { food }),
   }),
 };

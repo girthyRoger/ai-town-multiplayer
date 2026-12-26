@@ -18,7 +18,8 @@ import { isTree } from './trees';
 import { HEALTH_CONTRACT, knows } from '../contract';
 import { READABLES, isReadable } from './board';
 import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, isThingKind, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
-import { Craft, EATING_BREAD, EATING_FISH, Work, seenAt } from './crafting';
+import { Craft, Work, seenAt } from './crafting';
+import type { EatingFood } from './foods';
 import { Farming } from './farming';
 import { Soil, fieldsInView } from './fields';
 import { isBare } from './soil';
@@ -36,7 +37,7 @@ export const HEAR_TALKING_BELOW = 9;
 /** Something lies ahead of a walker within this angle of their heading. */
 export const TOWARDS_DEGREES = 22.5;
 
-export type Activity = 'standing' | 'walking' | 'eating' | typeof EATING_BREAD | typeof EATING_FISH | Work | 'talking' | 'fainted' | 'asleep';
+export type Activity = 'standing' | 'walking' | 'eating' | EatingFood | Work | 'talking' | 'fainted' | 'asleep';
 
 type PlayerLike = {
   id: string;
