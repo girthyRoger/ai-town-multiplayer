@@ -409,7 +409,7 @@ export function findTarget(opts: {
   playersOnly?: boolean;
   // The map's size, for roads' routes (see viewFrom).
   map?: { width: number; height: number };
-}): Target | { error: string } {
+}): Target | { error: string; several?: true } {
   const visible = visiblePlayerIds(opts.me, opts.players, opts.conversations);
   const candidates: Target[] = opts.players
     .filter((p) => visible.has(p.id))
@@ -432,7 +432,7 @@ export function findTarget(opts: {
     return found[0];
   }
   if (found.length > 1) {
-    return { error: `"${query}" could be ${found.map((t) => t.name).join(', ')}.` };
+    return { error: `"${query}" could be ${found.map((t) => t.name).join(', ')}.`, several: true };
   }
   return { error: `You can't see ${query} from here. ${inViewList(opts.me.position, seen, opts.playersOnly)}` };
 }

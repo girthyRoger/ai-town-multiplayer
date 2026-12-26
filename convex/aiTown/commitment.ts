@@ -66,6 +66,8 @@ export const commitmentValidator = v.object({
   // ("the berry bush by the copse") or "bread", who was invited.
   label: v.optional(v.string()),
   because: v.optional(v.string()),
+  // A walk to where this player was last seen (town-9uw): on arrival it is told if they are not in view there.
+  seeking: v.optional(v.string()),
   // Game time it started, and for a wait, when it runs its course.
   since: v.number(),
   until: v.optional(v.number()),

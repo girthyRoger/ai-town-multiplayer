@@ -1,6 +1,7 @@
 import { SavedGame, savedGameValidator, tickDraughts } from './draughts';
 import { groundOf } from './mapRefresh';
 import { perceptionEvents, Snapshot, snapshot } from './perception';
+import { rememberSeen } from './lately';
 import { noteConversation, scorer } from './salience';
 import { activityIn } from './commitment';
 import { Infer, v } from 'convex/values';
@@ -380,6 +381,17 @@ export class Game extends AbstractGame {
         places: this.worldMap.places,
       }),
     );
+    // What went out of a CLI player's view is remembered for a while (town-9uw), but nothing seen while out cold.
+    const at = this.lastTick;
+    if (at !== undefined) {
+      const players = [...this.world.players.values()];
+      const seen = { things: this.worldMap.things, states: this.world.things, stacks: [...this.world.stacks.values()], soil: this.world.soil, places: this.worldMap.places, map: this.worldMap };
+      for (const p of players) {
+        if (p.human && (p.outCold ? p.lately?.length : true)) {
+          p.lately = rememberSeen(p, p.outCold ? [] : players, this.perceived.players, seen, at);
+        }
+      }
+    }
     this.perceived = undefined;
   }
 

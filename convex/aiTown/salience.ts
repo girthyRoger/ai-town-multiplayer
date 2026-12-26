@@ -33,6 +33,7 @@ const ALWAYS = new Set([
   'talking',
   'ended',
   'arrived',
+  'notThere',
   'stopped',
   'stoppedEating',
   // Farm work ending (town-ryd.2, town-ryd.3).
@@ -228,6 +229,7 @@ const OWN = new Set([
   'keptSpoiled',
   'notDone',
   'arrived',
+  'notThere',
   'stopped',
   'joining',
   'joined',
