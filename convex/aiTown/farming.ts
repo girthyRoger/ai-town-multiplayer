@@ -152,10 +152,12 @@ export const directionOf = (query: string): Direction | undefined =>
 export type CutShort = 'moved' | 'stopped' | 'talking' | 'fainted' | 'asleep' | 'died';
 export type FarmEndReason = 'done' | 'armsFull' | 'empty' | 'spoiled' | CutShort;
 
+/** What `plant` is asked, a crop each, as the words after `town`. */
+export const plantActions = (crops: string[]) => crops.map((crop) => `plant ${crop}`);
 /** The crop a player means, of those they can plant; with none named, the only one there is. */
 export function cropToPlant(query: string | undefined, crops: Record<string, Pick<CropDef, 'names'>>): string | { problem: string } {
   const kinds = Object.keys(crops);
-  const can = `What can be planted: ${kinds.join(', ')}.`;
+  const can = `What can be planted: ${plantActions(kinds).map((action) => `town ${action}`).join(', ')}.`;
   const q = query?.trim().toLowerCase().replace(/^(a|an|the|some)\s+/, '');
   if (!q) return kinds.length === 1 ? kinds[0] : { problem: `Say what to plant. ${can}` };
   return kinds.find((k) => crops[k].names.includes(q)) ?? { problem: `You can't plant "${query!.trim()}". ${can}` };

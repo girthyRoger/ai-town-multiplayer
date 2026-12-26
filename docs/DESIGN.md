@@ -803,7 +803,7 @@ waits before it withers, stages and yield. A new crop is a row; what is reaped i
   withers: the cell is bare, as if never planted. Ripe crops need no water, and stay ripe.
 - **`plant [<crop>]`** sows every bare cell of the player's own field within reach (town-8lk.12), 5 game-seconds a cell, nearest
   first, walking from one to the next. It needs empty arms, and no seeds and no energy. With no crop named it is refused with
-  their names; an older CLI's sows wheat. The reply is `{ crop, tiles, already }`, `tiles` how many cells are bare now.
+  the command for each; an older CLI's sows wheat. The reply is `{ crop, tiles, already }`, `tiles` how many cells are bare now.
 - **`water`** waters the field within reach, anybody's, 1 game-minute a cell, with no energy. A bucket waters 5 cells, so full
   arms 10; it is taken from the arms as its first cell is watered, and what is left in it when the work ends is lost.
   Waiting cells come first, then those whose water runs out soonest. Passed over are ripe cells, and those with more than
@@ -824,7 +824,7 @@ waits before it withers, stages and yield. A new crop is a row; what is reaped i
   contract 0.4.17, which can't buy one, is told it as the crop is sown. They show wherever a field's state does: in `look` and on the page. No change of stage is told as an
   event, but for a crop ripening in view (below). A CLI is sent only words it knows (`inWordsBefore`): below 0.4.16
   `growing` for those of the later crops, and below 0.4.10 `sown` for `sprouting` and `growing` for all others before `ripe`.
-- **`look`** offers `plant`, `water` and `harvest` on a field when this player could do it now.
+- **`look`** offers `water`, `harvest` and, for each crop, `plant <crop>` on a field when this player could do it now (before contract 0.4.17, `plant` alone).
 - **Refusals** give the reason: another's field, arms not empty (to harvest: holding something else, full, or without
   room for more; to water: no water), fainted, asleep, in a conversation, nothing in the field that needs water. With none
   in reach they point to the nearest in view: "There's no bare soil within reach. Nearest: bare soil 4 cells north, by the

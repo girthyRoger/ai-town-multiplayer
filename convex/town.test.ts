@@ -1036,12 +1036,12 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
 
   test('there are three crops to plant; an older CLI plants wheat, and sees no crop it does not know (town-eno.9 criterion 1)', async () => {
     const t = await farmers([plot(5, 4), plotIn(8, 4, 'in flower', 'pumpkin', 'Tess')]);
-    expect(await t.refused(plant)).toBe('Say what to plant. What can be planted: wheat, potato, pumpkin.');
+    expect(await t.refused(plant)).toBe('Say what to plant. What can be planted: town plant wheat, town plant potato, town plant pumpkin.');
     expect((await t.fields())[1].plots).toEqual([{ x: 8, y: 4, state: 'in flower', crop: 'pumpkin' }]);
     const older = await t.on(FIRE_CONTRACT)('Tess', look);
     expect(older.things.find((x: any) => x.id === 'soil:8,4').plots).toEqual([{ x: 8, y: 4, state: 'growing' }]);
     expect(JSON.stringify(older)).not.toMatch(/pumpkin|in flower/);
-    expect(await t.on(FIRE_CONTRACT)('Tess', plant, { crop: 'potato' }).catch((e: any) => e.data)).toBe('You can\'t plant "potato". What can be planted: wheat.');
+    expect(await t.on(FIRE_CONTRACT)('Tess', plant, { crop: 'potato' }).catch((e: any) => e.data)).toBe('You can\'t plant "potato". What can be planted: town plant wheat.');
     expect(await t.on(FIRE_CONTRACT)('Tess', plant)).toEqual({ crop: 'wheat', tiles: 1, already: false });
     await t.now('Tess', stop);
     expect(await t.now('Tess', plant, { crop: 'potatoes' })).toEqual({ crop: 'potato', tiles: 1, already: false });
@@ -1054,7 +1054,8 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
       await t.db.patch(t.worldId, { conversations: [], ...world });
       return (await t.fields())[0].actions;
     };
-    expect(await offered()).toEqual(['plant', 'harvest']);
+    expect(await offered()).toEqual(['plant wheat', 'plant potato', 'plant pumpkin', 'harvest']);
+    expect((await t.on(HEALTH_CONTRACT)('Tess', look)).things.find((x: any) => x.kind === 'tilled soil').actions).toEqual(['plant', 'harvest']);
     expect(await offered({ carrying: { kind: 'wheat', count: 3 } })).toEqual(['harvest']);
     expect(await offered({ carrying: { kind: 'wheat', count: 25 } })).toEqual([]);
     expect(await offered({ carrying: { kind: 'bread', count: 1 } })).toEqual([]);
@@ -1153,7 +1154,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     const t = await farmers([plot(5, 2, 'ripe'), plot(5, 1), plot(35, 35), plot(36, 35, 'ripe')]);
     expect(await t.refused(plant, { crop: 'wheat' })).toBe("There's no bare soil within reach. Nearest: bare soil 4 cells north, by the copse.");
     expect(await t.refused(harvest)).toBe("There's no ripe crop within reach. Nearest: a ripe crop 3 cells north, by the copse.");
-    expect(await t.refused(plant, { crop: 'rocks' })).toBe('You can\'t plant "rocks". What can be planted: wheat, potato, pumpkin.');
+    expect(await t.refused(plant, { crop: 'rocks' })).toBe('You can\'t plant "rocks". What can be planted: town plant wheat, town plant potato, town plant pumpkin.');
     // There is a field in the town, out of view: not a word of it.
     await t.patchPlayer('Tess', { position: { x: 5, y: 20 } });
     expect(await t.refused(plant, { crop: 'wheat' })).toBe("There's no bare soil within reach, and none in view.");

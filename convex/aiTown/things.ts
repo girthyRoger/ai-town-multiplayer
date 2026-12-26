@@ -31,10 +31,10 @@ import { WINDMILL, planMill } from './crafting';
 import { planPick } from './picking';
 import { askedAs, foodsMade, planMake } from './recipes';
 import { FeeDue, RentView, feesDue, isRented, planRent, rentView } from './rents';
-import type { Farming } from './farming';
+import { type Farming, plantActions } from './farming';
 import { planReap, planSow, planWater } from './fieldWork';
 import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
-import { BEFORE_FIELDS, BEFORE_STAGES, SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
+import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
 
@@ -475,6 +475,9 @@ export function thingsInView(opts: {
   }
   // Each field once, not cell by cell. An action is offered when the player could do it now.
   const soil: Soil = opts.soil ?? new Soil();
+  const crops = Object.keys(CROPS).filter((crop) => knowsStack(opts.contract, crop));
+  // Each crop by name, as `bake` names foods; for an older CLI, whose crop is wheat, the verb alone.
+  const asCommands = (action: string) => (action === 'plant' && knows(opts.contract, FIELDS_CONTRACT) ? plantActions(crops) : [action]);
   const work = free && Object.entries({ plant: planSow(soil, viewer), harvest: planReap(soil, viewer), water: planWater(soil, viewer, opts.farmers ?? []) });
   for (const field of fieldsInView(soil, viewer)) {
     const { id, owner, plots } = field;
@@ -498,7 +501,7 @@ export function thingsInView(opts: {
       direction: compassDirection(opts.from, cell),
       nearest: cell,
       near: placeBy({ cells }, opts.places),
-      actions: work ? work.flatMap(([action, plan]) => (plan.ok && plan.field === field ? [action] : [])) : [],
+      actions: work ? work.flatMap(([action, plan]) => (plan.ok && plan.field === field ? asCommands(action) : [])) : [],
       cells,
       plots: plots.map(({ x, y, cell }, i) => ({
         x,

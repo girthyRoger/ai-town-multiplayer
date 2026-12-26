@@ -513,9 +513,9 @@ describe('wheat (town-ryd.3)', () => {
   test('the crop is named, or is the only one there is (criterion 1)', () => {
     const one = { wheat: CROPS.wheat };
     expect([cropToPlant(undefined, one), cropToPlant('the Wheat', CROPS), cropToPlant('potatoes', CROPS)]).toEqual(['wheat', 'wheat', 'potato']);
-    expect(cropToPlant('rocks', one)).toEqual({ problem: 'You can\'t plant "rocks". What can be planted: wheat.' });
+    expect(cropToPlant('rocks', one)).toEqual({ problem: 'You can\'t plant "rocks". What can be planted: town plant wheat.' });
     const two = { wheat: { names: ['wheat'] }, beans: { names: ['beans', 'bean'] } };
-    expect(cropToPlant(undefined, two)).toEqual({ problem: 'Say what to plant. What can be planted: wheat, beans.' });
+    expect(cropToPlant(undefined, two)).toEqual({ problem: 'Say what to plant. What can be planted: town plant wheat, town plant beans.' });
     expect(cropToPlant('bean', two)).toBe('beans');
   });
 });
