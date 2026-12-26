@@ -18,13 +18,13 @@ type Panel = {
   drawn?: Box;
 };
 export const PANELS = {
-  [STAND]: { title: 'The stand', rowsAbove: 2 },
+  [STAND]: { title: 'Stand', rowsAbove: 2 },
   [BOARD]: { title: 'Notice board', rowsAbove: 1 },
   [FIRE_PIT]: { title: 'Campfire', rowsAbove: 1 },
-  [CHEST]: { title: 'The chest', drawn: { x: 1, y: -2, w: 16, h: 16 } },
+  [CHEST]: { title: 'Chest', drawn: { x: 1, y: -2, w: 16, h: 16 } },
   [BOOKSHELF]: { title: 'Bookshelf', drawn: { x: -8, y: -12, w: 24, h: 26 } },
-  [OVEN]: { title: 'The oven', drawn: { x: -8, y: -18, w: 32, h: 32 } },
-  [WINDMILL]: { title: 'The windmill' },
+  [OVEN]: { title: 'Oven', drawn: { x: -8, y: -18, w: 32, h: 32 } },
+  [WINDMILL]: { title: 'Windmill' },
 } satisfies Record<string, Panel>;
 export type PanelKind = keyof typeof PANELS;
 
