@@ -4512,7 +4512,7 @@ describe('the town map has a stand, a board and a chest (town-3fb.9)', () => {
   const theThree = (map: any) => map.things.filter((t: any) => KINDS.includes(t.kind)).map((t: any) => [t.id, t.cells]).sort();
   const THREE = [
     ['board:1', [[19, 25], [20, 25]]],
-    ['chest:west-house:1', [[79, 30]]],
+    ['chest:bakery:1', [[104, 4]]],
     ['stand:1', [[36, 25], [37, 25], [38, 25]]],
   ];
   // Tess uses each of them, in front of the stand, on the road by the board and beside the chest.
@@ -4524,7 +4524,7 @@ describe('the town map has a stand, a board and a chest (town-3fb.9)', () => {
     await t.engineRun();
     await t.patchPlayer('Tess', { ...there, position: { x: 19, y: 26 } });
     expect(await now(read)).toMatchObject({ kind: 'board' });
-    await t.patchPlayer('Tess', { ...there, position: { x: 78, y: 30 }, inside: 'west-house' });
+    await t.patchPlayer('Tess', { ...there, position: { x: 104, y: 5 }, inside: 'bakery' });
     expect(await now(deposit)).toMatchObject({ deposited: 1, into: 'chest' });
   };
 

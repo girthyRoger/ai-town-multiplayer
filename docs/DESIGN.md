@@ -504,9 +504,8 @@ A player's mood changes how long their timed work takes (town-eno.8; `WORK_SPEED
 ### Rooms inside the houses
 
 Each house has an inside (town-4rn.4): a small bedroom with three beds, two nightstands and a way
-out, the same layout in both for now; the west house also has a chest, at the foot of the middle bed (see The
-store). The bakery's (town-ryd.7) has an oven, two barrels and a
-counter, and no bed.
+out, the same layout in both for now. The bakery's (town-ryd.7) has two barrels, an oven, a bookshelf and
+the store's chest (town-3fb.13; see The store) along its back wall, and no bed.
 
 - **A room is a pocket of the town's own grid.** The rooms sit in a strip east of the town
   (`data/map/interiors.json`, placed by `npm run map`), one below the other, and in a further column
@@ -545,7 +544,7 @@ counter, and no bed.
   and one room never shows another. The same on desktop and on a phone. A character asleep in a
   bed is drawn lying in it.
 - **Defining a room.** A layout in `data/map/interiors.json` is the one definition: its tiles cell
-  by cell, its sprites (furniture, pictures), its blocked cells, beds, barrels, ovens, entry and exit. A building
+  by cell, its sprites (furniture, pictures), its blocked cells, beds, barrels, ovens, bookshelves, chests, entry and exit. A building
   in `data/map/objects.json` names its layout (`"inside"`), with an `id` and a `name`. The art
   manifest builds the room's image from the layout (a composite that names it), so a room is one
   stamp on the map. Another room for another building is one line in `objects.json`; another
@@ -1177,7 +1176,8 @@ The town buys wheat, flour and bread at a stand (town-3fb.3; the rules are plain
 `convex/aiTown/buyers.ts`). Nobody keeps it, and it buys at any time of day.
 
 - **The stand** is a thing of the kind `stand`, from the map: by the road just east of the crossroads, on its north
-  side (town-3fb.9). It blocks its bottom row only, and characters can walk behind it.
+  side (town-3fb.9). It blocks its bottom row only, and characters can walk behind it. It is drawn with the pack's red and
+  white stall, fresh fruit and vegetables on its counter (town-3fb.15).
 - **From in front only** (the user, 24 Dec 2026): within reach of a stand is the row south of it, its corners
   included; behind it and at its sides, next to it or not, nothing can be sold. `convex/aiTown/reach.ts` is the one
   place that says so (`withinReach`, and `hasFront` for which kinds have a front), for the engine, the player API,
@@ -1225,7 +1225,7 @@ functions in `convex/aiTown/stores.ts`). Only they see what is in it, put in or 
 anywhere (see Trades).
 
 - **The chest** is a thing of the kind `chest`, from the map; next to it is within reach. The town's one is in the
-  west house, at the foot of the middle bed (town-3fb.9), so it is seen and used only in that room.
+  bakery, against the back wall at the right (town-3fb.13), so it is seen and used only in that room.
 - **`STORES`** is the one table of what kinds of thing are a store, what each holds for one character, and how
   much. The chest, the only row, holds ten times what the arms do of every kind in `STACK_KINDS` but water, so a new kind has
   its room by its own row (town-3fb.14): 250 wheat or flour, 50 of each food, 50 raw fish and 150 wood. Another place that stores is a row there.
@@ -1262,7 +1262,7 @@ anywhere (see Trades).
   the chest. Built-in characters have none.
 - For tests and playtests, `npx convex run testing:setStore '{"name":"Sam","wheat":40,"bread":2,"age":0}'` sets what a
   character has, in the town or not, and `testing:placeChest '{"x":30,"y":20}'` puts a chest on a tile of a map
-  without one, as `testing:placeStand` does.
+  without one, as `testing:placeStand` does; the page does not draw that one.
 
 ### The board
 
@@ -2144,8 +2144,9 @@ browser does not use them.
    tiles or sheets go into `data/art/manifest.json` first (append groups only, so atlas indices stay
    stable), then `npm run art`, which needs the pack. An object of the kind `stand` or
    `board` in `objects.json` becomes a thing (`stand:1`, its cells those that block); its art and size are a row of
-   `KINDS` in `tools/map/generate.mjs`. A chest is furniture of one house: `furniture.chests` of that house in
-   `objects.json`. A fishing spot (town-8lk.1) is `{"kind":"fishingspot","cells":[[x,y]]}`: one or more cells side by
+   `KINDS` in `tools/map/generate.mjs`. A chest or a bookshelf is furniture of a room: a list
+   of its layout in `interiors.json` (`chests`, `bookshelves`), with a sprite there that draws it; or, where houses share a layout, of one house: `furniture` of that house in
+   `objects.json`, which the page then has to draw, as it does the draughts table. A fishing spot (town-8lk.1) is `{"kind":"fishingspot","cells":[[x,y]]}`: one or more cells side by
    side, each open ground in the town with `~` of `design.txt` to its north, south, west or east (not under the bridge); `"near"` may name the place
    it is said to be by. It becomes `fishing-spot:1`, `fishing-spot:2` and so on, stamps nothing on the map and blocks
    nothing. The page draws the picture `fishing-spot` on each of its cells.
