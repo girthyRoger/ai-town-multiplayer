@@ -27,7 +27,7 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
 import { COOKED_FISH, Carrying, droppedText } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedText, doingSince, fishedText, milledText } from './crafting';
 import { StopEatingReason, whereIs } from './things';
@@ -52,6 +52,7 @@ import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './dr
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
 import { NotDone, notDoneText } from './refusals';
 import type { JoinEndReason, MemberGoneReason } from './group';
+import { Spirits, spiritsText } from './workSpeed';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
 export const PLAYER_EVENTS_KEPT = 500;
@@ -200,8 +201,9 @@ export type EventData =
   // `mood`, here and on ateBread: the feeling it left (FEELINGS, town-eno.2).
   // `half`: rested, but only as far as one gets where they slept (the ground, town-4rn.13). It
   // is told in the sentence only, with why (town-4rn.14): what happened to them, and nothing of
-  // where to sleep instead. Only the ground rests a sleeper less than fully.
-  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; mood?: FeelingKind }
+  // where to sleep instead. Only the ground rests a sleeper less than fully. `spirits`: the mood they fell
+  // asleep in, which changed how fast they rested (workSpeed.ts).
+  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; spirits?: Spirits; mood?: FeelingKind }
   | { kind: 'timeOfDay'; phase: PhaseId }
   // Health (town-0jt.1) is in another band, better or worse; they died, and are `at` a place where one comes into the
   // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
@@ -994,17 +996,20 @@ export function tellEvent(
       };
     }
     case 'wokeUp': {
+      const speed = knows(tell.contract, WORK_SPEED_CONTRACT) ? spiritsText(data) : undefined;
       const time = phaseDef(data.phase)?.id === 'night' ? 'It is still night.' : `It is ${data.phase}.`;
       return {
         ...base,
         reason: data.reason,
         phase: data.phase,
         ...withMood(
-          data.reason !== 'rested'
-            ? `Hunger wakes you: you are starving. ${time}`
-            : data.half
-              ? `You wake up, only half rested due to sleeping on the ground. ${time}`
-              : `You wake up rested. ${time}`,
+          `${
+            data.reason !== 'rested'
+              ? `Hunger wakes you: you are starving. ${time}`
+              : data.half
+                ? `You wake up, only half rested due to sleeping on the ground. ${time}`
+                : `You wake up rested. ${time}`
+          }${speed ? ` ${speed}` : ''}`,
           data.mood,
         ),
       };

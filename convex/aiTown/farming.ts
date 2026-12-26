@@ -17,6 +17,7 @@ import { DAY_MS } from './clock';
 import { Carrying, Stack, stackId, stackLimit } from './stacks';
 import { cellProps } from './tileClasses';
 import { DIRECTIONS, Direction, sightRange } from './vision';
+import { InSpirits, inSpirits, timed, workTime } from './workSpeed';
 import type { SerializedWorldMap } from './worldMap';
 
 // The numbers below, and those in CROPS, are placeholders for the playtest to tune (town-ryd.9).
@@ -74,8 +75,9 @@ export const plotValidator = v.object({
 export type Plot = Infer<typeof plotValidator>;
 export type Soil = Map<string, Plot>;
 
-// What a player is doing to the soil: the tile being tilled and the game time left on it.
-export const tillingValidator = v.object({ x: v.number(), y: v.number(), left: v.number() });
+// What a player is doing to the soil: the tile being tilled and the game time left on it. Here and below, `spirits`: the
+// mood it was begun in, which says how long it takes (workSpeed.ts).
+export const tillingValidator = v.object({ x: v.number(), y: v.number(), left: v.number(), ...inSpirits });
 export type Tilling = Infer<typeof tillingValidator>;
 // Or working through the tiles within reach: the game time left on this one, how many are done, and
 // how much was reaped.
@@ -85,8 +87,14 @@ export const farmingValidator = v.object({
   left: v.number(),
   done: v.number(),
   gained: v.optional(v.number()),
+  ...inSpirits,
 });
 export type Farming = Infer<typeof farmingValidator>;
+
+/** Farm work as it begins, in the engine and in the player API's replay. */
+export const beginTilling = (x: number, y: number, how: InSpirits): Tilling => ({ x, y, ...timed(TILL_MS, how) });
+export const beginPlanting = (crop: string, how: InSpirits): Farming => ({ doing: 'planting', crop, done: 0, ...timed(SOW_MS, how) });
+export const beginHarvesting = (crop: string, how: InSpirits): Farming => ({ doing: 'harvesting', crop, done: 0, gained: 0, ...timed(REAP_MS, how) });
 
 export type FarmWork = 'tilling' | Farming['doing'];
 export const FARM_WORK: ReadonlySet<string> = new Set<FarmWork>(['tilling', 'planting', 'harvesting']);
@@ -365,10 +373,10 @@ export function workSoil(soil: Soil, who: Farmer & { farming: Farming }, dt: num
       who.carrying = plan.holding;
       work.crop = plan.holding.kind;
       work.gained = (work.gained ?? 0) + plan.gives;
-      work.left = REAP_MS;
+      work.left = workTime(REAP_MS, work);
     } else {
       soil.set(id, sownPlot(x, y, work.crop!));
-      work.left = SOW_MS;
+      work.left = workTime(SOW_MS, work);
     }
     work.done += 1;
   }

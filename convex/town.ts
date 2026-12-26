@@ -112,9 +112,9 @@ import {
   soilInReach,
   tileAt,
   tillProblem,
-  REAP_MS,
-  SOW_MS,
-  TILL_MS,
+  beginHarvesting,
+  beginPlanting,
+  beginTilling,
 } from './aiTown/farming';
 import { aThing, listNames, playerName, SOMEONE } from './aiTown/names';
 import {
@@ -214,6 +214,7 @@ import { COMMANDS, isCommand } from './aiTown/commands';
 import { BOOKS, WHICH_BOOK, applyBuy, bookRefusal, boughtBookText, planBuy, planRead, shelfEffect } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
 import { putDownWork } from './aiTown/work';
+import { InSpirits, spiritsOf, spiritsText } from './aiTown/workSpeed';
 import { NO_STORE, bakeRefusal, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, millRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
 import { Chapter, beganWhileAway, coinsAway, coinsText, hasVisited, loadChapter, standingView } from './aiTown/chapter';
@@ -230,6 +231,7 @@ import {
   FIRE_CONTRACT,
   HEALTH_CONTRACT,
   ECONOMY_CONTRACT,
+  WORK_SPEED_CONTRACT,
   DRAUGHTS_CONTRACT,
   FARMING_CONTRACT,
   FEELINGS_CONTRACT,
@@ -972,7 +974,9 @@ export const stop = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination: null });
-    return null;
+    // Getting up is waking, and no event tells of it: how their mood changed the speed of their rest is told here (town-eno.8).
+    const told = speedTold(me.sleep, args.contract);
+    return told.spiritsText ? told : null;
   },
 });
 
@@ -1818,6 +1822,12 @@ export const drop = mutation({
   },
 });
 
+/** How my mood changes the speed of the work I begin (town-eno.8, aiTown/workSpeed.ts), told in the reply to a CLI that knows of it; nothing in a neutral mood. */
+function speedTold(how: InSpirits | undefined, contract: string | undefined): { spiritsText?: string } {
+  const text = how && knows(contract, WORK_SPEED_CONTRACT) ? spiritsText(how) : undefined;
+  return text ? { spiritsText: text } : {};
+}
+
 // Till one tile of plain grass (town-ryd.2): the one I stand on, or the one next to me in a
 // direction. It takes a short time, and its end is told (`tilled`); moving, stopping or talking ends
 // it with no soil made. Refused, with the reason.
@@ -1874,8 +1884,9 @@ export const till = mutation({
       }
     }
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'till', { playerId: me.id, x, y, ...because });
-    return { ...started, already: false };
+    const how = spiritsOf(mine);
+    await sendInput(ctx, worldStatus, 'till', { playerId: me.id, x, y, ...because, ...how });
+    return { ...started, already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -1903,8 +1914,9 @@ export const plant = mutation({
       throw new ConvexError(`There's no bare soil within reach${await nearestSoil(ctx.db, world, me, carry, 'bare soil', ['bare', 'growing over'])}`);
     }
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'plant', { playerId: me.id, crop, ...because });
-    return { crop, tiles, already: false };
+    const how = spiritsOf(mine);
+    await sendInput(ctx, worldStatus, 'plant', { playerId: me.id, crop, ...because, ...how });
+    return { crop, tiles, already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -1935,8 +1947,9 @@ export const harvest = mutation({
       }
     }
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'harvest', { playerId: me.id, ...because });
-    return { tiles: ripe.filter((p) => p.crop!.kind === plan.holding.kind).length, already: false };
+    const how = spiritsOf(mine);
+    await sendInput(ctx, worldStatus, 'harvest', { playerId: me.id, ...because, ...how });
+    return { tiles: ripe.filter((p) => p.crop!.kind === plan.holding.kind).length, already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -1956,8 +1969,9 @@ export const mill = mutation({
     const plan = planMill(map?.things ?? [], mine, feesDue(carry.town.world, mine.human));
     if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan, { refusal: (refused) => millRefusal(refused, args.contract), at: WINDMILL });
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'mill', { playerId: me.id, ...because, answered: { character: mine.human! } });
-    return { count: plan.count, already: false };
+    const how = spiritsOf(mine);
+    await sendInput(ctx, worldStatus, 'mill', { playerId: me.id, ...because, ...how, answered: { character: mine.human! } });
+    return { count: plan.count, already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -1978,8 +1992,9 @@ export const bake = mutation({
     const plan = planMake('baking', map?.things ?? [], carry.states, mine, carry.bakerOf, feesDue(carry.town.world, mine.human));
     if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan, { refusal: (refused, nameOf) => bakeRefusal(refused, nameOf, args.contract), at: OVEN });
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'bake', { playerId: me.id, ...(count === undefined ? {} : { count }), ...because, answered: { character: mine.human! } });
-    return { count: count ?? null, already: false };
+    const how = spiritsOf(mine);
+    await sendInput(ctx, worldStatus, 'bake', { playerId: me.id, ...(count === undefined ? {} : { count }), ...because, ...how, answered: { character: mine.human! } });
+    return { count: count ?? null, already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -2000,8 +2015,9 @@ export const cook = mutation({
     const plan = planMake('cooking', map?.things ?? [], carry.states, mine, () => undefined, feesDue(carry.town.world, mine.human));
     if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan, { refusal: cookRefusal, at: FIRE_PIT });
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'cook', { playerId: me.id, ...because, answered: { character: mine.human! } });
-    return { count: plan.raw!.count, already: false };
+    const how = spiritsOf(mine);
+    await sendInput(ctx, worldStatus, 'cook', { playerId: me.id, ...because, ...how, answered: { character: mine.human! } });
+    return { count: plan.raw!.count, already: false, ...speedTold(how, args.contract) };
   },
 });
 
@@ -2110,8 +2126,9 @@ function seededWork<Plan extends { ok: true } | WorkRefused>(
       const plan = work.plan({ map, mine, carry });
       if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan as Exclude<Plan, { ok: true }>, work);
       await keepWorldAlive(ctx, worldStatus);
-      await sendInput(ctx, worldStatus, name, { playerId: me.id, seed: seedOf(Math.random()), ...because, answered: { character: mine.human! } });
-      return { already: false };
+      const how = spiritsOf(mine);
+      await sendInput(ctx, worldStatus, name, { playerId: me.id, seed: seedOf(Math.random()), ...because, ...how, answered: { character: mine.human! } });
+      return { already: false, ...speedTold(how, args.contract) };
     },
   });
 }
@@ -2726,7 +2743,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       y: number;
       crop?: string;
       destination?: unknown;
-    };
+    } & InSpirits;
     const who = carriers.get(args.playerId);
     // Stopping gets a sleeper up, so a stop sent after a sleep gives them their hands back.
     if (who?.sleep && input.name === 'moveTo' && !args.destination && canGetUp(who.sleep, who.energy)) delete who.sleep;
@@ -2748,17 +2765,18 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       if (!who.energy || !maySleep(who.energy, bed ? 'bed' : 'ground') || inTalk(world, who)) continue;
       putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));
-      who.sleep = { ...(bed ? { on: 'bed', thingId: bed.id } : { on: 'ground' }), since: input._creationTime };
+      who.sleep = { ...(bed ? { on: 'bed', thingId: bed.id } : { on: 'ground' }), since: input._creationTime, ...spiritsOf(who) };
       dropOffers(who.id);
     } else if (input.name === 'eat') {
       who.eating = args.thingId ? { thingId: args.thingId } : { breadLeft: EAT_BREAD_MS, ...(args.food ? { food: args.food } : {}) };
     } else if (input.name === 'till') {
       const taken = [...carriers.values()].some((p) => p.tilling?.x === args.x && p.tilling.y === args.y);
-      if (!taken && !who.carrying) who.tilling = { x: args.x, y: args.y, left: TILL_MS };
+      if (!taken && !who.carrying) who.tilling = beginTilling(args.x, args.y, args);
     } else if (input.name === 'plant') {
-      if (planSow(soil, who).ok) who.farming = { doing: 'planting', crop: args.crop, left: SOW_MS, done: 0 };
+      if (args.crop && planSow(soil, who).ok) who.farming = beginPlanting(args.crop, args);
     } else if (input.name === 'harvest') {
-      if (planReap(soil, who).ok) who.farming = { doing: 'harvesting', left: REAP_MS, done: 0 };
+      const plan = planReap(soil, who);
+      if (plan.ok) who.farming = beginHarvesting(plan.holding.kind, args);
     }
   }
   const { bought, clock, offers, stores, chapterNow } = town.world;
