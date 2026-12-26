@@ -2,7 +2,7 @@
 // of the fee in rents.ts. The player API refuses first, with the reason; the engine's refusal covers what changed in between.
 import { v } from 'convex/values';
 import { answeredAtOnce, handsOf } from './command';
-import { MillPlan, WINDMILL, planMill } from './crafting';
+import { MillPlan, planMill } from './crafting';
 import { millRefusal } from './refusals';
 import { Unpaid, feesDue } from './rents';
 import { beginWork } from './work';

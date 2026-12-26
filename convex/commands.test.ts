@@ -29,6 +29,8 @@ const THINGS = [
   { id: 'oven:1', kind: 'oven', cells: [[12, 6]] as Array<[number, number]> },
   // In reach of Rosa.
   { id: 'windmill:1', kind: 'windmill', cells: [[8, 4]] as Array<[number, number]> },
+  // In reach of Cy.
+  { id: 'bookshelf:1', kind: 'bookshelf', cells: [[12, 4]] as Array<[number, number]> },
   { id: 'board:1', kind: 'board', cells: [[18, 4]] as Array<[number, number]> },
   // Where p:1 stands, by the pond.
   { id: 'fishing-spot:1', kind: 'fishing spot', cells: [[9, 5], [8, 5]] as Array<[number, number]> },
@@ -179,6 +181,12 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['of a day that has passed, nothing is kept', { players: { 'p:1': { coins: 2 } }, world: { rents: feesPaid(['human p:1'], 7) } }, ['rent', { playerId: 'p:1', thing: 'windmill' }], 'done'],
     ['too few coins', { players: { 'p:1': { coins: 1 } } }, ['rent', { playerId: 'p:1', thing: 'windmill' }], "Can't rent: coins"],
     ['paid already', { players: { 'p:3': { coins: 9 } } }, ['rent', { playerId: 'p:3', thing: 'oven' }], "Can't rent: paid"],
+  ],
+  buy: [
+    ['a book, beside the one they have', { players: { 'p:3': { coins: 12, books: ['cooking'] } } }, ['buy', { playerId: 'p:3', book: 'farming' }], 'done'],
+    ['one they have', { players: { 'p:3': { coins: 12, books: ['cooking'] } } }, ['buy', { playerId: 'p:3', book: 'cooking' }], "Can't buy: bought"],
+    ['too few coins', { players: { 'p:3': { coins: 9 } } }, ['buy', { playerId: 'p:3', book: 'cooking' }], "Can't buy: coins"],
+    ['no bookshelf by them', { players: { 'p:1': { coins: 12 } } }, ['buy', { playerId: 'p:1', book: 'cooking' }], "Can't buy: noShelf"],
   ],
   put: [
     ['water into a barrel, as much as it has room for', { players: { 'p:1': { carrying: { kind: 'water', count: 2 } } }, world: { things: [{ id: 'barrel:1', water: 24 }] } }, ['put', { playerId: 'p:1', into: 'barrel' }], 'done'],
@@ -348,7 +356,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     for (let round = 0; round < 600; round++) {
       const side = () => (random(3) ? [{ ...item(1 + random(3), pick([...KINDS, 'coins', 'coins'])), ...(random(3) ? {} : { when: { by: 1 + random(2) } }) }] : []);
       const players = Object.fromEntries(
-        CLI.map((id) => [id, { coins: random(6), ...(random(4) ? { carrying: { kind: pick(KINDS), count: 1 + random(5) } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }) }]),
+        CLI.map((id) => [id, { coins: random(8) ? random(6) : 12, ...(random(4) ? { carrying: { kind: pick(KINDS), count: 1 + random(5) } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }) }]),
       );
       const stores = CLI.map((id) => ({ store: 'chest', character: `human ${id}`, items: [{ kind: pick(KINDS), count: 1 + random(15) }] }));
       const debts = [1, 2, 3].map((number) => {
@@ -372,6 +380,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           chop: () => ({ seed: random(1000) }),
           bake: () => count,
           mill: () => ({}),
+          buy: () => ({ book: pick(['farming', 'cooking']) }),
           rent: () => ({ thing: pick(['oven', 'windmill']) }),
           cook: () => ({}),
           offerTrade: () => ({ ...(last = { to: pick(CLI.filter((id) => id !== playerId)), offer: `offer ${n}` }), give: side(), want: side(), at: n }),

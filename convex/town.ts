@@ -128,6 +128,7 @@ import {
   describeThing,
   isCoinsThing,
   isFarmThing,
+  isThingKind,
   kindOf,
   theThing,
   thingWithinReach,
@@ -210,9 +211,10 @@ import {
 import { countHeld } from './aiTown/belongings';
 import { Town, replay } from './aiTown/command';
 import { COMMANDS, isCommand } from './aiTown/commands';
-import { BOARD, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
+import { SHELF_EFFECT, WHICH_BOOK, applyBuy, bookRefusal, boughtBookText, planBuy, planRead, BOOKS } from './aiTown/books';
+import { BOARD, BOOKSHELF, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
 import { putDownWork } from './aiTown/work';
-import { NO_STORE, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, millRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
+import { NO_STORE, bakeRefusal, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, millRefusal, putRefusal, sellRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
 import { Chapter, beganWhileAway, coinsAway, coinsText, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Remembered, findRemembered } from './aiTown/lately';
@@ -394,6 +396,8 @@ export const join = mutation({
       ...(knows(args.contract, HEALTH_CONTRACT) ? { health: tokenDoc.health ?? freshHealth() } : {}),
       // And their coins (town-3fb.2), kept whatever their CLI knows; a new character has none.
       ...(tokenDoc.coins ? { coins: tokenDoc.coins } : {}),
+      // And the books they have bought (town-0jt.2).
+      ...(tokenDoc.books ? { books: tokenDoc.books } : {}),
       // And the chapter they left in (town-3fb.1), so that they are told what they missed; of the one
       // running they are told each time (town-3fb.7), by a CLI that knows about chapters.
       ...(tokenDoc.chapter ? { chapter: tokenDoc.chapter } : {}),
@@ -1756,7 +1760,8 @@ export const collect = mutation({
 // takes no time and changes nothing. What it says comes in sections, the coins first.
 // A mutation only to keep that it was read, for the town's own log (town-3fb.10).
 export const read = mutation({
-  args: { token: v.string(), contract: v.optional(v.string()) },
+  // `book`: at a bookshelf, the one to read (contract ECONOMY_CONTRACT).
+  args: { token: v.string(), contract: v.optional(v.string()), book: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { world, worldStatus } = await loadDefaultWorld(ctx.db);
@@ -1768,9 +1773,13 @@ export const read = mutation({
     }
     refuseIfFainted(me, 'read anything', args.contract);
     const map = await loadMap(ctx.db, world);
-    const [near] = thingsInReach(map?.things ?? [], me, isReadable);
+    if (args.book !== undefined) return readBook(ctx, args.contract, world, worldStatus, me, map, args.book);
+    // At a bookshelf one says what to read; so with a board in reach too, that is meant.
+    const inReach = thingsInReach(map?.things ?? [], me, (kind) => isReadable(kind) && knowsThing(args.contract, kind));
+    const near = inReach.find((t) => t.kind !== BOOKSHELF);
     if (!near) {
-      const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => isReadable(t.kind));
+      if (inReach.length) throw new ConvexError(WHICH_BOOK);
+      const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => isReadable(t.kind) && knowsThing(args.contract, t.kind));
       throw new ConvexError(`There's nothing to read within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and nothing in view.'}`);
     }
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
@@ -1996,6 +2005,42 @@ export const cook = mutation({
   },
 });
 
+// A book I have bought, next to a bookshelf (town-0jt.2): as often as I like, and it takes no time.
+async function readBook(ctx: MutationCtx, contract: string | undefined, world: WorldDoc, worldStatus: Doc<'worldStatus'>, me: WorldPlayer, map: Doc<'maps'> | null, name: string) {
+  if (!knows(contract, ECONOMY_CONTRACT)) throw new ConvexError('Reading a book needs a newer town CLI. Update the town CLI.');
+  const carry = await carryState(ctx.db, worldStatus.engineId, world);
+  const mine = meAfter(carry, me, 'read anything', contract);
+  const plan = planRead(map?.things ?? [], mine, name);
+  if (!plan.ok) throw new ConvexError(shelfRefusal(plan, world, me, map, carry));
+  const { book, title } = plan;
+  await logNow(ctx.db, world, { kind: 'bookRead', playerId: me.id, character: mine.human!, book });
+  return { kind: BOOKSHELF, book, title, sections: BOOKS[book].write() };
+}
+
+const shelfRefusal = (plan: Parameters<typeof bookRefusal>[0], world: WorldDoc, me: WorldPlayer, map: Doc<'maps'> | null, carry: CarryState) =>
+  plan.reason === 'noShelf' ? pointing(bookRefusal(plan), map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BOOKSHELF)) : bookRefusal(plan);
+
+// Buy a book next to a bookshelf (town-0jt.2): the coins go to the town, and it is mine to read there from then on.
+// Like grab, it takes no time.
+export const buy = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()), book: v.string() },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    if (!knows(args.contract, ECONOMY_CONTRACT)) throw new ConvexError('Buying a book needs a newer town CLI. Update the town CLI.');
+    refuseIfFainted(me, 'buy anything', args.contract);
+    const carry = await carryState(ctx.db, worldStatus.engineId, world);
+    const mine = meAfter(carry, me, 'buy anything', args.contract);
+    const map = await loadMap(ctx.db, world);
+    const plan = planBuy(map?.things ?? [], mine, args.book);
+    if (!plan.ok) throw new ConvexError(shelfRefusal(plan, world, me, map, carry));
+    const { book, title, price } = plan;
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'buy', { playerId: me.id, book, answered: { character: mine.human! } });
+    applyBuy(mine, plan);
+    return { did: 'bought' as const, book, title, paid: price, coins: mine.coins ?? 0, text: boughtBookText(plan) };
+  },
+});
+
 // Pay what a thing within reach costs for the rest of the town day (town-0jt.3): the windmill, to mill there, or the oven,
 // to bake. Each pays for themselves, and until morning it is not asked for again. Like grab, it takes no time.
 export const rent = mutation({
@@ -2199,11 +2244,11 @@ export const sit = mutation({
 });
 
 // Whether a CLI is told of a kind of thing one sits at, that buys, that is a store or can be read, of a fishing spot, a tree, a stump
-// or a fire pit, and of a kind of stack; any other kind is no business of this.
+// or a fire pit, and of a kind of stack; every CLI is told of the other kinds there are, and none of one that is not.
 const KINDS_SINCE: Record<string, string | undefined> = { [FISHING_SPOT]: FISHING_CONTRACT, [TREE]: WOOD_CONTRACT, [STUMP]: WOOD_CONTRACT, [FIRE_PIT]: FIRE_CONTRACT };
 const knowsThing = (contract: string | undefined, kind: string) => {
   const since = isSeating(kind) ? SEATING_KINDS[kind].contract : isBuyer(kind) ? BUYERS[kind].contract : isStore(kind) ? STORES[kind].contract : isReadable(kind) ? READABLES[kind].contract : KINDS_SINCE[kind];
-  return (!since || knows(contract, since)) && knowsStack(contract, kind);
+  return isThingKind(kind) && (!since || knows(contract, since)) && knowsStack(contract, kind);
 };
 // An accepted invite walks you over: sitting down would leave the other waiting. So does one accepted
 // a moment ago that the engine has yet to apply, unless the two needn't walk.
@@ -2524,6 +2569,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
       : 'An oven bakes bread, one flour and one water each, while it is lit: next to one, town put loads the flour or the water you carry, and town bake bakes.') + rentEffect(OVEN, contract),
   [STAND]: `A stand: the town buys ${listNames(Object.keys(BUYERS[STAND].buys))} here. In front of one, on its south side, town sell sells what you carry.`,
   board: 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
+  [BOOKSHELF]: SHELF_EFFECT,
   [CHEST]: (contract) => `A chest: you have a store of your own in it, for up to ${listNames(Object.entries(STORES[CHEST].holds).filter(([kind]) => knowsStack(contract, kind)).map(([kind, count]) => `${count} ${kind}`))}. Next to one, town store lists what is in yours, town deposit puts in what you carry, and town withdraw <kind> takes it out.`,
   [SOIL]:
     'Tilled soil is ground where wheat can grow: next to it, town plant sows the bare tiles and town harvest reaps the ripe ones into your arms. Soil with nothing planted in it turns back to grass after a while.',
@@ -2827,13 +2873,6 @@ async function nearestSoil(db: DatabaseReader, world: WorldDoc, me: WorldPlayer,
   return found ? `. Nearest: ${what} ${whereIs({ ...found, direction: compassDirection(me.position, found.cell) })}.` : ', and none in view.';
 }
 
-// Where the nearest thing of a kind in view is, to end a refusal with.
-async function nearestThing(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, kind: string) {
-  const map = await loadMap(db, world);
-  const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === kind);
-  return next ? `. Nearest: ${describeThing(next)}.` : ', and none in view.';
-}
-
 // How many to grab, drop or put, or bake, checked; undefined: all of it.
 function countOf(given: number | undefined): number | undefined {
   const count = checkCount(given);
@@ -2884,7 +2923,7 @@ function thingsFrom(
     talking: inTalk(world, me),
     debtActions,
     ...(carry
-      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, bakerOf: carry.bakerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, feeDue: feesDue(carry.town.world, me.human), coins: myCoins(me, carry), namesFood: true }
+      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, bakerOf: carry.bakerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, feeDue: feesDue(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, namesFood: true }
       : {}),
   });
 }

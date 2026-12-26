@@ -226,6 +226,8 @@ export const serializedPlayer = {
   carrying: v.optional(carryingValidator),
   // CLI players only (town-3fb.2): a whole number, never below 0.
   coins: v.optional(v.number()),
+  // The books they have bought (town-0jt.2), by their names in BOOKS; absent: none.
+  books: v.optional(v.array(v.string())),
   // Their CLI is told of debts (epic town-g8u): what they are to be told waits until it is (kept.ts).
   knowsDebts: v.optional(v.boolean()),
   // CLI players only (town-9uw): what went out of their view a moment ago, which they can still walk to by name (lately.ts).
@@ -275,6 +277,7 @@ export class Player {
   eating?: Eating;
   carrying?: Carrying;
   coins?: number;
+  books?: string[];
   knowsDebts?: boolean;
   tilling?: Tilling;
   farming?: Farming;
@@ -302,6 +305,7 @@ export class Player {
     this.carrying = serialized.carrying;
     // One saved before coins existed has none yet.
     if (human) this.coins = serialized.coins ?? 0;
+    this.books = serialized.books;
     this.knowsDebts = serialized.knowsDebts;
     this.lately = serialized.lately;
     this.tilling = serialized.tilling;
@@ -1121,6 +1125,8 @@ export class Player {
     deals?: boolean,
     // Their CLI knows of health (town-0jt.1): they have it, as saved or, new to it, full.
     health?: Health,
+    // The books they have bought (town-0jt.2).
+    books?: string[],
   ) {
     // With what was paid to them while they were away (town-g8u.3), in the chapter they left in.
     const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
@@ -1165,7 +1171,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held }
+          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held, ...(books ? { books } : {}) }
           : {}),
         lastInput: now,
         position,
@@ -1216,7 +1222,7 @@ export class Player {
     // Who died in the step they leave in: their needs and mood as they were before it are not theirs any more.
     const { hunger, social, energy, health, mood } = this;
     const renewed = game.died.has(this.id) ? { needs: { ...(hunger ? { hunger } : {}), ...(social ? { social } : {}), ...(energy ? { energy } : {}), ...(health ? { health } : {}), ...(mood ? { mood } : {}) } } : {};
-    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(chapter ? { chapter } : {}), ...renewed });
+    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.books ? { books: this.books } : {}), ...(chapter ? { chapter } : {}), ...renewed });
     game.world.players.delete(this.id);
   }
 
@@ -1243,6 +1249,7 @@ export class Player {
       ...(eating ? { eating } : {}),
       ...(this.carrying ? { carrying: this.carrying } : {}),
       ...(this.coins !== undefined ? { coins: this.coins } : {}),
+      ...(this.books ? { books: this.books } : {}),
       ...(this.knowsDebts ? { knowsDebts: true } : {}),
       ...(this.lately?.length ? { lately: this.lately } : {}),
       ...(this.tilling ? { tilling: this.tilling } : {}),
@@ -1367,6 +1374,8 @@ export const playerInputs = {
       deals: v.optional(v.boolean()),
       // And their health (town-0jt.1), when their CLI knows of it: as saved, or full.
       health: v.optional(healthValidator),
+      // And the books they have bought (town-0jt.2), whatever their CLI knows.
+      books: v.optional(v.array(v.string())),
     },
     handler: (game, now, args) => {
       Player.join(
@@ -1386,6 +1395,7 @@ export const playerInputs = {
         { chapter: args.chapter, isNew: args.isNew, unaware: args.unaware },
         args.deals,
         args.health,
+        args.books,
       );
       return null;
     },

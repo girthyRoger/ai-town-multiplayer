@@ -91,6 +91,9 @@ export type LogData =
   | (Doer & { kind: 'storePut' | 'storeTaken'; store: string; what: string; count: number })
   // A thing's fee paid for the day (town-0jt.3); `thing`: its kind.
   | (Doer & { kind: 'rented'; thing: string; coins: number })
+  // A book bought, and one read (town-0jt.2).
+  | (Doer & { kind: 'bookBought'; book: string; coins: number })
+  | (Doer & { kind: 'bookRead'; book: string })
   // The board was read (town-3fb.6); `thing`: the kind of thing it was read on.
   | (Doer & { kind: 'boardRead'; thing: string })
   // A stack laid on the ground, `unasked` when they fell asleep or left; and one, or some of it, taken from
@@ -332,7 +335,8 @@ export type EventData =
       cells: number;
     }
   // Something of use came into view as the viewer moved (town-ntj): the fishing spot, the stand.
-  | { kind: 'seen'; viewer: string; thingId: string; thing: string; direction: string | null; cells: number }
+  // `since`: the contract that is told of that kind of thing, where it came after `seen` itself.
+  | { kind: 'seen'; viewer: string; thingId: string; since?: string; thing: string; direction: string | null; cells: number }
   // Draughts (town-7lw.2): told to one of the two players, and to someone who can see the table.
   | ({ kind: 'draughts'; playerId: string; other: string } & DraughtsTold)
   | ({ kind: 'draughtsNews'; viewer: string; members: string[]; direction: string | null; cells: number } & DraughtsNews)
@@ -642,6 +646,7 @@ function knowsEvent(contract: string | undefined, data: EventData) {
   if (data.kind === 'tradeOffer') return knowsTerms(contract, data) && knowsTerms(contract, data.inPlaceOf ?? {});
   if (data.kind === 'tradeOver') return knowsTerms(contract, data);
   if (data.kind === 'tradeDone') return knowsTerms(contract, { give: data.gave, want: data.got }) && (!data.debts || knows(contract, DEALS_CONTRACT));
+  if (data.kind === 'seen') return !data.since || knows(contract, data.since);
   // From standing to tilling, say, nothing changed for an older CLI.
   if (data.kind === 'activityChanged' && (doingSince(data.activity) || doingSince(data.was))) {
     return seenDoing(contract, data.activity) !== seenDoing(contract, data.was);
@@ -1074,6 +1079,8 @@ export function tellEvent(
     case 'storePut':
     case 'storeTaken':
     case 'rented':
+    case 'bookBought':
+    case 'bookRead':
     case 'boardRead':
     case 'putDown':
     case 'pickedUp':

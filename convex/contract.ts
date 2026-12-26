@@ -117,7 +117,8 @@ export const WOOD_CONTRACT = '0.4.13';
 export const FIRE_CONTRACT = '0.4.14';
 /** The contract that adds health, and dying (town-0jt.1). */
 export const HEALTH_CONTRACT = '0.4.15';
-/** The contract that adds renting the windmill and the oven, and the bookshelf (town-0jt.3, town-0jt.2). */
+/** The contract that adds renting the windmill and the oven, and the bookshelf (town-0jt.3, town-0jt.2): `rent` and
+ * `buy`, `book` of `read`; in `look`, `rent` on a windmill and an oven, and the kind `bookshelf` with `books`. */
 export const ECONOMY_CONTRACT = '0.4.16'; // provisional: set at release
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
