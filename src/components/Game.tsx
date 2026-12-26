@@ -6,6 +6,8 @@ import { Stage } from '@pixi/react';
 import { ConvexProvider, useConvex, useQuery } from 'convex/react';
 import { CharacterNow, CharacterTab, CharacterTop, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
 import { PANEL_TITLES, ThingPanel } from './ThingPanels.tsx';
+import DraughtsBoard from './DraughtsBoard.tsx';
+import { DRAUGHTS_TABLE } from '../../convex/aiTown/seating.ts';
 import { PANEL_ART, Tabs, Title } from './Panel.tsx';
 import type { Selected } from './Player.tsx';
 import BottomSheet from './BottomSheet.tsx';
@@ -92,6 +94,10 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
         >
           Inside {room.name}: tap outside to leave
         </button>
+      )}
+      {selectedThing === DRAUGHTS_TABLE && (
+        // The one draughts table of the map.
+        <DraughtsBoard table={[...game.world.draughts.values()].find((t) => t.game ?? t.finished)} onClose={close} />
       )}
       {title && !phone && (
         <div

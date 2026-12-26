@@ -120,10 +120,12 @@ import {
   TimedKind,
   ageFeelings,
   cantGive,
+  Feeling,
   FeelingKind,
+  Who,
+  feelingKey,
   freshMood,
   holdFeelings,
-  kindsHeld,
   loadMood,
   moodFell,
   moodValidator,
@@ -262,10 +264,10 @@ export class Player {
   seat?: Seat;
   mood?: Mood;
   // Within a step only, so not saved (town-eno.5): the feelings held when the last one ended, those
-  // that something happening started since, and those whose start an event already tells of.
-  private feltBefore: FeelingKind[];
-  private begun = new Set<FeelingKind>();
-  private startTold = new Set<FeelingKind>();
+  // that something happening started since, and those whose start an event already tells of (feelingKey).
+  private feltBefore: Feeling[];
+  private begun = new Set<string>();
+  private startTold = new Set<string>();
   inside?: string;
   commitment?: Commitment;
   eating?: Eating;
@@ -292,7 +294,7 @@ export class Player {
     this.unwellFor = serialized.unwellFor;
     this.seat = serialized.seat;
     this.mood = serialized.mood && loadMood(serialized.mood);
-    this.feltBefore = kindsHeld(this.mood);
+    this.feltBefore = this.mood?.feelings ?? [];
     this.inside = serialized.inside;
     this.commitment = serialized.commitment;
     this.carrying = serialized.carrying;
@@ -457,10 +459,10 @@ export class Player {
   // Something happened that leaves a feeling (town-eno.2): it starts, or starts afresh. Returns whether
   // it did: only a player whose CLI knows about mood has feelings (input `startMood`), as with energy.
   // The word for their mood follows at the end of the step (settleMood).
-  feel(kind: TimedKind, left?: number): boolean {
+  // `who`: the character it is about, for a kind that is held once for each (town-7lw.5).
+  feel(kind: TimedKind, left?: number, who?: Who): boolean {
     if (!this.mood) return false;
-    startFeeling(this.mood, kind, left);
-    this.begun.add(kind);
+    this.begun.add(feelingKey(startFeeling(this.mood, kind, left, who)));
     return true;
   }
 
@@ -475,7 +477,7 @@ export class Player {
   // Their CLI turns out to know about mood: as saved, or neutral. What they come with is not news.
   startMood(saved?: SavedMood) {
     this.mood = saved ? loadMood(saved) : freshMood();
-    this.feltBefore = kindsHeld(this.mood);
+    this.feltBefore = [...this.mood.feelings];
   }
 
   // Game time passes for their feelings, whatever they are doing.
@@ -489,11 +491,13 @@ export class Player {
   settleMood(game: Game) {
     if (!this.mood) return;
     holdFeelings(this.mood, this);
-    for (const feeling of kindsHeld(this.mood)) {
-      const started = this.begun.has(feeling) || !this.feltBefore.includes(feeling);
-      if (started && !this.startTold.has(feeling)) {
-        const noWorse = moodValue(this.mood) >= strengthOf(this.feltBefore);
-        game.recordEvent({ kind: 'feeling', playerId: this.id, feeling, ...(noWorse ? { noWorse } : {}) }, [this.id]);
+    const before = this.feltBefore.map(feelingKey);
+    for (const feeling of this.mood.feelings) {
+      const key = feelingKey(feeling);
+      const started = this.begun.has(key) || !before.includes(key);
+      if (started && !this.startTold.has(key)) {
+        const noWorse = moodValue(this.mood) >= strengthOf(this.feltBefore.map((f) => f.kind));
+        game.recordEvent({ kind: 'feeling', playerId: this.id, feeling: feeling.kind, ...(feeling.who ? { who: feeling.who.name } : {}), ...(noWorse ? { noWorse } : {}) }, [this.id]);
       }
     }
     const was = settleWord(this.mood);
@@ -502,7 +506,7 @@ export class Player {
       const moved = whatMoved(this.feltBefore, this.mood, moodFell(was, state));
       game.recordEvent({ kind: 'mood', playerId: this.id, state, was, ...(moved ? { moved } : {}) }, [this.id]);
     }
-    this.feltBefore = kindsHeld(this.mood);
+    this.feltBefore = [...this.mood.feelings];
     this.begun.clear();
     this.startTold.clear();
   }
