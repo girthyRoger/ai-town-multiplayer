@@ -14,6 +14,7 @@ import type { Store } from './aiTown/stores';
 import { chapterDay, loadChapter } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
 import { loadCounters, loadPlaced, loadSoil, loadStored } from './aiTown/rows';
+import { isOldEdition } from './aiTown/edition';
 import { startEdition } from './startAgain';
 
 export const defaultWorldStatus = query({
@@ -90,7 +91,8 @@ export const restartDeadWorlds = internalMutation({
     const engineTimeout = now - ENGINE_ACTION_DURATION * 2;
     const worlds = await ctx.db.query('worldStatus').collect();
     for (const worldStatus of worlds) {
-      if (worldStatus.status !== 'running') {
+      // One of an earlier edition would not run (`Game.load`): it waits to be cleared.
+      if (worldStatus.status !== 'running' || isOldEdition(worldStatus)) {
         continue;
       }
       const engine = await ctx.db.get(worldStatus.engineId);
