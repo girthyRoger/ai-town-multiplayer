@@ -1865,7 +1865,7 @@ export const playerInputs = {
       }
       const { bed, why } = bedFor(townOf(game, now), player, args.at);
       if (args.at !== undefined && why) {
-        if (player.human) game.happened([{ what: 'notDone', playerId: player.id, character: player.human, notDone: { command: 'sleep', reason: why, why: bedRefusal(why) } }]);
+        if (player.human) game.happened([{ what: 'notDone', playerId: player.id, character: player.human, notDone: { command: 'sleep', reason: why, why: bedRefusal({ reason: why }) } }]);
         throw new Error(`Can't sleep: ${why}`);
       }
       if (!maySleep(player.energy, bed ? 'bed' : 'ground')) {
