@@ -2,15 +2,18 @@
 // up. The rules on plain data are in upkeep.ts.
 import { PIECE_ENERGY } from './building';
 import type { BuildEndReason } from './buildText';
+import { townOf } from './command';
 import { thingsInReach } from './containers';
+import { clearCounter } from './counterCommands';
 import type { Crafting } from './crafting';
 import { playerFor } from './debts';
 import type { Game } from './game';
 import { sayNews, tellNews } from './happenings';
 import type { News } from './kept';
 import { spend } from './needs';
-import { numberOf } from './placed';
+import { fittingsOf, numberOf } from './placed';
 import type { Player } from './player';
+import { nameOf } from './takeDown';
 import { careFor, givenUp, repairOf, repairPiece, whyNoRepair } from './upkeep';
 import { repairTime } from './upkeepCommands';
 
@@ -43,7 +46,7 @@ export function tickRepairing(game: Game, player: Player, dt: number, work: Repa
   }
 }
 
-/** Whose a building is hears what became of it: at once, or, if they are away, on their return. */
+/** Whose a building is, or was in part, hears what became of it: at once, or, if they are away, on their return. */
 export function tellOwner(game: Game, character: string, news: Extract<News, { news: 'built' | 'lapsed' }>) {
   const owner = playerFor({ players: () => game.world.players.values() }, character) as Player | undefined;
   if (owner) sayNews(game, owner, news);
@@ -52,7 +55,8 @@ export function tellOwner(game: Game, character: string, news: Extract<News, { n
 
 /**
  * Nobody used something of someone's for too long: it is nobody's from now on, so that anyone may take it down, and a building
- * is called abandoned, and drawn so. What is in it stays. Whose it was is told, at once or on their return.
+ * is called abandoned, and drawn so. What is in it stays, but for what was on its counter: that is kept for whose it was, with
+ * the coins that they set aside. Whoever lost something by it is told, at once or on their return.
  */
 export function giveUp(game: Game, id: string) {
   const { placed } = game.world;
@@ -60,10 +64,15 @@ export function giveUp(game: Game, id: string) {
   const now = givenUp(thing);
   if (!now) return;
   const { owner, nth: _, ...rest } = thing;
+  const town = townOf(game, game.lastTick ?? 0);
+  const of = nameOf(town, thing);
+  const keptFor = new Set(fittingsOf(placed, id).flatMap((fitting) => clearCounter(town, fitting.id)));
   const nth = numberOf(placed.values(), rest);
   placed.set(id, { ...rest, ...(nth === undefined ? {} : { nth }) });
   // It has another name.
   game.rejoin('opened');
   game.log({ kind: 'givenUp', character: owner!.character, what: thing.kind, thing: id, now });
-  tellOwner(game, owner!.character, { news: 'lapsed', thingId: id, what: thing.kind, now });
+  for (const character of new Set([owner!.character, ...keptFor])) {
+    tellOwner(game, character, { news: 'lapsed', thingId: id, what: thing.kind, now, ...(character === owner!.character ? {} : { of }), ...(keptFor.has(character) ? { kept: true } : {}) });
+  }
 }

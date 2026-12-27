@@ -51,9 +51,11 @@ import { ChapterTold, chapterDay, chapterText } from './chapter';
 import type { Waiting } from './board';
 import type { DebtNews, DebtState } from './debt';
 import type { Overdue } from './debts';
+import { COUNTER } from './fittings';
 import { debtToldText } from './debtWords';
 import { TakenDownTold, keptSpoiledText, takenDownText } from './kept';
 import type { Share } from './putBy';
+import { counterSpoiledText } from './shelves';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
 import { NotDone, notDoneText } from './refusals';
@@ -97,8 +99,8 @@ export type LogData =
   | { kind: 'keptLost'; character: string; what: string; count: number }
   // Into and out of their own store (town-3fb.4).
   | (Doer & { kind: 'storePut' | 'storeTaken'; store: string; what: string; count: number })
-  // A thing's fee paid for the day (town-0jt.3); `thing`: its kind.
-  | (Doer & { kind: 'rented'; thing: string; coins: number })
+  // A thing's fee paid for the day (town-0jt.3); `thing`: its kind; `to`: the character whose it is, if not the town's (town-r1r.4).
+  | (Doer & { kind: 'rented'; thing: string; coins: number; to?: string })
   // A book bought, and one read (town-0jt.2).
   | (Doer & { kind: 'bookBought'; book: string; coins: number })
   | (Doer & { kind: 'bookRead'; book: string })
@@ -263,7 +265,7 @@ export type EventData =
   // A building stands (town-beo.4): told to its owner (`mine`), and to those who worked on it as it was finished.
   | { kind: 'built'; playerId: string; thingId: string; what: string; mine: boolean }
   // What they built was left too long (town-b4k.11): what it is, and what becomes of it.
-  | { kind: 'lapsed'; playerId: string; thingId: string; what: string; now: Lapsed }
+  | { kind: 'lapsed'; playerId: string; thingId: string; what: string; now: Lapsed; of?: string; kept?: true }
   // A tool on their belt has a quarter of its life left (town-p59), once; and it broke, and left `scrap` at their feet.
   | { kind: 'toolWorn'; playerId: string; tool: string }
   | { kind: 'toolBroke'; playerId: string; tool: string; scrap?: { kind: string; count: number } }
@@ -1140,8 +1142,10 @@ export function tellEvent(
     }
     case 'built':
       return { ...base, thingId: data.thingId, what: data.what, mine: data.mine, text: builtText(data.what, data.mine) };
-    case 'lapsed':
-      return { ...base, thingId: data.thingId, what: data.what, now: data.now, text: lapsedText(data.what, data.now) };
+    case 'lapsed': {
+      const { kind: _, playerId: __, ...told } = data;
+      return { ...base, ...told, text: lapsedText(told.what, told.now, told) };
+    }
     case 'toolWorn':
       return { ...base, tool: data.tool, text: toolWornText(data.tool) };
     case 'toolBroke':
@@ -1238,7 +1242,7 @@ export function tellEvent(
       return { ...base, ...told, text: chapterText(data) };
     }
     case 'storeSpoiled':
-      return { ...base, store: data.store, what: data.what, count: data.count, text: spoiledText(data.what, data.count) };
+      return { ...base, store: data.store, what: data.what, count: data.count, text: (data.store === COUNTER ? counterSpoiledText : spoiledText)(data.what, data.count) };
     case 'keptSpoiled':
       return { ...base, what: data.what, count: data.count, text: keptSpoiledText(data.what, data.count) };
     case 'notDone': {

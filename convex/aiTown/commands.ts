@@ -14,6 +14,7 @@ import { goodsCommands } from './goods';
 import { keptCommands } from './kept';
 import { pickCommands } from './picking';
 import { bookCommands } from './bookCommands';
+import { counterCommands } from './counterCommands';
 import { millingCommands } from './millingCommands';
 import { miningCommands } from './miningCommands';
 import { recipeCommands } from './recipeCommands';
@@ -23,5 +24,5 @@ import { toolCommands } from './toolCommands';
 import { tradeCommands } from './trades';
 import { upkeepCommands } from './upkeepCommands';
 
-export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...pickCommands, ...eatCommands, ...farmingCommands, ...fishingCommands, ...choppingCommands, ...buildCommands, ...millingCommands, ...miningCommands, ...recipeCommands, ...rentCommands, ...bookCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands, ...toolCommands, ...upkeepCommands };
+export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...pickCommands, ...eatCommands, ...farmingCommands, ...fishingCommands, ...choppingCommands, ...buildCommands, ...millingCommands, ...miningCommands, ...recipeCommands, ...rentCommands, ...counterCommands, ...bookCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands, ...toolCommands, ...upkeepCommands };
 export const isCommand = (name: string): name is keyof typeof COMMANDS => Object.hasOwn(COMMANDS, name);

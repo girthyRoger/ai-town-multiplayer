@@ -4,7 +4,6 @@
 import { ConvexError, v } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
 import { workerAt } from '../aiTown/crafting';
-import { closedTo } from '../aiTown/equipment';
 import { ANVIL, FURNACE } from '../aiTown/fittings';
 import type { InputArgs } from '../aiTown/inputs';
 import { ROCKS, planMine } from '../aiTown/mining';
@@ -77,7 +76,7 @@ export const mine = {
 
 /** What they would do at a furnace or an anvil. */
 const planAt = ({ carry, mine: who, things, others }: AtWork, makes: string): MakePlan =>
-  planMake(makes, things, carry.states, who, (id) => makerAt(others, id)?.id, feesDue(carry.town.world, who.human), undefined, closedTo(carry.town.world.placed, who.human));
+  planMake(makes, things, carry.states, who, (id) => makerAt(others, id)?.id, feesDue(carry.town.world, who.human));
 
 /** Refused in the words for what they would make. */
 const refuse = (ctx: MutationCtx, contract: string | undefined, { world, me, carry }: AtWork, plan: MakePlan & { ok: false }, makes: string) =>

@@ -72,8 +72,9 @@ const LAPSED = {
   abandoned: (is: string) => `Nobody used your ${is} for too long. It is abandoned, and anyone may take it down now.`,
 };
 export type Lapsed = keyof typeof LAPSED;
-/** What the one who built it is told. */
-export const lapsedText = (kind: string, now: Lapsed) => LAPSED[now](BUILDS[kind].names[0]);
+/** What the one who built it is told, or who had goods on its counter, which are `kept` for them. `of`: what it was called, if it was another's. */
+export const lapsedText = (kind: string, now: Lapsed, { of, kept }: { of?: string; kept?: true } = {}) =>
+  `${of ? `Nobody used ${of} for too long, and it is abandoned.` : LAPSED[now](BUILDS[kind].names[0])}${kept ? ' What you had on its counter is kept for you at the board.' : ''}`;
 
 type At = { kind: string; x: number; y: number };
 

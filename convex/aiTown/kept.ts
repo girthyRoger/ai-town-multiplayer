@@ -32,9 +32,9 @@ import { wearWord } from './wear';
 const takenDownFields = { name: v.string(), newMap: v.optional(v.literal(true)), kept: v.optional(v.literal(true)) };
 export const takenDownToldValidator = v.object({ news: v.literal('takenDown'), ...takenDownFields });
 export type TakenDownTold = Infer<typeof takenDownToldValidator>;
-/** What they built stands, or was left for too long, and what is so of it now (builds.ts). */
+/** What they built stands, or was left for too long, and what is so of it now (builds.ts). `of`: its name, if it was another's; `kept`: what they had on its counter is, for them. */
 const builtToldValidator = v.object({ news: v.literal('built'), thingId: v.string(), what: v.string() });
-const lapsedToldValidator = v.object({ news: v.literal('lapsed'), thingId: v.string(), what: v.string(), now: v.union(v.literal('gone'), v.literal('anyones'), v.literal('abandoned')) });
+const lapsedToldValidator = v.object({ news: v.literal('lapsed'), thingId: v.string(), what: v.string(), now: v.union(v.literal('gone'), v.literal('anyones'), v.literal('abandoned')), of: v.optional(v.string()), kept: v.optional(v.literal(true)) });
 const newsValidator = v.union(debtToldValidator, takenDownToldValidator, builtToldValidator, lapsedToldValidator);
 /** What waits to be told to someone away. */
 export type News = Infer<typeof newsValidator>;
@@ -71,7 +71,7 @@ export const keptItems = (kept: KeptFor, character: string | undefined): Carryin
 /** Goods are kept for a character, put together with those of the kind there; a tool by itself, as each has its own wear (tally.ts). */
 export const keepGoods = (kept: KeptFor, character: string, goods: Carrying) => changeKept(kept, character, { items: addTo(keptItems(kept, character), goods) });
 
-/** Coins are kept for a character who is away, of the chapter running. */
+/** Coins are kept for a character who is away, of the chapter running (its `chapterId`). */
 export function keepCoins(kept: KeptFor, character: string, chapter: number, count: number) {
   const before = kept.get(character)?.coins;
   changeKept(kept, character, { coins: { chapter, count: count + (before?.chapter === chapter ? before.count : 0) } });
@@ -131,20 +131,21 @@ export const keptSpoiledText = (kind: string, count: number) => spoiledIn('kept 
 // Collecting
 // ---------------------------------------------------------------------------
 
-export type CollectPlan =
+/** Taking some of what lies ready for someone, here or at a counter (counters.ts). */
+export type Collecting =
   | ({ ok: true; kind: string; taken: number; left: number } & Taking)
-  // Why not: no board in reach; nothing kept, or none of that kind; several kinds, and none named; the arms hold
-  // another kind; they are full, or of a tool the belt too; more was asked for than is there.
-  | { ok: false; reason: 'noBoard' | 'nothing' | 'none' }
+  // Why not: none of that kind; several kinds, and none named; the arms hold another kind; they are full, or of a tool the belt
+  // too; more was asked for than is there.
+  | { ok: false; reason: 'none' }
   | { ok: false; reason: 'which'; items: Carrying[] }
   | NoRoom
   | { ok: false; reason: 'tooMany'; there: { kind: string; count: number } };
 
-/** What collecting `kind`, or the only kind kept, would do: all of it, or `count`, up to what the arms hold; of tools one, the least worn. */
-export function planCollect(things: ThingDef[], kept: KeptFor, who: Actor, kind?: string, count?: number): CollectPlan {
-  if (!atBoard(things, who)) return { ok: false, reason: 'noBoard' };
-  const items = keptItems(kept, who.human);
-  if (!items.length) return { ok: false, reason: 'nothing' };
+// Why not, besides: no board in reach; nothing kept.
+export type CollectPlan = Collecting | { ok: false; reason: 'noBoard' | 'nothing' };
+
+/** What taking `kind`, or the only kind there is, out of `items` would do: all of it, or `count`, up to what the arms hold; of tools one, the least worn. */
+export function planCollecting(items: Carrying[], who: Actor, kind?: string, count?: number): Collecting {
   if (!kind && items.some((i) => i.kind !== items[0].kind)) return { ok: false, reason: 'which', items };
   const [first] = leastWorn(items.filter((i) => i.kind === (kind ?? items[0].kind)));
   if (!first) return { ok: false, reason: 'none' };
@@ -154,6 +155,11 @@ export function planCollect(things: ThingDef[], kept: KeptFor, who: Actor, kind?
   if (count !== undefined && count > there.count) return { ok: false, reason: 'tooMany', there };
   const taken = Math.min(count ?? there.count, room.room);
   return { ok: true, kind: there.kind, taken, left: there.count - taken, ...taking(who, { ...first, count: taken }, room.onto) };
+}
+export function planCollect(things: ThingDef[], kept: KeptFor, who: Actor, kind?: string, count?: number): CollectPlan {
+  if (!atBoard(things, who)) return { ok: false, reason: 'noBoard' };
+  const items = keptItems(kept, who.human);
+  return items.length ? planCollecting(items, who, kind, count) : { ok: false, reason: 'nothing' };
 }
 
 /** Does it: less is kept, and the arms or the belt hold more. */

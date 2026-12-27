@@ -1,5 +1,5 @@
-// Making one thing from another at a thing in the world: milling wheat into flour at a windmill
-// (town-ryd.5), and baking bread from flour and water at an oven (town-ryd.6; its rules are in recipes.ts). And
+// Making one thing from another at a thing in the world: milling wheat into flour at a millstone or a windmill
+// (town-ryd.5, town-r1r.3), and baking bread from flour and water at an oven (town-ryd.6; its rules are in recipes.ts). And
 // fishing, which makes raw fish of nothing but time (town-8lk.1; fishing.ts), and cutting a tree down for its wood
 // (town-8lk.2; chopping.ts). And cooking fish at a fire pit (town-8lk.4; recipes.ts too). Each is an activity as tilling is (farming.ts): one at a time, ended by walking,
 // stopping, talking, fainting or sleep, and its end is told.
@@ -10,18 +10,23 @@
 import { Infer, v } from 'convex/values';
 import { FARMING_CONTRACT } from '../contract';
 import type { Actor } from './actor';
-import { thingsInReach } from './containers';
+import { thingsInReach, usable } from './containers';
 import { COOK_MS, LOAF_MS } from './recipeTable';
 import { CUT_SHORT, CutShort, FarmWork, Farming, farmWorkOf } from './farming';
 import { FOODS, WHOLE_MEAL, eatingFood, foodSeen } from './foods';
 import { BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told, wordFor } from './stacks';
 import { aThing, listNames } from './names';
-import type { FeeDue, Unpaid } from './rents';
-import type { StopEatingReason, ThingDef } from './things';
+import { MILLSTONE } from './fittings';
+import type { FeeDue, NotLet, Unpaid } from './rents';
+import type { StopEatingReason, ThingDef, ThingState } from './things';
+import { wearByMaking, wornOutAt } from './upkeep';
 import { InSpirits, inSpirits, workTime } from './workSpeed';
 import { Make, WORKS, eachWork, isWork } from './works';
 
 export const WINDMILL = 'windmill';
+/** Where wheat is ground: what stands in a mill of a character's own (town-r1r.3), and a windmill, on a map that has one. */
+export const MILLS = [MILLSTONE, WINDMILL];
+const isMill = (kind: string) => MILLS.includes(kind);
 const WHEAT = 'wheat';
 const FLOUR = 'flour';
 
@@ -56,6 +61,8 @@ export const craftingValidator = v.union(
   v.object({ doing: v.literal('forging'), ...made, ...went }),
   v.object({ doing: v.literal('gutting'), ...made, thingId: v.optional(v.string()) }),
   v.object({ doing: v.literal('mining'), thingId: v.string(), left: v.number(), done: v.number(), count: v.number(), ...inSpirits }),
+  // Logs into planks at a saw bench (town-r1r.2): as cooking, with all the logs on the bench from the start.
+  v.object({ doing: v.literal('sawing'), ...made }),
   v.object({ doing: v.literal('fishing'), ...seeded }),
   v.object({ doing: v.literal('chopping'), ...seeded }),
   // At which site, what is being built there, the game time left on this piece, and how many they have worked in (building.ts).
@@ -90,19 +97,24 @@ export const doingSince = (activity: string) =>
   STACK_KINDS[foodSeen(activity) ?? '']?.contract ?? (isWork(activity) ? WORKS[activity].since : activity === eatingFood(BREAD) ? FARMING_CONTRACT : undefined);
 
 export type MillPlan =
-  | { ok: true; count: number }
-  // Why not: no windmill in reach; its fee is not paid for today; no wheat in the arms.
+  | { ok: true; count: number; thing: ThingDef }
+  // Why not: no mill in reach; its fee is not paid for today, or its owner lets nobody in; it is worn out, or the building it is in (upkeep.ts); no wheat in the arms.
   | { ok: false; reason: 'none' }
+  | { ok: false; reason: 'wornOut'; kind: string; of: 'thing' | 'building' }
   | Unpaid
+  | NotLet
   | { ok: false; reason: 'noWheat'; holding?: Carrying };
 
 /** What beginning to mill would do. `feeDue`: what they still have to pay for it (rents.ts). */
-export function planMill(things: ThingDef[], who: Actor, feeDue: FeeDue): MillPlan {
-  if (!thingsInReach(things, who, (kind) => kind === WINDMILL).length) return { ok: false, reason: 'none' };
-  const unpaid = feeDue(WINDMILL);
-  if (unpaid) return unpaid;
+export function planMill(things: ThingDef[], who: Actor, feeDue: FeeDue, states: ReadonlyMap<string, ThingState>): MillPlan {
+  const reach = thingsInReach(things, who, isMill);
+  if (!reach.length) return { ok: false, reason: 'none' };
+  const mine = usable(reach, feeDue);
+  if (!mine.ok) return mine;
+  const thing = mine.reach.find((t) => !wornOutAt(states, t));
+  if (!thing) return { ok: false, reason: 'wornOut', kind: mine.reach[0].kind, of: wornOutAt(states, mine.reach[0])! };
   if (who.carrying?.kind !== WHEAT) return { ok: false, reason: 'noWheat', ...(who.carrying ? { holding: who.carrying } : {}) };
-  return { ok: true, count: who.carrying.count };
+  return { ok: true, count: who.carrying.count, thing };
 }
 
 // Why the work ended: done (all milled; as many baked as asked for), the oven ran out, its fire or
@@ -115,14 +127,17 @@ export const beginMilling = ({ spirits }: InSpirits): Crafting => ({ doing: 'mil
 
 /**
  * Mills on for `dt` of game time. Returns why it is over, or undefined while it goes on. All of it or none: the arms
- * hold one kind, so a stack can't be milled in part. The fee was asked for as it began (town-0jt.3).
+ * hold one kind, so a stack can't be milled in part. The fee was asked for as it began (town-0jt.3). What it is
+ * milled at wears by each load. `used`: they have used that.
  */
-export function workMill(things: ThingDef[], who: Actor, work: Crafting & { doing: 'milling' }, dt: number): CraftEndReason | undefined {
-  const plan = planMill(things, who, () => undefined);
-  if (!plan.ok) return plan.reason === 'none' ? 'gone' : 'otherKind';
+export function workMill(things: ThingDef[], states: Map<string, ThingState>, who: Actor, work: Crafting & { doing: 'milling' }, dt: number, used: (thing: ThingDef) => void = () => {}): CraftEndReason | undefined {
+  const plan = planMill(things, who, () => undefined, states);
+  if (!plan.ok) return plan.reason === 'none' ? 'gone' : plan.reason === 'wornOut' ? 'wornOut' : 'otherKind';
   work.worked += dt;
   if (work.worked < workTime(plan.count * MILL_MS, work)) return undefined;
   who.carrying = { kind: FLOUR, count: plan.count };
+  wearByMaking(states, plan.thing);
+  used(plan.thing);
   return 'done';
 }
 
@@ -184,7 +199,7 @@ export const guttedText = (count: number, reason: CraftEndReason, { held = 0, li
     ...notUsed(RAW_FISH, 'gutted', { held, lies }),
   ].join(' ');
 /** What they set out with and did not get to: how much they carry again, and how much lies where they were. */
-const notUsed = (kind: string, did: string, { held, lies }: { held: number; lies: number }) => {
+const notUsed = (kind: string, did: string, { held = 0, lies = 0 }: { held?: number; lies?: number }) => {
   const those = (count: number) => `${told({ kind, count })} that ${count === 1 ? 'was' : 'were'} not ${did}`;
   return [...(held ? [`You carry the ${those(held)}.`] : []), ...(lies ? [`The ${those(lies)} ${lies === 1 ? 'lies' : 'lie'} on the ground where you were.`] : [])];
 };
@@ -198,18 +213,20 @@ export const minedText = (kind: string, rocks: number, ore: { kind: string; coun
     ...(reason === 'done' ? [] : [reason === 'gone' ? 'There is no ore in it any more.' : reason === 'ranOut' ? 'There is no other within reach that you can mine now.' : WHY[reason]]),
   ].join(' ');
 
+/** The end of sawing (town-r1r.2). `count`: the planks. */
+export const sawnText = (count: number, reason: CraftEndReason, left: { held?: number; lies?: number }) =>
+  [`You sawed ${count ? told({ kind: 'plank', count }) : 'no planks'}.`, ...(reason === 'done' ? [] : [reason === 'armsFull' ? 'You carry as many planks as you can.' : WHY[reason]]), ...notUsed(WOOD, 'used', left)].join(' ');
+
 const WENT = { belt: 'on your belt', arms: 'in your arms', ground: 'on the ground beside you' };
 /** The end of making tools (town-p59.8). `went`: where each of them went. `held`, `lies`: of the wood not used, how much they carry again, and how much lies where they were. */
-export function toolmadeText(tool: string, count: number, reason: CraftEndReason, { went = [], held = 0, lies = 0 }: { went?: Array<keyof typeof WENT>; held?: number; lies?: number }): string {
+export function toolmadeText(tool: string, count: number, reason: CraftEndReason, { went = [], ...left }: { went?: Array<keyof typeof WENT>; held?: number; lies?: number }): string {
   const last = went.at(-1);
   const where = !last ? [] : count === 1 ? [`It is ${WENT[last]}.`] : [`Where they are: ${listNames((['belt', 'arms', 'ground'] as const).flatMap((w) => (went.includes(w) ? [`${went.filter((x) => x === w).length} ${WENT[w]}`] : [])))}.`];
-  const unused = (n: number) => `${told({ kind: WOOD, count: n })} that ${n === 1 ? 'was' : 'were'} not used`;
   return [
     count ? `You made ${told({ kind: tool, count })}.` : `You didn't finish making ${aThing(tool)}.`,
     ...where,
     ...(reason === 'done' ? [] : [WHY[reason]]),
-    ...(held ? [`You carry the ${unused(held)}.`] : []),
-    ...(lies ? [`The ${unused(lies)} ${lies === 1 ? 'lies' : 'lie'} on the ground where you were.`] : []),
+    ...notUsed(WOOD, 'used', left),
   ].join(' ');
 }
 

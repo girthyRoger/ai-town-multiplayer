@@ -76,6 +76,7 @@ export function sayNews(game: Game, player: Player, told: News, withCoins = true
   }
   if (told.news === 'lapsed') {
     const { news, ...how } = told;
+    if (how.kept) changeKept(kept, player.human!, { told: true });
     game.recordEvent({ kind: news, playerId: player.id, ...how }, [player.id]);
     return;
   }

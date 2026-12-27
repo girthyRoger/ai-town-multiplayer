@@ -14,6 +14,7 @@ import type { Actor } from './actor';
 import { BUILDS } from './builds';
 import { cellText } from './cells';
 import type { Town } from './command';
+import { clearCounter } from './counterCommands';
 import { allIn } from './containers';
 import { workOf } from './crafting';
 import { FITTINGS } from './fittings';
@@ -34,7 +35,7 @@ function salvageOf({ kind, site }: Placed, share: number): Carrying[] {
 }
 
 /** What it is called: its name, or "the workbench at (4, 5)". */
-const nameOf = ({ map }: Town, { id, kind, x, y }: Placed) =>
+export const nameOf = ({ map }: Town, { id, kind, x, y }: Placed) =>
   map?.places?.find((p) => p.id === id)?.name ?? `the ${BUILDS[kind]?.names[0] ?? kind} at ${cellText({ x, y })}`;
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -113,6 +114,8 @@ export function takeDown(town: Town, id: string, newMap = false): Happened[] {
   for (const { character, items } of stores) {
     for (const item of [...items].sort((a, b) => byText(a.kind, b.kind))) lay(item, front, character, (count) => [{ character, count }]);
   }
+  // What was on a counter is kept: it was for sale, and is not to be had by who comes first.
+  for (const { id: counter } of all) for (const character of clearCounter(town, counter)) keptFor.add(character);
   for (const holder of all) for (const goods of allIn(world.things, holder)) lay(goods, front, owner, nobodys);
 
   removePlaced(world, id);

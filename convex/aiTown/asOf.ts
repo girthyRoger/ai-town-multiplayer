@@ -1,4 +1,4 @@
-// What players put down or till is saved in tables of its own (placed.ts, stored.ts, soilBlocks.ts), a row saying how things stood
+// What players put down, sell or till is saved in tables of its own (placed.ts, stored.ts, counters.ts, soilBlocks.ts), a row saying how things stood
 // as of a moment of the town's clock. No row is written because time went by: whoever reads one passes the time since
 // (`rowsNow`), with the very rules that run on it each tick, and so comes to what the engine has in memory.
 //
@@ -10,6 +10,7 @@
 
 import { v } from 'convex/values';
 import type { Clock } from './clock';
+import { CounterRow, Shelves, counterFields, loadShelves, passedShelf } from './shelves';
 import { Soil } from './fields';
 import { Placed, PlacedRow, passRow, placedFields, unpack } from './placed';
 import { pass } from './soil';
@@ -19,16 +20,17 @@ import { Store, loadStores, tickStores } from './stores';
 import type { ThingState } from './things';
 
 /** All the rows of a world, as they are saved. */
-export type Rows = { placed: PlacedRow[]; soil: SoilBlock[]; stored: StoredRow[] };
-export const rowsValidators = { placed: v.array(v.object(placedFields)), soil: v.array(v.object(soilBlockFields)), stored: v.array(v.object(storedFields)) };
+export type Rows = { placed: PlacedRow[]; soil: SoilBlock[]; stored: StoredRow[]; counters: CounterRow[] };
+export const rowsValidators = { placed: v.array(v.object(placedFields)), soil: v.array(v.object(soilBlockFields)), stored: v.array(v.object(storedFields)), counters: v.array(v.object(counterFields)) };
 
 type Changes<Row> = { put: Row[]; gone: string[] };
 /** What a step changed of them: the rows to write, and those that are no more, by what they are known by. */
-export type ChangedRows = { placed?: Changes<PlacedRow>; soil?: Changes<SoilBlock>; stored?: Changes<StoredRow> };
+export type ChangedRows = { placed?: Changes<PlacedRow>; soil?: Changes<SoilBlock>; stored?: Changes<StoredRow>; counters?: Changes<CounterRow> };
 export const changedRowsValidators = {
   placed: v.optional(v.object({ put: rowsValidators.placed, gone: v.array(v.string()) })),
   soil: v.optional(v.object({ put: rowsValidators.soil, gone: v.array(v.string()) })),
   stored: v.optional(v.object({ put: rowsValidators.stored, gone: v.array(v.string()) })),
+  counters: v.optional(v.object({ put: rowsValidators.counters, gone: v.array(v.string()) })),
 };
 
 // ---------------------------------------------------------------------------
@@ -47,6 +49,9 @@ export function passedStored({ id, part, asOf, ...goods }: StoredRow, dt: number
   return { id, part, asOf: asOf + ms, ...later };
 }
 
+/** What someone has on a counter after `dt` of game time in which nobody dealt with it, likewise. */
+export const passedCounter = (row: CounterRow, dt: number): CounterRow => ({ ...passedShelf(row, dt), asOf: row.asOf + Math.max(0, dt) });
+
 /** Soil after `dt` of game time in which nobody worked it: cells that are grass by then are left out. */
 export function passedBlock({ block, plots, asOf }: SoilBlock, dt: number): SoilBlock {
   const ms = Math.max(0, dt);
@@ -58,12 +63,13 @@ export function passedBlock({ block, plots, asOf }: SoilBlock, dt: number): Soil
 }
 
 /** What the rows come to now, as the rules work on it: the soil, what is placed, taken apart (`unpack`), and what is stored in it. */
-export function rowsNow({ placed = [], soil = [], stored = [] }: Partial<Rows>, clock: Clock | undefined): { soil: Soil; placed: Map<string, Placed>; states: ThingState[]; stores: Store[] } {
+export function rowsNow({ placed = [], soil = [], stored = [], counters = [] }: Partial<Rows>, clock: Clock | undefined): { soil: Soil; placed: Map<string, Placed>; states: ThingState[]; stores: Store[]; counters: Shelves } {
   const now = clock?.time ?? 0;
   return {
     soil: Soil.of(soil.flatMap((b) => passedBlock(b, now - b.asOf).plots)),
     ...unpack(placed.map((r) => passedPlaced(r, now - r.asOf))),
     stores: storesOfRows(stored.map((r) => passedStored(r, now - r.asOf))),
+    counters: loadShelves(counters.map((r) => passedCounter(r, now - r.asOf))),
   };
 }
 
@@ -79,6 +85,7 @@ const SAME_MS = 1;
 export type Table<Row> = { keyOf: (row: Row) => string; passed: (row: Row, dt: number) => Row; durations: ReadonlySet<string> };
 export const PLACED: Table<PlacedRow> = { keyOf: (r) => r.id, passed: passedPlaced, durations: new Set(['idleFor', 'burnsFor']) };
 export const STORED: Table<StoredRow> = { keyOf: (r) => r.id, passed: passedStored, durations: new Set(['age']) };
+export const COUNTERS: Table<CounterRow> = { keyOf: (r) => r.id, passed: passedCounter, durations: new Set(['age']) };
 export const SOIL_BLOCKS: Table<SoilBlock> = { keyOf: (b) => b.block, passed: passedBlock, durations: new Set(['left', 'age', 'water']) };
 
 function alike(a: unknown, b: unknown, durations: ReadonlySet<string>, field = ''): boolean {

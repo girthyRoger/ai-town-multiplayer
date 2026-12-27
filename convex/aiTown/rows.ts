@@ -1,10 +1,11 @@
-// The tables of what players put down, keep in it and till (placed.ts, stored.ts, soilBlocks.ts), read and written. Only
+// The tables of what players put down, keep in it and till (placed.ts, stored.ts, counters.ts, soilBlocks.ts), read and written. Only
 // the engine writes them, in the same mutation as the world (Game.saveDiff), so that the rows and the clock they are read
 // by agree.
 
 import type { Id } from '../_generated/dataModel';
 import type { DatabaseReader, MutationCtx } from '../_generated/server';
 import type { ChangedRows, Rows } from './asOf';
+import type { CounterRow } from './shelves';
 import type { PlacedRow } from './placed';
 import type { SoilBlock } from './soilBlocks';
 import { StoredRow, storeOfRow } from './stored';
@@ -27,11 +28,12 @@ function once<Row>(readAll: (db: DatabaseReader, worldId: Id<'worlds'>) => Promi
 // that a page watches runs again whenever anything it has read is written.
 export const loadPlaced = once<PlacedRow>(async (db, worldId) => (await db.query('placed').withIndex('worldId', (q) => q.eq('worldId', worldId)).collect()).map(asRow));
 export const loadSoil = once<SoilBlock>(async (db, worldId) => (await db.query('soilBlocks').withIndex('worldId', (q) => q.eq('worldId', worldId)).collect()).map(asRow));
+export const loadCounters = once<CounterRow>(async (db, worldId) => (await db.query('counters').withIndex('worldId', (q) => q.eq('worldId', worldId)).collect()).map(asRow));
 
 /** What every request that is planned on the town needs of them: all but what is stored, which has no limit (`loadStored`). */
 export async function loadRows(db: DatabaseReader, world: OfWorld): Promise<Omit<Rows, 'stored'>> {
-  const [placed, soil] = await Promise.all([loadPlaced(db, world), loadSoil(db, world)]);
-  return { placed, soil };
+  const [placed, soil, counters] = await Promise.all([loadPlaced(db, world), loadSoil(db, world), loadCounters(db, world)]);
+  return { placed, soil, counters };
 }
 
 const storedIn = (db: DatabaseReader, worldId: Id<'worlds'>, store: string) =>
@@ -43,9 +45,10 @@ export async function loadStored(db: DatabaseReader, { _id: worldId }: OfWorld, 
   return rows.map(asRow);
 }
 
-export async function saveRows(db: MutationCtx['db'], worldId: Id<'worlds'>, { placed, soil, stored }: ChangedRows) {
+export async function saveRows(db: MutationCtx['db'], worldId: Id<'worlds'>, { placed, soil, stored, counters }: ChangedRows) {
   const savedThing = (id: string) => db.query('placed').withIndex('worldId', (q) => q.eq('worldId', worldId).eq('id', id)).unique();
   const savedBlock = (block: string) => db.query('soilBlocks').withIndex('worldId', (q) => q.eq('worldId', worldId).eq('block', block)).unique();
+  const savedShelf = (id: string) => db.query('counters').withIndex('worldId', (q) => q.eq('worldId', worldId).eq('id', id)).unique();
   for (const row of placed?.put ?? []) {
     const saved = await savedThing(row.id);
     if (saved) await db.replace(saved._id, { worldId, ...row });
@@ -56,7 +59,12 @@ export async function saveRows(db: MutationCtx['db'], worldId: Id<'worlds'>, { p
     if (saved) await db.replace(saved._id, { worldId, ...row });
     else await db.insert('soilBlocks', { worldId, ...row });
   }
-  const gone = [...(placed?.gone ?? []).map(savedThing), ...(soil?.gone ?? []).map(savedBlock)];
+  for (const row of counters?.put ?? []) {
+    const saved = await savedShelf(row.id);
+    if (saved) await db.replace(saved._id, { worldId, ...row });
+    else await db.insert('counters', { worldId, ...row });
+  }
+  const gone = [...(placed?.gone ?? []).map(savedThing), ...(counters?.gone ?? []).map(savedShelf), ...(soil?.gone ?? []).map(savedBlock)];
   for (const saved of await Promise.all(gone)) if (saved) await db.delete(saved._id);
   if (stored) await saveStored(db, worldId, stored);
 }
