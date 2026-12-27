@@ -76,6 +76,26 @@ test.each<[string, number, { count: number; asked?: number; text: string }, numb
   expect(await tell(gut)).toMatchObject({ already: true, count: answer.count });
 });
 
+test('who works at a rock, a furnace, an anvil, a saw bench or a millstone is seen at it, as one who fishes is', async () => {
+  const { on, change } = await tess();
+  const seen = async (contract: string) => (await on(contract)('Tess', look)).players.find((p: { name: string }) => p.name === 'Theo').activity;
+  const works = [
+    { doing: 'fishing', thingId: 'x', left: 9, done: 0, seed: 1 },
+    { doing: 'mining', thingId: 'rock:0', left: 9, done: 0, count: 1 },
+    { doing: 'smelting', thingId: 'furnace:38,20', left: 9, done: 0 },
+    { doing: 'forging', thingId: 'anvil:39,20', left: 9, done: 0 },
+    { doing: 'sawing', thingId: 'x', left: 9, done: 0 },
+    { doing: 'milling', worked: 0 },
+  ];
+  const told = [];
+  for (const crafting of works) {
+    await change('Theo', { farming: undefined, crafting } as object);
+    told.push([await seen(SMITHY_CONTRACT), (await seen('0.4.17')) ?? null]);
+  }
+  // An older CLI has no word for the new ones.
+  expect(told).toEqual([['fishing', 'fishing'], ['mining', null], ['smelting', null], ['forging', null], ['sawing', null], ['milling', 'milling']]);
+});
+
 test('cook says that it is gutted fish that is on the fire', async () => {
   const { tell, standAt } = await tess({ carrying: { kind: 'gutted fish', count: 2 } });
   await standAt('Tess', { x: 34, y: 30 });
