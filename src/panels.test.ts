@@ -53,3 +53,7 @@ test('a building opens its panel from any of its cells, and as a site by the sam
     }
   }
 });
+
+test('whatever can be built has a panel, so that one that is open on its site is still one when it stands', () => {
+  expect(Object.keys(BUILDS).filter((kind) => !panelOf(kind))).toEqual([]);
+});
