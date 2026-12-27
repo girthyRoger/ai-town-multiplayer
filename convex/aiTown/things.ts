@@ -48,6 +48,7 @@ import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
 import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
+import { boxDistance } from '../util/geometry';
 
 export const BERRY_BUSH = 'berry bush';
 // A bed (town-4rn.3): next to a free one, `sleep` is in it, and rest comes twice as fast as on
@@ -220,6 +221,7 @@ export function placeBy(thing: Pick<ThingDef, 'cells' | 'near' | 'area'>, places
   let best: { place: Place; d: number } | null = null;
   for (const place of places) {
     for (const [x, y] of thing.cells) {
+      if (best && boxDistance(place.cells, { x, y }) >= best.d) continue;
       const d = nearestCell(place, { x, y }).distance;
       if (!best || d < best.d) best = { place, d };
     }

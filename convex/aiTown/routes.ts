@@ -12,7 +12,7 @@
 // them, so every place a route names is one move to accepts.
 
 import { ROUTES } from '../constants';
-import { distance } from '../util/geometry';
+import { boxDistance, distance } from '../util/geometry';
 import { Point } from '../util/types';
 import type { Place } from './worldMap';
 import { compassDirection, Direction } from './vision';
@@ -122,7 +122,7 @@ export function routeOf(
     .map((p) => {
       const ts: number[] = [];
       for (const [x, y] of road.cells) {
-        if (p.cells.some(([px, py]) => distance({ x, y }, { x: px, y: py }) <= ROUTES.reach)) {
+        if (boxDistance(p.cells, { x, y }) <= ROUTES.reach && p.cells.some(([px, py]) => distance({ x, y }, { x: px, y: py }) <= ROUTES.reach)) {
           ts.push(at({ x, y }));
         }
       }

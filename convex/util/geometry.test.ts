@@ -1,5 +1,17 @@
-import { compressPath, distance, manhattanDistance, normalize, orientationDegrees, pathOverlaps, pathPosition, pointsEqual, vector, vectorLength } from './geometry';
+import { boxDistance, compressPath, distance, manhattanDistance, normalize, orientationDegrees, pathOverlaps, pathPosition, pointsEqual, vector, vectorLength } from './geometry';
 import { Path, Vector } from './types';
+
+describe('boxDistance', () => {
+  test('is never more than how far the nearest of the cells is, and none are no distance away', () => {
+    const cells = [[2, 3], [7, 3], [4, 9]];
+    for (let x = -2; x < 12; x++) {
+      for (let y = -2; y < 12; y++) {
+        expect(boxDistance(cells, { x, y })).toBeLessThanOrEqual(Math.min(...cells.map(([cx, cy]) => distance({ x, y }, { x: cx, y: cy }))));
+      }
+    }
+    expect([boxDistance(cells, { x: 10, y: 13 }), boxDistance(cells, { x: 5, y: 5 }), boxDistance([], { x: 0, y: 0 })]).toEqual([5, 0, Infinity]);
+  });
+});
 
 describe('distance', () => {
   test('should return the correct distance for two points', () => {
