@@ -198,6 +198,9 @@ test("a chest in a house shows what its owner has in it, each tool by itself, an
   expect(mine.says('chest')).toBe('|Owner|Bram|500|2|');
   expect(slots(mine.panelOf('chest'))).toEqual(['500 wheat', '2 stale bread', 'wooden axe', 'wooden axe', 'wooden axe']);
   expect(mine.panelOf('chest').match(/width:\d+%/g)).toEqual(['width:100%', 'width:40%', 'width:40%']);
+  // Many worn alike are one, with how many: a chest has no limit.
+  answers.stored = [{ store: 'chest:1', name: 'Bram', look: 'f1', items: [{ kind: 'wooden axe', count: 270, wear: 80 }] }];
+  expect(slots(mine.panelOf('chest'))).toEqual(['270 wooden axes, nearly worn out']);
   const nobodys = furnished([], (placed) => void delete placed.get('house:31,3')!.owner);
   answers.stored = [{ store: 'chest:1', name: 'Rosa', look: 'f2', items: [{ kind: 'wheat', count: 3 }] }, { store: 'chest:1', name: 'Bram', look: 'f1', items: [{ kind: 'wheat', count: 7 }] }];
   expect(nobodys.says('chest')).toBe('|Owner|Nobody|Bram|7|Rosa|3|');
