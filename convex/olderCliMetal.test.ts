@@ -11,9 +11,11 @@ afterEach(() => void jest.restoreAllMocks());
 const older = async () => (await metalSpot(await busySpot(), {}, { furnace: { 'copper ore': 1, wood: 1 }, anvil: { copper: 1 }, mined: true })).on(RELEASED_CONTRACT);
 
 test('look tells it of none of them', async () => {
-  const things = (await (await older())('Tess', look)).things;
+  const seen = await (await older())('Tess', look);
+  const { things } = seen;
   expect(things.map((t: { kind: string }) => t.kind).filter((kind: string) => /rock|rubble|furnace|anvil/.test(kind))).toEqual([]);
-  expect(JSON.stringify(things)).not.toMatch(/\bore\b|copper|anvil|furnace|smelt/);
+  // Nor of what they are for, or of the knife, in the rest of the reply.
+  expect(JSON.stringify(seen)).not.toMatch(/\bore\b|copper|iron|rubble|anvil|furnace|smelt|knife|gutted/i);
 });
 
 test('its commands for them are refused, and it can put nothing into them', async () => {
