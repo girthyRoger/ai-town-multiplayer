@@ -3,106 +3,155 @@ import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Id } from '../../convex/_generated/dataModel';
 import { BOOKS } from '../../convex/aiTown/books.ts';
+import { Stage, piecesOf, stageOf as stageOfSite } from '../../convex/aiTown/building.ts';
 import { BUILDS } from '../../convex/aiTown/builds.ts';
 import { BUYERS, boughtToday, offers } from '../../convex/aiTown/buyers.ts';
 import { coinsText } from '../../convex/aiTown/chapter.ts';
 import { CONTAINERS, heldIn } from '../../convex/aiTown/containers.ts';
 import { boardDebtText } from '../../convex/aiTown/debtWords.ts';
 import { Field, cellsText, doneBy, fieldParts } from '../../convex/aiTown/fields.ts';
-import { MAX_LOGS, fireView } from '../../convex/aiTown/fires.ts';
-import { aThing, capital, listNames } from '../../convex/aiTown/names.ts';
+import { MAX_LOGS, fireView, hasFire } from '../../convex/aiTown/fires.ts';
+import { capital, listNames } from '../../convex/aiTown/names.ts';
+import type { Placed } from '../../convex/aiTown/placed.ts';
 import { RENTS } from '../../convex/aiTown/rents.ts';
 import { CROPS, isBare, stageOf, waits } from '../../convex/aiTown/soil.ts';
-import { WOOD, told } from '../../convex/aiTown/stacks.ts';
-import { STORES } from '../../convex/aiTown/stores.ts';
-import type { ThingDef } from '../../convex/aiTown/things.ts';
-import { wearWord } from '../../convex/aiTown/wear.ts';
-import { buildingStage, isBuilding, ownerOf } from '../buildings.ts';
-import { PanelView, panelOf } from '../panels.ts';
-import { BuildingStage, CROP_PICTURES } from '../pictures.ts';
+import { STACK_KINDS, WOOD, told } from '../../convex/aiTown/stacks.ts';
+import { BED, ThingDef } from '../../convex/aiTown/things.ts';
+import { WORN_OUT } from '../../convex/aiTown/wear.ts';
+import { buildingStage, isBuilding, materialsOf, ownerOf } from '../buildings.ts';
+import { PanelPart, panelOf } from '../panels.ts';
+import { CROP_PICTURES } from '../pictures.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
-import { FIRE_FRAMES } from './Campfire.tsx';
-import { Bar, Coins, Face, Frame, Inset, Slot } from './Panel.tsx';
+import { Bar, Coins, Face, Frame, Inset, Slot, Steps } from './Panel.tsx';
 
 // What a tap on a thing in the town, or on a field, opens (town-3fb.9, town-8lk.17). For watching only: nothing in them buys,
-// sells or takes. Which things have one, and their titles, are in panels.ts.
+// sells or takes. A line in one says only what shows nowhere else: not in the picture on the map, the title, or another row.
+// Which things have one, and their titles, are in panels.ts.
 
 type Props = { thing: ThingDef; worldId: Id<'worlds'>; game: ServerGame };
 
-const VIEWS: Record<PanelView, (props: Props) => ReactNode> = {
+const PARTS: Record<PanelPart, (props: Props) => ReactNode> = {
   stand: Shop,
-  chest: Storage,
   board: Board,
-  campfire: Campfire,
-  oven: Oven,
-  fee: Fee,
   books: Books,
-  workbench: Workbench,
-  site: Site,
-  building: Building,
+  owner: WhoseItIs,
+  progress: Progress,
+  materials: Materials,
+  abandoned: Abandoned,
+  wear: Wear,
+  fire: Fire,
+  holds: Holds,
+  fee: Fee,
+  sleeper: Sleeper,
+  stored: Storage,
+  counter: Counter,
+  rock: Rock,
+  bench: Bench,
 };
 
 /** What is in the panel of a thing of a kind that has one (panels.ts). */
 export function ThingPanel(props: Props) {
-  const View = VIEWS[panelOf(props.thing.kind)!.shows];
-  return <View {...props} />;
-}
-
-type FirePictures = { lit: string; out: string; w: number; h: number };
-function Campfire({ game, thing }: Props) {
-  return <Fire game={game} thing={thing} pictures={{ lit: 'campfire-lit', out: 'campfire', w: FIRE_FRAMES.w, h: FIRE_FRAMES.h }} />;
-}
-
-function Oven(props: Props) {
   return (
     <div className="flex flex-col gap-2">
-      <Fire game={props.game} thing={props.thing} pictures={{ lit: 'oven-lit', out: 'oven', w: 32, h: 32 }} />
-      <Fee {...props} />
+      {panelOf(props.thing.kind)!.shows.map((part) => {
+        const Part = PARTS[part];
+        return <Part key={part} {...props} />;
+      })}
     </div>
   );
 }
 
-// A fire pit (town-8lk.3), or an oven. Its state is among the world's things, which the page is sent as they are.
-function Fire({ game, thing, pictures }: { game: ServerGame; thing: ThingDef; pictures: FirePictures }) {
+const nameOf = (game: ServerGame, id: string) => game.playerDescriptions.get(id as never)?.name ?? 'Someone';
+
+// ---------------------------------------------------------------------------
+// Fires, and what is used
+// ---------------------------------------------------------------------------
+
+/** The wood in a fire (town-8lk.3), and for how long it burns. That it does, and that it is out, is to be seen. Its state is among the world's things, which the page is sent as they are. */
+function Fire({ game, thing }: Props) {
+  if (!hasFire(thing.kind)) return null;
   const { lit, logs, left, hours } = fireView(game.world.things, thing);
-  const goods = Object.keys(CONTAINERS[thing.kind]).flatMap((goodsKind) => (goodsKind === WOOD ? [] : { kind: goodsKind, count: heldIn(game.world.things, thing.id, goodsKind) }));
-  const inIt = goods.filter(({ count }) => count > 0);
   return (
-    <div className="flex flex-col gap-2">
-      <Inset className="flex gap-3 items-center">
-        <Frame name={lit ? pictures.lit : pictures.out} w={pictures.w} h={pictures.h} />
-        <div className="flex-grow min-w-0">
-          <div className="text-lg">{lit ? 'Burning' : 'Out'}</div>
-          {lit && <Bar part={left} whole={MAX_LOGS} />}
-          <p className="text-sm text-brown-200">{lit ? `Goes out in about ${hours} ${hours === 1 ? 'hour' : 'hours'}` : 'Needs wood to burn'}</p>
-        </div>
-      </Inset>
-      <Inset label="Wood" className="flex gap-3 items-center">
-        <Slot kind={WOOD} count={logs} />
-        <p>{logs > 0 ? `${logs} of ${MAX_LOGS} logs` : 'No wood in it'}</p>
-      </Inset>
-      <Inset label="Ingredients" className="flex flex-wrap gap-2">
-        {inIt.length === 0 && <p className="text-brown-200">Nothing in it.</p>}
-        {inIt.map((g) => (
-          <Slot key={g.kind} {...g} />
-        ))}
-      </Inset>
+    <Inset label="Wood" className="flex gap-3 items-center">
+      <Slot kind={WOOD} count={logs} />
+      <div className="flex-grow min-w-0">{lit ? <><Bar part={left} whole={MAX_LOGS} /><p>Goes out in about {hours} {hours === 1 ? 'hour' : 'hours'}</p></> : 'None in it'}</div>
+    </Inset>
+  );
+}
+
+/** What was put into a thing to be made into something, the wood of its fire left out. */
+function Holds({ game, thing }: Props) {
+  const takes = CONTAINERS[thing.kind] as Record<string, number> | undefined;
+  if (!takes) return null;
+  const goods = Object.keys(takes)
+    .filter((kind) => kind !== WOOD || !hasFire(thing.kind))
+    .map((kind) => ({ kind, count: heldIn(game.world.things, thing.id, kind) }));
+  return (
+    <Inset label="Ingredients">
+      <GoodsRow goods={goods} none="Nothing in it." />
+    </Inset>
+  );
+}
+
+/** Goods side by side, those there are some of; or, in words, that there are none. */
+function GoodsRow({ goods, none }: { goods: Array<{ kind: string; count: number; stale?: boolean }>; none: string }) {
+  const some = goods.filter(({ count }) => count > 0);
+  if (!some.length) return <p className="text-brown-200">{none}</p>;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {some.map((g) => (
+        <Slot key={g.kind} {...g} />
+      ))}
     </div>
   );
 }
 
-/** What a thing is rented for (town-0jt.3). Who has paid is not on the page: the server tells it to each for themselves. */
-function Fee({ thing }: Props) {
-  const { price, use } = RENTS[thing.kind];
+/**
+ * What a thing is used for by the day, or a bed by the night (town-0jt.3, town-r1r.4): what stands in someone's building, at the price
+ * they ask, and without one by them alone, of which nothing is said; what the town has, at the town's. Who has paid is not on the page: the server tells it
+ * to each for themselves.
+ */
+function Fee({ thing: { id, kind }, game }: Props) {
+  const put = game.world.placed.get(id);
+  const price = put ? put.price : (RENTS[kind] as { price?: number } | undefined)?.price;
+  if (price === undefined) return null;
+  const [time, until] = kind === BED ? ['A night', undefined] : ['A day', 'Each pays for themselves, until morning'];
   return (
     <Inset label="Fee">
       <div className="flex justify-between items-center text-lg">
-        A day to {use} here
+        {time} here
         <Coins count={price} />
       </div>
-      <p className="text-sm text-brown-200">Each pays for themselves, until morning</p>
+      {until && <p className="text-sm text-brown-200">{until}</p>}
     </Inset>
   );
+}
+
+/** Who sleeps in a bed (town-mzt.2). */
+function Sleeper({ thing: { id }, game }: Props) {
+  const sleeper = [...game.world.players.values()].find((p) => p.sleep?.thingId === id);
+  if (!sleeper) return null;
+  return (
+    <Inset label="Asleep in it" className="flex gap-3 items-center">
+      <Face look={game.playerDescriptions.get(sleeper.id)?.character} />
+      <h3 className="min-w-0 font-display text-xl leading-none break-words">{nameOf(game, sleeper.id)}</h3>
+    </Inset>
+  );
+}
+
+/** A rock that was mined (town-beo.6). What it takes to mine one and what it gives is in the books, and not here. */
+function Rock({ thing: { id }, game }: Props) {
+  return game.world.things.get(id)?.minedFor === undefined ? null : <Inset>The ore comes back after a while</Inset>;
+}
+
+/** The public building's counter is for anyone (town-beo.21). What is for sale on one, and what is wanted there, is not sent to the page yet. */
+function Counter({ thing: { id }, game }: Props) {
+  return game.world.placed.has(id) ? null : <Inset>Anyone may sell here</Inset>;
+}
+
+/** A workbench is for anyone (town-8lk.21), and once it is nobody's, theirs to take down as well. */
+function Bench({ thing: { id }, game }: Props) {
+  return <Inset>{ownerOf(game.world.placed, id) ? 'Anyone can make tools here' : 'Anyone can make tools here, or take it down'}</Inset>;
 }
 
 /** The bookshelf (town-0jt.2). Who has bought a book is not on the page either. */
@@ -147,60 +196,62 @@ export const FieldOwner = ({ field, game }: { field: Field; game: ServerGame }) 
 // What players put up (epics town-p59, town-beo)
 // ---------------------------------------------------------------------------
 
-/** What one is, and how it is doing: "Standing", "Nearly worn out". How much it is worn has no number on the page. */
-function Condition({ state, children }: { state: string; children?: ReactNode }) {
+// The card of a site, of a building, and of what is in one: whose it is, and then only what is not to be seen on the map. What a
+// site looks like by now, and that a building is abandoned, is in its picture.
+
+/** Of what someone put up, whose it is. A campfire is nobody's from the start, and what the map has is the town's: of neither is anything said. */
+function WhoseItIs({ thing: { id }, game }: Props) {
+  const put = game.world.placed.get(id);
+  const canBeOwned = put && (put.area !== undefined || BUILDS[put.kind]?.owned);
+  return canBeOwned ? <Owner owner={ownerOf(game.world.placed, id)} game={game} /> : null;
+}
+
+/** A building that nobody has. */
+function Abandoned({ thing: { id }, game }: Props) {
+  const put = game.world.placed.get(id);
+  return put && buildingStage(put) === 'overgrown' ? <Inset>Anyone may take it down</Inset> : null;
+}
+
+/** How much is left of what wears: a bar with no number, as of a tool. Nothing shows of what is as new, which has no `wear`. */
+function Wear({ thing: { id }, game }: Props) {
+  const wear = game.world.things.get(id)?.wear;
+  if (wear === undefined) return null;
   return (
-    <Inset>
-      <div className="text-lg">{state}</div>
-      {children && <p className="text-sm text-brown-200">{children}</p>}
+    <Inset label="Condition">
+      <Bar part={WORN_OUT - wear} whole={WORN_OUT} />
     </Inset>
   );
 }
-const wornState = ({ world }: ServerGame, id: string) => capital(wearWord(world.things.get(id)?.wear) ?? 'standing');
 
-function Workbench({ thing: { id }, game }: Props) {
+// In the order in which something goes up.
+const STAGES: Stage[] = ['marked', 'frame', 'walls', 'standing'];
+
+/** How far a site is: a bar in as many steps as it has stages, and no words, as its picture shows which. */
+function Progress({ thing: { id }, game }: Props) {
+  const put = game.world.placed.get(id);
+  // What has no pieces of work has no stages.
+  if (!put?.site || !piecesOf(put.kind)) return null;
   return (
-    <div className="flex flex-col gap-2">
-      <Owner owner={ownerOf(game.world.placed, id)} game={game} />
-      <Condition state={wornState(game, id)}>Anyone can make tools here</Condition>
-    </div>
+    <Inset label="Progress">
+      <Steps done={STAGES.indexOf(stageOfSite(put)) + 1} of={STAGES.length} />
+    </Inset>
   );
 }
 
-function Building({ thing: { id }, game }: Props) {
-  const building = game.world.placed.get(id);
-  if (!building) return null;
-  const abandoned = buildingStage(building) === 'overgrown';
+/** What is at a site: what waits to be built in, and what is built in, each piece in one of them. Never how much is still to come, which is in the books. */
+function Materials({ thing: { id }, game }: Props) {
+  const site = game.world.placed.get(id)?.site;
+  if (!site) return null;
+  const { waiting, builtIn } = materialsOf(site);
   return (
-    <div className="flex flex-col gap-2">
-      <Owner owner={building.owner} game={game}>
-        {capital(game.worldMap.places.find((p) => p.id === id)?.name ?? '')}
-      </Owner>
-      {abandoned ? <Condition state="Abandoned">Anyone may take it down</Condition> : <Condition state={wornState(game, id)} />}
-    </div>
-  );
-}
-
-const STAGES: Record<BuildingStage, string> = { marked: 'Marked out', frame: 'The frame is up', walls: 'The walls are up', standing: 'Standing', overgrown: 'Abandoned' };
-
-/** Where something is being built: what was brought and how much of it is worked in, and never what it still needs, which is in the books. */
-function Site({ thing: { id }, game }: Props) {
-  const placed = game.world.placed.get(id);
-  if (!placed?.site) return null;
-  const { kind, site: { brought, done }, owner } = placed;
-  return (
-    <div className="flex flex-col gap-2">
-      {/* A campfire is nobody's from the start. */}
-      {BUILDS[kind].owned && <Owner owner={owner} game={game} />}
-      <Condition state={capital(aThing(BUILDS[kind].names[0]))}>{isBuilding(kind) ? STAGES[buildingStage(placed)] : 'Being built'}</Condition>
-      <Inset label="Brought" className="flex flex-wrap gap-2 items-center">
-        {brought.length === 0 && <p className="text-brown-200">Nothing yet.</p>}
-        {brought.map((goods) => (
-          <Slot key={goods.kind} {...goods} />
-        ))}
-        {brought.length > 0 && <p className="text-brown-200">{done > 0 ? `${done} worked in` : 'None worked in yet'}</p>}
+    <>
+      <Inset label="Waiting on site">
+        <GoodsRow goods={waiting} none="Nothing waiting" />
       </Inset>
-    </div>
+      <Inset label="Built in">
+        <GoodsRow goods={builtIn} none="Nothing yet" />
+      </Inset>
+    </>
   );
 }
 
@@ -269,9 +320,9 @@ function Shop({ thing: { kind: buyer }, worldId, game }: Props) {
 
 function Storage({ thing: { id, kind: store }, worldId, game }: Props) {
   const all = useQuery(api.world.worldState, { worldId })?.stores;
-  if (!all) return null;
-  // What is in a chest that a player built is not sent to the page: `stores` is of the town's own.
-  if (game.world.placed.has(id)) return <Owner owner={ownerOf(game.world.placed, id)} game={game} />;
+  // What is in a chest that a player built is not sent to the page yet, as `stores` is of the town's own. Once it is, it is an
+  // Inset with its StoredGoods, as its owner is named above.
+  if (!all || game.world.placed.has(id)) return null;
   const stores = all.filter((s) => s.store === store).sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
   if (stores.length === 0) return <Inset>Nobody has put anything away.</Inset>;
   return (
@@ -281,19 +332,21 @@ function Storage({ thing: { id, kind: store }, worldId, game }: Props) {
           <Face look={look} />
           <div className="min-w-0">
             <h3 className="font-display text-xl leading-none mb-2 truncate">{name ?? 'Someone'}</h3>
-            {/* Only what there is: a store holds more kinds than fit in a panel (town-3fb.14). */}
-            <div className="flex flex-wrap gap-2">
-              {Object.keys(STORES[store].holds).map((kind) => {
-                // Each tool is there by itself.
-                const those = items.filter((it) => it.kind === kind);
-                return those.length > 0 && <Slot key={kind} kind={kind} count={those.reduce((sum, it) => sum + it.count, 0)} stale={those[0].freshness === 'stale'} />;
-              })}
-            </div>
+            <StoredGoods items={items} />
           </div>
         </Inset>
       ))}
     </div>
   );
+}
+
+/** Of what is in a store only what there is, as it holds more kinds than fit in a panel (town-3fb.14). Each tool is there by itself, and counted with its like. */
+function StoredGoods({ items }: { items: Array<{ kind: string; count: number; freshness?: string }> }) {
+  const goods = Object.keys(STACK_KINDS).map((kind) => {
+    const those = items.filter((it) => it.kind === kind);
+    return { kind, count: those.reduce((sum, it) => sum + it.count, 0), stale: those[0]?.freshness === 'stale' };
+  });
+  return <GoodsRow goods={goods} none="Nothing in it." />;
 }
 
 const WRITTEN_UP = { morning: 'as of this morning', start: 'as of the start of the chapter', end: "at the chapter's end", now: 'as of earlier today' };

@@ -2,23 +2,27 @@ import { BUILDING_SITE, BUILDS } from '../convex/aiTown/builds';
 import { mapNow } from '../convex/aiTown/mapNow';
 import { oldTown } from '../convex/aiTown/oldTown.forTests';
 import { Placed, placedId } from '../convex/aiTown/placed';
-import { PANELS, boxOf, panelAt, panelOf, withPanel } from './panels';
+import { FITTINGS, SAW_BENCH } from '../convex/aiTown/fittings';
+import { FIRES } from '../convex/aiTown/fires';
+import { finishPlaced } from '../convex/aiTown/placed';
+import { map as newTown } from '../convex/aiTown/placedTown.forTests';
+import { boxOf, panelAt, panelOf, titleOf, withPanel } from './panels';
 
-// The old town, which has one of each.
+// The old town, which has what the new one no longer has, and the new.
 const { things = [], tileDim: T } = oldTown();
 
 test('each thing of the map with a panel opens its own from wherever it is drawn', () => {
   const opened = new Set<string>();
-  for (const area of [undefined, 'bakery']) {
-    for (const thing of withPanel(things, area)) {
-      const { x, y, w, h } = boxOf(thing, T);
-      for (const at of [{ x, y }, { x: x + w - 1, y: y + h - 1 }]) expect(panelAt(things, area, at, T)).toBe(thing);
-      opened.add(thing.kind);
+  for (const [town, areas] of [[things, [undefined, 'bakery']], [newTown.things!, [undefined, 'public-house']]] as const) {
+    for (const area of areas) {
+      for (const thing of withPanel(town, area)) {
+        const { x, y, w, h } = boxOf(thing, T);
+        for (const at of [{ x, y }, { x: x + w - 1, y: y + h - 1 }]) expect(panelAt(town, area, at, T)).toBe(thing);
+        opened.add(thing.kind);
+      }
     }
   }
-  // Workbenches, sites and buildings are only ever put up by players.
-  const { workbench: _, [BUILDING_SITE]: __, ...ofTheMap } = PANELS;
-  expect([...opened].sort()).toEqual(Object.keys(ofTheMap).filter((kind) => ofTheMap[kind].shows !== 'building').sort());
+  expect([...opened]).toEqual(expect.arrayContaining(['stand', 'board', 'fire pit', 'chest', 'bookshelf', 'oven', 'windmill', 'stove', 'counter', 'copper rock', 'iron rock']));
 });
 
 test('what is in a room opens there only', () => {
@@ -48,12 +52,32 @@ test('a building opens its panel from any of its cells, and as a site by the sam
       for (const at of [{ x: 30 * T, y: 20 * T }, { x: (30 + w) * T - 1, y: (20 + h) * T - 1 }]) {
         const thing = panelAt(town, undefined, at, T);
         expect(thing).toMatchObject({ id: placedId(kind, 30, 20), kind: over.site ? BUILDING_SITE : kind });
-        expect(panelOf(thing!.kind)?.shows).toBe(over.site ? 'site' : 'building');
+        expect(panelOf(thing!.kind)?.shows).toContain(over.site ? 'materials' : 'abandoned');
       }
     }
   }
 });
 
-test('whatever can be built has a panel, so that one that is open on its site is still one when it stands', () => {
-  expect(Object.keys(BUILDS).filter((kind) => !panelOf(kind))).toEqual([]);
+test('whatever can be built or fitted, or has a fire, has a panel, so that one that is open on its site is still one when it stands', () => {
+  expect([BUILDS, FITTINGS, FIRES].flatMap((table) => Object.keys(table)).filter((kind) => !panelOf(kind))).toEqual([]);
+});
+
+test('what stands under the roof of a sawmill opens its own, and the sawmill opens around it', () => {
+  const placed = new Map([put('sawmill', 30, 20, { owner: BRAM, site: { brought: [], done: 0 } })]);
+  finishPlaced({ placed }, 'sawmill:30,20');
+  const town = mapNow(oldTown(), placed, new Map()).things!;
+  const bench = town.find((t) => t.kind === SAW_BENCH)!;
+  const { x, y, w, h } = boxOf(bench, T);
+  expect(panelAt(town, undefined, { x: x + w / 2, y: y + h / 2 }, T)).toBe(bench);
+  expect(panelAt(town, undefined, { x: 30 * T, y: 20 * T }, T)?.kind).toBe('sawmill');
+});
+
+test('a panel is headed with what it is of: a site with what it is to be, and a building with which of its owner\'s it is, who is named under it', () => {
+  const site = { brought: [], done: 0 };
+  const placed = new Map([
+    put('house', 30, 20, { owner: BRAM, site }), put('smithy', 38, 20, { owner: BRAM }), put('smithy', 46, 20, { owner: BRAM, nth: 2 }), put('mill', 30, 30, { nth: 2 }), put('fire pit', 40, 30, { site }), put('workbench', 44, 30, { owner: BRAM }),
+  ]);
+  const town = mapNow(oldTown(), placed, new Map());
+  const titles = [...placed.keys()].map((id) => titleOf(town.things!.find((t) => t.id === id)!, placed, town.places!));
+  expect(titles).toEqual(['House', 'Smithy', 'Second smithy', 'Mill', 'Campfire', 'Workbench']);
 });

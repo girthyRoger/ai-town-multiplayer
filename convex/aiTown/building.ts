@@ -25,7 +25,7 @@ export const PIECE_ENERGY = 0.5;
 export const LAPSES_AFTER = DAY_MS;
 
 // What holds a building together, or is fitted into it, and is no work of its own: it has to be there before the last piece.
-const FASTENS: ReadonlySet<string> = new Set(['nails', 'copper blade']);
+export const FASTENS: ReadonlySet<string> = new Set(['nails', 'copper blade']);
 
 /** What is built into a building that stands, at the places its room has for it (homes.ts): a bed, a chest. */
 export const isFitted = (kind: string) => !!FITTINGS[kind]?.takes && !Object.hasOwn(BUILDS, kind);
