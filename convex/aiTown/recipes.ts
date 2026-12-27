@@ -34,7 +34,7 @@ type States = Map<string, ThingState>;
 /** What is being made. Work saved, or begun, without it is the first of its kind. */
 export const madeBy = (work: Pick<Making, 'doing' | 'makes'>): string => work.makes ?? firstMade(work.doing) ?? '';
 const firstMade = (doing: Make): string | undefined => (FIRST_MADE as Partial<Record<Make, string>>)[doing];
-const isMaking = (work: Crafting | undefined): work is Making => work?.doing === 'baking' || work?.doing === 'cooking' || work?.doing === 'toolmaking';
+const isMaking = (work: Crafting | undefined): work is Making => work?.doing === 'baking' || work?.doing === 'cooking' || work?.doing === 'toolmaking' || work?.doing === 'sawing';
 /** Who makes something out of what is in a thing, if anyone: one at a time does. */
 export const makerAt = <P extends { crafting?: Crafting }>(players: Iterable<P>, thingId: string): P | undefined =>
   [...players].find(({ crafting }) => isMaking(crafting) && crafting.thingId === thingId && RECIPES[madeBy(crafting)]?.from === 'thing');
@@ -141,7 +141,8 @@ export const making = (doing: Making['doing'], { thing, raw, makes }: MakePlan &
     done: 0,
     ...timed(ms, how),
     ...(makes === firstMade(doing) ? {} : { makes }),
-    ...(raw ? { raw } : count === undefined ? {} : { count }),
+    ...(raw ? { raw } : {}),
+    ...(count === undefined ? {} : { count }),
   };
 };
 
@@ -160,7 +161,7 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
   const [, each] = outOfArms(recipe);
   const { gives = 1 } = recipe;
   for (let time = dt; ; ) {
-    if (fromArms ? (work.raw?.count ?? 0) < each : work.count !== undefined && work.done >= work.count) return 'done';
+    if ((fromArms && (work.raw?.count ?? 0) < each) || (work.count !== undefined && work.done >= work.count)) return 'done';
     const problem = noRoom(makes, who.carrying);
     if (problem) return problem === 'full' ? 'armsFull' : problem;
     if (isOut(states, thing)) return 'fireOut';

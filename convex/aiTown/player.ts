@@ -65,7 +65,7 @@ import type { MOVED_ASIDE } from './builds';
 import { forgetPut, layDown, lying, noteLaid, noteTaken } from './putBy';
 import { toolSpeed, wearTool } from './belt';
 import type { Job } from './tools';
-import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, toolmadeText, workMill, workOf } from './crafting';
+import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, sawnText, toolmadeText, workMill, workOf } from './crafting';
 import { Ground, OffTheFire, RECIPES, madeBy, workMake } from './recipes';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
@@ -97,6 +97,7 @@ import {
 import { reaches, seesRipe } from './fields';
 import { playerName } from './names';
 import { FIELD_WORK, fieldOfWork, nextCell } from './fieldWork';
+import { takeSpoiledOn } from './shelves';
 import { cellIn, nobodys, plotId, plotOf, soilStateValidator, tilled, waits } from './soil';
 import {
   HUNGER_WORDS,
@@ -120,6 +121,7 @@ import { townOf } from './command';
 import { partyGone } from './debts';
 import { sayNews, takeNews, tellChapter } from './happenings';
 import { logged } from './eventLog';
+import { countersInReach } from './counters';
 import { atBoard, changeKept, takeKeptSpoiled } from './kept';
 import {
   Mood,
@@ -995,10 +997,10 @@ export class Player {
         game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: buildOverText(thing, count, why) }, [this.id]);
         return;
       }
-      if (crafting.doing === 'toolmaking') {
-        const { doing, done: count, thingId, went } = crafting;
+      if (crafting.doing === 'toolmaking' || crafting.doing === 'sawing') {
+        const { doing, done: count, thingId } = crafting;
         const thing = game.worldMap.things.find((t) => t.id === thingId)?.kind;
-        game.recordEvent({ kind: 'worked', playerId: this.id, doing, ...(thing ? { thing } : {}), count, reason, text: toolmadeText(madeBy(crafting), count, reason, { went, ...off }) }, [this.id]);
+        game.recordEvent({ kind: 'worked', playerId: this.id, doing, ...(thing ? { thing } : {}), count, reason, text: doing === 'sawing' ? sawnText(count, reason, { ...off }) : toolmadeText(madeBy(crafting), count, reason, { went: crafting.went, ...off }) }, [this.id]);
         return;
       }
       // A stint with nothing caught is a cast of the rod all the same.
@@ -1035,8 +1037,8 @@ export class Player {
 
   // What they carry goes on the ground where they are, without their choosing (town-ryd.1, stacks.ts).
   dropCarried(game: Game): Carrying | undefined {
-    // Leaving as they cook, or make a tool: what is on the fire, or the workbench, is taken off it first (recipes.ts).
-    if (this.crafting?.doing === 'cooking' || this.crafting?.doing === 'toolmaking') {
+    // Leaving as they cook, saw or make a tool: what is on the fire, or the bench, is taken off it first (recipes.ts).
+    if (this.crafting && 'raw' in this.crafting) {
       const { off } = putDownWork(this, groundIn(game)) ?? {};
       if (off) this.logOffTheFire(game, off);
     }
@@ -1086,6 +1088,15 @@ export class Player {
       for (const { kind, count } of takeSpoiled(game.world.stores, store, this.human)) {
         game.recordEvent({ kind: 'storeSpoiled', playerId: this.id, store: storeKind(store), what: kind, count }, [this.id]);
       }
+    }
+  }
+
+  // So too of what they have on a counter (town-beo.21).
+  noticeCounters(game: Game) {
+    const { counters } = game.world;
+    if (!this.human || this.outCold || ![...counters.values()].some((s) => s.spoiled && s.who.character === this.human)) return;
+    for (const { id, kind: store } of countersInReach(game.worldMap.things, this)) {
+      for (const { kind, count } of takeSpoiledOn(counters, id, this.human)) game.recordEvent({ kind: 'storeSpoiled', playerId: this.id, store, what: kind, count }, [this.id]);
     }
   }
 
@@ -1621,6 +1632,7 @@ export const playerInputs = {
     handler: ({ world }, now, { character }) => {
       for (const [key, store] of world.stores) if (store.character === character) world.stores.delete(key);
       world.kept.delete(character);
+      for (const [key, { who }] of world.counters) if (who.character === character) world.counters.delete(key);
       partyGone(world, character);
       // Their soil is nobody's: what grew in it is gone, and it is grass in time (town-8lk.9).
       for (const p of [...world.soil.values()]) if (p.owner?.character === character) world.soil.set(p.id, nobodys(p.x, p.y));

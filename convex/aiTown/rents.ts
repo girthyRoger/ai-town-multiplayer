@@ -25,17 +25,16 @@ import type { Placed } from './placed';
 import type { Owner } from './soil';
 import type { ThingDef } from './things';
 
-/** Every kind of thing that is let: the command it is for, and what the town asks for one of its own; absent: nothing. `byNight`: paid for the night, by one guest (guests.ts), not the day. Another is a row here. */
-export const RENTS: Record<string, { use: string; price?: number; byNight?: true }> = {
-  [WINDMILL]: { price: 2, use: 'mill' },
-  [OVEN]: { price: 4, use: 'bake' },
-  [MILLSTONE]: { use: 'mill' },
-  [FURNACE]: { use: 'smelt' },
-  [ANVIL]: { use: 'forge' },
-  [SAW_BENCH]: { use: 'saw' },
-  bed: { use: 'sleep', byNight: true },
+/** Every kind of thing that is let, and the command it is for. Another is a row here. */
+export const USE_OF: Record<string, string> = { [WINDMILL]: 'mill', [OVEN]: 'bake', [MILLSTONE]: 'mill', [FURNACE]: 'smelt', [ANVIL]: 'forge', [SAW_BENCH]: 'saw', bed: 'sleep' };
+/** What is paid for the night, by one guest (guests.ts), and not for the day. */
+export const isByNight = (kind: string) => kind === 'bed';
+export const isRented = (kind: string) => Object.hasOwn(USE_OF, kind);
+/** What the town asks for the use of its own, by kind; of any other it asks nothing. */
+export const RENTS: Record<string, { price: number; use: string }> = {
+  [WINDMILL]: { price: 2, use: USE_OF[WINDMILL] },
+  [OVEN]: { price: 4, use: USE_OF[OVEN] },
 };
-export const isRented = (kind: string) => Object.hasOwn(RENTS, kind);
 
 // Who (`characters` id) has paid on one town day (`day`, from 1), and for what: a kind of thing of the town's, or the id of what
 // somebody put up; on any other day nobody has.
@@ -69,14 +68,14 @@ export function lettingTo({ rents, clock, placed }: Lets, character: string | un
     if (!isRented(thing.kind)) return undefined;
     const put = placed?.get(thing.id);
     const owner = put && ownerOf(placed!, put);
-    const price = put ? put.price : RENTS[thing.kind].price;
+    const price = put ? put.price : RENTS[thing.kind]?.price;
     if (put ? !owner : price === undefined) return undefined;
     const asks = { ...(owner ? { owner } : {}), ...(price === undefined ? {} : { price }) };
-    const guest = put && RENTS[thing.kind].byNight ? guestOf(put, clock) : undefined;
+    const guest = put && isByNight(thing.kind) ? guestOf(put, clock) : undefined;
     const taken = guest !== undefined && guest !== character ? { taken: true as const } : {};
     if (owner && owner.character === character) return { ...asks, ...taken, mine: true };
     const what = feePaidFor(thing, placed);
-    if (RENTS[thing.kind].byNight) return { ...asks, ...taken, what, ...(guest !== undefined && guest === character ? { paid: true } : {}) };
+    if (isByNight(thing.kind)) return { ...asks, ...taken, what, ...(guest !== undefined && guest === character ? { paid: true } : {}) };
     return { ...asks, what, ...(paid.some((p) => p.character === character && p.thing === what) ? { paid: true } : {}) };
   };
 }
@@ -171,12 +170,12 @@ export function applyPrice(placed: Map<string, Placed>, { id, price }: PricePlan
 // Words
 // ---------------------------------------------------------------------------
 
-const per = (kind: string) => (RENTS[kind].byNight ? 'night' : 'day');
+const per = (kind: string) => (isByNight(kind) ? 'night' : 'day');
 /** Until when a guest has a bed. */
 const THE_NIGHT = 'It is yours, and nobody else\'s, until you have slept in it or the next morning is over.';
 
 /** "You paid 4 coins. You can bake here until morning." */
-export const rentedText = ({ kind, price }: { kind: string; price: number }) => RENTS[kind].byNight ? `You paid ${coinsText(price)} for a night in the ${kind}. ${THE_NIGHT}` : `You paid ${coinsText(price)}. You can ${RENTS[kind].use} here until morning.`;
+export const rentedText = ({ kind, price }: { kind: string; price: number }) => isByNight(kind) ? `You paid ${coinsText(price)} for a night in the ${kind}. ${THE_NIGHT}` : `You paid ${coinsText(price)}. You can ${USE_OF[kind]} here until morning.`;
 
 /** "Bram's anvil", as another player is told of it. */
 const theirs = (kind: string, { name }: Owner) => `${name}'s ${kind}`;
@@ -196,7 +195,7 @@ export function rentRefusal(plan: RentPlan & { ok: false }): string {
     case 'taken':
       return `Somebody else has the ${plan.kind} for the night.`;
     case 'paid':
-      return RENTS[plan.kind].byNight ? `You have paid for the ${plan.kind}. ${THE_NIGHT}` : `You have paid for the ${plan.kind} today. You can ${RENTS[plan.kind].use} here until morning.`;
+      return isByNight(plan.kind) ? `You have paid for the ${plan.kind}. ${THE_NIGHT}` : `You have paid for the ${plan.kind} today. You can ${USE_OF[plan.kind]} here until morning.`;
     case 'notLet':
       return unpaidText(plan);
     case 'coins':
@@ -206,7 +205,7 @@ export function rentRefusal(plan: RentPlan & { ok: false }): string {
 
 /** To an owner who has set a price: "You ask 3 coins a day for the use of your anvil." */
 export const pricedText = ({ kind, price }: { kind: string; price?: number }) =>
-  RENTS[kind].byNight
+  isByNight(kind)
     ? price === undefined ? `Nobody else may sleep in your ${kind} now. Whoever has paid for the night still may.` : `You ask ${coinsText(price)} for a night in your ${kind}. Next to it, town rent pays it.`
     : price === undefined ? `Nobody else may use your ${kind} now. Whoever has paid for today may until morning.` : `You ask ${coinsText(price)} a day for the use of your ${kind}. Next to it, town rent pays it.`;
 
@@ -241,7 +240,7 @@ function bedView(kind: string, letting: Letting): { rent?: RentView; price?: num
 /** What a player is told of a thing that is let or could be: `rent`, what they pay for it; `price`, what they ask, if it is theirs; and in words, whose it is. */
 export function lettingView(kind: string, letting: Letting): { rent?: RentView; price?: number; text?: string } {
   const { owner, price } = letting;
-  if (RENTS[kind].byNight) return bedView(kind, letting);
+  if (isByNight(kind)) return bedView(kind, letting);
   if (letting.mine) return { ...(price === undefined ? {} : { price }), text: `It is yours. ${price === undefined ? 'Nobody else may use it.' : `Others pay you ${coinsText(price)} a day to use it.`}` };
   const { paid = false } = letting;
   const rent = price === undefined ? {} : { rent: { price, paid, text: `${coinsText(price)} a day, ${paid ? '' : 'not '}paid for today` } };

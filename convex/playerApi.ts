@@ -113,7 +113,8 @@ export type WorkRefused = { ok: false; reason: 'none'; other?: object } | { ok: 
 
 export type AtWork<Refused> = {
   refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;
-  at?: string;
+  // Kinds of thing: any of these will do.
+  at?: string | string[];
   // Said to someone beside a thing that is used from on it alone.
   besideIt?: string;
 };
@@ -125,10 +126,11 @@ export async function refuseWork<Refused extends WorkRefused>(contract: string |
   if (plan.reason !== 'none') throw new ConvexError(why);
   const map = await mapAfter(db, world, carry);
   const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
-  const next = inView.find((t) => worksAs(t.kind) === at);
+  const kinds = at === undefined ? [] : [at].flat();
+  const next = inView.find((t) => kinds.includes(worksAs(t.kind)));
   const beside = besideIt && next && isAtWrongSide(me.position, next) ? ` ${besideIt}` : '';
   // That none is in view is not said to one beside another fire, nor to one whose older CLI calls something in view the same.
-  const alike = !!at && asTold(contract, inView).some((t) => t.kind === kindFor(contract, at));
+  const alike = asTold(contract, inView).some((t) => kinds.some((kind) => t.kind === kindFor(contract, kind)));
   throw new ConvexError(`${pointing(contract, why, next, alike || ('other' in plan && plan.other) ? '.' : undefined)}${beside}`);
 }
 
@@ -236,7 +238,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const [fisherOf, chopperOf] = [workerOf('fishing'), workerOf('chopping')];
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed },
+    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters },
     now: 0,
     get things() {
       return map?.things ?? [];
@@ -417,7 +419,7 @@ export function thingsFrom(
     contract,
     closer,
     ...(carry
-      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
+      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, counters: carry.town.world.counters, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),
   });
 }

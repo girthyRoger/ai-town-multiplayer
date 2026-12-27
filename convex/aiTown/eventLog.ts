@@ -51,9 +51,11 @@ import { ChapterTold, chapterDay, chapterText } from './chapter';
 import type { Waiting } from './board';
 import type { DebtNews, DebtState } from './debt';
 import type { Overdue } from './debts';
+import { COUNTER } from './fittings';
 import { debtToldText } from './debtWords';
 import { TakenDownTold, keptSpoiledText, takenDownText } from './kept';
 import type { Share } from './putBy';
+import { counterSpoiledText } from './shelves';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
 import { NotDone, notDoneText } from './refusals';
@@ -1229,7 +1231,7 @@ export function tellEvent(
       return { ...base, ...told, text: chapterText(data) };
     }
     case 'storeSpoiled':
-      return { ...base, store: data.store, what: data.what, count: data.count, text: spoiledText(data.what, data.count) };
+      return { ...base, store: data.store, what: data.what, count: data.count, text: (data.store === COUNTER ? counterSpoiledText : spoiledText)(data.what, data.count) };
     case 'keptSpoiled':
       return { ...base, what: data.what, count: data.count, text: keptSpoiledText(data.what, data.count) };
     case 'notDone': {

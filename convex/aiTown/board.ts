@@ -13,9 +13,10 @@
 import { Infer, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
-import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
 import { Chapter, NO_CHAPTER, StoredMark, chapterId, coinsAway, coinsText, dayOf, hasVisited, loadChapter, wasIn } from './chapter';
 import type { Clock } from './clock';
+import { CounterAt, CountersSection, countersSection } from './counterWords';
 import { BoardDebt, boardDebtValidator } from './debt';
 import { boardDebtText } from './debtWords';
 import { NoticeTold, NoticesSection, noticesNow, noticesSection } from './notices';
@@ -119,10 +120,12 @@ type DebtsSection = { kind: 'debts'; text: string; lines: string[]; asOf: AsOf; 
 /** Where a night in a bed can be paid for (town-mzt.3): whose house it is in, its price, and the cell of the door. */
 export type BedToLet = { owner: string; price: number; x: number; y: number };
 type BedsSection = { kind: 'beds'; text: string; lines: string[]; beds: BedToLet[] };
-export type Section = StandingsSection | DebtsSection | NoticesSection | BedsSection;
+export type Section = StandingsSection | DebtsSection | NoticesSection | CountersSection | BedsSection;
 
 /** What the sections are told from. */
-export type BoardOn = {
+export type BoardOn = WrittenOn & { counters: CounterAt[] };
+/** And what the page is sent of it: what is at the counters it has a query for (convex/world.ts). */
+type WrittenOn = {
   board: { asOf: AsOf; standings: Standing[]; debts?: BoardDebt[] } | null;
   chapter: Chapter;
   clock: Clock | undefined;
@@ -130,8 +133,8 @@ export type BoardOn = {
   /** As it is read, not as it was written up (`bedsOnBoard`, homes.ts: this module is loaded before that one can be). Absent: not asked for. */
   beds?: BedToLet[];
 };
-/** All of it as it is now; `reader`: the character who reads it. */
-export async function boardNow(db: DatabaseReader, world: Doc<'worlds'>, reader?: string): Promise<BoardOn> {
+/** All of that as it is now; `reader`: the character who reads it. */
+export async function boardNow(db: DatabaseReader, world: Doc<'worlds'>, reader?: string): Promise<WrittenOn> {
   return {
     board: await loadBoard(db, world._id),
     chapter: loadChapter(world.chapter),
@@ -155,12 +158,12 @@ const DEBTS_AS_OF: Record<AsOf, string> = {
 };
 
 /** What the board says of debts; nothing outside a chapter. */
-const debtsSection = ({ board, chapter }: BoardOn): DebtsSection | undefined =>
+const debtsSection = ({ board, chapter }: WrittenOn): DebtsSection | undefined =>
   !board || chapter.state === 'none'
     ? undefined
     : { kind: 'debts', text: DEBTS_AS_OF[board.asOf], lines: board.debts?.length ? board.debts.map(boardDebtText) : ['No debts this chapter.'], asOf: board.asOf, debts: board.debts ?? [] };
 
-function standingsSection({ board, chapter, clock }: BoardOn): StandingsSection {
+function standingsSection({ board, chapter, clock }: WrittenOn): StandingsSection {
   const today = chapter.state === 'running' ? dayOf(chapter, clock) : undefined;
   const dayText = today ? `Day ${today.day} of ${today.days}. ` : '';
   const rows = board?.standings ?? [];
@@ -186,17 +189,18 @@ const bedsSection = ({ beds }: BoardOn): BedsSection | undefined =>
     : undefined;
 
 // What the board says, in the order it is told, and the first contract that is told of each. Another is a row here, its
-// type in Section, and what it is told from in BoardOn, which `boardNow` reads.
+// type in Section, and what it is told from in BoardOn, which `boardNow` and `countersNow` read.
 const SECTIONS: Array<{ since: string; told: (on: BoardOn) => Section | undefined }> = [
   { since: COINS_CONTRACT, told: standingsSection },
   { since: DEALS_CONTRACT, told: debtsSection },
+  { since: SAWMILL_CONTRACT, told: ({ counters }) => countersSection(counters) },
   { since: NOTICES_CONTRACT, told: ({ notices }) => noticesSection(notices) },
   { since: HOMES_CONTRACT, told: bedsSection },
 ];
 export const boardSections = (on: BoardOn, contract: string | undefined): Section[] => SECTIONS.filter((s) => knows(contract, s.since)).flatMap((s) => s.told(on) ?? []);
 
 /** What the town itself wrote up, which is what the page's panel of the board shows: it draws each of these kinds in its own way. */
-export function writtenUp(on: BoardOn): Array<StandingsSection | DebtsSection> {
+export function writtenUp(on: WrittenOn): Array<StandingsSection | DebtsSection> {
   const debts = debtsSection(on);
   return [standingsSection(on), ...(debts ? [debts] : [])];
 }

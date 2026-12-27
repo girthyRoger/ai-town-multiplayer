@@ -13,7 +13,7 @@ import { Shown, shown } from './aiTown/stacks';
 import type { Store } from './aiTown/stores';
 import { chapterDay, loadChapter } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
-import { loadPlaced, loadSoil, loadStored } from './aiTown/rows';
+import { loadCounters, loadPlaced, loadSoil, loadStored } from './aiTown/rows';
 import { startEdition } from './startAgain';
 
 export const defaultWorldStatus = query({
@@ -222,6 +222,12 @@ export const placedNow = query({
 export const soilNow = query({
   args: { worldId: v.id('worlds') },
   handler: async (ctx, { worldId }) => loadSoil(ctx.db, { _id: worldId }),
+});
+// What is for sale and wanted at counters, by whom and at what price (town-beo.21), likewise. What waits at one is told only to whose it is.
+export const countersNow = query({
+  args: { worldId: v.id('worlds') },
+  handler: async (ctx, { worldId }) =>
+    (await loadCounters(ctx.db, { _id: worldId })).filter((s) => s.wares.length || s.orders.length).map(({ counter, who, wares, orders, asOf }) => ({ counter, name: who.name, wares, orders, asOf })),
 });
 
 // What is in one store that a player put up, a chest in a house (town-mzt.2), for the page's panel of it: asked for only while

@@ -4341,9 +4341,9 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'buy', 'chop', 'collect', 'cook', 'deposit', 'drop', 'equip', 'fish', 'grab', 'harvest', 'make', 'mill', 'pick', 'placeSite', 'plant', 'price', 'put', 'rent', 'sell', 'takeDown', 'till', 'unequip', 'water', 'withdraw', 'work']);
-    // These need a newer CLI: see foods, aiTown/raising.test.ts and aiTown/rents.test.ts.
-    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown', 'price']).size).toBe(covered.length);
+    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'buy', 'buyWare', 'chop', 'collect', 'cook', 'deposit', 'drop', 'equip', 'fetch', 'fill', 'fish', 'grab', 'harvest', 'make', 'mill', 'pick', 'placeSite', 'plant', 'price', 'put', 'rent', 'saw', 'sell', 'stock', 'takeDown', 'till', 'unequip', 'unstock', 'unwant', 'want', 'water', 'withdraw', 'work']);
+    // These need a newer CLI: see foods, aiTown/raising.test.ts, aiTown/rents.test.ts, aiTown/sawing.test.ts and aiTown/counters.test.ts.
+    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown', 'price', 'saw', 'stock', 'unstock', 'want', 'unwant', 'buyWare', 'fill', 'fetch']).size).toBe(covered.length);
   });
 
   test('asleep by then, or gone from the town, which they are told as they come back', async () => {
