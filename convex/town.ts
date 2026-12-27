@@ -220,7 +220,8 @@ import type { Taking } from './aiTown/belt';
 import { WORKBENCH } from './aiTown/builds';
 import { TOOLS, isTool } from './aiTown/tools';
 import * as toolsApi from './api/tools';
-import { BOOKS, WHICH_BOOK, applyBuy, bookRefusal, boughtBookText, planBuy, planRead, shelfEffect } from './aiTown/books';
+import { writeBook } from './aiTown/bookText';
+import { applyBuy, bookRefusal, boughtBookText, knowsBook, planBuy, planRead, shelfEffect, shelfFor, whichBook } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
@@ -527,7 +528,7 @@ export const look = query({
     const thingsSeen = (closer: boolean) => asTold(args.contract, (me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry, debtActionsOf(me, carry, args.contract), args.contract, closer) : [])
       // Trees stand all about: one is told of within reach alone (town-8lk.2).
       .filter((t) => t.kind !== TREE || withinReach(me!.position, t)))
-      .map((t) => fieldFor(t, args.contract))
+      .map((t) => shelfFor(fieldFor(t, args.contract), args.contract))
       // An older CLI knows nothing of fires; an oven says what is in it all the same (town-8lk.6).
       .map(({ fire, burns, ...t }) => (knows(args.contract, FIRE_CONTRACT) ? { ...t, ...(fire ? { fire } : {}), ...(burns ? { burns } : {}) } : t))
       // Nor of fees (town-0jt.3): what they are for is not among its actions until it is paid, which it can't be.
@@ -1918,7 +1919,7 @@ export const read = mutation({
     const inReach = thingsInReach(map?.things ?? [], me, wanted);
     const near = inReach.find((t) => t.kind !== BOOKSHELF);
     if (!near) {
-      if (inReach.length) throw new ConvexError(WHICH_BOOK);
+      if (inReach.length) throw new ConvexError(whichBook(meAfter(await carryState(ctx.db, worldStatus.engineId, world), me, 'read anything', args.contract), knowsBook(args.contract)));
       const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => wanted(t.kind));
       throw new ConvexError(`There's ${theMap ? 'no map of the town' : 'nothing to read'} within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : `, and ${theMap ? 'none' : 'nothing'} in view.`}`);
     }
@@ -2229,15 +2230,15 @@ async function readBook(ctx: MutationCtx, contract: string | undefined, world: W
   if (!knows(contract, ECONOMY_CONTRACT)) throw new ConvexError('Reading a book needs a newer town CLI. Update the town CLI.');
   const carry = await carryState(ctx.db, worldStatus.engineId, world);
   const mine = meAfter(carry, me, 'read anything', contract);
-  const plan = planRead(map?.things ?? [], mine, name);
+  const plan = planRead(map?.things ?? [], mine, name, knowsBook(contract));
   if (!plan.ok) throw new ConvexError(shelfRefusal(contract, plan, world, me, map, carry));
   const { book, title } = plan;
   await logNow(ctx.db, world, { kind: 'bookRead', playerId: me.id, character: mine.human!, book });
-  return { kind: BOOKSHELF, book, title, sections: BOOKS[book].write().map((s) => ({ ...s, lines: s.lines.map((line) => inWordsOf(contract, line)) })) };
+  return { kind: BOOKSHELF, book, title, sections: writeBook(book, { contract, map }) };
 }
 
 const shelfRefusal = (contract: string | undefined, plan: Parameters<typeof bookRefusal>[0], world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState) =>
-  plan.reason === 'noShelf' ? pointing(contract, bookRefusal(plan), map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BOOKSHELF)) : bookRefusal(plan);
+  plan.reason === 'noShelf' ? pointing(contract, bookRefusal(plan), map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BOOKSHELF)) : bookRefusal(plan, knowsBook(contract));
 
 // Buy a book next to a bookshelf (town-0jt.2): the coins go to the town, and it is mine to read there from then on.
 // Like grab, it takes no time.
@@ -2250,7 +2251,7 @@ export const buy = mutation({
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'buy anything', args.contract);
     const map = await mapAfter(ctx.db, world, carry);
-    const plan = planBuy(map?.things ?? [], mine, args.book);
+    const plan = planBuy(map?.things ?? [], mine, args.book, knowsBook(args.contract));
     if (!plan.ok) throw new ConvexError(shelfRefusal(args.contract, plan, world, me, map, carry));
     const { book, title, price } = plan;
     await keepWorldAlive(ctx, worldStatus);
