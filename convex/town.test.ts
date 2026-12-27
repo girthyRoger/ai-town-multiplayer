@@ -5888,7 +5888,7 @@ describe('foods (town-eno.9)', () => {
     };
     const { t, does } = await run(FIELDS_CONTRACT);
     expect(await t.thing('potato')).toMatchObject({ count: 18, told: '18 potatoes' });
-    expect((await t.thing('stand')).buys).toEqual(expect.arrayContaining([{ kind: 'potato', price: 1, wants: 10, told: '10 potatoes' }]));
+    expect((await t.thing('stand')).buys).toEqual(expect.arrayContaining([{ kind: 'potato', price: 1, wants: 15, told: '15 potatoes' }]));
     expect(await does(grab, { kind: 'potato', count: 3 })).toEqual({ kind: 'potato', taken: 3, told: '3 potatoes', left: 15, holding: { kind: 'potato', count: 3, told: '3 potatoes' } });
     expect((await does(look)).me.carrying).toMatchObject({ told: '3 potatoes' });
     expect(await does(deposit, { count: 1 })).toMatchObject({ deposited: 1, told: '1 potato', store: { count: 1, told: '1 potato' }, holding: { told: '2 potatoes' } });

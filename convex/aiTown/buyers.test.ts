@@ -5,7 +5,10 @@ import { SerializedPlayer } from './player';
 import { SerializedWorld } from './world';
 import { SerializedWorldMap, WorldMap } from './worldMap';
 import { BUYERS, STAND, boughtToday, offers, planSell } from './buyers';
-import { BREAD, STACK_KINDS, STALE_FROM } from './stacks';
+import { BERRIES, BREAD, RAW_FISH, STACK_KINDS, STALE_FROM, WATER } from './stacks';
+import { WINDMILL } from './crafting';
+import { OVEN } from './fires';
+import { CROPS } from './soil';
 import { DAY_MS } from './clock';
 import { RECIPES } from './recipes';
 import { withinReach } from './reach';
@@ -87,14 +90,26 @@ describe('the stand (town-3fb.3)', () => {
   test('prices and daily limits (criteria 4, 6, 17)', () => {
     const buys = Object.entries(BUYERS[STAND].buys).map(([kind, { price, limit }]) => [kind, price, limit]);
     expect(buys).toEqual([
-      ['wheat', 1, 20], ['flour', 2, 15], ['bread', 5, 10], ['potato', 1, 10], ['pumpkin', 3, 5],
-      ['baked potato', 2, 5], ['pumpkin soup', 5, 3], ['fish tacos', 8, 3], ['fish stew', 9, 3], ['blueberry muffin', 9, 3], ['pumpkin pie', 12, 3],
+      ['wheat', 1, 20], ['flour', 2, 15], ['bread', 5, 10], ['potato', 1, 15], ['pumpkin', 3, 5], ['cooked fish', 2, 10],
+      ['baked potato', 2, 10], ['pumpkin soup', 5, 5], ['fish tacos', 8, 3], ['fish stew', 9, 5], ['blueberry muffin', 9, 3], ['pumpkin pie', 12, 3],
     ]);
     // Any food for more than its parts sold as they are (town-eno.9 criterion 10).
     const price = (kind: string) => BUYERS[STAND].buys[kind]?.price ?? 0;
     for (const [food, { takes }] of Object.entries(RECIPES)) {
       if (price(food)) expect(price(food)).toBeGreaterThan(Object.entries(takes).reduce((sum, [kind, count]) => sum + count * price(kind), 0));
     }
+  });
+
+  test('all it buys can be made in the game, and without a mill and an oven, as a new town is, it pays 160 coins a day at most (town-b4k.16)', () => {
+    const FOUND = [...Object.keys(CROPS), RAW_FISH, BERRIES, WATER];
+    const canBeMade = (kind: string, at: (place: string | undefined) => boolean): boolean =>
+      FOUND.includes(kind) ||
+      (kind === 'flour' && at(WINDMILL)) ||
+      (!!RECIPES[kind] && at(RECIPES[kind].at) && Object.keys(RECIPES[kind].takes).every((part) => canBeMade(part, at)));
+    const buys = Object.entries(BUYERS[STAND].buys);
+    expect(buys.filter(([kind]) => !canBeMade(kind, () => true))).toEqual([]);
+    const paid = (at: (place: string | undefined) => boolean) => buys.filter(([kind]) => canBeMade(kind, at)).reduce((sum, [, { price, limit }]) => sum + price * limit, 0);
+    expect([paid((place) => place !== WINDMILL && place !== OVEN), paid(() => true)]).toEqual([160, 327]);
   });
 
   test('a sale pays at once, by the price of each good, and ends nothing the player is doing (criteria 3, 4)', () => {
