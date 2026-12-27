@@ -38,7 +38,9 @@ export function validatePlayerName(name: string): string | null {
     return 'Name may only contain letters, digits, spaces, "_" and "-"';
   }
   // What the server words tells commands as "town quit", names beside them, and a CLI makes its hints of those (town-b4k).
-  if (/^town /i.test(name)) return 'Name must not begin with "town ", as a command does';
+  if (/^town( |$)/i.test(name)) return 'Name must not be "town" or begin with "town ", as a command does';
+  // And after a command, what begins so is an option of it.
+  if (name.startsWith('-')) return 'Name must not begin with "-", as an option of a command does';
   if (name.trim() !== name || name.trim().length === 0) {
     return 'Name must not start or end with a space';
   }

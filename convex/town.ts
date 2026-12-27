@@ -49,6 +49,7 @@ import {
 } from './aiTown/conversationState';
 import { eventLogStatus, listen as listenForEvents, logNow, readDelivered, streamRunning } from './aiTown/eventLog';
 import { recordMessage } from './aiTown/perception';
+import { PUBLIC_HOUSE } from './aiTown/publicHouse';
 import {
   BREAD,
   Carrying,
@@ -2838,7 +2839,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   [MILLSTONE]: (_, price) => `A millstone grinds wheat into flour: next to one, town mill grinds all the wheat you carry. ${ownedEffect(MILLSTONE, price)}`,
   [SAW_BENCH]: (_, price) => `A saw bench is where logs are sawn into planks: next to one, town saw saws the logs you carry. ${ownedEffect(SAW_BENCH, price)}`,
   [COUNTER]:
-    "A counter is where characters sell goods and ask for goods, there or away. Next to one, town buy <what> [<count>] buys, and town sell brings what is wanted, for coins at once. At one in a building of yours, or for one kind of each at the public building's, town stock <count> <price> puts up for sale what you carry, town want <count> <what> <price> sets coins aside for what others bring, and town collect takes what waits there for you.",
+    `A counter is where characters sell goods and ask for goods, there or away. Next to one, town buy <what> [<count>] buys, and town sell brings what is wanted, for coins at once. At one in a building of yours, or for one kind of each in ${PUBLIC_HOUSE}, town stock <count> <price> puts up for sale what you carry, town want <count> <what> <price> sets coins aside for what others bring, and town collect takes what waits there for you.`,
   [OVEN]: (contract, price) =>
     (knows(contract, FOODS_CONTRACT)
       ? 'An oven bakes bread and other foods while it is lit, and it is lit while there is wood in it: next to one, town put loads what they are made of, or the wood you carry, and town bake <food> bakes.'

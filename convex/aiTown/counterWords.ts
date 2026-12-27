@@ -8,6 +8,7 @@ import { COUNTER } from './fittings';
 import { itemsText } from './kept';
 import { capital, listNames } from './names';
 import { NOTHING as carryingNothing, beltFull, full, oneKind, only } from './refusals';
+import { PUBLIC_HOUSE } from './publicHouse';
 import { Order, Shelf, Shelves, Ware, countFor, shelvesOf } from './shelves';
 import { Carrying, areSeveral, some, told } from './stacks';
 import { countOf, toolsTold } from './tally';
@@ -128,7 +129,7 @@ export const collectedText = ({ kind, taken, onto, shelf: { waiting } }: FetchPl
 // Refused
 // ---------------------------------------------------------------------------
 
-const MARKET = 'In the public building there is a counter for anyone.';
+const MARKET = `In ${PUBLIC_HOUSE} there is a counter for anyone.`;
 const NO_COUNTER = "There's no counter within reach.";
 const places = (count: number, of: string) => `You have ${count === 1 ? `one kind ${of} on this counter already, and there is a place for one` : `${count} kinds ${of} on this counter already, and there is a place for no more`}`;
 const roomText = (kind: string, room: number) => (room ? `This counter has room for only ${told({ kind, count: room })} more.` : `This counter has no room for more ${some(kind)}.`);

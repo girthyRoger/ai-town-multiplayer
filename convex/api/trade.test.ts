@@ -234,7 +234,7 @@ describe('counters (town-beo.21)', () => {
 
   test('refused with the reason, and by an older CLI as ever', async () => {
     const t = await atCounter({ carrying: { kind: 'wood', count: 1 } }, { carrying: { kind: 'wood', count: 1 } });
-    expect(await t.refused('Theo', stock, { count: 1, price: 1 })).toBe("This is Tess's counter. Only Tess sells and asks for goods here. In the public building there is a counter for anyone.");
+    expect(await t.refused('Theo', stock, { count: 1, price: 1 })).toBe("This is Tess's counter. Only Tess sells and asks for goods here. In the public house there is a counter for anyone.");
     expect(await t.refused('Tess', stock, { count: 1 })).toBe('Say how many and the price of each: town stock <count> <price>.');
     expect(await t.refused('Tess', stock, { count: 2, price: 1 })).toMatch(/only/);
     expect(await t.refused('Tess', want, { count: 9, what: 'wood', price: 9 })).toBe('That comes to 81 coins, which are set aside as you ask, and you have only 14 coins.');
