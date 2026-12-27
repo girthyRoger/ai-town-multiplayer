@@ -6,7 +6,7 @@
 // saved map's own, column by column, and what does is new: nothing is ever written into an array that was given.
 
 import type { Cells } from './cells';
-import { BUILDS, closedBy, footprint } from './builds';
+import { BUILDING_SITE, BUILDS, closedBy, footprint } from './builds';
 import { aThing } from './names';
 import type { Placed } from './placed';
 import { LAYOUTS, Layout, ROOM_LAYER, ROOM_VOID, roomRect, slotCorner } from './rooms';
@@ -15,8 +15,6 @@ import { classProps } from './tileClasses';
 import { openedTiles } from './trees';
 import type { AreaDef, Place, SerializedWorldMap, TileLayer } from './worldMap';
 
-/** Where something is being built, as a thing: ground that is held, and can be walked across. */
-export const BUILDING_SITE = 'building site';
 // Tall enough to be seen from as far as a person.
 const SITE_HEIGHT = 1;
 

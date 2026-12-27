@@ -108,7 +108,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // reply to `put`, an oven's `state` being then `free` or `baking` alone; the event kind `ateFood`; and `worn` and `wornText` on
 // it, `ateBread` and `ateCookedFish`. And `told`, a count of goods in words, beside `kind` and `count` wherever a reply or
 // `look` gives the two. A trade reaches the store (town-3fb.14): `stored` in the reply to `trade` and on `tradeDone`, which a CLI may ignore.
-export const SERVED_CONTRACTS = ['0.4.17', '0.3.0', '0.2.1'];
+// 0.4.18 is building, tools, metal, homes and the new town (epics town-zy8, town-p59, town-b4k, town-beo, town-r1r and town-mzt).
+export const SERVED_CONTRACTS = ['0.4.18', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -147,6 +148,20 @@ export const ECONOMY_CONTRACT = '0.4.17';
 export const FIELDS_CONTRACT = '0.4.17';
 /** The contract that adds picked berries, the six foods of town-eno.9 and how foods wear (town-eno.3). */
 export const FOODS_CONTRACT = '0.4.17';
+/** The contract that tells where things are by their cells, and what is in reach (epic town-zy8). */
+export const GROUND_CONTRACT = '0.4.18';
+/** The contract that adds tools, the belt, and what a player builds with their hands (epic town-p59). */
+export const TOOLS_CONTRACT = '0.4.18';
+/** The contract that adds the new town: its public building, the stove, the town map and repairs (epic town-b4k). */
+export const NEW_TOWN_CONTRACT = '0.4.18';
+/** The contract that adds buildings of a player's own, copper, and what is made of it (epic town-beo). */
+export const SMITHY_CONTRACT = '0.4.18';
+/** The contract that adds the sawmill, planks and iron, what is let to others, and counters (epic town-r1r, town-beo.21). */
+export const SAWMILL_CONTRACT = '0.4.18';
+/** The contract that adds houses, and what is fitted into them (epic town-mzt). */
+export const HOMES_CONTRACT = '0.4.18';
+/** The contract that adds notices on the board (town-8lk.40). */
+export const NOTICES_CONTRACT = '0.4.18';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

@@ -102,9 +102,10 @@ import {
   waterSource,
 } from './aiTown/containers';
 import { positionAt } from './aiTown/movement';
-import { WINDMILL, doingSince, planMill, seenAt, workOf, workerAt } from './aiTown/crafting';
+import { Making, WINDMILL, doingSince, planMill, seenAt, workOf, workerAt } from './aiTown/crafting';
 import { FOODS, isFood } from './aiTown/foods';
-import { MakePlan, Recipe, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
+import { MakePlan, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
+import { outOfArms } from './aiTown/recipeTable';
 import { applyPick, planPick } from './aiTown/picking';
 import { RENTS, applyRent, feesDue, isRented, planRent, rentRefusal, rentedText } from './aiTown/rents';
 import { FishPlan, planFish } from './aiTown/fishing';
@@ -227,6 +228,8 @@ import { BOOKS, WHICH_BOOK, applyBuy, bookRefusal, boughtBookText, planBuy, plan
 import { BOARD, BOOKSHELF, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
 import { putDownWork } from './aiTown/work';
 import { InSpirits, spiritsOf, spiritsText } from './aiTown/workSpeed';
+import { WORKS } from './aiTown/works';
+import { kindFor } from './aiTown/toldKinds';
 import { NO_STORE, pickRefusal, bakeRefusal, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
 import { Chapter, beganWhileAway, coinsAway, coinsText, hasVisited, loadChapter, standingView } from './aiTown/chapter';
@@ -469,7 +472,12 @@ export const look = query({
     };
     const things = (me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry, debtActionsOf(me, carry, args.contract), args.contract) : [])
       // Trees stand all about: one is told of within reach alone (town-8lk.2).
-      .filter((t) => knowsThing(args.contract, t.kind) && (t.kind !== TREE || withinReach(me!.position, t)))
+      .filter((t) => t.kind !== TREE || withinReach(me!.position, t))
+      // Each as the kind their CLI knows it as, if it knows one.
+      .flatMap((t) => {
+        const kind = kindFor(args.contract, t.kind);
+        return kind ? [{ ...t, kind }] : [];
+      })
       .map((t) => fieldFor(t, args.contract))
       // An older CLI knows nothing of fires; an oven says what is in it all the same (town-8lk.6).
       .map(({ fire, burns, ...t }) => (knows(args.contract, FIRE_CONTRACT) ? { ...t, ...(fire ? { fire } : {}), ...(burns ? { burns } : {}) } : t))
@@ -2096,7 +2104,7 @@ export const cook = mutation({
   },
 });
 
-const MAKING = { bake: 'baking', cook: 'cooking' } as const satisfies Record<string, Recipe['doing']>;
+const MAKING = { bake: 'baking', cook: 'cooking' } as const satisfies Record<string, Making['doing']>;
 /** Begins to make a food by a recipe. An older CLI names none, and means bread, or cooked fish. */
 async function make(ctx: MutationCtx, verb: keyof typeof MAKING, args: { token: string; contract?: string; food?: string; count?: number; because?: string }) {
   const doing = MAKING[verb];
@@ -2114,7 +2122,7 @@ async function make(ctx: MutationCtx, verb: keyof typeof MAKING, args: { token: 
   // An older CLI is told `count` alone, which of fish is how many are on the fire.
   const begun = (makes: string, asked: number | undefined, raw: Omit<Carrying, 'kind'> | undefined) =>
     newer
-      ? { food: makes, count: asked ?? null, ...(asked === undefined ? {} : toldTo(args.contract, { kind: makes, count: asked })), ...(raw ? { raw: shown({ kind: RECIPES[makes].takes[0], ...raw }, args.contract) } : {}) }
+      ? { food: makes, count: asked ?? null, ...(asked === undefined ? {} : toldTo(args.contract, { kind: makes, count: asked })), ...(raw ? { raw: shown({ kind: outOfArms(RECIPES[makes])[0], ...raw }, args.contract) } : {}) }
       : { count: (RECIPES[makes].from === 'arms' ? (raw?.count ?? 0) : asked) ?? null };
   if (now && (!named || named === madeBy(now))) {
     return { ...begun(madeBy(now), now.count, now.raw), already: true };
@@ -2208,7 +2216,7 @@ export const rent = mutation({
 type WorkRefused = { ok: false; reason: 'none' | 'lacks' | 'fireOut' | 'notCarried' | 'noWheat' | 'unpaid' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 type AtWork<Refused> = {
   refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;
-  at: string;
+  at?: string;
   // Said to someone beside a thing that is used from on it alone.
   besideIt?: string;
 };
@@ -2384,13 +2392,8 @@ export const sit = mutation({
   },
 });
 
-// Whether a CLI is told of a kind of thing one sits at, that buys, that is a store or can be read, of a fishing spot, a tree, a stump
-// or a fire pit, and of a kind of stack; every CLI is told of the other kinds there are, and none of one that is not.
-const KINDS_SINCE: Record<string, string | undefined> = { [FISHING_SPOT]: FISHING_CONTRACT, [TREE]: WOOD_CONTRACT, [STUMP]: WOOD_CONTRACT, [FIRE_PIT]: FIRE_CONTRACT };
-const knowsThing = (contract: string | undefined, kind: string) => {
-  const since = isSeating(kind) ? SEATING_KINDS[kind].contract : isBuyer(kind) ? BUYERS[kind].contract : isStore(kind) ? STORES[kind].contract : isReadable(kind) ? READABLES[kind].contract : KINDS_SINCE[kind];
-  return isThingKind(kind) && (!since || knows(contract, since)) && knowsStack(contract, kind);
-};
+// Whether a CLI knows a kind of thing by its own name (toldKinds.ts); none knows one that there is not.
+const knowsThing = (contract: string | undefined, kind: string) => isThingKind(kind) && kindFor(contract, kind) === kind;
 // An accepted invite walks you over: sitting down would leave the other waiting. So does one accepted
 // a moment ago that the engine has yet to apply, unless the two needn't walk.
 async function refuseIfMeeting(ctx: MutationCtx, engineId: Id<'engines'>, world: WorldDoc, me: WorldPlayer, what: string) {
@@ -2589,12 +2592,12 @@ async function queuedCommitment(db: DatabaseReader, engineId: Id<'engines'>, me:
     if (a.playerId !== me.id) continue;
     const because = a.because ? { because: a.because } : {};
     const since = input._creationTime;
+    const work = Object.values(WORKS).find((w) => w.input === input.name);
     if (input.name === 'wait' && a.condition) queued = { kind: 'wait', since, condition: a.condition, ...because };
     else if (input.name === 'moveTo' && a.destination) queued = { kind: 'walk', since, ...(a.label ? { label: a.label } : {}), ...because };
     else if (input.name === 'eat') queued = { kind: 'eat', since, ...(a.label ? { label: a.label } : {}), ...because };
     else if (input.name === 'sleep') queued = { kind: 'sleep', since, ...because };
-    else if (input.name === 'till' || input.name === 'plant' || input.name === 'harvest' || input.name === 'mill' || input.name === 'bake' || input.name === 'fish' || input.name === 'chop' || input.name === 'cook')
-      queued = { kind: input.name, since, ...because };
+    else if (work) queued = { kind: work.commitment, since, ...because };
     else if (input.name === 'joinIn') queued = { kind: 'join', since, ...(a.label ? { label: a.label } : {}), ...because };
   }
   return queued;
@@ -3085,7 +3088,7 @@ function thingsFrom(
     debtActions,
     contract,
     ...(carry
-      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, feeDue: feesDue(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, namesFood: true }
+      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, feeDue: feesDue(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),
   });
 }

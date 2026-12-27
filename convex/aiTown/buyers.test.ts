@@ -93,7 +93,7 @@ describe('the stand (town-3fb.3)', () => {
     // Any food for more than its parts sold as they are (town-eno.9 criterion 10).
     const price = (kind: string) => BUYERS[STAND].buys[kind]?.price ?? 0;
     for (const [food, { takes }] of Object.entries(RECIPES)) {
-      if (price(food)) expect(price(food)).toBeGreaterThan(takes.reduce((sum, kind) => sum + price(kind), 0));
+      if (price(food)) expect(price(food)).toBeGreaterThan(Object.entries(takes).reduce((sum, [kind, count]) => sum + count * price(kind), 0));
     }
   });
 

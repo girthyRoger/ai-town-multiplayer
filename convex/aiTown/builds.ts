@@ -3,8 +3,9 @@
 // fittings.ts.
 
 import type { Cells } from './cells';
-import { FITTINGS, COUNTER, Spot } from './fittings';
+import { FITTINGS, COUNTER, SAW_BENCH, Spot } from './fittings';
 import { FIRE_PIT } from './fires';
+import { aThing } from './names';
 import { LAYOUTS, LayoutId } from './rooms';
 import { WOOD } from './stacks';
 
@@ -33,13 +34,15 @@ export type Build = {
 
 const HOUSE = 'structure.house';
 export const WORKBENCH = 'workbench';
+/** Where something is being built, as a thing: ground that is held, and can be walked across. */
+export const BUILDING_SITE = 'building site';
 export const BUILDS: Record<string, Build> = {
   [FIRE_PIT]: { names: ['campfire', FIRE_PIT], size: [1, 1], takes: { [WOOD]: 3 } },
   [WORKBENCH]: { names: [WORKBENCH, 'bench'], size: [1, 1], takes: { [WOOD]: 10 }, owned: true },
   smithy: { names: ['smithy', 'forge'], size: [5, 6], takes: { [WOOD]: 60 }, tool: 'hammer', owned: true, classId: HOUSE, door: [1, 2] },
   sawmill: {
     names: ['sawmill'], size: [4, 4], takes: { [WOOD]: 40, 'copper blade': 1 }, tool: 'hammer', owned: true, classId: HOUSE,
-    spots: [{ kind: COUNTER, at: [1, 3] }, { kind: 'saw bench', at: [2, 3] }],
+    spots: [{ kind: COUNTER, at: [1, 3] }, { kind: SAW_BENCH, at: [2, 3] }],
   },
   mill: {
     names: ['mill'], size: [5, 7], takes: { plank: 90, nails: 20 }, tool: 'hammer', owned: true, classId: 'structure.windmill', door: [2],
@@ -58,6 +61,19 @@ export const MOVED_ASIDE = {
   putUp: 'Something was put up where you were, and you were moved to the nearest free ground.',
   takenDown: 'The building you were in was taken down. You are in front of where it stood.',
 };
+
+/** What someone is told whose building stands, or who worked on it as it was finished. */
+export const builtText = (kind: string, mine: boolean) => `${mine ? 'Your' : 'The'} ${BUILDS[kind].names[0]} is finished, and stands.`;
+
+// What becomes of what a player built, and nobody used or worked on for too long (town-b4k.11).
+const LAPSED = {
+  gone: (is: string) => `Nobody worked on your building site (${aThing(is)}) for too long, and the ground is free again. What was brought lies there.`,
+  anyones: (is: string) => `Nobody used your ${is} for too long, and anyone may take it down now.`,
+  abandoned: (is: string) => `Nobody used your ${is} for too long. It is abandoned, and anyone may take it down now.`,
+};
+export type Lapsed = keyof typeof LAPSED;
+/** What the one who built it is told. */
+export const lapsedText = (kind: string, now: Lapsed) => LAPSED[now](BUILDS[kind].names[0]);
 
 type At = { kind: string; x: number; y: number };
 

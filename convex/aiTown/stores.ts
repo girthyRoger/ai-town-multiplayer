@@ -23,16 +23,20 @@ export const CHEST = 'chest';
 
 // Every kind of thing that is a store: how many of each kind it holds for one character, the first
 // contract that is told of it. Another store is a row here, its name in THING_KINDS and its line in the
-// player API's EFFECTS. The chest holds ten times what the arms do of each kind that is dry, so a new kind needs no
+// player API's EFFECTS. What a chest holds of each kind that is dry goes by what the arms do, so a new kind needs no
 // number here (town-3fb.14).
-const TIMES_THE_ARMS = 10;
+/** How many times what the arms hold: the town's own chest, so that who keeps much builds a house; and one that a character owns, without limit (town-mzt). */
+const TIMES_THE_ARMS = { towns: 3, owned: Infinity };
 const dryGoods = Object.keys(STACK_KINDS).filter((kind) => !spills(kind));
+const holdsOfEach = (whose: keyof typeof TIMES_THE_ARMS): Record<string, number> => Object.fromEntries(dryGoods.map((kind) => [kind, TIMES_THE_ARMS[whose] * stackLimit(kind)]));
 export const STORES: Record<string, { holds: Record<string, number>; contract: string }> = {
   [CHEST]: {
-    holds: Object.fromEntries(dryGoods.map((kind) => [kind, TIMES_THE_ARMS * stackLimit(kind)])),
+    holds: holdsOfEach('towns'),
     contract: COINS_CONTRACT,
   },
 };
+/** What a chest that a character owns holds, of each kind. */
+export const OWNED_CHEST_HOLDS = holdsOfEach('owned');
 export const isStore = (kind: string) => Object.hasOwn(STORES, kind);
 /** How many of a kind of stack a store holds for one character; 0: it doesn't take it. */
 export const storeHolds = (store: string, kind: string) => (isStore(store) && Object.hasOwn(STORES[store].holds, kind) ? STORES[store].holds[kind] : 0);

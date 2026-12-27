@@ -272,7 +272,7 @@ test('a map refresh moves a stack off a tile it blocks to the nearest walkable o
 test('how long each food keeps, in a room and out in the town, in town days; what grows never spoils (town-eno.9 criterion 11)', () => {
   const days = Object.fromEntries(Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs, keepsOutdoorsMs }]) => (keepsMs ? [[kind, [keepsMs / DAY_MS, keepsOutdoorsMs! / DAY_MS]]] : [])));
   expect(days).toEqual({
-    bread: [7, 2], 'raw fish': [2, 2], 'cooked fish': [4, 2], berries: [3, 2], 'baked potato': [4, 2], 'pumpkin soup': [3, 2], 'fish stew': [5, 2], 'fish tacos': [3, 2], 'blueberry muffin': [7, 2], 'pumpkin pie': [10, 3],
+    bread: [7, 2], 'raw fish': [2, 2], 'cooked fish': [4, 2], berries: [3, 2], 'baked potato': [4, 2], 'pumpkin soup': [3, 2], 'fish stew': [5, 2], 'fish tacos': [3, 2], 'blueberry muffin': [7, 2], 'pumpkin pie': [10, 3], 'gutted fish': [6, 6],
   });
   // Half its life out in the town, and then half of it in a room.
   const half = aged({ kind: 'pumpkin pie', count: 1 }, 1.5 * DAY_MS, false)!;
@@ -282,6 +282,7 @@ test('how long each food keeps, in a room and out in the town, in town days; wha
 test('each kind of goods is called by names of its own', () => {
   const names = Object.values(STACK_KINDS).flatMap((k) => k.names);
   expect(new Set(names).size).toBe(names.length);
+  expect([told({ kind: 'nails', count: 1 }), told({ kind: 'plank', count: 2 }), told({ kind: 'copper', count: 3 }), told({ kind: 'iron knife', count: 2 }), told({ kind: 'mallet', count: 1 })]).toEqual(['1 nail', '2 planks', '3 copper', '2 iron knives', '1 mallet']);
   expect(['tacos', 'Pumpkin pies', 'potatoes', 'a pumpkin'].map(stackKindOf)).toEqual(['fish tacos', 'pumpkin pie', 'potato', 'pumpkin']);
 });
 

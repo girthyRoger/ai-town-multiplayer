@@ -22,7 +22,7 @@ export { OVEN };
 // How many of each kind a thing holds.
 const HOLDS = 25;
 /** Of each kind of goods that something is made of there (recipeTable.ts). */
-const goodsFor = (container: string) => Object.fromEntries(madeIn(container).flatMap(([, { takes }]) => takes.map((kind) => [kind, HOLDS])));
+const goodsFor = (container: string) => Object.fromEntries(madeIn(container).flatMap(([, { takes }]) => Object.keys(takes).map((kind) => [kind, HOLDS])));
 // What each kind of thing takes and how many of each. Another thing that holds something is a row here.
 export const CONTAINERS: Record<string, Record<string, number>> = {
   [BARREL]: { [WATER]: HOLDS },
@@ -33,7 +33,7 @@ export const CONTAINERS: Record<string, Record<string, number>> = {
 export const capacityOf = (container: string, kind: string) => CONTAINERS[container]?.[kind] ?? 0;
 /** Whether a CLI is told that a kind of thing takes a kind of goods: it knows something that is made of them there, or they are for the fire. */
 export const knowsTaken = (contract: string | undefined, container: string, kind: string) => {
-  const uses = madeIn(container).filter(([, { takes }]) => takes.includes(kind));
+  const uses = madeIn(container).filter(([, { takes }]) => kind in takes);
   return capacityOf(container, kind) > 0 && (!uses.length || uses.some(([makes]) => knowsStack(contract, makes)));
 };
 

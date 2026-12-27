@@ -21,8 +21,9 @@
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
-import { FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
+import { FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
 import { DAY_MS } from './clock';
+import { TOOLS } from './tools';
 
 // Every kind of stack: how many fit in the arms or on a tile, and the names players may call it
 // by. `spills`: it can't lie on the ground. `keepsMs`: the game time it lasts in a room (and in a store), and
@@ -46,6 +47,8 @@ export const FISH_STEW = 'fish stew';
 export const FISH_TACOS = 'fish tacos';
 export const BLUEBERRY_MUFFIN = 'blueberry muffin';
 export const PUMPKIN_PIE = 'pumpkin pie';
+// Raw fish still, gutted with a knife (town-beo.8): it keeps three times as long.
+export const GUTTED_FISH = 'gutted fish';
 type StackKind = {
   limit: number;
   names: string[];
@@ -71,6 +74,19 @@ export const STACK_KINDS: Record<string, StackKind> = {
   [FISH_TACOS]: { limit: 5, names: [FISH_TACOS, 'fish taco', 'tacos', 'taco'], ...keeps(3, 2), tradeable: true, contract: FOODS_CONTRACT },
   [BLUEBERRY_MUFFIN]: { limit: 5, names: [BLUEBERRY_MUFFIN, 'blueberry muffins', 'muffin', 'muffins'], ...keeps(7, 2), tradeable: true, contract: FOODS_CONTRACT },
   [PUMPKIN_PIE]: { limit: 5, names: [PUMPKIN_PIE, 'pumpkin pies', 'pie', 'pies'], ...keeps(10, 3), tradeable: true, contract: FOODS_CONTRACT },
+  [GUTTED_FISH]: { limit: 5, names: [GUTTED_FISH], ...keeps(6, 6), tradeable: true, contract: SMITHY_CONTRACT },
+  // Out of the rocks, and what is made of it (epics town-beo and town-r1r). Scrap is what is left of a broken tool.
+  'copper ore': { limit: 10, names: ['copper ore'], tradeable: true, contract: SMITHY_CONTRACT },
+  copper: { limit: 10, names: ['copper', 'copper bar', 'copper bars'], tradeable: true, contract: SMITHY_CONTRACT },
+  'copper scrap': { limit: 10, names: ['copper scrap'], tradeable: true, contract: SMITHY_CONTRACT },
+  'copper blade': { limit: 1, names: ['copper blade', 'copper blades'], tradeable: true, contract: SMITHY_CONTRACT },
+  nails: { limit: 50, names: ['nails', 'nail'], tradeable: true, contract: SMITHY_CONTRACT },
+  plank: { limit: 15, names: ['plank', 'planks'], tradeable: true, contract: SAWMILL_CONTRACT },
+  'iron ore': { limit: 10, names: ['iron ore'], tradeable: true, contract: SAWMILL_CONTRACT },
+  iron: { limit: 10, names: ['iron', 'iron bar', 'iron bars'], tradeable: true, contract: SAWMILL_CONTRACT },
+  'iron scrap': { limit: 10, names: ['iron scrap'], tradeable: true, contract: SAWMILL_CONTRACT },
+  // A tool fills the arms, and a tile: no two of them are alike, for each has its own wear (tools.ts).
+  ...Object.fromEntries(Object.entries(TOOLS).map(([kind, { since }]) => [kind, { limit: 1, names: [kind, `${kind}s`.replace(/fes$/, 'ves')], tradeable: true as const, contract: since }])),
   // One unit is a bucket, one in each hand.
   [WATER]: { limit: 2, names: ['water'], spills: true },
 };
@@ -97,17 +113,19 @@ export const stackValidator = v.object({
   area: v.optional(v.string()),
   // Of a kind that spoils: its age, as game time in a room. Absent: just made.
   age: v.optional(v.number()),
+  // Of a tool: how much of it is used up, in percent (tools.ts). Absent: it is new.
+  wear: v.optional(v.number()),
 });
 export type Stack = Infer<typeof stackValidator>;
 
-// What a player carries; `age` as on a stack.
-export const carryingValidator = v.object({ kind: v.string(), count: v.number(), age: v.optional(v.number()) });
+// What a player carries; `age` and `wear` as on a stack.
+export const carryingValidator = v.object({ kind: v.string(), count: v.number(), age: v.optional(v.number()), wear: v.optional(v.number()) });
 export type Carrying = Infer<typeof carryingValidator>;
 
 export const stackId = (x: number, y: number) => `stack:${x},${y}`;
 
 // Its row's names have the word for one of it and for several, where they differ from the kind: "potatoes", "berry".
-const severalOf = (one: string) => [`${one}s`, `${one}es`, one.replace(/y$/, 'ies')];
+const severalOf = (one: string) => [`${one}s`, `${one}es`, one.replace(/y$/, 'ies'), one.replace(/fe$/, 'ves')];
 /** What `count` of a kind is called: "potato", "potatoes"; "bread" however many. */
 export const wordFor = (kind: string, count: number): string => {
   const names = (STACK_KINDS[kind]?.names ?? []).filter((n) => n !== kind);
