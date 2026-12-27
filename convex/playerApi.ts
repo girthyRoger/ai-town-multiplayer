@@ -61,7 +61,7 @@ import {
   knows,
   speaksAtLeast,
 } from './contract';
-import { MAX_TOKEN_LENGTH, hashToken } from './util/playerToken';
+import { MAX_MESSAGE_LENGTH, MAX_TOKEN_LENGTH, hashToken } from './util/playerToken';
 
 export type WorldDoc = Doc<'worlds'>;
 
@@ -477,6 +477,16 @@ export async function loadPlayer(ctx: MutationCtx, token: string, contract: stri
     throw new ConvexError(NOT_IN_TOWN);
   }
   return { tokenDoc, worldStatus, world, me };
+}
+
+/** What a player says, or writes on the board: something, and not too much. */
+export function checkMessage(text: string, most = MAX_MESSAGE_LENGTH, what = 'Message') {
+  if (text.length === 0) {
+    throw new ConvexError(`${what} is empty`);
+  }
+  if (text.length > most) {
+    throw new ConvexError(`${what} must be at most ${most} characters`);
+  }
 }
 
 export function findMe(world: WorldDoc, tokenDoc: Doc<'characters'>): WorldPlayer | undefined {

@@ -205,8 +205,19 @@ describe('all about one thing (town-zy8.10)', () => {
     expect(afar.text).not.toMatch(/ripe wheat|cells:/);
   });
 
+  test('any place in the town from anywhere, as the map of the town tells it: after what is in view', async () => {
+    const { cells, description } = oldTown().places!.find((p) => p.name === 'the windmill')!;
+    const afar = await about('windmill', { x: 5, y: 5 });
+    expect(afar).toMatchObject({ name: 'the windmill', text: expect.stringMatching(/ It is out of your view\.$/) });
+    expect(afar.text.startsWith(description)).toBe(true);
+    expect(keys(cellsOf(afar.where))).toEqual(keys(cells));
+    // One house is in view, and there are others in the town.
+    expect(await about('house')).toMatchObject({ name: 'the east house' });
+    await expect(about('house', { x: 5, y: 40 })).rejects.toMatchObject({ data: expect.stringMatching(/^"house" could be .*the east house/) });
+  });
+
   test('a name of nothing in view, or of several things, is refused', async () => {
-    await expect(about('castle')).rejects.toMatchObject({ data: 'There\'s no "castle" in view, or of yours.' });
+    await expect(about('castle')).rejects.toMatchObject({ data: 'There\'s no "castle" in view or of yours, and no place of that name in the town.' });
     await expect(about('the north')).rejects.toMatchObject({ data: '"the north" could be the north-east woods, the north road.' });
   });
 

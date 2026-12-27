@@ -14,7 +14,7 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { aThing } from './names';
 import type { Place } from './worldMap';
-import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, NOTICES_CONTRACT, knows } from '../contract';
 import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, planGrab, stacksInReach, told, toldTo } from './stacks';
 import { isFood } from './foods';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, waterSource } from './containers';
@@ -459,7 +459,7 @@ export function thingsInView(opts: {
       own = { books, text: shelfText(books), actions: hands ? bookActions(thing, reader) : [] };
     } else if (isReadable(thing.kind)) {
       // What is on it is told by reading it, next to it.
-      own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(opts.debtActions ?? [])] : [] };
+      own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(thing.kind === BOARD && knows(opts.contract, NOTICES_CONTRACT) ? ['notice'] : []), ...(opts.debtActions ?? [])] : [] };
     } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
       own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), actions: sleeper ? [] : ['sleep'] };

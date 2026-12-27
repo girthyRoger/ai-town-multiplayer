@@ -56,7 +56,7 @@ import {
 import type { Worn } from './foodWear';
 import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
-import { hasFire, setLogs } from './fires';
+import { hasFire, litFireNear, setLogs } from './fires';
 import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
 import type { MOVED_ASIDE } from './builds';
@@ -572,6 +572,7 @@ export class Player {
       ...spiritsOf(this),
     };
     if (bed) this.position = { x: bed.cells[0][0], y: bed.cells[0][1] };
+    if (litFireNear(game.worldMap.things, game.world.things, game.world.players.values(), this)) this.sleep.byFire = true;
     if (opts.collapsed) delete this.commitment;
     else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };
     for (const conversation of [...game.world.conversations.values()]) {
@@ -595,6 +596,8 @@ export class Player {
     // there. Woken by hunger, or up by choice, leaves none.
     const feeling = this.sleep.on === 'bed' ? 'sleptInBed' : 'sleptOnGround';
     const felt = reason === 'rested' && this.feel(feeling);
+    // That of a fire is one more, and told by an event of its own (settleMood).
+    if (reason === 'rested' && this.sleep.byFire) this.feel('sleptByFire');
     // How they slept is told of a sleep that rested them, not of one hunger cut short (town-eno.8).
     const spirits = sleptOut(this.sleep.on, this.energy) ? this.sleep.spirits : undefined;
     this.leaveBed(game);
