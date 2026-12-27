@@ -1,7 +1,7 @@
 // Every command declared as command.ts says (town-gko.2). The engine's inputs (inputs.ts) and the player
-// API's replay of those still queued (`carryState` in convex/town.ts) both run from this list. The older
-// command (sleep) is not on it yet:
-// they are inputs in player.ts, and replayed one by one in `carryState`.
+// API's replay of those still queued (`carryState` in convex/playerApi.ts) both run from this list. What moves a player, puts them
+// to sleep, brings them into a conversation or takes them out of the town is not on it: those are inputs by themselves (player.ts,
+// conversation.ts and others), and `carryState` does by hand what follows from them for the goods, the work and the sleep of who sent them.
 import { buildCommands } from './buildCommands';
 import { sellCommands } from './buyers';
 import { chapterCommands } from './chapter';
