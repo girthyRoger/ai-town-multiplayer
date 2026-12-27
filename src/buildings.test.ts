@@ -1,6 +1,6 @@
 import { BUILDS } from '../convex/aiTown/builds';
 import type { Placed } from '../convex/aiTown/placed';
-import { ownerOf, buildingStage } from './buildings';
+import { ownerOf, buildingStage, isRunDown, materialsOf } from './buildings';
 
 const BRAM = { character: 'character:bram', name: 'Bram' };
 const site = (done: number) => ({ brought: [], done });
@@ -25,4 +25,18 @@ test('what is fitted into a building is of its owner', () => {
   const pit: Placed = { id: 'fire-pit:1,1', kind: 'fire pit', x: 1, y: 1, idleFor: 0 };
   const placed = new Map([house, chest, pit].map((p) => [p.id, p]));
   expect([house.id, chest.id, pit.id, 'chest:1'].map((id) => ownerOf(placed, id)?.name)).toEqual(['Bram', 'Bram', undefined, undefined]);
+});
+
+test('what waits at a site is what was brought and is not built in, and its nails wait until it stands', () => {
+  const plank = (count: number) => ({ kind: 'plank', count });
+  const nails = { kind: 'nails', count: 20 };
+  expect(materialsOf({ brought: [nails, plank(40)], done: 25 })).toEqual({ waiting: [nails, plank(15)], builtIn: [plank(25)] });
+  expect(materialsOf({ brought: [plank(25), nails], done: 25 })).toEqual({ waiting: [nails], builtIn: [plank(25)] });
+  expect(materialsOf({ brought: [plank(3)], done: 0 })).toEqual({ waiting: [plank(3)], builtIn: [] });
+});
+
+test('the public building is run-down while its stove is half worn or more', () => {
+  const things = [{ id: 'stove:1', kind: 'stove' }, { id: 'oven:1', kind: 'oven' }];
+  const worn = (id: string, wear: number) => isRunDown(new Map([[id, { id, wear }]]), things);
+  expect([worn('stove:1', 50), worn('stove:1', 49), worn('oven:1', 90), isRunDown(new Map(), things)]).toEqual([true, false, false, false]);
 });
