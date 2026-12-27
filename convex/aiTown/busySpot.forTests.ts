@@ -33,8 +33,10 @@ export const RELEASED_CONTRACT = '0.4.17';
  * How many characters that CLI prints for Tess here: all of `town status`, and of that the part `In view:`, up to
  * `Next:`. The view by cells is to be no longer (town-zy8.7).
  *
- * Measured on 26 Dec 2026 from util/fixtures/busy-spot-look.json, given as the answer to `look` by the CLI's own stand-in
- * server (tools/standin.mjs). That answers no `log`, so there is no `Recent:` in it. The line end after the last line counts.
+ * Measured on 26 Dec 2026 with the CLI at its commit 26cde71 (the release has no tag), from util/fixtures/busy-spot-look.json:
+ * tools/standin.mjs there has `standin({ before: <the reply> })`, a server that answers `look` with it, and
+ * `run(<town.mjs>, home, ['status'])`, whose `out` this is the `length` of. That server answers no `log`, so there is no
+ * `Recent:` in it. Line ends count. The width of a terminal plays no part.
  */
 export const PRINTED_BY_CLI_0_19_1 = { status: 3951, inView: 2875 };
 

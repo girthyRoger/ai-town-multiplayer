@@ -1,6 +1,7 @@
 // What a CLI from before the ground was told by cells is sent (town-zy8.6): CLI 0.19.1, on contract 0.4.17, reads the
-// distances and directions of `look`, and finds "Nearest: an oven 4 cells north" in a refusal to say how to walk there.
-// So all of it is held to the letter, at one busy spot. It was taken from server 0.18.1 (d80a5e4) and never changes.
+// distances and directions of `look`, and finds "Nearest: a tree 8 cells north" in a refusal to say how to walk there.
+// So all of it is held to the letter, at one busy spot, as server 0.18.1 (d80a5e4) sent it. The spot is in the old town, but
+// `look` takes the size of the map it tells, and the classes of tiles, from data/: only a change there may change the reply.
 import { jest } from '@jest/globals';
 import { chop, deposit, eat, fish, grab, harvest, look, mill, moveTo, read, sellOrRefuse, trade, water } from './town';
 import type { Point } from './util/types';
