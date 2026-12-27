@@ -12,6 +12,7 @@
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
 import type { Actor } from './actor';
+import type { Town } from './command';
 import { aThing } from './names';
 import type { Place } from './worldMap';
 import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
@@ -43,7 +44,7 @@ import { isStore, storeHolds } from './stores';
 import { WINDMILL, Work, planMill } from './crafting';
 import { planPick } from './picking';
 import { askedAs, foodsMade, planMake } from './recipes';
-import { LettingOf, RentView, dueOf, lettingTo, lettingView, maySleepBy, planPrice, planRent } from './rents';
+import { LettingOf, RentView, dueOf, lettingTo, lettingView, maySleepBy, maySleepIn, planPrice, planRent } from './rents';
 import { type Farming, plantActions } from './farming';
 import { planReap, planSow, planWater } from './fieldWork';
 import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
@@ -198,6 +199,18 @@ export function thingWithinReach(
   return things
     .filter((t) => (kind === undefined || t.kind === kind) && t.area === player.inside && withinReach(player.position, t) && !skip(t))
     .sort((a, b) => thingDistance(a, player.position).distance - thingDistance(b, player.position).distance || a.id.localeCompare(b.id))[0];
+}
+
+type Sleepers = Pick<Town, 'world' | 'players'> & { readonly things: ThingDef[] };
+/**
+ * The bed that someone lies down in: the nearest within their reach that is free and that they may sleep in now. `at`: only that
+ * one, by its id, which they were told of. With none, `why`: that one is not within reach, or is not free for them.
+ */
+export function bedFor({ things, world, players }: Sleepers, who: Actor & { id: string }, at?: string): { bed?: ThingDef; why?: 'none' | 'taken' } {
+  const beds = at === undefined ? things : things.filter((t) => t.id === at);
+  const sleptIn = new Set([...players()].flatMap((p) => (p.id !== who.id && p.sleep?.thingId) || []));
+  const bed = thingWithinReach(beds, BED, who, (t) => sleptIn.has(t.id) || !maySleepIn(world, t, who));
+  return bed ? { bed } : { why: thingWithinReach(beds, BED, who) ? 'taken' : 'none' };
 }
 
 /** What the player can sit at within their reach, nearest first (seating.ts). */

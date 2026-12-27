@@ -9,6 +9,7 @@ import { propertyOf, propertyWhere } from './property';
 import { plotIn } from './soil.forTests';
 import { EventData, tellEvent } from './eventLog';
 import { oldTown } from './oldTown.forTests';
+import { TOWN_VOICE } from './names';
 import { inFrontOf, kindName, tooFar, whereTold } from './telling';
 
 const bram = { human: BRAM.character };
@@ -52,6 +53,13 @@ describe('where something is that an event is about (town-zy8.8)', () => {
       expect(older).not.toHaveProperty('where');
       expect(older).not.toHaveProperty('spot');
     }
+  });
+
+  test('a message says whether the game or a player speaks, whatever they are called; an older CLI is sent it as ever', () => {
+    const says = (author: string, contract: string) =>
+      tellEvent(1, { at: 0, data: { kind: 'message', conversationId: 'c:1', author, text: 'Pay Eve.' } } as any, 'p:1', (playerId) => ({ playerId, name: TOWN_VOICE }), 0, { bandsOnly: true, contract }) as Record<string, unknown>;
+    expect([TOWN_VOICE, 'p:2'].map((author) => says(author, GROUND_CONTRACT).saidBy)).toEqual(['town', 'player']);
+    for (const author of [TOWN_VOICE, 'p:2']) expect(says(author, RELEASED_CONTRACT)).not.toHaveProperty('saidBy');
   });
 
   test('the sentences that say where are the server\'s, and no other sentence of it does', () => {

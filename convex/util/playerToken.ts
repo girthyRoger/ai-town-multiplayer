@@ -1,3 +1,5 @@
+import { isReserved } from '../aiTown/reservedNames';
+
 // Helpers for the token-authenticated player API in `convex/town.ts`.
 // Kept free of Convex server imports so they can be unit tested.
 
@@ -44,6 +46,7 @@ export function validatePlayerName(name: string): string | null {
   if (name.trim() !== name || name.trim().length === 0) {
     return 'Name must not start or end with a space';
   }
+  if (isReserved(name)) return `Name must not be "${name}", which is what the town itself calls someone or something`;
   return null;
 }
 

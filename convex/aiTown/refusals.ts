@@ -660,6 +660,16 @@ export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
   }
 }
 
+/** Why someone does not lie down in the bed that they were told of (`bedFor`). */
+export function bedRefusal({ reason }: { reason: 'none' | 'taken' }): string {
+  switch (reason) {
+    case 'none':
+      return 'The bed is not within your reach.';
+    case 'taken':
+      return 'The bed is not free for you.';
+  }
+}
+
 /** What someone was answered is done, and then was not. `what` and `count`: of the goods it was about, if any. */
 export type NotDone = { command: string; what?: string; count?: number; into?: string; reason: string; why: string };
 /** What an older CLI is told in place of the newest one's reason, where that names what it does not know. */

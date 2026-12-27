@@ -19,7 +19,7 @@ import {
   berriesOf,
   setBerries,
   eatingValidator,
-  BED,
+  bedFor,
   DOOR,
   thingWithinReach,
 } from './things';
@@ -59,7 +59,7 @@ import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
 import { hasFire, litFireNear, setLogs } from './fires';
 import { guestHasSlept } from './guests';
-import { maySleepIn } from './rents';
+import { payerGone } from './paidFor';
 import { isStore, setStored, storeHolds, storeKind, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
 import type { MOVED_ASIDE } from './builds';
@@ -82,7 +82,7 @@ import { Worked, facingTo, putDownFood, putDownWork } from './work';
 import { spiritsOf, workTime } from './workSpeed';
 import { areaAt } from './areas';
 import { parseShape, whereText } from './cells';
-import { passedAtLast } from './refusals';
+import { bedRefusal, passedAtLast } from './refusals';
 import { inFrontOf } from './telling';
 import {
   FarmEndReason,
@@ -1674,7 +1674,8 @@ export const playerInputs = {
     args: { character: v.string() },
     handler: (game, now, { character }) => {
       const { world } = game;
-      // First, so that what is in their chests and on their counters is anyone's, and whatever this tells or pays them goes with the rest.
+      payerGone(world, character);
+      // Before the rest, so that what is in their chests and on their counters is anyone's, and whatever this tells or pays them goes with the rest.
       giveUpAll(game, character);
       for (const [key, store] of world.stores) if (store.character === character) world.stores.delete(key);
       world.kept.delete(character);
@@ -1847,9 +1848,10 @@ export const playerInputs = {
   }),
   // Go to sleep (town-4rn.3): in the free bed within reach (town-4rn.4), else on the ground where
   // they stand. In a bed they stay on the cell beside it; the page draws them in it. The player API refuses first, with the reason; this covers
-  // anything that changed in between.
+  // anything that changed in between. `at`: the bed that they were told they sleep in (town-mzt.3): in that one or not at all, and if
+  // not, they are told so. Absent: they were told that it is the ground, or it was queued by the release before.
   sleep: inputHandler({
-    args: { playerId, because: v.optional(v.string()) },
+    args: { playerId, because: v.optional(v.string()), at: v.optional(v.string()) },
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
       if (!player?.energy) {
@@ -1861,7 +1863,11 @@ export const playerInputs = {
       if (game.world.activeConversation(player.id) || game.world.walkingConversation(player)) {
         throw new Error(`Can't sleep while in a conversation`);
       }
-      const bed = thingWithinReach(game.worldMap.things, BED, player, (t) => !!game.world.sleeperIn(t.id) || !maySleepIn(game.world, t, player));
+      const { bed, why } = bedFor(townOf(game, now), player, args.at);
+      if (args.at !== undefined && why) {
+        if (player.human) game.happened([{ what: 'notDone', playerId: player.id, character: player.human, notDone: { command: 'sleep', reason: why, why: bedRefusal({ reason: why }) } }]);
+        throw new Error(`Can't sleep: ${why}`);
+      }
       if (!maySleep(player.energy, bed ? 'bed' : 'ground')) {
         throw new Error(`Not tired`);
       }

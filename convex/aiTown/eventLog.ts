@@ -21,13 +21,13 @@ import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { Point } from '../util/types';
 import { canSeePlayer, nearestCell, shownDoing, viewFrom, visiblePlayerIds } from './vision';
-import { playerName, SOMEONE } from './names';
+import { playerName, SOMEONE, TOWN_VOICE } from './names';
 import { fadingCount, hasMemoriesOf, hasOpenCommitmentOf, readTownClock } from '../playerMemory/core';
 import type { AfterLeave, ConversationState, EndReason } from './conversationState';
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, knows } from '../contract';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
 import type { StopEatingReason } from './things';
@@ -1015,6 +1015,8 @@ export function tellEvent(
         ...base,
         conversationId: data.conversationId,
         with: named(data.author),
+        // Whether the game says it, or a player, whatever they are called (town-b4k).
+        ...(knows(tell.contract, NEW_TOWN_CONTRACT) ? { saidBy: data.author === TOWN_VOICE ? 'town' : 'player' } : {}),
         text: data.text,
         afterLeave: data.leaver === me,
       };

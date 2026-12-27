@@ -104,8 +104,9 @@ export async function startEdition(ctx: MutationCtx): Promise<boolean> {
   try {
     detectMismatchedLLMProvider();
   } catch (e: any) {
-    // The town that there is goes on as it was, its engine watched as ever, until the host has set this right.
-    console.error(`The town is of edition ${old.edition ?? 1}, and this server runs ${TOWN_EDITION}, but it is not started again: ${e.message}`);
+    // Nothing of it is cleared, and it stands still until the host has set this right: no rule of now may run on it (`Game.load`),
+    // and players are told that there is no town yet. What the host asks for themselves is refused, with why.
+    console.error(`The town stands still until this server's settings are put right: it is of edition ${old.edition ?? 1}, and this server runs ${TOWN_EDITION}, but it is not started again: ${e.message}`);
     return false;
   }
   const { characters, playersTakenOut } = await startTownAgain(ctx, EDITION_KEEPS);

@@ -61,9 +61,9 @@ export function bookNamed(name: string, known?: Known): string | undefined {
 const atShelf = (things: ThingDef[], who: Actor) => thingsInReach(things, who, (kind) => kind === BOOKSHELF).length > 0;
 const hasBought = (who: { books?: string[] }, book: string) => !!who.books?.includes(book);
 
-// Why not: no bookshelf in reach; no such book; they have it already; too few coins; not theirs to read.
+// Why not: no bookshelf in reach; no such book; they have it already; it costs more than they were told; too few coins; not theirs to read.
 type NoShelf = { ok: false; reason: 'noShelf' } | { ok: false; reason: 'noBook'; name: string };
-export type BuyPlan = ({ ok: true } & Book) | NoShelf | ({ ok: false; reason: 'bought' } & Book) | ({ ok: false; reason: 'coins'; coins: number } & Book);
+export type BuyPlan = ({ ok: true } & Book) | NoShelf | ({ ok: false; reason: 'bought' | 'dearer' } & Book) | ({ ok: false; reason: 'coins'; coins: number } & Book);
 export type ReadPlan = ({ ok: true } & Book) | NoShelf | ({ ok: false; reason: 'notBought' } & Book);
 
 function named(things: ThingDef[], who: Actor, name: string, known?: Known): ({ ok: true } & Book) | NoShelf {
@@ -72,10 +72,12 @@ function named(things: ThingDef[], who: Actor, name: string, known?: Known): ({ 
   return book ? { ok: true, ...bookOf(book) } : { ok: false, reason: 'noBook', name };
 }
 
-export function planBuy(things: ThingDef[], who: Actor, name: string, known?: Known): BuyPlan {
+/** `told`: the price that they know of, which is the most that they pay. */
+export function planBuy(things: ThingDef[], who: Actor, name: string, known?: Known, told = Infinity): BuyPlan {
   const found = named(things, who, name, known);
   if (!found.ok) return found;
   if (hasBought(who, found.book)) return { ...found, ok: false, reason: 'bought' };
+  if (found.price > told) return { ...found, ok: false, reason: 'dearer' };
   const { coins = 0 } = who;
   return coins < found.price ? { ...found, ok: false, reason: 'coins', coins } : found;
 }
@@ -120,6 +122,8 @@ export function bookRefusal(plan: (BuyPlan | ReadPlan) & { ok: false }, known?: 
       return `There is no book "${plan.name.trim()}" on the bookshelf. The books are: ${shelved(known).join(', ')}.`;
     case 'bought':
       return `You have bought the book "${plan.title}" already: town read ${plan.book}.`;
+    case 'dearer':
+      return `The book "${plan.title}" costs ${coinsText(plan.price)} now.`;
     case 'coins':
       return `The book "${plan.title}" costs ${coinsText(plan.price)}, and you have ${plan.coins ? `only ${coinsText(plan.coins)}` : 'none'}.`;
     case 'notBought':

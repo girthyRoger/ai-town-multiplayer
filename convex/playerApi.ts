@@ -15,7 +15,7 @@ import { positionAt } from './aiTown/movement';
 import { workOf, workerAt } from './aiTown/crafting';
 import { withRubble } from './aiTown/mining';
 import { makerAt } from './aiTown/recipes';
-import { lettingTo, maySleepIn } from './aiTown/rents';
+import { lettingTo } from './aiTown/rents';
 import { mapNow } from './aiTown/mapNow';
 import { loadMap, loadMaps, statesIn } from './aiTown/loadMap';
 import type { SerializedWorldMap } from './aiTown/worldMap';
@@ -25,13 +25,12 @@ import { rowsNow } from './aiTown/asOf';
 import { loadRows, loadStored } from './aiTown/rows';
 import { playerName, SOMEONE } from './aiTown/names';
 import {
-  BED,
+  bedFor,
   ThingInView,
   ThingState,
   describeThing,
   isFarmThing,
   isThingKind,
-  thingWithinReach,
   thingsInView,
 } from './aiTown/things';
 import { isFainted, secondsUntilAwake } from './aiTown/hunger';
@@ -284,6 +283,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     const args = input.args as {
       playerId: string;
       thingId?: string;
+      at?: string;
       food?: string;
       destination?: unknown;
     } & InSpirits;
@@ -305,7 +305,8 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     if (input.name === 'sleep') {
       // As the engine refuses it: half rested will do beside a free bed (town-4rn.17).
       const here = { ...who, position: positionAt(who, input.received) };
-      const bed = thingWithinReach(town.things, BED, here, (t) => [...carriers.values()].some((p) => p.sleep?.thingId === t.id) || !maySleepIn(town.world, t, who));
+      const { bed } = bedFor(town, here, args.at);
+      if (args.at !== undefined && !bed) continue;
       if (!who.energy || !maySleep(who.energy, bed ? 'bed' : 'ground') || inTalk(world, who)) continue;
       putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));

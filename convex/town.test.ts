@@ -6081,9 +6081,12 @@ describe('the bookshelf (town-0jt.2)', () => {
     expect(await t.refused(buy, { book: 'poems' })).toBe('There is no book "poems" on the bookshelf. The books are: farming, cooking.');
     await t.patchPlayer('Tess', { coins: 12 });
     expect((await t.thing('bookshelf')).actions).toEqual(['buy farming', 'buy cooking']);
-    expect(await t.now('Tess', buy, { book: 'the Farming book' })).toEqual({
+    expect(await t.refused(buy, { book: 'farming', price: 9 })).toBe('The book "The Tiller\'s Almanac" costs 10 coins now.');
+    expect(await t.now('Tess', buy, { book: 'the Farming book', price: 11 })).toEqual({
       did: 'bought', book: 'farming', title: FARMING.title, paid: 10, coins: 2, text: 'You bought the book "The Tiller\'s Almanac" for 10 coins. Next to the bookshelf, town read farming reads it.',
     });
+    // The engine holds it to the price that was answered, not to what the buyer would have paid.
+    expect(t.rows('inputs').at(-1)).toMatchObject({ name: 'buy', args: { price: 10 } });
     const reads = async () => {
       expect(await t.now('Tess', read, { book: 'farming' })).toMatchObject({ kind: 'bookshelf', book: 'farming', title: FARMING.title, sections: expect.arrayContaining([{ kind: 'book', text: 'Crops', lines: expect.any(Array) }]) });
       expect(await t.refused(read)).toBe('Say which book: town read farming.');

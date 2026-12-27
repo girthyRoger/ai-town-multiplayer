@@ -633,6 +633,63 @@ describe('what was paid for the use of something that goes (town-r1r.4)', () => 
     expect(t.coinsOf('p:1', 'p:2')).toEqual([8, 0]);
   });
 
+  test('nor out of the coins of a new chapter: whoever paid before it still has the use of it, and of what was paid nobody is told', () => {
+    const t = inn();
+    expect([t.pay('p:2', OVEN), t.pay('p:3', t.bed)]).toEqual(['done', 'done']);
+    t.input('leave', { playerId: 'p:3' });
+    t.input('startChapter', {});
+    expect([t.pay('p:2', OVEN), t.row(t.bed)!.guest]).toEqual(["Can't rent: paid", { character: 'human p:3', until: expect.any(Number) }]);
+    t.p('p:1').coins = 9;
+    t.told('p:2');
+    t.game.world.clock.time = t.row(t.bed)!.guest!.until - 1;
+    t.input('forgetCharacter', { character: BRAM.character });
+    expect([t.coinsOf('p:1', 'p:2'), t.told('p:2').filter((e) => e.kind === 'takings'), t.game.world.kept.size]).toEqual([[9, 0], [], 0]);
+    const same = inn();
+    same.pay('p:2', OVEN);
+    same.input('startChapter', {});
+    same.p('p:1').coins = 9;
+    // Nobody has a night there, so that it can go.
+    expect(same.down()).toBe('done');
+    expect(same.coinsOf('p:1', 'p:2')).toEqual([9, 0]);
+  });
+
+  test('an owner who comes back in a new chapter is told of what they were paid in it, and not before, when those coins were gone', () => {
+    const back = (after: (t: ReturnType<typeof inn>) => void) => {
+      const t = inn();
+      t.input('leave', { playerId: 'p:1' });
+      t.pay('p:2', OVEN);
+      t.game.world.kept.get(BRAM.character)!.news!.push({ news: 'lapsed', thingId: 'house:1,1', what: 'house', now: 'abandoned', coins: 4 });
+      t.input('startChapter', {});
+      after(t);
+      t.game.events.splice(0);
+      t.input('join', { name: 'Bram', character: 'f1', description: '', tokenIdentifier: BRAM.character, coins: 0, deals: true, takings: true });
+      return t.game.events.map((e: any) => e.data).filter((e) => e.kind === 'takings' || e.kind === 'lapsed').map((e) => [e.kind, e.coins]);
+    };
+    // What they had back is told of in the same way as what they were paid.
+    const refunded = inn();
+    refunded.pay('p:2', OVEN);
+    refunded.input('leave', { playerId: 'p:2' });
+    refunded.down();
+    const news = () => refunded.game.world.kept.get(ROSA.character)?.news;
+    expect(news()).toMatchObject([{ news: 'takings', for: 'refund', coins: 3 }]);
+    refunded.input('startChapter', {});
+    expect(news()).toBeUndefined();
+    expect(back(() => {})).toEqual([['lapsed', undefined]]);
+    expect(back((t) => (t.p('p:3').coins = 2, t.pay('p:3', t.bed)))).toEqual([['lapsed', undefined], ['takings', 2]]);
+  });
+
+  test('nor to a character who is deleted since: the owner keeps it, nothing is kept for nobody, and the bed they had is to let', () => {
+    const t = inn();
+    expect([t.pay('p:2', OVEN), t.pay('p:3', t.bed)]).toEqual(['done', 'done']);
+    for (const [id, character] of [['p:2', ROSA.character], ['p:3', 'human p:3']]) {
+      t.input('leave', { playerId: id });
+      t.input('forgetCharacter', { character });
+    }
+    expect(t.row(t.bed)).not.toHaveProperty('guest');
+    expect(t.down()).toBe('done');
+    expect([t.coinsOf('p:1'), t.game.world.kept.size]).toEqual([[10], 0]);
+  });
+
   test('paying is a use, so that nothing is abandoned while anyone has paid for it', () => {
     for (const [id, thing] of [['p:2', OVEN], ['p:3', '']]) {
       const t = inn();

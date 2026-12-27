@@ -104,7 +104,7 @@ import { FOODS, isFood } from './aiTown/foods';
 import { MakePlan, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
 import { outOfArms } from './aiTown/recipeTable';
 import { applyPick, planPick } from './aiTown/picking';
-import { RENTS, USE_OF, feesDue, isRented, kindsToRent, lettingTo, maySleepIn, planRent, rentRefusal, rentedText } from './aiTown/rents';
+import { RENTS, USE_OF, feesDue, isRented, kindsToRent, lettingTo, planRent, rentRefusal, rentedText } from './aiTown/rents';
 import { applyRent } from './aiTown/rentCommands';
 import { FishPlan, planFish } from './aiTown/fishing';
 import { seedOf } from './aiTown/chance';
@@ -125,6 +125,7 @@ import { aThing, capital, listNames, playerName, SOMEONE } from './aiTown/names'
 import { About, Asked, aboutOf } from './aiTown/about';
 import {
   BED,
+  bedFor,
   BERRY_BUSH,
   DOOR,
   SOIL,
@@ -2300,7 +2301,7 @@ const shelfRefusal = (contract: string | undefined, plan: Parameters<typeof book
 
 // Buy a book next to a bookshelf (town-0jt.2): the coins go to the town, and it is mine to read there from then on. Or, by a CLI
 // that is told of counters, `what`: a book by its name, and else goods, `count` of them or one, that somebody sells at a counter
-// within reach (town-beo.21), at no more than `price` each, if that is said. Like grab, it takes no time.
+// within reach (town-beo.21). `price`: what I was told it costs, or one of the goods: refused if it is more by now. Like grab, it takes no time.
 export const buy = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), book: v.optional(v.string()), what: v.optional(v.string()), count: v.optional(v.number()), price: v.optional(v.number()) },
   handler: async (ctx, args) => {
@@ -2317,11 +2318,11 @@ export const buy = mutation({
         throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry, undefined, args.contract).find((t) => t.kind === COUNTER)));
       });
     }
-    const plan = planBuy(map?.things ?? [], mine, name, knowsBook(args.contract));
+    const plan = planBuy(map?.things ?? [], mine, name, knowsBook(args.contract), args.price);
     if (!plan.ok) throw new ConvexError(shelfRefusal(args.contract, plan, world, me, map, carry));
     const { book, title, price } = plan;
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'buy', { playerId: me.id, book, answered: { character: mine.human! } });
+    await sendInput(ctx, worldStatus, 'buy', { playerId: me.id, book, price, answered: { character: mine.human! } });
     applyBuy(mine, plan);
     return { did: 'bought' as const, book, title, paid: price, coins: mine.coins ?? 0, text: boughtBookText(plan) };
   },
@@ -2452,19 +2453,17 @@ export const sleep = mutation({
     if (!me.energy) {
       throw new ConvexError("You don't need to sleep.");
     }
-    // In the free bed within reach (town-4rn.4), else on the ground; the engine decides the same way.
+    // In the free bed within reach (town-4rn.4), else on the ground; which the engine is told, as it decides the same way.
     // It has the walk they are on go on until now, so that is where they are, not where its last step saved them.
-    const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const map = await mapAfter(ctx.db, world, carry);
-    const taken = new Set(world.players.map((p) => p.id !== me.id && carry.carrierOf(p.id)?.sleep?.thingId));
-    const bed = thingWithinReach(map?.things ?? [], BED, { ...me, position: positionAt(me, Date.now()) }, (t) => taken.has(t.id) || !maySleepIn(carry.town.world, t, me));
+    const carry = await carryState(ctx.db, worldStatus.engineId, world, true);
+    const { bed } = bedFor(carry.town, { ...me, position: positionAt(me, Date.now()) });
     if (!maySleep(me.energy, bed ? 'bed' : 'ground')) {
       throw new ConvexError("You're not tired.");
     }
     await keepWorldAlive(ctx, worldStatus);
     // Before the sleep is sent: from then on my arms count as empty (carryState).
     const dropping = await willDrop(ctx, worldStatus, world, me, args.contract);
-    await sendInput(ctx, worldStatus, 'sleep', { playerId: me.id, ...because });
+    await sendInput(ctx, worldStatus, 'sleep', { playerId: me.id, ...(bed ? { at: bed.id } : {}), ...because });
     const on = bed ? ('bed' as const) : ('ground' as const);
     return { on, where: SLEEP_SPOTS[on].told, already: false, ...dropping, ...fading };
   },

@@ -6,10 +6,11 @@ import { answeredAtOnce, doer, handsOf } from './command';
 
 export const bookCommands = {
   buy: answeredAtOnce({
-    args: { playerId: v.string(), book: v.string() },
-    plan: (town, { playerId, book }) => {
+    // `price`: what they were answered that it costs. Absent: one queued by the release before.
+    args: { playerId: v.string(), book: v.string(), price: v.optional(v.number()) },
+    plan: (town, { playerId, book, price }) => {
       const hands = handsOf(town, playerId);
-      return hands.ok ? planBuy(town.things, hands.who, book) : hands;
+      return hands.ok ? planBuy(town.things, hands.who, book, undefined, price) : hands;
     },
     apply: ({ playerOf }, { playerId }, plan) => applyBuy(playerOf(playerId)!, plan),
     applied: (game, { playerId }, { book, price }) => game.log({ kind: 'bookBought', ...doer(game, playerId), book, coins: price }),
