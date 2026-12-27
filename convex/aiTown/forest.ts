@@ -34,6 +34,7 @@ export const forestInputs = {
       if (!tree) throw new Error(`No tree ${thingId}`);
       if (isFelled(game.world.things, thingId) === felled) return null;
       if (felled) fellTree(game, tree, wood);
+      else if (game.worldMap.heldTrees.has(thingId)) throw new Error(`Something was built in the way of ${thingId}`);
       else {
         game.world.things.delete(thingId);
         game.happened([{ what: 'treesGrown', trees: [thingId] }]);

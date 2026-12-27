@@ -68,7 +68,7 @@ export function groundRefusal(plan: GroundRefused, { kind, x, y }: Spot): string
   }
 }
 /** With no cell named: none of those in reach will do. */
-export const noSpotText = (kind: string) => `There's no place within reach for ${aThing(nameOf(kind))}: it needs plain grass, with a gap of one cell all round it that can be walked.`;
+export const noSpotText = (kind: string) => `There's no place within reach for ${aThing(nameOf(kind))}: it needs open grass, with a gap of one cell all round it that can be walked.`;
 
 /** Why the work can't begin. */
 export function workRefusal({ reason }: WorkRefusedAt): string {
