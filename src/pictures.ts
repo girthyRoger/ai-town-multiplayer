@@ -37,7 +37,7 @@ export const THING_PICTURES: Record<string, Drawn> = {
   // Under a sawmill's roof, which is drawn without it.
   [SAW_BENCH]: { name: 'saw-bench', x: 0, y: 1, w: 17, h: 15 },
   // It has no picture of its own yet: a plain table is the nearest there is.
-  [COUNTER]: { name: 'draughts-table', x: -3, y: -6, w: 22, h: 22 },
+  [COUNTER]: { name: 'draughts-table', x: -6, y: -6, w: 22, h: 22 },
   [BED]: { name: 'bed', x: -1, y: -2, w: 18, h: 34 },
   // The public building's is in the picture of its room as well, in the same place.
   [CHEST]: { name: 'chest', x: 1, y: -2, w: 16, h: 16 },
