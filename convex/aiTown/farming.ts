@@ -9,7 +9,7 @@
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
 import type { Actor } from './actor';
-import { areaAt } from './areas';
+import { areaAt, townWidth } from './areas';
 import { Cells, cellText, parseShape, shapeText, whereText } from './cells';
 import { DAY_MS } from './clock';
 import { Field, Soil, aroundOf, besideOf, fieldName, isOwn, nearestTo } from './fields';
@@ -104,7 +104,7 @@ export const thingsByCell = ({ things = [] }: Pick<MapLike, 'things'>): ThingAt 
 /** Why a tile can't be soil as the map has it: only plain grass out in the town can. */
 export function groundProblem(map: MapLike, x: number, y: number, thingAt?: ThingAt): GroundProblem | undefined {
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) return { reason: 'outside' };
-  if (areaAt(map.areas, { x, y }) || x >= (map.townWidth ?? map.width)) return { reason: 'indoors' };
+  if (areaAt(map.areas, { x, y }) || x >= townWidth(map)) return { reason: 'indoors' };
   const thing = thingAt ? thingAt.get(plotId(x, y)) : (map.things ?? []).find((t) => t.cells.some(([cx, cy]) => cx === x && cy === y));
   if (thing) return { reason: 'thing', kind: thing.kind };
   const { classId, walkable } = cellProps(map as Parameters<typeof cellProps>[0], x, y);

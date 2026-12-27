@@ -4,6 +4,7 @@
 import { v } from 'convex/values';
 import { Town, answeredAtOnce, handsOf } from './command';
 import { workOf } from './crafting';
+import { townWidth } from './areas';
 import { Box, boxCells, parseBox, shapeText } from './cells';
 import { FarmWork, Ground, Passed, Run, TillProblem, beginTilling, cellsToTill, nextInBox, nextToTill, tillProblem } from './farming';
 import { besideOf, cellOf, reaches } from './fields';
@@ -47,8 +48,8 @@ export const cellsOfRun = (town: Town, playerId: string, run: Run) =>
   run.box ? run.count : run.done + (town.map ? cellsToTill(groundFor(town, town.map, playerId), town.playerOf(playerId)!, run, run.count - run.done) : 0);
 
 /** As much of a box as is in the town. */
-function boxInTown({ width, townWidth = width, height }: Ground['map'], { x0, y0, x1, y1 }: Box) {
-  const last = { x: townWidth - 1, y: height - 1 };
+function boxInTown(map: Ground['map'], { x0, y0, x1, y1 }: Box) {
+  const last = { x: townWidth(map) - 1, y: map.height - 1 };
   const box = { x0, y0, x1: Math.min(x1, last.x), y1: Math.min(y1, last.y) };
   return { box: box.x0 <= box.x1 && box.y0 <= box.y1 ? box : undefined, last, outside: box.x1 < x1 || box.y1 < y1 };
 }

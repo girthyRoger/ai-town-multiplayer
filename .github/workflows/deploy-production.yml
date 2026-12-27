@@ -7,8 +7,10 @@
 # Pushing the release's Convex functions is the switch: the droplet's page follows the release the
 # backend reports (town-update-web-release.sh). If the backend refuses the release (for example an
 # older release whose schema no longer fits the stored data), nothing changes and production keeps
-# serving the release it ran. Infrastructure is not touched here: it changes only through
-# Terraform (production), after the host approves its plan.
+# serving the release it ran. A release with a new edition of the town clears the town: take a backup
+# before publishing it, as no earlier release brings it back (deploy/README.md, "A new edition of
+# the town"). Infrastructure is not touched here: it changes only through Terraform (production),
+# after the host approves its plan.
 #
 # Credentials come from the `production-deploy` environment (main and v* tags only, no reviewers):
 # the state read key and bucket, the instance secret, and the sign-in settings. After the deploy a
@@ -204,6 +206,28 @@ jobs:
       - name: Create the world if it does not exist (no built-in characters)
         working-directory: release
         run: npx convex run init '{"numAgents":0}'
+
+      # A release with a new edition of the town (TOWN_EDITION, convex/aiTown/edition.ts) clears the
+      # town: init has just begun that, and there is no world until it is done. On any other deploy
+      # there is one already.
+      - name: Wait for the town, if it is being made anew
+        working-directory: release
+        run: |
+          for _ in $(seq 1 60); do
+            out=$(npx convex run testing:startedAgain 2>&1) || true
+            if printf '%s' "$out" | grep -q '"done": true'; then
+              echo "There is a town."
+              exit 0
+            fi
+            if printf '%s' "$out" | grep -qi "could not find"; then
+              echo "This release has no such step."
+              exit 0
+            fi
+            sleep 5
+          done
+          printf '%s\n' "$out"
+          echo "::error::The town was not made within 5 minutes. It goes on by itself: npx convex logs says how, and testing:startedAgain when it is done. Then run this deploy again."
+          exit 1
 
       - name: Push the release's map to the world
         working-directory: release

@@ -112,7 +112,7 @@ import { tradesLeft } from './trades';
 import { StoredMark, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
-import { sayOfDebt, takeDebtNews, tellChapter } from './happenings';
+import { sayNews, takeNews, tellChapter } from './happenings';
 import { logged } from './eventLog';
 import { atBoard, changeKept, takeKeptSpoiled } from './kept';
 import {
@@ -266,6 +266,8 @@ const cellsAround = ({ x, y }: Point) => STEPS.map(([dx, dy]) => ({ x: Math.roun
 
 /** Why someone was moved, as they are told: a tree grew back, something was put up there, or the building they were in is gone. */
 export type Moved = 'treeGrew' | keyof typeof MOVED_ASIDE;
+/** Why the map is joined again: ground was blocked, and whoever is moved is told of it so; or it was only opened. */
+export type Rejoined = Moved | 'opened';
 
 export class Player {
   id: GameId<'players'>;
@@ -1056,12 +1058,12 @@ export class Player {
   // at a chapter's end as `tellUnpaid` is called, once.
   learnDebts(game: Game, withCoins = true) {
     this.knowsDebts = true;
-    const news = takeDebtNews(game, this.human!);
-    for (const told of news) if (told.news !== 'unpaid') sayOfDebt(game, this, told, withCoins);
+    const news = takeNews(game, this.human!);
+    for (const told of news) if (told.news !== 'unpaid') sayNews(game, this, told, withCoins);
     let unpaid = news.filter((n) => n.news === 'unpaid');
     return {
       tellUnpaid: () => {
-        for (const told of unpaid) sayOfDebt(game, this, told);
+        for (const told of unpaid) sayNews(game, this, told);
         unpaid = [];
       },
     };

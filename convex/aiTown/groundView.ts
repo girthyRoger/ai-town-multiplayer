@@ -6,7 +6,7 @@ import { GROUND_CONTRACT } from '../contract';
 import { distance } from '../util/geometry';
 import type { Point } from '../util/types';
 import type { Actor } from './actor';
-import { areaName } from './areas';
+import { areaName, townWidth } from './areas';
 import { Cells, boxCells, cellText, shapeText, whereText } from './cells';
 import { Soil, cellOf, fieldName, ownFieldText, partsByCells, reaches, unnamedFieldText } from './fields';
 import { GroundTown, openPatches } from './ground';
@@ -80,9 +80,9 @@ export function placeByCells(shown: PlaceInView, { me: { position }, map: { plac
 }
 
 /** The cells round someone, those they see a person on, that are of some sort. */
-function cellsNear(from: Point, { width, height, townWidth = width }: SerializedWorldMap, is: (x: number, y: number) => boolean): Cells {
+function cellsNear(from: Point, map: SerializedWorldMap, is: (x: number, y: number) => boolean): Cells {
   const view = viewBox(from);
-  const box = { x0: Math.max(view.x0, 0), y0: Math.max(view.y0, 0), x1: Math.min(view.x1, townWidth - 1), y1: Math.min(view.y1, height - 1) };
+  const box = { x0: Math.max(view.x0, 0), y0: Math.max(view.y0, 0), x1: Math.min(view.x1, townWidth(map) - 1), y1: Math.min(view.y1, map.height - 1) };
   return boxCells(box).filter((cell) => isNear(from)(cell) && is(cell[0], cell[1]));
 }
 function viewBox(from: Point) {

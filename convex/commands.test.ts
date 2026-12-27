@@ -8,17 +8,21 @@ import type { Kept } from './aiTown/kept';
 import { STACK_KINDS, stackLimit } from './aiTown/stacks';
 import { readyOven } from './aiTown/oven.forTests';
 import { Rows } from './aiTown/asOf';
-import { PlacedRow } from './aiTown/placed';
+import { PlacedRow, addPlaced } from './aiTown/placed';
 import { Plot, nobodys } from './aiTown/soil';
 import { plotIn } from './aiTown/soil.forTests';
 import { blocksOf } from './aiTown/soilBlocks';
+import { storedRows } from './aiTown/stored';
+import type { Store } from './aiTown/stores';
 import { feesPaid, makeMap } from './aiTown/coinsTown.forTests';
 import { Game } from './aiTown/game';
 import { inputs } from './aiTown/inputs';
 import { SerializedPlayer } from './aiTown/player';
 import { TILE_CLASS } from '../data/tileClasses';
 import { World, SerializedWorld } from './aiTown/world';
-import { Town, townOf } from './aiTown/command';
+import { v } from 'convex/values';
+import { Town, command, engineInputs, townOf } from './aiTown/command';
+import { LAYOUTS, roomRect } from './aiTown/rooms';
 import { takeDown } from './aiTown/takeDown';
 import { standing } from './aiTown/placedTown.forTests';
 import type { SerializedWorldMap } from './aiTown/worldMap';
@@ -26,7 +30,7 @@ import { carryState } from './playerApi';
 import { memoryDb } from './util/memoryDb.forTests';
 
 type Input = [name: string, args: Record<string, unknown>];
-type Start = { players?: Record<string, Partial<SerializedPlayer>>; world?: Partial<SerializedWorld>; soil?: Plot[]; placed?: PlacedRow[] };
+type Start = { players?: Record<string, Partial<SerializedPlayer>>; world?: Partial<SerializedWorld>; soil?: Plot[]; placed?: PlacedRow[]; stored?: Store[] };
 
 const item = (count: number, what: string) => ({ what, count, when: 'now' as const });
 const owed = (count: number, what: string, by: number) => ({ what, count, when: { by } });
@@ -73,7 +77,7 @@ function meadow(placed: PlacedRow[]) {
 const SINCE_SAVED = 5000;
 
 /** Rosa (p:1), Bo (p:2) and Cy (p:3) in a row by them, and a built-in character (p:9). */
-function startWorld({ players = {}, world = {}, soil: plots = [], placed = [] }: Start): { saved: SerializedWorld; rows: Rows } {
+function startWorld({ players = {}, world = {}, soil: plots = [], placed = [], stored = [] }: Start): { saved: SerializedWorld; rows: Rows } {
   const ids = ['p:1', 'p:2', 'p:3', 'p:9'];
   const row = ids.map((id, i) => ({
     id, lastInput: 0, position: { x: 9 + i, y: 5 }, facing: { dx: 1, dy: 0 }, speed: 0,
@@ -82,7 +86,7 @@ function startWorld({ players = {}, world = {}, soil: plots = [], placed = [] }:
   }));
   // Saved once by the engine, so that both start from what is stored.
   const saved = new World({ nextId: 100, conversations: [], agents: [], players: row, rents: feesPaid(['human p:3']), clock: { time: SINCE_SAVED }, ...world }).serialize();
-  return { saved, rows: { placed, soil: blocksOf(plots, 0) } };
+  return { saved, rows: { placed, soil: blocksOf(plots, 0), stored: storedRows(stored, 0) } };
 }
 
 /** The goods and coins kept, by character; what they are to be told is the engine's own. */
@@ -124,6 +128,7 @@ async function both(start: Start, queue: Input[]) {
   await db.insert('maps', { worldId, ...map });
   for (const row of rows.soil) await db.insert('soilBlocks', { worldId, ...row });
   for (const row of rows.placed) await db.insert('placed', { worldId, ...row });
+  for (const row of rows.stored) await db.insert('stored', { worldId, ...row });
   for (const [i, [name, args]] of queue.entries()) await db.insert('inputs', { engineId, number: 7 + i, name, args, _creationTime: 1000 });
   const world = await db.get(worldId);
   const carry = await carryState(db as any, engineId, world);
@@ -460,6 +465,40 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(down(towns.replayed)).toEqual(after);
     expect(after.placed).toHaveLength(1);
     expect(after.happened).toMatchObject([{ what: 'putOut', playerId: 'p:1' }]);
+  });
+
+  test('one that takes down a building, in the middle of a queue: what comes after it finds its people, its goods and the map as the engine has them', async () => {
+    const [building, another] = ['bakery:2,9', 'bakery:8,9'];
+    const placed = standing({ kind: 'bakery', x: 2, y: 9 }, { kind: 'bakery', x: 8, y: 9 });
+    const [x0, y0] = roomRect(0, LAYOUTS.bakeryRoom);
+    const [dx, dy] = LAYOUTS.bakeryRoom.spots.find((s) => s.kind === 'chest')!.at;
+    const chest = addPlaced({ placed }, { kind: 'chest', x: x0 + dx, y: y0 + dy, area: building });
+    const stored = [{ store: chest.id, character: 'human p:1', items: [{ kind: 'flour', count: 9 }, bread(400)] }, { store: chest.id, character: 'human p:2', items: [{ kind: 'flour', count: 2000 }] }];
+    const [ex, ey] = LAYOUTS.bakeryRoom.entry;
+    const start = { placed: [...placed.values()].map((p) => ({ ...p, asOf: 0 })), stored, players: { 'p:1': { inside: building, position: { x: x0 + ex, y: y0 + ey }, carrying: bread(5) } } };
+    const takesDown = command({
+      args: { playerId: v.string() },
+      stores: () => [chest.id, another, 'no such store'],
+      plan: (): { ok: true } | { ok: false; reason: string } => ({ ok: true }),
+      apply: (town) => takeDown(town, building),
+    });
+    const [declared, queued] = [COMMANDS, inputs] as Array<Record<string, unknown>>;
+    Object.assign(declared, { takesDown });
+    Object.assign(queued, engineInputs({ takesDown }));
+    try {
+      const p = { playerId: 'p:1' };
+      const { answers, engine, replayed, maps } = await both(start, [['drop', { ...p, count: 1 }], ['takesDown', p], ['drop', p], ['grab', { ...p, count: 1 }], ['drop', p]]);
+      expect(answers.slice(0, 2)).toEqual(['done', 'done']);
+      expect(answers.slice(2)).toContain('done');
+      expect(replayed).toEqual(engine);
+      expect(maps.replayed).toEqual(maps.engine);
+      expect(engine.stores).toEqual([]);
+      const count = (kind: string) => [...engine.stacks, ...engine.kept.flatMap((k: Kept) => k.items), engine.players[0].carrying].reduce((sum: number, g) => sum + (g?.kind === kind ? g.count : 0), 0);
+      expect([count('flour'), count('bread')]).toEqual([2009, 405]);
+    } finally {
+      delete declared.takesDown;
+      delete queued.takesDown;
+    }
   });
 
   test('a second start in the queue is refused, and takes nothing of what is earned after the first (town-gko.3 criterion 4)', async () => {

@@ -14,7 +14,9 @@
 
 import { hashSecret } from '../util/signIn';
 import { memoryDb } from '../util/memoryDb.forTests';
+import { TOWN_EDITION } from './edition';
 import type { Point } from '../util/types';
+import type { Rows } from './asOf';
 import { parseShape } from './cells';
 import { DAY_MS } from './clock';
 import { oldTown } from './oldTown.forTests';
@@ -83,7 +85,7 @@ export const PEOPLE: Record<string, { description: string } & Pick<SerializedPla
   },
 };
 const NAMES = Object.keys(PEOPLE);
-const idOf = (name: string) => `p:${NAMES.indexOf(name) + 1}`;
+export const idOf = (name: string) => `p:${NAMES.indexOf(name) + 1}`;
 const tokenOf = (name: string) => `tat_${name}`;
 // The afternoon of the twelfth day.
 const CLOCK = { time: 11.25 * DAY_MS };
@@ -125,7 +127,8 @@ function worldOf(characters: Map<string, string>): SerializedWorld {
   };
 }
 
-export async function busySpot() {
+/** `placed`, `stored`: what players have put up there besides, and what is in it. */
+export async function busySpot({ placed = [], stored = [] }: Partial<Pick<Rows, 'placed' | 'stored'>> = {}) {
   const { db } = memoryDb();
   const characters = new Map<string, string>();
   for (const name of NAMES) {
@@ -137,7 +140,9 @@ export async function busySpot() {
   const engineId = await db.insert('engines', { running: true, generationNumber: 0, currentTime: BUSY_NOW });
   const worldId = await db.insert('worlds', worldOf(characters));
   for (const row of soilOf(characters)) await db.insert('soilBlocks', { worldId, ...row });
-  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: BUSY_NOW, status: 'running' });
+  for (const row of placed) await db.insert('placed', { worldId, ...row });
+  for (const row of stored) await db.insert('stored', { worldId, ...row });
+  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: BUSY_NOW, status: 'running', edition: TOWN_EDITION });
   await db.insert('maps', { worldId, ...oldTown() });
   for (const [name, { description }] of Object.entries(PEOPLE)) await db.insert('playerDescriptions', { worldId, playerId: idOf(name), name, description, character: 'f1' });
   // Tess has had the others in view for ten minutes.
@@ -157,5 +162,5 @@ export async function busySpot() {
     const [x, y] = oldTown().things!.find((t) => t.leads === room)!.to!;
     await db.patch(worldId, { players: players.map((p: SerializedPlayer) => (p.id === idOf(name) ? { ...p, position: { x, y }, inside: room } : p)) });
   };
-  return { on, standAt, enter };
+  return { db, on, standAt, enter };
 }

@@ -3,13 +3,14 @@
 import { jest } from '@jest/globals';
 import { chop, eat, fish, grab, harvest, look, mill, read, sellOrRefuse, trade, water } from './town';
 import { GROUND_CONTRACT } from './contract';
-import { BUSY_NOW, FIELDS, PEOPLE, STACKS, busySpot } from './aiTown/busySpot.forTests';
+import { BUSY_NOW, FIELDS, PEOPLE, STACKS, busySpot, idOf } from './aiTown/busySpot.forTests';
 import { Cells, boxCells, parseShape } from './aiTown/cells';
 import { BUILDS } from './aiTown/builds';
 import { Soil } from './aiTown/fields';
 import { misfits, openPatches } from './aiTown/ground';
 import { Drawn, cellsOf, drawnFrom, mark } from './aiTown/lookCheck.forTests';
 import { oldTown } from './aiTown/oldTown.forTests';
+import { standing } from './aiTown/placedTown.forTests';
 import { plotIn } from './aiTown/soil.forTests';
 import { TILE_CLASS } from '../data/tileClasses';
 import { VISION } from './constants';
@@ -213,6 +214,26 @@ describe('all about one thing (town-zy8.10)', () => {
     const { on } = await busySpot();
     await expect(on('0.4.17')('Tess', look, { about: 'door' })).rejects.toMatchObject({ data: 'Looking at one thing needs a newer town CLI. Update the town CLI.' });
   });
+});
+
+test('what one built: listed as one\'s own by its name, seen as a place and a thing, and told of in full from anywhere (town-zy8.1, .10)', async () => {
+  const { db, on, standAt } = await busySpot();
+  const [world] = await db.query('worlds').collect();
+  const owner = { character: world.players.find((p: any) => p.id === idOf('Tess')).human, name: 'Tess' };
+  // On the open ground that `look` tells of, and on the far side of the town.
+  const near = cellsOf((await on(GROUND_CONTRACT)('Tess', look)).open[0]);
+  const corner = { x: Math.min(...near.map(([x]) => x)), y: Math.min(...near.map(([, y]) => y)) };
+  for (const row of standing({ kind: 'smithy', ...corner, owner }).values()) await db.insert('placed', { worldId: world._id, ...row, asOf: world.clock.time });
+  const all = cellsOf(`${corner.y}-${corner.y + BUILDS.smithy.size[1] - 1}: ${corner.x}-${corner.x + BUILDS.smithy.size[0] - 1}`);
+  const { mine, places } = await on(GROUND_CONTRACT)('Tess', look);
+  const own = mine.find((m: any) => m.what === 'your smithy');
+  expect(keys(cellsOf(own.where))).toEqual(keys(all));
+  expect(places.find((p: any) => p.name === "Tess's smithy").where).toBe(own.where);
+  expect((await on(GROUND_CONTRACT)('Theo', look)).mine.map((m: any) => m.what)).toEqual(['your field']);
+  for (const from of [undefined, { x: 5, y: 40 }]) {
+    if (from) await standAt('Tess', from);
+    for (const about of ['my smithy', "Tess's smithy", 'smithy']) expect((await on(GROUND_CONTRACT)('Tess', look, { about })).about).toMatchObject({ name: 'your smithy', where: own.where });
+  }
 });
 
 const aWheat = [{ what: 'wheat', count: 1 }];
