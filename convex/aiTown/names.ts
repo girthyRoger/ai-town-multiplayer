@@ -23,5 +23,7 @@ export function playerName(lookup: Lookup, playerId: string): string {
 /** "Ada, Bo and Rosa" */
 export const listNames = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
+export const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
+
 /** "a barrel", "an oven" */
 export const aThing = (kind: string) => `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`;

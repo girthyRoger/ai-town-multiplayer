@@ -16,7 +16,7 @@ import { VISION } from '../constants';
 import { outCold } from './rest';
 import { isTree } from './trees';
 import { HEALTH_CONTRACT, knows } from '../contract';
-import { READABLES, isReadable } from './board';
+import { sinceThing } from './toldKinds';
 import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, isThingKind, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
 import { Craft, Work, seenAt } from './crafting';
 import type { EatingFood } from './foods';
@@ -196,7 +196,7 @@ function cameIntoView(was: { position: Point; inside?: string }, viewer: PlayerL
 
 /** The contract that is told of a kind of thing, if a CLI that is told of what comes into view may not know it. */
 const sinceOf = ({ kind }: ThingDef) => {
-  const since = isReadable(kind) ? READABLES[kind].contract : undefined;
+  const since = sinceThing(kind);
   return since && !knows(HEALTH_CONTRACT, since) ? { since } : {};
 };
 

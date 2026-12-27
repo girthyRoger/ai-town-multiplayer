@@ -11,6 +11,7 @@ import { coinsWaiting } from './aiTown/kept';
 import { shown } from './aiTown/stacks';
 import { chapterDay, loadChapter } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
+import { loadRows } from './aiTown/rows';
 
 export const defaultWorldStatus = query({
   handler: async (ctx) => {
@@ -192,6 +193,17 @@ export const market = query({
         })),
       sales: [...sales.values()],
     };
+  },
+});
+
+// What is saved beside the world document: what players put down, and the soil they tilled. Each row says how it stood as
+// of a moment (aiTown/asOf.ts), and the page passes the time since: so all this is sent again only as something happens to it.
+export const placedNow = query({
+  args: { worldId: v.id('worlds') },
+  handler: async (ctx, { worldId }) => {
+    const { placed, soil } = await loadRows(ctx.db, { _id: worldId });
+    // What someone stored in a chest of their own is not for whoever watches.
+    return { placed: placed.map(({ stored: _, ...row }) => row), soil };
   },
 });
 

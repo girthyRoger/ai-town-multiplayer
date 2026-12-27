@@ -12,6 +12,12 @@ export const goodsPicture = (kind: string, stale = false) => (kind === WATER ? '
 /** How big it is, px: a bucket is cut to its own pixels, as it hangs from a hand. */
 export const goodsSize = (kind: string) => (kind === WATER ? { w: 7, h: 9 } : { w: 16, h: 16 });
 
+/** How a building is drawn: as its site is worked on, standing, and once it is abandoned. */
+export type BuildingStage = 'marked' | 'frame' | 'walls' | 'standing' | 'overgrown';
+
+/** The picture of a building, named as its kind is. Each is as big as the building's cells, so it is drawn from the top left one. */
+export const buildingPicture = (kind: string, stage: BuildingStage) => kind.replaceAll(' ', '-') + (stage === 'standing' ? '' : `-${stage}`);
+
 /** A crop's picture: 16x16 ones side by side, and which of them, from 0, shows each of its stages. */
 export type CropPicture = { name: string; shows: Partial<Record<CropStage, number>> };
 // Another crop is a row here, with every stage of its row in CROPS.

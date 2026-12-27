@@ -16,13 +16,15 @@ import type { NotDone } from './refusals';
 import { SEATING_KINDS } from './seating';
 import { COINS, OfferHappened, endAsTold, tradesLeft } from './trades';
 import { canSeePlayer, compassDirection, sameArea } from './vision';
-import type { WorkHappened } from './work';
+import type { PutDown, WorkHappened } from './work';
 
 /** The engine refused a command that its player was answered is done (command.ts). */
 type NotDoneHappened = { what: 'notDone'; playerId: string; character: string; notDone: NotDone };
 /** Felled trees have grown back (trees.ts); `trees`: their ids. */
 export type ForestHappened = { what: 'treesGrown'; trees: string[] };
-export type Happened = ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
+/** The building they were in was taken down (takeDown.ts): they are in front of where it stood. */
+export type PutOut = { what: 'putOut'; playerId: string; now: number; was: PutDown };
+export type Happened = PutOut | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -138,9 +140,13 @@ const FOLLOWS: Follows = {
     if (eating) player?.tellAte(game, eating, 'stopped');
     if (Object.keys(worked).length) player?.tellWorked(game, worked, 'stopped');
   },
-  // Who was on the ground of one is somewhere else now.
-  treesGrown: (game) => {
-    for (const playerId of game.treesStand()) game.recordEvent({ kind: 'treeGrew', playerId }, [playerId]);
+  // Whoever and whatever was on the ground of one is somewhere else now.
+  treesGrown: (game) => game.rejoin('treeGrew'),
+  putOut: (game, { playerId, now, was: { eating, ...worked } }) => {
+    const player = playerOf(game, playerId)!;
+    if (eating) player.tellAte(game, eating, 'moved');
+    if (Object.keys(worked).length) player.tellWorked(game, worked, 'moved');
+    player.movedAside(game, now, 'takenDown');
   },
   // Who died is told first, and those who saw it; then what it ended is over, for them and for the others in it. They
   // are the same player as before, already somewhere else.

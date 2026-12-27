@@ -1,0 +1,58 @@
+// Every kind of timed work, a row each (town-p59): what a player does with their hands for a while, one thing at a time,
+// until it is done or something ends it. What a kind needs all over the town follows from its row: the commitment it is
+// told as, what gets through to someone at it (commitment.ts), the event that tells its end and who is told of it
+// (eventLog.ts), the first contract with a word for it (crafting.ts), and that its command ends a wait and a way into a
+// group (game.ts).
+//
+// This is data alone, and imports nothing but the contracts, so that anything can read it.
+import { FARMING_CONTRACT, FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT } from '../contract';
+
+type WorkDef = {
+  /** The field of a player (actor.ts) that has it while they are at it. */
+  on: 'tilling' | 'farming' | 'crafting';
+  /** The command that begins it, as the engine is sent it. No two have the same: what is queued is told by its command. */
+  input: string;
+  commitment: string;
+  /** The event that tells its end: of all that came with or after building, `worked`, which says what they did. */
+  ended: string;
+  /** The first contract with a word for it. */
+  since: string;
+  /** It is making goods by a recipe (recipeTable.ts). */
+  makes?: true;
+};
+
+export const WORKS = {
+  tilling: { on: 'tilling', input: 'till', commitment: 'till', ended: 'tilled', since: FARMING_CONTRACT },
+  planting: { on: 'farming', input: 'plant', commitment: 'plant', ended: 'planted', since: FARMING_CONTRACT },
+  harvesting: { on: 'farming', input: 'harvest', commitment: 'harvest', ended: 'harvested', since: FARMING_CONTRACT },
+  watering: { on: 'farming', input: 'water', commitment: 'water', ended: 'watered', since: FIELDS_CONTRACT },
+  milling: { on: 'crafting', input: 'mill', commitment: 'mill', ended: 'milled', since: FARMING_CONTRACT },
+  baking: { on: 'crafting', input: 'bake', commitment: 'bake', ended: 'baked', since: FARMING_CONTRACT, makes: true },
+  fishing: { on: 'crafting', input: 'fish', commitment: 'fish', ended: 'fished', since: FISHING_CONTRACT },
+  chopping: { on: 'crafting', input: 'chop', commitment: 'chop', ended: 'chopped', since: WOOD_CONTRACT },
+  cooking: { on: 'crafting', input: 'cook', commitment: 'cook', ended: 'cooked', since: FIRE_CONTRACT, makes: true },
+  // `build` holds the ground for a building; this is the work on it.
+  building: { on: 'crafting', input: 'work', commitment: 'build', ended: 'worked', since: TOOLS_CONTRACT },
+  repairing: { on: 'crafting', input: 'repair', commitment: 'repair', ended: 'worked', since: NEW_TOWN_CONTRACT },
+  toolmaking: { on: 'crafting', input: 'make', commitment: 'make', ended: 'worked', since: TOOLS_CONTRACT, makes: true },
+  mining: { on: 'crafting', input: 'mine', commitment: 'mine', ended: 'worked', since: SMITHY_CONTRACT },
+  smelting: { on: 'crafting', input: 'smelt', commitment: 'smelt', ended: 'worked', since: SMITHY_CONTRACT, makes: true },
+  forging: { on: 'crafting', input: 'forge', commitment: 'forge', ended: 'worked', since: SMITHY_CONTRACT, makes: true },
+  sawing: { on: 'crafting', input: 'saw', commitment: 'saw', ended: 'worked', since: SAWMILL_CONTRACT, makes: true },
+  gutting: { on: 'crafting', input: 'gut', commitment: 'gut', ended: 'worked', since: SMITHY_CONTRACT, makes: true },
+} as const satisfies Record<string, WorkDef>;
+
+export type WorkKind = keyof typeof WORKS;
+type Of<Field extends keyof WorkDef, Value> = { [W in WorkKind]: (typeof WORKS)[W] extends { [F in Field]: Value } ? W : never }[WorkKind];
+/** The work of making goods by a recipe. */
+export type Make = Of<'makes', true>;
+/** The work on the soil. */
+export type SoilWork = Of<'on', 'tilling' | 'farming'>;
+
+export const WORK_KINDS = Object.keys(WORKS) as WorkKind[];
+/** One column of the table, by kind of work. */
+export const eachWork = <Column extends 'commitment' | 'ended' | 'since'>(column: Column) =>
+  Object.fromEntries(WORK_KINDS.map((work) => [work, WORKS[work][column]])) as { [W in WorkKind]: (typeof WORKS)[W][Column] };
+/** The commands that begin work. */
+export const WORK_INPUTS: string[] = WORK_KINDS.map((work) => WORKS[work].input);
+export const isWork = (activity: string): activity is WorkKind => Object.hasOwn(WORKS, activity);

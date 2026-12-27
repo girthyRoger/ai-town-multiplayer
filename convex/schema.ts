@@ -11,6 +11,7 @@ import { energyValidator } from './aiTown/energy';
 import { healthValidator } from './aiTown/health';
 import { moodValidator } from './aiTown/mood';
 import { chapterMarkValidator } from './aiTown/chapter';
+import { carryingValidator } from './aiTown/stacks';
 
 export default defineSchema({
   music: defineTable({
@@ -51,6 +52,8 @@ export default defineSchema({
     coins: v.optional(v.number()),
     // And the books they have bought (town-0jt.2), by their names in BOOKS; absent: none.
     books: v.optional(v.array(v.string())),
+    // And the tools on their belt (town-p59); absent: none.
+    belt: v.optional(v.array(carryingValidator)),
     // The chapter they last left the town in (town-3fb.1): the one those coins are of, and what they
     // have been told of it. Absent: there was none.
     chapter: v.optional(chapterMarkValidator),

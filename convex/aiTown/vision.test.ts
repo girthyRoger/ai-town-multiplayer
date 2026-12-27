@@ -1,6 +1,5 @@
-import { PLACES } from '../../data/places';
-import { mapheight, mapwidth } from '../../data/town-map';
 import { Game } from './game';
+import { oldTown } from './oldTown.forTests';
 import { Place } from './worldMap';
 import { PLAYER_SIGHT_RANGE, approachCell, canSeePlace, findTarget, placeRange, viewFrom } from './vision';
 
@@ -233,9 +232,10 @@ test('built-in characters only consider players in view when looking for someone
 });
 
 test('look describes a road in view as a route from where the player is, and move to takes its places (town-db9)', () => {
-  const map = { width: mapwidth, height: mapheight };
+  const map = oldTown();
+  const places = map.places!;
   const lookFrom = (x: number, y: number) =>
-    viewFrom({ me: player('p:1', x, y), players: [player('p:1', x, y)], conversations: [], places: PLACES, info, agentPlayerIds: new Set(), map });
+    viewFrom({ me: player('p:1', x, y), players: [player('p:1', x, y)], conversations: [], places, info, agentPlayerIds: new Set(), map });
   const routeOf = (x: number, y: number, road: string) => lookFrom(x, y).places.find((p) => p.id === road)?.route;
   // Each way as "direction: place ids passed in order > where it ends", the way look --json gives it.
   const ways = (x: number, y: number, road: string) =>
@@ -262,8 +262,8 @@ test('look describes a road in view as a route from where the player is, and mov
 
   // move to takes every place a route names, in sight or not; other places out of sight stay unknown.
   const moveTo = (x: number, y: number, query: string) =>
-    findTarget({ me: player('p:1', x, y), players: [player('p:1', x, y)], conversations: [], places: PLACES, info, query, map });
-  expect(canSeePlace({ x: 34, y: 10 }, PLACES.find((p) => p.id === 'crossroads')!)).toBe(false);
+    findTarget({ me: player('p:1', x, y), players: [player('p:1', x, y)], conversations: [], places, info, query, map });
+  expect(canSeePlace({ x: 34, y: 10 }, places.find((p) => p.id === 'crossroads')!)).toBe(false);
   for (const way of routeOf(34, 10, 'north-road')!.ways) {
     for (const s of [...way.past, ...(way.to ? [way.to] : [])]) {
       expect(moveTo(34, 10, s.name)).toMatchObject({ kind: 'place', id: s.id });

@@ -1,5 +1,6 @@
 import { SavedGame, savedGameValidator, tickDraughts } from './draughts';
-import { groundOf } from './mapRefresh';
+import { groundOf, makeWay } from './mapRefresh';
+import type { Moved } from './player';
 import { perceptionEvents, Snapshot, snapshot } from './perception';
 import { rememberSeen } from './lately';
 import { noteConversation, scorer } from './salience';
@@ -15,6 +16,8 @@ import {
 } from '../_generated/server';
 import { SerializedWorld, World, serializedWorld } from './world';
 import { WorldMap, serializedWorldMap } from './worldMap';
+import { WORK_INPUTS } from './works';
+import { Carrying, carryingValidator } from './stacks';
 import { PlayerDescription, serializedPlayerDescription } from './playerDescription';
 import { Location, locationFields, playerLocation } from './location';
 import { runAgentOperation } from './agent';
@@ -55,17 +58,21 @@ import { socialValidator } from './social';
 import { energyValidator } from './energy';
 import { healthValidator } from './health';
 import { townOf } from './command';
-import { treesStand } from './forest';
 import { Happened, follow } from './happenings';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
 import { moodValidator } from './mood';
+import { ChangedRows, PLACED, Rows, SOIL_BLOCKS, byKey, changedRows, changedRowsValidators, rowsValidators } from './asOf';
+import { loadRows, saveRows } from './rows';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
   playerDescriptions: v.array(v.object(serializedPlayerDescription)),
   agentDescriptions: v.array(v.object(serializedAgentDescription)),
   worldMap: v.object(serializedWorldMap),
+  // What is saved beside the world document; absent: nothing is.
+  placed: v.optional(rowsValidators.placed),
+  soil: v.optional(rowsValidators.soil),
 });
 type GameState = Infer<typeof gameState>;
 
@@ -77,6 +84,8 @@ const gameStateDiff = v.object({
   playerDescriptions: v.optional(v.array(v.object(serializedPlayerDescription))),
   agentDescriptions: v.optional(v.array(v.object(serializedAgentDescription))),
   worldMap: v.optional(v.object(serializedWorldMap)),
+  // The rows beside the world document that the step changed (asOf.ts).
+  ...changedRowsValidators,
   agentOperations: v.array(v.object({ name: v.string(), args: v.any() })),
   endedConversations: v.optional(v.array(v.object(endedConversationFields))),
   messages: v.optional(
@@ -91,9 +100,9 @@ const gameStateDiff = v.object({
   ),
   // Games of draughts paused or finished in the step: saved for the pair, or no longer (draughts.ts).
   savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
-  // Coins of the CLI players who left in the step, to be kept with their characters (town-3fb.2),
+  // Coins, and tools on the belt, of the CLI players who left in the step, to be kept with their characters (town-3fb.2, town-p59),
   // and the chapter they left in (town-3fb.1).
-  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), books: v.optional(v.array(v.string())), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
+  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), books: v.optional(v.array(v.string())), belt: v.optional(v.array(carryingValidator)), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
   // Offers to trade that ended in the step (town-3fb.5).
   trades: v.optional(v.array(endedOfferValidator)),
   // The board written up in the step (town-3fb.6).
@@ -104,22 +113,14 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'water', 'harvest', 'mill', 'bake', 'fish', 'chop', 'cook']);
-const ENDS_A_WAIT = new Set<string>([
+export const STOPS_A_JOIN = new Set<string>([...WORK_INPUTS, 'moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor']);
+export const ENDS_A_WAIT = new Set<string>([
+  ...WORK_INPUTS,
   'moveTo',
   'eat',
   'sleep',
   'sit',
   'useDoor',
-  'till',
-  'plant',
-  'water',
-  'harvest',
-  'mill',
-  'bake',
-  'fish',
-  'chop',
-  'cook',
   'startConversation',
   'acceptInvite',
   'rejectInvite',
@@ -132,6 +133,8 @@ const ENDS_A_WAIT = new Set<string>([
   'draughtsResign',
 ]);
 
+const rowsByKey = ({ placed = [], soil = [] }: Partial<Rows>) => ({ placed: byKey(PLACED, placed), soil: byKey(SOIL_BLOCKS, soil) });
+
 export class Game extends AbstractGame {
   tickDuration = 16;
   stepDuration = 1000;
@@ -139,6 +142,8 @@ export class Game extends AbstractGame {
   maxInputsPerStep = 32;
 
   world: World;
+  /** The rows beside the world document as they are saved, with which those of now are compared. */
+  savedRows: ReturnType<typeof rowsByKey>;
 
   historicalLocations: Map<GameId<'players'>, HistoricalObject<Location>>;
 
@@ -172,7 +177,7 @@ export class Game extends AbstractGame {
   // step they leave in are in no saved world.
   boardWriting?: BoardWriting;
   endedOffers: EndedOffer[] = [];
-  keptCoins: Array<{ character: string; coins: number; books?: string[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
+  keptCoins: Array<{ character: string; coins: number; books?: string[]; belt?: Carrying[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
   /** Who has died since the last save (engine ids). */
   died = new Set<string>();
 
@@ -191,12 +196,13 @@ export class Game extends AbstractGame {
   ) {
     super(engine);
 
-    this.world = new World(state.world);
+    this.world = new World(state.world, state);
+    this.savedRows = rowsByKey(state);
     delete this.world.historicalLocations;
 
     this.descriptionsModified = false;
     this.worldMap = new WorldMap(state.worldMap);
-    this.worldMap.setFelled(this.world.things);
+    this.worldMap.rejoin(this.world.placed, this.world.things);
     this.agentDescriptions = parseMap(state.agentDescriptions, AgentDescription, (a) => a.agentId);
     this.playerDescriptions = parseMap(
       state.playerDescriptions,
@@ -264,6 +270,7 @@ export class Game extends AbstractGame {
         playerDescriptions,
         agentDescriptions,
         worldMap,
+        ...(await loadRows(db, worldDoc)),
       },
     };
   }
@@ -293,9 +300,13 @@ export class Game extends AbstractGame {
   /** Whether something can lie on a tile, for goods put down where someone is: ground of the area they are in. */
   canLie = (who: { inside?: string }) => groundOf(this.worldMap, who.inside);
 
-  /** Felled trees stand again (forest.ts): the CLI players who were moved off their ground. */
-  treesStand(): string[] {
-    return treesStand(this);
+  /**
+   * Something was put up, taken down or felled, or stands again: the map is as it is now. Whoever and whatever is on ground
+   * that is blocked by it is moved to the nearest that is free, and they are told `why`.
+   */
+  rejoin(why: Moved = 'putUp') {
+    this.worldMap.rejoin(this.world.placed, this.world.things);
+    makeWay(this, this.lastTick ?? 0, why);
   }
 
   /** For the town's own log, told to nobody (town-3fb.10). */
@@ -520,6 +531,7 @@ export class Game extends AbstractGame {
       ...(this.endedOffers.length ? { trades: this.endedOffers } : {}),
       ...(this.boardWriting ? { board: this.boardWriting } : {}),
       ...(this.events.length ? { events: this.events } : {}),
+      ...this.takeChangedRows(),
     };
     this.savedDraughts = [];
     this.keptCoins = [];
@@ -537,6 +549,18 @@ export class Game extends AbstractGame {
       this.descriptionsModified = false;
     }
     return result;
+  }
+
+  /** The rows that the step is to write, which are the saved ones from here on. */
+  takeChangedRows(): ChangedRows {
+    const now = rowsByKey(this.world.rows());
+    const placed = changedRows(PLACED, this.savedRows.placed, now.placed);
+    const soil = changedRows(SOIL_BLOCKS, this.savedRows.soil, now.soil);
+    for (const row of placed.put) this.savedRows.placed.set(row.id, row);
+    for (const id of placed.gone) this.savedRows.placed.delete(id);
+    for (const row of soil.put) this.savedRows.soil.set(row.block, row);
+    for (const block of soil.gone) this.savedRows.soil.delete(block);
+    return { ...(placed.put.length || placed.gone.length ? { placed } : {}), ...(soil.put.length || soil.gone.length ? { soil } : {}) };
   }
 
   static async saveDiff(ctx: MutationCtx, worldId: Id<'worlds'>, diff: GameStateDiff) {
@@ -571,9 +595,9 @@ export class Game extends AbstractGame {
         }
       }
     }
-    for (const { character, coins, books, chapter, needs } of diff.keptCoins ?? []) {
+    for (const { character, coins, books, belt, chapter, needs } of diff.keptCoins ?? []) {
       const id = ctx.db.normalizeId('characters', character);
-      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter, ...(books ? { books } : {}), ...needs });
+      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter, belt, ...(books ? { books } : {}), ...needs });
     }
     for (const trade of diff.trades ?? []) {
       await ctx.db.insert('trades', { worldId, ...trade });
@@ -625,6 +649,7 @@ export class Game extends AbstractGame {
     }
     // Update the world state.
     await ctx.db.replace(worldId, newWorld);
+    await saveRows(ctx.db, worldId, diff);
     // CLI characters' time in town, on which their memories fade (playerMemory/core.ts).
     await updateTownClocks(ctx.db, existingWorld.players, newWorld.players, Date.now());
 

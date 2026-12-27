@@ -16,6 +16,8 @@ export type Actor = {
   position: Point;
   inside?: string;
   carrying?: Carrying;
+  /** The tools at hand, BELT of them at most (belt.ts). */
+  belt?: Carrying[];
   /** On a chair: where they get up to, and put things down. */
   seat?: { beside: Point };
   coins?: number;

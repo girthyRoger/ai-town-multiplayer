@@ -1,0 +1,39 @@
+// What players are told of the kinds of thing that came with building (epics town-b4k to town-mzt): in `look`, in what
+// `look <thing>` says of one, and where a refusal points to one. A row for each kind, which its own module writes:
+// `thingsInView` (things.ts) asks it here, and says itself where the thing is. A kind with no row, and none in
+// `thingsInView`, is told to nobody. From which contract each is told is in toldKinds.ts.
+import type { Actor } from './actor';
+import type { Placed } from './placed';
+import type { ThingDef, ThingState } from './things';
+import type { WearWord } from './wear';
+
+/** Who looks, and what a teller may go by. */
+export type LookOn = {
+  viewer: Actor;
+  states: Map<string, ThingState>;
+  /** What players have put up, by its id: whose it is, its site, its price. */
+  placed: ReadonlyMap<string, Placed>;
+  /** The contract of their CLI. */
+  contract: string | undefined;
+  inReach: boolean;
+  /** Whether they can use their hands, and whether they could begin what takes time. */
+  hands: boolean;
+  free: boolean;
+  /** A player as they are told: "you", a name, or "someone" out of view. */
+  who: (playerId: string) => string;
+};
+export type ThingTold = {
+  state?: string;
+  /** All that `look` says of it besides where it is, as a sentence. */
+  text?: string;
+  /** What its owner asks for the use of it, in coins. */
+  price?: number;
+  wear?: WearWord;
+  /** What can be done there now, as the words after `town`. */
+  actions?: string[];
+  /** What `look <thing>` says of it besides. */
+  detail?: string;
+};
+export type Teller = (thing: ThingDef, on: LookOn) => ThingTold;
+
+export const TELLERS: Record<string, Teller> = {};

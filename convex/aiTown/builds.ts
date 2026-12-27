@@ -1,0 +1,96 @@
+// What players build out in the town (epics town-b4k, town-p59, town-beo, town-r1r, town-mzt): a row for each kind. Where
+// one would fit is in ground.ts, and how it is joined to the map in mapNow.ts. What is fitted into a building is in
+// fittings.ts.
+
+import type { Cells } from './cells';
+import { FITTINGS, COUNTER, SAW_BENCH, Spot } from './fittings';
+import { FIRE_PIT } from './fires';
+import { aThing } from './names';
+import { LAYOUTS, LayoutId } from './rooms';
+import { WOOD } from './stacks';
+
+export type Build = {
+  /** What a player calls it by; the first is how it is told. */
+  names: string[];
+  /** The cells of its picture, the roof included. */
+  size: [w: number, h: number];
+  /** Row by row, which of them it closes (`#`) once it stands. Absent: all. */
+  closes?: string[];
+  /** What it is built of. */
+  takes: Record<string, number>;
+  /** What it is built with. Absent: bare hands. */
+  tool?: 'hammer';
+  /** Whether it is its builder's own. Absent: nobody's. */
+  owned?: true;
+  /** Of a building, which is a named place: its tile class (data/tileClasses.ts), which says how tall it is. */
+  classId?: string;
+  /** The columns of its door, in its bottom row. */
+  door?: number[];
+  /** Its room's layout. Absent: it has none that can be entered. */
+  room?: LayoutId;
+  /** The places for its fittings, of a building without a room. */
+  spots?: Spot[];
+};
+
+const HOUSE = 'structure.house';
+export const WORKBENCH = 'workbench';
+/** Where something is being built, as a thing: ground that is held, and can be walked across. */
+export const BUILDING_SITE = 'building site';
+export const BUILDS: Record<string, Build> = {
+  [FIRE_PIT]: { names: ['campfire', FIRE_PIT], size: [1, 1], takes: { [WOOD]: 3 } },
+  [WORKBENCH]: { names: [WORKBENCH, 'bench'], size: [1, 1], takes: { [WOOD]: 10 }, owned: true },
+  smithy: { names: ['smithy', 'forge'], size: [5, 6], takes: { [WOOD]: 60 }, tool: 'hammer', owned: true, classId: HOUSE, door: [1, 2] },
+  sawmill: {
+    names: ['sawmill'], size: [4, 4], takes: { [WOOD]: 40, 'copper blade': 1 }, tool: 'hammer', owned: true, classId: HOUSE,
+    spots: [{ kind: COUNTER, at: [1, 3] }, { kind: SAW_BENCH, at: [2, 3] }],
+  },
+  mill: {
+    names: ['mill'], size: [5, 7], takes: { plank: 90, nails: 20 }, tool: 'hammer', owned: true, classId: 'structure.windmill', door: [2],
+    closes: ['.....', '.....', '.###.', '.###.', '.###.', '.###.', '.###.'],
+  },
+  bakery: { names: ['bakery'], size: [5, 6], takes: { plank: 90, nails: 20 }, tool: 'hammer', owned: true, classId: HOUSE, door: [1, 2], room: 'bakeryRoom' },
+  house: {
+    names: ['house'], size: [5, 7], takes: { plank: 30, nails: 5 }, tool: 'hammer', owned: true, classId: HOUSE, door: [3],
+    closes: ['.###.', '#####', '#####', '#####', '#####', '#####', '..##.'],
+  },
+};
+export const isBuild = (kind: string) => Object.hasOwn(BUILDS, kind);
+
+/** What someone is told who was moved off its ground as it was put up, or put out of it as it was taken down. */
+export const MOVED_ASIDE = {
+  putUp: 'Something was put up where you were, and you were moved to the nearest free ground.',
+  takenDown: 'The building you were in was taken down. You are in front of where it stood.',
+};
+
+/** What someone is told whose building stands, or who worked on it as it was finished. */
+export const builtText = (kind: string, mine: boolean) => `${mine ? 'Your' : 'The'} ${BUILDS[kind].names[0]} is finished, and stands.`;
+
+// What becomes of what a player built, and nobody used or worked on for too long (town-b4k.11).
+const LAPSED = {
+  gone: (is: string) => `Nobody worked on your building site (${aThing(is)}) for too long, and the ground is free again. What was brought lies there.`,
+  anyones: (is: string) => `Nobody used your ${is} for too long, and anyone may take it down now.`,
+  abandoned: (is: string) => `Nobody used your ${is} for too long. It is abandoned, and anyone may take it down now.`,
+};
+export type Lapsed = keyof typeof LAPSED;
+/** What the one who built it is told. */
+export const lapsedText = (kind: string, now: Lapsed) => LAPSED[now](BUILDS[kind].names[0]);
+
+type At = { kind: string; x: number; y: number };
+
+/** Every cell of something built, or fitted, with its top left cell there. */
+export function footprint({ kind, x, y }: At): Cells {
+  const [w, h] = (BUILDS[kind] ?? FITTINGS[kind]).size;
+  return Array.from({ length: w * h }, (_, i) => [x + (i % w), y + Math.floor(i / w)]);
+}
+
+/** Those of them that nobody can stand on once it is there. */
+export function closedBy(thing: At): Cells {
+  const closes = BUILDS[thing.kind]?.closes;
+  return closes ? footprint(thing).filter(([x, y]) => closes[y - thing.y][x - thing.x] === '#') : footprint(thing);
+}
+
+/** The places for fittings of a kind of building. */
+export function spotsOf(kind: string): Spot[] {
+  const { room, spots = [] } = BUILDS[kind];
+  return room ? LAYOUTS[room].spots : spots;
+}

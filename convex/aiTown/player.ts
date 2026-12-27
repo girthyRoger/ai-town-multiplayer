@@ -59,6 +59,7 @@ import { heldIn, setHeld } from './containers';
 import { hasFire, setLogs } from './fires';
 import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
+import type { MOVED_ASIDE } from './builds';
 import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
 import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, workMill, workOf } from './crafting';
 import { Ground, OffTheFire, RECIPES, madeBy, workMake } from './recipes';
@@ -227,6 +228,8 @@ export const serializedPlayer = {
   eating: v.optional(eatingValidator),
   // CLI players only (town-ryd.1): the stack in their arms.
   carrying: v.optional(carryingValidator),
+  // And the tools on their belt (town-p59), BELT of them at most; absent: none.
+  belt: v.optional(v.array(carryingValidator)),
   // CLI players only (town-3fb.2): a whole number, never below 0.
   coins: v.optional(v.number()),
   // The books they have bought (town-0jt.2), by their names in BOOKS; absent: none.
@@ -255,6 +258,9 @@ export type SerializedPlayer = ObjectType<typeof serializedPlayer>;
 const STEPS = [[0, 0], [0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [0, 2], [2, 0], [-2, 0]];
 const cellsAround = ({ x, y }: Point) => STEPS.map(([dx, dy]) => ({ x: Math.round(x) + dx, y: Math.round(y) + dy }));
 
+/** Why someone was moved, as they are told: a tree grew back, something was put up there, or the building they were in is gone. */
+export type Moved = 'treeGrew' | keyof typeof MOVED_ASIDE;
+
 export class Player {
   id: GameId<'players'>;
   human?: string;
@@ -281,6 +287,7 @@ export class Player {
   carrying?: Carrying;
   coins?: number;
   books?: string[];
+  belt?: Carrying[];
   knowsDebts?: boolean;
   tilling?: Tilling;
   farming?: Farming;
@@ -309,6 +316,7 @@ export class Player {
     // One saved before coins existed has none yet.
     if (human) this.coins = serialized.coins ?? 0;
     this.books = serialized.books;
+    this.belt = serialized.belt;
     this.knowsDebts = serialized.knowsDebts;
     this.lately = serialized.lately;
     this.tilling = serialized.tilling;
@@ -719,6 +727,16 @@ export class Player {
     if (eating) this.tellAte(game, eating, reason);
   }
 
+  /** They are somewhere else now, not of their own doing: what they ate, worked at or talked with was where they were. */
+  movedAside(game: Game, now: number, why: Moved) {
+    this.stopEating(game, 'moved');
+    this.stopWork(game, 'moved');
+    if (this.human) game.recordEvent(why === 'treeGrew' ? { kind: why, playerId: this.id } : { kind: 'movedAside', playerId: this.id, why }, [this.id]);
+    for (const conversation of [...game.world.conversations.values()]) {
+      if (conversation.participants.has(this.id)) conversation.memberMoved(game, now, this);
+    }
+  }
+
   /** They are told how their eating ended. */
   tellAte(game: Game, { thingId, food = BREAD }: Eating, reason: StopEatingReason) {
     if (thingId === undefined) {
@@ -781,14 +799,14 @@ export class Player {
     const { things, putBy } = game.world;
     const { thingId: thing, done: before } = making;
     const what = madeBy(making);
-    const { takes = [], from } = RECIPES[what] ?? {};
-    const there = takes.map((kind) => heldIn(things, thing, kind));
+    const { takes = {}, from, gives = 1 } = RECIPES[what] ?? {};
+    const used = Object.entries(takes).map(([kind, each]) => ({ kind, each, there: heldIn(things, thing, kind) }));
     const over = workMake(game.worldMap.things, things, this, making, dt);
     const count = making.done - before;
     if (count <= 0 || !this.human) return over;
     const who = { playerId: this.id, character: this.human };
     // Whose goods they were, for the town's own log (town-3fb.10).
-    const of = from === 'thing' ? takes.map((kind, i) => ({ what: kind, from: noteTaken(putBy, thing, kind, there[i], count, who.character) })) : [];
+    const of = from === 'thing' ? used.map(({ kind, each, there }) => ({ what: kind, from: noteTaken(putBy, thing, kind, there, (count / gives) * each, who.character) })) : [];
     // Bread and cooked fish have kinds of their own in the log, from before the others.
     if (what === BREAD) game.log({ kind: 'loafBaked', ...who, oven: thing, count, flour: of[0].from, water: of[1].from });
     else if (what === COOKED_FISH) game.log({ kind: 'fishCooked', ...who, pit: thing, count });
@@ -1383,6 +1401,7 @@ export class Player {
       ...(commitment ? { commitment } : {}),
       ...(eating ? { eating } : {}),
       ...(this.carrying ? { carrying: this.carrying } : {}),
+      ...(this.belt?.length ? { belt: this.belt } : {}),
       ...(this.coins !== undefined ? { coins: this.coins } : {}),
       ...(this.books ? { books: this.books } : {}),
       ...(this.knowsDebts ? { knowsDebts: true } : {}),

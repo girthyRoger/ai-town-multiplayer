@@ -8,16 +8,17 @@
 // answers before the engine has applied the command) decide in the same way.
 
 import { Infer, v } from 'convex/values';
-import { FARMING_CONTRACT, FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT } from '../contract';
+import { FARMING_CONTRACT } from '../contract';
 import type { Actor } from './actor';
 import { thingsInReach } from './containers';
 import { COOK_MS, LOAF_MS } from './recipeTable';
-import { CUT_SHORT, CutShort, FARM_WORK, FarmWork, Farming, farmWorkOf } from './farming';
+import { CUT_SHORT, CutShort, FarmWork, Farming, farmWorkOf } from './farming';
 import { FOODS, WHOLE_MEAL, eatingFood, foodSeen } from './foods';
 import { BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told, wordFor } from './stacks';
 import type { FeeDue, Unpaid } from './rents';
 import type { StopEatingReason, ThingDef } from './things';
 import { InSpirits, inSpirits, workTime } from './workSpeed';
+import { WORKS, eachWork, isWork } from './works';
 
 export const WINDMILL = 'windmill';
 const WHEAT = 'wheat';
@@ -49,7 +50,7 @@ export const craftingValidator = v.union(
 export type Crafting = Infer<typeof craftingValidator>;
 export type Craft = Crafting['doing'];
 /** The event that tells the end of each. */
-export const CRAFTED = { milling: 'milled', baking: 'baked', cooking: 'cooked', fishing: 'fished', chopping: 'chopped' } as const satisfies Record<Craft, string>;
+export const CRAFTED: Pick<ReturnType<typeof eachWork<'ended'>>, Craft> = eachWork('ended');
 /** Work by a recipe (recipes.ts): goods in, one item after another out. */
 export type Making = Extract<Crafting, { doing: 'baking' | 'cooking' }>;
 /** Work that chance has a part in, begun by a command with a seed (chance.ts). */
@@ -59,7 +60,7 @@ export type Seeded = Extract<Crafting, { seed: number }>;
 export const workerAt = <P extends { crafting?: Crafting }>(players: Iterable<P>, doing: Seeded['doing'], thingId: string): P | undefined =>
   [...players].find(({ crafting }) => crafting?.doing === doing && crafting.thingId === thingId);
 
-/** Any work a player does with their hands, on the soil or at a thing. */
+/** Any work a player can be at, on the soil or at a thing: of WORKS (works.ts), those that what is saved has a shape for. */
 export type Work = FarmWork | Craft;
 /** The work a player is at, if any: how it is told, and what others see. */
 export const workOf = (p: { tilling?: unknown; farming?: { doing: Farming['doing'] }; crafting?: { doing: Craft } }): Work | undefined =>
@@ -68,12 +69,9 @@ export const workOf = (p: { tilling?: unknown; farming?: { doing: Farming['doing
 /** What others are told a player is at, besides eating at a bush: work, or eating what is carried (foods.ts). */
 export const seenAt = (p: Parameters<typeof workOf>[0] & { eating?: { breadLeft?: number; food?: string } }) =>
   p.eating?.breadLeft !== undefined ? eatingFood(p.eating.food) : workOf(p);
-// All of it came with farming: a CLI from before it has no word for any.
-const FARMING_DOINGS: ReadonlySet<string> = new Set([...FARM_WORK, 'milling', 'baking', eatingFood(BREAD)]);
-export const cameWithFarming = (activity: string) => FARMING_DOINGS.has(activity);
 /** The first contract with a word for what someone is at; undefined: it needs none. */
 export const doingSince = (activity: string) =>
-  STACK_KINDS[foodSeen(activity) ?? '']?.contract ?? (activity === 'watering' ? FIELDS_CONTRACT : activity === 'cooking' ? FIRE_CONTRACT : activity === 'chopping' ? WOOD_CONTRACT : activity === 'fishing' ? FISHING_CONTRACT : cameWithFarming(activity) ? FARMING_CONTRACT : undefined);
+  STACK_KINDS[foodSeen(activity) ?? '']?.contract ?? (isWork(activity) ? WORKS[activity].since : activity === eatingFood(BREAD) ? FARMING_CONTRACT : undefined);
 
 export type MillPlan =
   | { ok: true; count: number }

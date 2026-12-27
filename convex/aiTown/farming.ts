@@ -18,6 +18,7 @@ import { Stack, areSeveral, stackId, told, wordFor } from './stacks';
 import { cellProps } from './tileClasses';
 import { DIRECTIONS, Direction } from './vision';
 import { InSpirits, inSpirits, timed } from './workSpeed';
+import { SoilWork, WORKS, WORK_KINDS } from './works';
 import type { SerializedWorldMap } from './worldMap';
 
 // Placeholders for the playtest to tune (town-ryd.9).
@@ -55,8 +56,8 @@ export type Farming = Infer<typeof farmingValidator>;
 /** Farm work as it begins, in the engine and in the player API's replay. */
 export const beginTilling = ({ x, y, run }: { x: number; y: number; run?: Run }, how: InSpirits): Tilling => ({ x, y, ...(run ? { run } : {}), ...timed(TILL_MS, how) });
 
-export type FarmWork = 'tilling' | Farming['doing'];
-export const FARM_WORK: ReadonlySet<string> = new Set<FarmWork>(['tilling', 'planting', 'harvesting', 'watering']);
+export type FarmWork = SoilWork;
+export const FARM_WORK: ReadonlySet<string> = new Set(WORK_KINDS.filter((work) => WORKS[work].on !== 'crafting'));
 /** The farm work a player is at, if any: how it is told, and what others see. */
 export const farmWorkOf = (p: { tilling?: unknown; farming?: { doing: Farming['doing'] } }): FarmWork | undefined =>
   p.tilling ? 'tilling' : p.farming?.doing;
@@ -79,6 +80,9 @@ export type GroundProblem =
   | { reason: 'notGrass'; classId: string | null }
   | { reason: 'blocked' };
 
+/** The tile class of plain grass. */
+export const GRASS = 'ground.grass';
+
 /** Why a tile can't be soil as the map has it: only plain grass out in the town can. */
 export function groundProblem(map: MapLike, x: number, y: number): GroundProblem | undefined {
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) return { reason: 'outside' };
@@ -86,7 +90,7 @@ export function groundProblem(map: MapLike, x: number, y: number): GroundProblem
   const thing = (map.things ?? []).find((t) => t.cells.some(([cx, cy]) => cx === x && cy === y));
   if (thing) return { reason: 'thing', kind: thing.kind };
   const { classId, walkable } = cellProps(map as Parameters<typeof cellProps>[0], x, y);
-  if (classId !== 'ground.grass') return { reason: 'notGrass', classId };
+  if (classId !== GRASS) return { reason: 'notGrass', classId };
   return walkable ? undefined : { reason: 'blocked' };
 }
 

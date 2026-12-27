@@ -27,7 +27,7 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, TOOLS_CONTRACT, knows } from '../contract';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
 import { StopEatingReason, whereIs } from './things';
@@ -41,6 +41,9 @@ import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { End, Side, Terms, ToldEnd, knowsTerms, offerText, overText, owesLater, tradedText } from './trades';
 import { spoiledText } from './stores';
+import { loadMap } from './loadMap';
+import { toolBrokeText, toolWornText } from './belt';
+import { Lapsed, MOVED_ASIDE, builtText, lapsedText } from './builds';
 import { TREE_GREW } from './trees';
 import { ChapterTold, chapterDay, chapterText } from './chapter';
 import type { Waiting } from './board';
@@ -54,6 +57,7 @@ import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitm
 import { NotDone, notDoneText } from './refusals';
 import type { JoinEndReason, MemberGoneReason } from './group';
 import { Spirits, spiritsText } from './workSpeed';
+import { WORKS, WorkKind } from './works';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
 export const PLAYER_EVENTS_KEPT = 500;
@@ -244,8 +248,20 @@ export type EventData =
   // Cooking ended (town-8lk.4): `count` cooked; of the raw fish that was not, `held` are in their arms again and `lies` on the ground.
   | { kind: 'cooked'; playerId: string; count: number; reason: CraftEndReason; held?: number; lies?: number; food?: string }
   | { kind: 'caught'; playerId: string; what: string; count: number }
+  // Any other work ending, of the kinds that came with building or after (works.ts): what they were `doing`, at which
+  // kind of thing, how much came of it and why it is over, in the words of the work's own module.
+  | { kind: 'worked'; playerId: string; doing: WorkKind; thing?: string; count: number; reason: string; text: string }
+  // A building stands (town-beo.4): told to its owner (`mine`), and to those who worked on it as it was finished.
+  | { kind: 'built'; playerId: string; thingId: string; what: string; mine: boolean }
+  // What they built was left too long (town-b4k.11): what it is, and what becomes of it.
+  | { kind: 'lapsed'; playerId: string; thingId: string; what: string; now: Lapsed }
+  // A tool on their belt has a quarter of its life left (town-p59), once; and it broke, and left `scrap` at their feet.
+  | { kind: 'toolWorn'; playerId: string; tool: string }
+  | { kind: 'toolBroke'; playerId: string; tool: string; scrap?: { kind: string; count: number } }
   // A tree grew back where they were (town-8lk.2), and they were moved beside it (forest.ts).
   | { kind: 'treeGrew'; playerId: string }
+  // Something was put up where they were, and they were moved beside it; or the building they were in was taken down.
+  | { kind: 'movedAside'; playerId: string; why: 'putUp' | 'takenDown' }
   // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
   // `ateCookedFish`: likewise of a cooked fish (town-8lk.4).
   // `worn`: they have had a lot of it lately (foodWear.ts, town-eno.3), so it lifted their spirits less, or not at all.
@@ -614,25 +630,27 @@ type Named = { playerId: string; name: string };
 const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door', 'seen']);
 const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
 const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
-const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ateBread', 'spoiled'];
+const SINCE_FARMING = ['ateBread', 'spoiled'];
 const SINCE_MOOD = ['mood'];
 const SINCE_FEELINGS = ['feeling'];
 const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
 const SINCE_COINS = ['chapter', 'storeSpoiled', 'tradeOffer', 'tradeDone', 'tradeOver'];
 const SINCE_DEALS = ['debt', 'keptSpoiled', 'notDone'];
-const SINCE_FISHING = ['caught', 'fished'];
-const SINCE_WOOD = ['chopped', 'treeGrew'];
-const SINCE_FIELDS = ['watered'];
-const SINCE_FIRE = ['cooked', 'ateCookedFish'];
+const SINCE_FISHING = ['caught'];
+const SINCE_WOOD = ['treeGrew'];
+const SINCE_FIRE = ['ateCookedFish'];
 const SINCE_FOODS = ['ateFood'];
+const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
-// So did `notThere` (town-9uw).
-const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere'];
+// So did `notThere` (town-9uw) and `movedAside` (town-beo).
+const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
  */
 export const KIND_SINCE: Record<string, string> = Object.fromEntries([
+  // How work ends (works.ts).
+  ...Object.values(WORKS).map(({ ended, since }) => [ended, since]),
   ...SINCE_EPIC.map((k) => [k, EPIC_CONTRACT]),
   ...SINCE_REST.map((k) => [k, REST_CONTRACT]),
   ...SINCE_FARMING.map((k) => [k, FARMING_CONTRACT]),
@@ -644,9 +662,9 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_FISHING.map((k) => [k, FISHING_CONTRACT]),
   ...SINCE_WOOD.map((k) => [k, WOOD_CONTRACT]),
   ...SINCE_FIRE.map((k) => [k, FIRE_CONTRACT]),
-  ...SINCE_FIELDS.map((k) => [k, FIELDS_CONTRACT]),
   ...SINCE_HEALTH.map((k) => [k, HEALTH_CONTRACT]),
   ...SINCE_FOODS.map((k) => [k, FOODS_CONTRACT]),
+  ...SINCE_TOOLS.map((k) => [k, TOOLS_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -846,13 +864,10 @@ async function addFamiliarity(
         if (await hasOpenCommitmentOf(db, player, 'person', name)) e.familiarOpen = true;
       }
     } else if (e.kind === 'arrived') {
-      places ??=
-        (
-          await db
-            .query('maps')
-            .withIndex('worldId', (q) => q.eq('worldId', worldId))
-            .first()
-        )?.places ?? [];
+      if (!places) {
+        const world = await db.get(worldId);
+        places = (world && (await loadMap(db, world))?.places) ?? [];
+      }
       // Places overlap (the hollow among the cliffs): the nearest one it has memories of.
       const near = places
         .map((p) => ({
@@ -1089,8 +1104,22 @@ export function tellEvent(
       if (food) return { ...base, food, count, reason, text: cookedFoodText(count, reason, food) };
       return { ...base, count, reason, ...(held ? { held } : {}), ...(lies ? { lies } : {}), text: cookedText(count, reason, held, lies) };
     }
+    case 'worked': {
+      const { doing, thing, count, reason, text } = data;
+      return { ...base, doing, ...(thing ? { thing } : {}), count, reason, text };
+    }
+    case 'built':
+      return { ...base, thingId: data.thingId, what: data.what, mine: data.mine, text: builtText(data.what, data.mine) };
+    case 'lapsed':
+      return { ...base, thingId: data.thingId, what: data.what, now: data.now, text: lapsedText(data.what, data.now) };
+    case 'toolWorn':
+      return { ...base, tool: data.tool, text: toolWornText(data.tool) };
+    case 'toolBroke':
+      return { ...base, tool: data.tool, ...(data.scrap ? { scrap: data.scrap } : {}), text: toolBrokeText(data.tool, data.scrap) };
     case 'treeGrew':
       return { ...base, text: TREE_GREW };
+    case 'movedAside':
+      return { ...base, why: data.why, text: MOVED_ASIDE[data.why] };
     case 'caught':
       return { ...base, what: data.what, count: data.count, text: caughtText(data.count) };
     case 'milled':

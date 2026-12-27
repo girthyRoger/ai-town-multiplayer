@@ -1,20 +1,22 @@
-// Rooms inside buildings (town-4rn.4): the generated map, doors, beds and what is seen indoors.
+// Rooms inside buildings (town-4rn.4): the generated map; and, in the old town, doors, beds and what is seen indoors.
 import { Game } from './game';
 import { SerializedPlayer } from './player';
 import { defaultWorldMap } from '../map';
+import { oldTown } from './oldTown.forTests';
 import { ISOLATION, areaAt, areaName } from './areas';
 import { isWalkable, inMainArea } from './mapRefresh';
 import { HEAR_TALKING_BELOW, messageEvents } from './perception';
 import { SLEEP_SPOTS } from './rest';
-import { BED, DOOR, kindOf, thingsInView } from './things';
+import { BED, DOOR, ThingDef, kindOf, thingsInView } from './things';
 import { viewFrom } from './vision';
 import { tellEvent } from './eventLog';
 
 const MIN = 60_000;
-const map = defaultWorldMap();
+const map = oldTown();
 const areas = map.areas!;
 const things = map.things!;
-const door = (id: string) => things.find((t) => t.id === id)!;
+const doorIn = (things: ThingDef[]) => (id: string) => things.find((t) => t.id === id)!;
+const door = doorIn(things);
 
 const player = (id: string, x: number, y: number, extra: Partial<SerializedPlayer> = {}): SerializedPlayer => ({
   id,
@@ -84,6 +86,11 @@ function town(players: SerializedPlayer[], worldMap = map) {
 }
 
 describe('the map: rooms beside the town (town-4rn.4)', () => {
+  const map = defaultWorldMap();
+  const areas = map.areas!;
+  const things = map.things!;
+  const door = doorIn(things);
+
   test('each house has a room of its own: an area, a door in on its doorstep, a door out, three beds; the bakery (town-ryd.7) the same without beds', () => {
     expect(map.townWidth).toBe(64);
     expect(areas.map((a) => a.id).sort()).toEqual(['bakery', 'east-house', 'west-house']);

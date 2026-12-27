@@ -1,7 +1,7 @@
 // What went out of view a moment ago, and walking to it by name (town-9uw).
 import { coinsTown } from './coinsTown.forTests';
 import { REMEMBERED_MS, findRemembered } from './lately';
-import { defaultWorldMap } from '../map';
+import { oldTown } from './oldTown.forTests';
 import { tellEvent } from './eventLog';
 
 type Thing = { id: string; kind: string; cells: Array<[number, number]>; area?: string; leads?: string };
@@ -77,7 +77,7 @@ describe('what went out of view a moment ago (town-9uw)', () => {
   });
 
   test('in a building they have left, or out in the town from a room: the door on the way', () => {
-    const map = defaultWorldMap();
+    const map = oldTown();
     const things = map.things as unknown as Thing[];
     const bed = things.find((t) => t.kind === 'bed' && t.area === 'east-house')!;
     const [into, out] = ['in', 'out'].map((way) => things.find((t) => t.id === `door:east-house:${way}`)!);

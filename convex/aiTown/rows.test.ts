@@ -1,0 +1,200 @@
+// The soil and what is placed, through the engine and the database: loaded, worked on, saved in rows of their own (town-8lk.18).
+import { getConvexSize } from 'convex/values';
+import { placedNow } from '../world';
+import { memoryDb } from '../util/memoryDb.forTests';
+import { MAX_HUMAN_PLAYERS } from '../constants';
+import { DAY_MS, timeOfDay } from './clock';
+import { makeMap } from './coinsTown.forTests';
+import { FIRES, FIRE_PIT } from './fires';
+import { Game } from './game';
+import { loadRows } from './rows';
+import type { PlacedRow } from './placed';
+import type { SerializedPlayer } from './player';
+import { CROPS, Plot, plotId, plotOf, sow, tilled } from './soil';
+import { plotIn } from './soil.forTests';
+import { blocksOf } from './soilBlocks';
+import { STACK_KINDS, stackId, stackLimit } from './stacks';
+import type { SerializedWorld } from './world';
+
+const TICK = 16;
+const START = 3 * DAY_MS + 1000;
+
+/** A town in a database, whose engine is loaded from it and saves to it. */
+async function townOf({ plots = [], placed = [], world = {} }: { plots?: Plot[]; placed?: PlacedRow[]; world?: Partial<SerializedWorld> & { soil?: object[] } }) {
+  const { db, rows } = memoryDb();
+  const engineId = await db.insert('engines', { running: true, generationNumber: 0, currentTime: 0 });
+  const worldId = await db.insert('worlds', { nextId: 100, players: [], conversations: [], agents: [], clock: { time: START }, ...world });
+  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: 0, status: 'running' });
+  await db.insert('maps', { worldId, ...makeMap() });
+  for (const row of blocksOf(plots, START)) await db.insert('soilBlocks', { worldId, ...row });
+  for (const row of placed) await db.insert('placed', { worldId, ...row });
+  let now = 0;
+  const load = async () => {
+    const { engine, gameState } = await Game.load(db as any, worldId, 0);
+    return new Game({ ...engine, currentTime: now }, worldId, gameState);
+  };
+  const pass = (game: Game, ms: number, by = TICK) => {
+    for (const end = now + ms; now < end; ) game.tick((now += by));
+  };
+  /** Saves, and answers with the rows it wrote and took away. */
+  const save = async (game: Game) => {
+    const diff = game.takeDiff();
+    await Game.saveDiff({ db } as any, worldId, diff);
+    const keys = (c?: { put: object[]; gone: string[] }) => c && { put: c.put.map((r: any) => r.block ?? r.id), gone: c.gone };
+    return { soil: keys(diff.soil), placed: keys(diff.placed) };
+  };
+  return { db, rows, worldId, load, pass, save };
+}
+const NOTHING = { soil: undefined, placed: undefined };
+
+const STATES = ['bare', 'sown', 'sprouting', 'growing', 'tall and green', 'turning gold', 'ripe'] as const;
+/** A field with a row for each state wheat can be in, watered and not. */
+const FIELD = STATES.flatMap((state, y) => Array.from({ length: 10 }, (_, x) => plotIn(x, y, state, 'wheat', x % 2 ? 'characters:1' : undefined, 'Rosa')));
+const PIT: PlacedRow = { id: 'fire-pit:3,14', kind: FIRE_PIT, x: 3, y: 14, idleFor: 700, state: { burnsFor: FIRES[FIRE_PIT].logMs }, asOf: START };
+const CHEST: PlacedRow = { id: 'chest:9,19', kind: 'chest', x: 9, y: 19, idleFor: 0, stored: { character: 'characters:1', items: [{ kind: 'bread', count: 2, age: 7 }] }, asOf: START };
+
+/** All that the two tables hold, as a game has it, with the durations to the millisecond. */
+const standing = ({ world }: Game) => JSON.parse(JSON.stringify(world.rows(), (_, x) => (typeof x === 'number' ? Math.round(x) : x)));
+
+test('a town that is saved, loaded and goes on is the one that only went on, and time alone writes no row', async () => {
+  const start = { plots: FIELD, placed: [PIT, CHEST] };
+  const [often, never] = [await townOf(start), await townOf(start)];
+  const saved = structuredClone(often.rows('soilBlocks'));
+  const written = [];
+  for (let i = 0; i < 30; i++) {
+    const game = await often.load();
+    often.pass(game, 1008);
+    written.push(await often.save(game));
+  }
+  expect(written).toEqual(Array(30).fill(NOTHING));
+  const game = await never.load();
+  never.pass(game, 30 * 1008);
+  expect(standing(await often.load())).toEqual(standing(game));
+  expect(often.rows('soilBlocks')).toEqual(saved);
+});
+
+test('the engine writes only the rows that something happened to, and one that has come to nothing goes', async () => {
+  const t = await townOf({ plots: [...FIELD, plotOf(17, 17, { is: 'bare', left: 500 })], placed: [PIT, CHEST] });
+  const game = await t.load();
+  t.pass(game, 1008);
+  game.world.soil.set(plotId(9, 15), plotOf(9, 15, tilled()));
+  game.world.soil.get(plotId(1, 1))!.cell = sow('potato');
+  game.world.placed.get(PIT.id)!.idleFor = 0;
+  game.world.placed.delete(CHEST.id);
+  game.world.stores.clear();
+  expect(await t.save(game)).toEqual({ soil: { put: ['0,0', '1,1'], gone: ['2,2'] }, placed: { put: [PIT.id], gone: [CHEST.id] } });
+  expect(await t.save(game)).toEqual(NOTHING);
+  expect(t.rows('soilBlocks').map((r) => [r.block, r.asOf - START]).sort()).toEqual([['0,0', 1008], ['1,0', 0], ['1,1', 1008]]);
+  expect(t.rows('placed')).toMatchObject([{ id: PIT.id, idleFor: 0, state: { burnsFor: PIT.state!.burnsFor! - 1008 }, asOf: START + 1008 }]);
+  expect(standing(await t.load())).toEqual(standing(game));
+});
+
+test('what is in a placed thing is saved with its row, and not in the world', async () => {
+  const things = [{ id: 'barrel:1', water: 3 }];
+  const stores = [{ store: 'chest', character: 'characters:2', items: [{ kind: 'wheat', count: 1 }] }];
+  const t = await townOf({ placed: [PIT, CHEST], world: { things, stores } });
+  const game = await t.load();
+  expect([[...game.world.things.keys()], [...game.world.stores.values()].map((s) => s.store)]).toEqual([['barrel:1', PIT.id], ['chest', CHEST.id]]);
+  // Its fire goes out: a thing that is as it was put down has no state.
+  game.world.things.delete(PIT.id);
+  await t.save(game);
+  expect(t.rows('worlds')[0]).toMatchObject({ things, stores });
+  expect(t.rows('placed').find((r) => r.id === PIT.id)).not.toHaveProperty('state');
+  // Whoever watches is not shown what someone keeps.
+  const shown = await (placedNow as any)._handler({ db: t.db }, { worldId: t.worldId });
+  expect(shown.placed.map((r: object) => Object.keys(r).filter((k) => ['stored', 'worldId', '_id'].includes(k)))).toEqual([[], []]);
+  expect(shown.placed.map((r: PlacedRow) => r.id).sort()).toEqual([CHEST.id, PIT.id]);
+});
+
+describe('a host moves the clock, and no time passes over the soil', () => {
+  test.each<[string, string, object]>([
+    ['on to the night', 'setClock', { phase: 'night' }],
+    ['on to the next day', 'startDay', {}],
+    ['back to the first morning', 'startDay', { first: true }],
+  ])('%s: the rows are written once, and hold', async (_, name, args) => {
+    const t = await townOf({ plots: FIELD, placed: [PIT] });
+    const game = await t.load();
+    t.pass(game, 1008);
+    await t.save(game);
+    const before = standing(game);
+    game.handleInput(1, name as any, args as any);
+    // The first save may come before the clock has gone on at all.
+    const [first, second] = [await t.save(game), (t.pass(game, 1008), await t.save(game))];
+    expect([first, second].filter((s) => s.soil).length).toBe(1);
+    expect([first, second].filter((s) => s.placed).length).toBe(1);
+    t.pass(game, 1008);
+    expect(await t.save(game)).toEqual(NOTHING);
+    const cells = (s: typeof before) => s.soil.flatMap((b: any) => b.plots.map((p: Plot) => p.cell.is));
+    expect(cells(standing(game))).toEqual(cells(before));
+    expect(standing(await t.load())).toEqual(standing(game));
+    expect(t.rows('soilBlocks').every((r) => r.asOf <= t.rows('worlds')[0].clock.time)).toBe(true);
+  });
+});
+
+test('the rows are read once for a world document, however often they are asked for', async () => {
+  const t = await townOf({ plots: FIELD, placed: [PIT] });
+  const read: string[] = [];
+  const db = { query: (table: string) => (read.push(table), t.db.query(table)) } as any;
+  const world = await t.db.get(t.worldId);
+  const rows = await loadRows(db, world);
+  expect(await loadRows(db, world)).toBe(rows);
+  expect(read.sort()).toEqual(['placed', 'soilBlocks']);
+  // Another function, which read the world for itself, reads them for itself.
+  expect(await loadRows(db, await t.db.get(t.worldId))).toEqual(rows);
+  expect(read).toHaveLength(4);
+});
+
+test('soil that the release before saved in the world document is read by nobody, and gone with the first save', async () => {
+  const t = await townOf({ world: { soil: FIELD } });
+  const game = await t.load();
+  expect(game.world.soil.size).toBe(0);
+  await t.save(game);
+  expect(t.rows('worlds')[0]).not.toHaveProperty('soil');
+});
+
+describe('the world document stays far from the 1 MiB it can hold', () => {
+  const KIB = 1024;
+  // As the backend counts it, the fields it adds left out.
+  const sizeOf = (doc: object) => getConvexSize(JSON.parse(JSON.stringify(doc)));
+
+  test('on a worst day: as many players as can be, all at something, and 600 stacks', async () => {
+    const kinds = Object.keys(STACK_KINDS);
+    const goods = kinds.filter((k) => k !== 'water').map((kind) => ({ kind, count: 10 * stackLimit(kind), age: 1234567.5 }));
+    const who = (i: number) => `k17characterswithlongids${String(i).padStart(8, '0')}`;
+    const players = Array.from({ length: MAX_HUMAN_PLAYERS }, (_, i): SerializedPlayer => ({
+      id: `p:${i}`, human: who(i), lastInput: 1.7e12, position: { x: i + 0.5, y: 1 }, facing: { dx: 1, dy: 0 }, speed: 0.75, coins: 999,
+      hunger: { value: 51.5, level: 1 }, social: { value: 51.5, level: 1 }, energy: { value: 51.5, level: 1 }, health: { value: 51.5, level: 1 },
+      mood: { feelings: [{ kind: 'sleptOnGround', left: 9e6 }, { kind: 'malnourished' }], level: 0 },
+      carrying: { kind: 'bread', count: 5, age: 1234567.5 }, books: ['farming', 'cooking'],
+      commitment: { kind: 'walk', label: '(34, 12)', since: 1.7e12, because: 'x'.repeat(120) },
+      pathfinding: { destination: { x: 1, y: 1 }, started: 1.7e12, state: { kind: 'moving', path: Array.from({ length: 60 }, (__, s) => [s, 1, 1, 0, 1.7e12 + s]) } },
+      lately: Array.from({ length: 30 }, (__, n) => ({ what: 'thing' as const, id: `tree:${n},${n}`, name: 'tree', label: 'the tree by the copse', cells: [[n, n], [n, n + 1]], at: 1.7e12 })) as SerializedPlayer['lately'],
+    }));
+    const stacks = Array.from({ length: 600 }, (_, i) => ({ id: stackId(i % 60, Math.floor(i / 60)), kind: kinds[i % kinds.length], count: 9, x: i % 60, y: Math.floor(i / 60), age: 1234567.5 }));
+    const debts = Array.from({ length: 100 }, (_, i) => ({ number: i, owes: { character: who(1), name: 'Rosa' }, owed: { character: who(2), name: 'Rowan' }, what: 'pumpkin pie', count: 5, left: 5, by: 3, made: 1, offer: `offer ${i}`, state: 'outstanding' as const }));
+    const world = { players, stacks, debts, stores: players.map((p) => ({ store: 'chest', character: p.human!, items: goods })) };
+    const { world: saved } = (await (await townOf({ world })).load()).takeDiff();
+    expect([saved.players.length, saved.stacks!.length]).toEqual([MAX_HUMAN_PLAYERS, 600]);
+    expect(sizeOf(saved)).toBeLessThan(256 * KIB);
+  });
+
+  // At some 124 bytes a cell, about as many filled the world document while soil was in it: a few more, and no save worked.
+  test('with 8,000 tilled cells, which load, grow and are saved in their own rows', async () => {
+    const across = 100;
+    const plots = Array.from({ length: 8000 }, (_, i) => plotIn(i % across, Math.floor(i / across), STATES[i % STATES.length], 'wheat', 'k17characterswithlongids00000001', 'Rosa'));
+    const t = await townOf({ plots });
+    const game = await t.load();
+    expect(game.world.soil.size).toBe(8000);
+    t.pass(game, 1008, 252);
+    expect(await t.save(game)).toEqual(NOTHING);
+    // All of it changes at once.
+    for (const plot of game.world.soil.values()) plot.cell = sow('pumpkin');
+    const { soil } = await t.save(game);
+    expect(soil!.put).toHaveLength(Math.ceil(across / 8) * 10);
+    const again = await t.load();
+    expect([again.world.soil.size, [...again.world.soil.values()].every((p) => p.cell.is === 'sown' && p.cell.left === CROPS.pumpkin.withersMs)]).toEqual([8000, true]);
+    expect(sizeOf(t.rows('worlds')[0])).toBeLessThan(KIB);
+    expect(Math.max(...t.rows('soilBlocks').map(sizeOf))).toBeLessThan(16 * KIB);
+    expect(timeOfDay(again.world.clock).day).toBe(4);
+  });
+});

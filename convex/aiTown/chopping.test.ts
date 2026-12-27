@@ -108,8 +108,8 @@ describe('cutting trees (town-8lk.2)', () => {
     expect(t.chop()).toBe('done');
   });
 
-  test('wood is goods: 15 carried, 15 to a stack, dropped, picked up, traded, stored (150); it never spoils, and is not bought (criterion 4)', () => {
-    expect([stackLimit(WOOD), STACK_KINDS[WOOD].tradeable, STACK_KINDS[WOOD].keepsMs, storeHolds('chest', WOOD), Object.keys(BUYERS.stand.buys).includes(WOOD)]).toEqual([15, true, undefined, 150, false]);
+  test('wood is goods: 15 carried, 15 to a stack, dropped, picked up, traded, stored (45); it never spoils, and is not bought (criterion 4)', () => {
+    expect([stackLimit(WOOD), STACK_KINDS[WOOD].tradeable, STACK_KINDS[WOOD].keepsMs, storeHolds('chest', WOOD), Object.keys(BUYERS.stand.buys).includes(WOOD)]).toEqual([15, true, undefined, 45, false]);
     const t = wood([{ id: 'p:1', carrying: { kind: WOOD, count: 15 } }, { id: 'p:2' }], { things: [{ id: 'chest:1', kind: 'chest', cells: [[9, 4]] }] });
     t.input('drop', { playerId: 'p:1', count: 6 });
     t.input('grab', { playerId: 'p:2', kind: WOOD });
@@ -241,7 +241,7 @@ describe('cutting trees (town-8lk.2)', () => {
     // Loaded again, it is as it was; the layers are copied only where they differ.
     const map = new WorldMap(t.game.worldMap.serialize());
     const layers = map.objectTiles;
-    map.setFelled(new Map());
+    map.rejoin(new Map(), new Map());
     expect(map.objectTiles).toBe(layers);
     const states = new Map<string, ThingState>([[TREE.id, { id: TREE.id, felledFor: 1 }]]);
     const opened = openedTiles(layers, map.things, states);

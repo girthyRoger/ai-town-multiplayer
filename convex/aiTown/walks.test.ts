@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import { Game } from './game';
 import { inMainArea } from './mapRefresh';
+import { oldTown } from './oldTown.forTests';
 import { defaultWorldMap } from '../map';
 import { tileProps, topTile } from './tileClasses';
 import { SerializedWorldMap } from './worldMap';
@@ -317,7 +318,7 @@ describe('walkers who meet where there is no room to pass (town-beo)', () => {
 test('someone who comes in when every random cell tried is blocked is put on open ground all the same', () => {
   const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
   const world = { nextId: 100, conversations: [], agents: [], players: [] };
-  const game = new Game(engine, 'world' as any, { world, playerDescriptions: [], agentDescriptions: [], worldMap: defaultWorldMap() });
+  const game = new Game(engine, 'world' as any, { world, playerDescriptions: [], agentDescriptions: [], worldMap: oldTown() });
   // Always the cell in the corner.
   const random = jest.spyOn(Math, 'random').mockReturnValue(0);
   try {

@@ -2,11 +2,10 @@
 import { v } from 'convex/values';
 import type { Game } from './game';
 import { inputHandler } from './inputHandler';
-import { clearBlocked, groundOf } from './mapRefresh';
-import { parseGameId } from './ids';
+import { groundOf } from './mapRefresh';
 import type { Player } from './player';
-import { lying, noteLaid } from './putBy';
-import { WOOD, settle } from './stacks';
+import { layDown } from './putBy';
+import { WOOD } from './stacks';
 import type { ThingDef } from './things';
 import { fell, isFelled, isTree } from './trees';
 import { nearestCell } from './vision';
@@ -16,28 +15,14 @@ import { nearestCell } from './vision';
  * absent: a host did), so that it is within their reach. For the town's own log, the wood is theirs from there.
  */
 export function fellTree(game: Game, tree: ThingDef, count: number, by?: Player) {
-  const { things, stacks, putBy } = game.world;
-  fell(things, tree.id);
-  game.worldMap.setFelled(things);
+  fell(game.world.things, tree.id);
+  game.rejoin();
   if (count > 0) {
     const [x, y] = tree.cells[tree.cells.length - 1];
-    const before = lying(stacks.values(), WOOD);
-    settle(stacks, { kind: WOOD, count }, by ? nearestCell(tree, by.position).cell : { x, y }, undefined, groundOf(game.worldMap, undefined));
-    noteLaid(putBy, before, stacks.values(), WOOD, [{ ...(by?.human ? { character: by.human } : {}), count }]);
+    const from = by ? nearestCell(tree, by.position).cell : { x, y };
+    layDown(game.world, { kind: WOOD, count }, from, undefined, groundOf(game.worldMap, undefined), () => [{ ...(by?.human ? { character: by.human } : {}), count }]);
   }
   if (by?.human) game.log({ kind: 'treeFelled', playerId: by.id, character: by.human, tree: tree.id, count });
-}
-
-/** Trees are trees again: whoever and whatever is on their ground goes to the nearest free cell, as when the map changes. Returns the CLI players moved. */
-export function treesStand(game: Game): string[] {
-  game.worldMap.setFelled(game.world.things);
-  const moved = clearBlocked(game, game.lastTick ?? 0).relocations.map(({ playerId }) => game.world.players.get(parseGameId('players', playerId))!);
-  for (const player of moved) {
-    // They are not where they ate or worked any more.
-    player.stopEating(game, 'moved');
-    player.stopWork(game, 'moved');
-  }
-  return moved.filter((p) => p.human).map((p) => p.id);
 }
 
 export const forestInputs = {

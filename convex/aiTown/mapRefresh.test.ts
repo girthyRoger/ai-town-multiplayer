@@ -123,7 +123,7 @@ test('refreshMap moves stuck players, re-plans blocked paths, and is idempotent'
   game.takeDiff();
   const players = [...game.world.players.values()].map((p) => p.serialize());
   const again = game.handleInput(t, 'refreshMap', { map: makeMap(wall) });
-  expect(again).toEqual({ changed: false, relocated: [], replanned: [] });
+  expect(again).toEqual({ changed: false, relocated: [], replanned: [], takenDown: [] });
   expect([...game.world.players.values()].map((p) => p.serialize())).toEqual(players);
   expect(game.takeDiff().worldMap).toBeUndefined();
 });
