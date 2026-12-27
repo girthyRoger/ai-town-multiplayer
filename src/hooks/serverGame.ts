@@ -23,6 +23,7 @@ export function useServerGame(worldId: Id<'worlds'> | undefined): ServerGame | u
   const worldState = useQuery(api.world.worldState, worldId ? { worldId } : 'skip');
   const descriptions = useQuery(api.world.gameDescriptions, worldId ? { worldId } : 'skip');
   const placed = useQuery(api.world.placedNow, worldId ? { worldId } : 'skip');
+  const soil = useQuery(api.world.soilNow, worldId ? { worldId } : 'skip');
   // The map as it is now (aiTown/mapNow.ts) is put together again only as one of what it is made of has changed.
   const saved = descriptions?.worldMap;
   // Of the states of things, which are sent every second, only these are seen on it.
@@ -33,15 +34,15 @@ export function useServerGame(worldId: Id<'worlds'> | undefined): ServerGame | u
       return undefined;
     }
     const map = new WorldMap(saved);
-    map.rejoin(unpack(placed.placed).placed, new Map(felled?.map((t) => [t.id, t])));
+    map.rejoin(unpack(placed).placed, new Map(felled?.map((t) => [t.id, t])));
     return map;
   }, [saved, placed, which]);
   const game = useMemo(() => {
-    if (!worldState || !descriptions || !placed || !worldMap) {
+    if (!worldState || !descriptions || !placed || !soil || !worldMap) {
       return undefined;
     }
     return {
-      world: new World(worldState.world, placed),
+      world: new World(worldState.world, { placed, soil }),
       agentDescriptions: parseMap(
         descriptions.agentDescriptions,
         AgentDescription,
@@ -54,6 +55,6 @@ export function useServerGame(worldId: Id<'worlds'> | undefined): ServerGame | u
       ),
       worldMap,
     };
-  }, [worldState, descriptions, placed, worldMap]);
+  }, [worldState, descriptions, placed, soil, worldMap]);
   return game;
 }

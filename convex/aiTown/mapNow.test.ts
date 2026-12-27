@@ -1,9 +1,10 @@
 // The map as it is now (town-beo): the saved one with what players put up joined in; nothing that was given is written to.
 import { areaAt } from './areas';
-import { BUILDING_SITE, BUILDS, footprint } from './builds';
+import { BUILDING_SITE, BUILDS, closedBy, footprint } from './builds';
+import { countReads } from './countReads.forTests';
 import { mapNow } from './mapNow';
 import { inMainArea, isWalkable, worldMapsEqual } from './mapRefresh';
-import { Placed } from './placed';
+import { Placed, addPlaced, finishPlaced, placedId, removePlaced } from './placed';
 import { BRAM, LOTS, ROSA, TOWN, map, standing } from './placedTown.forTests';
 import { LAYOUTS, ROOM_LAYER, roomRect } from './rooms';
 import { DOOR } from './things';
@@ -59,6 +60,35 @@ test('no two buildings are called alike; one that is nobody\'s is abandoned; a f
   expect(named(now).sort()).toEqual(["Bram's second smithy", "Bram's smithy", "Rosa's smithy"]);
   expect(named(join(standing({ kind: 'bakery', ...at(0), owner: undefined })))).toEqual(['an abandoned bakery']);
   expect(now.things!.at(-1)).toMatchObject({ kind: 'fire pit' });
+});
+
+test('a name stays with its building: whatever is built after it, wherever, and whatever else goes', () => {
+  const placed = new Map<string, Placed>();
+  // The last corners come first by their ids.
+  const [first, second, third, fourth] = LOTS.slice(0, 4).map(({ x, y }) => ({ kind: 'smithy', x, y, owner: BRAM })).sort((a, b) => (placedId('', a.x, a.y) < placedId('', b.x, b.y) ? 1 : -1));
+  const nameOf = (lot: typeof first) => join(placed).places!.find((p) => p.id === placedId('smithy', lot.x, lot.y))?.name;
+  const begin = (lot: typeof first) => addPlaced({ placed }, { ...lot, site: { brought: [], done: 0 } }).id;
+  const sites = [first, second].map(begin);
+  expect([first, second].map(nameOf)).toEqual(["Bram's building site (a smithy)", "Bram's second building site (a smithy)"]);
+  // The second is finished before the first.
+  finishPlaced({ placed }, sites[1]);
+  expect([first, second].map(nameOf)).toEqual(["Bram's building site (a smithy)", "Bram's smithy"]);
+  finishPlaced({ placed }, sites[0]);
+  finishPlaced({ placed }, begin(third));
+  expect([first, second, third].map(nameOf)).toEqual(["Bram's second smithy", "Bram's smithy", "Bram's third smithy"]);
+  removePlaced({ placed, things: new Map(), stores: new Map() }, sites[0]);
+  expect([second, third].map(nameOf)).toEqual(["Bram's smithy", "Bram's third smithy"]);
+  // The name that is free is given again.
+  finishPlaced({ placed }, begin(fourth));
+  expect([second, third, fourth].map(nameOf)).toEqual(["Bram's smithy", "Bram's third smithy", "Bram's second smithy"]);
+});
+
+test('of very many that are nobody\'s, each has its number in words that are right', () => {
+  const names = named(join(standing(...Array.from({ length: 113 }, (_, i) => ({ kind: 'smithy', x: 1 + (i % 10), y: 1 + Math.floor(i / 10), owner: undefined })))));
+  expect([1, 8, 10, 11, 12, 18, 21, 22, 23, 80, 101, 111, 113].map((nth) => names[nth - 1])).toEqual([
+    'an abandoned smithy', 'an eighth abandoned smithy', 'a tenth abandoned smithy', 'an 11th abandoned smithy', 'a 12th abandoned smithy', 'an 18th abandoned smithy', 'a 21st abandoned smithy',
+    'a 22nd abandoned smithy', 'a 23rd abandoned smithy', 'an 80th abandoned smithy', 'a 101st abandoned smithy', 'a 111th abandoned smithy', 'a 113th abandoned smithy',
+  ]);
 });
 
 test('what comes with a building stands in it from the start: under the roof of one without a room, else in its room', () => {
@@ -139,15 +169,16 @@ describe('as the map changes in the engine (WorldMap.rejoin)', () => {
   });
 });
 
-test('forty buildings with rooms are joined in a few milliseconds', () => {
+test('forty buildings with rooms are joined by reading no more of the map than the columns they stand in, once', () => {
   const lots = Array.from({ length: 40 }, (_, i) => ({ kind: i % 2 ? 'bakery' : 'sawmill', x: 1 + 6 * (i % 10), y: 1 + 7 * Math.floor(i / 10) }));
-  const placed = standing(...lots);
-  // The best of several, once it is warm: 5 ms is the budget, and jest is slower than the server by up to this much.
-  const [BUDGET, JEST_IS_SLOWER] = [5, 8];
-  const took = Array.from({ length: 30 }, () => {
-    const from = performance.now();
-    join(placed);
-    return performance.now() - from;
-  });
-  expect(Math.min(...took)).toBeLessThan(BUDGET * JEST_IS_SLOWER);
+  const { counted, reads } = countReads(map);
+  const now = mapNow(counted, standing(...lots), NONE);
+  const closed = new Set(lots.flatMap((lot) => closedBy(lot).map(([x]) => x)));
+  expect(reads().cells).toBe(closed.size * map.height);
+  // Once, for its trees.
+  expect(reads().things).toBeLessThanOrEqual(map.things!.length);
+  // Of the columns east of the town, those that no room is in are one and the same.
+  const rooms = now.areas!.slice(map.areas!.length).map(({ rect: [x0, , x1] }) => x1 - x0 + 1);
+  const made = new Set([...now.objectTiles, ...now.bgTiles].flat()).size - new Set([...map.objectTiles, ...map.bgTiles].flat()).size;
+  expect(made).toBeLessThanOrEqual(closed.size + 2 * rooms.reduce((sum, w) => sum + w, 0) + map.objectTiles.length + map.bgTiles.length);
 });

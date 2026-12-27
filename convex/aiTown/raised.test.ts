@@ -8,9 +8,19 @@ import { groundProblem } from './farming';
 import { misfits } from './ground';
 import { tillRefusal } from './refusals';
 import { jest } from '@jest/globals';
-import { applyMapRefresh, isWalkable } from './mapRefresh';
-import { addPlaced, finishPlaced, fittingsOf, placedId } from './placed';
-import { BRAM, LOTS, NOW, person, map, placedTown, standing } from './placedTown.forTests';
+import { townOf } from './command';
+import { FIRES } from './fires';
+import { takeDown } from './takeDown';
+import type { Game } from './game';
+import { applyMapRefresh, inMainArea, isWalkable } from './mapRefresh';
+import { Placed, addPlaced, finishPlaced, fittingsOf, placedId } from './placed';
+import { BRAM, LOTS, NOW, ROSA, person, map, placedTown, standing } from './placedTown.forTests';
+import type { Actor } from './actor';
+import { FITTINGS } from './fittings';
+import { CollectPlan, applyCollect, keptItems, planCollect } from './kept';
+import { Carrying, STACK_KINDS, isStackKind, spills, stackLimit } from './stacks';
+import { setStored } from './stores';
+import type { SerializedWorld } from './world';
 import { LAYOUTS, roomRect } from './rooms';
 import { SerializedPlayer } from './player';
 import { BUILDS, footprint } from './builds';
@@ -155,7 +165,7 @@ describe('its room', () => {
   test('whoever comes to the town comes to the town, however many rooms there are', () => {
     const t = placedTown([]);
     for (let room = 0; room < 40; room++) t.game.world.placed.set(`${room}`, { id: `${room}`, kind: 'bakery', ...LOT, room, idleFor: 0 });
-    t.game.rejoin();
+    t.game.rejoin('putUp');
     const spots = Array.from({ length: 200 }, () => arrivalSpot(t.game, NOW)!);
     const commonest = Math.max(...[...spots.reduce((n, { x, y }) => n.set(`${x},${y}`, (n.get(`${x},${y}`) ?? 0) + 1), new Map<string, number>()).values()]);
     expect(commonest / spots.length).toBeLessThan(0.1);
@@ -215,12 +225,149 @@ describe('one is taken down', () => {
     const chest = addPlaced(world, { kind: 'chest', x, y, area: A });
     world.stores.set('chest of p:1', { store: chest.id, character: 'human p:1', items: [{ kind: 'flour', count: 7 }] });
     world.rents = { day: 1, paid: [{ character: 'human p:1', thing: chest.id }, { character: 'human p:1', thing: 'windmill' }] };
-    t.game.rejoin();
+    t.game.rejoin('putUp');
     t.input('setPlaced', { kind: 'bakery', ...LOT, gone: true });
     expect([...world.stacks.values()].find((s) => s.kind === 'flour')).toMatchObject({ count: 7 });
     expect([...world.putBy.values()]).toMatchObject([{ what: 'flour', shares: [{ character: 'human p:1', count: 7 }] }]);
     expect([...world.stores.values()].some((s) => s.store === chest.id)).toBe(false);
     expect(world.rents!.paid).toEqual([{ character: 'human p:1', thing: 'windmill' }]);
+  });
+
+  describe('nothing of what was in it is lost', () => {
+    const at = (kind: string, building = 0) => inRoom(building, layout.spots.find((s) => s.kind === kind)!.at);
+    const OVEN = placedId('oven', at('oven').x, at('oven').y);
+    /** A town with Bram's bakery, or nobody's, a chest in it, and these goods of each character in that. */
+    const stocked = (stored: Record<string, Carrying[]>, { abandoned = false, players = [] as SerializedPlayer[], world = {} as Partial<SerializedWorld>, worldMap = map } = {}) => {
+      const placed = standing({ kind: 'bakery', ...LOT, ...(abandoned ? { owner: undefined } : {}) });
+      const chest = addPlaced({ placed }, { kind: 'chest', ...at('chest'), area: A });
+      const t = placedTown(players, { placed, world, worldMap });
+      for (const [character, items] of Object.entries(stored)) for (const item of items) setStored(t.game.world.stores, chest.id, character, item.kind, item);
+      return { ...t, chest: chest.id, gone: () => t.input('setPlaced', { kind: 'bakery', ...LOT, gone: true }) };
+    };
+    const DRY = Object.keys(STACK_KINDS).filter((kind) => !spills(kind) && !(kind in BUILDS.bakery.takes));
+    /** So many times what the arms hold, of every kind that can be stored, but for what the bakery itself leaves. */
+    const armfuls = (n: number) => DRY.map((kind): Carrying => ({ kind, count: n * stackLimit(kind) }));
+    const sum = (goods: Iterable<{ kind: string; count: number }>) => [...goods].reduce<Record<string, number>>((all, { kind, count }) => ({ ...all, [kind]: (all[kind] ?? 0) + count }), {});
+    /** All there is on the ground and in what the town keeps, but for what the building was made of. */
+    const left = ({ world }: Game) => sum([...world.stacks.values(), ...[...world.kept.values()].flatMap((k) => k.items)].filter((g) => !(g.kind in BUILDS.bakery.takes)));
+    const allCanBeFetched = (game: Game) => {
+      for (const { x, y, area } of game.world.stacks.values()) expect([x, y, area, inMainArea(game.worldMap, { x, y })]).toEqual([x, y, undefined, true]);
+    };
+
+    test.each<[number, string[]]>([[1, []], [20, ['human p:1']], [200, ['human p:1']]])('a chest with %i times what the arms hold of every kind: what finds no ground is kept for whose it is', (n, keptFor) => {
+      const t = stocked({ 'human p:1': armfuls(n) });
+      t.gone();
+      expect(left(t.game)).toEqual(sum(armfuls(n)));
+      expect([...t.game.world.kept.keys()].filter((c) => c !== BRAM.character)).toEqual(keptFor);
+      allCanBeFetched(t.game);
+    });
+
+    test('tools are each as worn as they were, on the ground and at the board, where they are collected one by one', () => {
+      const worn = Array.from({ length: 1500 }, (_, i) => ({ kind: 'mallet', count: 1, wear: 1 + (i % 99) }));
+      const t = stocked({}, { players: [person('p:1', 3, 3)] });
+      t.game.world.stores.set('of p:1', { store: t.chest, character: 'human p:1', items: worn });
+      t.gone();
+      const { stacks, kept } = t.game.world;
+      const wears = () => [...[...stacks.values()].filter((s) => s.kind === 'mallet'), ...keptItems(kept, 'human p:1')].map((m) => m.wear!).sort((a, b) => a - b);
+      expect(wears()).toEqual(worn.map((m) => m.wear).sort((a, b) => a - b));
+      const items = keptItems(kept, 'human p:1');
+      expect(items.length).toBeGreaterThan(100);
+      const board = map.things!.find((x) => x.kind === 'board')!;
+      const who = { ...t.p('p:1'), human: 'human p:1', position: { x: board.cells[0][0], y: board.cells[0][1] + 1 }, carrying: undefined } as Actor;
+      const plan = planCollect(map.things!, kept, who);
+      expect(plan).toMatchObject({ ok: true, taken: 1, left: 0, holding: items[0] });
+      applyCollect(kept, who, plan as CollectPlan & { ok: true });
+      expect(keptItems(kept, 'human p:1')).toEqual(items.slice(1));
+    });
+
+    test('of several characters in one store, each is kept their own', () => {
+      const [ann, bo] = [{ kind: 'flour', count: 40_000 }, { kind: 'flour', count: 30_000 }];
+      const t = stocked({ 'human p:1': [ann], 'human p:2': [bo] });
+      t.gone();
+      const kept = ['human p:1', 'human p:2'].map((c) => t.game.world.kept.get(c)!.items);
+      expect(left(t.game)).toEqual({ flour: 70_000 });
+      expect(kept[1]).toEqual([{ kind: 'flour', count: 30_000 }]);
+      expect(kept[0][0].count).toBeLessThan(40_000);
+    });
+
+    test('what is in its oven lies there as it is, and the logs that do not burn yet; the water is spilled', () => {
+      const t = stocked({});
+      t.game.world.things.set(OVEN, { id: OVEN, flour: 10, water: 5, holds: [{ kind: 'pumpkin', count: 4 }], burnsFor: 2.5 * FIRES.oven.logMs });
+      t.gone();
+      expect(left(t.game)).toEqual({ flour: 10, pumpkin: 4, wood: 2 });
+      expect([...t.game.world.things.keys()]).toEqual([]);
+      allCanBeFetched(t.game);
+    });
+
+    test('what is on a fire that is nobody\'s lies where it was', () => {
+      const pit = { kind: 'fire pit', ...LOT };
+      const t = placedTown([], { placed: standing({ ...pit, owner: undefined }) });
+      const id = placedId('fire pit', LOT.x, LOT.y);
+      t.game.world.things.set(id, { id, holds: [{ kind: 'potato', count: 3 }], burnsFor: FIRES['fire pit'].logMs });
+      t.input('setPlaced', { ...pit, gone: true });
+      // With half of the three logs that it was built of.
+      expect(left(t.game)).toEqual({ potato: 3, wood: 2 });
+    });
+
+    /** Every cell near is taken by other goods. */
+    const covered = () => {
+      const near = footprint({ kind: 'mill', ...LOT }).flatMap(([x, y]) => Array.from({ length: 41 * 41 }, (_, i) => [x - 20 + (i % 41), y - 20 + Math.floor(i / 41)]));
+      const cells = new Map(near.filter(([x, y]) => x >= 0 && y >= 0 && inMainArea(map, { x, y })).map(([x, y]) => [`stack:${x},${y}`, { x, y }]));
+      return [...cells].map(([id, cell]) => ({ id, kind: 'berries', count: 10, ...cell }));
+    };
+    const floor = { ...at('chest'), y: at('chest').y + 1 };
+    const onFloor = { id: `stack:${floor.x},${floor.y}`, kind: 'wheat', count: 9, ...floor, area: A };
+
+    test('with no ground free, what lay on its floor and in its oven is kept for its owner; if it is nobody\'s, it lies further off', () => {
+      for (const abandoned of [false, true]) {
+        const stacks = covered();
+        const t = stocked({}, { abandoned, world: { stacks: [...stacks, onFloor], things: [{ id: OVEN, flour: 8 }] } });
+        t.gone();
+        expect(left(t.game)).toEqual({ berries: 10 * stacks.length, wheat: 9, flour: 8 });
+        expect(sum(t.game.world.kept.get(BRAM.character)?.items.filter((i) => !(i.kind in BUILDS.bakery.takes)) ?? [])).toEqual(abandoned ? {} : { wheat: 9, flour: 8 });
+        allCanBeFetched(t.game);
+      }
+    });
+
+    test('on a map that closes the ground in front of its door, it lies where it can be fetched', () => {
+      const closed = structuredClone(map);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if ((dx || dy) && !isUnder({ x: front.x + dx, y: front.y + dy })) closed.objectTiles[0][front.x + dx][front.y + dy] = 0;
+      const t = stocked({ 'human p:1': [{ kind: 'flour', count: 7 }] }, { worldMap: closed });
+      expect([isWalkable(t.game.worldMap, front), inMainArea(t.game.worldMap, front)]).toEqual([true, false]);
+      t.gone();
+      expect(left(t.game)).toEqual({ flour: 7 });
+      expect(t.game.world.kept.has('human p:1')).toBe(false);
+      allCanBeFetched(t.game);
+    });
+
+    test('a chest that is taken down by itself leaves its goods in the room, and what the floor has no room for is kept', () => {
+      const t = stocked({ 'human p:1': [{ kind: 'flour', count: 10_000 }] });
+      const { x, y } = at('chest');
+      t.input('setPlaced', { kind: 'chest', x, y, gone: true });
+      expect(left(t.game)).toEqual({ flour: 10_000 });
+      expect([...t.game.world.stacks.values()].every((s) => s.area === A)).toBe(true);
+      expect(t.game.world.kept.get('human p:1')!.items[0].count).toBeGreaterThan(5000);
+    });
+
+    test('whoever something is kept for is told so at once, or once they are in the town and their CLI knows of it; and nobody else is', () => {
+      const t = stocked({ 'human p:1': armfuls(200), 'human p:2': armfuls(200), 'human p:4': armfuls(200) }, { players: [person('p:1', 3, 3, { knowsDebts: true }), person('p:2', 5, 3), person('p:3', 7, 3, { knowsDebts: true })] });
+      t.gone();
+      const TOLD = { kind: 'takenDown', playerId: 'p:1', name: "Bram's bakery", kept: true };
+      expect(t.told('p:1')).toEqual([TOLD]);
+      expect([t.told('p:2'), t.told('p:3')]).toEqual([[], []]);
+      t.input('tellDebts', { playerId: 'p:2' });
+      expect(t.told('p:2')).toEqual([{ ...TOLD, playerId: 'p:2' }]);
+      expect(t.game.world.kept.get('human p:4')!.news).toEqual([{ news: 'takenDown', name: "Bram's bakery", kept: true }]);
+      expect(t.game.world.kept.get('human p:1')!.told).toBe(true);
+    });
+  });
+
+  test('whoever is in it is out of it even where the map has no ground left to stand on', () => {
+    const t = placedTown([inside('p:1', A, 0)], { placed: BAKERIES() });
+    const town = townOf(t.game, NOW);
+    const shut = { ...map, objectTiles: map.objectTiles.map((layer) => layer.map((column) => column.map(() => 0))) };
+    takeDown(Object.defineProperty({ ...town, rejoin: () => {} }, 'map', { value: shut }), A);
+    expect([t.p('p:1').inside, t.p('p:1').position]).toEqual([undefined, front]);
   });
 
   test('half of what it was built of is left where it stood; where one was being built, all that was brought', () => {
@@ -250,12 +397,37 @@ describe('the map is changed as they stand (map:refresh)', () => {
     expect(t.game.takeDiff().worldMap!.width).toBe(map.width);
   });
 
-  test('one that there is no room for on it any more is taken down, with whoever is in it put out; the rest stay', () => {
-    const t = placedTown([inside('p:1', A, 0), inside('p:2', B, 1)], { placed: BAKERIES() });
-    const walled = structuredClone(map);
-    walled.objectTiles[0][LOT.x + 2][LOT.y - 1] = 0;
+  const blockedAt = (x: number, y: number) => {
+    const blocked = structuredClone(map);
+    blocked.objectTiles[0][x][y] = 0;
+    return blocked;
+  };
+
+  test('one that only the gap round it is broken of stays, though it could not be built there now', () => {
+    const t = placedTown([inside('p:1', A, 0)], { placed: BAKERIES() });
+    const walled = blockedAt(LOT.x + 2, LOT.y - 1);
     expect(misfits('bakery', LOT, { map: walled, soil: new Map() })).toHaveLength(1);
-    expect(applyMapRefresh(t.game, NOW, walled)).toMatchObject({ changed: true, takenDown: [A] });
+    expect(applyMapRefresh(t.game, NOW, walled)).toMatchObject({ changed: true, takenDown: [] });
+    expect([t.game.world.placed.has(A), t.p('p:1').inside]).toEqual([true, A]);
+  });
+
+  test('one that is taken down for it leaves all that went into it, and into what was fitted in it, and its owner is told why', () => {
+    const [bram, rosa] = [person('p:1', 3, 3, { human: BRAM.character, knowsDebts: true }), person('p:2', 5, 3, { human: ROSA.character, knowsDebts: true })];
+    const t = placedTown([bram, rosa], { placed: standing(SMITHY, { kind: 'workbench', ...OTHER, owner: ROSA }) });
+    const changed = blockedAt(LOT.x + 2, LOT.y + 3);
+    changed.objectTiles[0][OTHER.x][OTHER.y] = 0;
+    expect(applyMapRefresh(t.game, NOW, changed).takenDown).toHaveLength(2);
+    const wood = [...t.game.world.stacks.values()].reduce((sum, { count }) => sum + count, 0);
+    expect(wood).toBe(BUILDS.smithy.takes.wood + BUILDS.workbench.takes.wood);
+    expect(t.game.events.map((e) => e.data)).toEqual([
+      { kind: 'takenDown', playerId: 'p:1', name: "Bram's smithy", newMap: true },
+      { kind: 'takenDown', playerId: 'p:2', name: `the workbench at (${OTHER.x}, ${OTHER.y})`, newMap: true },
+    ]);
+  });
+
+  test('one whose own ground is no longer plain grass is taken down, with whoever is in it put out; the rest stay', () => {
+    const t = placedTown([inside('p:1', A, 0), inside('p:2', B, 1)], { placed: BAKERIES() });
+    expect(applyMapRefresh(t.game, NOW, blockedAt(LOT.x + 2, LOT.y + 3))).toMatchObject({ changed: true, takenDown: [A] });
     expect(t.p('p:1').inside).toBeUndefined();
     expect(isWalkable(t.game.worldMap, t.p('p:1').position)).toBe(true);
     expect(t.p('p:2').inside).toBe(B);
@@ -265,8 +437,28 @@ describe('the map is changed as they stand (map:refresh)', () => {
   });
 });
 
-test('whoever is moved is told why in words', () => {
-  const text = (why: string) => (tellEvent(0, { _id: 'e', at: 0, data: { kind: 'movedAside', playerId: 'p:1', why } } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0) as any).text;
-  expect(text('putUp')).toBe('Something was put up where you were, and you were moved to the nearest free ground.');
-  expect(text('takenDown')).toBe('The building you were in was taken down. You are in front of where it stood.');
+test('all that something is built of can lie on the ground, and be kept', () => {
+  const materials = [...Object.values(BUILDS), ...Object.values(FITTINGS)].flatMap(({ takes = {} }) => Object.keys(takes));
+  expect(materials.filter((kind) => !isStackKind(kind) || spills(kind))).toEqual([]);
+});
+
+test('a row of a kind that this release does not know is left out of the map, and kept', () => {
+  const kiln = { id: 'kiln:3,3', kind: 'kiln', x: 3, y: 3, idleFor: 0 };
+  const shelf = { id: 'counter:4,4', kind: 'counter', x: 4, y: 4, area: kiln.id, idleFor: 0 };
+  const t = placedTown([], { placed: new Map([...standing(SMITHY), [kiln.id, kiln], [shelf.id, shelf]]) });
+  expect(t.game.worldMap.things.slice(map.things!.length).map((x) => x.kind)).toEqual(['smithy']);
+  expect(console.warn).toHaveBeenCalledTimes(1);
+  expect(console.warn).toHaveBeenCalledWith('Left out of the map, as this release does not know what they are: kiln:3,3, counter:4,4');
+  t.pass(1);
+  expect(t.game.takeDiff().placed).toBeUndefined();
+  expect([...t.game.world.placed.keys()]).toContain(kiln.id);
+});
+
+test('whoever is moved, or had something in what was taken down, is told of it in words', () => {
+  const text = (data: object) => (tellEvent(0, { _id: 'e', at: 0, data: { playerId: 'p:1', ...data } } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0) as any).text;
+  expect(text({ kind: 'movedAside', why: 'putUp' })).toBe('Something was put up where you were, and you were moved to the nearest free ground.');
+  expect(text({ kind: 'movedAside', why: 'takenDown' })).toBe('The building you were in was taken down. You are in front of where it stood.');
+  expect(text({ kind: 'takenDown', name: "Bram's bakery", kept: true })).toBe("Bram's bakery was taken down. What there was no room for on the ground is kept for you at the board.");
+  expect(text({ kind: 'takenDown', name: 'the workbench at (4, 5)', newMap: true })).toBe('The town has changed, and there is no ground any more for the workbench at (4, 5): it was taken down. All that it was made of lies where it stood.');
+  expect(text({ kind: 'takenDown', name: "Bram's bakery", newMap: true, kept: true })).toMatch(/lies where it stood\. What there was no room for on the ground is kept for you at the board\.$/);
 });

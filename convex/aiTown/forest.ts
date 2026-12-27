@@ -16,7 +16,7 @@ import { nearestCell } from './vision';
  */
 export function fellTree(game: Game, tree: ThingDef, count: number, by?: Player) {
   fell(game.world.things, tree.id);
-  game.rejoin();
+  game.rejoin('opened');
   if (count > 0) {
     const [x, y] = tree.cells[tree.cells.length - 1];
     const from = by ? nearestCell(tree, by.position).cell : { x, y };

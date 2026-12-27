@@ -236,7 +236,6 @@ export const plotOf = (x: number, y: number, cell: Cell, owner?: Owner): Plot =>
 /** Soil whose owner is no more: bare, nobody's, and grass in time. Nobody can plant there, and it keeps nobody away. */
 export const nobodys = (x: number, y: number): Plot => plotOf(x, y, tilled());
 
-
 /** What a host can set a cell to (`testing:setSoil`). */
 export const soilStateValidator = v.union(
   v.literal('none'),

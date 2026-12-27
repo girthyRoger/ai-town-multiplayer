@@ -65,6 +65,7 @@ import type * as playerMemory_core from "../playerMemory/core.js";
 import type * as playerMemory_store from "../playerMemory/store.js";
 import type * as playtestReport from "../playtestReport.js";
 import type * as signInPages from "../signInPages.js";
+import type * as startAgain from "../startAgain.js";
 import type * as testing from "../testing.js";
 import type * as town from "../town.js";
 import type * as util_FastIntegerCompression from "../util/FastIntegerCompression.js";
@@ -149,6 +150,7 @@ declare const fullApi: ApiFromModules<{
   "playerMemory/store": typeof playerMemory_store;
   playtestReport: typeof playtestReport;
   signInPages: typeof signInPages;
+  startAgain: typeof startAgain;
   testing: typeof testing;
   town: typeof town;
   "util/FastIntegerCompression": typeof util_FastIntegerCompression;
