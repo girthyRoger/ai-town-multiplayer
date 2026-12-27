@@ -61,7 +61,8 @@ import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitm
 import { NotDone, inWordsOf, notDoneText } from './refusals';
 import type { JoinEndReason, MemberGoneReason } from './group';
 import { Spirits, spiritsText } from './workSpeed';
-import { Takings, takingsText } from './takings';
+import type { Takings } from './takings';
+import { takingsText } from './takingsWords';
 import { WORKS, WorkKind } from './works';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */

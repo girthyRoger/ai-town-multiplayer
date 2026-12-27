@@ -12,7 +12,7 @@ import { Shelf, counterRows, goodsOn, passedShelf, shelvesOf } from './shelves';
 import { BRAM, LOTS, ROSA, person, placedTown, standing } from './placedTown.forTests';
 import type { SerializedPlayer } from './player';
 import { STACK_KINDS, stackLimit } from './stacks';
-import { takingsText } from './takings';
+import { takingsText } from './takingsWords';
 import { characterDay, townDays } from '../playtestDays';
 
 beforeEach(() => {
@@ -93,9 +93,10 @@ test('an owner paid while they were away is told as they come back: one line of 
   const told = back();
   expect(told).toMatchObject([{ for: 'order', coins: 6, goods: [{ kind: 'wood', count: 2 }] }, { for: 'sale', coins: 10, goods: [{ kind: 'plank', count: 2 }] }]);
   expect(told.map(takingsText)).toEqual([
-    'While you were away, others brought 2 wood that you asked for, and were paid 6 coins of those you had set aside. The goods wait at your counter.',
+    'While you were away, others brought 2 wood that you asked for, and were paid 6 coins out of what you had set aside. The goods wait at your counter.',
     'While you were away, you sold 2 planks for 10 coins.',
   ]);
+  expect(takingsText({ for: 'use', coins: 1 })).toBe('While you were away, others paid you 1 coin for the use of what is yours.');
   // Once.
   expect(t.game.world.kept.get(BRAM.character)?.news).toBeUndefined();
 });

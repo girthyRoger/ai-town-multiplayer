@@ -8,11 +8,11 @@ import {
   planUnstock, planUnwant, planWant,
 } from './counters';
 import { buyRefusal, fetchRefusal, fillRefusal, stockRefusal, wantRefusal } from './counterWords';
-import { payTo } from './debts';
+import { payOwner, payTo, tookIn } from './debts';
 import type { Game } from './game';
 import { keepGoods } from './kept';
 import { Shelf, goodsOn, setAside, shelvesOf } from './shelves';
-import { payOwner, tookIn } from './takings';
+
 import { COINS, Side } from './trades';
 
 export const marketOf = ({ things, world: { placed, counters } }: Pick<Town, 'things' | 'world'>): Market => ({ things, placed, counters });

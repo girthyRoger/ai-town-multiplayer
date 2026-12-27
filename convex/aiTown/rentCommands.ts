@@ -3,7 +3,8 @@
 import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { Town, answeredAtOnce, doer, handsOf } from './command';
-import { TookIn, payOwner } from './takings';
+import { payOwner } from './debts';
+import type { TookIn } from './takings';
 import { noteGuest } from './guests';
 import { RentPlan, applyPrice, feePaidFor, isByNight, lettingTo, notePaid, planPrice, planRent, priceRefusal, rentRefusal } from './rents';
 

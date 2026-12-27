@@ -19,6 +19,7 @@ import { atBoard, keepCoins, keepGoods } from './kept';
 import { outCold } from './rest';
 import { Carrying, freshness, stackLimit, together } from './stacks';
 import { countOf, leastWorn } from './tally';
+import type { Takings, TookIn } from './takings';
 import { isTool } from './tools';
 import { wearWord } from './wear';
 import { COINS, Offer, handsReach } from './trades';
@@ -184,6 +185,16 @@ export function payTo({ world, players }: Pick<Town, 'world' | 'players'>, chara
   const there = playerFor({ players }, character);
   if (there) there.coins = (there.coins ?? 0) + coins;
   else keepCoins(world.kept, character, chapterId(world.chapterNow), coins);
+}
+
+type Dealing = Pick<Town, 'world' | 'players'>;
+/** What the owner of something is to be told of what came in for them; nothing while they are in the town. */
+export const tookIn = (town: Dealing, character: string, takings: Takings): TookIn[] =>
+  playerFor(town, character) ? [] : [{ what: 'tookIn', character, takings }];
+/** An owner is paid, in the town or away. */
+export function payOwner(town: Dealing, character: string, takings: Takings): TookIn[] {
+  payTo(town, character, takings.coins);
+  return tookIn(town, character, takings);
 }
 
 /**
