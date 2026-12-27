@@ -22,7 +22,7 @@ piece goes there too, so that every panel gets it.
 | `Tabs` | parts of one panel that are read one at a time | actions |
 | `Slot` | goods, with their count; greyed when there are none | anything that is not goods |
 | `Coins` | any number of coins | |
-| `Bar` | how much of a daily limit is left, or of the wood a fire can hold | needs and health: those are `NeedMeter` |
+| `Bar` | how much there is of something with an end: a daily limit, the wood a fire can hold, the wear of a thing, the work on a site | needs and health: those are `NeedMeter` |
 | `NeedMeter` (a row of `NEED_METERS`) | health, energy and hunger, in that order, on a character's sheet | anything with a number |
 | `Face` | a character in a list, or the one a thing belongs to (a field's owner, at the top of its panel, with their name large) | |
 | `ui-speech` | words a character said | anything else |
@@ -67,6 +67,8 @@ look (the market stall is under Beach). For panels, the best sheets are `UI/0.2.
 - On a phone a character's sheet peeks first. A thing's panel opens whole (`fit` in `BottomSheet`).
 - A thing opens from a tap anywhere on it as drawn, with a hand cursor, and no margin around it
   (`src/panels.ts`: `PANELS`, `panelAt`; the hands are `MarketHands` in `Market.tsx`).
+- A thing's panel is of that one thing, by its id, and is put together of parts (`shows`, each a `PanelPart`): a new kind is a row there
+  that names its parts, and a new part is one that every panel can have. A building has its panel by itself.
 
 ## Before calling it done
 
