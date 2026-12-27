@@ -55,7 +55,7 @@ export type NeedDef = {
 const MINUTE = 60_000;
 export const NEEDS: Record<NeedId, NeedDef> = {
   hunger: { id: 'hunger', words: ['fine', 'hungry', 'starving'], drainMs: 30 * MINUTE, asleepRate: 1 / 3, event: 'hunger' },
-  social: { id: 'social', words: ['fine', 'lonely', 'very lonely'], drainMs: 30 * MINUTE, asleepRate: 1 / 3, event: 'social' },
+  social: { id: 'social', words: ['fine', 'lonely', 'very lonely'], drainMs: 90 * MINUTE, asleepRate: 1 / 3, event: 'social' },
   // By day, while fine: a point a minute. At night, and once tired, it runs at another pace
   // (energy.ts), so tiredness comes with nightfall. Sleeping fills it (rest.ts), so it never runs
   // down asleep.

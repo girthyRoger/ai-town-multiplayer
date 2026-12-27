@@ -805,8 +805,8 @@ describe('needs (town-a4x.1)', () => {
     const MIN = 60_000;
     const game = makeGame({
       players: [
-        player('p:1', 2, 2, { hunger: { value: 100 }, social: { value: 70 } }),
-        player('p:2', 3, 2, { hunger: { value: 100 }, social: { value: 100 } }),
+        player('p:1', 2, 2, { hunger: { value: 100 }, social: { value: 56.5 } }),
+        player('p:2', 3, 2, { hunger: { value: 100 }, social: { value: 86.7 } }),
         player('p:3', 4, 4),
       ],
     });
@@ -839,7 +839,7 @@ describe('needs (town-a4x.1)', () => {
     const p = (id: string) => game.world.players.get(id as any)!;
     await step(100);
 
-    // 70 to 50 takes 6 minutes of game time: lonely, told once, as a band.
+    // 56.5 to 50 takes 6 minutes of game time: lonely, told once, as a band.
     for (let i = 0; i < 12; i++) await step(MIN / 2);
     await step(1000);
     expect(p('p:1').social).toMatchObject({ level: 1 });
