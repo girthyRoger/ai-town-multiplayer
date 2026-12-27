@@ -14,7 +14,7 @@ import { kick, startAgain, startChapter, startedAgain } from './testing';
 import { character, join, listen, look, remember, say, sell, sellOrRefuse } from './town';
 import { accepts } from './util/accepts.forTests';
 import savedByMain from './util/fixtures/world-0.18.2.json';
-import { DELETE_MAX_ROWS } from './util/deleteBatch';
+import { DELETE_MAX_BYTES } from './util/deleteBatch';
 import { memoryDb } from './util/memoryDb.forTests';
 import { hashSecret } from './util/signIn';
 import { restartDeadWorlds } from './world';
@@ -58,7 +58,8 @@ async function deployment() {
     return new Game(engine, worldId, gameState);
   };
   let clock = Date.now();
-  const step = async () => (await loaded()).runStep(ctx as any, (clock += 1000));
+  // Never behind the time inputs are stamped with, however slowly this runs.
+  const step = async () => (await loaded()).runStep(ctx as any, (clock = Math.max(clock, Date.now()) + 1000));
   const signUp = async (name: string, more: object = {}) => {
     const id = await db.insert('characters', { owner: `${name}@example.com`, name, ...more });
     await db.insert('sessions', { characterId: id, accessHash: await hashSecret(`tat_${name}`), accessExpires: 8.64e15, refreshHash: `refresh ${name}`, refreshExpires: 8.64e15 });
@@ -89,7 +90,8 @@ async function lived() {
   const [world] = t.rows('worlds');
   await t.db.patch(world._id, { players: world.players.map((p: any) => ({ ...p, coins: 12, carrying: { kind: 'wheat', count: 4 } })), stores: [{ store: 'chest', character: tess, items: [{ kind: 'wheat', count: 9 }] }] });
   // More than a batch of one, and something in every other.
-  for (let i = 0; i <= DELETE_MAX_ROWS; i++) await t.db.insert('gameEvents', { worldId: world._id, at: i, kind: 'chapter', players: [], to: [], data: {} });
+  const large = 'x'.repeat(DELETE_MAX_BYTES / 7);
+  for (let i = 0; i < 9; i++) await t.db.insert('gameEvents', { worldId: world._id, at: i, kind: 'chapter', players: [], to: [], data: { large } });
   for (const table of TABLES) if (table !== 'clearings' && !t.rows(table).length) await t.db.insert(table, { of: 'before' });
   return { ...t, tess, theo };
 }
