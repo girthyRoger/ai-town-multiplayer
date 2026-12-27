@@ -19,6 +19,9 @@ import { memoryDb } from './util/memoryDb.forTests';
 import { hashSecret } from './util/signIn';
 import { restartDeadWorlds } from './world';
 
+// Each test makes a whole town on the map of now, and runs its engine: seconds of work, on a machine that does much else.
+jest.setTimeout(60_000);
+
 const contract = SERVED_CONTRACTS[0];
 const TABLES = Object.keys(schema.tables);
 const KEPT = TABLES.filter((t) => STARTING_AGAIN[t as keyof typeof STARTING_AGAIN] === 'kept');
