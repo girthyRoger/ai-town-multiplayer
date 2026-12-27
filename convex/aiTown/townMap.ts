@@ -25,9 +25,9 @@ const PARTS: Array<{ text: string; classes: string[] }> = [
 ];
 const partOf = ({ classId }: Place) => PARTS.find(({ classes }) => classes.some((c) => classId.startsWith(c)))!;
 
-/** The cells of a building's doors, out in the town. */
-const doorOf = ({ cells }: Place, { things = [] }: Town): Cells =>
-  things.filter((t) => t.kind === DOOR && t.area === undefined).flatMap((t) => t.cells.filter(([x, y]) => cells.some((c) => c[0] === x && c[1] === y)));
+/** The cells of a building's doors, out in the town: in its wall, or in front of it and leading to its room. */
+const doorOf = ({ id, cells }: Place, { things = [] }: Town): Cells =>
+  things.filter((t) => t.kind === DOOR && t.area === undefined).flatMap((t) => t.cells.filter(([x, y]) => t.leads === id || cells.some((c) => c[0] === x && c[1] === y)));
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 function placeLine(place: Place, town: Town): string {

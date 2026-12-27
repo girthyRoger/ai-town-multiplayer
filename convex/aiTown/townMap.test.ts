@@ -97,6 +97,11 @@ describe('one place', () => {
     expect(placeAbout('the waterfall', town)).toEqual([{ name: 'the waterfall', where: '10-13: 23-26', text: waterfall.description }]);
   });
 
+  test('a door in front of a building is its door too, by where it leads', () => {
+    const things = town.things!.map((t) => (t.leads === 'bakery' ? { ...t, cells: [[30, 26]] } : t));
+    expect(placeAbout('the bakery', { ...town, things })[0].text).toContain('Its door is at (30, 26).');
+  });
+
   test('a name of several gives them all, for the asker to say which; one of none gives none', () => {
     expect(placeAbout('house', town).map((p) => p.name).sort()).toEqual(['the east house', 'the west house']);
     expect(placeAbout('castle', town)).toEqual([]);

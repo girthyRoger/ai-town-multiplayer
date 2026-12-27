@@ -4,6 +4,7 @@ import { coinsTown } from './coinsTown.forTests';
 import { tellEvent } from './eventLog';
 import { BY_FIRE_CELLS, FIRES, litFireNear, setLogs } from './fires';
 import { feelingsView, freshMood, moodWord } from './mood';
+import { LOTS, person, placedTown, standing } from './placedTown.forTests';
 import type { SerializedPlayer } from './player';
 import { SLEEP_SPOTS } from './rest';
 import type { ThingDef } from './things';
@@ -64,6 +65,20 @@ describe('what a night leaves', () => {
     const { feels, word, told } = night(5);
     expect([feels, word]).toEqual([[GROUND, FIRE], 'neutral']);
     expect(told).toEqual([expect.stringMatching(/^You wake up, only half rested .* You slept on the ground: it lowers your mood somewhat\.$/), BY_FIRE]);
+  });
+
+  test('a campfire that a player built is one, while it burns', () => {
+    const [{ x, y }] = LOTS;
+    const sleptBy = (logs: number) => {
+      const placed = standing({ kind: 'fire pit', x, y, owner: undefined });
+      const t = placedTown([person('p:1', x + 3, y, { mood: freshMood(), energy: { value: 45, level: 1 } })], { placed });
+      const [fire] = placed.values();
+      if (logs) setLogs(t.game.world.things, fire, logs);
+      t.pass(1);
+      t.input('sleep', { playerId: 'p:1' });
+      return t.p('p:1').sleep;
+    };
+    expect([sleptBy(5)?.byFire, sleptBy(0)]).toEqual([true, expect.not.objectContaining({ byFire: true })]);
   });
 
   test('in a bed it adds to what the bed gives', () => {
