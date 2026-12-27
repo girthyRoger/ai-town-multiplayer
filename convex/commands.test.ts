@@ -25,6 +25,7 @@ import { Town, command, engineInputs, townOf } from './aiTown/command';
 import { LAYOUTS, roomRect } from './aiTown/rooms';
 import { takeDown } from './aiTown/takeDown';
 import { standing } from './aiTown/placedTown.forTests';
+import { worn } from './aiTown/toolTown.forTests';
 import type { SerializedWorldMap } from './aiTown/worldMap';
 import { carryState } from './playerApi';
 import { memoryDb } from './util/memoryDb.forTests';
@@ -496,7 +497,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     const [x0, y0] = roomRect(0, LAYOUTS.bakeryRoom);
     const [dx, dy] = LAYOUTS.bakeryRoom.spots.find((s) => s.kind === 'chest')!.at;
     const chest = addPlaced({ placed }, { kind: 'chest', x: x0 + dx, y: y0 + dy, area: building });
-    const stored = [{ store: chest.id, character: 'human p:1', items: [{ kind: 'flour', count: 9 }, bread(400)] }, { store: chest.id, character: 'human p:2', items: [{ kind: 'flour', count: 2000 }] }];
+    const stored = [{ store: chest.id, character: 'human p:1', items: [axe(40), { kind: 'flour', count: 9 }, axe(10), bread(400), axe(70)] }, { store: chest.id, character: 'human p:2', items: [{ kind: 'flour', count: 2000 }] }];
     const [ex, ey] = LAYOUTS.bakeryRoom.entry;
     const start = { placed: [...placed.values()].map((p) => ({ ...p, asOf: 0 })), stored, players: { 'p:1': { inside: building, position: { x: x0 + ex, y: y0 + ey }, carrying: bread(5) } } };
     const takesDown = command({
@@ -518,6 +519,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       expect(engine.stores).toEqual([]);
       const count = (kind: string) => [...engine.stacks, ...engine.kept.flatMap((k: Kept) => k.items), engine.players[0].carrying].reduce((sum: number, g) => sum + (g?.kind === kind ? g.count : 0), 0);
       expect([count('flour'), count('bread')]).toEqual([2009, 405]);
+      expect(worn([...engine.stacks, ...engine.kept.flatMap((k: Kept) => k.items)])).toEqual([10, 40, 70]);
     } finally {
       delete declared.takesDown;
       delete queued.takesDown;

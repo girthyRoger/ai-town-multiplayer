@@ -44,4 +44,6 @@ export const TELLERS: Record<string, Teller> = {
   [WORKBENCH]: (thing, { viewer, states, contract, free }) => ({
     actions: free ? foodsMade('toolmaking', (kind) => knowsStack(contract, kind)).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [],
   }),
+  // What is on it is townMap.ts's.
+  'town map': (_, { inReach, hands }) => ({ text: 'The whole town is on it, by its cells.', actions: inReach && hands ? ['read map'] : [] }),
 };
