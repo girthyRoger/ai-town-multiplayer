@@ -11,6 +11,7 @@ import { whereText } from '../aiTown/cells';
 import { freePlace, ownerOf } from '../aiTown/homes';
 import { SOMEONE, aThing, capital, listNames } from '../aiTown/names';
 import { placedId } from '../aiTown/placed';
+import { refundsFor } from '../aiTown/refunds';
 import { planWork } from '../aiTown/sites';
 import { spiritsOf } from '../aiTown/workSpeed';
 import { TOOLS_CONTRACT, knows } from '../contract';
@@ -134,8 +135,9 @@ export const takeDownDef = {
     const plan = withHands(buildCommands.takeDown.plan(town, { playerId: mine.id }));
     if (!plan.ok) return refuse(takeDownRefusal(plan), plan.reason === 'none');
     const site = town.world.placed.get(plan.thing.id)!;
+    const refunded = refundsFor(town, site.id).reduce((sum, { coins }) => sum + coins, 0);
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'takeDown', { playerId: mine.id, at: plan.thing.id, answered });
-    return { did: 'taken down' as const, id: site.id, kind: site.kind, what: buildRow(site.kind)!.names[0], text: takenDownText(site) };
+    return { did: 'taken down' as const, id: site.id, kind: site.kind, what: buildRow(site.kind)!.names[0], ...(refunded ? { refunded } : {}), text: takenDownText(site, refunded) };
   },
 };

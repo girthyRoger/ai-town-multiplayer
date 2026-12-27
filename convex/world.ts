@@ -230,7 +230,7 @@ export const placedNow = query({
   args: { worldId: v.id('worlds') },
   handler: async (ctx, { worldId }) =>
     // Who will sleep where tonight is for the two that it is about; that a bed is let, anyone may see.
-    (await loadPlaced(ctx.db, { _id: worldId })).map(({ guest, ...row }) => ({ ...row, ...(guest ? { letUntil: guest.until } : {}) })),
+    (await loadPlaced(ctx.db, { _id: worldId })).map(({ guest, formerly: _, ...row }) => ({ ...row, ...(guest ? { letUntil: guest.until } : {}) })),
 });
 export const soilNow = query({
   args: { worldId: v.id('worlds') },

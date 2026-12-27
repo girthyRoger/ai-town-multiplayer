@@ -144,7 +144,11 @@ export const buildCommands = {
       return plan.ok ? [plan.thing.id, ...fittingsOf(town.world.placed, plan.thing.id).map((p) => p.id)] : [];
     },
     plan: (town, { playerId }) => downPlan(town, playerId),
-    apply: (town, _args, { thing }) => takeDown(town, thing.id),
+    apply: (town, { playerId }, { thing: { id } }) => {
+      const { formerly, kind } = town.world.placed.get(id)!;
+      const isTheirs = formerly === undefined || formerly === town.playerOf(playerId)!.human;
+      return [...takeDown(town, id), ...(isTheirs ? [] : [{ what: 'pulledDown' as const, character: formerly, id, kind }])];
+    },
     applied: (game, { playerId }, { thing: { id }, what, owner, site }) => game.log({ kind: 'pulledDown', ...doer(game, playerId), what, thing: id, ...(site ? { site: true as const } : {}), ...(owner ? { owner } : {}) }),
     refusal: (_, plan) => takeDownRefusal(plan),
   }),

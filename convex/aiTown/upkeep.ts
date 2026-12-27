@@ -168,7 +168,7 @@ export function repairPiece(states: States, thing: Worn, who: Actor) {
 // ---------------------------------------------------------------------------
 
 /** Game time that nobody uses something of someone's until it is nobody's, and what it is then. Trial numbers (town-p59.4, town-b4k.8). */
-export const UNUSED: Record<'workbench' | 'building', { ms: number; now: Exclude<Lapsed, 'gone'> }> = {
+export const UNUSED: Record<'workbench' | 'building', { ms: number; now: Exclude<Lapsed, 'gone' | 'pulledDown'> }> = {
   workbench: { ms: 3 * DAY_MS, now: 'anyones' },
   building: { ms: 7 * DAY_MS, now: 'abandoned' },
 };
@@ -176,7 +176,7 @@ const unusedOf = (kind: string) => (kind === WORKBENCH ? UNUSED.workbench : BUIL
 /** By kind of what is built: how long it stands unused before anyone may take it down. For the books. */
 export const unusedMs = (): Record<string, number> => Object.fromEntries(Object.keys(BUILDS).flatMap((kind) => (unusedOf(kind) ? [[kind, unusedOf(kind)!.ms]] : [])));
 /** What something that stands, and has an owner, is as nobody has used it for so long; undefined: still theirs. */
-export function givenUp({ kind, site, owner, idleFor }: Pick<Placed, 'kind' | 'site' | 'owner' | 'idleFor'>): Exclude<Lapsed, 'gone'> | undefined {
+export function givenUp({ kind, site, owner, idleFor }: Pick<Placed, 'kind' | 'site' | 'owner' | 'idleFor'>): (typeof UNUSED)['building']['now'] | undefined {
   const unused = unusedOf(kind);
   return !site && owner && unused && idleFor >= unused.ms ? unused.now : undefined;
 }

@@ -70,6 +70,8 @@ const LAPSED = {
   gone: (is: string) => `Nobody worked on your building site (${aThing(is)}) for too long, and the ground is free again. What was brought lies there.`,
   anyones: (is: string) => `Nobody used your ${is} for too long, and anyone may take it down now.`,
   abandoned: (is: string) => `Nobody used your ${is} for too long. It is abandoned: what is in it is for anyone, and anyone may take it down.`,
+  // By another, after either of those two.
+  pulledDown: (is: string) => `Somebody took down the ${is} that you had left unused for too long.`,
 };
 export type Lapsed = keyof typeof LAPSED;
 /** What the one who built it is told. `coins`: those that they had set aside at its counter. */

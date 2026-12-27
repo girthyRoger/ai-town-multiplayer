@@ -1,10 +1,10 @@
 // What someone away was paid (town-r1r.4, town-beo.21): for the use of what is theirs, for nights in their beds, for wares of
-// theirs; and what was brought for their orders. As they come back they are told so in one line of each kind, with all of it
+// theirs; and what was brought for their orders; and what they had back of what they paid (refunds.ts). As they come back they are told so in one line of each kind, with all of it
 // together, by the way of all news (`tellNews` in happenings.ts); the words are in takingsWords.ts. Who is in the town sees it in their coins and at their counter.
 import { Infer, v } from 'convex/values';
 
 const takingsFields = {
-  for: v.union(v.literal('use'), v.literal('night'), v.literal('sale'), v.literal('order')),
+  for: v.union(v.literal('use'), v.literal('night'), v.literal('sale'), v.literal('order'), v.literal('refund')),
   // Of an order: that whoever brought the goods was paid, out of what was set aside.
   coins: v.number(),
   // What was sold, or brought.

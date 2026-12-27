@@ -245,6 +245,7 @@ test('the books on building tell the whole rule of where one may build (ground.t
   expect(wholeText('tools')).toContain('It may stand on grass, with flowers in it or none, and on ground where trees were cut down, with a gap one cell wide');
   expect(wholeText('tools')).toContain('It does not grow back while something is built on its ground or in the gap round it, and takes its full time once that is gone.');
   for (const book of ['building', 'tools']) expect(wholeText(book)).not.toContain('plain grass');
+  for (const rule of ['With none asked, only the owner may.', 'of each material, rounded down, is left where it stood.', 'What was paid for the day is given back if the thing is taken down, and else not.']) expect(wholeText('building')).toContain(rule);
 });
 
 test('a book is no longer than an agent can afford to read, and reads as sentences', () => {

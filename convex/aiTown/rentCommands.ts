@@ -5,6 +5,7 @@ import type { Actor } from './actor';
 import { Town, answeredAtOnce, doer, handsOf } from './command';
 import { payOwner } from './debts';
 import type { TookIn } from './takings';
+import { careFor } from './upkeep';
 import { noteGuest } from './guests';
 import { RentPlan, applyPrice, feePaidFor, isByNight, lettingTo, notePaid, planPrice, planRent, priceRefusal, rentRefusal } from './rents';
 
@@ -13,7 +14,9 @@ export function applyRent(town: Pick<Town, 'world' | 'players'>, who: Actor, { k
   who.coins = (who.coins ?? 0) - price;
   const byNight = isByNight(kind);
   if (byNight) noteGuest(town.world.placed, thing, who.human!, town.world.clock);
-  else notePaid(town.world, who.human!, thing);
+  else notePaid(town.world, who.human!, thing, owner && price);
+  // It is a use of it, so that nobody pays for what is then abandoned.
+  careFor(town.world.placed, thing);
   return owner ? payOwner(town, owner.character, { for: byNight ? 'night' : 'use', coins: price }) : [];
 }
 

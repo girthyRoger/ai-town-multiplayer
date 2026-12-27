@@ -24,8 +24,8 @@ test('look tells rocks, rubble, the furnace and the anvil, with what can be done
   expect(thing(seen, 'rubble')).toMatchObject({ state: 'mined out, growing back', actions: [] });
   // Not iron: the pickaxe is of wood.
   expect(thing(seen, 'iron rock')).toMatchObject({ state: 'can be mined', actions: [] });
-  // The arms hold ore, so no copper could go into them.
-  expect(thing(seen, 'furnace')).toMatchObject({ holds: ['copper ore', 'wood'], actions: ['put furnace', 'price'] });
+  // The arms hold ore, so no copper could go into them; more ore can, out of what is the owner's own.
+  expect(thing(seen, 'furnace')).toMatchObject({ holds: ['copper ore', 'wood'], actions: ['put furnace', 'grab copper ore', 'price'] });
   expect(thing(seen, 'anvil')).toMatchObject({ holds: ['copper'], actions: ['price'] });
   // Nothing of how long, or how much.
   expect(JSON.stringify(['furnace', 'anvil', 'rubble'].map((kind) => thing(seen, kind)))).not.toMatch(/count|minedFor/);
@@ -35,7 +35,7 @@ test('with empty arms smelting and forging are offered, by what would be made; a
   const holds = { furnace: { 'copper ore': 1, wood: 1 }, anvil: { copper: 1 } };
   const own = { belt: belt('mallet'), carrying: undefined };
   const seen = await (await tess(own, holds)).tell(look);
-  expect([thing(seen, 'furnace').actions, thing(seen, 'anvil').actions]).toEqual([['smelt copper', 'price'], ['make nails', 'price']]);
+  expect([thing(seen, 'furnace').actions, thing(seen, 'anvil').actions]).toEqual([['smelt copper', 'grab copper ore', 'grab wood', 'price'], ['make nails', 'grab copper', 'price']]);
   const others = await (await tess(own, { ...holds, owner: 'Theo' })).tell(look);
   expect(['furnace', 'anvil'].map((kind) => thing(others, kind))).toMatchObject(['furnace', 'anvil'].map((kind) => ({ text: `Theo's ${kind}. Theo lets nobody else use it.`, actions: [] })));
 });

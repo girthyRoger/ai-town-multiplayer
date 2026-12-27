@@ -6,15 +6,13 @@ import { townOf } from './command';
 import { thingsInReach } from './containers';
 import { abandonCounter } from './counterCommands';
 import type { Crafting } from './crafting';
-import { playerFor } from './debts';
 import type { Game } from './game';
-import { sayNews, tellNews } from './happenings';
-import type { News } from './kept';
+import { tellOwner } from './happenings';
 import { spend } from './needs';
 import { fittingsOf, numberOf } from './placed';
 import type { Player } from './player';
 import { isStore, openToAnyone } from './stores';
-import { careFor, givenUp, repairOf, repairPiece, whyNoRepair } from './upkeep';
+import { UNUSED, careFor, givenUp, repairOf, repairPiece, whyNoRepair } from './upkeep';
 import { repairTime } from './upkeepCommands';
 
 type Repairing = Extract<Crafting, { doing: 'repairing' }>;
@@ -46,11 +44,18 @@ export function tickRepairing(game: Game, player: Player, dt: number, work: Repa
   }
 }
 
-/** Whose a building is, or was, hears what became of it: at once, or, if they are away, on their return. */
-export function tellOwner(game: Game, character: string, news: Extract<News, { news: 'built' | 'lapsed' }>) {
-  const owner = playerFor({ players: () => game.world.players.values() }, character) as Player | undefined;
-  if (owner) sayNews(game, owner, news);
-  else tellNews(game, character, news);
+/**
+ * A character is no more: what they put up is given up at once, as if nobody had used it for too long, and what they were building is gone.
+ * They are told as ever, and what is kept for them, that with it, goes after this.
+ */
+export function giveUpAll(game: Game, character: string) {
+  const { placed } = game.world;
+  for (const thing of [...placed.values()]) {
+    if (thing.owner?.character !== character) continue;
+    placed.set(thing.id, { ...thing, idleFor: UNUSED.building.ms });
+    game.lapse(thing.id);
+  }
+  for (const { formerly, ...rest } of [...placed.values()]) if (formerly === character) placed.set(rest.id, rest);
 }
 
 /**
@@ -67,9 +72,14 @@ export function giveUp(game: Game, id: string) {
   const town = townOf(game, game.lastTick ?? 0);
   const { character } = owner!;
   const coins = fittingsOf(placed, id).reduce((sum, fitting) => sum + abandonCounter(town, fitting.id, character), 0);
-  for (const fitting of fittingsOf(placed, id)) if (isStore(fitting.kind) && !fitting.site) openToAnyone(game.world.stores, fitting.id);
+  for (const fitting of fittingsOf(placed, id)) {
+    if (isStore(fitting.kind) && !fitting.site) openToAnyone(game.world.stores, fitting.id);
+    // Nothing is asked for what is anyone's.
+    const { price: _price, ...free } = fitting;
+    placed.set(fitting.id, free);
+  }
   const nth = numberOf(placed.values(), rest);
-  placed.set(id, { ...rest, ...(nth === undefined ? {} : { nth }) });
+  placed.set(id, { ...rest, formerly: character, ...(nth === undefined ? {} : { nth }) });
   // It has another name.
   game.rejoin('opened');
   game.log({ kind: 'givenUp', character, what: thing.kind, thing: id, now });

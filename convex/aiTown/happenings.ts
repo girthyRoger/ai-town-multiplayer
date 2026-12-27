@@ -14,6 +14,7 @@ import type { Game } from './game';
 import type { HealthHappened } from './health';
 import { parseGameId } from './ids';
 import type { NotDone } from './refusals';
+import type { Refunded } from './refunds';
 import { SEATING_KINDS } from './seating';
 import { TakingsTold, TookIn, withTakings } from './takings';
 import { COINS, OfferHappened, endAsTold, tradesLeft } from './trades';
@@ -28,9 +29,11 @@ export type ForestHappened = { what: 'treesGrown'; trees: string[] };
 export type PutOut = { what: 'putOut'; playerId: string; now: number; was: PutDown };
 /** Nobody cared for what was put up for too long (building.ts), and it goes. */
 export type PlacedHappened = { what: 'lapsed'; id: string };
+/** Somebody took down what a character had left unused until it was anyone's (upkeep.ts). */
+export type PulledDown = { what: 'pulledDown'; character: string; id: string; kind: string };
 /** Something of someone's was taken down, by its name, as a new map has no ground for it. */
 export type TakenDown = { what: 'takenDown'; name: string; owner: string };
-export type Happened = TookIn | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
+export type Happened = TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -44,6 +47,13 @@ export function tellNews(game: Game, character: string, told: News) {
   const player = playerFor({ players: () => players.values() }, character) as Player | undefined;
   if (player?.knowsDebts) sayNews(game, player, told);
   else changeKept(kept, character, { news: [...(kept.get(character)?.news ?? []), told] });
+}
+
+/** Whose a building is, or was, hears what became of it: at once, or, if they are away, on their return. */
+export function tellOwner(game: Game, character: string, news: Extract<News, { news: 'built' | 'lapsed' }>) {
+  const owner = playerFor({ players: () => game.world.players.values() }, character) as Player | undefined;
+  if (owner) sayNews(game, owner, news);
+  else tellNews(game, character, news);
 }
 
 /** What someone in the town has not been told yet (`tellNews`), which they are now. */
@@ -171,6 +181,14 @@ const FOLLOWS: Follows = {
     const before = news.find((n): n is TakingsTold => n.news === 'takings' && n.for === takings.for);
     changeKept(kept, character, { news: [...news.filter((n) => n !== before), withTakings(before, takings)] });
   },
+  // At once to one who is there, since their coins have changed.
+  refunded: (game, { character, coins }) => {
+    const takings = { for: 'refund' as const, coins };
+    const player = playerFor({ players: () => game.world.players.values() }, character) as Player | undefined;
+    if (player) sayNews(game, player, { news: 'takings', ...takings });
+    else FOLLOWS.tookIn(game, { what: 'tookIn', character, takings });
+  },
+  pulledDown: (game, { character, id, kind }) => tellOwner(game, character, { news: 'lapsed', thingId: id, what: kind, now: 'pulledDown' }),
   putOut: (game, { playerId, now, was: { eating, ...worked } }) => {
     const player = playerOf(game, playerId)!;
     if (eating) player.tellAte(game, eating, 'moved');

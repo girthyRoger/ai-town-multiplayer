@@ -25,6 +25,7 @@ import { Placed, fittingsOf, removePlaced } from './placed';
 import { Share, layDown, takeUp } from './putBy';
 import { goodsOn, setAside, shelvesOf } from './shelves';
 import { Carrying, spills } from './stacks';
+import { giveBack } from './refunds';
 import { SALVAGE } from './wear';
 import { putDownFood, putDownWork, standStill } from './work';
 
@@ -116,7 +117,7 @@ export function takeDown(town: Town, id: string, newMap = false): Happened[] {
   const front = frontOf(thing);
   const onFloor = () => [...world.stacks.values()].filter((stack) => stack.area === id);
   if (abandoned) for (const stack of onFloor()) world.stacks.delete(stack.id);
-  const happened: Happened[] = putOut(town, id, front);
+  const happened: Happened[] = [...giveBack(town, id), ...putOut(town, id, front)];
 
   // What a fitting leaves stays in the room that it stood in.
   const inRoom = building?.room === undefined ? undefined : building.id;

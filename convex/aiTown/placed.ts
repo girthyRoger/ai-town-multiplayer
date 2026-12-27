@@ -30,6 +30,8 @@ export const placedFields = {
   area: v.optional(v.string()),
   // Absent: nobody's. Of what stands in a building, the building says whose it is.
   owner: v.optional(whoValidator),
+  // The character whose it was until it was given up (upkeepWork.ts), who is told as it is taken down.
+  formerly: v.optional(v.string()),
   // Which it is of those of its owner that are called alike (`numberOf`): "Bram's second smithy". Absent: the first.
   nth: v.optional(v.number()),
   // Which room is this building's; absent until it is finished.

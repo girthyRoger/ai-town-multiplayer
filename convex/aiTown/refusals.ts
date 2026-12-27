@@ -33,6 +33,7 @@ import { SAW_BENCH } from './fittings';
 import { noUseText } from './sites';
 import { DepositPlan, WithdrawPlan, holdsOf, storeHolds, storeKind } from './stores';
 import { TOLD } from './toldKinds';
+import { wornOutText } from './wear';
 
 type No<Plan> = Plan & { ok: false };
 
@@ -514,9 +515,6 @@ export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking'
 const armsInTheWay = (plan: { reason: 'otherKind' | 'full'; holding: Carrying }, what: string) =>
   plan.reason === 'full' ? full(plan.holding) : `You're carrying ${told(plan.holding)}, and what you ${what} goes into your arms, which hold only one kind of thing at a time.`;
 
-/** A thing that is worn out, or the building that it is in, serves nobody until it is repaired (town-beo.5). */
-const wornOutText = (of: 'thing' | 'building', kind: string) =>
-  of === 'thing' ? `This ${kind} is worn out: it wants repair.` : `This building is worn out: until it is repaired, from outside, nothing in it can be used.`;
 const notLit = (kind: string) => `This ${kind} is not lit: there is no wood in it.`;
 
 // What a CLI from before wood's fires is told of an oven that is out (town-8lk.6): it can't see or carry wood.
