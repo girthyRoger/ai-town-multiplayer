@@ -17,6 +17,7 @@ export const FEELING_LABELS: Record<FeelingKind, string> = {
   lonely: 'Lonely',
   goodTalk: 'Good talk',
   sleptInBed: 'Slept in bed',
+  sleptByFire: 'Slept by a fire',
   ateBread: 'Ate bread',
   ateCookedFish: 'Ate cooked fish',
   ateBakedPotato: 'Ate baked potato',

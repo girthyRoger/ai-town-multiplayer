@@ -36,4 +36,7 @@ export type ThingTold = {
 };
 export type Teller = (thing: ThingDef, on: LookOn) => ThingTold;
 
-export const TELLERS: Record<string, Teller> = {};
+export const TELLERS: Record<string, Teller> = {
+  // What is on it is townMap.ts's.
+  'town map': (_, { inReach, hands }) => ({ text: 'The whole town is on it, by its cells.', actions: inReach && hands ? ['read map'] : [] }),
+};

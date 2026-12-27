@@ -31,6 +31,7 @@ const APPROVED: Record<string, string> = {
   'town:withdraw': 'player command: take from my own store within reach into my arms (town-3fb.4)',
   'town:sell': 'player command: sell what I carry to what buys within reach (town-3fb.3)',
   'town:read': 'player command: read the board within reach (town-3fb.6), or a book they have bought at the bookshelf (town-0jt.2)',
+  'town:notice': 'player command: put a notice of their own up on the board within reach, or take it down (town-8lk.40)',
   'town:pay': 'player command: pay a debt of their own (town-g8u.2)',
   'town:collect': 'player command: take what the town keeps for them, at the board (town-g8u.3)',
   'town:trade': 'player command: offer someone within reach a trade, or answer one (town-3fb.5)',
