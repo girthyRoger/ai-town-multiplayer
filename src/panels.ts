@@ -2,41 +2,74 @@ import { BOARD, BOOKSHELF } from '../convex/aiTown/board';
 import { BUILDING_SITE, BUILDS, WORKBENCH } from '../convex/aiTown/builds';
 import { STAND } from '../convex/aiTown/buyers';
 import { WINDMILL } from '../convex/aiTown/crafting';
-import { FIRE_PIT, OVEN } from '../convex/aiTown/fires';
+import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
+import { ANVIL, COUNTER, FIREPLACE, FITTINGS, FURNACE, MILLSTONE, SAW_BENCH } from '../convex/aiTown/fittings';
 import { capital } from '../convex/aiTown/names';
+import type { Placed } from '../convex/aiTown/placed';
 import { CHEST } from '../convex/aiTown/stores';
-import type { ThingDef } from '../convex/aiTown/things';
+import { BED, ThingDef } from '../convex/aiTown/things';
+import { COPPER_ROCK, IRON_ROCK } from '../convex/aiTown/toldKinds';
+import type { Place } from '../convex/aiTown/worldMap';
 import type { Point } from '../convex/util/types';
-import { THING_PICTURES } from './pictures';
+import { isBuilding } from './buildings';
+import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
 // The things a tap opens a panel for (town-3fb.9, town-8lk.17), and where on the map each is tapped. What is in the panels is in
 // components/ThingPanels.tsx. A panel is of one thing, by its id: there can be many of a kind (town-beo).
 
 type Box = { x: number; y: number; w: number; h: number };
-/** What a panel shows; several kinds of thing can have the same. */
-export type PanelView = 'stand' | 'board' | 'chest' | 'books' | 'campfire' | 'oven' | 'fee' | 'workbench' | 'site' | 'building';
+/** The parts that panels are put together from, each of them one block that answers one question, or nothing where there is nothing to tell. */
+export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'materials' | 'wear' | 'fire' | 'holds' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench';
 type Panel = {
   title: string;
-  shows: PanelView;
+  /** From the top down. Whose it is comes first, wherever it can be someone's. */
+  shows: PanelPart[];
   /** How many rows it is drawn on above the cells it blocks. */
   rowsAbove?: number;
-  /** Where it is drawn, px from the corner of its cell, if that is not on whole cells: as data/map/interiors.json places it. */
+  /** Where it is drawn, px from the corner of its cell, if that is not on whole cells and it is in the picture of a room: as data/map/interiors.json places it. */
   drawn?: Box;
 };
+// What is fitted into a building, each of which has the building's owner, called as players are told it.
+const FITTED: Record<string, PanelPart[]> = {
+  [FURNACE]: ['owner', 'holds', 'fee', 'wear'],
+  [ANVIL]: ['owner', 'holds', 'fee', 'wear'],
+  [SAW_BENCH]: ['owner', 'holds', 'fee', 'wear'],
+  [MILLSTONE]: ['owner', 'fee', 'wear'],
+  [OVEN]: ['owner', 'fire', 'holds', 'fee', 'wear'],
+  [FIREPLACE]: ['owner', 'fire', 'holds'],
+  [COUNTER]: ['owner', 'counter'],
+  [BED]: ['owner', 'sleeper', 'fee'],
+  [CHEST]: ['owner', 'stored'],
+};
+const rock = (kind: string): Panel => ({ title: capital(kind), shows: ['rock'] });
 export const PANELS: Record<string, Panel> = {
-  [STAND]: { title: 'Stand', shows: 'stand', rowsAbove: 2 },
-  [BOARD]: { title: 'Notice board', shows: 'board', rowsAbove: 1 },
-  [FIRE_PIT]: { title: 'Campfire', shows: 'campfire', rowsAbove: 1 },
-  [CHEST]: { title: 'Chest', shows: 'chest', drawn: { x: 1, y: -2, w: 16, h: 16 } },
-  [BOOKSHELF]: { title: 'Bookshelf', shows: 'books', drawn: { x: -8, y: -12, w: 24, h: 26 } },
-  [OVEN]: { title: 'Oven', shows: 'oven', drawn: { x: -8, y: -18, w: 32, h: 32 } },
-  [WINDMILL]: { title: 'Windmill', shows: 'fee' },
-  [WORKBENCH]: { title: 'Workbench', shows: 'workbench', drawn: THING_PICTURES[WORKBENCH] },
-  [BUILDING_SITE]: { title: 'Building site', shows: 'site' },
-  ...Object.fromEntries(Object.entries(BUILDS).flatMap(([kind, { names, classId }]) => (classId ? [[kind, { title: capital(names[0]), shows: 'building' as const }]] : []))),
+  [STAND]: { title: 'Stand', shows: ['stand'], rowsAbove: 2 },
+  [BOARD]: { title: 'Notice board', shows: ['board'], rowsAbove: 1 },
+  [FIRE_PIT]: { title: 'Campfire', shows: ['fire', 'holds'], rowsAbove: 1 },
+  [STOVE]: { title: 'Stove', shows: ['fire', 'holds', 'wear'] },
+  [BOOKSHELF]: { title: 'Bookshelf', shows: ['books'], drawn: { x: -8, y: -12, w: 24, h: 26 } },
+  [WINDMILL]: { title: 'Windmill', shows: ['fee'] },
+  [COPPER_ROCK]: rock(COPPER_ROCK),
+  [IRON_ROCK]: rock(IRON_ROCK),
+  [WORKBENCH]: { title: 'Workbench', shows: ['owner', 'bench', 'wear'] },
+  // Its title is what it is to be (`titleOf`).
+  [BUILDING_SITE]: { title: capital(BUILDING_SITE), shows: ['owner', 'progress', 'materials'] },
+  ...Object.fromEntries(Object.entries(FITTED).map(([kind, shows]): [string, Panel] => [kind, { title: capital(FITTINGS[kind].names[0]), shows }])),
+  ...Object.fromEntries(Object.entries(BUILDS).flatMap(([kind, { names, classId }]): Array<[string, Panel]> => (classId ? [[kind, { title: capital(names[0]), shows: ['owner', 'abandoned', 'wear'] }]] : []))),
 };
 
 export const panelOf = (kind: string): Panel | undefined => (Object.hasOwn(PANELS, kind) ? PANELS[kind] : undefined);
+/**
+ * What a thing's panel is headed with: its kind; of a site, what it is to be; and of a building which of its owner's it is, as
+ * it is called in the town ("Second smithy", mapNow.ts), without the owner, who is named under it.
+ */
+export function titleOf({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, placed: ReadonlyMap<string, Placed>, places: Place[]): string | undefined {
+  const put = placed.get(id);
+  if (put?.site) return capital((BUILDS[put.kind] ?? FITTINGS[put.kind]).names[0]);
+  const name = put?.owner && isBuilding(kind) ? places.find((p) => p.id === id)?.name : undefined;
+  return name ? capital(name.slice(`${put!.owner!.name}'s `.length)) : panelOf(kind)?.title;
+}
+
 export const rowsAbove = (kind: string) => panelOf(kind)?.rowsAbove ?? 0;
 
 /** The things in an area (a room's id, or undefined for the town) that open a panel. */
@@ -47,15 +80,17 @@ export function boxOf({ kind, cells }: ThingDef, tileDim: number): Box {
   const xs = cells.map(([x]) => x);
   const ys = cells.map(([, y]) => y);
   const [left, top] = [Math.min(...xs), Math.min(...ys)];
-  const drawn = panelOf(kind)?.drawn;
+  const drawn = panelOf(kind)?.drawn ?? THING_PICTURES[kind] ?? FIRE_PICTURES[kind];
   if (drawn) return { x: left * tileDim + drawn.x, y: top * tileDim + drawn.y, w: drawn.w, h: drawn.h };
   const above = rowsAbove(kind);
   return { x: left * tileDim, y: (top - above) * tileDim, w: (Math.max(...xs) - left + 1) * tileDim, h: (Math.max(...ys) - top + 1 + above) * tileDim };
 }
 
-/** The thing whose panel opens at a point (px of the map). */
-export const panelAt = (things: ThingDef[], area: string | undefined, at: Point, tileDim: number): ThingDef | undefined =>
-  withPanel(things, area).find((t) => {
-    const { x, y, w, h } = boxOf(t, tileDim);
-    return at.x >= x && at.x < x + w && at.y >= y && at.y < y + h;
+/** The thing whose panel opens at a point (px of the map). Where one is drawn over another it is the smaller: what stands under the roof of a sawmill. */
+export function panelAt(things: ThingDef[], area: string | undefined, at: Point, tileDim: number): ThingDef | undefined {
+  const there = withPanel(things, area).flatMap((thing) => {
+    const { x, y, w, h } = boxOf(thing, tileDim);
+    return at.x >= x && at.x < x + w && at.y >= y && at.y < y + h ? [{ thing, size: w * h }] : [];
   });
+  return there.sort((a, b) => a.size - b.size)[0]?.thing;
+}
