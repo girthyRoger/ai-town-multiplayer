@@ -3,7 +3,7 @@
 import { jest } from '@jest/globals';
 import { BUSY_NOW, RELEASED_CONTRACT, busySpot, idOf } from '../aiTown/busySpot.forTests';
 import { SAWMILL_CONTRACT } from '../contract';
-import { buy, collect, look, price, rent, saw, sellOrRefuse as sell, stock, want } from '../town';
+import { buy, collect, grab, look, price, put, rent, saw, sellOrRefuse as sell, stock, want } from '../town';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { countersNow } from '../world';
 
@@ -46,6 +46,38 @@ describe('what an owner asks for the use of what is theirs (town-r1r.4)', () => 
       { name: 'rent', args: { playerId: idOf('Theo'), thing: 'oven:39,20' } },
       { name: 'price', args: { playerId: idOf('Tess'), thing: 'oven:39,20' } },
     ]);
+  });
+
+  test('who is shut out takes out again what they put in, and only that', async () => {
+    const t = await atOven();
+    const shares = [{ character: t.characterOf('Theo'), count: 4 }, { character: t.characterOf('Tess'), count: 2 }];
+    // Theo paid for yesterday, and since then Tess lets nobody in.
+    await t.putUp({ id: 'oven:39,20', kind: 'oven', x: 39, y: 20, owner: { character: t.characterOf('Tess'), name: 'Tess' }, state: { flour: 6 } });
+    await t.setWorld({ putBy: [{ id: 'oven:39,20', what: 'flour', shares }] } as object);
+    await t.change('Theo', { carrying: { kind: 'flour', count: 1 } } as object);
+    await t.change('Tess', { carrying: undefined } as object);
+    expect(await t.refused('Theo', put)).toBe("That is Tess's oven, and Tess lets nobody else use it.");
+    expect((await t.oven('Theo')).actions).toEqual(['grab flour']);
+    expect(await t.refused('Theo', grab, { kind: 'flour', count: 5 })).toBe('Only 4 flour in this oven is yours.');
+    expect(await t.as('Theo', grab, { kind: 'flour', count: 3 })).toMatchObject({ kind: 'flour', taken: 3, left: 1, from: 'oven', holding: { kind: 'flour', count: 4 } });
+    // Each goes by what was sent before.
+    expect(await t.as('Theo', grab, { kind: 'flour' })).toMatchObject({ taken: 1, left: 0, holding: { count: 5 } });
+    expect(await t.refused('Theo', grab, { kind: 'flour' })).toBe('The flour in this oven is not yours to take: you put none in.');
+    expect((await t.oven('Theo')).actions).toEqual([]);
+    expect((await t.oven('Tess')).actions).toContain('grab flour');
+    expect(await t.as('Tess', grab, { kind: 'flour' })).toMatchObject({ taken: 2, left: 0 });
+    // An older CLI knows of no such thing.
+    expect((await t.as('Tess', look, {}, RELEASED_CONTRACT)).things.flatMap((x: any) => x.actions)).not.toContain('grab flour');
+    expect(await t.sent()).toMatchObject([{ name: 'grab', args: { kind: 'flour', count: 3, from: 'oven:39,20' } }, { name: 'grab' }, { name: 'grab' }]);
+  });
+
+  test('what was put in a moment ago is offered back, before the engine has taken it in', async () => {
+    const t = await atOven();
+    await t.change('Tess', { carrying: { kind: 'flour', count: 4 } } as object);
+    await t.as('Tess', put, { count: 3 });
+    expect((await t.oven('Tess')).actions).toContain('grab flour');
+    expect(await t.refused('Tess', grab, { kind: 'flour' }, RELEASED_CONTRACT)).toMatch(/^There's no flour within reach/);
+    expect(await t.as('Tess', grab, { kind: 'flour' })).toMatchObject({ taken: 3, from: 'oven', holding: { count: 4 } });
   });
 
   test('refused: another\'s, no price, an older CLI, and nothing to let', async () => {

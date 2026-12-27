@@ -17,7 +17,8 @@ import type { Place } from './worldMap';
 import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
 import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, pileTold, planGrab, stacksInReach, toldTo } from './stacks';
 import { isFood } from './foods';
-import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, waterSource } from './containers';
+import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, planTakeBack, waterSource } from './containers';
+import type { PutBy } from './putBy';
 import { FIREPLACE, FIRE_PIT, FireWord, fireShown } from './fires';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
 import type { Shelves } from './shelves';
@@ -328,6 +329,8 @@ export function thingsInView(opts: {
   playingAt?: (thingId: string) => string | undefined;
   sittersOf?: (thing: ThingDef) => Array<string | undefined>;
   areaName?: (areaId: string | undefined) => string | undefined;
+  // Who put what is in things there (putBy.ts); absent: nobody is told that they can take theirs back.
+  putBy?: PutBy;
   // The stacks on the ground (town-ryd.1), what the viewer carries, and whether they can use
   // their hands (not while out cold): which stacks they could grab from now.
   stacks?: Iterable<Stack>;
@@ -511,6 +514,12 @@ export function thingsInView(opts: {
     } else {
       // A map can have a kind that this server does not know yet, or tells nothing of.
       continue;
+    }
+    // What they put in there themselves, which they can always take out again.
+    const { putBy } = opts;
+    if (putBy && hands && knows(opts.contract, SAWMILL_CONTRACT)) {
+      const back = goodsIn(opts.states, thing, opts.contract).filter((kind) => planTakeBack([thing], opts.states, putBy, viewer, kind).ok);
+      own = { ...own, actions: [...own.actions, ...back.map((kind) => `grab ${kind}`)] };
     }
     const letting = lettingOf(thing);
     if (letting) {

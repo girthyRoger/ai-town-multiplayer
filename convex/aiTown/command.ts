@@ -23,6 +23,7 @@ import type { Rents } from './rents';
 import { HANDS, isHands, outCold } from './rest';
 import type { Stack } from './stacks';
 import type { Stores } from './stores';
+import type { PutBy } from './putBy';
 import type { ThingDef, ThingState } from './things';
 import type { Offer } from './trades';
 import type { SerializedWorldMap } from './worldMap';
@@ -45,6 +46,8 @@ export type Town = {
     things: Map<string, ThingState>;
     soil: Soil;
     placed: Map<string, Placed>;
+    /** Who put what is in a thing there (putBy.ts); of what lies on the ground, the engine alone keeps it. */
+    putBy: PutBy;
     /** What characters have on counters (counters.ts). */
     counters: Shelves;
   };

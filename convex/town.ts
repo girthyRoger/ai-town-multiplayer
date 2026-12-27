@@ -86,6 +86,7 @@ import {
   OVEN,
   applyFill,
   applyPut,
+  planTakeBack,
   barrelWord,
   goodsIn,
   knowsTaken,
@@ -238,7 +239,7 @@ import { unpack } from './aiTown/placed';
 import { loadPlaced } from './aiTown/rows';
 import { COPPER_ROCK, IRON_ROCK, RUBBLE, TOWN_MAP, kindFor } from './aiTown/toldKinds';
 import { townMapSections } from './aiTown/townMap';
-import { inWordsOf, pickRefusal, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
+import { inWordsOf, takeBackRefusal, pickRefusal, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, planCollect } from './aiTown/kept';
 import { beganWhileAway, coinsAway, coinsText, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Remembered, findRemembered } from './aiTown/lately';
@@ -1330,6 +1331,17 @@ export const grab = mutation({
       return { kind: WATER, taken: fill.taken, ...toldTo(args.contract, { kind: WATER, count: fill.taken }), holding: shown(fill.holding, args.contract), ...(barrel ? { from: BARREL, state: barrelWord(carry.states, barrel.id) } : {}) };
     }
     const plan = planGrab(stacks, mine, kind, count);
+    // Out of what I put it into myself, with none of it on the ground: mine to take, whoever may use the thing by now.
+    if (!plan.ok && plan.reason === 'none' && kind && knows(args.contract, SAWMILL_CONTRACT)) {
+      const back = planTakeBack(map?.things ?? [], carry.states, carry.town.world.putBy, mine, kind, count);
+      if (back.ok) {
+        const { from, taken, left, holding } = back;
+        await keepWorldAlive(ctx, worldStatus);
+        await sendInput(ctx, worldStatus, 'grab', { playerId: me.id, kind, from: from.id, ...(count === undefined ? {} : { count }), answered: answered(mine, kind, taken) });
+        return { kind, taken, ...toldTo(args.contract, { kind, count: taken }), left, from: kindName(args.contract, from.kind), holding: holding ? shown(holding, args.contract) : null, ...nowOnBelt(back, mine) };
+      }
+      if (back.reason !== 'none') throw new ConvexError(takeBackRefusal(back, (k) => kindName(args.contract, k)));
+    }
     if (!plan.ok) {
       const why = grabRefusal(plan, kind);
       if (plan.reason === 'none') {

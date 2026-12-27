@@ -1,17 +1,18 @@
-// Who put down what lies on the ground, and who put the flour and the water in an oven, for the town's
+// Who put down what lies on the ground, and who put what in a thing that something is made in. For the town's
 // own log (town-3fb.10): so that a stack picked up by someone else, and bread baked from another's
-// flour, can be counted. No player is told any of it, and the page is not sent it (world.ts).
+// flour, can be counted. And, of what is in a thing, so that whoever put it there can take it out again, and nobody else
+// (`planTakeBack`, containers.ts). No player is told of another's, and the page is not sent any of it (world.ts).
 //
-// It is kept apart from the stacks and the ovens, which belong to nobody, and changes nothing about
-// them. How many there are is theirs to say: what is kept here is made to agree with it each time it is
-// used, so what spoils or is set by a host needs no care here.
+// It is kept apart from the stacks and the things, and changes nothing about them. How many there are is theirs to say: what is
+// kept here is made to agree with it each time it is used, so what spoils or is set by a host needs no care here.
 
 import { Infer, v } from 'convex/values';
 import type { Point } from '../util/types';
 import { Carrying, Stack, settle } from './stacks';
 
-// `count` of them, put there by a character (`characters` id); none: nobody knows by whom.
-export const shareValidator = v.object({ character: v.optional(v.string()), count: v.number() });
+// `count` of them, put there by a character (`characters` id); none: nobody knows by whom. `age`: of what is in a thing, how old
+// it was as it was put there, where it grows no older, so that it is no fresher as it is taken out; a stack has its own.
+export const shareValidator = v.object({ character: v.optional(v.string()), count: v.number(), age: v.optional(v.number()) });
 export type Share = Infer<typeof shareValidator>;
 
 // `id`: a stack's, or an oven's; `what`: the kind; `shares`: the first put there first.
@@ -23,14 +24,20 @@ const keyOf = (id: string, what: string) => `${id}|${what}`;
 export const loadPutBy = (saved: PutByEntry[] | undefined): PutBy => new Map((saved ?? []).map((e) => [keyOf(e.id, e.what), e]));
 
 export const countOf = (shares: Share[]) => shares.reduce((sum, s) => sum + s.count, 0);
+type Part = Pick<Share, 'count' | 'age'>;
+/** As goods that are joined have it (`together`, stacks.ts). */
+const joinedAge = (a: Part, b: Part) => ((a.age ?? 0) * a.count + (b.age ?? 0) * b.count) / (a.count + b.count);
 
 function merged(shares: Share[]): Share[] {
   const list: Share[] = [];
-  for (const { character, count } of shares) {
+  for (const { character, count, age } of shares) {
     if (count <= 0) continue;
     const last = list[list.length - 1];
-    if (last && last.character === character) last.count += count;
-    else list.push({ ...(character === undefined ? {} : { character }), count });
+    if (last && last.character === character) {
+      const joined = joinedAge(last, { count, age });
+      last.count += count;
+      if (joined) last.age = joined;
+    } else list.push({ ...(character === undefined ? {} : { character }), count, ...(age ? { age } : {}) });
   }
   return list;
 }
@@ -66,6 +73,12 @@ export function notePut(putBy: PutBy, id: string, what: string, there: number, m
   save(putBy, id, what, merged([...agreed(putBy, id, what, there), ...more]));
 }
 
+/** How many of the `there` that are there a character put there, and how old those are; undefined: none. */
+export function ownOf(putBy: PutBy, id: string, what: string, there: number, character: string | undefined): Part | undefined {
+  const own = agreed(putBy, id, what, there).filter((s) => character !== undefined && s.character === character);
+  return own.length ? own.reduce<Part>((a, b) => ({ count: a.count + b.count, age: joinedAge(a, b) }), { count: 0 }) : undefined;
+}
+
 /** `count` of the `there` that were there are taken: whose they were. The taker's own go first, then the oldest. */
 export function noteTaken(putBy: PutBy, id: string, what: string, there: number, count: number, taker?: string): Share[] {
   const shares = agreed(putBy, id, what, there);
@@ -74,7 +87,7 @@ export function noteTaken(putBy: PutBy, id: string, what: string, there: number,
   let left = count;
   for (const s of [...shares.filter(isOwn), ...shares.filter((s) => !isOwn(s))]) {
     const here = Math.min(s.count, left);
-    taken.push({ ...s, count: here });
+    taken.push({ ...(s.character === undefined ? {} : { character: s.character }), count: here });
     s.count -= here;
     left -= here;
   }
@@ -103,7 +116,7 @@ export function noteLaid(putBy: PutBy, before: Map<string, number>, stacks: Iter
   }
 }
 
-// `putBy`: absent in the player API's replay, which keeps no log.
+// `putBy`: absent where the player API replays what is no command (carryState), which keeps no log.
 type Ground = { stacks: Map<string, Stack>; putBy?: PutBy };
 type CanLie = (x: number, y: number) => boolean;
 

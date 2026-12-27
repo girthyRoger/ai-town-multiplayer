@@ -4,7 +4,7 @@
 
 import type { SellPlan } from './buyers';
 import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
-import { CONTAINERS, FillPlan, OVEN, PutPlan } from './containers';
+import { CONTAINERS, FillPlan, OVEN, PutPlan, TakeBackPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, capital, listNames } from './names';
 import { isTool } from './tools';
@@ -141,6 +141,24 @@ export function grabRefusal(plan: No<GrabPlan>, kind?: string): string {
       return beltFull(plan.holding);
     case 'tooMany':
       return `This stack has only ${told({ kind: plan.kind, count: plan.there })}.`;
+  }
+}
+
+/** Of what they put into a thing (containers.ts); `called`: what their CLI calls it. */
+export function takeBackRefusal(plan: No<TakeBackPlan>, called: (kind: string) => string = (kind) => kind): string {
+  switch (plan.reason) {
+    case 'none':
+      return `There's no ${plan.kind} within reach.`;
+    case 'notYours':
+      return `The ${plan.kind} in this ${called(plan.into)} is not yours to take: you put none in.`;
+    case 'fewer':
+      return `Only ${told({ kind: plan.kind, count: plan.left })} in this ${called(plan.into)} ${areSeveral(plan.kind, plan.left) ? 'are' : 'is'} yours.`;
+    case 'otherKind':
+      return oneKind(plan.holding);
+    case 'full':
+      return full(plan.holding);
+    case 'beltFull':
+      return beltFull(plan.holding);
   }
 }
 
