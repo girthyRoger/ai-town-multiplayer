@@ -40,24 +40,27 @@ export const shelfHolds = (kind: string) => TIMES_THE_ARMS * stackLimit(kind);
 export type Market = { things: ThingDef[]; placed: ReadonlyMap<string, Placed>; counters: Shelves };
 
 export const countersInReach = (things: ThingDef[], who: Actor) => thingsInReach(things, who, (kind) => kind === COUNTER);
-/** Whose a counter is; undefined: it is a market, where everyone has a shelf. */
+/** Whether everyone has a shelf there: at a counter of the map's own, which is nobody's. */
+export const isMarket = (placed: ReadonlyMap<string, Placed>, { id }: Pick<ThingDef, 'id'>) => !placed.has(id);
+/** Whose a counter is; undefined: nobody's, as a market, or as its building is abandoned. */
 export function keeperOf(placed: ReadonlyMap<string, Placed>, { id }: Pick<ThingDef, 'id'>): Who | undefined {
   const row = placed.get(id);
   return row && ownerOf(placed, row);
 }
 
-type NoShelf = { ok: false; reason: 'noCounter' } | { ok: false; reason: 'notYours'; owner: Who };
+type NoShelf = { ok: false; reason: 'noCounter' | 'abandoned' } | { ok: false; reason: 'notYours'; owner: Who };
 /** Where someone may put up wares and orders: the nearest counter in reach that is theirs, or a market. */
 function shelfFor({ things, placed, counters }: Market, who: Actor): { ok: true; shelf: Shelf; places: number } | NoShelf {
   const reach = countersInReach(things, who);
   if (!reach.length) return { ok: false, reason: 'noCounter' };
   for (const { id } of reach) {
-    const owner = keeperOf(placed, { id });
-    if (owner && owner.character !== who.human) continue;
+    const market = isMarket(placed, { id });
+    if (!market && keeperOf(placed, { id })?.character !== who.human) continue;
     const shelf = counters.get(shelfKey(id, who.human!)) ?? { counter: id, who: { character: who.human!, name: '' }, wares: [], orders: [], waiting: [] };
-    return { ok: true, shelf, places: owner ? PLACES.own : PLACES.market };
+    return { ok: true, shelf, places: market ? PLACES.market : PLACES.own };
   }
-  return { ok: false, reason: 'notYours', owner: keeperOf(placed, reach[0])! };
+  const owner = keeperOf(placed, reach[0]);
+  return owner ? { ok: false, reason: 'notYours', owner } : { ok: false, reason: 'abandoned' };
 }
 
 // ---------------------------------------------------------------------------

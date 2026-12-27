@@ -555,8 +555,8 @@ export type NotDone = { command: string; what?: string; count?: number; into?: s
 function whyBefore(command: string, reason: string, contract: string): string | undefined {
   if (command === 'bake' && reason === 'fireOut' && !knows(contract, FIRE_CONTRACT)) return NOT_LIT_BEFORE;
   // Of those there were then, which had a price of the town's.
-  const rented = reason === 'unpaid' && Object.entries(RENTS).find(([, { use, price }]) => use === command && price !== undefined);
-  return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ reason, kind: rented[0], price: rented[1].price! }, false) : undefined;
+  const rented = reason === 'unpaid' && Object.entries(RENTS).find(([, { use }]) => use === command);
+  return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ reason, kind: rented[0], price: rented[1].price }, false) : undefined;
 }
 // What a command does, where its name is not the word for it.
 const DOES: Record<string, string> = { price: 'set the price', stock: 'put up for sale', unstock: 'take your goods off sale', want: 'ask for', unwant: 'call off what you asked for', buyWare: 'buy', fill: 'sell', fetch: 'collect', placeSite: 'mark the ground', work: 'build', takeDown: 'take the building site down' };

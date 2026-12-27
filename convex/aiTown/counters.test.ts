@@ -2,12 +2,16 @@
 // becomes of all that as food spoils, a building is taken down, a chapter begins or a character is gone. The same commands by
 // the engine and the player API, and every refusal: convex/commands.test.ts. What players are told: convex/api/trade.test.ts.
 import { jest } from '@jest/globals';
+import { COUNTERS, byKey, changedRows } from './asOf';
+import { bookNamed } from './books';
+import { townOf } from './command';
+import { clearCounter } from './counterCommands';
 import { countersAt, countersSection } from './counterWords';
 import { shelfHolds } from './counters';
-import { Shelf, goodsOn, passedShelf, shelvesOf } from './shelves';
+import { Shelf, counterRows, goodsOn, passedShelf, shelvesOf } from './shelves';
 import { BRAM, LOTS, ROSA, person, placedTown, standing } from './placedTown.forTests';
 import type { SerializedPlayer } from './player';
-import { stackLimit } from './stacks';
+import { STACK_KINDS, stackLimit } from './stacks';
 
 beforeEach(() => {
   for (const how of ['log', 'warn'] as const) jest.spyOn(console, how).mockImplementation(() => {});
@@ -142,6 +146,30 @@ test('taking the building down loses nothing: the goods are kept for their owner
   expect(t.kept()).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'plank', count: 4 }), expect.objectContaining({ kind: 'wood', count: 2 })]));
 });
 
+test('as a building is abandoned, its counter gives all back, and is not a market for whoever comes', () => {
+  const t = shop({ ...planks(4), coins: 20 }, planks(1));
+  t.input('stock', { playerId: 'p:1', kind: 'plank', count: 4, price: 5 });
+  t.input('want', { playerId: 'p:1', kind: 'wood', count: 5, price: 2 });
+  const { placed, counters } = t.game.world;
+  const row = placed.get(t.counter.id)!;
+  delete row.owner;
+  delete placed.get(row.area!)!.owner;
+  expect(clearCounter(townOf(t.game, t.now()), t.counter.id)).toEqual([BRAM.character]);
+  expect([t.p('p:1').coins, counters.size, t.kept()]).toEqual([20, 0, [expect.objectContaining({ kind: 'plank', count: 4 })]]);
+  for (const playerId of ['p:1', 'p:2']) {
+    t.p(playerId).carrying = { kind: 'plank', count: 1 };
+    expect(t.attempt('stock', { playerId, kind: 'plank', count: 1, price: 1 })).toBe("Can't stock: abandoned");
+  }
+  expect(t.attempt('want', { playerId: 'p:2', kind: 'plank', count: 1, price: 1 })).toBe("Can't want: abandoned");
+});
+
+test('while nobody deals at a counter, its row is not written again, though the food on it grows older', () => {
+  const t = shop({ carrying: { kind: 'bread', count: 2, age: 1000 } });
+  t.input('stock', { playerId: 'p:1', kind: 'bread', count: 2, price: 1 });
+  const rows = (dt: number) => byKey(COUNTERS, counterRows(new Map([['a', passedShelf(t.shelf()!, dt)]]), dt));
+  expect(changedRows(COUNTERS, rows(0), rows(60_000))).toEqual({ put: [], gone: [] });
+});
+
 test('three kinds for sale and three asked for at a counter of their own, and so much of each', () => {
   const t = shop({ coins: 100 });
   for (const kind of ['wood', 'plank', 'wheat']) {
@@ -164,4 +192,8 @@ test('the board tells what is for sale and wanted, in which building, and by who
   t.input('want', { playerId: 'p:1', kind: 'wood', count: 5, price: 2 });
   const { lines } = countersSection(countersAt(t.game.worldMap, t.game.world.placed, t.game.world.counters));
   expect(lines).toEqual([expect.stringMatching(/^Bram's sawmill, \(\d+, ?\d+\): For sale: 4 planks at 5 coins each\. Wanted: 5 wood at 2 coins each\.$/)]);
+});
+
+test('no goods are called as a book is: `town buy` tells the two apart by name', () => {
+  expect(Object.keys(STACK_KINDS).filter((kind) => bookNamed(kind))).toEqual([]);
 });

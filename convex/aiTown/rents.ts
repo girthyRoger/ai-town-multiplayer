@@ -24,16 +24,14 @@ import type { Placed } from './placed';
 import type { Owner } from './soil';
 import type { ThingDef } from './things';
 
-/** Every kind of thing that is let: the command it is for, and what the town asks for one of its own; absent: nothing. Another is a row here. */
-export const RENTS: Record<string, { use: string; price?: number }> = {
-  [WINDMILL]: { price: 2, use: 'mill' },
-  [OVEN]: { price: 4, use: 'bake' },
-  [MILLSTONE]: { use: 'mill' },
-  [FURNACE]: { use: 'smelt' },
-  [ANVIL]: { use: 'forge' },
-  [SAW_BENCH]: { use: 'saw' },
+/** Every kind of thing that is let, and the command it is for. Another is a row here. */
+export const USE_OF: Record<string, string> = { [WINDMILL]: 'mill', [OVEN]: 'bake', [MILLSTONE]: 'mill', [FURNACE]: 'smelt', [ANVIL]: 'forge', [SAW_BENCH]: 'saw' };
+export const isRented = (kind: string) => Object.hasOwn(USE_OF, kind);
+/** What the town asks for the use of its own, by kind; of any other it asks nothing. */
+export const RENTS: Record<string, { price: number; use: string }> = {
+  [WINDMILL]: { price: 2, use: USE_OF[WINDMILL] },
+  [OVEN]: { price: 4, use: USE_OF[OVEN] },
 };
-export const isRented = (kind: string) => Object.hasOwn(RENTS, kind);
 
 // Who (`characters` id) has paid on one town day (`day`, from 1), and for what: a kind of thing of the town's, or the id of what
 // somebody put up; on any other day nobody has.
@@ -66,7 +64,7 @@ export function lettingTo({ rents, clock, placed }: Lets, character: string | un
     if (!isRented(thing.kind)) return undefined;
     const put = placed?.get(thing.id);
     const owner = put && ownerOf(placed!, put);
-    const price = put ? put.price : RENTS[thing.kind].price;
+    const price = put ? put.price : RENTS[thing.kind]?.price;
     if (put ? !owner : price === undefined) return undefined;
     const asks = { ...(owner ? { owner } : {}), ...(price === undefined ? {} : { price }) };
     if (owner && owner.character === character) return { ...asks, mine: true };
@@ -159,7 +157,7 @@ export function applyPrice(placed: Map<string, Placed>, { id, price }: PricePlan
 // ---------------------------------------------------------------------------
 
 /** "You paid 4 coins. You can bake here until morning." */
-export const rentedText = ({ kind, price }: { kind: string; price: number }) => `You paid ${coinsText(price)}. You can ${RENTS[kind].use} here until morning.`;
+export const rentedText = ({ kind, price }: { kind: string; price: number }) => `You paid ${coinsText(price)}. You can ${USE_OF[kind]} here until morning.`;
 
 /** "Bram's anvil", as another player is told of it. */
 const theirs = (kind: string, { name }: Owner) => `${name}'s ${kind}`;
@@ -177,7 +175,7 @@ export function rentRefusal(plan: RentPlan & { ok: false }): string {
     case 'none':
       return "There's nothing to rent within reach.";
     case 'paid':
-      return `You have paid for the ${plan.kind} today. You can ${RENTS[plan.kind].use} here until morning.`;
+      return `You have paid for the ${plan.kind} today. You can ${USE_OF[plan.kind]} here until morning.`;
     case 'notLet':
       return unpaidText(plan);
     case 'coins':

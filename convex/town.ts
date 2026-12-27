@@ -101,7 +101,7 @@ import { FOODS, isFood } from './aiTown/foods';
 import { MakePlan, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
 import { outOfArms } from './aiTown/recipeTable';
 import { applyPick, planPick } from './aiTown/picking';
-import { RENTS, feesDue, isRented, lettingTo, planRent, rentRefusal, rentedText } from './aiTown/rents';
+import { RENTS, USE_OF, feesDue, isRented, lettingTo, planRent, rentRefusal, rentedText } from './aiTown/rents';
 import { applyRent } from './aiTown/rentCommands';
 import { FishPlan, planFish } from './aiTown/fishing';
 import { seedOf } from './aiTown/chance';
@@ -2807,10 +2807,10 @@ function effectOf(kind: string, contract: string | undefined, seen: ThingInView[
 }
 /** Of a thing that stands in somebody's building (town-r1r.4). `price`: what this one costs them for the day, if it is let. */
 const ownedEffect = (kind: string, price: number | undefined) =>
-  `It is its owner's, and others use it only at the owner's price${price === undefined ? '.' : `: next to it, town rent pays ${coinsText(price)} to ${RENTS[kind].use} there until morning.`}`;
+  `It is its owner's, and others use it only at the owner's price${price === undefined ? '.' : `: next to it, town rent pays ${coinsText(price)} to ${USE_OF[kind]} there until morning.`}`;
 /** Of a thing used for a fee (town-0jt.3), for a CLI that can pay it. */
 const rentEffect = (kind: string, contract: string | undefined, price: number | undefined) =>
-  price !== undefined && knows(contract, ECONOMY_CONTRACT) ? ` It is rented by the day: next to it, town rent pays ${coinsText(price)} to ${RENTS[kind].use} there until morning.` : '';
+  price !== undefined && knows(contract, ECONOMY_CONTRACT) ? ` It is rented by the day: next to it, town rent pays ${coinsText(price)} to ${USE_OF[kind]} there until morning.` : '';
 function stackEffect(kind: string, lie: 'lies' | 'lie' = 'lies') {
   return `${kind} ${lie} in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down.`;
 }

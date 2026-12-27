@@ -2,7 +2,7 @@
 // names what it is about as its player was told of it: at a price that is no longer asked, nothing is sold.
 import { v } from 'convex/values';
 import type { Actor } from './actor';
-import { Town, answeredAtOnce, doer, handsOf } from './command';
+import { Town, answeredAtOnce, handsOf } from './command';
 import {
   BuyPlan, FillPlan, Market, applyBuy, applyFetch, applyFill, applyStock, applyUnstock, applyUnwant, applyWant, planBuy, planFetch, planFill, planStock,
   planUnstock, planUnwant, planWant,
@@ -22,7 +22,7 @@ export function buyAt(town: Dealing, who: Actor, plan: BuyPlan & { ok: true }) {
 }
 export const fillAt = (town: Dealing, who: Actor, plan: FillPlan & { ok: true }) => applyFill(marketOf(town), who, plan);
 
-/** A counter is taken away: what lay on it is kept for whose it was, and the coins set aside for orders are theirs again. Answers with whose goods are kept. */
+/** A counter is taken away, or its building is nobody's any more: what lay on it is kept for whose it was, and the coins set aside for orders are theirs again. Answers with whose goods are kept. */
 export function clearCounter(town: Dealing, counter: string): string[] {
   const { counters, kept } = town.world;
   return shelvesOf(counters, counter).flatMap((shelf) => {
@@ -90,7 +90,6 @@ export const counterCommands = {
       return plan.ok && plan.price > price ? { ok: false as const, reason: 'dearer' as const, kind, price: plan.price } : plan;
     },
     apply: (town, { playerId }, plan) => buyAt(town, town.playerOf(playerId)!, plan),
-    applied: (game, { playerId }, { shelf, kind, count, cost }) => game.log({ kind: 'dealtAtCounter', ...doer(game, playerId), how: 'bought', other: shelf.who.character, what: kind, count, coins: cost }),
     refusal: (_, plan) => buyRefusal(plan),
   }),
   // Brings another what they ordered; `price`: what they were told is paid for one. `sell` is to what the town buys with.
@@ -105,7 +104,6 @@ export const counterCommands = {
       return plan.ok && plan.price < price ? { ok: false as const, reason: 'cheaper' as const, kind, price: plan.price } : plan;
     },
     apply: (town, { playerId }, plan) => fillAt(town, town.playerOf(playerId)!, plan),
-    applied: (game, { playerId }, { shelf, kind, count, paid }) => game.log({ kind: 'dealtAtCounter', ...doer(game, playerId), how: 'brought', other: shelf.who.character, what: kind, count, coins: paid }),
     refusal: (_, plan) => fillRefusal(plan),
   }),
   // Takes what waits for them there. `collect` is of what the town keeps, at the board.

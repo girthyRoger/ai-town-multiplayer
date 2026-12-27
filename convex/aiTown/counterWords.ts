@@ -2,7 +2,7 @@
 import { areaName } from './areas';
 import { cellText } from './cells';
 import { coinsText } from './chapter';
-import { BuyPlan, FetchPlan, FillPlan, Market, StockPlan, UnstockPlan, UnwantPlan, WantPlan, keeperOf, planBuy, planFill, planStock, planUnstock, planUnwant, planWant } from './counters';
+import { BuyPlan, FetchPlan, FillPlan, Market, StockPlan, UnstockPlan, UnwantPlan, WantPlan, isMarket, keeperOf, planBuy, planFill, planStock, planUnstock, planUnwant, planWant } from './counters';
 import { COUNTER } from './fittings';
 import { itemsText } from './kept';
 import { capital, listNames } from './names';
@@ -32,22 +32,22 @@ function dealsOn(shelves: Shelf[], by?: (shelf: Shelf) => string): string[] {
 /** A counter in `look`: all that is on it to who stands in reach, and what they can do there now. */
 export const tellCounter: Teller = (thing, { viewer, placed, counters, inReach, hands }) => {
   const owner = keeperOf(placed, thing);
-  const mine = owner?.character === viewer.human;
-  const whose = !owner ? 'A market counter, where anyone may sell one kind of goods and ask for one.' : mine ? 'Your counter.' : `${owner.name}'s counter.`;
+  const [market, mine] = [isMarket(placed, thing), !!owner && owner.character === viewer.human];
+  const whose = market ? 'A market counter, where anyone may sell one kind of goods and ask for one.' : !owner ? "Nobody's counter: its building is abandoned." : mine ? 'Your counter.' : `${owner.name}'s counter.`;
   if (!inReach) return { text: `${whose} What is for sale and wanted there is told next to it.`, actions: [] };
-  const market: Market = { things: [thing], placed, counters };
+  const here: Market = { things: [thing], placed, counters };
   const shelves = shelvesOf(counters, thing.id);
-  const deals = dealsOn(shelves, owner ? undefined : ({ who }) => (who.character === viewer.human ? 'yours' : who.name));
+  const deals = dealsOn(shelves, !market ? undefined : ({ who }) => (who.character === viewer.human ? 'yours' : who.name));
   const { waiting = [] } = shelves.find((s) => s.who.character === viewer.human) ?? {};
   const kinds = [...new Set(shelves.flatMap((s) => s.wares.map((w) => w.kind)))];
   const can = {
-    ...Object.fromEntries(kinds.map((kind) => [`buy ${kind}`, planBuy(market, viewer, kind).ok])),
-    sell: planFill(market, viewer).ok,
+    ...Object.fromEntries(kinds.map((kind) => [`buy ${kind}`, planBuy(here, viewer, kind).ok])),
+    sell: planFill(here, viewer).ok,
     // At a price of one coin, which whoever could do either could ask or pay.
-    stock: planStock(market, viewer, 1, 1).ok,
-    'stock none': planUnstock(market, viewer).ok,
-    want: planWant(market, viewer, 'wood', 1, 1).ok,
-    'want none': planUnwant(market, viewer).ok,
+    stock: planStock(here, viewer, 1, 1).ok,
+    'stock none': planUnstock(here, viewer).ok,
+    want: planWant(here, viewer, 'wood', 1, 1).ok,
+    'want none': planUnwant(here, viewer).ok,
     collect: waiting.length > 0,
   };
   return {
@@ -74,7 +74,7 @@ export function countersAt({ things = [], areas, places = [] }: Mapped, placed: 
     const [[x, y]] = (door ?? thing).cells;
     const building = thing.area ?? placed.get(thing.id)?.area;
     const name = places.find((p) => p.id === building)?.name ?? areaName(areas, building);
-    return [{ name, at: { x, y }, shelves, shared: !keeperOf(placed, thing) }];
+    return [{ name, at: { x, y }, shelves, shared: isMarket(placed, thing) }];
   });
 }
 export const countersSection = (counters: CounterAt[]): CountersSection => ({
@@ -106,16 +106,27 @@ export const collectedText = ({ kind, taken, onto, shelf: { waiting } }: FetchPl
 // Refused
 // ---------------------------------------------------------------------------
 
+const MARKET = 'In the public building there is a counter for anyone.';
 const NO_COUNTER = "There's no counter within reach.";
 const places = (count: number, of: string) => `You have ${count === 1 ? `one kind ${of} on this counter already, and there is a place for one` : `${count} kinds ${of} on this counter already, and there is a place for no more`}`;
 const roomText = (kind: string, room: number) => (room ? `This counter has room for only ${told({ kind, count: room })} more.` : `This counter has no room for more ${some(kind)}.`);
 const BAD_PRICE = 'A price is a whole number of coins, 1 or more.';
-type NotMine = { reason: 'noCounter' } | { reason: 'notYours'; owner: { name: string } };
-const notMine = (plan: NotMine) => (plan.reason === 'noCounter' ? NO_COUNTER : `This is ${plan.owner.name}'s counter. Only ${plan.owner.name} sells and asks for goods here. In the public building there is a counter for anyone.`);
+type NotMine = { reason: 'noCounter' | 'abandoned' } | { reason: 'notYours'; owner: { name: string } };
+function notMine(plan: NotMine): string {
+  switch (plan.reason) {
+    case 'noCounter':
+      return NO_COUNTER;
+    case 'abandoned':
+      return `This building is abandoned, and its counter is nobody's. ${MARKET}`;
+    case 'notYours':
+      return `This is ${plan.owner.name}'s counter. Only ${plan.owner.name} sells and asks for goods here. ${MARKET}`;
+  }
+}
 
 export function stockRefusal(plan: No<StockPlan> | No<UnstockPlan>): string {
   switch (plan.reason) {
     case 'noCounter':
+    case 'abandoned':
     case 'notYours':
       return notMine(plan);
     case 'nothing':
@@ -138,6 +149,7 @@ export function stockRefusal(plan: No<StockPlan> | No<UnstockPlan>): string {
 export function wantRefusal(plan: No<WantPlan> | No<UnwantPlan>): string {
   switch (plan.reason) {
     case 'noCounter':
+    case 'abandoned':
     case 'notYours':
       return notMine(plan);
     case 'nothing':
