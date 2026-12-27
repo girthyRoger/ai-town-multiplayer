@@ -15,7 +15,8 @@ export const FIRE_FRAMES = { frames: 6, w: 16, h: 32 };
 // About 8 frames a second.
 const SPEED = 8 / 60;
 
-function Fire({ lit }: { lit: boolean }) {
+/** One, with the bottom left corner of its tile at 0, 0. */
+export function Fire({ lit }: { lit: boolean }) {
   const art = useArt(lit ? 'campfire-lit' : 'campfire');
   const frames = useMemo(() => {
     const { w, h } = FIRE_FRAMES;

@@ -272,6 +272,22 @@ p[contenteditable='true']:empty::before {
   font-weight: normal;
   text-shadow: 2px 2px #1c0a18, -1px -1px #1c0a18, 1px -1px #1c0a18, -1px 1px #1c0a18;
 }
+/* A socket with nothing in it. */
+.ui-slot-empty::before {
+  content: '';
+  position: absolute;
+  inset: 9px;
+  background: #33141c;
+  opacity: 0.6;
+}
+/* How much of a tool is left, along the foot of its socket. */
+.ui-slot .ui-bar {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 6px;
+  margin: 0;
+}
 .ui-face {
   width: 54px;
   height: 54px;

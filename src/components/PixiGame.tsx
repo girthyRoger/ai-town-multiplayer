@@ -9,6 +9,7 @@ import { Containers } from './Containers.tsx';
 import { Campfires } from './Campfire.tsx';
 import { Firelight } from './Firelight.tsx';
 import { FishingSpots } from './FishingSpots.tsx';
+import { Placed } from './Placed.tsx';
 import { isFelled } from '../../convex/aiTown/trees.ts';
 import { Stacks } from './Stacks.tsx';
 import { Soil } from './Farming.tsx';
@@ -67,14 +68,17 @@ export const PixiGame = (props: {
       const y = Math.floor(at.y / tileDim) + region.y0;
       const onMap = { x: at.x + region.x0 * tileDim, y: at.y + region.y0 * tileDim };
       // The draughts table opens its board, close up (town-7lw.3).
-      if (draughtsTableAt(map.things, room?.id, onMap, tileDim)) {
-        setSelectedElement({ kind: 'draughts' });
+      const table = draughtsTableAt(map.things, room?.id, onMap, tileDim);
+      if (table) {
+        setSelectedElement({ kind: 'draughts', id: table.id });
         return;
       }
       // A thing with a panel opens it (town-3fb.9), and soil that of its field (town-8lk.17).
       const thing = panelAt(map.things, room?.id, onMap, tileDim);
       if (thing) {
-        setSelectedElement({ kind: 'thing', thing });
+        setSelectedElement({ kind: 'thing', id: thing.id });
+        // A player's building that has a room is shown from inside as well, as one of the map's is.
+        if (map.areas.some((a) => a.id === thing.id)) setViewing(thing.id);
         return;
       }
       if (!room && soil.has(plotId(x, y))) {
@@ -126,7 +130,9 @@ export const PixiGame = (props: {
       {room && <Graphics draw={drawVoid} />}
       {/* Everything is placed by its position on the grid; the area's corner is the view's. */}
       <Container x={-region.x0 * tileDim} y={-region.y0 * tileDim}>
-        <PixiStaticMap map={map} region={region} felled={new Set([...props.game.world.things.keys()].filter((id) => isFelled(props.game.world.things, id)))} />
+        <PixiStaticMap map={map} region={region} felled={new Set([...props.game.world.things.keys()].filter((id) => isFelled(props.game.world.things, id)))}>
+          <Placed things={map.things} placed={props.game.world.placed} area={room?.id} tileDim={tileDim} />
+        </PixiStaticMap>
         {!room && <Soil soil={soil} tileDim={tileDim} />}
         {!room && <BerryBushes map={map} states={props.game.world.things} />}
         {/* A room is always bright: the light is on its floor and wall, behind the oven that gives it. */}
