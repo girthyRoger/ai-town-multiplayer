@@ -23,6 +23,7 @@ import { collectRefusal } from './refusals';
 import { Carrying, aged, carryingValidator, freshness, spoiledIn, told } from './stacks';
 import { addTo, countOf, leastWorn, takeFrom } from './tally';
 import type { ThingDef } from './things';
+import { takingsToldValidator } from './takings';
 import { wearWord } from './wear';
 
 /**
@@ -32,7 +33,7 @@ import { wearWord } from './wear';
 const takenDownFields = { name: v.string(), newMap: v.optional(v.literal(true)), kept: v.optional(v.literal(true)) };
 export const takenDownToldValidator = v.object({ news: v.literal('takenDown'), ...takenDownFields });
 export type TakenDownTold = Infer<typeof takenDownToldValidator>;
-const newsValidator = v.union(debtToldValidator, takenDownToldValidator);
+const newsValidator = v.union(debtToldValidator, takenDownToldValidator, takingsToldValidator);
 /** What waits to be told to someone away. */
 export type News = Infer<typeof newsValidator>;
 

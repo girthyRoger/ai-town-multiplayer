@@ -3,7 +3,7 @@
 import { jest } from '@jest/globals';
 import { RELEASED_CONTRACT } from './aiTown/busySpot.forTests';
 import { DAY_MS, PHASES } from './aiTown/clock';
-import { BEDS, BY, HOUSE, NOW, homesTown } from './aiTown/homesTown.forTests';
+import { BEDS, BY, HOUSE, NEWEST, NOW, homesTown } from './aiTown/homesTown.forTests';
 import { look, price, read, rent, sleep } from './town';
 
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(NOW));
@@ -95,7 +95,11 @@ test('an owner who is away has the coins kept for them', async () => {
   await t.db.patch(t.worldId, { players: (await t.db.get(t.worldId)).players.filter((p: any) => p.human !== t.characters.Bram) });
   await t.as('Rosa', rent);
   await t.engine();
-  expect((await t.db.get(t.worldId)).kept).toMatchObject([{ character: t.characters.Bram, coins: { count: 5 } }]);
+  expect((await t.db.get(t.worldId)).kept).toMatchObject([{ character: t.characters.Bram, coins: { count: 5 }, news: [{ news: 'takings', for: 'night', coins: 5 }] }]);
+  // Told as they come back, to a CLI that knows of it.
+  await t.db.patch(t.characters.Bram as any, { contract: NEWEST });
+  await t.engine(0, (game) => game.handleInput(NOW, 'join', { name: 'Bram', character: 'f1', description: '', tokenIdentifier: t.characters.Bram, deals: true }));
+  expect((await t.heard('Bram')).filter((e) => e.kind === 'takings')).toMatchObject([{ for: 'night', coins: 5, text: 'While you were away, others paid you 5 coins for nights in your beds.' }]);
 });
 
 const BOARD = { id: 'board:1', kind: 'board', cells: [[9, 12]] };

@@ -14,6 +14,7 @@ import type { HealthHappened } from './health';
 import { parseGameId } from './ids';
 import type { NotDone } from './refusals';
 import { SEATING_KINDS } from './seating';
+import { TakingsTold, TookIn, withTakings } from './takings';
 import { COINS, OfferHappened, endAsTold, tradesLeft } from './trades';
 import { canSeePlayer, sameArea, seenFrom } from './vision';
 import type { PutDown, WorkHappened } from './work';
@@ -28,7 +29,7 @@ export type PutOut = { what: 'putOut'; playerId: string; now: number; was: PutDo
 export type PlacedHappened = { what: 'lapsed'; id: string };
 /** Something that players put up was taken down, by its name; `newMap`: as that has no ground for it. `keptFor`: the characters something is kept for since. */
 export type TakenDown = { what: 'takenDown'; name: string; owner?: string; newMap: boolean; keptFor: string[] };
-export type Happened = PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
+export type Happened = TookIn | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -67,6 +68,11 @@ export function sayNews(game: Game, player: Player, told: News, withCoins = true
     const { news, ...how } = told;
     if (how.kept) changeKept(kept, player.human!, { told: true });
     game.recordEvent({ kind: news, playerId: player.id, ...how }, [player.id]);
+    return;
+  }
+  if (told.news === 'takings') {
+    const { news, ...what } = told;
+    game.recordEvent({ kind: news, playerId: player.id, ...what }, [player.id]);
     return;
   }
   const now: DebtNews = { ...told };
@@ -158,6 +164,12 @@ const FOLLOWS: Follows = {
     for (const character of new Set([...theirs, ...keptFor])) {
       tellNews(game, character, { news: 'takenDown', name, ...(theirs.includes(character) ? { newMap: true } : {}), ...(keptFor.includes(character) ? { kept: true } : {}) });
     }
+  },
+  // One line of each kind waits for them, however many paid.
+  tookIn: ({ world: { kept } }, { character, takings }) => {
+    const news = kept.get(character)?.news ?? [];
+    const before = news.find((n): n is TakingsTold => n.news === 'takings' && n.for === takings.for);
+    changeKept(kept, character, { news: [...news.filter((n) => n !== before), withTakings(before, takings)] });
   },
   putOut: (game, { playerId, now, was: { eating, ...worked } }) => {
     const player = playerOf(game, playerId)!;

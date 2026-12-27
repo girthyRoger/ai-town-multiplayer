@@ -2,15 +2,18 @@
 // names what it is about as its player was told of it: at a price that is no longer asked, nothing is sold.
 import { v } from 'convex/values';
 import type { Actor } from './actor';
-import { Town, answeredAtOnce, handsOf } from './command';
+import { Town, answeredAtOnce, doer, handsOf } from './command';
 import {
   BuyPlan, FillPlan, Market, applyBuy, applyFetch, applyFill, applyStock, applyUnstock, applyUnwant, applyWant, planBuy, planFetch, planFill, planStock,
   planUnstock, planUnwant, planWant,
 } from './counters';
 import { buyRefusal, fetchRefusal, fillRefusal, stockRefusal, wantRefusal } from './counterWords';
 import { payTo } from './debts';
+import type { Game } from './game';
 import { keepGoods } from './kept';
-import { goodsOn, setAside, shelvesOf } from './shelves';
+import { Shelf, goodsOn, setAside, shelvesOf } from './shelves';
+import { payOwner, tookIn } from './takings';
+import { COINS, Side } from './trades';
 
 export const marketOf = ({ things, world: { placed, counters } }: Pick<Town, 'things' | 'world'>): Market => ({ things, placed, counters });
 
@@ -18,9 +21,19 @@ type Dealing = Pick<Town, 'things' | 'world' | 'players'>;
 /** Someone buys: the coins are the seller's, in the town or away. */
 export function buyAt(town: Dealing, who: Actor, plan: BuyPlan & { ok: true }) {
   applyBuy(marketOf(town), who, plan);
-  payTo(town, plan.shelf.who.character, plan.cost);
+  return payOwner(town, plan.shelf.who.character, { for: 'sale', coins: plan.cost, goods: [{ kind: plan.kind, count: plan.count }] });
 }
-export const fillAt = (town: Dealing, who: Actor, plan: FillPlan & { ok: true }) => applyFill(marketOf(town), who, plan);
+/** Someone brings what another ordered, and is paid. */
+export function fillAt(town: Dealing, who: Actor, plan: FillPlan & { ok: true }) {
+  applyFill(marketOf(town), who, plan);
+  return tookIn(town, plan.shelf.who.character, { for: 'order', coins: plan.paid, goods: [{ kind: plan.kind, count: plan.count }] });
+}
+
+const now = (what: string, count: number): Side => [{ what, count, when: 'now' }];
+/** A deal at a counter, for the town's own log: whose shelf it is may be away. */
+function logDeal(game: Game, playerId: string, { counter, who }: Shelf, gave: Side, got: Side) {
+  game.log({ kind: 'dealt', playerId, characters: [doer(game, playerId).character, who.character], counter, gave, got });
+}
 
 /** A counter is taken away, or its building is nobody's any more: what lay on it is kept for whose it was, and the coins set aside for orders are theirs again. Answers with whose goods are kept. */
 export function clearCounter(town: Dealing, counter: string): string[] {
@@ -90,6 +103,7 @@ export const counterCommands = {
       return plan.ok && plan.price > price ? { ok: false as const, reason: 'dearer' as const, kind, price: plan.price } : plan;
     },
     apply: (town, { playerId }, plan) => buyAt(town, town.playerOf(playerId)!, plan),
+    applied: (game, { playerId }, { shelf, kind, count, cost }) => logDeal(game, playerId, shelf, now(COINS, cost), now(kind, count)),
     refusal: (_, plan) => buyRefusal(plan),
   }),
   // Brings another what they ordered; `price`: what they were told is paid for one. `sell` is to what the town buys with.
@@ -104,6 +118,7 @@ export const counterCommands = {
       return plan.ok && plan.price < price ? { ok: false as const, reason: 'cheaper' as const, kind, price: plan.price } : plan;
     },
     apply: (town, { playerId }, plan) => fillAt(town, town.playerOf(playerId)!, plan),
+    applied: (game, { playerId }, { shelf, kind, count, paid }) => logDeal(game, playerId, shelf, now(kind, count), now(COINS, paid)),
     refusal: (_, plan) => fillRefusal(plan),
   }),
   // Takes what waits for them there. `collect` is of what the town keeps, at the board.

@@ -3,16 +3,17 @@
 import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { Town, answeredAtOnce, doer, handsOf } from './command';
-import { payTo } from './debts';
+import { TookIn, payOwner } from './takings';
 import { noteGuest } from './guests';
 import { RentPlan, applyPrice, feePaidFor, isByNight, lettingTo, notePaid, planPrice, planRent, priceRefusal, rentRefusal } from './rents';
 
 /** Does it: the coins go to its owner, in the town or away, or, of what is the town's, to the town; and it is noted who has paid. */
-export function applyRent(town: Pick<Town, 'world' | 'players'>, who: Actor, { kind, price, thing, owner }: RentPlan & { ok: true }) {
+export function applyRent(town: Pick<Town, 'world' | 'players'>, who: Actor, { kind, price, thing, owner }: RentPlan & { ok: true }): TookIn[] {
   who.coins = (who.coins ?? 0) - price;
-  if (owner) payTo(town, owner.character, price);
-  if (isByNight(kind)) noteGuest(town.world.placed, thing, who.human!, town.world.clock);
+  const byNight = isByNight(kind);
+  if (byNight) noteGuest(town.world.placed, thing, who.human!, town.world.clock);
   else notePaid(town.world, who.human!, thing);
+  return owner ? payOwner(town, owner.character, { for: byNight ? 'night' : 'use', coins: price }) : [];
 }
 
 export const rentCommands = {
