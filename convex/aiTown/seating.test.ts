@@ -1,13 +1,13 @@
-// The draughts table (town-7lw.1): sitting down, getting up and talking across it, on the real map.
+// The draughts table (town-7lw.1): sitting down, getting up and talking across it, in the old town.
 import { Game } from './game';
 import { SerializedPlayer } from './player';
-import { defaultWorldMap } from '../map';
+import { oldTown } from './oldTown.forTests';
 import { applyMapRefresh, isWalkable } from './mapRefresh';
 import { shortestWalk } from './meeting';
 import { DRAUGHTS_TABLE, chairAt, sittersAt } from './seating';
 import { BED, DOOR, thingsInView } from './things';
 
-const map = defaultWorldMap();
+const map = oldTown();
 const things = map.things!;
 const table = things.find((t) => t.kind === DRAUGHTS_TABLE)!;
 const [left, , right] = table.cells.map(([x, y]) => ({ x, y }));

@@ -15,7 +15,7 @@ import { SHIELDS, activityIn } from './commitment';
 import { endsActivity } from './salience';
 import { DAY_MS } from './clock';
 import { feesPaid } from './coinsTown.forTests';
-import { defaultWorldMap } from '../map';
+import { oldTown } from './oldTown.forTests';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { TILE_CLASS } from '../../data/tileClasses';
 import { FARMING_CONTRACT, FIRE_CONTRACT, REST_CONTRACT } from '../contract';
@@ -115,7 +115,7 @@ describe('water (town-ryd.4)', () => {
   });
 
   test('on the town map water is reached from the banks of the pond, the stream and the lake, and from the bridge; seen from as far as its place, never from a room (criteria 1, 4, 19)', () => {
-    const map = defaultWorldMap();
+    const map = oldTown();
     // On the bridge, the stream north of it.
     expect(waterInReach(map, { position: { x: 25, y: 26 } })).toEqual({ x: 25, y: 25 });
     expect(waterInReach(map, { position: { x: 21, y: 15 } })).toBeDefined();
