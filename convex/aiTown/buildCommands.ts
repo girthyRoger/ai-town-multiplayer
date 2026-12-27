@@ -16,7 +16,7 @@ import { freePlace, ownerOf } from './homes';
 import { Placed, addPlaced, fittingsOf, placedId } from './placed';
 import { withinReach } from './reach';
 import { WorkRefusedAt, planTakeDown, planWork } from './sites';
-import { isInUse, takeDown } from './takeDown';
+import { isInUse, mustEmpty, takeDown } from './takeDown';
 import { canSeePlayer, nearestCell } from './vision';
 import { beginWork } from './work';
 import { TIERS } from './tools';
@@ -71,13 +71,18 @@ export const hammerTime = (tool: 'hammer' | undefined, who: Pick<Actor, 'belt'>,
 /** The game time that the next piece of a building takes someone. */
 export const pieceTime = (kind: string, who: Pick<Actor, 'belt'>, spirits: InSpirits) => hammerTime(buildRow(kind)!.tool, who, spirits);
 
+/** Which they mean: the nearest that they may. */
+function downTarget(town: Town, playerId: string) {
+  const hands = handsOf(town, playerId);
+  return hands.ok ? planTakeDown(town.things, town.world.placed, hands.who, (id) => isInUse(town, id, playerId)) : hands;
+}
 /** What someone would take down. Of it as it was, for the town's own log: what it is, whose, and whether it was a site. */
 function downPlan(town: Town, playerId: string) {
-  const hands = handsOf(town, playerId);
-  if (!hands.ok) return hands;
-  const plan = planTakeDown(town.things, town.world.placed, hands.who, (id) => isInUse(town, id, playerId));
+  const plan = downTarget(town, playerId);
   if (!plan.ok) return plan;
   const { kind: what, site } = town.world.placed.get(plan.thing.id)!;
+  const left = mustEmpty(town, plan.thing.id);
+  if (left.length) return { ok: false as const, reason: 'notEmpty' as const, kind: what, left };
   return { ...plan, what, owner: ownerOf(town.world.placed, plan.thing)?.character, site: !!site };
 }
 
@@ -131,11 +136,11 @@ export const buildCommands = {
     },
     refusal: ({ site }, plan) => ('kind' in plan || !isWorkReason(plan) ? groundRefusal(plan as GroundRefused, site!) : workRefusal(plan)),
   }),
-  // The site is gone, and all that was brought lies there; or what stands is, and half of what it was built of does, with what was in it.
+  // The site is gone, and all that was brought lies there; or what stands is, and half of what it was built of does. Whose it is has emptied it; what was in an abandoned one is lost.
   takeDown: answeredAtOnce({
     args: { playerId: v.string() },
     stores: (town, { playerId }) => {
-      const plan = downPlan(town, playerId);
+      const plan = downTarget(town, playerId);
       return plan.ok ? [plan.thing.id, ...fittingsOf(town.world.placed, plan.thing.id).map((p) => p.id)] : [];
     },
     plan: (town, { playerId }) => downPlan(town, playerId),

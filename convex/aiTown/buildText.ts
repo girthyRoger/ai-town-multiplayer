@@ -6,11 +6,14 @@ import { BUILDING_SITE, footprint } from './builds';
 import { cellText, whereText } from './cells';
 import { CUT_SHORT, CutShort } from './farming';
 import { FIRE_PIT } from './fires';
+import { coinsText } from './chapter';
+import { COUNTER } from './fittings';
 import { Misfit, misfitText } from './ground';
-import { aThing, capital } from './names';
+import { aThing, capital, listNames } from './names';
 import type { Placed } from './placed';
 import type { TakeDownRefused, WorkRefusedAt } from './sites';
 import { told } from './stacks';
+import type { Inside } from './takeDown';
 
 const nameOf = (kind: string) => buildRow(kind)!.names[0];
 type Spot = { kind: string; x: number; y: number };
@@ -32,7 +35,7 @@ export const begunText = ({ kind, x, y }: Spot, put: { kind: string; count: numb
 export const workingText = (placed: Pick<Placed, 'kind' | 'owner'>, mine: boolean) => `You begin to work on ${mine ? 'your' : placed.owner ? `${placed.owner.name}'s` : 'the'} ${nameOf(placed.kind)}.`;
 export const takenDownText = (placed: Pick<Placed, 'kind' | 'owner' | 'site'>) =>
   !placed.site
-    ? `You took down ${placed.owner ? 'your' : 'the'} ${nameOf(placed.kind)}, and the ground is free again. Half of what it was built of lies there, and all that was in it.`
+    ? `You took down ${placed.owner ? 'your' : 'the'} ${nameOf(placed.kind)}, and the ground is free again. Half of what it was built of lies there.${placed.owner ? '' : ' What was still in it is lost.'}`
     : `You took down the building site (${aThing(nameOf(placed.kind))}), and the ground is free again.${placed.site!.brought.length ? ' All that was brought lies there.' : ''}`;
 
 // ---------------------------------------------------------------------------
@@ -87,6 +90,12 @@ export function workRefusal({ reason }: WorkRefusedAt): string {
       return 'This is built with a hammer, and there is none on your belt. A mallet is one.';
   }
 }
+/** "flour and bread in a chest", "10 coins set aside at the counter" */
+function insideText(left: Inside): string {
+  if ('coins' in left) return `${coinsText(left.coins)} set aside at the counter for what you ask for (town want none)`;
+  if ('guest' in left) return 'a bed that somebody has paid for tonight';
+  return `${listNames(left.what)} ${left.at === 'floor' ? 'on the floor' : left.at === COUNTER ? 'on the counter' : `in ${aThing(left.at)}`}`;
+}
 /** Why nothing is taken down. */
 export function takeDownRefusal(plan: TakeDownRefused): string {
   switch (plan.reason) {
@@ -96,6 +105,8 @@ export function takeDownRefusal(plan: TakeDownRefused): string {
       return `This is ${plan.by}'s ${plan.site ? BUILDING_SITE : nameOf(plan.kind)}, and only ${plan.by} can take it down.`;
     case 'inUse':
       return `Someone sleeps or works there: the ${nameOf(plan.kind)} can't be taken down now.`;
+    case 'notEmpty':
+      return `Your ${nameOf(plan.kind)} can't be taken down until it is empty. Still there: ${plan.left.map(insideText).join('; ')}.`;
   }
 }
 

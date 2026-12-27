@@ -201,10 +201,9 @@ describe('what is stored in what players put up', () => {
     game.handleInput(0, 'setPlaced', { kind: 'chest', x: CHEST.x, y: CHEST.y, gone: true } as any);
     await again();
     expect(t.rows('stored')).toEqual([]);
-    const { stacks, kept } = game.world;
-    const found = [[...stacks.values()], kept.get(character)!.items].map(worn);
-    expect(found.every((some) => some.length > 100)).toBe(true);
-    expect(found.flat().sort((a, b) => a - b)).toEqual(all);
+    // They went with it: none lies there, or is kept in the world document.
+    const { stacks, kept, stores } = game.world;
+    expect([worn([...stacks.values()]), kept.size, stores.size]).toEqual([[], 0, 0]);
   });
 
   test('all of it goes at once with one look into the table for each store', async () => {

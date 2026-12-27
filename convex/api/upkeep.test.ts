@@ -4,6 +4,7 @@ import { jest } from '@jest/globals';
 import { PIECE_MS } from '../aiTown/building';
 import { RELEASED_CONTRACT } from '../aiTown/busySpot.forTests';
 import { DAY_MS } from '../aiTown/clock';
+import { BEDS, BY, CHESTS, HEARTH, HOUSE, homesTown } from '../aiTown/homesTown.forTests';
 import { UNUSED } from '../aiTown/upkeep';
 import { look, make, repair, takeDown } from '../town';
 import { MALLET, NOW, grass, site, wood } from './grass.forTests';
@@ -99,10 +100,36 @@ describe('take down', () => {
   test('what stands, by its owner: half of it lies there', async () => {
     const t = await grass({ placed: [stands('smithy')] });
     expect(await t.refused('Rosa', takeDown)).toBe("This is Bram's smithy, and only Bram can take it down.");
-    expect(await t.as('Bram', takeDown)).toMatchObject({ did: 'taken down', kind: 'smithy', text: 'You took down your smithy, and the ground is free again. Half of what it was built of lies there, and all that was in it.' });
+    expect(await t.as('Bram', takeDown)).toMatchObject({ did: 'taken down', kind: 'smithy', text: 'You took down your smithy, and the ground is free again. Half of what it was built of lies there.' });
     await t.engine();
     const { stacks } = await t.db.query('worlds').first();
     expect([t.rows('placed'), stacks.reduce((n: number, s: any) => n + s.count, 0)]).toEqual([[], 30]);
+  });
+
+  test('its owner is told what is still in it, and where, and nothing of it is touched; a paid night is over in the morning', async () => {
+    const t = await homesTown({
+      bram: { outside: true }, fitted: [{ id: CHESTS[0] }, { id: CHESTS[1] }, { id: BEDS[0], price: 5 }],
+      stored: [{ store: CHESTS[0], who: 'Bram', items: [{ kind: 'wheat', count: 40 }, { kind: 'mallet', count: 1, wear: 3 }] }, { store: CHESTS[1], who: 'Rosa', items: [{ kind: 'wood', count: 1 }] }],
+      states: [{ id: HEARTH, holds: [{ kind: 'potato', count: 2 }] }],
+      world: { stacks: [{ id: 'stack:0', kind: 'plank', count: 2, ...BY.middle, area: HOUSE }] },
+    });
+    await t.change('Bram', { position: { x: 6, y: 11 } });
+    const { id } = t.rows('placed').find((r) => r.kind === 'counter');
+    await t.db.insert('counters', { worldId: t.worldId, id: `${id}|${t.characters.Bram}`, counter: id, who: { character: t.characters.Bram, name: 'Bram' }, wares: [{ kind: 'bread', price: 1, items: [{ kind: 'bread', count: 1, age: 0 }] }], orders: [{ kind: 'wood', price: 2, left: 5 }], waiting: [], asOf: 0 });
+    const bed = t.rows('placed').find((r) => r.id === BEDS[0]);
+    await t.db.patch(bed._id, { guest: { character: t.characters.Rosa, until: 1000 } });
+    const why = await t.refused('Bram', takeDown);
+    expect(why).toMatch(/^Your house can't be taken down until it is empty\. Still there: /);
+    for (const part of ['mallet and wheat in a chest', 'wood in a chest', 'potato in a fireplace', 'bread on the counter', '10 coins set aside at the counter for what you ask for (town want none)', 'a bed that somebody has paid for tonight', 'plank on the floor']) expect(why).toContain(part);
+    expect(t.rows('inputs')).toEqual([]);
+
+    // All of it is seen to but the bed.
+    for (const table of ['stored', 'counters']) for (const { _id } of t.rows(table as any)) await t.db.delete(_id);
+    await t.db.patch(t.rows('placed').find((r) => r.id === HEARTH)._id, { state: undefined });
+    await t.db.patch(t.worldId, { stacks: [] });
+    expect(await t.refused('Bram', takeDown)).toBe("Your house can't be taken down until it is empty. Still there: a bed that somebody has paid for tonight.");
+    await t.db.patch(bed._id, { guest: undefined });
+    expect(await t.as('Bram', takeDown)).toMatchObject({ did: 'taken down', kind: 'house' });
   });
 
   test('not while someone works there', async () => {

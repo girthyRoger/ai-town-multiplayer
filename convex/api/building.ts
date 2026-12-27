@@ -34,7 +34,7 @@ export async function atWork(ctx: MutationCtx, args: { token: string; contract?:
     const seen = town.map ? thingsFrom(world, me, town.map, () => SOMEONE, undefined, carry, undefined, args.contract) : [];
     throw new ConvexError(pointing(args.contract, why, seen.find((t) => t.kind === BUILDING_SITE)));
   };
-  return { worldStatus, mine, town, refuse, answered: { character: mine.human! } };
+  return { worldStatus, mine, town, readStores: carry.readStores, refuse, answered: { character: mine.human! } };
 }
 
 /** The kind of building that is meant, of those their CLI is told of. */
@@ -126,7 +126,8 @@ export const buildDef = {
 export const takeDownDef = {
   args: token,
   handler: async (ctx: MutationCtx, args: ObjectType<typeof token>) => {
-    const { worldStatus, mine, town, refuse, answered } = await atWork(ctx, args, 'take anything down');
+    const { worldStatus, mine, town, refuse, answered, readStores } = await atWork(ctx, args, 'take anything down');
+    await readStores(buildCommands.takeDown.stores!(town, { playerId: mine.id }));
     const plan = withHands(buildCommands.takeDown.plan(town, { playerId: mine.id }));
     if (!plan.ok) return refuse(takeDownRefusal(plan), plan.reason === 'none');
     const site = town.world.placed.get(plan.thing.id)!;

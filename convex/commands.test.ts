@@ -625,8 +625,9 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ["nobody's", { players: atSite(), placed: [site('fire pit', { wood: 1 }, { id: 'fire-pit:3,10', y: 10 })] }, ['takeDown', { playerId: 'p:1' }], 'done'],
     ["another's", { players: { 'p:2': { position: { x: 2, y: 10 } } }, placed: [site('smithy', {}, HERS)] }, ['takeDown', { playerId: 'p:2' }], "Can't takeDown: notYours"],
     ['what stands and is theirs: half of what it was built of lies there', { players: atSite(), placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['takeDown', { playerId: 'p:1' }], 'done'],
-    ['what stands and was given up, and what is stored and lies in it', { players: atSite(), placed: ABANDONED, stored: [{ store: 'chest:120,9', character: 'human p:2', items: [{ kind: 'flour', count: 7 }, { kind: 'mallet', count: 1, wear: 40 }] }] }, ['takeDown', { playerId: 'p:1' }], 'done'],
+    ['what stands and was given up, and what is stored in it is lost', { players: atSite(), placed: ABANDONED, stored: [{ store: 'chest:120,9', character: 'human p:2', items: [{ kind: 'flour', count: 7 }, { kind: 'mallet', count: 1, wear: 40 }] }] }, ['takeDown', { playerId: 'p:1' }], 'done'],
     ["what stands and is another's", { players: { 'p:2': { position: { x: 2, y: 10 } } }, placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['takeDown', { playerId: 'p:2' }], "Can't takeDown: notYours"],
+    ['what stands and is theirs, with goods in its chest', { players: atSite(), placed: ABANDONED.map((p) => (p.area ? p : { ...p, ...HERS, id: p.id })), stored: [{ store: 'chest:120,9', character: 'human p:2', items: [{ kind: 'flour', count: 7 }] }] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: notEmpty"],
     ['another repairs it', { players: { ...atSite(), 'p:2': { position: { x: 2, y: 11 }, ...wood(1), crafting: { doing: 'repairing', thingId: 'smithy:3,9', what: 'smithy', left: 9, done: 0 } } }, placed: [site('smithy', {}, { ...HERS, site: undefined, state: { wear: 60 } })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: inUse"],
     ['a campfire that stands', { players: atSite(), placed: [site('fire pit', {}, { id: 'fire-pit:3,10', y: 10, site: undefined })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: none"],
   ],
@@ -726,9 +727,9 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(engine.placed.at(-1)).toMatchObject({ kind: 'bed', area: house[0].id, site: { brought: [{ kind: 'plank', count: 6 }] } });
   });
 
-  test('one that takes down a building, in the middle of a queue: what comes after it finds its people, its goods and the map as the engine has them', async () => {
+  test('one that takes down an abandoned building, in the middle of a queue: what comes after it finds its people, its goods and the map as the engine has them', async () => {
     const [building, another] = ['bakery:2,9', 'bakery:8,9'];
-    const placed = standing({ kind: 'bakery', x: 2, y: 9 }, { kind: 'bakery', x: 8, y: 9 });
+    const placed = standing({ kind: 'bakery', x: 2, y: 9, owner: undefined }, { kind: 'bakery', x: 8, y: 9 });
     const [x0, y0] = roomRect(0, LAYOUTS.bakeryRoom);
     // On a cell of its floor that is free.
     const [dx, dy] = [4, 4];
@@ -754,8 +755,9 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       expect(maps.replayed).toEqual(maps.engine);
       expect(engine.stores).toEqual([]);
       const count = (kind: string) => [...engine.stacks, ...engine.kept.flatMap((k: Kept) => k.items), engine.players[0].carrying].reduce((sum: number, g) => sum + (g?.kind === kind ? g.count : 0), 0);
-      expect([count('flour'), count('bread')]).toEqual([2009, 405]);
-      expect(worn([...engine.stacks, ...engine.kept.flatMap((k: Kept) => k.items)])).toEqual([10, 40, 70]);
+      // What was in the chest and on the floor is lost.
+      expect([count('flour'), count('bread')]).toEqual([0, 4]);
+      expect(worn(engine.stacks)).toEqual([]);
     } finally {
       delete declared.takesDown;
       delete queued.takesDown;

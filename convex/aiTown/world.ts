@@ -126,7 +126,7 @@ export class World {
     this.offers = structuredClone(serialized.offers ?? []);
     this.debts = structuredClone(serialized.debts ?? []);
     this.kept = loadKept(structuredClone(serialized.kept));
-    this.stores = loadStores([...structuredClone(serialized.stores ?? []), ...stores]);
+    this.stores = loadStores([...structuredClone(serialized.stores ?? []), ...stores.filter((s) => placed.has(s.store))]);
     this.putBy = loadPutBy(structuredClone(serialized.putBy));
     this.chapterNow = loadChapter(serialized.chapter);
 

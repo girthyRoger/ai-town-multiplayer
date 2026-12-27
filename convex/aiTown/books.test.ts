@@ -224,6 +224,7 @@ test('and with them they tell of raising, mining and upkeep', () => {
     expect(building).toContain('nobody works on or brings anything to for 1 town day is gone');
     expect(building).toMatch(/To mend what is worn out takes .*30 wood for a smithy, .*, 10 wood for a stove, and less for what is less worn\./);
     expect(building).toContain("it is anyone's to take down: after 7 town days.");
+    expect(building).toMatch(/once nothing is left in it, no coins are set aside there and no bed is paid for tonight\. .*\nWhat is in an abandoned one is for anyone, and is lost if/);
     for (const book of ALL) expect({ book, fits: wholeText(book).length <= LONGEST }).toEqual({ book, fits: true });
     expect(building).toContain('45 planks and 10 nails for a mill or a bakery');
     expect(building).not.toMatch(/workbench/);

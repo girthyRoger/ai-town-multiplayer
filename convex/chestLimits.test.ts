@@ -1,16 +1,16 @@
 // A chest without limit (town-mzt.7) and what Convex allows of one transaction: rows and bytes read and written, and the size
 // of a document. A chest with every kind there is and thousands of tools, which never join, is looked into, put into, taken
-// out of, and taken down with its house.
+// out of, and goes with its house once that is abandoned (town-beo.5).
 import { jest } from '@jest/globals';
 import { Counted, LIMITS } from './aiTown/countDb.forTests';
 import { BY, CHESTS, HOUSE, NEWEST, NOW, homesTown, inRoom } from './aiTown/homesTown.forTests';
 import { STACK_KINDS } from './aiTown/stacks';
-import { ENTRIES_A_ROW } from './aiTown/stored';
+import { ENTRIES_A_ROW, GONE_A_STEP } from './aiTown/stored';
 import { STORED_KINDS } from './aiTown/stores';
-import { takeDown } from './aiTown/takeDown';
-import { townOf } from './aiTown/command';
+import { UNUSED } from './aiTown/upkeep';
+import { giveUp } from './aiTown/upkeepWork';
 import { TOOLS, isTool } from './aiTown/tools';
-import { deposit, look, store, trade, withdraw } from './town';
+import { deposit, look, store, takeDown, trade, withdraw } from './town';
 import { storedIn } from './world';
 
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(NOW));
@@ -57,14 +57,6 @@ test('every kind and over 5,000 tools: each command, each step of the engine and
   expect(await ask('storedIn', () => (storedIn as any)._handler({ db: t.counted }, { worldId: t.worldId, store: CHEST }))).toHaveLength(1);
   await t.db.patch(t.characters.Rosa as any, { contract: NEWEST });
   await ask('trade', () => t.as('Bram', trade, { what: 'offer', name: 'Rosa', give: [{ what: 'iron pickaxe', count: 1 }], want: [] }));
-  await t.engine();
-  step = await t.engine(0, (game) => void takeDown(townOf(game, NOW), HOUSE));
-  measured['engine, take-down'] = step.saved;
-  expect(t.rows('stored')).toEqual([]);
-  // Nothing is lost: it lies there, or is kept for Bram.
-  const { stacks, kept } = await t.db.get(t.worldId);
-  expect([...stacks, ...kept[0].items].filter((s: any) => isTool(s.kind))).toHaveLength(TOOLS_IN_IT + 1);
-
   if (process.env.MEASURE) process.stdout.write(`${JSON.stringify(measured, null, 1)}\n`);
   for (const [what, counted] of Object.entries(measured)) expect([what, within(counted)]).toEqual([what, []]);
   // Looking about reads nothing of what is in it.
@@ -73,14 +65,38 @@ test('every kind and over 5,000 tools: each command, each step of the engine and
   expect(measured['engine, deposit'].bytesWritten).toBeLessThan(200_000);
 }, SLOW);
 
-test('the ceiling: a list in the document of the world has at most 8,192 entries, and what the chests of a house had is kept in one as it is taken down', async () => {
-  const over = async (count: number) => {
-    const t = await fullChest(count / 2, { other: count / 2, toolsAlone: true });
-    t.counts();
-    const { saved } = await t.engine(0, (game) => void takeDown(townOf(game, NOW), HOUSE));
-    return within(saved);
-  };
-  expect(await over(8_100)).toEqual([]);
-  // Far more than anybody makes: the step would not be saved. What is done with such a chest while it stands has room for it.
-  expect(await over(9_000)).toEqual(['longest']);
+test('a house whose chests hold every kind and 20,000 tools: its owner is told what is in them, and once it is abandoned all goes, a step at a time', async () => {
+  const t = await fullChest(20_000, { other: 100 });
+  const spent: Counted[] = [];
+  t.counts();
+  await t.change('Bram', { inside: undefined, position: { x: 6, y: 11 } });
+  const why = await t.refused('Bram', takeDown);
+  spent.push(t.counts());
+  expect(why).toMatch(/^Your house can't be taken down until it is empty\. Still there: .*iron pickaxe.* in a chest; .* in a chest\.$/);
+  const before = t.rows('stored').length;
+  await t.engine();
+  expect(t.rows('stored')).toHaveLength(before);
+
+  await t.db.patch(t.rows('placed').find((r) => r.id === HOUSE)._id, { idleFor: UNUSED.building.ms });
+  let step = await t.engine(0, (game) => giveUp(game, HOUSE));
+  spent.push(step.loaded, step.saved);
+  await t.change('Rosa', { inside: undefined, position: { x: 6, y: 11 } });
+  t.counts();
+  expect(await t.as('Rosa', takeDown)).toMatchObject({ did: 'taken down', text: expect.stringMatching(/What was still in it is lost\.$/) });
+  spent.push(t.counts());
+  // Each of these begins with an engine that starts anew, with what the one before it saved.
+  const left: number[] = [];
+  do {
+    step = await t.engine();
+    spent.push(step.loaded, step.saved);
+    left.push(t.rows('stored').length);
+    expect(step.game.world.stores.size).toBe(0);
+  } while (left[left.length - 1] && left.length < 10);
+  expect(left.length).toBeGreaterThan(1);
+  expect(left.map((rows, i) => (i ? left[i - 1] : before) - rows).every((gone) => gone <= GONE_A_STEP + 2)).toBe(true);
+  const { stacks, kept, stores } = await t.db.get(t.worldId);
+  // Half of what a house and its two chests are built of, and nothing of what was in them.
+  expect(new Set(stacks.map((x: any) => x.kind))).toEqual(new Set(['plank', 'nails']));
+  expect([kept, stores]).toEqual([undefined, undefined]);
+  expect(spent.map(within)).toEqual(spent.map(() => []));
 }, SLOW);

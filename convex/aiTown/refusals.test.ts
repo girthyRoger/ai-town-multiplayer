@@ -33,7 +33,7 @@ const ASKED: Record<string, Array<Parameters<typeof refusalTexts>[1] & object>> 
   bakeRefusal: Object.entries(RECIPES).map(([food, { takes }]) => ({ more: (reason) => ({ what: reason === 'lacks' ? Object.keys(takes) : Object.keys(takes)[0] }), rest: [nameOf, { food }] })),
   cookRefusal: Object.entries(RECIPES).map(([food, { takes }]) => ({ more: { what: Object.keys(takes)[0] }, rest: [nameOf, { food }] })),
   groundRefusal: Object.keys(BUILDS).map((kind) => ({ more: { kind, found: [{ why: 'taken', by: 'a tree', cells: [[1, 2]] }] }, rest: [{ kind, x: 1, y: 2 }] })),
-  takeDownRefusal: Object.keys(BUILDS).map((kind) => ({ more: { kind, by: 'Rosa' } })),
+  takeDownRefusal: Object.keys(BUILDS).map((kind) => ({ more: { kind, by: 'Rosa', left: [{ at: 'chest', what: ['nails', 'plank', 'wood'] }, { at: 'counter', what: ['wood'] }, { coins: 5 }, { guest: true }, { at: 'floor', what: ['wood'] }] } })),
   repairRefusal: Object.keys(repairs()).map((kind) => ({ more: { kind } })),
   bookRefusal: [{ more: { book: 'smithing', title: 'Hammer and Tongs', name: 'poems' } }],
 };

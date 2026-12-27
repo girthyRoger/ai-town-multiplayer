@@ -333,9 +333,10 @@ function building(on: Reading): BookSection[] {
       `A chest of your own holds all you like. One of the town's holds, for each character, ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} times what the arms carry of a kind.`,
     ]),
     ...section('Owners and guests', [
-      'Anyone may walk in: the fire and what is on the floor are for all. The rest only the owner uses, or whoever pays the rent they ask: for a bed by the night, for what one works at by the town day. With none asked, only the owner may. What was paid is not given back, even if the building is taken down.',
+      'Anyone may walk in: the fire and what is on the floor are for all. The rest only the owner uses, or whoever pays the rent they ask: for a bed by the night, for what one works at by the town day. With none asked, only the owner may. What was paid is not given back.',
     ]),
-    ...section('Wear and taking down', [...upkeepLines('building'), `Its owner may take a building down, and ${percent(SALVAGE)} of each material, rounded down, is left where it stood.`, usually()]),
+    ...section('Wear and taking down', [...upkeepLines('building'), `Its owner may take a building down once nothing is left in it, no coins are set aside there and no bed is paid for tonight. ${percent(SALVAGE)} of each material, rounded down, is left where it stood.`,
+      'What is in an abandoned one is for anyone, and is lost if it is still there as it is taken down.', usually()]),
   ];
 }
 

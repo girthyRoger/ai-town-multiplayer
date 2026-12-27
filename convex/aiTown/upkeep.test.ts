@@ -21,6 +21,10 @@ import { WORN_OUT } from './wear';
 import { lapsedText } from './builds';
 import { MILL_MS } from './crafting';
 import { shelfKey } from './shelves';
+import { townOf } from './command';
+import { storedRows, storesOfRows } from './stored';
+import { Stores, countStored, loadStores, openToAnyone, setStored, storesOf } from './stores';
+import { insideOf } from './takeDown';
 
 const [LOT, ELSEWHERE] = LOTS;
 const MALLET = { kind: 'mallet', count: 1 };
@@ -176,7 +180,7 @@ describe('what players built wears as it is used (town-beo.5)', () => {
     placed.get(BAKERY)!.idleFor = DAY_MS;
     const spot = { x: slotCorner(0).x + 1, y: slotCorner(0).y + 5 };
     const bed = addPlaced({ placed }, { kind: 'bed', ...spot, area: BAKERY });
-    const t = town([person('p:1', spot.x + 1, spot.y, { inside: BAKERY, energy: { value: 5 } })], { placed });
+    const t = town([person('p:1', spot.x + 1, spot.y, { human: BRAM.character, inside: BAKERY, energy: { value: 5 } })], { placed });
     expect(t.attempt('sleep', { playerId: 'p:1' })).toBe('done');
     expect([t.p('p:1').sleep?.thingId, t.wear(BAKERY), t.wear(bed.id), t.row(BAKERY)!.idleFor]).toEqual([bed.id, 1, 0, 0]);
   });
@@ -328,31 +332,38 @@ describe('whose it is hears of it on their return', () => {
 
 describe('a sawmill, its counter and a mill (town-r1r)', () => {
   const SAWMILL = placedId('sawmill', LOT.x, LOT.y);
-  /** Rosa and Bram in front of Bram's sawmill, where each has goods on the counter, and Rosa asks for some. */
+  /** Rosa and Bram in front of Bram's sawmill, who sells planks at its counter, and asks for wood. */
   const shop = () => {
     const front = { y: LOT.y + 4 };
     const t = town([person('p:1', LOT.x + 1, front.y, { human: BRAM.character }), person('p:2', LOT.x + 2, front.y, { human: ROSA.character, coins: 10 })], { placed: standing({ kind: 'sawmill', ...LOT }) });
     const counter = fittingsOf(t.game.world.placed, SAWMILL).find((f) => f.kind === 'counter')!.id;
     const shelf = (who: typeof BRAM, more: object) => t.game.world.counters.set(shelfKey(counter, who.character), { counter, who, wares: [], orders: [], waiting: [], ...more });
-    shelf(BRAM, { wares: [{ kind: 'plank', price: 2, items: [{ kind: 'plank', count: 4 }] }] });
-    shelf(ROSA, { waiting: [{ kind: 'wood', count: 3 }], orders: [{ kind: 'plank', price: 2, left: 5 }] });
-    return { ...t, counter, keptFor: (who: typeof BRAM) => t.game.world.kept.get(who.character)?.items };
+    shelf(BRAM, { wares: [{ kind: 'plank', price: 2, items: [{ kind: 'plank', count: 4 }] }], orders: [{ kind: 'wood', price: 1, left: 3 }] });
+    return { ...t, counter };
   };
 
-  test('as it is abandoned, what lay on its counter is kept for whose it was, their coins are theirs again, and both are told', () => {
+  test('as it is abandoned, the coins set aside at its counter are theirs again, which they are told; the goods are for whoever comes', () => {
     const t = shop();
     t.skip(UNUSED.building.ms);
-    expect([t.name(SAWMILL), t.game.world.counters.size, t.p('p:2').coins]).toEqual(['an abandoned sawmill', 0, 20]);
-    expect([t.keptFor(BRAM), t.keptFor(ROSA)]).toMatchObject([[{ kind: 'plank', count: 4 }], [{ kind: 'wood', count: 3 }]]);
-    const said = t.logs('lapsed').map((e) => [e.playerId, lapsedText(e.what, e.now, e)]);
-    expect(said).toEqual([['p:1', 'Nobody used your sawmill for too long. It is abandoned, and anyone may take it down now. What you had on its counter is kept for you at the board.'], ['p:2', "Nobody used Bram's sawmill for too long, and it is abandoned. What you had on its counter is kept for you at the board."]]);
+    expect([t.name(SAWMILL), t.p('p:1').coins]).toEqual(['an abandoned sawmill', 3]);
+    expect(t.logs('lapsed').map((e) => [e.playerId, lapsedText(e.what, e.now, e)])).toEqual([['p:1', 'Nobody used your sawmill for too long. It is abandoned: what is in it is for anyone, and anyone may take it down. The coins that you had set aside at its counter are yours again.']]);
+    t.input('fetch', { playerId: 'p:2', count: 1 });
+    expect(t.p('p:2').carrying).toEqual({ kind: 'plank', count: 1 });
+    // The rest is lost with it.
+    delete t.p('p:2').carrying;
+    expect(t.attempt('takeDown', { playerId: 'p:2' })).toBe('done');
+    expect([t.game.world.counters.size, t.game.world.kept.size, t.lying()]).toEqual([0, 0, { wood: 20 }]);
   });
 
-  test('and so as it is taken down', () => {
+  test('its owner takes it down once nothing is on its counter and nothing asked for there', () => {
     const t = shop();
-    expect(t.attempt('takeDown', { playerId: 'p:1' })).toBe('done');
-    expect([t.game.world.counters.size, t.p('p:2').coins, t.keptFor(BRAM), t.keptFor(ROSA)]).toMatchObject([0, 20, [{ count: 4 }], [{ count: 3 }]]);
-    expect(t.lying()).toEqual({ wood: 20 });
+    const down = () => t.attempt('takeDown', { playerId: 'p:1' });
+    expect(down()).toBe("Can't takeDown: notEmpty");
+    t.input('unstock', { playerId: 'p:1' });
+    t.input('fetch', { playerId: 'p:1' });
+    expect(down()).toBe("Can't takeDown: notEmpty");
+    t.input('unwant', { playerId: 'p:1' });
+    expect([down(), t.p('p:1').coins, t.p('p:1').carrying, t.lying()]).toEqual(['done', 3, { kind: 'plank', count: 4 }, { wood: 20 }]);
   });
 
   test('a deal at the counter is a day of use', () => {
@@ -402,31 +413,58 @@ describe('taking down what stands (town-beo.5)', () => {
     expect(t.attempt('placeSite', { playerId: 'p:1', kind: 'bakery', ...LOT })).toBe('done');
   });
 
-  test('another may not, until it is abandoned; then anyone may, and the goods in its chest lie there too', () => {
+  test('another may not, until it is abandoned; then its chest is for anyone, whoever filled it, and what is left there goes with it', () => {
     const placed = standing({ kind: 'bakery', ...LOT });
-    const chest = addPlaced({ placed }, { kind: 'chest', x: slotCorner(0).x + 1, y: slotCorner(0).y + 5, area: BAKERY });
-    const t = town([beside('p:1', { human: ROSA.character })], { placed });
-    t.game.world.stores.set('of Bram', { store: chest.id, character: BRAM.character, items: [{ kind: 'flour', count: 7 }] });
+    const cell = { x: slotCorner(0).x + 1, y: slotCorner(0).y + 5 };
+    const chest = addPlaced({ placed }, { kind: 'chest', ...cell, area: BAKERY }).id;
+    const t = town([beside('p:1', { human: ROSA.character }), person('p:2', cell.x, cell.y + 1, { human: 'human p:2', inside: BAKERY })], { placed });
+    const { stores } = t.game.world;
+    setStored(stores, chest, BRAM.character, 'flour', { kind: 'flour', count: 7 });
+    setStored(stores, chest, BRAM.character, 'mallet', { kind: 'mallet', count: 1, wear: 40 });
+    expect(t.attempt('withdraw', { playerId: 'p:2', store: chest, kind: 'flour' })).toBe("Can't withdraw: noStore");
     expect(down(t)).toBe("Can't takeDown: notYours");
     t.skip(UNUSED.building.ms);
+    t.input('withdraw', { playerId: 'p:2', store: chest, kind: 'flour', count: 5 });
+    t.input('withdraw', { playerId: 'p:2', store: chest, kind: 'mallet' });
+    expect([t.p('p:2').carrying, t.p('p:2').belt]).toEqual([{ kind: 'flour', count: 5 }, [{ kind: 'mallet', count: 1, wear: 40 }]]);
+    // It is nobody's to trade or to pay with, wherever they are.
+    expect(storesOf(t.game.world.placed, { human: BRAM.character })).toEqual(['chest']);
     expect(down(t)).toBe('done');
-    expect(t.lying()).toEqual({ plank: 47, nails: 11, flour: 7 });
+    expect([t.lying(), stores.size, t.game.world.kept.get(BRAM.character)!.items]).toEqual([{ plank: 47, nails: 11 }, 0, []]);
   });
 
-  test('what lies in its furnace, on its anvil or in its oven stays there as it is abandoned, and lies there as it is taken down', () => {
+  test('a chest that was emptied stays for anyone: what one puts in, the next takes out', () => {
+    const stores: Stores = new Map();
+    openToAnyone(stores, 'chest:1,1');
+    const again = loadStores(storesOfRows(storedRows(stores.values(), 0)));
+    setStored(again, 'chest:1,1', 'human p:1', 'wood', { kind: 'wood', count: 2 });
+    expect(countStored(again, 'chest:1,1', 'human p:2', 'wood')).toBe(2);
+  });
+
+  test('its owner may not while anyone has something in its chest', () => {
+    const placed = standing({ kind: 'bakery', ...LOT });
+    const chest = addPlaced({ placed }, { kind: 'chest', x: slotCorner(0).x + 1, y: slotCorner(0).y + 5, area: BAKERY }).id;
+    const t = town([beside('p:1', { human: BRAM.character })], { placed });
+    setStored(t.game.world.stores, chest, ROSA.character, 'flour', { kind: 'flour', count: 7 });
+    expect(down(t)).toBe("Can't takeDown: notEmpty");
+    expect(countStored(t.game.world.stores, chest, ROSA.character, 'flour')).toBe(7);
+  });
+
+  test('what lies in its furnace, on its anvil or in its oven stays there as it is abandoned, and is lost as it is taken down; its owner has to have used it up', () => {
     const all = (kind: string, at: Record<string, object>) => {
       const placed = standing({ kind, ...LOT });
       const t = town([beside('p:1', { human: ROSA.character })], { placed });
       for (const f of fittingsOf(placed, placedId(kind, LOT.x, LOT.y))) if (at[f.kind]) t.game.world.things.set(f.id, { id: f.id, ...at[f.kind] });
       t.skip(UNUSED.building.ms);
+      expect(insideOf(townOf(t.game, 0), placedId(kind, LOT.x, LOT.y))).toHaveLength(Object.keys(at).length);
       const before = Object.keys(at).map((k) => t.game.world.things.get(fittingsOf(placed, placedId(kind, LOT.x, LOT.y)).find((f) => f.kind === k)!.id));
       expect(before).toMatchObject(Object.values(at));
       expect(down(t)).toBe('done');
       return t.lying();
     };
     const holds = (kind: string, count: number) => ({ holds: [{ kind, count }] });
-    expect(all('smithy', { furnace: holds('copper ore', 3), anvil: holds('copper', 2) })).toEqual({ wood: 30, 'copper ore': 3, copper: 2 });
-    expect(all('bakery', { oven: { flour: 6 } })).toEqual({ plank: 45, nails: 10, flour: 6 });
+    expect(all('smithy', { furnace: holds('copper ore', 3), anvil: holds('copper', 2) })).toEqual({ wood: 30 });
+    expect(all('bakery', { oven: { flour: 6 } })).toEqual({ plank: 45, nails: 10 });
   });
 
   test('not while another sleeps or works in it; one who only stands there is put out in front of the door', () => {

@@ -265,7 +265,7 @@ export type EventData =
   // A building stands (town-beo.4): told to its owner (`mine`), and to those who worked on it as it was finished.
   | { kind: 'built'; playerId: string; thingId: string; what: string; mine: boolean }
   // What they built was left too long (town-b4k.11): what it is, and what becomes of it.
-  | { kind: 'lapsed'; playerId: string; thingId: string; what: string; now: Lapsed; of?: string; kept?: true }
+  | { kind: 'lapsed'; playerId: string; thingId: string; what: string; now: Lapsed; coins?: number }
   // A tool on their belt has a quarter of its life left (town-p59), once; and it broke, and left `scrap` at their feet.
   | { kind: 'toolWorn'; playerId: string; tool: string }
   | { kind: 'toolBroke'; playerId: string; tool: string; scrap?: { kind: string; count: number } }

@@ -11,10 +11,12 @@
 
 import { Infer, v } from 'convex/values';
 import { Carrying } from './stacks';
-import { Store, Stores, storeValidator } from './stores';
+import { Store, Stores, staysEmpty, storeValidator } from './stores';
 
 /** Few enough that a tool put into a full chest writes some 30 KB, and enough that thousands are a few rows to read. */
 export const ENTRIES_A_ROW = 500;
+/** How many rows of stores that are taken down one step of the engine deletes: some 2 MB, of which a mutation reads and deletes a row at a time (util/deleteBatch.ts). */
+export const GONE_A_STEP = 40;
 
 export const storedFields = {
   // The store and the character: "chest:9,19|<character>"; of a kind with rows of its own, that and the part too:
@@ -45,7 +47,7 @@ export function storedRows(stores: Iterable<Store>, asOf: number): StoredRow[] {
     }
     const single = [...kinds.values()].flatMap((all) => (all.length === 1 ? all : []));
     const id = [store, character].join(SEPARATOR);
-    if (single.length || spoiled.length) rows.push({ id, store, character, items: single, ...(spoiled.length ? { spoiled } : {}), part: 0, asOf });
+    if (single.length || spoiled.length || staysEmpty({ character })) rows.push({ id, store, character, items: single, ...(spoiled.length ? { spoiled } : {}), part: 0, asOf });
     for (const [kind, all] of kinds) {
       if (all.length === 1) continue;
       for (let part = 0; part * ENTRIES_A_ROW < all.length; part++) {

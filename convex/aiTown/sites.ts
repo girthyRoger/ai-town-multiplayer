@@ -9,6 +9,7 @@ import { thingsInReach } from './containers';
 import { FIRE_PIT } from './fires';
 import { aThing, capital, listNames } from './names';
 import type { Placed } from './placed';
+import type { Inside } from './takeDown';
 import { some, told } from './stacks';
 import type { ThingDef } from './things';
 
@@ -28,8 +29,8 @@ export function planWork(things: ThingDef[], placed: AllPlaced, who: Actor, isWa
   return first < 0 ? { ok: false, reason: why[0]! } : { ok: true, thing: sites[first] };
 }
 
-/** Why nothing is taken down: none is in reach, what is belongs to another, or someone sleeps or works in it. `site`: it is not built yet. */
-export type TakeDownRefused = { reason: 'none' } | { reason: 'notYours'; by: string; kind: string; site: boolean } | { reason: 'inUse'; kind: string };
+/** Why nothing is taken down: none is in reach, what is belongs to another, someone sleeps or works in it, or something is still in what is theirs. `site`: it is not built yet. */
+export type TakeDownRefused = { reason: 'none' } | { reason: 'notYours'; by: string; kind: string; site: boolean } | { reason: 'inUse'; kind: string } | { reason: 'notEmpty'; kind: string; left: Inside[] };
 // A campfire is nobody's as it is built, and not as it was left: it goes by itself, a day after its last log.
 const canGoDown = (kind: string) => kind === BUILDING_SITE || (kind !== FIRE_PIT && isBuild(kind));
 /**

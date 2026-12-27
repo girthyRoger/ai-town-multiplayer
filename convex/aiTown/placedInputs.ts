@@ -4,7 +4,7 @@ import { whyNotThere } from './ground';
 import { inputHandler } from './inputHandler';
 import { addPlaced, finishPlaced, placedId } from './placed';
 import { whoValidator } from './soil';
-import { takeDown } from './takeDown';
+import { mustEmpty, takeDown } from './takeDown';
 
 export const placedInputs = {
   // For a host's tests (convex/testing.ts): something players build stands from now on, or is a place where it is being
@@ -16,7 +16,9 @@ export const placedInputs = {
       const id = placedId(kind, x, y);
       if (gone) {
         if (!world.placed.has(id)) throw new Error(`Nothing called ${id} is there`);
-        game.happened(takeDown(townOf(game, now), id));
+        const town = townOf(game, now);
+        if (mustEmpty(town, id).length) throw new Error(`Something is still in ${id}, which is someone's`);
+        game.happened(takeDown(town, id));
         return null;
       }
       const whyNot = whyNotThere({ kind, x, y, owned: !!owner }, { map, soil: world.soil });

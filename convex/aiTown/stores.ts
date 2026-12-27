@@ -17,7 +17,7 @@ import type { Actor } from './actor';
 import { NoRoom, Taking, roomFor, take, taking } from './belt';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
-import { mayUse } from './homes';
+import { mayUse, ownerOf } from './homes';
 import type { Placed } from './placed';
 import { depositRefusal, withdrawRefusal } from './refusals';
 import { Carrying, STACK_KINDS, Shown, aged, carryingValidator, shown, spills, spoiledIn, stackLimit } from './stacks';
@@ -66,8 +66,21 @@ export type Stores = Map<string, Store>;
 const keyOf = (store: string, character: string) => `${store}|${character}`;
 export const loadStores = (saved: Store[] | undefined): Stores => new Map((saved ?? []).map((s) => [keyOf(s.store, s.character), s]));
 
+/** Who has what is in a chest of an abandoned house (town-beo.5): whoever opens it. */
+const ANYONE = '';
+/** Whose of a store's goods a character reaches. */
+const whoseIn = (stores: Stores, store: string, character: string) => (stores.has(keyOf(store, ANYONE)) ? ANYONE : character);
+/** A chest is nobody's from now on: all that is in it, whoever put it there, is for anyone, and so is all that is put into it. */
+export function openToAnyone(stores: Stores, store: string) {
+  const [first, ...others] = [...stores.values()].filter((s) => s.store === store);
+  for (const { character } of [first, ...others].filter(Boolean)) stores.delete(keyOf(store, character));
+  save(stores, { store, character: ANYONE, items: others.flatMap((s) => s.items).reduce(addTo, first?.items ?? []) });
+}
+/** Whether a store is there with nothing in it too: once it is for anyone, it stays so. */
+export const staysEmpty = ({ character }: Pick<Store, 'character'>) => character === ANYONE;
+
 /** All that a character has in a store: goods of a kind as one, and each tool by itself (tally.ts). */
-export const allStored = (stores: Stores, store: string, character: string | undefined): Carrying[] => (character === undefined ? undefined : stores.get(keyOf(store, character))?.items) ?? [];
+export const allStored = (stores: Stores, store: string, character: string | undefined): Carrying[] => (character === undefined ? undefined : stores.get(keyOf(store, whoseIn(stores, store, character)))?.items) ?? [];
 /** How many of a kind a character has in a store. */
 export const countStored = (stores: Stores, store: string, character: string | undefined, kind: string) => countOf(allStored(stores, store, character), kind);
 /** What comes out first of what a character has of a kind in a store: all of it, or, of tools, the least worn. */
@@ -76,13 +89,15 @@ export const storedIn = (stores: Stores, store: string, character: string | unde
 
 function save(stores: Stores, entry: Store) {
   const key = keyOf(entry.store, entry.character);
-  if (entry.items.length || entry.spoiled?.length) stores.set(key, entry);
+  if (entry.items.length || entry.spoiled?.length || staysEmpty(entry)) stores.set(key, entry);
   else stores.delete(key);
 }
 
 /** Sets all that a character has in a store. */
-export const setAllStored = (stores: Stores, store: string, character: string, items: Carrying[]) =>
-  save(stores, { ...(stores.get(keyOf(store, character)) ?? { store, character }), items });
+export function setAllStored(stores: Stores, store: string, character: string, items: Carrying[]) {
+  const whose = whoseIn(stores, store, character);
+  save(stores, { ...(stores.get(keyOf(store, whose)) ?? { store, character: whose }), items });
+}
 /** Sets what a character has of a kind in a store, in place of all there is of it, as a host does; undefined: none. */
 export function setStored(stores: Stores, store: string, character: string, kind: string, item: Carrying | undefined) {
   const others = allStored(stores, store, character).filter((i) => i.kind !== kind);
@@ -149,9 +164,9 @@ type AllPlaced = ReadonlyMap<string, Placed>;
 export const storesInReach = (things: ThingDef[], placed: AllPlaced, who: Actor) => [
   ...new Set(thingsInReach(things, who, isStore).flatMap((t) => (!placed.has(t.id) ? [t.kind] : mayUse(placed, t, who) ? [t.id] : []))),
 ];
-/** All of the stores that someone has, wherever they are: the town's first. */
+/** All of the stores that someone has, wherever they are: the town's first. One that is for anyone is nobody's to trade or to pay out of. */
 export const storesOf = (placed: AllPlaced, who: Pick<Actor, 'human'>): string[] =>
-  who.human ? [...Object.keys(STORES), ...[...placed.values()].filter((p) => isStore(p.kind) && !p.site && mayUse(placed, p, who)).map((p) => p.id)] : [];
+  who.human ? [...Object.keys(STORES), ...[...placed.values()].filter((p) => isStore(p.kind) && !p.site && ownerOf(placed, p)?.character === who.human).map((p) => p.id)] : [];
 
 export type DepositPlan =
   // `unstored`: how many of those offered don't fit, and stay in the arms.
