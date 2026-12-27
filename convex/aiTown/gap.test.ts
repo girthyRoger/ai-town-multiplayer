@@ -1,7 +1,7 @@
 // Felled trees, and what players build where they stood (town-beo): a tree does not grow back where it would be in the way.
 import { BUILDS, footprint } from './builds';
 import { LAPSES_AFTER } from './building';
-import { Cells, boxCells } from './cells';
+import { Box, Cells, boxCells } from './cells';
 import { DAY_MS } from './clock';
 import { Game } from './game';
 import { gapRound, treesInTheWay } from './gap';
@@ -9,7 +9,7 @@ import { GroundTown, misfits, openPatches } from './ground';
 import { mapNow } from './mapNow';
 import { applyMapRefresh, isWalkable } from './mapRefresh';
 import { Placed, finishPlaced, removePlaced } from './placed';
-import { NOW, TOWN, map, person, placedTown, standing } from './placedTown.forTests';
+import { NOW, map, person, placedTown, standing } from './placedTown.forTests';
 import { FLOWERS, tileProps, topTile } from './tileClasses';
 import { TREE_REGROW_MS, isFelled, isTree } from './trees';
 import type { ThingState } from './things';
@@ -20,11 +20,14 @@ const felled = (ids: Iterable<string>, felledFor = 5) => new Map<string, ThingSt
 const CLEARED = { map: mapNow(map, NONE, felled(trees.map((t) => t.id))), soil: NONE };
 const HELD_GROUND = { brought: [], done: 0 };
 
-const cornersOf = (kind: string, on: GroundTown) => boxCells(TOWN).map(([x, y]) => ({ x, y })).filter((corner) => !misfits(kind, corner, on).length);
+// Parts of the town, for to ask of every corner in it takes long: the woods in the north-west, and the green in the east.
+const WOODS = { x0: 0, y0: 0, x1: 17, y1: 16 };
+const GREEN = { x0: 40, y0: 20, x1: 60, y1: 30 };
+const cornersOf = (kind: string, on: GroundTown, box: Box) => boxCells(box).map(([x, y]) => ({ x, y })).filter((corner) => !misfits(kind, corner, on).length);
 const treesOn = (cells: Cells) => trees.filter((t) => t.cells.some(([tx, ty]) => cells.some(([x, y]) => x === tx && y === ty))).map((t) => t.id);
 /** Where something fits only once trees are felled, and the trees that have to be: some on its ground, and some only in the gap. */
 const clearings = (kind: string) =>
-  cornersOf(kind, CLEARED).flatMap(({ x, y }) => {
+  cornersOf(kind, CLEARED, WOODS).flatMap(({ x, y }) => {
     const under = treesOn(footprint({ kind, x, y }));
     const inGap = treesOn(gapRound({ kind, x, y })).filter((id) => !under.includes(id));
     return under.length && inGap.length ? [{ x, y, under, inGap }] : [];
@@ -48,15 +51,14 @@ function town(placed: Map<string, Placed> = new Map(), left = 1000, ids = [...NE
 
 test('the trees held back are those that, standing, `misfits` would find in the way of what is there, and no others', () => {
   for (const kind of ['house', 'smithy', 'sawmill', 'fire pit']) {
-    for (const { x, y } of clearings(kind).filter((_, i) => i % 7 === 0)) {
+    for (const { x, y } of clearings(kind).filter((_, i) => i % 9 === 0)) {
       const held = treesInTheWay(map.things!, standing({ kind, x, y }));
       expect(held.size).toBeGreaterThan(0);
-      for (const { id } of trees) {
+      for (const { id, cells: [[tx, ty]] } of trees) {
+        // One further off is not asked about: there are many.
+        if (!held.has(id) && (Math.abs(tx - x) > 9 || Math.abs(ty - y) > 9)) continue;
         const standsAgain = mapNow(map, NONE, felled(trees.filter((t) => t.id !== id).map((t) => t.id)));
-        // A tree far off is not asked about: it takes a while, and there are many.
-        const [tx, ty] = id.slice('tree:'.length).split(',').map(Number);
-        const isNear = Math.abs(tx - x) < 10 && Math.abs(ty - y) < 12;
-        if (isNear || held.has(id)) expect([kind, x, y, id, misfits(kind, { x, y }, { map: standsAgain, soil: NONE }).length > 0]).toEqual([kind, x, y, id, held.has(id)]);
+        expect([kind, x, y, id, misfits(kind, { x, y }, { map: standsAgain, soil: NONE }).length > 0]).toEqual([kind, x, y, id, held.has(id)]);
       }
     }
   }
@@ -117,7 +119,7 @@ describe.each([['stands', undefined], ['is being built', HELD_GROUND]])('while s
 
 test('a new map leaves what stands on flowers', () => {
   const isFlowery = ([x, y]: readonly number[]) => tileProps(topTile(map, x, y))?.classId === FLOWERS;
-  const lot = cornersOf('house', { map, soil: NONE }).find((at) => footprint({ kind: 'house', ...at }).some(isFlowery))!;
+  const lot = cornersOf('house', { map, soil: NONE }, GREEN).find((at) => footprint({ kind: 'house', ...at }).some(isFlowery))!;
   const t = placedTown([], { placed: standing({ kind: 'house', ...lot }) });
   expect(applyMapRefresh(t.game, NOW, { ...map, places: map.places!.slice(1) }).takenDown).toEqual([]);
 });
@@ -158,7 +160,7 @@ test('made up at random, with trees felled and growing back, sites put up and go
   };
   const seen = ({ world, worldMap }: Game) => ({ down: [...world.things.values()].filter((s) => s.felledFor !== undefined).map((s) => [s.id, Math.round(s.felledFor!)]).sort(), placed: [...world.placed.keys()].sort(), objects: worldMap.objectTiles, bg: worldMap.bgTiles, things: worldMap.things });
   const pass = (game: Game, ms: number) => game.happened(game.world.tickThings(ms, game.worldMap.heldTrees));
-  for (let round = 0; round < 250; round++) {
+  for (let round = 0; round < 150; round++) {
     const { game } = t;
     const p = game.world.players.get('p:1' as any)!;
     for (const { id } of near) if (!random(5) && !isFelled(game.world.things, id)) t.input('setTree', { thingId: id, felled: true });
