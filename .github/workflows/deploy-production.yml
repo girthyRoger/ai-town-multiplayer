@@ -8,8 +8,9 @@
 # backend reports (town-update-web-release.sh). If the backend refuses the release (for example an
 # older release whose schema no longer fits the stored data), nothing changes and production keeps
 # serving the release it ran. A release with a new edition of the town clears the town: take a backup
-# first, as no earlier release brings it back (deploy/README.md, "A new edition of the town"). Infrastructure is not touched here: it changes only through
-# Terraform (production), after the host approves its plan.
+# before publishing it, as no earlier release brings it back (deploy/README.md, "A new edition of
+# the town"). Infrastructure is not touched here: it changes only through Terraform (production),
+# after the host approves its plan.
 #
 # Credentials come from the `production-deploy` environment (main and v* tags only, no reviewers):
 # the state read key and bucket, the instance secret, and the sign-in settings. After the deploy a

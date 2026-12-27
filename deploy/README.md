@@ -382,7 +382,8 @@ Keep every value in your password manager; paste secrets only into GitHub's secr
 
 Releases go to production by themselves (bead town-v4u.2); merging into `main` never does.
 
-1. Once `main` has run well on staging, publish a GitHub Release whose tag is `v` +
+1. If the release has a new edition of the town, take a backup of production first, as it clears the
+   town ([A new edition of the town](#a-new-edition-of-the-town)). Once `main` has run well on staging, publish a GitHub Release whose tag is `v` +
    `SERVER_VERSION` (for example `v0.8.1`), not marked as a pre-release.
 2. **Release check** (`release.yml`) checks the tag against `SERVER_VERSION`, and plays the release
    against the CLI releases players run. If every check passes, it calls **Deploy (production)**.
@@ -505,15 +506,15 @@ docker run --rm -p 127.0.0.1:6791:6791 -e NEXT_PUBLIC_DEPLOYMENT_URL=http://127.
 Some releases bring a new town: another map, and a new chapter. Their notes say so. The first time a
 server runs one, **it clears its town and starts the new one by itself**, within a minute of the deploy
 and with nothing for you to run. It happens once, on every server: staging as the change is merged,
-production as you deploy the release. Everything of the town goes: the world, its history, goods,
-coins, debts and soil. Approved emails, sign-ins and characters stay, and the characters keep what they
+production as you publish the release, which deploys it. Everything of the town goes: the world, its
+history, goods, coins, debts and soil. Approved emails, sign-ins and characters stay, and the characters keep what they
 remember, whom they know and their books (docs/DESIGN.md). Players who are in the town are out of it
 at once, and are told that the town has not been set up yet until the new one is there, seconds to a
 few minutes later.
 
-**Take a backup with [`backup.sh`](backup.sh) before you deploy such a release.** There is no way back but
-that: the old town is gone, and the backend refuses an earlier release while the new town is there. To go
-back, with the admin connection and key set as above (tried on a local backend):
+**Take a backup with [`backup.sh`](backup.sh) before you publish such a release** (on staging, before you
+merge the change). There is no way back but that: the old town is gone, and the backend refuses an
+earlier release while the new town is there. To go back, with the admin connection and key set as above (tried on a local backend):
 
 1. `npx convex run testing:wipeAllTables`, and wait until `npx convex data worldStatus` and
    `npx convex data characters` say there are none. This removes the sign-ins too: the backup has them.
