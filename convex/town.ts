@@ -226,6 +226,7 @@ import { BOOKS, WHICH_BOOK, applyBuy, bookRefusal, boughtBookText, planBuy, plan
 import { BOARD, BOOKSHELF, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
 import { putDownWork } from './aiTown/work';
 import { InSpirits, spiritsOf, spiritsText } from './aiTown/workSpeed';
+import { WORKS } from './aiTown/works';
 import { NO_STORE, pickRefusal, bakeRefusal, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, loadKept, planCollect } from './aiTown/kept';
 import { Chapter, beganWhileAway, coinsAway, coinsText, hasVisited, loadChapter, standingView } from './aiTown/chapter';
@@ -2588,12 +2589,12 @@ async function queuedCommitment(db: DatabaseReader, engineId: Id<'engines'>, me:
     if (a.playerId !== me.id) continue;
     const because = a.because ? { because: a.because } : {};
     const since = input._creationTime;
+    const work = Object.values(WORKS).find((w) => w.input === input.name);
     if (input.name === 'wait' && a.condition) queued = { kind: 'wait', since, condition: a.condition, ...because };
     else if (input.name === 'moveTo' && a.destination) queued = { kind: 'walk', since, ...(a.label ? { label: a.label } : {}), ...because };
     else if (input.name === 'eat') queued = { kind: 'eat', since, ...(a.label ? { label: a.label } : {}), ...because };
     else if (input.name === 'sleep') queued = { kind: 'sleep', since, ...because };
-    else if (input.name === 'till' || input.name === 'plant' || input.name === 'harvest' || input.name === 'mill' || input.name === 'bake' || input.name === 'fish' || input.name === 'chop' || input.name === 'cook')
-      queued = { kind: input.name, since, ...because };
+    else if (work) queued = { kind: work.commitment, since, ...because };
     else if (input.name === 'joinIn') queued = { kind: 'join', since, ...(a.label ? { label: a.label } : {}), ...because };
   }
   return queued;

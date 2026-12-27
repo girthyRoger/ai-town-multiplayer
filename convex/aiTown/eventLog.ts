@@ -27,7 +27,7 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, FIELDS_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
 import { StopEatingReason, whereIs } from './things';
@@ -56,6 +56,7 @@ import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitm
 import { NotDone, notDoneText } from './refusals';
 import type { JoinEndReason, MemberGoneReason } from './group';
 import { Spirits, spiritsText } from './workSpeed';
+import { WORKS } from './works';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
 export const PLAYER_EVENTS_KEPT = 500;
@@ -618,16 +619,15 @@ type Named = { playerId: string; name: string };
 const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door', 'seen']);
 const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
 const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
-const SINCE_FARMING = ['tilled', 'planted', 'harvested', 'milled', 'baked', 'ateBread', 'spoiled'];
+const SINCE_FARMING = ['ateBread', 'spoiled'];
 const SINCE_MOOD = ['mood'];
 const SINCE_FEELINGS = ['feeling'];
 const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
 const SINCE_COINS = ['chapter', 'storeSpoiled', 'tradeOffer', 'tradeDone', 'tradeOver'];
 const SINCE_DEALS = ['debt', 'keptSpoiled', 'notDone'];
-const SINCE_FISHING = ['caught', 'fished'];
-const SINCE_WOOD = ['chopped', 'treeGrew'];
-const SINCE_FIELDS = ['watered'];
-const SINCE_FIRE = ['cooked', 'ateCookedFish'];
+const SINCE_FISHING = ['caught'];
+const SINCE_WOOD = ['treeGrew'];
+const SINCE_FIRE = ['ateCookedFish'];
 const SINCE_FOODS = ['ateFood'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
 // So did `notThere` (town-9uw) and `movedAside` (town-beo).
@@ -637,6 +637,8 @@ const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedA
  * older one would show it as "Something happened". A new kind is one line here.
  */
 export const KIND_SINCE: Record<string, string> = Object.fromEntries([
+  // How work ends (works.ts).
+  ...Object.values(WORKS).map(({ ended, since }) => [ended, since]),
   ...SINCE_EPIC.map((k) => [k, EPIC_CONTRACT]),
   ...SINCE_REST.map((k) => [k, REST_CONTRACT]),
   ...SINCE_FARMING.map((k) => [k, FARMING_CONTRACT]),
@@ -648,7 +650,6 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_FISHING.map((k) => [k, FISHING_CONTRACT]),
   ...SINCE_WOOD.map((k) => [k, WOOD_CONTRACT]),
   ...SINCE_FIRE.map((k) => [k, FIRE_CONTRACT]),
-  ...SINCE_FIELDS.map((k) => [k, FIELDS_CONTRACT]),
   ...SINCE_HEALTH.map((k) => [k, HEALTH_CONTRACT]),
   ...SINCE_FOODS.map((k) => [k, FOODS_CONTRACT]),
 ]);

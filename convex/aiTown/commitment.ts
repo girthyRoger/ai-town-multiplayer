@@ -12,9 +12,10 @@ import { SLEEP_SPOTS, SleepSpotId } from './rest';
 import { Farming } from './farming';
 import { DraughtsTable, gameOf } from './draughts';
 import { SEATING_KINDS } from './seating';
-import { Craft, Work, workOf } from './crafting';
+import { Craft, workOf } from './crafting';
 import { isFood } from './foods';
 import { deriveConversationState, LiveConversationLike, partnerIn, sortConversations } from './conversationState';
+import { WORK_KINDS, WorkKind, eachWork } from './works';
 
 /** Longest reason a player can give with --because. */
 export const MAX_BECAUSE = 120;
@@ -41,11 +42,13 @@ export const waitConditionValidator = v.union(
 );
 export type WaitCondition = Infer<typeof waitConditionValidator>;
 
+/** The commitment of each kind of work. */
+export const WORK_COMMITMENTS = eachWork('commitment');
+
 export const commitmentValidator = v.object({
   // join: on the way into a group, or waiting there to be welcomed (town-a4x.8).
   // sleep: asleep by choice (town-4rn.3); its label is where ("on the ground").
-  // till, plant, harvest, water: working the soil (town-ryd.2, town-ryd.3, town-8lk.11); mill, bake (town-ryd.5, town-ryd.6);
-  // fish (town-8lk.1); chop (town-8lk.2); cook (town-8lk.4).
+  // And one of each kind of work (works.ts).
   kind: v.union(
     v.literal('walk'),
     v.literal('eat'),
@@ -53,15 +56,7 @@ export const commitmentValidator = v.object({
     v.literal('wait'),
     v.literal('join'),
     v.literal('sleep'),
-    v.literal('till'),
-    v.literal('plant'),
-    v.literal('harvest'),
-    v.literal('water'),
-    v.literal('mill'),
-    v.literal('bake'),
-    v.literal('fish'),
-    v.literal('chop'),
-    v.literal('cook'),
+    ...Object.values(WORK_COMMITMENTS).map((work) => v.literal(work)),
   ),
   // How it is told: where the walk goes ("the copse", "Rowan", "(30, 26)"), the bush eaten at
   // ("the berry bush by the copse") or "bread", who was invited.
@@ -75,19 +70,6 @@ export const commitmentValidator = v.object({
   condition: v.optional(waitConditionValidator),
 });
 export type Commitment = Infer<typeof commitmentValidator>;
-
-/** The commitment of each kind of work. */
-export const WORK_COMMITMENTS = {
-  tilling: 'till',
-  planting: 'plant',
-  harvesting: 'harvest',
-  watering: 'water',
-  milling: 'mill',
-  baking: 'bake',
-  fishing: 'fish',
-  chopping: 'chop',
-  cooking: 'cook',
-} as const satisfies Record<Work, Commitment['kind']>;
 
 export type WaitEndReason = 'condition' | 'timedOut';
 
@@ -142,7 +124,7 @@ export function waitEndedText(condition: WaitCondition, reason: WaitEndReason): 
   }
 }
 
-export type ActivityKind = 'fainted' | 'asleep' | 'talking' | 'joining' | 'inviting' | 'eating' | Work | 'walking' | 'waiting' | 'sitting' | 'playing' | 'nothing';
+export type ActivityKind = 'fainted' | 'asleep' | 'talking' | 'joining' | 'inviting' | 'eating' | WorkKind | 'walking' | 'waiting' | 'sitting' | 'playing' | 'nothing';
 
 /**
  * What the player is doing, as they are told it ("You are: ..."). Fainted and talking come first:
@@ -163,9 +145,8 @@ export function activityOf(opts: {
   // On the way into a group (town-a4x.8): whose, and whether waiting there to be welcomed.
   joining?: { names: string[]; waiting: boolean; invited: boolean };
   eating: boolean;
-  // Tilling, planting, watering or harvesting (town-ryd.2, town-ryd.3, town-8lk.11), milling or baking (town-ryd.5, town-ryd.6),
-  // fishing (town-8lk.1) chopping (town-8lk.2) or cooking (town-8lk.4).
-  working?: Work;
+  // At some work with their hands (works.ts).
+  working?: WorkKind;
   walking: boolean;
   // On a chair (town-7lw.1): what that is, in its kind's words; and who they play draughts with (town-7lw.2).
   sitting?: string;
@@ -237,6 +218,9 @@ function listOf(names: string[]) {
   return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/** Of all work alike (town-ryd.2): what does not get through to someone eating does not to someone at work. */
+const WORK_SHIELD = 0.3;
+
 /**
  * Shields (town-a4x.4): final salience must exceed the shield of what the player is doing for
  * news to wake them. Activity ends and guaranteed break-throughs (critical needs, fainting,
@@ -248,15 +232,7 @@ export const SHIELDS: Record<ActivityKind, number> = {
   waiting: 0.1,
   walking: 0.2,
   eating: 0.3,
-  tilling: 0.3,
-  planting: 0.3,
-  harvesting: 0.3,
-  watering: 0.3,
-  milling: 0.3,
-  baking: 0.3,
-  fishing: 0.3,
-  chopping: 0.3,
-  cooking: 0.3,
+  ...(Object.fromEntries(WORK_KINDS.map((work) => [work, WORK_SHIELD])) as Record<WorkKind, number>),
   inviting: 0.3,
   joining: 0.3,
   talking: 0.6,
@@ -300,7 +276,7 @@ export function activityIn(
   const walking = queued ? queued.kind === 'walk' : !!me.pathfinding && !me.pathfinding.meeting && !me.pathfinding.atWork;
   const eating = queued ? queued.kind === 'eat' : !!me.eating;
   const working = queued
-    ? (Object.keys(WORK_COMMITMENTS) as Work[]).find((w) => WORK_COMMITMENTS[w] === queued.kind)
+    ? WORK_KINDS.find((w) => WORK_COMMITMENTS[w] === queued.kind)
     : workOf(me);
   const commitment = queued ?? me.commitment;
   const asleep = queued ? queued.kind === 'sleep' : !!me.sleep;

@@ -16,6 +16,7 @@ import {
 } from '../_generated/server';
 import { SerializedWorld, World, serializedWorld } from './world';
 import { WorldMap, serializedWorldMap } from './worldMap';
+import { WORK_INPUTS } from './works';
 import { PlayerDescription, serializedPlayerDescription } from './playerDescription';
 import { Location, locationFields, playerLocation } from './location';
 import { runAgentOperation } from './agent';
@@ -111,22 +112,14 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'water', 'harvest', 'mill', 'bake', 'fish', 'chop', 'cook']);
-const ENDS_A_WAIT = new Set<string>([
+export const STOPS_A_JOIN = new Set<string>([...WORK_INPUTS, 'moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor']);
+export const ENDS_A_WAIT = new Set<string>([
+  ...WORK_INPUTS,
   'moveTo',
   'eat',
   'sleep',
   'sit',
   'useDoor',
-  'till',
-  'plant',
-  'water',
-  'harvest',
-  'mill',
-  'bake',
-  'fish',
-  'chop',
-  'cook',
   'startConversation',
   'acceptInvite',
   'rejectInvite',
