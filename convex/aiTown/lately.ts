@@ -134,6 +134,8 @@ export function findRemembered(opts: {
   things: ThingDef[];
   places: Place[];
   areas?: AreaDef[];
+  /** The contract of their CLI, for what it calls a thing. */
+  contract?: string;
 }): Remembered | { error: string } | undefined {
   const { me, now, things, places } = opts;
   const known = (me.lately ?? [])
@@ -151,7 +153,7 @@ export function findRemembered(opts: {
   const seconds = Math.max(1, Math.round((now - l.at) / 1000));
   const ago = `${seconds} second${seconds === 1 ? '' : 's'} ago`;
   const asThing = { kind: l.kind!, near: placeBy({ cells, area: l.area }, places) };
-  const it = l.what === 'thing' ? theThing(asThing) : name;
+  const it = l.what === 'thing' ? theThing(asThing, opts.contract) : name;
   if (l.area === me.inside) {
     const seen = l.what === 'player' ? `where you saw ${it}` : `${it} you saw`;
     return { what: l.what, id: l.id, name: `${seen} ${ago}`, label: l.what === 'player' ? `where ${it} was` : it, cells: cells.map(([x, y]) => ({ x, y })), kind: l.kind };

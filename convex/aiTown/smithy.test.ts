@@ -202,6 +202,14 @@ describe('gutting (town-beo.8)', () => {
     expect(t.events('worked')[0].data).toEqual({ kind: 'worked', playerId: 'p:1', doing: 'gutting', count: 3, reason: 'done', text: 'You gutted 3 fish, all you had.' });
   });
 
+  test('as many as asked for, and the rest is raw fish still', () => {
+    const t = shore({ ...knife, carrying: fish(3) });
+    t.input('gut', { playerId: 'p:1', count: 2 });
+    t.pass(3 * ms);
+    expect([t.p('p:1').carrying, [...t.game.world.stacks.values()]]).toMatchObject([{ kind: 'gutted fish', count: 2 }, [fish(1)]]);
+    expect(t.events('worked')[0].data).toMatchObject({ count: 2, reason: 'done', text: 'You gutted 2 fish, as many as you set out to. The 1 raw fish that was not gutted lies on the ground where you were.' });
+  });
+
   test('no knife, no fish: refused', () => {
     expect(shore({ carrying: fish(3) }).attempt('gut', { playerId: 'p:1' })).toBe("Can't gut: noTool");
     expect(shore(knife).attempt('gut', { playerId: 'p:1' })).toBe("Can't gut: notCarried");

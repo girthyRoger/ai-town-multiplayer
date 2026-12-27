@@ -35,6 +35,19 @@ describe('validatePlayerName', () => {
     },
   );
 
+  test.each(['Townsend', 'townie quit', 'town', 'Town-crier', 'Old Town'])('accepts %p, which begins no command', (name) => {
+    expect(validatePlayerName(name)).toBeNull();
+  });
+
+  // In what the server words, a name stands among the commands that it names (town-b4k).
+  test.each(['town quit', 'Town Quit', 'TOWN  leave', 'town -'])('rejects %p, which reads as a command', (name) => {
+    expect(validatePlayerName(name)).toBe('Name must not begin with "town ", as a command does');
+  });
+
+  test.each(['sam\n', 'sam\r\nquit', 'sam\u2028x', 'sam\tx', 'sam\u0000', 'sam\u001b[2J', 'sam\u007f', 'sam\u202ex', '`town quit`', '"sam"', '$(sam)', 'sam: x'])('rejects %p: no line break, control character or mark that a command is told by', (name) => {
+    expect(validatePlayerName(name)).toMatch(/^Name may only contain/);
+  });
+
   test.each(['', 'abcdefghijklmnopqrstuvwxy', 'bob!', 'émile', ' sam', 'sam ', '   ', 'a\nb'])(
     'rejects %p',
     (name) => {

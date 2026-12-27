@@ -3,25 +3,30 @@
 import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { Town, answeredAtOnce, doer, handsOf } from './command';
-import { payTo } from './debts';
+import { payOwner } from './debts';
+import type { TookIn } from './takings';
+import { careFor } from './upkeep';
 import { noteGuest } from './guests';
 import { RentPlan, applyPrice, feePaidFor, isByNight, lettingTo, notePaid, planPrice, planRent, priceRefusal, rentRefusal } from './rents';
 
 /** Does it: the coins go to its owner, in the town or away, or, of what is the town's, to the town; and it is noted who has paid. */
-export function applyRent(town: Pick<Town, 'world' | 'players'>, who: Actor, { kind, price, thing, owner }: RentPlan & { ok: true }) {
+export function applyRent(town: Pick<Town, 'world' | 'players'>, who: Actor, { kind, price, thing, owner }: RentPlan & { ok: true }): TookIn[] {
   who.coins = (who.coins ?? 0) - price;
-  if (owner) payTo(town, owner.character, price);
-  if (isByNight(kind)) noteGuest(town.world.placed, thing, who.human!, town.world.clock);
-  else notePaid(town.world, who.human!, thing);
+  const byNight = isByNight(kind);
+  if (byNight) noteGuest(town.world.placed, thing, who.human!, town.world.clock, price);
+  else notePaid(town.world, who.human!, thing, owner && price);
+  // It is a use of it, so that nobody pays for what is then abandoned.
+  careFor(town.world.placed, thing);
+  return owner ? payOwner(town, owner.character, { for: byNight ? 'night' : 'use', coins: price }) : [];
 }
 
 export const rentCommands = {
-  // For the nearest thing within reach whose fee they owe; `thing`: what is paid for, as they were told (`feePaidFor`).
+  // For the nearest thing within reach whose fee they owe; `thing`: what is paid for, as they were told (`feePaidFor`); `price`: what they were told it costs.
   rent: answeredAtOnce({
-    args: { playerId: v.string(), thing: v.string() },
-    plan: (town, { playerId, thing }) => {
+    args: { playerId: v.string(), thing: v.string(), price: v.optional(v.number()) },
+    plan: (town, { playerId, thing, price }) => {
       const hands = handsOf(town, playerId);
-      return hands.ok ? planRent(town.things.filter((t) => feePaidFor(t, town.world.placed) === thing), lettingTo(town.world, hands.who.human), hands.who, (id) => [...town.players()].some((p) => p.sleep?.thingId === id)) : hands;
+      return hands.ok ? planRent(town.things.filter((t) => feePaidFor(t, town.world.placed) === thing), lettingTo(town.world, hands.who.human), hands.who, (id) => [...town.players()].some((p) => p.sleep?.thingId === id), price) : hands;
     },
     apply: (town, { playerId }, plan) => applyRent(town, town.playerOf(playerId)!, plan),
     applied: (game, { playerId }, { kind, price, owner }) => game.log({ kind: 'rented', ...doer(game, playerId), thing: kind, coins: price, ...(owner ? { to: owner.character } : {}) }),

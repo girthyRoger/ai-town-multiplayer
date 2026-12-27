@@ -1238,7 +1238,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
       x: 4, y: 4, direction: null, count: 9, where: '4: 4-5, 7; 5: 4-7; 6: 5, 7', passed, already: false,
       text: `You start tilling 9 cells, one after another: 4: 4-5, 7; 5: 4-7; 6: 5, 7. Not tilled: (6, 4) is your field already; 4-6: 8 is beside Theo's field, where a strip of grass stays; (4, 6) is a berry bush; (6, 6) is dirt path. ${stays}`,
     });
-    expect(await tilling({ box: '4-8 4-6' })).toMatchObject({ already: true, where: reply.where, text: `You are already tilling that box; still to till: ${reply.where}.` });
+    expect(await tilling({ box: '4-8 4-6' })).toMatchObject({ already: true, where: reply.where, text: `You are already tilling the box 4-8 4-6; still to till: ${reply.where}.` });
     for (const args of [{ box: '4-8 4-7' }, { count: 3 }, { direction: 'north' }]) expect(await refused(args)).toMatch(/^You're still tilling another cell/);
     await t.on(GROUND_CONTRACT)('Tess', stop);
     expect(await tilling({ box: '38-99 39' })).toMatchObject({ count: 2, where: '39: 38-39', passed: [], text: `You start tilling 2 cells, one after another: 39: 38-39. The rest of the box is outside the town. ${stays}` });
@@ -1250,8 +1250,8 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await tilling({ count: 3 })).toMatchObject({ already: true, text: 'You are already tilling 3 cells.' });
     await t.on(GROUND_CONTRACT)('Tess', stop);
     // Refused, with the reason.
-    expect(await refused({ box: '6 4' })).toBe('Nothing in that box can be tilled. Not tilled: (6, 4) is your field already.');
-    expect(await refused({ box: '40-44 2' })).toBe('That box is outside the town, whose cells are from (0, 0) to (39, 39).');
+    expect(await refused({ box: '6 4' })).toBe('Nothing in the box 6 4 can be tilled. Not tilled: (6, 4) is your field already.');
+    expect(await refused({ box: '40-44 2' })).toBe('That box is outside the town, which is the box 0-39 0-39: x first, then y.');
     expect(await refused({ box: '8-4 2' })).toBe('"8-4 2" is no box of cells. A box is x first, then y: town till 38-42 20-22; one cell is town till 38 20.');
     for (const other of [{ count: 2 }, { direction: 'north' }]) expect(await refused({ box: '4 4', ...other })).toBe('Say a box of cells to till, how many, or the direction of one: only one of these.');
     expect(await t.refused(till, { box: '4 4' })).toBe('Tilling a box of cells needs a newer town CLI. Update the town CLI.');
@@ -1284,7 +1284,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     await t.db.patch(t.worldId, { stacks: [{ id: 'stack:4,5', kind: 'wooden hoe', count: 1, x: 4, y: 5 }, { id: 'stack:9,5', kind: 'wooden axe', count: 1, x: 9, y: 5 }] });
     const refused = (fn: any, args: object) => t.on(GROUND_CONTRACT)('Tess', fn, args).then(() => 'done', (e: any) => e.data);
     expect(await refused(till, { direction: 'west' })).toBe("There's a wooden hoe on the cell to the west: a cell holding a tool can't be tilled.");
-    expect(await refused(till, { box: '4 5' })).toBe('Nothing in that box can be tilled. Not tilled: (4, 5) is under a wooden hoe.');
+    expect(await refused(till, { box: '4 5' })).toBe('Nothing in the box 4 5 can be tilled. Not tilled: (4, 5) is under a wooden hoe.');
     expect(await refused(grab, { kind: 'wooden axe' })).toMatch(/ Nearest: a wooden axe at \(9, 5\)\.$/);
   });
 

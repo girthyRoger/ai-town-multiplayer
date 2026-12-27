@@ -194,7 +194,7 @@ export const cookedText = (count: number, reason: CraftEndReason, held = 0, lies
 /** The end of gutting fish (town-beo.8), told as that of cooking them is. */
 export const guttedText = (count: number, reason: CraftEndReason, { held = 0, lies = 0 }: { held?: number; lies?: number } = {}) =>
   [
-    `You gutted ${count || 'no'} fish${reason === 'done' ? ', all you had' : ''}.`,
+    `You gutted ${count || 'no'} fish${reason !== 'done' ? '' : held || lies ? ', as many as you set out to' : ', all you had'}.`,
     ...(reason === 'done' ? [] : [reason === 'armsFull' ? 'You carry as much gutted fish as you can.' : WHY[reason]]),
     ...notUsed(RAW_FISH, 'gutted', { held, lies }),
   ].join(' ');

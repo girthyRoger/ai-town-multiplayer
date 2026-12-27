@@ -1,6 +1,6 @@
 // Who put down what (town-3fb.10): the shares kept, and what the engine records in the town's own log
 // from them. The other kinds in the log, and the report, are in convex/town.test.ts.
-import { coinsTown, makeMap } from './coinsTown.forTests';
+import { coinsTown, feesPaid, makeMap } from './coinsTown.forTests';
 import { DAY_MS } from './clock';
 import { applyMapRefresh } from './mapRefresh';
 import { PutBy, forgetPut, notePut, noteTaken } from './putBy';
@@ -35,6 +35,38 @@ describe('whose it is', () => {
     expect(noteTaken(by, 's', 'bread', 2, 1, A)).toEqual([{ character: B, count: 1 }]);
     forgetPut(by, 's');
     expect(noteTaken(by, 's', 'bread', 1, 1, A)).toEqual([{ count: 1 }]);
+  });
+});
+
+describe('taking back what one put in', () => {
+  const OVEN = { id: 'oven:1', kind: 'oven', cells: [[9, 6]] };
+  const town = (players: Parameters<typeof coinsTown>[0]) => coinsTown(players, { things: [OVEN], world: { rents: feesPaid([A, B]) } });
+  const grab = (t: ReturnType<typeof coinsTown>, playerId: string, more: object = {}) => t.input('grab', { playerId, kind: 'cooked fish', from: 'oven:1', ...more });
+  const fish = (count: number, age: number) => ({ kind: 'cooked fish', count, age });
+
+  test('food is as old as it was put in, the older and the fresher of one\'s own together; another\'s stays there', () => {
+    const t = town([{ id: 'p:1', carrying: fish(2, 90_000) }, { id: 'p:2', carrying: fish(3, 5000) }]);
+    t.input('put', { playerId: 'p:1', into: 'oven' });
+    t.input('put', { playerId: 'p:2', into: 'oven' });
+    t.p('p:1').carrying = fish(2, 30_000);
+    t.input('put', { playerId: 'p:1', into: 'oven' });
+    grab(t, 'p:1');
+    expect(t.p('p:1').carrying).toEqual(fish(4, 60_000));
+    expect(() => grab(t, 'p:1')).toThrow();
+    grab(t, 'p:2', { count: 1 });
+    expect(t.p('p:2').carrying).toEqual(fish(1, 5000));
+    expect(t.game.world.serialize().putBy).toEqual([{ id: 'oven:1', what: 'cooked fish', shares: [{ character: B, count: 2, age: 5000 }] }]);
+  });
+
+  test('what has been used is gone, their own first for whoever used it, and only the rest is theirs', () => {
+    const t = town([{ id: 'p:1', carrying: wheat(1) }, { id: 'p:2' }]);
+    const { world } = t.game;
+    world.things.set('oven:1', { id: 'oven:1', holds: [{ kind: 'cooked fish', count: 2 }] });
+    notePut(world.putBy, 'oven:1', 'cooked fish', 0, [{ character: A, count: 4 }, { character: B, count: 1 }]);
+    delete t.p('p:1').carrying;
+    grab(t, 'p:1');
+    expect(t.p('p:1').carrying).toEqual({ kind: 'cooked fish', count: 1 });
+    expect(world.things.get('oven:1')!.holds).toEqual([{ kind: 'cooked fish', count: 1 }]);
   });
 });
 

@@ -13,7 +13,8 @@ import type { Player } from './player';
 import { sitesInReach } from './sites';
 import { takeDown } from './takeDown';
 import { givenUp } from './upkeep';
-import { giveUp, tellOwner } from './upkeepWork';
+import { tellOwner } from './happenings';
+import { giveUp } from './upkeepWork';
 
 type Building = Extract<Crafting, { doing: 'building' }>;
 

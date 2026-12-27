@@ -54,3 +54,10 @@ test('the CLI from before it is told of no map, and refused as it always was', a
     expect(said[0]).toEqual(said[1]);
   }
 });
+
+test('a tree is told with what keeps it from growing back, to a CLI that builds; one before it as ever', async () => {
+  const lawn = { ...LAWN, things: [...LAWN.things!, { id: 'tree:7,5', kind: 'tree', cells: [[7, 5]] }] };
+  const told = async (contract: string) => (await (await readingSpot(lawn)).effects(contract, 'Tess')).find((e) => e.startsWith('A tree: '));
+  expect(await told(NEW_TOWN_CONTRACT)).toMatch(/in time is a tree again, but not while something is built on its ground or in the gap round it\. A building may stand where trees were cut down\.$/);
+  expect(await told(RELEASED_CONTRACT)).toBe('A tree: next to one, town chop cuts it down, which takes a while, and the wood it leaves lies where it stood, for anyone. One character cuts a tree at a time. A stump can be walked across, and in time is a tree again.');
+});

@@ -294,11 +294,11 @@ function cooking(on: Reading): BookSection[] {
 
 const tools = (on: Reading): BookSection[] => [
   ...section('Wood', [
-    `It begins with a tree. Cutting one down takes ${timeText(CHOP_MS)}, and leaves ${YIELD.least} to ${YIELD.most} wood where it stood, for anyone. The tree is back after ${timeText(TREE_REGROW_MS)}.`,
+    `It begins with a tree. Cutting one down takes ${timeText(CHOP_MS)}, and leaves ${YIELD.least} to ${YIELD.most} wood where it stood, for anyone. The tree is back after ${timeText(TREE_REGROW_MS)}. It does not grow back while something is built on its ground or in the gap round it, and takes its full time once that is gone.`,
     armsLine('tools'),
   ]),
   ...section('The workbench', [
-    `${buildLine(WORKBENCH)} It wants plain grass, with a gap one cell wide all round that can be walked.`,
+    `${buildLine(WORKBENCH)} ${GROUND}, ${GAP}.`,
     `Anyone may work at anyone's, for nothing. Whose it is may take it down, and has ${salvaged(BUILDS[WORKBENCH].takes)} back.`,
     ...upkeepLines('tools'),
   ]),
@@ -311,12 +311,16 @@ const tools = (on: Reading): BookSection[] => [
   ]),
 ];
 
+/** Where something may be built (ground.ts, gap.ts). */
+const GROUND = 'It may stand on grass, with flowers in it or none, and on ground where trees were cut down';
+const GAP = 'with a gap one cell wide all round that can be walked';
+
 function building(on: Reading): BookSection[] {
   const raising = NUMBERS.raising?.();
   const { sleptInBed, sleptByFire, sleptOnGround } = FEELINGS;
   return [
     ...section('Choosing the ground', [
-      'Name the top left cell. All that a building covers has to be plain grass, and all round it stays a gap one cell wide that can be walked: no tree, rock, water or other building, though a field or a road may run through. Two buildings may share a gap.',
+      `Name the top left cell. ${GROUND}, ${GAP}: no tree, rock, water or other building, but a field or road may run through, and two buildings may share it. No tree grows back there.`,
       `Nothing is marked until you confirm, but for a ${nameOf(FIRE_PIT)}. Doors face south.`,
       ...(raising ? [`A building site that nobody works on or brings anything to for ${timeText(raising.lapsesAfterMs)} is gone, and what was brought lies there for anyone. So is a ${nameOf(FIRE_PIT)} that has not burned for as long.`] : []),
     ]),
@@ -333,9 +337,9 @@ function building(on: Reading): BookSection[] {
       `A chest of your own holds all you like. One of the town's holds, for each character, ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} times what the arms carry of a kind.`,
     ]),
     ...section('Owners and guests', [
-      'Anyone may walk in: the fire and what is on the floor are for all. The rest only the owner uses, or whoever pays the rent they ask: for a bed by the night, for what one works at by the town day. What was paid is not given back.',
+      'Anyone may walk in: the fire and what is on the floor are for all. The rest only the owner uses, or whoever pays the rent they ask: for a bed by the night, for what one works at by the town day. With none asked, only the owner may. What was paid for the day is given back if the thing is taken down, and else not.',
     ]),
-    ...section('Wear and taking down', [...upkeepLines('building'), `Its owner may take a building down once it is empty, with no coins set aside there and no bed paid for tonight. ${percent(SALVAGE)} of each material is left where it stood.`,
+    ...section('Wear and taking down', [...upkeepLines('building'), `Its owner may take a building down once it is empty, with no coins set aside there and no bed paid for tonight. ${percent(SALVAGE)} of each material, rounded down, is left where it stood.`,
       'What is in an abandoned one is anyone\'s, and lost as it is taken down.', usually()]),
   ];
 }

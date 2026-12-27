@@ -306,7 +306,7 @@ export function tillingText({ x, y, run, asked, passed = [], outside }: Spot & {
 }
 /** Asked for what they are at already. */
 export const alreadyTillingText = ({ x, y, run }: Spot & { run?: Run }) =>
-  `You are already tilling ${!run ? cellText({ x, y }) : run.box ? `that box; still to till: ${whereText(cellsIn(run.box.left))}` : cells(run.count)}.`;
+  `You are already tilling ${!run ? cellText({ x, y }) : run.box ? `the box ${run.box.asked}; still to till: ${whereText(cellsIn(run.box.left))}` : cells(run.count)}.`;
 
 /** How tilling ended, as a CLI that knows the ground is told it: `where` they tilled, and what of a box was `passed` over. */
 export function tilledByCellsText(reason: FarmEndReason, { where, passed = [], tiles, asked }: { where?: string; passed?: Passed[]; tiles: number; asked: number }): string {

@@ -12,6 +12,7 @@
 // Each call makes a spot of its own, so a command given in one is not known in another. Times are told from `BUSY_NOW`:
 // a test sets `Date.now` to it.
 
+import { PLACES } from '../../data/places';
 import { hashSecret } from '../util/signIn';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { TOWN_EDITION } from './edition';
@@ -128,8 +129,17 @@ function worldOf(characters: Map<string, string>): SerializedWorld {
   };
 }
 
-/** `placed`, `stored`: what players have put up there besides, and what is in it. */
-export async function busySpot({ placed = [], stored = [] }: Partial<Pick<Rows, 'placed' | 'stored'>> = {}) {
+/** What each place of the old town is described as now, in the few words of data/places.ts; what is not on the new map, in as few. */
+export const PLACES_NOW: Record<string, string> = {
+  'east-house': 'A small orange house.',
+  'west-house': 'A small house.',
+  'west-windmill': 'A windmill.',
+  bakery: 'A small bakery, with a loaf on its hanging sign.',
+  ...Object.fromEntries(PLACES.map(({ id, description }) => [id, description])),
+};
+
+/** `placed`, `stored`: what players have put up there besides, and what is in it. `describedAs`: the places by their id, otherwise than then. */
+export async function busySpot({ placed = [], stored = [], describedAs = {} }: Partial<Pick<Rows, 'placed' | 'stored'>> & { describedAs?: Record<string, string> } = {}) {
   const { db } = memoryDb();
   const characters = new Map<string, string>();
   for (const name of NAMES) {
@@ -144,7 +154,8 @@ export async function busySpot({ placed = [], stored = [] }: Partial<Pick<Rows, 
   for (const row of placed) await db.insert('placed', { worldId, ...row });
   for (const row of stored) await db.insert('stored', { worldId, ...row });
   await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: BUSY_NOW, status: 'running', edition: TOWN_EDITION });
-  await db.insert('maps', { worldId, ...oldTown() });
+  const town = oldTown();
+  await db.insert('maps', { worldId, ...town, places: town.places!.map((p) => ({ ...p, description: describedAs[p.id] ?? p.description })) });
   for (const [name, { description }] of Object.entries(PEOPLE)) await db.insert('playerDescriptions', { worldId, playerId: idOf(name), name, description, character: 'f1' });
   // Tess has had the others in view for ten minutes.
   for (const name of NAMES.slice(1)) {

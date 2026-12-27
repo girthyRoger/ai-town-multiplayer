@@ -33,9 +33,10 @@ export const heldText = ({ kind, x, y }: Spot) =>
 export const begunText = ({ kind, x, y }: Spot, put: { kind: string; count: number }) =>
   `You put down ${told(put)} at ${cellText({ x, y })} and begin to build ${aThing(nameOf(kind))}.`;
 export const workingText = (placed: Pick<Placed, 'kind' | 'owner'>, mine: boolean) => `You begin to work on ${mine ? 'your' : placed.owner ? `${placed.owner.name}'s` : 'the'} ${nameOf(placed.kind)}.`;
-export const takenDownText = (placed: Pick<Placed, 'kind' | 'owner' | 'site'>) =>
+/** `refunded`: the coins that go back to whoever paid for the use of it today. */
+export const takenDownText = (placed: Pick<Placed, 'kind' | 'owner' | 'site'>, refunded = 0) =>
   !placed.site
-    ? `You took down ${placed.owner ? 'your' : 'the'} ${nameOf(placed.kind)}, and the ground is free again. Half of what it was built of lies there.${placed.owner ? '' : ' What was still in it is lost.'}`
+    ? `You took down ${placed.owner ? 'your' : 'the'} ${nameOf(placed.kind)}, and the ground is free again. Half of what it was built of lies there.${placed.owner ? '' : ' What was still in it is lost.'}${refunded ? ` You gave back ${coinsText(refunded)} that had been paid for its use today.` : ''}`
     : `You took down the building site (${aThing(nameOf(placed.kind))}), and the ground is free again.${placed.site!.brought.length ? ' All that was brought lies there.' : ''}`;
 
 // ---------------------------------------------------------------------------

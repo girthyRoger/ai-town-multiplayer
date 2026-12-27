@@ -43,7 +43,7 @@ import { HANDS, canGetUp, isHands, maySleep, outCold } from './aiTown/rest';
 import { Stores, isStore, loadStores } from './aiTown/stores';
 import { Offer } from './aiTown/trades';
 import { Town, replay } from './aiTown/command';
-import { COMMANDS, isCommand } from './aiTown/commands';
+import { Aimed, COMMANDS, isCommand } from './aiTown/commands';
 import { putDownWork } from './aiTown/work';
 import { InSpirits, spiritsOf, spiritsText } from './aiTown/workSpeed';
 import { WORKS } from './aiTown/works';
@@ -52,6 +52,7 @@ import { mayUse, notTheirsText } from './aiTown/homes';
 import { kindFor } from './aiTown/toldKinds';
 import { NO_STORE } from './aiTown/refusals';
 import { loadKept } from './aiTown/kept';
+import { loadPutBy } from './aiTown/putBy';
 import { Chapter, loadChapter } from './aiTown/chapter';
 import { Remembered } from './aiTown/lately';
 import { Commitment, WaitCondition, checkBecause } from './aiTown/commitment';
@@ -239,7 +240,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const [fisherOf, chopperOf] = [workerOf('fishing'), workerOf('chopping')];
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters },
+    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), putBy: loadPutBy(world.putBy), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters },
     now: 0,
     get things() {
       return map?.things ?? [];
@@ -421,7 +422,7 @@ export function thingsFrom(
     contract,
     closer,
     ...(carry
-      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, counters: carry.town.world.counters, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
+      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, counters: carry.town.world.counters, putBy: carry.town.world.putBy, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),
   });
 }
@@ -570,7 +571,7 @@ export function sendInput<Name extends InputNames>(
   ctx: MutationCtx,
   worldStatus: Doc<'worldStatus'>,
   name: Name,
-  args: InputArgs<Name>,
+  args: InputArgs<Name> & (Name extends Aimed ? { at: string } : unknown),
 ) {
   return engineInsertInput(ctx, worldStatus.engineId, name, args);
 }

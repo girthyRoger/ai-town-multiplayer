@@ -30,6 +30,8 @@ export const placedFields = {
   area: v.optional(v.string()),
   // Absent: nobody's. Of what stands in a building, the building says whose it is.
   owner: v.optional(whoValidator),
+  // The character whose it was until it was given up (upkeepWork.ts), who is told as it is taken down.
+  formerly: v.optional(v.string()),
   // Which it is of those of its owner that are called alike (`numberOf`): "Bram's second smithy". Absent: the first.
   nth: v.optional(v.number()),
   // Which room is this building's; absent until it is finished.
@@ -43,7 +45,7 @@ export const placedFields = {
   // What its owner asks for the use of it.
   price: v.optional(v.number()),
   // Of a bed: who has paid for the night (guests.ts), and until when, by the town's clock.
-  guest: v.optional(v.object({ character: v.string(), until: v.number() })),
+  guest: v.optional(v.object({ character: v.string(), until: v.number(), coins: v.optional(v.number()) })),
   state: v.optional(v.object(stateFields)),
   // The town's clock when all of this was so.
   asOf: v.number(),

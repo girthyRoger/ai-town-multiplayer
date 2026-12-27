@@ -1,7 +1,7 @@
 // The command that begins to mill, declared as command.ts says (town-ryd.5, town-0jt.3). The rules are in crafting.ts, and
 // of the fee in rents.ts. The player API refuses first, with the reason; the engine's refusal covers what changed in between.
 import { v } from 'convex/values';
-import { answeredAtOnce, handsOf } from './command';
+import { aimedAtOnce, handsOf } from './command';
 import { MillPlan, beginMilling, planMill } from './crafting';
 import { millRefusal } from './refusals';
 import { feesDue } from './rents';
@@ -12,7 +12,7 @@ type MillRefused = MillPlan | { ok: false; reason: 'already' | 'talking' } | Ext
 
 export const millingCommands = {
   // All the wheat they carry, at a windmill within reach.
-  mill: answeredAtOnce({
+  mill: aimedAtOnce({
     args: { playerId: v.string(), because: v.optional(v.string()), ...inSpirits },
     plan: (town, { playerId }): MillRefused => {
       const hands = handsOf(town, playerId);

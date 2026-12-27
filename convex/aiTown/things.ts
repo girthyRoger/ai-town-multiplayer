@@ -14,10 +14,11 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { aThing } from './names';
 import type { Place } from './worldMap';
-import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
 import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, pileTold, planGrab, stacksInReach, toldTo } from './stacks';
 import { isFood } from './foods';
-import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, waterSource } from './containers';
+import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, planTakeBack, waterSource } from './containers';
+import type { PutBy } from './putBy';
 import { FIREPLACE, FIRE_PIT, FireWord, fireShown } from './fires';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
 import type { Shelves } from './shelves';
@@ -25,7 +26,7 @@ import { BOARD, BOOKSHELF, isReadable } from './board';
 import { BookView, bookActions, booksView, shelfText } from './books';
 import { BUILDING_SITE, BUILDS } from './builds';
 import { FITTINGS } from './fittings';
-import { mayUse, ownedText } from './homes';
+import { mayEmpty, mayUse, ownedText } from './homes';
 import type { Placed } from './placed';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
 import { tellUpkeep } from './buildTellers';
@@ -34,6 +35,7 @@ import { kindName, whereTold } from './telling';
 import { classProps } from './tileClasses';
 import { COPPER_ROCK, IRON_ROCK, RUBBLE, STOVE, TOLD, TOWN_MAP, kindFor } from './toldKinds';
 import type { WearWord } from './wear';
+import type { CounterView } from './counterWords';
 import { planChop } from './chopping';
 import { isFelled, isTree } from './trees';
 import { planFish } from './fishing';
@@ -48,6 +50,7 @@ import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
 import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, SoilWord, countWords, cropOf, inWordsBefore, isBare, soilWord, waits } from './soil';
 import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating } from './seating';
 import { compassDirection, Direction, nearestCell, sightRange } from './vision';
+import { boxDistance } from '../util/geometry';
 
 export const BERRY_BUSH = 'berry bush';
 // A bed (town-4rn.3): next to a free one, `sleep` is in it, and rest comes twice as fast as on
@@ -157,6 +160,9 @@ export const thingState = v.object({
   minedFor: v.optional(v.number()),
   // How much of it is used up, in percent (town-beo.5); absent: nothing.
   wear: v.optional(v.number()),
+  // Of a building that takes goods of more than one kind: how worn it is in those of a kind that are less worn than `wear` says, as they
+  // were repaired by themselves (upkeep.ts).
+  mended: v.optional(v.array(v.object({ kind: v.string(), wear: v.number() }))),
 });
 export type ThingState = Infer<typeof thingState>;
 
@@ -220,6 +226,7 @@ export function placeBy(thing: Pick<ThingDef, 'cells' | 'near' | 'area'>, places
   let best: { place: Place; d: number } | null = null;
   for (const place of places) {
     for (const [x, y] of thing.cells) {
+      if (best && boxDistance(place.cells, { x, y }) >= best.d) continue;
       const d = nearestCell(place, { x, y }).distance;
       if (!best || d < best.d) best = { place, d };
     }
@@ -241,6 +248,8 @@ export type ThingInView = {
   // What its owner asks for the use of it, and how it has worn (tellers.ts).
   price?: number;
   wear?: WearWord;
+  // A counter in reach: what is for sale, wanted and waiting there (counterWords.ts).
+  counter?: CounterView;
   // What `look <thing>` alone says of it (about.ts); only when asked for (`closer`).
   detail?: string;
   // An oven: whether it is lit (contract 0.4.14); a fire pit says so by its `state`.
@@ -329,6 +338,8 @@ export function thingsInView(opts: {
   playingAt?: (thingId: string) => string | undefined;
   sittersOf?: (thing: ThingDef) => Array<string | undefined>;
   areaName?: (areaId: string | undefined) => string | undefined;
+  // Who put what is in things there (putBy.ts); absent: nobody is told that they can take theirs back.
+  putBy?: PutBy;
   // The stacks on the ground (town-ryd.1), what the viewer carries, and whether they can use
   // their hands (not while out cold): which stacks they could grab from now.
   stacks?: Iterable<Stack>;
@@ -402,7 +413,7 @@ export function thingsInView(opts: {
   const picked = knowsFoods && (opts.carrying?.kind === BERRIES || stacksInReach(stacks.values(), viewer).some((s) => s.kind === BERRIES));
   const goodsHere = (thing: ThingDef) => (knowsFoods ? { holds: goodsIn(opts.states, thing, opts.contract) } : {});
   const putHere = (thing: ThingDef) =>
-    hands && planPut([thing], opts.states, viewer, undefined, undefined, isTaken, undefined, feeDue).ok ? [!put.ok && put.reason === 'which' ? `put ${kindFor(opts.contract, thing.kind) ?? thing.kind}` : 'put'] : [];
+    hands && planPut([thing], opts.states, viewer, undefined, undefined, isTaken, undefined, feeDue).ok ? [!put.ok && put.reason === 'which' ? `put ${kindName(opts.contract, thing.kind)}` : 'put'] : [];
   const chopperOf = opts.chopperOf ?? (() => undefined);
   for (const thing of [...opts.things.filter((t) => !isTree(t)), ...treesTold(opts.things, opts.states, viewer, chopperOf), ...lying, ...water]) {
     if (thing.area !== opts.inside) continue;
@@ -410,10 +421,10 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const told = (id: string) => (id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone');
     const who = (id: string | undefined) => (id === undefined ? undefined : told(id));
-    const tellingOf = (it: ThingDef) => ({ viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed, lettingOf, counters: opts.counters ?? NO_SHELVES, contract: opts.contract, inReach: withinReach(opts.from, it), hands, free, feeDue, who: told });
+    const tellingOf = (it: ThingDef) => ({ viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed, lettingOf, sleeperOf: opts.sleeperOf, counters: opts.counters ?? NO_SHELVES, contract: opts.contract, inReach: withinReach(opts.from, it), hands, free, feeDue, who: told });
     // How it has worn, and to repair it (town-beo.5, town-b4k.10): for a CLI that can, which is one that is told of the stove as such.
     const upkeepOf = (it: ThingDef): ReturnType<typeof tellUpkeep> => (kindFor(opts.contract, STOVE) === STOVE ? tellUpkeep(it, tellingOf(it)) : { actions: [] });
-    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wear' | 'detail' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wear' | 'counter' | 'detail' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -477,7 +488,10 @@ export function thingsInView(opts: {
       own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(thing.kind === BOARD && knows(opts.contract, NOTICES_CONTRACT) ? ['notice'] : []), ...(opts.debtActions ?? [])] : [] };
     } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
-      own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), ...(lettingOf(thing) ? {} : ownedText(placed, thing, viewer, opts.contract)), actions: sleeper || !maySleepBy(lettingOf(thing)) ? [] : ['sleep'] };
+      const letting = lettingOf(thing);
+      // A CLI from before houses is not told whose it is: one that is no use to them, slept in or paid for, is taken to it.
+      const shut = !knows(opts.contract, HOMES_CONTRACT) && !maySleepBy(letting) && (letting?.price === undefined || letting.taken);
+      own = { state: sleeper || shut ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), ...(letting ? {} : ownedText(placed, thing, viewer, opts.contract)), actions: sleeper || !maySleepBy(letting) ? [] : ['sleep'] };
     } else if (isSeating(thing.kind)) {
       const row = SEATING_KINDS[thing.kind];
       const chairs = opts.sittersOf?.(thing) ?? row.chairs(thing.cells).map(() => undefined);
@@ -513,6 +527,12 @@ export function thingsInView(opts: {
     } else {
       // A map can have a kind that this server does not know yet, or tells nothing of.
       continue;
+    }
+    // What they put in there themselves, which they can always take out again; and of a thing of theirs, all that is in it.
+    const { putBy } = opts;
+    if (putBy && hands && knows(opts.contract, SAWMILL_CONTRACT)) {
+      const back = goodsIn(opts.states, thing, opts.contract).filter((kind) => planTakeBack([thing], opts.states, putBy, viewer, kind, undefined, (t) => mayEmpty(placed, t, viewer)).ok);
+      own = { ...own, actions: [...own.actions, ...back.map((kind) => `grab ${kind}`)] };
     }
     const letting = lettingOf(thing);
     if (letting) {
@@ -610,8 +630,8 @@ export function fieldFor(t: ThingInView, contract: string | undefined): ThingInV
 }
 
 /** "the berry bush by the copse"; a windmill is a place of its own: "the windmill" */
-export const theThing = (t: Pick<ThingInView, 'kind' | 'near'>) =>
-  t.kind === WINDMILL && t.near ? t.near.name : `the ${t.kind}${t.near ? ` by ${t.near.name}` : ''}`;
+export const theThing = (t: Pick<ThingInView, 'kind' | 'near'>, contract?: string) =>
+  t.kind === WINDMILL && t.near ? t.near.name : `the ${kindName(contract, t.kind)}${t.near ? ` by ${t.near.name}` : ''}`;
 
 /**
  * "a berry bush 4 cells north-west, by the copse"; "a stack of 12 wheat 3 cells north, by the mill";

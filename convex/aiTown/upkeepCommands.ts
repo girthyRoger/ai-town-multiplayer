@@ -3,7 +3,7 @@
 import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { hammerTime } from './buildCommands';
-import { answeredAtOnce, handsOf } from './command';
+import { aimedAtOnce, handsOf } from './command';
 import { RepairPlan, planRepair, repairOf } from './upkeep';
 import { repairRefusal } from './upkeepText';
 import { nearestCell } from './vision';
@@ -15,7 +15,7 @@ export const repairTime = (kind: string, who: Pick<Actor, 'belt'>, spirits: InSp
 
 export const upkeepCommands = {
   // `count`: how many pieces to work in; absent: until it is as new, or nothing is left in the arms.
-  repair: answeredAtOnce({
+  repair: aimedAtOnce({
     args: { playerId: v.string(), count: v.optional(v.number()), because: v.optional(v.string()), ...inSpirits },
     plan: (town, { playerId }): RepairPlan | Extract<ReturnType<typeof handsOf>, { ok: false }> => {
       const hands = handsOf(town, playerId);

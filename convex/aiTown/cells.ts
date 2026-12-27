@@ -64,11 +64,17 @@ export function boxCells({ x0, y0, x1, y1 }: Box): Cells {
   return cells;
 }
 
-/** A box as a player types it, x first: "38-42 20-22", or "38 20" for one cell. Undefined: it is none. */
+/**
+ * A box as a player types it, x first: "38-42 20-22", or "38 20" for one cell. One copied out of `look`, which tells shapes y
+ * first, is taken too: "20-22: 38-42". Undefined: it is none.
+ */
 export function parseBox(text: string): Box | undefined {
-  const [xs, ys, ...more] = text.trim().split(/\s+/).map(parseRange);
+  const [first, second, ...more] = text.trim().split(/\s+/);
+  const [xs, ys] = (first.endsWith(':') ? [second, first.slice(0, -1)] : [first, second]).map((range) => parseRange(range ?? ''));
   return xs && ys && !more.length ? { x0: xs[0], y0: ys[0], x1: xs[1], y1: ys[1] } : undefined;
 }
+/** A box as it is typed: the inverse of `parseBox`. */
+export const boxText = ({ x0, y0, x1, y1 }: Box) => `${rangeText([x0, x1])} ${rangeText([y0, y1])}`;
 
 /** The cells of a shape, row by row: the inverse of `shapeText`. Undefined for anything it would not tell. */
 export function parseShape(text: string): Cells | undefined {

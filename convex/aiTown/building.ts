@@ -40,8 +40,7 @@ const pieces = (counts: Counts) => counts.reduce((sum, { kind, count }) => sum +
 const takesOf = (kind: string): Counts => Object.entries(buildRow(kind)?.takes ?? {}).map(([material, count]) => ({ kind: material, count }));
 const broughtTo = ({ site }: Built, material: string) => site?.brought.find((b) => b.kind === material)?.count ?? 0;
 
-/** What a kind of building is made of but for what fastens it: its logs, or its planks. */
-export const bodyOf = (kind: string) => takesOf(kind).find(({ kind: material }) => !FASTENS.has(material))!;
+
 /** The pieces of work in a kind of building. */
 export const piecesOf = (kind: string) => pieces(takesOf(kind));
 /** The kind of building a player means by a name, in any case. */

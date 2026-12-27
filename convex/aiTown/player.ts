@@ -77,7 +77,7 @@ import { BuildEndReason, buildOverText } from './buildText';
 import { tickRaising } from './raising';
 import { usePlaced, wearOf } from './upkeep';
 import { repairOverText } from './upkeepText';
-import { tickRepairing } from './upkeepWork';
+import { giveUpAll, tickRepairing } from './upkeepWork';
 import { Worked, facingTo, putDownFood, putDownWork } from './work';
 import { spiritsOf, workTime } from './workSpeed';
 import { areaAt } from './areas';
@@ -127,7 +127,7 @@ import { townOf } from './command';
 import { partyGone } from './debts';
 import { sayNews, takeNews, tellChapter } from './happenings';
 import { logged } from './eventLog';
-import { countersInReach } from './counters';
+import { countersInReach, isForAnyone } from './counters';
 import { atBoard, changeKept, takeKeptSpoiled } from './kept';
 import {
   Mood,
@@ -1657,14 +1657,17 @@ export const playerInputs = {
       return null;
     },
   }),
-  // A character has been deleted (town-gko.5), and has left: their stores go, and what the town keeps for them. Their
-  // debts stay on the record, with their name as it was.
+  // A character has been deleted (town-gko.5), and has left: what they built is given up, their stores go, and what the town
+  // keeps for them. Their debts stay on the record, with their name as it was.
   forgetCharacter: inputHandler({
     args: { character: v.string() },
-    handler: ({ world }, now, { character }) => {
+    handler: (game, now, { character }) => {
+      const { world } = game;
+      // First, so that what is in their chests and on their counters is anyone's, and whatever this tells or pays them goes with the rest.
+      giveUpAll(game, character);
       for (const [key, store] of world.stores) if (store.character === character) world.stores.delete(key);
       world.kept.delete(character);
-      for (const [key, { who }] of world.counters) if (who.character === character) world.counters.delete(key);
+      for (const [key, { who, counter }] of world.counters) if (who.character === character && !isForAnyone(world.placed, { id: counter })) world.counters.delete(key);
       partyGone(world, character);
       // Their soil is nobody's: what grew in it is gone, and it is grass in time (town-8lk.9).
       for (const p of [...world.soil.values()]) if (p.owner?.character === character) world.soil.set(p.id, nobodys(p.x, p.y));

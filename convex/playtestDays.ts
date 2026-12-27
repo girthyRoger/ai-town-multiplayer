@@ -17,6 +17,7 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   sold: true,
   saleRefused: true,
   traded: true,
+  dealt: true,
   offerEnded: true,
   debtMade: true,
   debtPaid: true,
@@ -156,8 +157,8 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
 
   for (const r of rows) {
     if (r.kind === 'offerEnded') offer(r.characters, r.end.how);
-    else if (r.kind === 'traded') {
-      offer(r.characters, 'accepted');
+    else if (r.kind === 'traded' || r.kind === 'dealt') {
+      if (r.kind === 'traded') offer(r.characters, 'accepted');
       const mine = r.characters.indexOf(me);
       if (mine < 0) continue;
       const other = (trades[nameOf(r.characters[1 - mine])] ??= { count: 0, gave: {}, got: {} });

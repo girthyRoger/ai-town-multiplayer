@@ -10,7 +10,7 @@ import { toolSpeed } from './belt';
 import { PIECE_MS, bring, buildRow, isConfirmed, isFitted, wantsOf } from './building';
 import { GroundRefused, groundRefusal, takeDownRefusal, workRefusal } from './buildText';
 import { isBuild } from './builds';
-import { Town, answeredAtOnce, doer, handsOf } from './command';
+import { Town, aimedAtOnce, answeredAtOnce, doer, handsOf } from './command';
 import { misfits } from './ground';
 import { freePlace, ownerOf } from './homes';
 import { Placed, addPlaced, fittingsOf, placedId } from './placed';
@@ -137,14 +137,18 @@ export const buildCommands = {
     refusal: ({ site }, plan) => ('kind' in plan || !isWorkReason(plan) ? groundRefusal(plan as GroundRefused, site!) : workRefusal(plan)),
   }),
   // The site is gone, and all that was brought lies there; or what stands is, and half of what it was built of does. Whose it is has emptied it; what was in an abandoned one is lost.
-  takeDown: answeredAtOnce({
+  takeDown: aimedAtOnce({
     args: { playerId: v.string() },
     stores: (town, { playerId }) => {
       const plan = downTarget(town, playerId);
       return plan.ok ? [plan.thing.id, ...fittingsOf(town.world.placed, plan.thing.id).map((p) => p.id)] : [];
     },
     plan: (town, { playerId }) => downPlan(town, playerId),
-    apply: (town, _args, { thing }) => takeDown(town, thing.id),
+    apply: (town, { playerId }, { thing: { id } }) => {
+      const { formerly, kind } = town.world.placed.get(id)!;
+      const isTheirs = formerly === undefined || formerly === town.playerOf(playerId)!.human;
+      return [...takeDown(town, id), ...(isTheirs ? [] : [{ what: 'pulledDown' as const, character: formerly, id, kind }])];
+    },
     applied: (game, { playerId }, { thing: { id }, what, owner, site }) => game.log({ kind: 'pulledDown', ...doer(game, playerId), what, thing: id, ...(site ? { site: true as const } : {}), ...(owner ? { owner } : {}) }),
     refusal: (_, plan) => takeDownRefusal(plan),
   }),

@@ -11,7 +11,8 @@ import type { ThingDef } from './things';
 import { spotsOf } from './builds';
 import { slotCorner } from './rooms';
 import { LettingOf, lettingTo, ownerOf as rowOwner } from './rents';
-import { doorstep } from './building';
+import { doorstep, isFitted } from './building';
+import { FITTINGS } from './fittings';
 import type { BedToLet } from './board';
 import type { Clock } from './clock';
 
@@ -31,6 +32,12 @@ export function mayUse(placed: AllPlaced, thing: Thing, who: Who): boolean {
   return !owner || owner.character === who.human;
 }
 
+/** Whether all the goods in a thing that something is made in are theirs to take out: of what is fitted into a building, its owner's, or, once it is abandoned, anyone's. Of the town's own, and of a campfire, nobody's: there each takes what they put in. */
+export function mayEmpty(placed: AllPlaced, thing: Thing, who: Who): boolean {
+  const [put, owner] = [placed.get(thing.id), ownerOf(placed, thing)];
+  return owner ? owner.character === who.human : put?.area !== undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Building one in
 // ---------------------------------------------------------------------------
@@ -48,6 +55,10 @@ export function freePlace(placed: AllPlaced, { inside, human }: Pick<Actor, 'ins
   return free ? { ok: true, ...free } : { ok: false, reason: 'noPlace', places: spots.length };
 }
 
+/** What someone could have built into the room they are in: `build` of each kind there is a place of theirs for. */
+export const buildActions = (placed: AllPlaced, who: Pick<Actor, 'inside' | 'human'>): string[] =>
+  Object.keys(FITTINGS).flatMap((kind) => (isFitted(kind) && freePlace(placed, who, kind).ok ? [`build ${kind}`] : []));
+
 /** What `look` says of a bed or a chest that was built in, to a CLI that knows of houses: whose it is. */
 export function ownedText(placed: AllPlaced, thing: Thing & Pick<ThingDef, 'kind'>, who: Who, contract: string | undefined): { text?: string } {
   if (!placed.has(thing.id) || !knows(contract, HOMES_CONTRACT)) return {};
@@ -55,6 +66,9 @@ export function ownedText(placed: AllPlaced, thing: Thing & Pick<ThingDef, 'kind
   if (!owner) return { text: `A ${thing.kind} that is nobody's now, and for anyone.` };
   return { text: owner.character === who.human ? `Your ${thing.kind}.` : `${capital(owner.name)}'s ${thing.kind}: only ${owner.name} uses it.` };
 }
+
+/** What a chest is to whoever may use it, where that is not "your store": one that has lost its owner with its house. */
+export const storeCalled = (placed: AllPlaced, store: string) => (placed.has(store) && !ownerOf(placed, { id: store }) ? 'the chest of an abandoned house' : undefined);
 
 /** Why someone can't use what is not theirs. */
 export const notTheirsText = (placed: AllPlaced, thing: Thing & Pick<ThingDef, 'kind'>) => {
@@ -67,19 +81,21 @@ export const notTheirsText = (placed: AllPlaced, thing: Thing & Pick<ThingDef, '
 // ---------------------------------------------------------------------------
 
 export type ToLet = { house: Placed; price: number };
-/** The beds that a night can be paid for now, the cheapest first; `lettingOf`: how things stand to who asks. */
-export const bedsToLet = (placed: AllPlaced, lettingOf: LettingOf): ToLet[] =>
+/** Who is asleep in a bed, if anyone. */
+export type SleeperIn = (bed: string) => unknown;
+/** The beds that a night can be paid for now, the cheapest first: none that someone is asleep in (`planRent`); `lettingOf`: how things stand to who asks. */
+export const bedsToLet = (placed: AllPlaced, lettingOf: LettingOf, sleeperIn: SleeperIn = () => undefined): ToLet[] =>
   [...placed.values()]
     .flatMap((bed) => {
       const house = bed.kind === 'bed' && !bed.site && bed.area !== undefined ? placed.get(bed.area) : undefined;
       const { price, taken, paid } = { paid: undefined, ...(house && lettingOf(bed)) } as { price?: number; taken?: true; paid?: true };
-      return house && price !== undefined && !taken && !paid ? [{ house, price }] : [];
+      return house && price !== undefined && !taken && !paid && !sleeperIn(bed.id) ? [{ house, price }] : [];
     })
     .sort((a, b) => a.price - b.price);
 
 /** Those that the board tells of, to anyone. */
-export const bedsOnBoard = (placed: AllPlaced, clock: Clock | undefined): BedToLet[] =>
-  bedsToLet(placed, lettingTo({ placed, clock }, undefined)).flatMap(({ house, price }) => {
+export const bedsOnBoard = (placed: AllPlaced, clock: Clock | undefined, sleeperIn: SleeperIn): BedToLet[] =>
+  bedsToLet(placed, lettingTo({ placed, clock }, undefined), sleeperIn).flatMap(({ house, price }) => {
     const [[x, y]] = doorstep(house)?.door ?? [[]];
     return house.owner && x !== undefined ? [{ owner: house.owner.name, price, x, y }] : [];
   });

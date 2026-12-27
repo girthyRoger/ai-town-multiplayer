@@ -2,7 +2,7 @@
 // knows of them is answered. What an older one is told: nothing (olderCliMetal.test.ts).
 import { jest } from '@jest/globals';
 import { cook, gut, look, make, mine, moveTo, put, smelt } from '../town';
-import { BUSY_NOW, busySpot } from '../aiTown/busySpot.forTests';
+import { BUSY_NOW, RELEASED_CONTRACT, busySpot } from '../aiTown/busySpot.forTests';
 import { metalSpot } from '../aiTown/metalSpot.forTests';
 import { SMITHY_CONTRACT } from '../contract';
 
@@ -24,8 +24,8 @@ test('look tells rocks, rubble, the furnace and the anvil, with what can be done
   expect(thing(seen, 'rubble')).toMatchObject({ state: 'mined out, growing back', actions: [] });
   // Not iron: the pickaxe is of wood.
   expect(thing(seen, 'iron rock')).toMatchObject({ state: 'can be mined', actions: [] });
-  // The arms hold ore, so no copper could go into them.
-  expect(thing(seen, 'furnace')).toMatchObject({ holds: ['copper ore', 'wood'], actions: ['put furnace', 'price'] });
+  // The arms hold ore, so no copper could go into them; more ore can, out of what is the owner's own.
+  expect(thing(seen, 'furnace')).toMatchObject({ holds: ['copper ore', 'wood'], actions: ['put furnace', 'grab copper ore', 'price'] });
   expect(thing(seen, 'anvil')).toMatchObject({ holds: ['copper'], actions: ['price'] });
   // Nothing of how long, or how much.
   expect(JSON.stringify(['furnace', 'anvil', 'rubble'].map((kind) => thing(seen, kind)))).not.toMatch(/count|minedFor/);
@@ -35,7 +35,7 @@ test('with empty arms smelting and forging are offered, by what would be made; a
   const holds = { furnace: { 'copper ore': 1, wood: 1 }, anvil: { copper: 1 } };
   const own = { belt: belt('mallet'), carrying: undefined };
   const seen = await (await tess(own, holds)).tell(look);
-  expect([thing(seen, 'furnace').actions, thing(seen, 'anvil').actions]).toEqual([['smelt copper', 'price'], ['make nails', 'price']]);
+  expect([thing(seen, 'furnace').actions, thing(seen, 'anvil').actions]).toEqual([['smelt copper', 'grab copper ore', 'grab wood', 'price'], ['make nails', 'grab copper', 'price']]);
   const others = await (await tess(own, { ...holds, owner: 'Theo' })).tell(look);
   expect(['furnace', 'anvil'].map((kind) => thing(others, kind))).toMatchObject(['furnace', 'anvil'].map((kind) => ({ text: `Theo's ${kind}. Theo lets nobody else use it.`, actions: [] })));
 });
@@ -59,11 +59,55 @@ test('put, smelt and make, one after another before the engine has taken in the 
   expect((await sent()).map(({ name }: { name: string }) => name)).toEqual(['put', 'smelt', 'forge', 'forge']);
 });
 
+test.each<[string, object, boolean]>([
+  ['raw fish and a knife', { belt: belt('iron knife'), carrying: { kind: 'raw fish', count: 3 } }, true],
+  ['raw fish and no knife', { belt: belt('copper axe'), carrying: { kind: 'raw fish', count: 3 } }, false],
+  ['a knife and no fish', { belt: belt('iron knife'), carrying: { kind: 'wheat', count: 3 } }, false],
+])('look offers gut to one with %s', async (_, own, offered) => {
+  const { tell, on } = await tess(own);
+  const actions = async (contract?: string) => ((contract ? await on(contract)('Tess', look) : await tell(look)).me.carrying?.actions ?? []).includes('gut');
+  expect(await actions()).toBe(offered);
+  expect(await actions(RELEASED_CONTRACT)).toBe(false);
+  if (offered) await tell(gut);
+  // They are at it.
+  expect(await actions()).toBe(false);
+});
+
 test('gut says how many', async () => {
   const { tell, sent } = await tess({ belt: belt('iron knife'), carrying: { kind: 'raw fish', count: 3 } });
   expect(await tell(gut)).toEqual({ count: 3, already: false, text: 'You begin to gut 3 raw fish.' });
   expect(await tell(gut)).toMatchObject({ already: true });
   expect(await sent()).toMatchObject([{ name: 'gut' }]);
+});
+
+test.each<[string, number, { count: number; asked?: number; text: string }, number | undefined]>([
+  ['fewer than they carry', 2, { count: 2, text: 'You begin to gut 2 raw fish.' }, 2],
+  ['more than they carry', 9, { count: 3, asked: 9, text: 'You begin to gut 3 raw fish: you carry no more.' }, undefined],
+])('gut takes a count: %s', async (_, asked, answer, inInput) => {
+  const { tell, sent } = await tess({ belt: belt('iron knife'), carrying: { kind: 'raw fish', count: 3 } });
+  expect(await tell(gut, { count: asked })).toEqual({ already: false, ...answer });
+  expect((await sent())[0].args.count).toBe(inInput);
+  expect(await tell(gut)).toMatchObject({ already: true, count: answer.count });
+});
+
+test('who works at a rock, a furnace, an anvil, a saw bench or a millstone is seen at it, as one who fishes is', async () => {
+  const { on, change } = await tess();
+  const seen = async (contract: string) => (await on(contract)('Tess', look)).players.find((p: { name: string }) => p.name === 'Theo').activity;
+  const works = [
+    { doing: 'fishing', thingId: 'x', left: 9, done: 0, seed: 1 },
+    { doing: 'mining', thingId: 'rock:0', left: 9, done: 0, count: 1 },
+    { doing: 'smelting', thingId: 'furnace:38,20', left: 9, done: 0 },
+    { doing: 'forging', thingId: 'anvil:39,20', left: 9, done: 0 },
+    { doing: 'sawing', thingId: 'x', left: 9, done: 0 },
+    { doing: 'milling', worked: 0 },
+  ];
+  const told = [];
+  for (const crafting of works) {
+    await change('Theo', { farming: undefined, crafting } as object);
+    told.push([await seen(SMITHY_CONTRACT), (await seen('0.4.17')) ?? null]);
+  }
+  // An older CLI has no word for the new ones.
+  expect(told).toEqual([['fishing', 'fishing'], ['mining', null], ['smelting', null], ['forging', null], ['sawing', null], ['milling', 'milling']]);
 });
 
 test('cook says that it is gutted fish that is on the fire', async () => {

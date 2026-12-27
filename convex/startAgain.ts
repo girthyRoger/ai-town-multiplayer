@@ -101,6 +101,13 @@ export async function startEdition(ctx: MutationCtx): Promise<boolean> {
 
   const old = (await ctx.db.query('worldStatus').collect()).find((s) => s.isDefault && isOldEdition(s));
   if (!old) return false;
+  try {
+    detectMismatchedLLMProvider();
+  } catch (e: any) {
+    // The town that there is goes on as it was, its engine watched as ever, until the host has set this right.
+    console.error(`The town is of edition ${old.edition ?? 1}, and this server runs ${TOWN_EDITION}, but it is not started again: ${e.message}`);
+    return false;
+  }
   const { characters, playersTakenOut } = await startTownAgain(ctx, EDITION_KEEPS);
   console.log(
     `The town was of edition ${old.edition ?? 1}, and this server runs ${TOWN_EDITION}: it is being cleared, and a new one with a new chapter follows. ` +

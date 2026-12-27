@@ -25,6 +25,8 @@ export function repairRefusal(plan: RepairRefused): string {
       return `The ${nameOf(plan.kind)} is as good as new: it wants no repair.`;
     case 'noMaterials':
       return plan.kind === STOVE ? 'The stove is repaired with logs, and you carry none.' : `You carry nothing that the ${nameOf(plan.kind)} is repaired with.`;
+    case 'enough':
+      return `The ${nameOf(plan.kind)} wants no more of what you carry, but something else.`;
     case 'noHammer':
       return `The ${nameOf(plan.kind)} is repaired with a hammer, and there is none on your belt. A mallet is one.`;
   }

@@ -47,5 +47,5 @@ export const NUMBERS: {
 } = {
   raising: () => ({ pieceMs: PIECE_MS, pieceEnergy: PIECE_ENERGY, piecesOf, lapsesAfterMs: LAPSES_AFTER }),
   rocks: () => ROCKS,
-  upkeep: () => ({ repairs: Object.fromEntries(Object.entries(repairs()).map(([kind, { material, count }]) => [kind, { [material]: count }])), wears: WEARS, unusedMs: unusedMs() }),
+  upkeep: () => ({ repairs: Object.fromEntries(Object.entries(repairs()).map(([kind, { takes }]) => [kind, takes])), wears: WEARS, unusedMs: unusedMs() }),
 };

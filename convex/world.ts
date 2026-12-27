@@ -228,7 +228,9 @@ export const market = query({
 // Two queries, each of which reads its table alone, so that neither is sent again as the other's changes.
 export const placedNow = query({
   args: { worldId: v.id('worlds') },
-  handler: async (ctx, { worldId }) => loadPlaced(ctx.db, { _id: worldId }),
+  handler: async (ctx, { worldId }) =>
+    // Who will sleep where tonight is for the two that it is about; that a bed is let, anyone may see.
+    (await loadPlaced(ctx.db, { _id: worldId })).map(({ guest, formerly: _, ...row }) => ({ ...row, ...(guest ? { letUntil: guest.until } : {}) })),
 });
 export const soilNow = query({
   args: { worldId: v.id('worlds') },

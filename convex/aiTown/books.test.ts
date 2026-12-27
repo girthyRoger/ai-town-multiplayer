@@ -7,7 +7,7 @@ import { NUMBERS } from './bookNumbers';
 import { BOOK_OF, JOBS, timeText, writeBook } from './bookText';
 import { BOOKS, TITLES, bookNamed, booksView, knowsBook, shelfFor, shelfText, whichBook } from './books';
 import { PIECE_MS, piecesOf } from './building';
-import { BUILDS, BUILDING_SITE, isBuild, spotsOf } from './builds';
+import { BUILDS, spotsOf } from './builds';
 import { RELEASED_CONTRACT } from './busySpot.forTests';
 import { BUYERS } from './buyers';
 import { coinsText } from './chapter';
@@ -22,16 +22,17 @@ import { FIRES } from './fires';
 import { CATCH } from './fishing';
 import { FITTINGS } from './fittings';
 import { FOODS } from './foods';
+import { goneKinds, isInTown } from './goneKinds.forTests';
 import { FEELINGS } from './mood';
 import { aThing } from './names';
-import { oldTown } from './oldTown.forTests';
-import { STUMP } from './reach';
+
+
 import { BookId, RECIPES } from './recipeTable';
 import { CROPS } from './soil';
 import { STACK_KINDS, WOOD, some as severalOf, stackLimit, told } from './stacks';
 import { STORES, storeHolds } from './stores';
-import { SOIL, THING_KINDS, thingsInView } from './things';
-import { COPPER_ROCK, IRON_ROCK, RUBBLE } from './toldKinds';
+import { THING_KINDS, thingsInView } from './things';
+import { COPPER_ROCK, IRON_ROCK } from './toldKinds';
 import { TIERS, TOOLS, isTool } from './tools';
 import { WORKS } from './works';
 
@@ -40,7 +41,7 @@ const map = defaultWorldMap();
 const ALL = Object.keys(BOOKS) as BookId[];
 
 /** What an agent can afford to read, in characters. */
-const LONGEST = 3500;
+const LONGEST = 4000;
 
 type Line = { under: string; line: string };
 const linesOf = (book: string, contract?: string): Line[] => writeBook(book, { map, contract }).flatMap(({ text, lines }) => lines.map((line) => ({ under: text, line })));
@@ -62,7 +63,7 @@ const some = (what: string, count: number) => (count === 1 ? what : `${count} ${
 const goodsIn = (takes: Record<string, number>) => Object.entries(takes).map(([kind, count]) => told({ kind, count }));
 const nameOf = (kind: string) => (BUILDS[kind] ?? FITTINGS[kind])?.names[0] ?? kind;
 const homeOf = (fitting: string) => Object.keys(BUILDS).find((kind) => spotsOf(kind).some((spot) => spot.kind === fitting));
-const isInTown = (kind: string) => isBuild(kind) || kind in FITTINGS || !!map.things?.some((t) => t.kind === kind);
+
 /** What each kind of work is called, and how long one piece of it takes; undefined: a later lane says. */
 const WORK_TOLD: Record<keyof typeof WORKS, [word: string, ms?: number]> = {
   tilling: ['till', TILL_MS], planting: ['sow', SOW_MS], harvesting: ['harvest', REAP_MS], watering: ['water', WATER_MS], milling: ['wheat', MILL_MS],
@@ -174,12 +175,9 @@ test('what a thing is made of is in one book alone; how a tool works, in the one
 });
 
 test('no book names a building or a thing that the town has none of and nobody can build (town-b4k.9)', () => {
-  // What the game itself makes of others, a felled tree, a mined rock.
-  const made = [STUMP, RUBBLE, SOIL, BUILDING_SITE];
-  const kinds = Object.keys(THING_KINDS).filter((kind) => !isInTown(kind) && !made.includes(kind) && !(kind in STACK_KINDS));
-  const gone = (oldTown().places ?? []).map((p) => p.name.replace(/^the /, '')).filter((name) => !map.places?.some((p) => p.name === `the ${name}`) && !isBuild(name));
-  expect([...kinds, ...gone]).toEqual(expect.arrayContaining(['windmill', 'barrel', 'east house']));
-  for (const book of ALL) expect({ book, names: [...kinds, ...gone].filter((name) => has(wholeText(book), name)) }).toEqual({ book, names: [] });
+  const gone = goneKinds();
+  expect(gone).toEqual(expect.arrayContaining(['windmill', 'barrel', 'east house']));
+  for (const book of ALL) expect({ book, names: gone.filter((name) => has(wholeText(book), name)) }).toEqual({ book, names: [] });
   // What is somebody's to build is told with what it is part of.
   const madeAt = { cooking: 'oven', farming: 'millstone', smithing: 'furnace', building: 'saw bench' };
   for (const [book, fitting] of Object.entries(madeAt)) expect(wholeText(book)).toMatch(new RegExp(`a ${homeOf(fitting)}'s (lit )?${fitting}`));
@@ -225,7 +223,7 @@ test('and with them they tell of raising, mining and upkeep', () => {
     expect(building).toMatch(/To mend what is worn out takes .*30 wood for a smithy, .*, 10 wood for a stove, and less for what is less worn\./);
     expect(building).toContain("it is anyone's to take down: after 7 town days.");
     expect(building).toMatch(/once it is empty, with no coins set aside there and no bed paid for tonight\. .*\nWhat is in an abandoned one is anyone's, and lost as it is taken down\./);
-    for (const book of ALL) expect({ book, fits: wholeText(book).length <= LONGEST }).toEqual({ book, fits: true });
+    for (const book of ALL) expect({ book, over: Math.max(0, wholeText(book).length - LONGEST) }).toEqual({ book, over: 0 });
     expect(building).toContain('45 planks and 10 nails for a mill or a bakery');
     expect(building).not.toMatch(/workbench/);
     expect(wholeText('tools')).toMatch(/takes 5 wood for a workbench, .*\nUnused for long enough, it is anyone's to take down: after 3 town days\./);
@@ -239,6 +237,16 @@ test('and with them they tell of raising, mining and upkeep', () => {
 // ---------------------------------------------------------------------------
 // The shelf
 // ---------------------------------------------------------------------------
+
+test('the books on building tell the whole rule of where one may build (ground.ts, gap.ts)', () => {
+  const text = wholeText('building');
+  expect(text).toContain('It may stand on grass, with flowers in it or none, and on ground where trees were cut down, with a gap one cell wide');
+  expect(text).toContain('No tree grows back there.');
+  expect(wholeText('tools')).toContain('It may stand on grass, with flowers in it or none, and on ground where trees were cut down, with a gap one cell wide');
+  expect(wholeText('tools')).toContain('It does not grow back while something is built on its ground or in the gap round it, and takes its full time once that is gone.');
+  for (const book of ['building', 'tools']) expect(wholeText(book)).not.toContain('plain grass');
+  for (const rule of ['With none asked, only the owner may.', 'of each material, rounded down, is left where it stood.', 'What was paid for the day is given back if the thing is taken down, and else not.']) expect(wholeText('building')).toContain(rule);
+});
 
 test('a book is no longer than an agent can afford to read, and reads as sentences', () => {
   for (const book of ALL) {

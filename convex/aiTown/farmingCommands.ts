@@ -6,7 +6,7 @@ import { toolSpeed } from './belt';
 import { Town, answeredAtOnce, handsOf } from './command';
 import { workOf } from './crafting';
 import { townWidth } from './areas';
-import { Box, boxCells, parseBox, shapeText } from './cells';
+import { Box, boxCells, boxText, parseBox, shapeText } from './cells';
 import { FarmWork, Ground, Passed, Run, TillProblem, beginTilling, cellsToTill, nextInBox, nextToTill, tillProblem } from './farming';
 import { besideOf, cellOf, reaches } from './fields';
 import { beginField, planReap, planSow, planWater } from './fieldWork';
@@ -40,7 +40,7 @@ export type TillPlan =
   // What they typed is no box; none of it is in the town, which ends at `last`; or none of it can be tilled.
   | { ok: false; reason: 'noBox'; box: string }
   | { ok: false; reason: 'outsideTown'; last: { x: number; y: number } }
-  | { ok: false; reason: 'noneInBox'; passed: Passed[] };
+  | { ok: false; reason: 'noneInBox'; box: string; passed: Passed[] };
 
 const groundFor = ({ world: { soil, stacks }, players }: Town, map: Ground['map'], playerId: string): Ground => ({ map, soil, stacks, others: [...players()].filter((p) => p.id !== playerId) });
 
@@ -58,7 +58,7 @@ function boxInTown(map: Ground['map'], { x0, y0, x1, y1 }: Box) {
 export function boxAsked(map: Ground['map'], typed: string): string | undefined {
   const parsed = parseBox(typed);
   const { box } = parsed ? boxInTown(map, parsed) : { box: undefined };
-  return box && `${box.x0}-${box.x1} ${box.y0}-${box.y1}`;
+  return box && boxText(box);
 }
 /**
  * All of a box that can be tilled now (town-zy8.5), wherever it is; the rest is passed over. What they find no way to is known only
@@ -73,8 +73,8 @@ function planTillBox(town: Town, ground: Ground, playerId: string, typed: string
   const { able, passed } = sortForTilling(ground, who, town.nameOf, boxCells(box));
   const from = cellOf(who.position);
   const first = nextInBox(ground, who, able, from);
-  if (!first) return { ok: false, reason: 'noneInBox', passed };
-  const run = { from, count: able.length, done: 0, box: { asked: boxAsked(ground.map, typed)!, left: shapeText(able) } };
+  if (!first) return { ok: false, reason: 'noneInBox', box: boxText(box), passed };
+  const run = { from, count: able.length, done: 0, box: { asked: boxText(box), left: shapeText(able) } };
   return { ok: true, ...first, run, passed, ...(outside ? { outside } : {}) };
 }
 

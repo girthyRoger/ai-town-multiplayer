@@ -32,7 +32,7 @@ export const tellUpkeep = (thing: ThingDef, { viewer, states, placed, hands, fre
   return {
     ...(wear ? { wear } : {}),
     actions: [
-      ...(free && wantsPiece(states, thing) && planRepair([thing], states, viewer).ok ? ['repair'] : []),
+      ...(free && wantsPiece(states, thing, viewer.carrying?.kind) && planRepair([thing], states, viewer).ok ? ['repair'] : []),
       ...(hands && planTakeDown([thing], placed, viewer).ok ? ['take down'] : []),
     ],
   };
@@ -48,12 +48,12 @@ export const workbenchText = ({ id, kind }: ThingDef, { viewer, placed }: LookOn
 /** Whose it is, or that it is nobody's any more, what beds are to let in it (town-mzt.3), and where one goes in. */
 export const tellBuilding: Teller = (thing, on) => {
   const { id, kind, cells } = thing;
-  const { viewer, placed, lettingOf } = on;
+  const { viewer, placed, lettingOf, sleeperOf } = on;
   const { owner } = placed.get(id) ?? {};
   const [x, y] = [Math.min(...cells.map(([cx]) => cx)), Math.min(...cells.map(([, cy]) => cy))];
   const door = BUILDS[kind].room && doorstep({ kind, x, y });
   const [is] = BUILDS[kind].names;
   const whose = owner ? `${owner.character === viewer.human ? 'your' : `${owner.name}'s`} ${is}` : `an abandoned ${is}: nobody looks after it, and ${MAY_GO}`;
-  const beds = bedsToLet(placed, lettingOf).filter(({ house }) => house.id === id);
+  const beds = bedsToLet(placed, lettingOf, sleeperOf).filter(({ house }) => house.id === id);
   return { ...(owner ? {} : { state: 'abandoned' }), text: `${capital(whose)}${beds.length ? `: ${toLetText(beds)}` : ''}.${door ? ` Its door is at ${whereText(door.door)}.` : ''}`, ...tellUpkeep(thing, on) };
 };

@@ -10,7 +10,7 @@
 // commands are in upkeepCommands.ts, and what the engine does in upkeepWork.ts.
 import type { Actor } from './actor';
 import { toolFor } from './belt';
-import { bodyOf } from './building';
+
 import { BUILDS, Lapsed, WORKBENCH } from './builds';
 import { Clock, DAY_MS, timeOfDay } from './clock';
 import { thingsInReach } from './containers';
@@ -37,18 +37,31 @@ export const RUN_DOWN = 50;
 
 export const wearOf = (states: ReadonlyMap<string, ThingState>, id: string) => states.get(id)?.wear ?? 0;
 
-/** Sets how worn something is; one that is as new has no wear, and with nothing else to say no state. */
-function setWear(states: States, id: string, wear: number) {
-  const { wear: _, ...rest } = states.get(id) ?? { id };
+type Worn = Pick<ThingDef, 'id' | 'kind'>;
+/** How worn something is in each kind of goods that it is repaired with. It is as worn as what is worn the most. */
+const wearIn = (states: ReadonlyMap<string, ThingState>, { id, kind }: Worn): Record<string, number> => {
+  const { wear = 0, mended = [] } = states.get(id) ?? {};
+  return Object.fromEntries(Object.keys(repairOf(kind)?.takes ?? {}).map((goods) => [goods, mended.find((m) => m.kind === goods)?.wear ?? wear]));
+};
+
+/** Sets how worn something is, by the kinds of goods; one that is as new has no wear, and with nothing else to say no state. */
+function setWear(states: States, id: string, by: Record<string, number>) {
+  const { wear: _, mended: __, ...rest } = states.get(id) ?? { id };
   // What is left of thirds and the like is none.
-  if (wear > 1e-6) states.set(id, { ...rest, wear: Math.min(WORN_OUT, wear) });
+  const each = Object.entries(by).map(([kind, wear]) => ({ kind, wear: wear > 1e-6 ? Math.min(WORN_OUT, wear) : 0 }));
+  const wear = Math.max(0, ...each.map((e) => e.wear));
+  const mended = each.filter((e) => e.wear < wear);
+  if (wear) states.set(id, { ...rest, wear, ...(mended.length ? { mended } : {}) });
   else if (Object.keys(rest).length > 1) states.set(id, rest);
   else states.delete(id);
 }
+/** It is used up by so much more, in all that it is built of. */
+const wearBy = (states: States, thing: Worn, more: number) =>
+  setWear(states, thing.id, Object.fromEntries(Object.entries(wearIn(states, thing)).map(([goods, wear]) => [goods, wear + more])));
 
 /** Something was made at a thing. A campfire, and what else is not repaired, does not wear. */
-export function wearByMaking(states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>) {
-  if (repairOf(kind)) setWear(states, id, wearOf(states, id) + WEARS.make);
+export function wearByMaking(states: States, thing: Worn) {
+  if (repairOf(thing.kind)) wearBy(states, thing, WEARS.make);
 }
 
 /** What about a thing is worn out, so that it can't be used: it, or the building that it is in; undefined: neither. */
@@ -73,7 +86,7 @@ export function usePlaced({ placed, things, clock }: { placed: AllPlaced; things
   const building = placed.get(placed.get(id)?.area ?? '');
   const { day } = timeOfDay(clock);
   if (!building || building.usedDay === day) return;
-  setWear(things, building.id, wearOf(things, building.id) + WEARS.day);
+  wearBy(things, building, WEARS.day);
   placed.set(building.id, { ...building, usedDay: day });
 }
 
@@ -83,13 +96,13 @@ export function usePlaced({ placed, things, clock }: { placed: AllPlaced; things
 
 /** Of what something is built of, this share repairs it from worn out to as new (town-beo.1). */
 const REPAIR_SHARE = 0.5;
-/** What repairs a thing from worn out to as new: so many of one kind of goods. `tool`: only with a hammer; absent: with bare hands. */
-export type Repair = { material: string; count: number; tool?: 'hammer' };
+/** What repairs a thing from worn out to as new: so many of each kind of goods. `tool`: only with a hammer; absent: with bare hands. */
+export type Repair = { takes: Record<string, number>; tool?: 'hammer' };
 // Of what comes with a building, or with the town, and was never built by itself. Trial numbers.
-const LOGS: Repair = { material: WOOD, count: 10, tool: 'hammer' };
-const PLANKS: Repair = { material: 'plank', count: 10, tool: 'hammer' };
+const LOGS: Repair = { takes: { [WOOD]: 10 }, tool: 'hammer' };
+const PLANKS: Repair = { takes: { plank: 10 }, tool: 'hammer' };
 const EQUIPMENT = (): Record<string, Repair> => ({
-  [STOVE]: { material: WOOD, count: 10 },
+  [STOVE]: { takes: { [WOOD]: 10 } },
   [FURNACE]: LOGS,
   [ANVIL]: LOGS,
   [SAW_BENCH]: LOGS,
@@ -98,29 +111,35 @@ const EQUIPMENT = (): Record<string, Repair> => ({
 });
 
 /**
- * How a kind of thing is repaired; undefined: it does not wear. A building takes half the logs or planks it is built of. Its
- * nails, and a sawmill's blade, hold: wear is one number, and what repairs it is of one kind, as the arms hold one.
+ * How a kind of thing is repaired; undefined: it does not wear. A building takes half of all that it is built of, its nails and a
+ * sawmill's blade too (the owner's decision, town-beo.1), of an odd number the greater half. As the arms hold goods of one kind,
+ * each kind is worked in by itself, in any order.
  */
 export function repairOf(kind: string): Repair | undefined {
   if (kind === FIRE_PIT) return undefined;
   const built = BUILDS[kind];
   if (!built) return EQUIPMENT()[kind];
-  const { kind: material, count } = bodyOf(kind);
-  return { material, count: Math.ceil(count * REPAIR_SHARE), ...(built.tool ? { tool: built.tool } : {}) };
+  return { takes: Object.fromEntries(Object.entries(built.takes).map(([goods, count]) => [goods, Math.ceil(count * REPAIR_SHARE)])), ...(built.tool ? { tool: built.tool } : {}) };
 }
 /** Every kind that wears, with what repairs it. */
 export const repairs = (): Record<string, Repair> => Object.fromEntries([...Object.keys(BUILDS), ...Object.keys(EQUIPMENT())].flatMap((kind) => (repairOf(kind) ? [[kind, repairOf(kind)!]] : [])));
 
-/** How much of its wear one piece takes off. */
-const byPiece = (kind: string) => WORN_OUT / repairOf(kind)!.count;
-/** Whether it is worn by as much as a piece takes off, so that none of it is wasted. */
-export const wantsPiece = (states: ReadonlyMap<string, ThingState>, { id, kind }: Pick<ThingDef, 'id' | 'kind'>) => !!repairOf(kind) && wearOf(states, id) >= byPiece(kind) - 1e-6;
+/** How much of its wear, in goods of a kind, one of them takes off. */
+const byPiece = (kind: string, goods: string) => WORN_OUT / repairOf(kind)!.takes[goods];
+/** Whether it is worn by as much as one of these goods takes off, so that none of it is wasted. */
+export const wantsPiece = (states: ReadonlyMap<string, ThingState>, thing: Worn, goods: string | undefined) => {
+  const worn = goods === undefined ? undefined : wearIn(states, thing)[goods];
+  return worn !== undefined && worn >= byPiece(thing.kind, goods!) - 1e-6;
+};
 
 /** Why someone can't work on the repair of a thing; undefined: they can. */
-export function whyNoRepair(states: ReadonlyMap<string, ThingState>, { id, kind }: Pick<ThingDef, 'id' | 'kind'>, who: Pick<Actor, 'belt' | 'carrying'>): 'notWorn' | 'noMaterials' | 'noHammer' | undefined {
-  const { material, tool } = repairOf(kind)!;
-  if (!wearOf(states, id)) return 'notWorn';
-  if (who.carrying?.kind !== material) return 'noMaterials';
+export function whyNoRepair(states: ReadonlyMap<string, ThingState>, thing: Worn, who: Pick<Actor, 'belt' | 'carrying'>): 'notWorn' | 'noMaterials' | 'enough' | 'noHammer' | undefined {
+  const { tool } = repairOf(thing.kind)!;
+  if (!wearOf(states, thing.id)) return 'notWorn';
+  const worn = wearIn(states, thing)[who.carrying?.kind ?? ''];
+  if (worn === undefined) return 'noMaterials';
+  // As new in that, and not in the rest.
+  if (!worn) return 'enough';
   return tool && !toolFor(who, 'hammering') ? 'noHammer' : undefined;
 }
 
@@ -135,12 +154,13 @@ export function planRepair(things: ThingDef[], states: ReadonlyMap<string, Thing
   return first < 0 ? { ok: false, reason: why[0]!, kind: worn[0].kind } : { ok: true, thing: worn[first] };
 }
 
-/** A piece out of the arms is worked in: it is less worn, or, by the last, as new. */
-export function repairPiece(states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>, who: Actor) {
-  const { carrying } = who;
-  if (carrying!.count > 1) who.carrying = { ...carrying!, count: carrying!.count - 1 };
+/** A piece out of the arms is worked in: it is less worn in goods of that kind, or, by the last, as new. */
+export function repairPiece(states: States, thing: Worn, who: Actor) {
+  const { kind, count } = who.carrying!;
+  if (count > 1) who.carrying = { ...who.carrying!, count: count - 1 };
   else delete who.carrying;
-  setWear(states, id, wearOf(states, id) - byPiece(kind));
+  const worn = wearIn(states, thing);
+  setWear(states, thing.id, { ...worn, [kind]: worn[kind] - byPiece(thing.kind, kind) });
 }
 
 // ---------------------------------------------------------------------------
@@ -148,7 +168,7 @@ export function repairPiece(states: States, { id, kind }: Pick<ThingDef, 'id' | 
 // ---------------------------------------------------------------------------
 
 /** Game time that nobody uses something of someone's until it is nobody's, and what it is then. Trial numbers (town-p59.4, town-b4k.8). */
-export const UNUSED: Record<'workbench' | 'building', { ms: number; now: Exclude<Lapsed, 'gone'> }> = {
+export const UNUSED: Record<'workbench' | 'building', { ms: number; now: Exclude<Lapsed, 'gone' | 'pulledDown'> }> = {
   workbench: { ms: 3 * DAY_MS, now: 'anyones' },
   building: { ms: 7 * DAY_MS, now: 'abandoned' },
 };
@@ -156,7 +176,7 @@ const unusedOf = (kind: string) => (kind === WORKBENCH ? UNUSED.workbench : BUIL
 /** By kind of what is built: how long it stands unused before anyone may take it down. For the books. */
 export const unusedMs = (): Record<string, number> => Object.fromEntries(Object.keys(BUILDS).flatMap((kind) => (unusedOf(kind) ? [[kind, unusedOf(kind)!.ms]] : [])));
 /** What something that stands, and has an owner, is as nobody has used it for so long; undefined: still theirs. */
-export function givenUp({ kind, site, owner, idleFor }: Pick<Placed, 'kind' | 'site' | 'owner' | 'idleFor'>): Exclude<Lapsed, 'gone'> | undefined {
+export function givenUp({ kind, site, owner, idleFor }: Pick<Placed, 'kind' | 'site' | 'owner' | 'idleFor'>): (typeof UNUSED)['building']['now'] | undefined {
   const unused = unusedOf(kind);
   return !site && owner && unused && idleFor >= unused.ms ? unused.now : undefined;
 }
