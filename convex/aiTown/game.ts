@@ -255,6 +255,12 @@ export class Game extends AbstractGame {
       throw new ConvexError({ kind: 'engineNotRunning', message: `World ${worldId} is of an earlier edition of the town, and is about to be cleared` });
     }
     const engine = await loadEngine(db, worldStatus.engineId, generationNumber);
+    return { engine, gameState: await Game.loadState(db, worldDoc) };
+  }
+
+  /** The town as it was last saved, whether its engine runs or not. */
+  static async loadState(db: DatabaseReader, worldDoc: Doc<'worlds'>): Promise<GameState> {
+    const worldId = worldDoc._id;
     const playerDescriptionsDocs = await db
       .query('playerDescriptions')
       .withIndex('worldId', (q) => q.eq('worldId', worldId))
@@ -286,15 +292,12 @@ export class Game extends AbstractGame {
       ...worldMap
     } = worldMapDoc;
     return {
-      engine,
-      gameState: {
-        world,
-        playerDescriptions,
-        agentDescriptions,
-        worldMap,
-        ...(await loadRows(db, worldDoc)),
-        stored: await loadStored(db, worldDoc),
-      },
+      world,
+      playerDescriptions,
+      agentDescriptions,
+      worldMap,
+      ...(await loadRows(db, worldDoc)),
+      stored: await loadStored(db, worldDoc),
     };
   }
 

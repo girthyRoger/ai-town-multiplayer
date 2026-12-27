@@ -27,7 +27,7 @@ import { TOWN_EDITION } from './aiTown/edition';
 import { characterDay } from './playtestDays';
 import { report } from './playtestReport';
 import init from './init';
-import { defaultWorldMap, refresh } from './map';
+import { defaultWorldMap, queueRefresh } from './map';
 
 // The tests below check what an older CLI (contract 0.3) is told, exactly as before epic town-a4x;
 // `epic` is the epic's contract (bands, commitment, perception, wakes).
@@ -4753,7 +4753,7 @@ describe('the town map has a stand, a board and a chest (town-3fb.9)', () => {
     await t.db.insert('maps', { worldId: t.worldId, ...before() });
     await t.joinAs('Tess', { contract: COINS_CONTRACT } as object);
     await t.engineRun();
-    const again = () => (refresh as any)._handler({ db: t.db, scheduler }, {});
+    const again = () => (queueRefresh as any)._handler({ db: t.db, scheduler }, {});
     expect(theThree(t.rows('maps')[0])).toEqual([]);
     expect(await again()).toMatchObject({ status: 'queued' });
     expect(await again()).toMatchObject({ status: 'alreadyQueued' });
@@ -4772,7 +4772,7 @@ describe('the town map has a stand, a board and a chest (town-3fb.9)', () => {
     await (placeStand as any)._handler({ db: t.db }, { x: 34, y: 24 });
     await t.engineRun();
     expect(theThree(t.rows('maps')[0])).toEqual([['stand:trial', [[34, 24]]]]);
-    await (refresh as any)._handler({ db: t.db, scheduler }, {});
+    await (queueRefresh as any)._handler({ db: t.db, scheduler }, {});
     await t.engineRun();
     expect(theThree(t.rows('maps')[0])).toEqual(THREE);
   });

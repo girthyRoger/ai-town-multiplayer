@@ -271,8 +271,9 @@ serves. Each merge goes to staging on its own:
 - **Spectator page**: a timer on the droplet checks `main` every 2 minutes and, when it moved,
   pulls it, fetches the [art pack](#art-pack) and rebuilds and restarts only the `web` container.
   A run that fails (no art pack, a failed build) is retried on the next tick.
-- **Map**: after the functions, Deploy runs `npx convex run map:refresh`, which queues the deployed
-  map and places for the running world (no reset; anyone on a newly blocked cell is moved) and
+- **Map**: after the functions, Deploy runs `npx convex run map:refresh`, which sends the deployed
+  map and places to the running world (no reset; anyone on a newly blocked cell is moved), waits up
+  to a minute for the engine to say that it has taken them, and
   does nothing when the world already has them. It fails, naming the building and its owner, while
   there is something in a building that the new map has no ground for: the town keeps its map until
   they have emptied it, or it is abandoned; then run the deploy again. It restarts the engine itself, so the map is

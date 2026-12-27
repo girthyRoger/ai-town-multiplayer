@@ -5,7 +5,7 @@
 // action and writes it back to the `maps` document whenever descriptions are
 // modified (e.g. on every join), and it rewrites the whole `worlds` document
 // every step. So neither document can be safely edited from outside the
-// engine. Instead `convex/map.ts:refresh` queues a `refreshMap` input carrying
+// engine. Instead `convex/map.ts` (`map:refresh`) queues a `refreshMap` input carrying
 // the new map, and the engine applies it here: it swaps the in-memory map,
 // moves anyone standing on a now-blocked cell, makes anyone whose path crosses
 // one re-plan, and saves the new map in the same mutation as the moved players.
@@ -376,7 +376,7 @@ export type RefreshResult = {
 /**
  * The ids of what players put up that a new map has no ground for, which is taken down as it comes. It throws, with whose it is, if
  * anything of someone's is still in one: it is not for the new map to lose that, so the town keeps the map it has until they have
- * emptied it, or left it for so long that it is nobody's. `map:refresh` asks before it sends the map, so that whoever deploys it is told.
+ * emptied it, or left it for so long that it is nobody's. `map:refresh` waits for that answer, so that whoever deploys it is told.
  */
 export function groundLost(game: Game, now: number, serialized: SerializedWorldMap): string[] {
   const { placed, things } = game.world;
