@@ -1,0 +1,389 @@
+// What the books say (town-0jt.2, town-p59.9, town-beo.9, town-r1r.6): one book a trade, and all of its trade in it. Each is
+// written from the game's own tables as it is read, so that it tells the numbers as they are: a new crop, recipe or
+// building is in its book by its row. Nothing here is a number of the game; those that a later lane brings come by way of
+// bookNumbers.ts. The shelf they stand on, and buying and reading them, is in books.ts,
+// which may not import this: things.ts imports that, and much here comes of things.ts.
+//
+// Which book has a row is said once, in BOOK_OF. A recipe says it itself. The other tables are read by the whole game, and
+// what a row of theirs is says already which trade it is of, so they have no field for it.
+//
+// A book tells what there is to know, and no command: those are for help. It names no building or thing that a new town
+// has none of and nobody can build (town-b4k.9), and says of what players build whose it would be: "a mill's millstone".
+import { SERVER_VERSION } from '../contract';
+import { BELT } from './belt';
+import { NUMBERS } from './bookNumbers';
+import { TITLES } from './books';
+import { BUILDS, WORKBENCH, spotsOf } from './builds';
+import { BUYERS } from './buyers';
+import { whereText } from './cells';
+import { coinsText } from './chapter';
+import { CHOP_MS, YIELD } from './chopping';
+import { DAY_MS } from './clock';
+import { CONTAINERS } from './containers';
+import { MILL_MS } from './crafting';
+import { TILL_ENERGY, TILL_MS } from './farming';
+import { BUCKET_WATERS, REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
+import { BY_FIRE_CELLS, FIRES, FIRE_PIT, MAX_LOGS, hasFire } from './fires';
+import { CATCH } from './fishing';
+import { FITTINGS, MILLSTONE } from './fittings';
+import { LADDER } from './foodWear';
+import { FOODS, WHOLE_MEAL } from './foods';
+import { FEELINGS, FIRST_AT, SECOND_AT } from './mood';
+import { aThing, capital, listNames } from './names';
+import { BookId, RECIPES, Recipe } from './recipeTable';
+import { CROPS, FALLOW_LASTS_MS, SOIL_LASTS_MS } from './soil';
+import { BERRIES, COOKED_FISH, GUTTED_FISH, RAW_FISH, STACK_KINDS, WATER, WOOD, some as severalOf, stackLimit, told } from './stacks';
+import { CHEST, storeHolds } from './stores';
+import { kindName } from './telling';
+import { placeBy } from './things';
+import { COPPER_ROCK, IRON_ROCK, kindFor } from './toldKinds';
+import { Job, TIERS, TOOLS, Tier, isTool } from './tools';
+import { TREE_REGROW_MS } from './trees';
+import { SALVAGE, WORN_OUT } from './wear';
+import type { WorkKind } from './works';
+import type { SerializedWorldMap } from './worldMap';
+
+/** One part of a book, as `read` tells it. */
+export type BookSection = { kind: 'book'; text: string; lines: string[] };
+/** Who reads, and where. `contract`: of their CLI, which has its own words for some things; absent: the newest. `map`: the town as it is now. */
+export type Reading = { contract?: string; map?: Pick<SerializedWorldMap, 'things' | 'places'> | null };
+
+// ---------------------------------------------------------------------------
+// Which book has what
+// ---------------------------------------------------------------------------
+
+/** The trade of each kind of work. */
+const WORK: Record<WorkKind, BookId> = {
+  tilling: 'farming', planting: 'farming', harvesting: 'farming', watering: 'farming', milling: 'farming',
+  baking: 'cooking', cooking: 'cooking',
+  fishing: 'fishing', gutting: 'fishing',
+  chopping: 'tools', toolmaking: 'tools',
+  building: 'building', repairing: 'building', sawing: 'building',
+  mining: 'mining',
+  smelting: 'smithing', forging: 'smithing',
+};
+/** The goods that are neither made by a recipe, nor a crop, nor left of a tool. */
+const OTHER_GOODS: Record<string, BookId> = {
+  flour: 'farming', [WATER]: 'farming', [RAW_FISH]: 'fishing', [BERRIES]: 'cooking', [WOOD]: 'tools', 'copper ore': 'mining', 'iron ore': 'mining',
+};
+const isScrap = (kind: string) => Object.values(TOOLS).some(({ scrap }) => scrap?.kind === kind);
+
+/** By table, the one book that has a row of it; undefined: none has, and it is to be given one here. */
+export const BOOK_OF = {
+  recipes: (makes: string) => RECIPES[makes]?.book,
+  builds: (kind: string): BookId => (kind === WORKBENCH ? 'tools' : 'building'),
+  fittings: (): BookId => 'building',
+  tools: (): BookId => 'tools',
+  works: (work: string): BookId | undefined => WORK[work as WorkKind],
+  crops: (): BookId => 'farming',
+  foods: (): BookId => 'cooking',
+  fires: (): BookId => 'cooking',
+  // What a thing holds is told with what is made there.
+  containers: (container: string) => Object.values(RECIPES).find(({ at }) => at === container)?.book,
+  // How many of them the arms carry, how long they keep, and what the town's stand pays.
+  goods: (kind: string): BookId | undefined => RECIPES[kind]?.book ?? (Object.hasOwn(CROPS, kind) ? 'farming' : isScrap(kind) ? 'smithing' : OTHER_GOODS[kind]),
+  stores: (): BookId => 'building',
+  rocks: (): BookId => 'mining',
+};
+
+/** Of the tools for each job: the book of the trade, which tells of them too, beside the one that tells of all; and what they are used on. */
+export const JOBS: Record<Job, { book: BookId; work: string; uses: string; byHand: boolean }> = {
+  felling: { book: 'tools', work: 'Cutting trees', uses: 'trees', byHand: true },
+  tilling: { book: 'farming', work: 'Tilling', uses: 'cells', byHand: true },
+  watering: { book: 'farming', work: 'Watering', uses: 'cells', byHand: true },
+  fishing: { book: 'fishing', work: 'Fishing', uses: 'casts', byHand: true },
+  gutting: { book: 'fishing', work: 'Gutting', uses: 'fish', byHand: false },
+  mining: { book: 'mining', work: 'Mining', uses: 'rocks', byHand: false },
+  hammering: { book: 'tools', work: 'Hammering', uses: 'pieces', byHand: false },
+};
+
+// ---------------------------------------------------------------------------
+// Words
+// ---------------------------------------------------------------------------
+
+const section = (text: string, lines: string[]): BookSection[] => (lines.length ? [{ kind: 'book', text, lines }] : []);
+const some = (count: number, what: string) => `${count} ${what}${count === 1 ? '' : 's'}`;
+/** Game time in words, exactly: "7 town days", "1 minute 30 seconds". */
+export function timeText(ms: number): string {
+  const days = ms / DAY_MS;
+  if (days >= 1 && Number.isInteger(days * 2)) return some(days, 'town day');
+  const seconds = Math.round(ms / 1000);
+  const [minutes, rest] = [Math.floor(seconds / 60), seconds % 60];
+  return [...(minutes ? [some(minutes, 'minute')] : []), ...(rest || !minutes ? [some(rest, 'second')] : [])].join(' ');
+}
+const usually = () => `The times here are the usual ones: high spirits make you quicker, and low ones slower. A town day is ${some(DAY_MS / 60_000, 'minute')}.`;
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+const goodsText = (takes: Record<string, number>) => listNames(Object.entries(takes).map(([kind, count]) => told({ kind, count })));
+/** "a, b or c" */
+const anyOf = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
+
+/** What is built or fitted, by the name that players give it; or else its kind. */
+const nameOf = (kind: string) => (BUILDS[kind] ?? FITTINGS[kind])?.names[0] ?? kind;
+/** The buildings that a kind of thing is part of; none: it stands by itself. */
+const homesOf = (fitting: string) => Object.keys(BUILDS).filter((kind) => spotsOf(kind).some((spot) => spot.kind === fitting));
+const homeOf = (fitting: string): string | undefined => homesOf(fitting)[0];
+/** "a bakery's oven", "a workbench", "a campfire", as whoever reads calls it. */
+function placeText({ contract = SERVER_VERSION }: Reading, kind: string, lit = ''): string {
+  const home = homeOf(kind);
+  const name = `${lit}${kindName(contract, kindFor(contract, kind) ?? kind)}`;
+  return home ? `${aThing(home)}'s ${name}` : aThing(name);
+}
+const readyPlace = (on: Reading, kind: string) => placeText(on, kind, hasFire(kind) ? 'lit ' : '');
+
+/** "7 town days in a room and 2 town days out in the town" */
+function keepsText(kind: string): string {
+  const { keepsMs = Infinity, keepsOutdoorsMs } = STACK_KINDS[kind];
+  return keepsMs === keepsOutdoorsMs ? `${timeText(keepsMs)}, in a room or out in the town` : `${timeText(keepsMs)} in a room and ${timeText(keepsOutdoorsMs!)} out in the town`;
+}
+
+/** How many of a trade's goods the arms carry: of all but tools, which go one by one. */
+function armsLine(book: BookId): string {
+  const goods = Object.keys(STACK_KINDS).filter((kind) => BOOK_OF.goods(kind) === book && !isTool(kind));
+  return `Your arms carry one kind of goods at a time: at most ${anyOf(goods.map((kind) => told({ kind, count: stackLimit(kind) })))}.`;
+}
+/** What the town pays for them. */
+const buyerLines = (book: BookId) =>
+  Object.entries(BUYERS).flatMap(([buyer, { buys }]) => {
+    const mine = Object.entries(buys).filter(([kind]) => BOOK_OF.goods(kind) === book);
+    return mine.length
+      ? [`The town's ${buyer} pays for each: ${mine.map(([kind, { price, limit }]) => `${severalOf(kind)} ${coinsText(price)} (${limit})`).join(', ')}. In brackets is how many it takes a town day, from everyone together. It takes nothing stale.`]
+      : [];
+  });
+
+const toolsFor = (job: Job) => Object.entries(TOOLS).filter(([, tool]) => tool.job === job);
+/** What the tools of a job do for it, and how long each lasts. */
+function toolLine(job: Job): string {
+  const { work, uses, byHand } = JOBS[job];
+  const each = toolsFor(job).map(([kind, { tier, wears }]) => `${aThing(kind)} is ${TIERS[tier].speed} times as fast and lasts ${WORN_OUT / wears} ${uses}`);
+  return `${work} ${byHand ? 'can be done with bare hands, and goes faster' : 'can only be done'} with a tool on your belt. Reckoned against bare hands, ${each.join('; ')}.`;
+}
+
+/** "1 flour and 1 water"; with what does as well: "1 copper ore (or copper scrap) and 1 wood" */
+const takesText = ({ takes, accepts = {} }: Recipe) =>
+  listNames(Object.entries(takes).map(([kind, count]) => `${told({ kind, count })}${accepts[kind] ? ` (or ${anyOf(accepts[kind])})` : ''}`));
+const recipesOf = (book: BookId) => Object.entries(RECIPES).filter(([, recipe]) => recipe.book === book);
+/** What is made of the same in the same time, together: "Wooden axe, wooden hoe or mallet: 2 wood, 1 minute." */
+function madeLines(recipes: Array<[string, Recipe]>): string[] {
+  const alike = new Map<string, string[]>();
+  for (const [makes, recipe] of recipes) {
+    const what = `${takesText(recipe)}, ${timeText(recipe.ms)}`;
+    alike.set(what, [...(alike.get(what) ?? []), recipe.gives ? told({ kind: makes, count: recipe.gives }) : makes]);
+  }
+  return [...alike].map(([what, made]) => `${capital(anyOf(made))}: ${what}.`);
+}
+
+/** What something is built of, how large it is, and what is in it. */
+function buildLine(kind: string): string {
+  const { size: [w, h], takes, tool } = BUILDS[kind];
+  const raising = NUMBERS.raising?.();
+  const pieces = raising?.piecesOf(kind);
+  const fitted = spotsOf(kind).map((spot) => spot.kind);
+  const comes = fitted.filter((f) => !FITTINGS[f].takes).map(aThing);
+  const places = [...new Set(fitted.filter((f) => FITTINGS[f].takes))].map((f) => some(fitted.filter((other) => other === f).length, f));
+  return `${capital(aThing(nameOf(kind)))}: ${goodsText(takes)}, with ${tool ? `a ${tool}` : 'bare hands'}${pieces ? `, ${timeText(pieces * raising!.pieceMs)}` : ''}. It covers ${w * h === 1 ? 'one cell' : `${w} by ${h} cells`}${comes.length ? `, and comes with ${listNames(comes)}` : ''}${places.length ? `, and places for ${listNames(places)}` : ''}.`;
+}
+/** What comes back of the materials of what is taken down. */
+const salvaged = (takes: Record<string, number>) => goodsText(Object.fromEntries(Object.entries(takes).map(([kind, count]) => [kind, Math.floor(count * SALVAGE)])));
+/** How what players build wears, and what becomes of it unused: of what is in this book. */
+function upkeepLines(book: BookId): string[] {
+  const upkeep = NUMBERS.upkeep?.();
+  if (!upkeep) return [];
+  const { repairs, wears, unusedMs } = upkeep;
+  /** Those in this book, by what is said of them: all of which the same is said, together. */
+  const here = <T>(rows: Record<string, T>, say: (row: T) => string): Array<[said: string, kinds: string]> => {
+    const alike = new Map<string, string[]>();
+    for (const [kind, row] of Object.entries(rows)) if (BOOK_OF.builds(kind) === book) alike.set(say(row), [...(alike.get(say(row)) ?? []), aThing(nameOf(kind))]);
+    return [...alike].map(([said, kinds]) => [said, anyOf(kinds)]);
+  };
+  const unused = here(unusedMs, timeText);
+  return [
+    `What things are made at wears by ${wears.make}% with each${book === 'building' ? `, and a building by ${wears.day}% each town day it is used` : ''}. Worn out, it is of no use until it is repaired.`,
+    `To mend what is worn out takes ${here(repairs, goodsText).map(([takes, kinds]) => `${takes} for ${kinds}`).join(', ')}, and less for what is less worn.`,
+    `Unused for long enough, it is anyone's to take down: ${unused.map(([time, kinds]) => `${unused.length > 1 ? `${kinds} ` : ''}after ${time}`).join(', ')}.`,
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// The books
+// ---------------------------------------------------------------------------
+
+function fishing(on: Reading): BookSection[] {
+  const { mean, deviation, least, most } = CATCH;
+  return [
+    ...section('Waiting for a bite', [
+      'Patience is most of it. Stand at a fishing spot with nothing in your arms but raw fish, and fish. A spot is for one at a time, and the water never runs out.',
+      `A bite usually takes ${timeText(mean)}. Two in three come between ${timeText(mean - deviation)} and ${timeText(mean + deviation)}, none before ${timeText(least)} and none after ${timeText(most)}.`,
+      armsLine('fishing'),
+    ]),
+    ...section('Rod and knife', [toolLine('fishing'), 'A cast is a fish caught, or a try that ends with none.', toolLine('gutting')]),
+    ...section('Gutting', recipesOf('fishing').map(([makes, recipe]) => `${capital(makes)}: ${takesText(recipe)} out of your arms, wherever you stand, ${timeText(recipe.ms)}. It is done for the keeping; no fish has to be gutted.`)),
+    ...section('How long a fish keeps', [RAW_FISH, GUTTED_FISH, COOKED_FISH].map((kind) => `${capital(kind)}: ${keepsText(kind)}.`)),
+    ...section('Last of all', [`Cooked, a fish is a meal: "${TITLES.cooking}" tells how, at ${readyPlace(on, RECIPES[COOKED_FISH].at!)}.`, usually()]),
+  ];
+}
+
+/** How many a cell gives, by how many cells of its field touch it: those that give as many are told together. */
+function yieldText(yields: (touching: number) => number): string {
+  const byCount = new Map<number, number[]>();
+  for (const touching of [0, 1, 2, 3, 4]) byCount.set(yields(touching), [...(byCount.get(yields(touching)) ?? []), touching]);
+  if (byCount.size === 1) return `A cell gives ${yields(0)}, whatever is beside it.`;
+  return `Count which of the 4 cells beside one are of the same field: ${[...byCount].map(([count, touching]) => `with ${anyOf(touching.map(String))} it gives ${count}`).join(', ')}.`;
+}
+const farming = (on: Reading): BookSection[] => [
+  ...section('Crops', [
+    'Water makes a field. A crop grows only while it is watered: newly sown it waits for its first watering, and when a watering runs out it stands still. A ripe one needs none.',
+    ...Object.entries(CROPS).map(
+      ([kind, { ripensMs, waterLastsMs, withersMs, yields }]) =>
+        `${capital(kind)} is ripe after ${timeText(ripensMs)} of being watered. A watering lasts ${timeText(waterLastsMs)}, and after ${timeText(withersMs)} without water it withers. ${yieldText(yields)}`,
+    ),
+  ]),
+  ...section('Working the soil', [
+    `Only plain grass out in the town can be tilled. A cell takes ${timeText(TILL_MS)} to till, and ${TILL_ENERGY}% of your energy; ${timeText(SOW_MS)} to sow, and the seed costs nothing; ${timeText(WATER_MS)} to water; and ${timeText(REAP_MS)} to harvest.`,
+    'A whole box can be tilled in one go, and the rest is done a field at a time. What you till is yours to sow and harvest, and anyone may water it. A strip of grass one cell wide stays between one owner\'s field and another\'s.',
+    `Soil never planted is grass again after ${timeText(SOIL_LASTS_MS)}, and soil that has given a crop ${timeText(FALLOW_LASTS_MS)} after the harvest.`,
+  ]),
+  ...section('Hoe and watering can', [
+    toolLine('tilling'),
+    toolLine('watering'),
+    `Buckets are filled at open water. One waters ${some(BUCKET_WATERS, 'cell')} by hand, and ${toolsFor('watering').map(([kind, { holds }]) => `${holds} with ${aThing(kind)}`).join(', ')}.`,
+  ]),
+  ...section('Milling', [`Flour is ground from wheat, one for one, out of your arms at ${placeText(on, MILLSTONE)}: ${timeText(MILL_MS)} each. Whoever has no mill pays the miller for the use of it, or sells them the wheat.`]),
+  ...section('Carrying and selling', [armsLine('farming'), ...buyerLines('farming'), usually()]),
+];
+
+/** What eating one does, and how long it keeps. */
+function foodText(kind: string): string {
+  const { fills, many, feeling } = FOODS[kind];
+  const [it, fill, lift, leave, keep] = many ? ['They', 'fill', 'lift', 'leave', 'keep'] : ['It', 'fills', 'lifts', 'leaves', 'keeps'];
+  const def = feeling && FEELINGS[feeling];
+  const lifts = def ? `${lift} your spirits by ${def.strength} for ${timeText(def.lastsMs)}` : `${leave} no feeling`;
+  return `${it} ${fill} ${fills >= WHOLE_MEAL ? 'you up' : `you ${percent(fills / WHOLE_MEAL)} of the way`}, ${lifts}, and ${keep} ${keepsText(kind)}.`;
+}
+/** How long a log burns in it, and what it holds. */
+function fireLine(on: Reading, kind: string): string {
+  const [goods] = Object.entries(CONTAINERS[kind] ?? {}).filter(([what]) => what !== WOOD);
+  return `${capital(placeText(on, kind))} burns a log in ${timeText(FIRES[kind].logMs)}, and holds up to ${MAX_LOGS} logs${goods ? ` and ${goods[1]} of each thing that food is made of there` : ''}.`;
+}
+function cooking(on: Reading): BookSection[] {
+  const recipes = recipesOf('cooking').map(([makes, recipe]) => ({ makes, recipe, place: readyPlace(on, recipe.at!) }));
+  // First what is cooked at a fire that stands by itself: it needs nobody's building.
+  const places = [...new Set([...recipes].sort((a, b) => Number(!!homeOf(a.recipe.at!)) - Number(!!homeOf(b.recipe.at!))).map(({ place }) => place))];
+  const homes = [...new Set(recipes.flatMap(({ recipe }) => homeOf(recipe.at!) ?? []))];
+  return [
+    ...section('Fires', [
+      'Put wood in and it is lit. Then put in what the food is made of, unless it is cooked out of your arms.',
+      ...new Set(Object.keys(FIRES).map((kind) => fireLine(on, kind))),
+      ...homes.map((home) => `Before there is ${aThing(home)}, somebody has to build one.`),
+    ]),
+    ...places.flatMap((place) =>
+      section(
+        `At ${place}`,
+        recipes.filter((r) => r.place === place).map(({ makes, recipe }) => `${capital(makes)}: ${takesText(recipe)}${recipe.from === 'arms' ? ' out of your arms' : ''}, ${timeText(recipe.ms)}.${FOODS[makes] ? ` ${foodText(makes)}` : ''}`),
+      ),
+    ),
+    ...section('As it is found', Object.keys(FOODS).filter((kind) => !RECIPES[kind]).map((kind) => `${capital(kind)}: ${foodText(kind).replace(/^\w+ /, '')}`)),
+    ...section('A varied table', [
+      `The feelings of different foods add up. With all you feel together you are content from ${FIRST_AT}, and happy from ${SECOND_AT}.`,
+      `The same food again lifts you less: the first gives all it can, and the next ones ${listNames(LADDER.slice(1).map((share) => (share ? percent(share) : 'nothing')))}. Eaten while its feeling lasts it adds nothing, and counts all the same. Each town day without it takes it one step back.`,
+    ]),
+    ...section('Carrying and selling', [armsLine('cooking'), ...buyerLines('cooking'), usually()]),
+  ];
+}
+
+const tools = (on: Reading): BookSection[] => [
+  ...section('Wood', [
+    `It begins with a tree. Cutting one down takes ${timeText(CHOP_MS)}, and leaves ${YIELD.least} to ${YIELD.most} wood where it stood, for anyone. The tree is back after ${timeText(TREE_REGROW_MS)}.`,
+    armsLine('tools'),
+  ]),
+  ...section('The workbench', [
+    `${buildLine(WORKBENCH)} It wants plain grass, with a gap one cell wide all round that can be walked.`,
+    `Anyone may work at anyone's, for nothing. Whose it is may take it down, and has ${salvaged(BUILDS[WORKBENCH].takes)} back.`,
+    ...upkeepLines('tools'),
+  ]),
+  ...section(`Made at ${readyPlace(on, WORKBENCH)}, out of your arms`, [...madeLines(recipesOf('tools')), `Tools of metal are forged: "${TITLES.smithing}" tells what of.`]),
+  ...section('What each does', (Object.keys(JOBS) as Job[]).map(toolLine)),
+  ...section('The belt', [
+    `Your belt holds ${BELT} tools, and a tool does its job only there: in your arms it does nothing. Of two for one job the faster is used.`,
+    'A tool wears with each use, and works as well as new until it breaks. You are told when it is nearly worn out. It cannot be repaired, so have the next one ready.',
+    usually(),
+  ]),
+];
+
+function building(on: Reading): BookSection[] {
+  const raising = NUMBERS.raising?.();
+  const { sleptInBed, sleptByFire, sleptOnGround } = FEELINGS;
+  return [
+    ...section('Choosing the ground', [
+      'Name the top left cell. All that a building covers has to be plain grass, and all round it stays a gap one cell wide that can be walked: no tree, rock, water or other building, though a field or a road may run through. Two buildings may share a gap.',
+      `You are told first what it would cover, and nothing is marked until you confirm; a ${nameOf(FIRE_PIT)} needs no confirming. Doors face south.`,
+      ...(raising ? [`A building site that nobody works on or brings anything to for ${timeText(raising.lapsesAfterMs)} is gone, and what was brought lies there for anyone. So is a ${nameOf(FIRE_PIT)} that has not burned for as long.`] : []),
+    ]),
+    ...section('What each takes', Object.keys(BUILDS).filter((kind) => BOOK_OF.builds(kind) === 'building').map(buildLine)),
+    ...section('Raising it', [
+      'Anyone may carry materials to a site, load by load, and anyone with the tool for it may work there. What is done stays done, and two take half the time. It belongs to whoever marked the ground. A mallet does for a hammer.',
+      `How fast each hammer is, and how long it lasts, is in "${TITLES.tools}".`,
+      ...(raising ? [`Each log or plank is a piece of work: ${timeText(raising.pieceMs)} with a mallet, or with bare hands where they will do, and ${raising.pieceEnergy}% of your energy. Nails and a blade are no work, but have to be there before the last piece.`] : []),
+    ]),
+    ...section('Sawing', [...recipesOf('building').map(([makes, recipe]) => `${capital(makes)}: ${takesText(recipe)} out of your arms at ${readyPlace(on, recipe.at!)}, ${timeText(recipe.ms)}.`), armsLine('building')]),
+    ...section('Beds and chests', [
+      ...Object.entries(FITTINGS).flatMap(([kind, { takes }]) => (takes ? [`${capital(aThing(kind))}: ${goodsText(takes)}, with a hammer, at a free place in ${homesOf(kind).length ? anyOf(homesOf(kind).map(aThing)) : 'a building'} of your own.`] : [])),
+      `A night in a bed lifts your spirits by ${sleptInBed.strength}, and one on the ground lowers them by ${-sleptOnGround.strength}. A lit fire within ${some(BY_FIRE_CELLS, 'cell')} as you fall asleep adds ${sleptByFire.strength} to either.`,
+      `A chest of your own holds all you like. One of the town's holds, for each character, ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} times what the arms carry of a kind.`,
+    ]),
+    ...section('Owners and guests', [
+      'Anyone may walk in, and what lies on the floor is anyone\'s. The rest only the owner uses, or whoever pays the rent they ask: for a bed by the night, for what one works at by the town day. With none asked, only the owner may. What was paid is not given back, even if the building is taken down.',
+    ]),
+    ...section('Wear and taking down', [...upkeepLines('building'), `Its owner may take a building down, and ${percent(SALVAGE)} of each material, rounded down, is left where it stood.`, usually()]),
+  ];
+}
+
+const mining = ({ map }: Reading): BookSection[] => [
+  ...section('Where to look', [
+    'Copper ore comes out of a copper rock, and iron ore out of an iron rock. Other rocks have none.',
+    ...[COPPER_ROCK, IRON_ROCK].flatMap((kind) => {
+      const there = (map?.things ?? []).filter((t) => t.kind === kind);
+      const by = there.length ? placeBy(there[0], map?.places ?? []) : null;
+      return there.length ? [`There ${there.length === 1 ? 'is' : 'are'} ${some(there.length, kind)}${by ? `, by ${by.name}` : ''}. Row by row, y before x: ${whereText(there.flatMap((t) => t.cells))}.`] : [];
+    }),
+  ]),
+  ...section('The pickaxe', [toolLine('mining')]),
+  ...section('What a rock gives', [
+    ...Object.entries(NUMBERS.rocks?.() ?? {}).map(
+      ([kind, { ore, gives, ms, backMs, tier }]) => `${capital(aThing(kind))}: ${told({ kind: ore, count: gives })}, ${timeText(ms)} at the pace of bare hands, with ${aThing(toolOf('mining', tier))} or better. The rock is back after ${timeText(backMs)}.`,
+    ),
+    'One works at a rock at a time, and the ore lies at your feet, for anyone. A rock that is mined out is rubble until it is back, and still bars the way.',
+  ]),
+  ...section('Bringing it home', [armsLine('mining'), `Ore is smelted in a smithy: build one, or trade with a smith. "${TITLES.smithing}" tells the rest.`, usually()]),
+];
+const toolOf = (job: Job, tier: Tier) => toolsFor(job).find(([, tool]) => tool.tier === tier)![0];
+
+function smithing(on: Reading): BookSection[] {
+  const recipes = recipesOf('smithing');
+  // What tools are made of that leaves something as they break.
+  const metals = (Object.keys(TIERS) as Tier[]).flatMap((tier) => {
+    const scrap = Object.values(TOOLS).find((tool) => tool.tier === tier)?.scrap;
+    return scrap ? [{ tier, scrap }] : [];
+  });
+  return [
+    ...section('The trade', [`All that a smith works at is in a smithy, and only its owner works there, or whoever pays them for it. "${TITLES.building}" tells how one is raised.`]),
+    ...[...new Set(recipes.map(([, { at }]) => at!))].flatMap((at) => {
+      const made = recipes.filter(([, recipe]) => recipe.at === at);
+      const holds = Object.values(CONTAINERS[at] ?? {});
+      return section(`At ${readyPlace(on, at)}`, [
+        made.some(([, { needs }]) => needs) ? 'Put in what a thing is made of, and have a hammer on your belt. A mallet will do.' : 'Put in the ore, and the wood that it burns.',
+        ...madeLines(made),
+        ...(holds.length ? [`It holds up to ${Math.max(...holds)} of a kind.`] : []),
+      ]);
+    }),
+    ...section('What metal is good for', [
+      `Against bare hands, ${metals.map(({ tier }) => `a tool of ${tier} is ${TIERS[tier].speed} times as fast`).join(', and ')}. "${TITLES.tools}" tells what each is for, and how long it lasts.`,
+      'Builders want nails, and a copper blade for a sawmill.',
+    ]),
+    ...section('Scrap', [`Of a tool that breaks there is left, at the feet of whoever used it, ${metals.map(({ tier, scrap }) => `${told(scrap)} if it was of ${tier}`).join(', and ')}. Scrap goes into the furnace in place of ore, one for one.`]),
+    ...section('Carrying it', [armsLine('smithing'), usually()]),
+  ];
+}
+
+const WRITERS: Record<BookId, (on: Reading) => BookSection[]> = { fishing, farming, cooking, tools, building, mining, smithing };
+/** All that a book says to whoever reads it. */
+export const writeBook = (book: string, on: Reading): BookSection[] => WRITERS[book as BookId](on);

@@ -206,14 +206,15 @@ export const placedNow = query({
   args: { worldId: v.id('worlds') },
   handler: async (ctx, { worldId }) => loadPlaced(ctx.db, { _id: worldId }),
 });
-// What is for sale and wanted at counters, by whom and at what price (town-beo.21).
-export const countersNow = query({
-  args: { worldId: v.id('worlds') },
-  handler: async (ctx, { worldId }) => loadCounters(ctx.db, { _id: worldId }),
-});
 export const soilNow = query({
   args: { worldId: v.id('worlds') },
   handler: async (ctx, { worldId }) => loadSoil(ctx.db, { _id: worldId }),
+});
+// What is for sale and wanted at counters, by whom and at what price (town-beo.21), likewise. What waits at one is told only to whose it is.
+export const countersNow = query({
+  args: { worldId: v.id('worlds') },
+  handler: async (ctx, { worldId }) =>
+    (await loadCounters(ctx.db, { _id: worldId })).filter((s) => s.wares.length || s.orders.length).map(({ counter, who, wares, orders, asOf }) => ({ counter, name: who.name, wares, orders, asOf })),
 });
 
 export const gameDescriptions = query({

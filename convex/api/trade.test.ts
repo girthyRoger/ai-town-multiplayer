@@ -4,6 +4,8 @@ import { jest } from '@jest/globals';
 import { BUSY_NOW, RELEASED_CONTRACT, busySpot, idOf } from '../aiTown/busySpot.forTests';
 import { SAWMILL_CONTRACT } from '../contract';
 import { buy, collect, look, price, rent, saw, sellOrRefuse as sell, stock, want } from '../town';
+import { memoryDb } from '../util/memoryDb.forTests';
+import { countersNow } from '../world';
 
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(BUSY_NOW));
 afterEach(() => void jest.restoreAllMocks());
@@ -140,5 +142,15 @@ describe('counters (town-beo.21)', () => {
     await t.standAt('Theo', { x: 43, y: 22 });
     expect(await t.refused('Theo', stock, { count: 1, price: 1 })).toMatch(/^There's no counter within reach\. Nearest: /);
     expect(await t.sent()).toEqual([]);
+  });
+
+  test('the page is sent what is for sale and wanted, and by whom; not what waits for its owner', async () => {
+    const { db } = memoryDb();
+    const worldId = await db.insert('worlds', {});
+    const row = (character: string, more: object) => ({ worldId, id: `counter:1|${character}`, counter: 'counter:1', who: { character, name: 'Tess' }, wares: [], orders: [], waiting: [{ kind: 'wood', count: 2 }], asOf: 5, ...more });
+    const wares = [{ kind: 'plank', price: 2, items: [{ kind: 'plank', count: 4 }] }];
+    await db.insert('counters', row('a', { wares }));
+    await db.insert('counters', row('b', {}));
+    expect(await (countersNow as any)._handler({ db }, { worldId })).toEqual([{ counter: 'counter:1', name: 'Tess', wares, orders: [], asOf: 5 }]);
   });
 });
