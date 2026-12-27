@@ -125,15 +125,47 @@ describe('whose it is (town-8lk.32)', () => {
   const full = { furnace: { 'copper ore': 1, wood: 1 }, anvil: { copper: 1 }, player: hammer };
   test("anyone may walk in, and only its owner smelts and forges there; nobody's is anyone's", () => {
     const stranger = smithy({ ...full, is: ROSA });
-    expect(() => stranger.doing('smelt', { food: 'copper' })).toThrow("Can't smelt: notYours");
-    expect(() => stranger.doing('forge', { food: 'nails' })).toThrow("Can't forge: notYours");
+    expect(() => stranger.doing('smelt', { food: 'copper' })).toThrow("Can't smelt: notLet");
+    expect(() => stranger.doing('forge', { food: 'nails' })).toThrow("Can't forge: notLet");
     for (const t of [smithy(full), smithy({ ...full, is: ROSA, nobodys: true })]) {
+      t.me().carrying = { kind: 'wood', count: 1 };
+      t.doing('put', { into: 'furnace' });
+      expect(t.me().carrying).toBeUndefined();
       t.doing('smelt', { food: 'copper' });
       expect(t.me().crafting).toMatchObject({ doing: 'smelting' });
       t.doing('forge', { food: 'nails' });
       expect(t.me().crafting).toMatchObject({ doing: 'forging' });
     }
   });
+});
+
+test('what a stranger may not use they put nothing into, so nothing of theirs is stuck there; once let in and paid, they put it in and work it (town-r1r.4)', () => {
+  const t = smithy({ is: ROSA, player: { ...hammer, coins: 9 } });
+  const put = (into: string, kind: string, count: number) => {
+    t.me().carrying = { kind, count };
+    return () => t.doing('put', { into });
+  };
+  const untouched = (kind: string, count: number) => expect([t.me().carrying, t.holds('furnace'), t.holds('anvil')]).toEqual([{ kind, count }, [], []]);
+  expect(put('furnace', 'copper ore', 2)).toThrow("Can't put: notLet");
+  untouched('copper ore', 2);
+  expect(put('anvil', 'copper', 1)).toThrow("Can't put: notLet");
+  untouched('copper', 1);
+  const fittings = [...t.game.world.placed.values()].filter(({ kind }) => kind === 'furnace' || kind === 'anvil');
+  for (const fitting of fittings) fitting.price = 2;
+  expect(put('furnace', 'copper ore', 2)).toThrow("Can't put: unpaid");
+  untouched('copper ore', 2);
+  for (const { id } of fittings) t.doing('rent', { thing: id });
+  expect(t.me().coins).toBe(5);
+  put('furnace', 'wood', 2)();
+  put('furnace', 'copper ore', 2)();
+  t.doing('smelt', { food: 'copper' });
+  t.pass((2 * MINUTE) / 1000 + 1);
+  expect([t.me().carrying, t.holds('furnace')]).toEqual([{ kind: 'copper', count: 2 }, []]);
+  t.doing('put', { into: 'anvil', count: 1 });
+  delete t.me().carrying;
+  t.doing('forge', { food: 'nails' });
+  t.pass(MINUTE / 1000 + 1);
+  expect([t.me().carrying?.kind, t.holds('anvil')]).toEqual(['nails', []]);
 });
 
 test('what they were answered is done and then was not is told in words, of each command (town-gko.5)', () => {
@@ -143,8 +175,8 @@ test('what they were answered is done and then was not is told in words, of each
   for (const [name, args] of refused) expect(() => t.doing(name, args)).toThrow("Can't");
   expect(t.told('p:1').filter((e: { kind: string }) => e.kind === 'notDone').map((e: Parameters<typeof notDoneText>[0]) => notDoneText(e))).toEqual([
     "You did not mine after all. Why, at the time: There's no rock to mine within reach.",
-    "You did not smelt after all. Why, at the time: This is Bram's. Anyone may come in here, and only Bram can use it.",
-    "You did not forge 5 nails after all. Why, at the time: This is Bram's. Anyone may come in here, and only Bram can use it.",
+    "You did not smelt after all. Why, at the time: That is Bram's furnace, and Bram lets nobody else use it.",
+    "You did not forge 5 nails after all. Why, at the time: That is Bram's anvil, and Bram lets nobody else use it.",
     'You did not gut 3 raw fish after all. Why, at the time: A fish is gutted with a knife, and there is none on your belt.',
   ]);
 });

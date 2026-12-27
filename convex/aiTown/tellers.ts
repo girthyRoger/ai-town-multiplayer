@@ -5,11 +5,15 @@
 import type { Actor } from './actor';
 import { tellBuilding, tellSite } from './buildTellers';
 import { BUILDING_SITE, WORKBENCH } from './builds';
+import { planMill } from './crafting';
+import { tellCounter } from './counterWords';
+import type { Shelves } from './shelves';
+import { COUNTER, MILLSTONE, SAW_BENCH } from './fittings';
 import { goodsIn, knowsTaken, planPut } from './containers';
-import { closedTo } from './equipment';
 import { planMine } from './mining';
 import type { Placed } from './placed';
 import { foodsMade, planMake } from './recipes';
+import type { FeeDue } from './rents';
 import { knowsStack } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import type { WearWord } from './wear';
@@ -20,12 +24,16 @@ export type LookOn = {
   states: Map<string, ThingState>;
   /** What players have put up, by its id: whose it is, its site, its price. */
   placed: ReadonlyMap<string, Placed>;
+  /** What characters have on counters (counters.ts). */
+  counters: Shelves;
   /** The contract of their CLI. */
   contract: string | undefined;
   inReach: boolean;
   /** Whether they can use their hands, and whether they could begin what takes time. */
   hands: boolean;
   free: boolean;
+  /** What is in the way of their using a thing: it is not let to them, or not paid for today (rents.ts). */
+  feeDue: FeeDue;
   /** A player as they are told: "you", a name, or "someone" out of view. */
   who: (playerId: string) => string;
 };
@@ -45,16 +53,13 @@ export type ThingTold = {
 };
 export type Teller = (thing: ThingDef, on: LookOn) => ThingTold;
 
-/** Of a furnace and an anvil (town-beo.7): what is in it, whose it is, if another's, and what could be made there now, by name. A refusal never tells what that takes, and neither does this. */
+/** Of a furnace and an anvil (town-beo.7): what is in it, and what could be made there now, by name. A refusal never tells what that takes, and neither does this. */
 const tellSmithy =
   (doing: 'smelting' | 'forging', verb: string): Teller =>
-  (thing, { viewer, states, placed, contract, hands, free }) => {
-    const closed = closedTo(placed, viewer.human);
-    const { owner } = closed(thing) ?? {};
-    const canPut = hands && planPut([thing], states, viewer, undefined, undefined, (container, kind) => knowsTaken(contract, container, kind)).ok;
-    const can = free ? foodsMade(doing, (kind) => knowsStack(contract, kind)).filter((makes) => planMake(makes, [thing], states, viewer, () => undefined, () => undefined, 1, closed).ok) : [];
+  (thing, { viewer, states, contract, hands, free, feeDue }) => {
+    const canPut = hands && planPut([thing], states, viewer, undefined, undefined, (container, kind) => knowsTaken(contract, container, kind), undefined, feeDue).ok;
+    const can = free ? foodsMade(doing, (kind) => knowsStack(contract, kind)).filter((makes) => planMake(makes, [thing], states, viewer, () => undefined, feeDue).ok) : [];
     return {
-      ...(owner ? { text: `Only ${owner.name} can use it.` } : {}),
       holds: goodsIn(states, thing, contract),
       actions: [...(canPut ? [`put ${thing.kind}`] : []), ...can.map((makes) => `${verb} ${makes}`)],
     };
@@ -72,6 +77,12 @@ export const TELLERS: Record<string, Teller> = {
   [WORKBENCH]: (thing, { viewer, states, contract, free }) => ({
     actions: free ? foodsMade('toolmaking', (kind) => knowsStack(contract, kind)).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [],
   }),
+  // Where its owner lets them, or they have paid for today (town-r1r).
+  [SAW_BENCH]: (thing, { viewer, states, contract, free, feeDue }) => ({
+    text: 'Logs are sawn into planks here.',
+    actions: free && foodsMade('sawing', (kind) => knowsStack(contract, kind)).some((makes) => planMake(makes, [thing], states, viewer, () => undefined, feeDue).ok) ? ['saw'] : [],
+  }),
+  [MILLSTONE]: (thing, { viewer, free, feeDue }) => ({ text: 'Wheat is ground into flour here.', actions: free && planMill([thing], viewer, feeDue).ok ? ['mill'] : [] }),
   // What is on it is townMap.ts's.
   'town map': (_, { inReach, hands }) => ({ text: 'The whole town is on it, by its cells.', actions: inReach && hands ? ['read map'] : [] }),
   'copper rock': tellRock,
@@ -79,6 +90,5 @@ export const TELLERS: Record<string, Teller> = {
   rubble: () => ({ state: 'mined out, growing back' }),
   furnace: tellSmithy('smelting', 'smelt'),
   anvil: tellSmithy('forging', 'make'),
-  // Only that it is there, and where: what can be done at it comes with selling (town-beo.21).
-  counter: () => ({}),
+  [COUNTER]: (thing, on) => tellCounter(thing, on),
 };

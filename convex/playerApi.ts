@@ -15,7 +15,7 @@ import { positionAt } from './aiTown/movement';
 import { workOf, workerAt } from './aiTown/crafting';
 import { withRubble } from './aiTown/mining';
 import { makerAt } from './aiTown/recipes';
-import { feesDue } from './aiTown/rents';
+import { lettingTo } from './aiTown/rents';
 import { mapNow } from './aiTown/mapNow';
 import { loadMap, loadMaps, statesIn } from './aiTown/loadMap';
 import type { SerializedWorldMap } from './aiTown/worldMap';
@@ -101,11 +101,12 @@ export function withHands<Plan extends { ok: true } | { ok: false; reason: strin
 
 // Why work at a thing can't begin (aiTown/work.ts), in words: with nothing to work at in reach (`at`, a kind of
 // thing), pointing to the nearest in view; with the arms holding something else, how to put it down.
-export type WorkRefused = { ok: false; reason: 'none'; other?: object } | { ok: false; reason: 'lacks' | 'fireOut' | 'notCarried' | 'noWheat' | 'unpaid' | 'noTool' | 'notYours' | 'rubble' | 'noPickaxe' | 'tooSoft' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
+export type WorkRefused = { ok: false; reason: 'none'; other?: object } | { ok: false; reason: 'lacks' | 'fireOut' | 'notCarried' | 'noWheat' | 'unpaid' | 'noTool' | 'notLet' | 'rubble' | 'noPickaxe' | 'tooSoft' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 
 export type AtWork<Refused> = {
   refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;
-  at?: string;
+  // Kinds of thing: any of these will do.
+  at?: string | string[];
   // Said to someone beside a thing that is used from on it alone.
   besideIt?: string;
 };
@@ -117,10 +118,11 @@ export async function refuseWork<Refused extends WorkRefused>(contract: string |
   if (plan.reason !== 'none') throw new ConvexError(why);
   const map = await mapAfter(db, world, carry);
   const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
-  const next = inView.find((t) => t.kind === at);
+  const kinds = at === undefined ? [] : [at].flat();
+  const next = inView.find((t) => kinds.includes(t.kind));
   const beside = besideIt && next && isAtWrongSide(me.position, next) ? ` ${besideIt}` : '';
   // That none is in view is not said to one beside another fire, nor to one whose older CLI calls something in view the same.
-  const alike = !!at && asTold(contract, inView).some((t) => t.kind === kindFor(contract, at));
+  const alike = asTold(contract, inView).some((t) => kinds.some((kind) => t.kind === kindFor(contract, kind)));
   throw new ConvexError(`${pointing(contract, why, next, alike || ('other' in plan && plan.other) ? '.' : undefined)}${beside}`);
 }
 
@@ -226,7 +228,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const [fisherOf, chopperOf] = [workerOf('fishing'), workerOf('chopping')];
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed },
+    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters },
     now: 0,
     get things() {
       return map?.things ?? [];
@@ -408,7 +410,7 @@ export function thingsFrom(
     contract,
     closer,
     ...(carry
-      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, feeDue: feesDue(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
+      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, counters: carry.town.world.counters, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),
   });
 }

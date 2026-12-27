@@ -253,10 +253,10 @@ test('the rows are read once for a world document, however often they are asked 
   const rows = await loadRows(db, world);
   expect((await loadRows(db, world)).placed).toBe(rows.placed);
   // What is stored in it is nothing that every request reads.
-  expect(read.sort()).toEqual(['placed', 'soilBlocks']);
+  expect(read.sort()).toEqual(['counters', 'placed', 'soilBlocks']);
   // Another function, which read the world for itself, reads them for itself.
   expect(await loadRows(db, await t.db.get(t.worldId))).toEqual(rows);
-  expect(read).toHaveLength(4);
+  expect(read).toHaveLength(6);
 });
 
 test('soil that the release before saved in the world document is read by nobody, and gone with the first save', async () => {

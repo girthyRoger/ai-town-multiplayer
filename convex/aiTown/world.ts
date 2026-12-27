@@ -13,6 +13,7 @@ import { Placed, pack, tickPlaced } from './placed';
 import { isLapsed } from './building';
 import { blocksOf } from './soilBlocks';
 import { storedRows } from './stored';
+import { Shelves, counterRows, tickShelves } from './shelves';
 import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
 import { Rents, rentsValidator } from './rents';
@@ -90,6 +91,8 @@ export class World {
   soil: Soil;
   /** What players put down (placed.ts), by its id. Its state is in `things`, and saved with its row; what is stored in it is in `stores` (stored.ts). */
   placed: Map<string, Placed>;
+  /** What characters have on counters (counters.ts), in rows of its own too. */
+  counters: Shelves;
   draughts: Map<string, DraughtsTable>;
   bought?: Bought;
   rents?: Rents;
@@ -107,9 +110,10 @@ export class World {
 
     this.nextId = nextId;
     this.clock = serialized.clock ? { ...serialized.clock } : newClock();
-    const { soil, placed, states, stores } = rowsNow(saved, this.clock);
+    const { soil, placed, states, stores, counters } = rowsNow(saved, this.clock);
     this.soil = soil;
     this.placed = placed;
+    this.counters = counters;
     this.conversations = parseMap(serialized.conversations, Conversation, (c) => c.id);
     this.players = parseMap(serialized.players, Player, (p) => p.id);
     this.agents = parseMap(serialized.agents, Agent, (a) => a.id);
@@ -183,6 +187,7 @@ export class World {
     tickSoil(this.soil, dt);
     tickStacks(this.stacks, dt);
     tickStores(this.stores, dt);
+    tickShelves(this.counters, dt);
     return [...(grown.length ? [{ what: 'treesGrown' as const, trees: grown }] : []), ...lapsed, ...tickKept(this.kept, dt)];
   }
 
@@ -213,7 +218,7 @@ export class World {
   rows(): Rows {
     const { time } = this.clock;
     const inPlaced = [...this.stores.values()].filter((s) => this.placed.has(s.store));
-    return { placed: pack(this.placed, this.things, time), soil: blocksOf(this.soil.values(), time), stored: storedRows(inPlaced, time) };
+    return { placed: pack(this.placed, this.things, time), soil: blocksOf(this.soil.values(), time), stored: storedRows(inPlaced, time), counters: counterRows(this.counters, time) };
   }
 
   /** The world document: all but `rows`. */

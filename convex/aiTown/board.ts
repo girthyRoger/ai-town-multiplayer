@@ -13,9 +13,10 @@
 import { Infer, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
-import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, NOTICES_CONTRACT, knows } from '../contract';
-import { Chapter, StoredMark, coinsAway, coinsText, dayOf, hasVisited, loadChapter, wasIn } from './chapter';
+import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
+import { Chapter, NO_CHAPTER, StoredMark, chapterId, coinsAway, coinsText, dayOf, hasVisited, loadChapter, wasIn } from './chapter';
 import type { Clock } from './clock';
+import { CounterAt, CountersSection, countersSection } from './counterWords';
 import { BoardDebt, boardDebtValidator } from './debt';
 import { boardDebtText } from './debtWords';
 import { NoticeTold, NoticesSection, noticesNow, noticesSection } from './notices';
@@ -61,11 +62,16 @@ export type BoardWriting = Infer<typeof boardWritingValidator>;
 
 type Saved = { _id: string; name: string; coins?: number; chapter?: StoredMark; timeInTown?: number; hunger?: unknown };
 
-/** The saved characters with the coins that wait for them among those they left with, if both are of one chapter. */
+/**
+ * The saved characters with the coins that wait for them (town-g8u.3): among those they left with, if both are of one chapter.
+ * Those they left with in an earlier one are gone, and what they have is what was paid to them in this one (town-r1r.4).
+ */
 export const withWaiting = <C extends Pick<Saved, '_id' | 'coins' | 'chapter'>>(characters: C[], waiting: Waiting = []): C[] =>
   characters.map((c) => {
-    const more = waiting.find((w) => w.character === c._id && w.chapter === c.chapter?.id);
-    return more ? { ...c, coins: (c.coins ?? 0) + more.coins } : c;
+    const more = waiting.find((w) => w.character === c._id);
+    const left = c.chapter?.id ?? chapterId(NO_CHAPTER);
+    if (!more || more.chapter < left) return c;
+    return more.chapter === left ? { ...c, coins: (c.coins ?? 0) + more.coins } : { ...c, coins: more.coins, chapter: { id: more.chapter } };
   });
 
 /**
@@ -109,17 +115,19 @@ export async function saveBoard(db: DatabaseWriter, worldId: Id<'worlds'>, writi
 type StandingsSection = { kind: 'standings'; text: string; lines: string[]; asOf?: AsOf; day?: number; days?: number; standings: Standing[] };
 // Of the chapter running, or the one that has ended until another starts (town-g8u.5).
 type DebtsSection = { kind: 'debts'; text: string; lines: string[]; asOf: AsOf; debts: BoardDebt[] };
-export type Section = StandingsSection | DebtsSection | NoticesSection;
+export type Section = StandingsSection | DebtsSection | NoticesSection | CountersSection;
 
 /** What the sections are told from. */
-export type BoardOn = {
+export type BoardOn = WrittenOn & { counters: CounterAt[] };
+/** And what the page is sent of it: what is at the counters it has a query for (convex/world.ts). */
+type WrittenOn = {
   board: { asOf: AsOf; standings: Standing[]; debts?: BoardDebt[] } | null;
   chapter: Chapter;
   clock: Clock | undefined;
   notices: NoticeTold[];
 };
-/** All of it as it is now; `reader`: the character who reads it. */
-export async function boardNow(db: DatabaseReader, world: Doc<'worlds'>, reader?: string): Promise<BoardOn> {
+/** All of that as it is now; `reader`: the character who reads it. */
+export async function boardNow(db: DatabaseReader, world: Doc<'worlds'>, reader?: string): Promise<WrittenOn> {
   return {
     board: await loadBoard(db, world._id),
     chapter: loadChapter(world.chapter),
@@ -143,12 +151,12 @@ const DEBTS_AS_OF: Record<AsOf, string> = {
 };
 
 /** What the board says of debts; nothing outside a chapter. */
-const debtsSection = ({ board, chapter }: BoardOn): DebtsSection | undefined =>
+const debtsSection = ({ board, chapter }: WrittenOn): DebtsSection | undefined =>
   !board || chapter.state === 'none'
     ? undefined
     : { kind: 'debts', text: DEBTS_AS_OF[board.asOf], lines: board.debts?.length ? board.debts.map(boardDebtText) : ['No debts this chapter.'], asOf: board.asOf, debts: board.debts ?? [] };
 
-function standingsSection({ board, chapter, clock }: BoardOn): StandingsSection {
+function standingsSection({ board, chapter, clock }: WrittenOn): StandingsSection {
   const today = chapter.state === 'running' ? dayOf(chapter, clock) : undefined;
   const dayText = today ? `Day ${today.day} of ${today.days}. ` : '';
   const rows = board?.standings ?? [];
@@ -163,16 +171,17 @@ function standingsSection({ board, chapter, clock }: BoardOn): StandingsSection 
 }
 
 // What the board says, in the order it is told, and the first contract that is told of each. Another is a row here, its
-// type in Section, and what it is told from in BoardOn, which `boardNow` reads.
+// type in Section, and what it is told from in BoardOn, which `boardNow` and `countersNow` read.
 const SECTIONS: Array<{ since: string; told: (on: BoardOn) => Section | undefined }> = [
   { since: COINS_CONTRACT, told: standingsSection },
   { since: DEALS_CONTRACT, told: debtsSection },
+  { since: SAWMILL_CONTRACT, told: ({ counters }) => countersSection(counters) },
   { since: NOTICES_CONTRACT, told: ({ notices }) => noticesSection(notices) },
 ];
 export const boardSections = (on: BoardOn, contract: string | undefined): Section[] => SECTIONS.filter((s) => knows(contract, s.since)).flatMap((s) => s.told(on) ?? []);
 
 /** What the town itself wrote up, which is what the page's panel of the board shows: it draws each of these kinds in its own way. */
-export function writtenUp(on: BoardOn): Array<StandingsSection | DebtsSection> {
+export function writtenUp(on: WrittenOn): Array<StandingsSection | DebtsSection> {
   const debts = debtsSection(on);
   return [standingsSection(on), ...(debts ? [debts] : [])];
 }

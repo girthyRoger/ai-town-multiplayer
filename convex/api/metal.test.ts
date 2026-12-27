@@ -25,8 +25,8 @@ test('look tells rocks, rubble, the furnace and the anvil, with what can be done
   // Not iron: the pickaxe is of wood.
   expect(thing(seen, 'iron rock')).toMatchObject({ state: 'can be mined', actions: [] });
   // The arms hold ore, so no copper could go into them.
-  expect(thing(seen, 'furnace')).toMatchObject({ holds: ['copper ore', 'wood'], actions: ['put furnace'] });
-  expect(thing(seen, 'anvil')).toMatchObject({ holds: ['copper'], actions: [] });
+  expect(thing(seen, 'furnace')).toMatchObject({ holds: ['copper ore', 'wood'], actions: ['put furnace', 'price'] });
+  expect(thing(seen, 'anvil')).toMatchObject({ holds: ['copper'], actions: ['price'] });
   // Nothing of how long, or how much.
   expect(JSON.stringify(['furnace', 'anvil', 'rubble'].map((kind) => thing(seen, kind)))).not.toMatch(/count|minedFor/);
 });
@@ -35,9 +35,9 @@ test('with empty arms smelting and forging are offered, by what would be made; a
   const holds = { furnace: { 'copper ore': 1, wood: 1 }, anvil: { copper: 1 } };
   const own = { belt: belt('mallet'), carrying: undefined };
   const seen = await (await tess(own, holds)).tell(look);
-  expect([thing(seen, 'furnace').actions, thing(seen, 'anvil').actions]).toEqual([['smelt copper'], ['make nails']]);
+  expect([thing(seen, 'furnace').actions, thing(seen, 'anvil').actions]).toEqual([['smelt copper', 'price'], ['make nails', 'price']]);
   const others = await (await tess(own, { ...holds, owner: 'Theo' })).tell(look);
-  expect(['furnace', 'anvil'].map((kind) => thing(others, kind))).toMatchObject([{ text: 'Only Theo can use it.', actions: [] }, { text: 'Only Theo can use it.', actions: [] }]);
+  expect(['furnace', 'anvil'].map((kind) => thing(others, kind))).toMatchObject(['furnace', 'anvil'].map((kind) => ({ text: `Theo's ${kind}. Theo lets nobody else use it.`, actions: [] })));
 });
 
 test('mine says what it begins, and one walks to rubble by its name', async () => {
@@ -69,6 +69,7 @@ test('gut says how many', async () => {
 test('cook says that it is gutted fish that is on the fire', async () => {
   const { tell, standAt } = await tess({ carrying: { kind: 'gutted fish', count: 2 } });
   await standAt('Tess', { x: 34, y: 30 });
+  expect((await tell(look)).things.flatMap((t: { actions?: string[] }) => t.actions ?? []).filter((action: string) => action.startsWith('cook'))).toEqual(['cook gutted fish']);
   expect(await tell(cook, { food: 'gutted fish' })).toMatchObject({ food: 'cooked fish', raw: { kind: 'gutted fish', count: 2 }, already: false });
 });
 
@@ -81,8 +82,9 @@ test.each<[string, Parameters<typeof tess>, any, object, string]>([
   ['no metal', [{}], smelt, { metal: 'gold' }, 'You can\'t smelt "gold". What can be smelted: copper, iron.'],
   ['no hammer', [{}, { anvil: { copper: 9, wood: 9 } }], make, { what: 'copper axe' }, 'This is forged with a hammer, and there is none on your belt. A mallet is one.'],
   ['too little on the anvil', [{ belt: belt('mallet') }, { anvil: { copper: 1, wood: 9 } }], make, { what: 'copper axe' }, 'What is in this anvil does not make a copper axe.'],
-  ["another's anvil", [{ belt: belt('mallet') }, { anvil: { copper: 9 }, owner: 'Theo' }], make, { what: 'nails' }, "This is Theo's. Anyone may come in here, and only Theo can use it."],
-  ["another's furnace", [{}, { furnace: { 'copper ore': 9, wood: 9 }, owner: 'Theo' }], smelt, {}, "This is Theo's. Anyone may come in here, and only Theo can use it."],
+  ["another's anvil", [{ belt: belt('mallet') }, { anvil: { copper: 9 }, owner: 'Theo' }], make, { what: 'nails' }, "That is Theo's anvil, and Theo lets nobody else use it."],
+  ["another's furnace", [{}, { furnace: { 'copper ore': 9, wood: 9 }, owner: 'Theo' }], smelt, {}, "That is Theo's furnace, and Theo lets nobody else use it."],
+  ["ore into another's furnace", [{ carrying: { kind: 'copper ore', count: 1 } }, { owner: 'Theo' }], put, { kind: 'furnace' }, "That is Theo's furnace, and Theo lets nobody else use it."],
   ['what does not go into the furnace', [{ carrying: { kind: 'wheat', count: 1 } }], put, { kind: 'furnace' }, "Wheat can't be put into a furnace. town drop puts it down."],
   ['no knife', [{ carrying: { kind: 'raw fish', count: 3 } }], gut, {}, 'A fish is gutted with a knife, and there is none on your belt.'],
   ['no fish', [{ belt: belt('copper knife'), carrying: undefined }], gut, {}, "You're not carrying any raw fish."],

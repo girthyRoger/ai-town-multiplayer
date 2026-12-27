@@ -18,14 +18,13 @@
 
 import type { Actor } from './actor';
 import { takeTool, toolFor, toolSpeed } from './belt';
-import { heldIn, setHeld, thingsInReach } from './containers';
+import { heldIn, setHeld, thingsInReach, usable } from './containers';
 import type { CraftEndReason, Crafting, Making, Raw } from './crafting';
-import type { ClosedTo, NotYours } from './equipment';
 import { hasFire, isLit } from './fires';
 import { lying } from './putBy';
 import { FIRST_MADE, RECIPES, Recipe, outOfArms } from './recipeTable';
 import { Carrying, Stack, WATER, settle, stackKindOf, stackLimit, together } from './stacks';
-import type { FeeDue, Unpaid } from './rents';
+import type { FeeDue, NotLet, Unpaid } from './rents';
 import type { ThingDef, ThingState } from './things';
 import { isTool } from './tools';
 import { Pace, timed, workTime } from './workSpeed';
@@ -82,30 +81,29 @@ function otherInReach({ doing, at, from, takes }: Recipe, things: ThingDef[], wh
 export type MakePlan =
   // `thing`: absent for what is made wherever one stands.
   | { ok: true; makes: string; thing?: ThingDef; raw?: Raw }
-  // Why not: no such thing in reach; it is another's; its fee is not paid for today; the tool for it is not on the belt; someone else is at it;
+  // Why not: no such thing in reach; its fee is not paid for today, or its owner lets nobody in; the tool for it is not on the belt; someone else is at it;
   // its fire is out; it lacks some of the goods; the arms don't hold them; the arms hold something else, or as many as they can.
   | { ok: false; reason: 'none'; other?: Other }
   | { ok: false; reason: 'fireOut' | 'noTool' }
-  | NotYours
   | Unpaid
+  | NotLet
   | { ok: false; reason: 'taken'; by: string }
   | { ok: false; reason: 'lacks'; what: string[] }
   | { ok: false; reason: 'notCarried'; what: string; holding?: Carrying }
   | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 
-/** Where a player would make it (`makes`, a row of RECIPES): at the nearest thing in reach that is ready. `makerIn`: who else makes something in one; `feeDue`: what they still have to pay to use one (rents.ts); `count`: how many tools: one, if it is not said, and no more than they carry the goods for; `closed`: which are not theirs to use (equipment.ts). */
-export function planMake(makes: string, things: ThingDef[], states: States, who: Actor, makerIn: (thingId: string) => string | undefined, feeDue: FeeDue, count = 1, closed: ClosedTo = () => undefined): MakePlan {
+/** Where a player would make it (`makes`, a row of RECIPES): at the nearest thing in reach that is ready. `makerIn`: who else makes something in one; `feeDue`: what they still have to pay to use one (rents.ts); `count`: how many tools: one, if it is not said, and no more than they carry the goods for. */
+export function planMake(makes: string, things: ThingDef[], states: States, who: Actor, makerIn: (thingId: string) => string | undefined, feeDue: FeeDue, count = 1): MakePlan {
   const recipe = RECIPES[makes];
   const by = (t: ThingDef) => (recipe.from === 'thing' ? makerIn(t.id) : undefined);
   const all = recipe.at === undefined ? [] : thingsInReach(things, who, (kind) => kind === recipe.at);
-  const reach = all.filter((t) => !closed(t));
-  if (recipe.at !== undefined && !reach.length) {
-    if (all.length) return closed(all[0])!;
+  if (recipe.at !== undefined && !all.length) {
     const other = otherInReach(recipe, things, who);
     return { ok: false, reason: 'none', ...(other ? { other } : {}) };
   }
-  const unpaid = reach.length ? feeDue(reach[0].kind) : undefined;
-  if (unpaid) return unpaid;
+  const theirs = usable(all, feeDue);
+  if (!theirs.ok) return theirs;
+  const { reach } = theirs;
   if (lacksTool(recipe, who)) return { ok: false, reason: 'noTool' };
   const thing = reach.find((t) => !by(t) && !isOut(states, t) && !missing(recipe, states, t.id).length);
   if (reach.length && !thing) {
@@ -133,8 +131,13 @@ export function foodNamed(doing: Make, name: string): string | undefined {
   const isMeant = ([makes, r]: [string, Recipe]) => r.doing === doing && (makes === kind || (r.from === 'arms' && !!kind && doFor(r, outOfArms(r)[0]).includes(kind)));
   return Object.entries(RECIPES).find(isMeant)?.[0];
 }
-/** How a player is offered it: `bake bread`, `cook raw fish`. */
-export const askedAs = (makes: string) => (RECIPES[makes].from === 'arms' ? outOfArms(RECIPES[makes])[0] : makes);
+/** How a player is offered it: `bake bread`, `cook raw fish`; `holding`: what they carry, by which it is named if that does for it: `cook gutted fish`. */
+export function askedAs(makes: string, holding?: string): string {
+  const recipe = RECIPES[makes];
+  if (recipe.from !== 'arms') return makes;
+  const [what] = outOfArms(recipe);
+  return holding && doFor(recipe, what).includes(holding) ? holding : what;
+}
 
 /** The foods there are recipes for, of those a CLI knows. */
 export const foodsMade = (doing: Make, known: (kind: string) => boolean) => Object.keys(RECIPES).filter((makes) => RECIPES[makes].doing === doing && known(makes));
@@ -164,7 +167,8 @@ export const making = (doing: Making['doing'], { thing, raw, makes }: MakePlan &
     done: 0,
     ...timed(RECIPES[makes].ms, how),
     ...(makes === firstMade(doing) ? {} : { makes }),
-    ...(raw ? { raw } : count === undefined ? {} : { count }),
+    ...(raw ? { raw } : {}),
+    ...(count === undefined ? {} : { count }),
   }) as Making;
 /** The pace that someone makes something at. */
 export const paceOf = (makes: string, who: Actor, { spirits }: Pace): Pace => ({ spirits, speed: speedAt(RECIPES[makes], who) });
@@ -185,7 +189,7 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
   const [, each] = outOfArms(recipe);
   const { gives = 1 } = recipe;
   for (let time = dt; ; ) {
-    if (fromArms ? (work.raw?.count ?? 0) < each : work.count !== undefined && work.done >= work.count) return 'done';
+    if ((fromArms && (work.raw?.count ?? 0) < each) || (work.count !== undefined && work.done >= work.count)) return 'done';
     const problem = noRoom(makes, who.carrying);
     if (problem) return problem === 'full' ? 'armsFull' : problem;
     if (thing && isOut(states, thing)) return 'fireOut';
