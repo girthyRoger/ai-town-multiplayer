@@ -270,9 +270,9 @@ describe('walkers who meet where there is no room to pass (town-beo)', () => {
     }, SEEDS);
   });
 
-  test('sixteen crossing round a building: every walk ends, most where they were bound for', () => {
-    // One cell wide to the west of the building, three to the other sides.
-    const rows = [...Array(3).fill('.........'), ...Array(6).fill('.#####...'), ...Array(3).fill('.........')];
+  test('sixteen crossing round a building: every walk ends, all but one or two where they were bound for', () => {
+    // One cell wide to the west of the building, open ground to the other sides.
+    const rows = [...Array(5).fill('..............'), ...Array(6).fill('.#####........'), ...Array(5).fill('..............')];
     const open = rows.flatMap((row, y) => [...row].flatMap((cell, x): At[] => (cell === '.' ? [[x, y]] : [])));
     let there = 0;
     eachSeed(() => {
@@ -281,7 +281,7 @@ describe('walkers who meet where there is no room to pass (town-beo)', () => {
       expect(ends).toHaveLength(16);
       there += ends.filter((end) => end.includes(' arrived ')).length;
     }, 3);
-    expect(there).toBeGreaterThanOrEqual(0.85 * 3 * 16);
+    expect(there).toBeGreaterThanOrEqual(3 * 16 - 2);
   });
 
   // A survey, to be run by hand (about a minute): pairs who swap sides of a building of 5 by 6 cells, at every
