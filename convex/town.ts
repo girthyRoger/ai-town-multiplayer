@@ -2209,7 +2209,7 @@ export const rent = mutation({
 type WorkRefused = { ok: false; reason: 'none' | 'lacks' | 'fireOut' | 'notCarried' | 'noWheat' | 'unpaid' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 type AtWork<Refused> = {
   refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;
-  at: string;
+  at?: string;
   // Said to someone beside a thing that is used from on it alone.
   besideIt?: string;
 };

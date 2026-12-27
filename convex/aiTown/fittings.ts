@@ -14,11 +14,15 @@ export type Fitting = {
 };
 /** Where goods are for sale while their seller is away (town-beo.21). */
 export const COUNTER = 'counter';
+// Where ore is smelted, metal forged, and logs sawn (recipeTable.ts).
+export const FURNACE = 'furnace';
+export const ANVIL = 'anvil';
+export const SAW_BENCH = 'saw bench';
 export const FITTINGS: Record<string, Fitting> = {
   [COUNTER]: { size: [1, 1] },
-  furnace: { size: [1, 1] },
-  anvil: { size: [1, 1] },
-  'saw bench': { size: [1, 1] },
+  [FURNACE]: { size: [1, 1] },
+  [ANVIL]: { size: [1, 1] },
+  [SAW_BENCH]: { size: [1, 1] },
   millstone: { size: [1, 1] },
   [OVEN]: { size: [1, 1] },
   fireplace: { size: [2, 1] },

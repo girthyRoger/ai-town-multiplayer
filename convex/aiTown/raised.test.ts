@@ -194,10 +194,13 @@ describe('one is taken down', () => {
     expect([...world.placed.keys()].filter((id) => id === A || world.placed.get(id)!.area === A)).toEqual([]);
     expect(world.things.has(oven)).toBe(false);
     const lying = [...world.stacks.values()];
-    expect(lying).toMatchObject([{ kind: 'wheat', count: 2 }]);
-    expect(lying[0].area).toBeUndefined();
+    // The wheat that lay in it, beside half of the planks and the nails it was built of.
+    const count = (kind: string) => lying.reduce((sum, s) => sum + (s.kind === kind ? s.count : 0), 0);
+    expect([lying.map(({ kind }) => kind).filter((kind, i, all) => all.indexOf(kind) === i).sort(), count('wheat'), count('plank'), count('nails')]).toEqual([['nails', 'plank', 'wheat'], 2, 45, 10]);
+    const wheat = lying.find((s) => s.kind === 'wheat')!;
+    expect(lying.every((s) => s.area === undefined)).toBe(true);
     for (const stack of lying) expect(isWalkable(worldMap, stack)).toBe(true);
-    expect(Math.hypot(lying[0].x - front.x, lying[0].y - front.y)).toBeLessThan(3);
+    expect(Math.hypot(wheat.x - front.x, wheat.y - front.y)).toBeLessThan(3);
     t.pass(5);
     // The other's room is where it was, and the next one built has the one that is free.
     expect(world.placed.get(B)!.room).toBe(1);

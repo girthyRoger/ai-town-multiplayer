@@ -87,15 +87,17 @@ const wearLines = () => {
 };
 
 const recipesIn = (book: BookId) => Object.entries(RECIPES).filter(([, recipe]) => recipe.book === book);
+/** Of goods that nothing is made into, as what is caught or picked, the cookbook tells how long they keep. */
+const keptIn = (kind: string) => RECIPES[kind]?.book ?? 'cooking';
 const cookingBook = (): BookSection[] => [
   section('Recipes', [
     `Flour, at ${aThing(WINDMILL)}: 1 wheat out of your arms. Each usually takes ${timeText(MILL_MS)}.`,
     ...recipesIn('cooking').map(([makes, { at, takes, from, ms }]) => {
-      const where = `at ${hasFire(at) ? `a lit ${at}` : aThing(at)}`;
+      const where = !at ? 'wherever you are' : `at ${hasFire(at) ? `a lit ${at}` : aThing(at)}`;
       return `${capital(makes)}, ${where}: ${listNames(Object.entries(takes).map(([kind, count]) => told({ kind, count })))} ${from === 'arms' ? 'out of your arms' : 'put into it'}. Each usually takes ${timeText(ms)}.`;
     }),
   ]),
-  section('How long food keeps', [DAY_LINE, ...Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs, keepsOutdoorsMs }]) => (keepsMs === undefined ? [] : [keepsText(kind, keepsMs, keepsOutdoorsMs)]))]),
+  section('How long food keeps', [DAY_LINE, ...Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs, keepsOutdoorsMs }]) => (keepsMs === undefined || keptIn(kind) !== 'cooking' ? [] : [keepsText(kind, keepsMs, keepsOutdoorsMs)]))]),
   section('What food does for you', [
     `The feelings that different foods leave add up. All your feelings together make you content from ${FIRST_AT}, and happy from ${SECOND_AT}.`,
     ...Object.entries(FOODS).map(([kind, food]) => mealText(kind, food)),

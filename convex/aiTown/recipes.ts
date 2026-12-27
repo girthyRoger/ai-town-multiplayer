@@ -42,7 +42,7 @@ const isOut = (states: States, thing: Pick<ThingDef, 'id' | 'kind'>) => hasFire(
 
 /** Why the arms can't take another. */
 const noRoom = (makes: string, carrying: Carrying | undefined) =>
-  !carrying ? undefined : carrying.kind !== makes ? ('otherKind' as const) : carrying.count >= stackLimit(makes) ? ('full' as const) : undefined;
+  !carrying ? undefined : carrying.kind !== makes ? ('otherKind' as const) : carrying.count + (RECIPES[makes].gives ?? 1) > stackLimit(makes) ? ('full' as const) : undefined;
 
 export type MakePlan =
   | { ok: true; makes: string; thing: ThingDef; raw?: Raw }
@@ -61,7 +61,7 @@ export function planMake(makes: string, things: ThingDef[], states: States, who:
   const by = (t: ThingDef) => (recipe.from === 'thing' ? makerIn(t.id) : undefined);
   const reach = thingsInReach(things, who, (kind) => kind === recipe.at);
   if (!reach.length) return { ok: false, reason: 'none' };
-  const unpaid = feeDue(recipe.at);
+  const unpaid = feeDue(reach[0].kind);
   if (unpaid) return unpaid;
   const thing = reach.find((t) => !by(t) && !isOut(states, t) && !missing(recipe, states, t.id).length);
   if (!thing) {
@@ -133,6 +133,7 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
   if (!thing) return 'gone';
   const fromArms = recipe.from === 'arms';
   const [, each] = outOfArms(recipe);
+  const { gives = 1 } = recipe;
   for (let time = dt; ; ) {
     if (fromArms ? (work.raw?.count ?? 0) < each : work.count !== undefined && work.done >= work.count) return 'done';
     const problem = noRoom(makes, who.carrying);
@@ -150,8 +151,8 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
       if (count > each) work.raw = { ...raw, count: count - each };
       else delete work.raw;
     } else for (const [kind, count] of Object.entries(recipe.takes)) setHeld(states, work.thingId, kind, heldIn(states, work.thingId, kind) - count);
-    who.carrying = together(makes, who.carrying, { count: 1 });
-    work.done += 1;
+    who.carrying = together(makes, who.carrying, { count: gives });
+    work.done += gives;
     work.left = workTime(recipe.ms, work);
   }
 }
