@@ -7,7 +7,7 @@ import { Game, saveWorld } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { loadInputs } from './engine/queries';
 import init from './init';
-import { refresh } from './map';
+import { queueRefresh } from './map';
 import schema from './schema';
 import { clearBatch } from './startAgain';
 import { kick, startAgain, startChapter, startedAgain } from './testing';
@@ -312,7 +312,7 @@ describe('a new edition of the town (town-b4k.15)', () => {
     await empty.run(init, { numAgents: 0 });
     expect(empty.rows('worldStatus')).toMatchObject([{ edition: TOWN_EDITION }]);
     expect(empty.rows('inputs')).toEqual([]);
-    expect(await empty.run(refresh)).toEqual({ status: 'unchanged' });
+    expect(await empty.run(queueRefresh)).toEqual({ status: 'unchanged' });
   });
 
   test.each([['the check of every minute', restartDeadWorlds], ['init', init]])('clearing that stopped halfway goes on where it was, by %s, and there is no new town until it is done', async (_, first) => {
@@ -363,11 +363,11 @@ describe('a new edition of the town (town-b4k.15)', () => {
     for (const [fn, args] of [[look, {}], [say, { text: 'Hello?' }], [join, {}]] as const) expect(await t.refused('Tess', fn, args)).toBe('The town has not been set up yet');
     expect(await t.run(startedAgain)).toEqual({ done: false });
     // What a host runs just then goes with that town, or says that there is none.
-    await t.run(refresh);
+    await t.run(queueRefresh);
     await t.run(kick);
     await t.run(restartDeadWorlds);
     await expect(t.run(kick)).rejects.toThrow('No default world found');
-    await expect(t.run(refresh)).rejects.toThrow('No default world');
+    await expect(t.run(queueRefresh)).rejects.toThrow('No default world');
     await t.background();
     isNew(t);
   });

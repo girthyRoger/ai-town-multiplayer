@@ -26,7 +26,7 @@ async function fullChest(count: number, { other = 0, toolsAlone = false } = {}) 
     const all = tools(chest.count).filter((t) => t.kind === kind);
     return Array.from({ length: Math.ceil(all.length / ENTRIES_A_ROW) }, (_, part) => ({ store: chest.in, items: all.slice(part * ENTRIES_A_ROW, (part + 1) * ENTRIES_A_ROW), part, kind }));
   }));
-  const t = await homesTown({ fitted: CHESTS.map((id) => ({ id })), rosa: { at: inRoom(5, 5) }, bram: { at: BY.chests[0], carrying: { kind: 'copper axe', count: 1, wear: 50 } }, stored: toolsAlone ? [] : [{ store: CHEST, who: 'Bram', items: joined }] });
+  const t = await homesTown({ fitted: CHESTS.map((id) => ({ id })), rosa: { at: inRoom(5, 5) }, bram: { at: BY.chests[0], knowsTakings: true, carrying: { kind: 'copper axe', count: 1, wear: 50 } }, stored: toolsAlone ? [] : [{ store: CHEST, who: 'Bram', items: joined }] });
   for (const { store: id, kind, part, items } of rows) await t.db.insert('stored', { worldId: t.worldId, id: `${id}|${t.characters.Bram}|${kind}|${part}`, store: id, character: t.characters.Bram, items, part, asOf: 0 });
   return t;
 }
