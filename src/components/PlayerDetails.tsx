@@ -5,14 +5,15 @@ import { Messages, Trades } from './Messages';
 import { GameId } from '../../convex/aiTown/ids';
 import { ServerGame } from '../hooks/serverGame';
 import NeedMeter, { NEED_METERS } from './NeedMeter';
-import { Coins, Label, Pixels } from './Panel.tsx';
+import { Coins, Label, Pixels, Socket } from './Panel.tsx';
 import { doingLine } from '../doing.ts';
+import { BELT } from '../../convex/aiTown/belt.ts';
 import { feelingsView, moodWord } from '../../convex/aiTown/mood.ts';
 import { amountText } from '../../convex/aiTown/debtWords.ts';
 import { FEELING_LABELS, feelingAboutThem, feelingMark } from '../feelings.ts';
 
 // A character's sheet (town-f51; redesigned in town-3fb.11): what is seen at a glance (portrait, needs, coins,
-// mood, what they are doing), then three tabs: Talk (the conversation they are in, then the last one), Deals
+// what is in their arms and on their belt, mood, what they are doing), then three tabs: Talk (the conversation they are in, then the last one), Deals
 // (what they owe and are owed, and their trades) and About (their description). Desktop shows it in a panel at
 // the top right; a phone shows the top in the bottom sheet's peek and the rest when the sheet is dragged up.
 
@@ -52,6 +53,28 @@ export function CharacterTop({ game, playerId, compact }: SheetProps & { compact
         {compact && player.mood && <Mood word={moodWord(player.mood)} />}
         {/* Those they hold now; the board has them as they were written up. */}
         {player.human && <Coins count={player.coins ?? 0} />}
+      </div>
+    </div>
+  );
+}
+
+/** What is in their arms, and the tools on their belt in the order they were hung there, in sockets (town-p59.10). */
+export function CharacterGear({ game, playerId }: SheetProps) {
+  const player = game.world.players.get(playerId);
+  if (!player) return null;
+  return (
+    <div className="ui-inset shrink-0 flex gap-8">
+      <div>
+        <Label>Arms</Label>
+        <Socket item={player.carrying} />
+      </div>
+      <div>
+        <Label>Belt</Label>
+        <div className="flex gap-2">
+          {Array.from({ length: BELT }, (_, i) => (
+            <Socket key={i} item={player.belt?.[i]} />
+          ))}
+        </div>
       </div>
     </div>
   );
