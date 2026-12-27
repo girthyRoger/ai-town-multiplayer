@@ -71,8 +71,8 @@ describe('building in a bed and a chest (town-mzt.2)', () => {
     await t.heard('Bram');
     await t.engine(6 * PIECE_MS + 1000);
     expect(await t.heard('Bram')).toContainEqual(expect.objectContaining({ kind: 'built', what: 'bed', mine: true, text: 'Your bed is finished, and stands.' }));
-    expect(await t.thing('Bram', BEDS[0])).toMatchObject({ kind: 'bed', text: 'Your bed.', actions: ['sleep'] });
-    expect(await t.thing('Rosa', BEDS[0])).toMatchObject({ kind: 'bed', text: "Bram's bed: only Bram uses it.", actions: [] });
+    expect(await t.thing('Bram', BEDS[0])).toMatchObject({ kind: 'bed', text: 'Your bed. Nobody else may sleep in it.', actions: ['sleep', 'price'] });
+    expect(await t.thing('Rosa', BEDS[0])).toMatchObject({ kind: 'bed', text: "Bram's bed. Bram lets nobody else sleep in it.", actions: [] });
     await t.change('Bram', { energy: { value: 20 } });
     expect(await t.as('Bram', sleep)).toMatchObject({ on: 'bed' });
   });

@@ -14,7 +14,7 @@ import { Carrying, Stack, checkCount, dropAll, spills } from './aiTown/stacks';
 import { positionAt } from './aiTown/movement';
 import { workOf, workerAt } from './aiTown/crafting';
 import { makerAt } from './aiTown/recipes';
-import { feesDue } from './aiTown/rents';
+import { lettingTo, maySleepIn } from './aiTown/rents';
 import { mapNow } from './aiTown/mapNow';
 import { loadMap, loadMaps, statesIn } from './aiTown/loadMap';
 import type { SerializedWorldMap } from './aiTown/worldMap';
@@ -109,7 +109,7 @@ export function withHands<Plan extends { ok: true } | { ok: false; reason: strin
 
 // Why work at a thing can't begin (aiTown/work.ts), in words: with nothing to work at in reach (`at`, a kind of
 // thing), pointing to the nearest in view; with the arms holding something else, how to put it down.
-export type WorkRefused = { ok: false; reason: 'none'; other?: object } | { ok: false; reason: 'lacks' | 'fireOut' | 'notCarried' | 'noWheat' | 'unpaid' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
+export type WorkRefused = { ok: false; reason: 'none'; other?: object } | { ok: false; reason: 'lacks' | 'fireOut' | 'notCarried' | 'noWheat' | 'unpaid' | 'notLet' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 
 export type AtWork<Refused> = {
   refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;
@@ -301,7 +301,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     if (input.name === 'sleep') {
       // As the engine refuses it: half rested will do beside a free bed (town-4rn.17).
       const here = { ...who, position: positionAt(who, input.received) };
-      const bed = thingWithinReach(town.things, BED, here, (t) => [...carriers.values()].some((p) => p.sleep?.thingId === t.id) || !mayUse(placed, t, who));
+      const bed = thingWithinReach(town.things, BED, here, (t) => [...carriers.values()].some((p) => p.sleep?.thingId === t.id) || !maySleepIn(town.world, t, who));
       if (!who.energy || !maySleep(who.energy, bed ? 'bed' : 'ground') || inTalk(world, who)) continue;
       putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));
@@ -417,7 +417,7 @@ export function thingsFrom(
     contract,
     closer,
     ...(carry
-      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, feeDue: feesDue(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
+      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),
   });
 }

@@ -50,6 +50,9 @@ export function storedChapter(chapter: Chapter): StoredChapter | undefined {
   return { id, firstDay, days, ...(state === 'ended' ? { ended: true } : {}) };
 }
 
+/** What tells one chapter from another, and the time before the first from them all: coins are of one of these. */
+export const chapterId = (chapter: Chapter) => (chapter.state === 'none' ? 0 : chapter.id);
+
 /** The town's chapter as someone left the town: which it was, and whether it had ended. */
 export type ChapterMark = { state: 'none' } | { state: 'running' | 'ended'; id: number };
 

@@ -11,6 +11,7 @@ import { hasFire } from './fires';
 import { parseGameId } from './ids';
 import { notePut } from './putBy';
 import { dropRefusal, fillRefusal, grabRefusal, putRefusal } from './refusals';
+import { feesDue } from './rents';
 import { GrabPlan, WATER, WOOD, applyDrop, applyGrab, planDrop, planGrab } from './stacks';
 import { waterInReach } from './water';
 
@@ -60,7 +61,7 @@ export const goodsCommands = {
     args: { playerId: v.string(), into: v.string(), count: v.optional(v.number()) },
     plan: (town, { playerId, into, count }) => {
       const hands = handsOf(town, playerId);
-      return hands.ok ? planPut(town.things, town.world.things, hands.who, into, count, undefined, town.world.placed) : hands;
+      return hands.ok ? planPut(town.things, town.world.things, hands.who, into, count, undefined, town.world.placed, feesDue(town.world, hands.who.human)) : hands;
     },
     apply: ({ world, playerOf }, { playerId }, plan) => applyPut(world.things, playerOf(playerId)!, plan, world.placed),
     applied: (game, { playerId }, { thing, kind, put }) => {

@@ -7,6 +7,7 @@ import { tellBuilding, tellSite } from './buildTellers';
 import { BUILDING_SITE, WORKBENCH } from './builds';
 import type { Placed } from './placed';
 import { foodsMade, planMake } from './recipes';
+import type { LettingOf } from './rents';
 import { knowsStack } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import type { WearWord } from './wear';
@@ -17,6 +18,8 @@ export type LookOn = {
   states: Map<string, ThingState>;
   /** What players have put up, by its id: whose it is, its site, its price. */
   placed: ReadonlyMap<string, Placed>;
+  /** How what is let stands to them (rents.ts). */
+  lettingOf: LettingOf;
   /** The contract of their CLI. */
   contract: string | undefined;
   inReach: boolean;

@@ -58,6 +58,13 @@ const THINGS = [
 /** A cell of soil that is a player's; `at`: where, in reach of Rosa unless told otherwise. */
 const soil = (state: Parameters<typeof plotIn>[2], whose = 'p:1', at: [number, number] = [9, 5]) => plotIn(...at, state, 'wheat', `human ${whose}`);
 const WORKBENCH: PlacedRow = { id: 'workbench:10,4', kind: 'workbench', x: 10, y: 4, idleFor: 0, asOf: 0 };
+/** An anvil in reach of all three; `whose`: its owner. */
+const anvil = (whose: string, price?: number): PlacedRow => ({ id: 'anvil:10,4', kind: 'anvil', x: 10, y: 4, owner: { character: `human ${whose}`, name: whose }, ...(price ? { price } : {}), idleFor: 0, asOf: 0 });
+/** A bed or a chest in a house of theirs, in reach of all three; the house is far off. */
+const inHouse = (kind: string, whose: string, more: Partial<PlacedRow> = {}): PlacedRow[] => [
+  { id: 'house:30,30', kind: 'house', x: 30, y: 30, owner: { character: `human ${whose}`, name: whose }, idleFor: 0, asOf: 0 },
+  { id: `${kind}:10,4`, kind, x: 10, y: 4, area: 'house:30,30', idleFor: 0, asOf: 0, ...more },
+];
 const axe = (wear?: number) => ({ kind: 'wooden axe', count: 1, ...(wear ? { wear } : {}) });
 const LIT = { id: 'fire-pit:1', burnsFor: 1_000_000 };
 const STOCKED_PIT = { ...LIT, water: 3, holds: [{ kind: 'potato', count: 2 }, { kind: 'cooked fish', count: 1 }] };
@@ -203,6 +210,8 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['all of it', { players: { 'p:1': { carrying: bread(5) } } }, ['deposit', { playerId: 'p:1', store: 'chest' }], 'done'],
     ['some, onto older ones', { players: { 'p:1': { carrying: bread(5) } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [bread(1, 90_000)] }] } }, ['deposit', { playerId: 'p:1', store: 'chest', count: 2 }], 'done'],
     ['nothing carried', {}, ['deposit', { playerId: 'p:1', store: 'chest' }], "Can't deposit: empty"],
+    ['in a chest of their own, beside what is there', { placed: inHouse('chest', 'p:1'), stored: [{ store: 'chest:10,4', character: 'human p:1', items: [axe(10), bread(900, 90_000)] }], players: { 'p:1': { carrying: bread(5) } } }, ['deposit', { playerId: 'p:1', store: 'chest:10,4' }], 'done'],
+    ["in another's chest", { placed: inHouse('chest', 'p:2'), players: { 'p:1': { carrying: bread(5) } } }, ['deposit', { playerId: 'p:1', store: 'chest:10,4' }], "Can't deposit: noStore"],
     ['another kind of store is in reach', { players: { 'p:1': { carrying: bread(5) } } }, ['deposit', { playerId: 'p:1', store: 'shed' }], "Can't deposit: noStore"],
     ['fainted', { players: { 'p:1': { carrying: bread(5), hunger: { value: 0, faintedFor: 1 } } } }, ['deposit', { playerId: 'p:1', store: 'chest' }], "Can't carry while fainted"],
   ],
@@ -211,6 +220,8 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['a tool, with no place for it', { players: { 'p:1': { carrying: bread(2), belt: [axe(20), axe(30)] } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [axe(10)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'wooden axe' }], "Can't withdraw: beltFull"],
     ['all of it', { world: { stores: [{ store: 'chest', character: 'human p:1', items: [bread(3)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'bread' }], 'done'],
     ['some, to what is carried', { players: { 'p:1': { carrying: bread(1, 90_000) } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [bread(3)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'bread', count: 2 }], 'done'],
+    ['out of a chest of their own, the least worn', { placed: inHouse('chest', 'p:1'), stored: [{ store: 'chest:10,4', character: 'human p:1', items: [axe(40), axe(10), bread(3)] }] }, ['withdraw', { playerId: 'p:1', store: 'chest:10,4', kind: 'wooden axe' }], 'done'],
+    ["out of another's chest", { placed: inHouse('chest', 'p:2'), stored: [{ store: 'chest:10,4', character: 'human p:2', items: [bread(3)] }] }, ['withdraw', { playerId: 'p:1', store: 'chest:10,4', kind: 'bread' }], "Can't withdraw: noStore"],
     ["another's is not theirs", { world: { stores: [{ store: 'chest', character: 'human p:2', items: [bread(3)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'bread' }], "Can't withdraw: none"],
   ],
   grab: [
@@ -248,6 +259,22 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['of a day that has passed, nothing is kept', { players: { 'p:1': { coins: 2 } }, world: { rents: feesPaid(['human p:1'], 7) } }, ['rent', { playerId: 'p:1', thing: 'windmill' }], 'done'],
     ['too few coins', { players: { 'p:1': { coins: 1 } } }, ['rent', { playerId: 'p:1', thing: 'windmill' }], "Can't rent: coins"],
     ['paid already', { players: { 'p:3': { coins: 9 } } }, ['rent', { playerId: 'p:3', thing: 'oven' }], "Can't rent: paid"],
+    ["another's, who is paid", { placed: [anvil('p:2', 3)], players: { 'p:1': { coins: 5 }, 'p:2': { coins: 1 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], 'done'],
+    ['of someone who is away: the coins are kept for them', { placed: [anvil('p:77', 3)], players: { 'p:1': { coins: 5 } }, world: { chapter: RUNNING } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], 'done'],
+    ['so too before the first chapter', { placed: [anvil('p:77', 3)], players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], 'done'],
+    ["another's, who lets nobody in", { placed: [anvil('p:2')], players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], "Can't rent: notLet"],
+    ['a night in a bed', { placed: inHouse('bed', 'p:2', { price: 3 }), players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'bed:10,4' }], 'done'],
+    ['a bed that another has for the night', { placed: inHouse('bed', 'p:2', { price: 3, guest: { character: 'human p:3', until: 9e9 } }), players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'bed:10,4' }], "Can't rent: taken"],
+    ['their own', { placed: [anvil('p:1', 3)], players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], "Can't rent: none"],
+  ],
+  price: [
+    ['of their own', { placed: [anvil('p:1')] }, ['price', { playerId: 'p:1', thing: 'anvil:10,4', price: 3 }], 'done'],
+    ['another one than before', { placed: [anvil('p:1', 9)] }, ['price', { playerId: 'p:1', thing: 'anvil:10,4', price: 3 }], 'done'],
+    ['none', { placed: [anvil('p:1', 9)] }, ['price', { playerId: 'p:1', thing: 'anvil:10,4' }], 'done'],
+    ["another's", { placed: [anvil('p:2')] }, ['price', { playerId: 'p:1', thing: 'anvil:10,4', price: 3 }], "Can't price: notYours"],
+    ["the town's", {}, ['price', { playerId: 'p:1', thing: 'windmill:1', price: 3 }], "Can't price: nobodys"],
+    ['no price', { placed: [anvil('p:1')] }, ['price', { playerId: 'p:1', thing: 'anvil:10,4', price: 0.5 }], "Can't price: badPrice"],
+    ['nothing there', {}, ['price', { playerId: 'p:1', thing: 'anvil:10,4', price: 3 }], "Can't price: none"],
   ],
   buy: [
     ['a book, beside the one they have', { players: { 'p:3': { coins: 12, books: ['cooking'] } } }, ['buy', { playerId: 'p:3', book: 'farming' }], 'done'],
@@ -642,7 +669,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           work: () => ({ ...(random(2) ? { thingId: 'workbench:9,6' } : { site: { kind: pick(['fire pit', 'workbench']), x: 14, y: 5 } }), ...mood }),
           takeDown: () => ({}),
           buy: () => ({ book: pick(['farming', 'cooking']) }),
-          rent: () => ({ thing: pick(['oven', 'windmill']) }),
+          rent: () => ({ thing: pick(['oven', 'windmill', 'anvil:10,4']) }),
+          price: () => ({ thing: 'anvil:10,4', ...(random(4) ? { price: 1 + random(3) } : {}) }),
           cook: () => ({ ...(random(2) ? { food: pick(['cooked fish', 'baked potato', 'fish stew']) } : {}), ...mood }),
           till: () => ({ ...pick([{ x: 8 + random(5), y: 5 + random(2) }, { count: 1 + random(4) }, { box: `${6 + random(3)}-${9 + random(4)} ${3 + random(3)}-${6 + random(4)}` }]), ...mood }),
           plant: () => ({ crop: pick(['wheat', 'potato', 'pumpkin']), ...mood }),
@@ -657,8 +685,9 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         };
         // A host's now and then, so that coins are there to trade with.
         const hosts = ['startChapter', 'endChapter'] as const;
-        // Baking asks for the most to be as it has to be, and is tried the more often.
-        const name = random(10) ? pick([...(Object.keys(make) as Array<keyof typeof make>).filter((k) => !hosts.some((h) => h === k)), 'bake' as const, 'bake' as const]) : pick(hosts);
+        // These ask for the most to be as it has to be, and are tried the more often.
+        const seldom = ['bake', 'bake', 'mill', 'make', 'make', 'collect', 'collect'] as const;
+        const name = random(10) ? pick([...(Object.keys(make) as Array<keyof typeof make>).filter((k) => !hosts.some((h) => h === k)), ...seldom]) : pick(hosts);
         return [name, { playerId, ...make[name]() }];
       });
       const lying = (x: number, y: number) => ({ ...lies('', 1, x, y), ...some(pick(KINDS), 1 + random(9)) });
@@ -668,7 +697,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       const field = CLI.flatMap((id, i) => (random(2) ? [soil(pick(['bare', 'ripe', 'sown']), id, [9 + i, 5])] : []));
       // It stands, or is being built.
       const bench = random(2) ? site('workbench', { wood: 1 + random(9) }, { id: 'workbench:9,6', x: 9, y: 6, owner: { character: `human ${pick(CLI)}`, name: 'Rosa' } }) : { ...WORKBENCH, id: 'workbench:9,6', x: 9, y: 6 };
-      const { answers, engine, replayed } = await both({ players, placed: [bench], soil: field, world: { rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [some(pick(KINDS), 1 + random(9))] })) } }, queue);
+      const { answers, engine, replayed } = await both({ players, placed: [bench, ...(round % 3 ? [] : [anvil(pick(CLI))])], soil: field, world: { rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [some(pick(KINDS), 1 + random(9))] })) } }, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));
     }

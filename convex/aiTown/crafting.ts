@@ -10,18 +10,21 @@
 import { Infer, v } from 'convex/values';
 import { FARMING_CONTRACT } from '../contract';
 import type { Actor } from './actor';
-import { thingsInReach } from './containers';
+import { thingsInReach, usable } from './containers';
 import { COOK_MS, LOAF_MS } from './recipeTable';
 import { CUT_SHORT, CutShort, FarmWork, Farming, farmWorkOf } from './farming';
 import { FOODS, WHOLE_MEAL, eatingFood, foodSeen } from './foods';
 import { BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told, wordFor } from './stacks';
 import { aThing, listNames } from './names';
-import type { FeeDue, Unpaid } from './rents';
+import { MILLSTONE } from './fittings';
+import type { FeeDue, NotLet, Unpaid } from './rents';
 import type { StopEatingReason, ThingDef } from './things';
 import { InSpirits, inSpirits, workTime } from './workSpeed';
 import { WORKS, eachWork, isWork } from './works';
 
 export const WINDMILL = 'windmill';
+/** Where wheat is ground: the town's, and what stands in a mill of a character's own. */
+const isMill = (kind: string) => kind === WINDMILL || kind === MILLSTONE;
 const WHEAT = 'wheat';
 const FLOUR = 'flour';
 
@@ -81,16 +84,18 @@ export const doingSince = (activity: string) =>
 
 export type MillPlan =
   | { ok: true; count: number }
-  // Why not: no windmill in reach; its fee is not paid for today; no wheat in the arms.
+  // Why not: no mill in reach; its fee is not paid for today, or its owner lets nobody in; no wheat in the arms.
   | { ok: false; reason: 'none' }
   | Unpaid
+  | NotLet
   | { ok: false; reason: 'noWheat'; holding?: Carrying };
 
 /** What beginning to mill would do. `feeDue`: what they still have to pay for it (rents.ts). */
 export function planMill(things: ThingDef[], who: Actor, feeDue: FeeDue): MillPlan {
-  if (!thingsInReach(things, who, (kind) => kind === WINDMILL).length) return { ok: false, reason: 'none' };
-  const unpaid = feeDue(WINDMILL);
-  if (unpaid) return unpaid;
+  const reach = thingsInReach(things, who, isMill);
+  if (!reach.length) return { ok: false, reason: 'none' };
+  const mine = usable(reach, feeDue);
+  if (!mine.ok) return mine;
   if (who.carrying?.kind !== WHEAT) return { ok: false, reason: 'noWheat', ...(who.carrying ? { holding: who.carrying } : {}) };
   return { ok: true, count: who.carrying.count };
 }

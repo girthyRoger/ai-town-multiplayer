@@ -72,6 +72,17 @@ test.each(BEDS)('who sleeps in the bed %s by it, while it is lit, sleeps by a fi
   }
 });
 
+test('a night in a bed by it lifts the mood by both', async () => {
+  const t = await homesTown({ bram: { at: BY.beds[0], energy: { value: 20 }, mood: { feelings: [], level: 0 } }, fitted: [{ id: BEDS[0] }], states: [{ id: HEARTH, burnsFor: LOG }] });
+  await t.as('Bram', sleep);
+  await t.engine();
+  await t.change('Bram', { energy: { value: 99.99 } });
+  await t.engine(5000);
+  const { sleep: asleep, mood } = await t.me('Bram');
+  expect(asleep).toBeUndefined();
+  expect(mood.feelings.map((f: any) => f.kind).sort()).toEqual(['sleptByFire', 'sleptInBed']);
+});
+
 describe('a CLI from before houses is told that it is the fire pit it knows', () => {
   const PIT = { id: HEARTH, kind: FIRE_PIT, area: HOUSE, cells: [Object.values(inRoom(5, 4)), Object.values(inRoom(6, 4))] };
   const asOfAPit = { without: [HEARTH], things: [PIT] };

@@ -189,6 +189,9 @@ export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: strin
       return `${into ? `No ${called(into)}` : 'Nothing'} within reach has room for more ${some(plan.holding.kind)}.`;
     case 'which':
       return `More than one thing within reach takes ${some(plan.holding.kind)}.`;
+    case 'unpaid':
+    case 'notLet':
+      return unpaidText(plan);
   }
 }
 
@@ -244,6 +247,7 @@ export function toolmakingRefusal(plan: MakeRefusal, tool: string): string {
     case 'notCarried':
       return plan.holding ? `You're carrying ${told(plan.holding)}, and that does not make ${aThing(tool)}.` : `You're not carrying what ${aThing(tool)} is made of.`;
     case 'unpaid':
+    case 'notLet':
       return unpaidText(plan);
     case 'otherKind':
     case 'full':
@@ -468,6 +472,7 @@ export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
       if (food !== FIRST_MADE.baking) return makesNo(OVEN, food);
       return `This oven has no ${plan.what.join(' and no ')} in it.`;
     case 'unpaid':
+    case 'notLet':
       return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
     case 'fireOut':
       return knows(contract, FIRE_CONTRACT) ? notLit(OVEN) : NOT_LIT_BEFORE;
@@ -488,7 +493,8 @@ export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking'
     case 'none':
       return "There's no windmill within reach.";
     case 'unpaid':
-      return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
+    case 'notLet':
+      return inWordsOf(contract, unpaidText(plan, knows(contract, ECONOMY_CONTRACT)));
     case 'noWheat':
       return plan.holding ? `You're carrying ${told(plan.holding)}, and a windmill grinds only wheat.` : carryingNo('wheat');
   }
@@ -516,6 +522,7 @@ export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
       if (!plan.holding) return carryingNo(plan.what);
       return `You're carrying ${told(plan.holding)}, ${knows(contract, FOODS_CONTRACT) ? `not ${plan.what}` : `and only ${plan.what} is cooked here`}.`;
     case 'unpaid':
+    case 'notLet':
       return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
     default:
       return armsInTheWay(plan, 'cook');
@@ -527,11 +534,12 @@ export type NotDone = { command: string; what?: string; count?: number; into?: s
 /** What an older CLI is told in place of the newest one's reason, where that names what it does not know. */
 function whyBefore(command: string, reason: string, contract: string): string | undefined {
   if (command === 'bake' && reason === 'fireOut' && !knows(contract, FIRE_CONTRACT)) return NOT_LIT_BEFORE;
-  const rented = reason === 'unpaid' && Object.entries(RENTS).find(([, { use }]) => use === command);
-  return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ kind: rented[0], price: rented[1].price }, false) : undefined;
+  // Of those there were then, which had a price of the town's.
+  const rented = reason === 'unpaid' && Object.entries(RENTS).find(([, { use, price }]) => use === command && price !== undefined);
+  return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ reason, kind: rented[0], price: rented[1].price! }, false) : undefined;
 }
 // What a command does, where its name is not the word for it.
-const DOES: Record<string, string> = { placeSite: 'mark the ground', work: 'build', takeDown: 'take the building site down' };
+const DOES: Record<string, string> = { price: 'set the price', placeSite: 'mark the ground', work: 'build', takeDown: 'take the building site down' };
 /** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
 export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = ECONOMY_CONTRACT) => {
   const why = whyBefore(command, reason, contract) ?? inWordsOf(contract, saved);

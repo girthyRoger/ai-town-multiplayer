@@ -3,7 +3,7 @@
 import { jest } from '@jest/globals';
 import { RELEASED_CONTRACT } from './aiTown/busySpot.forTests';
 import { DAY_MS } from './aiTown/clock';
-import { BY, CHESTS, HOUSE, NEWEST, NOW, homesTown, inRoom } from './aiTown/homesTown.forTests';
+import { BEDS, BY, CHESTS, NEWEST, NOW, homesTown, inRoom } from './aiTown/homesTown.forTests';
 import { wrongFields } from './aiTown/validated.forTests';
 import { storedFields } from './aiTown/stored';
 import { deposit, sleep, store, trade, withdraw } from './town';
@@ -142,20 +142,17 @@ test('what is saved is as the table takes it', async () => {
 
 describe('a bed built in is its owner\'s', () => {
   const tired = { energy: { value: 20 } };
-  const bed = { fitted: [{ id: 'bed:0,0' }] };
+  const bed = { fitted: [{ id: BEDS[0] }] };
   test('the owner sleeps in it; another beside it sleeps on the ground, by the answer and by the engine', async () => {
-    const { BEDS } = await import('./aiTown/homesTown.forTests');
-    bed.fitted = [{ id: BEDS[0] }];
     for (const [name, on] of [['Bram', 'bed'], ['Rosa', 'ground']] as const) {
       const t = await homesTown({ ...bed, [name.toLowerCase()]: { at: BY.beds[0], ...tired } });
-      expect(await t.thing(name, BEDS[0])).toMatchObject(name === 'Bram' ? { state: 'free', text: 'Your bed.', actions: ['sleep'] } : { state: 'free', text: "Bram's bed: only Bram uses it.", actions: [] });
+      expect(await t.thing(name, BEDS[0])).toMatchObject(name === 'Bram' ? { state: 'free', text: 'Your bed. Nobody else may sleep in it.', actions: ['sleep', 'price'] } : { state: 'free', text: "Bram's bed. Bram lets nobody else sleep in it.", actions: [] });
       expect(await t.as(name, sleep)).toMatchObject({ on });
       await t.engine();
       expect((await t.me(name)).sleep).toMatchObject({ on });
     }
   });
 });
-void HOUSE;
 
 test('the page is told what is in one, as of what is in the chest of the town, with tools alike as one', async () => {
   const t = await homesTown({ ...chest, stored: [{ store: CHEST, who: 'Bram', items: [wheat(500), { kind: 'bread', count: 2, age: 0 }, axe(1), axe(2), axe(90)] }] });

@@ -101,7 +101,8 @@ import { FOODS, isFood } from './aiTown/foods';
 import { MakePlan, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
 import { outOfArms } from './aiTown/recipeTable';
 import { applyPick, planPick } from './aiTown/picking';
-import { RENTS, applyRent, feesDue, isRented, planRent, rentRefusal, rentedText } from './aiTown/rents';
+import { RENTS, feesDue, isRented, lettingTo, maySleepIn, planRent, rentRefusal, rentedText } from './aiTown/rents';
+import { applyRent } from './aiTown/rentCommands';
 import { FishPlan, planFish } from './aiTown/fishing';
 import { seedOf } from './aiTown/chance';
 import { FIREPLACE, FIRE_PIT, STOVE, fireShown } from './aiTown/fires';
@@ -221,12 +222,15 @@ import type { Taking } from './aiTown/belt';
 import { WORKBENCH } from './aiTown/builds';
 import { TOOLS, isTool } from './aiTown/tools';
 import * as toolsApi from './api/tools';
+import { priceDef } from './api/trade';
 import { writeBook } from './aiTown/bookText';
 import { applyBuy, bookRefusal, boughtBookText, knowsBook, planBuy, planRead, shelfEffect, shelfFor, whichBook } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
-import { mayUse } from './aiTown/homes';
+import { bedsOnBoard } from './aiTown/homes';
+import { unpack } from './aiTown/placed';
+import { loadPlaced } from './aiTown/rows';
 import { TOWN_MAP, kindFor } from './aiTown/toldKinds';
 import { townMapSections } from './aiTown/townMap';
 import { inWordsOf, pickRefusal, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
@@ -477,7 +481,7 @@ function allAbout(query: string, contract: string | undefined, from: Omit<Asked,
   if (!from) throw new ConvexError(NOT_IN_TOWN);
   const { me, map } = from;
   const known = placesNamed(me, map.places ?? [], { width: map.townWidth ?? map.width, height: map.height });
-  const found = aboutOf(query, { ...from, known, effect: (kind) => effectOf(kind, contract) });
+  const found = aboutOf(query, { ...from, known, effect: (kind) => effectOf(kind, contract, from.things) });
   if ('error' in found) throw new ConvexError(found.error);
   return found;
 }
@@ -1391,7 +1395,7 @@ export const put = mutation({
     const map = await mapAfter(ctx.db, world, carry);
     // Of what they are told of alone, and by the kind they are told it is: into a stove, for one who calls it a fire pit.
     const isMeant = (told: string | undefined) => !!told && (into === undefined || told === into);
-    const plan = planPut((map?.things ?? []).filter((t) => isMeant(kindFor(args.contract, t.kind))), carry.states, mine, undefined, count, (container, k) => knowsTaken(args.contract, container, k), carry.town.world.placed);
+    const plan = planPut((map?.things ?? []).filter((t) => isMeant(kindFor(args.contract, t.kind))), carry.states, mine, undefined, count, (container, k) => knowsTaken(args.contract, container, k), carry.town.world.placed, feesDue(carry.town.world, mine.human));
     if (!plan.ok) {
       const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind) && (plan.reason !== 'wrongKind' || knowsTaken(args.contract, plan.into, kind)), (kind) => kindName(args.contract, kind));
       switch (plan.reason) {
@@ -1936,7 +1940,7 @@ export const read = mutation({
     }
     if (near.kind === TOWN_MAP) return { kind: near.kind, sections: townMapSections(map!) };
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
-    const sections: Array<Section | KeptSection> = boardSections(await boardNow(ctx.db, world, tokenDoc._id), args.contract);
+    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)).placed, world.clock) }, args.contract);
     if (knows(args.contract, DEALS_CONTRACT)) {
       // What the town keeps for me, told to me alone (town-g8u.3).
       const items = keptItems((await carryState(ctx.db, worldStatus.engineId, world)).town.world.kept, me.human);
@@ -2272,8 +2276,8 @@ export const buy = mutation({
   },
 });
 
-// Pay what a thing within reach costs for the rest of the town day (town-0jt.3): the windmill, to mill there, or the oven,
-// to bake. Each pays for themselves, and until morning it is not asked for again. Like grab, it takes no time.
+// Pay what a thing within reach costs for the rest of the town day (town-0jt.3): what the town asks for the windmill or the
+// oven, or what its owner asks for one of theirs (town-r1r.4). Each pays for themselves, and until morning it is not asked for again. Like grab, it takes no time.
 export const rent = mutation({
   args: { token: v.string(), contract: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -2283,16 +2287,16 @@ export const rent = mutation({
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'rent anything', args.contract);
     const map = await mapAfter(ctx.db, world, carry);
-    const plan = planRent(map?.things ?? [], feesDue(carry.town.world, mine.human), mine);
+    const plan = planRent(map?.things ?? [], lettingTo(carry.town.world, mine.human), mine, (id) => world.players.some((p) => carry.carrierOf(p.id)?.sleep?.thingId === id));
     if (!plan.ok) {
-      const why = rentRefusal(plan);
+      const why = inWordsOf(args.contract, rentRefusal(plan));
       if (plan.reason !== 'none') throw new ConvexError(why);
-      throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isRented(t.kind)), ', and nothing in view.'));
+      throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => (t.kind === BED ? t.rent : isRented(t.kind))), ', and nothing in view.'));
     }
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'rent', { playerId: me.id, thing: plan.kind, answered: { character: mine.human! } });
-    applyRent(carry.town.world, mine, plan);
-    return { did: 'rented' as const, kind: plan.kind, paid: plan.price, coins: mine.coins ?? 0, text: rentedText(plan) };
+    await sendInput(ctx, worldStatus, 'rent', { playerId: me.id, thing: plan.thing, answered: { character: mine.human! } });
+    applyRent(carry.town, mine, plan);
+    return { did: 'rented' as const, kind: kindName(args.contract, plan.kind), paid: plan.price, coins: mine.coins ?? 0, text: rentedText(plan) };
   },
 });
 
@@ -2355,6 +2359,7 @@ export const chop = seededWork<ChopPlan>('chop', {
 // Place and raise what players build, and give up a building site (epics town-p59, town-beo; api/building.ts).
 export const build = mutation(buildDef);
 export const takeDown = mutation(takeDownDef);
+export const price = mutation(priceDef);
 
 // Go to sleep (town-4rn.3): where I stand, on the ground, until there are beds (town-4rn.4). Energy
 // fills while I sleep; I wake by myself when rested or when I become starving, and `stop` gets me
@@ -2388,7 +2393,7 @@ export const sleep = mutation({
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const map = await mapAfter(ctx.db, world, carry);
     const taken = new Set(world.players.map((p) => p.id !== me.id && carry.carrierOf(p.id)?.sleep?.thingId));
-    const bed = thingWithinReach(map?.things ?? [], BED, { ...me, position: positionAt(me, Date.now()) }, (t) => taken.has(t.id) || !mayUse(carry.town.world.placed, t, me));
+    const bed = thingWithinReach(map?.things ?? [], BED, { ...me, position: positionAt(me, Date.now()) }, (t) => taken.has(t.id) || !maySleepIn(carry.town.world, t, me));
     if (!maySleep(me.energy, bed ? 'bed' : 'ground')) {
       throw new ConvexError("You're not tired.");
     }
@@ -2718,13 +2723,14 @@ function feelingsNow(mood: SavedMood | undefined, talking: boolean, contract: st
 
 // What an action does, in plain words, once per kind (town-a4x.3, a4x.6): shown in a wake when
 // that kind comes into view after none has been in view for EFFECT_GAP.
-const EFFECTS: Record<string, string | ((contract: string | undefined) => string)> = {
+// `price`: what a day's use of the one in view costs them.
+const EFFECTS: Record<string, string | ((contract: string | undefined, price?: number) => string)> = {
   // A bush is half a meal (town-ryd.6). An older CLI's `town eat` names no food (see effectsInWake).
   'berry bush': (contract) =>
     `A full berry bush is half a meal: next to one with berries, town eat berries eats from it${
       knows(contract, FOODS_CONTRACT) ? ', and town pick picks berries into your arms; a bush with none left' : '; a bush eaten bare'
     } has no berries for a while.`,
-  bed: (contract) => `A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.${knows(contract, HOMES_CONTRACT) ? ' A bed in a house is for the owner of the house.' : ''}`,
+  bed: (contract) => `A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.${knows(contract, HOMES_CONTRACT) ? ' A bed in somebody\'s house is for its owner, or for whoever pays the price that the owner asks for a night, with town rent next to it.' : ''}`,
   [DRAUGHTS_TABLE]: 'The draughts table has two chairs, for two players to play draughts across it: next to it, town draughts <name> sits you down and asks someone to play, and town sit only sits down.',
   door: 'A door leads into a building, or back out: next to one, town door goes through it.',
   // What can be done with a person, and nothing of what it is good for (town-eno.6): loneliness
@@ -2762,13 +2768,13 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
     "Open water fills your buckets, one in each hand: next to it, town grab water fills both. Water can't lie on the ground: town drop tips it out.",
   [BARREL]:
     'A barrel holds water, for anyone to use: next to one, town put pours in what you carry, and town grab water fills your buckets from it.',
-  [WINDMILL]: (contract) => `A windmill grinds wheat into flour: next to one, town mill grinds all the wheat you carry.${rentEffect(WINDMILL, contract)}`,
-  [OVEN]: (contract) =>
+  [WINDMILL]: (contract, price) => `A windmill grinds wheat into flour: next to one, town mill grinds all the wheat you carry.${rentEffect(WINDMILL, contract, price)}`,
+  [OVEN]: (contract, price) =>
     (knows(contract, FOODS_CONTRACT)
       ? 'An oven bakes bread and other foods while it is lit, and it is lit while there is wood in it: next to one, town put loads what they are made of, or the wood you carry, and town bake <food> bakes.'
       : knows(contract, FIRE_CONTRACT)
       ? 'An oven bakes bread, one flour and one water each, while it is lit, and it is lit while there is wood in it: next to one, town put loads the flour, the water or the wood you carry, and town bake bakes.'
-      : 'An oven bakes bread, one flour and one water each, while it is lit: next to one, town put loads the flour or the water you carry, and town bake bakes.') + rentEffect(OVEN, contract),
+      : 'An oven bakes bread, one flour and one water each, while it is lit: next to one, town put loads the flour or the water you carry, and town bake bakes.') + rentEffect(OVEN, contract, price),
   [STAND]: (contract) => `A stand: the town buys ${listNames(goodsBought(STAND, (kind) => knowsStack(contract, kind)).map(([kind]) => some(kind)))} here. In front of one, on its south side, town sell sells what you carry.`,
   ...Object.fromEntries(Object.keys(TOOLS).map((kind) => [kind, toolEffect(kind)])),
   [WORKBENCH]: 'A workbench is where tools are made, for anyone to use: next to one, town make <tool> makes one of what you carry.',
@@ -2784,13 +2790,14 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
       ? 'Tilled soil is ground where crops grow, and a field belongs to who tilled it: town till makes plain grass into soil of yours, and next to your field town plant <crop> sows its bare cells and town harvest reaps the ripe ones into your arms. A crop grows only while it is watered: next to any field, with water in your buckets, town water waters it. Soil with nothing planted in it turns back to grass after a while.'
       : 'Tilled soil is ground where wheat can grow: next to it, town plant sows the bare tiles and town harvest reaps the ripe ones into your arms. Soil with nothing planted in it turns back to grass after a while.',
 };
-function effectOf(kind: string, contract: string | undefined): string | undefined {
+/** `seen`: the things in view, the nearest first. */
+function effectOf(kind: string, contract: string | undefined, seen: ThingInView[]): string | undefined {
   const effect = EFFECTS[kind];
-  return typeof effect === 'function' ? effect(contract) : effect;
+  return typeof effect === 'function' ? effect(contract, seen.find((t) => t.kind === kind)?.rent?.price) : effect;
 }
 /** Of a thing used for a fee (town-0jt.3), for a CLI that can pay it. */
-const rentEffect = (kind: string, contract: string | undefined) =>
-  knows(contract, ECONOMY_CONTRACT) ? ` It is rented by the day: next to it, town rent pays ${coinsText(RENTS[kind].price)} to ${RENTS[kind].use} there until morning.` : '';
+const rentEffect = (kind: string, contract: string | undefined, price: number | undefined) =>
+  price !== undefined && knows(contract, ECONOMY_CONTRACT) ? ` It is rented by the day: next to it, town rent pays ${coinsText(price)} to ${RENTS[kind].use} there until morning.` : '';
 /** Of a fire on the ground, and of a house's, which does the same. */
 function campfireEffect(kind: string) {
   return `${capital(aThing(kind))} burns wood, for anyone to use: next to one, town put puts in the wood you carry, or what food is made of, and it is lit while there is wood in it. Next to a lit one, town cook cooks the raw fish you carry, and town cook <food> makes a food of what is in the ${kind}.`;
@@ -2819,7 +2826,7 @@ async function effectsInWake(
   }
   return (await effectsDue(db, player, kinds, Date.now()))
     .map((k) => {
-      const text = effectOf(k, contract);
+      const text = effectOf(k, contract, seen);
       return carry ? text : text?.replace('town eat berries', 'town eat');
     })
     .filter(Boolean);

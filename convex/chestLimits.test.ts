@@ -32,6 +32,8 @@ async function fullChest(count: number) {
 }
 const within = (counted: Counted) => Object.entries(LIMITS).filter(([what, most]) => counted[what as keyof Counted] > most).map(([what]) => what);
 
+// So many documents are copied in and out of the in-memory database that a busy machine takes long over it.
+const SLOW = 60_000;
 const TOOLS_IN_IT = 5_130; // 270 of each kind
 test('every kind and over 5,000 tools: each command, each step of the engine and the page stay far within what a transaction may', async () => {
   const t = await fullChest(TOOLS_IN_IT);
@@ -69,4 +71,16 @@ test('every kind and over 5,000 tools: each command, each step of the engine and
   expect(measured.look.bytesRead).toBeLessThan(measured.store.bytesRead - 100_000);
   // One more tool writes the rows that it changes, not the chest.
   expect(measured['engine, deposit'].bytesWritten).toBeLessThan(200_000);
-});
+}, SLOW);
+
+test('the ceiling: a list in the document of the world has at most 8,192 entries, and what a chest had is kept in one as it is taken down', async () => {
+  const over = async (count: number) => {
+    const t = await fullChest(count);
+    t.counts();
+    const { saved } = await t.engine(0, (game) => void takeDown(townOf(game, NOW), CHEST));
+    return within(saved);
+  };
+  expect(await over(8_100)).toEqual([]);
+  // Far more than anybody makes: the step would not be saved. What is done with such a chest while it stands has room for it.
+  expect(await over(9_000)).toEqual(['longest']);
+}, SLOW);

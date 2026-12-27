@@ -16,6 +16,7 @@ import { madeIn } from './recipeTable';
 import { Carrying, Stack, WATER, WOOD, knowsStack, stackLimit, stacksInReach } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import type { Placed } from './placed';
+import type { FeeDue, NotLet, Unpaid } from './rents';
 import { withinReach } from './reach';
 import { nearestCell } from './vision';
 
@@ -113,6 +114,11 @@ export function thingsInReach(things: ThingDef[], who: Actor, wanted: (kind: str
     .sort(nearer)
     .map(({ thing }) => thing);
 }
+/** Of the things in reach that would do, nearest first, those that they may use (rents.ts); with none, what is in the way at the nearest. */
+export function usable(reach: ThingDef[], feeDue: FeeDue): { ok: true; reach: ThingDef[] } | Unpaid | NotLet {
+  const open = reach.filter((t) => !feeDue(t));
+  return open.length || !reach.length ? { ok: true, reach: open } : feeDue(reach[0])!;
+}
 
 // ---------------------------------------------------------------------------
 // Put
@@ -126,12 +132,16 @@ export type PutPlan =
   | { ok: false; reason: 'empty' }
   | { ok: false; reason: 'tooMany' | 'none'; holding: Carrying }
   | { ok: false; reason: 'wrongKind' | 'full'; holding: Carrying; into: string }
-  | { ok: false; reason: 'which'; holding: Carrying; kinds: string[] };
+  | { ok: false; reason: 'which'; holding: Carrying; kinds: string[] }
+  // It is somebody's, and not let to them, or not paid for today.
+  | Unpaid
+  | NotLet;
 
 /**
  * What a put would do. `into`: the kind of thing meant, needed only when several kinds could take it. `isTaken`: what
  * they are told that a kind of thing takes (`knowsTaken`); the engine leaves nothing out. `placed`: what players put up,
- * for the building sites, which take what they are built of; absent: none is told of, and nothing is put into one.
+ * for the building sites, which take what they are built of; absent: none is told of, and nothing is put into one. `feeDue`:
+ * what is in the way of their using a thing (rents.ts); what the town has itself, all may load.
  */
 export function planPut(
   things: ThingDef[],
@@ -141,6 +151,7 @@ export function planPut(
   count?: number,
   isTaken: (container: string, kind: string) => boolean = (container, kind) => capacityOf(container, kind) > 0,
   placed?: ReadonlyMap<string, Placed>,
+  feeDue: FeeDue = () => undefined,
 ): PutPlan {
   const holding = who.carrying;
   if (!holding) return { ok: false, reason: 'empty' };
@@ -148,8 +159,10 @@ export function planPut(
   const reach = thingsInReach(things, who, (kind) => (into ? kind === into : kind in CONTAINERS || (!!placed && kind === BUILDING_SITE)));
   if (!reach.length) return { ok: false, reason: 'none', holding };
   const wanted = (t: ThingDef) => (t.kind === BUILDING_SITE ? wantsOf(placed?.get(t.id), holding.kind) : undefined);
-  const takes = reach.filter((t) => wanted(t) ?? isTaken(t.kind, holding.kind));
-  if (!takes.length) return { ok: false, reason: 'wrongKind', holding, into: reach[0].kind };
+  const all = reach.filter((t) => wanted(t) ?? isTaken(t.kind, holding.kind));
+  if (!all.length) return { ok: false, reason: 'wrongKind', holding, into: reach[0].kind };
+  const takes = all.filter((t) => !feeDue(t)?.owner);
+  if (!takes.length) return feeDue(all[0])!;
   const room = (t: ThingDef) => wanted(t) ?? capacityOf(t.kind, holding.kind) - (holding.kind === WOOD ? logsIn(states, t) : heldIn(states, t.id, holding.kind));
   const open = takes.filter((t) => room(t) > 0);
   if (!open.length) return { ok: false, reason: 'full', holding, into: takes[0].kind };

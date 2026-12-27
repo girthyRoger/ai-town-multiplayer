@@ -4,11 +4,11 @@ import { v } from 'convex/values';
 import { answeredAtOnce, handsOf } from './command';
 import { MillPlan, beginMilling, planMill } from './crafting';
 import { millRefusal } from './refusals';
-import { Unpaid, feesDue } from './rents';
+import { feesDue } from './rents';
 import { beginWork } from './work';
 import { inSpirits } from './workSpeed';
 
-type MillRefused = MillPlan | Unpaid | { ok: false; reason: 'already' | 'talking' } | Extract<ReturnType<typeof handsOf>, { ok: false }>;
+type MillRefused = MillPlan | { ok: false; reason: 'already' | 'talking' } | Extract<ReturnType<typeof handsOf>, { ok: false }>;
 
 export const millingCommands = {
   // All the wheat they carry, at a windmill within reach.

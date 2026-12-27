@@ -1,27 +1,35 @@
 // Whose what is built into a house is, and who may use it (epic town-mzt). A chest is its owner's alone, and so is a bed
-// (town-8lk.33); anyone may walk in, and the fire is for all of them. What stands in a building is its building's owner's.
+// (town-8lk.33), but for the guest who has paid for a night in it (town-mzt.3, rents.ts); anyone may walk in, and the fire is for all of them. What stands in a building is its building's owner's.
 //
 // The rules here work on plain data, as in stacks.ts, so the engine and the player API decide in the same way.
 import { HOMES_CONTRACT, knows } from '../contract';
 import type { Actor } from './actor';
+import { coinsText } from './chapter';
 import { capital } from './names';
 import type { Placed } from './placed';
 import type { ThingDef } from './things';
 import { spotsOf } from './builds';
 import { slotCorner } from './rooms';
+import { LettingOf, lettingTo, ownerOf as rowOwner } from './rents';
+import { doorstep } from './building';
+import type { BedToLet } from './board';
+import type { Clock } from './clock';
 
 type AllPlaced = ReadonlyMap<string, Placed>;
 type Thing = Pick<ThingDef, 'id' | 'area'>;
 type Who = Pick<Actor, 'human'>;
 
 /** Whose something that was put up is; undefined: nobody's, or it is of the map, for anyone. */
-export function ownerOf(placed: AllPlaced, { id, area }: Thing): Placed['owner'] {
-  return placed.get(id)?.owner ?? (placed.has(id) && area !== undefined ? placed.get(area)?.owner : undefined);
+export function ownerOf(placed: AllPlaced, { id }: Thing): Placed['owner'] {
+  const put = placed.get(id);
+  return put && rowOwner(placed, put);
 }
 
-/** Whether someone may use a thing that is for its owner alone, a chest or a bed: what the map has is for anyone, what was put up for whose it is. */
-export const mayUse = (placed: AllPlaced, thing: Thing, who: Who): boolean =>
-  !placed.has(thing.id) || (who.human !== undefined && ownerOf(placed, thing)?.character === who.human);
+/** Whether someone may use a thing that is for its owner alone, a chest: what the map has, and what is nobody's now, is for anyone. Who sleeps in a bed is `maySleepIn` (rents.ts). */
+export function mayUse(placed: AllPlaced, thing: Thing, who: Who): boolean {
+  const owner = ownerOf(placed, thing);
+  return !owner || owner.character === who.human;
+}
 
 // ---------------------------------------------------------------------------
 // Building one in
@@ -44,12 +52,37 @@ export function freePlace(placed: AllPlaced, { inside, human }: Pick<Actor, 'ins
 export function ownedText(placed: AllPlaced, thing: Thing & Pick<ThingDef, 'kind'>, who: Who, contract: string | undefined): { text?: string } {
   if (!placed.has(thing.id) || !knows(contract, HOMES_CONTRACT)) return {};
   const owner = ownerOf(placed, thing);
-  if (mayUse(placed, thing, who)) return { text: `Your ${thing.kind}.` };
-  return { text: owner ? `${capital(owner.name)}'s ${thing.kind}: only ${owner.name} uses it.` : `A ${thing.kind} that is nobody's now.` };
+  if (!owner) return { text: `A ${thing.kind} that is nobody's now, and for anyone.` };
+  return { text: owner.character === who.human ? `Your ${thing.kind}.` : `${capital(owner.name)}'s ${thing.kind}: only ${owner.name} uses it.` };
 }
 
 /** Why someone can't use what is not theirs. */
 export const notTheirsText = (placed: AllPlaced, thing: Thing & Pick<ThingDef, 'kind'>) => {
-  const owner = ownerOf(placed, thing);
-  return owner ? `This ${thing.kind} is ${owner.name}'s, and only ${owner.name} uses it.` : `This ${thing.kind} is nobody's now, and nobody uses it.`;
+  const { name } = ownerOf(placed, thing)!;
+  return `This ${thing.kind} is ${name}'s, and only ${name} uses it.`;
 };
+
+// ---------------------------------------------------------------------------
+// Beds to let
+// ---------------------------------------------------------------------------
+
+export type ToLet = { house: Placed; price: number };
+/** The beds that a night can be paid for now, the cheapest first; `lettingOf`: how things stand to who asks. */
+export const bedsToLet = (placed: AllPlaced, lettingOf: LettingOf): ToLet[] =>
+  [...placed.values()]
+    .flatMap((bed) => {
+      const house = bed.kind === 'bed' && !bed.site && bed.area !== undefined ? placed.get(bed.area) : undefined;
+      const { price, taken, paid } = { paid: undefined, ...(house && lettingOf(bed)) } as { price?: number; taken?: true; paid?: true };
+      return house && price !== undefined && !taken && !paid ? [{ house, price }] : [];
+    })
+    .sort((a, b) => a.price - b.price);
+
+/** Those that the board tells of, to anyone. */
+export const bedsOnBoard = (placed: AllPlaced, clock: Clock | undefined): BedToLet[] =>
+  bedsToLet(placed, lettingTo({ placed, clock }, undefined)).flatMap(({ house, price }) => {
+    const [[x, y]] = doorstep(house)?.door ?? [[]];
+    return house.owner && x !== undefined ? [{ owner: house.owner.name, price, x, y }] : [];
+  });
+
+/** "a bed to let, 5 coins a night"; "2 beds to let, from 5 coins a night" */
+export const toLetText = (beds: ToLet[]) => (beds.length > 1 ? `${beds.length} beds to let, ${beds[0].price < beds[beds.length - 1].price ? 'from ' : ''}${coinsText(beds[0].price)} a night` : `a bed to let, ${coinsText(beds[0].price)} a night`);
