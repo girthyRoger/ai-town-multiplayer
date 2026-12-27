@@ -22,7 +22,7 @@ import { Town, townOf } from './aiTown/command';
 import { takeDown } from './aiTown/takeDown';
 import { standing } from './aiTown/placedTown.forTests';
 import type { SerializedWorldMap } from './aiTown/worldMap';
-import { carryState } from './town';
+import { carryState } from './playerApi';
 import { memoryDb } from './util/memoryDb.forTests';
 
 type Input = [name: string, args: Record<string, unknown>];
