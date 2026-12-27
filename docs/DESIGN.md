@@ -835,7 +835,6 @@ engine and the player API both decide with: the states of a cell in `convex/aiTo
 - **Older CLIs.** Below contract 0.4.5 they can't till, plant or harvest, and are told nothing of soil, crops or who works
   them. Below 0.4.17 they can't water or till several cells, and are told nothing of owners, watering or the crops after
   wheat; what they are refused still says whose field it is. The rules hold for them all the same: their wheat needs water too.
-- **Soil saved before it had an owner** is loaded as nobody's: bare, without its crop, and grass after a day (`loadPlot`).
 - A map refresh removes soil from a cell that is no longer plain grass, with what grew in it.
 - **Stored** in the table `soilBlocks`, a row for each block of 8 × 8 cells with soil in it, apart from the world document (see Where the town is stored).
 - **On the page** (town-8lk.17) a cell whose crop is watered is dark, wet soil, joined to the wet cells beside it; all else, a crop that waits for
@@ -948,7 +947,7 @@ implied: there is none to find.
   has caught up. A barrel filling or emptying is no event and wakes nobody. Water and barrels are
   each explained once, as a bush is.
 - For tests and playtests, `npx convex run testing:setContents` sets what a barrel or an oven holds
-  (`'{"id":"barrel:bakery:1","water":12}'`), and `testing:placeStack` puts water in a player's hands.
+  (`'{"id":"barrel:1","water":12}'`), and `testing:placeStack` puts water in a player's hands.
 
 ### Renting
 
@@ -1098,8 +1097,8 @@ A character next to a tree can cut it down, and wood lies where it stood (town-8
 - **What it leaves** is 6 to 14 wood, each number as likely (`YIELD`), in one stack on the tree's cell nearest to who cut it, for anyone to pick up. How
   many is worked out from a number that the player API draws and sends with the command, as with fishing (`chance.ts`).
 - **A stump** is what a felled tree is told as: the kind `stump`, with no `state` and no `actions`. It can't be cut and does not block: characters walk across it, and goods lie on
-  it, but it can't be tilled. What blocks a cell is read from the map's object layers, so a felled tree is taken out of those,
-  by `WorldMap.setFelled` in the engine and by `loadMap` in the player API (`openedTiles`). The saved map has every tree standing.
+  it, but it can't be tilled. What blocks a cell is read from the map's object layers, so a felled tree is taken out of those
+  (`openedTiles`), in the map as it is now (see Placed things, and the map as it is now). The saved map has every tree standing.
 - **It is a tree again** after 14 town days (`TREE_REGROW_MS`), counted in game time as a bush's berries are, so not while the engine
   is stopped. It stays a stump for as long as it would stand in the way of something that players built, or in the strip round it (`treesInTheWay` in `gap.ts`).
   Whoever stands or sleeps on its cells, and what lies there, goes to the nearest free cell, as in a map refresh
@@ -1187,7 +1186,7 @@ building, or is built into one, a row of `FITTINGS` (`fittings.ts`).
 - **Given up**: a site on which nobody works and to which nobody brings anything for a town day is gone (`lapsed`), and what was brought lies there.
 - **What the page shows** is in four stages: marked out, the frame, the walls, standing (`stageOf`), and overgrown once it is abandoned.
 - **Refused** also in a conversation, asleep and fainted, and for a CLI that asks for less than 0.4.18, which is told nothing of sites and workbenches. A campfire is a fire pit to it.
-- **Room in the town** is limited: a test holds the map to open ground for eleven workshops at once (`farmMap.test.ts`), so a change of the map that takes too much is noticed.
+- **Room in the town** is limited: a test holds the map to open ground for eleven smithies at once, or ten houses (`farmMap.test.ts`), so a change of the map that takes too much is noticed.
 - For a host, `npx convex run testing:place '{"kind":"smithy","x":30,"y":20,"name":"Sam"}'` puts something up by the same rule; `"site":true` as a site only, and `"gone":true` takes down what is there.
 
 ### Wear, repair and giving up
@@ -1846,7 +1845,7 @@ of it is for a CLI that asks for contract 0.4.11.
 What players do with coins and goods is recorded in the game's history (`gameEvents`) for the host, to set the
 limits and the prices by (town-3fb.10). No player is told it. Of it the spectator page shows only what
 was sold today, by whom, in the stand's panel (`world:market`; the user's choice of 24 Dec 2026). The kinds are
-`LogData` in `convex/aiTown/eventLog.ts`; each has the town's `day`, and, but for those of trades, debts and `dayEnded`, `playerId` and
+`LogData` in `convex/aiTown/eventLog.ts`; each has the town's `day`, and, but for those of trades, debts, `builtUp`, `givenUp` and `dayEnded`, `playerId` and
 `character`, the id of theirs in `characters`, which stays the same over their visits.
 
 | Kind | When | Besides |
@@ -2120,7 +2119,7 @@ character joined the town; older CLIs are told exactly what they were told befor
   a kind by one place are told as the nearest. It wakes whoever walks, does nothing or waits, and
   stops nothing; at work, over a meal or in a talk it comes with the next wake. It is told every
   time, and wears down as any other: the same thing again wakes a walker only some six minutes on,
-  longer the more often they pass it. No tree, stump or stack: there are too many.
+  longer the more often they pass it. No tree, stump, stack, soil or open ground: there are too many.
 - **Salience** (`salience.ts`): each event a player is told gets intensity x relevance x proximity,
   then novelty at delivery (halved per repeat, recovering with time, new again when it changes);
   familiarity (memories, conversations, time together) raises relevance. Stored on the event's
@@ -2272,7 +2271,7 @@ What the current stack provides, and what a replacement would need.
 | Need | Today | A replacement needs |
 | --- | --- | --- |
 | Authoritative world simulation | A tick loop inside Convex scheduled functions; the world in one document, and what players build, till and store in rows beside it; inputs queued in a table and applied about once a second | Any single-writer game loop with an input queue |
-| Storage | Convex tables (self-hosted: SQLite on disk, or Postgres) | Any database |
+| Storage | Convex tables (self-hosted: SQLite on disk, or Postgres); see Where the town is stored | Any database |
 | Player API | Convex public functions of the town module, called over its HTTP API (`POST /api/run/town/<function>`) | Any HTTP API with the same commands |
 | Live spectator updates | Convex query subscriptions over WebSocket | Any push channel, or polling |
 | Movement | Server-side A* on a tile grid | Same |
@@ -2317,7 +2316,7 @@ The other public functions are the page's: `world:worldState`, `world:market` (t
 
 ### Editions, and starting again
 
-The town as it starts has a number, its **edition** (`TOWN_EDITION` in `convex/aiTown/edition.ts`; town-b4k.15), which is 2 since the map without buildings. A world keeps the edition it was made in (`worldStatus.edition`; none is 1).
+The town as it starts has a number, its **edition** (`TOWN_EDITION` in `convex/aiTown/edition.ts`; town-b4k.15), which is 2 since the map with no building but the public house. A world keeps the edition it was made in (`worldStatus.edition`; none is 1).
 
 **A server that first runs a new edition clears its town, by itself, for good.** Nobody has to ask for it, and nothing brings the old town back but a backup: make one first (deploy/README.md, "A new edition of the town"). It happens once, on every deployment that gets the release: staging as the change is merged, production as it is published. So raise it only for a change that no
 running town can go on from. An older release refuses to run on a newer edition's data.
@@ -2451,7 +2450,7 @@ What a new kind of building needs, in the order that the tests ask for it. The s
 6. **The page**: five pictures in the manifest's `ui.images`, `<kind>-marked`, `<kind>-frame`, `<kind>-walls`, `<kind>` and `<kind>-overgrown`, each as big as its cells. A building has a panel by itself; a fitting needs a row of `FITTED` in `src/panels.ts`, and of `THING_PICTURES` or, with a fire, `FIRE_PICTURES` in `src/pictures.ts`.
 7. **Check** that there is room in the town for several (`farmMap.test.ts`), and see that `builds`, `toldKinds`, `books`, `panels` and `pictures` tests pass: each goes over every row, and fails by its name for one that is missing.
 
-What is no building, as a campfire or a workbench, is the same with no `classId`, door or room: it is put up at once, without confirming.
+What is no building, as a campfire or a workbench, is the same with no `classId`, door or room: it is put up at once, without confirming, and its panel is a row of its own in `PANELS` (`src/panels.ts`).
 
 ### How a tool is added
 
@@ -2527,7 +2526,7 @@ and the waterfall; the shore's water line animates in place. The public house an
 collision mask from there, with what players built joined in (see Placed things, and the map as it is now).
 
 **What the town starts with** (town-b4k; `farmMap.test.ts` holds the map to it). One building, the public house, by the crossroads, with a room that has the town's chest, the bookshelf, the stove, the map on the wall, the draughts table and the market counter. The notice board by it, the stand on the road to the east, six berry bushes, two fishing spots, five rocks of copper at the south cliffs and four of
-iron by the cave, and the woods. No house, bakery, windmill, oven, bed, barrel or fire: players build what they need, and there is open ground for it, enough for eleven workshops at once. A road runs from the north road to the east edge. The named places are in `data/places.ts`.
+iron by the cave, and the woods. No house, bakery, windmill, oven, bed, barrel or fire: players build what they need, and there is open ground for it, enough for eleven smithies at once, or ten houses. A road runs from the north road to the east edge. The named places are in `data/places.ts`.
 
 **Art pipeline.** The pack is licensed for use, not redistribution, so neither it nor anything
 rendered from it is committed or shared. `data/art/manifest.json` records which parts of the pack

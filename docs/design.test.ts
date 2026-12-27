@@ -15,7 +15,7 @@ const named = (name: string) => design.includes(`\`${name}\``);
 const missing = (names: string[]) => names.filter((name) => !named(name));
 
 test('every public function is named', () => {
-  const approved = [...read('../convex/publicFunctions.test.ts').matchAll(/^\s*'(\w+:\w+)':/gm)].map(([, name]) => name);
+  const approved = [...read('../convex/publicFunctions.test.ts').matchAll(/^\s*'([^' ]+:[^' ]+)':/gm)].map(([, name]) => name);
   expect(approved.length).toBeGreaterThan(50);
   expect(missing(approved)).toEqual([]);
 });
@@ -41,10 +41,10 @@ test('each host command it tells of exists', () => {
 });
 
 test('each section that another points to is there', () => {
-  // A heading, or what a paragraph or an item begins with in bold.
-  const titles = [...design.matchAll(/^#+ (?:\d+\. )?(.+?)\r?$|\*\*([^*]+?)[.:]?\*\*/gm)].map(([, heading, lead]) => (heading ?? lead).toLowerCase());
+  const headings = [...design.matchAll(/^#+ (?:\d+\. )?(.+?)\r?$/gm)].map(([, heading]) => heading.toLowerCase());
+  const leads = new Set([...design.matchAll(/\*\*([^*]+?)[.:]?\*\*/g)].map(([, lead]) => lead.toLowerCase()));
   const pointed = [...design.matchAll(/\(see ([A-Z][^().;:]*?)\)/g)].map(([, title]) => title.replace(/\s+/g, ' ').toLowerCase());
   expect(pointed.length).toBeGreaterThan(20);
   // Several at once: "see Fires and Oven and bread", "see Fields to Oven and bread". The first of them is looked for.
-  expect(pointed.filter((p) => !titles.some((title) => p.startsWith(title) || title.includes(p)))).toEqual([]);
+  expect(pointed.filter((p) => !leads.has(p) && !headings.some((heading) => p.startsWith(heading) || heading.startsWith(p)))).toEqual([]);
 });
