@@ -13,15 +13,16 @@
 import { Infer, v } from 'convex/values';
 import { DEALS_CONTRACT, knows } from '../contract';
 import type { Actor } from './actor';
-import { Swap, applySwap, countHeld, partOf, planSwap } from './belongings';
+import { Swap, applySwap, countHeld, partsOf, planSwap } from './belongings';
 import { Town, command } from './command';
 import { DebtHappened, chapterToday, writeDown } from './debts';
 import type { Debt } from './debt';
 import { amountText, fromNow } from './debtWords';
 import { conversationId } from './ids';
 import { outCold } from './rest';
-import { Carrying, STACK_KINDS, areSeveral, freshness, isStackKind, knowsStack, some, stackKindOf, stackLimit, told, tradeable, wordFor } from './stacks';
+import { Carrying, Freshness, STACK_KINDS, areSeveral, freshness, isStackKind, knowsStack, some, stackKindOf, stackLimit, told, tradeable, wordFor } from './stacks';
 import type { Stores } from './stores';
+import { wearWord } from './wear';
 
 export const COINS = 'coins';
 /** What can be on a side of an offer: coins, and each kind of stack that its row in STACK_KINDS says is `tradeable`. */
@@ -36,6 +37,8 @@ export const itemValidator = v.object({
   when: v.union(v.literal('now'), v.object({ by: v.number() })),
   // Of what spoils and its giver has as they offer it: as the other is told.
   freshness: v.optional(v.union(v.literal('fresh'), v.literal('stale'))),
+  // Of a tool (town-p59.6), likewise; absent: it is not. So one that is, and was not offered as that, is not what was agreed.
+  wear: v.optional(v.literal('nearly worn out')),
 });
 export type Item = Infer<typeof itemValidator>;
 export const sideValidator = v.array(itemValidator);
@@ -67,11 +70,11 @@ export const offerValidator = v.object({ ...offerFields, left: v.number() });
 export type Offer = Infer<typeof offerValidator>;
 export type Terms = Pick<Offer, 'give' | 'want'>;
 
-// What a trade came to nothing on: who (`from` or `to`) lacks an item, or has bread that is stale now,
+// What a trade came to nothing on: who (`from` or `to`) lacks an item, or has bread that is stale now, or a tool that is nearly worn out,
 // or no room for what they would get, in their arms and store together.
 const failureValidator = v.object({
   who: v.union(v.literal('from'), v.literal('to')),
-  why: v.union(v.literal('lacks'), v.literal('stale'), v.literal('noRoom'), v.literal('arms')),
+  why: v.union(v.literal('lacks'), v.literal('stale'), v.literal('worn'), v.literal('noRoom'), v.literal('arms')),
   item: itemValidator,
   // With `arms`, which only trades from before the store took part ended with (town-3fb.14): what they would still carry.
   holding: v.optional(v.object({ kind: v.string(), count: v.number() })),
@@ -127,9 +130,9 @@ export type EndedOffer = Infer<typeof endedOfferValidator>;
 
 // "by day 20", and with `today`, the chapter's day as it is said, "by day 20, 7 days from now".
 const byText = (by: number, today?: number) => ` by day ${by}${today !== undefined && by >= today ? `, ${fromNow(by, today)}` : ''}`;
-/** "3 fresh bread", "10 coins", "5 flour by day 20", "nothing" */
+/** "3 fresh bread", "10 coins", "5 flour by day 20", "1 nearly worn out wooden axe", "nothing" */
 export const sideText = (side: Side, today?: number) =>
-  side.map(({ what, count, when, freshness: looks }) => `${amountText(what, count, looks)}${when === 'now' ? '' : byText(when.by, today)}`).join(' and ') || 'nothing';
+  side.map(({ what, count, when, freshness: looks, wear }) => `${amountText(what, count, looks ?? wear)}${when === 'now' ? '' : byText(when.by, today)}`).join(' and ') || 'nothing';
 /** "10 wheat for 5 flour by day 20"; with `today`, how far off a day is too. */
 export const termsText = ({ give, want }: Terms, today?: number) =>
   `${sideText(give, today)}${today !== undefined && daysOf(give).some((by) => by >= today) ? ',' : ''} for ${sideText(want, today)}`;
@@ -150,6 +153,8 @@ export function failureText(offer: Pick<Offer, 'from' | 'to'>, { who, why, item,
     }
     case 'stale':
       return `${you ? 'Your' : `${name}'s`} ${wordFor(item.what, item.count)} ${areSeveral(item.what, item.count) ? 'are' : 'is'} no longer fresh.`;
+    case 'worn':
+      return `${you ? 'Your' : `${name}'s`} ${wordFor(item.what, item.count)} ${areSeveral(item.what, item.count) ? 'are' : 'is'} nearly worn out.`;
     case 'noRoom':
       return you ? `You have no room for ${what}, in your arms and your store together.` : `${name} has no room for ${what}.`;
     case 'arms': {
@@ -293,23 +298,30 @@ export function readSide(given: GivenItem[], today?: { day: number; days: number
   return side;
 }
 
-/** A side as its giver offers it: with how fresh what they give now is. They have as much. */
+/** A side as its giver offers it: with how fresh what they give now is, and whether a tool is nearly worn out. */
 export const asOffered = (side: Side, giver: Actor, stores: Stores): Side =>
   side.map((item) => {
-    const looks = item.when === 'now' && item.what !== COINS ? freshness(partOf(stores, giver, stackOf(item))) : undefined;
-    return { ...item, ...(looks ? { freshness: looks } : {}) };
+    const { looks, worn } = howIs(item, giver, stores);
+    return { ...item, ...(looks ? { freshness: looks } : {}), ...(worn ? { wear: 'nearly worn out' as const } : {}) };
   });
 
 const stackOf = ({ what, count }: Item): Carrying => ({ kind: what, count });
+/** How what someone would hand over now is: how fresh, and whether one of the tools is nearly worn out. */
+function howIs(item: Item, giver: Actor, stores: Stores): { looks?: Freshness; worn?: boolean } {
+  const parts = item.when === 'now' && item.what !== COINS ? partsOf(stores, giver, stackOf(item)) : [];
+  return parts.length ? { looks: freshness(parts[0]), worn: parts.some((p) => wearWord(p.wear)) } : {};
+}
 /** How many of something a side gives now. */
 const countIn = (side: Side, what: string) => givenNow(side).filter((i) => i.what === what).reduce((sum, i) => sum + i.count, 0);
 
-/** The first item of a side, of what is given now, that its giver doesn't have, or that is no longer as fresh as it was offered. */
-export function lacking(side: Side, who: Actor, stores: Stores): { reason: 'lacks' | 'stale'; item: Item } | undefined {
+/** The first item of a side, of what is given now, that its giver doesn't have, or that is no longer as fresh, or as little worn, as it was offered. */
+export function lacking(side: Side, who: Actor, stores: Stores): { reason: 'lacks' | 'stale' | 'worn'; item: Item } | undefined {
   for (const item of givenNow(side)) {
     const has = item.what === COINS ? who.coins ?? 0 : countHeld(stores, who, item.what);
     if (has < countIn(side, item.what)) return { reason: 'lacks', item };
-    if (item.freshness === 'fresh' && freshness(partOf(stores, who, stackOf(item))) !== 'fresh') return { reason: 'stale', item };
+    const { looks, worn } = howIs(item, who, stores);
+    if (item.freshness === 'fresh' && looks !== 'fresh') return { reason: 'stale', item };
+    if (worn && !item.wear) return { reason: 'worn', item };
   }
   return undefined;
 }
@@ -317,8 +329,8 @@ export function lacking(side: Side, who: Actor, stores: Stores): { reason: 'lack
 type Party = 'from' | 'to';
 /** Why two can't trade now, whatever the offer: one has left the town or is out cold, or they are not within reach. */
 type Parted = { ok: false; reason: 'left' | 'asleep' | 'fainted'; who: Party } | { ok: false; reason: 'apart' };
-/** Why a side can't be met: `who` lacks an item, has bread that is stale now, or no room for what they would get. */
-type Unmet = { ok: false; reason: 'lacks' | 'stale' | 'noRoom'; who: Party; item: Item };
+/** Why a side can't be met: `who` lacks an item, has bread that is stale now or a tool that is nearly worn out, or no room for what they would get. */
+type Unmet = { ok: false; reason: 'lacks' | 'stale' | 'worn' | 'noRoom'; who: Party; item: Item };
 /** Why a day that an offer names can't be owed by any more: it is over, or its chapter is. */
 type Late = { ok: false; reason: 'dayPassed' | 'chapterEnded' };
 // `after`: what each of the two has once they have traded.
@@ -359,11 +371,12 @@ export function planTrade(offer: Offer, from: Actor | undefined, to: Actor | und
   // A side is one item at most.
   const goodsOf = (side: Side) => givenNow(side).find((i) => isStackKind(i.what));
   const [give, want] = [goodsOf(offer.give), goodsOf(offer.want)];
-  const out = give && partOf(stores, from!, stackOf(give));
-  const back = want && partOf(stores, to!, stackOf(want));
-  const theirs = planSwap(stores, to!, back, out);
+  const [gives, wants] = [give && stackOf(give), want && stackOf(want)];
+  const out = gives && partsOf(stores, from!, gives);
+  const back = wants && partsOf(stores, to!, wants);
+  const theirs = planSwap(stores, to!, wants, out);
   if (!theirs) return { ok: false, reason: 'noRoom', who: 'to', item: give! };
-  const mine = planSwap(stores, from!, out, back);
+  const mine = planSwap(stores, from!, gives, back);
   if (!mine) return { ok: false, reason: 'noRoom', who: 'from', item: want! };
   return { ok: true, offer, after: { from: mine, to: theirs } };
 }
@@ -382,6 +395,7 @@ export function endOf(offer: Pick<Offer, 'from' | 'to'>, plan: TradePlan): End {
       return { how: plan.reason };
     case 'lacks':
     case 'stale':
+    case 'worn':
     case 'noRoom': {
       const { ok: _, reason: why, ...failure } = plan;
       return { how: 'failed', failure: { why, ...failure } };

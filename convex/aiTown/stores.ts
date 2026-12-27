@@ -13,11 +13,14 @@
 import { Infer, v } from 'convex/values';
 import { COINS_CONTRACT } from '../contract';
 import type { Actor } from './actor';
+import { NoRoom, Taking, roomFor, take, taking } from './belt';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { depositRefusal, withdrawRefusal } from './refusals';
-import { Carrying, STACK_KINDS, Shown, aged, carryingValidator, shown, spills, spoiledIn, stackLimit, together } from './stacks';
+import { Carrying, STACK_KINDS, Shown, aged, carryingValidator, shown, spills, spoiledIn, stackLimit } from './stacks';
+import { addTo, countOf, leastWorn, takeFrom, toolsTold } from './tally';
 import type { ThingDef } from './things';
+import { isTool } from './tools';
 
 export const CHEST = 'chest';
 
@@ -55,8 +58,13 @@ export type Stores = Map<string, Store>;
 const keyOf = (store: string, character: string) => `${store}|${character}`;
 export const loadStores = (saved: Store[] | undefined): Stores => new Map((saved ?? []).map((s) => [keyOf(s.store, s.character), s]));
 
+/** All that a character has in a store: goods of a kind as one, and each tool by itself (tally.ts). */
+export const allStored = (stores: Stores, store: string, character: string | undefined): Carrying[] => (character === undefined ? undefined : stores.get(keyOf(store, character))?.items) ?? [];
+/** How many of a kind a character has in a store. */
+export const countStored = (stores: Stores, store: string, character: string | undefined, kind: string) => countOf(allStored(stores, store, character), kind);
+/** What comes out first of what a character has of a kind in a store: all of it, or, of tools, the least worn. */
 export const storedIn = (stores: Stores, store: string, character: string | undefined, kind: string): Carrying | undefined =>
-  character === undefined ? undefined : stores.get(keyOf(store, character))?.items.find((i) => i.kind === kind);
+  leastWorn(allStored(stores, store, character).filter((i) => i.kind === kind))[0];
 
 function save(stores: Stores, entry: Store) {
   const key = keyOf(entry.store, entry.character);
@@ -64,11 +72,13 @@ function save(stores: Stores, entry: Store) {
   else stores.delete(key);
 }
 
-/** Sets what a character has of a kind in a store, in place of what is there; undefined: none. */
+/** Sets all that a character has in a store. */
+export const setAllStored = (stores: Stores, store: string, character: string, items: Carrying[]) =>
+  save(stores, { ...(stores.get(keyOf(store, character)) ?? { store, character }), items });
+/** Sets what a character has of a kind in a store, in place of all there is of it, as a host does; undefined: none. */
 export function setStored(stores: Stores, store: string, character: string, kind: string, item: Carrying | undefined) {
-  const entry = stores.get(keyOf(store, character)) ?? { store, character, items: [] };
-  const others = entry.items.filter((i) => i.kind !== kind);
-  save(stores, { ...entry, items: item ? [...others, item] : others });
+  const others = allStored(stores, store, character).filter((i) => i.kind !== kind);
+  setAllStored(stores, store, character, item ? addTo(others, item) : others);
 }
 
 /** Every kind that some store holds, in the order of STACK_KINDS. */
@@ -79,6 +89,11 @@ export type StoredView = Shown & { holds: number };
 export function storedView(stores: Stores, store: string, character: string | undefined, kind: string, contract: string | undefined): StoredView {
   const item = storedIn(stores, store, character, kind);
   const { freshness: looks, ...goods } = shown(item ?? { kind, count: 0 }, contract);
+  if (item && isTool(kind)) {
+    // `wear` is of the one that comes out first; how many of them are worn is in the words.
+    const tools = allStored(stores, store, character).filter((i) => i.kind === kind);
+    return { ...goods, count: tools.length, ...(goods.told ? { told: toolsTold(tools) } : {}), holds: storeHolds(store, kind) };
+  }
   return { ...goods, holds: storeHolds(store, kind), ...(item && looks ? { freshness: looks } : {}) };
 }
 /** Of every kind it holds, those there are none of too. */
@@ -139,7 +154,7 @@ export function planDeposit(inReach: string[], stores: Stores, who: Actor, count
   const takes = inReach.filter((s) => storeHolds(s, kind) > 0);
   if (!takes.length) return { ok: false, reason: 'wrongKind', holding, store: inReach[0] };
   if (count !== undefined && count > holding.count) return { ok: false, reason: 'tooMany', holding };
-  const room = (s: string) => storeHolds(s, kind) - (storedIn(stores, s, who.human, kind)?.count ?? 0);
+  const room = (s: string) => storeHolds(s, kind) - countStored(stores, s, who.human, kind);
   const store = takes.find((s) => room(s) > 0);
   if (!store) return { ok: false, reason: 'full', holding, store: takes[0] };
   const offered = count ?? holding.count;
@@ -148,47 +163,43 @@ export function planDeposit(inReach: string[], stores: Stores, who: Actor, count
   return { ok: true, store, kind, put, unstored: offered - put, ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}) };
 }
 
-/** Does it: the store holds more, put together with what was there, and the arms less. */
+/** Does it: the store holds more, put together with what was there but for tools, and the arms less. */
 export function applyDeposit(stores: Stores, who: Actor, plan: DepositPlan & { ok: true }) {
-  const { store, kind, put } = plan;
-  const there = storedIn(stores, store, who.human, kind);
-  setStored(stores, store, who.human!, kind, together(kind, there, { ...who.carrying!, count: put }));
+  const { store, put } = plan;
+  setAllStored(stores, store, who.human!, addTo(allStored(stores, store, who.human), { ...who.carrying!, count: put }));
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;
 }
 
 export type WithdrawPlan =
-  | { ok: true; store: string; kind: string; taken: number; left: number; holding: Carrying }
-  // Why not: no store in reach; none of that kind in it; the arms hold another kind; they are full; more
+  | ({ ok: true; store: string; kind: string; taken: number; left: number } & Taking)
+  // Why not: no store in reach; none of that kind in it; the arms hold another kind; they are full, or of a tool the belt too; more
   // was asked for than is there.
   | { ok: false; reason: 'noStore' }
   | { ok: false; reason: 'none'; store: string }
-  | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying }
+  | NoRoom
   | { ok: false; reason: 'tooMany'; there: number };
 
 /**
  * What taking `kind` from a character's own store would do: all of it, or `count`, up to what the arms
- * hold. `inReach`: the kinds of store within their reach, nearest first; the first that has some is meant.
+ * hold; of tools one, the least worn. `inReach`: the kinds of store within their reach, nearest first; the first that has some is meant.
  */
 export function planWithdraw(inReach: string[], stores: Stores, who: Actor, kind: string, count?: number): WithdrawPlan {
   if (!who.human || !inReach.length) return { ok: false, reason: 'noStore' };
   const store = inReach.find((s) => storedIn(stores, s, who.human, kind));
   if (!store) return { ok: false, reason: 'none', store: inReach[0] };
-  const there = storedIn(stores, store, who.human, kind)!;
-  const holding = who.carrying;
-  if (holding && holding.kind !== kind) return { ok: false, reason: 'otherKind', holding };
-  const room = stackLimit(kind) - (holding?.count ?? 0);
-  if (holding && room <= 0) return { ok: false, reason: 'full', holding };
-  if (count !== undefined && count > there.count) return { ok: false, reason: 'tooMany', there: there.count };
-  const taken = Math.min(count ?? there.count, room);
-  return { ok: true, store, kind, taken, left: there.count - taken, holding: together(kind, holding, { ...there, count: taken }) };
+  const there = countStored(stores, store, who.human, kind);
+  const room = roomFor(who, kind);
+  if (!room.ok) return room;
+  if (count !== undefined && count > there) return { ok: false, reason: 'tooMany', there };
+  const taken = Math.min(count ?? there, room.room);
+  return { ok: true, store, kind, taken, left: there - taken, ...taking(who, { ...storedIn(stores, store, who.human, kind)!, count: taken }, room.onto) };
 }
 
-/** Does it: the store holds less, the arms more. */
+/** Does it: the store holds less, the arms or the belt more. */
 export function applyWithdraw(stores: Stores, who: Actor, plan: WithdrawPlan & { ok: true }) {
-  const there = storedIn(stores, plan.store, who.human, plan.kind)!;
-  setStored(stores, plan.store, who.human!, plan.kind, plan.left > 0 ? { ...there, count: plan.left } : undefined);
-  who.carrying = plan.holding;
+  setAllStored(stores, plan.store, who.human!, takeFrom(allStored(stores, plan.store, who.human), plan.kind, plan.taken).left);
+  take(who, plan);
 }
 
 // Into and out of a character's own store within reach; neither takes any time. `store`: the kind of store

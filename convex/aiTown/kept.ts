@@ -14,12 +14,15 @@
 import { Infer, v } from 'convex/values';
 import type { Actor } from './actor';
 import { BOARD } from './board';
+import { NoRoom, Taking, roomFor, take, taking } from './belt';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { debtToldValidator } from './debt';
 import { collectRefusal } from './refusals';
-import { Carrying, aged, carryingValidator, freshness, spoiledIn, stackLimit, told, together } from './stacks';
+import { Carrying, aged, carryingValidator, freshness, spoiledIn, told } from './stacks';
+import { addTo, countOf, leastWorn, takeFrom } from './tally';
 import type { ThingDef } from './things';
+import { wearWord } from './wear';
 
 export const keptValidator = v.object({
   character: v.string(),
@@ -50,12 +53,8 @@ export function changeKept(kept: KeptFor, character: string, change: Partial<Kep
 
 export const keptItems = (kept: KeptFor, character: string | undefined): Carrying[] => (character === undefined ? undefined : kept.get(character)?.items) ?? [];
 
-/** Goods are kept for a character, put together with those of the kind there. */
-export function keepGoods(kept: KeptFor, character: string, { kind, count, age }: Carrying) {
-  const items = keptItems(kept, character);
-  const there = items.find((i) => i.kind === kind);
-  changeKept(kept, character, { items: [...items.filter((i) => i.kind !== kind), together(kind, there, { count, age })] });
-}
+/** Goods are kept for a character, put together with those of the kind there; a tool by itself, as each has its own wear (tally.ts). */
+export const keepGoods = (kept: KeptFor, character: string, goods: Carrying) => changeKept(kept, character, { items: addTo(keptItems(kept, character), goods) });
 
 /** Coins are kept for a character who is away, of the chapter running. */
 export function keepCoins(kept: KeptFor, character: string, chapter: number, count: number) {
@@ -97,11 +96,11 @@ export const atBoard = (things: ThingDef[], who: Actor) => thingsInReach(things,
 // Words
 // ---------------------------------------------------------------------------
 
-/** "5 flour, 2 bread (fresh)" */
+/** "5 flour, 2 bread (fresh), 1 wooden axe (nearly worn out)" */
 export const itemsText = (items: Carrying[]) =>
   items
     .map((i) => {
-      const looks = freshness(i);
+      const looks = freshness(i) ?? wearWord(i.wear);
       return `${told(i)}${looks ? ` (${looks})` : ''}`;
     })
     .join(', ');
@@ -114,35 +113,34 @@ export const keptSpoiledText = (kind: string, count: number) => spoiledIn('kept 
 // ---------------------------------------------------------------------------
 
 export type CollectPlan =
-  | { ok: true; kind: string; taken: number; left: number; holding: Carrying }
+  | ({ ok: true; kind: string; taken: number; left: number } & Taking)
   // Why not: no board in reach; nothing kept, or none of that kind; several kinds, and none named; the arms hold
-  // another kind; they are full; more was asked for than is there.
+  // another kind; they are full, or of a tool the belt too; more was asked for than is there.
   | { ok: false; reason: 'noBoard' | 'nothing' | 'none' }
   | { ok: false; reason: 'which'; items: Carrying[] }
-  | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying }
-  | { ok: false; reason: 'tooMany'; there: Carrying };
+  | NoRoom
+  | { ok: false; reason: 'tooMany'; there: { kind: string; count: number } };
 
-/** What collecting `kind`, or the only kind kept, would do: all of it, or `count`, up to what the arms hold. */
+/** What collecting `kind`, or the only kind kept, would do: all of it, or `count`, up to what the arms hold; of tools one, the least worn. */
 export function planCollect(things: ThingDef[], kept: KeptFor, who: Actor, kind?: string, count?: number): CollectPlan {
   if (!atBoard(things, who)) return { ok: false, reason: 'noBoard' };
   const items = keptItems(kept, who.human);
   if (!items.length) return { ok: false, reason: 'nothing' };
-  if (!kind && items.length > 1) return { ok: false, reason: 'which', items };
-  const there = kind ? items.find((i) => i.kind === kind) : items[0];
-  if (!there) return { ok: false, reason: 'none' };
-  const holding = who.carrying;
-  if (holding && holding.kind !== there.kind) return { ok: false, reason: 'otherKind', holding };
-  const room = stackLimit(there.kind) - (holding?.count ?? 0);
-  if (holding && room <= 0) return { ok: false, reason: 'full', holding };
+  if (!kind && items.some((i) => i.kind !== items[0].kind)) return { ok: false, reason: 'which', items };
+  const [first] = leastWorn(items.filter((i) => i.kind === (kind ?? items[0].kind)));
+  if (!first) return { ok: false, reason: 'none' };
+  const there = { kind: first.kind, count: countOf(items, first.kind) };
+  const room = roomFor(who, there.kind);
+  if (!room.ok) return room;
   if (count !== undefined && count > there.count) return { ok: false, reason: 'tooMany', there };
-  const taken = Math.min(count ?? there.count, room);
-  return { ok: true, kind: there.kind, taken, left: there.count - taken, holding: together(there.kind, holding, { ...there, count: taken }) };
+  const taken = Math.min(count ?? there.count, room.room);
+  return { ok: true, kind: there.kind, taken, left: there.count - taken, ...taking(who, { ...first, count: taken }, room.onto) };
 }
 
-/** Does it: less is kept, and the arms hold more. */
-export function applyCollect(kept: KeptFor, who: Actor, { kind, left, holding }: CollectPlan & { ok: true }) {
-  changeKept(kept, who.human!, { items: keptItems(kept, who.human).flatMap((i) => (i.kind !== kind ? [i] : left ? [{ ...i, count: left }] : [])) });
-  who.carrying = holding;
+/** Does it: less is kept, and the arms or the belt hold more. */
+export function applyCollect(kept: KeptFor, who: Actor, plan: CollectPlan & { ok: true }) {
+  changeKept(kept, who.human!, { items: takeFrom(keptItems(kept, who.human), plan.kind, plan.taken).left });
+  take(who, plan);
 }
 
 export const keptCommands = {

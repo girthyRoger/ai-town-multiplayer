@@ -73,6 +73,8 @@ const cantPayValidator = v.object({
     // Of what the one who owes has.
     v.literal('lacks'),
     v.literal('stale'),
+    // Of a tool (town-p59.6): it is nearly worn out.
+    v.literal('worn'),
     // Of the other: not within reach, out cold beside them, or with arms that can't take it.
     v.literal('apart'),
     v.literal('otherAsleep'),
