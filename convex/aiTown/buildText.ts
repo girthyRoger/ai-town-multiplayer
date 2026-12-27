@@ -1,0 +1,96 @@
+// What players are told of placing and raising what they build (epics town-p59, town-b4k, town-beo). Never what a building takes,
+// nor how much more of it a site wants: that is in the books.
+import { doorstep } from './building';
+import { BUILDS, footprint } from './builds';
+import { cellText, whereText } from './cells';
+import { CUT_SHORT, CutShort } from './farming';
+import { FIRE_PIT } from './fires';
+import { Misfit, misfitText } from './ground';
+import { aThing, capital } from './names';
+import type { Placed } from './placed';
+import type { WorkRefusedAt } from './sites';
+import { told } from './stacks';
+
+const nameOf = (kind: string) => BUILDS[kind].names[0];
+type Spot = { kind: string; x: number; y: number };
+
+/** What it would cover, and where its door would be. */
+const lies = ({ kind, x, y }: Spot) => {
+  const covers = `${whereText(footprint({ kind, x, y }))}, and has to keep a gap of one cell all round it that can be walked`;
+  const door = doorstep({ kind, x, y });
+  return door ? `${covers}. Its door would face south, at ${whereText(door.door)}, and be entered from ${cellText(door.front)}` : covers;
+};
+/** The answer to where a building would stand, before its ground is held. */
+export const askedText = (spot: Spot) => `${capital(aThing(nameOf(spot.kind)))} would fit there. It would cover ${lies(spot)}. Nothing is marked yet: town build ${nameOf(spot.kind)} ${spot.x} ${spot.y} --confirm marks the ground as your building site.`;
+/** The answer once it is held. */
+export const heldText = ({ kind, x, y }: Spot) =>
+  `The ground at ${whereText(footprint({ kind, x, y }))} is marked as ${BUILDS[kind].owned ? 'your' : 'a'} building site (${aThing(nameOf(kind))}). Nothing else can be built there, and nobody can till it. Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.`;
+/** Begun with what was in the arms (`put`), at what they build with bare hands. */
+export const begunText = ({ kind, x, y }: Spot, put: { kind: string; count: number }) =>
+  `You put down ${told(put)} at ${cellText({ x, y })} and begin to build ${aThing(nameOf(kind))}.`;
+export const workingText = (placed: Pick<Placed, 'kind' | 'owner'>, mine: boolean) => `You begin to work on ${mine ? 'your' : placed.owner ? `${placed.owner.name}'s` : 'the'} ${nameOf(placed.kind)}.`;
+export const takenDownText = (placed: Pick<Placed, 'kind' | 'site'>) =>
+  `You took down the building site (${aThing(nameOf(placed.kind))}), and the ground is free again.${placed.site!.brought.length ? ' All that was brought lies there.' : ''}`;
+
+// ---------------------------------------------------------------------------
+// Refusals
+// ---------------------------------------------------------------------------
+
+export type GroundRefused =
+  | { reason: 'noKind' | 'inside' | 'outOfSight' | 'outOfReach' }
+  | { reason: 'misfit'; kind: string; found: Misfit[] };
+
+/** Why the ground can't be held for it. */
+export function groundRefusal(plan: GroundRefused, { kind, x, y }: Spot): string {
+  switch (plan.reason) {
+    case 'noKind':
+      return `Nobody can build ${aThing(kind)}.`;
+    case 'inside':
+      return "You can't build in here: it has to stand on open grass out in the town.";
+    case 'outOfSight':
+      return `You can't see ${cellText({ x, y })} from here. Go nearer, and choose a place in view.`;
+    case 'outOfReach':
+      return `${capital(aThing(nameOf(kind)))} is built where you are: ${cellText({ x, y })} is not next to you.`;
+    case 'misfit':
+      return misfitText(plan.kind, plan.found);
+  }
+}
+/** With no cell named: none of those in reach will do. */
+export const noSpotText = (kind: string) => `There's no place within reach for ${aThing(nameOf(kind))}: it needs plain grass, with a gap of one cell all round it that can be walked.`;
+
+/** Why the work can't begin. */
+export function workRefusal({ reason }: WorkRefusedAt): string {
+  switch (reason) {
+    case 'already':
+      return 'You are working on this already.';
+    case 'talking':
+      return "You can't build while you're in a conversation.";
+    case 'none':
+      return "There's no building site within reach.";
+    case 'noMaterials':
+      return 'There is nothing to work in here now: the building site wants more brought to it first.';
+    case 'noHammer':
+      return 'This is built with a hammer, and there is none on your belt. A mallet is one.';
+  }
+}
+export const takeDownRefusal = (plan: { reason: 'none' } | { reason: 'notYours'; by: string }) =>
+  plan.reason === 'none' ? "There's nothing of yours to take down within reach." : `This is ${plan.by}'s building site, and only ${plan.by} can take it down.`;
+// ---------------------------------------------------------------------------
+// The end of the work
+// ---------------------------------------------------------------------------
+
+/** Why someone stops: it stands, or there is nothing left to work in, or their hammer broke, or the site is gone. */
+export type BuildEndReason = 'done' | 'noMaterials' | 'noHammer' | 'gone' | CutShort;
+const WHY: Record<Exclude<BuildEndReason, 'done'>, string> = {
+  ...CUT_SHORT,
+  noMaterials: 'All that was brought is worked in, and the building site wants more.',
+  noHammer: 'You have no hammer on your belt any more.',
+  gone: 'The building site is gone.',
+};
+/** `count`: the pieces they worked in themselves. A campfire has no wood in it as it stands: what it is built of is not fuel. */
+export const buildOverText = (kind: string, count: number, reason: BuildEndReason) => {
+  const what = nameOf(kind);
+  const worked = count ? ` You worked in ${count}, and that is kept.` : '';
+  if (reason === 'done') return `You are done building: the last of the work on the ${what} is done.${kind === FIRE_PIT ? ' It is not lit: put wood in it, and it burns.' : ''}`;
+  return `You are no longer building the ${what}.${reason === 'gone' ? '' : worked} ${WHY[reason]}`;
+};

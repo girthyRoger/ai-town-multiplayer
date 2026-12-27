@@ -2,6 +2,7 @@
 // up in it, run by the engine as it runs (town-beo).
 import { defaultWorldMap } from '../map';
 import { footprint } from './builds';
+import { groundProblem, thingsByCell } from './farming';
 import { Game } from './game';
 import { misfits } from './ground';
 import { inMainArea, isWalkable } from './mapRefresh';
@@ -33,8 +34,11 @@ export const LOTS = (() => {
   const corners = footprint({ kind: 'mill', x: 0, y: 0 });
   const open = ({ x, y }: { x: number; y: number }) =>
     corners.every(([dx, dy]) => [-2, 2].every((a) => [-2, 2].every((b) => inMainArea(map, { x: x + dx + a, y: y + dy + b }))));
+  // Looked at once for each cell, not again for each corner: with that, the whole town is gone through in a moment.
+  const thingAt = thingsByCell(map);
+  const grass = Array.from({ length: map.width }, (_, x) => Array.from({ length: map.height }, (__, y) => !groundProblem(map, x, y, thingAt)));
   const all: Array<{ x: number; y: number }> = [];
-  for (let x = 0; x <= TOWN.x1; x++) for (let y = 0; y <= TOWN.y1; y++) if (!misfits('mill', { x, y }, { map, soil: new Map() }).length) all.push({ x, y });
+  for (let x = 0; x <= TOWN.x1; x++) for (let y = 0; y <= TOWN.y1; y++) if (corners.every(([dx, dy]) => grass[x + dx]?.[y + dy]) && !misfits('mill', { x, y }, { map, soil: new Map() }).length) all.push({ x, y });
   const found: typeof all = [];
   for (const lot of [...all.filter(open), ...all]) if (found.every((f) => Math.abs(f.x - lot.x) > 8 || Math.abs(f.y - lot.y) > 9)) found.push(lot);
   return found;

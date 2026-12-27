@@ -1,6 +1,7 @@
 // The numbers of trades that are still being built (epics town-b4k, town-beo, town-r1r): what the books want to know of
 // them. A book says a thing only once its number is here, so none tells one that is made up. Each lane adds its line below,
 // out of its own table, and takes its name out of `STILL_TO_COME` in books.test.ts; the books need no other change.
+import { LAPSES_AFTER, PIECE_ENERGY, PIECE_MS, piecesOf } from './building';
 import type { Tier } from './tools';
 
 /** How something is raised (town-beo.4). */
@@ -41,4 +42,6 @@ export const NUMBERS: {
   /** By kind of rock: "copper rock". */
   rocks?: () => Record<string, Rock>;
   upkeep?: () => Upkeep;
-} = {};
+} = {
+  raising: () => ({ pieceMs: PIECE_MS, pieceEnergy: PIECE_ENERGY, piecesOf, lapsesAfterMs: LAPSES_AFTER }),
+};

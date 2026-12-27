@@ -72,7 +72,9 @@ function subjects(asked: Asked): Subject[] {
     const place = known.find((p) => whereText(p.cells) === where);
     const built = placed.get(t.id);
     const name = built?.owner ? placedName(built, me, places) : place?.name ?? `the ${kindName(GROUND_CONTRACT, t.kind)}`;
-    return { names: [name], kind: t.kind, where, text: sentences(place?.description || effect(t.kind), standsText(t)) };
+    // A building of one's own is found by the name that all know it by, too.
+    const called = built && places.find(({ id }) => id === t.id)?.name;
+    return { names: [name, ...(called ? [called] : [])], kind: t.kind, where, text: sentences(place?.description || effect(t.kind), standsText(t)) };
   };
   const own = (p: Property): Subject => {
     const place = places.find(({ id }) => id === p.id);
@@ -88,7 +90,7 @@ function subjects(asked: Asked): Subject[] {
     ...others.map(thing),
     ...(trees ? [{ names: ['the trees'], kind: TREE, where: trees, text: sentences(effect(TREE)) }] : []),
     ...players.map((p) => ({ names: [p.name], where: cellText(p.position), text: sentences(p.description) })),
-    ...known.filter((p) => !property.some(({ id }) => id === p.id)).map((p) => ({ names: [p.name], where: whereText(p.cells), text: sentences(p.description) })),
+    ...known.filter((p) => !inView.has(p.id) && !property.some(({ id }) => id === p.id)).map((p) => ({ names: [p.name], where: whereText(p.cells), text: sentences(p.description) })),
   ];
 }
 

@@ -26,6 +26,8 @@ import { FIRST_MADE, RECIPES } from './recipeTable';
 import { className } from './vision';
 import { RENTS, unpaidText } from './rents';
 import type { MillPlan } from './crafting';
+import { BUILDING_SITE } from './builds';
+import { noUseText } from './sites';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 import { TOLD } from './toldKinds';
 
@@ -181,6 +183,7 @@ export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: strin
     case 'none':
       return `There's ${into ? `no ${called(into)}` : `nothing that takes ${some(plan.holding.kind)}`} within reach.`;
     case 'wrongKind':
+      if (plan.into === BUILDING_SITE) return noUseText(plan.holding.kind);
       return takesOnly(called(plan.into), listNames(Object.keys(CONTAINERS[plan.into]).filter(knows)), plan.holding);
     case 'full':
       return `${into ? `No ${called(into)}` : 'Nothing'} within reach has room for more ${some(plan.holding.kind)}.`;
@@ -527,8 +530,10 @@ function whyBefore(command: string, reason: string, contract: string): string | 
   const rented = reason === 'unpaid' && Object.entries(RENTS).find(([, { use }]) => use === command);
   return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ kind: rented[0], price: rented[1].price }, false) : undefined;
 }
+// What a command does, where its name is not the word for it.
+const DOES: Record<string, string> = { placeSite: 'mark the ground', work: 'build', takeDown: 'take the building site down' };
 /** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
 export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = ECONOMY_CONTRACT) => {
   const why = whyBefore(command, reason, contract) ?? inWordsOf(contract, saved);
-  return `You did not ${command}${what === undefined || count === undefined ? '' : ` ${told({ kind: what, count })}`}${into ? ` into the ${kindName(contract, into)}` : ''} after all. Why, at the time: ${why}`;
+  return `You did not ${DOES[command] ?? command}${what === undefined || count === undefined ? '' : ` ${told({ kind: what, count })}`}${into ? ` into the ${kindName(contract, into)}` : ''} after all. Why, at the time: ${why}`;
 };

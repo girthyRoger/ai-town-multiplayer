@@ -87,13 +87,13 @@ test('the engine writes only the rows that something happened to, and one that h
   t.pass(game, 1008);
   game.world.soil.set(plotId(9, 15), plotOf(9, 15, tilled()));
   game.world.soil.get(plotId(1, 1))!.cell = sow('potato');
-  game.world.placed.get(PIT.id)!.idleFor = 0;
+  game.world.placed.get(PIT.id)!.price = 3;
   game.world.placed.delete(CHEST.id);
   game.world.stores.clear();
   expect(await t.save(game)).toEqual({ soil: { put: ['0,0', '1,1'], gone: ['2,2'] }, placed: { put: [PIT.id], gone: [CHEST.id] }, stored: { put: [], gone: [CHEST_ROW] } });
   expect(await t.save(game)).toEqual(NOTHING);
   expect(t.rows('soilBlocks').map((r) => [r.block, r.asOf - START]).sort()).toEqual([['0,0', 1008], ['1,0', 0], ['1,1', 1008]]);
-  expect(t.rows('placed')).toMatchObject([{ id: PIT.id, idleFor: 0, state: { burnsFor: PIT.state!.burnsFor! - 1008 }, asOf: START + 1008 }]);
+  expect(t.rows('placed')).toMatchObject([{ id: PIT.id, price: 3, idleFor: 0, state: { burnsFor: PIT.state!.burnsFor! - 1008 }, asOf: START + 1008 }]);
   expect(standing(await t.load())).toEqual(standing(game));
 });
 

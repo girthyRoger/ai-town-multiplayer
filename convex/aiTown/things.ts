@@ -382,7 +382,8 @@ export function thingsInView(opts: {
   const feeDue = opts.feeDue ?? feesDue({}, undefined);
   const knowsFoods = knows(opts.contract, FOODS_CONTRACT);
   const isTaken = (container: string, kind: string) => knowsTaken(opts.contract, container, kind);
-  const put = planPut(opts.things, opts.states, viewer, undefined, undefined, isTaken);
+  // A building site takes some of the same, so that what is put has to say into which: for a CLI that is told of sites.
+  const put = planPut(opts.things, opts.states, viewer, undefined, undefined, isTaken, kindFor(opts.contract, BUILDING_SITE) ? opts.placed : undefined);
   // What could be made there now: each by name, and for an older CLI the one food it knows, by the verb alone.
   const makeHere = (verb: 'bake' | 'cook', thing: ThingDef) => {
     const foods = foodsMade(verb === 'bake' ? 'baking' : 'cooking', (kind) => knowsStack(opts.contract, kind));

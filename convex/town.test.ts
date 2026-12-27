@@ -2699,7 +2699,8 @@ describe('the store (town-3fb.4)', () => {
     await expect(t.now('Tess', moveTo, { target: 'chest' })).rejects.toThrow("You can't see a chest from here.");
   });
 
-  test('look, a wake, the log and character are the same whatever is in the store, next to it or not (criteria 11, 12)', async () => {
+  // Each by itself: a wake, a look and more, nine times over, is much for one.
+  test.each([['next to it', { x: 5, y: 5 }], ['away from it', { x: 5, y: 9 }]])('look, a wake, the log and character are the same whatever is in the store, %s (criteria 11, 12)', async (_where, position) => {
     const t = await chest();
     const seen = { id: 'chest:1', kind: 'chest', distance: 1.41, direction: 'north-east', nearest: { x: 6, y: 4 }, near: { id: 'copse', name: 'the copse' }, cells: [[6, 4]] };
     await t.heard('Tess');
@@ -2716,20 +2717,19 @@ describe('the store (town-3fb.4)', () => {
         delete heard.wake.effects;
         return [heard, await t.now('Tess', look), await t.now('Tess', character), await t.now('Tess', log)];
       };
-      for (const position of [{ x: 5, y: 5 }, { x: 5, y: 9 }]) {
-        await t.patchPlayer('Tess', { position });
-        for (const held of [undefined, 'wheat', 'water']) {
-          await t.carrying(held, 1);
-          const near = position.y === 5;
-          const actions = !near ? [] : held === 'wheat' ? ['store', 'deposit', 'withdraw'] : ['store', 'withdraw'];
-          // Empty, part full, and full of all it holds.
-          for (const [wheat, flour, bread] of [[0, 0, 0], [43, 37, 13], [75, 75, 15]]) {
-            await t.host(setStore, { name: 'Tess', wheat, flour, bread });
-            expect(JSON.stringify(await told())).not.toMatch(/"count":(43|37|13|75|15)\b|\b(43|37|13|75|15) (wheat|flour|bread)|"holds"|"items"|"stores?":/);
-            const thing = await t.thing('chest');
-            if (near) expect(thing).toEqual({ ...seen, actions });
-            else expect(thing).toEqual({ ...seen, distance: expect.any(Number), direction: expect.any(String), actions });
-          }
+      await t.patchPlayer('Tess', { position });
+      const near = position.y === 5;
+      for (const held of [undefined, 'wheat', 'water']) {
+        await t.carrying(held, 1);
+        const actions = !near ? [] : held === 'wheat' ? ['store', 'deposit', 'withdraw'] : ['store', 'withdraw'];
+        // Empty, part full, and full of all it holds.
+        for (const [wheat, flour, bread] of [[0, 0, 0], [43, 37, 13], [75, 75, 15]]) {
+          await t.host(setStore, { name: 'Tess', wheat, flour, bread });
+          const all = await told();
+          expect(JSON.stringify(all)).not.toMatch(/"count":(43|37|13|75|15)\b|\b(43|37|13|75|15) (wheat|flour|bread)|"holds"|"items"|"stores?":/);
+          const thing = all[1].things.find(({ kind }: { kind: string }) => kind === 'chest');
+          if (near) expect(thing).toEqual({ ...seen, actions });
+          else expect(thing).toEqual({ ...seen, distance: expect.any(Number), direction: expect.any(String), actions });
         }
       }
     } finally {
@@ -4341,9 +4341,9 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'buy', 'chop', 'collect', 'cook', 'deposit', 'drop', 'equip', 'fish', 'grab', 'harvest', 'make', 'mill', 'pick', 'plant', 'put', 'rent', 'sell', 'till', 'unequip', 'water', 'withdraw']);
-    // `pick` needs a newer CLI: see foods.
-    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick']).size).toBe(covered.length);
+    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'buy', 'chop', 'collect', 'cook', 'deposit', 'drop', 'equip', 'fish', 'grab', 'harvest', 'make', 'mill', 'pick', 'placeSite', 'plant', 'put', 'rent', 'sell', 'takeDown', 'till', 'unequip', 'water', 'withdraw', 'work']);
+    // These need a newer CLI: see foods, and aiTown/raising.test.ts.
+    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown']).size).toBe(covered.length);
   });
 
   test('asleep by then, or gone from the town, which they are told as they come back', async () => {

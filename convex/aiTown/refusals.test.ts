@@ -1,5 +1,6 @@
 // That no refusal tells what a thing is made or built of (town-p59.9): the books do.
 import { bookRefusal } from './books';
+import { groundRefusal, noSpotText, takeDownRefusal, workRefusal } from './buildText';
 import { BUILDS } from './builds';
 import { FITTINGS } from './fittings';
 import { misfitText } from './ground';
@@ -7,6 +8,7 @@ import { RECIPES } from './recipeTable';
 import * as refusals from './refusals';
 import { HELD, recipeAmountsIn, refusalTexts, refusalsGivingAway } from './refusals.forTests';
 import { rentRefusal } from './rents';
+import { noUseText, siteText } from './sites';
 
 const nameOf = () => 'Theo';
 /** By function, what it is asked with beside the plan: once for each way of asking. */
@@ -26,9 +28,10 @@ const ASKED: Record<string, Array<Parameters<typeof refusalTexts>[1] & object>> 
   // What an oven lacks is told all together, and what the arms do one by one.
   bakeRefusal: Object.entries(RECIPES).map(([food, { takes }]) => ({ more: (reason) => ({ what: reason === 'lacks' ? Object.keys(takes) : Object.keys(takes)[0] }), rest: [nameOf, { food }] })),
   cookRefusal: Object.entries(RECIPES).map(([food, { takes }]) => ({ more: { what: Object.keys(takes)[0] }, rest: [nameOf, { food }] })),
+  groundRefusal: Object.keys(BUILDS).map((kind) => ({ more: { kind, found: [{ why: 'taken', by: 'a tree', cells: [[1, 2]] }] }, rest: [{ kind, x: 1, y: 2 }] })),
   bookRefusal: [{ more: { book: 'smithing', title: 'Hammer and Tongs', name: 'poems' } }],
 };
-const all = { ...refusals, rentRefusal, bookRefusal } as Record<string, unknown>;
+const all = { ...refusals, rentRefusal, bookRefusal, groundRefusal, workRefusal } as Record<string, unknown>;
 const wording = Object.entries(all).filter(([name]) => name.endsWith('Refusal')) as Array<[string, (plan: any, ...rest: any[]) => string]>;
 
 test('no refusal gives away how much of anything a thing takes (town-p59.9)', () => {
@@ -39,7 +42,13 @@ test('no refusal gives away how much of anything a thing takes (town-p59.9)', ()
       expect(refusalsGivingAway(refusal, asked)).toEqual([]);
     }
   }
-  for (const kind of Object.keys(BUILDS)) expect(recipeAmountsIn(misfitText(kind, [{ why: 'taken', by: 'a tree', cells: [[1, 2]] }]))).toEqual([]);
+  for (const kind of Object.keys(BUILDS)) {
+    // Nor does a site, of what it still wants (town-beo.4).
+    const site = { kind, site: { brought: [{ kind: 'wood', count: 1 }], done: 1 } };
+    const said = [misfitText(kind, [{ why: 'taken', by: 'a tree', cells: [[1, 2]] }]), noSpotText(kind), siteText(site, true), noUseText('wood')];
+    expect(said.flatMap((text) => recipeAmountsIn(text, { held: 1 }))).toEqual([]);
+  }
+  expect(recipeAmountsIn(`${takeDownRefusal({ reason: 'none' })} ${takeDownRefusal({ reason: 'notYours', by: 'Rosa' })}`)).toEqual([]);
 });
 
 test('and one that did would be found, in digits or in words', () => {

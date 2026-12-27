@@ -1,0 +1,124 @@
+// The commands that put up what players build, declared as command.ts says (epics town-p59, town-b4k, town-beo): the ground
+// is held for it, someone works on it, and a site is taken down again. The rules are in ground.ts and building.ts.
+//
+// None of them puts up what blocks the ground (command.ts, `rejoin`): a site can be walked across, and stands only by
+// timed work, in the engine (raising.ts). The player API refuses first, with the reason; the engine's refusal covers what
+// changed in between, as when another held the ground first.
+import { v } from 'convex/values';
+import type { Actor } from './actor';
+import { toolSpeed } from './belt';
+import { PIECE_MS, bring, isConfirmed, wantsOf } from './building';
+import { GroundRefused, groundRefusal, takeDownRefusal, workRefusal } from './buildText';
+import { BUILDS, isBuild } from './builds';
+import { Town, answeredAtOnce, handsOf } from './command';
+import { misfits } from './ground';
+import { Placed, addPlaced, placedId } from './placed';
+import { withinReach } from './reach';
+import { WorkRefusedAt, planTakeDown, planWork } from './sites';
+import { takeDown } from './takeDown';
+import { canSeePlayer, nearestCell } from './vision';
+import { beginWork } from './work';
+import { TIERS } from './tools';
+import { InSpirits, inSpirits, workTime } from './workSpeed';
+
+type Spot = { kind: string; x: number; y: number };
+type Refused<Why> = { ok: false } & Why;
+
+/**
+ * Whether the ground can be held for something, its top left cell there: a building's by whoever sees the spot, and what is
+ * built with bare hands where they are.
+ */
+export function planGround({ map, world }: Pick<Town, 'map'> & { world: Pick<Town['world'], 'soil'> }, who: Actor, { kind, x, y }: Spot): { ok: true } | Refused<GroundRefused> {
+  if (!isBuild(kind)) return { ok: false, reason: 'noKind' };
+  if (who.inside || !map) return { ok: false, reason: 'inside' };
+  if (!canSeePlayer(who.position, { x, y })) return { ok: false, reason: 'outOfSight' };
+  if (!isConfirmed(kind) && !withinReach(who.position, { kind, cells: [[x, y]] })) return { ok: false, reason: 'outOfReach' };
+  const found = misfits(kind, { x, y }, { map, soil: world.soil });
+  return found.length ? { ok: false, reason: 'misfit', kind, found } : { ok: true };
+}
+
+/** The nearest cell in reach where it fits, north first of those as near, and the one they stand on last. */
+export function spotInReach(town: Parameters<typeof planGround>[0], who: Actor, kind: string): { x: number; y: number } | undefined {
+  const [x, y] = [Math.round(who.position.x), Math.round(who.position.y)];
+  const around = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ({ x: x + dx, y: y + dy })));
+  const far = (cell: { x: number; y: number }) => (cell.x === x && cell.y === y ? 9 : Math.abs(cell.x - x) + Math.abs(cell.y - y));
+  return around.sort((a, b) => far(a) - far(b)).find((cell) => planGround(town, who, { kind, ...cell }).ok);
+}
+
+/** The ground is held from now on, and is told of as a site. */
+function holdGround(town: Town, playerId: string, { kind, x, y }: Spot): Placed {
+  const owner = BUILDS[kind].owned && { character: town.playerOf(playerId)!.human!, name: town.nameOf(playerId) };
+  const site = addPlaced(town.world, { kind, x, y, ...(owner ? { owner } : {}), site: { brought: [], done: 0 } });
+  // A site blocks nothing, so nobody has to make way.
+  town.rejoin('opened');
+  return site;
+}
+
+/** The game time that the next piece takes someone. The time of a piece is with a mallet, the first hammer; a better one is faster by as much as it is better. */
+export const pieceTime = (kind: string, who: Pick<Actor, 'belt'>, spirits: InSpirits) =>
+  workTime(BUILDS[kind].tool ? (PIECE_MS * TIERS.wooden.speed) / toolSpeed(who, 'hammering') : PIECE_MS, spirits);
+
+type WorkPlan = { ok: true; thingId: string } | { ok: true; hold: Spot; put: { kind: string; count: number } };
+const spotArgs = { kind: v.string(), x: v.number(), y: v.number() };
+
+export const buildCommands = {
+  // Holds the ground for something; it is a site of theirs, or nobody's.
+  placeSite: answeredAtOnce({
+    args: { playerId: v.string(), ...spotArgs },
+    plan: (town, { playerId, ...spot }) => {
+      const hands = handsOf(town, playerId);
+      return hands.ok ? planGround(town, hands.who, spot) : hands;
+    },
+    apply: (town, { playerId, ...spot }) => void holdGround(town, playerId, spot),
+    refusal: (spot, plan) => groundRefusal(plan, spot),
+  }),
+  // Works on the site `thingId`. Or, of what is built with bare hands (`site`): holds the ground, puts what they carry of it
+  // there, and begins, all in one, so that it is done whole or not at all.
+  work: answeredAtOnce({
+    args: { playerId: v.string(), thingId: v.optional(v.string()), site: v.optional(v.object(spotArgs)), because: v.optional(v.string()), ...inSpirits },
+    plan: (town, { playerId, thingId, site }): WorkPlan | Refused<WorkRefusedAt> | Refused<GroundRefused> | Extract<ReturnType<typeof handsOf>, { ok: false }> => {
+      const hands = handsOf(town, playerId);
+      if (!hands.ok) return hands;
+      const { who } = hands;
+      if (thingId !== undefined && who.crafting?.doing === 'building' && who.crafting.thingId === thingId) return { ok: false, reason: 'already' };
+      if (town.inTalk(playerId)) return { ok: false, reason: 'talking' };
+      if (!site) {
+        const plan = planWork(town.things, town.world.placed, who, (p) => p.id === thingId);
+        return plan.ok ? { ok: true, thingId: plan.thing.id } : plan;
+      }
+      const ground = planGround(town, who, site);
+      if (!ground.ok) return ground;
+      const put = who.carrying && Math.min(who.carrying.count, wantsOf({ kind: site.kind, site: { brought: [], done: 0 } }, who.carrying.kind));
+      return !put || isConfirmed(site.kind) ? { ok: false, reason: 'noMaterials' } : { ok: true, hold: site, put: { kind: who.carrying!.kind, count: put } };
+    },
+    apply: (town, { playerId, because, spirits }, plan) => {
+      const who = town.playerOf(playerId)!;
+      if ('hold' in plan) {
+        const { id } = holdGround(town, playerId, plan.hold);
+        bring(town.world.placed, id, plan.put.kind, plan.put.count);
+        const left = who.carrying!.count - plan.put.count;
+        if (left) who.carrying = { ...who.carrying!, count: left };
+        else delete who.carrying;
+      }
+      const id = 'hold' in plan ? placedId(plan.hold.kind, plan.hold.x, plan.hold.y) : plan.thingId;
+      const { kind } = town.world.placed.get(id)!;
+      const { cells } = town.things.find((t) => t.id === id)!;
+      const mood = spirits ? { spirits } : {};
+      return beginWork(town, playerId, { doing: 'building', thingId: id, what: kind, done: 0, left: pieceTime(kind, who, mood), ...mood }, { because, towards: nearestCell({ cells }, who.position).cell });
+    },
+    refusal: ({ site }, plan) => ('kind' in plan || !isWorkReason(plan) ? groundRefusal(plan as GroundRefused, site!) : workRefusal(plan)),
+  }),
+  // The site is gone, and all that was brought lies there.
+  takeDown: answeredAtOnce({
+    args: { playerId: v.string() },
+    plan: (town, { playerId }) => {
+      const hands = handsOf(town, playerId);
+      return hands.ok ? planTakeDown(town.things, town.world.placed, hands.who) : hands;
+    },
+    apply: (town, _args, { thing }) => takeDown(town, thing.id),
+    refusal: (_, plan) => takeDownRefusal(plan),
+  }),
+};
+
+const WORK_REASONS = ['already', 'talking', 'none', 'noMaterials', 'noHammer'];
+const isWorkReason = (plan: { reason: string }): plan is WorkRefusedAt => WORK_REASONS.includes(plan.reason);

@@ -24,9 +24,11 @@ type NotDoneHappened = { what: 'notDone'; playerId: string; character: string; n
 export type ForestHappened = { what: 'treesGrown'; trees: string[] };
 /** The building they were in was taken down (takeDown.ts): they are in front of where it stood. */
 export type PutOut = { what: 'putOut'; playerId: string; now: number; was: PutDown };
+/** Nobody cared for what was put up for too long (building.ts), and it goes. */
+export type PlacedHappened = { what: 'lapsed'; id: string };
 /** Something that players put up was taken down, by its name; `newMap`: as that has no ground for it. `keptFor`: the characters something is kept for since. */
 export type TakenDown = { what: 'takenDown'; name: string; owner?: string; newMap: boolean; keptFor: string[] };
-export type Happened = PutOut | TakenDown | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
+export type Happened = PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -150,6 +152,7 @@ const FOLLOWS: Follows = {
   },
   // Whoever and whatever was on the ground of one is somewhere else now.
   treesGrown: (game) => game.rejoin('treeGrew'),
+  lapsed: (game, { id }) => game.lapse(id),
   takenDown: (game, { name, owner, newMap, keptFor }) => {
     const theirs = newMap && owner !== undefined ? [owner] : [];
     for (const character of new Set([...theirs, ...keptFor])) {

@@ -3,7 +3,8 @@
 // `thingsInView` (things.ts) asks it here, and says itself where the thing is. A kind with no row, and none in
 // `thingsInView`, is told to nobody. From which contract each is told is in toldKinds.ts.
 import type { Actor } from './actor';
-import { WORKBENCH } from './builds';
+import { tellBuilding, tellSite } from './buildTellers';
+import { BUILDING_SITE, WORKBENCH } from './builds';
 import type { Placed } from './placed';
 import { foodsMade, planMake } from './recipes';
 import { knowsStack } from './stacks';
@@ -40,6 +41,11 @@ export type ThingTold = {
 export type Teller = (thing: ThingDef, on: LookOn) => ThingTold;
 
 export const TELLERS: Record<string, Teller> = {
+  [BUILDING_SITE]: tellSite,
+  smithy: tellBuilding,
+  sawmill: tellBuilding,
+  mill: tellBuilding,
+  bakery: tellBuilding,
   // For anyone to use, whoever built it (town-p59.8). What can be made there now, of what they carry.
   [WORKBENCH]: (thing, { viewer, states, contract, free }) => ({
     actions: free ? foodsMade('toolmaking', (kind) => knowsStack(contract, kind)).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [],

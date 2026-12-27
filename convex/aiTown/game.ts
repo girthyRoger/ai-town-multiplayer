@@ -1,6 +1,7 @@
 import { SavedGame, savedGameValidator, tickDraughts } from './draughts';
 import { groundOf, makeWay } from './mapRefresh';
 import type { Rejoined } from './player';
+import { lapse } from './raising';
 import { perceptionEvents, Snapshot, snapshot } from './perception';
 import { rememberSeen } from './lately';
 import { noteConversation, scorer } from './salience';
@@ -119,6 +120,7 @@ type GameStateDiff = Infer<typeof gameStateDiff>;
 export const STOPS_A_JOIN = new Set<string>([...WORK_INPUTS, 'moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor']);
 export const ENDS_A_WAIT = new Set<string>([
   ...WORK_INPUTS,
+  'placeSite',
   'moveTo',
   'eat',
   'sleep',
@@ -325,6 +327,11 @@ export class Game extends AbstractGame {
   rejoin(why: Rejoined) {
     this.worldMap.rejoin(this.world.placed, this.world.things);
     if (why !== 'opened') makeWay(this, this.lastTick ?? 0, why);
+  }
+
+  /** Nobody cared for something players put up for too long, and it goes (raising.ts). */
+  lapse(id: string) {
+    lapse(this, id);
   }
 
   /** For the town's own log, told to nobody (town-3fb.10). */

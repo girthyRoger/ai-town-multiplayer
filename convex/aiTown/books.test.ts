@@ -6,6 +6,7 @@ import { defaultWorldMap } from '../map';
 import { NUMBERS } from './bookNumbers';
 import { BOOK_OF, JOBS, timeText, writeBook } from './bookText';
 import { BOOKS, TITLES, bookNamed, booksView, knowsBook, shelfFor, shelfText, whichBook } from './books';
+import { PIECE_MS, piecesOf } from './building';
 import { BUILDS, BUILDING_SITE, isBuild, spotsOf } from './builds';
 import { RELEASED_CONTRACT } from './busySpot.forTests';
 import { BUYERS } from './buyers';
@@ -67,13 +68,13 @@ const WORK_TOLD: Record<keyof typeof WORKS, [word: string, ms?: number]> = {
   tilling: ['till', TILL_MS], planting: ['sow', SOW_MS], harvesting: ['harvest', REAP_MS], watering: ['water', WATER_MS], milling: ['wheat', MILL_MS],
   baking: ['oven', RECIPES.bread.ms], cooking: ['campfire', RECIPES['cooked fish'].ms], fishing: ['bite', CATCH.mean], gutting: ['gutted fish', RECIPES['gutted fish'].ms],
   chopping: ['cutting', CHOP_MS], toolmaking: ['wooden axe', RECIPES['wooden axe'].ms], sawing: ['plank', RECIPES.plank.ms],
-  smelting: ['copper ore', RECIPES.copper.ms], forging: ['nails', RECIPES.nails.ms], building: ['hammer'], repairing: ['taking down'], mining: ['ore'],
+  smelting: ['copper ore', RECIPES.copper.ms], forging: ['nails', RECIPES.nails.ms], building: ['piece', PIECE_MS], repairing: ['taking down'], mining: ['ore'],
 };
 
 /** By table, its rows: of each, the things that are told together in a line, or under one heading. */
 const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
   recipes: () => mapOf(RECIPES, ([makes, { at, takes, gives, ms }]) => [[makes, ...goodsIn(takes), timeText(ms), ...(at ? [nameOf(at)] : []), ...(gives ? [told({ kind: makes, count: gives })] : [])]]),
-  builds: () => mapOf(BUILDS, ([kind, { takes, size: [w, h], tool }]) => [[nameOf(kind), ...goodsIn(takes), w * h === 1 ? 'one cell' : `${w} by ${h}`, tool ?? 'bare hands', ...spotsOf(kind).map((s, _, all) => some(s.kind, all.filter((other) => other.kind === s.kind).length))]]),
+  builds: () => mapOf(BUILDS, ([kind, { takes, size: [w, h], tool }]) => [[nameOf(kind), ...goodsIn(takes), w * h === 1 ? 'one cell' : `${w} by ${h}`, tool ?? 'bare hands', timeText(piecesOf(kind) * PIECE_MS), ...spotsOf(kind).map((s, _, all) => some(s.kind, all.filter((other) => other.kind === s.kind).length))]]),
   fittings: () => mapOf(FITTINGS, ([kind, { takes }]) => (takes || homeOf(kind) ? [[nameOf(kind), ...goodsIn(takes ?? {})]] : [])),
   tools: () => mapOf(TOOLS, ([kind]) => [toolFacts(kind)]),
   works: () => mapOf(WORK_TOLD, ([, [word, ms]]) => [[word, ...(ms ? [timeText(ms)] : [])]]),
@@ -192,7 +193,7 @@ test('a prospector is told where the rocks are, from the map as it is', () => {
 // ---------------------------------------------------------------------------
 
 /** What the books say nothing of yet. The lane that brings its numbers (bookNumbers.ts) takes it out here, and the test after next checks what is said. */
-const STILL_TO_COME = ['raising', 'rocks', 'upkeep'];
+const STILL_TO_COME = ['rocks', 'upkeep'];
 
 test('the numbers that the books are still without are those that no lane has brought', () => {
   expect(['raising', 'rocks', 'upkeep'].filter((of) => !(of in NUMBERS))).toEqual(STILL_TO_COME);
@@ -213,7 +214,7 @@ test('and with them they tell of raising, mining and upkeep', () => {
     });
     const building = wholeText('building');
     expect(building).toContain('A smithy: 60 wood, with a hammer, 25 minutes.');
-    expect(building).toContain('Each log or plank is a piece of work: 25 seconds with a mallet, and 0.5% of your energy.');
+    expect(building).toContain('Each log or plank is a piece of work: 25 seconds with a mallet, or with bare hands where they will do, and 0.5% of your energy.');
     expect(building).toContain('nobody works on or brings anything to for 1 town day is gone');
     expect(building).toMatch(/To mend what is worn out takes .*30 wood for a smithy, .*, 10 wood for a stove, and less for what is less worn\./);
     expect(building).toContain("it is anyone's to take down: after 7 town days.");

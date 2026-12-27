@@ -322,7 +322,7 @@ function building(on: Reading): BookSection[] {
     ...section('Raising it', [
       'Anyone may carry materials to a site, load by load, and anyone with the tool for it may work there. What is done stays done, and two take half the time. It belongs to whoever marked the ground. A mallet does for a hammer.',
       `How fast each hammer is, and how long it lasts, is in "${TITLES.tools}".`,
-      ...(raising ? [`Each log or plank is a piece of work: ${timeText(raising.pieceMs)} with a mallet, and ${raising.pieceEnergy}% of your energy. Nails and a blade are no work, but have to be there before the last piece.`] : []),
+      ...(raising ? [`Each log or plank is a piece of work: ${timeText(raising.pieceMs)} with a mallet, or with bare hands where they will do, and ${raising.pieceEnergy}% of your energy. Nails and a blade are no work, but have to be there before the last piece.`] : []),
     ]),
     ...section('Sawing', [...recipesOf('building').map(([makes, recipe]) => `${capital(makes)}: ${takesText(recipe)} out of your arms at ${readyPlace(on, recipe.at!)}, ${timeText(recipe.ms)}.`), armsLine('building')]),
     ...section('Beds and chests', [
