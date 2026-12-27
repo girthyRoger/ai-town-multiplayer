@@ -5,6 +5,7 @@ import { listen, look, moveTo, cook, put, read } from './town';
 import { RELEASED_CONTRACT } from './aiTown/busySpot.forTests';
 import { DAY_MS } from './aiTown/clock';
 import { CONTAINERS } from './aiTown/containers';
+import { TOWN_EDITION } from './aiTown/edition';
 import { Game } from './aiTown/game';
 import { RECIPES } from './aiTown/recipeTable';
 import type { ThingState } from './aiTown/things';
@@ -23,7 +24,7 @@ async function kitchen({ carrying, stove, as = 'stove', far }: { carrying?: obje
   const { db, rows } = memoryDb();
   const engineId = await db.insert('engines', { running: true, generationNumber: 0, currentTime: Date.now() });
   const worldId = await db.insert('worlds', { nextId: 100, players: [], conversations: [], agents: [], things: stove ? [stove] : [] });
-  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: Date.now(), status: 'running' });
+  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: Date.now(), status: 'running', edition: TOWN_EDITION });
   const map = defaultWorldMap();
   await db.insert('maps', { worldId, ...map, things: map.things!.map((t) => (t.id === STOVE ? { ...t, kind: as } : t)) });
   for (const [i, name] of ['Tess', 'Theo'].entries()) {

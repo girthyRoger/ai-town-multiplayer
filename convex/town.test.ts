@@ -5450,7 +5450,8 @@ describe('the fire pit (town-8lk.3)', () => {
     const tess = t.rows('characters').find((c) => c.name === 'Tess')!._id;
     await t.host(place, { kind: 'smithy', x: 10, y: 10, name: 'Tess' });
     await t.host(place, { kind: 'smithy', x: 20, y: 10, name: 'Tess', site: true });
-    expect(t.rows('placed')).toMatchObject([
+    // But for what stands in the room of the first.
+    expect(t.rows('placed').filter((p) => !p.area)).toMatchObject([
       { id: 'smithy:10,10', owner: { character: tess, name: 'Tess' } },
       { id: 'smithy:20,10', owner: { character: tess, name: 'Tess' }, site: { brought: [], done: 0 } },
     ]);

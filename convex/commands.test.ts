@@ -469,7 +469,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     const [building, another] = ['bakery:2,9', 'bakery:8,9'];
     const placed = standing({ kind: 'bakery', x: 2, y: 9 }, { kind: 'bakery', x: 8, y: 9 });
     const [x0, y0] = roomRect(0, LAYOUTS.bakeryRoom);
-    const [dx, dy] = LAYOUTS.bakeryRoom.spots.find((s) => s.kind === 'chest')!.at;
+    // On a cell of its floor that is free.
+    const [dx, dy] = [4, 4];
     const chest = addPlaced({ placed }, { kind: 'chest', x: x0 + dx, y: y0 + dy, area: building });
     const stored = [{ store: chest.id, character: 'human p:1', items: [{ kind: 'flour', count: 9 }, bread(400)] }, { store: chest.id, character: 'human p:2', items: [{ kind: 'flour', count: 2000 }] }];
     const [ex, ey] = LAYOUTS.bakeryRoom.entry;
