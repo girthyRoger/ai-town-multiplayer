@@ -141,18 +141,24 @@ export const make = {
   },
 };
 
-// Gut all the raw fish I carry with the knife on my belt (town-beo.8), wherever I stand, one after another into my arms, as
+// Gut the raw fish I carry, all or `count`, with the knife on my belt (town-beo.8), wherever I stand, one after another into my arms, as
 // cooking at a fire does. What I do not get to is raw fish still. Its end is told (`worked`).
 export const gut = {
-  args: signedIn,
-  handler: async (ctx: MutationCtx, args: SignedIn) => {
+  args: { ...signedIn, count: v.optional(v.number()) },
+  handler: async (ctx: MutationCtx, args: SignedIn & { count?: number }) => {
+    const asked = countOf(args.count);
     const at = await atWork(ctx, args, 'gut fish', 'Gutting fish');
     const { now } = at;
-    if (now?.doing === 'gutting') return { count: now.raw?.count ?? 0, already: true, text: 'You are gutting fish already.' };
+    if (now?.doing === 'gutting') {
+      const left = now.raw?.count ?? 0;
+      return { count: now.count === undefined ? left : Math.min(now.count - now.done, left), already: true, text: 'You are gutting fish already.' };
+    }
     const plan = planAt(at, GUTTED_FISH);
     if (!plan.ok) return refuseWork(args.contract, ctx.db, at.world, at.me, at.carry, plan, { refusal: gutRefusal });
-    const { count } = plan.raw!;
-    const speed = await at.begin('gut', {}, { what: RAW_FISH, count });
-    return { count, already: false, text: `You begin to gut ${told({ kind: RAW_FISH, count })}.`, ...speed };
+    const all = plan.raw!.count;
+    const count = Math.min(asked ?? all, all);
+    const speed = await at.begin('gut', count < all ? { count } : {}, { what: RAW_FISH, count });
+    const fewer = asked !== undefined && count < asked;
+    return { count, already: false, ...(fewer ? { asked } : {}), text: `You begin to gut ${told({ kind: RAW_FISH, count })}${fewer ? ': you carry no more' : ''}.`, ...speed };
   },
 };

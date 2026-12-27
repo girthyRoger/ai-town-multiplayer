@@ -96,11 +96,11 @@ export const recipeCommands = {
     error: (_, { reason }) => error('forging', reason),
     refusal: ({ food }, refused, town) => smithyRefusal(refused, town.nameOf, food),
   }),
-  // All the raw fish they carry, with a knife, wherever they stand (town-beo.8).
+  // All the raw fish they carry, or `count`, with a knife, wherever they stand (town-beo.8).
   gut: answeredAtOnce({
-    args: { playerId: v.string(), because: v.optional(v.string()), ...inSpirits },
+    args: { playerId: v.string(), count: v.optional(v.number()), because: v.optional(v.string()), ...inSpirits },
     plan: (town, { playerId }) => plan(town, playerId, 'gutting', GUTTED_FISH),
-    apply: (town, { playerId, because, spirits }, made) => begin(town, playerId, 'gutting', made, { because, spirits }),
+    apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'gutting', made, { count, because, spirits }),
     error: (_, { reason }) => error('gutting', reason),
     refusal: (_, refused) => gutRefusal(refused),
   }),

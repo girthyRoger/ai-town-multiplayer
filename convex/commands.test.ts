@@ -325,6 +325,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   ],
   gut: [
     ['all they carry', { players: { 'p:1': { ...KNIFE, carrying: { kind: 'raw fish', count: 3, age: 9 } } } }, ['gut', { playerId: 'p:1', because: 'to keep them' }], 'done'],
+    ['some of them', { players: { 'p:1': { ...KNIFE, carrying: { kind: 'raw fish', count: 3 } } } }, ['gut', { playerId: 'p:1', count: 2 }], 'done'],
     ['no knife', { players: { 'p:1': { carrying: { kind: 'raw fish', count: 3 } } } }, ['gut', { playerId: 'p:1' }], "Can't gut: noTool"],
     ['no fish', { players: { 'p:1': KNIFE } }, ['gut', { playerId: 'p:1' }], "Can't gut: notCarried"],
   ],
@@ -829,7 +830,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           mine: () => ({ ...count, ...mood }),
           smelt: () => ({ food: pick(['copper', 'copper', 'iron']), ...count, ...mood }),
           forge: () => ({ food: pick(['nails', 'copper axe', 'copper blade']), ...count, ...mood }),
-          gut: () => mood,
+          gut: () => ({ ...count, ...mood }),
           pick: () => count,
           eat: () => (random(3) ? { food: pick(['bread', 'cooked fish']) } : { thingId: 'bush:1' }),
           put: () => ({ into: pick(['barrel', 'oven', 'fire pit', 'building site', 'furnace', 'anvil']), ...count }),

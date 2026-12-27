@@ -66,6 +66,16 @@ test('gut says how many', async () => {
   expect(await sent()).toMatchObject([{ name: 'gut' }]);
 });
 
+test.each<[string, number, { count: number; asked?: number; text: string }, number | undefined]>([
+  ['fewer than they carry', 2, { count: 2, text: 'You begin to gut 2 raw fish.' }, 2],
+  ['more than they carry', 9, { count: 3, asked: 9, text: 'You begin to gut 3 raw fish: you carry no more.' }, undefined],
+])('gut takes a count: %s', async (_, asked, answer, inInput) => {
+  const { tell, sent } = await tess({ belt: belt('iron knife'), carrying: { kind: 'raw fish', count: 3 } });
+  expect(await tell(gut, { count: asked })).toEqual({ already: false, ...answer });
+  expect((await sent())[0].args.count).toBe(inInput);
+  expect(await tell(gut)).toMatchObject({ already: true, count: answer.count });
+});
+
 test('cook says that it is gutted fish that is on the fire', async () => {
   const { tell, standAt } = await tess({ carrying: { kind: 'gutted fish', count: 2 } });
   await standAt('Tess', { x: 34, y: 30 });
