@@ -272,6 +272,10 @@ p[contenteditable='true']:empty::before {
   font-weight: normal;
   text-shadow: 2px 2px #1c0a18, -1px -1px #1c0a18, 1px -1px #1c0a18, -1px 1px #1c0a18;
 }
+/* Over the bar of a tool. */
+.ui-bar + b {
+  bottom: 15px;
+}
 /* A socket with nothing in it. */
 .ui-slot-empty::before {
   content: '';

@@ -3,7 +3,7 @@ import { BUILDS } from '../convex/aiTown/builds';
 import { FIRES } from '../convex/aiTown/fires';
 import { FITTINGS } from '../convex/aiTown/fittings';
 import { CROPS } from '../convex/aiTown/soil';
-import { STACK_KINDS } from '../convex/aiTown/stacks';
+import { GUTTED_FISH, RAW_FISH, STACK_KINDS } from '../convex/aiTown/stacks';
 import { TOOLS } from '../convex/aiTown/tools';
 import manifest from '../data/art/manifest.json';
 import { PUBLIC_HOUSE } from './buildings';
@@ -16,6 +16,12 @@ const names = new Set([...Object.keys(images), ...Object.keys(manifest.ui.own)])
 test('all goods have a picture, and those that spoil a stale one', () => {
   const wanted = Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs }]) => [goodsPicture(kind), ...(keepsMs === undefined ? [] : [goodsPicture(kind, true)])]);
   expect(wanted.filter((name) => !names.has(name))).toEqual([]);
+});
+
+test("raw fish is in the owner's pink, and gutted fish as the pack has it, blue (town-b4k.18)", () => {
+  const { [goodsPicture(RAW_FISH)]: raw, [goodsPicture(GUTTED_FISH)]: gutted }: Record<string, { src: string; swap?: unknown }> = manifest.ui.images;
+  expect([raw.src, gutted.src]).toEqual(['salmon', 'salmon']);
+  expect([!!raw.swap, !!gutted.swap]).toEqual([true, false]);
 });
 
 test('all that can hang on a belt has a picture, of the size it is drawn in its socket', () => {
