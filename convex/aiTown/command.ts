@@ -17,6 +17,7 @@ import { parseGameId } from './ids';
 import type { KeptFor } from './kept';
 import { playerName } from './names';
 import type { Placed } from './placed';
+import type { Rejoined } from './player';
 import type { Rents } from './rents';
 import { HANDS, isHands, outCold } from './rest';
 import type { Stack } from './stacks';
@@ -54,7 +55,7 @@ export type Town = {
    * To be called once `world.placed` has changed: `things` and `map` are as it is now. No command that a player gives puts up
    * what blocks the ground as it is applied: that takes work that takes time, or a host, so that the engine alone moves people.
    */
-  rejoin: () => void;
+  rejoin: (why: Rejoined) => void;
   /** Whether something can lie on a tile, for goods put down where someone is. */
   canLie: (who: Pick<Actor, 'inside'>) => (x: number, y: number) => boolean;
   /** undefined: not in the town. */
@@ -81,6 +82,11 @@ export type Command<Args extends PropertyValidators, Plan extends AnyPlan> = {
    * moved on something that outlives it, it answers with what happened: what follows is in happenings.ts.
    */
   apply: (town: Town, args: ObjectType<Args>, plan: Plan & { ok: true }) => Happened[] | void;
+  /**
+   * The stores that players put up whose goods it works with, by their ids. A request reads none that it has nothing to do with,
+   * so a command that takes from one, puts into one, or takes one down has to say so, for the player API's replay of it.
+   */
+  stores?: (town: Town, args: ObjectType<Args>) => string[];
   /** In the engine only, once it is applied: what is logged of a command that is over at once. */
   applied?: (game: Game, args: ObjectType<Args>, plan: Plan & { ok: true }) => void;
   /** In the engine only: what is logged of one refused. */
@@ -132,7 +138,7 @@ export const townOf = (game: Game, now: number): Town => ({
   get map() {
     return game.worldMap;
   },
-  rejoin: () => game.rejoin(),
+  rejoin: (why) => game.rejoin(why),
   canLie: game.canLie,
   playerOf: (id) => game.world.players.get(parseGameId('players', id)),
   players: () => game.world.players.values(),
@@ -147,6 +153,7 @@ export const townOf = (game: Game, now: number): Town => ({
 
 type AnyCommand = {
   args: PropertyValidators;
+  stores?: (town: Town, args: any) => string[];
   plan: (town: Town, args: any) => AnyPlan;
   apply: (town: Town, args: any, plan: any) => Happened[] | void;
   applied?: (game: Game, args: any, plan: any) => void;
@@ -182,8 +189,9 @@ export function engineInputs<Commands extends Record<string, AnyCommand>>(comman
   };
 }
 
-/** What a queued command will do, done on copies, with nothing following from it; nothing, if it will be refused. */
-export function replay(def: AnyCommand, town: Town, args: unknown) {
+/** What a queued command will do, done on copies, with nothing following from it; nothing, if it will be refused. `readStores` has the goods in these stores with the town's. */
+export async function replay(def: AnyCommand, town: Town, args: unknown, readStores: (ids: string[]) => Promise<void>) {
+  if (def.stores) await readStores(def.stores(town, args));
   const plan = def.plan(town, args);
   if (plan.ok) def.apply(town, args, plan);
 }

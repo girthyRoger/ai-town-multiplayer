@@ -11,7 +11,7 @@ import { coinsWaiting } from './aiTown/kept';
 import { shown } from './aiTown/stacks';
 import { chapterDay, loadChapter } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
-import { loadRows } from './aiTown/rows';
+import { loadPlaced, loadSoil } from './aiTown/rows';
 import { startEdition } from './startAgain';
 
 export const defaultWorldStatus = query({
@@ -200,13 +200,14 @@ export const market = query({
 
 // What is saved beside the world document: what players put down, and the soil they tilled. Each row says how it stood as
 // of a moment (aiTown/asOf.ts), and the page passes the time since: so all this is sent again only as something happens to it.
+// Two queries, each of which reads its table alone, so that neither is sent again as the other's changes.
 export const placedNow = query({
   args: { worldId: v.id('worlds') },
-  handler: async (ctx, { worldId }) => {
-    const { placed, soil } = await loadRows(ctx.db, { _id: worldId });
-    // What someone stored in a chest of their own is not for whoever watches.
-    return { placed: placed.map(({ stored: _, ...row }) => row), soil };
-  },
+  handler: async (ctx, { worldId }) => loadPlaced(ctx.db, { _id: worldId }),
+});
+export const soilNow = query({
+  args: { worldId: v.id('worlds') },
+  handler: async (ctx, { worldId }) => loadSoil(ctx.db, { _id: worldId }),
 });
 
 export const gameDescriptions = query({

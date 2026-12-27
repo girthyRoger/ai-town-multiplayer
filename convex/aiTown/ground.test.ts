@@ -2,6 +2,7 @@
 import { BUILDS, footprint } from './builds';
 import type { Box } from './cells';
 import { GroundTown, ROOM_FOR, misfitText, misfits, openPatches } from './ground';
+import { countReads } from './countReads.forTests';
 import { inMainArea } from './mapRefresh';
 import { mapNow } from './mapNow';
 import { makeMap } from './coinsTown.forTests';
@@ -44,6 +45,11 @@ test('a thing in the gap breaks it, also one that can be walked on; two building
   expect(misfits('smithy', { x: 7, y: 2 }, site)).toEqual([{ why: 'ring', cells: [2, 3, 4, 5, 6, 7].map((y) => [6, y]), by: "Bram's building site (a smithy)" }]);
   expect(misfits('smithy', { x: 8, y: 2 }, site)).toEqual([]);
   expect(misfitText('smithy', misfits('smithy', { x: 6, y: 2 }, site))).toMatch(/^A smithy can't stand there: .+ is Bram's building site \(a smithy\); the gap round it is broken at .+ by Bram's building site \(a smithy\)\.$/);
+});
+
+test('what is on a building\'s doorstep is the building, and no door', () => {
+  const on = { map: mapNow(makeMap(), standing({ kind: 'bakery', x: 2, y: 2 }), NONE), soil: NONE };
+  expect(new Set(misfits('smithy', { x: 2, y: 3 }, on).map((m) => 'by' in m && m.by))).toEqual(new Set(["Bram's bakery"]));
 });
 
 test('a felled tree grows back, so its ground is not free', () => {
@@ -95,14 +101,14 @@ describe('the open ground told of', () => {
     expect(new Set(cells).size).toBe(cells.length);
   });
 
-  test('is found in the time a look has for it', () => {
-    // The best of several, once it is warm: 2 ms is the budget, and jest is slower than the server by up to this much.
-    const [BUDGET, JEST_IS_SLOWER] = [2, 8];
-    const took = Array.from({ length: 60 }, (_, i) => {
-      const from = performance.now();
-      openPatches(views[1 + (i % LOTS.length)], { map: built, soil });
-      return performance.now() - from;
-    });
-    expect(Math.min(...took)).toBeLessThan(BUDGET * JEST_IS_SLOWER);
+  test('is found by looking at each cell once, and going through the things once', () => {
+    for (const { x0, y0, x1, y1 } of views) {
+      const { counted, reads } = countReads(built);
+      openPatches({ x0, y0, x1, y1 }, { map: counted, soil });
+      const cells = (x1 - x0 + 2 + ROOM_FOR[0]) * (y1 - y0 + 2 + ROOM_FOR[1]);
+      expect(reads().cells).toBeLessThanOrEqual(cells * (built.objectTiles.length + built.bgTiles.length));
+      expect(reads().most).toBe(1);
+      expect(reads().things).toBe(built.things!.length);
+    }
   });
 });

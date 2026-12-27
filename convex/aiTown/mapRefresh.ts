@@ -21,12 +21,11 @@ import { inputHandler } from './inputHandler';
 import { SerializedWorldMap, WorldMap, serializedWorldMap } from './worldMap';
 import type { Game } from './game';
 import type { Moved, Pathfinding } from './player';
-import { areaAt } from './areas';
+import { areaAt, townWidth } from './areas';
 import { CONTAINERS } from './containers';
 import { moveStack } from './putBy';
 import { townOf } from './command';
-import { misfits } from './ground';
-import { isBuild } from './builds';
+import { footprint, isBuild } from './builds';
 import { takeDown } from './takeDown';
 import { chairAt } from './seating';
 import { pointsEqual } from '../util/geometry';
@@ -39,8 +38,8 @@ type MapShape = Pick<WorldMap, 'width' | 'height' | 'objectTiles'> & { townWidth
 // Maps saved before places (or things) existed have no such field; treat that as none.
 export function worldMapsEqual(a: SerializedWorldMap, b: SerializedWorldMap): boolean {
   return valuesEqual(
-    { ...a, places: a.places ?? [], things: a.things ?? [], areas: a.areas ?? [], townWidth: a.townWidth ?? a.width },
-    { ...b, places: b.places ?? [], things: b.things ?? [], areas: b.areas ?? [], townWidth: b.townWidth ?? b.width },
+    { ...a, places: a.places ?? [], things: a.things ?? [], areas: a.areas ?? [], townWidth: townWidth(a) },
+    { ...b, places: b.places ?? [], things: b.things ?? [], areas: b.areas ?? [], townWidth: townWidth(b) },
   );
 }
 
@@ -105,6 +104,12 @@ export function groundOf(map: MapShape & Pick<SerializedWorldMap, 'areas'>, area
   return (x: number, y: number) => isWalkable(map, { x, y }) && areaAt(map.areas, { x, y })?.id === area;
 }
 
+/** Where goods can lie that nobody has put there themselves: ground of the area that players can get to, to fetch them. */
+export function openGround(map: MapShape & Pick<SerializedWorldMap, 'areas'>, area: string | undefined) {
+  const ground = groundOf(map, area);
+  return (x: number, y: number) => ground(x, y) && (area !== undefined || inMainArea(map, { x, y }));
+}
+
 // The town's main walkable area (town-mim): the largest set of walkable cells connected by the
 // engine's steps (one cell east, west, north or south; see findRoute in movement.ts). A cell
 // outside it, such as a bare forest cell walled in by trees, can't be walked out of, so
@@ -129,7 +134,7 @@ export function inMainArea(map: MapShape, cell: Point): boolean {
 function mainWalkableArea(map: MapShape): Uint8Array {
   const { height } = map;
   // A room is no part of it, and there is a room for every building that players put up.
-  const width = map.townWidth ?? map.width;
+  const width = townWidth(map);
   const component = new Int32Array(width * height).fill(-1);
   const sizes: number[] = [];
   for (let sx = 0; sx < width; sx++) {
@@ -184,8 +189,8 @@ export function nearestWalkable(
   inside?: string,
 ): Point | null {
   const { width, height } = map;
-  const ground = groundOf(map, inside);
-  const allowed = ({ x, y }: Point) => ground(x, y) && (!!inside || inMainArea(map, { x, y }));
+  const ground = openGround(map, inside);
+  const allowed = ({ x, y }: Point) => ground(x, y);
   const start = {
     x: Math.min(Math.max(Math.floor(position.x), 0), width - 1),
     y: Math.min(Math.max(Math.floor(position.y), 0), height - 1),
@@ -345,10 +350,7 @@ export function clearBlocked(game: Game, now: number): RefreshPlan {
   // A stack on a tile that is now blocked goes to the nearest ground that can take it, where
   // players can get to it (town-ryd.1).
   for (const stack of [...game.world.stacks.values()]) {
-    const ground = groundOf(map, stack.area);
-    if (ground(stack.x, stack.y)) continue;
-    const reachable = (x: number, y: number) => ground(x, y) && (!!stack.area || inMainArea(map, { x, y }));
-    moveStack(game.world, stack, stack, stack.area, reachable);
+    if (!groundOf(map, stack.area)(stack.x, stack.y)) moveStack(game.world, stack, stack, stack.area, openGround(map, stack.area));
   }
   return plan;
 }
@@ -362,12 +364,12 @@ export type RefreshResult = {
   changed: boolean;
   relocated: Array<{ playerId: string; from: Point; to: Point }>;
   replanned: string[];
-  // What players had put up where there is no room for it on the new map: gone, as when it is taken down.
+  // What players had put up on ground that is no longer plain grass on the new map: gone, as when it is taken down.
   takenDown: string[];
 };
 
 // Apply a new map to the running game. A no-op if the map is unchanged.
-// Players are not notified: no message, no wait state.
+// Players who are moved are not told so: no message, no wait state. Of what is taken down for it, those are who were in it, and its owner.
 export function applyMapRefresh(game: Game, now: number, serialized: SerializedWorldMap): RefreshResult {
   if (worldMapsEqual(game.worldMap.serialize(), serialized)) {
     return { changed: false, relocated: [], replanned: [], takenDown: [] };
@@ -392,10 +394,11 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
   // mutation that saves the moved players.
   game.descriptionsModified = true;
   const plan = clearBlocked(game, now);
-  // What players put up fits among itself, so each is held against the map alone.
-  const takenDown = [...placed.values()].filter((p) => isBuild(p.kind) && misfits(p.kind, p, { map: serialized, soil }).length).map((p) => p.id);
-  for (const id of takenDown) game.happened(takeDown(townOf(game, now), id));
-  if (takenDown.length) console.log(`Taken down, as they don't fit on the new map: ${takenDown.join(', ')}`);
+  // What players put up fits among itself, so each is held against the map alone, and only by the ground that it stands on: it is not
+  // for a new barrel beside it to take a house from someone.
+  const takenDown = [...placed.values()].filter((p) => isBuild(p.kind) && footprint(p).some(([x, y]) => groundProblem(serialized, x, y))).map((p) => p.id);
+  for (const id of takenDown) game.happened(takeDown(townOf(game, now), id, true));
+  if (takenDown.length) console.log(`Taken down, as their ground is gone on the new map: ${takenDown.join(', ')}`);
   // Soil on a tile that is no longer plain grass is gone, with what grew in it (town-ryd.2).
   for (const { id, x, y } of [...soil.values()]) {
     if (groundProblem(map, x, y)) soil.delete(id);

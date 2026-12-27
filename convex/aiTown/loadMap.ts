@@ -3,9 +3,9 @@
 
 import type { Doc } from '../_generated/dataModel';
 import type { DatabaseReader } from '../_generated/server';
-import { rowsNow } from './asOf';
 import { mapNow } from './mapNow';
-import { loadRows } from './rows';
+import { unpack } from './placed';
+import { loadPlaced } from './rows';
 
 type Maps = { saved: Doc<'maps'>; now: Doc<'maps'> };
 type OfWorld = Pick<Doc<'worlds'>, '_id' | 'things' | 'clock'>;
@@ -18,7 +18,8 @@ async function readMaps(db: DatabaseReader, world: OfWorld): Promise<Maps | null
     .withIndex('worldId', (q) => q.eq('worldId', world._id))
     .first();
   if (!saved) return null;
-  const { placed } = rowsNow(await loadRows(db, world), world.clock);
+  // What is where does not change as time goes by, so the rows are taken as they were saved.
+  const { placed } = unpack(await loadPlaced(db, world));
   return { saved, now: mapNow(saved, placed, statesIn(world)) };
 }
 

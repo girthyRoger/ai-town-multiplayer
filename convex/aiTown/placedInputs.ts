@@ -1,7 +1,6 @@
 import { v } from 'convex/values';
-import { BUILDS, isBuild } from './builds';
 import { townOf } from './command';
-import { misfitText, misfits } from './ground';
+import { whyNotThere } from './ground';
 import { inputHandler } from './inputHandler';
 import { addPlaced, finishPlaced, placedId } from './placed';
 import { whoValidator } from './soil';
@@ -20,13 +19,11 @@ export const placedInputs = {
         game.happened(takeDown(townOf(game, now), id));
         return null;
       }
-      if (!isBuild(kind)) throw new Error(`Nobody can build a ${kind}`);
-      if (BUILDS[kind].owned && !owner) throw new Error(`A ${kind} is somebody's`);
-      const found = misfits(kind, { x, y }, { map, soil: world.soil });
-      if (found.length) throw new Error(misfitText(kind, found));
+      const whyNot = whyNotThere({ kind, x, y, owned: !!owner }, { map, soil: world.soil });
+      if (whyNot) throw new Error(whyNot);
       addPlaced(world, { kind, x, y, ...(owner ? { owner } : {}), site: { brought: [], done: 0 } });
       if (!site) finishPlaced(world, id);
-      game.rejoin();
+      game.rejoin('putUp');
       return null;
     },
   }),

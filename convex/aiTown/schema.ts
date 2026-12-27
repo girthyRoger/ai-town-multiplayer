@@ -12,6 +12,7 @@ import { serializedAgentDescription } from './agentDescription';
 import { placedFields } from './placed';
 import { savedPlotValidator } from './soil';
 import { soilBlockFields } from './soilBlocks';
+import { storedFields } from './stored';
 import { serializedWorld } from './world';
 import { serializedWorldMap } from './worldMap';
 import { endedConversationFields } from './conversation';
@@ -26,8 +27,9 @@ export const aiTownTables = {
   worlds: defineTable({ ...serializedWorld, soil: v.optional(v.array(savedPlotValidator)) }),
 
   // What players put into the world without limit, in rows that are written only as something happens to them (asOf.ts):
-  // what they built (placed.ts), and the soil they tilled (soilBlocks.ts).
+  // what they built (placed.ts), the goods they keep in it (stored.ts), and the soil they tilled (soilBlocks.ts).
   placed: defineTable({ worldId: v.id('worlds'), ...placedFields }).index('worldId', ['worldId', 'id']),
+  stored: defineTable({ worldId: v.id('worlds'), ...storedFields }).index('worldId', ['worldId', 'store']),
   soilBlocks: defineTable({ worldId: v.id('worlds'), ...soilBlockFields }).index('worldId', ['worldId', 'block']),
 
   // Worlds can be started or stopped by the developer or paused for inactivity, and this

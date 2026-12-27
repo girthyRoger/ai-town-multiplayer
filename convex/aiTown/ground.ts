@@ -7,7 +7,8 @@
 // and where something is being built the ground is held, as if it stood.
 
 import type { Point } from '../util/types';
-import { BUILDS, footprint } from './builds';
+import { townWidth } from './areas';
+import { BUILDS, footprint, isBuild } from './builds';
 import { Box, Cells, whereText } from './cells';
 import { fieldName } from './fields';
 import { GRASS, groundProblem } from './farming';
@@ -28,7 +29,6 @@ export type Misfit =
   // Some of it, or of its ring, would be outside the town.
   | { why: 'edge' };
 
-const townWidth = ({ width, townWidth = width }: Pick<SerializedWorldMap, 'width' | 'townWidth'>) => townWidth;
 const cellKey = (x: number, y: number) => `${x},${y}`;
 
 /** What is on a cell, as a player would call it. */
@@ -46,7 +46,8 @@ export function misfits(kind: string, corner: Point, { map, soil }: GroundTown):
   const [w, h] = BUILDS[kind].size;
   const covered = footprint({ kind, x: corner.x, y: corner.y });
   if (corner.x < 1 || corner.y < 1 || corner.x + w >= townWidth(map) || corner.y + h >= map.height) return [{ why: 'edge' }];
-  const thingAt = new Map((map.things ?? []).flatMap((t) => t.cells.map(([x, y]) => [cellKey(x, y), t] as const)));
+  // The first on a cell: the doors of a building come after it.
+  const thingAt = new Map((map.things ?? []).flatMap((t) => t.cells.map(([x, y]) => [cellKey(x, y), t] as const)).reverse());
   const found = new Map<string, Misfit & { cells: Cells }>();
   const note = (why: 'taken' | 'ring', x: number, y: number, by: string) => {
     const before = found.get(`${why} ${by}`)?.cells ?? [];
@@ -76,6 +77,15 @@ export function misfitText(kind: string, found: Misfit[]): string {
     return misfit.why === 'taken' ? `${where} is ${misfit.by}` : `the gap round it is broken at ${where} by ${misfit.by}`;
   });
   return `${capital(aThing(name))} can't stand there: ${why.join('; ')}.`;
+}
+
+/** Why a host can't put something up, in words; undefined: they can. By the rules for players, but for what it takes and who may. */
+export function whyNotThere({ kind, x, y, owned }: Point & { kind: string; owned: boolean }, town: GroundTown): string | undefined {
+  if (!isBuild(kind)) return `Nobody can build ${aThing(kind)}. What can be built: ${Object.keys(BUILDS).join(', ')}`;
+  if (BUILDS[kind].owned && !owned) return `${capital(aThing(kind))} is somebody's: give their name`;
+  if (![x, y].every(Number.isInteger)) return 'Give whole numbers';
+  const found = misfits(kind, { x, y }, town);
+  return found.length ? misfitText(kind, found) : undefined;
 }
 
 // ---------------------------------------------------------------------------

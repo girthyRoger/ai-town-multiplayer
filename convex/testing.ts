@@ -24,11 +24,11 @@ import { groundProblem } from './aiTown/farming';
 import { CROPS, soilStateValidator } from './aiTown/soil';
 import { groundOf, inMainArea } from './aiTown/mapRefresh';
 import { rowsNow } from './aiTown/asOf';
-import { BUILDS, isBuild } from './aiTown/builds';
-import { misfitText, misfits } from './aiTown/ground';
+import { BUILDS } from './aiTown/builds';
+import { whyNotThere } from './aiTown/ground';
 import { loadMap } from './aiTown/loadMap';
 import { placedId } from './aiTown/placed';
-import { loadRows } from './aiTown/rows';
+import { loadSoil } from './aiTown/rows';
 import { FISHING_SPOT } from './aiTown/reach';
 import { isTree } from './aiTown/trees';
 import { waterEdge } from './aiTown/water';
@@ -362,9 +362,6 @@ export const place = internalMutation({
   args: { kind: v.string(), ...onTile, name: v.optional(v.string()), site: v.optional(v.boolean()), gone: v.optional(v.boolean()) },
   handler: async (ctx, { name, ...placed }) => {
     const { kind, x, y, gone } = placed;
-    if (!isBuild(kind)) {
-      throw new Error(`Nobody can build a ${kind}. What can be built: ${Object.keys(BUILDS).join(', ')}`);
-    }
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const { worldId } = worldStatus;
     const character = name === undefined ? undefined : (await ctx.db.query('characters').collect()).find((c) => c.name === name);
@@ -379,13 +376,11 @@ export const place = internalMutation({
     if (gone) {
       if (!map.things?.some((t) => t.id === placedId(kind, x, y))) throw new Error(`There is no ${kind} with its corner on (${x}, ${y})`);
     } else {
-      if (BUILDS[kind].owned && !character) throw new Error(`A ${kind} is somebody's: give their name`);
-      if (![x, y].every(Number.isInteger)) throw new Error('Give whole numbers');
-      const { soil } = rowsNow(await loadRows(ctx.db, world), world.clock);
-      const found = misfits(kind, { x, y }, { map, soil });
-      if (found.length) throw new Error(misfitText(kind, found));
+      const { soil } = rowsNow({ soil: await loadSoil(ctx.db, world) }, world.clock);
+      const whyNot = whyNotThere({ kind, x, y, owned: !!character }, { map, soil });
+      if (whyNot) throw new Error(whyNot);
     }
-    await insertInput(ctx, worldId, 'setPlaced', { ...placed, ...(character && BUILDS[kind].owned ? { owner: { character: character._id, name: character.name } } : {}) });
+    await insertInput(ctx, worldId, 'setPlaced', { ...placed, ...(character && BUILDS[kind]?.owned ? { owner: { character: character._id, name: character.name } } : {}) });
   },
 });
 
