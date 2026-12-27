@@ -56,7 +56,7 @@ const FIELD = STATES.flatMap((state, y) => Array.from({ length: 10 }, (_, x) => 
 const PIT: PlacedRow = { id: 'fire-pit:3,14', kind: FIRE_PIT, x: 3, y: 14, idleFor: 700, state: { burnsFor: FIRES[FIRE_PIT].logMs }, asOf: START };
 const CHEST: PlacedRow = { id: 'chest:9,19', kind: 'chest', x: 9, y: 19, idleFor: 0, asOf: START };
 const IN_CHEST: Store = { store: CHEST.id, character: 'characters:1', items: [{ kind: 'bread', count: 2, age: 7 }] };
-const BREAD_ROW = `${CHEST.id}|characters:1|bread|0`;
+const CHEST_ROW = `${CHEST.id}|characters:1`;
 
 /** All that the tables hold, as a game has it, with the durations to the millisecond. */
 const standing = ({ world }: Game) => JSON.parse(JSON.stringify(world.rows(), (_, x) => (typeof x === 'number' ? Math.round(x) : x)));
@@ -87,7 +87,7 @@ test('the engine writes only the rows that something happened to, and one that h
   game.world.placed.get(PIT.id)!.idleFor = 0;
   game.world.placed.delete(CHEST.id);
   game.world.stores.clear();
-  expect(await t.save(game)).toEqual({ soil: { put: ['0,0', '1,1'], gone: ['2,2'] }, placed: { put: [PIT.id], gone: [CHEST.id] }, stored: { put: [], gone: [BREAD_ROW] } });
+  expect(await t.save(game)).toEqual({ soil: { put: ['0,0', '1,1'], gone: ['2,2'] }, placed: { put: [PIT.id], gone: [CHEST.id] }, stored: { put: [], gone: [CHEST_ROW] } });
   expect(await t.save(game)).toEqual(NOTHING);
   expect(t.rows('soilBlocks').map((r) => [r.block, r.asOf - START]).sort()).toEqual([['0,0', 1008], ['1,0', 0], ['1,1', 1008]]);
   expect(t.rows('placed')).toMatchObject([{ id: PIT.id, idleFor: 0, state: { burnsFor: PIT.state!.burnsFor! - 1008 }, asOf: START + 1008 }]);
@@ -141,7 +141,7 @@ test('what is in a placed thing is saved with its row, what is stored in it in r
 });
 
 describe('what is stored in what players put up', () => {
-  const HAMMERS = Array.from({ length: 5000 }, (_, n) => ({ kind: 'hammer', count: 1, age: n }));
+  const MALLETS = Array.from({ length: 5000 }, (_, n) => ({ kind: 'mallet', count: 1, wear: n % 100 }));
 
   test('of several characters in one store, each has their own again, and what one takes out writes no other row', async () => {
     const [ann, bo] = ['characters:1', 'characters:2'].map((character): Store => ({ store: CHEST.id, character, items: [{ kind: 'wheat', count: 3 }, { kind: 'flour', count: 9 }] }));
@@ -149,38 +149,38 @@ describe('what is stored in what players put up', () => {
     const game = await t.load();
     expect([...game.world.stores.values()]).toEqual([ann, bo]);
     setStored(game.world.stores, CHEST.id, bo.character, 'wheat', { kind: 'wheat', count: 1 });
-    expect(await t.save(game)).toEqual({ ...NOTHING, stored: { put: [`${CHEST.id}|characters:2|wheat|0`], gone: [] } });
+    expect(await t.save(game)).toEqual({ ...NOTHING, stored: { put: [`${CHEST.id}|characters:2`], gone: [] } });
     expect(standing(await t.load()).stored).toEqual(expect.arrayContaining(standing(game).stored));
     expect((await t.load()).world.stores.size).toBe(2);
   });
 
   test('a chest without limit: thousands that do not join are rows of a small size, of which only those that changed are written', async () => {
-    const t = await townOf({ placed: [CHEST], stored: [{ ...IN_CHEST, items: [...IN_CHEST.items, ...HAMMERS] }] });
+    const t = await townOf({ placed: [CHEST], stored: [{ ...IN_CHEST, items: [...IN_CHEST.items, ...MALLETS] }] });
     const rows = t.rows('stored');
-    expect(rows).toHaveLength(1 + HAMMERS.length / ENTRIES_A_ROW);
+    expect(rows).toHaveLength(1 + MALLETS.length / ENTRIES_A_ROW);
     expect(Math.max(...rows.map((r) => r.items.length))).toBe(ENTRIES_A_ROW);
     expect(Math.max(...rows.map((r) => getConvexSize(r)))).toBeLessThan(32 * 1024);
     const game = await t.load();
     const chest = [...game.world.stores.values()][0];
-    expect(chest.items).toHaveLength(HAMMERS.length + 1);
+    expect(chest.items).toHaveLength(MALLETS.length + 1);
     t.pass(game, 1008, 252);
     expect(await t.save(game)).toEqual(NOTHING);
     // One more goes to the end, one is taken from there.
     const items = [...game.world.stores.values()][0].items;
-    game.world.stores.set(`${CHEST.id}|characters:1`, { ...chest, items: [...items, { kind: 'hammer', count: 1 }] });
-    expect(await t.save(game)).toEqual({ ...NOTHING, stored: { put: [`${CHEST.id}|characters:1|hammer|10`], gone: [] } });
+    game.world.stores.set(`${CHEST.id}|characters:1`, { ...chest, items: [...items, { kind: 'mallet', count: 1 }] });
+    expect(await t.save(game)).toEqual({ ...NOTHING, stored: { put: [`${CHEST.id}|characters:1|mallet|10`], gone: [] } });
     game.world.stores.set(`${CHEST.id}|characters:1`, { ...chest, items });
-    expect(await t.save(game)).toEqual({ ...NOTHING, stored: { put: [], gone: [`${CHEST.id}|characters:1|hammer|10`] } });
+    expect(await t.save(game)).toEqual({ ...NOTHING, stored: { put: [], gone: [`${CHEST.id}|characters:1|mallet|10`] } });
   });
 
   test('all of it goes at once with one look into the table for each store', async () => {
-    const t = await townOf({ placed: [CHEST], stored: [{ ...IN_CHEST, items: HAMMERS }] });
+    const t = await townOf({ placed: [CHEST], stored: [{ ...IN_CHEST, items: MALLETS }] });
     const game = await t.load();
     game.world.stores.clear();
     const looks: string[] = [];
     const query = t.db.query;
     t.db.query = (table: string) => (looks.push(table), query(table));
-    expect((await t.save(game)).stored!.gone).toHaveLength(HAMMERS.length / ENTRIES_A_ROW);
+    expect((await t.save(game)).stored!.gone).toHaveLength(MALLETS.length / ENTRIES_A_ROW);
     expect(looks.filter((table) => table === 'stored')).toHaveLength(1);
     expect(t.rows('stored')).toEqual([]);
   });

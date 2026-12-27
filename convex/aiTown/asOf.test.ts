@@ -45,6 +45,9 @@ describe('time passing over a row', () => {
   const ENDS = [SOIL_LASTS_MS, FALLOW_LASTS_MS, FIRES[FIRE_PIT].logMs, STACK_KINDS.bread.keepsMs!, ...Object.values(CROPS).flatMap((c) => [c.ripensMs, c.waterLastsMs, c.withersMs, c.waterLastsMs + c.withersMs])];
   const TIMES = [0, 16, 1000, 0.3 * DAY_MS, 40 * DAY_MS, ...ENDS.flatMap((ms) => [ms - 16, ms, ms + 16])];
 
+  // Of two kinds that spoil in one time that passes, which was first is not known: they are told in another order, and no more.
+  const inOneOrder = (row: StoredRow): StoredRow => (row.spoiled ? { ...row, spoiled: [...row.spoiled].sort((a, b) => a.kind.localeCompare(b.kind)) } : row);
+
   test('it composes: a then b is a and b at once, for every state and crop, whatever is placed and all that is stored in it', () => {
     const differ: object[] = [];
     const compare = (a: number, b: number, changes: { put: object[]; gone: string[] }) => changes.put.length + changes.gone.length && differ.push({ a, b, ...changes });
@@ -52,7 +55,10 @@ describe('time passing over a row', () => {
       for (const b of TIMES) {
         compare(a, b, changedSoil([passedBlock(FIELD, a + b)], [passedBlock(passedBlock(FIELD, a), b)]));
         for (const row of [PIT, SITE]) compare(a, b, changedThings([passedPlaced(row, a + b)], [passedPlaced(passedPlaced(row, a), b)]));
-        for (const row of IN_CHEST) compare(a, b, changedGoods([passedStored(row, a + b)], [passedStored(passedStored(row, a), b)]));
+        for (const row of IN_CHEST) {
+          const [atOnce, inTwo] = [passedStored(row, a + b), passedStored(passedStored(row, a), b)].map(inOneOrder);
+          compare(a, b, changedGoods([atOnce], [inTwo]));
+        }
       }
     }
     expect(differ).toEqual([]);
@@ -130,22 +136,21 @@ describe('which rows are written', () => {
 });
 
 describe('what is stored in what players put up', () => {
-  const hammers = Array.from({ length: 3 * ENTRIES_A_ROW + 1 }, (_, n) => ({ kind: 'hammer', count: 1, age: n }));
+  const mallets = Array.from({ length: 3 * ENTRIES_A_ROW + 1 }, (_, n) => ({ kind: 'mallet', count: 1, wear: n % 100 }));
 
-  test('is a row for each kind that each character has in each store, and all of it is there again', () => {
+  test('is a row for each character in each store, and all of it is there again', () => {
     const BO = { ...CHEST, character: 'characters:2', items: [{ kind: 'bread', count: 1 }], spoiled: [{ kind: 'bread', count: 4 }, { kind: 'raw fish', count: 2 }] };
     const rows = storedRows([CHEST, BO], 9);
-    expect(rows.map((r) => r.id)).toEqual([
-      'chest:9,9|characters:1|bread|0', 'chest:9,9|characters:1|wheat|0', 'chest:9,9|characters:1|cooked fish|0',
-      'chest:9,9|characters:2|bread|0', 'chest:9,9|characters:2|raw fish|0',
-    ]);
+    expect(rows.map((r) => r.id)).toEqual(['chest:9,9|characters:1', 'chest:9,9|characters:2']);
     expect(storesOfRows(rows)).toEqual([CHEST, BO]);
   });
 
   test('of a kind whose every one is an entry, there are as many rows as it takes, read back in their order', () => {
-    const rows = storedRows([{ ...CHEST, items: hammers }], 9);
-    expect(rows.map((r) => [r.part, r.items.length])).toEqual([[0, ENTRIES_A_ROW], [1, ENTRIES_A_ROW], [2, ENTRIES_A_ROW], [3, 1]]);
-    expect(storesOfRows([...rows].reverse())).toEqual([{ ...CHEST, items: hammers }]);
+    const rows = storedRows([{ ...CHEST, items: [...CHEST.items, ...mallets] }], 9);
+    expect(rows.map((r) => [r.id.split('|').slice(2).join(), r.items.length])).toEqual([['', 3], ['mallet,0', ENTRIES_A_ROW], ['mallet,1', ENTRIES_A_ROW], ['mallet,2', ENTRIES_A_ROW], ['mallet,3', 1]]);
+    const [{ items }] = storesOfRows([...rows].reverse());
+    expect(items.filter((i) => i.kind === 'mallet')).toEqual(mallets);
+    expect(items).toHaveLength(CHEST.items.length + mallets.length);
   });
 });
 
