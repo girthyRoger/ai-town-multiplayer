@@ -2,7 +2,7 @@ import { Container, Sprite } from '@pixi/react';
 import { Rectangle } from 'pixi.js';
 import { BOARD } from '../../convex/aiTown/board.ts';
 import { STAND } from '../../convex/aiTown/buyers.ts';
-import { ThingDef } from '../../convex/aiTown/things.ts';
+import { ThingDef, ThingState } from '../../convex/aiTown/things.ts';
 import { Point } from '../../convex/util/types.ts';
 import { useArt } from '../hooks/useArt.ts';
 import { boxOf, rowsAbove, withPanel } from '../panels.ts';
@@ -18,10 +18,10 @@ function Top({ name }: { name: string }) {
 }
 
 /** A hand over what a click opens. Under the players, who are clicked first; the click itself is PixiGame's. */
-export function MarketHands({ things, area, tileDim }: Props) {
+export function MarketHands({ things, states, area, tileDim }: Props & { states: ReadonlyMap<string, ThingState> }) {
   return (
     <Container>
-      {withPanel(things, area).map((t) => {
+      {withPanel(things, states, area).map((t) => {
         const { x, y, w, h } = boxOf(t, tileDim);
         return <Container key={t.id} interactive={true} cursor="pointer" hitArea={new Rectangle(x, y, w, h)} />;
       })}

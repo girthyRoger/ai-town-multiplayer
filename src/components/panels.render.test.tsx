@@ -5,14 +5,16 @@ import { BUILDS } from '../../convex/aiTown/builds';
 import { FIRES } from '../../convex/aiTown/fires';
 import { FITTINGS } from '../../convex/aiTown/fittings';
 import type { Placed } from '../../convex/aiTown/placed';
+import { STACK_KINDS, STALE_FROM } from '../../convex/aiTown/stacks';
 import { BRAM, person, placedTown, standing } from '../../convex/aiTown/placedTown.forTests';
 import type { ServerGame } from '../hooks/serverGame';
 
 // vite puts it into the page.
 Object.assign(globalThis, { __ART_VERSION__: 'test' });
-const answers: Record<string, unknown> = {};
-jest.unstable_mockModule('convex/react', () => ({ useQuery: (name: string) => answers[name] }));
-jest.unstable_mockModule('../../convex/_generated/api', () => ({ api: { world: { worldState: 'state', market: 'market', previousConversation: 'previous' }, messages: { listTrades: 'trades', listMessages: 'messages' } } }));
+// What the server answers to each query: nothing is on any counter, and there is nothing in a chest.
+const answers: Record<string, unknown> = { counters: [], stored: [] };
+jest.unstable_mockModule('convex/react', () => ({ useQuery: (name: string, args: unknown) => (args === 'skip' ? undefined : answers[name]) }));
+jest.unstable_mockModule('../../convex/_generated/api', () => ({ api: { world: { worldState: 'state', countersNow: 'counters', storedIn: 'stored', market: 'market', previousConversation: 'previous' }, messages: { listTrades: 'trades', listMessages: 'messages' } } }));
 let { CharacterGear, CharacterTab, ThingPanel } = {} as typeof import('./PlayerDetails') & typeof import('./ThingPanels');
 // They bring in the whole page, which takes long to compile the first time.
 beforeAll(async () => {
@@ -100,7 +102,7 @@ const furnished = (people: Parameters<typeof placedTown>[0] = [], change: (place
   const game = gameOf(people, { placed });
   for (const [id, name] of [['p:1', 'Ada'], ['p:2', 'Rosa']]) game.playerDescriptions.set(id as any, { playerId: id, name, character: 'f2' } as any);
   const idOf = (kind: string) => game.worldMap.things.find((t) => t.kind === kind && placed.has(t.id))!.id;
-  return { game, says: (kind: string) => read(panel(game, idOf(kind))), idOf };
+  return { game, says: (kind: string) => read(panel(game, idOf(kind))), panelOf: (kind: string) => panel(game, idOf(kind)), idOf };
 };
 
 test("all that is fitted into a building shows that it is the building's owner's", () => {
@@ -108,16 +110,17 @@ test("all that is fitted into a building shows that it is the building's owner's
   for (const kind of Object.keys(FITTINGS)) expect({ kind, says: says(kind) }).toEqual({ kind, says: expect.stringMatching(/^\|Owner\|Bram\|/) });
   // None has the town's fee.
   for (const kind of Object.keys(FITTINGS)) expect(says(kind)).not.toContain('Fee');
-  for (const kind of ['bed', 'chest', 'millstone']) expect(says(kind)).toBe('|Owner|Bram|');
+  for (const kind of ['bed', 'millstone']) expect(says(kind)).toBe('|Owner|Bram|');
 });
 
 test("what is in nobody's building is nobody's, and what its owner asks for it is its price", () => {
   const nobodys = furnished([], (placed) => void delete placed.get('smithy:3,3')!.owner);
   expect(nobodys.says('anvil')).toMatch(/^\|Owner\|Nobody\|/);
+  const byDay = ['oven', 'furnace', 'anvil', 'millstone', 'saw bench'];
   const priced = furnished([], (placed) => {
-    for (const thing of placed.values()) if (['oven', 'bed'].includes(thing.kind)) thing.price = 7;
+    for (const thing of placed.values()) if ([...byDay, 'bed'].includes(thing.kind)) thing.price = 7;
   });
-  expect(priced.says('oven')).toContain('|Fee|A day here|7|Each pays for themselves, until morning|');
+  for (const kind of byDay) expect(priced.says(kind)).toContain('|Fee|A day here|7|Each pays for themselves, until morning|');
   expect(priced.says('bed')).toBe('|Owner|Bram|Fee|A night here|7|');
 });
 
@@ -126,34 +129,95 @@ test('a bed shows who sleeps in it', () => {
   expect(says('bed')).toContain('|Asleep in it|Ada|');
 });
 
+test('nobody is told to be at work at a thing: they are drawn there', () => {
+  const at = (doing: string, thingId: string) => ({ crafting: { doing, thingId, left: 1, done: 0, count: 1, makes: 'copper' } as any });
+  const { game, says, idOf } = furnished();
+  const rock = game.worldMap.things.find((t) => t.kind === 'copper rock')!.id;
+  game.world.things.set(rock, { id: rock, minedFor: 5 });
+  const idle = [says('furnace'), says('anvil'), read(panel(game, rock))];
+  const busy = furnished([person('p:1', 5, 5, at('smelting', idOf('furnace'))), person('p:2', 7, 5, at('mining', rock))]);
+  busy.game.world.things.set(rock, { id: rock, minedFor: 5 });
+  expect([busy.says('furnace'), busy.says('anvil'), read(panel(busy.game, rock))]).toEqual(idle);
+});
+
 test('the stove, and a hearth once it has a row in FIRES, show their fire as the campfire does', () => {
   const { game, says, idOf } = furnished();
   const stove = game.worldMap.things.find((t) => t.kind === 'stove')!.id;
   expect(read(panel(game, stove))).toMatch(/^\|Wood\|None in it\|Ingredients\|Nothing in it/);
   game.world.things.set(stove, { id: stove, burnsFor: 1e6, wear: 50, holds: [{ kind: 'pumpkin', count: 2 }] });
-  expect(read(panel(game, stove))).toMatch(/^\|Wood\|\d\|Goes out in about \d+ hours?\|Ingredients\|2\|Condition\|$/);
+  expect(read(panel(game, stove))).toMatch(/^\|Wood\|Goes out in about \d+ hours?\|Ingredients\|2\|Condition\|$/);
   // Without it, it is a hearth with no fire.
   if (!FIRES.fireplace) expect(says('fireplace')).toBe('|Owner|Bram|');
   const row = FIRES.fireplace;
   FIRES.fireplace ??= FIRES['fire pit'];
   game.world.things.set(idOf('fireplace'), { id: idOf('fireplace'), burnsFor: 1e6 });
-  expect(says('fireplace')).toMatch(/^\|Owner\|Bram\|Wood\|\d\|Goes out in about/);
+  expect(says('fireplace')).toMatch(/^\|Owner\|Bram\|Wood\|Goes out in about/);
   if (!row) delete FIRES.fireplace;
 });
 
-test('a rock shows only that ore comes back, once it was mined, and not what mining takes or gives', () => {
+test('a rock that was mined shows only that its ore comes back, and not what mining takes or gives', () => {
   const { game } = furnished();
   const rock = game.worldMap.things.find((t) => t.kind === 'iron rock')!.id;
-  expect(read(panel(game, rock))).toBe('|');
   game.world.things.set(rock, { id: rock, minedFor: 5 });
   expect(read(panel(game, rock))).toBe('|The ore comes back after a while|');
 });
 
-test("the public building's counter is for anyone, and its chest shows what each has put away", () => {
+const ware = (kind: string, price: number, ...items: object[]) => ({ kind, price, items: items.map((item) => ({ kind, count: 1, ...item })) });
+
+test("a counter shows what its owner sells and wants, at a price each, and does not name them twice; one tool is beside another, each with its bar", () => {
+  const { panelOf, says, idOf } = furnished();
+  answers.counters = [{ counter: 'counter:elsewhere', name: 'Rosa', wares: [ware('bread', 3, {})], orders: [], asOf: 0 }];
+  expect(says('counter')).toBe('|Owner|Bram|Nothing for sale or wanted|');
+  const wares = [ware('plank', 2, { count: 12 }), ware('iron axe', 9, { wear: 80 }, {})];
+  answers.counters = [{ counter: idOf('counter'), name: 'Bram', wares, orders: [{ kind: 'wood', price: 3, left: 4 }], asOf: 0 }];
+  expect(says('counter')).toBe('|Owner|Bram|For sale|12|2| each|9| each|Wanted|4|3| each|');
+  const html = panelOf('counter');
+  expect(slots(html)).toEqual(['12 planks', 'iron axe', 'iron axe, nearly worn out', '4 wood']);
+  expect(html.match(/width:\d+%/g)).toEqual(['width:100%', 'width:20%']);
+  answers.counters = [];
+});
+
+test('what is on a counter is as it is by now: food goes stale there, and then is gone', () => {
+  const { game, says, panelOf, idOf } = furnished();
+  const keeps = STACK_KINDS.bread.keepsMs!;
+  answers.counters = [{ counter: idOf('counter'), name: 'Bram', wares: [ware('bread', 3, { count: 2 })], orders: [], asOf: 1000 }];
+  game.world.clock = { time: 1000 };
+  expect(slots(panelOf('counter'))).toEqual(['2 bread']);
+  game.world.clock = { time: 1000 + STALE_FROM * keeps };
+  expect(slots(panelOf('counter'))).toEqual(['2 stale bread']);
+  game.world.clock = { time: 1000 + keeps };
+  expect(says('counter')).toBe('|Owner|Bram|Nothing for sale or wanted|');
+  answers.counters = [];
+});
+
+test("a chest in a house shows what its owner has in it, each tool by itself, and once the house is nobody's whose each part is", () => {
+  const mine = furnished();
+  expect(mine.says('chest')).toBe('|Owner|Bram|Nothing in it|');
+  const items = [{ kind: 'wooden axe', count: 2, wear: 60 }, { kind: 'wheat', count: 500 }, { kind: 'wooden axe', count: 1 }, { kind: 'bread', count: 2, freshness: 'stale' }];
+  answers.stored = [{ store: 'chest:1', name: 'Bram', look: 'f1', items }];
+  expect(mine.says('chest')).toBe('|Owner|Bram|500|2|');
+  expect(slots(mine.panelOf('chest'))).toEqual(['500 wheat', '2 stale bread', 'wooden axe', 'wooden axe', 'wooden axe']);
+  expect(mine.panelOf('chest').match(/width:\d+%/g)).toEqual(['width:100%', 'width:40%', 'width:40%']);
+  // Many worn alike are one, with how many: a chest has no limit.
+  answers.stored = [{ store: 'chest:1', name: 'Bram', look: 'f1', items: [{ kind: 'wooden axe', count: 270, wear: 80 }] }];
+  expect(slots(mine.panelOf('chest'))).toEqual(['270 wooden axes, nearly worn out']);
+  const nobodys = furnished([], (placed) => void delete placed.get('house:31,3')!.owner);
+  answers.stored = [{ store: 'chest:1', name: 'Rosa', look: 'f2', items: [{ kind: 'wheat', count: 3 }] }, { store: 'chest:1', name: 'Bram', look: 'f1', items: [{ kind: 'wheat', count: 7 }] }];
+  expect(nobodys.says('chest')).toBe('|Owner|Nobody|Bram|7|Rosa|3|');
+  answers.stored = [];
+});
+
+test("the public building's counter is for anyone, and shows what each has on it; and its chest shows what each has put away", () => {
   answers.state = { stores: [{ store: 'chest', name: 'Bram', look: 'f1', items: [{ kind: 'wheat', count: 3 }] }] };
   const { game } = furnished();
   const own = (kind: string) => game.worldMap.things.find((t) => t.kind === kind)!.id;
   expect(read(panel(game, own('counter')))).toBe('|Anyone may sell here|');
+  answers.counters = [
+    { counter: own('counter'), name: 'Bram', wares: [ware('plank', 2, { count: 12 })], orders: [], asOf: 0 },
+    { counter: own('counter'), name: 'Rosa', wares: [], orders: [{ kind: 'wood', price: 3, left: 4 }], asOf: 0 },
+  ];
+  expect(read(panel(game, own('counter')))).toBe('|Bram|For sale|12|2| each|Rosa|Wanted|4|3| each|');
+  answers.counters = [];
   expect(read(panel(game, own('chest')))).toBe('|Bram|3|');
 });
 
@@ -174,12 +238,11 @@ test('the notices are on the board after the standings, each with its writer, as
   expect(read(onMap('board'))).toContain('|Notices|No notices are up.|');
 });
 
-test('the chest shows how many tools of a kind there are, each of which is there by itself', () => {
-  const items = [{ kind: 'wooden axe', count: 1 }, { kind: 'copper ore', count: 8 }, { kind: 'wooden axe', count: 1, wear: 'nearly worn out' }];
+test('the chest of the town shows each tool by itself, with its bar', () => {
+  const items = [{ kind: 'wooden axe', count: 1, wear: 80 }, { kind: 'copper ore', count: 8 }, { kind: 'wooden axe', count: 1 }];
   answers.state = { stores: [{ store: 'chest', name: 'Bram', look: 'f1', items }] };
   const html = onMap('chest');
-  expect(html).toContain('title="8 copper ore"');
-  expect(html).toContain('title="2 wooden axes"');
+  expect(slots(html)).toEqual(['8 copper ore', 'wooden axe', 'wooden axe, nearly worn out']);
 });
 
 test('a trade shows the pictures of its goods', () => {

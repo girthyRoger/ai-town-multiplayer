@@ -174,14 +174,14 @@ describe('a bed built in is its owner\'s', () => {
   });
 });
 
-test('the page is told what is in one, as of what is in the chest of the town, with tools alike as one', async () => {
-  const t = await homesTown({ ...chest, stored: [{ store: CHEST, who: 'Bram', items: [wheat(500), { kind: 'bread', count: 2, age: 0 }, axe(1), axe(2), axe(90)] }] });
+test('the page is told what is in one, as of what is in the chest of the town, with how worn each tool is, and those alike as one', async () => {
+  const t = await homesTown({ ...chest, stored: [{ store: CHEST, who: 'Bram', items: [wheat(500), { kind: 'bread', count: 2, age: 0 }, axe(2.2), axe(2.7), axe(90)] }] });
   const page = () => (storedIn as any)._handler({ db: t.db }, { worldId: t.worldId, store: CHEST });
   expect(await page()).toEqual([
-    { store: CHEST, name: 'Bram', look: 'f1', playerId: 'p:1', items: [wheat(500), { kind: 'bread', count: 2, freshness: 'fresh' }, { kind: 'copper axe', count: 3 }] },
+    { store: CHEST, name: 'Bram', look: 'f1', playerId: 'p:1', items: [wheat(500), { kind: 'bread', count: 2, freshness: 'fresh' }, { kind: 'copper axe', count: 2, wear: 2 }, { kind: 'copper axe', count: 1, wear: 90 }] },
   ]);
   // As of the clock of the town: what has spoiled since it was saved is gone.
   await t.db.patch(t.worldId, { clock: { time: 40 * DAY_MS } });
-  expect((await page())[0].items.map((i: any) => i.kind)).toEqual(['wheat', 'copper axe']);
+  expect((await page())[0].items.map((i: any) => i.kind)).toEqual(['wheat', 'copper axe', 'copper axe']);
   expect(await (storedIn as any)._handler({ db: t.db }, { worldId: t.worldId, store: OTHER })).toEqual([]);
 });
