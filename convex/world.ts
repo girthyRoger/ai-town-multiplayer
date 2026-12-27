@@ -201,9 +201,7 @@ export const market = query({
 export const placedNow = query({
   args: { worldId: v.id('worlds') },
   handler: async (ctx, { worldId }) => {
-    const { placed, soil } = await loadRows(ctx.db, { _id: worldId });
-    // What someone stored in a chest of their own is not for whoever watches.
-    return { placed: placed.map(({ stored: _, ...row }) => row), soil };
+    return loadRows(ctx.db, { _id: worldId });
   },
 });
 

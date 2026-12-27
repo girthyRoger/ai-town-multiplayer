@@ -12,6 +12,8 @@ import { PlacedRow } from './aiTown/placed';
 import { Plot, nobodys } from './aiTown/soil';
 import { plotIn } from './aiTown/soil.forTests';
 import { blocksOf } from './aiTown/soilBlocks';
+import { storedRows } from './aiTown/stored';
+import type { Store } from './aiTown/stores';
 import { feesPaid, makeMap } from './aiTown/coinsTown.forTests';
 import { Game } from './aiTown/game';
 import { inputs } from './aiTown/inputs';
@@ -26,7 +28,7 @@ import { carryState } from './town';
 import { memoryDb } from './util/memoryDb.forTests';
 
 type Input = [name: string, args: Record<string, unknown>];
-type Start = { players?: Record<string, Partial<SerializedPlayer>>; world?: Partial<SerializedWorld>; soil?: Plot[]; placed?: PlacedRow[] };
+type Start = { players?: Record<string, Partial<SerializedPlayer>>; world?: Partial<SerializedWorld>; soil?: Plot[]; placed?: PlacedRow[]; stored?: Store[] };
 
 const item = (count: number, what: string) => ({ what, count, when: 'now' as const });
 const owed = (count: number, what: string, by: number) => ({ what, count, when: { by } });
@@ -73,7 +75,7 @@ function meadow(placed: PlacedRow[]) {
 const SINCE_SAVED = 5000;
 
 /** Rosa (p:1), Bo (p:2) and Cy (p:3) in a row by them, and a built-in character (p:9). */
-function startWorld({ players = {}, world = {}, soil: plots = [], placed = [] }: Start): { saved: SerializedWorld; rows: Rows } {
+function startWorld({ players = {}, world = {}, soil: plots = [], placed = [], stored = [] }: Start): { saved: SerializedWorld; rows: Rows } {
   const ids = ['p:1', 'p:2', 'p:3', 'p:9'];
   const row = ids.map((id, i) => ({
     id, lastInput: 0, position: { x: 9 + i, y: 5 }, facing: { dx: 1, dy: 0 }, speed: 0,
@@ -82,7 +84,7 @@ function startWorld({ players = {}, world = {}, soil: plots = [], placed = [] }:
   }));
   // Saved once by the engine, so that both start from what is stored.
   const saved = new World({ nextId: 100, conversations: [], agents: [], players: row, rents: feesPaid(['human p:3']), clock: { time: SINCE_SAVED }, ...world }).serialize();
-  return { saved, rows: { placed, soil: blocksOf(plots, 0) } };
+  return { saved, rows: { placed, soil: blocksOf(plots, 0), stored: storedRows(stored, 0) } };
 }
 
 /** The goods and coins kept, by character; what they are to be told is the engine's own. */
@@ -124,6 +126,7 @@ async function both(start: Start, queue: Input[]) {
   await db.insert('maps', { worldId, ...map });
   for (const row of rows.soil) await db.insert('soilBlocks', { worldId, ...row });
   for (const row of rows.placed) await db.insert('placed', { worldId, ...row });
+  for (const row of rows.stored) await db.insert('stored', { worldId, ...row });
   for (const [i, [name, args]] of queue.entries()) await db.insert('inputs', { engineId, number: 7 + i, name, args, _creationTime: 1000 });
   const world = await db.get(worldId);
   const carry = await carryState(db as any, engineId, world);

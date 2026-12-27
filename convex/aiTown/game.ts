@@ -60,8 +60,8 @@ import { Happened, follow } from './happenings';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
 import { moodValidator } from './mood';
-import { ChangedRows, PLACED, Rows, SOIL_BLOCKS, byKey, changedRows, changedRowsValidators, rowsValidators } from './asOf';
-import { loadRows, saveRows } from './rows';
+import { ChangedRows, PLACED, Rows, SOIL_BLOCKS, STORED, Table, byKey, changedRows, changedRowsValidators, rowsValidators } from './asOf';
+import { loadRows, loadStored, saveRows } from './rows';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
@@ -71,6 +71,7 @@ const gameState = v.object({
   // What is saved beside the world document; absent: nothing is.
   placed: v.optional(rowsValidators.placed),
   soil: v.optional(rowsValidators.soil),
+  stored: v.optional(rowsValidators.stored),
 });
 type GameState = Infer<typeof gameState>;
 
@@ -139,7 +140,15 @@ const ENDS_A_WAIT = new Set<string>([
   'draughtsResign',
 ]);
 
-const rowsByKey = ({ placed = [], soil = [] }: Partial<Rows>) => ({ placed: byKey(PLACED, placed), soil: byKey(SOIL_BLOCKS, soil) });
+const rowsByKey = ({ placed = [], soil = [], stored = [] }: Partial<Rows>) => ({ placed: byKey(PLACED, placed), soil: byKey(SOIL_BLOCKS, soil), stored: byKey(STORED, stored) });
+
+/** What has changed in one of the tables; undefined: nothing. What is `saved` is as it will be once that is written. */
+function takeChanges<Row extends { asOf: number }>(table: Table<Row>, saved: Map<string, Row>, now: Map<string, Row>) {
+  const changes = changedRows(table, saved, now);
+  for (const row of changes.put) saved.set(table.keyOf(row), row);
+  for (const key of changes.gone) saved.delete(key);
+  return changes.put.length || changes.gone.length ? changes : undefined;
+}
 
 export class Game extends AbstractGame {
   tickDuration = 16;
@@ -277,6 +286,7 @@ export class Game extends AbstractGame {
         agentDescriptions,
         worldMap,
         ...(await loadRows(db, worldDoc)),
+        stored: await loadStored(db, worldDoc),
       },
     };
   }
@@ -560,13 +570,10 @@ export class Game extends AbstractGame {
   /** The rows that the step is to write, which are the saved ones from here on. */
   takeChangedRows(): ChangedRows {
     const now = rowsByKey(this.world.rows());
-    const placed = changedRows(PLACED, this.savedRows.placed, now.placed);
-    const soil = changedRows(SOIL_BLOCKS, this.savedRows.soil, now.soil);
-    for (const row of placed.put) this.savedRows.placed.set(row.id, row);
-    for (const id of placed.gone) this.savedRows.placed.delete(id);
-    for (const row of soil.put) this.savedRows.soil.set(row.block, row);
-    for (const block of soil.gone) this.savedRows.soil.delete(block);
-    return { ...(placed.put.length || placed.gone.length ? { placed } : {}), ...(soil.put.length || soil.gone.length ? { soil } : {}) };
+    const placed = takeChanges(PLACED, this.savedRows.placed, now.placed);
+    const soil = takeChanges(SOIL_BLOCKS, this.savedRows.soil, now.soil);
+    const stored = takeChanges(STORED, this.savedRows.stored, now.stored);
+    return { ...(placed && { placed }), ...(soil && { soil }), ...(stored && { stored }) };
   }
 
   static async saveDiff(ctx: MutationCtx, worldId: Id<'worlds'>, diff: GameStateDiff) {
