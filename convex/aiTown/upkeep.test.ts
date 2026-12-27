@@ -671,7 +671,7 @@ describe('what was paid for the use of something that goes (town-r1r.4)', () => 
     refunded.input('leave', { playerId: 'p:2' });
     refunded.down();
     const news = () => refunded.game.world.kept.get(ROSA.character)?.news;
-    expect(news()).toMatchObject([{ news: 'takings', coins: 5 }]);
+    expect(news()).toMatchObject([{ news: 'takings', for: 'refund', coins: 3 }]);
     refunded.input('startChapter', {});
     expect(news()).toBeUndefined();
     expect(back(() => {})).toEqual([['lapsed', undefined]]);
