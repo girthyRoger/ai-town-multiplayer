@@ -136,12 +136,14 @@ describe('the table and the sum (criteria 1 to 7, 11, 17)', () => {
   test('the table is the one approved: each kind, its strength, and its time or condition (criteria 1, 4, 11)', () => {
     const rows = Object.entries(FEELINGS).map(([kind, f]) => [kind, f.cause, f.strength, 'while' in f ? f.while : f.lastsMs / DAY_MS]);
     expect(rows).toEqual([
-      ['sleptOnGround', 'slept on the ground', -25, 1],
+      // -25 before a fire could make up for some of it (town-b4k.12).
+      ['sleptOnGround', 'slept on the ground', -20, 1],
       ['malnourished', 'malnourished', -25, 'starving'],
       ['veryLonely', 'very lonely', -25, 'very lonely'],
       ['lonely', 'lonely', -15, 'lonely'],
       ['goodTalk', 'had a good talk', 5, 0.25],
       ['sleptInBed', 'slept in a bed', 10, 1],
+      ['sleptByFire', 'slept by a fire', 10, 1],
       ['ateBread', 'ate a bread', 10, 1],
       // town-8lk.4.
       ['ateCookedFish', 'ate a cooked fish', 5, 1],
@@ -171,14 +173,16 @@ describe('the table and the sum (criteria 1 to 7, 11, 17)', () => {
     ['a bed, bread and a talk', ['sleptInBed', 'ateBread', 'goodTalk'], 25, 'content'],
     ['lonely', ['lonely'], -15, 'low'],
     ['very lonely', ['veryLonely'], -25, 'low'],
-    ['the ground', ['sleptOnGround'], -25, 'low'],
+    ['the ground', ['sleptOnGround'], -20, 'low'],
+    ['the ground by a fire', ['sleptOnGround', 'sleptByFire'], -10, 'neutral'],
+    ['a bed by a fire', ['sleptInBed', 'sleptByFire'], 20, 'content'],
     ['starving', ['malnourished'], -25, 'low'],
-    ['the ground and bread', ['sleptOnGround', 'ateBread'], -15, 'low'],
-    ['the ground and a talk', ['sleptOnGround', 'goodTalk'], -20, 'low'],
-    ['the ground, bread and a talk', ['sleptOnGround', 'ateBread', 'goodTalk'], -10, 'neutral'],
-    ['the ground and lonely', ['sleptOnGround', 'lonely'], -40, 'miserable'],
-    ['the ground and starving', ['sleptOnGround', 'malnourished'], -50, 'miserable'],
-    ['the ground, starving and very lonely', ['sleptOnGround', 'malnourished', 'veryLonely'], -75, 'miserable'],
+    ['the ground and bread', ['sleptOnGround', 'ateBread'], -10, 'neutral'],
+    ['the ground and a talk', ['sleptOnGround', 'goodTalk'], -15, 'low'],
+    ['the ground, bread and a talk', ['sleptOnGround', 'ateBread', 'goodTalk'], -5, 'neutral'],
+    ['the ground and lonely', ['sleptOnGround', 'lonely'], -35, 'miserable'],
+    ['the ground and starving', ['sleptOnGround', 'malnourished'], -45, 'miserable'],
+    ['the ground, starving and very lonely', ['sleptOnGround', 'malnourished', 'veryLonely'], -70, 'miserable'],
   ];
   test.each(forecast)('%s: %j is %i, %s (criterion 5)', (_name, kinds, value, word) => {
     const mood = moodOf(...kinds);
@@ -211,7 +215,7 @@ describe('the table and the sum (criteria 1 to 7, 11, 17)', () => {
   test('a feeling keeps its full strength for its whole time and ends in one step (criterion 2)', () => {
     const mood = moodOf('sleptOnGround');
     ageFeelings(mood, DAY_MS - 1);
-    expect([moodValue(mood), mood.feelings]).toEqual([-25, [{ kind: 'sleptOnGround', left: 1 }]]);
+    expect([moodValue(mood), mood.feelings]).toEqual([-20, [{ kind: 'sleptOnGround', left: 1 }]]);
     ageFeelings(mood, 1);
     expect([moodValue(mood), mood.feelings]).toEqual([0, []]);
   });
@@ -312,7 +316,7 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
   test('nothing drifts: the word holds until the feeling ends, then changes at once, told once (criteria 2, 6)', async () => {
     const t = await town([{ id: 'p:1', at: [3, 3], mood: moodOf('sleptOnGround') }, { id: 'p:2', at: [6, 3], mood: freshMood() }], both);
     await t.pass(DAY_MS - 1000);
-    expect([t.word('p:1'), moodValue(t.p('p:1').mood!)]).toEqual(['low', -25]);
+    expect([t.word('p:1'), moodValue(t.p('p:1').mood!)]).toEqual(['low', -20]);
     expect(await t.texts('p:1')).toEqual([]);
     await t.pass(1000);
     expect(await t.texts('p:1')).toEqual(['You feel neutral.']);
@@ -695,12 +699,13 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     // Those of the other foods are worded as these are (town-eno.9).
     const worded = KINDS.filter((kind) => !['ateBakedPotato', 'atePumpkinSoup', 'ateFishTacos', 'ateFishStew', 'ateBlueberryMuffin', 'atePumpkinPie'].includes(kind));
     expect(worded.map((kind) => feelingView({ kind, who: { key: 'c:2', name: 'Sorrel' } }))).toEqual([
-      { id: 'sleptOnGround', cause: 'slept on the ground', effect: 'lowers your mood a lot', lasts: 'for about a day', text: 'Slept on the ground: lowers your mood a lot, for about a day.' },
+      { id: 'sleptOnGround', cause: 'slept on the ground', effect: 'lowers your mood somewhat', lasts: 'for about a day', text: 'Slept on the ground: lowers your mood somewhat, for about a day.' },
       { id: 'malnourished', cause: 'malnourished', effect: 'lowers your mood a lot', lasts: 'while you are starving', text: 'Malnourished: lowers your mood a lot, while you are starving.' },
       { id: 'veryLonely', cause: 'very lonely', effect: 'lowers your mood a lot', lasts: 'while you are very lonely', text: 'Very lonely: lowers your mood a lot, while you are very lonely.' },
       { id: 'lonely', cause: 'lonely', effect: 'lowers your mood somewhat', lasts: 'while you are lonely', text: 'Lonely: lowers your mood somewhat, while you are lonely.' },
       { id: 'goodTalk', cause: 'had a good talk', effect: 'lifts your mood a little', lasts: 'for a few hours', text: 'Had a good talk: lifts your mood a little, for a few hours.' },
       { id: 'sleptInBed', cause: 'slept in a bed', effect: 'lifts your mood somewhat', lasts: 'for about a day', text: 'Slept in a bed: lifts your mood somewhat, for about a day.' },
+      { id: 'sleptByFire', cause: 'slept by a fire', effect: 'lifts your mood somewhat', lasts: 'for about a day', text: 'Slept by a fire: lifts your mood somewhat, for about a day.' },
       { id: 'ateBread', cause: 'ate a bread', effect: 'lifts your mood somewhat', lasts: 'for about a day', text: 'Ate a bread: lifts your mood somewhat, for about a day.' },
       { id: 'ateCookedFish', cause: 'ate a cooked fish', effect: 'lifts your mood a little', lasts: 'for about a day', text: 'Ate a cooked fish: lifts your mood a little, for about a day.' },
       { id: 'wonAtDraughts', cause: 'beat Sorrel at draughts', effect: 'lifts your mood a little', lasts: 'for about a day', text: 'Beat Sorrel at draughts: lifts your mood a little, for about a day.' },
@@ -723,12 +728,13 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
 
   test('the sentence for each starting, and for each ending (criteria 7, 8)', () => {
     expect(KINDS.map((k) => feelingText(k, 'Sorrel'))).toEqual([
-      'You slept on the ground: it lowers your mood a lot.',
+      'You slept on the ground: it lowers your mood somewhat.',
       'You are malnourished: it lowers your mood a lot.',
       'You are very lonely: it lowers your mood a lot.',
       'You are lonely: it lowers your mood somewhat.',
       'You had a good talk: it lifts your mood a little.',
       'You slept in a bed: it lifts your mood somewhat.',
+      'You slept by a fire: it lifts your mood somewhat.',
       'You ate a bread: it lifts your mood somewhat.',
       'You ate a cooked fish: it lifts your mood a little.',
       'You ate a baked potato: it lifts your mood a little.',
@@ -747,6 +753,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
       'You are no longer lonely. You feel neutral.',
       'The good talk is behind you. You feel neutral.',
       'The night in a bed is behind you. You feel neutral.',
+      'The night by a fire is behind you. You feel neutral.',
       'The bread you ate is behind you. You feel neutral.',
       'The cooked fish you ate is behind you. You feel neutral.',
       'The baked potato you ate is behind you. You feel neutral.',
@@ -778,7 +785,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
   });
 
   test('the list: those that lower first, each side strongest first, whatever order they came in', () => {
-    const order = ['sleptOnGround', 'malnourished', 'lonely', 'sleptInBed', 'ateBread', 'goodTalk'];
+    const order = ['malnourished', 'sleptOnGround', 'lonely', 'sleptInBed', 'ateBread', 'goodTalk'];
     expect(feelingsView(moodOf('goodTalk', 'ateBread', 'lonely', 'malnourished', 'sleptInBed', 'sleptOnGround')).map((f) => f.id)).toEqual(order);
     expect(feelingsView(moodOf('sleptOnGround', 'sleptInBed', 'malnourished', 'lonely', 'ateBread', 'goodTalk')).map((f) => f.id)).toEqual(order);
     expect([feelingsView(freshMood()), feelingsView({ value: 20 })]).toEqual([[], []]);
@@ -797,7 +804,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     const wokeInBed = (await news(t, 'p:1')).find((n) => n[0] === 'wokeUp')!;
     expect([wokeInBed[0], wokeInBed[1], String(wokeInBed[2]).replace(/It is \w+\./, 'It is morning.')]).toEqual(['wokeUp', 'You slept in a bed: it lifts your mood somewhat.', 'You wake up rested. It is morning. You slept in a bed: it lifts your mood somewhat.']);
     await sleepOut(t, 'p:2');
-    const drop = 'You slept on the ground: it lowers your mood a lot.';
+    const drop = 'You slept on the ground: it lowers your mood somewhat.';
     const [woke, low, ...more] = await news(t, 'p:2');
     expect([woke[1], (woke[2] as string).endsWith(` ${drop}`)]).toEqual([drop, true]);
     expect([low, more]).toEqual([['mood', undefined, 'You feel low.'], []]);
@@ -870,7 +877,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     // Given by a host, so told by an event `feeling`, not by a cause's own.
     await t.input('setFeeling', { playerId: 'p:1', kind: 'sleptOnGround' });
     await t.pass(2 * MIN);
-    const drop = 'You slept on the ground: it lowers your mood a lot.';
+    const drop = 'You slept on the ground: it lowers your mood somewhat.';
     expect(await news(t, 'p:1')).toEqual([['feeling', drop, drop], ['mood', undefined, 'You feel low.']]);
     expect(await news(t, 'p:2')).toEqual([['mood', undefined, 'The night on the ground is behind you. You feel neutral.']]);
   });

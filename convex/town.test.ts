@@ -745,7 +745,7 @@ describe('feelings, as a player is told them (town-eno.5)', () => {
     const on = (contract: string) => (name: string, fn: any, args: object = {}) => t.as(name, fn, { contract, ...args });
     return { ...t, now: on(FEELINGS_CONTRACT), before: on(MOOD_CONTRACT) };
   };
-  const ground = { id: 'sleptOnGround', cause: 'slept on the ground', effect: 'lowers your mood a lot', lasts: 'for about a day', text: 'Slept on the ground: lowers your mood a lot, for about a day.' };
+  const ground = { id: 'sleptOnGround', cause: 'slept on the ground', effect: 'lowers your mood somewhat', lasts: 'for about a day', text: 'Slept on the ground: lowers your mood somewhat, for about a day.' };
   const lonely = { id: 'lonely', cause: 'lonely', effect: 'lowers your mood somewhat', lasts: 'while you are lonely', text: 'Lonely: lowers your mood somewhat, while you are lonely.' };
   const ate = { id: 'ateBread', cause: 'ate a bread', effect: 'lifts your mood somewhat', lasts: 'for about a day', text: 'Ate a bread: lifts your mood somewhat, for about a day.' };
   const mood = { feelings: [{ kind: 'ateBread', left: 60_000 }, { kind: 'lonely' }, { kind: 'sleptOnGround', left: 60_000 }], level: 1 };
