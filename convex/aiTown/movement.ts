@@ -89,6 +89,17 @@ function meets(route: Path, spot: Point): number | null {
   return null;
 }
 
+// The way round everyone else to where `player` is walking. Someone who is walking and still on that spot
+// is not in the way from further off: they will have left it.
+export function routeRound(game: Game, now: number, player: Player) {
+  const { destination } = player.pathfinding!;
+  const far = manhattanDistance(player.position, destination) > NARROW_WAY.sidestep;
+  const others = [...game.world.players.values()].filter(
+    (p) => p.id !== player.id && !(far && p.pathfinding && distance(p.position, destination) < COLLISION_THRESHOLD),
+  );
+  return findRoute(game, now, player, destination, others);
+}
+
 // The way `player` would go if everyone who is walking were out of it.
 function routePastWalkers(game: Game, now: number, player: Player) {
   const standing = [...game.world.players.values()].filter((p) => p.id !== player.id && !p.pathfinding);
@@ -97,15 +108,22 @@ function routePastWalkers(game: Game, now: number, player: Player) {
 
 // What `player` does about walkers in their way (town-beo), given the `route` round them, if any:
 // - 'wait': there is no room to pass them, and they come this way;
-// - a route: straight on, as whoever is in the way makes way, or to the nearest cell off their way;
-// - null: nothing, as nobody is in the way, or this one is to go round them and there is room to.
+// - a route: straight on, as whoever is in the way makes way or goes the same way, or to the nearest cell off their way;
+// - null: nothing, and the route holds: nobody walking is in the way, going round them is as good as making way, or
+//   there is nowhere to go to make way.
+// `ahead`: the walkers in the way.
 // Of two who are in each other's way one goes on and the other gives way: the one with fewer steps to where
 // they are out of the way, or of two as near to that, the one whose id is the later. So both come to the same.
-export function passWalkers(game: Game, now: number, player: Player, route: Route | null): 'wait' | Route | null {
+export function passWalkers(
+  game: Game,
+  now: number,
+  player: Player,
+  route: Route | null,
+): { next: 'wait' | Route | null; ahead: Player[] } {
   const round = route && !route.newDestination ? route.length : Infinity;
   const straight = routePastWalkers(game, now, player);
   if (!straight || straight.newDestination || round < straight.length + EPSILON) {
-    return null;
+    return { next: null, ahead: [] };
   }
   const roomToPass = round <= straight.length + NARROW_WAY.sidestep;
   const others = [...game.world.players.values()].filter((p) => p.id !== player.id);
@@ -113,13 +131,11 @@ export function passWalkers(game: Game, now: number, player: Player, route: Rout
     const at = other.pathfinding ? meets(straight.path, other.position) : null;
     return at !== null && at <= NARROW_WAY.ahead ? [{ other, at, theirs: routePastWalkers(game, now, other)?.path }] : [];
   });
-  // Being held up by others is no lack of progress as long as they get on.
-  const walk = player.pathfinding!;
-  walk.lastProgress = Math.max(walk.lastProgress ?? walk.started, ...ahead.map(({ other }) => other.pathfinding!.lastProgress ?? 0));
+  const answer = (next: 'wait' | Route | null) => ({ next, ahead: ahead.map(({ other }) => other) });
   const opposed = ahead.flatMap(({ other, theirs }) => (theirs && meets(theirs, player.position) !== null ? [{ other, theirs }] : []));
   if (opposed.length === 0) {
     if (roomToPass) {
-      return null;
+      return answer(null);
     }
     // Whoever comes along the way to be walked is let out of it first; whoever goes the same way is followed.
     const coming = ahead.some(({ at, theirs }) => {
@@ -130,9 +146,9 @@ export function passWalkers(game: Game, now: number, player: Player, route: Rout
       return false;
     });
     if (coming) {
-      return 'wait';
+      return answer('wait');
     }
-    return ahead.some(({ other }) => other.pathfinding!.state.kind === 'moving') ? straight : null;
+    return answer(ahead.some(({ other }) => other.pathfinding!.state.kind === 'moving') ? straight : null);
   }
   const offWay = (from: Player, ways: Path[]) => {
     const past = [...game.world.players.values()].filter((p) => p.id !== from.id).map((p) => p.position);
@@ -144,16 +160,16 @@ export function passWalkers(game: Game, now: number, player: Player, route: Rout
     return steps === mine ? other.id < player.id : mine < steps;
   });
   if (first.length === 0) {
-    return straight;
+    return answer(straight);
   }
   if (roomToPass) {
-    return null;
+    return answer(null);
   }
   const aside = offWay(player, first.map(({ theirs }) => theirs));
   if (round <= straight.length + 2 * (aside?.steps ?? Infinity)) {
-    return null;
+    return answer(null);
   }
-  return aside && findRoute(game, now, player, aside.cell);
+  return answer(aside && findRoute(game, now, player, aside.cell));
 }
 
 // Whether another player stands on `spot`, or so near it that `player` can't stand there.

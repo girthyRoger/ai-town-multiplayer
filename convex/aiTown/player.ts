@@ -25,7 +25,7 @@ import {
 } from './things';
 import {
   stopPlayer,
-  findRoute,
+  routeRound,
   blocked,
   movePlayer,
   giveUpWalk,
@@ -1092,25 +1092,28 @@ export class Player {
       if (game.numPathfinds === MAX_PATHFINDS_PER_STEP) {
         console.warn(`Reached max pathfinds for this step`);
       }
-      const route = findRoute(game, now, this, pathfinding.destination);
-      const pass = passWalkers(game, now, this, route);
-      if (pass) {
-        if (pass === 'wait') this.lookAgain(now);
-        else this.follow(game, now, pass);
+      const route = routeRound(game, now, this);
+      const { next, ahead } = passWalkers(game, now, this, route);
+      // Being held up by others is no lack of progress as long as they get on.
+      const theirs = ahead.map((other) => other.pathfinding?.lastProgress ?? 0);
+      pathfinding.lastProgress = Math.max(pathfinding.lastProgress ?? pathfinding.started, ...theirs);
+      if (next) {
+        if (next === 'wait') this.lookAgain(now);
+        else this.follow(game, now, next);
         return;
       }
       // Somewhere the player could walk to but for other players in the way: keep the destination,
       // go as near as possible and look again (town-5gf); so too when whoever is on it is walking, as
       // they move on, or get there first (town-beo). Otherwise (somewhere that can't be reached, or
       // that someone stands on) settle for the nearest point.
-      const reachable =
+      const cutOff =
         (route === null || !!route.newDestination) &&
         stepsIgnoringPlayers(game, position, pathfinding.destination) !== null;
       const taken = standsOn(game, pathfinding.destination, this);
-      const waitForWay = reachable && !taken;
+      const waitForWay = cutOff && !taken;
       if (route === null && waitForWay) {
         this.lookAgain(now);
-      } else if (route === null && reachable && !pathfinding.meeting) {
+      } else if (route === null && cutOff && !pathfinding.meeting) {
         // As near as they can get to a spot that only whoever stands on it keeps them off (town-hda).
         this.endShort(game, now, pathfinding);
       } else if (route === null) {

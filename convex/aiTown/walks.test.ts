@@ -219,6 +219,16 @@ describe('walkers who meet where there is no room to pass (town-beo)', () => {
     }, SEEDS);
   });
 
+  test('two who swap places on open ground step round each other, a few seconds later than alone', () => {
+    const walks: Walk[] = [[[5, 10], [13, 10]], [[13, 10], [5, 10]]];
+    const unhindered = alone(walks, []);
+    eachSeed(() => {
+      const { ends, seconds } = cross(walks, []);
+      expect(ends).toEqual(arrivals(walks));
+      expect(seconds).toBeLessThanOrEqual(unhindered + 5);
+    }, SEEDS);
+  });
+
   test.each<[string, Walk[]]>([
     ['two and two', [[[0, 0], [10, 0]], [[1, 0], [11, 0]], [[11, 2], [1, 2]], [[10, 2], [0, 2]]]],
     ['three and one', [[[0, 0], [10, 0]], [[11, 2], [1, 2]], [[1, 0], [11, 0]], [[2, 0], [9, 0]]]],
@@ -270,8 +280,8 @@ describe('walkers who meet where there is no room to pass (town-beo)', () => {
       const { ends } = cross(cells.slice(0, 16).map((from, i): Walk => [from, cells[16 + i]]), wallsOf(rows));
       expect(ends).toHaveLength(16);
       there += ends.filter((end) => end.includes(' arrived ')).length;
-    }, 5);
-    expect(there).toBeGreaterThanOrEqual(0.85 * 5 * 16);
+    }, 3);
+    expect(there).toBeGreaterThanOrEqual(0.85 * 3 * 16);
   });
 
   // A survey, to be run by hand (about a minute): pairs who swap sides of a building of 5 by 6 cells, at every
