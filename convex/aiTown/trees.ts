@@ -4,8 +4,8 @@
 // its cells are open ground, where characters walk and goods lie.
 //
 // What blocks a cell is read everywhere from the map's object layers, so a felled tree is taken out of those
-// (`openedTiles`): in the engine by `WorldMap.setFelled`, and in the player API as it loads the map. The map that is
-// saved has all its trees standing.
+// (`openedTiles`), as the map is put together as it is now (mapNow.ts). The map that is saved has all its trees
+// standing.
 //
 // The rules here work on plain data, as in stacks.ts. What the engine does as a tree falls or grows back is in
 // forest.ts.

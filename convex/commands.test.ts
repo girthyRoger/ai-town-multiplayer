@@ -18,7 +18,10 @@ import { inputs } from './aiTown/inputs';
 import { SerializedPlayer } from './aiTown/player';
 import { TILE_CLASS } from '../data/tileClasses';
 import { World, SerializedWorld } from './aiTown/world';
-import type { Town } from './aiTown/command';
+import { Town, townOf } from './aiTown/command';
+import { takeDown } from './aiTown/takeDown';
+import { standing } from './aiTown/placedTown.forTests';
+import type { SerializedWorldMap } from './aiTown/worldMap';
 import { carryState } from './town';
 import { memoryDb } from './util/memoryDb.forTests';
 
@@ -51,15 +54,16 @@ const THINGS = [
 const soil = (state: Parameters<typeof plotIn>[2], whose = 'p:1', at: [number, number] = [9, 5]) => plotIn(...at, state, 'wheat', `human ${whose}`);
 const LIT = { id: 'fire-pit:1', burnsFor: 1_000_000 };
 const STOCKED_PIT = { ...LIT, water: 3, holds: [{ kind: 'potato', count: 2 }, { kind: 'cooked fish', count: 1 }] };
-const BUILT_PIT: PlacedRow = { id: 'fire-pit:1', kind: 'fire pit', x: 11, y: 6, idleFor: 0, state: { burnsFor: 1_000_000 }, asOf: 0 };
+const BUILT_PIT: PlacedRow = { id: 'fire-pit:11,6', kind: 'fire pit', x: 11, y: 6, idleFor: 0, state: { burnsFor: 1_000_000 }, asOf: 0 };
 const COOKING = { doing: 'cooking' as const, thingId: 'fire-pit:1', left: 9, done: 1, raw: { count: 2, age: 5 } };
 const talk = (...ids: string[]): SerializedWorld['conversations'][number] => ({
   id: 'c:50', creator: ids[0], created: 0, numMessages: 0, participants: ids.map((playerId) => ({ playerId, invited: 0, status: { kind: 'participating', started: 0 } })),
 });
 
 /** A chest, a stand and a barrel in reach of Rosa and Bo, a barrel and an oven in reach of Cy, and a tile of the pond in reach of Rosa. */
-function meadow() {
-  const map = makeMap(THINGS);
+function meadow(placed: PlacedRow[]) {
+  // What somebody put up is where the map has its own.
+  const map = makeMap(THINGS.filter(({ cells: [[x, y]] }) => !placed.some((p) => p.x === x && p.y === y)));
   map.bgTiles[0][8][6] = Number(Object.entries(TILE_CLASS).find(([, c]) => c === 'water.open')![0]);
   map.objectTiles[0][8][6] = 1;
   return map;
@@ -84,6 +88,9 @@ function startWorld({ players = {}, world = {}, soil: plots = [], placed = [] }:
 /** The goods and coins kept, by character; what they are to be told is the engine's own. */
 const whatIsKept = (kept: Iterable<Kept>) => [...kept].filter((k) => k.items.length || k.coins).map(({ character, items, coins }) => ({ character, items, coins }));
 
+/** The map as it is now: what a command that puts something up, or takes it away, changes. */
+const mapSeen = ({ width, things, places = [], areas = [], bgTiles, objectTiles }: SerializedWorldMap) => ({ width, things, places, areas, bgTiles, objectTiles });
+
 /** What the commands can change, and all else of the players: as the engine has it, and as the player API does. */
 const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter'>, { soil, placed }: Pick<Town['world'], 'soil' | 'placed'>, players: Array<{ id: string }>, stores: Iterable<unknown>, offers: unknown[], stacks: Iterable<unknown>, things: Iterable<unknown>, debts: unknown[], kept: Iterable<Kept>) =>
   // As JSON, since a field that is undefined is none in the database. The idle kick's time is the engine's own.
@@ -91,7 +98,7 @@ const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter'>
 
 async function both(start: Start, queue: Input[]) {
   const { saved, rows } = startWorld(start);
-  const map = meadow();
+  const map = meadow(rows.placed);
 
   const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
   const game = new Game(engine, 'world' as any, { world: structuredClone(saved), ...structuredClone(rows), playerDescriptions: [], agentDescriptions: [], worldMap: map });
@@ -122,7 +129,8 @@ async function both(start: Start, queue: Input[]) {
   const carry = await carryState(db as any, engineId, world);
   const players = world.players.map((p: { id: string }) => carry.carrierOf(p.id));
   const replayed = seen({ bought: carry.bought, rents: carry.town.world.rents, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, carry.town.world, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values(), carry.town.world.debts, carry.town.world.kept.values());
-  return { before, answers, engine: look(), replayed };
+  const maps = { engine: mapSeen(game.worldMap), replayed: carry.town.map && mapSeen(carry.town.map) };
+  return { before, answers, engine: look(), replayed, maps, towns: { engine: townOf(game, 1000), replayed: carry.town } };
 }
 
 const bread = (count: number, age = 60_000) => ({ kind: 'bread', count, age });
@@ -421,12 +429,34 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
   });
 
   test.each(Object.values(CASES).flat().map((c) => [c[2][0], ...c] as const))('%s: %s', async (_name, _what, start, input, answer) => {
-    const { before, answers, engine, replayed } = await both(start, [input]);
+    const { before, answers, engine, replayed, maps } = await both(start, [input]);
     expect(answers).toEqual([answer]);
     // One applied changes something, so that a replay that leaves it out can't pass.
     if (answer === 'done') expect(engine).not.toEqual(before);
     else expect(engine).toEqual(before);
     expect(replayed).toEqual(engine);
+    if (maps.replayed) expect(maps.replayed).toEqual(maps.engine);
+  });
+
+  test('what is put up is on the same map for both, and taken down leaves the same world: by the rule that a command for it is made of (town-beo)', async () => {
+    const bakery = [...standing({ kind: 'bakery', x: 2, y: 9 }, { kind: 'fire pit', x: 11, y: 6 }).values()].map((p) => ({ ...p, asOf: 0 }));
+    const [{ id }] = bakery;
+    const stacks = [{ ...lies('wheat', 3, 128, 6), area: id }];
+    const start = { placed: bakery, world: { stacks }, players: { 'p:1': { inside: id, position: { x: 125, y: 8 }, carrying: bread(5) } } };
+    const { answers, engine, replayed, maps, towns } = await both(start, [['drop', { playerId: 'p:1', count: 2 }]]);
+    expect(answers).toEqual(['done']);
+    expect(replayed).toEqual(engine);
+    expect(maps.replayed).toEqual(maps.engine);
+    expect(maps.engine.areas).toMatchObject([{ id }]);
+    const down = (town: Town) => {
+      const happened = takeDown(town, id);
+      const { placed, stacks: lying } = town.world;
+      return JSON.parse(JSON.stringify({ happened, placed: [...placed.values()], stacks: [...lying.values()], who: [...town.players()].map((p) => [p.id, p.position, p.inside, p.carrying]), map: mapSeen(town.map!) }));
+    };
+    const after = down(towns.engine);
+    expect(down(towns.replayed)).toEqual(after);
+    expect(after.placed).toHaveLength(1);
+    expect(after.happened).toMatchObject([{ what: 'putOut', playerId: 'p:1' }]);
   });
 
   test('a second start in the queue is refused, and takes nothing of what is earned after the first (town-gko.3 criterion 4)', async () => {

@@ -241,7 +241,7 @@ describe('cutting trees (town-8lk.2)', () => {
     // Loaded again, it is as it was; the layers are copied only where they differ.
     const map = new WorldMap(t.game.worldMap.serialize());
     const layers = map.objectTiles;
-    map.setFelled(new Map());
+    map.rejoin(new Map(), new Map());
     expect(map.objectTiles).toBe(layers);
     const states = new Map<string, ThingState>([[TREE.id, { id: TREE.id, felledFor: 1 }]]);
     const opened = openedTiles(layers, map.things, states);

@@ -5,7 +5,7 @@ import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
 import { hostDo } from './auth';
 import { listTrades } from './messages';
-import { setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, placeFirePit, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, setTree, startOver, startedOver } from './testing';
+import { setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, place, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, setTree, startOver, startedOver } from './testing';
 import { CHOP_MS } from './aiTown/chopping';
 import { DAY_MS } from './aiTown/clock';
 import { keptItems, loadKept, tickKept } from './aiTown/kept';
@@ -16,7 +16,7 @@ import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
 import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
-import { market, previousConversation, worldState } from './world';
+import { market, placedNow, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
 import { readyOven } from './aiTown/oven.forTests';
 import { storeHolds } from './aiTown/stores';
@@ -5444,16 +5444,20 @@ describe('the fire pit (town-8lk.3)', () => {
     expect(await t.now('Ann', moveTo, { target: 'fire pit' })).toMatchObject({ kind: 'thing', thingId: `${PIT}:1`, gap: 1 });
   });
 
-  test('criterion 5: a host puts one up on open ground, on a map without one, and sets its logs; the page is sent it and what is in it', async () => {
+  test('criterion 5: a host puts one up on open grass, and sets its logs; the page is sent it and what is in it; and takes it away again', async () => {
     const t = await meadow({});
-    await t.host(placeFirePit, { x: 6, y: 6 });
+    await t.host(place, { kind: PIT, x: 6, y: 6 });
     expect(await t.on(FIRE_CONTRACT)('Tess', look).then((l: any) => l.things.find((x: any) => x.kind === PIT))).toMatchObject({ state: 'out', cells: [[6, 6]] });
-    await t.host(setContents, { id: `${PIT}:trial`, wood: 3 });
-    const { things } = (await t.page()).world;
-    expect(things).toEqual([{ id: `${PIT}:trial`, burnsFor: expect.any(Number) }]);
-    await expect(t.host(setContents, { id: `${PIT}:trial`, wood: 6 })).rejects.toThrow(`${PIT}:trial holds 0 to 5 wood`);
+    await t.host(setContents, { id: 'fire-pit:6,6', wood: 3 });
+    const { placed } = await (placedNow as any)._handler({ db: t.db }, { worldId: t.worldId });
+    expect(placed).toMatchObject([{ id: 'fire-pit:6,6', kind: PIT, x: 6, y: 6, state: { burnsFor: expect.any(Number) } }]);
+    await expect(t.host(setContents, { id: 'fire-pit:6,6', wood: 6 })).rejects.toThrow('fire-pit:6,6 holds 0 to 5 wood');
+    // Of a map's own too, the ground round it is left free.
     const own = await camp();
-    await expect(own.host(placeFirePit, { x: 9, y: 9 })).rejects.toThrow('The map has a fire pit of its own');
+    await expect(own.host(place, { kind: PIT, x: 7, y: 6 })).rejects.toThrow("A campfire can't stand there: the gap round it is broken at (6, 6) by a fire pit.");
+    await t.host(place, { kind: PIT, x: 6, y: 6, gone: true });
+    expect(t.rows('placed')).toEqual([]);
+    expect((await t.on(FIRE_CONTRACT)('Tess', look)).things.filter((x: any) => x.kind === PIT)).toEqual([]);
   });
 
   test('its first time in view, what it is; the host\'s report counts the wood put in', async () => {

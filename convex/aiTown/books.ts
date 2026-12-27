@@ -19,7 +19,7 @@ import { hasFire } from './fires';
 import { LADDER } from './foodWear';
 import { FOODS, Food, WHOLE_MEAL } from './foods';
 import { FEELINGS, FIRST_AT, SECOND_AT } from './mood';
-import { aThing, listNames } from './names';
+import { aThing, capital, listNames } from './names';
 import { RECIPES } from './recipes';
 import { CROPS, FALLOW_LASTS_MS, SOIL_LASTS_MS } from './soil';
 import { STACK_KINDS, told } from './stacks';
@@ -42,7 +42,6 @@ export function timeText(ms: number): string {
   const [minutes, rest] = [Math.floor(seconds / 60), seconds % 60];
   return [...(minutes ? [some(minutes, 'minute')] : []), ...(rest || !minutes ? [some(rest, 'second')] : [])].join(' ');
 }
-const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 const DAY_LINE = `A town day is ${some(DAY_MS / 60_000, 'minute')}.`;
 
 /** How many a cell gives, by how many cells of its field touch it: those that give as many are told together. */

@@ -6,6 +6,10 @@
 // what it holds with the world's states, by its id, and the goods stored in it with the stores, under its id.
 
 import { Infer, v } from 'convex/values';
+import { BUILDS, spotsOf } from './builds';
+import { FITTINGS } from './fittings';
+import type { Rents } from './rents';
+import { freeSlot, slotCorner } from './rooms';
 import { whoValidator } from './soil';
 import { Store, Stores, storeValidator } from './stores';
 import { ThingState, thingState } from './things';
@@ -22,7 +26,7 @@ export const placedFields = {
   // Its top left cell; in a room too, a cell of the whole grid.
   x: v.number(),
   y: v.number(),
-  // The building whose room it stands in, by its id.
+  // The building it is fitted into, by its id.
   area: v.optional(v.string()),
   // Absent: nobody's. Of what stands in a building, the building says whose it is.
   owner: v.optional(whoValidator),
@@ -74,4 +78,46 @@ export function pack(placed: Map<string, Placed>, states: Map<string, ThingState
 /** Game time passing for what is placed; what is in it ages with all else of its kind (`World.tickThings`). */
 export function tickPlaced(placed: Map<string, Placed>, dt: number) {
   for (const thing of placed.values()) thing.idleFor += dt;
+}
+
+/** The id of a thing by its kind and its top left cell. */
+export const placedId = (kind: string, x: number, y: number) => `${kind.replaceAll(' ', '-')}:${x},${y}`;
+
+// ---------------------------------------------------------------------------
+// Putting up, and what is kept by the id of a thing
+// ---------------------------------------------------------------------------
+// Whoever calls one of these has the map joined again (`Town.rejoin`), once they are done.
+
+/** Where things are kept, and what is kept elsewhere by their ids. */
+type Kept = { placed: Map<string, Placed>; things: Map<string, ThingState>; stores: Stores; rents?: Rents };
+
+/** A thing is there from now on, or the place where one is to be built (`site`). It has just been used. */
+export function addPlaced({ placed }: Pick<Kept, 'placed'>, thing: Omit<Placed, 'id' | 'idleFor'>): Placed {
+  const added = { id: placedId(thing.kind, thing.x, thing.y), ...thing, idleFor: 0 };
+  placed.set(added.id, added);
+  return added;
+}
+
+/** It is built, and stands: a building has its room from now on, and what comes with it. */
+export function finishPlaced(world: Pick<Kept, 'placed'>, id: string) {
+  const { site: _, ...thing } = world.placed.get(id)!;
+  const slot = BUILDS[thing.kind]?.room && freeSlot(world.placed.values());
+  world.placed.set(id, { ...thing, ...(slot === undefined ? {} : { room: slot }), idleFor: 0 });
+  if (!BUILDS[thing.kind]) return;
+  const from = slot === undefined ? thing : slotCorner(slot);
+  for (const { kind, at: [dx, dy] } of spotsOf(thing.kind)) {
+    if (!FITTINGS[kind].takes) addPlaced(world, { kind, x: from.x + dx, y: from.y + dy, area: id });
+  }
+}
+
+export const fittingsOf = (placed: ReadonlyMap<string, Placed>, id: string) => [...placed.values()].filter((p) => p.area === id);
+
+/** It is gone, with what is fitted into it, and all that is kept by its id: what it holds, what is stored in it, who has paid for it. */
+export function removePlaced(world: Kept, id: string) {
+  const { placed, things, stores } = world;
+  for (const fitting of fittingsOf(placed, id)) removePlaced(world, fitting.id);
+  placed.delete(id);
+  things.delete(id);
+  for (const [key, { store }] of stores) if (store === id) stores.delete(key);
+  if (world.rents) world.rents = { ...world.rents, paid: world.rents.paid.filter((p) => p.thing !== id) };
 }

@@ -58,6 +58,7 @@ import { heldIn, setHeld } from './containers';
 import { hasFire, setLogs } from './fires';
 import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
+import type { MOVED_ASIDE } from './builds';
 import { forgetPut, lying, noteLaid, noteTaken } from './putBy';
 import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, workMill, workOf } from './crafting';
 import { Ground, OffTheFire, RECIPES, madeBy, workMake } from './recipes';
@@ -247,6 +248,9 @@ export type SerializedPlayer = ObjectType<typeof serializedPlayer>;
 // A cell and those around it, nearest first.
 const STEPS = [[0, 0], [0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [0, 2], [2, 0], [-2, 0]];
 const cellsAround = ({ x, y }: Point) => STEPS.map(([dx, dy]) => ({ x: Math.round(x) + dx, y: Math.round(y) + dy }));
+
+/** Why someone was moved, as they are told: a tree grew back, something was put up there, or the building they were in is gone. */
+export type Moved = 'treeGrew' | keyof typeof MOVED_ASIDE;
 
 export class Player {
   id: GameId<'players'>;
@@ -710,6 +714,16 @@ export class Player {
   stopEating(game: Game, reason: StopEatingReason) {
     const eating = putDownFood(this);
     if (eating) this.tellAte(game, eating, reason);
+  }
+
+  /** They are somewhere else now, not of their own doing: what they ate, worked at or talked with was where they were. */
+  movedAside(game: Game, now: number, why: Moved) {
+    this.stopEating(game, 'moved');
+    this.stopWork(game, 'moved');
+    if (this.human) game.recordEvent(why === 'treeGrew' ? { kind: why, playerId: this.id } : { kind: 'movedAside', playerId: this.id, why }, [this.id]);
+    for (const conversation of [...game.world.conversations.values()]) {
+      if (conversation.participants.has(this.id)) conversation.memberMoved(game, now, this);
+    }
   }
 
   /** They are told how their eating ended. */

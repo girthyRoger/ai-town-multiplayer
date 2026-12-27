@@ -24,7 +24,12 @@ import { CHEST, storeHolds } from './aiTown/stores';
 import { groundProblem } from './aiTown/farming';
 import { CROPS, soilStateValidator } from './aiTown/soil';
 import { groundOf, inMainArea } from './aiTown/mapRefresh';
-import { FIRE_PIT } from './aiTown/fires';
+import { rowsNow } from './aiTown/asOf';
+import { BUILDS, isBuild } from './aiTown/builds';
+import { misfitText, misfits } from './aiTown/ground';
+import { loadMap } from './aiTown/loadMap';
+import { placedId } from './aiTown/placed';
+import { loadRows } from './aiTown/rows';
 import { FISHING_SPOT } from './aiTown/reach';
 import { isTree } from './aiTown/trees';
 import { waterEdge } from './aiTown/water';
@@ -180,7 +185,7 @@ export const randomPositions = internalMutation({
       await insertInput(ctx, world._id, 'moveTo', {
         playerId: player.id,
         destination: {
-          x: 1 + Math.floor(Math.random() * (map.width - 2)),
+          x: 1 + Math.floor(Math.random() * ((map.townWidth ?? map.width) - 2)),
           y: 1 + Math.floor(Math.random() * (map.height - 2)),
         },
       });
@@ -307,10 +312,10 @@ export const setBought = internalMutation({
   },
 });
 
-// For tests and trials on a map without one: a stand, a chest, a board or a fire pit on one tile out in the town, or
+// For tests and trials on a map without one: a stand, a chest or a board on one tile out in the town, or
 // moved there: `npx convex run testing:placeStand '{"x":30,"y":20}'`, `testing:placeChest`,
-// `testing:placeBoard`, `testing:placeFirePit`. The town map has its own of each (town-3fb.9), and there this refuses.
-// It blocks its tile. The page draws a chest or a fire pit put there this way; of a stand or a board only the top, and
+// `testing:placeBoard`. The town map has its own of each (town-3fb.9), and there this refuses.
+// It blocks its tile. The page draws a chest put there this way; of a stand or a board only the top, and
 // only while someone is behind it. The next `map:refresh` takes it away.
 type Tile = { x: number; y: number };
 async function mapForTrial(ctx: MutationCtx, kind: string) {
@@ -329,7 +334,9 @@ async function mapForTrial(ctx: MutationCtx, kind: string) {
   if (others.some((t) => t.kind === kind)) {
     throw new Error(`The map has a ${kind} of its own`);
   }
-  const isOpen = ({ x, y }: Tile) => [x, y].every(Number.isInteger) && groundOf(map, undefined)(x, y) && inMainArea(map, { x, y });
+  // Not where players have put something up.
+  const now = (await mapOf(ctx.db, worldId))!;
+  const isOpen = ({ x, y }: Tile) => [x, y].every(Number.isInteger) && groundOf(now, undefined)(x, y) && inMainArea(now, { x, y });
   return { trial, worldId, map, others, isOpen };
 }
 async function placeOnTile(ctx: MutationCtx, kind: string, { x, y }: Tile) {
@@ -351,8 +358,47 @@ export const placeBoard = internalMutation({ args: onTile, handler: (ctx, args) 
 export const placeChest = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, CHEST, args) });
 /** The bookshelf (town-0jt.2): one tile, as the others. */
 export const placeBookshelf = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, BOOKSHELF, args) });
-/** The fire pit (town-8lk.3): one tile, as the others. */
-export const placeFirePit = internalMutation({ args: onTile, handler: (ctx, args) => placeOnTile(ctx, FIRE_PIT, args) });
+
+/** The map as it is now, with what players have put up on it. */
+async function mapOf(db: DatabaseReader, worldId: Id<'worlds'>) {
+  const world = await db.get(worldId);
+  return world && loadMap(db, world);
+}
+
+// For tests and playtests (town-beo): something that players build stands on open grass from now on, by the rule that holds for
+// theirs: `npx convex run testing:place '{"kind":"smithy","x":30,"y":20,"name":"Sam"}'`; (x, y) is its top left cell. `name`: the
+// character whose it is, in the town or not; a fire pit is nobody's. `site`: it is only being built there. `gone`: what
+// is there is taken down. A `map:refresh` leaves it.
+export const place = internalMutation({
+  args: { kind: v.string(), ...onTile, name: v.optional(v.string()), site: v.optional(v.boolean()), gone: v.optional(v.boolean()) },
+  handler: async (ctx, { name, ...placed }) => {
+    const { kind, x, y, gone } = placed;
+    if (!isBuild(kind)) {
+      throw new Error(`Nobody can build a ${kind}. What can be built: ${Object.keys(BUILDS).join(', ')}`);
+    }
+    const { worldStatus } = await getDefaultWorld(ctx.db);
+    const { worldId } = worldStatus;
+    const character = name === undefined ? undefined : (await ctx.db.query('characters').collect()).find((c) => c.name === name);
+    if (name !== undefined && !character) {
+      throw new Error(`No character named ${name}`);
+    }
+    const world = await ctx.db.get(worldId);
+    const map = await mapOf(ctx.db, worldId);
+    if (!world || !map) {
+      throw new Error('The world has no map');
+    }
+    if (gone) {
+      if (!map.things?.some((t) => t.id === placedId(kind, x, y))) throw new Error(`There is no ${kind} with its corner on (${x}, ${y})`);
+    } else {
+      if (BUILDS[kind].owned && !character) throw new Error(`A ${kind} is somebody's: give their name`);
+      if (![x, y].every(Number.isInteger)) throw new Error('Give whole numbers');
+      const { soil } = rowsNow(await loadRows(ctx.db, world), world.clock);
+      const found = misfits(kind, { x, y }, { map, soil });
+      if (found.length) throw new Error(misfitText(kind, found));
+    }
+    await insertInput(ctx, worldId, 'setPlaced', { ...placed, ...(character && BUILDS[kind].owned ? { owner: { character: character._id, name: character.name } } : {}) });
+  },
+});
 
 // For tests and trials on a map without one: a fishing spot (town-8lk.1), or moved there:
 // `npx convex run testing:placeFishingSpot '{"x":30,"y":20}'`. It is two tiles of open ground, each next to open
@@ -570,10 +616,7 @@ export const placeStack = internalMutation({
     if (spills(kind)) {
       throw new Error(`${kind} can't lie on the ground: give a player (name)`);
     }
-    const map = await ctx.db
-      .query('maps')
-      .withIndex('worldId', (q) => q.eq('worldId', worldId))
-      .unique();
+    const map = await mapOf(ctx.db, worldId);
     const onGrid = Number.isInteger(x) && Number.isInteger(y);
     if (!map || !onGrid || !groundOf(map, areaAt(map.areas, { x, y })?.id)(x, y)) {
       throw new Error(`Nothing can lie on (${x}, ${y})`);
@@ -592,10 +635,7 @@ export const setContents = internalMutation({
   handler: async (ctx, { id, goods, ...held }) => {
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const { worldId } = worldStatus;
-    const map = await ctx.db
-      .query('maps')
-      .withIndex('worldId', (q) => q.eq('worldId', worldId))
-      .unique();
+    const map = await mapOf(ctx.db, worldId);
     const holders = (map?.things ?? []).filter((t) => t.kind in CONTAINERS);
     const thing = holders.find((t) => t.id === id);
     if (!thing) {
@@ -637,10 +677,7 @@ export const setSoil = internalMutation({
     }
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const { worldId } = worldStatus;
-    const map = await ctx.db
-      .query('maps')
-      .withIndex('worldId', (q) => q.eq('worldId', worldId))
-      .unique();
+    const map = await mapOf(ctx.db, worldId);
     if (!map) {
       throw new Error('The world has no map');
     }

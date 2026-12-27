@@ -7,6 +7,8 @@
 // used, so what spoils or is set by a host needs no care here.
 
 import { Infer, v } from 'convex/values';
+import type { Point } from '../util/types';
+import { Carrying, Stack, settle } from './stacks';
 
 // `count` of them, put there by a character (`characters` id); none: nobody knows by whom.
 export const shareValidator = v.object({ character: v.optional(v.string()), count: v.number() });
@@ -99,4 +101,24 @@ export function noteLaid(putBy: PutBy, before: Map<string, number>, stacks: Iter
     notePut(putBy, s.id, kind, there, here);
     rest = left;
   }
+}
+
+// `putBy`: absent in the player API's replay, which keeps no log.
+type Ground = { stacks: Map<string, Stack>; putBy?: PutBy };
+type CanLie = (x: number, y: number) => boolean;
+
+/** Lays goods on the ground (`settle`), and notes whose they are: `sharesOf` so many of them. Returns how many found a place. */
+export function layDown({ stacks, putBy }: Ground, item: Carrying, from: Point, area: string | undefined, canLie: CanLie, sharesOf: (laid: number) => Share[]): number {
+  const before = lying(stacks.values(), item.kind);
+  const laid = settle(stacks, item, from, area, canLie);
+  if (putBy) noteLaid(putBy, before, stacks.values(), item.kind, sharesOf(laid));
+  return laid;
+}
+
+/** Moves a stack off its tile to the nearest ground from `to` on that can take it, in an area. What finds no place stays. */
+export function moveStack(ground: Ground, stack: Stack, to: Point, area: string | undefined, canLie: CanLie) {
+  const { stacks, putBy = new Map() } = ground;
+  const left = stack.count - layDown(ground, stack, to, area, canLie, (laid) => noteTaken(putBy, stack.id, stack.kind, stack.count, laid));
+  if (left > 0) stacks.set(stack.id, { ...stack, count: left });
+  else stacks.delete(stack.id);
 }

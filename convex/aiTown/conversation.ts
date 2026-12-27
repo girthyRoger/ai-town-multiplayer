@@ -742,6 +742,15 @@ export class Conversation {
     else this.end(game, now, { reason, by: player.id });
   }
 
+  // Someone in it was moved, not of their own doing, as something was put up where they stood or taken down around them:
+  // if none of the others is next to them any more it is over for them, and they are told so as well.
+  memberMoved(game: Game, now: number, player: Player) {
+    const others = [...this.participants.keys()].filter((id) => id !== player.id).map((id) => game.world.players.get(id));
+    if (this.state()?.state !== 'talking' || !others.length || others.some((other) => other && closeEnough(player, other))) return;
+    if (others.length > 1) this.memberGone(game, now, player, 'left');
+    else this.end(game, now, { reason: 'left', by: player.id }, []);
+  }
+
   // A player on their way in fainted or left the town: they don't join.
   arrivalGone(game: Game, now: number, id: GameId<'players'>, reason: 'fainted' | 'asleep' | 'removed' | 'withdrawn' | 'died') {
     const arrival = this.arrivals.find((a) => a.playerId === id);

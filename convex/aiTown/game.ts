@@ -1,5 +1,6 @@
 import { SavedGame, savedGameValidator, tickDraughts } from './draughts';
-import { groundOf } from './mapRefresh';
+import { groundOf, makeWay } from './mapRefresh';
+import type { Moved } from './player';
 import { perceptionEvents, Snapshot, snapshot } from './perception';
 import { rememberSeen } from './lately';
 import { noteConversation, scorer } from './salience';
@@ -55,7 +56,6 @@ import { socialValidator } from './social';
 import { energyValidator } from './energy';
 import { healthValidator } from './health';
 import { townOf } from './command';
-import { treesStand } from './forest';
 import { Happened, follow } from './happenings';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
@@ -208,7 +208,7 @@ export class Game extends AbstractGame {
 
     this.descriptionsModified = false;
     this.worldMap = new WorldMap(state.worldMap);
-    this.worldMap.setFelled(this.world.things);
+    this.worldMap.rejoin(this.world.placed, this.world.things);
     this.agentDescriptions = parseMap(state.agentDescriptions, AgentDescription, (a) => a.agentId);
     this.playerDescriptions = parseMap(
       state.playerDescriptions,
@@ -306,9 +306,13 @@ export class Game extends AbstractGame {
   /** Whether something can lie on a tile, for goods put down where someone is: ground of the area they are in. */
   canLie = (who: { inside?: string }) => groundOf(this.worldMap, who.inside);
 
-  /** Felled trees stand again (forest.ts): the CLI players who were moved off their ground. */
-  treesStand(): string[] {
-    return treesStand(this);
+  /**
+   * Something was put up, taken down or felled, or stands again: the map is as it is now. Whoever and whatever is on ground
+   * that is blocked by it is moved to the nearest that is free, and they are told `why`.
+   */
+  rejoin(why: Moved = 'putUp') {
+    this.worldMap.rejoin(this.world.placed, this.world.things);
+    makeWay(this, this.lastTick ?? 0, why);
   }
 
   /** For the town's own log, told to nobody (town-3fb.10). */

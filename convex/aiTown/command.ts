@@ -10,7 +10,6 @@ import type { Bought } from './buyers';
 import type { Chapter } from './chapter';
 import type { Clock } from './clock';
 import type { Debt } from './debt';
-import type { groundProblem } from './farming';
 import type { Soil } from './fields';
 import type { Game } from './game';
 import type { Happened } from './happenings';
@@ -24,7 +23,7 @@ import type { Stack } from './stacks';
 import type { Stores } from './stores';
 import type { ThingDef, ThingState } from './things';
 import type { Offer } from './trades';
-import type { waterInReach } from './water';
+import type { SerializedWorldMap } from './worldMap';
 
 /** What commands are planned on, and change: in the engine the world itself, in the replay copies. */
 export type Town = {
@@ -47,12 +46,17 @@ export type Town = {
   };
   /** When it is, on the wall clock: in the replay, when the command was queued. */
   now: number;
-  /** Where things are. */
-  things: ThingDef[];
+  /** Where things are now, those that players put up among them. */
+  readonly things: ThingDef[];
   /** The ground itself, for where open water is (water.ts) and what can be tilled (farming.ts); undefined: no map is loaded. */
-  map?: Parameters<typeof waterInReach>[0] & Parameters<typeof groundProblem>[0];
+  readonly map?: SerializedWorldMap;
+  /**
+   * To be called once `world.placed` has changed: `things` and `map` are as it is now. No command that a player gives puts up
+   * what blocks the ground as it is applied: that takes work that takes time, or a host, so that the engine alone moves people.
+   */
+  rejoin: () => void;
   /** Whether something can lie on a tile, for goods put down where someone is. */
-  canLie: (who: Actor) => (x: number, y: number) => boolean;
+  canLie: (who: Pick<Actor, 'inside'>) => (x: number, y: number) => boolean;
   /** undefined: not in the town. */
   playerOf: (id: string) => Actor | undefined;
   /** Everyone in the town. */
@@ -122,8 +126,13 @@ function usualError(name: string, playerId: string, reason: string) {
 export const townOf = (game: Game, now: number): Town => ({
   world: game.world,
   now,
-  things: game.worldMap.things,
-  map: game.worldMap,
+  get things() {
+    return game.worldMap.things;
+  },
+  get map() {
+    return game.worldMap;
+  },
+  rejoin: () => game.rejoin(),
   canLie: game.canLie,
   playerOf: (id) => game.world.players.get(parseGameId('players', id)),
   players: () => game.world.players.values(),

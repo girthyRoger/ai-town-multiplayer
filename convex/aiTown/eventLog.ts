@@ -41,6 +41,8 @@ import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { End, Side, Terms, ToldEnd, knowsTerms, offerText, overText, owesLater, tradedText } from './trades';
 import { spoiledText } from './stores';
+import { loadMap } from './loadMap';
+import { MOVED_ASIDE } from './builds';
 import { TREE_GREW } from './trees';
 import { ChapterTold, chapterDay, chapterText } from './chapter';
 import type { Waiting } from './board';
@@ -246,6 +248,8 @@ export type EventData =
   | { kind: 'caught'; playerId: string; what: string; count: number }
   // A tree grew back where they were (town-8lk.2), and they were moved beside it (forest.ts).
   | { kind: 'treeGrew'; playerId: string }
+  // Something was put up where they were, and they were moved beside it; or the building they were in was taken down.
+  | { kind: 'movedAside'; playerId: string; why: 'putUp' | 'takenDown' }
   // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
   // `ateCookedFish`: likewise of a cooked fish (town-8lk.4).
   // `worn`: they have had a lot of it lately (foodWear.ts, town-eno.3), so it lifted their spirits less, or not at all.
@@ -626,8 +630,8 @@ const SINCE_FIELDS = ['watered'];
 const SINCE_FIRE = ['cooked', 'ateCookedFish'];
 const SINCE_FOODS = ['ateFood'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
-// So did `notThere` (town-9uw).
-const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere'];
+// So did `notThere` (town-9uw) and `movedAside` (town-beo).
+const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -846,13 +850,10 @@ async function addFamiliarity(
         if (await hasOpenCommitmentOf(db, player, 'person', name)) e.familiarOpen = true;
       }
     } else if (e.kind === 'arrived') {
-      places ??=
-        (
-          await db
-            .query('maps')
-            .withIndex('worldId', (q) => q.eq('worldId', worldId))
-            .first()
-        )?.places ?? [];
+      if (!places) {
+        const world = await db.get(worldId);
+        places = (world && (await loadMap(db, world))?.places) ?? [];
+      }
       // Places overlap (the hollow among the cliffs): the nearest one it has memories of.
       const near = places
         .map((p) => ({
@@ -1091,6 +1092,8 @@ export function tellEvent(
     }
     case 'treeGrew':
       return { ...base, text: TREE_GREW };
+    case 'movedAside':
+      return { ...base, why: data.why, text: MOVED_ASIDE[data.why] };
     case 'caught':
       return { ...base, what: data.what, count: data.count, text: caughtText(data.count) };
     case 'milled':

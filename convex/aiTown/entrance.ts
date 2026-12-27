@@ -6,7 +6,7 @@ import { blocked } from './movement';
 
 /** An open spot out in the town, nobody on it, from which the rest of it can be walked to; null: the map has none. */
 export function arrivalSpot(game: Game, now: number): Point | null {
-  const { width, height } = game.worldMap;
+  const { townWidth: width, height } = game.worldMap;
   for (let attempt = 0; attempt < 10; attempt++) {
     const candidate = { x: Math.floor(Math.random() * width), y: Math.floor(Math.random() * height) };
     // Never somewhere that can't be walked out of, like a bare forest cell walled in by trees (town-mim).

@@ -1,0 +1,148 @@
+// The map as it is now (town-beo): the saved one with what players put up joined in; nothing that was given is written to.
+import { areaAt } from './areas';
+import { BUILDS, footprint } from './builds';
+import { BUILDING_SITE, mapNow } from './mapNow';
+import { inMainArea, isWalkable, worldMapsEqual } from './mapRefresh';
+import { Placed } from './placed';
+import { BRAM, LOTS, ROSA, TOWN, map, standing } from './placedTown.forTests';
+import { LAYOUTS, ROOM_LAYER, roomRect } from './rooms';
+import { DOOR } from './things';
+import { isTree } from './trees';
+import { waterEdge } from './water';
+import { SerializedWorldMap, WorldMap } from './worldMap';
+import { defaultWorldMap } from '../map';
+
+const NONE = new Map();
+const [LOT, OTHER] = LOTS;
+const SMITHY = { kind: 'smithy', ...LOT };
+const BAKERIES = standing({ kind: 'bakery', ...LOT }, { kind: 'bakery', ...OTHER, owner: ROSA });
+const join = (placed: Map<string, Placed>, states = NONE) => mapNow(map, placed, states);
+const named = (m: SerializedWorldMap) => m.places!.slice(map.places!.length).map((p) => p.name);
+
+afterEach(() => expect(worldMapsEqual(map, defaultWorldMap())).toBe(true));
+
+test('with nothing put up and no tree felled it is the saved map itself', () => {
+  expect(join(new Map())).toBe(map);
+});
+
+test('a building is a thing on all its cells and a named place; it closes those that it is drawn to stand on, and only their columns are new', () => {
+  const placed = standing({ kind: 'mill', ...LOT });
+  const [{ id }] = placed.values();
+  const now = join(placed);
+  const cells = footprint({ kind: 'mill', ...LOT }).map(([x, y]) => [x, y]);
+  expect(id).toBe(`mill:${LOT.x},${LOT.y}`);
+  expect(now.things!.slice(map.things!.length)).toEqual([{ id, kind: 'mill', cells }]);
+  expect(now.places!.at(-1)).toMatchObject({ id, name: "Bram's mill", classId: 'structure.windmill', cells, height: expect.any(Number), blocksSight: true });
+  expect(isWalkable(now, { x: LOT.x, y: LOT.y })).toBe(true);
+  expect(isWalkable(now, { x: LOT.x + 1, y: LOT.y + 2 })).toBe(false);
+  expect(now.objectTiles).not.toBe(map.objectTiles);
+  expect(now.objectTiles[0].flatMap((column, x) => (column === map.objectTiles[0][x] ? [] : [x]))).toEqual([LOT.x + 1, LOT.x + 2, LOT.x + 3]);
+  expect(now.bgTiles).toBe(map.bgTiles);
+  expect(now.width).toBe(map.width);
+});
+
+test('where one is being built is ground that is held and closes nothing: a thing and a place, and the same layers', () => {
+  const now = join(standing({ ...SMITHY, site: { brought: [], done: 0 } }));
+  expect(now.objectTiles).toBe(map.objectTiles);
+  expect(now.things!.at(-1)).toMatchObject({ kind: BUILDING_SITE, id: `smithy:${LOT.x},${LOT.y}` });
+  expect(now.places!.at(-1)).toMatchObject({ name: "Bram's building site (a smithy)", blocksSight: false });
+});
+
+test('no two buildings are called alike; one that is nobody\'s is abandoned; a fire pit and a workbench are no places', () => {
+  const at = (n: number) => LOTS[n];
+  const now = join(standing({ kind: 'smithy', ...at(0) }, { kind: 'smithy', ...at(1) }, { kind: 'smithy', ...at(2), owner: ROSA }, { kind: 'fire pit', ...at(3), owner: undefined }));
+  expect(named(now).sort()).toEqual(["Bram's second smithy", "Bram's smithy", "Rosa's smithy"]);
+  expect(named(join(standing({ kind: 'bakery', ...at(0), owner: undefined })))).toEqual(['an abandoned bakery']);
+  expect(now.things!.at(-1)).toMatchObject({ kind: 'fire pit' });
+});
+
+test('what comes with a building stands in it from the start: under the roof of one without a room, else in its room', () => {
+  const sawmill = join(standing({ kind: 'sawmill', ...LOT }));
+  expect(sawmill.things!.slice(map.things!.length)).toEqual([
+    { id: `sawmill:${LOT.x},${LOT.y}`, kind: 'sawmill', cells: expect.any(Array) },
+    { id: `counter:${LOT.x + 1},${LOT.y + 3}`, kind: 'counter', cells: [[LOT.x + 1, LOT.y + 3]] },
+    { id: `saw-bench:${LOT.x + 2},${LOT.y + 3}`, kind: 'saw bench', cells: [[LOT.x + 2, LOT.y + 3]] },
+  ]);
+  const bakery = join(standing({ kind: 'bakery', ...LOT }));
+  const [x0, y0] = roomRect(0, LAYOUTS.bakeryRoom);
+  const oven = LAYOUTS.bakeryRoom.spots.find((s) => s.kind === 'oven')!.at;
+  const at = { x: x0 + oven[0], y: y0 + oven[1] };
+  expect(bakery.things!.find((t) => t.id === `oven:${at.x},${at.y}`)).toEqual({ id: `oven:${at.x},${at.y}`, kind: 'oven', cells: [[at.x, at.y]], area: `bakery:${LOT.x},${LOT.y}` });
+  expect(isWalkable(bakery, at)).toBe(false);
+});
+
+test('a building\'s room is drawn east of the saved map as it is laid out, with a door on each side; all else out there is closed', () => {
+  const now = join(BAKERIES);
+  const layout = LAYOUTS[BUILDS.bakery.room!];
+  const ids = [...BAKERIES.values()].filter((p) => p.kind === 'bakery').map((p) => p.id);
+  ids.forEach((id, slot) => {
+    const area = now.areas!.find((a) => a.id === id)!;
+    expect(area).toMatchObject({ rect: roomRect(slot, layout), name: slot ? "Rosa's bakery" : "Bram's bakery" });
+    const [x0, y0, x1, y1] = area.rect;
+    layout.tiles.forEach((column, dx) => expect(now.bgTiles[ROOM_LAYER][x0 + dx].slice(y0, y1 + 1)).toEqual(column));
+    const doors = now.things!.filter((t) => t.kind === DOOR && t.id.includes(id));
+    const { x, y } = BAKERIES.get(id)!;
+    expect(doors).toMatchObject([
+      { cells: [[x + 1, y + 5], [x + 2, y + 5]], to: [x0 + layout.entry[0], y0 + layout.entry[1]], leads: id },
+      { cells: [[x0 + layout.exit[0], y0 + layout.exit[1]]], to: [x + 1, y + 6], area: id },
+    ]);
+    for (const { to } of doors) expect(isWalkable(now, { x: to![0], y: to![1] })).toBe(true);
+    expect(x1).toBeLessThan(now.width);
+  });
+  for (const layers of [now.bgTiles, now.objectTiles]) for (const layer of layers) expect([layer.length, new Set(layer.map((c) => c.length))]).toEqual([now.width, new Set([map.height])]);
+  for (let x = map.width; x < now.width; x++) {
+    for (let y = 0; y < map.height; y++) if (isWalkable(now, { x, y })) expect([x, y, ids.includes(areaAt(now.areas, { x, y })?.id ?? '')]).toEqual([x, y, true]);
+  }
+});
+
+describe('as the map changes in the engine (WorldMap.rejoin)', () => {
+  const anew = (m: SerializedWorldMap) => ({ ...m, objectTiles: [...m.objectTiles] });
+  const reached = (m: SerializedWorldMap) => Array.from({ length: (TOWN.x1 + 1) * map.height }, (_, i) => inMainArea(m, { x: Math.floor(i / map.height), y: i % map.height }));
+
+  test('what is worked out from it is right after a building comes and after it goes, whatever was asked before', () => {
+    const w = new WorldMap(map);
+    const saved = w.objectTiles;
+    const wet = waterEdge(w);
+    reached(w);
+    // The nearest to water, so that it takes some of the bank away.
+    const lot = [...LOTS].sort((a, b) => toWater(a) - toWater(b))[0];
+    function toWater({ x, y }: { x: number; y: number }) {
+      return Math.min(...wet.map((e) => Math.hypot(e.x - x, e.y - y)));
+    }
+    w.rejoin(standing({ kind: 'smithy', ...lot }), NONE);
+    expect(reached(w)).toEqual(reached(anew(w)));
+    expect(waterEdge(w)).toEqual(waterEdge(anew(w)));
+    expect(inMainArea(w, lot)).toBe(false);
+    w.rejoin(new Map(), NONE);
+    expect(w.objectTiles).toBe(saved);
+    expect(waterEdge(w)).toBe(wet);
+  });
+
+  test('a felled tree and a building at once: both count, and each goes without the other; what is saved is the saved map', () => {
+    const tree = map.things!.find(isTree)!;
+    const [x, y] = tree.cells[0];
+    const felled = new Map([[tree.id, { id: tree.id, felledFor: 5 }]]);
+    const w = new WorldMap(map);
+    const open = () => [isWalkable(w, { x, y }), isWalkable(w, LOT)];
+    w.rejoin(standing(SMITHY), felled);
+    expect(open()).toEqual([true, false]);
+    expect(worldMapsEqual(w.serialize(), map)).toBe(true);
+    w.rejoin(standing(SMITHY), NONE);
+    expect(open()).toEqual([false, false]);
+    w.rejoin(new Map(), felled);
+    expect(open()).toEqual([true, true]);
+  });
+});
+
+test('forty buildings with rooms are joined in a few milliseconds', () => {
+  const lots = Array.from({ length: 40 }, (_, i) => ({ kind: i % 2 ? 'bakery' : 'sawmill', x: 1 + 6 * (i % 10), y: 1 + 7 * Math.floor(i / 10) }));
+  const placed = standing(...lots);
+  // The best of several, once it is warm: 5 ms is the budget, and jest is slower than the server by up to this much.
+  const [BUDGET, JEST_IS_SLOWER] = [5, 8];
+  const took = Array.from({ length: 30 }, () => {
+    const from = performance.now();
+    join(placed);
+    return performance.now() - from;
+  });
+  expect(Math.min(...took)).toBeLessThan(BUDGET * JEST_IS_SLOWER);
+});
