@@ -27,7 +27,7 @@ import { oldTown } from './oldTown.forTests';
 import { STUMP } from './reach';
 import { BookId, RECIPES } from './recipeTable';
 import { CROPS } from './soil';
-import { STACK_KINDS, WOOD, some, stackLimit, told } from './stacks';
+import { STACK_KINDS, WOOD, some as severalOf, stackLimit, told } from './stacks';
 import { STORES, storeHolds } from './stores';
 import { SOIL, THING_KINDS, thingsInView } from './things';
 import { COPPER_ROCK, IRON_ROCK, RUBBLE } from './toldKinds';
@@ -54,6 +54,7 @@ const has = (line: string, text: string) => new RegExp(`(?<![\\w.])${escaped(tex
 // Every row there is, and what a book has to say of it
 // ---------------------------------------------------------------------------
 
+const some = (what: string, count: number) => (count === 1 ? what : `${count} ${what}s`);
 const goodsIn = (takes: Record<string, number>) => Object.entries(takes).map(([kind, count]) => told({ kind, count }));
 const nameOf = (kind: string) => (BUILDS[kind] ?? FITTINGS[kind])?.names[0] ?? kind;
 const homeOf = (fitting: string) => Object.keys(BUILDS).find((kind) => spotsOf(kind).some((spot) => spot.kind === fitting));
@@ -69,7 +70,7 @@ const WORK_TOLD: Record<keyof typeof WORKS, [word: string, ms?: number]> = {
 /** By table, its rows: of each, the things that are told together in a line, or under one heading. */
 const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
   recipes: () => mapOf(RECIPES, ([makes, { at, takes, gives, ms }]) => [[makes, ...goodsIn(takes), timeText(ms), ...(at ? [nameOf(at)] : []), ...(gives ? [told({ kind: makes, count: gives })] : [])]]),
-  builds: () => mapOf(BUILDS, ([kind, { takes, size: [w, h], tool }]) => [[nameOf(kind), ...goodsIn(takes), w * h === 1 ? 'one cell' : `${w} by ${h}`, tool ?? 'bare hands', ...spotsOf(kind).map((s) => some(s.kind))]]),
+  builds: () => mapOf(BUILDS, ([kind, { takes, size: [w, h], tool }]) => [[nameOf(kind), ...goodsIn(takes), w * h === 1 ? 'one cell' : `${w} by ${h}`, tool ?? 'bare hands', ...spotsOf(kind).map((s, _, all) => some(s.kind, all.filter((other) => other.kind === s.kind).length))]]),
   fittings: () => mapOf(FITTINGS, ([kind, { takes }]) => (takes || homeOf(kind) ? [[nameOf(kind), ...goodsIn(takes ?? {})]] : [])),
   tools: () => mapOf(TOOLS, ([kind]) => [toolFacts(kind)]),
   works: () => mapOf(WORK_TOLD, ([, [word, ms]]) => [[word, ...(ms ? [timeText(ms)] : [])]]),
@@ -82,7 +83,7 @@ const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
     mapOf(STACK_KINDS, ([kind, { keepsMs, keepsOutdoorsMs }]) => [
       ...(isTool(kind) ? [[kind]] : [[told({ kind, count: stackLimit(kind) }), 'arms carry']]),
       ...(keepsMs === undefined ? [] : [[kind, timeText(keepsMs), timeText(keepsOutdoorsMs!)]]),
-      ...Object.values(BUYERS).flatMap(({ buys }) => (buys[kind] ? [[`${some(kind)} ${coinsText(buys[kind].price)} (${buys[kind].limit})`]] : [])),
+      ...Object.values(BUYERS).flatMap(({ buys }) => (buys[kind] ? [[`${severalOf(kind)} ${coinsText(buys[kind].price)} (${buys[kind].limit})`]] : [])),
     ]),
   // One of somebody's own has no limit (stores.ts).
   stores: () => mapOf(STORES, ([store]) => [[store, `${storeHolds(store, WOOD) / stackLimit(WOOD)} times`]]),
@@ -138,7 +139,7 @@ test('what a thing is made of is in one book alone; how a tool works, in the one
   const costs = [...Object.entries(RECIPES), ...Object.entries(BUILDS), ...Object.entries(FITTINGS)].flatMap(([kind, { takes }]) => (takes ? [{ kind, takes }] : []));
   for (const { kind, takes } of costs) {
     // What a line is about stands before its colon.
-    const books = ALL.filter((book) => linesOf(book).some(({ line }) => has(line.split(':')[0], nameOf(kind)) && goodsIn(takes).every((some) => has(line, some))));
+    const books = ALL.filter((book) => linesOf(book).some(({ line }) => has(line.split(':')[0], nameOf(kind)) && goodsIn(takes).every((amount) => has(line, amount))));
     expect({ kind, books }).toEqual({ kind, books: [BOOK_OF[kind in RECIPES ? 'recipes' : kind in BUILDS ? 'builds' : 'fittings'](kind)] });
   }
   for (const [kind, { job }] of Object.entries(TOOLS)) {
@@ -162,7 +163,7 @@ test('no book names a building or a thing that the town has none of and nobody c
 test('a prospector is told where the rocks are, from the map as it is', () => {
   const rocks = [[3, 4], [5, 6]].map(([x, y]) => ({ id: `r:${x}`, kind: COPPER_ROCK, cells: [[x, y]] }));
   const says = (things: object[]) => BOOKS.mining.write({ map: { ...map, things } as typeof map })[0].lines.slice(1);
-  expect(says(rocks)).toEqual([expect.stringMatching(/^There are 2 copper rocks, at 4: 3; 6: 5, by the .+\.$/)]);
+  expect(says(rocks)).toEqual([expect.stringMatching(/^There are 2 copper rocks, by the .+\. Row by row, y before x: 4: 3; 6: 5\.$/)]);
   expect(says([])).toEqual([]);
   expect(BOOKS.mining.write({}).length).toBeGreaterThan(0);
 });

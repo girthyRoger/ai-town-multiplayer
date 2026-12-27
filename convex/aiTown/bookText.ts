@@ -346,7 +346,7 @@ const mining = ({ map }: Reading): BookSection[] => [
     ...[COPPER_ROCK, IRON_ROCK].flatMap((kind) => {
       const there = (map?.things ?? []).filter((t) => t.kind === kind);
       const by = there.length ? placeBy(there[0], map?.places ?? []) : null;
-      return there.length ? [`There ${there.length === 1 ? 'is' : 'are'} ${some(there.length, kind)}, at ${whereText(there.flatMap((t) => t.cells))}${by ? `, by ${by.name}` : ''}.`] : [];
+      return there.length ? [`There ${there.length === 1 ? 'is' : 'are'} ${some(there.length, kind)}${by ? `, by ${by.name}` : ''}. Row by row, y before x: ${whereText(there.flatMap((t) => t.cells))}.`] : [];
     }),
   ]),
   ...section('The pickaxe', [toolLine('mining')]),
