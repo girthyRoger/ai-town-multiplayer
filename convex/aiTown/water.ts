@@ -7,6 +7,7 @@
 
 import { distance } from '../util/geometry';
 import { Point } from '../util/types';
+import { townWidth } from './areas';
 import { inMainArea } from './mapRefresh';
 import { tileProps, topTile } from './tileClasses';
 import { sightRange } from './vision';
@@ -36,7 +37,7 @@ export function waterEdge(map: MapLike): Edge[] {
     for (const [x, y] of cells) ranges.set(`${x},${y}`, sightRange(height, cells.length));
   }
   const found: Edge[] = [];
-  for (let x = 0; x < (map.townWidth ?? map.width); x++) {
+  for (let x = 0; x < townWidth(map); x++) {
     for (let y = 0; y < map.height; y++) {
       if (tileProps(topTile(map, x, y))?.classId !== 'water.open') continue;
       const bank = [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => inMainArea(map, { x: x + dx, y: y + dy })));

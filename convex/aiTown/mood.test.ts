@@ -33,6 +33,7 @@ import {
   startFeeling,
 } from './mood';
 import schema from '../schema';
+import { accepts } from '../util/accepts.forTests';
 import { QUIET_CONVERSATION_END, QUIET_CONVERSATION_NUDGE } from '../constants';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { FARMING_CONTRACT, FEELINGS_CONTRACT, MOOD_CONTRACT, SERVED_CONTRACTS, SERVER_VERSION, verdictFor } from '../contract';
@@ -507,33 +508,6 @@ describe('company (criteria 22 to 24)', () => {
     expect([t.feelings('p:1'), t.p('p:2').mood]).toEqual([['goodTalk'], undefined]);
   });
 });
-
-// Whether a Convex validator takes a value: enough of them for a saved player or character.
-function accepts(validator: any, value: any): boolean {
-  switch (validator.kind) {
-    case 'object':
-      return (
-        typeof value === 'object' && value !== null &&
-        Object.keys(value).every((k) => k in validator.fields) &&
-        Object.entries<any>(validator.fields).every(([k, f]) => (value[k] === undefined ? f.isOptional === 'optional' : accepts(f, value[k])))
-      );
-    case 'array':
-      return Array.isArray(value) && value.every((x) => accepts(validator.element, x));
-    case 'union':
-      return validator.members.some((m: any) => accepts(m, value));
-    case 'literal':
-      return value === validator.value;
-    case 'float64':
-      return typeof value === 'number';
-    case 'id':
-    case 'string':
-      return typeof value === 'string';
-    case 'boolean':
-      return typeof value === 'boolean';
-    default:
-      throw new Error(`Not known here: ${validator.kind}`);
-  }
-}
 
 describe('kept, and carried over from the probe (criteria 8 to 10, 12 to 14)', () => {
   test('saved with the character with the time left, and there when they next join (criterion 10)', async () => {

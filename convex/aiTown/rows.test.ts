@@ -4,6 +4,7 @@ import { placedNow } from '../world';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { MAX_HUMAN_PLAYERS } from '../constants';
 import { DAY_MS, timeOfDay } from './clock';
+import { TOWN_EDITION } from './edition';
 import { makeMap } from './coinsTown.forTests';
 import { FIRES, FIRE_PIT } from './fires';
 import { Game } from './game';
@@ -14,20 +15,23 @@ import { CROPS, Plot, plotId, plotOf, sow, tilled } from './soil';
 import { plotIn } from './soil.forTests';
 import { blocksOf } from './soilBlocks';
 import { STACK_KINDS, stackId, stackLimit } from './stacks';
+import { ENTRIES_A_ROW, storedRows } from './stored';
+import { Store, setStored } from './stores';
 import type { SerializedWorld } from './world';
 
 const TICK = 16;
 const START = 3 * DAY_MS + 1000;
 
 /** A town in a database, whose engine is loaded from it and saves to it. */
-async function townOf({ plots = [], placed = [], world = {} }: { plots?: Plot[]; placed?: PlacedRow[]; world?: Partial<SerializedWorld> & { soil?: object[] } }) {
+async function townOf({ plots = [], placed = [], stored = [], world = {} }: { plots?: Plot[]; placed?: PlacedRow[]; stored?: Store[]; world?: Partial<SerializedWorld> & { soil?: object[] } }) {
   const { db, rows } = memoryDb();
   const engineId = await db.insert('engines', { running: true, generationNumber: 0, currentTime: 0 });
   const worldId = await db.insert('worlds', { nextId: 100, players: [], conversations: [], agents: [], clock: { time: START }, ...world });
-  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: 0, status: 'running' });
+  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: 0, status: 'running', edition: TOWN_EDITION });
   await db.insert('maps', { worldId, ...makeMap() });
   for (const row of blocksOf(plots, START)) await db.insert('soilBlocks', { worldId, ...row });
   for (const row of placed) await db.insert('placed', { worldId, ...row });
+  for (const row of storedRows(stored, START)) await db.insert('stored', { worldId, ...row });
   let now = 0;
   const load = async () => {
     const { engine, gameState } = await Game.load(db as any, worldId, 0);
@@ -41,23 +45,25 @@ async function townOf({ plots = [], placed = [], world = {} }: { plots?: Plot[];
     const diff = game.takeDiff();
     await Game.saveDiff({ db } as any, worldId, diff);
     const keys = (c?: { put: object[]; gone: string[] }) => c && { put: c.put.map((r: any) => r.block ?? r.id), gone: c.gone };
-    return { soil: keys(diff.soil), placed: keys(diff.placed) };
+    return { soil: keys(diff.soil), placed: keys(diff.placed), stored: keys(diff.stored) };
   };
   return { db, rows, worldId, load, pass, save };
 }
-const NOTHING = { soil: undefined, placed: undefined };
+const NOTHING = { soil: undefined, placed: undefined, stored: undefined };
 
 const STATES = ['bare', 'sown', 'sprouting', 'growing', 'tall and green', 'turning gold', 'ripe'] as const;
 /** A field with a row for each state wheat can be in, watered and not. */
 const FIELD = STATES.flatMap((state, y) => Array.from({ length: 10 }, (_, x) => plotIn(x, y, state, 'wheat', x % 2 ? 'characters:1' : undefined, 'Rosa')));
 const PIT: PlacedRow = { id: 'fire-pit:3,14', kind: FIRE_PIT, x: 3, y: 14, idleFor: 700, state: { burnsFor: FIRES[FIRE_PIT].logMs }, asOf: START };
-const CHEST: PlacedRow = { id: 'chest:9,19', kind: 'chest', x: 9, y: 19, idleFor: 0, stored: { character: 'characters:1', items: [{ kind: 'bread', count: 2, age: 7 }] }, asOf: START };
+const CHEST: PlacedRow = { id: 'chest:9,19', kind: 'chest', x: 9, y: 19, idleFor: 0, asOf: START };
+const IN_CHEST: Store = { store: CHEST.id, character: 'characters:1', items: [{ kind: 'bread', count: 2, age: 7 }] };
+const CHEST_ROW = `${CHEST.id}|characters:1`;
 
-/** All that the two tables hold, as a game has it, with the durations to the millisecond. */
+/** All that the tables hold, as a game has it, with the durations to the millisecond. */
 const standing = ({ world }: Game) => JSON.parse(JSON.stringify(world.rows(), (_, x) => (typeof x === 'number' ? Math.round(x) : x)));
 
 test('a town that is saved, loaded and goes on is the one that only went on, and time alone writes no row', async () => {
-  const start = { plots: FIELD, placed: [PIT, CHEST] };
+  const start = { plots: FIELD, placed: [PIT, CHEST], stored: [IN_CHEST] };
   const [often, never] = [await townOf(start), await townOf(start)];
   const saved = structuredClone(often.rows('soilBlocks'));
   const written = [];
@@ -74,7 +80,7 @@ test('a town that is saved, loaded and goes on is the one that only went on, and
 });
 
 test('the engine writes only the rows that something happened to, and one that has come to nothing goes', async () => {
-  const t = await townOf({ plots: [...FIELD, plotOf(17, 17, { is: 'bare', left: 500 })], placed: [PIT, CHEST] });
+  const t = await townOf({ plots: [...FIELD, plotOf(17, 17, { is: 'bare', left: 500 })], placed: [PIT, CHEST], stored: [IN_CHEST] });
   const game = await t.load();
   t.pass(game, 1008);
   game.world.soil.set(plotId(9, 15), plotOf(9, 15, tilled()));
@@ -82,17 +88,46 @@ test('the engine writes only the rows that something happened to, and one that h
   game.world.placed.get(PIT.id)!.idleFor = 0;
   game.world.placed.delete(CHEST.id);
   game.world.stores.clear();
-  expect(await t.save(game)).toEqual({ soil: { put: ['0,0', '1,1'], gone: ['2,2'] }, placed: { put: [PIT.id], gone: [CHEST.id] } });
+  expect(await t.save(game)).toEqual({ soil: { put: ['0,0', '1,1'], gone: ['2,2'] }, placed: { put: [PIT.id], gone: [CHEST.id] }, stored: { put: [], gone: [CHEST_ROW] } });
   expect(await t.save(game)).toEqual(NOTHING);
   expect(t.rows('soilBlocks').map((r) => [r.block, r.asOf - START]).sort()).toEqual([['0,0', 1008], ['1,0', 0], ['1,1', 1008]]);
   expect(t.rows('placed')).toMatchObject([{ id: PIT.id, idleFor: 0, state: { burnsFor: PIT.state!.burnsFor! - 1008 }, asOf: START + 1008 }]);
   expect(standing(await t.load())).toEqual(standing(game));
 });
 
-test('what is in a placed thing is saved with its row, and not in the world', async () => {
+test('buildings are saved as they are put up and taken down, and loaded they are the same, with their rooms, names and fittings', async () => {
+  const t = await townOf({});
+  const owner = { character: 'characters:1', name: 'Rosa' };
+  const place = (game: Game, args: object) => game.handleInput(0, 'setPlaced', { kind: 'bakery', y: 2, owner, ...args } as any);
+  let game = await t.load();
+  const same = async () => {
+    await t.save(game);
+    const loaded = await t.load();
+    expect(standing(loaded)).toEqual(standing(game));
+    expect(loaded.worldMap.objectTiles).toEqual(game.worldMap.objectTiles);
+    const seen = ({ worldMap: { things, places, areas } }: Game) => [things, places, areas].map((all) => [...all].sort((a, b) => (a.id < b.id ? -1 : 1)));
+    expect(seen(loaded)).toEqual(seen(game));
+    game = loaded;
+  };
+  place(game, { x: 2 });
+  place(game, { x: 8 });
+  place(game, { kind: 'smithy', x: 2, y: 10, site: true });
+  await same();
+  const names = () => game.worldMap.places.map((p) => p.name).filter((name) => name.includes("Rosa's")).sort();
+  expect(names()).toEqual(["Rosa's bakery", "Rosa's building site (a smithy)", "Rosa's second bakery"]);
+  expect(await t.save(game)).toEqual(NOTHING);
+  place(game, { x: 2, gone: true });
+  await same();
+  expect(names()).toEqual(["Rosa's building site (a smithy)", "Rosa's second bakery"]);
+  expect(game.world.placed.get('bakery:8,2')!.room).toBe(1);
+  // All that is left of the first in the table are the rows of the others.
+  expect(t.rows('placed').every((r) => r.area !== 'bakery:2,2' && r.id !== 'bakery:2,2')).toBe(true);
+});
+
+test('what is in a placed thing is saved with its row, what is stored in it in rows of their own, and neither in the world', async () => {
   const things = [{ id: 'barrel:1', water: 3 }];
   const stores = [{ store: 'chest', character: 'characters:2', items: [{ kind: 'wheat', count: 1 }] }];
-  const t = await townOf({ placed: [PIT, CHEST], world: { things, stores } });
+  const t = await townOf({ placed: [PIT, CHEST], stored: [IN_CHEST], world: { things, stores } });
   const game = await t.load();
   expect([[...game.world.things.keys()], [...game.world.stores.values()].map((s) => s.store)]).toEqual([['barrel:1', PIT.id], ['chest', CHEST.id]]);
   // Its fire goes out: a thing that is as it was put down has no state.
@@ -102,8 +137,54 @@ test('what is in a placed thing is saved with its row, and not in the world', as
   expect(t.rows('placed').find((r) => r.id === PIT.id)).not.toHaveProperty('state');
   // Whoever watches is not shown what someone keeps.
   const shown = await (placedNow as any)._handler({ db: t.db }, { worldId: t.worldId });
-  expect(shown.placed.map((r: object) => Object.keys(r).filter((k) => ['stored', 'worldId', '_id'].includes(k)))).toEqual([[], []]);
-  expect(shown.placed.map((r: PlacedRow) => r.id).sort()).toEqual([CHEST.id, PIT.id]);
+  expect(JSON.stringify(shown)).not.toMatch(/bread|worldId|_id/);
+  expect(shown.map((r: PlacedRow) => r.id).sort()).toEqual([CHEST.id, PIT.id]);
+});
+
+describe('what is stored in what players put up', () => {
+  const MALLETS = Array.from({ length: 5000 }, (_, n) => ({ kind: 'mallet', count: 1, wear: n % 100 }));
+
+  test('of several characters in one store, each has their own again, and what one takes out writes no other row', async () => {
+    const [ann, bo] = ['characters:1', 'characters:2'].map((character): Store => ({ store: CHEST.id, character, items: [{ kind: 'wheat', count: 3 }, { kind: 'flour', count: 9 }] }));
+    const t = await townOf({ placed: [CHEST], stored: [ann, bo] });
+    const game = await t.load();
+    expect([...game.world.stores.values()]).toEqual([ann, bo]);
+    setStored(game.world.stores, CHEST.id, bo.character, 'wheat', { kind: 'wheat', count: 1 });
+    expect(await t.save(game)).toEqual({ ...NOTHING, stored: { put: [`${CHEST.id}|characters:2`], gone: [] } });
+    expect(standing(await t.load()).stored).toEqual(expect.arrayContaining(standing(game).stored));
+    expect((await t.load()).world.stores.size).toBe(2);
+  });
+
+  test('a chest without limit: thousands that do not join are rows of a small size, of which only those that changed are written', async () => {
+    const t = await townOf({ placed: [CHEST], stored: [{ ...IN_CHEST, items: [...IN_CHEST.items, ...MALLETS] }] });
+    const rows = t.rows('stored');
+    expect(rows).toHaveLength(1 + MALLETS.length / ENTRIES_A_ROW);
+    expect(Math.max(...rows.map((r) => r.items.length))).toBe(ENTRIES_A_ROW);
+    expect(Math.max(...rows.map((r) => getConvexSize(r)))).toBeLessThan(32 * 1024);
+    const game = await t.load();
+    const chest = [...game.world.stores.values()][0];
+    expect(chest.items).toHaveLength(MALLETS.length + 1);
+    t.pass(game, 1008, 252);
+    expect(await t.save(game)).toEqual(NOTHING);
+    // One more goes to the end, one is taken from there.
+    const items = [...game.world.stores.values()][0].items;
+    game.world.stores.set(`${CHEST.id}|characters:1`, { ...chest, items: [...items, { kind: 'mallet', count: 1 }] });
+    expect(await t.save(game)).toEqual({ ...NOTHING, stored: { put: [`${CHEST.id}|characters:1|mallet|10`], gone: [] } });
+    game.world.stores.set(`${CHEST.id}|characters:1`, { ...chest, items });
+    expect(await t.save(game)).toEqual({ ...NOTHING, stored: { put: [], gone: [`${CHEST.id}|characters:1|mallet|10`] } });
+  });
+
+  test('all of it goes at once with one look into the table for each store', async () => {
+    const t = await townOf({ placed: [CHEST], stored: [{ ...IN_CHEST, items: MALLETS }] });
+    const game = await t.load();
+    game.world.stores.clear();
+    const looks: string[] = [];
+    const query = t.db.query;
+    t.db.query = (table: string) => (looks.push(table), query(table));
+    expect((await t.save(game)).stored!.gone).toHaveLength(MALLETS.length / ENTRIES_A_ROW);
+    expect(looks.filter((table) => table === 'stored')).toHaveLength(1);
+    expect(t.rows('stored')).toEqual([]);
+  });
 });
 
 describe('a host moves the clock, and no time passes over the soil', () => {
@@ -137,7 +218,8 @@ test('the rows are read once for a world document, however often they are asked 
   const db = { query: (table: string) => (read.push(table), t.db.query(table)) } as any;
   const world = await t.db.get(t.worldId);
   const rows = await loadRows(db, world);
-  expect(await loadRows(db, world)).toBe(rows);
+  expect((await loadRows(db, world)).placed).toBe(rows.placed);
+  // What is stored in it is nothing that every request reads.
   expect(read.sort()).toEqual(['placed', 'soilBlocks']);
   // Another function, which read the world for itself, reads them for itself.
   expect(await loadRows(db, await t.db.get(t.worldId))).toEqual(rows);

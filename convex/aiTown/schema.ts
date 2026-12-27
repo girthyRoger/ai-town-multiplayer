@@ -3,6 +3,7 @@ import { familiarityReason } from './salience';
 import { boardFields } from './board';
 import { noticeFields } from './notices';
 import { endedOfferFields } from './trades';
+import { editionField } from './edition';
 import { v } from 'convex/values';
 import { defineTable } from 'convex/server';
 import { serializedPlayer } from './player';
@@ -12,6 +13,7 @@ import { serializedAgentDescription } from './agentDescription';
 import { placedFields } from './placed';
 import { savedPlotValidator } from './soil';
 import { soilBlockFields } from './soilBlocks';
+import { storedFields } from './stored';
 import { serializedWorld } from './world';
 import { serializedWorldMap } from './worldMap';
 import { endedConversationFields } from './conversation';
@@ -26,8 +28,9 @@ export const aiTownTables = {
   worlds: defineTable({ ...serializedWorld, soil: v.optional(v.array(savedPlotValidator)) }),
 
   // What players put into the world without limit, in rows that are written only as something happens to them (asOf.ts):
-  // what they built (placed.ts), and the soil they tilled (soilBlocks.ts).
+  // what they built (placed.ts), the goods they keep in it (stored.ts), and the soil they tilled (soilBlocks.ts).
   placed: defineTable({ worldId: v.id('worlds'), ...placedFields }).index('worldId', ['worldId', 'id']),
+  stored: defineTable({ worldId: v.id('worlds'), ...storedFields }).index('worldId', ['worldId', 'store']),
   soilBlocks: defineTable({ worldId: v.id('worlds'), ...soilBlockFields }).index('worldId', ['worldId', 'block']),
 
   // Worlds can be started or stopped by the developer or paused for inactivity, and this
@@ -38,7 +41,21 @@ export const aiTownTables = {
     engineId: v.id('engines'),
     lastViewed: v.number(),
     status: v.union(v.literal('running'), v.literal('stoppedByDeveloper'), v.literal('inactive')),
+    edition: editionField,
   }).index('worldId', ['worldId']),
+
+  // While the town is being cleared, to start again (startAgain.ts): a row a table still to clear. `from`: when the
+  // last of the rows deleted was made; `before`: only rows made before then go; `job`: the batch that is next. And of
+  // the new world, the same in every row: whether a chapter begins in it, and where its ids begin, so that
+  // none that a character still remembers is given again.
+  clearings: defineTable({
+    table: v.string(),
+    from: v.optional(v.number()),
+    before: v.number(),
+    job: v.optional(v.id('_scheduled_functions')),
+    chapter: v.boolean(),
+    nextId: v.number(),
+  }),
 
   // This table contains the map data for a given world. Since it's a bit larger than the player
   // state and infrequently changes, we store it in a separate table.

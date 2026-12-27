@@ -25,5 +25,5 @@ export const listNames = (names: string[]) => (names.length <= 1 ? names.join(''
 
 export const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 
-/** "a barrel", "an oven" */
-export const aThing = (kind: string) => `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`;
+/** "a barrel", "an oven", "an 11th barrel" */
+export const aThing = (kind: string) => `${/^([aeiou]|8|1[18](?!\d))/.test(kind) ? 'an' : 'a'} ${kind}`;

@@ -164,17 +164,19 @@ export function shown(c: Carrying, contract?: string): Shown {
 
 /**
  * One stack of a kind, put together from these parts (undefined: nothing): all of it, its age the average of
- * theirs, weighted by how many are in each (town-8lk.8). Every place that joins goods goes through here.
+ * theirs, weighted by how many are in each (town-8lk.8). Every place that joins goods goes through here. A tool is
+ * joined with nothing, and is as worn as it was.
  */
-export function together(kind: string, ...parts: Array<{ count: number; age?: number } | undefined>): Carrying {
+export function together(kind: string, ...parts: Array<{ count: number; age?: number; wear?: number } | undefined>): Carrying {
   let [count, age] = [0, 0];
+  const [one, another] = parts.filter((part) => part?.count);
   for (const part of parts) {
     if (!part?.count) continue;
     count += part.count;
     // Step by step from the age so far, so that what is of one age keeps it exactly.
     age += (((part.age ?? 0) - age) * part.count) / count;
   }
-  return { kind, count, ...(age > 0 ? { age } : {}) };
+  return { kind, count, ...(age > 0 ? { age } : {}), ...(one?.wear && !another ? { wear: one.wear } : {}) };
 }
 
 /** Something `dt` of game time older; undefined: it has spoiled. */
@@ -318,7 +320,7 @@ function groundNear(from: Cell, canLie: (x: number, y: number) => boolean): Cell
  * does not fit on the nearest tiles that can, walking outward (so never through a wall or into
  * another room). `canLie` says whether a tile is ground something can lie on; when `from` is not,
  * the walk starts on the ground nearest it. Returns how many found a place: all of them, unless
- * the ground for SETTLE_REACH tiles around is full.
+ * the ground for `reach` tiles around is full.
  */
 export function settle(
   stacks: Map<string, Stack>,
@@ -326,6 +328,7 @@ export function settle(
   from: Point,
   area: string | undefined,
   canLie: (x: number, y: number) => boolean,
+  reach = SETTLE_REACH,
 ): number {
   const limit = stackLimit(item.kind);
   let left = item.count;
@@ -334,7 +337,7 @@ export function settle(
   if (!start) return 0;
   const seen = new Set([stackId(start.x, start.y)]);
   let ring = [start];
-  for (let steps = 0; left > 0 && ring.length > 0 && steps <= SETTLE_REACH; steps++) {
+  for (let steps = 0; left > 0 && ring.length > 0 && steps <= reach; steps++) {
     const next: Cell[] = [];
     for (const cell of ring) {
       const id = stackId(cell.x, cell.y);

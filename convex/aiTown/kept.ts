@@ -17,9 +17,22 @@ import { BOARD } from './board';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { debtToldValidator } from './debt';
+import { capital } from './names';
 import { collectRefusal } from './refusals';
 import { Carrying, aged, carryingValidator, freshness, spoiledIn, stackLimit, told, together } from './stacks';
 import type { ThingDef } from './things';
+import { isTool } from './tools';
+
+/**
+ * Something that players put up was taken down, by its name: something of theirs that was in it, or was left of it, is `kept` for
+ * them; or it was theirs, and a new map has no ground for it (`newMap`).
+ */
+const takenDownFields = { name: v.string(), newMap: v.optional(v.literal(true)), kept: v.optional(v.literal(true)) };
+export const takenDownToldValidator = v.object({ news: v.literal('takenDown'), ...takenDownFields });
+export type TakenDownTold = Infer<typeof takenDownToldValidator>;
+const newsValidator = v.union(debtToldValidator, takenDownToldValidator);
+/** What waits to be told to someone away. */
+export type News = Infer<typeof newsValidator>;
 
 export const keptValidator = v.object({
   character: v.string(),
@@ -31,7 +44,7 @@ export const keptValidator = v.object({
   // Paid while they were away, in which chapter (its id).
   coins: v.optional(v.object({ chapter: v.number(), count: v.number() })),
   // What they are to be told as they come in, or once their CLI is told of debts.
-  news: v.optional(v.array(debtToldValidator)),
+  news: v.optional(v.array(newsValidator)),
 });
 export type Kept = Infer<typeof keptValidator>;
 export type KeptFor = Map<string, Kept>;
@@ -50,11 +63,11 @@ export function changeKept(kept: KeptFor, character: string, change: Partial<Kep
 
 export const keptItems = (kept: KeptFor, character: string | undefined): Carrying[] => (character === undefined ? undefined : kept.get(character)?.items) ?? [];
 
-/** Goods are kept for a character, put together with those of the kind there. */
-export function keepGoods(kept: KeptFor, character: string, { kind, count, age }: Carrying) {
+/** Goods are kept for a character, put together with those of the kind there; a tool by itself, as each has its own wear. */
+export function keepGoods(kept: KeptFor, character: string, { kind, count, age, wear }: Carrying) {
   const items = keptItems(kept, character);
-  const there = items.find((i) => i.kind === kind);
-  changeKept(kept, character, { items: [...items.filter((i) => i.kind !== kind), together(kind, there, { count, age })] });
+  const there = isTool(kind) ? undefined : items.find((i) => i.kind === kind);
+  changeKept(kept, character, { items: [...items.filter((i) => i !== there), together(kind, there, { count, age, wear })] });
 }
 
 /** Coins are kept for a character who is away, of the chapter running. */
@@ -107,6 +120,10 @@ export const itemsText = (items: Carrying[]) =>
     .join(', ');
 export const keptText = (items: Carrying[]) => `Kept for you: ${itemsText(items)}.`;
 export const KEPT_SOMEWHERE = 'Something is kept for you at the board.';
+export function takenDownText({ name, newMap, kept }: Omit<TakenDownTold, 'news'>): string {
+  const what = newMap ? `The town has changed, and there is no ground any more for ${name}: it was taken down. All that it was made of lies where it stood.` : `${capital(name)} was taken down.`;
+  return kept ? `${what} What there was no room for on the ground is kept for you at the board.` : what;
+}
 export const keptSpoiledText = (kind: string, count: number) => spoiledIn('kept for you', kind, count);
 
 // ---------------------------------------------------------------------------
@@ -114,7 +131,8 @@ export const keptSpoiledText = (kind: string, count: number) => spoiledIn('kept 
 // ---------------------------------------------------------------------------
 
 export type CollectPlan =
-  | { ok: true; kind: string; taken: number; left: number; holding: Carrying }
+  // `there`: the one of what is kept that it is taken from.
+  | { ok: true; kind: string; there: Carrying; taken: number; left: number; holding: Carrying }
   // Why not: no board in reach; nothing kept, or none of that kind; several kinds, and none named; the arms hold
   // another kind; they are full; more was asked for than is there.
   | { ok: false; reason: 'noBoard' | 'nothing' | 'none' }
@@ -127,7 +145,7 @@ export function planCollect(things: ThingDef[], kept: KeptFor, who: Actor, kind?
   if (!atBoard(things, who)) return { ok: false, reason: 'noBoard' };
   const items = keptItems(kept, who.human);
   if (!items.length) return { ok: false, reason: 'nothing' };
-  if (!kind && items.length > 1) return { ok: false, reason: 'which', items };
+  if (!kind && items.some((i) => i.kind !== items[0].kind)) return { ok: false, reason: 'which', items };
   const there = kind ? items.find((i) => i.kind === kind) : items[0];
   if (!there) return { ok: false, reason: 'none' };
   const holding = who.carrying;
@@ -136,12 +154,12 @@ export function planCollect(things: ThingDef[], kept: KeptFor, who: Actor, kind?
   if (holding && room <= 0) return { ok: false, reason: 'full', holding };
   if (count !== undefined && count > there.count) return { ok: false, reason: 'tooMany', there };
   const taken = Math.min(count ?? there.count, room);
-  return { ok: true, kind: there.kind, taken, left: there.count - taken, holding: together(there.kind, holding, { ...there, count: taken }) };
+  return { ok: true, kind: there.kind, there, taken, left: there.count - taken, holding: together(there.kind, holding, { ...there, count: taken }) };
 }
 
 /** Does it: less is kept, and the arms hold more. */
-export function applyCollect(kept: KeptFor, who: Actor, { kind, left, holding }: CollectPlan & { ok: true }) {
-  changeKept(kept, who.human!, { items: keptItems(kept, who.human).flatMap((i) => (i.kind !== kind ? [i] : left ? [{ ...i, count: left }] : [])) });
+export function applyCollect(kept: KeptFor, who: Actor, { there, left, holding }: CollectPlan & { ok: true }) {
+  changeKept(kept, who.human!, { items: keptItems(kept, who.human).flatMap((i) => (i !== there ? [i] : left ? [{ ...i, count: left }] : [])) });
   who.carrying = holding;
 }
 
