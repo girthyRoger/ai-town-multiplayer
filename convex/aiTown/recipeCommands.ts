@@ -4,7 +4,7 @@ import { v } from 'convex/values';
 import { Town, answeredAtOnce, handsOf } from './command';
 import type { Making } from './crafting';
 import { FIRST_MADE, MakePlan, RECIPES, madeBy, makerAt, making, planMake } from './recipes';
-import { bakeRefusal, cookRefusal } from './refusals';
+import { bakeRefusal, cookRefusal, toolmakingRefusal } from './refusals';
 import { nearestCell } from './vision';
 import { feesDue } from './rents';
 import { beginWork } from './work';
@@ -12,7 +12,7 @@ import { InSpirits, inSpirits } from './workSpeed';
 
 type MakeRefused = MakePlan | { ok: false; reason: 'already' | 'talking' | 'noRecipe' } | Extract<ReturnType<typeof handsOf>, { ok: false }>;
 
-function plan(town: Town, playerId: string, doing: Making['doing'], food = FIRST_MADE[doing]): MakeRefused {
+function plan(town: Town, playerId: string, doing: Making['doing'], food: string, count?: number): MakeRefused {
   const hands = handsOf(town, playerId);
   if (!hands.ok) return hands;
   if (town.inTalk(playerId)) return { ok: false, reason: 'talking' };
@@ -23,14 +23,18 @@ function plan(town: Town, playerId: string, doing: Making['doing'], food = FIRST
   if (already && RECIPES[food].from === 'arms') return { ok: false, reason: 'already' };
   // One who makes something else there makes this in its place; one who makes this has the place taken already.
   const makers = [...town.players()].filter((p) => already || p.id !== playerId);
-  const make = planMake(food, town.things, town.world.things, hands.who, (id) => makerAt(makers, id)?.id, feesDue(town.world, hands.who.human));
+  const make = planMake(food, town.things, town.world.things, hands.who, (id) => makerAt(makers, id)?.id, feesDue(town.world, hands.who.human), count);
   return make.ok && already ? { ok: false, reason: 'already' } : make;
 }
 
 function begin(town: Town, playerId: string, doing: Making['doing'], made: MakePlan & { ok: true }, { because, ...how }: { count?: number; because?: string } & InSpirits) {
   const who = town.playerOf(playerId)!;
-  // Out of the arms, onto the fire.
-  if (made.raw) delete who.carrying;
+  // Out of the arms, onto the fire or the workbench: all of it, but for what more tools could be made of.
+  if (made.raw) {
+    const { carrying } = who;
+    delete who.carrying;
+    if (carrying!.count > made.raw.count) who.carrying = { ...carrying!, count: carrying!.count - made.raw.count };
+  }
   return beginWork(town, playerId, making(doing, made, how), { because, towards: nearestCell(made.thing, who.position).cell });
 }
 
@@ -45,7 +49,7 @@ export const recipeCommands = {
   // At a lit oven (town-ryd.6, town-8lk.6, town-eno.9).
   bake: answeredAtOnce({
     args,
-    plan: (town, { playerId, food }) => plan(town, playerId, 'baking', food),
+    plan: (town, { playerId, food = FIRST_MADE.baking }) => plan(town, playerId, 'baking', food),
     apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'baking', made, { count, because, spirits }),
     error: (_, { reason }) => error('baking', reason),
     refusal: ({ food }, refused, town) => bakeRefusal(refused, town.nameOf, { food }),
@@ -53,9 +57,17 @@ export const recipeCommands = {
   // At a lit fire pit (town-8lk.4, town-eno.9): all the raw fish they carry, or what is in it.
   cook: answeredAtOnce({
     args,
-    plan: (town, { playerId, food }) => plan(town, playerId, 'cooking', food),
+    plan: (town, { playerId, food = FIRST_MADE.cooking }) => plan(town, playerId, 'cooking', food),
     apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'cooking', made, { count, because, spirits }),
     error: (_, { reason }) => error('cooking', reason),
     refusal: ({ food }, refused, town) => cookRefusal(refused, town.nameOf, { food }),
+  }),
+  // A tool at a workbench (town-p59.8), anybody's: `count` of them, or one.
+  make: answeredAtOnce({
+    args: { ...args, food: v.string() },
+    plan: (town, { playerId, food, count }) => plan(town, playerId, 'toolmaking', food, count),
+    apply: (town, { playerId, because, spirits }, made) => begin(town, playerId, 'toolmaking', made, { because, spirits }),
+    error: (_, { reason }) => error('toolmaking', reason),
+    refusal: ({ food }, refused) => toolmakingRefusal(refused, food),
   }),
 };

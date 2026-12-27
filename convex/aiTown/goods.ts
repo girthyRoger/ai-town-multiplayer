@@ -38,12 +38,12 @@ export const goodsCommands = {
       kind === WATER && (reason === 'none' || reason === 'otherKind' || reason === 'full') ? `Can't grab water: ${reason}` : undefined,
     refusal: ({ kind }, plan) => (kind === WATER ? fillRefusal(plan as FillPlan & { ok: false }) : grabRefusal(plan as GrabPlan & { ok: false }, kind)),
   }),
-  // Onto the tile they stand on.
+  // Onto the tile they stand on. `tool`: that one, off the belt (town-p59.6), and not what the arms hold.
   drop: answeredAtOnce({
-    args: { playerId: v.string(), count: v.optional(v.number()) },
-    plan: (town, { playerId, count }) => {
+    args: { playerId: v.string(), count: v.optional(v.number()), tool: v.optional(v.string()) },
+    plan: (town, { playerId, count, tool }) => {
       const hands = handsOf(town, playerId);
-      return hands.ok ? planDrop(town.world.stacks, hands.who, count) : hands;
+      return hands.ok ? planDrop(town.world.stacks, hands.who, count, tool) : hands;
     },
     apply: ({ world, playerOf }, { playerId }, plan) => applyDrop(world.stacks, playerOf(playerId)!, plan),
     applied: (game, { playerId }, { id, put, onTile: { kind, count }, spilled }) => {

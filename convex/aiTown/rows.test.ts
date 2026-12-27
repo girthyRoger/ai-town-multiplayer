@@ -16,7 +16,9 @@ import { plotIn } from './soil.forTests';
 import { blocksOf } from './soilBlocks';
 import { STACK_KINDS, stackId, stackLimit } from './stacks';
 import { ENTRIES_A_ROW, storedRows } from './stored';
-import { Store, setStored } from './stores';
+import { Store, allStored, setAllStored, setStored } from './stores';
+import { addTo, takeFrom } from './tally';
+import { worn } from './toolTown.forTests';
 import type { SerializedWorld } from './world';
 
 const TICK = 16;
@@ -172,6 +174,37 @@ describe('what is stored in what players put up', () => {
     expect(await t.save(game)).toEqual({ ...NOTHING, stored: { put: [`${CHEST.id}|characters:1|mallet|10`], gone: [] } });
     game.world.stores.set(`${CHEST.id}|characters:1`, { ...chest, items });
     expect(await t.save(game)).toEqual({ ...NOTHING, stored: { put: [], gone: [`${CHEST.id}|characters:1|mallet|10`] } });
+  });
+
+  test('several tools of a kind in one chest: each is as worn as it was once it is saved and loaded, taken out, and as the chest is taken down', async () => {
+    const axe = (wear: number) => ({ kind: 'wooden axe', count: 1, wear });
+    // More than a row of them, the least worn in the middle, and more than the ground of the town has cells for.
+    const axes = Array.from({ length: ENTRIES_A_ROW + 100 }, (_, n) => axe(5 + ((n * 7) % 90)));
+    const t = await townOf({ placed: [CHEST], stored: [{ ...IN_CHEST, items: [...axes, ...IN_CHEST.items] }] });
+    const { character } = IN_CHEST;
+    let game = await t.load();
+    const inChest = () => allStored(game.world.stores, CHEST.id, character);
+    const again = async () => {
+      await t.save(game);
+      game = await t.load();
+    };
+
+    setAllStored(game.world.stores, CHEST.id, character, addTo(addTo(inChest(), axe(1)), axe(3)));
+    await again();
+    const { taken, left } = takeFrom(inChest(), 'wooden axe', 1);
+    expect(taken).toEqual([axe(1)]);
+    setAllStored(game.world.stores, CHEST.id, character, left);
+    await again();
+    const all = worn([...axes, axe(3)]);
+    expect(worn(inChest())).toEqual(all);
+
+    game.handleInput(0, 'setPlaced', { kind: 'chest', x: CHEST.x, y: CHEST.y, gone: true } as any);
+    await again();
+    expect(t.rows('stored')).toEqual([]);
+    const { stacks, kept } = game.world;
+    const found = [[...stacks.values()], kept.get(character)!.items].map(worn);
+    expect(found.every((some) => some.length > 100)).toBe(true);
+    expect(found.flat().sort((a, b) => a - b)).toEqual(all);
   });
 
   test('all of it goes at once with one look into the table for each store', async () => {

@@ -61,7 +61,7 @@ import {
   knows,
   speaksAtLeast,
 } from './contract';
-import { MAX_TOKEN_LENGTH, hashToken } from './util/playerToken';
+import { MAX_MESSAGE_LENGTH, MAX_TOKEN_LENGTH, hashToken } from './util/playerToken';
 
 export type WorldDoc = Doc<'worlds'>;
 
@@ -203,7 +203,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const states = new Map([...(world.things ?? []), ...inPlaced.states].map((t) => [t.id, t]));
   // Where barrels, ovens, windmills, stands, water and open ground are, when a command needs it: one sent, or the
   // one asked for (`atThings`); and where the board is, which gives out what is kept (town-g8u.3).
-  const maps = atThings || world.kept?.length || world.players.some((p) => p.crafting?.doing === 'cooking') || pending.some((i) => USES_THINGS.has(i.name) || isCommand(i.name)) ? await loadMaps(db, world) : null;
+  const maps = atThings || world.kept?.length || world.players.some((p) => p.crafting && 'raw' in p.crafting) || pending.some((i) => USES_THINGS.has(i.name) || isCommand(i.name)) ? await loadMaps(db, world) : null;
   const names = maps ? await loadPlayerInfo(db, world._id, world.players.map((p) => p.id)) : undefined;
   // As the commands replayed so far leave it.
   let map = maps?.now;
@@ -474,6 +474,16 @@ export async function loadPlayer(ctx: MutationCtx, token: string, contract: stri
     throw new ConvexError(NOT_IN_TOWN);
   }
   return { tokenDoc, worldStatus, world, me };
+}
+
+/** What a player says, or writes on the board: something, and not too much. */
+export function checkMessage(text: string, most = MAX_MESSAGE_LENGTH, what = 'Message') {
+  if (text.length === 0) {
+    throw new ConvexError(`${what} is empty`);
+  }
+  if (text.length > most) {
+    throw new ConvexError(`${what} must be at most ${most} characters`);
+  }
 }
 
 export function findMe(world: WorldDoc, tokenDoc: Doc<'characters'>): WorldPlayer | undefined {

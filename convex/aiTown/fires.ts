@@ -7,6 +7,8 @@
 // one burning among them, follows from it.
 //
 // Players are told whether it is lit, and how long it will burn in words; the spectator's page is told hours.
+import { distance } from '../util/geometry';
+import type { Actor } from './actor';
 import { DAY_MS } from './clock';
 import type { ThingDef, ThingState } from './things';
 
@@ -43,6 +45,19 @@ function setBurning(states: States, id: string, ms: number) {
 export const addLogs = (states: States, fire: Fire, count: number) => setBurning(states, fire.id, burnsFor(states, fire) + count * FIRES[fire.kind].logMs);
 /** For a host: just so many logs in it, none of them burnt down. */
 export const setLogs = (states: States, fire: Fire, count: number) => setBurning(states, fire.id, count * FIRES[fire.kind].logMs);
+
+/** How near a fire has to be to someone who sleeps by it, in cells: trial number (town-b4k.12). */
+export const BY_FIRE_CELLS = 5;
+/**
+ * Whether a fire burns near someone, in their room, or out in the town as they are: of any kind in FIRES, lit; or in a
+ * furnace while one of `players` smelts at it, as it is lit for no longer than that.
+ */
+export function litFireNear(things: ThingDef[], states: States, players: Iterable<{ crafting?: { doing: string; thingId?: string } }>, { position, inside }: Pick<Actor, 'position' | 'inside'>): boolean {
+  const smeltedAt = new Set([...players].flatMap(({ crafting }) => (crafting?.doing === 'smelting' ? [crafting.thingId] : [])));
+  return things.some(
+    (t) => t.area === inside && ((hasFire(t.kind) && isLit(states, t)) || smeltedAt.has(t.id)) && t.cells.some(([x, y]) => distance(position, { x, y }) <= BY_FIRE_CELLS),
+  );
+}
 
 /** `dt` of game time passes: every fire burns down, and goes out with its last log. */
 export function tickFires(states: States, dt: number) {

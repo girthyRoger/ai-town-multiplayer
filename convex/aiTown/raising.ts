@@ -1,7 +1,6 @@
 // A building goes up, and what nobody cared for is gone, in the engine (epics town-b4k, town-p59, town-beo). The rules on
 // plain data are in building.ts and placed.ts.
 import type { Actor } from './actor';
-import { wearTool } from './belt';
 import { PIECE_ENERGY, whyNoWork, workPiece } from './building';
 import { pieceTime } from './buildCommands';
 import type { BuildEndReason } from './buildText';
@@ -13,7 +12,6 @@ import type { Game } from './game';
 import { spend } from './needs';
 import { finishPlaced } from './placed';
 import type { Player } from './player';
-import { layDown } from './putBy';
 import { sitesInReach } from './sites';
 import { takeDown } from './takeDown';
 
@@ -37,7 +35,7 @@ export function tickRaising(game: Game, player: Player, dt: number, work: Buildi
     time -= work.left;
     work.done += 1;
     const isLast = workPiece(placed, id);
-    if (BUILDS[kind].tool) wearHammer(game, player);
+    if (BUILDS[kind].tool) player.useTool(game, 'hammering');
     if (player.energy) player.tellEnergy(game, spend(player.energy, PIECE_ENERGY));
     if (isLast) {
       raise(game, id);
@@ -47,15 +45,6 @@ export function tickRaising(game: Game, player: Player, dt: number, work: Buildi
     // At 0 they fall asleep on the next tick, as ever.
     if (player.energy && player.energy.value <= 0) return undefined;
   }
-}
-
-/** A piece wears their hammer. Broken, what is left of it lies where they are. */
-function wearHammer(game: Game, player: Player) {
-  const worn = wearTool(player, 'hammering');
-  if (!worn) return;
-  const { what, tool, scrap } = worn;
-  if (scrap) layDown(game.world, scrap, player.position, player.inside, game.canLie(player), (count) => [{ ...(player.human ? { character: player.human } : {}), count }]);
-  game.recordEvent(what === 'worn' ? { kind: 'toolWorn', playerId: player.id, tool } : { kind: 'toolBroke', playerId: player.id, tool, ...(scrap ? { scrap } : {}) }, [player.id]);
 }
 
 /**

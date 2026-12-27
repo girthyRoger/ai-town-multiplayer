@@ -2,6 +2,7 @@
 // what each cell becomes in soil.ts. The player API refuses first, with the reason; the engine's refusal covers what
 // changed in between.
 import { v } from 'convex/values';
+import { toolSpeed } from './belt';
 import { Town, answeredAtOnce, handsOf } from './command';
 import { workOf } from './crafting';
 import { FarmWork, Ground, Run, TillProblem, beginTilling, cellsToTill, nextToTill, tillProblem } from './farming';
@@ -73,7 +74,7 @@ export const farmingCommands = {
       const hands = farmer(town, playerId, 'tilling');
       return hands.ok ? planTill(town, playerId, { x, y, count }) : hands;
     },
-    apply: (town, { playerId, because, spirits }, cell) => beginWorkOf(town, playerId, { tilling: beginTilling(cell, { spirits }) }, { because, towards: cell }),
+    apply: (town, { playerId, because, spirits }, cell) => beginWorkOf(town, playerId, { tilling: beginTilling(cell, { spirits, speed: toolSpeed(town.playerOf(playerId)!, 'tilling') }) }, { because, towards: cell }),
     error: (_, { reason }) => failed('till', reason),
     refusal: (_, plan, town) => tillRefusal(plan, town.nameOf),
   }),
@@ -97,7 +98,7 @@ export const farmingCommands = {
       const hands = farmer(town, playerId, 'watering');
       return hands.ok ? planWater(town.world.soil, hands.who, [...town.players()].filter((p) => p.id !== playerId)) : hands;
     },
-    apply: (town, { playerId, because, spirits }, { plot }) => beginWorkOf(town, playerId, { farming: beginField('watering', plot, { spirits }) }, { because, towards: plot }),
+    apply: (town, { playerId, because, spirits }, { plot }) => beginWorkOf(town, playerId, { farming: beginField('watering', plot, { spirits, speed: toolSpeed(town.playerOf(playerId)!, 'watering') }) }, { because, towards: plot }),
     error: (_, { reason }) => failed('water', reason),
     refusal: (_, plan) => waterRefusal(plan),
   }),

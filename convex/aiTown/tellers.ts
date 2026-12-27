@@ -4,8 +4,10 @@
 // `thingsInView`, is told to nobody. From which contract each is told is in toldKinds.ts.
 import type { Actor } from './actor';
 import { tellBuilding, tellSite } from './buildTellers';
-import { BUILDING_SITE } from './builds';
+import { BUILDING_SITE, WORKBENCH } from './builds';
 import type { Placed } from './placed';
+import { foodsMade, planMake } from './recipes';
+import { knowsStack } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import type { WearWord } from './wear';
 
@@ -44,4 +46,10 @@ export const TELLERS: Record<string, Teller> = {
   sawmill: tellBuilding,
   mill: tellBuilding,
   bakery: tellBuilding,
+  // For anyone to use, whoever built it (town-p59.8). What can be made there now, of what they carry.
+  [WORKBENCH]: (thing, { viewer, states, contract, free }) => ({
+    actions: free ? foodsMade('toolmaking', (kind) => knowsStack(contract, kind)).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [],
+  }),
+  // What is on it is townMap.ts's.
+  'town map': (_, { inReach, hands }) => ({ text: 'The whole town is on it, by its cells.', actions: inReach && hands ? ['read map'] : [] }),
 };
