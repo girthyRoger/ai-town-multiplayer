@@ -15,7 +15,9 @@ import type { Game } from './game';
 import { applyMapRefresh, inMainArea, isWalkable } from './mapRefresh';
 import { Placed, addPlaced, finishPlaced, fittingsOf, placedId } from './placed';
 import { BRAM, LOTS, NOW, ROSA, person, map, placedTown, standing } from './placedTown.forTests';
+import type { Actor } from './actor';
 import { FITTINGS } from './fittings';
+import { CollectPlan, applyCollect, keptItems, planCollect } from './kept';
 import { Carrying, STACK_KINDS, isStackKind, spills, stackLimit } from './stacks';
 import { setStored } from './stores';
 import type { SerializedWorld } from './world';
@@ -258,6 +260,24 @@ describe('one is taken down', () => {
       expect(left(t.game)).toEqual(sum(armfuls(n)));
       expect([...t.game.world.kept.keys()].filter((c) => c !== BRAM.character)).toEqual(keptFor);
       allCanBeFetched(t.game);
+    });
+
+    test('tools are each as worn as they were, on the ground and at the board, where they are collected one by one', () => {
+      const worn = Array.from({ length: 1500 }, (_, i) => ({ kind: 'mallet', count: 1, wear: 1 + (i % 99) }));
+      const t = stocked({}, { players: [person('p:1', 3, 3)] });
+      t.game.world.stores.set('of p:1', { store: t.chest, character: 'human p:1', items: worn });
+      t.gone();
+      const { stacks, kept } = t.game.world;
+      const wears = () => [...[...stacks.values()].filter((s) => s.kind === 'mallet'), ...keptItems(kept, 'human p:1')].map((m) => m.wear!).sort((a, b) => a - b);
+      expect(wears()).toEqual(worn.map((m) => m.wear).sort((a, b) => a - b));
+      const items = keptItems(kept, 'human p:1');
+      expect(items.length).toBeGreaterThan(100);
+      const board = map.things!.find((x) => x.kind === 'board')!;
+      const who = { ...t.p('p:1'), human: 'human p:1', position: { x: board.cells[0][0], y: board.cells[0][1] + 1 }, carrying: undefined } as Actor;
+      const plan = planCollect(map.things!, kept, who);
+      expect(plan).toMatchObject({ ok: true, taken: 1, left: 0, holding: items[0] });
+      applyCollect(kept, who, plan as CollectPlan & { ok: true });
+      expect(keptItems(kept, 'human p:1')).toEqual(items.slice(1));
     });
 
     test('of several characters in one store, each is kept their own', () => {

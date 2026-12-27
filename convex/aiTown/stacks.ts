@@ -164,17 +164,19 @@ export function shown(c: Carrying, contract?: string): Shown {
 
 /**
  * One stack of a kind, put together from these parts (undefined: nothing): all of it, its age the average of
- * theirs, weighted by how many are in each (town-8lk.8). Every place that joins goods goes through here.
+ * theirs, weighted by how many are in each (town-8lk.8). Every place that joins goods goes through here. A tool is
+ * joined with nothing, and is as worn as it was.
  */
-export function together(kind: string, ...parts: Array<{ count: number; age?: number } | undefined>): Carrying {
+export function together(kind: string, ...parts: Array<{ count: number; age?: number; wear?: number } | undefined>): Carrying {
   let [count, age] = [0, 0];
+  const [one, another] = parts.filter((part) => part?.count);
   for (const part of parts) {
     if (!part?.count) continue;
     count += part.count;
     // Step by step from the age so far, so that what is of one age keeps it exactly.
     age += (((part.age ?? 0) - age) * part.count) / count;
   }
-  return { kind, count, ...(age > 0 ? { age } : {}) };
+  return { kind, count, ...(age > 0 ? { age } : {}), ...(one?.wear && !another ? { wear: one.wear } : {}) };
 }
 
 /** Something `dt` of game time older; undefined: it has spoiled. */

@@ -29,7 +29,8 @@ const SALVAGE = 0.5;
 
 function salvageOf({ kind, site }: Placed, share: number): Carrying[] {
   if (site) return site.brought;
-  const { takes = {} } = BUILDS[kind] ?? FITTINGS[kind];
+  // Of a fitting that a later release put in, this one can't say (mapNow.ts).
+  const { takes = {} } = BUILDS[kind] ?? FITTINGS[kind] ?? {};
   return Object.entries(takes).map(([material, count]) => ({ kind: material, count: Math.floor(count * share) }));
 }
 
