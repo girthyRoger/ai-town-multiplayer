@@ -167,14 +167,15 @@ test('what a thing is made of is in one book alone; how a tool works, in the one
 });
 
 test('no book names a building or a thing that the town has none of and nobody can build (town-b4k.9)', () => {
-  // What the game itself makes of others, a felled tree, a mined rock; and the rocks, which the new map brings.
-  const made = [STUMP, RUBBLE, SOIL, BUILDING_SITE, COPPER_ROCK, IRON_ROCK];
+  // What the game itself makes of others, a felled tree, a mined rock.
+  const made = [STUMP, RUBBLE, SOIL, BUILDING_SITE];
   const kinds = Object.keys(THING_KINDS).filter((kind) => !isInTown(kind) && !made.includes(kind) && !(kind in STACK_KINDS));
   const gone = (oldTown().places ?? []).map((p) => p.name.replace(/^the /, '')).filter((name) => !map.places?.some((p) => p.name === `the ${name}`) && !isBuild(name));
+  expect([...kinds, ...gone]).toEqual(expect.arrayContaining(['windmill', 'barrel', 'east house']));
   for (const book of ALL) expect({ book, names: [...kinds, ...gone].filter((name) => has(wholeText(book), name)) }).toEqual({ book, names: [] });
   // What is somebody's to build is told with what it is part of.
   const madeAt = { cooking: 'oven', farming: 'millstone', smithing: 'furnace', building: 'saw bench' };
-  for (const [book, fitting] of Object.entries(madeAt)) expect(wholeText(book)).toMatch(new RegExp(homeOf(fitting) ? `a ${homeOf(fitting)}'s (lit )?${fitting}` : `an? (lit )?${fitting}`));
+  for (const [book, fitting] of Object.entries(madeAt)) expect(wholeText(book)).toMatch(new RegExp(`a ${homeOf(fitting)}'s (lit )?${fitting}`));
   expect(has('Flour is ground at a windmill.', 'windmill')).toBe(true);
 });
 
@@ -215,10 +216,11 @@ test('and with them they tell of raising, mining and upkeep', () => {
     expect(building).toContain('Each log or plank is a piece of work: 25 seconds with a mallet, and 0.5% of your energy.');
     expect(building).toContain('nobody works on or brings anything to for 1 town day is gone');
     expect(building).toMatch(/To mend what is worn out takes .*30 wood for a smithy, .*, 10 wood for a stove, and less for what is less worn\./);
-    expect(building).toContain('a smithy after 7 town days');
+    expect(building).toContain("it is anyone's to take down: after 7 town days.");
     for (const book of ALL) expect({ book, fits: wholeText(book).length <= LONGEST }).toEqual({ book, fits: true });
-    expect(building).not.toMatch(/workbench after/);
-    expect(wholeText('tools')).toMatch(/takes 5 wood for a workbench, .*\n.* a workbench after 3 town days\./);
+    expect(building).toContain('45 planks and 10 nails for a mill or a bakery');
+    expect(building).not.toMatch(/workbench/);
+    expect(wholeText('tools')).toMatch(/takes 5 wood for a workbench, .*\nUnused for long enough, it is anyone's to take down: after 3 town days\./);
     expect(wholeText('mining')).toContain('A copper rock: 4 copper ore, 5 minutes at the pace of bare hands, with a wooden pickaxe or better. The rock is back after 3 town days.');
   } finally {
     for (const key of ['raising', 'rocks', 'upkeep'] as const) delete NUMBERS[key];

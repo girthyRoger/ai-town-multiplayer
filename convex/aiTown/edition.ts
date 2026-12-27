@@ -8,7 +8,7 @@ import type { Doc, TableNames } from '../_generated/dataModel';
  * The town as it starts. Raising it clears the town of every server, for good, the next time it runs this version:
  * only a backup brings the old one back.
  */
-export const TOWN_EDITION = 1;
+export const TOWN_EDITION = 2;
 
 // Kept with `worldStatus`: the edition its world was made in. Absent: made before there were editions, so the first.
 export const editionField = v.optional(v.number());

@@ -26,7 +26,9 @@ const fire = nearest('fire pit', [smithy, site]);
 const AS_OF = { asOf: 11.25 * DAY_MS };
 const placed = [...standing({ kind: 'smithy', ...smithy }, { kind: 'smithy', ...site, site: { brought: [], done: 0 } }, { kind: 'fire pit', ...fire, owner: undefined }).values()].map((p) => ({ ...p, ...AS_OF }));
 const stored = storedRows([{ store: placed[0].id, character: 'character:bram', items: [{ kind: 'flour', count: 77 }] }], AS_OF.asOf);
-const [SMITHY, SITE, FIRE] = placed.map((p) => p.id);
+// But for what stands in the smithy's room.
+const [SMITHY, SITE, FIRE] = placed.filter((p) => !p.area).map((p) => p.id);
+const DOOR_IN = `door:${SMITHY}:in`;
 
 test('a building, a building site and a campfire in view: as the things and places it knows; all else it is sent is as without them', async () => {
   const [without, withThem] = [await busySpot(), await busySpot({ placed, stored })];
@@ -36,12 +38,14 @@ test('a building, a building site and a campfire in view: as the things and plac
   const added = [...now.things, ...now.places].filter((x: any) => mine.has(x.id));
   // It has no word for a smithy or a building site as a thing: it is told of them as places, by their names, the nearest first.
   expect(added.map((x: any) => x.name ?? x.kind)).toEqual(['fire pit', "Bram's building site (a smithy)", "Bram's smithy"]);
-  expect([now.things.length, now.places.length]).toEqual([then.things.length + 1, then.places.length + 2]);
+  // And of the door of the one that is finished, which it can go through.
+  expect(now.things.find((x: any) => x.id === DOOR_IN)).toMatchObject({ kind: 'door', leadsTo: "Bram's smithy" });
+  expect([now.things.length, now.places.length]).toEqual([then.things.length + 2, then.places.length + 2]);
   // Every field of theirs is one that it is sent of a thing or a place of the map's own.
   const fields = (all: object[]) => new Set(all.flatMap((x) => Object.keys(x)));
   for (const list of ['things', 'places'] as const) {
     const known = fields(then[list]);
-    for (const x of now[list].filter((y: any) => mine.has(y.id))) expect(Object.keys(x).filter((k) => !known.has(k))).toEqual([]);
+    for (const x of now[list].filter((y: any) => mine.has(y.id) || y.id === DOOR_IN)) expect(Object.keys(x).filter((k) => !known.has(k))).toEqual([]);
   }
   expect(now.players).toEqual(then.players);
   expect(JSON.stringify(now)).not.toMatch(/77|character:bram|idleFor|asOf|brought/);

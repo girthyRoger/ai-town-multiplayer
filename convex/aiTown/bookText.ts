@@ -198,11 +198,17 @@ function upkeepLines(book: BookId): string[] {
   const upkeep = NUMBERS.upkeep?.();
   if (!upkeep) return [];
   const { repairs, wears, unusedMs } = upkeep;
-  const here = <T>(rows: Record<string, T>) => Object.entries(rows).filter(([kind]) => BOOK_OF.builds(kind) === book);
+  /** Those in this book, by what is said of them: all of which the same is said, together. */
+  const here = <T>(rows: Record<string, T>, say: (row: T) => string): Array<[said: string, kinds: string]> => {
+    const alike = new Map<string, string[]>();
+    for (const [kind, row] of Object.entries(rows)) if (BOOK_OF.builds(kind) === book) alike.set(say(row), [...(alike.get(say(row)) ?? []), aThing(nameOf(kind))]);
+    return [...alike].map(([said, kinds]) => [said, anyOf(kinds)]);
+  };
+  const unused = here(unusedMs, timeText);
   return [
     `What things are made at wears by ${wears.make}% with each${book === 'building' ? `, and a building by ${wears.day}% each town day it is used` : ''}. Worn out, it is of no use until it is repaired.`,
-    `To mend what is worn out takes ${here(repairs).map(([kind, takes]) => `${goodsText(takes)} for ${aThing(nameOf(kind))}`).join(', ')}, and less for what is less worn.`,
-    `Unused for long enough, it is anyone's to take down: ${here(unusedMs).map(([kind, ms]) => `${aThing(nameOf(kind))} after ${timeText(ms)}`).join(', ')}.`,
+    `To mend what is worn out takes ${here(repairs, goodsText).map(([takes, kinds]) => `${takes} for ${kinds}`).join(', ')}, and less for what is less worn.`,
+    `Unused for long enough, it is anyone's to take down: ${unused.map(([time, kinds]) => `${unused.length > 1 ? `${kinds} ` : ''}after ${time}`).join(', ')}.`,
   ];
 }
 

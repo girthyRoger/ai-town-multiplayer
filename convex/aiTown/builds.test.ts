@@ -68,8 +68,8 @@ test('a room is out of sight and hearing of every other, whichever is in which s
       for (const a of layouts) for (const b of layouts) expect(gap(cellsIn(slot, a.floor), cellsIn(other, b.floor))).toBeGreaterThan(ISOLATION);
     }
   }
-  // The saved map ends at column 107.
-  for (const { floor } of layouts) expect(Math.min(...cellsIn(0, floor).map(([x]) => x)) - 107).toBeGreaterThan(ISOLATION);
+  // The saved map ends at column 85.
+  for (const { floor } of layouts) expect(Math.min(...cellsIn(0, floor).map(([x]) => x)) - 85).toBeGreaterThan(ISOLATION);
 });
 
 test('a slot is given again once it is free, the lowest first', () => {

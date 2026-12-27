@@ -1,30 +1,51 @@
 {
   "_comment": [
-    "The rooms inside buildings (town-4rn.4): positions only, never pixels. One layout can serve many buildings:",
-    "a house in objects.json names its layout (\"inside\") and gets its own copy of the room.",
+    "The rooms inside buildings (town-4rn.4): positions only, never pixels. The town's own building names its layout in",
+    "objects.json (\"inside\"); those that players put up have theirs in BUILDS (convex/aiTown/builds.ts), and many share one.",
     "Rooms are pockets on the town's own grid, in a strip east of the town: `gap` empty columns, then the rooms one",
     "below the other, `spacing` rows apart; when a column is full, `gap` empty columns and the next. They are placed in",
     "the order of objects.json. Every cell of the strip outside a room's floor is blocked. The gap and the",
     "spacing keep every room further from the town and from each other than anyone can see or hear, so nothing",
     "carries between indoors and outdoors (convex/aiTown/areas.test.ts checks the generated map).",
     "void: the colour the page draws around a room (the wall tops' own dark fill).",
-    "A layout: `rows` is the room cell by cell, each character a key of `tiles`. A tile is drawn from `tileSource`",
-    "(`tile`: column, row in 16 px tiles) or built from `layers` (pixel rects, as composites in data/art/manifest.json),",
+    "A layout: `rows` is the room cell by cell, each character a key of `tiles`, which all rooms share. A tile is drawn from",
+    "`tileSource` (`tile`: column, row in 16 px tiles) or built from `layers` (pixel rects, as composites in data/art/manifest.json),",
     "or is empty (drawn as the void). `walk`: players can stand there. Everything else blocks.",
-    "sprites: pack rects drawn over the tiles at room pixel positions, in order (furniture, pictures).",
-    "blocked: floor cells furniture stands on. beds: each bed's cells; a bed is a thing players sleep in.",
-    "barrels, ovens, chests, bookshelves: likewise, the things players store water in, bake at, keep goods in and read at",
-    "(town-ryd.4, town-ryd.6, town-3fb.13). Each is drawn by its sprite, which may be wider than the cells it blocks.",
-    "entry: the cell a player arrives on. exit: the cell of the way out (a door, as a thing).",
+    "sprites: pack rects drawn over the tiles at room pixel positions, in order (furniture, pictures). What a building is",
+    "fitted with is not among them, nor what is lit or sat at: the page draws those where they are now.",
+    "chests, bookshelves, stoves, townMaps, draughtsTables, counters: of the town's own building, the cells of each thing that",
+    "players use there (a town map's is on the wall). spots: of a building that players put up, the places for its fittings",
+    "(convex/aiTown/fittings.ts), by kind, the cells of each; one that comes with the building is there from the start.",
+    "entry: the cell a player arrives on. exit: the cell of the way out (a door, as a thing), in line with the door outside.",
     "tools/art/manifest.mjs turns a layout into the composite image the atlas takes the room's tiles from."
   ],
   "gap": 9,
   "spacing": 24,
   "void": "#1c0a18",
+  "tileSource": "houseTiles",
+  "tiles": {
+    ".": { "what": "outside the room" },
+    "f": { "what": "floor, horizontal planks", "tile": [26, 2], "walk": true },
+    "W": { "what": "back wall, face", "tile": [38, 2] },
+    "w": { "what": "back wall, wainscot", "tile": [38, 3] },
+    "l": { "what": "left wall", "tile": [11, 2] },
+    "r": { "what": "right wall", "tile": [8, 1] },
+    "b": { "what": "bottom wall", "tile": [10, 0] },
+    "L": { "what": "bottom-left corner", "tile": [6, 1] },
+    "R": { "what": "bottom-right corner", "tile": [5, 1] },
+    "E": { "what": "bottom wall ending left of the way out (tile 9,0 is the pack's break in a wall lip)", "layers": [
+      { "x": 160, "y": 0, "w": 11, "h": 16, "at": [0, 0] },
+      { "x": 144, "y": 0, "w": 5, "h": 16, "at": [11, 0] }
+    ] },
+    "S": { "what": "bottom wall starting right of the way out", "layers": [
+      { "x": 155, "y": 0, "w": 5, "h": 16, "at": [0, 0] },
+      { "x": 165, "y": 0, "w": 11, "h": 16, "at": [5, 0] }
+    ] },
+    "o": { "what": "the way out: an opening in the bottom wall", "walk": true }
+  },
   "layouts": {
-    "bedroom": {
-      "_comment": "Approved by the user on 20 Dec 2026 (town-4rn.4): plain wooden floor, three red single beds, two nightstands, three pictures, a doormat. The way out is one cell right of centre, as the door of Houses/10.png.",
-      "tileSource": "houseTiles",
+    "houseRoom": {
+      "_comment": "A player's house (town-mzt.1): the plain wooden floor of the first houses (town-4rn.4), a fireplace, and room for two beds and two chests. The way out is one cell right of centre, as the door of Houses/10.png.",
       "rows": [
         ".............",
         ".............",
@@ -39,49 +60,17 @@
         ".............",
         "............."
       ],
-      "tiles": {
-        ".": { "what": "outside the room" },
-        "f": { "what": "floor, horizontal planks", "tile": [26, 2], "walk": true },
-        "W": { "what": "back wall, face", "tile": [38, 2] },
-        "w": { "what": "back wall, wainscot", "tile": [38, 3] },
-        "l": { "what": "left wall", "tile": [11, 2] },
-        "r": { "what": "right wall", "tile": [8, 1] },
-        "b": { "what": "bottom wall", "tile": [10, 0] },
-        "L": { "what": "bottom-left corner", "tile": [6, 1] },
-        "R": { "what": "bottom-right corner", "tile": [5, 1] },
-        "E": { "what": "bottom wall ending left of the way out (tile 9,0 is the pack's break in a wall lip)", "layers": [
-          { "x": 160, "y": 0, "w": 11, "h": 16, "at": [0, 0] },
-          { "x": 144, "y": 0, "w": 5, "h": 16, "at": [11, 0] }
-        ] },
-        "S": { "what": "bottom wall starting right of the way out", "layers": [
-          { "x": 155, "y": 0, "w": 5, "h": 16, "at": [0, 0] },
-          { "x": 165, "y": 0, "w": 11, "h": 16, "at": [5, 0] }
-        ] },
-        "o": { "what": "the way out: an opening in the bottom wall", "walk": true }
-      },
       "sprites": [
-        { "what": "red single bed", "src": "beds", "x": 7, "y": 50, "w": 18, "h": 34, "at": [47, 62] },
-        { "what": "red single bed", "src": "beds", "x": 7, "y": 50, "w": 18, "h": 34, "at": [95, 62] },
-        { "what": "red single bed", "src": "beds", "x": 7, "y": 50, "w": 18, "h": 34, "at": [143, 62] },
-        { "what": "nightstand", "src": "dressers", "x": 96, "y": 8, "w": 16, "h": 12, "at": [64, 62] },
-        { "what": "nightstand", "src": "dressers", "x": 96, "y": 8, "w": 16, "h": 12, "at": [128, 62] },
-        { "what": "landscape painting", "src": "interiorDecor", "x": 37, "y": 0, "w": 20, "h": 16, "at": [94, 34] },
-        { "what": "framed flowers", "src": "interiorDecor", "x": 18, "y": 17, "w": 12, "h": 15, "at": [74, 34] },
-        { "what": "small framed picture", "src": "interiorDecor", "x": 1, "y": 35, "w": 13, "h": 13, "at": [121, 35] },
+        { "what": "small framed picture", "src": "interiorDecor", "x": 1, "y": 35, "w": 13, "h": 13, "at": [65, 35] },
+        { "what": "framed flowers", "src": "interiorDecor", "x": 18, "y": 17, "w": 12, "h": 15, "at": [130, 34] },
         { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [108, 131] }
       ],
-      "blocked": [[4, 4], [8, 4]],
-      "beds": [
-        [[3, 4], [3, 5]],
-        [[6, 4], [6, 5]],
-        [[9, 4], [9, 5]]
-      ],
+      "spots": { "fireplace": [[[5, 4], [6, 4]]], "bed": [[[3, 4], [3, 5]], [[9, 4], [9, 5]]], "chest": [[[4, 4]], [[8, 4]]], "counter": [[[9, 7]]] },
       "entry": [7, 8],
       "exit": [7, 9]
     },
     "bakeryRoom": {
-      "_comment": "The user's choices of 22 Dec 2026 (town-ryd.7) and 26 Dec 2026 (town-3fb.13): the bedroom's shell with a stone furnace, two barrels, a narrow bookshelf with blue books and the store's chest. The way out is one cell left of centre, as the bakery's door. The furnace is the oven.",
-      "tileSource": "houseTiles",
+      "_comment": "A player's bakery (town-r1r.3): the house's shell. The way out is one cell left of centre, as the bakery's door.",
       "rows": [
         ".............",
         ".............",
@@ -96,40 +85,89 @@
         ".............",
         "............."
       ],
-      "tiles": {
-        ".": { "what": "outside the room" },
-        "f": { "what": "floor, horizontal planks", "tile": [26, 2], "walk": true },
-        "W": { "what": "back wall, face", "tile": [38, 2] },
-        "w": { "what": "back wall, wainscot", "tile": [38, 3] },
-        "l": { "what": "left wall", "tile": [11, 2] },
-        "r": { "what": "right wall", "tile": [8, 1] },
-        "b": { "what": "bottom wall", "tile": [10, 0] },
-        "L": { "what": "bottom-left corner", "tile": [6, 1] },
-        "R": { "what": "bottom-right corner", "tile": [5, 1] },
-        "E": { "what": "bottom wall ending left of the way out (tile 9,0 is the pack's break in a wall lip)", "layers": [
-          { "x": 160, "y": 0, "w": 11, "h": 16, "at": [0, 0] },
-          { "x": 144, "y": 0, "w": 5, "h": 16, "at": [11, 0] }
-        ] },
-        "S": { "what": "bottom wall starting right of the way out", "layers": [
-          { "x": 155, "y": 0, "w": 5, "h": 16, "at": [0, 0] },
-          { "x": 165, "y": 0, "w": 11, "h": 16, "at": [5, 0] }
-        ] },
-        "o": { "what": "the way out: an opening in the bottom wall", "walk": true }
-      },
       "sprites": [
-        { "what": "stone furnace, not lit", "src": "furnace", "x": 0, "y": 0, "w": 32, "h": 32, "at": [88, 46] },
-        { "what": "barrel, empty", "src": "barrels", "x": 8, "y": 8, "w": 16, "h": 18, "at": [48, 60] },
-        { "what": "barrel, empty", "src": "barrels", "x": 8, "y": 8, "w": 16, "h": 18, "at": [64, 60] },
-        { "what": "narrow bookshelf, blue books", "src": "school", "x": 244, "y": 91, "w": 24, "h": 26, "at": [120, 52] },
-        { "what": "chest, plain wooden", "src": "chests", "x": 232, "y": 0, "w": 16, "h": 16, "at": [145, 62] },
         { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [76, 131] }
       ],
-      "barrels": [[[3, 4]], [[4, 4]]],
-      "ovens": [[[6, 4]]],
-      "bookshelves": [[[8, 4]]],
-      "chests": [[[9, 4]]],
+      "spots": { "oven": [[[6, 4]]], "counter": [[[9, 7]]] },
       "entry": [5, 8],
       "exit": [5, 9]
+    },
+    "publicRoom": {
+      "_comment": "The public building (town-b4k.10): the chest, the town map and the bookshelf along the back wall, a stove between them, the draughts table with its two chairs by the front wall and a market counter that is nobody's. The way out is in the middle, as its door.",
+      "rows": [
+        ".............",
+        ".............",
+        "..lWWWWWWWr..",
+        "..lwwwwwwwr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..LbbEoSbbR..",
+        ".............",
+        "............."
+      ],
+      "sprites": [
+        { "what": "chest, plain wooden", "src": "chests", "x": 232, "y": 0, "w": 16, "h": 16, "at": [49, 62] },
+        { "what": "the town map, framed", "src": "hud", "x": 64, "y": 33, "w": 16, "h": 14, "at": [64, 38] },
+        { "what": "narrow bookshelf, blue books", "src": "school", "x": 244, "y": 91, "w": 24, "h": 26, "at": [136, 52] },
+        { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [92, 131] }
+      ],
+      "chests": [[[3, 4]]],
+      "townMaps": [[[4, 3]]],
+      "stoves": [[[6, 4], [7, 4]]],
+      "bookshelves": [[[9, 4]]],
+      "draughtsTables": [[[3, 8], [4, 8], [5, 8]]],
+      "counters": [[[9, 7]]],
+      "entry": [6, 8],
+      "exit": [6, 9]
+    },
+    "smithyRoom": {
+      "_comment": "A player's smithy (town-beo.5). The way out is one cell left of centre, as its door.",
+      "rows": [
+        ".............",
+        ".............",
+        "..lWWWWWWWr..",
+        "..lwwwwwwwr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..LbEoSbbbR..",
+        ".............",
+        "............."
+      ],
+      "sprites": [
+        { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [76, 131] }
+      ],
+      "spots": { "furnace": [[[4, 4]]], "anvil": [[[6, 5]]], "counter": [[[9, 7]]] },
+      "entry": [5, 8],
+      "exit": [5, 9]
+    },
+    "millRoom": {
+      "_comment": "A player's mill (town-r1r.3). The way out is in the middle, as its door.",
+      "rows": [
+        ".............",
+        ".............",
+        "..lWWWWWWWr..",
+        "..lwwwwwwwr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..LbbEoSbbR..",
+        ".............",
+        "............."
+      ],
+      "sprites": [
+        { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [92, 131] }
+      ],
+      "spots": { "millstone": [[[6, 4]]], "counter": [[[9, 7]]] },
+      "entry": [6, 8],
+      "exit": [6, 9]
     }
   }
 }

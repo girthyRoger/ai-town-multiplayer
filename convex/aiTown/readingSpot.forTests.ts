@@ -4,6 +4,7 @@ import { hashSecret } from '../util/signIn';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { listen } from '../town';
 import { DAY_MS } from './clock';
+import { TOWN_EDITION } from './edition';
 import { appendEvents, makeEvent } from './eventLog';
 import type { SerializedPlayer } from './player';
 import { scorer } from './salience';
@@ -39,7 +40,7 @@ export async function readingSpot(map: SerializedWorldMap = LAWN) {
     players.push({ id: `p:${i}`, human: characters[name], lastInput: Date.now(), speed: 0, facing: { dx: 0, dy: -1 }, hunger: { value: 90 }, energy: { value: 90 }, ...BY_BOARD });
   }
   const worldId = await db.insert('worlds', { nextId: 100, agents: [], conversations: [], players, clock: { time: 10 * DAY_MS } });
-  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: Date.now(), status: 'running' });
+  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: Date.now(), status: 'running', edition: TOWN_EDITION });
   await db.insert('maps', { worldId, ...map });
   for (const [i, name] of Object.keys(characters).entries()) await db.insert('playerDescriptions', { worldId, playerId: `p:${i}`, name, description: '', character: 'f1' });
   /** The town's functions, for a CLI on a contract. */

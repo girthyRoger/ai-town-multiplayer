@@ -6,16 +6,16 @@ import { READABLES, isReadable } from './board';
 import { BUILDING_SITE, WORKBENCH } from './builds';
 import { BUYERS, isBuyer } from './buyers';
 import { WINDMILL } from './crafting';
-import { FIRE_PIT } from './fires';
+import { FIRE_PIT, STOVE } from './fires';
 import { ANVIL, COUNTER, FIREPLACE, FURNACE, MILLSTONE, SAW_BENCH } from './fittings';
 import { FISHING_SPOT, STUMP, TREE } from './reach';
 import { SEATING_KINDS, isSeating } from './seating';
 import { knowsStack } from './stacks';
 import { STORES, isStore } from './stores';
 
-// What the map of the new town has that players do not build (epic town-b4k): the public building's pot over its fire, the
+// What the map of the new town has that players do not build (epic town-b4k): the public building's stove (fires.ts), the
 // map on its wall, and the rocks that ore is mined from, which are rubble until they are back (town-beo.6).
-export const STOVE = 'stove';
+export { STOVE };
 export const TOWN_MAP = 'town map';
 export const COPPER_ROCK = 'copper rock';
 export const IRON_ROCK = 'iron rock';
