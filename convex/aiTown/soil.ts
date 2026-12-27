@@ -103,6 +103,8 @@ export const CROPS: Record<string, CropDef> = {
 // Who did something to the soil: the character (a player's `human`), and their name, for when they are not in the town
 // (as on a debt).
 const whoValidator = v.object({ character: v.string(), name: v.string() });
+/** Whose something is: soil, or what they built. */
+export const ownerValidator = whoValidator;
 export type Who = Infer<typeof whoValidator>;
 
 const cellValidator = v.union(
@@ -211,12 +213,12 @@ export function inWordsBefore<T extends { states?: Partial<Record<SoilWord, numb
 /** Who soil belongs to, who keeps it while away and through death. */
 export type Owner = Who;
 
-const plotValidator = v.object({
+export const plotValidator = v.object({
   id: v.string(),
   x: v.number(),
   y: v.number(),
   // Absent: nobody's (`nobodys`).
-  owner: v.optional(whoValidator),
+  owner: v.optional(ownerValidator),
   cell: cellValidator,
 });
 /** One cell of tilled soil: where, whose, and its state. `cell` is replaced as it moves on; the owner never changes. */
