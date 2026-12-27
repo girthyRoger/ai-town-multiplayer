@@ -23,11 +23,8 @@ import { nearestWalkable, openGround } from './mapRefresh';
 import { Placed, fittingsOf, removePlaced } from './placed';
 import { Share, layDown, takeUp } from './putBy';
 import { Carrying, spills } from './stacks';
+import { SALVAGE } from './wear';
 import { putDownFood, putDownWork, standStill } from './work';
-
-// Of the materials of what stands, this share is left, rounded down for each kind. All of them are of what is being built, and
-// of what nobody chose to take down.
-const SALVAGE = 0.5;
 
 function salvageOf({ kind, site }: Placed, share: number): Carrying[] {
   if (site) return site.brought;

@@ -178,9 +178,9 @@ describe('a CLI from before it', () => {
     const t = await kitchen();
     await t.patch({ position: { x: 82, y: 5 } });
     const book = (contract: string) => t.on(contract)(read, { book: 'cooking' }).then((r: any) => JSON.stringify(r));
-    expect(await book(NEW)).toContain('Pumpkin soup, at a lit stove: ');
+    expect(await book(NEW)).toMatch(/"At a lit stove","lines":\[[^\]]*"Pumpkin soup: /);
     expect(await book(NEW)).not.toMatch(/fire pit/);
-    expect(await book(OLD)).toContain('Pumpkin soup, at a lit fire pit: ');
+    expect(await book(OLD)).toMatch(/"At a lit fire pit","lines":\[[^\]]*"Pumpkin soup: /);
     expect(await book(OLD)).not.toMatch(/stove/);
   });
 });
