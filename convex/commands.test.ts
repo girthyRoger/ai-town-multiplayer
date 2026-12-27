@@ -20,6 +20,7 @@ import { inputs } from './aiTown/inputs';
 import { SerializedPlayer } from './aiTown/player';
 import { TILE_CLASS } from '../data/tileClasses';
 import { World, SerializedWorld } from './aiTown/world';
+import type { Point } from './util/types';
 import { v } from 'convex/values';
 import { Town, command, engineInputs, townOf } from './aiTown/command';
 import { LAYOUTS, roomRect } from './aiTown/rooms';
@@ -651,7 +652,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     for (let round = 0; round < 600; round++) {
       const side = () => (random(3) ? [{ ...item(1 + random(3), pick([...KINDS, 'coins', 'coins'])), ...(random(3) ? {} : { when: { by: 1 + random(2) } }) }] : []);
       const players = Object.fromEntries(
-        CLI.map((id) => [id, { coins: random(8) ? random(6) : 12, ...(random(4) ? { carrying: armful(pick(ARMS), 1 + random(5)) } : {}), ...(random(2) ? { belt: Array.from({ length: 1 + random(2) }, () => some(pick(BELT), 1)) } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }), ...(random(10) ? {} : pick([{ position: BY_ROCK }, { position: IN_SMITHY, carrying: undefined }])) }]),
+        CLI.map((id) => [id, { coins: random(8) ? random(6) : 12, ...(random(4) ? { carrying: armful(pick(ARMS), 1 + random(5)) } : {}), ...(random(2) ? { belt: Array.from({ length: 1 + random(2) }, () => some(pick(BELT), 1)) } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }), ...(random(10) ? {} : pick([{ position: BY_ROCK }, { position: IN_SMITHY, carrying: pick([undefined, { kind: 'copper ore', count: 2 }, { kind: 'wood', count: 2 }]) }])) }]),
       );
       const stores = CLI.map((id) => ({ store: 'chest', character: `human ${id}`, items: [some(pick(KINDS), 1 + random(15))] }));
       const debts = [1, 2, 3].map((number) => {
@@ -704,10 +705,10 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         };
         // A host's now and then, so that coins are there to trade with.
         const hosts = ['startChapter', 'endChapter'] as const;
-        // Baking asks for the most to be as it has to be, and is tried the more often.
+        // Baking and answering an offer ask for the most to be as it has to be, and are tried the more often.
         const { position } = players[playerId] as { position?: Point };
         // One by a rock, or in a smithy, does mostly what is done there.
-        const there = position === BY_ROCK ? ['mine' as const] : position === IN_SMITHY ? ['smelt' as const, 'forge' as const] : [];
+        const there = position === BY_ROCK ? ['mine' as const] : position === IN_SMITHY ? ['smelt' as const, 'forge' as const, 'put' as const] : [];
         if (there.length && random(2)) {
           const name = pick(there);
           return [name, { playerId, ...make[name]() }];

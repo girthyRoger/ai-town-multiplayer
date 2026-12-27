@@ -2,11 +2,12 @@
 // recipeTable.test.ts; how fast each hammer and knife is, and how it wears, is in toolmaking.test.ts.
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
-import { capacityOf } from './containers';
+import { allIn, capacityOf } from './containers';
 import { litFireNear } from './fires';
 import { fittingsOf } from './placed';
 import { BRAM, LOTS, ROSA, person, placedTown, standing } from './placedTown.forTests';
 import { RECIPES } from './recipes';
+import { notDoneText } from './refusals';
 import { Carrying, Stack, aged, tickStacks } from './stacks';
 import { Stores, allStored, setStored, tickStores } from './stores';
 import { isTool } from './tools';
@@ -75,6 +76,9 @@ describe('at the furnace', () => {
     expect([t.holds('anvil'), t.holds('furnace')]).toEqual([goods({ wood: 4 }), goods({ 'copper scrap': 2, wood: 5 })]);
     t.me().carrying = { kind: 'wheat', count: 1 };
     expect(() => t.doing('put', {})).toThrow('wrongKind');
+    // And all of it comes out again as the smithy is taken down.
+    const { id } = t.game.worldMap.things.find(({ kind }) => kind === 'furnace')!;
+    expect(allIn(t.game.world.things, { id, kind: 'furnace' })).toEqual(goods({ 'copper scrap': 2, wood: 5 }));
     expect([capacityOf('furnace', 'iron ore'), capacityOf('anvil', 'copper ore'), capacityOf('furnace', 'copper')]).toEqual([25, 0, 0]);
   });
 });
@@ -130,6 +134,19 @@ describe('whose it is (town-8lk.32)', () => {
       expect(t.me().crafting).toMatchObject({ doing: 'forging' });
     }
   });
+});
+
+test('what they were answered is done and then was not is told in words, of each command (town-gko.5)', () => {
+  const t = smithy({ is: ROSA });
+  const answered = { character: ROSA.character };
+  const refused: Array<[string, object]> = [['mine', { answered }], ['smelt', { food: 'copper', answered }], ['forge', { food: 'nails', answered: { ...answered, what: 'nails', count: 5 } }], ['gut', { answered: { ...answered, what: 'raw fish', count: 3 } }]];
+  for (const [name, args] of refused) expect(() => t.doing(name, args)).toThrow("Can't");
+  expect(t.told('p:1').filter((e: { kind: string }) => e.kind === 'notDone').map((e: Parameters<typeof notDoneText>[0]) => notDoneText(e))).toEqual([
+    "You did not mine after all. Why, at the time: There's no rock to mine within reach.",
+    "You did not smelt after all. Why, at the time: This is Bram's. Anyone may come in here, and only Bram can use it.",
+    "You did not forge 5 nails after all. Why, at the time: This is Bram's. Anyone may come in here, and only Bram can use it.",
+    'You did not gut 3 raw fish after all. Why, at the time: A fish is gutted with a knife, and there is none on your belt.',
+  ]);
 });
 
 describe('gutting (town-beo.8)', () => {

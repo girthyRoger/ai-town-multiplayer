@@ -1,13 +1,8 @@
 // What a player is told of rocks, a smithy and the knife, and the commands for them (epics town-beo, town-r1r), as a CLI that
 // knows of them is answered. What an older one is told: nothing (olderCliMetal.test.ts).
 import { jest } from '@jest/globals';
-import { gut, look, make, mine, moveTo, put, smelt } from '../town';
+import { cook, gut, look, make, mine, moveTo, put, smelt } from '../town';
 import { BUSY_NOW, busySpot } from '../aiTown/busySpot.forTests';
-import { BUILDS } from '../aiTown/builds';
-import { FITTINGS } from '../aiTown/fittings';
-import { RECIPES } from '../aiTown/recipeTable';
-import { gutRefusal, mineRefusal, putRefusal, smithyRefusal } from '../aiTown/refusals';
-import { some } from '../aiTown/stacks';
 import { metalSpot } from '../aiTown/metalSpot.forTests';
 import { SMITHY_CONTRACT } from '../contract';
 
@@ -71,6 +66,12 @@ test('gut says how many', async () => {
   expect(await sent()).toMatchObject([{ name: 'gut' }]);
 });
 
+test('cook says that it is gutted fish that is on the fire', async () => {
+  const { tell, standAt } = await tess({ carrying: { kind: 'gutted fish', count: 2 } });
+  await standAt('Tess', { x: 34, y: 30 });
+  expect(await tell(cook, { food: 'gutted fish' })).toMatchObject({ food: 'cooked fish', raw: { kind: 'gutted fish', count: 2 }, already: false });
+});
+
 test.each<[string, Parameters<typeof tess>, any, object, string]>([
   ['no pickaxe', [{}], mine, {}, 'Rock is mined with a pickaxe, and there is none on your belt.'],
   ['a pickaxe of wood on iron', [{ belt: belt('wooden pickaxe') }, { rocks: ['iron rock'] }], mine, {}, 'Your pickaxe is too soft for an iron rock: it takes one of a harder make.'],
@@ -102,21 +103,4 @@ test('with no furnace, anvil or rock in reach, it is told where the nearest is',
 test('what can be made is told by name, and nothing of what it takes', async () => {
   const { tell } = await tess();
   await expect(tell(make, { what: 'bread' })).rejects.toMatchObject({ data: expect.stringMatching(/^You can't make "bread"\. What can be made at a workbench: wooden axe, .*; at an anvil: nails, copper blade, copper axe, .*\.$/) });
-});
-
-// By hand what refusals.forTests.ts of the books checks for every refusal (town-p59.9).
-test('no refusal of this trade tells an amount of anything that something is made of', () => {
-  const costs = [RECIPES, BUILDS, FITTINGS].flatMap((table) => Object.values(table as Record<string, { takes?: Record<string, number> }>).flatMap(({ takes = {} }) => Object.entries(takes)));
-  const HELD = 7;
-  const plan = { holding: { kind: 'wood', count: HELD }, what: 'raw fish', kind: 'iron rock', by: 'p:2', price: 3, owner: { character: 'c', name: 'Rosa' }, into: 'furnace' };
-  const refusals: Array<[(plan: any, ...rest: any[]) => string, unknown[]]> = [
-    [mineRefusal, [() => 'Theo']],
-    [gutRefusal, []],
-    [putRefusal, []],
-    ...Object.keys(RECIPES).map((makes): [(plan: any, ...rest: any[]) => string, unknown[]] => [smithyRefusal, [() => 'Theo', makes]]),
-  ];
-  const reasons = ['already', 'talking', 'none', 'rubble', 'noPickaxe', 'tooSoft', 'taken', 'notYours', 'noTool', 'lacks', 'otherKind', 'full', 'notCarried', 'noRecipe', 'fireOut', 'wrongKind'];
-  const texts = refusals.flatMap(([refusal, rest]) => reasons.flatMap((reason) => refusal({ ...plan, reason }, ...rest) ?? []));
-  expect(texts.length).toBeGreaterThan(100);
-  for (const text of texts) for (const [kind, count] of costs) expect(text).not.toMatch(new RegExp(`\\b${count} (more |of the )?(${kind}|${some(kind)})\\b`, 'i'));
 });
