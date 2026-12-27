@@ -30,8 +30,10 @@ import { loadMap } from './aiTown/loadMap';
 import { placedId } from './aiTown/placed';
 import { loadSoil } from './aiTown/rows';
 import { FISHING_SPOT } from './aiTown/reach';
+import { isTool } from './aiTown/tools';
 import { isTree } from './aiTown/trees';
 import { waterEdge } from './aiTown/water';
+import { WORN_OUT } from './aiTown/wear';
 import { areaAt } from './aiTown/areas';
 import { outCold } from './aiTown/rest';
 import { cantGive } from './aiTown/mood';
@@ -552,7 +554,7 @@ export const clearFeelings = internalMutation({
 // For tests and playtests (town-ryd.1): put a stack on a tile, or in a CLI player's arms, in place
 // of what is there: `npx convex run testing:placeStack '{"kind":"wheat","count":12,"x":30,"y":20}'`,
 // or with "name":"Sam" for the tile. `age`, for bread (town-ryd.6) and raw fish: the share of the time it keeps
-// that has gone, from 0 (just made) to just under 1 (about to spoil).
+// that has gone, from 0 (just made) to just under 1 (about to spoil). `wear`, for a tool (town-p59.6): from 0 to under 100.
 export const placeStack = internalMutation({
   args: {
     kind: v.string(),
@@ -561,8 +563,9 @@ export const placeStack = internalMutation({
     y: v.optional(v.number()),
     name: v.optional(v.string()),
     age: v.optional(v.number()),
+    wear: v.optional(v.number()),
   },
-  handler: async (ctx, { kind, count, x, y, name, age }) => {
+  handler: async (ctx, { kind, count, x, y, name, age, wear }) => {
     if (!isStackKind(kind)) {
       throw new Error(`No such kind of stack: ${kind}. Kinds: ${Object.keys(STACK_KINDS).join(', ')}`);
     }
@@ -573,7 +576,10 @@ export const placeStack = internalMutation({
     if (age !== undefined && (keepsMs === undefined || !(age >= 0 && age < 1))) {
       throw new Error(keepsMs === undefined ? `${kind} never spoils, so it has no age` : 'An age is from 0 to just under 1');
     }
-    const stack = { kind, count, ...(age ? { age: age * keepsMs! } : {}) };
+    if (wear !== undefined && !(isTool(kind) && wear >= 0 && wear < WORN_OUT)) {
+      throw new Error(isTool(kind) ? `Wear is from 0 to just under ${WORN_OUT}` : `${kind} never wears`);
+    }
+    const stack = { kind, count, ...(age ? { age: age * keepsMs! } : {}), ...(wear ? { wear } : {}) };
     const { worldStatus } = await getDefaultWorld(ctx.db);
     const { worldId } = worldStatus;
     if (name !== undefined) {

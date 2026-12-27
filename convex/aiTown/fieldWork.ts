@@ -5,11 +5,13 @@
 // answers before the engine has applied the command) decide in the same way.
 
 import type { Actor } from './actor';
+import { toolFor } from './belt';
 import type { Farming } from './farming';
 import { Field, Soil, isOwn, nearestTo, soilInReach, yieldOf } from './fields';
 import { Cell, Owner, Plot, Who, cropOf, isBare, plotId, reap, sow, thirst, water } from './soil';
 import { Carrying, WATER, stackLimit } from './stacks';
-import { InSpirits, timed } from './workSpeed';
+import { TOOLS, Job as ToolJob } from './tools';
+import { timed } from './workSpeed';
 
 // Placeholders for the playtest to tune (town-ryd.9).
 /** Game time to sow, and to reap, one cell. */
@@ -19,12 +21,17 @@ export const REAP_MS = 2_000;
 export const WATER_MS = 60_000;
 export const BUCKET_WATERS = 5;
 
+/** How many cells someone waters with one: a watering can on their belt makes it go further (tools.ts). */
+export const bucketWaters = (who: Actor) => TOOLS[toolFor(who, 'watering')?.kind ?? '']?.holds ?? BUCKET_WATERS;
+
 export type FieldDoing = Farming['doing'];
 // What is being done, as far as it says which cells are to be done. `crop`: the one sown or reaped; absent: any.
 type Job = Pick<Farming, 'doing' | 'at' | 'passed' | 'crop'>;
 type FieldWork = {
   /** Game time one cell takes. */
   ms: number;
+  /** What a tool on the belt that makes it faster is for; absent: there is none. */
+  tool?: ToolJob;
   /** Whether only the field's owner may. */
   own: boolean;
   /** Whether a cell is one to do, and which first: the lowest, and of those alike the nearest. */
@@ -60,6 +67,7 @@ export const FIELD_WORK: Record<FieldDoing, FieldWork> = {
   // A bucket is taken from their arms as its first cell is watered, and what is left in it goes with the work.
   watering: {
     ms: WATER_MS,
+    tool: 'watering',
     own: false,
     wants: thirst,
     stops: (who, { bucket }) => (bucket || who.carrying?.kind === WATER ? undefined : 'empty'),
@@ -69,7 +77,7 @@ export const FIELD_WORK: Record<FieldDoing, FieldWork> = {
         if (count > 1) who.carrying = { ...who.carrying!, count: count - 1 };
         else delete who.carrying;
       }
-      work.bucket = (work.bucket || BUCKET_WATERS) - 1;
+      work.bucket = (work.bucket || bucketWaters(who)) - 1;
       plot.cell = water(plot.cell, by);
     },
   },
@@ -79,7 +87,7 @@ const roomFor = ({ carrying }: Actor, kind: string, count: number) =>
   !carrying || (carrying.kind === kind && carrying.count + count <= stackLimit(kind));
 
 /** Work on a field as it begins, in the engine and in the player API's replay, at the cell `at`. */
-export const beginField = (doing: FieldDoing, { x, y }: { x: number; y: number }, how: InSpirits, crop?: string): Farming => ({
+export const beginField = (doing: FieldDoing, { x, y }: { x: number; y: number }, how: Parameters<typeof timed>[1], crop?: string): Farming => ({
   doing,
   at: { x, y },
   ...(crop ? { crop } : {}),

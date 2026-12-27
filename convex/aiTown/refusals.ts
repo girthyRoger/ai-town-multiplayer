@@ -6,8 +6,10 @@ import type { SellPlan } from './buyers';
 import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, GROUND_CONTRACT, knows } from '../contract';
 import { CONTAINERS, FillPlan, OVEN, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
-import { aThing, listNames } from './names';
+import { aThing, capital, listNames } from './names';
+import { isTool } from './tools';
 import { Carrying, DropPlan, GrabPlan, WATER, areSeveral, some, told } from './stacks';
+import type { EquipPlan, UnequipPlan } from './belt';
 import type { ChopPlan } from './chopping';
 import type { ReapPlan, SowPlan, WaterPlan } from './fieldWork';
 import { fieldName } from './fields';
@@ -37,6 +39,8 @@ const takesOnly = (kind: string, takes: string, holding: Carrying) => {
   const thing = aThing(kind);
   return `${thing.charAt(0).toUpperCase()}${thing.slice(1)} takes only ${takes}, and you're carrying ${told(holding)}.`;
 };
+/** There is a place for a tool neither on the belt nor in the arms. */
+const beltFull = (holding: Carrying) => `Your belt is full, and you're carrying ${told(holding)}.`;
 export const carryingNo = (kind: string) => `You're not carrying any ${some(kind)}.`;
 
 export function sellRefusal(plan: No<SellPlan>): string {
@@ -88,6 +92,8 @@ export function withdrawRefusal(plan: No<WithdrawPlan>, kind: string): string {
       return oneKind(plan.holding);
     case 'full':
       return full(plan.holding);
+    case 'beltFull':
+      return beltFull(plan.holding);
     case 'tooMany':
       return `Your store has only ${told({ kind, count: plan.there })}.`;
   }
@@ -107,6 +113,8 @@ export function collectRefusal(plan: No<CollectPlan>, kind?: string): string {
       return oneKind(plan.holding);
     case 'full':
       return full(plan.holding);
+    case 'beltFull':
+      return beltFull(plan.holding);
     case 'tooMany':
       return `Only ${told(plan.there)} ${areSeveral(plan.there.kind, plan.there.count) ? 'are' : 'is'} kept for you.`;
   }
@@ -120,6 +128,8 @@ export function grabRefusal(plan: No<GrabPlan>, kind?: string): string {
       return oneKind(plan.holding);
     case 'full':
       return full(plan.holding);
+    case 'beltFull':
+      return beltFull(plan.holding);
     case 'tooMany':
       return `This stack has only ${told({ kind: plan.kind, count: plan.there })}.`;
   }
@@ -181,12 +191,58 @@ export function dropRefusal(plan: No<DropPlan>, { seat }: { seat?: unknown }): s
   switch (plan.reason) {
     case 'empty':
       return NOTHING;
+    case 'noTool':
+      return `There's no ${plan.tool} on your belt or in your arms.`;
     case 'otherKind':
-      return `There's a stack of ${told(plan.there)} ${where}, and a cell holds only one kind of thing.`;
+      return `There's ${isTool(plan.there.kind) ? aThing(plan.there.kind) : `a stack of ${told(plan.there)}`} ${where}, and a cell holds only one kind of thing.`;
     case 'tileFull':
+      if (isTool(plan.there.kind)) return `There's ${aThing(plan.there.kind)} ${where} already, and a cell holds only one tool.`;
       return `The stack ${where} is full: ${told(plan.there)} is as much as a cell holds.`;
     case 'tooMany':
       return only(plan.holding);
+  }
+}
+
+/** Of hanging a tool on the belt (town-p59.6). */
+export function equipRefusal(plan: No<EquipPlan>, tool: string): string {
+  switch (plan.reason) {
+    case 'notHeld':
+      return plan.holding ? `You're carrying ${told(plan.holding)}, not ${aThing(tool)}.` : `You're not carrying ${aThing(tool)}.`;
+    case 'already':
+      return `Your ${tool} is on your belt already.`;
+    case 'beltFull':
+      return `Your belt is full: ${listNames(plan.belt.map(({ kind }) => aThing(kind)))}.`;
+  }
+}
+
+/** Of taking one off it, into the arms. */
+export function unequipRefusal(plan: No<UnequipPlan>, tool: string): string {
+  switch (plan.reason) {
+    case 'notWorn':
+      return `There's no ${tool} on your belt.`;
+    case 'armsFull':
+      return `Your arms must be empty to take a tool off your belt, and you're carrying ${told(plan.holding)}.`;
+  }
+}
+
+/** Of making a tool at a workbench (town-p59.8). What it is made of is for the book to tell. */
+export function toolmakingRefusal(plan: MakeRefusal, tool: string): string {
+  switch (plan.reason) {
+    case 'already':
+      return `You are making ${aThing(tool)} already.`;
+    case 'talking':
+      return "You can't make anything while you're in a conversation.";
+    case 'none':
+      return "There's no workbench within reach.";
+    case 'notCarried':
+      return plan.holding ? `You're carrying ${told(plan.holding)}, and that does not make ${aThing(tool)}.` : `You're not carrying what ${aThing(tool)} is made of.`;
+    case 'unpaid':
+      return unpaidText(plan);
+    case 'otherKind':
+    case 'full':
+      return armsInTheWay(plan, 'make');
+    default:
+      return `${capital(aThing(tool))} can't be made here.`;
   }
 }
 

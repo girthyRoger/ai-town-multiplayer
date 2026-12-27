@@ -20,6 +20,7 @@ import type { Rows } from './asOf';
 import { parseShape } from './cells';
 import { DAY_MS } from './clock';
 import { oldTown } from './oldTown.forTests';
+import type { PlacedRow } from './placed';
 import type { SerializedPlayer } from './player';
 import type { Plot } from './soil';
 import { plotIn } from './soil.forTests';
@@ -151,16 +152,29 @@ export async function busySpot({ placed = [], stored = [] }: Partial<Pick<Rows, 
   }
   /** The town's functions, for a CLI on a contract. */
   const on = (contract: string) => (name: string, fn: any, args: object = {}) => fn._handler({ db }, { token: tokenOf(name), contract, ...args });
+  /** Someone is otherwise than PEOPLE has them. */
+  const change = async (name: string, own: Partial<SerializedPlayer>) => {
+    const { players } = await db.get(worldId);
+    await db.patch(worldId, { players: players.map((p: SerializedPlayer) => (p.id === idOf(name) ? { ...p, ...own } : p)) });
+  };
   /** Someone stands elsewhere. */
-  const standAt = async (name: string, position: Point) => {
-    const { players } = await db.get(worldId);
-    await db.patch(worldId, { players: players.map((p: SerializedPlayer) => (p.id === idOf(name) ? { ...p, position } : p)) });
-  };
+  const standAt = (name: string, position: Point) => change(name, { position });
   /** Someone is in a room, where its door brings them. */
-  const enter = async (name: string, room: string) => {
-    const { players } = await db.get(worldId);
+  const enter = (name: string, room: string) => {
     const [x, y] = oldTown().things!.find((t) => t.leads === room)!.to!;
-    await db.patch(worldId, { players: players.map((p: SerializedPlayer) => (p.id === idOf(name) ? { ...p, position: { x, y }, inside: room } : p)) });
+    return change(name, { position: { x, y }, inside: room });
   };
-  return { db, on, standAt, enter };
+  /** The town is otherwise than `worldOf` has it. */
+  const setWorld = (world: Partial<SerializedWorld>) => db.patch(worldId, world);
+  /** The stacks that lie there. */
+  const stacks = async () => (await db.get(worldId)).stacks as NonNullable<SerializedWorld['stacks']>;
+  /** The commands sent to the engine so far. */
+  const sent = async () => (await db.query('inputs').collect()).map(({ name, args }: { name: string; args: object }) => ({ name, args }));
+  /** What a player has put up. */
+  const putUp = (row: Omit<PlacedRow, 'asOf' | 'idleFor'>) => db.insert('placed', { worldId, asOf: CLOCK.time, idleFor: 0, ...row });
+  /** Someone's character is saved with more. */
+  const saveCharacter = (name: string, own: object) => db.patch(characters.get(name)!, own);
+  /** The id of someone's character. */
+  const characterOf = (name: string) => characters.get(name)!;
+  return { db, on, standAt, enter, change, setWorld, stacks, sent, putUp, saveCharacter, characterOf };
 }

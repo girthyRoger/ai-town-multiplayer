@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { pick, accept, bake, buy, character, chop, cook, collect, deposit, pay, draughts, drop, eat, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, mill, move, moveTo, plant, put, read, rent, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, wait, water, welcome, withdraw } from './town';
+import { pick, accept, bake, buy, character, chop, cook, collect, deposit, pay, draughts, drop, eat, equip, fish, grab, harvest, invite, join, joinIn, leaveConversation, leaveWorld, listen, log, look, make, mill, move, moveTo, plant, put, read, rent, say, sell, sellOrRefuse, sit, sleep, stop, store, till, trade, unequip, wait, water, welcome, withdraw } from './town';
 import { Game, saveWorld } from './aiTown/game';
 import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
@@ -14,7 +14,7 @@ import { plotIn } from './aiTown/soil.forTests';
 import { blocksOf } from './aiTown/soilBlocks';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, TOOLS_CONTRACT } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, placedNow, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
@@ -4271,7 +4271,7 @@ describe('the log and the report (town-3fb.10)', () => {
 describe('a command answered as done that the engine then refuses is told to its player (town-gko.5)', () => {
   type T = Awaited<ReturnType<typeof meadow>>;
   const at = { Tess: { x: 5, y: 5 } };
-  const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], board: [6, 5], barrel: [5, 6], oven: [6, 6], 'fishing spot': [5, 5], tree: [4, 4], 'fire pit': [6, 4], windmill: [6, 5], bookshelf: [6, 6] };
+  const things: Record<string, [number, number]> = { stand: [5, 4], chest: [4, 5], board: [6, 5], barrel: [5, 6], oven: [6, 6], 'fishing spot': [5, 5], tree: [4, 4], 'fire pit': [6, 4], windmill: [6, 5], bookshelf: [6, 6], workbench: [5, 4] };
   const place = (contract = FIELDS_CONTRACT) => meadow(things, at, contract);
   const world = async (t: T, more: object) => t.db.patch(t.worldId, more);
   const lies = (kind: string, count: number) => ({ stacks: [{ id: 'stack:5,5', kind, x: 5, y: 5, count }] });
@@ -4307,9 +4307,14 @@ describe('a command answered as done that the engine then refuses is told to its
     ['plant', (t) => t.layOut([plotIn(4, 6, 'bare', 'wheat', 'Tess')]), plant, { crop: 'wheat' }, { already: false }, (t) => t.layOut([plotIn(4, 6, 'sown', 'wheat', 'Tess')]), { command: 'plant', reason: 'none' }, "plant after all. Why, at the time: There's no bare soil within reach."],
     ['water', async (t) => { await t.layOut([plotIn(4, 6, 'sown', 'wheat', 'Tess')]); await t.carrying('water', 2); }, water, {}, { already: false }, (t) => t.carrying(), { command: 'water', reason: 'noWater' }, "water after all. Why, at the time: You're not carrying any water."],
     ['harvest', (t) => t.layOut([plotIn(4, 6, 'ripe', 'wheat', 'Tess')]), harvest, {}, { already: false }, (t) => t.carrying('flour', 1), { command: 'harvest', reason: 'otherKind' }, "harvest after all. Why, at the time: You're carrying 1 flour, and you can carry only one kind of thing at a time."],
+    // By a CLI that knows of tools (town-p59).
+    ['equip', (t) => t.carrying('wooden axe', 1), equip, { tool: 'wooden axe' }, { did: 'equipped' }, (t) => t.carrying(), { command: 'equip', what: 'wooden axe', count: 1, reason: 'notHeld' }, "equip 1 wooden axe after all. Why, at the time: You're not carrying a wooden axe."],
+    ['unequip', (t) => t.patchPlayer('Tess', { belt: [{ kind: 'wooden axe', count: 1 }] }), unequip, { tool: 'wooden axe' }, { did: 'unequipped' }, (t) => t.patchPlayer('Tess', { belt: undefined }), { command: 'unequip', what: 'wooden axe', count: 1, reason: 'notWorn' }, "unequip 1 wooden axe after all. Why, at the time: There's no wooden axe on your belt."],
+    ['make', (t) => t.carrying('wood', 4), make, { what: 'wooden axe', count: 2 }, { count: 2 }, away, { command: 'make', what: 'wooden axe', count: 2, reason: 'none' }, "make 2 wooden axes after all. Why, at the time: There's no workbench within reach."],
   ];
+  const OF_TOOLS = [equip, unequip, make];
   test.each(ROWS)('%s', async (_what, before, fn, args, answer, between, told, text) => {
-    const t = await place();
+    const t = await place(OF_TOOLS.includes(fn) ? TOOLS_CONTRACT : undefined);
     await before(t);
     await t.heard('Tess');
     expect(await t.now('Tess', fn, args)).toMatchObject(answer);
@@ -4326,7 +4331,7 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'buy', 'chop', 'collect', 'cook', 'deposit', 'drop', 'fish', 'grab', 'harvest', 'mill', 'pick', 'plant', 'put', 'rent', 'sell', 'till', 'water', 'withdraw']);
+    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'buy', 'chop', 'collect', 'cook', 'deposit', 'drop', 'equip', 'fish', 'grab', 'harvest', 'make', 'mill', 'pick', 'plant', 'put', 'rent', 'sell', 'till', 'unequip', 'water', 'withdraw']);
     // `pick` needs a newer CLI: see foods.
     expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick']).size).toBe(covered.length);
   });

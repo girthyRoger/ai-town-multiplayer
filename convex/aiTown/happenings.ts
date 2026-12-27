@@ -164,12 +164,12 @@ const FOLLOWS: Follows = {
   },
   // Who died is told first, and those who saw it; then what it ended is over, for them and for the others in it. They
   // are the same player as before, already somewhere else.
-  died: (game, { playerId, now, from, was: { eating, ...worked }, dropped, lay, coins, seat }) => {
+  died: (game, { playerId, now, from, was: { eating, ...worked }, dropped, lay, belt, coins, seat }) => {
     const player = playerOf(game, playerId)!;
     game.died.add(playerId);
     const talking = !!game.world.activeConversation(player.id);
     const { position, human } = player;
-    game.recordEvent({ kind: 'died', playerId, coins, at: position, ...(dropped ? { dropped } : {}), ...(talking ? { talking } : {}) }, [playerId]);
+    game.recordEvent({ kind: 'died', playerId, coins, at: position, ...(dropped ? { dropped } : {}), ...(belt ? { belt: belt.flatMap(({ kind, count }) => Array<string>(count).fill(kind)) } : {}), ...(talking ? { talking } : {}) }, [playerId]);
     if (human) game.log({ kind: 'death', playerId, character: human, coins, ...(dropped ? { what: dropped.kind, count: dropped.count } : {}) });
     for (const viewer of game.world.players.values()) {
       if (viewer.id === playerId || !viewer.human || viewer.outCold || !sameArea(viewer, from) || !canSeePlayer(viewer.position, from.position)) continue;
@@ -178,6 +178,7 @@ const FOLLOWS: Follows = {
     if (eating) player.tellAte(game, eating, 'died');
     if (Object.keys(worked).length) player.tellWorked(game, worked, 'died');
     if (dropped) player.logPutDown(game, lay, dropped, true);
+    for (const { lay, ...tools } of belt ?? []) player.logPutDown(game, lay, tools, true);
     for (const conversation of [...game.world.conversations.values()]) {
       if (conversation.participants.has(player.id)) conversation.memberGone(game, now, player, 'died');
       conversation.arrivalGone(game, now, player.id, 'died');

@@ -221,7 +221,8 @@ export type EventData =
   // Health (town-0jt.1) is in another band, better or worse; they died, and are `at` a place where one comes into the
   // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
   | { kind: 'health'; playerId: string; state: HealthState; was: HealthState }
-  | { kind: 'died'; playerId: string; at: Point; coins: number; dropped?: Carrying; talking?: boolean }
+  // `belt`: the tools that were on their belt, by kind, which lie there too (town-p59.6).
+  | { kind: 'died'; playerId: string; at: Point; coins: number; dropped?: Carrying; belt?: string[]; talking?: boolean }
   | { kind: 'deathSeen'; viewer: string; other: string; direction: string | null; cells: number; spot?: Point }
   // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
   | {
@@ -1037,7 +1038,8 @@ export function tellEvent(
     case 'died': {
       const { at: position, coins, talking } = data;
       const drop = dropping(data.dropped);
-      return { ...base, position, coins, ...(drop ? { dropped: drop.dropped } : {}), ...(talking ? { talking } : {}), text: diedText(data, drop?.droppedText) };
+      const belt = knows(tell.contract, TOOLS_CONTRACT) ? data.belt : undefined;
+      return { ...base, position, coins, ...(drop ? { dropped: drop.dropped } : {}), ...(belt ? { belt } : {}), ...(talking ? { talking } : {}), text: diedText(data, drop?.droppedText, belt) };
     }
     case 'deathSeen': {
       const who = named(data.other);
