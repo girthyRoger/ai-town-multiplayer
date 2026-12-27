@@ -401,7 +401,7 @@ export function thingsInView(opts: {
   const picked = knowsFoods && (opts.carrying?.kind === BERRIES || stacksInReach(stacks.values(), viewer).some((s) => s.kind === BERRIES));
   const goodsHere = (thing: ThingDef) => (knowsFoods ? { holds: goodsIn(opts.states, thing, opts.contract) } : {});
   const putHere = (thing: ThingDef) =>
-    hands && planPut([thing], opts.states, viewer, undefined, undefined, isTaken, undefined, feeDue).ok ? [!put.ok && put.reason === 'which' ? `put ${kindFor(opts.contract, thing.kind) ?? thing.kind}` : 'put'] : [];
+    hands && planPut([thing], opts.states, viewer, undefined, undefined, isTaken, undefined, feeDue).ok ? [!put.ok && put.reason === 'which' ? `put ${kindName(opts.contract, thing.kind)}` : 'put'] : [];
   const chopperOf = opts.chopperOf ?? (() => undefined);
   for (const thing of [...opts.things.filter((t) => !isTree(t)), ...treesTold(opts.things, opts.states, viewer, chopperOf), ...lying, ...water]) {
     if (thing.area !== opts.inside) continue;
@@ -605,8 +605,8 @@ export function fieldFor(t: ThingInView, contract: string | undefined): ThingInV
 }
 
 /** "the berry bush by the copse"; a windmill is a place of its own: "the windmill" */
-export const theThing = (t: Pick<ThingInView, 'kind' | 'near'>) =>
-  t.kind === WINDMILL && t.near ? t.near.name : `the ${t.kind}${t.near ? ` by ${t.near.name}` : ''}`;
+export const theThing = (t: Pick<ThingInView, 'kind' | 'near'>, contract?: string) =>
+  t.kind === WINDMILL && t.near ? t.near.name : `the ${kindName(contract, t.kind)}${t.near ? ` by ${t.near.name}` : ''}`;
 
 /**
  * "a berry bush 4 cells north-west, by the copse"; "a stack of 12 wheat 3 cells north, by the mill";

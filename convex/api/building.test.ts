@@ -11,7 +11,7 @@ import { parseShape } from '../aiTown/cells';
 import type { PlacedRow } from '../aiTown/placed';
 import { TREE_REGROW_MS } from '../aiTown/trees';
 import { SERVED_CONTRACTS } from '../contract';
-import { build, cook, listen, look, put, takeDown } from '../town';
+import { build, cook, listen, look, moveTo, put, takeDown } from '../town';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { hashSecret } from '../util/signIn';
 
@@ -145,11 +145,11 @@ describe('raising it (town-beo.4)', () => {
   test('beside a fire too, wood is offered to each by its name, and put into the one that is named; an older CLI is told of the fire alone', async () => {
     const both = () => grass({ bram: wood(9), placed: [site('smithy', {}, BRAMS), site('fire pit', {}, { id: 'fire-pit:2,5', x: 2, y: 5, site: undefined })] });
     const t = await both();
-    expect((await t.thing('Bram', 'fire pit')).actions).toEqual(['put fire pit']);
+    expect((await t.thing('Bram', 'fire pit')).actions).toEqual(['put campfire']);
     expect((await t.thing('Bram', 'building site')).actions).toEqual(['put building site', 'take down']);
-    expect(await t.refused('Bram', put)).toMatch(/Say which: town put fire pit, town put building site\.$|Say which: town put building site, town put fire pit\.$/);
+    expect(await t.refused('Bram', put)).toMatch(/Say which: town put campfire, town put building site\.$|Say which: town put building site, town put campfire\.$/);
     expect(await t.as('Bram', put, { kind: 'building site', count: 4 })).toMatchObject({ into: 'building site', put: 4 });
-    expect(await t.as('Bram', put, { kind: 'fire pit', count: 1 })).toMatchObject({ into: 'fire pit', put: 1, state: 'lit' });
+    expect(await t.as('Bram', put, { kind: 'campfire', count: 1 })).toMatchObject({ into: 'campfire', put: 1, state: 'lit' });
     const old = await both();
     expect((await old.thing('Bram', 'fire pit', RELEASED_CONTRACT)).actions).toEqual(['put']);
     expect(await old.as('Bram', put, {}, RELEASED_CONTRACT)).toMatchObject({ into: 'fire pit', put: 5 });
@@ -189,7 +189,7 @@ describe('with bare hands (town-b4k.11, town-p59.7)', () => {
     const worked = (await t.heard('Bram')).find((e) => e.kind === 'worked');
     expect(worked).toMatchObject({ doing: 'building', thing: 'fire pit', reason: 'done', text: expect.stringContaining('It is not lit') });
     expect(await t.thing('Bram', 'fire pit')).toMatchObject({ state: 'out', actions: ['put'] });
-    expect(await t.as('Bram', put)).toMatchObject({ into: 'fire pit', put: 1, state: 'lit' });
+    expect(await t.as('Bram', put)).toMatchObject({ into: 'campfire', put: 1, state: 'lit' });
   });
 
   test('with no logs the ground is held, for anyone to bring them', async () => {
@@ -204,6 +204,29 @@ describe('with bare hands (town-b4k.11, town-p59.7)', () => {
     const t = await grass({ bram: wood(3), placed: [site('smithy', {}, { x: 4, y: 3, id: 'smithy:4,3' }), site('fire pit', {}, { x: 2, y: 5, id: 'fire-pit:2,5' })] });
     expect(await t.refused('Bram', build, { kind: 'workbench' })).toMatch(/no place within reach for a workbench: it needs open grass/);
     expect(await t.refused('Bram', build, { kind: 'workbench', x: 3, y: 12 })).toMatch(/\(3, 12\) is not next to you/);
+  });
+});
+
+describe('a campfire by the name it has (town-b4k.12)', () => {
+  const far = { bram: { ...wood(1), position: { x: 9, y: 5 } }, placed: [site('fire pit', {}, { site: undefined })] };
+  test('move walks to a campfire, and says so', async () => {
+    const t = await grass(far);
+    expect(await t.as('Bram', moveTo, { target: 'campfire' })).toMatchObject({ kind: 'thing', name: 'a campfire' });
+    await t.engine();
+    expect((await t.as('Bram', look)).me.doing.text).toMatch(/^walking to the campfire/);
+    const old = await grass(far);
+    expect(await old.as('Bram', moveTo, { target: 'fire pit' }, RELEASED_CONTRACT)).toMatchObject({ kind: 'thing', name: 'a fire pit' });
+    await old.engine();
+    expect((await old.as('Bram', look, {}, RELEASED_CONTRACT)).me.doing.text).toMatch(/^walking to the fire pit/);
+  });
+
+  test('and with none in view, or one that was a moment ago', async () => {
+    const none = await grass();
+    expect([await none.refused('Bram', moveTo, { target: 'campfire' }), await none.refused('Bram', moveTo, { target: 'fire pit' }, RELEASED_CONTRACT)]).toEqual(["You can't see a campfire from here.", "You can't see a fire pit from here."]);
+    const lately = [{ what: 'thing', id: 'fire-pit:18,18', kind: 'fire pit', cells: [[18, 18]], at: NOW - 3000 }];
+    const t = await grass({ bram: { lately } });
+    expect(await t.as('Bram', moveTo, { target: 'campfire' })).toMatchObject({ name: 'the campfire you saw 3 seconds ago' });
+    expect(await t.as('Bram', moveTo, { target: 'fire pit' }, RELEASED_CONTRACT)).toMatchObject({ name: 'the fire pit you saw 3 seconds ago' });
   });
 });
 

@@ -219,7 +219,7 @@ import {
   traded,
 } from './aiTown/trades';
 import { Keeping, countHeld } from './aiTown/belongings';
-import { beltTold, toolEffect } from './aiTown/belt';
+import { beltTold, planEquip, planUnequip, toolEffect } from './aiTown/belt';
 import type { Taking } from './aiTown/belt';
 import { WORKBENCH } from './aiTown/builds';
 import { COUNTER, MILLSTONE, SAW_BENCH } from './aiTown/fittings';
@@ -1415,21 +1415,20 @@ export const put = mutation({
         case 'wrongKind':
           throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
         case 'which':
-          throw new ConvexError(`${why} Say which: ${plan.kinds.map((k) => `town put ${kindFor(args.contract, k)}${count === undefined ? '' : ` ${count}`}`).join(', ')}.`);
+          throw new ConvexError(`${why} Say which: ${plan.kinds.map((k) => `town put ${kindName(args.contract, k)}${count === undefined ? '' : ` ${count}`}`).join(', ')}.`);
         default:
           throw new ConvexError(why);
       }
     }
-    const told = kindFor(args.contract, plan.thing.kind);
     await keepWorldAlive(ctx, worldStatus);
     // The kind they are told, as in grab.
-    await sendInput(ctx, worldStatus, 'put', { playerId: me.id, into: plan.thing.kind, ...(count === undefined ? {} : { count }), answered: answered(mine, plan.kind, plan.put, told) });
+    await sendInput(ctx, worldStatus, 'put', { playerId: me.id, into: plan.thing.kind, ...(count === undefined ? {} : { count }), answered: answered(mine, plan.kind, plan.put, kindFor(args.contract, plan.thing.kind)) });
     applyPut(carry.states, mine, plan, carry.town.world.placed);
     return {
       kind: plan.kind,
       put: plan.put,
       ...toldTo(args.contract, { kind: plan.kind, count: plan.put }),
-      into: told,
+      into: kindName(args.contract, plan.thing.kind),
       ...putInto(plan.thing, carry, args.contract, mine.human),
       holding: plan.holding ? shown(plan.holding, args.contract) : null,
     };
@@ -2783,7 +2782,10 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   [WOOD]: `${stackEffect('Wood')} It never spoils.`,
   potato: `${stackEffect('Potatoes', 'lie')} They never spoil, and can't be eaten raw.`,
   pumpkin: `${stackEffect('Pumpkins', 'lie')} They never spoil, and can't be eaten raw.`,
-  [TREE]: 'A tree: next to one, town chop cuts it down, which takes a while, and the wood it leaves lies where it stood, for anyone. One character cuts a tree at a time. A stump can be walked across, and in time is a tree again.',
+  [TREE]: (contract) =>
+    `A tree: next to one, town chop cuts it down, which takes a while, and the wood it leaves lies where it stood, for anyone. One character cuts a tree at a time. A stump can be walked across, and in time is a tree again${
+      knows(contract, NEW_TOWN_CONTRACT) ? ', but not while something is built on its ground or in the gap round it. A building may stand where trees were cut down' : ''
+    }.`,
   [FIRE_PIT]: (contract) =>
     knows(contract, NEW_TOWN_CONTRACT)
       ? campfireEffect(kindName(contract, FIRE_PIT))
@@ -2919,11 +2921,16 @@ function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefi
   const carrying = carry?.carrierOf(me.id)?.carrying;
   if (!carrying) return {};
   const canEat = isFood(carrying.kind) && !outCold(me) && !inTalk(world, me);
-  return { carrying: { ...shown(carrying, contract), ...(canEat ? { actions: [`eat ${carrying.kind}`] } : {}) } };
+  const canHang = isTool(carrying.kind) && knows(contract, TOOLS_CONTRACT) && !outCold(me) && planEquip(carry!.carrierOf(me.id)!, carrying.kind).ok;
+  const actions = [...(canEat ? [`eat ${carrying.kind}`] : []), ...(canHang ? [`equip ${carrying.kind}`] : [])];
+  return { carrying: { ...shown(carrying, contract), ...(actions.length ? { actions } : {}) } };
 }
 
-/** The tools on my belt, to a CLI that is told of tools; absent: none. */
-const myBelt = (me: WorldPlayer | undefined, contract: string | undefined) => (me?.belt?.length && knows(contract, TOOLS_CONTRACT) ? { belt: beltTold(me) } : {});
+/** The tools on my belt, to a CLI that is told of tools, and what can be done with each now; absent: none. */
+const myBelt = (me: WorldPlayer | undefined, contract: string | undefined) =>
+  me?.belt?.length && knows(contract, TOOLS_CONTRACT)
+    ? { belt: beltTold(me).map((tool) => ({ ...tool, ...(!outCold(me) && planUnequip(me, tool.kind).ok ? { actions: [`unequip ${tool.kind}`] } : {}) })) }
+    : {};
 /** With `onto`, what I took is a tool, and hangs on my belt now (town-p59.6): so my arms are as they were. */
 const nowOnBelt = ({ gets, onto }: Taking, me: WorldPlayer) => (onto ? { belt: beltTold({ belt: [...(me.belt ?? []), gets] }), text: `The ${gets.kind} is on your belt.` } : {});
 
@@ -3014,7 +3021,7 @@ export const moveTo = mutation({
     // that it can't be seen.
     const remembered = () => {
       const found = map
-        ? findRemembered({ me: { ...me, lately: me.lately?.flatMap(({ kind, ...l }) => (kind ? asTold(args.contract, [{ ...l, kind }]) : [l])) }, query: args.target, kind, now: Date.now(), nameOf: (id) => info.get(id)?.name, things: map.things ?? [], places: map.places ?? [], areas: map.areas })
+        ? findRemembered({ me: { ...me, lately: me.lately?.flatMap(({ kind, ...l }) => (kind ? asTold(args.contract, [{ ...l, kind }]) : [l])) }, query: args.target, kind, now: Date.now(), nameOf: (id) => info.get(id)?.name, things: map.things ?? [], places: map.places ?? [], areas: map.areas, contract: args.contract })
         : undefined;
       if (found && 'error' in found) throw new ConvexError(found.error);
       return found;
@@ -3030,7 +3037,7 @@ export const moveTo = mutation({
       const inView = map ? asTold(args.contract, thingsFrom(world, me, map, (id) => playerName(info, id), undefined, carry)).filter((t) => t.kind === kind) : [];
       if (inView.length === 0) memory = remembered();
       if (nearest && inView.length === 0 && !memory) {
-        throw new ConvexError(`You can't see ${lies ? `any ${some(kind)}` : aThing(kind)} from here.`);
+        throw new ConvexError(`You can't see ${lies ? `any ${some(kind)}` : aThing(kindName(args.contract, kind))} from here.`);
       }
       // Of fields, their own before anyone else's.
       const thing = nearest ? inView.find((t) => t.kind === SOIL && t.mine) ?? inView[0] : inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
@@ -3043,8 +3050,8 @@ export const moveTo = mutation({
       }
       target = memory ? asTarget(memory) : {
         kind: 'thing',
-        name: lies ? `the ${kind}` : aThing(kind),
-        label: theThing(thing!),
+        name: lies ? `the ${kind}` : aThing(kindName(args.contract, kind)),
+        label: theThing(thing!, args.contract),
         thingId: thing!.id,
         cells: thing!.cells.map(([x, y]) => ({ x, y })),
       };

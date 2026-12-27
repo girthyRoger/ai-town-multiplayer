@@ -58,7 +58,7 @@ import type { Share } from './putBy';
 import { counterSpoiledText } from './shelves';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
-import { NotDone, notDoneText } from './refusals';
+import { NotDone, inWordsOf, notDoneText } from './refusals';
 import type { JoinEndReason, MemberGoneReason } from './group';
 import { Spirits, spiritsText } from './workSpeed';
 import { WORKS, WorkKind } from './works';
@@ -1338,7 +1338,8 @@ export function tellEvent(
         ...(data.change === 'ripe' ? { text: `${data.thing.charAt(0).toUpperCase()}${data.thing.slice(1)} is ripe.` } : {}),
       };
     case 'seen': {
-      const { thingId, thing } = data;
+      const { thingId } = data;
+      const thing = inWordsOf(tell.contract, data.thing);
       return { ...base, thingId, thing, ...seenAt(data), text: `You see ${thing}${placed(data) ? ` at ${cellText(data.spot)}` : `, ${whereIs(awayFrom(data))}`}.` };
     }
     case 'joining':

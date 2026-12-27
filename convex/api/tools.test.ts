@@ -38,6 +38,21 @@ test('with no tools, no belt is told in look, and an empty one in what a charact
   expect((await tell(character)).belt).toEqual([]);
 });
 
+test('look offers to hang the tool in the arms on the belt, and to take one off it, where there is a place for it', async () => {
+  const canDo = async (own: object) => {
+    const { me } = await (await tess(own)).tell(look);
+    return [me.carrying?.actions, me.belt?.map((t: { actions?: string[] }) => t.actions)];
+  };
+  expect(await canDo({ carrying: axe(20), belt: [hoe()] })).toEqual([['equip wooden axe'], [undefined]]);
+  expect(await canDo({ carrying: axe(), belt: [hoe(), hoe()] })).toEqual([undefined, [undefined, undefined]]);
+  expect(await canDo({ carrying: undefined, belt: [hoe(), axe()] })).toEqual([undefined, [['unequip wooden hoe'], ['unequip wooden axe']]]);
+  // Not with wheat in the arms, nor asleep.
+  expect(await canDo({ belt: [hoe()] })).toEqual([undefined, [undefined]]);
+  const sleep = { on: 'ground', since: 0 };
+  expect(await canDo({ carrying: axe(), belt: [hoe()], sleep })).toEqual([undefined, [undefined]]);
+  expect(await canDo({ carrying: undefined, belt: [hoe()], sleep })).toEqual([undefined, [undefined]]);
+});
+
 test('equip and unequip say where the tool is now', async () => {
   const { tell, sent } = await tess({ carrying: axe(20) });
   expect(await tell(equip, { tool: 'Wooden Axe' })).toEqual({ did: 'equipped', tool: 'wooden axe', belt: [{ kind: 'wooden axe', told: '1 wooden axe' }], holding: null, text: 'The wooden axe is on your belt.' });
