@@ -58,7 +58,9 @@ import type { Worn } from './foodWear';
 import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
 import { hasFire, litFireNear, setLogs } from './fires';
-import { isStore, setStored, storeHolds, storesInReach, takeSpoiled } from './stores';
+import { guestHasSlept } from './guests';
+import { maySleepIn } from './rents';
+import { isStore, setStored, storeHolds, storeKind, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
 import type { MOVED_ASIDE } from './builds';
 import { forgetPut, layDown, lying, noteLaid, noteTaken } from './putBy';
@@ -613,6 +615,7 @@ export class Player {
     if (reason === 'rested' && this.sleep.byFire) this.feel('sleptByFire');
     // How they slept is told of a sleep that rested them, not of one hunger cut short (town-eno.8).
     const spirits = sleptOut(this.sleep.on, this.energy) ? this.sleep.spirits : undefined;
+    if (reason === 'rested') guestHasSlept(game.world.placed, this.sleep.thingId, this.human);
     this.leaveBed(game);
     delete this.sleep;
     if (this.commitment?.kind === 'sleep') delete this.commitment;
@@ -1113,9 +1116,9 @@ export class Player {
   // Next to a store of theirs, they see what has spoiled in it since they were last there (town-3fb.4).
   noticeStores(game: Game) {
     if (!this.human || this.outCold || ![...game.world.stores.values()].some((s) => s.spoiled && s.character === this.human)) return;
-    for (const store of storesInReach(game.worldMap.things, this)) {
+    for (const store of storesInReach(game.worldMap.things, game.world.placed, this)) {
       for (const { kind, count } of takeSpoiled(game.world.stores, store, this.human)) {
-        game.recordEvent({ kind: 'storeSpoiled', playerId: this.id, store, what: kind, count }, [this.id]);
+        game.recordEvent({ kind: 'storeSpoiled', playerId: this.id, store: storeKind(store), what: kind, count }, [this.id]);
       }
     }
   }
@@ -1844,7 +1847,7 @@ export const playerInputs = {
       if (game.world.activeConversation(player.id) || game.world.walkingConversation(player)) {
         throw new Error(`Can't sleep while in a conversation`);
       }
-      const bed = thingWithinReach(game.worldMap.things, BED, player, (t) => !!game.world.sleeperIn(t.id));
+      const bed = thingWithinReach(game.worldMap.things, BED, player, (t) => !!game.world.sleeperIn(t.id) || !maySleepIn(game.world, t, player));
       if (!maySleep(player.energy, bed ? 'bed' : 'ground')) {
         throw new Error(`Not tired`);
       }

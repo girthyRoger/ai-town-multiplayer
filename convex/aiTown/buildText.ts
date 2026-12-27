@@ -1,7 +1,8 @@
 // What players are told of placing and raising what they build (epics town-p59, town-b4k, town-beo). Never what a building takes,
 // nor how much more of it a site wants: that is in the books.
-import { doorstep } from './building';
-import { BUILDING_SITE, BUILDS, footprint } from './builds';
+import { buildRow, doorstep, isFitted } from './building';
+import type { NoPlace } from './homes';
+import { BUILDING_SITE, footprint } from './builds';
 import { cellText, whereText } from './cells';
 import { CUT_SHORT, CutShort } from './farming';
 import { FIRE_PIT } from './fires';
@@ -11,7 +12,7 @@ import type { Placed } from './placed';
 import type { TakeDownRefused, WorkRefusedAt } from './sites';
 import { told } from './stacks';
 
-const nameOf = (kind: string) => BUILDS[kind].names[0];
+const nameOf = (kind: string) => buildRow(kind)!.names[0];
 type Spot = { kind: string; x: number; y: number };
 
 /** What it would cover, and where its door would be. */
@@ -24,7 +25,7 @@ const lies = ({ kind, x, y }: Spot) => {
 export const askedText = (spot: Spot) => `${capital(aThing(nameOf(spot.kind)))} would fit there. It would cover ${lies(spot)}. Nothing is marked yet: town build ${nameOf(spot.kind)} ${spot.x} ${spot.y} --confirm marks the ground as your building site.`;
 /** The answer once it is held. */
 export const heldText = ({ kind, x, y }: Spot) =>
-  `The ground at ${whereText(footprint({ kind, x, y }))} is marked as ${BUILDS[kind].owned ? 'your' : 'a'} building site (${aThing(nameOf(kind))}). Nothing else can be built there, and nobody can till it. Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.`;
+  isFitted(kind) ? `The place for ${aThing(nameOf(kind))} at ${whereText(footprint({ kind, x, y }))} is marked as your building site (${aThing(nameOf(kind))}). Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.` : `The ground at ${whereText(footprint({ kind, x, y }))} is marked as ${buildRow(kind)!.owned ? 'your' : 'a'} building site (${aThing(nameOf(kind))}). Nothing else can be built there, and nobody can till it. Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.`;
 /** Begun with what was in the arms (`put`), at what they build with bare hands. */
 export const begunText = ({ kind, x, y }: Spot, put: { kind: string; count: number }) =>
   `You put down ${told(put)} at ${cellText({ x, y })} and begin to build ${aThing(nameOf(kind))}.`;
@@ -40,6 +41,9 @@ export const takenDownText = (placed: Pick<Placed, 'kind' | 'owner' | 'site'>) =
 
 export type GroundRefused =
   | { reason: 'noKind' | 'inside' | 'outOfSight' | 'outOfReach' }
+  | NoPlace
+  // Someone else was just before them.
+  | { reason: 'taken' }
   | { reason: 'misfit'; kind: string; found: Misfit[] };
 
 /** Why the ground can't be held for it. */
@@ -53,6 +57,14 @@ export function groundRefusal(plan: GroundRefused, { kind, x, y }: Spot): string
       return `You can't see ${cellText({ x, y })} from here. Go nearer, and choose a place in view.`;
     case 'outOfReach':
       return `${capital(aThing(nameOf(kind)))} is built where you are: ${cellText({ x, y })} is not next to you.`;
+    case 'notInHouse':
+      return `${capital(aThing(nameOf(kind)))} is built into a house of yours: go into it first.`;
+    case 'notYourHouse':
+      return plan.owner ? `This is ${plan.owner}'s house, and only ${plan.owner} can have ${aThing(nameOf(kind))} built into it.` : `This house is nobody's now, and nothing can be built into it.`;
+    case 'noPlace':
+      return `There is no place left for ${aThing(nameOf(kind))} in here: the house has ${plan.places}.`;
+    case 'taken':
+      return `The place for ${aThing(nameOf(kind))} is taken by now.`;
     case 'misfit':
       return misfitText(plan.kind, plan.found);
   }

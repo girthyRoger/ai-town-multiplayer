@@ -2,6 +2,7 @@
 import { doorstep, wantsOf } from './building';
 import { BUILDING_SITE, BUILDS } from './builds';
 import { whereText } from './cells';
+import { bedsToLet, toLetText } from './homes';
 import { capital } from './names';
 import { planTakeDown, planWork, siteTold } from './sites';
 import type { LookOn, Teller } from './tellers';
@@ -16,7 +17,7 @@ export const tellSite: Teller = (thing, { viewer, placed, inReach, hands, free }
   const { carrying } = viewer;
   const canPut = hands && inReach && !!carrying && wantsOf(site, carrying.kind) > 0;
   return {
-    ...siteTold(site, viewer.human),
+    ...siteTold(placed, site.id, viewer.human),
     actions: [
       ...(canPut ? [`put ${BUILDING_SITE}`] : []),
       ...(free && planWork([thing], placed, viewer).ok ? ['build'] : []),
@@ -44,14 +45,15 @@ export const workbenchText = ({ id, kind }: ThingDef, { viewer, placed }: LookOn
   return owner ? `${owner.character === viewer.human ? 'Your' : `${owner.name}'s`} ${kind}, for anyone to use.` : `A ${kind} that is nobody's: anyone may use it, and ${MAY_GO}.`;
 };
 
-/** Whose it is, or that it is nobody's any more, and where one goes in. */
+/** Whose it is, or that it is nobody's any more, what beds are to let in it (town-mzt.3), and where one goes in. */
 export const tellBuilding: Teller = (thing, on) => {
   const { id, kind, cells } = thing;
-  const { viewer, placed } = on;
+  const { viewer, placed, lettingOf } = on;
   const { owner } = placed.get(id) ?? {};
   const [x, y] = [Math.min(...cells.map(([cx]) => cx)), Math.min(...cells.map(([, cy]) => cy))];
   const door = BUILDS[kind].room && doorstep({ kind, x, y });
   const [is] = BUILDS[kind].names;
   const whose = owner ? `${owner.character === viewer.human ? 'your' : `${owner.name}'s`} ${is}` : `an abandoned ${is}: nobody looks after it, and ${MAY_GO}`;
-  return { ...(owner ? {} : { state: 'abandoned' }), text: `${capital(whose)}.${door ? ` Its door is at ${whereText(door.door)}.` : ''}`, ...tellUpkeep(thing, on) };
+  const beds = bedsToLet(placed, lettingOf).filter(({ house }) => house.id === id);
+  return { ...(owner ? {} : { state: 'abandoned' }), text: `${capital(whose)}${beds.length ? `: ${toLetText(beds)}` : ''}.${door ? ` Its door is at ${whereText(door.door)}.` : ''}`, ...tellUpkeep(thing, on) };
 };

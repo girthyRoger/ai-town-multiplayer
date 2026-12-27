@@ -15,7 +15,7 @@ import { positionAt } from './aiTown/movement';
 import { workOf, workerAt } from './aiTown/crafting';
 import { withRubble } from './aiTown/mining';
 import { makerAt } from './aiTown/recipes';
-import { lettingTo } from './aiTown/rents';
+import { lettingTo, maySleepIn } from './aiTown/rents';
 import { mapNow } from './aiTown/mapNow';
 import { loadMap, loadMaps, statesIn } from './aiTown/loadMap';
 import type { SerializedWorldMap } from './aiTown/worldMap';
@@ -36,7 +36,7 @@ import {
 } from './aiTown/things';
 import { isFainted, secondsUntilAwake } from './aiTown/hunger';
 import { Bought, boughtToday } from './aiTown/buyers';
-import { isAtWrongSide } from './aiTown/reach';
+import { isAtWrongSide, withinReach } from './aiTown/reach';
 import { sittersAt } from './aiTown/seating';
 import { playingText } from './aiTown/draughts';
 import { HANDS, canGetUp, isHands, maySleep, outCold } from './aiTown/rest';
@@ -47,6 +47,8 @@ import { COMMANDS, isCommand } from './aiTown/commands';
 import { putDownWork } from './aiTown/work';
 import { InSpirits, spiritsOf, spiritsText } from './aiTown/workSpeed';
 import { WORKS } from './aiTown/works';
+import { worksAs } from './aiTown/fires';
+import { mayUse, notTheirsText } from './aiTown/homes';
 import { kindFor } from './aiTown/toldKinds';
 import { NO_STORE } from './aiTown/refusals';
 import { loadKept } from './aiTown/kept';
@@ -81,9 +83,16 @@ export function refuseIfNoStore(contract: string | undefined) {
   }
 }
 
-// No store within reach, pointing to the nearest in view.
+/** What is in view is in the area that they are in. */
+const whereIn = (t: Pick<ThingInView, 'id' | 'kind'>, { inside }: Pick<WorldPlayer, 'inside'>) => ({ id: t.id, kind: t.kind, area: inside });
+
+// No store of theirs within reach: whose the one there is, or else pointing to the nearest in view.
 export function refuseNoStoreInReach(contract: string | undefined, world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState): never {
-  const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isStore(t.kind));
+  const { placed } = carry.town.world;
+  const stores = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry).filter((t) => isStore(t.kind)) : [];
+  const next = stores.find((t) => mayUse(placed, whereIn(t, me), me));
+  const [nearest] = stores;
+  if (nearest && !mayUse(placed, whereIn(nearest, me), me) && withinReach(me.position, nearest)) throw new ConvexError(notTheirsText(placed, whereIn(nearest, me)));
   throw new ConvexError(pointing(contract, NO_STORE, next));
 }
 
@@ -119,7 +128,7 @@ export async function refuseWork<Refused extends WorkRefused>(contract: string |
   const map = await mapAfter(db, world, carry);
   const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
   const kinds = at === undefined ? [] : [at].flat();
-  const next = inView.find((t) => kinds.includes(t.kind));
+  const next = inView.find((t) => kinds.includes(worksAs(t.kind)));
   const beside = besideIt && next && isAtWrongSide(me.position, next) ? ` ${besideIt}` : '';
   // That none is in view is not said to one beside another fire, nor to one whose older CLI calls something in view the same.
   const alike = asTold(contract, inView).some((t) => kinds.some((kind) => t.kind === kindFor(contract, kind)));
@@ -199,6 +208,8 @@ export type CarryState = {
   // All that commands are planned on, what characters owe each other among it (town-g8u.1). `things`, `map` and
   // `nameOf` are filled in only if a command was queued, or they were asked for (`atThings`): `mapAfter` is there always.
   town: Town;
+  // Has what is in these stores with the rest (`town.world.stores`): what is in one that a player put up is read only when it is asked for.
+  readStores: (stores: string[]) => Promise<void>;
 };
 
 // The inputs that end work and eating a bread, as the engine applies them.
@@ -293,7 +304,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     if (input.name === 'sleep') {
       // As the engine refuses it: half rested will do beside a free bed (town-4rn.17).
       const here = { ...who, position: positionAt(who, input.received) };
-      const bed = thingWithinReach(town.things, BED, here, (t) => [...carriers.values()].some((p) => p.sleep?.thingId === t.id));
+      const bed = thingWithinReach(town.things, BED, here, (t) => [...carriers.values()].some((p) => p.sleep?.thingId === t.id) || !maySleepIn(town.world, t, who));
       if (!who.energy || !maySleep(who.energy, bed ? 'bed' : 'ground') || inTalk(world, who)) continue;
       putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));
@@ -302,7 +313,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     }
   }
   const { bought, clock, offers, stores, chapterNow } = town.world;
-  return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), makerOf, fisherOf, chopperOf, bought: boughtToday(bought, clock), offers, stores, chapterNow, town };
+  return { stacks, soil, states, carrierOf: (playerId) => carriers.get(playerId), makerOf, fisherOf, chopperOf, bought: boughtToday(bought, clock), offers, stores, chapterNow, town, readStores };
 }
 
 const USES_THINGS = new Set<string>(['sleep', 'leave']);

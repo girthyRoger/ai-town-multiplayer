@@ -2,8 +2,9 @@
 // down, and what one says of itself. It is asked by `look` (tellers.ts) as well as by the commands (buildCommands.ts), so it
 // imports nothing that needs what is placed or the engine.
 import type { Actor } from './actor';
-import { stageOf, wantsOf, whyNoWork } from './building';
+import { buildRow, stageOf, wantsOf, whyNoWork } from './building';
 import { BUILDING_SITE, BUILDS, isBuild } from './builds';
+import { ownerOf as whoseIs } from './homes';
 import { thingsInReach } from './containers';
 import { FIRE_PIT } from './fires';
 import { aThing, capital, listNames } from './names';
@@ -37,7 +38,7 @@ const canGoDown = (kind: string) => kind === BUILDING_SITE || (kind !== FIRE_PIT
  */
 export function planTakeDown(things: ThingDef[], placed: AllPlaced, who: Actor, isInUse: (id: string) => boolean = () => false): { ok: true; thing: ThingDef } | Refused<TakeDownRefused> {
   const near = thingsInReach(things, who, canGoDown).filter((t) => placed.has(t.id));
-  const ownerOf = ({ id }: ThingDef) => placed.get(id)!.owner;
+  const ownerOf = ({ id }: ThingDef) => whoseIs(placed, placed.get(id)!);
   const theirs = near.filter((t) => !ownerOf(t) || ownerOf(t)!.character === who.human);
   const thing = theirs.find((t) => !isInUse(t.id));
   if (thing) return { ok: true, thing };
@@ -51,23 +52,24 @@ export function planTakeDown(things: ThingDef[], placed: AllPlaced, who: Actor, 
 // Words
 // ---------------------------------------------------------------------------
 
-const nameOf = (kind: string) => BUILDS[kind].names[0];
+const nameOf = (kind: string) => buildRow(kind)!.names[0];
 /** "Bram's building site (a smithy)" */
 const siteName = ({ kind, owner }: Pick<Placed, 'kind' | 'owner'>, mine: boolean) => `${mine ? 'your' : owner ? `${owner.name}'s` : 'a'} ${BUILDING_SITE} (${aThing(nameOf(kind))})`;
 
 /** What a site says of itself: whose it is, what has been brought and worked in, and whether it wants more. `mine`: it is the one's who is told. */
 export function siteText(placed: Pick<Placed, 'kind' | 'owner' | 'site'>, mine: boolean): string {
   const { brought, done } = placed.site!;
-  const wants = Object.keys(BUILDS[placed.kind].takes).some((material) => wantsOf(placed, material));
+  const wants = Object.keys(buildRow(placed.kind)!.takes).some((material) => wantsOf(placed, material));
   const there = brought.length ? `${listNames([...brought].sort((a, b) => b.count - a.count).map((b) => told(b)))} brought, ${done || 'none'} worked in` : 'nothing brought yet';
   return `${capital(siteName(placed, mine))}: ${there}. ${wants ? 'It wants more.' : 'All it wants is there.'}`;
 }
 
 /** A site as `look` and `put` tell of it: how far it is built, and what it says of itself. `character`: who is told. */
-export const siteTold = (site: Pick<Placed, 'kind' | 'owner' | 'site'>, character: string | undefined) => ({
-  state: stageOf(site),
-  text: siteText(site, !!site.owner && site.owner.character === character),
-});
+export function siteTold(placed: AllPlaced, id: string, character: string | undefined) {
+  const site = placed.get(id)!;
+  const owner = whoseIs(placed, site);
+  return { state: stageOf(site), text: siteText({ ...site, owner }, !!owner && owner.character === character) };
+}
 
 /** Of goods that a site has no use for, now or ever; which it is, is not told. */
 export const noUseText = (what: string) => `The building site has no use for ${some(what)}.`;

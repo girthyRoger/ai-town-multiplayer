@@ -7,11 +7,12 @@
 import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { toolSpeed } from './belt';
-import { PIECE_MS, bring, isConfirmed, wantsOf } from './building';
+import { PIECE_MS, bring, buildRow, isConfirmed, isFitted, wantsOf } from './building';
 import { GroundRefused, groundRefusal, takeDownRefusal, workRefusal } from './buildText';
-import { BUILDS, isBuild } from './builds';
+import { isBuild } from './builds';
 import { Town, answeredAtOnce, doer, handsOf } from './command';
 import { misfits } from './ground';
+import { freePlace, ownerOf } from './homes';
 import { Placed, addPlaced, fittingsOf, placedId } from './placed';
 import { withinReach } from './reach';
 import { WorkRefusedAt, planTakeDown, planWork } from './sites';
@@ -26,9 +27,13 @@ type Refused<Why> = { ok: false } & Why;
 
 /**
  * Whether the ground can be held for something, its top left cell there: a building's by whoever sees the spot, and what is
- * built with bare hands where they are.
+ * built with bare hands where they are; and that of a bed or a chest by the owner of the house they are in, at its next free place.
  */
-export function planGround({ map, world }: Pick<Town, 'map'> & { world: Pick<Town['world'], 'soil'> }, who: Actor, { kind, x, y }: Spot): { ok: true } | Refused<GroundRefused> {
+export function planGround({ map, world }: Pick<Town, 'map'> & { world: Pick<Town['world'], 'soil' | 'placed'> }, who: Actor, { kind, x, y }: Spot): { ok: true } | Refused<GroundRefused> {
+  if (isFitted(kind)) {
+    const place = freePlace(world.placed, who, kind);
+    return !place.ok || (place.x === x && place.y === y) ? place : { ok: false, reason: 'taken' };
+  }
   if (!isBuild(kind)) return { ok: false, reason: 'noKind' };
   if (who.inside || !map) return { ok: false, reason: 'inside' };
   if (!canSeePlayer(who.position, { x, y })) return { ok: false, reason: 'outOfSight' };
@@ -39,6 +44,10 @@ export function planGround({ map, world }: Pick<Town, 'map'> & { world: Pick<Tow
 
 /** The nearest cell in reach where it fits, north first of those as near, and the one they stand on last. */
 export function spotInReach(town: Parameters<typeof planGround>[0], who: Actor, kind: string): { x: number; y: number } | undefined {
+  if (isFitted(kind)) {
+    const place = freePlace(town.world.placed, who, kind);
+    return place.ok ? { x: place.x, y: place.y } : undefined;
+  }
   const [x, y] = [Math.round(who.position.x), Math.round(who.position.y)];
   const around = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ({ x: x + dx, y: y + dy })));
   const far = (cell: { x: number; y: number }) => (cell.x === x && cell.y === y ? 9 : Math.abs(cell.x - x) + Math.abs(cell.y - y));
@@ -47,8 +56,10 @@ export function spotInReach(town: Parameters<typeof planGround>[0], who: Actor, 
 
 /** The ground is held from now on, and is told of as a site. */
 function holdGround(town: Town, playerId: string, { kind, x, y }: Spot): Placed {
-  const owner = BUILDS[kind].owned && { character: town.playerOf(playerId)!.human!, name: town.nameOf(playerId) };
-  const site = addPlaced(town.world, { kind, x, y, ...(owner ? { owner } : {}), site: { brought: [], done: 0 } });
+  const who = town.playerOf(playerId)!;
+  const owner = buildRow(kind)!.owned && { character: who.human!, name: town.nameOf(playerId) };
+  // Of what is in a house, the house says whose it is.
+  const site = addPlaced(town.world, { kind, x, y, ...(owner ? { owner } : {}), ...(isFitted(kind) ? { area: who.inside } : {}), site: { brought: [], done: 0 } });
   // A site blocks nothing, so nobody has to make way.
   town.rejoin('opened');
   return site;
@@ -58,7 +69,7 @@ function holdGround(town: Town, playerId: string, { kind, x, y }: Spot): Placed 
 export const hammerTime = (tool: 'hammer' | undefined, who: Pick<Actor, 'belt'>, spirits: InSpirits) =>
   workTime(tool ? (PIECE_MS * TIERS.wooden.speed) / toolSpeed(who, 'hammering') : PIECE_MS, spirits);
 /** The game time that the next piece of a building takes someone. */
-export const pieceTime = (kind: string, who: Pick<Actor, 'belt'>, spirits: InSpirits) => hammerTime(BUILDS[kind].tool, who, spirits);
+export const pieceTime = (kind: string, who: Pick<Actor, 'belt'>, spirits: InSpirits) => hammerTime(buildRow(kind)!.tool, who, spirits);
 
 /** What someone would take down. Of it as it was, for the town's own log: what it is, whose, and whether it was a site. */
 function downPlan(town: Town, playerId: string) {
@@ -66,8 +77,8 @@ function downPlan(town: Town, playerId: string) {
   if (!hands.ok) return hands;
   const plan = planTakeDown(town.things, town.world.placed, hands.who, (id) => isInUse(town, id, playerId));
   if (!plan.ok) return plan;
-  const { kind: what, owner, site } = town.world.placed.get(plan.thing.id)!;
-  return { ...plan, what, owner: owner?.character, site: !!site };
+  const { kind: what, site } = town.world.placed.get(plan.thing.id)!;
+  return { ...plan, what, owner: ownerOf(town.world.placed, plan.thing)?.character, site: !!site };
 }
 
 type WorkPlan = { ok: true; thingId: string } | { ok: true; hold: Spot; put: { kind: string; count: number } };
@@ -101,7 +112,7 @@ export const buildCommands = {
       const ground = planGround(town, who, site);
       if (!ground.ok) return ground;
       const put = who.carrying && Math.min(who.carrying.count, wantsOf({ kind: site.kind, site: { brought: [], done: 0 } }, who.carrying.kind));
-      return !put || isConfirmed(site.kind) ? { ok: false, reason: 'noMaterials' } : { ok: true, hold: site, put: { kind: who.carrying!.kind, count: put } };
+      return !put || buildRow(site.kind)!.tool ? { ok: false, reason: 'noMaterials' } : { ok: true, hold: site, put: { kind: who.carrying!.kind, count: put } };
     },
     apply: (town, { playerId, because, spirits }, plan) => {
       const who = town.playerOf(playerId)!;
