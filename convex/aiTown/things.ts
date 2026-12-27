@@ -26,7 +26,7 @@ import { BOARD, BOOKSHELF, isReadable } from './board';
 import { BookView, bookActions, booksView, shelfText } from './books';
 import { BUILDING_SITE, BUILDS } from './builds';
 import { FITTINGS } from './fittings';
-import { mayUse, ownedText } from './homes';
+import { mayEmpty, mayUse, ownedText } from './homes';
 import type { Placed } from './placed';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
 import { tellUpkeep } from './buildTellers';
@@ -528,10 +528,10 @@ export function thingsInView(opts: {
       // A map can have a kind that this server does not know yet, or tells nothing of.
       continue;
     }
-    // What they put in there themselves, which they can always take out again.
+    // What they put in there themselves, which they can always take out again; and of a thing of theirs, all that is in it.
     const { putBy } = opts;
     if (putBy && hands && knows(opts.contract, SAWMILL_CONTRACT)) {
-      const back = goodsIn(opts.states, thing, opts.contract).filter((kind) => planTakeBack([thing], opts.states, putBy, viewer, kind).ok);
+      const back = goodsIn(opts.states, thing, opts.contract).filter((kind) => planTakeBack([thing], opts.states, putBy, viewer, kind, undefined, (t) => mayEmpty(placed, t, viewer)).ok);
       own = { ...own, actions: [...own.actions, ...back.map((kind) => `grab ${kind}`)] };
     }
     const letting = lettingOf(thing);

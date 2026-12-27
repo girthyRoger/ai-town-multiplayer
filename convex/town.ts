@@ -235,7 +235,7 @@ import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadab
 import { countersNow } from './aiTown/countersNow';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
-import { bedsOnBoard, buildActions, storeCalled } from './aiTown/homes';
+import { bedsOnBoard, buildActions, mayEmpty, storeCalled } from './aiTown/homes';
 import { unpack } from './aiTown/placed';
 import { loadPlaced } from './aiTown/rows';
 import { COPPER_ROCK, IRON_ROCK, RUBBLE, TOWN_MAP, kindFor } from './aiTown/toldKinds';
@@ -1332,9 +1332,9 @@ export const grab = mutation({
       return { kind: WATER, taken: fill.taken, ...toldTo(args.contract, { kind: WATER, count: fill.taken }), holding: shown(fill.holding, args.contract), ...(barrel ? { from: BARREL, state: barrelWord(carry.states, barrel.id) } : {}) };
     }
     const plan = planGrab(stacks, mine, kind, count);
-    // Out of what I put it into myself, with none of it on the ground: mine to take, whoever may use the thing by now.
+    // Out of what I put it into myself, with none of it on the ground: mine to take, whoever may use the thing by now; and out of a thing of mine, whoever put it in.
     if (!plan.ok && plan.reason === 'none' && kind && knows(args.contract, SAWMILL_CONTRACT)) {
-      const back = planTakeBack(map?.things ?? [], carry.states, carry.town.world.putBy, mine, kind, count);
+      const back = planTakeBack(map?.things ?? [], carry.states, carry.town.world.putBy, mine, kind, count, (t) => mayEmpty(carry.town.world.placed, t, mine));
       if (back.ok) {
         const { from, taken, left, holding } = back;
         await keepWorldAlive(ctx, worldStatus);

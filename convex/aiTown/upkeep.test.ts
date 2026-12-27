@@ -492,7 +492,7 @@ describe('taking down what stands (town-beo.5)', () => {
     expect(countStored(t.game.world.stores, chest, ROSA.character, 'flour')).toBe(7);
   });
 
-  test('what lies in its furnace, on its anvil or in its oven stays there as it is abandoned, and is lost as it is taken down; its owner has to have used it up', () => {
+  test('what lies in its furnace, on its anvil or in its oven stays there as it is abandoned, and is lost as it is taken down', () => {
     const all = (kind: string, at: Record<string, object>) => {
       const placed = standing({ kind, ...LOT });
       const t = town([beside('p:1', { human: ROSA.character })], { placed });
@@ -507,6 +507,38 @@ describe('taking down what stands (town-beo.5)', () => {
     const holds = (kind: string, count: number) => ({ holds: [{ kind, count }] });
     expect(all('smithy', { furnace: holds('copper ore', 3), anvil: holds('copper', 2) })).toEqual({ wood: 30 });
     expect(all('bakery', { oven: { flour: 6 } })).toEqual({ plank: 45, nails: 10 });
+  });
+
+  test('an owner takes out of their own oven whatever is in it, whoever put it there, and can then take the building down; nobody else can', () => {
+    const at = (human: string) => person('p:1', OVEN_AT.x, OVEN_AT.y + 1, { inside: BAKERY, human });
+    const start = (who: SerializedPlayer) => {
+      const t = town([who], { placed: standing({ kind: 'bakery', ...LOT }), world: { putBy: [{ id: OVEN, what: 'flour', shares: [{ character: ROSA.character, count: 5, age: 100 }, { character: BRAM.character, count: 1 }] }] } });
+      t.game.world.things.set(OVEN, { id: OVEN, flour: 6, water: 2 });
+      return t;
+    };
+    const grab = (t: ReturnType<typeof start>, count?: number) => t.attempt('grab', { playerId: 'p:1', kind: 'flour', from: OVEN, ...(count ? { count } : {}) });
+    const t = start(at(BRAM.character));
+    expect(down(t)).toBe("Can't takeDown: none");
+    expect(grab(t, 7)).toBe("Can't grab: fewer");
+    // Their own first.
+    expect(grab(t, 2)).toBe('done');
+    expect([...t.game.world.putBy.values()]).toMatchObject([{ shares: [{ character: ROSA.character, count: 4 }] }]);
+    expect(grab(t)).toBe('done');
+    expect(t.p('p:1').carrying).toMatchObject({ kind: 'flour', count: 6 });
+    t.p('p:1').position = { x: LOT.x - 1, y: LOT.y + 1 };
+    delete t.p('p:1').inside;
+    expect(down(t)).toBe('done');
+
+    expect(grab(start(at('human p:9')))).toBe("Can't grab: notYours");
+    // Whoever put some in, theirs alone.
+    const hers = start(at(ROSA.character));
+    expect([grab(hers, 6), grab(hers)]).toEqual(["Can't grab: fewer", 'done']);
+    expect(hers.p('p:1').carrying).toMatchObject({ count: 5 });
+    // Once it is abandoned, it is for anyone.
+    const left = start(at('human p:9'));
+    left.skip(UNUSED.building.ms);
+    expect(grab(left)).toBe('done');
+    expect(left.p('p:1').carrying).toMatchObject({ kind: 'flour', count: 6 });
   });
 
   test('not while another sleeps or works in it; one who only stands there is put out in front of the door', () => {

@@ -32,6 +32,12 @@ export function mayUse(placed: AllPlaced, thing: Thing, who: Who): boolean {
   return !owner || owner.character === who.human;
 }
 
+/** Whether all the goods in a thing that something is made in are theirs to take out: of what is fitted into a building, its owner's, or, once it is abandoned, anyone's. Of the town's own, and of a campfire, nobody's: there each takes what they put in. */
+export function mayEmpty(placed: AllPlaced, thing: Thing, who: Who): boolean {
+  const [put, owner] = [placed.get(thing.id), ownerOf(placed, thing)];
+  return owner ? owner.character === who.human : put?.area !== undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Building one in
 // ---------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 // Things that hold something (town-ryd.4, town-ryd.6): a barrel holds water, an oven, a stove and a fire pit what
 // something is made of there (town-eno.9; recipeTable.ts), and a fire the wood it burns (town-8lk.3; fires.ts). `put` moves what a player carries into one within reach; `grab` fills their buckets from
 // open water (water.ts) or from a barrel. Both take no time. What is in a thing is for whoever may use it to make something of,
-// and stays as it is, also while the town is empty; but whoever put it there can take it out again with `grab`, and nobody else,
-// whatever they may use by now. How much there is is told in words, never in numbers: it is judged by eye.
+// and stays as it is, also while the town is empty; but whoever put it there can take it out again with `grab`, whatever they may use
+// by now, and whose the thing is can take out all of it (`mayEmpty`, homes.ts); nobody else can. How much there is is told in words, never in numbers: it is judged by eye.
 //
 // The rules here work on plain data, as in stacks.ts, so the engine and the player API (which
 // answers before the engine has applied the command) decide in the same way.
@@ -19,7 +19,7 @@ import { Carrying, Stack, WATER, WOOD, knowsStack, stackLimit, stacksInReach } f
 import type { ThingDef, ThingState } from './things';
 import type { Placed } from './placed';
 import type { FeeDue, NotLet, Unpaid } from './rents';
-import { PutBy, noteTaken, ownOf } from './putBy';
+import { PutBy, noteTaken, takeableOf } from './putBy';
 import { withinReach } from './reach';
 import { nearestCell } from './vision';
 
@@ -205,24 +205,25 @@ export const staysTheirs = (container: string, kind: string) => capacityOf(conta
 export type TakeBackPlan =
   // `left`: how many of theirs are in there still.
   | ({ ok: true; from: ThingDef; kind: string; taken: number; left: number } & Taking)
-  // Why not: none of it is in anything in reach; what is, others put there; they put in fewer; there is no room in the arms.
+  // Why not: none of it is in anything in reach; what is, others put there; they put in fewer, or, where they may take `all`, there are fewer; there is no room in the arms.
   | { ok: false; reason: 'none'; kind: string }
   | { ok: false; reason: 'notYours'; kind: string; into: string }
-  | { ok: false; reason: 'fewer'; kind: string; into: string; left: number }
+  | { ok: false; reason: 'fewer'; kind: string; into: string; left: number; all: boolean }
   | NoRoom;
 
 /**
  * What taking a kind of goods back out of the nearest thing in reach that has some of theirs would do: all that they put in and
- * is still there, or `count` of it, up to what the arms hold. What is let or paid for is not asked: it is theirs.
+ * is still there, or `count` of it, up to what the arms hold. What is let or paid for is not asked: it is theirs. `mayEmpty`:
+ * whether all that is in a thing is theirs to take, whoever put it there; what they put in themselves goes first.
  */
-export function planTakeBack(things: ThingDef[], states: States, putBy: PutBy, who: Actor, kind: string, count?: number): TakeBackPlan {
+export function planTakeBack(things: ThingDef[], states: States, putBy: PutBy, who: Actor, kind: string, count: number | undefined, mayEmpty: (thing: ThingDef) => boolean): TakeBackPlan {
   const holders = thingsInReach(things, who, (container) => staysTheirs(container, kind)).filter((t) => heldIn(states, t.id, kind) > 0);
   if (!holders.length) return { ok: false, reason: 'none', kind };
-  const ownIn = (t: ThingDef) => ownOf(putBy, t.id, kind, heldIn(states, t.id, kind), who.human);
+  const ownIn = (t: ThingDef) => takeableOf(putBy, t.id, kind, heldIn(states, t.id, kind), who.human, mayEmpty(t));
   const from = holders.find(ownIn);
   if (!from) return { ok: false, reason: 'notYours', kind, into: holders[0].kind };
   const { count: own, age } = ownIn(from)!;
-  if (count !== undefined && count > own) return { ok: false, reason: 'fewer', kind, into: from.kind, left: own };
+  if (count !== undefined && count > own) return { ok: false, reason: 'fewer', kind, into: from.kind, left: own, all: mayEmpty(from) };
   const room = roomFor(who, kind);
   if (!room.ok) return room;
   const taken = Math.min(count ?? own, room.room);

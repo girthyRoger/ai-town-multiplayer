@@ -8,6 +8,7 @@ import type { Actor } from './actor';
 import { Town, aimedAtOnce, answeredAtOnce, doer, handsOf } from './command';
 import { FillPlan, TakeBackPlan, applyFill, applyPut, applyTakeBack, heldIn, planFill, planPut, planTakeBack, staysTheirs, waterSource } from './containers';
 import { hasFire } from './fires';
+import { mayEmpty } from './homes';
 import { parseGameId } from './ids';
 import { notePut } from './putBy';
 import { dropRefusal, fillRefusal, grabRefusal, putRefusal, takeBackRefusal } from './refusals';
@@ -19,13 +20,13 @@ import { waterInReach } from './water';
 const waterFor = ({ things, world, map }: Town, who: Actor) => waterSource(things, world.things, who, map && waterInReach(map, who));
 
 export const goodsCommands = {
-  // From the stack within reach, or, with `kind` water, into the buckets; or, with `from`, what they put into that thing back out of it.
+  // From the stack within reach, or, with `kind` water, into the buckets; or, with `from`, what they put into that thing back out of it, or, of a thing of theirs, what anyone did.
   grab: answeredAtOnce({
     args: { playerId: v.string(), kind: v.optional(v.string()), count: v.optional(v.number()), from: v.optional(v.string()) },
     plan: (town, { playerId, kind, count, from }) => {
       const hands = handsOf(town, playerId);
       if (!hands.ok) return hands;
-      if (kind && from) return planTakeBack(town.things.filter((t) => t.id === from), town.world.things, town.world.putBy, hands.who, kind, count);
+      if (kind && from) return planTakeBack(town.things.filter((t) => t.id === from), town.world.things, town.world.putBy, hands.who, kind, count, (t) => mayEmpty(town.world.placed, t, hands.who));
       if (kind === WATER) return planFill(town.world.things, hands.who, waterFor(town, hands.who), count);
       return planGrab(town.world.stacks.values(), hands.who, kind, count);
     },

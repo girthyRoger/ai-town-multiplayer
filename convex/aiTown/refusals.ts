@@ -153,6 +153,7 @@ export function takeBackRefusal(plan: No<TakeBackPlan>, called: (kind: string) =
     case 'notYours':
       return `The ${plan.kind} in this ${called(plan.into)} is not yours to take: you put none in.`;
     case 'fewer':
+      if (plan.all) return `There ${areSeveral(plan.kind, plan.left) ? 'are' : 'is'} only ${told({ kind: plan.kind, count: plan.left })} in this ${called(plan.into)}.`;
       return `Only ${told({ kind: plan.kind, count: plan.left })} in this ${called(plan.into)} ${areSeveral(plan.kind, plan.left) ? 'are' : 'is'} yours.`;
     case 'otherKind':
       return oneKind(plan.holding);

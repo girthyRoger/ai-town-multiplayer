@@ -1,7 +1,7 @@
 // Who put down what lies on the ground, and who put what in a thing that something is made in. For the town's
 // own log (town-3fb.10): so that a stack picked up by someone else, and bread baked from another's
-// flour, can be counted. And, of what is in a thing, so that whoever put it there can take it out again, and nobody else
-// (`planTakeBack`, containers.ts). No player is told of another's, and the page is not sent any of it (world.ts).
+// flour, can be counted. And, of what is in a thing, so that whoever put it there can take it out again, and nobody else but
+// whose the thing is (`planTakeBack`, containers.ts). No player is told of another's, and the page is not sent any of it (world.ts).
 //
 // It is kept apart from the stacks and the things, and changes nothing about them. How many there are is theirs to say: what is
 // kept here is made to agree with it each time it is used, so what spoils or is set by a host needs no care here.
@@ -73,9 +73,9 @@ export function notePut(putBy: PutBy, id: string, what: string, there: number, m
   save(putBy, id, what, merged([...agreed(putBy, id, what, there), ...more]));
 }
 
-/** How many of the `there` that are there a character put there, and how old those are; undefined: none. */
-export function ownOf(putBy: PutBy, id: string, what: string, there: number, character: string | undefined): Part | undefined {
-  const own = agreed(putBy, id, what, there).filter((s) => character !== undefined && s.character === character);
+/** How many of the `there` that are there a character put there, or, for whoever may take them `all`, how many there are; and how old those are; undefined: none. */
+export function takeableOf(putBy: PutBy, id: string, what: string, there: number, character: string | undefined, all: boolean): Part | undefined {
+  const own = agreed(putBy, id, what, there).filter((s) => all || (character !== undefined && s.character === character));
   return own.length ? own.reduce<Part>((a, b) => ({ count: a.count + b.count, age: joinedAge(a, b) }), { count: 0 }) : undefined;
 }
 

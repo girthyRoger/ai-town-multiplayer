@@ -98,6 +98,16 @@ describe('what an owner asks for the use of what is theirs (town-r1r.4)', () => 
     expect(await t.sent()).toMatchObject([{ name: 'grab', args: { kind: 'flour', count: 3, from: 'oven:39,20' } }, { name: 'grab' }, { name: 'grab' }]);
   });
 
+  test('an owner is offered what a guest left in their oven, and told how much there is, not whose', async () => {
+    const t = await atOven();
+    await t.putUp({ id: 'oven:39,20', kind: 'oven', x: 39, y: 20, owner: { character: t.characterOf('Tess'), name: 'Tess' }, state: { flour: 6 } });
+    await t.setWorld({ putBy: [{ id: 'oven:39,20', what: 'flour', shares: [{ character: t.characterOf('Theo'), count: 6 }] }] } as object);
+    await t.change('Tess', { carrying: undefined } as object);
+    expect((await t.oven('Tess')).actions).toContain('grab flour');
+    expect(await t.refused('Tess', grab, { kind: 'flour', count: 7 })).toBe('There is only 6 flour in this oven.');
+    expect(await t.as('Tess', grab, { kind: 'flour' })).toMatchObject({ taken: 6, left: 0, from: 'oven' });
+  });
+
   test('what was put in a moment ago is offered back, before the engine has taken it in', async () => {
     const t = await atOven();
     await t.change('Tess', { carrying: { kind: 'flour', count: 4 } } as object);
