@@ -500,12 +500,40 @@ docker run --rm -p 127.0.0.1:6791:6791 -e NEXT_PUBLIC_DEPLOYMENT_URL=http://127.
   ghcr.io/convex/convex-dashboard:4133a70fbe1fb3565c51e806a362d3c11a4afed4
 ```
 
-## Before the first chapter
+## A new edition of the town
 
-The town starts again once before its first chapter: the world, memories, coins and history go, and
-approved emails, sign-ins and characters stay (docs/DESIGN.md). It can't be undone except from a
-backup, so take a portable copy first with [`backup.sh`](backup.sh). With the admin connection and
-key set as above:
+Some releases bring a new town: another map, and a new chapter. Their notes say so. The first time a
+server runs one, **it clears its town and starts the new one by itself**, within a minute of the deploy
+and with nothing for you to run. It happens once, on every server: staging as the change is merged,
+production as you deploy the release. Everything of the town goes: the world, its history, goods,
+coins, debts and soil. Approved emails, sign-ins and characters stay, and the characters keep what they
+remember, whom they know and their books (docs/DESIGN.md). Players who are in the town are out of it
+at once, and are told that the town has not been set up yet until the new one is there, seconds to a
+few minutes later.
+
+**Take a backup with [`backup.sh`](backup.sh) before you deploy such a release.** There is no way back but
+that: the old town is gone, and the backend refuses an earlier release while the new town is there. To go
+back, with the admin connection and key set as above (tried on a local backend):
+
+1. `npx convex run testing:wipeAllTables`, and wait until `npx convex data worldStatus` and
+   `npx convex data characters` say there are none. This removes the sign-ins too: the backup has them.
+2. Deploy the earlier release (Actions > **Deploy (production)**, with its tag).
+3. `npx convex import --replace-all <the backup>.zip`, then `npx convex run testing:kick`.
+
+Import the backup only once the earlier release is deployed: the new one would clear the old town again.
+
+The deploy workflows wait for the new town. To look for yourself, with the admin connection and key set
+as above:
+
+```sh
+npx convex run testing:startedAgain    # "done": true once there is a town
+npx convex logs                        # what was cleared, and that the new town is there
+```
+
+If clearing is interrupted, by a restart or another deploy, it goes on by itself within a minute.
+
+To clear the town at another time, run this. It also clears what the characters remember, whom they know
+and their books, and no chapter begins until you start one:
 
 ```sh
 npx convex run testing:startAgain '{"confirm":"clear the town"}'   # refused while a CLI player is in the town
@@ -513,8 +541,8 @@ npx convex run testing:startedAgain                                # repeat unti
 npx convex run testing:startChapter                                # when the chapter is to begin
 ```
 
-To clear it with players in the town, add `"withPlayers":true`: they are out of it at once. It makes
-the new world itself. Never `testing:wipeAllTables` here: that removes the sign-ins and emails too.
+With players in the town, add `"withPlayers":true`: they are out of it at once. It makes the new world
+itself. Never `testing:wipeAllTables` here: that removes the sign-ins and emails too.
 
 ## Backups and restore
 
