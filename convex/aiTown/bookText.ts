@@ -1,7 +1,8 @@
 // What the books say (town-0jt.2, town-p59.9, town-beo.9, town-r1r.6): one book a trade, and all of its trade in it. Each is
 // written from the game's own tables as it is read, so that it tells the numbers as they are: a new crop, recipe or
 // building is in its book by its row. Nothing here is a number of the game; those that a later lane brings come by way of
-// bookNumbers.ts. The shelf they stand on, and buying and reading them, is in books.ts.
+// bookNumbers.ts. The shelf they stand on, and buying and reading them, is in books.ts,
+// which may not import this: things.ts imports that, and much here comes of things.ts.
 //
 // Which book has a row is said once, in BOOK_OF. A recipe says it itself. The other tables are read by the whole game, and
 // what a row of theirs is says already which trade it is of, so they have no field for it.
@@ -11,6 +12,7 @@
 import { SERVER_VERSION } from '../contract';
 import { BELT } from './belt';
 import { NUMBERS } from './bookNumbers';
+import { TITLES } from './books';
 import { BUILDS, WORKBENCH, spotsOf } from './builds';
 import { BUYERS } from './buyers';
 import { whereText } from './cells';
@@ -45,17 +47,6 @@ import type { SerializedWorldMap } from './worldMap';
 export type BookSection = { kind: 'book'; text: string; lines: string[] };
 /** Who reads, and where. `contract`: of their CLI, which has its own words for some things; absent: the newest. `map`: the town as it is now. */
 export type Reading = { contract?: string; map?: Pick<SerializedWorldMap, 'things' | 'places'> | null };
-
-/** Titles as real books have them (the owner, 26 Dec 2026). */
-export const TITLES: Record<BookId, string> = {
-  fishing: "Still Waters: An Angler's Notes",
-  farming: "The Tiller's Almanac",
-  cooking: 'The Hearth and Oven Cookbook',
-  tools: "A Toolmaker's Primer",
-  building: 'From Logs to Lodgings',
-  mining: "Veins and Seams: A Prospector's Guide",
-  smithing: 'Hammer and Tongs',
-};
 
 // ---------------------------------------------------------------------------
 // Which book has what
@@ -393,5 +384,6 @@ function smithing(on: Reading): BookSection[] {
   ];
 }
 
-/** All that each book says to whoever reads it. */
-export const WRITTEN: Record<BookId, (on: Reading) => BookSection[]> = { fishing, farming, cooking, tools, building, mining, smithing };
+const WRITERS: Record<BookId, (on: Reading) => BookSection[]> = { fishing, farming, cooking, tools, building, mining, smithing };
+/** All that a book says to whoever reads it. */
+export const writeBook = (book: string, on: Reading): BookSection[] => WRITERS[book as BookId](on);

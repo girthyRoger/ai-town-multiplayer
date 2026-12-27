@@ -4,8 +4,8 @@
 import { ECONOMY_CONTRACT } from '../contract';
 import { defaultWorldMap } from '../map';
 import { NUMBERS } from './bookNumbers';
-import { BOOK_OF, JOBS, TITLES, timeText } from './bookText';
-import { BOOKS, bookNamed, booksView, knowsBook, shelfFor, shelfText, whichBook } from './books';
+import { BOOK_OF, JOBS, timeText, writeBook } from './bookText';
+import { BOOKS, TITLES, bookNamed, booksView, knowsBook, shelfFor, shelfText, whichBook } from './books';
 import { BUILDS, BUILDING_SITE, isBuild, spotsOf } from './builds';
 import { RELEASED_CONTRACT } from './busySpot.forTests';
 import { BUYERS } from './buyers';
@@ -42,8 +42,8 @@ const ALL = Object.keys(BOOKS) as BookId[];
 const LONGEST = 3500;
 
 type Line = { under: string; line: string };
-const linesOf = (book: string, contract?: string): Line[] => BOOKS[book].write({ map, contract }).flatMap(({ text, lines }) => lines.map((line) => ({ under: text, line })));
-const wholeText = (book: string, contract?: string) => BOOKS[book].write({ map, contract }).flatMap(({ text, lines }) => [text, ...lines]).join('\n');
+const linesOf = (book: string, contract?: string): Line[] => writeBook(book, { map, contract }).flatMap(({ text, lines }) => lines.map((line) => ({ under: text, line })));
+const wholeText = (book: string, contract?: string) => writeBook(book, { map, contract }).flatMap(({ text, lines }) => [text, ...lines]).join('\n');
 
 /** What else a word begins, which it then is not: "copper" is not told of by "copper ore". */
 const longer = (text: string) => {
@@ -181,10 +181,10 @@ test('no book names a building or a thing that the town has none of and nobody c
 
 test('a prospector is told where the rocks are, from the map as it is', () => {
   const rocks = [[3, 4], [5, 6]].map(([x, y]) => ({ id: `r:${x}`, kind: COPPER_ROCK, cells: [[x, y]] }));
-  const says = (things: object[]) => BOOKS.mining.write({ map: { ...map, things } as typeof map })[0].lines.slice(1);
+  const says = (things: object[]) => writeBook('mining', { map: { ...map, things } as typeof map })[0].lines.slice(1);
   expect(says(rocks)).toEqual([expect.stringMatching(/^There are 2 copper rocks, by the .+\. Row by row, y before x: 4: 3; 6: 5\.$/)]);
   expect(says([])).toEqual([]);
-  expect(BOOKS.mining.write({}).length).toBeGreaterThan(0);
+  expect(writeBook('mining', {}).length).toBeGreaterThan(0);
 });
 
 // ---------------------------------------------------------------------------
@@ -242,7 +242,7 @@ test('a book is no longer than an agent can afford to read, and reads as sentenc
 
 test('Still Waters, as it is read', () => {
   const lines = linesOf('fishing').map(({ line }) => line);
-  expect(BOOKS.fishing.write({}).map(({ kind, text }) => [kind, text])).toEqual(['Waiting for a bite', 'Rod and knife', 'Gutting', 'How long a fish keeps', 'Last of all'].map((text) => ['book', text]));
+  expect(writeBook('fishing', {}).map(({ kind, text }) => [kind, text])).toEqual(['Waiting for a bite', 'Rod and knife', 'Gutting', 'How long a fish keeps', 'Last of all'].map((text) => ['book', text]));
   const { mean, deviation, least, most } = CATCH;
   expect(lines[1]).toBe(`A bite usually takes ${timeText(mean)}. Two in three come between ${timeText(mean - deviation)} and ${timeText(mean + deviation)}, none before ${timeText(least)} and none after ${timeText(most)}.`);
   expect(lines).toContain('Cooked, a fish is a meal: "The Hearth and Oven Cookbook" tells how, at a lit campfire.');

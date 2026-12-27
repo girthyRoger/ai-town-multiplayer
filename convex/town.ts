@@ -217,7 +217,8 @@ import type { Taking } from './aiTown/belt';
 import { WORKBENCH } from './aiTown/builds';
 import { TOOLS, isTool } from './aiTown/tools';
 import * as toolsApi from './api/tools';
-import { BOOKS, applyBuy, bookRefusal, boughtBookText, knowsBook, planBuy, planRead, shelfEffect, shelfFor, whichBook } from './aiTown/books';
+import { writeBook } from './aiTown/bookText';
+import { applyBuy, bookRefusal, boughtBookText, knowsBook, planBuy, planRead, shelfEffect, shelfFor, whichBook } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
@@ -2229,7 +2230,7 @@ async function readBook(ctx: MutationCtx, contract: string | undefined, world: W
   if (!plan.ok) throw new ConvexError(shelfRefusal(contract, plan, world, me, map, carry));
   const { book, title } = plan;
   await logNow(ctx.db, world, { kind: 'bookRead', playerId: me.id, character: mine.human!, book });
-  return { kind: BOOKSHELF, book, title, sections: BOOKS[book].write({ contract, map }) };
+  return { kind: BOOKSHELF, book, title, sections: writeBook(book, { contract, map }) };
 }
 
 const shelfRefusal = (contract: string | undefined, plan: Parameters<typeof bookRefusal>[0], world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState) =>

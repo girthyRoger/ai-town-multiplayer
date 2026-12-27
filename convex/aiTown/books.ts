@@ -1,19 +1,30 @@
 // The bookshelf (town-0jt.2): next to it a character buys a book for coins and reads those they have bought, whenever they
 // like; neither takes any time. A book is no goods: it is not carried, traded or stored. That a character has bought it
 // is kept with them, as coins are, through leaving, dying and a chapter's end, until the town starts over. A book tells how
-// the game works, and never unlocks anything (town-0jt.4). What each says is in bookText.ts.
+// the game works, and never unlocks anything (town-0jt.4). What each says is in bookText.ts, which
+// imports this and not the other way: things.ts needs the shelf, and the writing needs things.ts.
 //
 // The rules here work on plain data, as in buyers.ts, so the engine and the player API (which answers before the
 // engine has applied the command) decide in the same way. The command is in bookCommands.ts.
 import { ECONOMY_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, knows } from '../contract';
 import type { Actor } from './actor';
 import { BOOKSHELF } from './board';
-import { BookSection, Reading, TITLES, WRITTEN } from './bookText';
 import { coinsText } from './chapter';
 import { thingsInReach } from './containers';
 import { listNames } from './names';
 import type { BookId } from './recipeTable';
 import type { ThingDef } from './things';
+
+/** Titles as real books have them (the owner, 26 Dec 2026). */
+export const TITLES: Record<BookId, string> = {
+  fishing: "Still Waters: An Angler's Notes",
+  farming: "The Tiller's Almanac",
+  cooking: 'The Hearth and Oven Cookbook',
+  tools: "A Toolmaker's Primer",
+  building: 'From Logs to Lodgings',
+  mining: "Veins and Seams: A Prospector's Guide",
+  smithing: 'Hammer and Tongs',
+};
 
 /** The coins for each, and the first contract that knows of it: a CLI from before a trade has no use for its book. */
 const FOR_SALE: Record<BookId, { price: number; since: string }> = {
@@ -26,8 +37,8 @@ const FOR_SALE: Record<BookId, { price: number; since: string }> = {
   smithing: { price: 25, since: SMITHY_CONTRACT },
 };
 /** Every book, one a trade (town-p59.11), by the word it is bought and read with. */
-export const BOOKS: Record<string, { title: string; price: number; since: string; write: (on: Reading) => BookSection[] }> = Object.fromEntries(
-  (Object.keys(FOR_SALE) as BookId[]).map((book) => [book, { title: TITLES[book], ...FOR_SALE[book], write: WRITTEN[book] }]),
+export const BOOKS: Record<string, { title: string; price: number; since: string }> = Object.fromEntries(
+  (Object.keys(FOR_SALE) as BookId[]).map((book) => [book, { title: TITLES[book], ...FOR_SALE[book] }]),
 );
 /** Whether a CLI is told of a book. The engine leaves none out. */
 export const knowsBook = (contract: string | undefined) => (book: string) => knows(contract, BOOKS[book].since);
