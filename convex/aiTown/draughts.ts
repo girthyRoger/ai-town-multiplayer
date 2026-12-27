@@ -15,7 +15,7 @@ import { parseGameId } from './ids';
 import { START, QUIET_DRAW, Side, legalMoves, moveName, moveNamed, otherSide, piecesOf, playMove } from './draughtsRules';
 import { joiningOf } from './group';
 import { DRAUGHTS_TABLE, SeatLeft, tablemates } from './seating';
-import { canSeePlayer, compassDirection, nearestCell, sameArea } from './vision';
+import { canSeePlayer, nearestCell, sameArea, seenFrom } from './vision';
 
 /** An ask that isn't answered lapses. */
 export const ASK_LASTS_MS = 2 * 60_000;
@@ -100,10 +100,9 @@ function news(game: Game, tableId: string, members: string[], what: DraughtsNews
   if (!table) return;
   for (const viewer of game.world.players.values()) {
     if (!viewer.human || viewer.outCold || members.includes(viewer.id)) continue;
-    const { cell, distance: cells } = nearestCell(table, viewer.position);
+    const { cell } = nearestCell(table, viewer.position);
     if (!sameArea(viewer, { inside: table.area }) || !canSeePlayer(viewer.position, cell)) continue;
-    const direction = compassDirection(viewer.position, cell);
-    game.recordEvent({ kind: 'draughtsNews', viewer: viewer.id, members, direction, cells: Math.round(cells), ...what }, [viewer.id]);
+    game.recordEvent({ kind: 'draughtsNews', viewer: viewer.id, members, ...seenFrom(viewer.position, cell), ...what }, [viewer.id]);
   }
 }
 
@@ -161,7 +160,7 @@ export function resultText({ red, black, winner, how }: NonNullable<DraughtsTabl
 
 /** What others at hand are told. */
 export function draughtsNewsText(e: DraughtsNews, [one, two]: string[], winner: string | undefined, at: string): string {
-  if (e.what === 'started') return `${one} and ${two} ${e.saved ? 'picked up their game' : 'started a game'} of draughts (${at}).`;
+  if (e.what === 'started') return `${one} and ${two} ${e.saved ? 'picked up their game' : 'started a game'} of draughts${at}.`;
   if (e.what === 'unfinished') return `${one} and ${two}'s game of draughts ended unfinished.`;
   return winner ? `${winner} beat ${winner === one ? two : one} at draughts.` : `${one} and ${two} drew at draughts.`;
 }

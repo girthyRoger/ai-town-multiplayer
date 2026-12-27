@@ -14,7 +14,7 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { aThing } from './names';
 import type { Place } from './worldMap';
-import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, NOTICES_CONTRACT, knows } from '../contract';
 import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, planGrab, stacksInReach, told, toldTo } from './stacks';
 import { isFood } from './foods';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, waterSource } from './containers';
@@ -27,6 +27,7 @@ import { FITTINGS } from './fittings';
 import type { Placed } from './placed';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
 import { TELLERS } from './tellers';
+import { kindName, whereTold } from './telling';
 import { classProps } from './tileClasses';
 import { COPPER_ROCK, IRON_ROCK, RUBBLE, STOVE, TOLD, TOWN_MAP } from './toldKinds';
 import type { WearWord } from './wear';
@@ -237,6 +238,8 @@ export type ThingInView = {
   // What its owner asks for the use of it, and how it has worn (tellers.ts).
   price?: number;
   wear?: WearWord;
+  // What `look <thing>` alone says of it (about.ts); only when asked for (`closer`).
+  detail?: string;
   // An oven: whether it is lit (contract 0.4.14); a fire pit says so by its `state`.
   fire?: FireWord;
   // A lit fire: how long the wood in it lasts, in words.
@@ -328,6 +331,8 @@ export function thingsInView(opts: {
   carrying?: Carrying;
   // And the tools on their belt (belt.ts), for what a teller says can be done.
   belt?: Carrying[];
+  // Whether to tell the `detail` of a thing too, for a closer look at one (about.ts).
+  closer?: boolean;
   outCold?: boolean;
   // The viewer's character, whose soil is theirs (town-8lk.9).
   character?: string;
@@ -396,7 +401,7 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const told = (id: string) => (id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone');
     const who = (id: string | undefined) => (id === undefined ? undefined : told(id));
-    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wear' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wear' | 'detail' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -454,7 +459,7 @@ export function thingsInView(opts: {
       own = { books, text: shelfText(books), actions: hands ? bookActions(thing, reader) : [] };
     } else if (isReadable(thing.kind)) {
       // What is on it is told by reading it, next to it.
-      own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(opts.debtActions ?? [])] : [] };
+      own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(thing.kind === BOARD && knows(opts.contract, NOTICES_CONTRACT) ? ['notice'] : []), ...(opts.debtActions ?? [])] : [] };
     } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
       own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), actions: sleeper ? [] : ['sleep'] };
@@ -489,8 +494,8 @@ export function thingsInView(opts: {
       };
     } else if (Object.hasOwn(TELLERS, thing.kind)) {
       const on = { viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed: opts.placed ?? NOTHING_PLACED, contract: opts.contract, inReach: withinReach(opts.from, thing), hands, free, who: told };
-      const { detail: _, actions = [], ...looks } = TELLERS[thing.kind](thing, on);
-      own = { ...looks, actions };
+      const { detail, actions = [], ...looks } = TELLERS[thing.kind](thing, on);
+      own = { ...looks, ...(opts.closer && detail ? { detail } : {}), actions };
     } else {
       // A map can have a kind that this server does not know yet, or tells nothing of.
       continue;
@@ -561,14 +566,14 @@ const SOIL_SPOTS: Record<string, { one: string; states: SoilWord[] }> = {
   'bare soil': { one: 'bare soil', states: ['bare', 'growing over'] },
   'ripe crop': { one: 'a ripe crop', states: ['ripe'] },
 };
-/** The nearest cell of it to someone, among what they see; `one`: how it is told. */
+/** The nearest cell of it to someone, among what they see; `cells`: all of it in that field; `one`: how it is told. */
 export function nearestSpot(inView: ThingInView[], from: Point, spot: string) {
   const { one, states } = SOIL_SPOTS[spot];
   return inView
     .filter((t) => t.mine)
     .flatMap((t) => {
       const cells = (t.plots ?? []).filter((p) => states.includes(p.state)).map((p) => [p.x, p.y]);
-      return cells.length ? [{ id: t.id, kind: spot, one, near: t.near, ...nearestCell({ cells }, from) }] : [];
+      return cells.length ? [{ id: t.id, kind: spot, one, cells, near: t.near, ...nearestCell({ cells }, from) }] : [];
     })
     .sort((a, b) => a.distance - b.distance || a.cell.y - b.cell.y || a.cell.x - b.cell.x)[0];
 }
@@ -583,25 +588,18 @@ export function fieldFor(t: ThingInView, contract: string | undefined): ThingInV
   return inWordsBefore(field, knows(contract, COINS_CONTRACT) ? BEFORE_FIELDS : BEFORE_STAGES);
 }
 
-/** "4 cells north-west, by the copse" */
-export function whereIs(t: Pick<ThingInView, 'distance' | 'direction' | 'near'>): string {
-  const cells = Math.round(t.distance);
-  const where = cells === 0 || !t.direction ? 'right here' : `${cells} cell${cells === 1 ? '' : 's'} ${t.direction}`;
-  return `${where}${t.near ? `, by ${t.near.name}` : ''}`;
-}
-
 /** "the berry bush by the copse"; a windmill is a place of its own: "the windmill" */
 export const theThing = (t: Pick<ThingInView, 'kind' | 'near'>) =>
   t.kind === WINDMILL && t.near ? t.near.name : `the ${t.kind}${t.near ? ` by ${t.near.name}` : ''}`;
 
 /**
  * "a berry bush 4 cells north-west, by the copse"; "a stack of 12 wheat 3 cells north, by the mill";
- * "water 3 cells east, by the pond"; "the windmill 6 cells north"
+ * "water 3 cells east, by the pond"; "the windmill 6 cells north". To a CLI that knows the ground: "a berry bush at (30, 16)".
  */
-export function describeThing(t: ThingInView): string {
-  if (t.kind === WINDMILL && t.near) return `${theThing(t)} ${whereIs({ ...t, near: null })}`;
-  if (t.kind === WATER) return `${t.kind} ${whereIs(t)}`;
-  return `${isStackKind(t.kind) ? `a stack of ${told({ kind: t.kind, count: t.count ?? 0 })}` : aThing(t.kind)} ${whereIs(t)}`;
+export function describeThing(t: ThingInView, contract: string | undefined): string {
+  const itself = t.kind === WINDMILL && t.near;
+  const what = itself ? theThing(t) : t.kind === WATER ? t.kind : isStackKind(t.kind) ? `a stack of ${told({ kind: t.kind, count: t.count ?? 0 })}` : aThing(kindName(contract, t.kind));
+  return `${what} ${whereTold(contract, itself ? { ...t, near: null } : t)}`;
 }
 
 const bareName = (query: string) => query.trim().toLowerCase().replace(/^(a|an|the)\s+/, '').replace(/\s+/g, ' ');

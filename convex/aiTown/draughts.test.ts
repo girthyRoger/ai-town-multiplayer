@@ -65,7 +65,7 @@ function town() {
     game.events = [];
     return all.map(({ data, to }) => {
       const d = data as any;
-      return `${nameOf(to[0])}: ${d.kind === 'draughts' ? draughtsText(d, nameOf(d.other)) : draughtsNewsText(d, d.members.map(nameOf), d.winner && nameOf(d.winner), 'here')}`;
+      return `${nameOf(to[0])}: ${d.kind === 'draughts' ? draughtsText(d, nameOf(d.other)) : draughtsNewsText(d, d.members.map(nameOf), d.winner && nameOf(d.winner), ' (here)')}`;
     });
   };
   const state = () => game.world.draughts.get(table.id);

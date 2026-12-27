@@ -63,7 +63,7 @@ function run(game: Game, moves: Record<number, Record<number, At>>, now = 1000) 
     for (const { data } of game.events.splice(0) as any[]) {
       if (data.kind !== 'arrived' && data.kind !== 'stopped') continue;
       const cell = (p: any) => `${Math.round(p.x)},${Math.round(p.y)}`;
-      ends.push(`${data.playerId} ${data.kind} ${cell(data.position)} for ${cell(data.destination)}${data.reason ? ` ${data.reason}` : ''}`);
+      ends.push(`${data.playerId} ${data.kind} ${cell(data.position)} for ${cell(data.destination)}${data.reason ? ` ${data.reason}` : ''}${data.front ? `, in front of ${data.front}` : ''}`);
     }
   }
   return { ends: ends.sort(), seconds: second };
@@ -85,6 +85,12 @@ const eachSeed = (check: () => void, seeds = 30) => {
     check();
   }
 };
+
+test('an arrival tells what they stand in front of, if anything (town-zy8.8)', () => {
+  const walk = (to: At) => run(makeGame([[37, 28]], [], oldTown()), { 0: { 1: to } }).ends;
+  expect(walk([37, 26])).toEqual(['p:1 arrived 37,26 for 37,26, in front of the stand']);
+  expect(walk([36, 28])).toEqual(['p:1 arrived 36,28 for 36,28']);
+});
 
 describe('walks to a spot someone else is on, near or heading for (town-hda)', () => {
   test.each<[string, At, At]>([

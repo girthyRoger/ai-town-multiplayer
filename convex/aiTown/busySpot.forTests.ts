@@ -45,7 +45,7 @@ export const RELEASED_CONTRACT = '0.4.17';
 export const PRINTED_BY_CLI_0_19_1 = { status: 3951, inView: 2875 };
 
 /** The two fields, by whose they are: the state of the cells, the crop, and which they are. */
-const FIELDS: Record<string, Array<[state: Parameters<typeof plotIn>[2], crop: string, shape: string]>> = {
+export const FIELDS: Record<string, Array<[state: Parameters<typeof plotIn>[2], crop: string, shape: string]>> = {
   Tess: [
     ['ripe', 'wheat', '20: 38, 41-42'],
     ['tall and green', 'wheat', '21: 38-42'],
@@ -58,13 +58,13 @@ const FIELDS: Record<string, Array<[state: Parameters<typeof plotIn>[2], crop: s
   ],
 };
 
-const STACKS = [
+export const STACKS = [
   { kind: 'wheat', count: 6, x: 39, y: 23 },
   { kind: 'wood', count: 9, x: 43, y: 20 },
   { kind: 'bread', count: 3, x: 44, y: 22 },
 ];
 
-const PEOPLE: Record<string, { description: string } & Pick<SerializedPlayer, 'position' | 'facing'> & Partial<SerializedPlayer>> = {
+export const PEOPLE: Record<string, { description: string } & Pick<SerializedPlayer, 'position' | 'facing'> & Partial<SerializedPlayer>> = {
   Tess: { description: 'Tess grows wheat.', position: { x: 39, y: 21 }, facing: { dx: 0, dy: 1 }, hunger: { value: 40, level: 1 }, carrying: { kind: 'wheat', count: 3 }, coins: 14 },
   Theo: {
     description: 'Theo is slow to trust, and never late.',
@@ -86,7 +86,7 @@ const PEOPLE: Record<string, { description: string } & Pick<SerializedPlayer, 'p
   },
 };
 const NAMES = Object.keys(PEOPLE);
-const idOf = (name: string) => `p:${NAMES.indexOf(name) + 1}`;
+export const idOf = (name: string) => `p:${NAMES.indexOf(name) + 1}`;
 const tokenOf = (name: string) => `tat_${name}`;
 // The afternoon of the twelfth day.
 const CLOCK = { time: 11.25 * DAY_MS };
@@ -159,6 +159,11 @@ export async function busySpot({ placed = [], stored = [] }: Partial<Pick<Rows, 
   };
   /** Someone stands elsewhere. */
   const standAt = (name: string, position: Point) => change(name, { position });
+  /** Someone is in a room, where its door brings them. */
+  const enter = (name: string, room: string) => {
+    const [x, y] = oldTown().things!.find((t) => t.leads === room)!.to!;
+    return change(name, { position: { x, y }, inside: room });
+  };
   /** The town is otherwise than `worldOf` has it. */
   const setWorld = (world: Partial<SerializedWorld>) => db.patch(worldId, world);
   /** The stacks that lie there. */
@@ -171,5 +176,5 @@ export async function busySpot({ placed = [], stored = [] }: Partial<Pick<Rows, 
   const saveCharacter = (name: string, own: object) => db.patch(characters.get(name)!, own);
   /** The id of someone's character. */
   const characterOf = (name: string) => characters.get(name)!;
-  return { db, on, standAt, change, setWorld, stacks, sent, putUp, saveCharacter, characterOf };
+  return { db, on, standAt, enter, change, setWorld, stacks, sent, putUp, saveCharacter, characterOf };
 }
