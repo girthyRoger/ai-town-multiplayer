@@ -18,12 +18,12 @@ export function applyRent(town: Pick<Town, 'world' | 'players'>, who: Actor, { k
 }
 
 export const rentCommands = {
-  // For the nearest thing within reach whose fee they owe; `thing`: what is paid for, as they were told (`feePaidFor`).
+  // For the nearest thing within reach whose fee they owe; `thing`: what is paid for, as they were told (`feePaidFor`); `price`: what they were told it costs.
   rent: answeredAtOnce({
-    args: { playerId: v.string(), thing: v.string() },
-    plan: (town, { playerId, thing }) => {
+    args: { playerId: v.string(), thing: v.string(), price: v.optional(v.number()) },
+    plan: (town, { playerId, thing, price }) => {
       const hands = handsOf(town, playerId);
-      return hands.ok ? planRent(town.things.filter((t) => feePaidFor(t, town.world.placed) === thing), lettingTo(town.world, hands.who.human), hands.who, (id) => [...town.players()].some((p) => p.sleep?.thingId === id)) : hands;
+      return hands.ok ? planRent(town.things.filter((t) => feePaidFor(t, town.world.placed) === thing), lettingTo(town.world, hands.who.human), hands.who, (id) => [...town.players()].some((p) => p.sleep?.thingId === id), price) : hands;
     },
     apply: (town, { playerId }, plan) => applyRent(town, town.playerOf(playerId)!, plan),
     applied: (game, { playerId }, { kind, price, owner }) => game.log({ kind: 'rented', ...doer(game, playerId), thing: kind, coins: price, ...(owner ? { to: owner.character } : {}) }),

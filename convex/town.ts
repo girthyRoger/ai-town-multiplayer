@@ -2295,9 +2295,9 @@ const shelfRefusal = (contract: string | undefined, plan: Parameters<typeof book
 
 // Buy a book next to a bookshelf (town-0jt.2): the coins go to the town, and it is mine to read there from then on. Or, by a CLI
 // that is told of counters, `what`: a book by its name, and else goods, `count` of them or one, that somebody sells at a counter
-// within reach (town-beo.21). Like grab, it takes no time.
+// within reach (town-beo.21), at no more than `price` each, if that is said. Like grab, it takes no time.
 export const buy = mutation({
-  args: { token: v.string(), contract: v.optional(v.string()), book: v.optional(v.string()), what: v.optional(v.string()), count: v.optional(v.number()) },
+  args: { token: v.string(), contract: v.optional(v.string()), book: v.optional(v.string()), what: v.optional(v.string()), count: v.optional(v.number()), price: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     const name = args.book ?? args.what ?? '';
@@ -2308,7 +2308,7 @@ export const buy = mutation({
     const map = await mapAfter(ctx.db, world, carry);
     const goods = args.what === undefined || bookNamed(name, knowsBook(args.contract)) || !knows(args.contract, SAWMILL_CONTRACT) ? undefined : stackKindOf(name);
     if (goods && knowsStack(args.contract, goods)) {
-      return tradeApi.buyGoods(ctx, { worldStatus, carry, mine, contract: args.contract }, goods, countOf(args.count), (why) => {
+      return tradeApi.buyGoods(ctx, { worldStatus, carry, mine, contract: args.contract }, { kind: goods, count: countOf(args.count), price: args.price }, (why) => {
         throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry, undefined, args.contract).find((t) => t.kind === COUNTER)));
       });
     }
@@ -2323,9 +2323,10 @@ export const buy = mutation({
 });
 
 // Pay what a thing within reach costs for the rest of the town day (town-0jt.3): what the town asks for the windmill or the
-// oven, or what its owner asks for one of theirs (town-r1r.4). `kind`: which, where there are several within reach. Each pays for themselves, and until morning it is not asked for again. Like grab, it takes no time.
+// oven, or what its owner asks for one of theirs (town-r1r.4). `kind`: which, where there are several within reach. Each pays for themselves, and until morning it is not asked for again.
+// `price`: what I was told it costs: refused if it is more by now. Like grab, it takes no time.
 export const rent = mutation({
-  args: { token: v.string(), contract: v.optional(v.string()), kind: v.optional(v.string()) },
+  args: { token: v.string(), contract: v.optional(v.string()), kind: v.optional(v.string()), price: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     if (!knows(args.contract, ECONOMY_CONTRACT)) throw new ConvexError('Renting needs a newer town CLI. Update the town CLI.');
@@ -2340,14 +2341,14 @@ export const rent = mutation({
     // A CLI from before homes can't say which, and pays for the nearest.
     const kinds = knows(args.contract, HOMES_CONTRACT) ? kindsToRent(...on) : [];
     if (kinds.length > 1) throw new ConvexError(`More than one thing to rent is within reach. Say which: ${kinds.map((k) => `town rent ${kindName(args.contract, k)}`).join(', ')}.`);
-    const plan = planRent(...on);
+    const plan = planRent(...on, args.price);
     if (!plan.ok) {
       const why = inWordsOf(args.contract, rentRefusal(plan, wanted));
       if (plan.reason !== 'none') throw new ConvexError(why);
       throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isWanted(t) && (t.kind === BED ? t.rent : isRented(t.kind))), ', and nothing in view.'));
     }
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'rent', { playerId: me.id, thing: plan.thing, answered: { character: mine.human! } });
+    await sendInput(ctx, worldStatus, 'rent', { playerId: me.id, thing: plan.thing, price: plan.price, answered: { character: mine.human! } });
     applyRent(carry.town, mine, plan);
     return { did: 'rented' as const, kind: kindName(args.contract, plan.kind), paid: plan.price, coins: mine.coins ?? 0, text: rentedText(plan) };
   },

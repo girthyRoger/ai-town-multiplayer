@@ -111,7 +111,9 @@ export type RentPlan =
   // Of a bed: another has paid for the night, or is asleep in it.
   | { ok: false; reason: 'taken'; kind: string }
   | NotLet
-  | { ok: false; reason: 'coins'; kind: string; price: number; coins: number };
+  | { ok: false; reason: 'coins'; kind: string; price: number; coins: number }
+  // It is asked more for by now than they were told.
+  | { ok: false; reason: 'dearer'; kind: string; price: number };
 
 type SleeperIn = (id: string) => unknown;
 /** What others let within reach, the nearest first, and how each stands to who asks. */
@@ -127,8 +129,8 @@ export const kindsToRent = (things: ThingDef[], lettingOf: LettingOf, who: Actor
   ...new Set(letInReach(things, lettingOf, who, sleeperIn).filter(isDue).map(({ thing }) => thing.kind)),
 ];
 
-/** What paying would do: for the nearest thing within reach whose fee they still owe today. `sleeperIn`: who is asleep in a bed. */
-export function planRent(things: ThingDef[], lettingOf: LettingOf, who: Actor, sleeperIn: SleeperIn = () => undefined): RentPlan {
+/** What paying would do: for the nearest thing within reach whose fee they still owe today. `sleeperIn`: who is asleep in a bed. `told`: the price they know of, which is the most that they pay. */
+export function planRent(things: ThingDef[], lettingOf: LettingOf, who: Actor, sleeperIn: SleeperIn = () => undefined, told = Infinity): RentPlan {
   const others = letInReach(things, lettingOf, who, sleeperIn);
   if (!others.length) return { ok: false, reason: 'none' };
   const due = others.find(isDue);
@@ -140,6 +142,7 @@ export function planRent(things: ThingDef[], lettingOf: LettingOf, who: Actor, s
   const { owner, what: thing } = due;
   const [{ kind }, price] = [due.thing, due.price!];
   const { coins = 0 } = who;
+  if (price > told) return { ok: false, reason: 'dearer', kind, price };
   return coins < price ? { ok: false, reason: 'coins', kind, price, coins } : { ok: true, kind, price, thing, ...(owner ? { owner } : {}) };
 }
 
@@ -210,6 +213,8 @@ export function rentRefusal(plan: RentPlan & { ok: false }, kind?: string): stri
       return isByNight(plan.kind) ? `You have paid for the ${plan.kind}. ${THE_NIGHT}` : `You have paid for the ${plan.kind} today. You can ${USE_OF[plan.kind]} here until morning.`;
     case 'notLet':
       return unpaidText(plan);
+    case 'dearer':
+      return `The ${plan.kind} costs ${coinsText(plan.price)} a ${per(plan.kind)} now.`;
     case 'coins':
       return `The ${plan.kind} costs ${coinsText(plan.price)} a ${per(plan.kind)}, and you have ${plan.coins ? `only ${coinsText(plan.coins)}` : 'none'}.`;
   }

@@ -48,6 +48,15 @@ describe('what an owner asks for the use of what is theirs (town-r1r.4)', () => 
     ]);
   });
 
+  test('they pay no more than they were told, by look or by the reply, and less if it is less by now', async () => {
+    const t = await atOven(3);
+    expect(await t.refused('Theo', rent, { price: 2 })).toBe('The oven costs 3 coins a day now.');
+    await t.change('Theo', { coins: 9 });
+    expect(await t.as('Theo', rent, { price: 4 })).toMatchObject({ paid: 3, coins: 6 });
+    // Tess asks more before the engine takes it in: it holds to what they were told.
+    expect(await t.sent()).toMatchObject([{ name: 'rent', args: { thing: 'oven:39,20', price: 3 } }]);
+  });
+
   test('with two things to let in reach they say which, as they do for put', async () => {
     const t = await atOven(3);
     const owner = { character: t.characterOf('Tess'), name: 'Tess' };
@@ -162,6 +171,9 @@ describe('counters (town-beo.21)', () => {
     expect(await t.as('Theo', buy, { what: 'planks', count: 2 })).toMatchObject({ did: 'bought', kind: 'plank', count: 2, from: 'Tess', price: 2, paid: 4, coins: 1, holding: { count: 2 }, text: 'You bought 2 planks from Tess for 4 coins.' });
     expect((await t.as('Tess', look)).me.coins).toBe(18);
     expect(await t.refused('Theo', buy, { what: 'plank' })).toBe('That costs 2 coins, and you have only 1 coin.');
+    await t.as('Tess', stock, { count: 1, price: 1 });
+    expect(await t.refused('Theo', buy, { what: 'plank', price: 0 })).toMatch(/^The price of .*plank.* is 1 coin/);
+
     expect(await t.as('Tess', stock)).toMatchObject({ did: 'unstocked', text: 'You took 2 planks off sale. Next to the counter, town collect takes it into your arms.' });
     expect(await t.as('Tess', collect)).toMatchObject({ did: 'collected', kind: 'plank', count: 2, left: 0, holding: { count: 3 } });
     expect((await t.sent()).map((i: { name: string }) => i.name)).toEqual(['stock', 'buyWare', 'unstock', 'fetch']);

@@ -19,6 +19,11 @@ export const marketOf = ({ things, world: { placed, counters } }: Pick<Town, 'th
 type Dealing = Pick<Town, 'things' | 'world' | 'players'>;
 /** Whoever deals at a counter uses the building that it is of, so that it is not left (town-beo.5). */
 const dealt = (town: Dealing, { shelf }: { shelf: Shelf }) => usePlaced(town.world, shelf.counter);
+/** What buying at a counter would do; `told`: the price that they know of, which is the most that they pay for one. */
+export function planBuyWare(town: Pick<Town, 'things' | 'world'>, who: Actor, kind: string, count: number, told = Infinity) {
+  const plan = planBuy(marketOf(town), who, kind, count);
+  return plan.ok && plan.price > told ? { ok: false as const, reason: 'dearer' as const, kind, price: plan.price } : plan;
+}
 /** Someone buys: the coins are the seller's, in the town or away. */
 export function buyAt(town: Dealing, who: Actor, plan: BuyPlan & { ok: true }) {
   applyBuy(marketOf(town), who, plan);
@@ -106,9 +111,7 @@ export const counterCommands = {
     args: some,
     plan: (town, { playerId, kind, count, price }) => {
       const hands = handsOf(town, playerId);
-      if (!hands.ok) return hands;
-      const plan = planBuy(marketOf(town), hands.who, kind, count);
-      return plan.ok && plan.price > price ? { ok: false as const, reason: 'dearer' as const, kind, price: plan.price } : plan;
+      return hands.ok ? planBuyWare(town, hands.who, kind, count, price) : hands;
     },
     apply: (town, { playerId }, plan) => buyAt(town, town.playerOf(playerId)!, plan),
     applied: (game, { playerId }, { shelf, kind, count, cost }) => logDeal(game, playerId, shelf, now(COINS, cost), now(kind, count)),

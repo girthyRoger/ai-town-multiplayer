@@ -6,8 +6,8 @@ import type { MutationCtx } from '../_generated/server';
 import { beltTold } from '../aiTown/belt';
 import { isBuyer } from '../aiTown/buyers';
 import { thingsInReach } from '../aiTown/containers';
-import { buyAt, fillAt, marketOf } from '../aiTown/counterCommands';
-import { applyFetch, applyStock, applyUnstock, applyUnwant, applyWant, planBuy, planFetch, planFill, planStock, planUnstock, planUnwant, planWant } from '../aiTown/counters';
+import { buyAt, fillAt, marketOf, planBuyWare } from '../aiTown/counterCommands';
+import { applyFetch, applyStock, applyUnstock, applyUnwant, applyWant, planFetch, planFill, planStock, planUnstock, planUnwant, planWant } from '../aiTown/counters';
 import { boughtText, buyRefusal, collectedText, counterNow, fetchRefusal, fillRefusal, filledText, stockRefusal, stockedText, unstockedText, unwantedText, wantRefusal, wantedText } from '../aiTown/counterWords';
 import { COUNTER, SAW_BENCH } from '../aiTown/fittings';
 import { SOMEONE } from '../aiTown/names';
@@ -182,10 +182,10 @@ type Dealing = { worldStatus: Doc<'worldStatus'>; carry: CarryState; mine: World
 const holdingNow = ({ mine, contract }: Dealing) => (mine.carrying ? shown(mine.carrying, contract) : null);
 const beltNow = (to: 'belt' | undefined, mine: WorldPlayer) => (to ? { belt: beltTold(mine) } : {});
 
-/** `count`: one, unless they say. `refuseNone`: with no counter within reach. */
-export async function buyGoods(ctx: MutationCtx, on: Dealing, kind: string, count = 1, refuseNone: (why: string) => never) {
+/** `count`: one, unless they say; `price`: what they know one to cost. `refuseNone`: with no counter within reach. */
+export async function buyGoods(ctx: MutationCtx, on: Dealing, { kind, count = 1, price: known }: { kind: string; count?: number; price?: number }, refuseNone: (why: string) => never) {
   const { worldStatus, carry: { town }, mine } = on;
-  const plan = planBuy(marketOf(town), mine, kind, count);
+  const plan = planBuyWare(town, mine, kind, count, known);
   if (!plan.ok) {
     const why = buyRefusal(plan);
     if (plan.reason === 'noCounter') return refuseNone(why);
