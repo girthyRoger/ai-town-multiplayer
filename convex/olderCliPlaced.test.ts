@@ -13,11 +13,12 @@ beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(BUSY_NOW));
 afterEach(() => void jest.restoreAllMocks());
 
 const TESS = { x: 39, y: 21 };
+const TOWN = { map: oldTown(), soil: new Map() };
 /** The nearest to Tess where it fits, clear of what was put up before. */
 const nearest = (kind: string, taken: Array<{ x: number; y: number }>) => {
   const all = Array.from({ length: 41 * 41 }, (_, i) => ({ x: TESS.x - 20 + (i % 41), y: TESS.y - 20 + Math.floor(i / 41) }));
   const far = (p: { x: number; y: number }) => Math.hypot(p.x - TESS.x, p.y - TESS.y);
-  return all.filter((p) => !misfits(kind, p, { map: oldTown(), soil: new Map() }).length && taken.every((q) => Math.abs(q.x - p.x) > 7 || Math.abs(q.y - p.y) > 7)).sort((a, b) => far(a) - far(b))[0];
+  return all.sort((a, b) => far(a) - far(b)).find((p) => taken.every((q) => Math.abs(q.x - p.x) > 7 || Math.abs(q.y - p.y) > 7) && !misfits(kind, p, TOWN).length)!;
 };
 const smithy = nearest('smithy', []);
 const site = nearest('smithy', [smithy]);
@@ -33,8 +34,8 @@ test('a building, a building site and a campfire in view: as the things and plac
   const mine = new Set([SMITHY, SITE, FIRE]);
   expect(Object.keys(now)).toEqual(Object.keys(then));
   const added = [...now.things, ...now.places].filter((x: any) => mine.has(x.id));
-  // It has no word for a smithy or a building site as a thing: it is told of them as places, by their names.
-  expect(added.map((x: any) => x.name ?? x.kind)).toEqual(['fire pit', "Bram's smithy", "Bram's building site (a smithy)"]);
+  // It has no word for a smithy or a building site as a thing: it is told of them as places, by their names, the nearest first.
+  expect(added.map((x: any) => x.name ?? x.kind)).toEqual(['fire pit', "Bram's building site (a smithy)", "Bram's smithy"]);
   expect([now.things.length, now.places.length]).toEqual([then.things.length + 1, then.places.length + 2]);
   // Every field of theirs is one that it is sent of a thing or a place of the map's own.
   const fields = (all: object[]) => new Set(all.flatMap((x) => Object.keys(x)));
