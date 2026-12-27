@@ -33,6 +33,8 @@ export type Build = {
 
 const HOUSE = 'structure.house';
 export const WORKBENCH = 'workbench';
+/** Where something is being built, as a thing: ground that is held, and can be walked across. */
+export const BUILDING_SITE = 'building site';
 export const BUILDS: Record<string, Build> = {
   [FIRE_PIT]: { names: ['campfire', FIRE_PIT], size: [1, 1], takes: { [WOOD]: 3 } },
   [WORKBENCH]: { names: [WORKBENCH, 'bench'], size: [1, 1], takes: { [WOOD]: 10 }, owned: true },

@@ -22,11 +22,18 @@ import { FIRE_PIT, FireWord, fireShown } from './fires';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
 import { BOARD, BOOKSHELF, isReadable } from './board';
 import { BookView, bookActions, booksView, shelfText } from './books';
+import { BUILDING_SITE, BUILDS } from './builds';
+import { FITTINGS } from './fittings';
+import type { Placed } from './placed';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
+import { TELLERS } from './tellers';
+import { classProps } from './tileClasses';
+import { COPPER_ROCK, IRON_ROCK, RUBBLE, STOVE, TOLD, TOWN_MAP } from './toldKinds';
+import type { WearWord } from './wear';
 import { planChop } from './chopping';
 import { isFelled, isTree } from './trees';
 import { planFish } from './fishing';
-import { CHEST, isStore, storeHolds } from './stores';
+import { isStore, storeHolds } from './stores';
 import { WINDMILL, Work, planMill } from './crafting';
 import { planPick } from './picking';
 import { askedAs, foodsMade, planMake } from './recipes';
@@ -51,30 +58,25 @@ export const SOIL = 'tilled soil';
 // told nothing of them.
 const FARM_THINGS = [BARREL, OVEN, WINDMILL];
 export const isFarmThing = (thing: { kind: string }) => FARM_THINGS.includes(thing.kind);
-// Those of epic town-3fb and after, each told only to a CLI that knows it (`contract` in its own table, or `knowsThing`
-// in the player API).
-export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isStore(kind) || isReadable(kind) || [FISHING_SPOT, TREE, STUMP, FIRE_PIT].includes(kind);
+// Those of epic town-3fb and after, each told only to a CLI that knows it (`contract` in its own table, or in `TOLD`).
+export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isStore(kind) || isReadable(kind) || Object.hasOwn(TOLD, kind);
 
 // The kinds a player is told of as they come into view (town-ntj): all that is of use, but for what there is too much of
-// (trees, stumps) or that comes and goes (what lies on the ground, tilled soil).
+// (trees, stumps) or that comes and goes (what lies on the ground, tilled soil). Of what came with building, all that is told of.
 const NOTABLE = [BERRY_BUSH, BED, DOOR, BARREL, OVEN, WINDMILL, FISHING_SPOT, FIRE_PIT];
-export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isSeating(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind);
+export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isSeating(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind) || Object.hasOwn(TELLERS, kind);
 
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
-// away it can be seen (vision.ts, sightRange). A new kind is a row here, its state and actions in
-// thingsInView, and its verb in the player API.
+// away it can be seen (vision.ts, sightRange). A new kind is a row here, or in BUILDS or FITTINGS if players build it; one
+// in TOLD (toldKinds.ts); what is told of it, in TELLERS (tellers.ts); and its verb in the player API.
 export const THING_KINDS: Record<string, { names: string[]; height: number }> = {
   [BERRY_BUSH]: { names: ['berry bush', 'berry bushes', 'bush', 'bushes', 'berries'], height: 1 },
-  [BED]: { names: ['bed', 'beds'], height: 1 },
   // Two sit at it (town-7lw.1, seating.ts).
   [DRAUGHTS_TABLE]: { names: ['draughts table', 'draughts', 'draughts board', 'table', 'games table', 'checkers', 'chair', 'chairs'], height: 1 },
   [DOOR]: { names: ['door', 'doors', 'doorway', 'way in', 'way out'], height: 1 },
   [BARREL]: { names: ['barrel', 'barrels'], height: 1 },
-  [OVEN]: { names: ['oven', 'ovens'], height: 1 },
   // Where the town buys (town-3fb.3, buyers.ts); as tall as a market stall with its awning.
   [STAND]: { names: ['stand', 'stands', 'market stand', 'stall'], height: 2 },
-  // Each character has a store of their own in it (town-3fb.4, stores.ts).
-  [CHEST]: { names: ['chest', 'chests'], height: 1 },
   // The town writes up here who has how many coins (town-3fb.6, board.ts); on posts, as tall as a person.
   [BOARD]: { names: ['board', 'boards', 'notice board', 'noticeboard'], height: 2 },
   // The town's books, for sale and to read (town-0jt.2, books.ts); as tall as a person.
@@ -83,6 +85,18 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   [WINDMILL]: { names: ['windmill', 'windmills'], height: 4 },
   // Ground at the water's edge (town-8lk.1, fishing.ts).
   [FISHING_SPOT]: { names: [FISHING_SPOT, 'fishing spots', 'spot', 'spots', 'fishing'], height: 1 },
+  // What players build and fit (builds.ts, fittings.ts), a bed, an oven and a chest among it, which the map has too. A
+  // building is a place as well, and is found by its name as one: "Bram's smithy".
+  ...Object.fromEntries(Object.entries(BUILDS).map(([kind, { names, classId }]) => [kind, classId ? { names: [], height: classProps(classId).height } : { names, height: 1 }])),
+  ...Object.fromEntries(Object.entries(FITTINGS).map(([kind, { names }]) => [kind, { names, height: 1 }])),
+  [BUILDING_SITE]: { names: [BUILDING_SITE, 'building sites', 'site', 'sites'], height: 1 },
+  // A pot over a fire (town-b4k.10); and the town on the wall, as tall as a person.
+  [STOVE]: { names: [STOVE, 'stoves', 'cooking pot', 'pot'], height: 1 },
+  [TOWN_MAP]: { names: [TOWN_MAP, 'town maps', 'map', 'maps'], height: 2 },
+  // Ore in the rock, and what is left until it is back (town-beo.6).
+  [COPPER_ROCK]: { names: [COPPER_ROCK, 'copper rocks'], height: 1 },
+  [IRON_ROCK]: { names: [IRON_ROCK, 'iron rocks'], height: 1 },
+  [RUBBLE]: { names: [RUBBLE], height: 1 },
   // One log fire on the ground (town-8lk.3, fires.ts); the page calls it the campfire.
   [FIRE_PIT]: { names: [FIRE_PIT, 'fire pits', 'firepit', 'pit', 'fire', 'campfire'], height: 1 },
   // As tall as the woods they stand in (tools/tile-classes); and one that is felled (town-8lk.2, trees.ts).
@@ -120,7 +134,7 @@ export const thingDef = v.object({
 export type ThingDef = Infer<typeof thingDef>;
 
 // A thing's state in the world. Only bushes that are not full, barrels and ovens that are not empty, fires
-// that are lit, and felled trees have one.
+// that are lit, felled trees, mined rocks and what has worn have one.
 export const thingState = v.object({
   id: v.string(),
   berries: v.optional(v.number()),
@@ -135,6 +149,10 @@ export const thingState = v.object({
   burnsFor: v.optional(v.number()),
   // Game time left until a felled tree is a tree again (trees.ts); absent: it stands.
   felledFor: v.optional(v.number()),
+  // Game time left until a rock that was mined has ore again (town-beo.6); absent: it has.
+  minedFor: v.optional(v.number()),
+  // How much of it is used up, in percent (town-beo.5); absent: nothing.
+  wear: v.optional(v.number()),
 });
 export type ThingState = Infer<typeof thingState>;
 
@@ -213,8 +231,12 @@ export type ThingInView = {
   // A barrel: how full it looks. An oven: whether someone bakes there. Open water, a windmill, a stand, a
   // chest and a board have none.
   // A draughts table: whether there is a chair to sit on. A fishing spot: whether someone is fishing there.
-  // A tree: whether someone is cutting it down. A stump has none. A fire pit: whether it is lit.
-  state?: 'berries' | 'bare' | 'free' | 'taken' | 'in use' | 'one chair free' | 'in' | 'out' | 'on the ground' | 'tilled' | 'standing' | 'being cut down' | FireWord | BarrelWord | OvenWord;
+  // A tree: whether someone is cutting it down. A stump has none. A fire pit: whether it is lit. Of a kind in TELLERS,
+  // what its teller says.
+  state?: 'berries' | 'bare' | 'free' | 'taken' | 'in use' | 'one chair free' | 'in' | 'out' | 'on the ground' | 'tilled' | 'standing' | 'being cut down' | FireWord | BarrelWord | OvenWord | (string & Record<never, never>);
+  // What its owner asks for the use of it, and how it has worn (tellers.ts).
+  price?: number;
+  wear?: WearWord;
   // An oven: whether it is lit (contract 0.4.14); a fire pit says so by its `state`.
   fire?: FireWord;
   // A lit fire: how long the wood in it lasts, in words.
@@ -281,6 +303,7 @@ function treesTold(things: ThingDef[], states: Map<string, ThingState>, viewer: 
   return [...(tree ? [tree] : []), ...(stump ? [{ ...stump, kind: STUMP }] : [])];
 }
 
+const NOTHING_PLACED: ReadonlyMap<string, Placed> = new Map();
 /** The things `from` can see, nearest first; of the trees, two at most (`treesTold`). */
 export function thingsInView(opts: {
   from: Point;
@@ -328,6 +351,8 @@ export function thingsInView(opts: {
   coins?: number;
   // The books they have bought (books.ts).
   booksBought?: string[];
+  // What players have put up (placed.ts); absent: nothing.
+  placed?: ReadonlyMap<string, Placed>;
   // What they can do of their debts next to the board (epic town-g8u): pay, collect.
   debtActions?: string[];
   // The viewer's CLI names what is eaten (town-ryd.6), so the action on a bush is "eat berries".
@@ -367,9 +392,9 @@ export function thingsInView(opts: {
     if (thing.area !== opts.inside) continue;
     const { cell, distance: d } = thingDistance(thing, opts.from);
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
-    const who = (id: string | undefined) =>
-      id === undefined ? undefined : id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone';
-    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'actions'>;
+    const told = (id: string) => (id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone');
+    const who = (id: string | undefined) => (id === undefined ? undefined : told(id));
+    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wear' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
@@ -460,8 +485,12 @@ export function thingsInView(opts: {
           ...(knowsFoods && hands && planPick([thing], opts.states, viewer, () => (eater === opts.meId ? undefined : eater)).ok ? ['pick'] : []),
         ],
       };
+    } else if (Object.hasOwn(TELLERS, thing.kind)) {
+      const on = { viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed: opts.placed ?? NOTHING_PLACED, contract: opts.contract, inReach: withinReach(opts.from, thing), hands, free, who: told };
+      const { detail: _, actions = [], ...looks } = TELLERS[thing.kind](thing, on);
+      own = { ...looks, actions };
     } else {
-      // A map can have a kind that this server does not know yet.
+      // A map can have a kind that this server does not know yet, or tells nothing of.
       continue;
     }
     if (isRented(thing.kind)) own = { ...own, rent: rentView(thing.kind, feeDue), actions: [...own.actions, ...(hands && planRent([thing], feeDue, { ...viewer, coins: opts.coins }).ok ? ['rent'] : [])] };
