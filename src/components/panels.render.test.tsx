@@ -2,8 +2,10 @@
 import { jest } from '@jest/globals';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BUILDS } from '../../convex/aiTown/builds';
+import { FIRES } from '../../convex/aiTown/fires';
+import { FITTINGS } from '../../convex/aiTown/fittings';
 import type { Placed } from '../../convex/aiTown/placed';
-import { person, placedTown, standing } from '../../convex/aiTown/placedTown.forTests';
+import { BRAM, person, placedTown, standing } from '../../convex/aiTown/placedTown.forTests';
 import type { ServerGame } from '../hooks/serverGame';
 
 // vite puts it into the page.
@@ -43,34 +45,116 @@ test('of two campfires, each shows its own fire', () => {
   const placed = standing({ kind: 'fire pit', x: 3, y: 3, owner: undefined }, { kind: 'fire pit', x: 6, y: 3, owner: undefined });
   const game = gameOf([], { placed });
   game.world.things.set('fire-pit:6,3', { id: 'fire-pit:6,3', burnsFor: 1e6 });
-  expect(read(panel(game, 'fire-pit:3,3'))).toContain('|Out|');
-  expect(read(panel(game, 'fire-pit:6,3'))).toContain('|Burning|');
+  expect(read(panel(game, 'fire-pit:3,3'))).toContain('|None in it|');
+  expect(read(panel(game, 'fire-pit:6,3'))).toContain('|Goes out in about ');
 });
 
-test('a building site shows whose it is, what was brought and how much is worked in, and not what it takes', () => {
-  const site = { brought: [{ kind: 'plank', count: 40 }, { kind: 'nails', count: 7 }], done: 25 };
-  const game = gameOf([], { placed: standing({ kind: 'bakery', x: 3, y: 3, site }) });
-  const html = panel(game, 'bakery:3,3');
-  expect(read(html)).toBe('|Owner|Bram|A bakery|The frame is up|Brought|40|7|25 worked in|');
-  expect(pictures(html)).toEqual(['plank', 'nails']);
+const site = (kind: string, brought: Array<{ kind: string; count: number }>, done: number, owner = BRAM as Placed['owner']) => {
+  const game = gameOf([], { placed: standing({ kind, x: 3, y: 3, owner, site: { brought, done } }) });
+  return panel(game, game.worldMap.things.at(-1)!.id);
+};
+const slots = (html: string) => [...html.matchAll(/ui-slot[^>]*title="([^"]+)"/g)].map(([, title]) => title);
+
+test('a site shows whose it is, how far it is as a bar, and what waits there apart from what is built in, and not what it takes', () => {
+  // All 40 planks were brought in the end, and the 25 that are built in are among them.
+  const html = site('bakery', [{ kind: 'plank', count: 40 }, { kind: 'nails', count: 7 }], 25);
+  expect(read(html)).toBe('|Owner|Bram|Progress|Waiting on site|15|7|Built in|25|');
+  expect(slots(html)).toEqual(['15 planks', '7 nails', '25 planks']);
+  // The second of four steps.
+  expect(html.match(/width:\d+%/g)).toEqual(['width:100%', 'width:100%', 'width:0%', 'width:0%']);
   for (const takes of Object.values(BUILDS.bakery.takes)) expect(html).not.toMatch(new RegExp(`\\b${takes}\\b`));
 });
 
-test("a campfire that is being built is nobody's", () => {
-  const game = gameOf([], { placed: standing({ kind: 'fire pit', x: 3, y: 3, owner: undefined, site: { brought: [], done: 0 } }) });
-  expect(read(panel(game, 'fire-pit:3,3'))).toBe('|A campfire|Being built|Brought|Nothing yet.|');
+test('where nothing waits, or nothing is built in yet, a site says so', () => {
+  expect(read(site('smithy', [], 0))).toBe('|Owner|Bram|Progress|Waiting on site|Nothing waiting|Built in|Nothing yet|');
+  expect(read(site('smithy', [{ kind: 'wood', count: 30 }], 30))).toBe('|Owner|Bram|Progress|Waiting on site|Nothing waiting|Built in|30|');
 });
 
-test('a building shows whose it is and how it is doing, and one that nobody has is abandoned', () => {
+test("a campfire that is being built is nobody's", () => {
+  expect(read(site('fire pit', [{ kind: 'wood', count: 2 }], 1, undefined))).toBe('|Progress|Waiting on site|1|Built in|1|');
+});
+
+test('whatever can be built, or built into a house, has a card as a site', () => {
+  const takes = (kind: string) => Object.entries((BUILDS[kind] ?? FITTINGS[kind]).takes!).map(([of, count]) => ({ kind: of, count }));
+  for (const kind of [...Object.keys(BUILDS), ...Object.keys(FITTINGS).filter((k) => FITTINGS[k].takes)]) expect(read(site(kind, takes(kind), 0))).toMatch(/\|Waiting on site\|.*\|Built in\|Nothing yet\|$/);
+});
+
+test('a building shows whose it is, and once it is worn how much of it is left, and one that nobody has that anyone may take it down', () => {
   const placed = standing({ kind: 'smithy', x: 3, y: 3 }, { kind: 'smithy', x: 10, y: 3 }, { kind: 'mill', x: 17, y: 3 }, { kind: 'workbench', x: 24, y: 3 });
   const { owner: _, ...abandoned } = placed.get('mill:17,3')!;
   placed.set('mill:17,3', abandoned as Placed);
   const game = gameOf([], { placed });
-  game.world.things.set('smithy:10,3', { id: 'smithy:10,3', wear: 100 });
-  expect(read(panel(game, 'smithy:3,3'))).toBe("|Owner|Bram|Bram's smithy|Standing|");
-  expect(read(panel(game, 'smithy:10,3'))).toBe("|Owner|Bram|Bram's second smithy|Worn out|");
-  expect(read(panel(game, 'mill:17,3'))).toBe('|Owner|Nobody|An abandoned mill|Abandoned|Anyone may take it down|');
-  expect(read(panel(game, 'workbench:24,3'))).toBe('|Owner|Bram|Standing|Anyone can make tools here|');
+  game.world.things.set('smithy:10,3', { id: 'smithy:10,3', wear: 80 });
+  expect(read(panel(game, 'smithy:3,3'))).toBe('|Owner|Bram|');
+  expect(read(panel(game, 'smithy:10,3'))).toBe('|Owner|Bram|Condition|');
+  expect(panel(game, 'smithy:10,3')).toContain('width:20%');
+  expect(read(panel(game, 'mill:17,3'))).toBe('|Owner|Nobody|Anyone may take it down|');
+  expect(read(panel(game, 'workbench:24,3'))).toBe('|Owner|Bram|Anyone can make tools here|');
+});
+
+/** A building of each kind, and all that can be fitted into it, with what else is so. */
+const furnished = (people: Parameters<typeof placedTown>[0] = [], change: (placed: Map<string, Placed>) => void = () => {}) => {
+  const placed = standing({ kind: 'smithy', x: 3, y: 3 }, { kind: 'sawmill', x: 10, y: 3 }, { kind: 'mill', x: 17, y: 3 }, { kind: 'bakery', x: 24, y: 3 }, { kind: 'house', x: 31, y: 3 });
+  for (const kind of ['bed', 'chest']) placed.set(`${kind}:1`, { id: `${kind}:1`, kind, x: 90, y: 5, idleFor: 0, area: 'house:31,3' });
+  change(placed);
+  const game = gameOf(people, { placed });
+  for (const [id, name] of [['p:1', 'Ada'], ['p:2', 'Rosa']]) game.playerDescriptions.set(id as any, { playerId: id, name, character: 'f2' } as any);
+  const idOf = (kind: string) => game.worldMap.things.find((t) => t.kind === kind && placed.has(t.id))!.id;
+  return { game, says: (kind: string) => read(panel(game, idOf(kind))), idOf };
+};
+
+test("all that is fitted into a building shows that it is the building's owner's", () => {
+  const { says } = furnished();
+  for (const kind of Object.keys(FITTINGS)) expect({ kind, says: says(kind) }).toEqual({ kind, says: expect.stringMatching(/^\|Owner\|Bram\|/) });
+  // None has the town's fee.
+  for (const kind of Object.keys(FITTINGS)) expect(says(kind)).not.toContain('Fee');
+  for (const kind of ['bed', 'chest', 'millstone']) expect(says(kind)).toBe('|Owner|Bram|');
+});
+
+test("what is in nobody's building is nobody's, and what its owner asks for it is its price", () => {
+  const nobodys = furnished([], (placed) => void delete placed.get('smithy:3,3')!.owner);
+  expect(nobodys.says('anvil')).toMatch(/^\|Owner\|Nobody\|/);
+  const priced = furnished([], (placed) => {
+    for (const thing of placed.values()) if (['oven', 'bed'].includes(thing.kind)) thing.price = 7;
+  });
+  expect(priced.says('oven')).toContain('|Fee|A day here|7|Each pays for themselves, until morning|');
+  expect(priced.says('bed')).toBe('|Owner|Bram|Fee|A night here|7|');
+});
+
+test('a bed shows who sleeps in it', () => {
+  const { says } = furnished([person('p:1', 5, 5, { sleep: { on: 'bed', since: 0, thingId: 'bed:1' } as any })]);
+  expect(says('bed')).toContain('|Asleep in it|Ada|');
+});
+
+test('the stove, and a hearth once it has a row in FIRES, show their fire as the campfire does', () => {
+  const { game, says, idOf } = furnished();
+  const stove = game.worldMap.things.find((t) => t.kind === 'stove')!.id;
+  expect(read(panel(game, stove))).toMatch(/^\|Wood\|None in it\|Ingredients\|Nothing in it/);
+  game.world.things.set(stove, { id: stove, burnsFor: 1e6, wear: 50, holds: [{ kind: 'pumpkin', count: 2 }] });
+  expect(read(panel(game, stove))).toMatch(/^\|Wood\|\d\|Goes out in about \d+ hours?\|Ingredients\|2\|Condition\|$/);
+  // Without it, it is a hearth with no fire.
+  if (!FIRES.fireplace) expect(says('fireplace')).toBe('|Owner|Bram|');
+  const row = FIRES.fireplace;
+  FIRES.fireplace ??= FIRES['fire pit'];
+  game.world.things.set(idOf('fireplace'), { id: idOf('fireplace'), burnsFor: 1e6 });
+  expect(says('fireplace')).toMatch(/^\|Owner\|Bram\|Wood\|\d\|Goes out in about/);
+  if (!row) delete FIRES.fireplace;
+});
+
+test('a rock shows only that ore comes back, once it was mined, and not what mining takes or gives', () => {
+  const { game } = furnished();
+  const rock = game.worldMap.things.find((t) => t.kind === 'iron rock')!.id;
+  expect(read(panel(game, rock))).toBe('|');
+  game.world.things.set(rock, { id: rock, minedFor: 5 });
+  expect(read(panel(game, rock))).toBe('|The ore comes back after a while|');
+});
+
+test("the public building's counter is for anyone, and its chest shows what each has put away", () => {
+  answers.state = { stores: [{ store: 'chest', name: 'Bram', look: 'f1', items: [{ kind: 'wheat', count: 3 }] }] };
+  const { game } = furnished();
+  const own = (kind: string) => game.worldMap.things.find((t) => t.kind === kind)!.id;
+  expect(read(panel(game, own('counter')))).toBe('|Anyone may sell here|');
+  expect(read(panel(game, own('chest')))).toBe('|Bram|3|');
 });
 
 const onMap = (kind: string) => {

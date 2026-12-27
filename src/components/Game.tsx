@@ -6,7 +6,7 @@ import { Stage } from '@pixi/react';
 import { ConvexProvider, useConvex, useQuery } from 'convex/react';
 import { CharacterGear, CharacterNow, CharacterTab, CharacterTop, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
 import { FieldOwner, FieldPanel, ThingPanel } from './ThingPanels.tsx';
-import { panelOf } from '../panels.ts';
+import { titleOf } from '../panels.ts';
 import DraughtsBoard from './DraughtsBoard.tsx';
 import { PANEL_ART, Tabs, Title } from './Panel.tsx';
 import type { Selected } from './Player.tsx';
@@ -63,7 +63,7 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   const title = selectedId
     ? game.playerDescriptions.get(selectedId)?.name ?? 'Someone'
     : selectedThing
-      ? panelOf(selectedThing.kind)?.title
+      ? titleOf(selectedThing, game.world.placed, game.worldMap.places)
       : selectedField && 'Field';
   // The height a panel has between the top of the page and its footer.
   const available = `calc(100% - ${footerHeight + 32}px)`;
