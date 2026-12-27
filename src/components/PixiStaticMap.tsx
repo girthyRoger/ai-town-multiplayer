@@ -12,7 +12,7 @@ import { loadArt } from '../hooks/useArt.ts';
 
 // The town's art is built from the licensed Tiny Farm RPG pack by `npm run art` into
 // /ai-town/assets/tiny/ (never committed); data/animations/*.json hold only frame positions.
-const animations: Record<string, { spritesheet: any; url: string }> = {
+export const MAP_SHEETS: Record<string, { spritesheet: any; url: string }> = {
   'tiny-waterfall.json': {
     spritesheet: tinyWaterfall,
     url: '/ai-town/assets/tiny/tiny-waterfall.png',
@@ -50,7 +50,7 @@ function stumpOf({ w, h, animation }: { w: number; h: number; animation: string 
 const showTrees = new WeakMap<PIXI.Container, (felled: ReadonlySet<string>) => void>();
 
 // Map sprites play at 6 frames a second (60 fps ticker).
-const SPRITE_SPEED = 0.1;
+export const SPRITE_SPEED = 0.1;
 
 // Tiles that animate in place: atlas index -> its frames. The shore's water line rises and falls
 // (the pack's 4 frames of its grass-water edge set), a little over 3 frames a second.
@@ -77,6 +77,8 @@ function tileAnimationTextures(): Map<number, { textures: PIXI.Texture[]; speed:
 // another: remount (a new `key`) to draw a different region.
 export type Region = { x0: number; y0: number; x1: number; y1: number };
 
+// Its children are drawn over its tiles and under its trees (Placed.tsx), so that a tree in front of a building that a player put
+// up is over it, as it is over one of the map's own.
 export const PixiStaticMap = PixiComponent('StaticMap', {
   // `felled`: the ids of the trees that are felled now.
   create: (props: { map: WorldMap; region: Region; felled: ReadonlySet<string>; [k: string]: any }) => {
@@ -103,6 +105,9 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
     const screenytiles = map.bgTiles[0][0].length;
 
     const container = new PIXI.Container();
+    container.sortableChildren = true;
+    const ground = new PIXI.Container();
+    container.addChild(ground);
     const allLayers = [...map.bgTiles, ...map.objectTiles];
 
     // blit bg & object layers of map onto canvas
@@ -131,7 +136,7 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
         }
         ctile.x = xPx;
         ctile.y = yPx;
-        container.addChild(ctile);
+        ground.addChild(ctile);
       }
     }
 
@@ -139,6 +144,7 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
     // their bottom edge (then map order) so a nearer sprite overlaps a farther one whatever its sheet.
     const sprites = new PIXI.Container();
     sprites.sortableChildren = true;
+    sprites.zIndex = 1;
     container.addChild(sprites);
     const order = new Map(
       map.animatedSprites
@@ -162,7 +168,7 @@ export const PixiStaticMap = PixiComponent('StaticMap', {
     };
     for (const sprite of map.animatedSprites) {
       if (!inRegion(Math.floor(sprite.x / map.tileDim), Math.floor((sprite.y + sprite.h - 1) / map.tileDim))) continue;
-      const animation = animations[sprite.sheet];
+      const animation = MAP_SHEETS[sprite.sheet];
       if (!animation) {
         console.error('Could not find animation', sprite.sheet);
         continue;

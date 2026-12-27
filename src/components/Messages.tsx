@@ -3,7 +3,9 @@ import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Conversation } from '../../convex/aiTown/conversation';
 import { GameId } from '../../convex/aiTown/ids';
+import { COINS, type Side } from '../../convex/aiTown/trades';
 import { ReactNode, useEffect, useRef } from 'react';
+import { Coins, Slot } from './Panel.tsx';
 
 export function Messages({
   worldId,
@@ -153,12 +155,27 @@ function Said({ name, at, children }: { name?: string; at: number; children: Rea
 /** What happened in a conversation besides what was said: comings, goings, offers to trade and how they ended. */
 const Aside = ({ children }: { children: ReactNode }) => <p className="mb-3 text-center text-sm leading-tight text-brown-300">{children}</p>;
 
+/** What one of the two gives in a trade; by when is in its text. */
+const TradeSide = ({ side }: { side: Side }) => (
+  <>
+    {side.length === 0 && 'nothing'}
+    {side.map(({ what, count, freshness }, i) => (what === COINS ? <Coins key={i} count={count} /> : <Slot key={i} kind={what} count={count} stale={freshness === 'stale'} />))}
+  </>
+);
+
 /** A character's offers to trade and how they ended, the latest first. */
-export function Trades({ trades }: { trades: Array<{ id: string; text: string }> }) {
+export function Trades({ trades }: { trades: Array<{ id: string; text: string; give: Side; want: Side }> }) {
   return (
     <ul className="flex flex-col gap-2">
       {[...trades].reverse().map((t) => (
-        <li key={t.id}>{t.text}</li>
+        <li key={t.id}>
+          <div className="flex flex-wrap gap-2 items-center">
+            <TradeSide side={t.give} />
+            <span className="text-brown-200">for</span>
+            <TradeSide side={t.want} />
+          </div>
+          {t.text}
+        </li>
       ))}
     </ul>
   );
