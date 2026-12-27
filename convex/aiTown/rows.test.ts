@@ -143,6 +143,14 @@ test('what is in a placed thing is saved with its row, what is stored in it in r
   expect(shown.map((r: PlacedRow) => r.id).sort()).toEqual([CHEST.id, PIT.id]);
 });
 
+test('whoever watches sees until when a bed is let, and not to whom', async () => {
+  const bed: PlacedRow = { id: 'bed:9,9', kind: 'bed', x: 9, y: 9, price: 3, guest: { character: 'characters:2', until: 500 }, idleFor: 0, asOf: 0 };
+  const t = await townOf({ placed: [bed] });
+  const [shown] = await (placedNow as any)._handler({ db: t.db }, { worldId: t.worldId });
+  expect(shown).toMatchObject({ id: bed.id, price: 3, letUntil: 500 });
+  expect(JSON.stringify(shown)).not.toMatch(/guest|characters:2/);
+});
+
 describe('what is stored in what players put up', () => {
   const MALLETS = Array.from({ length: 5000 }, (_, n) => ({ kind: 'mallet', count: 1, wear: n % 100 }));
 

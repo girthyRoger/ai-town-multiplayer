@@ -168,12 +168,10 @@ describe('counters (town-beo.21)', () => {
     expect(await t.counter('Tess')).toMatchObject({ text: expect.stringContaining('Your counter. Nothing is for sale there or wanted.'), actions: ['stock', 'want'] });
     expect(await t.as('Tess', stock, { count: 4, price: 2 })).toMatchObject({ did: 'stocked', kind: 'plank', count: 4, price: 2, holding: { kind: 'plank', count: 1 }, text: 'You put 4 planks up for sale at 2 coins each.' });
     expect(await t.counter('Theo')).toMatchObject({ text: expect.stringContaining("Tess's counter. For sale: 4 planks at 2 coins each."), actions: ['buy plank'] });
+    expect(await t.refused('Theo', buy, { what: 'planks', count: 2, price: 1 })).toMatch(/^The price of planks? is 2 coins each here now\.$/);
     expect(await t.as('Theo', buy, { what: 'planks', count: 2 })).toMatchObject({ did: 'bought', kind: 'plank', count: 2, from: 'Tess', price: 2, paid: 4, coins: 1, holding: { count: 2 }, text: 'You bought 2 planks from Tess for 4 coins.' });
     expect((await t.as('Tess', look)).me.coins).toBe(18);
     expect(await t.refused('Theo', buy, { what: 'plank' })).toBe('That costs 2 coins, and you have only 1 coin.');
-    await t.as('Tess', stock, { count: 1, price: 1 });
-    expect(await t.refused('Theo', buy, { what: 'plank', price: 0 })).toMatch(/^The price of .*plank.* is 1 coin/);
-
     expect(await t.as('Tess', stock)).toMatchObject({ did: 'unstocked', text: 'You took 2 planks off sale. Next to the counter, town collect takes it into your arms.' });
     expect(await t.as('Tess', collect)).toMatchObject({ did: 'collected', kind: 'plank', count: 2, left: 0, holding: { count: 3 } });
     expect((await t.sent()).map((i: { name: string }) => i.name)).toEqual(['stock', 'buyWare', 'unstock', 'fetch']);
