@@ -73,6 +73,11 @@ const stumps = (felledFor = 5000) => GROVE.map(({ id }) => ({ id, felledFor }));
 const WORKBENCH: PlacedRow = { id: 'workbench:10,4', kind: 'workbench', x: 10, y: 4, idleFor: 0, asOf: 0 };
 /** An anvil in reach of all three; `whose`: its owner. */
 const anvil = (whose: string, price?: number): PlacedRow => ({ id: 'anvil:10,4', kind: 'anvil', x: 10, y: 4, owner: { character: `human ${whose}`, name: whose }, ...(price ? { price } : {}), idleFor: 0, asOf: 0 });
+/** A bed or a chest in a house of theirs, in reach of all three; the house is far off. */
+const inHouse = (kind: string, whose: string, more: Partial<PlacedRow> = {}): PlacedRow[] => [
+  { id: 'house:30,30', kind: 'house', x: 30, y: 30, owner: { character: `human ${whose}`, name: whose }, idleFor: 0, asOf: 0 },
+  { id: `${kind}:10,4`, kind, x: 10, y: 4, area: 'house:30,30', idleFor: 0, asOf: 0, ...more },
+];
 const sawBench = (whose: string, price?: number): PlacedRow => ({ ...anvil(whose, price), id: 'saw-bench:10,4', kind: 'saw bench' });
 /** A counter in reach of all three. */
 const counterOf = (whose: string): PlacedRow => ({ ...anvil(whose), id: 'counter:10,4', kind: 'counter' });
@@ -338,6 +343,8 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['all of it', { players: { 'p:1': { carrying: bread(5) } } }, ['deposit', { playerId: 'p:1', store: 'chest' }], 'done'],
     ['some, onto older ones', { players: { 'p:1': { carrying: bread(5) } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [bread(1, 90_000)] }] } }, ['deposit', { playerId: 'p:1', store: 'chest', count: 2 }], 'done'],
     ['nothing carried', {}, ['deposit', { playerId: 'p:1', store: 'chest' }], "Can't deposit: empty"],
+    ['in a chest of their own, beside what is there', { placed: inHouse('chest', 'p:1'), stored: [{ store: 'chest:10,4', character: 'human p:1', items: [axe(10), bread(900, 90_000)] }], players: { 'p:1': { carrying: bread(5) } } }, ['deposit', { playerId: 'p:1', store: 'chest:10,4' }], 'done'],
+    ["in another's chest", { placed: inHouse('chest', 'p:2'), players: { 'p:1': { carrying: bread(5) } } }, ['deposit', { playerId: 'p:1', store: 'chest:10,4' }], "Can't deposit: noStore"],
     ['another kind of store is in reach', { players: { 'p:1': { carrying: bread(5) } } }, ['deposit', { playerId: 'p:1', store: 'shed' }], "Can't deposit: noStore"],
     ['fainted', { players: { 'p:1': { carrying: bread(5), hunger: { value: 0, faintedFor: 1 } } } }, ['deposit', { playerId: 'p:1', store: 'chest' }], "Can't carry while fainted"],
   ],
@@ -346,6 +353,8 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['a tool, with no place for it', { players: { 'p:1': { carrying: bread(2), belt: [axe(20), axe(30)] } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [axe(10)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'wooden axe' }], "Can't withdraw: beltFull"],
     ['all of it', { world: { stores: [{ store: 'chest', character: 'human p:1', items: [bread(3)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'bread' }], 'done'],
     ['some, to what is carried', { players: { 'p:1': { carrying: bread(1, 90_000) } }, world: { stores: [{ store: 'chest', character: 'human p:1', items: [bread(3)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'bread', count: 2 }], 'done'],
+    ['out of a chest of their own, the least worn', { placed: inHouse('chest', 'p:1'), stored: [{ store: 'chest:10,4', character: 'human p:1', items: [axe(40), axe(10), bread(3)] }] }, ['withdraw', { playerId: 'p:1', store: 'chest:10,4', kind: 'wooden axe' }], 'done'],
+    ["out of another's chest", { placed: inHouse('chest', 'p:2'), stored: [{ store: 'chest:10,4', character: 'human p:2', items: [bread(3)] }] }, ['withdraw', { playerId: 'p:1', store: 'chest:10,4', kind: 'bread' }], "Can't withdraw: noStore"],
     ["another's is not theirs", { world: { stores: [{ store: 'chest', character: 'human p:2', items: [bread(3)] }] } }, ['withdraw', { playerId: 'p:1', store: 'chest', kind: 'bread' }], "Can't withdraw: none"],
   ],
   grab: [
@@ -387,6 +396,8 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['of someone who is away: the coins are kept for them', { placed: [anvil('p:77', 3)], players: { 'p:1': { coins: 5 } }, world: { chapter: RUNNING } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], 'done'],
     ['so too before the first chapter', { placed: [anvil('p:77', 3)], players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], 'done'],
     ["another's, who lets nobody in", { placed: [anvil('p:2')], players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], "Can't rent: notLet"],
+    ['a night in a bed', { placed: inHouse('bed', 'p:2', { price: 3 }), players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'bed:10,4' }], 'done'],
+    ['a bed that another has for the night', { placed: inHouse('bed', 'p:2', { price: 3, guest: { character: 'human p:3', until: 9e9 } }), players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'bed:10,4' }], "Can't rent: taken"],
     ['their own', { placed: [anvil('p:1', 3)], players: { 'p:1': { coins: 5 } } }, ['rent', { playerId: 'p:1', thing: 'anvil:10,4' }], "Can't rent: none"],
   ],
   price: [
@@ -698,6 +709,20 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(down(towns.replayed)).toEqual(after);
     expect(after.placed).toHaveLength(1);
     expect(after.happened).toMatchObject([{ what: 'putOut', playerId: 'p:1' }]);
+  });
+
+  test('a bed is begun in a house and worked on in one queue, by its owner and by another (town-mzt.2)', async () => {
+    const house = [...standing({ kind: 'house', x: 2, y: 9, owner: { character: 'human p:1', name: 'Rosa' } }).values()].map((p) => ({ ...p, asOf: 0 }));
+    const [x0, y0] = roomRect(0, LAYOUTS.houseRoom);
+    const { at: [dx, dy] } = LAYOUTS.houseRoom.spots.find((s) => s.kind === 'bed')!;
+    const [x, y] = [x0 + dx, y0 + dy];
+    const inIt = { inside: house[0].id, position: { x: x + 1, y: y + 2 } };
+    const start = { placed: house, players: { 'p:1': inIt, 'p:2': { ...inIt, position: { x, y: y + 2 }, ...MALLET, carrying: { kind: 'plank', count: 8 } } } };
+    const { answers, engine, replayed, maps } = await both(start, [['placeSite', { playerId: 'p:2', kind: 'bed', x, y }], ['placeSite', { playerId: 'p:1', kind: 'bed', x, y }], ['put', { playerId: 'p:2', into: 'building site' }], ['work', { playerId: 'p:2', thingId: `bed:${x},${y}` }]]);
+    expect(answers).toEqual(["Can't placeSite: notYourHouse", 'done', 'done', 'done']);
+    expect(replayed).toEqual(engine);
+    expect(maps.replayed).toEqual(maps.engine);
+    expect(engine.placed.at(-1)).toMatchObject({ kind: 'bed', area: house[0].id, site: { brought: [{ kind: 'plank', count: 6 }] } });
   });
 
   test('one that takes down a building, in the middle of a queue: what comes after it finds its people, its goods and the map as the engine has them', async () => {

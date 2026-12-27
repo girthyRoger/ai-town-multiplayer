@@ -13,7 +13,7 @@ import { goodsIn, knowsTaken, planPut } from './containers';
 import { planMine } from './mining';
 import type { Placed } from './placed';
 import { foodsMade, planMake } from './recipes';
-import type { FeeDue } from './rents';
+import type { FeeDue, LettingOf } from './rents';
 import { knowsStack } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import type { WearWord } from './wear';
@@ -24,6 +24,8 @@ export type LookOn = {
   states: Map<string, ThingState>;
   /** What players have put up, by its id: whose it is, its site, its price. */
   placed: ReadonlyMap<string, Placed>;
+  /** How what is let stands to them (rents.ts). */
+  lettingOf: LettingOf;
   /** What characters have on counters (counters.ts). */
   counters: Shelves;
   /** The contract of their CLI. */
@@ -73,6 +75,7 @@ export const TELLERS: Record<string, Teller> = {
   sawmill: tellBuilding,
   mill: tellBuilding,
   bakery: tellBuilding,
+  house: tellBuilding,
   // For anyone to use, whoever built it (town-p59.8). What can be made there now, of what they carry.
   [WORKBENCH]: (thing, { viewer, states, contract, free }) => ({
     actions: free ? foodsMade('toolmaking', (kind) => knowsStack(contract, kind)).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [],

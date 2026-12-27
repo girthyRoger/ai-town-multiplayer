@@ -1,0 +1,128 @@
+// A night in somebody's bed (town-mzt.3): its owner asks a price, anyone pays it and sleeps there, the coins go to the owner, and
+// look and the board tell a newcomer of it.
+import { jest } from '@jest/globals';
+import { RELEASED_CONTRACT } from './aiTown/busySpot.forTests';
+import { DAY_MS, PHASES } from './aiTown/clock';
+import { BEDS, BY, HOUSE, NOW, homesTown } from './aiTown/homesTown.forTests';
+import { look, price, read, rent, sleep } from './town';
+
+beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(NOW));
+afterEach(() => void jest.restoreAllMocks());
+
+const [BED, OTHER] = BEDS;
+const MORNING = PHASES[0].ms;
+const DUSK = DAY_MS - PHASES[3].ms - 60_000;
+const tired = { energy: { value: 15 } };
+type Town = Parameters<typeof homesTown>[0];
+const town = (more: Town = {}) => homesTown({ bram: { at: BY.beds[0], coins: 1 }, rosa: { at: BY.beds[0], coins: 20, ...tired }, fitted: [{ id: BED, price: 5 }], world: { clock: { time: DUSK } }, ...more });
+const NIGHT = "It is yours, and nobody else's, until you have slept in it or the next morning is over.";
+
+test('its owner asks any price for a night, or none, and only the owner', async () => {
+  const t = await town({ fitted: [{ id: BED }] });
+  expect(await t.thing('Rosa', BED)).toMatchObject({ text: "Bram's bed. Bram lets nobody else sleep in it.", actions: [] });
+  expect(await t.refused('Rosa', rent)).toBe("That is Bram's bed, and Bram lets nobody else use it.");
+  expect(await t.refused('Rosa', price, { coins: 1 })).toBe("That is Bram's bed. Only Bram sets a price for it.");
+  expect(await t.as('Bram', price, { coins: 500 })).toMatchObject({ kind: 'bed', price: 500, text: 'You ask 500 coins for a night in your bed. Next to it, town rent pays it.' });
+  // At once, and as the engine has taken it in.
+  for (let i = 0; i < 2; i++) {
+    expect(await t.thing('Bram', BED)).toMatchObject({ price: 500, text: 'Your bed. Others pay you 500 coins for a night in it.', actions: ['sleep', 'price'] });
+    expect(await t.refused('Rosa', rent)).toBe('The bed costs 500 coins a night, and you have only 20 coins.');
+    await t.engine();
+  }
+  expect(await t.as('Bram', price)).toMatchObject({ price: null, text: 'Nobody else may sleep in your bed now. Whoever has paid for the night still may.' });
+});
+
+test('whoever pays has it for the night and sleeps there; the owner has the coins, and not the bed', async () => {
+  const t = await town();
+  expect(await t.thing('Rosa', BED)).toMatchObject({ rent: { price: 5, paid: false, text: '5 coins a night, not paid' }, text: "Bram's bed. It is to let, for 5 coins a night.", actions: ['rent'] });
+  expect(await t.as('Rosa', rent)).toMatchObject({ did: 'rented', kind: 'bed', paid: 5, coins: 15, text: `You paid 5 coins for a night in the bed. ${NIGHT}` });
+  await t.change('Bram', tired);
+  // At once, and as the engine has taken it in.
+  for (let i = 0; i < 2; i++) {
+    expect(await t.thing('Rosa', BED)).toMatchObject({ rent: { paid: true }, text: `Bram's bed. ${NIGHT}`, actions: ['sleep'] });
+    expect(await t.thing('Bram', BED)).toMatchObject({ text: expect.stringMatching(/Somebody has paid for this night, and has it until they have slept in it\.$/), actions: ['price'] });
+    expect(await t.refused('Rosa', rent)).toBe(`You have paid for the bed. ${NIGHT}`);
+    await t.engine();
+  }
+  expect([(await t.me('Bram')).coins, (await t.me('Rosa')).coins]).toEqual([6, 15]);
+  // Its owner lies down on the floor, in the answer and in the engine.
+  expect(await t.as('Bram', sleep)).toMatchObject({ on: 'ground' });
+  expect(await t.as('Rosa', sleep)).toMatchObject({ on: 'bed' });
+  await t.engine();
+  expect([(await t.me('Bram')).sleep.on, (await t.me('Rosa')).sleep.thingId]).toEqual(['ground', BED]);
+});
+
+test('nobody else can pay for a night that is paid for, or for a bed that someone is asleep in', async () => {
+  const paid = await town({ rosa: { at: BY.beds[0], coins: 20 } });
+  await paid.db.patch(paid.rows('placed').find((r) => r.id === BED)._id, { guest: { character: 'someone', until: 2 * DAY_MS } });
+  expect(await paid.refused('Rosa', rent)).toBe('Somebody else has the bed for the night.');
+  expect(await paid.thing('Rosa', BED)).toMatchObject({ text: "Bram's bed. Somebody else has it for the night.", actions: [] });
+  const asleep = await town({ bram: { at: BY.beds[0], ...tired } });
+  await asleep.as('Bram', sleep);
+  for (let i = 0; i < 2; i++) {
+    expect(await asleep.refused('Rosa', rent)).toBe('Somebody else has the bed for the night.');
+    await asleep.engine();
+  }
+});
+
+test('the night is over once they have slept it out, or when the next morning is', async () => {
+  const guest = (t: Awaited<ReturnType<typeof town>>) => t.rows('placed').find((r) => r.id === BED).guest;
+  const slept = await town();
+  await slept.as('Rosa', rent);
+  await slept.as('Rosa', sleep);
+  await slept.engine();
+  expect(guest(slept)).toEqual({ character: slept.characters.Rosa, until: DAY_MS + MORNING });
+  // Morning comes, and they are rested.
+  await slept.db.patch(slept.worldId, { clock: { time: DAY_MS + 1 } });
+  await slept.change('Rosa', { energy: { value: 99.99 } });
+  await slept.engine(5000);
+  expect((await slept.me('Rosa')).sleep).toBeUndefined();
+  expect(guest(slept)).toBeUndefined();
+  expect(await slept.thing('Bram', BED)).toMatchObject({ actions: ['sleep', 'price'] });
+
+  const late = await town();
+  await late.as('Rosa', rent);
+  await late.engine();
+  await late.db.patch(late.worldId, { clock: { time: DAY_MS + MORNING - 1 } });
+  expect(await late.thing('Rosa', BED)).toMatchObject({ actions: ['sleep'] });
+  await late.db.patch(late.worldId, { clock: { time: DAY_MS + MORNING } });
+  expect(await late.thing('Rosa', BED)).toMatchObject({ actions: ['rent'] });
+  expect(await late.thing('Bram', BED)).toMatchObject({ text: 'Your bed. Others pay you 5 coins for a night in it.' });
+});
+
+test('an owner who is away has the coins kept for them', async () => {
+  const t = await town();
+  await t.db.patch(t.worldId, { players: (await t.db.get(t.worldId)).players.filter((p: any) => p.human !== t.characters.Bram) });
+  await t.as('Rosa', rent);
+  await t.engine();
+  expect((await t.db.get(t.worldId)).kept).toMatchObject([{ character: t.characters.Bram, coins: { count: 5 } }]);
+});
+
+const BOARD = { id: 'board:1', kind: 'board', cells: [[9, 12]] };
+test('a newcomer finds it from look and from the board, with the way to its door', async () => {
+  const t = await town({ rosa: { outside: true, at: { x: 8, y: 12 }, coins: 20 }, things: [BOARD] });
+  const onBoard = async (contract?: string) => (await t.as('Rosa', read, {}, contract)).sections.find((s: any) => s.kind === 'beds');
+  expect(await t.thing('Rosa', HOUSE)).toMatchObject({ text: "Bram's house: a bed to let, 5 coins a night. Its door is at (7, 10)." });
+  expect(await onBoard()).toEqual({
+    kind: 'beds', text: 'Beds to let, paid with town rent next to the bed:', lines: ["Bram's house, its door at (7, 10): 5 coins a night"], beds: [{ owner: 'Bram', price: 5, x: 7, y: 10 }],
+  });
+  expect(await onBoard(RELEASED_CONTRACT)).toBeUndefined();
+  // Two of them, and none.
+  const bed = t.rows('placed').find((r) => r.id === BED);
+  const { _id, _creationTime, ...row } = bed;
+  const [x, y] = OTHER.split(':')[1].split(',').map(Number);
+  await t.db.insert('placed', { ...row, id: OTHER, x, y, price: 3 });
+  expect((await t.thing('Rosa', HOUSE)).text).toMatch(/^Bram's house: 2 beds to let, from 3 coins a night\./);
+  expect((await onBoard()).lines).toHaveLength(2);
+  for (const r of t.rows('placed').filter((p) => p.kind === 'bed')) await t.db.patch(r._id, { price: undefined });
+  expect((await t.thing('Rosa', HOUSE)).text).toMatch(/^Bram's house\. /);
+  expect(await onBoard()).toBeUndefined();
+});
+
+test('a CLI from before houses can pay for a bed and sleep in it', async () => {
+  const t = await town();
+  expect(await t.thing('Rosa', BED, RELEASED_CONTRACT)).toEqual(expect.objectContaining({ kind: 'bed', state: 'free', rent: { price: 5, paid: false, text: '5 coins a night, not paid' }, actions: ['rent'] }));
+  await t.as('Rosa', rent, {}, RELEASED_CONTRACT);
+  expect(await t.as('Rosa', sleep, {}, RELEASED_CONTRACT)).toMatchObject({ on: 'bed' });
+  expect((await t.as('Rosa', look, {}, RELEASED_CONTRACT)).things.some((x: any) => x.id === HOUSE)).toBe(false);
+});

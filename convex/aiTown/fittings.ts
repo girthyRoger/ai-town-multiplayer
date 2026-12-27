@@ -2,7 +2,7 @@
 // under its roof. Each is a row of the table `placed` of its own, whose `area` is the building: it is the building's
 // owner's, and goes with it.
 
-import { OVEN } from './fires';
+import { FIREPLACE, OVEN } from './fires';
 
 /** A place for a fitting: its kind and its top left cell, counted from the top left one of the room, or of the building. */
 export type Spot = { kind: string; at: number[] };
@@ -22,7 +22,7 @@ export const ANVIL = 'anvil';
 export const SAW_BENCH = 'saw bench';
 // Where wheat is ground, in a mill of a character's own; and the fire of a house.
 export const MILLSTONE = 'millstone';
-export const FIREPLACE = 'fireplace';
+export { FIREPLACE };
 export const FITTINGS: Record<string, Fitting> = {
   [COUNTER]: { names: [COUNTER, 'counters'], size: [1, 1] },
   [FURNACE]: { names: [FURNACE, 'furnaces'], size: [1, 1] },

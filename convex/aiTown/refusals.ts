@@ -31,7 +31,7 @@ import { MillPlan, WINDMILL } from './crafting';
 import { BUILDING_SITE } from './builds';
 import { SAW_BENCH } from './fittings';
 import { noUseText } from './sites';
-import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
+import { DepositPlan, WithdrawPlan, holdsOf, storeHolds, storeKind } from './stores';
 import { TOLD } from './toldKinds';
 
 type No<Plan> = Plan & { ok: false };
@@ -80,7 +80,7 @@ export function depositRefusal(plan: No<DepositPlan>, known: (kind: string) => b
     case 'empty':
       return NOTHING;
     case 'wrongKind':
-      return takesOnly(plan.store, listNames(Object.keys(STORES[plan.store].holds).filter(known)), plan.holding);
+      return takesOnly(storeKind(plan.store), listNames(Object.keys(holdsOf(plan.store)).filter(known)), plan.holding);
     case 'tooMany':
       return only(plan.holding);
     case 'full': {
@@ -592,7 +592,7 @@ export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking'
 
 /** `food`: what they would cook, if not fish. */
 export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.cooking, contract = FOODS_CONTRACT }: { food?: string; contract?: string } = {}): string {
-  const at = kindName(contract, RECIPES[food].at!);
+  const at = kindName(contract, ('at' in plan && plan.at) || RECIPES[food].at!);
   switch (plan.reason) {
     case 'already':
       return 'You are cooking already.';

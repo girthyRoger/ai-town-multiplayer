@@ -12,7 +12,7 @@ import type { Actor } from './actor';
 import { bring, wantsOf } from './building';
 import { BUILDING_SITE } from './builds';
 import { ANVIL, FURNACE } from './fittings';
-import { FIRES, FIRE_PIT, MAX_LOGS, OVEN, STOVE, addLogs, hasFire, isLit, logsIn } from './fires';
+import { FIREPLACE, FIRES, FIRE_PIT, MAX_LOGS, OVEN, STOVE, addLogs, hasFire, isLit, logsIn } from './fires';
 import { Recipe, madeIn } from './recipeTable';
 import { Carrying, Stack, WATER, WOOD, knowsStack, stackLimit, stacksInReach } from './stacks';
 import type { ThingDef, ThingState } from './things';
@@ -35,6 +35,7 @@ export const CONTAINERS: Record<string, Record<string, number>> = {
   [BARREL]: { [WATER]: HOLDS },
   [OVEN]: { ...goodsFor(OVEN), [WOOD]: MAX_LOGS },
   [FIRE_PIT]: { ...goodsFor(FIRE_PIT), [WOOD]: MAX_LOGS },
+  [FIREPLACE]: { ...goodsFor(FIREPLACE), [WOOD]: MAX_LOGS },
   [STOVE]: { ...goodsFor(STOVE), [WOOD]: MAX_LOGS },
   // Neither has a fire of its own (fires.ts): the wood in them is goods as the rest is.
   [FURNACE]: goodsFor(FURNACE),

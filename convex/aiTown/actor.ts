@@ -37,4 +37,6 @@ export type Actor = {
   hunger?: { value?: number };
   /** What they set out to do, and why. */
   commitment?: Commitment;
+  /** Asleep: in which bed, if in one. */
+  sleep?: { thingId?: string };
 } & MaybeOut;

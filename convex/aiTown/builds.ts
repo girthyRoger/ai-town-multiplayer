@@ -63,7 +63,7 @@ export const MOVED_ASIDE = {
 };
 
 /** What someone is told whose building stands, or who worked on it as it was finished. */
-export const builtText = (kind: string, mine: boolean) => `${mine ? 'Your' : 'The'} ${BUILDS[kind].names[0]} is finished, and stands.`;
+export const builtText = (kind: string, mine: boolean) => `${mine ? 'Your' : 'The'} ${(BUILDS[kind] ?? FITTINGS[kind]).names[0]} is finished, and stands.`;
 
 // What becomes of what a player built, and nobody used or worked on for too long (town-b4k.11).
 const LAPSED = {
@@ -73,7 +73,7 @@ const LAPSED = {
 };
 export type Lapsed = keyof typeof LAPSED;
 /** What the one who built it is told. */
-export const lapsedText = (kind: string, now: Lapsed) => LAPSED[now](BUILDS[kind].names[0]);
+export const lapsedText = (kind: string, now: Lapsed) => LAPSED[now]((BUILDS[kind] ?? FITTINGS[kind]).names[0]);
 
 type At = { kind: string; x: number; y: number };
 
