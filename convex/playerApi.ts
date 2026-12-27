@@ -373,6 +373,7 @@ export function thingsFrom(
     areaName: (id) => areaName(map.areas, id),
     stacks: carry?.stacks.values(),
     carrying: carry?.carrierOf(me.id)?.carrying,
+    belt: carry?.carrierOf(me.id)?.belt,
     character: me.human,
     // Also once a sleep I sent is applied.
     outCold: !!(outCold(me) ?? outCold(carry?.carrierOf(me.id))),

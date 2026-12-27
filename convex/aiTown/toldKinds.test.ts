@@ -43,7 +43,7 @@ test('no two kinds share a name, but for the berries on a bush and those that we
 
 describe('a kind that came with building', () => {
   const ANVIL = { id: 'anvil:9,5', kind: 'anvil', cells: [[9, 5]] };
-  const look = () => thingsInView({ from: { x: 8, y: 5 }, things: [ANVIL], states: new Map([[ANVIL.id, { id: ANVIL.id, wear: 80 }]]), places: [], eaterOf: () => undefined, nameOf: (id) => id, canSeePlayer: () => true, contract: NEWEST });
+  const look = () => thingsInView({ from: { x: 8, y: 5 }, things: [ANVIL], states: new Map([[ANVIL.id, { id: ANVIL.id, wear: 80 }]]), places: [], eaterOf: () => undefined, nameOf: (id) => id, canSeePlayer: () => true, contract: NEWEST, belt: [{ kind: 'mallet', count: 1 }] });
   const seen = () => {
     const t = coinsTown([{ id: 'p:1', position: { x: 1, y: 5 } }], { things: [{ ...ANVIL, id: 'anvil:18,5', cells: [[18, 5]] }] });
     t.events();
@@ -56,7 +56,7 @@ describe('a kind that came with building', () => {
   const toldAs = <R,>(told: ThingTold, then: () => R) => {
     const before = TELLERS.anvil;
     try {
-      TELLERS.anvil = (thing, on) => ({ ...told, text: `${on.who('p:2')} left the ${thing.kind} at ${on.states.get(thing.id)?.wear}, ${on.inReach ? 'in reach' : 'out of reach'}.` });
+      TELLERS.anvil = (thing, on) => ({ ...told, text: `${on.who('p:2')} left the ${thing.kind} at ${on.states.get(thing.id)?.wear}, ${on.inReach ? 'in reach' : 'out of reach'}, and there is a ${on.viewer.belt?.[0].kind} at hand.` });
       return then();
     } finally {
       if (before) TELLERS.anvil = before;
@@ -66,7 +66,7 @@ describe('a kind that came with building', () => {
 
   test('is told as its teller says, with where it is; what is for a closer look is left out', () => {
     expect(toldAs({ state: 'free', price: 2, wear: 'nearly worn out', actions: ['forge'], detail: 'All there is to say.' }, look)).toEqual([
-      { id: ANVIL.id, kind: 'anvil', state: 'free', price: 2, wear: 'nearly worn out', actions: ['forge'], text: 'p:2 left the anvil at 80, in reach.', distance: 1, direction: 'east', nearest: { x: 9, y: 5 }, near: null, cells: [[9, 5]] },
+      { id: ANVIL.id, kind: 'anvil', state: 'free', price: 2, wear: 'nearly worn out', actions: ['forge'], text: 'p:2 left the anvil at 80, in reach, and there is a mallet at hand.', distance: 1, direction: 'east', nearest: { x: 9, y: 5 }, near: null, cells: [[9, 5]] },
     ]);
     expect(toldAs({}, look)).toMatchObject([{ actions: [] }]);
   });
