@@ -1,5 +1,5 @@
 // What a player makes of goods at a thing that is ready for it, one after another, into their arms: bread at a lit
-// oven (town-ryd.6, town-8lk.6), cooked fish at a lit fire pit (town-8lk.4), and the other foods at either (town-eno.9). Each
+// oven (town-ryd.6, town-8lk.6), cooked fish at a lit fire pit (town-8lk.4), soup at a lit stove (town-b4k.10), and the other foods (town-eno.9). Each
 // is a row of `RECIPES` (recipeTable.ts); the rest is the same for all. It is an activity as tilling is (crafting.ts): one at a
 // time, ended by walking, stopping, talking, fainting or sleep, and its end is told.
 //
@@ -44,11 +44,21 @@ const isOut = (states: States, thing: Pick<ThingDef, 'id' | 'kind'>) => hasFire(
 const noRoom = (makes: string, carrying: Carrying | undefined) =>
   !carrying ? undefined : carrying.kind !== makes ? ('otherKind' as const) : carrying.count + (RECIPES[makes].gives ?? 1) > stackLimit(makes) ? ('full' as const) : undefined;
 
+/** What is in reach in its place: the kind of thing at which other foods are made, of the same work, and whether they hold what would be made of. */
+type Other = { kind: string; holds: boolean };
+/** Where some food is made by the same work, but not this one: a stove, for one who would roast a fish. */
+function otherInReach({ doing, at, from, takes }: Recipe, things: ThingDef[], who: Actor): Other | undefined {
+  const isMadeAt = (kind: string) => kind !== at && Object.values(RECIPES).some((r) => r.doing === doing && r.at === kind);
+  const [thing] = thingsInReach(things, who, isMadeAt);
+  return thing && { kind: thing.kind, holds: from === 'arms' && !!who.carrying && who.carrying.kind in takes };
+}
+
 export type MakePlan =
   | { ok: true; makes: string; thing: ThingDef; raw?: Raw }
   // Why not: no such thing in reach; its fee is not paid for today; someone else is at it; its fire is out; it lacks some of the goods; the arms don't
   // hold them; the arms hold something else, or as many as they can.
-  | { ok: false; reason: 'none' | 'fireOut' }
+  | { ok: false; reason: 'none'; other?: Other }
+  | { ok: false; reason: 'fireOut' }
   | Unpaid
   | { ok: false; reason: 'taken'; by: string }
   | { ok: false; reason: 'lacks'; what: string[] }
@@ -60,7 +70,10 @@ export function planMake(makes: string, things: ThingDef[], states: States, who:
   const recipe = RECIPES[makes];
   const by = (t: ThingDef) => (recipe.from === 'thing' ? makerIn(t.id) : undefined);
   const reach = thingsInReach(things, who, (kind) => kind === recipe.at);
-  if (!reach.length) return { ok: false, reason: 'none' };
+  if (!reach.length) {
+    const other = otherInReach(recipe, things, who);
+    return { ok: false, reason: 'none', ...(other ? { other } : {}) };
+  }
   const unpaid = feeDue(reach[0].kind);
   if (unpaid) return unpaid;
   const thing = reach.find((t) => !by(t) && !isOut(states, t) && !missing(recipe, states, t.id).length);
@@ -103,8 +116,12 @@ export function whatToMake(foods: string[], planOf: (makes: string) => MakePlan)
   const plans = foods.map((makes) => ({ makes, plan: planOf(makes) }));
   const can = plans.filter(({ plan }) => plan.ok);
   if (can.length > 1) return { which: can.map(({ makes }) => makes) };
-  // One that wants nothing but free arms comes nearer than one that wants goods.
-  return can[0] ?? plans.find(({ plan }) => !plan.ok && plan.reason !== 'lacks' && plan.reason !== 'notCarried') ?? plans.find(({ makes }) => Object.values(FIRST_MADE).includes(makes)) ?? plans[0];
+  const inArms = plans.find(({ plan }) => !plan.ok && plan.reason === 'none' && plan.other?.holds);
+  // Those made at what is in reach, if anything is.
+  const here = plans.filter(({ plan }) => plan.ok || plan.reason !== 'none');
+  const near = here.length ? here : plans;
+  // What they hold and can't use here is what they mean; else one that wants nothing but free arms comes nearer than one that wants goods.
+  return can[0] ?? inArms ?? near.find(({ plan }) => !plan.ok && plan.reason !== 'lacks' && plan.reason !== 'notCarried') ?? near.find(({ makes }) => Object.values(FIRST_MADE).includes(makes)) ?? near[0];
 }
 
 /** The work as it begins. `count`: how many to make; absent: as many as can be. */

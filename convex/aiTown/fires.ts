@@ -1,4 +1,4 @@
-// Fires that burn wood (town-8lk.3, town-8lk.6): the fire pit's, and the oven's. One rule for both: a fire holds up to
+// Fires that burn wood (town-8lk.3, town-8lk.6, town-b4k.10): the fire pit's, the stove's, and the oven's. One rule for all: a fire holds up to
 // MAX_LOGS logs, which burn one at a time, each for as long as its kind of fire takes; it is lit while there is wood in it
 // and out when there is none. Wood is put in as flour is put into the oven (`put`, containers.ts), and that lights it. It
 // burns in game time, so not while the town is empty, as bare bushes and felled trees count down.
@@ -11,12 +11,16 @@ import { DAY_MS } from './clock';
 import type { ThingDef, ThingState } from './things';
 
 export const FIRE_PIT = 'fire pit';
+/** The pot over a fire in the public building. */
+export const STOVE = 'stove';
 export const OVEN = 'oven';
 
 /** The kinds of thing with a fire, and how long one log burns in each. Another is a row here, and one in CONTAINERS. */
 export const FIRES: Record<string, { logMs: number }> = {
   // Six town hours: five logs last thirty.
   [FIRE_PIT]: { logMs: DAY_MS / 4 },
+  // As long: a trial number.
+  [STOVE]: { logMs: DAY_MS / 4 },
   // Three: five last fifteen.
   [OVEN]: { logMs: DAY_MS / 8 },
 };

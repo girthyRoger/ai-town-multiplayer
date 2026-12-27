@@ -211,7 +211,7 @@ describe('one is taken down', () => {
   test('what somebody stored in it lies in front of the door, theirs, and what is kept by the ids of its things is gone', () => {
     const t = placedTown([], { placed: BAKERIES() });
     const { world } = t.game;
-    const { x, y } = inRoom(0, layout.spots.find((s) => s.kind === 'chest')!.at);
+    const { x, y } = inRoom(0, layout.spots[0].at);
     const chest = addPlaced(world, { kind: 'chest', x, y, area: A });
     world.stores.set('chest of p:1', { store: chest.id, character: 'human p:1', items: [{ kind: 'flour', count: 7 }] });
     world.rents = { day: 1, paid: [{ character: 'human p:1', thing: chest.id }, { character: 'human p:1', thing: 'windmill' }] };

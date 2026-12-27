@@ -28,7 +28,7 @@ import type { Placed } from './placed';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
 import { TELLERS } from './tellers';
 import { classProps } from './tileClasses';
-import { COPPER_ROCK, IRON_ROCK, RUBBLE, STOVE, TOLD, TOWN_MAP } from './toldKinds';
+import { COPPER_ROCK, IRON_ROCK, RUBBLE, STOVE, TOLD, TOWN_MAP, kindFor } from './toldKinds';
 import type { WearWord } from './wear';
 import { planChop } from './chopping';
 import { isFelled, isTree } from './trees';
@@ -63,7 +63,7 @@ export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isS
 
 // The kinds a player is told of as they come into view (town-ntj): all that is of use, but for what there is too much of
 // (trees, stumps) or that comes and goes (what lies on the ground, tilled soil). Of what came with building, all that is told of.
-const NOTABLE = [BERRY_BUSH, BED, DOOR, BARREL, OVEN, WINDMILL, FISHING_SPOT, FIRE_PIT];
+const NOTABLE = [BERRY_BUSH, BED, DOOR, BARREL, OVEN, WINDMILL, FISHING_SPOT, FIRE_PIT, STOVE];
 export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isSeating(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind) || Object.hasOwn(TELLERS, kind);
 
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
@@ -388,7 +388,7 @@ export function thingsInView(opts: {
   const picked = knowsFoods && (opts.carrying?.kind === BERRIES || stacksInReach(stacks.values(), viewer).some((s) => s.kind === BERRIES));
   const goodsHere = (thing: ThingDef) => (knowsFoods ? { holds: goodsIn(opts.states, thing, opts.contract) } : {});
   const putHere = (thing: ThingDef) =>
-    hands && planPut([thing], opts.states, viewer, undefined, undefined, isTaken).ok ? [!put.ok && put.reason === 'which' ? `put ${thing.kind}` : 'put'] : [];
+    hands && planPut([thing], opts.states, viewer, undefined, undefined, isTaken).ok ? [!put.ok && put.reason === 'which' ? `put ${kindFor(opts.contract, thing.kind)}` : 'put'] : [];
   const chopperOf = opts.chopperOf ?? (() => undefined);
   for (const thing of [...opts.things.filter((t) => !isTree(t)), ...treesTold(opts.things, opts.states, viewer, chopperOf), ...lying, ...water]) {
     if (thing.area !== opts.inside) continue;
@@ -416,7 +416,7 @@ export function thingsInView(opts: {
       own = { state: barrelWord(opts.states, thing.id), actions: [...(canFill ? ['grab'] : []), ...putHere(thing)] };
     } else if (thing.kind === OVEN) {
       own = { state: ovenWord(opts.states, thing.id, !!opts.makerOf?.(thing.id), opts.contract), ...fireShown(opts.states, thing), ...goodsHere(thing), actions: [...putHere(thing), ...makeHere('bake', thing)] };
-    } else if (thing.kind === FIRE_PIT) {
+    } else if (thing.kind === FIRE_PIT || thing.kind === STOVE) {
       const { fire, burns } = fireShown(opts.states, thing);
       own = { state: fire, ...(burns ? { burns } : {}), ...goodsHere(thing), actions: [...putHere(thing), ...makeHere('cook', thing)] };
     } else if (thing.kind === WINDMILL) {

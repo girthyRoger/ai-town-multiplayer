@@ -1,4 +1,4 @@
-// Things that hold something (town-ryd.4, town-ryd.6): a barrel holds water, an oven and a fire pit what
+// Things that hold something (town-ryd.4, town-ryd.6): a barrel holds water, an oven, a stove and a fire pit what
 // something is made of there (town-eno.9; recipeTable.ts), and a fire the wood it burns (town-8lk.3; fires.ts). `put` moves what a player carries into one within reach; `grab` fills their buckets from
 // open water (water.ts) or from a barrel. Both take no time. What is in a thing belongs to nobody
 // and stays as it is, also while the town is empty. How much there is is told in words, never in
@@ -9,7 +9,7 @@
 
 import { FOODS_CONTRACT, knows } from '../contract';
 import type { Actor } from './actor';
-import { FIRE_PIT, MAX_LOGS, OVEN, addLogs, isLit, logsIn } from './fires';
+import { FIRE_PIT, MAX_LOGS, OVEN, STOVE, addLogs, isLit, logsIn } from './fires';
 import { madeIn } from './recipeTable';
 import { Carrying, Stack, WATER, WOOD, knowsStack, stackLimit, stacksInReach } from './stacks';
 import type { ThingDef, ThingState } from './things';
@@ -28,6 +28,7 @@ export const CONTAINERS: Record<string, Record<string, number>> = {
   [BARREL]: { [WATER]: HOLDS },
   [OVEN]: { ...goodsFor(OVEN), [WOOD]: MAX_LOGS },
   [FIRE_PIT]: { ...goodsFor(FIRE_PIT), [WOOD]: MAX_LOGS },
+  [STOVE]: { ...goodsFor(STOVE), [WOOD]: MAX_LOGS },
 };
 /** How many of a kind of stack a kind of thing holds; 0: it doesn't take it. */
 export const capacityOf = (container: string, kind: string) => CONTAINERS[container]?.[kind] ?? 0;

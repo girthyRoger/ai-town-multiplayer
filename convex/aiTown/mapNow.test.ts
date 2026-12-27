@@ -31,14 +31,16 @@ test('a building is a thing on all its cells and a named place; it closes those 
   const now = join(placed);
   const cells = footprint({ kind: 'mill', ...LOT }).map(([x, y]) => [x, y]);
   expect(id).toBe(`mill:${LOT.x},${LOT.y}`);
-  expect(now.things!.slice(map.things!.length)).toEqual([{ id, kind: 'mill', cells }]);
+  expect(now.things![map.things!.length]).toEqual({ id, kind: 'mill', cells });
   expect(now.places!.at(-1)).toMatchObject({ id, name: "Bram's mill", classId: 'structure.windmill', cells, height: expect.any(Number), blocksSight: true });
   expect(isWalkable(now, { x: LOT.x, y: LOT.y })).toBe(true);
   expect(isWalkable(now, { x: LOT.x + 1, y: LOT.y + 2 })).toBe(false);
   expect(now.objectTiles).not.toBe(map.objectTiles);
-  expect(now.objectTiles[0].flatMap((column, x) => (column === map.objectTiles[0][x] ? [] : [x]))).toEqual([LOT.x + 1, LOT.x + 2, LOT.x + 3]);
-  expect(now.bgTiles).toBe(map.bgTiles);
-  expect(now.width).toBe(map.width);
+  expect(now.objectTiles[0].slice(0, map.width).flatMap((column, x) => (column === map.objectTiles[0][x] ? [] : [x]))).toEqual([LOT.x + 1, LOT.x + 2, LOT.x + 3]);
+  // One with no room of its own leaves the ground and the size as they are.
+  const roomless = join(standing({ kind: 'sawmill', ...LOT }));
+  expect(roomless.bgTiles).toBe(map.bgTiles);
+  expect(roomless.width).toBe(map.width);
 });
 
 test('where one is being built is ground that is held and closes nothing: a thing and a place, and the same layers', () => {

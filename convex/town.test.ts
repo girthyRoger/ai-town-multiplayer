@@ -2155,7 +2155,7 @@ describe('coins and the stand (town-3fb.2, town-3fb.3)', () => {
     expect(await t.now('Tess', sell)).toMatchObject({ sold: 1, coins: 35, unsold: 1 });
     for (const coins of [-1, 1.5]) await expect(t.host(setCoins, { name: 'Tess', coins })).rejects.toThrow('Coins are a whole number, 0 or more');
     await expect(t.host(setCoins, { name: 'Nobody', coins: 1 })).rejects.toThrow('No player named Nobody in the town');
-    await expect(t.host(setBought, { kind: 'water', count: 1 })).rejects.toThrow('A stand does not buy water. It buys: wheat, flour, bread, potato, pumpkin, baked potato, pumpkin soup, fish tacos, fish stew, blueberry muffin, pumpkin pie');
+    await expect(t.host(setBought, { kind: 'water', count: 1 })).rejects.toThrow('A stand does not buy water. It buys: wheat, flour, bread, potato, pumpkin, cooked fish, baked potato, pumpkin soup, fish tacos, fish stew, blueberry muffin, pumpkin pie');
     await expect(t.host(setBought, { kind: 'bread', count: 11 })).rejects.toThrow('A stand buys 0 to 10 bread a day');
   });
 
@@ -5381,10 +5381,10 @@ describe('the fire pit (town-8lk.3)', () => {
     expect(await t.refused(eat, { food: 'cooked fish' })).toBe("You carry no cooked fish, and there's none within reach or in view.");
   });
 
-  test('town-8lk.4, criterion 11: cooked fish is dropped, picked up and traded, and the town does not buy it; the host\'s report counts what was cooked and eaten', async () => {
+  test('town-8lk.4, criterion 11: cooked fish is dropped, picked up and traded, and the town buys it (town-b4k.16); the host\'s report counts what was cooked and eaten', async () => {
     const t = await meadow({ stand: [5, 4], chest: [4, 5] }, { Tess: { x: 5, y: 5 }, Theo: { x: 6, y: 5 } }, FIRE_CONTRACT);
-    await t.carrying('cooked fish', 4);
-    expect(await t.refused(sell)).toMatch(/^The town does not buy cooked fish\./);
+    await t.carrying('cooked fish', 5);
+    expect(await t.now('Tess', sell, { count: 1 })).toMatchObject({ sold: 1, paid: 2 });
     expect(await t.now('Tess', drop, { count: 1 })).toMatchObject({ put: 1 });
     expect(await t.now('Theo', grab, { kind: 'cooked fish' })).toMatchObject({ taken: 1, holding: { kind: 'cooked fish', count: 1, freshness: 'fresh' } });
     expect(await t.now('Tess', deposit, { count: 1 })).toMatchObject({ deposited: 1, store: { kind: 'cooked fish', count: 1, holds: 15 } });
@@ -5774,7 +5774,7 @@ describe('foods (town-eno.9)', () => {
   test('what cannot be made is refused in words that give no recipe', async () => {
     const t = await kitchen([oven({ flour: 3, water: 3 }), pit()]);
     expect(await t.refused(bake, { food: 'fish tacos' })).toBe('What is in this oven does not make fish tacos.');
-    expect(await t.refused(cook, { food: 'fish stew' })).toBe('What is in this fire pit does not make fish stew.');
+    expect(await t.refused(cook, { food: 'baked potato' })).toBe('What is in this fire pit does not make baked potato.');
     expect(await t.refused(cook)).toBe("There's nothing to cook here now: not in this fire pit, and not in your arms.");
     expect(await t.refused(bake, { food: 'stone' })).toBe('You can\'t bake "stone". What can be: bread, fish tacos, blueberry muffin, pumpkin pie.');
     await t.carrying('pumpkin', 2);
@@ -5791,8 +5791,11 @@ describe('foods (town-eno.9)', () => {
 
   test('goods are put into either, and the end of making is told with the food', async () => {
     const t = await kitchen([oven(), pit({ holds: [{ kind: 'potato', count: 1 }] })]);
+    // Both take wood, once there is room for it.
+    const low = await kitchen([oven({ burnsFor: 1 }), pit({ burnsFor: 1 })]);
+    await low.carrying('wood', 1);
+    expect(await low.refused(put)).toMatch(/oven.*fire pit|fire pit.*oven/);
     await t.carrying('pumpkin', 2);
-    expect(await t.refused(put)).toMatch(/oven.*fire pit|fire pit.*oven/);
     expect(await t.now('Tess', put, { kind: 'oven' })).toMatchObject({ kind: 'pumpkin', put: 2, into: 'oven', state: 'free', holds: ['pumpkin'] });
     await t.now('Tess', cook);
     await t.engineRun();
@@ -5870,8 +5873,8 @@ describe('foods (town-eno.9)', () => {
   test('the stand buys the foods, and names to an older CLI only what it knows (criterion 10)', async () => {
     const t = await meadow({ stand: [5, 4] }, undefined, FOODS_CONTRACT);
     const bought = async (as: any) => (await as('Tess', look)).things.find((x: any) => x.kind === 'stand').buys.map((b: any) => b.kind);
-    expect(await bought(t.on(HEALTH_CONTRACT))).toEqual(['wheat', 'flour', 'bread']);
-    expect(await bought(t.now)).toHaveLength(11);
+    expect(await bought(t.on(HEALTH_CONTRACT))).toEqual(['wheat', 'flour', 'bread', 'cooked fish']);
+    expect(await bought(t.now)).toHaveLength(12);
     await t.carrying('pumpkin pie', 4);
     expect(await t.now('Tess', sell)).toMatchObject({ kind: 'pumpkin pie', sold: 3, paid: 36, unsold: 1 });
     await t.engineRun();

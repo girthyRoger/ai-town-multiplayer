@@ -14,16 +14,20 @@ import { fieldName } from './fields';
 import type { TillPlan } from './farmingCommands';
 import type { Owner } from './soil';
 import type { FishPlan } from './fishing';
-import { FIRE_PIT } from './fires';
 import type { PickPlan } from './picking';
-import type { MakePlan } from './recipes';
-import { FIRST_MADE } from './recipeTable';
+import { MakePlan, askedAs } from './recipes';
+import { FIRST_MADE, RECIPES } from './recipeTable';
 import { className } from './vision';
 import { RENTS, unpaidText } from './rents';
 import type { MillPlan } from './crafting';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
+import { TOLD, kindFor } from './toldKinds';
 
 type No<Plan> = Plan & { ok: false };
+
+/** What the server says of things, in the words of an older CLI (toldKinds.ts): of the stove, that it is a fire pit. */
+export const inWordsOf = (contract: string | undefined, text: string) =>
+  Object.entries(TOLD).reduce((said, [kind, { before }]) => (before && kindFor(contract, kind) === before ? said.replaceAll(kind, before) : said), text);
 
 const NOTHING = "You're not carrying anything.";
 const only = (holding: Carrying) => `You're carrying only ${told(holding)}.`;
@@ -376,21 +380,22 @@ export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking'
 
 /** `food`: what they would cook, if not fish. */
 export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.cooking, contract = FOODS_CONTRACT }: { food?: string; contract?: string } = {}): string {
+  const at = RECIPES[food].at!;
   switch (plan.reason) {
     case 'already':
       return 'You are cooking already.';
     case 'talking':
       return "You can't cook while you're in a conversation.";
     case 'none':
-      return "There's no fire pit within reach.";
+      return plan.other ? `You can't cook ${askedAs(food)} at this ${plan.other.kind}: it wants another fire.` : `There's no ${at} within reach.`;
     case 'fireOut':
-      return notLit(FIRE_PIT);
+      return notLit(at);
     case 'taken':
-      return `${named(nameOf(plan.by))} is cooking at this fire pit.`;
+      return `${named(nameOf(plan.by))} is cooking at this ${at}.`;
     case 'noRecipe':
       return "That can't be cooked.";
     case 'lacks':
-      return makesNo(FIRE_PIT, food);
+      return makesNo(at, food);
     case 'notCarried':
       if (!plan.holding) return carryingNo(plan.what);
       return `You're carrying ${told(plan.holding)}, ${knows(contract, FOODS_CONTRACT) ? `not ${plan.what}` : `and only ${plan.what} is cooked here`}.`;
@@ -411,6 +416,6 @@ function whyBefore(command: string, reason: string, contract: string): string | 
 }
 /** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
 export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = ECONOMY_CONTRACT) => {
-  const why = whyBefore(command, reason, contract) ?? saved;
+  const why = whyBefore(command, reason, contract) ?? inWordsOf(contract, saved);
   return `You did not ${command}${what === undefined || count === undefined ? '' : ` ${told({ kind: what, count })}`}${into ? ` into the ${into}` : ''} after all. Why, at the time: ${why}`;
 };
