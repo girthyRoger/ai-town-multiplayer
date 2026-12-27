@@ -94,6 +94,35 @@ test('the engine writes only the rows that something happened to, and one that h
   expect(standing(await t.load())).toEqual(standing(game));
 });
 
+test('buildings are saved as they are put up and taken down, and loaded they are the same, with their rooms, names and fittings', async () => {
+  const t = await townOf({});
+  const owner = { character: 'characters:1', name: 'Rosa' };
+  const place = (game: Game, args: object) => game.handleInput(0, 'setPlaced', { kind: 'bakery', y: 2, owner, ...args } as any);
+  let game = await t.load();
+  const same = async () => {
+    await t.save(game);
+    const loaded = await t.load();
+    expect(standing(loaded)).toEqual(standing(game));
+    expect(loaded.worldMap.objectTiles).toEqual(game.worldMap.objectTiles);
+    const seen = ({ worldMap: { things, places, areas } }: Game) => [things, places, areas].map((all) => [...all].sort((a, b) => (a.id < b.id ? -1 : 1)));
+    expect(seen(loaded)).toEqual(seen(game));
+    game = loaded;
+  };
+  place(game, { x: 2 });
+  place(game, { x: 8 });
+  place(game, { kind: 'smithy', x: 2, y: 10, site: true });
+  await same();
+  const names = () => game.worldMap.places.map((p) => p.name).filter((name) => name.includes("Rosa's")).sort();
+  expect(names()).toEqual(["Rosa's bakery", "Rosa's building site (a smithy)", "Rosa's second bakery"]);
+  expect(await t.save(game)).toEqual(NOTHING);
+  place(game, { x: 2, gone: true });
+  await same();
+  expect(names()).toEqual(["Rosa's building site (a smithy)", "Rosa's second bakery"]);
+  expect(game.world.placed.get('bakery:8,2')!.room).toBe(1);
+  // All that is left of the first in the table are the rows of the others.
+  expect(t.rows('placed').every((r) => r.area !== 'bakery:2,2' && r.id !== 'bakery:2,2')).toBe(true);
+});
+
 test('what is in a placed thing is saved with its row, what is stored in it in rows of their own, and neither in the world', async () => {
   const things = [{ id: 'barrel:1', water: 3 }];
   const stores = [{ store: 'chest', character: 'characters:2', items: [{ kind: 'wheat', count: 1 }] }];
@@ -108,7 +137,7 @@ test('what is in a placed thing is saved with its row, what is stored in it in r
   // Whoever watches is not shown what someone keeps.
   const shown = await (placedNow as any)._handler({ db: t.db }, { worldId: t.worldId });
   expect(JSON.stringify(shown)).not.toMatch(/bread|worldId|_id/);
-  expect(shown.placed.map((r: PlacedRow) => r.id).sort()).toEqual([CHEST.id, PIT.id]);
+  expect(shown.map((r: PlacedRow) => r.id).sort()).toEqual([CHEST.id, PIT.id]);
 });
 
 describe('what is stored in what players put up', () => {

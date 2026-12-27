@@ -7,6 +7,7 @@
 
 import type { Cells } from './cells';
 import { BUILDS, closedBy, footprint } from './builds';
+import { FITTINGS } from './fittings';
 import { aThing } from './names';
 import type { Placed } from './placed';
 import { LAYOUTS, Layout, ROOM_LAYER, ROOM_VOID, roomRect, slotCorner } from './rooms';
@@ -17,6 +18,11 @@ import type { AreaDef, Place, SerializedWorldMap, TileLayer } from './worldMap';
 
 /** Where something is being built, as a thing: ground that is held, and can be walked across. */
 export const BUILDING_SITE = 'building site';
+
+/** Whether this release has a row for it and for the building it is in: one that a later release put up is saved on, and not there. */
+export const isKnown = (placed: ReadonlyMap<string, Placed>, { kind, area }: Placed): boolean =>
+  (Object.hasOwn(BUILDS, kind) || Object.hasOwn(FITTINGS, kind)) && (area === undefined || Object.hasOwn(BUILDS, placed.get(area)?.kind ?? ''));
+
 // Tall enough to be seen from as far as a person.
 const SITE_HEIGHT = 1;
 
@@ -37,6 +43,7 @@ export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: Rea
   const closed: Array<Cells[number]> = [];
   const places = placesOf(placed);
   for (const thing of placed.values()) {
+    if (!isKnown(placed, thing)) continue;
     const inRoom = thing.area !== undefined && placed.get(thing.area)?.room !== undefined;
     things.push({ id: thing.id, kind: thing.site ? BUILDING_SITE : thing.kind, cells: cellsOf(footprint(thing)), ...(inRoom ? { area: thing.area } : {}) });
     if (thing.site) continue;
@@ -83,25 +90,25 @@ function doorsOf({ id, kind, x, y }: Placed, { slot, layout: { entry, exit } }: 
 
 // What goes before the name of each of several that are called alike; from the eleventh on, in figures.
 const ORDINALS = ['', 'second ', 'third ', 'fourth ', 'fifth ', 'sixth ', 'seventh ', 'eighth ', 'ninth ', 'tenth '];
+const ENDINGS = ['th', 'st', 'nd', 'rd'];
+/** "", "second ", "11th ", "21st ", "111th " */
+const ordinal = (nth: number) => ORDINALS[nth - 1] ?? `${nth}${(Math.floor(nth / 10) % 10 !== 1 && ENDINGS[nth % 10]) || 'th'} `;
 
 /**
  * The buildings among what is placed, and those being built, as named places: "Bram's smithy", "Bram's second smithy",
- * "Bram's building site (a smithy)", "an abandoned smithy". No two are named alike; which is the second goes by their ids.
+ * "Bram's building site (a smithy)", "an abandoned smithy". No two are named alike: which is the second is in its row (`numberOf`).
  */
 function placesOf(placed: ReadonlyMap<string, Placed>): Map<string, Place> {
   const places = new Map<string, Place>();
-  const called = new Map<string, number>();
-  for (const thing of [...placed.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    const { id, kind, owner, site } = thing;
+  for (const thing of placed.values()) {
+    const { id, kind, owner, site, nth = 1 } = thing;
     const { classId, names: [is] = [] } = BUILDS[kind] ?? {};
     if (!classId || !is) continue;
     const what = site ? `${BUILDING_SITE} (${aThing(is)})` : is;
-    const nameOf = (nth: string) => (owner ? `${owner.name}'s ${nth}${what}` : aThing(`${nth}abandoned ${what}`));
-    const before = called.get(nameOf('')) ?? 0;
-    called.set(nameOf(''), before + 1);
+
     places.set(id, {
       id,
-      name: nameOf(ORDINALS[before] ?? `${before + 1}th `),
+      name: owner ? `${owner.name}'s ${ordinal(nth)}${what}` : aThing(`${ordinal(nth)}abandoned ${what}`),
       classId,
       description: site ? `Where ${aThing(is)} is being built.` : owner ? `The ${is} that ${owner.name} built.` : `A building that nobody looks after: ${aThing(is)}.`,
       cells: cellsOf(footprint(thing)),

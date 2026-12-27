@@ -30,6 +30,8 @@ export const placedFields = {
   area: v.optional(v.string()),
   // Absent: nobody's. Of what stands in a building, the building says whose it is.
   owner: v.optional(whoValidator),
+  // Which it is of those of its owner that are called alike (`numberOf`): "Bram's second smithy". Absent: the first.
+  nth: v.optional(v.number()),
   // Which room is this building's; absent until it is finished.
   room: v.optional(v.number()),
   // It is being built: what was brought so far, and the pieces worked. Absent: it stands.
@@ -83,6 +85,20 @@ export function tickPlaced(placed: Map<string, Placed>, dt: number) {
   for (const thing of placed.values()) thing.idleFor += dt;
 }
 
+/**
+ * Which it is of the buildings of a kind that one player has, those standing and those being built each by themselves: the lowest
+ * number that no other has. A name goes by it (mapNow.ts), so it is given as a building begins to be called so, and stays. Of
+ * the first, and of what has no name, undefined.
+ */
+export function numberOf(placed: Iterable<Placed>, { id, kind, owner, site }: Omit<Placed, 'idleFor'>): number | undefined {
+  if (!BUILDS[kind]?.classId) return undefined;
+  const taken = new Set<number>();
+  for (const p of placed) if (p.id !== id && p.kind === kind && p.owner?.name === owner?.name && !p.site === !site) taken.add(p.nth ?? 1);
+  let nth = 1;
+  while (taken.has(nth)) nth++;
+  return nth > 1 ? nth : undefined;
+}
+
 /** The id of a thing by its kind and its top left cell. */
 export const placedId = (kind: string, x: number, y: number) => `${kind.replaceAll(' ', '-')}:${x},${y}`;
 
@@ -96,16 +112,19 @@ type Kept = { placed: Map<string, Placed>; things: Map<string, ThingState>; stor
 
 /** A thing is there from now on, or the place where one is to be built (`site`). It has just been used. */
 export function addPlaced({ placed }: Pick<Kept, 'placed'>, thing: Omit<Placed, 'id' | 'idleFor'>): Placed {
-  const added = { id: placedId(thing.kind, thing.x, thing.y), ...thing, idleFor: 0 };
+  const put = { id: placedId(thing.kind, thing.x, thing.y), ...thing };
+  const nth = numberOf(placed.values(), put);
+  const added = { ...put, ...(nth === undefined ? {} : { nth }), idleFor: 0 };
   placed.set(added.id, added);
   return added;
 }
 
 /** It is built, and stands: a building has its room from now on, and what comes with it. */
 export function finishPlaced(world: Pick<Kept, 'placed'>, id: string) {
-  const { site: _, ...thing } = world.placed.get(id)!;
+  const { site: _, nth: __, ...thing } = world.placed.get(id)!;
+  const nth = numberOf(world.placed.values(), thing);
   const slot = BUILDS[thing.kind]?.room && freeSlot(world.placed.values());
-  world.placed.set(id, { ...thing, ...(slot === undefined ? {} : { room: slot }), idleFor: 0 });
+  world.placed.set(id, { ...thing, ...(nth === undefined ? {} : { nth }), ...(slot === undefined ? {} : { room: slot }), idleFor: 0 });
   if (!BUILDS[thing.kind]) return;
   const from = slot === undefined ? thing : slotCorner(slot);
   for (const { kind, at: [dx, dy] } of spotsOf(thing.kind)) {
