@@ -176,12 +176,16 @@ function PlainCrop({ kind, stage }: { kind: string; stage: CropStage }) {
   return <Graphics draw={draw} />;
 }
 
+// The pack draws a crop with its foot on the bottom edge of its 16x16 picture, so drawn as it is a seed lies on the line
+// between two tiles. Lifted by this share of a tile, a seed lies in the middle; only the ripe pumpkin, the tallest, reaches a pixel into the tile above.
+const CROP_LIFT = 3 / 16;
+
 /** What stands on a tile: a crop at a stage. */
 function CropMarker({ kind, stage, tileDim }: { kind: string; stage: CropStage; tileDim: number }) {
   const shown = CROP_PICTURES[kind];
   const picture = useArt(shown?.name ?? 'none', { x: (shown?.shows[stage] ?? 0) * tileDim, y: 0, w: tileDim, h: tileDim });
   if (picture === undefined) return null;
-  return picture ? <Sprite texture={picture} /> : <PlainCrop kind={kind} stage={stage} />;
+  return picture ? <Sprite texture={picture} y={-Math.round(CROP_LIFT * tileDim)} /> : <PlainCrop kind={kind} stage={stage} />;
 }
 
 /** The town's soil and what grows in it, with a hand over it, as a click opens its field. There is none in a room. */
