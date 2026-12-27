@@ -238,7 +238,7 @@ export type ThingInView = {
   // What its owner asks for the use of it, and how it has worn (tellers.ts).
   price?: number;
   wear?: WearWord;
-  // What `look <thing>` alone says of it (about.ts).
+  // What `look <thing>` alone says of it (about.ts); only when asked for (`closer`).
   detail?: string;
   // An oven: whether it is lit (contract 0.4.14); a fire pit says so by its `state`.
   fire?: FireWord;
@@ -331,6 +331,8 @@ export function thingsInView(opts: {
   carrying?: Carrying;
   // And the tools on their belt (belt.ts), for what a teller says can be done.
   belt?: Carrying[];
+  // Whether to tell the `detail` of a thing too, for a closer look at one (about.ts).
+  closer?: boolean;
   outCold?: boolean;
   // The viewer's character, whose soil is theirs (town-8lk.9).
   character?: string;
@@ -492,8 +494,8 @@ export function thingsInView(opts: {
       };
     } else if (Object.hasOwn(TELLERS, thing.kind)) {
       const on = { viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed: opts.placed ?? NOTHING_PLACED, contract: opts.contract, inReach: withinReach(opts.from, thing), hands, free, who: told };
-      const { actions = [], ...looks } = TELLERS[thing.kind](thing, on);
-      own = { ...looks, actions };
+      const { detail, actions = [], ...looks } = TELLERS[thing.kind](thing, on);
+      own = { ...looks, ...(opts.closer && detail ? { detail } : {}), actions };
     } else {
       // A map can have a kind that this server does not know yet, or tells nothing of.
       continue;

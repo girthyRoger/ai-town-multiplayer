@@ -349,6 +349,8 @@ export function thingsFrom(
   debtActions?: string[],
   // Their CLI's, for what is told of a thing that an older one has no word for (town-eno.9).
   contract?: string,
+  // For a closer look at one of them (aiTown/about.ts).
+  closer?: boolean,
 ): ThingInView[] {
   const visible = visiblePlayerIds(me, world.players, world.conversations);
   const eaters = new Map(queued);
@@ -383,6 +385,7 @@ export function thingsFrom(
     talking: inTalk(world, me),
     debtActions,
     contract,
+    closer,
     ...(carry
       ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, feeDue: feesDue(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),

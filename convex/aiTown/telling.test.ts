@@ -7,7 +7,9 @@ import { BRAM, LOTS, ROSA, map, standing } from './placedTown.forTests';
 import { addPlaced } from './placed';
 import { propertyOf, propertyWhere } from './property';
 import { plotIn } from './soil.forTests';
-import { kindName, tooFar, whereTold } from './telling';
+import { EventData, tellEvent } from './eventLog';
+import { oldTown } from './oldTown.forTests';
+import { inFrontOf, kindName, tooFar, whereTold } from './telling';
 
 const bram = { human: BRAM.character };
 const told = (world: Parameters<typeof propertyOf>[0], who = bram) =>
@@ -21,6 +23,56 @@ test('where something is: by its cells, and to an older CLI as ever', () => {
   expect(tooFar(GROUND_CONTRACT, { x: 39, y: 21 }, 'Bram', { x: 41, y: 21 }, 'trade')).toBe('Bram is at (41, 21), 2 cells away: too far to trade.');
   expect(tooFar(RELEASED_CONTRACT, { x: 39, y: 21 }, 'Bram', { x: 41, y: 21 }, 'trade')).toBe('Bram is 2 cells east: too far away to trade.');
   expect([GROUND_CONTRACT, RELEASED_CONTRACT].map((contract) => kindName(contract, 'fire pit'))).toEqual(['campfire', 'fire pit']);
+});
+
+describe('where something is that an event is about (town-zy8.8)', () => {
+  const far = { direction: 'south-east', cells: 4, spot: { x: 43, y: 23 } };
+  const told = (data: object, contract: string) =>
+    tellEvent(1, { at: 0, data: { viewer: 'p:1', other: 'p:2', ...data } as unknown as EventData } as any, 'p:1', (playerId) => ({ playerId, name: playerId }), 0, { bandsOnly: true, contract }) as Record<string, unknown>;
+  const activity = { kind: 'activityChanged', activity: 'eating', was: 'standing' };
+  const seen = { kind: 'seen', thingId: 'board:1', thing: 'the board' };
+  const news = { kind: 'draughtsNews', members: ['p:2', 'p:3'], what: 'started' };
+
+  test.each([
+    activity,
+    seen,
+    news,
+    { kind: 'overheard', author: 'p:2', conversationId: 'c:1', members: ['p:2', 'p:3'], text: 'Good day.' },
+    { kind: 'talkingNearby', conversationId: 'c:1', members: ['p:2', 'p:3'] },
+    { kind: 'door', way: 'in', seen: 'leaving', place: 'the east house' },
+    { kind: 'thingChanged', thingId: 'bush:1', thing: 'the bush', change: 'berries' },
+    { kind: 'deathSeen' },
+  ])('$kind: by its cell; to an older CLI, and of an event from before its cell was kept, by how far off and which way', (data) => {
+    const now = told({ ...data, ...far }, GROUND_CONTRACT);
+    expect(now.where).toBe('(43, 23)');
+    for (const old of ['direction', 'cells', 'spot']) expect(now).not.toHaveProperty(old);
+    const { spot: _, ...before } = far;
+    for (const older of [told({ ...data, ...far }, RELEASED_CONTRACT), told({ ...data, ...before }, GROUND_CONTRACT)]) {
+      expect(older).toMatchObject(before);
+      expect(older).not.toHaveProperty('where');
+      expect(older).not.toHaveProperty('spot');
+    }
+  });
+
+  test('the sentences that say where are the server\'s, and no other sentence of it does', () => {
+    const texts = (contract: string) => [seen, news, { kind: 'deathSeen' }].map((data) => told({ ...data, ...far }, contract).text);
+    expect(texts(GROUND_CONTRACT)).toEqual(['You see the board at (43, 23).', 'p:2 and p:3 started a game of draughts at (43, 23).', 'p:2 died.']);
+    expect(texts(RELEASED_CONTRACT)).toEqual(['You see the board, 4 cells south-east.', 'p:2 and p:3 started a game of draughts (4 cells south-east).', 'p:2 died.']);
+  });
+
+  test('someone who comes into view, by their cell; and what one has arrived in front of', () => {
+    const inView = { kind: 'inView', position: { x: 43.2, y: 23 }, distance: 4.5, direction: 'east', status: 'idle', movement: null, controlledBy: 'player' };
+    expect(told(inView, GROUND_CONTRACT)).toMatchObject({ where: '(43, 23)', position: inView.position });
+    expect(told(inView, GROUND_CONTRACT)).not.toHaveProperty('distance');
+    expect(told(inView, RELEASED_CONTRACT)).toMatchObject({ distance: 4.5, direction: 'east' });
+    const arrived = { kind: 'arrived', position: { x: 37, y: 26 }, destination: { x: 37, y: 26 }, front: 'the stand' };
+    expect(told(arrived, GROUND_CONTRACT).front).toBe('the stand');
+    expect(told(arrived, RELEASED_CONTRACT)).not.toHaveProperty('front');
+    const { things = [], areas = [] } = oldTown();
+    const town = { things, areas };
+    // Before the stand and behind it; at a house's door; by the pond.
+    expect([[37, 26], [37, 24], [40, 21], [36, 31]].map(([x, y]) => inFrontOf(town, { x, y }))).toEqual(['the stand', undefined, 'the east house', undefined]);
+  });
 });
 
 test("what grows where in one's own field: the crop is always named, with who watered it", () => {

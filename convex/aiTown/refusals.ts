@@ -3,7 +3,7 @@
 // what they were answered is done (town-gko.5). One sentence for each reason a plan names.
 
 import type { SellPlan } from './buyers';
-import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, knows } from '../contract';
+import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, GROUND_CONTRACT, knows } from '../contract';
 import { CONTAINERS, FillPlan, OVEN, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, listNames } from './names';
@@ -12,7 +12,10 @@ import type { ChopPlan } from './chopping';
 import type { ReapPlan, SowPlan, WaterPlan } from './fieldWork';
 import { fieldName } from './fields';
 import type { TillPlan } from './farmingCommands';
-import type { Owner } from './soil';
+import { Ground, Passed, TillProblem, notTilledText, thingsByCell, tillProblem } from './farming';
+import { Cells, cellText, whereText } from './cells';
+import type { Actor } from './actor';
+import { Owner, plotId } from './soil';
 import type { FishPlan } from './fishing';
 import { FIRE_PIT } from './fires';
 import { kindName } from './telling';
@@ -195,6 +198,60 @@ type NotNow = { reason: 'already' | 'talking' };
 const handsFull = (holding: Carrying, what: string) => `You need your hands free to ${what}, and you're carrying ${told(holding)}.`;
 const notYours = ({ name }: Owner, what: string) => `This is ${name}'s field. Only ${name} can ${what} here.`;
 
+/** What a cell is that can't be tilled, said after "is" (town-zy8.4): "the east house", "beside Theo's field". */
+function whatItIs(problem: TillProblem, [x, y]: Cells[number], { map, soil, thingAt }: Ground, who: Pick<Actor, 'human'>, nameOf: (playerId: string) => string): string {
+  const { places = [] } = map;
+  switch (problem.reason) {
+    case 'outside':
+      return 'outside the town';
+    case 'indoors':
+      return 'indoors';
+    case 'thing':
+      // A building is a place too, and has its name.
+      return places.find((p) => p.id === thingAt?.get(plotId(x, y))?.id)?.name ?? aThing(kindName(GROUND_CONTRACT, problem.kind));
+    case 'notGrass': {
+      const { classId } = problem;
+      if (!classId) return 'no plain grass';
+      // "the pond", of cells that a place is made of; but not the meadow, of flowers in it.
+      return places.find((p) => p.classId === classId && p.cells.some(([cx, cy]) => cx === x && cy === y))?.name ?? className(classId);
+    }
+    case 'blocked':
+      return 'under something that stands there';
+    case 'soil':
+      return `${fieldName(soil.get(plotId(x, y))!, who)} already`;
+    case 'stack':
+      return `under a stack of ${told(problem.stack)}`;
+    case 'taken':
+      return `what ${nameOf(problem.by)} is tilling`;
+    case 'beside':
+      return `beside ${problem.owner.name}'s field, where a strip of grass stays`;
+    case 'besideWork':
+      return `beside what ${nameOf(problem.by)} is tilling, where a strip of grass stays`;
+  }
+}
+/** Of these cells, those that can be tilled now, and the rest by what they are. */
+export function sortForTilling(on: Ground, who: Pick<Actor, 'human'>, nameOf: (playerId: string) => string, cells: Cells): { able: Cells; passed: Passed[] } {
+  const ground = { ...on, thingAt: thingsByCell(on.map) };
+  const able: Array<Cells[number]> = [];
+  const not = new Map<string, Array<Cells[number]>>();
+  for (const cell of cells) {
+    const problem = tillProblem(ground, who, { x: cell[0], y: cell[1] });
+    if (!problem) {
+      able.push(cell);
+      continue;
+    }
+    const what = whatItIs(problem, cell, ground, who, nameOf);
+    not.set(what, not.get(what) ?? []);
+    not.get(what)!.push(cell);
+  }
+  return { able, passed: [...not].map(([why, those]) => ({ where: whereText(those), why })) };
+}
+/** Of a box that was tilled as far as it could be: what is left of it, and why. */
+export const passedAtLast = (ground: Ground, who: Pick<Actor, 'human'>, nameOf: (playerId: string) => string, { left, noWay }: { left: Cells; noWay: Cells }): Passed[] => [
+  ...sortForTilling(ground, who, nameOf, left).passed,
+  ...(noWay.length ? [{ where: whereText(noWay), why: 'cut off, with no way there' }] : []),
+];
+
 /** `where`: the cell, as they are told of it. */
 export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: string) => string, where = 'that cell'): string {
   const Where = named(where);
@@ -230,6 +287,12 @@ export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: stri
       return `${Where} touches ${plan.owner.name}'s field, and ${STRIP}`;
     case 'besideWork':
       return `${Where} touches the one ${nameOf(plan.by)} is tilling, and ${STRIP}`;
+    case 'noBox':
+      return `"${plan.box}" is no box of cells. A box is x first, then y: town till 38-42 20-22; one cell is town till 38 20.`;
+    case 'outsideTown':
+      return `That box is outside the town, whose cells are from (0, 0) to ${cellText(plan.last)}.`;
+    case 'noneInBox':
+      return `Nothing in that box can be tilled. ${notTilledText(plan.passed)}`;
     case 'noGrass':
       return plan.owner ? `Nothing can be tilled here: ${plan.owner.name}'s field is too near, and ${STRIP}` : "There's no plain grass to till here. Tilling needs it where you stand, right beside you, or beside a field of yours within reach.";
   }

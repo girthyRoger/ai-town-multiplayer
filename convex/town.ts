@@ -110,8 +110,9 @@ import { isFelled } from './aiTown/trees';
 import { loadMap } from './aiTown/loadMap';
 import type { SerializedWorldMap } from './aiTown/worldMap';
 import { waterInReach } from './aiTown/water';
-import { Run, cropToPlant, directionOf, otherFieldsText, tileAt } from './aiTown/farming';
-import { cellsOfRun, farmingCommands } from './aiTown/farmingCommands';
+import { cellText, whereText } from './aiTown/cells';
+import { Run, alreadyTillingText, cellsOfBox, cropToPlant, directionOf, otherFieldsText, tileAt, tillingText } from './aiTown/farming';
+import { boxAsked, cellsOfRun, farmingCommands } from './aiTown/farmingCommands';
 import { fieldOfWork } from './aiTown/fieldWork';
 import { Field, fieldName } from './aiTown/fields';
 import { CROPS, isBare, thirst } from './aiTown/soil';
@@ -502,7 +503,7 @@ export const look = query({
       const game = knows(args.contract, DRAUGHTS_CONTRACT) && me && them && inSight(me, them) && gameOf(world.draughts, playerId);
       return game ? { playing: game.other === me?.id ? 'you' : nameOf(game.other) } : {};
     };
-    const things = (me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry, debtActionsOf(me, carry, args.contract), args.contract) : [])
+    const thingsSeen = (closer: boolean) => (me && lookMap ? thingsFrom(world, me, lookMap, (id) => playerName(info, id), undefined, carry, debtActionsOf(me, carry, args.contract), args.contract, closer) : [])
       // Trees stand all about: one is told of within reach alone (town-8lk.2).
       .filter((t) => t.kind !== TREE || withinReach(me!.position, t))
       // Each as the kind their CLI knows it as, if it knows one.
@@ -515,6 +516,7 @@ export const look = query({
       .map(({ fire, burns, ...t }) => (knows(args.contract, FIRE_CONTRACT) ? { ...t, ...(fire ? { fire } : {}), ...(burns ? { burns } : {}) } : t))
       // Nor of fees (town-0jt.3): what they are for is not among its actions until it is paid, which it can't be.
       .map(({ rent, ...t }) => (!rent ? t : knows(args.contract, ECONOMY_CONTRACT) ? { ...t, rent } : { ...t, actions: t.actions.filter((a) => a !== 'rent') }));
+    const things = thingsSeen(false);
     const view = me
       ? viewFrom({
           me,
@@ -532,7 +534,7 @@ export const look = query({
     const ground = me && lookMap && carry && knowsGround(args.contract) ? { me, map: lookMap, soil: carry.soil, placed: carry.town.world.placed, states: carry.states } : undefined;
 
     const around = ground && surroundings(ground);
-    const about = args.about === undefined ? undefined : allAbout(args.about, args.contract, ground && { ...ground, ...around, things, players: view.players });
+    const about = args.about === undefined ? undefined : allAbout(args.about, args.contract, ground && { ...ground, ...around, things: thingsSeen(true), players: view.players });
 
     const lookFading =
       me && outCold(me) === 'asleep' && knows(args.contract, DREAM_CONTRACT)
@@ -756,7 +758,7 @@ export const look = query({
       // Things in view (town-3xm.2): berry bushes, by kind, state, nearest place and what can be done;
       // stacks on the ground, with how many there are (town-ryd.1); and fields of tilled soil, each
       // once, with its tiles by state (town-ryd.2).
-      things: things.map(({ detail: _, ...t }) => (ground ? thingByCells(t, ground) : t)),
+      things: ground ? things.map((t) => thingByCells(t, ground)) : things,
       conversation,
       invites,
       myInvite,
@@ -915,11 +917,14 @@ export const listen = mutation({
       ...(args.timedOut ? { timedOut: true } : {}),
       ...(args.pausable ? { pausable: true } : {}),
     });
+    // Where I am, beside events that tell where something is by its cell (town-zy8.8).
+    const you = me && knowsGround(args.contract) ? { you: { where: cellText(me.position) } } : {};
     if (result.status === 'ok' && result.wake && me && doing) {
       const talking = talkingNow(world, me, doing.kind);
       const carry = knows(args.contract, FARMING_CONTRACT) ? await carryState(ctx.db, worldStatus.engineId, world) : undefined;
       return {
         ...result,
+        ...you,
         wake: {
           ...result.wake,
           needs: wakeNeeds(me, talking, args.contract),
@@ -933,7 +938,7 @@ export const listen = mutation({
         inWorld: true,
       };
     }
-    return { ...result, worldId: world._id, inWorld: !!me };
+    return { ...result, ...you, worldId: world._id, inWorld: !!me };
   },
 });
 
@@ -1929,35 +1934,42 @@ function otherFieldsTold(verb: Parameters<typeof otherFieldsText>[0], plan: Para
 // Till plain grass into soil of mine (town-ryd.2, town-8lk.10): `count` cells, one after another, the nearest first to
 // where I stand; or, with a `direction`, the one next to me in it. Its end is told (`tilled`), with how many; moving,
 // stopping or talking ends it, and the cells done are kept. Refused, with the reason. An older CLI's `till` without a
-// direction is the cell I stand on. `count` in the reply is how many can be tilled here now, and `asked` how many I asked for if that is more.
+// direction is the cell I stand on. `box`: all that can be tilled of a box of cells, as typed (town-zy8.5); the reply says which
+// cells that is, and what is passed over and why. `count` in the reply is how many can be tilled here now, and `asked` how many I asked for if that is more.
 export const till = mutation({
-  args: { token: v.string(), contract: v.optional(v.string()), direction: v.optional(v.string()), count: v.optional(v.number()), because: v.optional(v.string()) },
+  args: { token: v.string(), contract: v.optional(v.string()), direction: v.optional(v.string()), count: v.optional(v.number()), box: v.optional(v.string()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const because = reasonOf(args.because);
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     refuseIfCantFarm(world, me, 'till', args.contract);
+    const byCells = knowsGround(args.contract);
+    const { box } = args;
+    if (box !== undefined && !byCells) throw new ConvexError('Tilling a box of cells needs a newer town CLI. Update the town CLI.');
+    if (box !== undefined && (args.direction !== undefined || args.count !== undefined)) throw new ConvexError('Say a box of cells to till, how many, or the direction of one: only one of these.');
     const direction = args.direction === undefined ? undefined : directionOf(args.direction);
     if (args.direction !== undefined && !direction) {
       throw new ConvexError(`"${args.direction.trim()}" is no direction. Directions: ${DIRECTIONS.join(', ')}; none for the cell you stand on.`);
     }
     if (direction && args.count !== undefined) throw new ConvexError('Say how many cells to till, or the direction of one, not both.');
     const several = !direction && knows(args.contract, FIELDS_CONTRACT);
-    const count = several ? countOf(args.count) ?? 1 : undefined;
+    const count = several && box === undefined ? countOf(args.count) ?? 1 : undefined;
     const carry = await carryState(ctx.db, worldStatus.engineId, world, true);
     const mine = meAfter(carry, me, 'till', args.contract);
     const chosen = several ? undefined : tileAt(me.position, direction);
     const { town } = carry;
-    const runTold = (run: Run | undefined) => {
+    const runTold = (run: Run | undefined): { count?: number; asked?: number } => {
       if (!run) return {};
       const cells = cellsOfRun(town, me.id, run);
       return { count: cells, ...(cells < run.count ? { asked: run.count } : {}) };
     };
     if (mine.tilling) {
       const { x, y, run } = mine.tilling;
-      if (chosen ? chosen.x === x && chosen.y === y : run) return { x, y, direction: direction ?? null, ...runTold(run), already: true };
+      const same = chosen ? chosen.x === x && chosen.y === y : box !== undefined ? !!run?.box && !!town.map && run.box.asked === boxAsked(town.map, box) : run && !run.box;
+      const told = byCells ? { ...(run?.box ? { where: whereText(cellsOfBox(run.box).left) } : {}), text: alreadyTillingText({ x, y, run }) } : {};
+      if (same) return { x, y, direction: direction ?? null, ...runTold(run), ...told, already: true };
       throw new ConvexError("You're still tilling another cell. You're told when it's done; town stop ends it.");
     }
-    const begun = { playerId: me.id, ...(chosen ?? { count }), ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
+    const begun = { playerId: me.id, ...(chosen ?? (box === undefined ? { count } : { box })), ...because, ...spiritsOf(mine), answered: { character: mine.human! } };
     const plan = withHands(farmingCommands.till.plan(town, begun));
     if (!plan.ok) {
       const where = direction ? `the cell to the ${direction}` : 'the cell you stand on';
@@ -1967,7 +1979,12 @@ export const till = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'till', begun);
-    return { x: plan.x, y: plan.y, direction: direction ?? null, ...runTold(plan.run), already: false, ...speedTold(begun, args.contract) };
+    const { x, y, run, passed } = plan;
+    const of = runTold(run);
+    // Which cells it will be: of a run by count, that is known only as each is done, and told at its end (`tilled`).
+    const where = run?.box ? cellsOfBox(run.box).left : run ? undefined : [[x, y]];
+    const told = byCells ? { ...(where ? { where: whereText(where) } : {}), ...(passed ? { passed } : {}), text: tillingText({ ...plan, ...(of.count ? { run: { ...run!, count: of.count } } : {}), asked: of.asked }) } : {};
+    return { x, y, direction: direction ?? null, ...of, ...told, already: false, ...speedTold(begun, args.contract) };
   },
 });
 

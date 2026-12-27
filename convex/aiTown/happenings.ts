@@ -15,7 +15,7 @@ import { parseGameId } from './ids';
 import type { NotDone } from './refusals';
 import { SEATING_KINDS } from './seating';
 import { COINS, OfferHappened, endAsTold, tradesLeft } from './trades';
-import { canSeePlayer, compassDirection, sameArea } from './vision';
+import { canSeePlayer, sameArea, seenFrom } from './vision';
 import type { PutDown, WorkHappened } from './work';
 
 /** The engine refused a command that its player was answered is done (command.ts). */
@@ -159,8 +159,7 @@ const FOLLOWS: Follows = {
     if (human) game.log({ kind: 'death', playerId, character: human, coins, ...(dropped ? { what: dropped.kind, count: dropped.count } : {}) });
     for (const viewer of game.world.players.values()) {
       if (viewer.id === playerId || !viewer.human || viewer.outCold || !sameArea(viewer, from) || !canSeePlayer(viewer.position, from.position)) continue;
-      const where = { direction: compassDirection(viewer.position, from.position), cells: Math.round(distance(viewer.position, from.position)) };
-      game.recordEvent({ kind: 'deathSeen', viewer: viewer.id, other: playerId, ...where }, [viewer.id]);
+      game.recordEvent({ kind: 'deathSeen', viewer: viewer.id, other: playerId, ...seenFrom(viewer.position, from.position) }, [viewer.id]);
     }
     if (eating) player.tellAte(game, eating, 'died');
     if (Object.keys(worked).length) player.tellWorked(game, worked, 'died');

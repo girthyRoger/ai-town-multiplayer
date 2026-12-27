@@ -31,9 +31,10 @@ import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECON
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
 import type { StopEatingReason } from './things';
-import { whereIs } from './telling';
+import { cellText } from './cells';
+import { knowsGround, whereIs } from './telling';
 import type { Direction } from './vision';
-import { FarmEndReason, harvestedText, plantedText, tilledText, wateredText } from './farming';
+import { FarmEndReason, Passed, harvestedText, plantedText, tilledByCellsText, tilledText, wateredText } from './farming';
 import { Clock, PhaseId, phaseDef, timeOfDay } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
 import { Worn, wornText } from './foodWear';
@@ -221,7 +222,7 @@ export type EventData =
   // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
   | { kind: 'health'; playerId: string; state: HealthState; was: HealthState }
   | { kind: 'died'; playerId: string; at: Point; coins: number; dropped?: Carrying; talking?: boolean }
-  | { kind: 'deathSeen'; viewer: string; other: string; direction: string | null; cells: number }
+  | { kind: 'deathSeen'; viewer: string; other: string; direction: string | null; cells: number; spot?: Point }
   // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
   | {
       kind: 'stoppedEating';
@@ -234,7 +235,7 @@ export type EventData =
     }
   // Farm work ended: the cell being tilled (town-ryd.2), and of several how many were `asked` for and are done (town-8lk.10); or the tiles within reach sown or reaped,
   // `tiles` of them (town-ryd.3); `reason`: done, or what cut it short.
-  | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason; tiles?: number; asked?: number }
+  | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason; tiles?: number; asked?: number; where?: string; passed?: Passed[] }
   | { kind: 'planted'; playerId: string; crop: string; tiles: number; reason: FarmEndReason }
   | { kind: 'harvested'; playerId: string; crop: string; tiles: number; gained: number; reason: FarmEndReason }
   // Watering a field ended (town-8lk.11): `tiles` watered; `waiting`: how many cells of it still wait; `spilt`: an open bucket was not empty.
@@ -313,7 +314,8 @@ export type EventData =
       asleep?: boolean;
     }
   | { kind: 'outOfView'; viewer: string; other: string }
-  // Perception (town-a4x.7, perception.ts). `direction` and `cells`: where it is from the viewer.
+  // Perception (town-a4x.7, perception.ts). `direction` and `cells`: where it is from the viewer; `spot`: the cell it is on
+  // (town-zy8), missing on events from before it.
   // A line of a conversation the viewer is not in, said within the social zone.
   | {
       kind: 'overheard';
@@ -324,9 +326,10 @@ export type EventData =
       text: string;
       direction: string | null;
       cells: number;
+      spot?: Point;
     }
   // A conversation came within earshot, in the public zone: only that its members are talking.
-  | { kind: 'talkingNearby'; viewer: string; conversationId: string; members: string[]; direction: string | null; cells: number }
+  | { kind: 'talkingNearby'; viewer: string; conversationId: string; members: string[]; direction: string | null; cells: number; spot?: Point }
   // Someone in view went through a door (town-4rn.4): `seen` leaving the viewer's area, or
   // arriving in it; `way`: into the building `place`, or out of it.
   | {
@@ -338,6 +341,7 @@ export type EventData =
       place: string;
       direction: string | null;
       cells: number;
+      spot?: Point;
     }
   // Someone in view started or stopped walking, eating, working, or talking, or fainted or came round.
   | {
@@ -348,6 +352,7 @@ export type EventData =
       was: string;
       direction: string | null;
       cells: number;
+      spot?: Point;
       heading?: string;
       // What lies ahead of a walker, in the viewer's view: a place or thing, or a player.
       towards?: string;
@@ -367,14 +372,16 @@ export type EventData =
       crop?: string;
       direction: string | null;
       cells: number;
+      spot?: Point;
     }
   // Something of use came into view as the viewer moved (town-ntj): the fishing spot, the stand.
   // `since`: the contract that is told of that kind of thing, where it came after `seen` itself.
-  | { kind: 'seen'; viewer: string; thingId: string; since?: string; thing: string; direction: string | null; cells: number }
+  | { kind: 'seen'; viewer: string; thingId: string; since?: string; thing: string; direction: string | null; cells: number; spot?: Point }
   // Draughts (town-7lw.2): told to one of the two players, and to someone who can see the table.
   | ({ kind: 'draughts'; playerId: string; other: string } & DraughtsTold)
-  | ({ kind: 'draughtsNews'; viewer: string; members: string[]; direction: string | null; cells: number } & DraughtsNews)
-  | { kind: 'arrived'; playerId: string; position: Point; destination: Point }
+  | ({ kind: 'draughtsNews'; viewer: string; members: string[]; direction: string | null; cells: number; spot?: Point } & DraughtsNews)
+  // `front`: what they stand in front of, if anything (telling.ts, town-zy8.8).
+  | { kind: 'arrived'; playerId: string; position: Point; destination: Point; front?: string }
   // Someone they walked to where they last saw them, not in view from there (town-9uw).
   | { kind: 'notThere'; playerId: string; other: string }
   | {
@@ -907,6 +914,8 @@ async function addFading(db: DatabaseReader, player: string, events: PlayerEvent
 /** "You have 6 fading memories to go over while you sleep." */
 export const fadingText = (fading: number) => `You have ${fading} fading memories to go over while you sleep.`;
 
+type SeenAt = { direction: string | null; cells: number; spot?: Point };
+
 // An event from the point of view of `me` (the engine id the player had when it happened).
 export function tellEvent(
   seq: number,
@@ -935,6 +944,12 @@ export function tellEvent(
     const told = feeling && knows(tell.contract, MOOD_CONTRACT) ? (tellsFeelings ? feelingText : oldFeelingText)(feeling) : undefined;
     return told ? { text: `${text} ${told}`, moodText: told, ...withFeeling(feeling) } : { text };
   };
+  // Where something is: its cell, for a CLI that knows the ground (town-zy8.8); for an older one, and of an event from before
+  // its cell was kept, how far off it was and which way.
+  const ground = knowsGround(tell.contract);
+  const placed = (e: SeenAt): e is SeenAt & { spot: Point } => ground && !!e.spot;
+  const awayFrom = ({ direction, cells }: SeenAt) => ({ distance: cells, direction: direction as Direction | null, near: null });
+  const seenAt = (e: SeenAt) => (placed(e) ? { where: cellText(e.spot) } : { direction: e.direction, cells: e.cells });
   const data = doc.data as EventData;
   const base = { seq, at: doc.at, kind: data.kind };
   switch (data.kind) {
@@ -1024,7 +1039,7 @@ export function tellEvent(
     }
     case 'deathSeen': {
       const who = named(data.other);
-      return { ...base, with: who, direction: data.direction, cells: data.cells, text: `${who.name} died.` };
+      return { ...base, with: who, ...seenAt(data), text: `${who.name} died.` };
     }
     case 'fellAsleep': {
       const drop = dropping(data.dropped);
@@ -1077,8 +1092,12 @@ export function tellEvent(
       };
     // Farm work (town-ryd.2, town-ryd.3): each carries its sentence.
     case 'tilled': {
-      const { x, y, reason, tiles, asked } = data;
+      const { x, y, reason, tiles, asked, where, passed } = data;
       const run = tiles === undefined || asked === undefined ? undefined : { tiles, asked };
+      if (ground && (where || passed)) {
+        const told = { ...(where ? { where } : {}), ...(passed ? { passed } : {}) };
+        return { ...base, position: { x, y }, reason, ...run, ...told, text: tilledByCellsText(reason, { ...(run ?? { tiles: 1, asked: 1 }), ...told }) };
+      }
       return { ...base, position: { x, y }, reason, ...run, text: tilledText(reason, run) };
     }
     case 'planted':
@@ -1216,8 +1235,7 @@ export function tellEvent(
         ...base,
         with: named(data.other),
         position: data.position,
-        distance: data.distance,
-        direction: data.direction,
+        ...(ground ? { where: cellText(data.position) } : { distance: data.distance, direction: data.direction }),
         status: data.status,
         ...(data.role ? { role: data.role } : {}),
         ...(data.withPlayer
@@ -1239,16 +1257,14 @@ export function tellEvent(
         speaker: named(data.author),
         members: data.members.filter((m) => m !== data.author).map(named),
         text: data.text,
-        direction: data.direction,
-        cells: data.cells,
+        ...seenAt(data),
       };
     case 'talkingNearby':
       return {
         ...base,
         conversationId: data.conversationId,
         members: data.members.map(named),
-        direction: data.direction,
-        cells: data.cells,
+        ...seenAt(data),
       };
     case 'door': {
       const who = named(data.other);
@@ -1263,8 +1279,7 @@ export function tellEvent(
         way: data.way,
         seen: data.seen,
         place: data.place,
-        direction: data.direction,
-        cells: data.cells,
+        ...seenAt(data),
         text: `${who.name} ${did}.`,
       };
     }
@@ -1274,8 +1289,7 @@ export function tellEvent(
         with: named(data.other),
         activity: seenDoing(tell.contract, data.activity),
         was: seenDoing(tell.contract, data.was),
-        direction: data.direction,
-        cells: data.cells,
+        ...seenAt(data),
         ...(data.heading ? { heading: data.heading } : {}),
         ...(data.towardsPlayer
           ? { towards: data.towardsPlayer === me ? 'you' : named(data.towardsPlayer).name }
@@ -1293,14 +1307,13 @@ export function tellEvent(
     case 'draughtsNews': {
       const members = data.members.map(named);
       const winner = data.what === 'over' && data.winner ? named(data.winner).name : undefined;
-      const at = data.direction ? `${data.cells} ${data.cells === 1 ? 'cell' : 'cells'} ${data.direction}` : 'right here';
+      const at = placed(data) ? ` at ${cellText(data.spot)}` : ` (${whereIs(awayFrom(data))})`;
       return {
         ...base,
         what: data.what,
         members,
         ...(winner ? { winner } : {}),
-        direction: data.direction,
-        cells: data.cells,
+        ...seenAt(data),
         text: draughtsNewsText(data, members.map((m) => m.name), winner, at),
       };
     }
@@ -1310,13 +1323,12 @@ export function tellEvent(
         thingId: data.thingId,
         thing: data.thing,
         change: data.change,
-        direction: data.direction,
-        cells: data.cells,
+        ...seenAt(data),
         ...(data.change === 'ripe' ? { text: `${data.thing.charAt(0).toUpperCase()}${data.thing.slice(1)} is ripe.` } : {}),
       };
     case 'seen': {
-      const { thingId, thing, direction, cells } = data;
-      return { ...base, thingId, thing, direction, cells, text: `You see ${thing}, ${whereIs({ distance: cells, direction: direction as Direction | null, near: null })}.` };
+      const { thingId, thing } = data;
+      return { ...base, thingId, thing, ...seenAt(data), text: `You see ${thing}${placed(data) ? ` at ${cellText(data.spot)}` : `, ${whereIs(awayFrom(data))}`}.` };
     }
     case 'joining':
       return { ...base, conversationId: data.conversationId, with: named(data.joiner) };
@@ -1350,7 +1362,7 @@ export function tellEvent(
         members: data.remaining.filter((m) => m !== me).map(named),
       };
     case 'arrived':
-      return { ...base, position: data.position, destination: data.destination };
+      return { ...base, position: data.position, destination: data.destination, ...(ground && data.front ? { front: data.front } : {}) };
     case 'notThere': {
       const other = named(data.other);
       return { ...base, with: other, text: `${other.name} is not in view here now.` };

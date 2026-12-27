@@ -401,6 +401,13 @@ export function placesNamed(me: Pick<PlayerLike, 'position' | 'inside'>, places:
   return [...inView, ...onRoutes.filter((p) => !inView.includes(p))];
 }
 
+/** Where a spot is from someone, as an event keeps it: which way and how far off, for an older CLI, and which cell (town-zy8). */
+export const seenFrom = (from: Point, { x, y }: Point) => ({
+  direction: compassDirection(from, { x, y }),
+  cells: Math.round(distance(from, { x, y })),
+  spot: { x: Math.round(x), y: Math.round(y) },
+});
+
 /**
  * Resolve a name typed by `me` to a player (or, unless `playersOnly`, a place) they can see, or a
  * place named on the route of a road they can see (town-db9). Anything else out of view gets the
