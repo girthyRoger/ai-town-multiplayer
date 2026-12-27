@@ -14,8 +14,9 @@ import { mapNow } from './mapNow';
 import { inMainArea, isWalkable } from './mapRefresh';
 import { person, placedTown, standing } from './placedTown.forTests';
 import { withinReach } from './reach';
-import { DOOR, ThingDef, isThingKind, placeBy } from './things';
+import { DOOR, ThingDef, ThingState, isThingKind, placeBy } from './things';
 import { cellProps } from './tileClasses';
+import { TREE_REGROW_MS, isTree } from './trees';
 
 const map = defaultWorldMap();
 const things = map.things!;
@@ -168,16 +169,31 @@ describe('the town around it', () => {
   });
 });
 
-// As many as were found to fit at once, on ground that nobody has tilled: what a change to the map may not make less.
+// As many as were found to fit at once, on ground that nobody has tilled: what a change to the map may not make less. A bakery is as
+// large as a smithy, and a mill as a house.
+const AS_IT_IS: Array<[kind: string, count: number, corners: number[][]]> = [
+  ['smithy', 11, [[9, 3], [9, 15], [10, 27], [17, 28], [40, 22], [42, 12], [45, 5], [46, 21], [52, 20], [53, 27], [58, 20]]],
+  ['house', 10, [[10, 3], [11, 28], [12, 13], [18, 28], [40, 21], [43, 9], [46, 24], [52, 20], [53, 28], [58, 20]]],
+  ['sawmill', 21, [[8, 5], [9, 14], [10, 27], [13, 3], [14, 14], [15, 28], [20, 30], [34, 29], [39, 20], [42, 26], [43, 9], [44, 14], [44, 21], [48, 5], [48, 27], [49, 21], [54, 22], [54, 27], [55, 32], [55, 37], [59, 23]]],
+];
+// And once players have cut down every tree there is: about what they can hope to make room for.
+const WITH_NO_TREES: typeof AS_IT_IS = [
+  ['smithy', 19, [[9, 3], [11, 30], [13, 14], [17, 28], [36, 10], [40, 21], [40, 35], [43, 12], [46, 3], [46, 20], [48, 27], [51, 12], [51, 39], [52, 3], [52, 20], [57, 35], [58, 1], [58, 8], [58, 20]]],
+  ['house', 18, [[11, 1], [12, 31], [13, 13], [18, 28], [36, 11], [40, 21], [41, 35], [42, 11], [45, 2], [46, 20], [48, 28], [48, 40], [51, 2], [52, 20], [56, 10], [57, 2], [57, 33], [58, 20]]],
+  ['sawmill', 49, [[1, 16], [1, 24], [6, 17], [7, 1], [7, 6], [9, 29], [11, 13], [11, 34], [12, 1], [12, 6], [15, 29], [20, 31], [23, 43], [28, 43], [33, 42], [34, 29], [36, 8], [36, 14], [37, 1], [38, 42], [39, 20], [39, 32], [41, 9], [42, 1], [42, 37], [43, 14], [43, 26], [44, 20], [46, 8], [48, 2], [48, 27], [48, 32], [48, 37], [48, 42], [49, 20], [53, 9], [53, 26], [53, 31], [53, 38], [53, 43], [54, 1], [54, 14], [54, 21], [59, 1], [59, 8], [59, 14], [59, 23], [59, 31], [59, 36]]],
+];
+const cleared: ThingState[] = things.filter(isTree).map(({ id }) => ({ id, felledFor: TREE_REGROW_MS }));
 test.each([
-  ['smithy', [[8, 3], [10, 13], [16, 28], [42, 12], [44, 5], [44, 22], [52, 20], [52, 27], [58, 21]]],
-  ['house', [[8, 3], [10, 13], [16, 28], [44, 5], [44, 22], [53, 28], [54, 20]]],
-])('the town has room for this many of a %s, with the gap round each (town-b4k)', (kind, corners) => {
+  ...AS_IT_IS.map(([kind, count, corners]) => [kind, count, 'as the map is', corners, []] as const),
+  ...WITH_NO_TREES.map(([kind, count, corners]) => [kind, count, 'with every tree felled', corners, cleared] as const),
+])('of a %s alone the town has room for %i, with the gap round each, %s (town-b4k, town-beo)', (kind, count, _when, corners, states) => {
   const built = corners.map(([x, y]) => ({ kind, x, y }));
-  const taken = built.map((corner, i) => misfits(kind, corner, { map: mapNow(map, standing(...built.slice(0, i)), new Map()), soil: new Map() }));
+  expect(built).toHaveLength(count);
+  const felled = new Map(states.map((s) => [s.id, s]));
+  const taken = built.map((corner, i) => misfits(kind, corner, { map: mapNow(map, standing(...built.slice(0, i)), felled), soil: new Map() }));
   expect(taken).toEqual(built.map(() => []));
   // And as players mark it out, one building site after another.
-  const t = placedTown([person('p:1', 0, 0)]);
+  const t = placedTown([person('p:1', 0, 0)], { world: { things: [...states] } });
   for (const site of built) {
     t.p('p:1').position = { x: site.x - 1, y: site.y - 1 };
     t.input('placeSite', { playerId: 'p:1', ...site });

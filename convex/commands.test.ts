@@ -18,6 +18,8 @@ import { feesPaid, makeMap } from './aiTown/coinsTown.forTests';
 import { Game } from './aiTown/game';
 import { inputs } from './aiTown/inputs';
 import { SerializedPlayer } from './aiTown/player';
+import { mapNow } from './aiTown/mapNow';
+import { isFelled } from './aiTown/trees';
 import { TILE_CLASS } from '../data/tileClasses';
 import { World, SerializedWorld } from './aiTown/world';
 import { v } from 'convex/values';
@@ -31,7 +33,8 @@ import { carryState } from './playerApi';
 import { memoryDb } from './util/memoryDb.forTests';
 
 type Input = [name: string, args: Record<string, unknown>];
-type Start = { players?: Record<string, Partial<SerializedPlayer>>; world?: Partial<SerializedWorld>; soil?: Plot[]; placed?: PlacedRow[]; stored?: Store[] };
+/** `grove`: with trees where what is built is, west of them all. */
+type Start = { grove?: true; players?: Record<string, Partial<SerializedPlayer>>; world?: Partial<SerializedWorld>; soil?: Plot[]; placed?: PlacedRow[]; stored?: Store[] };
 
 const item = (count: number, what: string) => ({ what, count, when: 'now' as const });
 const owed = (count: number, what: string, by: number) => ({ what, count, when: { by } });
@@ -57,6 +60,10 @@ const THINGS = [
 ];
 /** A cell of soil that is a player's; `at`: where, in reach of Rosa unless told otherwise. */
 const soil = (state: Parameters<typeof plotIn>[2], whose = 'p:1', at: [number, number] = [9, 5]) => plotIn(...at, state, 'wheat', `human ${whose}`);
+// Some of its ground is of a site at (3, 9), and some of the gap round that.
+const GROVE = [[4, 12], [6, 12], [8, 12], [6, 8]].map(([x, y]) => ({ id: `tree:${x},${y}`, kind: 'tree', cells: [[x, y - 1], [x + 1, y - 1], [x, y], [x + 1, y]] as Array<[number, number]> }));
+const FLOWERS_AT = [[4, 10], [5, 9], [2, 8]];
+const stumps = (felledFor = 5000) => GROVE.map(({ id }) => ({ id, felledFor }));
 const WORKBENCH: PlacedRow = { id: 'workbench:10,4', kind: 'workbench', x: 10, y: 4, idleFor: 0, asOf: 0 };
 const axe = (wear?: number) => ({ kind: 'wooden axe', count: 1, ...(wear ? { wear } : {}) });
 const LIT = { id: 'fire-pit:1', burnsFor: 1_000_000 };
@@ -75,17 +82,23 @@ const talk = (...ids: string[]): SerializedWorld['conversations'][number] => ({
   id: 'c:50', creator: ids[0], created: 0, numMessages: 0, participants: ids.map((playerId) => ({ playerId, invited: 0, status: { kind: 'participating', started: 0 } })),
 });
 
-/** A chest, a stand and a barrel in reach of Rosa and Bo, a barrel and an oven in reach of Cy, and a tile of the pond in reach of Rosa. */
-function meadow(placed: PlacedRow[]) {
+const tileOf = (classId: string) => Number(Object.entries(TILE_CLASS).find(([, c]) => c === classId)![0]);
+/** A chest, a stand and a barrel in reach of Rosa and Bo, a barrel and an oven in reach of Cy, a tile of the pond in reach of Rosa, and flowers further west. */
+function meadow({ placed = [], grove }: Start) {
   // What somebody put up is where the map has its own.
-  const map = makeMap(THINGS.filter(({ cells: [[x, y]] }) => !placed.some((p) => p.x === x && p.y === y)));
-  map.bgTiles[0][8][6] = Number(Object.entries(TILE_CLASS).find(([, c]) => c === 'water.open')![0]);
+  const map = makeMap([...THINGS.filter(({ cells: [[x, y]] }) => !placed.some((p) => p.x === x && p.y === y)), ...(grove ? GROVE : [])]);
+  map.bgTiles[0][8][6] = tileOf('water.open');
   map.objectTiles[0][8][6] = 1;
+  const over = map.bgTiles[0].map((column) => column.map(() => -1));
+  for (const [x, y] of FLOWERS_AT) over[x][y] = tileOf('ground.flowers');
+  map.bgTiles.push(over);
   return map;
 }
 
 // What is saved in tables of its own was saved this long ago, at the town's first moment: both have to pass that time.
 const SINCE_SAVED = 5000;
+// So much passes between the two queues of a round.
+const TIME_BETWEEN = 1000;
 
 /** Rosa (p:1), Bo (p:2) and Cy (p:3) in a row by them, and a built-in character (p:9). */
 function startWorld({ players = {}, world = {}, soil: plots = [], placed = [], stored = [] }: Start): { saved: SerializedWorld; rows: Rows } {
@@ -111,10 +124,9 @@ const seen = (w: Pick<SerializedWorld, 'bought' | 'rents' | 'clock' | 'chapter'>
   // As JSON, since a field that is undefined is none in the database. The idle kick's time is the engine's own.
   JSON.parse(JSON.stringify({ soil: [...soil.values()], placed: [...placed.values()], players: players.map((p) => ({ ...p, lastInput: 0 })), stores: [...stores], offers, stacks: [...stacks], things: [...things], debts, kept: whatIsKept(kept), bought: boughtToday(w.bought, w.clock), rents: w.rents, chapter: loadChapter(w.chapter) }));
 
-async function both(start: Start, queue: Input[]) {
-  const { saved, rows } = startWorld(start);
-  const map = meadow(rows.placed);
-
+const both = (start: Start, queue: Input[]) => bothFrom(startWorld(start), meadow(start), queue);
+/** `later`: the world as the engine saves it once so much more time has passed. */
+async function bothFrom({ saved, rows }: ReturnType<typeof startWorld>, map: SerializedWorldMap, queue: Input[]) {
   const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
   const game = new Game(engine, 'world' as any, { world: structuredClone(saved), ...structuredClone(rows), playerDescriptions: [], agentDescriptions: [], worldMap: map });
   const look = () => {
@@ -146,7 +158,11 @@ async function both(start: Start, queue: Input[]) {
   const players = world.players.map((p: { id: string }) => carry.carrierOf(p.id));
   const replayed = seen({ bought: carry.bought, rents: carry.town.world.rents, clock: world.clock, chapter: storedChapter(carry.chapterNow) }, carry.town.world, players, carry.stores.values(), carry.offers, carry.stacks.values(), carry.states.values(), carry.town.world.debts, carry.town.world.kept.values());
   const maps = { engine: mapSeen(game.worldMap), replayed: carry.town.map && mapSeen(carry.town.map) };
-  return { before, answers, engine: look(), replayed, maps, towns: { engine: townOf(game, 1000), replayed: carry.town } };
+  const later = (ms: number) => {
+    for (let now = 1000; now <= 1000 + ms; now += 100) game.tick(now);
+    return { saved: game.world.serialize(), rows: structuredClone(game.world.rows()) };
+  };
+  return { before, answers, engine: look(), replayed, maps, towns: { engine: townOf(game, 1000), replayed: carry.town }, later };
 }
 
 const bread = (count: number, age = 60_000) => ({ kind: 'bread', count, age });
@@ -454,6 +470,9 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['a building, from as far as they see', { players: atSite() }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 3, y: 9 }], 'done'],
     ["nobody's", { players: atSite() }, ['placeSite', { playerId: 'p:1', kind: 'fire pit', x: 3, y: 10 }], 'done'],
     ['another holds the ground', { players: atSite(), placed: [site('smithy')] }, ['placeSite', { playerId: 'p:1', kind: 'house', x: 5, y: 12 }], "Can't placeSite: misfit"],
+    ['over stumps, with others in the gap round it, and over flowers', { players: atSite(), grove: true, world: { things: stumps() } }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 3, y: 9 }], 'done'],
+    ['another holds the ground, over the same stump', { players: atSite({ position: { x: 3, y: 11 } }), grove: true, world: { things: stumps() }, placed: [site('smithy')] }, ['placeSite', { playerId: 'p:1', kind: 'workbench', x: 4, y: 12 }], "Can't placeSite: misfit"],
+    ['of the trees one still stands', { players: atSite(), grove: true, world: { things: stumps().slice(1) } }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 3, y: 9 }], "Can't placeSite: misfit"],
     ['too far to see', { players: atSite() }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 14, y: 14 }], "Can't placeSite: outOfSight"],
     ['nothing one can build', { players: atSite() }, ['placeSite', { playerId: 'p:1', kind: 'castle', x: 3, y: 9 }], "Can't placeSite: noKind"],
     ['asleep', { players: atSite(ASLEEP) }, ['placeSite', { playerId: 'p:1', kind: 'smithy', x: 3, y: 9 }], "Can't carry while asleep"],
@@ -462,6 +481,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['a site, with a hammer, in the mood it was sent in', { players: atSite(MALLET), placed: [site('smithy', { wood: 2 }, HERS)] }, ['work', { playerId: 'p:1', thingId: 'smithy:3,9', spirits: 'happy', because: 'I need a forge' }], 'done'],
     ['they were tilling', { players: atSite({ tilling: { x: 2, y: 9, left: 9 } }), placed: [site('workbench', { wood: 2 })] }, ['work', { playerId: 'p:1', thingId: 'workbench:3,9' }], 'done'],
     ['a campfire, begun with the logs they carry', { players: atSite(wood(5)) }, ['work', { playerId: 'p:1', site: { kind: 'fire pit', x: 3, y: 10 } }], 'done'],
+    ['a campfire on a stump', { players: atSite({ position: { x: 3, y: 11 }, ...wood(5) }), grove: true, world: { things: stumps() } }, ['work', { playerId: 'p:1', site: { kind: 'fire pit', x: 4, y: 12 } }], 'done'],
     ['a workbench, with too few', { players: atSite(wood(5)) }, ['work', { playerId: 'p:1', site: { kind: 'workbench', x: 3, y: 10 } }], 'done'],
     ['no hammer', { players: atSite(), placed: [site('smithy', { wood: 2 })] }, ['work', { playerId: 'p:1', thingId: 'smithy:3,9' }], "Can't work: noHammer"],
     ['nothing brought', { players: atSite(MALLET), placed: [site('smithy')] }, ['work', { playerId: 'p:1', thingId: 'smithy:3,9' }], "Can't work: noMaterials"],
@@ -471,6 +491,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   ],
   takeDown: [
     ['their site: what was brought lies there', { players: atSite(), placed: [site('smithy', { wood: 33 }, HERS)] }, ['takeDown', { playerId: 'p:1' }], 'done'],
+    ['a site over stumps and flowers, which are there again', { players: atSite(), grove: true, world: { things: stumps() }, placed: [site('smithy', { wood: 33 }, HERS)] }, ['takeDown', { playerId: 'p:1' }], 'done'],
     ["nobody's", { players: atSite(), placed: [site('fire pit', { wood: 1 }, { id: 'fire-pit:3,10', y: 10 })] }, ['takeDown', { playerId: 'p:1' }], 'done'],
     ["another's", { players: { 'p:2': { position: { x: 2, y: 10 } } }, placed: [site('smithy', {}, HERS)] }, ['takeDown', { playerId: 'p:2' }], "Can't takeDown: notYours"],
     ['what stands', { players: atSite(), placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: none"],
@@ -513,7 +534,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     for (const [, start, input, answer] of [...CASES.placeSite, ...CASES.work, ...CASES.takeDown]) {
       if (answer !== 'done') continue;
       const { maps } = await both(start, [input]);
-      expect(maps.engine.objectTiles).toEqual(meadow(start.placed ?? []).objectTiles);
+      expect(maps.engine.objectTiles).toEqual(mapNow(meadow(start), new Map(), new Map(start.world?.things?.map((t) => [t.id, t]))).objectTiles);
       expect(maps.replayed).toEqual(maps.engine);
     }
   });
@@ -592,7 +613,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(coins[0]).toBeGreaterThan(0);
   });
 
-  test('queues of them, made up at random, each applied on what the ones before it leave', async () => {
+  test('queues of them, made up at random, each applied on what the ones before it leave; and of some, one more once time has passed, in which trees have grown back or were held back', async () => {
     let seed = 11;
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     const pick = <T,>(list: readonly T[]): T => list[random(list.length)];
@@ -605,6 +626,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     const armful = (kind: string, count: number) => some(kind, Math.min(count, stackLimit(kind)));
     const CLI = ['p:1', 'p:2', 'p:3'];
     const applied = new Set<string>();
+    // Of the felled trees whose time ran out between two queues, how many are trees again and how many were in the way.
+    const trees = { grown: 0, held: 0 };
     for (let round = 0; round < 600; round++) {
       const side = () => (random(3) ? [{ ...item(1 + random(3), pick([...KINDS, 'coins', 'coins'])), ...(random(3) ? {} : { when: { by: 1 + random(2) } }) }] : []);
       const players = Object.fromEntries(
@@ -618,7 +641,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       });
       // The last offer made, for its answers.
       let last = { offer: '', to: 'p:1' };
-      const queue = Array.from({ length: 12 }, (_, n): Input => {
+      const queueOf = (length: number) => Array.from({ length }, (_, n): Input => {
         const playerId = pick(CLI);
         const count = random(2) ? { count: 1 + random(4) } : {};
         const mood = random(2) ? { spirits: pick(['happy', 'content', 'low', 'miserable']) } : {};
@@ -638,7 +661,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           chop: () => ({ seed: random(1000), ...mood }),
           bake: () => ({ ...(random(2) ? { food: pick(['bread', 'fish tacos', 'pumpkin pie']) } : {}), ...count, ...mood }),
           mill: () => mood,
-          placeSite: () => ({ kind: pick(['smithy', 'house', 'workbench']), x: 2 + random(4), y: 8 + random(4) }),
+          placeSite: () => ({ kind: pick(['smithy', 'house', 'workbench']), x: 2 + random(6), y: 8 + random(5) }),
           work: () => ({ ...(random(2) ? { thingId: 'workbench:9,6' } : { site: { kind: pick(['fire pit', 'workbench']), x: 14, y: 5 } }), ...mood }),
           takeDown: () => ({}),
           buy: () => ({ book: pick(['farming', 'cooking']) }),
@@ -661,6 +684,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         const name = random(10) ? pick([...(Object.keys(make) as Array<keyof typeof make>).filter((k) => !hosts.some((h) => h === k)), 'bake' as const, 'bake' as const]) : pick(hosts);
         return [name, { playerId, ...make[name]() }];
       });
+      const queue = queueOf(12);
       const lying = (x: number, y: number) => ({ ...lies('', 1, x, y), ...some(pick(KINDS), 1 + random(9)) });
       // On open ground, as goods always are: as ground is held, the engine sees to it.
       const stacks = [lying(10, 5), lying(12, 5)];
@@ -668,10 +692,23 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       const field = CLI.flatMap((id, i) => (random(2) ? [soil(pick(['bare', 'ripe', 'sown']), id, [9 + i, 5])] : []));
       // It stands, or is being built.
       const bench = random(2) ? site('workbench', { wood: 1 + random(9) }, { id: 'workbench:9,6', x: 9, y: 6, owner: { character: `human ${pick(CLI)}`, name: 'Rosa' } }) : { ...WORKBENCH, id: 'workbench:9,6', x: 9, y: 6 };
-      const { answers, engine, replayed } = await both({ players, placed: [bench], soil: field, world: { rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [some(pick(KINDS), 1 + random(9))] })) } }, queue);
+      // Those that grow back do so before the second queue.
+      const cut = stumps(TIME_BETWEEN / 2).filter(() => random(8));
+      things.push(...(cut as typeof things));
+      const start: Start = { grove: true, players, placed: [bench], soil: field, world: { rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [some(pick(KINDS), 1 + random(9))] })) } };
+      const { answers, engine, replayed, maps, later } = await both(start, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));
+      if (round % 6) continue;
+      if (maps.replayed) expect(maps.replayed).toEqual(maps.engine);
+      const then = later(TIME_BETWEEN);
+      const states = new Map(then.saved.things?.map((t) => [t.id, t]));
+      for (const { id } of cut) trees[isFelled(states, id) ? 'held' : 'grown']++;
+      const after = queueOf(6);
+      const second = await bothFrom(then, meadow(start), after);
+      expect({ after, ...second.replayed }).toEqual({ after, ...second.engine });
     }
+    expect(Math.min(trees.grown, trees.held)).toBeGreaterThan(10);
     expect([...applied].sort()).toEqual(Object.keys(COMMANDS).sort());
   });
 });

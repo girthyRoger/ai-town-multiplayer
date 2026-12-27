@@ -1,5 +1,6 @@
 // Where something can be built (town-beo): the one rule, and the open ground told by it.
 import { BUILDS, footprint } from './builds';
+import { groundProblem } from './farming';
 import type { Box } from './cells';
 import { GroundTown, ROOM_FOR, misfitText, misfits, openPatches } from './ground';
 import { countReads } from './countReads.forTests';
@@ -8,6 +9,8 @@ import { mapNow } from './mapNow';
 import { makeMap } from './coinsTown.forTests';
 import { LOTS, TOWN, map, standing } from './placedTown.forTests';
 import { plotIn } from './soil.forTests';
+import { TILE_CLASS } from '../../data/tileClasses';
+import { FLOWERS } from './tileClasses';
 import { isTree } from './trees';
 
 const NONE = new Map();
@@ -52,11 +55,48 @@ test('what is on a building\'s doorstep is the building, and no door', () => {
   expect(new Set(misfits('smithy', { x: 2, y: 3 }, on).map((m) => 'by' in m && m.by))).toEqual(new Set(["Bram's bakery"]));
 });
 
-test('a felled tree grows back, so its ground is not free', () => {
-  const tree = map.things!.find(isTree)!;
-  const [x, y] = tree.cells[0];
-  const now = mapNow(map, NONE, new Map([[tree.id, { id: tree.id, felledFor: 5 }]]));
-  expect(fits('fire pit', x, y, { map: now, soil: NONE })).toBe(false);
+test('flowers are not in the way, and still are where soil is to be; the bank of a stream is in the way, with flowers on it too', () => {
+  const tileOf = (is: string) => Number(Object.entries(TILE_CLASS).find(([, c]) => c === is)![0]);
+  const plain = makeMap();
+  const over = plain.bgTiles[0].map((column) => column.map(() => -1));
+  over[5][5] = over[12][5] = tileOf(FLOWERS);
+  const ground = plain.bgTiles[0].map((column) => [...column]);
+  ground[12][5] = tileOf('ground.bank');
+  const on: GroundTown = { map: { ...plain, bgTiles: [ground, over] }, soil: NONE };
+  expect(misfits('smithy', { x: 4, y: 4 }, on)).toEqual([]);
+  expect(groundProblem(on.map, 5, 5)).toEqual({ reason: 'notGrass', classId: FLOWERS });
+  expect(misfits('smithy', { x: 11, y: 4 }, on)).toMatchObject([{ why: 'taken', cells: [[12, 5]] }]);
+});
+
+describe('ground cleared of trees', () => {
+  const tree = { id: 'tree:9,6', kind: 'tree', cells: [[9, 5], [10, 5], [9, 6], [10, 6]] as Array<[number, number]> };
+  const wood = makeMap([tree]);
+  const states = new Map([[tree.id, { id: tree.id, felledFor: 5 }]]);
+  const on = (...built: Parameters<typeof standing>): GroundTown => ({ map: mapNow(wood, standing(...built), states), soil: NONE });
+  const over = { x: 6, y: 4 };
+  const beside = { x: 4, y: 4 };
+
+  test('a tree that stands is in the way, under a building and in the gap round it; one that is felled is in neither', () => {
+    const uncut = { map: wood, soil: NONE };
+    expect(misfits('smithy', over, uncut)).toEqual([{ why: 'taken', cells: tree.cells, by: 'a tree' }]);
+    expect(misfits('smithy', beside, uncut)).toEqual([{ why: 'ring', cells: [[9, 5], [9, 6]], by: 'a tree' }]);
+    for (const corner of [over, beside]) expect(misfits('smithy', corner, on())).toEqual([]);
+  });
+
+  test('once something is being built on it, that is in the way of all else, and is what is told of, not the stump', () => {
+    for (const site of [{ brought: [], done: 0 }, undefined]) {
+      const taken = on({ kind: 'mill', x: 6, y: 4, site });
+      const found = misfits('smithy', { x: 9, y: 4 }, taken);
+      expect(new Set(found.map((m) => 'by' in m && m.by))).toEqual(new Set([site ? "Bram's building site (a mill)" : "Bram's mill"]));
+      // The upper rows of a mill close nothing.
+      expect(misfits('fire pit', { x: 10, y: 5 }, taken)).toContainEqual(expect.objectContaining({ why: 'taken', cells: [[10, 5]] }));
+    }
+  });
+
+  test('nothing can be tilled there, nor on what is left of a stump that something was built over', () => {
+    const { map: now } = on({ kind: 'fire pit', x: 9, y: 5 });
+    expect([[9, 5], [10, 5], [9, 6]].map(([x, y]) => groundProblem(now, x, y))).toEqual([{ reason: 'thing', kind: 'fire pit' }, { reason: 'thing', kind: 'tree' }, { reason: 'thing', kind: 'tree' }]);
+  });
 });
 
 test('wherever a building fits, it closes no way: all that could be reached in the town can be, but its own cells', () => {
@@ -84,9 +124,14 @@ describe('the open ground told of', () => {
   expect(BUILDS[kind].size).toEqual(ROOM_FOR);
   const soil = new Map(cornersIn({ x0: LOT.x, y0: LOT.y, x1: LOT.x + 2, y1: LOT.y + 1 }, [1, 1]).map(({ x, y }) => plotIn(x, y, 'bare', 'wheat', 'human p:1')).map((p) => [p.id, p]));
   const built = mapNow(map, standing({ kind, ...LOTS[1] }, { kind: 'house', ...LOTS[2], site: { brought: [], done: 0 } }), NONE);
+  const trees = map.things!.filter(isTree);
+  const felled = (ids: string[]) => new Map(ids.map((id) => [id, { id, felledFor: 5 }]));
+  const cleared = mapNow(map, NONE, felled(trees.map((t) => t.id)));
+  // Every other tree felled, and what stands or is being built where some of them were.
+  const thinned = mapNow(map, standing({ kind, x: 44, y: 9 }, { kind: 'house', x: 37, y: 10, site: { brought: [], done: 0 } }), felled(trees.filter((_, i) => i % 2).map((t) => t.id)));
   const views = [TOWN, ...LOTS.map(({ x, y }) => ({ x0: x - 12, y0: y - 12, x1: x + 12, y1: y + 12 })), { x0: -5, y0: -5, x1: 19, y1: 19 }, { x0: TOWN.x1 - 9, y0: TOWN.y1 - 9, x1: TOWN.x1 + 15, y1: TOWN.y1 + 15 }];
 
-  test.each([['the bare town', bare], ['with soil', { map, soil }], ['with buildings', { map: built, soil: NONE }]])('%s: a building fits anywhere in each piece, by the same rule as when it is begun; none is told where none fits', (_what, on) => {
+  test.each([['the bare town', bare], ['with soil', { map, soil }], ['with buildings', { map: built, soil: NONE }], ['with every tree felled', { map: cleared, soil }], ['with half of the trees felled, and buildings where they were', { map: thinned, soil }]])('%s: a building fits anywhere in each piece, by the same rule as when it is begun; none is told where none fits', (_what, on) => {
     for (const view of views) {
       const patches = openPatches(view, on);
       expect(patches.length).toBeLessThanOrEqual(4);
@@ -100,10 +145,10 @@ describe('the open ground told of', () => {
     }
   });
 
-  test('of the whole town, no corner with room for one is left out, and none is told besides: 70 (farmMap.test.ts holds nine workshops at once to them)', () => {
+  test('of the whole town, no corner with room for one is left out, and none is told besides: 163 (farmMap.test.ts holds eleven workshops at once to them)', () => {
     const told = cornersIn(TOWN, [1, 1]).filter(({ x, y }) => openPatches({ x0: x, y0: y, x1: x, y1: y }, bare).length);
     expect(told).toEqual(cornersIn(TOWN, [1, 1]).filter(({ x, y }) => fits(kind, x, y)));
-    expect(told).toHaveLength(70);
+    expect(told).toHaveLength(163);
   });
 
   test('the largest comes first, and no two share a cell', () => {

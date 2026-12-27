@@ -181,7 +181,7 @@ describe('with bare hands (town-b4k.11, town-p59.7)', () => {
 
   test('no place in reach: it says what one needs; a named cell has to be next to them', async () => {
     const t = await grass({ bram: wood(3), placed: [site('smithy', {}, { x: 4, y: 3, id: 'smithy:4,3' }), site('fire pit', {}, { x: 2, y: 5, id: 'fire-pit:2,5' })] });
-    expect(await t.refused('Bram', build, { kind: 'workbench' })).toMatch(/no place within reach for a workbench: it needs plain grass/);
+    expect(await t.refused('Bram', build, { kind: 'workbench' })).toMatch(/no place within reach for a workbench: it needs open grass/);
     expect(await t.refused('Bram', build, { kind: 'workbench', x: 3, y: 12 })).toMatch(/\(3, 12\) is not next to you/);
   });
 });

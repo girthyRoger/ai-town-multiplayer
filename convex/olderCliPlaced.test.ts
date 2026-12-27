@@ -2,7 +2,9 @@
 // and places that it knows how to print, and nothing that is stored in them. olderCli.test.ts holds the rest of the spot to the letter.
 import { jest } from '@jest/globals';
 import { BUSY_NOW, RELEASED_CONTRACT, busySpot } from './aiTown/busySpot.forTests';
+import { footprint } from './aiTown/builds';
 import { DAY_MS } from './aiTown/clock';
+import { groundProblem } from './aiTown/farming';
 import { misfits } from './aiTown/ground';
 import { oldTown } from './aiTown/oldTown.forTests';
 import { standing } from './aiTown/placedTown.forTests';
@@ -14,11 +16,11 @@ afterEach(() => void jest.restoreAllMocks());
 
 const TESS = { x: 39, y: 21 };
 const TOWN = { map: oldTown(), soil: new Map() };
-/** The nearest to Tess where it fits, clear of what was put up before. */
+/** The nearest to Tess where it fits, with no flowers there either, clear of what was put up before. */
 const nearest = (kind: string, taken: Array<{ x: number; y: number }>) => {
   const all = Array.from({ length: 41 * 41 }, (_, i) => ({ x: TESS.x - 20 + (i % 41), y: TESS.y - 20 + Math.floor(i / 41) }));
   const far = (p: { x: number; y: number }) => Math.hypot(p.x - TESS.x, p.y - TESS.y);
-  return all.sort((a, b) => far(a) - far(b)).find((p) => taken.every((q) => Math.abs(q.x - p.x) > 7 || Math.abs(q.y - p.y) > 7) && !misfits(kind, p, TOWN).length)!;
+  return all.sort((a, b) => far(a) - far(b)).find((p) => taken.every((q) => Math.abs(q.x - p.x) > 7 || Math.abs(q.y - p.y) > 7) && !misfits(kind, p, TOWN).length && footprint({ kind, ...p }).every(([x, y]) => !groundProblem(TOWN.map, x, y)))!;
 };
 const smithy = nearest('smithy', []);
 const site = nearest('smithy', [smithy]);

@@ -1,5 +1,6 @@
 import { Infer, ObjectType, v } from 'convex/values';
 import { ThingDef, ThingState, thingDef } from './things';
+import { treesInTheWay } from './gap';
 import { mapNow } from './mapNow';
 import type { Placed } from './placed';
 
@@ -86,6 +87,8 @@ export class WorldMap {
   things: ThingDef[];
   areas: AreaDef[];
   townWidth: number;
+  /** The trees that would be in the way of what players have put up: while felled, they do not grow back (trees.ts). */
+  heldTrees: ReadonlySet<string> = new Set();
 
   constructor(serialized: SerializedWorldMap) {
     this.committed = serialized;
@@ -108,6 +111,7 @@ export class WorldMap {
   rejoin(placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>) {
     const { width, bgTiles, objectTiles, places = [], things = [], areas = [] } = mapNow(this.committed, placed, states);
     Object.assign(this, { width, bgTiles, objectTiles, places, things, areas });
+    this.heldTrees = treesInTheWay(this.committed.things ?? [], placed);
   }
 
   serialize(): SerializedWorldMap {

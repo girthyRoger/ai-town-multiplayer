@@ -28,11 +28,19 @@ export const treeOf = (sprite: { x: number; y: number; h: number }, tileDim: num
 export const isFelled = (states: States, id: string) => states.get(id)?.felledFor !== undefined;
 export const fell = (states: States, id: string) => void states.set(id, { id, felledFor: TREE_REGROW_MS });
 
-/** Game time passes for the felled trees. Returns the ids of those that are trees again, which have no state any more. */
-export function tickTrees(states: States, dt: number): string[] {
+/**
+ * Game time passes for the felled trees. Returns the ids of those that are trees again, which have no state any more.
+ * `held`: those that would be in the way of what was built since (gap.ts): of their time none passes until that is gone,
+ * and then it is all of it.
+ */
+export function tickTrees(states: States, dt: number, held: ReadonlySet<string>): string[] {
   const grown: string[] = [];
   for (const state of states.values()) {
     if (state.felledFor === undefined) continue;
+    if (held.has(state.id)) {
+      state.felledFor = TREE_REGROW_MS;
+      continue;
+    }
     state.felledFor -= dt;
     if (state.felledFor > 0) continue;
     states.delete(state.id);
