@@ -763,6 +763,8 @@ export const STARTING_AGAIN: Record<TableNames, 'kept' | 'cleared'> = {
   worlds: 'cleared',
   worldStatus: 'cleared',
   maps: 'cleared',
+  placed: 'cleared',
+  soilBlocks: 'cleared',
   playerDescriptions: 'cleared',
   agentDescriptions: 'cleared',
   boards: 'cleared',

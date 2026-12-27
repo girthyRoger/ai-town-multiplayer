@@ -102,9 +102,7 @@ export const CROPS: Record<string, CropDef> = {
 
 // Who did something to the soil: the character (a player's `human`), and their name, for when they are not in the town
 // (as on a debt).
-const whoValidator = v.object({ character: v.string(), name: v.string() });
-/** Whose something is: soil, or what they built. */
-export const ownerValidator = whoValidator;
+export const whoValidator = v.object({ character: v.string(), name: v.string() });
 export type Who = Infer<typeof whoValidator>;
 
 const cellValidator = v.union(
@@ -218,12 +216,12 @@ export const plotValidator = v.object({
   x: v.number(),
   y: v.number(),
   // Absent: nobody's (`nobodys`).
-  owner: v.optional(ownerValidator),
+  owner: v.optional(whoValidator),
   cell: cellValidator,
 });
 /** One cell of tilled soil: where, whose, and its state. `cell` is replaced as it moves on; the owner never changes. */
 export type Plot = Omit<Infer<typeof plotValidator>, 'owner'> & { readonly owner?: Owner };
-// Soil saved before it belonged to anyone (town-8lk.9).
+// Soil saved before it belonged to anyone (town-8lk.9): only an old world document has any (aiTown/schema.ts).
 const ownerlessValidator = v.object({
   id: v.string(),
   x: v.number(),
@@ -237,8 +235,7 @@ export const plotId = (x: number, y: number) => `soil:${x},${y}`;
 export const plotOf = (x: number, y: number, cell: Cell, owner?: Owner): Plot => ({ id: plotId(x, y), x, y, ...(owner ? { owner } : {}), cell });
 /** Soil whose owner is no more: bare, nobody's, and grass in time. Nobody can plant there, and it keeps nobody away. */
 export const nobodys = (x: number, y: number): Plot => plotOf(x, y, tilled());
-/** Soil as it was saved, to work with: a plot of its own, so what was read is left as it is. */
-export const loadPlot = (saved: Infer<typeof savedPlotValidator>): Plot => ('cell' in saved ? { ...saved } : nobodys(saved.x, saved.y));
+
 
 /** What a host can set a cell to (`testing:setSoil`). */
 export const soilStateValidator = v.union(

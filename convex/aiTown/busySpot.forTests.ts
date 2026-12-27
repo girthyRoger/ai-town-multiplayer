@@ -21,6 +21,7 @@ import { oldTown } from './oldTown.forTests';
 import type { SerializedPlayer } from './player';
 import type { Plot } from './soil';
 import { plotIn } from './soil.forTests';
+import { blocksOf } from './soilBlocks';
 import { stackId } from './stacks';
 import type { SerializedWorld } from './world';
 
@@ -84,8 +85,19 @@ const PEOPLE: Record<string, { description: string } & Pick<SerializedPlayer, 'p
 const NAMES = Object.keys(PEOPLE);
 const idOf = (name: string) => `p:${NAMES.indexOf(name) + 1}`;
 const tokenOf = (name: string) => `tat_${name}`;
+// The afternoon of the twelfth day.
+const CLOCK = { time: 11.25 * DAY_MS };
 
-/** The world as the engine saves it. `characters`: the id of each one's, by their name. */
+/** The two fields, as the engine saves them beside the world. `characters`: the id of each one's, by their name. */
+const soilOf = (characters: Map<string, string>) =>
+  blocksOf(
+    Object.entries(FIELDS).flatMap(([name, parts]) =>
+      parts.flatMap(([state, crop, shape]): Plot[] => parseShape(shape)!.map(([x, y]) => plotIn(x, y, state, crop, characters.get(name), name))),
+    ),
+    CLOCK.time,
+  );
+
+/** The world as the engine saves it. */
 function worldOf(characters: Map<string, string>): SerializedWorld {
   const talking = (name: string) => ({ playerId: idOf(name), invited: BUSY_NOW - 3 * MINUTE, status: { kind: 'participating' as const, started: BUSY_NOW - MINUTE } });
   return {
@@ -106,14 +118,10 @@ function worldOf(characters: Map<string, string>): SerializedWorld {
       ...own,
     })),
     conversations: [{ id: 'c:1', creator: idOf('Rosa'), created: BUSY_NOW - 3 * MINUTE, numMessages: 0, participants: [talking('Rosa'), talking('Finn')] }],
-    soil: Object.entries(FIELDS).flatMap(([name, parts]) =>
-      parts.flatMap(([state, crop, shape]): Plot[] => parseShape(shape)!.map(([x, y]) => plotIn(x, y, state, crop, characters.get(name), name))),
-    ),
     stacks: STACKS.map((s) => ({ id: stackId(s.x, s.y), ...s })),
     things: [{ id: 'fire-pit:1', burnsFor: DAY_MS / 4 }],
     chapter: { id: 1, firstDay: 1, days: 28 },
-    // The afternoon of the twelfth day.
-    clock: { time: 11.25 * DAY_MS },
+    clock: CLOCK,
   };
 }
 
@@ -128,6 +136,7 @@ export async function busySpot() {
   }
   const engineId = await db.insert('engines', { running: true, generationNumber: 0, currentTime: BUSY_NOW });
   const worldId = await db.insert('worlds', worldOf(characters));
+  for (const row of soilOf(characters)) await db.insert('soilBlocks', { worldId, ...row });
   await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: BUSY_NOW, status: 'running' });
   await db.insert('maps', { worldId, ...oldTown() });
   for (const [name, { description }] of Object.entries(PEOPLE)) await db.insert('playerDescriptions', { worldId, playerId: idOf(name), name, description, character: 'f1' });

@@ -6,7 +6,7 @@
 // what it holds with the world's states, by its id, and the goods stored in it with the stores, under its id.
 
 import { Infer, v } from 'convex/values';
-import { ownerValidator } from './soil';
+import { whoValidator } from './soil';
 import { Store, Stores, storeValidator } from './stores';
 import { ThingState, thingState } from './things';
 
@@ -25,7 +25,7 @@ export const placedFields = {
   // The building whose room it stands in, by its id.
   area: v.optional(v.string()),
   // Absent: nobody's. Of what stands in a building, the building says whose it is.
-  owner: v.optional(ownerValidator),
+  owner: v.optional(whoValidator),
   // Which room is this building's; absent until it is finished.
   room: v.optional(v.number()),
   // It is being built: what was brought so far, and the pieces worked. Absent: it stands.

@@ -17,6 +17,7 @@ import type { Happened } from './happenings';
 import { parseGameId } from './ids';
 import type { KeptFor } from './kept';
 import { playerName } from './names';
+import type { Placed } from './placed';
 import type { Rents } from './rents';
 import { HANDS, isHands, outCold } from './rest';
 import type { Stack } from './stacks';
@@ -28,7 +29,8 @@ import type { waterInReach } from './water';
 /** What commands are planned on, and change: in the engine the world itself, in the replay copies. */
 export type Town = {
   // What outlives the command that made it is world state, a field here: offers, and debts.
-  // `stacks`: what lies on the ground; `things`: what is in or on a thing, by its id (a barrel's water).
+  // `stacks`: what lies on the ground; `things`: what is in or on a thing, by its id (a barrel's water); `placed`: what
+  // players put down, by its id.
   world: {
     clock?: Clock;
     bought?: Bought;
@@ -41,6 +43,7 @@ export type Town = {
     stacks: Map<string, Stack>;
     things: Map<string, ThingState>;
     soil: Soil;
+    placed: Map<string, Placed>;
   };
   /** When it is, on the wall clock: in the replay, when the command was queued. */
   now: number;

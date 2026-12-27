@@ -11,6 +11,7 @@ import { DAY_MS } from './aiTown/clock';
 import { keptItems, loadKept, tickKept } from './aiTown/kept';
 import { CROPS, Plot, plotOf, sow, water as watered } from './aiTown/soil';
 import { plotIn } from './aiTown/soil.forTests';
+import { blocksOf } from './aiTown/soilBlocks';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
 import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT } from './contract';
@@ -87,8 +88,11 @@ async function town(agentLooks: string[]) {
   };
   const idOf = (name: string) => rows('playerDescriptions').find((d) => d.name === name).playerId as string;
   /** The town's soil, that of someone in the tests being that character's. */
-  const layOut = (soil: Plot[]) =>
-    db.patch(worldId, { soil: soil.map((p) => (p.owner ? { ...p, owner: { ...p.owner, character: rows('characters').find((c) => c.name === p.owner!.name)._id } } : p)) });
+  const layOut = async (soil: Plot[]) => {
+    const theirs = soil.map((p) => (p.owner ? { ...p, owner: { ...p.owner, character: rows('characters').find((c) => c.name === p.owner!.name)._id } } : p));
+    for (const { _id } of rows('soilBlocks')) await db.delete(_id);
+    for (const row of blocksOf(theirs, (await db.get(worldId)).clock?.time ?? 0)) await db.insert('soilBlocks', { worldId, ...row });
+  };
   // The engine itself taking in the inputs sent since its last step, and saving, as it does.
   const engineRun = async () => {
     const { engine, gameState } = await Game.load(db as any, worldId, (await db.get(engineId)).generationNumber);

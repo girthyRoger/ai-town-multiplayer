@@ -21,12 +21,13 @@ export type ServerGame = {
 export function useServerGame(worldId: Id<'worlds'> | undefined): ServerGame | undefined {
   const worldState = useQuery(api.world.worldState, worldId ? { worldId } : 'skip');
   const descriptions = useQuery(api.world.gameDescriptions, worldId ? { worldId } : 'skip');
+  const placed = useQuery(api.world.placedNow, worldId ? { worldId } : 'skip');
   const game = useMemo(() => {
-    if (!worldState || !descriptions) {
+    if (!worldState || !descriptions || !placed) {
       return undefined;
     }
     return {
-      world: new World(worldState.world),
+      world: new World(worldState.world, placed),
       agentDescriptions: parseMap(
         descriptions.agentDescriptions,
         AgentDescription,
@@ -39,6 +40,6 @@ export function useServerGame(worldId: Id<'worlds'> | undefined): ServerGame | u
       ),
       worldMap: new WorldMap(descriptions.worldMap),
     };
-  }, [worldState, descriptions]);
+  }, [worldState, descriptions, placed]);
   return game;
 }

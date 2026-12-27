@@ -6,6 +6,8 @@ import { isStoodOn } from './reach';
 import { SerializedPlayer } from './player';
 import { SerializedWorld } from './world';
 import { SerializedWorldMap } from './worldMap';
+import type { Plot } from './soil';
+import { blocksOf } from './soilBlocks';
 
 const SIZE = 20;
 export const NOW = 1000;
@@ -23,7 +25,7 @@ export const feesPaid = (characters: string[], day = 1) => ({ day, paid: charact
 /** Players stand in a row from (9, 5) on, unless told otherwise. */
 export function coinsTown(
   players: Array<Partial<SerializedPlayer> & { id: string }>,
-  opts: { names?: Record<string, string>; world?: Partial<SerializedWorld>; things?: SerializedWorldMap['things'] } = {},
+  opts: { names?: Record<string, string>; world?: Partial<SerializedWorld>; soil?: Plot[]; things?: SerializedWorldMap['things'] } = {},
 ) {
   const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
   const serialized: SerializedWorld = {
@@ -40,7 +42,7 @@ export function coinsTown(
     })),
     ...opts.world,
   };
-  const game = new Game(engine, 'world' as any, { world: serialized, playerDescriptions: Object.entries(opts.names ?? {}).map(([id, name]) => ({ playerId: id as any, name, description: '', character: 'f1' })), agentDescriptions: [], worldMap: makeMap(opts.things) });
+  const game = new Game(engine, 'world' as any, { world: serialized, soil: blocksOf(opts.soil ?? [], serialized.clock?.time ?? 0), playerDescriptions: Object.entries(opts.names ?? {}).map(([id, name]) => ({ playerId: id as any, name, description: '', character: 'f1' })), agentDescriptions: [], worldMap: makeMap(opts.things) });
   let now = NOW;
   const input = (name: any, args: any = {}) => game.handleInput(now, name, args);
   /** What it was refused with, or 'done'. */

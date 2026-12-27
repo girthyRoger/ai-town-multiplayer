@@ -116,7 +116,9 @@ import { Run, cropToPlant, directionOf, otherFieldsText, tileAt } from './aiTown
 import { cellsOfRun, farmingCommands } from './aiTown/farmingCommands';
 import { fieldOfWork } from './aiTown/fieldWork';
 import { Field, Soil, fieldName } from './aiTown/fields';
-import { CROPS, isBare, loadPlot, thirst } from './aiTown/soil';
+import { rowsNow } from './aiTown/asOf';
+import { loadRows } from './aiTown/rows';
+import { CROPS, isBare, thirst } from './aiTown/soil';
 import { aThing, listNames, playerName, SOMEONE } from './aiTown/names';
 import {
   BED,
@@ -2844,8 +2846,9 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     .withIndex('byInputNumber', (q) => q.eq('engineId', engineId).gt('number', engine?.processedInputNumber ?? -1))
     .collect();
   const stacks = new Map((world.stacks ?? []).map((s) => [s.id, s]));
-  const soil = Soil.of((world.soil ?? []).map(loadPlot));
-  const states = new Map((world.things ?? []).map((t) => [t.id, t]));
+  // What is saved beside the world document comes to what the engine has, by the clock that was saved with it.
+  const { soil, placed, ...inPlaced } = rowsNow(await loadRows(db, world), world.clock);
+  const states = new Map([...(world.things ?? []), ...inPlaced.states].map((t) => [t.id, t]));
   // Where barrels, ovens, windmills, stands, water and open ground are, when a command needs it: one sent, or the
   // one asked for (`atThings`); and where the board is, which gives out what is kept (town-g8u.3).
   const map = atThings || world.kept?.length || world.players.some((p) => p.crafting?.doing === 'cooking') || pending.some((i) => USES_THINGS.has(i.name) || isCommand(i.name)) ? await loadMap(db, world) : null;
@@ -2859,7 +2862,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const [fisherOf, chopperOf] = [workerOf('fishing'), workerOf('chopping')];
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states, soil },
+    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores([...(world.stores ?? []), ...inPlaced.stores]), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed },
     now: 0,
     things,
     map: map ?? undefined,

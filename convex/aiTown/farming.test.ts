@@ -20,6 +20,7 @@ import { tillRefusal } from './refusals';
 import { Soil, fieldText, fieldsInView, yieldOf } from './fields';
 import { BEFORE_FIELDS, BEFORE_STAGES, CROPS, Cell as Soiled, FALLOW_LASTS_MS, Plot, Planted, SOIL_LASTS_MS, SOIL_WORDS, inWordsBefore, pass, plotId, plotOf, reap, soilWord, sow, stageOf, tilled, water } from './soil';
 import { plotIn } from './soil.forTests';
+import { blocksOf } from './soilBlocks';
 
 const GRASS = 1;
 const FLOWERS = Number(Object.entries(TILE_CLASS).find(([, c]) => c === 'ground.flowers')![0]);
@@ -65,10 +66,9 @@ function town(
       ...p,
     })),
     ...(opts.stacks ? { stacks: opts.stacks } : {}),
-    ...(opts.soil ? { soil: opts.soil } : {}),
   };
   const engine = { _id: 'engine', _creationTime: 0, generationNumber: 0, running: true } as any;
-  const game = new Game(engine, 'world' as any, { world, playerDescriptions: [], agentDescriptions: [], worldMap: opts.map ?? makeMap() });
+  const game = new Game(engine, 'world' as any, { world, soil: blocksOf(opts.soil ?? [], 0), playerDescriptions: [], agentDescriptions: [], worldMap: opts.map ?? makeMap() });
   let now = 1000;
   const input = (name: any, args: any) => game.handleInput(now, name, args);
   const pass = (ms: number) => {
@@ -317,7 +317,8 @@ describe('soil (town-ryd.2)', () => {
     const t = town([], { soil: [plot(5, 5), plot(6, 5, 'sown')] });
     t.pass(60_000);
     const saved = t.game.world.serialize();
-    expect(saved.soil).toEqual([
+    const { soil } = t.game.world.rows();
+    expect(soil.flatMap((b) => b.plots)).toEqual([
       { ...plot(5, 5), cell: { is: 'bare', left: SOIL_LASTS_MS - 60_000 } },
       { ...plot(6, 5), cell: { is: 'sown', crop: 'wheat', left: CROPS.wheat.withersMs - 60_000 } },
     ]);
@@ -325,13 +326,14 @@ describe('soil (town-ryd.2)', () => {
     const later = 1000 + 5 * DAY_MS;
     const game = new Game({ _id: 'engine', _creationTime: 0, generationNumber: 0, running: true, currentTime: later } as any, 'world' as any, {
       world: saved,
+      soil,
       playerDescriptions: [],
       agentDescriptions: [],
       worldMap: makeMap(),
     });
     game.tick(later);
-    expect(game.world.serialize().soil).toEqual(saved.soil);
-    expect(town([]).game.world.serialize()).not.toHaveProperty('soil');
+    expect(game.world.rows().soil).toEqual(soil);
+    expect(town([]).game.world.rows().soil).toEqual([]);
   });
 
   test("a field is one owner's cells that touch side by side, not corner to corner: it joins, splits and shrinks (town-8lk.9 criterion 2)", () => {
@@ -355,16 +357,14 @@ describe('soil (town-ryd.2)', () => {
     expect(fieldsInView(soil, { position: { x: 5, y: 5 }, inside: 'house' })).toEqual([]);
   });
 
-  test("soil is kept while its owner is away and as they die; a deleted character's, and that saved before soil was anyone's, is nobody's and turns to grass (town-8lk.9 criteria 6, 7)", () => {
-    const old = [{ id: 'soil:9,9', x: 9, y: 9, bareFor: 5 }, { id: 'soil:9,8', x: 9, y: 8, crop: { kind: 'wheat', age: 9e9 } }];
-    const t = town([{ id: 'p:1', at: [5, 5] }], { soil: [plot(5, 4, 'ripe'), plot(20, 4, 'ripe', 'p:2'), ...old] as Plot[] });
+  test("soil is kept while its owner is away and as they die; a deleted character's is nobody's and turns to grass (town-8lk.9 criteria 6, 7)", () => {
+    const t = town([{ id: 'p:1', at: [5, 5] }], { soil: [plot(5, 4, 'ripe'), plot(20, 4, 'ripe', 'p:2')] });
     const whose = () => [...t.game.world.soil.values()].map((p) => [p.id, p.owner?.name, soilWord(p.cell)]);
     t.input('leave', { playerId: 'p:1' });
     const kept = [['soil:5,4', 'p:1', 'ripe'], ['soil:20,4', 'p:2', 'ripe']];
-    const nobodys = [['soil:9,9', undefined, 'bare'], ['soil:9,8', undefined, 'bare']];
-    expect(whose()).toEqual([...kept, ...nobodys]);
+    expect(whose()).toEqual(kept);
     t.input('forgetCharacter', { character: 'p:2' });
-    expect(whose()).toEqual([kept[0], ['soil:20,4', undefined, 'bare'], ...nobodys]);
+    expect(whose()).toEqual([kept[0], ['soil:20,4', undefined, 'bare']]);
     t.pass(SOIL_LASTS_MS);
     expect(whose()).toEqual([kept[0]]);
   });

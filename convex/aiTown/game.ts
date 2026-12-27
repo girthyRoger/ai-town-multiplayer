@@ -60,12 +60,17 @@ import { Happened, follow } from './happenings';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
 import { moodValidator } from './mood';
+import { ChangedRows, PLACED, Rows, SOIL_BLOCKS, byKey, changedRows, changedRowsValidators, rowsValidators } from './asOf';
+import { loadRows, saveRows } from './rows';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
   playerDescriptions: v.array(v.object(serializedPlayerDescription)),
   agentDescriptions: v.array(v.object(serializedAgentDescription)),
   worldMap: v.object(serializedWorldMap),
+  // What is saved beside the world document; absent: nothing is.
+  placed: v.optional(rowsValidators.placed),
+  soil: v.optional(rowsValidators.soil),
 });
 type GameState = Infer<typeof gameState>;
 
@@ -77,6 +82,8 @@ const gameStateDiff = v.object({
   playerDescriptions: v.optional(v.array(v.object(serializedPlayerDescription))),
   agentDescriptions: v.optional(v.array(v.object(serializedAgentDescription))),
   worldMap: v.optional(v.object(serializedWorldMap)),
+  // The rows beside the world document that the step changed (asOf.ts).
+  ...changedRowsValidators,
   agentOperations: v.array(v.object({ name: v.string(), args: v.any() })),
   endedConversations: v.optional(v.array(v.object(endedConversationFields))),
   messages: v.optional(
@@ -132,6 +139,8 @@ const ENDS_A_WAIT = new Set<string>([
   'draughtsResign',
 ]);
 
+const rowsByKey = ({ placed = [], soil = [] }: Partial<Rows>) => ({ placed: byKey(PLACED, placed), soil: byKey(SOIL_BLOCKS, soil) });
+
 export class Game extends AbstractGame {
   tickDuration = 16;
   stepDuration = 1000;
@@ -139,6 +148,8 @@ export class Game extends AbstractGame {
   maxInputsPerStep = 32;
 
   world: World;
+  /** The rows beside the world document as they are saved, with which those of now are compared. */
+  savedRows: ReturnType<typeof rowsByKey>;
 
   historicalLocations: Map<GameId<'players'>, HistoricalObject<Location>>;
 
@@ -191,7 +202,8 @@ export class Game extends AbstractGame {
   ) {
     super(engine);
 
-    this.world = new World(state.world);
+    this.world = new World(state.world, state);
+    this.savedRows = rowsByKey(state);
     delete this.world.historicalLocations;
 
     this.descriptionsModified = false;
@@ -264,6 +276,7 @@ export class Game extends AbstractGame {
         playerDescriptions,
         agentDescriptions,
         worldMap,
+        ...(await loadRows(db, worldDoc)),
       },
     };
   }
@@ -520,6 +533,7 @@ export class Game extends AbstractGame {
       ...(this.endedOffers.length ? { trades: this.endedOffers } : {}),
       ...(this.boardWriting ? { board: this.boardWriting } : {}),
       ...(this.events.length ? { events: this.events } : {}),
+      ...this.takeChangedRows(),
     };
     this.savedDraughts = [];
     this.keptCoins = [];
@@ -537,6 +551,18 @@ export class Game extends AbstractGame {
       this.descriptionsModified = false;
     }
     return result;
+  }
+
+  /** The rows that the step is to write, which are the saved ones from here on. */
+  takeChangedRows(): ChangedRows {
+    const now = rowsByKey(this.world.rows());
+    const placed = changedRows(PLACED, this.savedRows.placed, now.placed);
+    const soil = changedRows(SOIL_BLOCKS, this.savedRows.soil, now.soil);
+    for (const row of placed.put) this.savedRows.placed.set(row.id, row);
+    for (const id of placed.gone) this.savedRows.placed.delete(id);
+    for (const row of soil.put) this.savedRows.soil.set(row.block, row);
+    for (const block of soil.gone) this.savedRows.soil.delete(block);
+    return { ...(placed.put.length || placed.gone.length ? { placed } : {}), ...(soil.put.length || soil.gone.length ? { soil } : {}) };
   }
 
   static async saveDiff(ctx: MutationCtx, worldId: Id<'worlds'>, diff: GameStateDiff) {
@@ -625,6 +651,7 @@ export class Game extends AbstractGame {
     }
     // Update the world state.
     await ctx.db.replace(worldId, newWorld);
+    await saveRows(ctx.db, worldId, diff);
     // CLI characters' time in town, on which their memories fade (playerMemory/core.ts).
     await updateTownClocks(ctx.db, existingWorld.players, newWorld.players, Date.now());
 

@@ -7,8 +7,10 @@ import { parseMap } from '../util/object';
 import { sortConversations } from './conversationState';
 import { ThingState, thingState } from './things';
 import { Stack, stackValidator, tickStacks } from './stacks';
+import { Rows, rowsNow } from './asOf';
 import { Soil, tickSoil } from './fields';
-import { loadPlot, savedPlotValidator } from './soil';
+import { Placed, pack, tickPlaced } from './placed';
+import { blocksOf } from './soilBlocks';
 import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
 import { Rents, rentsValidator } from './rents';
@@ -16,7 +18,7 @@ import { Offer, offerValidator } from './trades';
 import { Debt, debtValidator } from './debt';
 import { Overdue, overdueNow } from './debts';
 import { KeptFor, KeptHappened, keptValidator, loadKept, tickKept } from './kept';
-import { Store, Stores, loadStores, storeValidator, tickStores } from './stores';
+import { Stores, loadStores, storeValidator, tickStores } from './stores';
 import type { ForestHappened, Happened } from './happenings';
 import { Chapter, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
 import { PutBy, loadPutBy, putByValidator } from './putBy';
@@ -32,6 +34,8 @@ export const historicalLocations = v.array(
   }),
 );
 
+// The world document. What players can put down or till without limit is not in it but in tables of its own (asOf.ts):
+// this is written anew every second, and no document can be larger than 1 MiB.
 export const serializedWorld = {
   nextId: v.number(),
   conversations: v.array(v.object(serializedConversation)),
@@ -43,8 +47,6 @@ export const serializedWorld = {
   things: v.optional(v.array(thingState)),
   // The stacks lying on the ground (town-ryd.1).
   stacks: v.optional(v.array(stackValidator)),
-  // The tilled soil and what grows in it, by tile (town-ryd.2, town-ryd.3).
-  soil: v.optional(v.array(savedPlotValidator)),
   // The games at the draughts tables (town-7lw.2).
   draughts: v.optional(v.array(draughtsTableValidator)),
   // What the town has bought on the last day it bought anything (town-3fb.3).
@@ -80,7 +82,10 @@ export class World {
   historicalLocations?: Map<GameId<'players'>, ArrayBuffer>;
   things: Map<string, ThingState>;
   stacks: Map<string, Stack>;
+  /** The tilled soil and what grows in it, by tile (town-ryd.2, town-ryd.3); saved in blocks (soilBlocks.ts). */
   soil: Soil;
+  /** What players put down (placed.ts), by its id. Its state is in `things` and its goods in `stores`, and are saved with its row. */
+  placed: Map<string, Placed>;
   draughts: Map<string, DraughtsTable>;
   bought?: Bought;
   rents?: Rents;
@@ -92,26 +97,29 @@ export class World {
   chapterNow: Chapter;
   clock: Clock;
 
-  constructor(serialized: SerializedWorld) {
+  /** `saved`: the rows beside the world document. */
+  constructor(serialized: SerializedWorld, saved: Partial<Rows> = {}) {
     const { nextId, historicalLocations } = serialized;
 
     this.nextId = nextId;
+    this.clock = serialized.clock ? { ...serialized.clock } : newClock();
+    const { soil, placed, states, stores } = rowsNow(saved, this.clock);
+    this.soil = soil;
+    this.placed = placed;
     this.conversations = parseMap(serialized.conversations, Conversation, (c) => c.id);
     this.players = parseMap(serialized.players, Player, (p) => p.id);
     this.agents = parseMap(serialized.agents, Agent, (a) => a.id);
-    this.things = new Map((serialized.things ?? []).map((t) => [t.id, { ...t }]));
+    this.things = new Map([...(serialized.things ?? []), ...states].map((t) => [t.id, { ...t }]));
     this.stacks = new Map((serialized.stacks ?? []).map((s) => [s.id, { ...s }]));
-    this.soil = Soil.of((serialized.soil ?? []).map(loadPlot));
     this.draughts = new Map((serialized.draughts ?? []).map((t) => [t.id, structuredClone(t)]));
     this.bought = serialized.bought && structuredClone(serialized.bought);
     this.rents = serialized.rents && structuredClone(serialized.rents);
     this.offers = structuredClone(serialized.offers ?? []);
     this.debts = structuredClone(serialized.debts ?? []);
     this.kept = loadKept(structuredClone(serialized.kept));
-    this.stores = loadStores(structuredClone(serialized.stores));
+    this.stores = loadStores([...structuredClone(serialized.stores ?? []), ...stores]);
     this.putBy = loadPutBy(structuredClone(serialized.putBy));
     this.chapterNow = loadChapter(serialized.chapter);
-    this.clock = serialized.clock ? { ...serialized.clock } : newClock();
 
     if (historicalLocations) {
       this.historicalLocations = new Map();
@@ -166,6 +174,7 @@ export class World {
     tickFires(this.things, dt);
     const grown = tickTrees(this.things, dt);
     tickSoil(this.soil, dt);
+    tickPlaced(this.placed, dt);
     tickStacks(this.stacks, dt);
     tickStores(this.stores, dt);
     return [...(grown.length ? [{ what: 'treesGrown' as const, trees: grown }] : []), ...tickKept(this.kept, dt)];
@@ -194,8 +203,17 @@ export class World {
     return [...this.players.values()].find((p) => p.eating?.thingId === thingId);
   }
 
+  /** What is saved in tables of its own, as it is now. */
+  rows(): Rows {
+    const { time } = this.clock;
+    return { placed: pack(this.placed, this.things, this.stores, time), soil: blocksOf(this.soil.values(), time) };
+  }
+
+  /** The world document: all but `rows`. */
   serialize(): SerializedWorld {
     const { chapter } = this;
+    const things = [...this.things.values()].filter((t) => !this.placed.has(t.id));
+    const stores = [...this.stores.values()].filter((s) => !this.placed.has(s.store));
     // Only of what is still there.
     const putBy = [...this.putBy.values()].filter(({ id, what }) => this.stacks.get(id)?.kind === what || heldIn(this.things, id, what) > 0);
     return {
@@ -209,16 +227,15 @@ export class World {
           playerId,
           location,
         })),
-      ...(this.things.size ? { things: [...this.things.values()] } : {}),
+      ...(things.length ? { things } : {}),
       ...(this.stacks.size ? { stacks: [...this.stacks.values()] } : {}),
-      ...(this.soil.size ? { soil: [...this.soil.values()].map((p) => ({ ...p })) } : {}),
       ...(this.draughts.size ? { draughts: structuredClone([...this.draughts.values()]) } : {}),
       ...(this.bought ? { bought: structuredClone(this.bought) } : {}),
       ...(this.rents ? { rents: structuredClone(this.rents) } : {}),
       ...(this.offers.length ? { offers: structuredClone(this.offers) } : {}),
       ...(this.debts.length ? { debts: structuredClone(this.debts) } : {}),
       ...(this.kept.size ? { kept: structuredClone([...this.kept.values()]) } : {}),
-      ...(this.stores.size ? { stores: structuredClone([...this.stores.values()] as Store[]) } : {}),
+      ...(stores.length ? { stores: structuredClone(stores) } : {}),
       ...(putBy.length ? { putBy: structuredClone(putBy) } : {}),
       ...(chapter ? { chapter } : {}),
       clock: this.clock,
