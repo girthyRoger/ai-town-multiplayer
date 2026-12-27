@@ -11,7 +11,7 @@ import { goodsPicture, goodsSize } from '../pictures.ts';
 
 const UI = '/ai-town/assets/tiny/ui';
 const uiUrl = (name: string) => artUrl(`${UI}/${name}.png`);
-const PIECES = ['window', 'plank', 'tab', 'paper', 'speech', 'slot', 'bar', 'close'];
+const PIECES = ['window', 'title-plank', 'tab', 'paper', 'speech', 'slot', 'bar', 'close'];
 
 /** The art of the pieces, for the style of whatever holds them: src/index.css draws them from it. */
 export const PANEL_ART = Object.fromEntries(PIECES.map((name) => [`--ui-${name}`, `url(${uiUrl(name)})`])) as CSSProperties;

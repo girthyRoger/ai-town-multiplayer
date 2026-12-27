@@ -2,6 +2,9 @@ import { jest } from '@jest/globals';
 import { Game } from './game';
 import { inMainArea } from './mapRefresh';
 import { oldTown } from './oldTown.forTests';
+import { defaultWorldMap } from '../map';
+import { tileProps, topTile } from './tileClasses';
+import { SerializedWorldMap } from './worldMap';
 
 // Walks to a spot another player is on, near or also heading for (town-hda), through the real
 // engine: steps of 1 s, inputs applied at their start, ticks of 16 ms.
@@ -9,7 +12,7 @@ const SIZE = 20;
 
 type At = [x: number, y: number];
 
-function makeGame(at: At[], walls: At[] = []) {
+function makeGame(at: At[], walls: At[] = [], worldMap?: SerializedWorldMap) {
   const layer = () => Array.from({ length: SIZE }, () => Array(SIZE).fill(-1));
   const objects = layer();
   for (const [x, y] of walls) objects[x][y] = 1;
@@ -29,7 +32,7 @@ function makeGame(at: At[], walls: At[] = []) {
     },
     playerDescriptions: [],
     agentDescriptions: [],
-    worldMap: {
+    worldMap: worldMap ?? {
       width: SIZE,
       height: SIZE,
       tileSetUrl: '',
@@ -45,9 +48,8 @@ function makeGame(at: At[], walls: At[] = []) {
 
 // Sends `moves` (by second, then player number) and runs until everyone has stood still for a step.
 // Returns how each walk ended, as told, with positions as the CLI shows them, and the seconds taken.
-function run(game: Game, moves: Record<number, Record<number, At>>) {
+function run(game: Game, moves: Record<number, Record<number, At>>, now = 1000) {
   const ends: string[] = [];
-  let now = 1000;
   let second = 0;
   const last = Math.max(...Object.keys(moves).map(Number));
   const walking = () => [...game.world.players.values()].some((p) => p.pathfinding);
@@ -69,23 +71,22 @@ function run(game: Game, moves: Record<number, Record<number, At>>) {
 
 const positions = (game: Game) => [...game.world.players.values()].map((p) => p.position);
 
-describe('walks to a spot someone else is on, near or heading for (town-hda)', () => {
-  // Backoffs are random: each case holds for short, long and mixed ones.
-  let random: ReturnType<typeof jest.spyOn>;
-  let seed = 0;
-  beforeEach(() => {
-    random = jest.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 16807 + 11) % 2147483647) / 2147483647);
-    jest.spyOn(console, 'warn').mockImplementation(() => {});
-    jest.spyOn(console, 'log').mockImplementation(() => {});
-  });
-  afterEach(() => jest.restoreAllMocks());
-  const eachSeed = (check: () => void) => {
-    for (let s = 1; s <= 30; s++) {
-      seed = s * 7919;
-      check();
-    }
-  };
+// Backoffs are random: each case holds for short, long and mixed ones.
+let seed = 0;
+beforeEach(() => {
+  jest.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 16807 + 11) % 2147483647) / 2147483647);
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+afterEach(() => jest.restoreAllMocks());
+const eachSeed = (check: () => void, seeds = 30) => {
+  for (let s = 1; s <= seeds; s++) {
+    seed = s * 7919;
+    check();
+  }
+};
 
+describe('walks to a spot someone else is on, near or heading for (town-hda)', () => {
   test.each<[string, At, At]>([
     ['from opposite sides', [5, 10], [15, 10]],
     ['from two sides at a corner', [5, 10], [10, 5]],
@@ -167,6 +168,11 @@ describe('walks to a spot someone else is on, near or heading for (town-hda)', (
     expect(positions(game)).toEqual([{ x: 10, y: 12 }]);
   });
 
+  test('from a rounding error short of the cell, on a route that takes no time: arrives', () => {
+    const game = makeGame([[8, 2.9999999999999987]]);
+    expect(run(game, { 0: { 1: [8, 3] } }, 16888).ends).toEqual(['p:1 arrived 8,3 for 8,3']);
+  });
+
   test('a walled-off spot is still unreachable, also with someone standing on it', () => {
     const walls: At[] = [[9, 10], [11, 10], [10, 9], [10, 11]];
     // Next to the wall: nowhere nearer.
@@ -175,6 +181,138 @@ describe('walks to a spot someone else is on, near or heading for (town-hda)', (
     // The wall itself.
     expect(run(makeGame([[8, 10]], walls), { 0: { 1: [9, 10] } }).ends).toEqual(['p:1 stopped 8,10 for 9,10 unreachable']);
   });
+});
+
+describe('walkers who meet where there is no room to pass (town-beo)', () => {
+  type Walk = [from: At, to: At];
+  const SEEDS = 10;
+  // What a walk may take longer than with nobody else about: a few cells back out of the way and
+  // forward again, and looking for a way again up to a second later, a few times.
+  const MAKING_WAY = 15;
+
+  // Only the cells drawn with a dot are open.
+  const wallsOf = (rows: string[]) => {
+    const walls: At[] = [];
+    for (let x = 0; x < SIZE; x++) for (let y = 0; y < SIZE; y++) if (rows[y]?.[x] !== '.') walls.push([x, y]);
+    return walls;
+  };
+  // Everyone sets out at once.
+  const cross = (walks: Walk[], walls: At[], map?: SerializedWorldMap) =>
+    run(makeGame(walks.map(([from]) => from), walls, map), { 0: Object.fromEntries(walks.map(([, to], i) => [i + 1, to])) });
+  const arrivals = (walks: Walk[]) => walks.map(([, to], i) => `p:${i + 1} arrived ${to} for ${to}`).sort();
+  const alone = (walks: Walk[], walls: At[]) => Math.max(...walks.map((walk) => cross([walk], walls).seconds));
+
+  // A building of 5 by 6 cells, with one cell to walk on all round it.
+  const RING = wallsOf(['.......', ...Array(6).fill('.#####.'), '.......']);
+  // Two rooms, and between them a way of one cell.
+  const HALL = wallsOf(['...######...', '............', '...######...']);
+
+  test.each<[string, Walk[], At[]]>([
+    ['along a building', [[[0, 0], [2, 7]], [[3, 7], [1, 0]]], RING],
+    ['round its corner', [[[2, 0], [0, 6]], [[1, 7], [4, 0]]], RING],
+    ['in the only way between two rooms', [[[0, 0], [10, 0]], [[11, 2], [1, 2]]], HALL],
+  ])('two, %s: both arrive, little later than each alone', (_, walks, walls) => {
+    const unhindered = alone(walks, walls);
+    eachSeed(() => {
+      const { ends, seconds } = cross(walks, walls);
+      expect(ends).toEqual(arrivals(walks));
+      expect(seconds).toBeLessThanOrEqual(unhindered + MAKING_WAY);
+    }, SEEDS);
+  });
+
+  test('two who swap places on open ground step round each other, a few seconds later than alone', () => {
+    const walks: Walk[] = [[[5, 10], [13, 10]], [[13, 10], [5, 10]]];
+    const unhindered = alone(walks, []);
+    eachSeed(() => {
+      const { ends, seconds } = cross(walks, []);
+      expect(ends).toEqual(arrivals(walks));
+      expect(seconds).toBeLessThanOrEqual(unhindered + 5);
+    }, SEEDS);
+  });
+
+  test.each<[string, Walk[]]>([
+    ['two and two', [[[0, 0], [10, 0]], [[1, 0], [11, 0]], [[11, 2], [1, 2]], [[10, 2], [0, 2]]]],
+    ['three and one', [[[0, 0], [10, 0]], [[11, 2], [1, 2]], [[1, 0], [11, 0]], [[2, 0], [9, 0]]]],
+  ])('%s, in the only way between two rooms: all arrive, one after another', (_, walks) => {
+    const unhindered = alone(walks, HALL);
+    eachSeed(() => {
+      const { ends, seconds } = cross(walks, HALL);
+      expect(ends).toEqual(arrivals(walks));
+      expect(seconds).toBeLessThanOrEqual(walks.length * unhindered);
+    }, SEEDS);
+  });
+
+  test('one deep in a way with no other end backs out of all of it for the one who comes out, and is not given up for it', () => {
+    const deadEnd = wallsOf(['#################...', '....................', '#################...']);
+    eachSeed(() => {
+      // The one who comes out stands in the way until the other is there.
+      const game = makeGame([[2, 1], [19, 1]], deadEnd);
+      const { ends, seconds } = run(game, { 0: { 2: [0, 1] }, 22: { 1: [19, 0] } });
+      expect(ends).toEqual(['p:1 arrived 19,0 for 19,0', 'p:2 arrived 0,1 for 0,1']);
+      // Longer without getting nearer than a walk is otherwise given up after.
+      expect(seconds).toBeGreaterThan(55);
+    }, SEEDS);
+  });
+
+  test('someone stops in the way as they get there: goes the long way round, and is not given up for it', () => {
+    eachSeed(() => {
+      const { ends } = cross([[[0, 0], [0, 6]], [[0, 7], [0, 4]]], RING);
+      expect(ends).toEqual(['p:1 arrived 0,6 for 0,6', 'p:2 arrived 0,4 for 0,4']);
+    }, SEEDS);
+  });
+
+  test('two shut in with each other, with nowhere to make way: both are told they are blocked, after 20 s', () => {
+    eachSeed(() => {
+      const { ends, seconds } = cross([[[0, 0], [6, 0]], [[6, 0], [0, 0]]], wallsOf(['.......']));
+      expect(ends).toHaveLength(2);
+      expect(ends.every((end) => end.endsWith(' blocked'))).toBe(true);
+      expect(seconds).toBeGreaterThan(20);
+      expect(seconds).toBeLessThan(30);
+    }, SEEDS);
+  });
+
+  test('sixteen crossing round a building: every walk ends, all but one or two where they were bound for', () => {
+    // One cell wide to the west of the building, open ground to the other sides.
+    const rows = [...Array(5).fill('..............'), ...Array(6).fill('.#####........'), ...Array(5).fill('..............')];
+    const open = rows.flatMap((row, y) => [...row].flatMap((cell, x): At[] => (cell === '.' ? [[x, y]] : [])));
+    let there = 0;
+    eachSeed(() => {
+      const cells = open.map((cell) => ({ cell, at: Math.random() })).sort((a, b) => a.at - b.at).map(({ cell }) => cell);
+      const { ends } = cross(cells.slice(0, 16).map((from, i): Walk => [from, cells[16 + i]]), wallsOf(rows));
+      expect(ends).toHaveLength(16);
+      there += ends.filter((end) => end.includes(' arrived ')).length;
+    }, 3);
+    expect(there).toBeGreaterThanOrEqual(3 * 16 - 2);
+  });
+
+  // A survey, to be run by hand (about a minute): pairs who swap sides of a building of 5 by 6 cells, at every
+  // fourth place on the town map where one fits with a cell to walk on round it.
+  test.skip('survey: swapping sides of a building on the town map', () => {
+    const map = defaultWorldMap();
+    const [w, h] = [5, 6];
+    const box = (x: number, y: number, dx: number, dy: number) => Array.from({ length: dx * dy }, (_, i): At => [x + (i % dx), y + Math.floor(i / dx)]);
+    const things = new Set(map.things!.flatMap(({ cells }) => cells.map(String)));
+    const open = ([x, y]: At) => !things.has(String([x, y])) && map.objectTiles.every((layer) => layer[x]?.[y] === -1);
+    const grass = ([x, y]: At) => tileProps(topTile(map, x, y))?.classId === 'ground.grass';
+    const places = box(1, 1, map.townWidth! - w - 1, map.height - h - 1).filter(([x, y]) => box(x - 1, y - 1, w + 2, h + 2).every(open) && box(x, y, w, h).every(grass));
+    const seconds: number[] = [];
+    let blocked = 0;
+    for (const [x, y] of places.filter((_, i) => i % 4 === 0)) {
+      const closed = new Set(box(x, y, w, h).map(String));
+      const objectTiles = map.objectTiles.map((layer) => layer.map((column, cx) => column.map((tile, cy) => (closed.has(String([cx, cy])) ? 0 : tile))));
+      const across: Walk[] = [[[x - 1, y + 2], [x + 5, y + 2]], [[x + 2, y - 1], [x + 2, y + 6]], [[x - 1, y + 2], [x + 5, y + 3]], [[x + 2, y - 1], [x + 1, y + 6]]];
+      for (const [a, b] of across) {
+        eachSeed(() => {
+          const { ends, seconds: took } = cross([[a, b], [b, a]], [], { ...map, objectTiles });
+          seconds.push(took);
+          blocked += ends.filter((end) => end.endsWith(' blocked')).length;
+        }, 3);
+      }
+    }
+    seconds.sort((a, b) => a - b);
+    process.stdout.write(`${JSON.stringify({ places: places.length, pairs: seconds.length, median: seconds[seconds.length >> 1], longest: seconds.at(-1), blocked })}\n`);
+    expect(seconds.at(-1)).toBeLessThan(60);
+  }, 600_000);
 });
 
 test('someone who comes in when every random cell tried is blocked is put on open ground all the same', () => {

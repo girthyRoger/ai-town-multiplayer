@@ -170,6 +170,16 @@ describe('pathPosition', () => {
     expect(result.facing).toEqual({ dx: 7, dy: 8 });
     expect(result.velocity).toBeCloseTo(5.657);
   });
+
+  test('a route that takes no time is at its end, and still', () => {
+    // As a crowd brought it up: planned again from a rounding error short of the cell it ends at.
+    const path: Path = [
+      [8, 2.9999999999999987, 0, 1, 16888],
+      [8, 3, 0, 1, 16888],
+    ];
+
+    expect(pathPosition(path, 16888)).toEqual({ position: { x: 8, y: 3 }, facing: { dx: 0, dy: 1 }, velocity: 0 });
+  });
 });
 
 describe('vector', () => {
