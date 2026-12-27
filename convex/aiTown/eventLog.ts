@@ -637,15 +637,15 @@ const SINCE_MOOD = ['mood'];
 const SINCE_FEELINGS = ['feeling'];
 const SINCE_DRAUGHTS = ['draughts', 'draughtsNews'];
 const SINCE_COINS = ['chapter', 'storeSpoiled', 'tradeOffer', 'tradeDone', 'tradeOver'];
-const SINCE_DEALS = ['debt', 'keptSpoiled', 'notDone', 'takenDown'];
+const SINCE_DEALS = ['debt', 'keptSpoiled', 'notDone'];
 const SINCE_FISHING = ['caught'];
 const SINCE_WOOD = ['treeGrew'];
 const SINCE_FIRE = ['ateCookedFish'];
 const SINCE_FOODS = ['ateFood'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
-// So did `notThere` (town-9uw) and `movedAside` (town-beo).
-const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside'];
+// So did `notThere` (town-9uw), `movedAside` and `takenDown` (town-beo): what became of someone's goods is told to whoever can read it.
+const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside', 'takenDown'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.

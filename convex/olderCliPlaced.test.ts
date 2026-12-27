@@ -33,8 +33,9 @@ test('a building, a building site and a campfire in view: as the things and plac
   const mine = new Set([SMITHY, SITE, FIRE]);
   expect(Object.keys(now)).toEqual(Object.keys(then));
   const added = [...now.things, ...now.places].filter((x: any) => mine.has(x.id));
-  expect(added.map((x: any) => x.kind ?? x.name)).toEqual(expect.arrayContaining(['fire pit']));
-  expect(now.places.map((p: any) => p.name)).toEqual(expect.arrayContaining(["Bram's smithy", "Bram's building site (a smithy)"]));
+  // It has no word for a smithy or a building site as a thing: it is told of them as places, by their names.
+  expect(added.map((x: any) => x.name ?? x.kind)).toEqual(['fire pit', "Bram's smithy", "Bram's building site (a smithy)"]);
+  expect([now.things.length, now.places.length]).toEqual([then.things.length + 1, then.places.length + 2]);
   // Every field of theirs is one that it is sent of a thing or a place of the map's own.
   const fields = (all: object[]) => new Set(all.flatMap((x) => Object.keys(x)));
   for (const list of ['things', 'places'] as const) {

@@ -107,6 +107,7 @@ describe('the open ground told of', () => {
       openPatches({ x0, y0, x1, y1 }, { map: counted, soil });
       const cells = (x1 - x0 + 2 + ROOM_FOR[0]) * (y1 - y0 + 2 + ROOM_FOR[1]);
       expect(reads().cells).toBeLessThanOrEqual(cells * (built.objectTiles.length + built.bgTiles.length));
+      expect(reads().most).toBe(1);
       expect(reads().things).toBe(built.things!.length);
     }
   });
