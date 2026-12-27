@@ -1,6 +1,6 @@
 import { SavedGame, savedGameValidator, tickDraughts } from './draughts';
 import { groundOf, makeWay } from './mapRefresh';
-import type { Moved } from './player';
+import type { Rejoined } from './player';
 import { perceptionEvents, Snapshot, snapshot } from './perception';
 import { rememberSeen } from './lately';
 import { noteConversation, scorer } from './salience';
@@ -16,6 +16,7 @@ import {
 } from '../_generated/server';
 import { SerializedWorld, World, serializedWorld } from './world';
 import { WorldMap, serializedWorldMap } from './worldMap';
+import { isKnown } from './mapNow';
 import { PlayerDescription, serializedPlayerDescription } from './playerDescription';
 import { Location, locationFields, playerLocation } from './location';
 import { runAgentOperation } from './agent';
@@ -213,6 +214,9 @@ export class Game extends AbstractGame {
 
     this.world = new World(state.world, state);
     this.savedRows = rowsByKey(state);
+    const { placed } = this.world;
+    const unknown = [...placed.values()].filter((p) => !isKnown(placed, p));
+    if (unknown.length) console.warn(`Left out of the map, as this release does not know what they are: ${unknown.map((p) => p.id).join(', ')}`);
     delete this.world.historicalLocations;
 
     this.descriptionsModified = false;
@@ -318,11 +322,11 @@ export class Game extends AbstractGame {
 
   /**
    * Something was put up, taken down or felled, or stands again: the map is as it is now. Whoever and whatever is on ground
-   * that is blocked by it is moved to the nearest that is free, and they are told `why`.
+   * that is blocked by it is moved to the nearest that is free, and they are told `why`; where ground has only `opened`, nobody is.
    */
-  rejoin(why: Moved = 'putUp') {
+  rejoin(why: Rejoined) {
     this.worldMap.rejoin(this.world.placed, this.world.things);
-    makeWay(this, this.lastTick ?? 0, why);
+    if (why !== 'opened') makeWay(this, this.lastTick ?? 0, why);
   }
 
   /** For the town's own log, told to nobody (town-3fb.10). */

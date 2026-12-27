@@ -300,7 +300,7 @@ function groundNear(from: Cell, canLie: (x: number, y: number) => boolean): Cell
  * does not fit on the nearest tiles that can, walking outward (so never through a wall or into
  * another room). `canLie` says whether a tile is ground something can lie on; when `from` is not,
  * the walk starts on the ground nearest it. Returns how many found a place: all of them, unless
- * the ground for SETTLE_REACH tiles around is full.
+ * the ground for `reach` tiles around is full.
  */
 export function settle(
   stacks: Map<string, Stack>,
@@ -308,6 +308,7 @@ export function settle(
   from: Point,
   area: string | undefined,
   canLie: (x: number, y: number) => boolean,
+  reach = SETTLE_REACH,
 ): number {
   const limit = stackLimit(item.kind);
   let left = item.count;
@@ -316,7 +317,7 @@ export function settle(
   if (!start) return 0;
   const seen = new Set([stackId(start.x, start.y)]);
   let ring = [start];
-  for (let steps = 0; left > 0 && ring.length > 0 && steps <= SETTLE_REACH; steps++) {
+  for (let steps = 0; left > 0 && ring.length > 0 && steps <= reach; steps++) {
     const next: Cell[] = [];
     for (const cell of ring) {
       const id = stackId(cell.x, cell.y);

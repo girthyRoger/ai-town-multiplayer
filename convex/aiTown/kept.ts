@@ -17,9 +17,21 @@ import { BOARD } from './board';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
 import { debtToldValidator } from './debt';
+import { capital } from './names';
 import { collectRefusal } from './refusals';
 import { Carrying, aged, carryingValidator, freshness, spoiledIn, stackLimit, told, together } from './stacks';
 import type { ThingDef } from './things';
+
+/**
+ * Something that players put up was taken down, by its name: something of theirs that was in it, or was left of it, is `kept` for
+ * them; or it was theirs, and a new map has no ground for it (`newMap`).
+ */
+const takenDownFields = { name: v.string(), newMap: v.optional(v.literal(true)), kept: v.optional(v.literal(true)) };
+export const takenDownToldValidator = v.object({ news: v.literal('takenDown'), ...takenDownFields });
+export type TakenDownTold = Infer<typeof takenDownToldValidator>;
+const newsValidator = v.union(debtToldValidator, takenDownToldValidator);
+/** What waits to be told to someone away. */
+export type News = Infer<typeof newsValidator>;
 
 export const keptValidator = v.object({
   character: v.string(),
@@ -31,7 +43,7 @@ export const keptValidator = v.object({
   // Paid while they were away, in which chapter (its id).
   coins: v.optional(v.object({ chapter: v.number(), count: v.number() })),
   // What they are to be told as they come in, or once their CLI is told of debts.
-  news: v.optional(v.array(debtToldValidator)),
+  news: v.optional(v.array(newsValidator)),
 });
 export type Kept = Infer<typeof keptValidator>;
 export type KeptFor = Map<string, Kept>;
@@ -107,6 +119,10 @@ export const itemsText = (items: Carrying[]) =>
     .join(', ');
 export const keptText = (items: Carrying[]) => `Kept for you: ${itemsText(items)}.`;
 export const KEPT_SOMEWHERE = 'Something is kept for you at the board.';
+export function takenDownText({ name, newMap, kept }: Omit<TakenDownTold, 'news'>): string {
+  const what = newMap ? `The town has changed, and there is no ground any more for ${name}: it was taken down. All that it was made of lies where it stood.` : `${capital(name)} was taken down.`;
+  return kept ? `${what} What there was no room for on the ground is kept for you at the board.` : what;
+}
 export const keptSpoiledText = (kind: string, count: number) => spoiledIn('kept for you', kind, count);
 
 // ---------------------------------------------------------------------------

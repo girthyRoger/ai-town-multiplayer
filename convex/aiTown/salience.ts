@@ -99,6 +99,8 @@ export const INTENSITY: Record<string, number> = {
   treeGrew: 0.5,
   // Or as something was put up there, or the building I was in taken down (town-beo).
   movedAside: 0.5,
+  // Or something of mine was taken down, or was in what was.
+  takenDown: 0.5,
   // Or what I had in my store (town-3fb.4).
   storeSpoiled: 0.5,
   // Or what the town kept for me (town-g8u.3).
@@ -227,6 +229,7 @@ const OWN = new Set([
   'ateFood',
   'treeGrew',
   'movedAside',
+  'takenDown',
   'spoiled',
   'storeSpoiled',
   'tradeOffer',

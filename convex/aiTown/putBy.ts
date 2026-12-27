@@ -108,17 +108,26 @@ type Ground = { stacks: Map<string, Stack>; putBy?: PutBy };
 type CanLie = (x: number, y: number) => boolean;
 
 /** Lays goods on the ground (`settle`), and notes whose they are: `sharesOf` so many of them. Returns how many found a place. */
-export function layDown({ stacks, putBy }: Ground, item: Carrying, from: Point, area: string | undefined, canLie: CanLie, sharesOf: (laid: number) => Share[]): number {
+export function layDown({ stacks, putBy }: Ground, item: Carrying, from: Point, area: string | undefined, canLie: CanLie, sharesOf: (laid: number) => Share[], reach?: number): number {
   const before = lying(stacks.values(), item.kind);
-  const laid = settle(stacks, item, from, area, canLie);
+  const laid = settle(stacks, item, from, area, canLie, reach);
   if (putBy) noteLaid(putBy, before, stacks.values(), item.kind, sharesOf(laid));
   return laid;
 }
 
+/** Takes a stack off its tile, to be laid down elsewhere: whose the next so many of it are (`layDown`). */
+export function takeUp({ stacks, putBy = new Map() }: Ground, { id, kind, count }: Stack): (laid: number) => Share[] {
+  stacks.delete(id);
+  let there = count;
+  return (laid) => {
+    const shares = noteTaken(putBy, id, kind, there, laid);
+    there -= laid;
+    return shares;
+  };
+}
+
 /** Moves a stack off its tile to the nearest ground from `to` on that can take it, in an area. What finds no place stays. */
 export function moveStack(ground: Ground, stack: Stack, to: Point, area: string | undefined, canLie: CanLie) {
-  const { stacks, putBy = new Map() } = ground;
-  const left = stack.count - layDown(ground, stack, to, area, canLie, (laid) => noteTaken(putBy, stack.id, stack.kind, stack.count, laid));
-  if (left > 0) stacks.set(stack.id, { ...stack, count: left });
-  else stacks.delete(stack.id);
+  const left = stack.count - layDown(ground, stack, to, area, canLie, takeUp(ground, stack));
+  if (left > 0) ground.stacks.set(stack.id, { ...stack, count: left });
 }

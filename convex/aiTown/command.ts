@@ -17,6 +17,7 @@ import { parseGameId } from './ids';
 import type { KeptFor } from './kept';
 import { playerName } from './names';
 import type { Placed } from './placed';
+import type { Rejoined } from './player';
 import type { Rents } from './rents';
 import { HANDS, isHands, outCold } from './rest';
 import type { Stack } from './stacks';
@@ -54,7 +55,7 @@ export type Town = {
    * To be called once `world.placed` has changed: `things` and `map` are as it is now. No command that a player gives puts up
    * what blocks the ground as it is applied: that takes work that takes time, or a host, so that the engine alone moves people.
    */
-  rejoin: () => void;
+  rejoin: (why: Rejoined) => void;
   /** Whether something can lie on a tile, for goods put down where someone is. */
   canLie: (who: Pick<Actor, 'inside'>) => (x: number, y: number) => boolean;
   /** undefined: not in the town. */
@@ -137,7 +138,7 @@ export const townOf = (game: Game, now: number): Town => ({
   get map() {
     return game.worldMap;
   },
-  rejoin: () => game.rejoin(),
+  rejoin: (why) => game.rejoin(why),
   canLie: game.canLie,
   playerOf: (id) => game.world.players.get(parseGameId('players', id)),
   players: () => game.world.players.values(),
