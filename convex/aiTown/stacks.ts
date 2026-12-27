@@ -21,9 +21,11 @@
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
-import { FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
+import { FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
 import { DAY_MS } from './clock';
-import { TOOLS } from './tools';
+import { NoRoom, Taking, offBelt, roomFor, setBelt, take, taking } from './belt';
+import { TOOLS, isTool } from './tools';
+import { WearWord, wearWord } from './wear';
 
 // Every kind of stack: how many fit in the arms or on a tile, and the names players may call it
 // by. `spills`: it can't lie on the ground. `keepsMs`: the game time it lasts in a room (and in a store), and
@@ -155,28 +157,31 @@ export function freshness({ kind, age = 0 }: { kind: string; age?: number }): Fr
   return keepsMs === undefined ? undefined : age >= STALE_FROM * keepsMs ? 'stale' : 'fresh';
 }
 
-/** Goods as a player is told them: never their age, only whether they are fresh. */
-export type Shown = { kind: string; count: number; told?: string; freshness?: Freshness };
+/** Goods as a player is told them: never their age or their wear, only the word for it: whether they are fresh, and of a tool that it is nearly worn out. */
+export type Shown = { kind: string; count: number; told?: string; freshness?: Freshness; wear?: WearWord };
 export function shown(c: Carrying, contract?: string): Shown {
   const state = freshness(c);
-  return { kind: c.kind, count: c.count, ...toldTo(contract, c), ...(state ? { freshness: state } : {}) };
+  const wear = knows(contract, TOOLS_CONTRACT) ? wearWord(c.wear) : undefined;
+  return { kind: c.kind, count: c.count, ...toldTo(contract, c), ...(state ? { freshness: state } : {}), ...(wear ? { wear } : {}) };
 }
 
 /**
  * One stack of a kind, put together from these parts (undefined: nothing): all of it, its age the average of
- * theirs, weighted by how many are in each (town-8lk.8). Every place that joins goods goes through here. A tool is
- * joined with nothing, and is as worn as it was.
+ * theirs, weighted by how many are in each (town-8lk.8). Every place that joins goods goes through here. A tool is as
+ * worn as it was, and is joined with nothing (town-p59.6): that would be two that are not alike told as one, so it is an
+ * error here, and what holds several has each by itself (tally.ts).
  */
 export function together(kind: string, ...parts: Array<{ count: number; age?: number; wear?: number } | undefined>): Carrying {
   let [count, age] = [0, 0];
-  const [one, another] = parts.filter((part) => part?.count);
+  const wear = isTool(kind) ? parts.find((part) => part?.count)?.wear : undefined;
   for (const part of parts) {
     if (!part?.count) continue;
     count += part.count;
     // Step by step from the age so far, so that what is of one age keeps it exactly.
     age += (((part.age ?? 0) - age) * part.count) / count;
   }
-  return { kind, count, ...(age > 0 ? { age } : {}), ...(one?.wear && !another ? { wear: one.wear } : {}) };
+  if (isTool(kind) && count > 1) throw new Error(`Tools can't be joined: ${count} ${kind}`);
+  return { kind, count, ...(age > 0 ? { age } : {}), ...(wear ? { wear } : {}) };
 }
 
 /** Something `dt` of game time older; undefined: it has spoiled. */
@@ -197,7 +202,7 @@ export function tickStacks(stacks: Map<string, Stack>, dt: number) {
   }
 }
 
-type Carrier = { position: Point; inside?: string; carrying?: Carrying; seat?: { beside: Point } };
+type Carrier = { position: Point; inside?: string; carrying?: Carrying; belt?: Carrying[]; seat?: { beside: Point } };
 const cellOf = (p: Point) => ({ x: Math.round(p.x), y: Math.round(p.y) });
 
 /** The stacks within a player's reach (their tile and the 8 around it, same area), nearest first, ties north first. */
@@ -210,52 +215,53 @@ export function stacksInReach(stacks: Iterable<Stack>, who: { position: Point; i
 }
 
 export type GrabPlan =
-  | { ok: true; stack: Stack; taken: number; left: number; holding: Carrying }
-  // Why not: nothing (of that kind) in reach; the arms hold another kind; the arms are full; more
+  | ({ ok: true; stack: Stack; taken: number; left: number } & Taking)
+  // Why not: nothing (of that kind) in reach; the arms hold another kind; the arms are full, or of a tool the belt too; more
   // was asked for than is there.
   | { ok: false; reason: 'none'; kind?: string }
-  | { ok: false; reason: 'otherKind'; holding: Carrying; kind: string }
-  | { ok: false; reason: 'full'; holding: Carrying }
+  | NoRoom
   | { ok: false; reason: 'tooMany'; there: number; kind: string };
 
 /**
- * What a grab would do. With no kind named, a player who carries something takes more of that;
- * one with empty arms takes from the nearest stack.
+ * What a grab would do. With no kind named, a player who carries something takes more of that, or else a tool that there
+ * is a place for on their belt; one with empty arms takes from the nearest stack.
  */
 export function planGrab(stacks: Iterable<Stack>, who: Carrier, kind?: string, count?: number): GrabPlan {
   const reach = stacksInReach(stacks, who);
   const holding = who.carrying;
   const wanted = kind ?? holding?.kind;
-  const stack = wanted ? reach.find((s) => s.kind === wanted) : reach[0];
-  if (holding && (kind ? kind !== holding.kind : !stack && reach.length > 0)) {
-    return { ok: false, reason: 'otherKind', holding, kind: kind ?? reach[0].kind };
-  }
+  const toHang = () => (kind ? undefined : reach.find((s) => isTool(s.kind) && roomFor(who, s.kind).ok));
+  const stack = wanted ? (reach.find((s) => s.kind === wanted) ?? toHang()) : reach[0];
+  // That the arms hold something else is said first, whether or not what was named is there.
+  const other = holding && (kind ?? (stack ? undefined : reach[0]?.kind));
+  const inTheWay = other ? roomFor(who, other) : undefined;
+  if (inTheWay && !inTheWay.ok && (inTheWay.reason === 'otherKind' || !kind)) return inTheWay;
   if (!stack) return { ok: false, reason: 'none', ...(kind ? { kind } : {}) };
-  const room = stackLimit(stack.kind) - (holding?.count ?? 0);
-  if (holding && room <= 0) return { ok: false, reason: 'full', holding };
+  const room = roomFor(who, stack.kind);
+  if (!room.ok) return room;
   if (count !== undefined && count > stack.count) return { ok: false, reason: 'tooMany', there: stack.count, kind: stack.kind };
-  const taken = Math.min(count ?? stack.count, room);
-  return {
-    ok: true,
-    stack,
-    taken,
-    left: stack.count - taken,
-    holding: together(stack.kind, holding, { ...stack, count: taken }),
-  };
+  const taken = Math.min(count ?? stack.count, room.room);
+  const { age, wear } = stack;
+  const gets = { kind: stack.kind, count: taken, ...(age === undefined ? {} : { age }), ...(wear === undefined ? {} : { wear }) };
+  return { ok: true, stack, taken, left: stack.count - taken, ...taking(who, gets, room.onto) };
 }
 
 export type DropPlan =
-  | { ok: true; id: string; x: number; y: number; put: number; onTile: Carrying; holding?: Carrying; spilled?: true }
-  // Why not: nothing carried; the tile holds another kind; the tile's stack is full; more was
+  // `holding`: what the arms hold then; `belt`: of a tool off the belt, what is left there.
+  | { ok: true; id: string; x: number; y: number; put: number; onTile: Carrying; holding?: Carrying; belt?: Carrying[]; spilled?: true }
+  // Why not: nothing carried, or not the tool that was named; the tile holds another kind; the tile's stack is full; more was
   // asked for than is carried.
   | { ok: false; reason: 'empty' }
+  | { ok: false; reason: 'noTool'; tool: string }
   | { ok: false; reason: 'otherKind'; there: Carrying }
   | { ok: false; reason: 'tileFull'; there: Carrying }
   | { ok: false; reason: 'tooMany'; holding: Carrying };
 
-/** What a drop would do: onto the tile the player stands on, added to a stack of the same kind there. */
-export function planDrop(stacks: Map<string, Stack>, who: Carrier, count?: number): DropPlan {
-  const holding = who.carrying;
+/** What a drop would do: onto the tile the player stands on, added to a stack of the same kind there. `tool`: that one, off the belt, or out of the arms with none of it there. */
+export function planDrop(stacks: Map<string, Stack>, who: Carrier, count?: number, tool?: string): DropPlan {
+  const off = tool === undefined ? undefined : offBelt(who, tool);
+  const holding = off?.tool ?? who.carrying;
+  if (tool !== undefined && holding?.kind !== tool) return { ok: false, reason: 'noTool', tool };
   if (!holding) return { ok: false, reason: 'empty' };
   // From a chair (town-7lw.1), onto the floor beside it.
   const { x, y } = cellOf(who.seat?.beside ?? who.position);
@@ -269,22 +275,16 @@ export function planDrop(stacks: Map<string, Stack>, who: Carrier, count?: numbe
   if (count !== undefined && count > holding.count) return { ok: false, reason: 'tooMany', holding };
   const put = Math.min(count ?? holding.count, room);
   const kept = holding.count - put;
-  return {
-    ok: true,
-    id,
-    x,
-    y,
-    put,
-    onTile: together(holding.kind, there, { ...holding, count: put }),
-    ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}),
-  };
+  const onTile = together(holding.kind, there, { ...holding, count: put });
+  if (off) return { ok: true, id, x, y, put, onTile, belt: off.belt, ...(who.carrying ? { holding: who.carrying } : {}) };
+  return { ok: true, id, x, y, put, onTile, ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}) };
 }
 
 /** Does the grab: the stack shrinks or goes, the arms fill. */
 export function applyGrab(stacks: Map<string, Stack>, who: Carrier, plan: GrabPlan & { ok: true }) {
   if (plan.left > 0) stacks.set(plan.stack.id, { ...plan.stack, count: plan.left });
   else stacks.delete(plan.stack.id);
-  who.carrying = plan.holding;
+  take(who, plan);
 }
 
 /** Does the drop: the tile's stack is made or grows (or the water is gone), the arms empty by as much. */
@@ -292,6 +292,7 @@ export function applyDrop(stacks: Map<string, Stack>, who: Carrier, plan: DropPl
   if (!plan.spilled) {
     stacks.set(plan.id, { id: plan.id, ...plan.onTile, x: plan.x, y: plan.y, ...(who.inside ? { area: who.inside } : {}) });
   }
+  if (plan.belt) setBelt(who, plan.belt);
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;
 }
@@ -380,6 +381,17 @@ export function dropAll(stacks: Map<string, Stack>, who: Carrier, canLie: (x: nu
   if (count < carried.count) who.carrying = { ...carried, count: carried.count - count };
   else delete who.carrying;
   return count > 0 ? { ...carried, count } : undefined;
+}
+
+/**
+ * What is on someone's belt goes on the ground too, as they die (town-p59.6). Returns what was dropped; what no ground around can
+ * take stays on it.
+ */
+export function dropBelt(stacks: Map<string, Stack>, who: Carrier, canLie: (x: number, y: number) => boolean): Carrying[] {
+  const { belt = [] } = who;
+  const dropped = belt.filter((tool) => settle(stacks, tool, who.position, who.inside, canLie) > 0);
+  setBelt(who, belt.filter((tool) => !dropped.includes(tool)));
+  return dropped;
 }
 
 /** Where the bread, or another food, is that a player would eat: what they carry, else the nearest stack within reach. */
