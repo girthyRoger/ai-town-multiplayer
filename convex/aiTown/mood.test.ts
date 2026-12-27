@@ -400,8 +400,8 @@ describe('company (criteria 22 to 24)', () => {
       await t.pass(MIN, true);
       return kindsOf(t.p('p:1').mood);
     };
-    expect(await at(52)).toEqual(['lonely']);
-    expect(await at(27)).toEqual(['veryLonely']);
+    expect(await at(51)).toEqual(['lonely']);
+    expect(await at(26)).toEqual(['veryLonely']);
     expect((await t.told('p:1', ['social', 'mood'])).map((e) => [e.kind, e.state])).toEqual([['social', 'lonely'], ['mood', 'low'], ['social', 'very lonely']]);
     // Company fills the measure as before: better only at 35, and at 60.
     const { creditMessage } = await import('./social');
@@ -611,7 +611,7 @@ describe('kept, and carried over from the probe (criteria 8 to 10, 12 to 14)', (
   test('its contract is still served, on the line of the newest (criterion 16; town-eno.5 criterion 17)', () => {
     expect(verdictFor(MOOD_CONTRACT)).toEqual({ compatible: true });
     expect(MOOD_CONTRACT).toBe('0.4.6');
-    expect([SERVED_CONTRACTS, FEELINGS_CONTRACT, SERVER_VERSION]).toEqual([['0.4.17', '0.3.0', '0.2.1'], '0.4.7', '0.18.1']);
+    expect([SERVED_CONTRACTS, FEELINGS_CONTRACT, SERVER_VERSION]).toEqual([['0.4.17', '0.3.0', '0.2.1'], '0.4.7', '0.18.2']);
   });
 });
 
