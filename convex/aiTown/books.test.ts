@@ -298,6 +298,18 @@ test('a CLI from before these trades has the two books it had, and reads of a fi
   expect(wholeText('cooking')).not.toMatch(/fire pit/);
 });
 
+test('a book is sold at no more than its reader was told, by the engine too, and at what it costs if that is less (town-0jt.2)', () => {
+  const buyer = () => coinsTown([{ id: 'p:1', coins: 25 }], { things: [SHELF] });
+  const t = buyer();
+  expect(t.attempt('buy', { playerId: 'p:1', book: 'farming', price: 9, answered: { character: 'human p:1' } })).toBe("Can't buy: dearer");
+  expect([t.p('p:1').coins, t.p('p:1').books]).toEqual([25, undefined]);
+  expect(t.events('notDone').map((e) => e.data)).toMatchObject([{ command: 'buy', reason: 'dearer', why: 'The book "The Tiller\'s Almanac" costs 10 coins now.' }]);
+  for (const price of [10, 30, undefined]) {
+    const paid = buyer();
+    expect([paid.attempt('buy', { playerId: 'p:1', book: 'farming', ...(price ? { price } : {}) }), paid.p('p:1').coins]).toEqual(['done', 15]);
+  }
+});
+
 test('a book is paid for once, and stays with its character as they die, leave and come back (criteria 2, 5)', () => {
   const t = coinsTown([{ id: 'p:1', coins: 25, hunger: { value: 0, level: 2 }, health: { value: 100, level: 0 } }], { things: [SHELF] });
   expect(['farming', 'farming'].map((book) => t.attempt('buy', { playerId: 'p:1', book }))).toEqual(['done', "Can't buy: bought"]);

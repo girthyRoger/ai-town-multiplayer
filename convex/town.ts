@@ -2300,7 +2300,7 @@ const shelfRefusal = (contract: string | undefined, plan: Parameters<typeof book
 
 // Buy a book next to a bookshelf (town-0jt.2): the coins go to the town, and it is mine to read there from then on. Or, by a CLI
 // that is told of counters, `what`: a book by its name, and else goods, `count` of them or one, that somebody sells at a counter
-// within reach (town-beo.21), at no more than `price` each, if that is said. Like grab, it takes no time.
+// within reach (town-beo.21). `price`: what I was told it costs, or one of the goods: refused if it is more by now. Like grab, it takes no time.
 export const buy = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), book: v.optional(v.string()), what: v.optional(v.string()), count: v.optional(v.number()), price: v.optional(v.number()) },
   handler: async (ctx, args) => {
@@ -2317,11 +2317,11 @@ export const buy = mutation({
         throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry, undefined, args.contract).find((t) => t.kind === COUNTER)));
       });
     }
-    const plan = planBuy(map?.things ?? [], mine, name, knowsBook(args.contract));
+    const plan = planBuy(map?.things ?? [], mine, name, knowsBook(args.contract), args.price);
     if (!plan.ok) throw new ConvexError(shelfRefusal(args.contract, plan, world, me, map, carry));
     const { book, title, price } = plan;
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'buy', { playerId: me.id, book, answered: { character: mine.human! } });
+    await sendInput(ctx, worldStatus, 'buy', { playerId: me.id, book, price, answered: { character: mine.human! } });
     applyBuy(mine, plan);
     return { did: 'bought' as const, book, title, paid: price, coins: mine.coins ?? 0, text: boughtBookText(plan) };
   },
