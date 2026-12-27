@@ -25,6 +25,7 @@ import type { ForestHappened, Happened, PlacedHappened } from './happenings';
 import { Chapter, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
 import { PutBy, loadPutBy, putByValidator } from './putBy';
 import { tickFires } from './fires';
+import { tickRocks } from './mining';
 import { tickTrees } from './trees';
 import { heldIn } from './containers';
 import { Clock, PhaseId, advance, clockValidator, newClock, timeOfDay } from './clock';
@@ -178,6 +179,7 @@ export class World {
     tickFires(this.things, dt);
     const lapsed = [...this.placed.values()].filter(isLapsed).map(({ id }) => ({ what: 'lapsed' as const, id }));
     const grown = tickTrees(this.things, dt, heldTrees);
+    tickRocks(this.things, dt);
     tickSoil(this.soil, dt);
     tickStacks(this.stacks, dt);
     tickStores(this.stores, dt);

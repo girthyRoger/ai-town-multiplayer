@@ -11,8 +11,9 @@ import { FOODS_CONTRACT, knows } from '../contract';
 import type { Actor } from './actor';
 import { bring, wantsOf } from './building';
 import { BUILDING_SITE } from './builds';
+import { ANVIL, FURNACE } from './fittings';
 import { FIRES, FIRE_PIT, MAX_LOGS, OVEN, STOVE, addLogs, hasFire, isLit, logsIn } from './fires';
-import { madeIn } from './recipeTable';
+import { Recipe, madeIn } from './recipeTable';
 import { Carrying, Stack, WATER, WOOD, knowsStack, stackLimit, stacksInReach } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import type { Placed } from './placed';
@@ -25,26 +26,33 @@ export { OVEN };
 // How many of each kind a thing holds.
 const HOLDS = 25;
 /** Of each kind of goods that something is made of there (recipeTable.ts). */
-const goodsFor = (container: string) => Object.fromEntries(madeIn(container).flatMap(([, { takes }]) => Object.keys(takes).map((kind) => [kind, HOLDS])));
+const goodsFor = (container: string) => Object.fromEntries(madeIn(container).flatMap(([, recipe]) => goodsOf(recipe).map((kind) => [kind, HOLDS])));
+/** All that one recipe can be made of: what it takes, and what does as well. */
+const goodsOf = ({ takes, accepts = {} }: Recipe) => [...Object.keys(takes), ...Object.values(accepts).flat()];
 // What each kind of thing takes and how many of each. Another thing that holds something is a row here.
 export const CONTAINERS: Record<string, Record<string, number>> = {
   [BARREL]: { [WATER]: HOLDS },
   [OVEN]: { ...goodsFor(OVEN), [WOOD]: MAX_LOGS },
   [FIRE_PIT]: { ...goodsFor(FIRE_PIT), [WOOD]: MAX_LOGS },
   [STOVE]: { ...goodsFor(STOVE), [WOOD]: MAX_LOGS },
+  // Neither has a fire of its own (fires.ts): the wood in them is goods as the rest is.
+  [FURNACE]: goodsFor(FURNACE),
+  [ANVIL]: goodsFor(ANVIL),
 };
 /** How many of a kind of stack a kind of thing holds; 0: it doesn't take it. */
 export const capacityOf = (container: string, kind: string) => CONTAINERS[container]?.[kind] ?? 0;
 /** Whether a CLI is told that a kind of thing takes a kind of goods: it knows something that is made of them there, or they are for the fire. */
 export const knowsTaken = (contract: string | undefined, container: string, kind: string) => {
-  const uses = madeIn(container).filter(([, { takes }]) => kind in takes);
+  const uses = madeIn(container).filter(([, recipe]) => goodsOf(recipe).includes(kind));
   return capacityOf(container, kind) > 0 && (!uses.length || uses.some(([makes]) => knowsStack(contract, makes)));
 };
 
 type States = Map<string, ThingState>;
 // Flour and water have fields of their own in what is saved, as they had before there was anything else to put in; the rest is in `holds`.
 const isOwnField = (kind: string): kind is 'flour' | 'water' => kind === 'flour' || kind === WATER;
-/** Of all but wood, which burns down: how much of it there is, is `logsIn` (fires.ts). Nothing put into an oven or a fire pit spoils there. */
+/** Whether what is put in is for its fire (fires.ts). */
+const isLogs = (container: string, kind: string) => kind === WOOD && hasFire(container);
+/** Of all but the wood of a fire, which burns down: how much of it there is, is `logsIn` (fires.ts). Nothing put into an oven or a fire pit spoils there. */
 export const heldIn = (states: States, id: string, kind: string) =>
   (isOwnField(kind) ? states.get(id)?.[kind] : states.get(id)?.holds?.find((h) => h.kind === kind)?.count) ?? 0;
 
@@ -63,9 +71,9 @@ export function setHeld(states: States, id: string, kind: string, count: number)
   if (Object.keys(next).length > 1) states.set(id, next);
   else states.delete(id);
 }
-/** The kinds of goods that lie in a thing, but for its wood, as a CLI is told them: never how many. */
+/** The kinds of goods that lie in a thing, but for the wood of its fire, as a CLI is told them: never how many. */
 export const goodsIn = (states: States, { id, kind: container }: Pick<ThingDef, 'id' | 'kind'>, contract: string | undefined) =>
-  Object.keys(CONTAINERS[container] ?? {}).filter((kind) => kind !== WOOD && heldIn(states, id, kind) > 0 && knowsTaken(contract, container, kind));
+  Object.keys(CONTAINERS[container] ?? {}).filter((kind) => !isLogs(container, kind) && heldIn(states, id, kind) > 0 && knowsTaken(contract, container, kind));
 
 /** All that lies in a thing, and the logs of its fire that do not burn yet. */
 export function allIn(states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>): Array<{ kind: string; count: number }> {
@@ -149,7 +157,7 @@ export function planPut(
   const wanted = (t: ThingDef) => (t.kind === BUILDING_SITE ? wantsOf(placed?.get(t.id), holding.kind) : undefined);
   const takes = reach.filter((t) => wanted(t) ?? isTaken(t.kind, holding.kind));
   if (!takes.length) return { ok: false, reason: 'wrongKind', holding, into: reach[0].kind };
-  const room = (t: ThingDef) => wanted(t) ?? capacityOf(t.kind, holding.kind) - (holding.kind === WOOD ? logsIn(states, t) : heldIn(states, t.id, holding.kind));
+  const room = (t: ThingDef) => wanted(t) ?? capacityOf(t.kind, holding.kind) - (isLogs(t.kind, holding.kind) ? logsIn(states, t) : heldIn(states, t.id, holding.kind));
   const open = takes.filter((t) => room(t) > 0);
   if (!open.length) return { ok: false, reason: 'full', holding, into: takes[0].kind };
   const kinds = [...new Set(open.map((t) => t.kind))];
@@ -163,7 +171,7 @@ export function planPut(
 export function applyPut(states: States, who: Actor, plan: PutPlan & { ok: true }, placed: Map<string, Placed>) {
   const { thing, kind, put } = plan;
   if (thing.kind === BUILDING_SITE) bring(placed, thing.id, kind, put);
-  else if (kind === WOOD) addLogs(states, thing, put);
+  else if (isLogs(thing.kind, kind)) addLogs(states, thing, put);
   else setHeld(states, thing.id, kind, heldIn(states, thing.id, kind) + put);
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;

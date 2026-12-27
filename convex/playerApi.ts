@@ -13,6 +13,7 @@ import { groundOf } from './aiTown/mapRefresh';
 import { Carrying, Stack, checkCount, dropAll, spills } from './aiTown/stacks';
 import { positionAt } from './aiTown/movement';
 import { workOf, workerAt } from './aiTown/crafting';
+import { withRubble } from './aiTown/mining';
 import { makerAt } from './aiTown/recipes';
 import { feesDue } from './aiTown/rents';
 import { mapNow } from './aiTown/mapNow';
@@ -100,7 +101,7 @@ export function withHands<Plan extends { ok: true } | { ok: false; reason: strin
 
 // Why work at a thing can't begin (aiTown/work.ts), in words: with nothing to work at in reach (`at`, a kind of
 // thing), pointing to the nearest in view; with the arms holding something else, how to put it down.
-export type WorkRefused = { ok: false; reason: 'none'; other?: object } | { ok: false; reason: 'lacks' | 'fireOut' | 'notCarried' | 'noWheat' | 'unpaid' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
+export type WorkRefused = { ok: false; reason: 'none'; other?: object } | { ok: false; reason: 'lacks' | 'fireOut' | 'notCarried' | 'noWheat' | 'unpaid' | 'noTool' | 'notYours' | 'rubble' | 'noPickaxe' | 'tooSoft' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 
 export type AtWork<Refused> = {
   refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;
@@ -373,12 +374,13 @@ export function thingsFrom(
 ): ThingInView[] {
   const visible = visiblePlayerIds(me, world.players, world.conversations);
   const eaters = new Map(queued);
+  const states = carry?.states ?? statesIn(world);
   for (const p of world.players) if (p.eating?.thingId) eaters.set(p.eating.thingId, p.id);
   return thingsInView({
     from: me.position,
     meId: me.id,
-    things: (map.things ?? []).filter((t) => carry || !isFarmThing(t)),
-    states: carry?.states ?? statesIn(world),
+    things: withRubble(map.things ?? [], states).filter((t) => carry || !isFarmThing(t)),
+    states,
     places: map.places ?? [],
     eaterOf: (id) => eaters.get(id),
     nameOf,

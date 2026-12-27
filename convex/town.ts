@@ -55,6 +55,7 @@ import {
   STACK_KINDS,
   WATER,
   WOOD,
+  GUTTED_FISH,
   RAW_FISH,
   foodFor,
   BAKED_POTATO,
@@ -104,7 +105,8 @@ import { applyPick, planPick } from './aiTown/picking';
 import { RENTS, applyRent, feesDue, isRented, planRent, rentRefusal, rentedText } from './aiTown/rents';
 import { FishPlan, planFish } from './aiTown/fishing';
 import { seedOf } from './aiTown/chance';
-import { FIRE_PIT, STOVE, fireShown } from './aiTown/fires';
+import { FIRE_PIT, STOVE, fireShown, hasFire } from './aiTown/fires';
+import { ANVIL, FURNACE } from './aiTown/fittings';
 import { ChopPlan, planChop } from './aiTown/chopping';
 import { isFelled } from './aiTown/trees';
 import { loadMap } from './aiTown/loadMap';
@@ -220,12 +222,13 @@ import type { Taking } from './aiTown/belt';
 import { WORKBENCH } from './aiTown/builds';
 import { TOOLS, isTool } from './aiTown/tools';
 import * as toolsApi from './api/tools';
+import * as metalApi from './api/metal';
 import { writeBook } from './aiTown/bookText';
 import { applyBuy, bookRefusal, boughtBookText, knowsBook, planBuy, planRead, shelfEffect, shelfFor, whichBook } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
-import { TOWN_MAP, kindFor } from './aiTown/toldKinds';
+import { COPPER_ROCK, IRON_ROCK, RUBBLE, TOWN_MAP, kindFor } from './aiTown/toldKinds';
 import { townMapSections } from './aiTown/townMap';
 import { inWordsOf, pickRefusal, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, planCollect } from './aiTown/kept';
@@ -257,6 +260,7 @@ import {
   COMMITMENTS_CONTRACT,
   NOTICES_CONTRACT,
   REST_CONTRACT,
+  SMITHY_CONTRACT,
   TOOLS_CONTRACT,
   contractLine,
   knows,
@@ -1428,6 +1432,7 @@ function putInto(thing: ThingDef, { states, makerOf, town }: CarryState, contrac
   if (thing.kind === BARREL) return { state: barrelWord(states, thing.id) };
   const holds = knows(contract, FOODS_CONTRACT) ? { holds: goodsIn(states, thing, contract) } : {};
   if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!makerOf(thing.id), contract), ...(knows(contract, FIRE_CONTRACT) ? fireShown(states, thing) : {}), ...holds };
+  if (!hasFire(thing.kind)) return holds;
   const { fire, ...burns } = fireShown(states, thing);
   return { state: fire, ...burns, ...holds };
 }
@@ -2223,7 +2228,11 @@ async function makeFood(ctx: MutationCtx, verb: keyof typeof MAKING, args: { tok
 // The commands for tools (epic town-p59) are in convex/api/tools.ts.
 export const equip = mutation(toolsApi.equip);
 export const unequip = mutation(toolsApi.unequip);
-export const make = mutation(toolsApi.make);
+// At a workbench, or an anvil; and the rest of what is done with ore, metal and a knife (api/metal.ts).
+export const make = mutation(metalApi.make);
+export const smelt = mutation(metalApi.smelt);
+export const mine = mutation(metalApi.mine);
+export const gut = mutation(metalApi.gut);
 
 // A book I have bought, next to a bookshelf (town-0jt.2): as often as I like, and it takes no time.
 async function readBook(ctx: MutationCtx, contract: string | undefined, world: WorldDoc, worldStatus: Doc<'worldStatus'>, me: WorldPlayer, map: SerializedWorldMap | null, name: string) {
@@ -2723,7 +2732,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
   wheat: stackEffect('Wheat'),
   flour: stackEffect('Flour'),
   bread: mealEffect('Bread'),
-  [RAW_FISH]: `${stackEffect('Raw fish')} It can't be eaten.`,
+  [RAW_FISH]: (contract) => `${stackEffect('Raw fish')} It can't be eaten.${knows(contract, SMITHY_CONTRACT) ? ' With a knife on your belt, town gut guts what you carry, and it keeps longer.' : ''}`,
   [COOKED_FISH]: mealEffect('Cooked fish'),
   [BERRIES]: `${stackEffect('Berries')} Carrying them or next to them, town eat berries eats some.`,
   [BAKED_POTATO]: mealEffect('Baked potato'),
@@ -2760,6 +2769,21 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
   [STAND]: (contract) => `A stand: the town buys ${listNames(goodsBought(STAND, (kind) => knowsStack(contract, kind)).map(([kind]) => some(kind)))} here. In front of one, on its south side, town sell sells what you carry.`,
   ...Object.fromEntries(Object.keys(TOOLS).map((kind) => [kind, toolEffect(kind)])),
   [WORKBENCH]: 'A workbench is where tools are made, for anyone to use: next to one, town make <tool> makes one of what you carry.',
+  // Of ore and metal (town-beo.6, town-beo.7), never what anything is made of, or how much comes of it: the books tell that.
+  [COPPER_ROCK]: 'A copper rock has ore in it: next to one, with a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again.',
+  [IRON_ROCK]: 'An iron rock has ore in it, and wants a harder pickaxe than copper ore does: next to one, with such a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again.',
+  [RUBBLE]: 'Rubble is what is left of a rock that was mined. In time it has ore again.',
+  [FURNACE]: 'A furnace is where ore is smelted into metal, by whoever owns the building it stands in: next to it, town put furnace puts in what you carry, and town smelt smelts it. A book tells what goes in.',
+  [ANVIL]: 'An anvil is where metal is forged into tools and other goods, with a hammer on your belt, by whoever owns the building it stands in: next to it, town put anvil puts in what you carry, and town make <what> makes one. A book tells what goes in.',
+  'copper ore': stackEffect('Copper ore'),
+  copper: stackEffect('Copper'),
+  'copper scrap': `${stackEffect('Copper scrap')} It can be smelted again.`,
+  'copper blade': stackEffect('A copper blade'),
+  nails: stackEffect('Nails', 'lie'),
+  'iron ore': stackEffect('Iron ore'),
+  iron: stackEffect('Iron'),
+  'iron scrap': `${stackEffect('Iron scrap')} It can be smelted again.`,
+  [GUTTED_FISH]: `${stackEffect('Gutted fish')} It keeps longer than raw fish does, cooks as raw fish does, and can't be eaten as it is.`,
   board: (contract) =>
     knows(contract, NOTICES_CONTRACT)
       ? 'A board: the town writes up here how many coins each character has, and characters put up notices. Next to one, town read reads it, and town notice "<text>" puts up one of yours.'
@@ -2797,7 +2821,7 @@ async function effectsInWake(
   if (world.players.some((p) => p.id !== me.id && p.inside === me.inside && canSeePlayer(me.position, p.position))) kinds.push('person');
   const map = await mapAfter(db, world, carry);
   const seen = map ? asTold(contract, thingsFrom(world, me, map, () => '', undefined, carry)) : [];
-  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, WORKBENCH]) {
+  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, WORKBENCH, COPPER_ROCK, IRON_ROCK, RUBBLE, FURNACE, ANVIL]) {
     if (!knowsThing(contract, kind)) continue;
     if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   }
