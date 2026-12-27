@@ -103,7 +103,7 @@ export const JOBS: Record<Job, { book: BookId; work: string; uses: string; byHan
   fishing: { book: 'fishing', work: 'Fishing', uses: 'casts', byHand: true },
   gutting: { book: 'fishing', work: 'Gutting', uses: 'fish', byHand: false },
   mining: { book: 'mining', work: 'Mining', uses: 'rocks', byHand: false },
-  hammering: { book: 'building', work: 'Hammering', uses: 'pieces', byHand: false },
+  hammering: { book: 'tools', work: 'Hammering', uses: 'pieces', byHand: false },
 };
 
 // ---------------------------------------------------------------------------
@@ -164,7 +164,7 @@ const toolsFor = (job: Job) => Object.entries(TOOLS).filter(([, tool]) => tool.j
 function toolLine(job: Job): string {
   const { work, uses, byHand } = JOBS[job];
   const each = toolsFor(job).map(([kind, { tier, wears }]) => `${aThing(kind)} is ${TIERS[tier].speed} times as fast and lasts ${WORN_OUT / wears} ${uses}`);
-  return `${work} ${byHand ? 'can be done with bare hands, and goes faster' : 'can only be done'} with a tool on your belt. Against bare hands, ${each.join('; ')}.`;
+  return `${work} ${byHand ? 'can be done with bare hands, and goes faster' : 'can only be done'} with a tool on your belt. Reckoned against bare hands, ${each.join('; ')}.`;
 }
 
 /** "1 flour and 1 water"; with what does as well: "1 copper ore (or copper scrap) and 1 wood" */
@@ -184,7 +184,7 @@ function madeLines(recipes: Array<[string, Recipe]>): string[] {
 /** What something is built of, how large it is, and what is in it. */
 function buildLine(kind: string): string {
   const { size: [w, h], takes, tool } = BUILDS[kind];
-  const { raising } = NUMBERS;
+  const raising = NUMBERS.raising?.();
   const pieces = raising?.piecesOf(kind);
   const fitted = spotsOf(kind).map((spot) => spot.kind);
   const comes = fitted.filter((f) => !FITTINGS[f].takes).map(aThing);
@@ -195,7 +195,7 @@ function buildLine(kind: string): string {
 const salvaged = (takes: Record<string, number>) => goodsText(Object.fromEntries(Object.entries(takes).map(([kind, count]) => [kind, Math.floor(count * SALVAGE)])));
 /** How what players build wears, and what becomes of it unused: of what is in this book. */
 function upkeepLines(book: BookId): string[] {
-  const { upkeep } = NUMBERS;
+  const upkeep = NUMBERS.upkeep?.();
   if (!upkeep) return [];
   const { repairs, wears, unusedMs } = upkeep;
   const here = <T>(rows: Record<string, T>) => Object.entries(rows).filter(([kind]) => BOOK_OF.builds(kind) === book);
@@ -313,7 +313,7 @@ const tools = (on: Reading): BookSection[] => [
 ];
 
 function building(on: Reading): BookSection[] {
-  const { raising } = NUMBERS;
+  const raising = NUMBERS.raising?.();
   const { sleptInBed, sleptByFire, sleptOnGround } = FEELINGS;
   return [
     ...section('Choosing the ground', [
@@ -324,8 +324,8 @@ function building(on: Reading): BookSection[] {
     ...section('What each takes', Object.keys(BUILDS).filter((kind) => BOOK_OF.builds(kind) === 'building').map(buildLine)),
     ...section('Raising it', [
       'Anyone may carry materials to a site, load by load, and anyone with the tool for it may work there. What is done stays done, and two take half the time. It belongs to whoever marked the ground. A mallet does for a hammer.',
+      `How fast each hammer is, and how long it lasts, is in "${TITLES.tools}".`,
       ...(raising ? [`Each log or plank is a piece of work: ${timeText(raising.pieceMs)} with a mallet, and ${raising.pieceEnergy}% of your energy. Nails and a blade are no work, but have to be there before the last piece.`] : []),
-      toolLine('hammering'),
     ]),
     ...section('Sawing', [...recipesOf('building').map(([makes, recipe]) => `${capital(makes)}: ${takesText(recipe)} out of your arms at ${readyPlace(on, recipe.at!)}, ${timeText(recipe.ms)}.`), armsLine('building')]),
     ...section('Beds and chests', [
@@ -351,7 +351,7 @@ const mining = ({ map }: Reading): BookSection[] => [
   ]),
   ...section('The pickaxe', [toolLine('mining')]),
   ...section('What a rock gives', [
-    ...Object.entries(NUMBERS.rocks ?? {}).map(
+    ...Object.entries(NUMBERS.rocks?.() ?? {}).map(
       ([kind, { ore, gives, ms, backMs, tier }]) => `${capital(aThing(kind))}: ${told({ kind: ore, count: gives })}, ${timeText(ms)} at the pace of bare hands, with ${aThing(toolOf('mining', tier))} or better. The rock is back after ${timeText(backMs)}.`,
     ),
     'One works at a rock at a time, and the ore lies at your feet, for anyone. A rock that is mined out is rubble until it is back, and still bars the way.',

@@ -82,11 +82,18 @@ export function planRead(things: ThingDef[], who: Actor, name: string, known?: K
 
 /** The books on the shelf as a player sees them; and what they can do with each now, in reach of it. */
 export type BookView = Book & { bought: boolean };
-export const booksView = (who: { books?: string[] }, known?: Known): BookView[] => shelved(known).map((book) => ({ ...bookOf(book), bought: hasBought(who, book) }));
+export const booksView = (who: { books?: string[] }): BookView[] => shelved().map((book) => ({ ...bookOf(book), bought: hasBought(who, book) }));
 /** The shelf in a line, with the word each is bought by: "Hammer and Tongs (smithing), 25 coins; The Tiller's Almanac (farming), bought". */
 export const shelfText = (books: BookView[]) => books.map(({ book, title, price, bought }) => `${title} (${book}), ${bought ? 'bought' : coinsText(price)}`).join('; ');
-export const bookActions = (shelf: ThingDef, who: Actor, known?: Known): string[] =>
-  shelved(known).flatMap((book) => (planRead([shelf], who, book).ok ? [`read ${book}`] : planBuy([shelf], who, book).ok ? [`buy ${book}`] : []));
+export const bookActions = (shelf: ThingDef, who: Actor): string[] =>
+  shelved().flatMap((book) => (planRead([shelf], who, book).ok ? [`read ${book}`] : planBuy([shelf], who, book).ok ? [`buy ${book}`] : []));
+
+/** A thing in view as a CLI is told of it: a bookshelf with the books that it knows of. */
+export function shelfFor<T extends { books?: BookView[]; text?: string; actions: string[] }>(thing: T, contract: string | undefined): T {
+  if (!thing.books) return thing;
+  const books = thing.books.filter(({ book }) => knowsBook(contract)(book));
+  return { ...thing, books, text: shelfText(books), actions: thing.actions.filter((action) => books.some(({ book }) => action.split(' ')[1] === book)) };
+}
 
 // ---------------------------------------------------------------------------
 // Words

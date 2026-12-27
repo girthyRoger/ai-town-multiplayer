@@ -35,9 +35,10 @@ export type Upkeep = {
   unusedMs: Record<string, number>;
 };
 
+// Each a function, asked as a book is read: a module can be read here before the one that its numbers are in.
 export const NUMBERS: {
-  raising?: Raising;
+  raising?: () => Raising;
   /** By kind of rock: "copper rock". */
-  rocks?: Record<string, Rock>;
-  upkeep?: Upkeep;
+  rocks?: () => Record<string, Rock>;
+  upkeep?: () => Upkeep;
 } = {};

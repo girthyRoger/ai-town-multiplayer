@@ -217,7 +217,7 @@ import type { Taking } from './aiTown/belt';
 import { WORKBENCH } from './aiTown/builds';
 import { TOOLS, isTool } from './aiTown/tools';
 import * as toolsApi from './api/tools';
-import { BOOKS, applyBuy, bookRefusal, boughtBookText, knowsBook, planBuy, planRead, shelfEffect, whichBook } from './aiTown/books';
+import { BOOKS, applyBuy, bookRefusal, boughtBookText, knowsBook, planBuy, planRead, shelfEffect, shelfFor, whichBook } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
@@ -527,7 +527,7 @@ export const look = query({
         const kind = kindFor(args.contract, t.kind);
         return kind ? [{ ...t, kind }] : [];
       })
-      .map((t) => fieldFor(t, args.contract))
+      .map((t) => shelfFor(fieldFor(t, args.contract), args.contract))
       // An older CLI knows nothing of fires; an oven says what is in it all the same (town-8lk.6).
       .map(({ fire, burns, ...t }) => (knows(args.contract, FIRE_CONTRACT) ? { ...t, ...(fire ? { fire } : {}), ...(burns ? { burns } : {}) } : t))
       // Nor of fees (town-0jt.3): what they are for is not among its actions until it is paid, which it can't be.
