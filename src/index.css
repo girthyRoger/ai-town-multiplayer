@@ -206,7 +206,7 @@ p[contenteditable='true']:empty::before {
 }
 .ui-plank {
   border: 10px solid #1c0a18;
-  border-image: var(--ui-plank) 5 fill / 10px;
+  border-image: var(--ui-title-plank) 5 fill / 10px;
   background: #8a3625;
   background-clip: padding-box;
 }
