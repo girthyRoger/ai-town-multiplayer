@@ -479,6 +479,7 @@ export const join = mutation({
       ...(knows(args.contract, COINS_CONTRACT) ? {} : { unaware: true }),
       // And of their debts (epic town-g8u), by a CLI that is told of them.
       ...(knows(args.contract, DEALS_CONTRACT) ? { deals: true } : {}),
+      ...(knows(args.contract, SAWMILL_CONTRACT) ? { takings: true } : {}),
     });
     return null;
   },
@@ -914,8 +915,11 @@ export const listen = mutation({
     if (me && knows(args.contract, COINS_CONTRACT) && !knows(tokenDoc.contract, COINS_CONTRACT)) {
       await sendInput(ctx, worldStatus, 'tellChapter', { playerId: me.id, ...(beganWhileAway(loadChapter(world.chapter), tokenDoc) ? { beganAway: true } : {}) });
     }
-    // And of debts (epic town-g8u).
-    if (me && !me.knowsDebts && knows(args.contract, DEALS_CONTRACT)) await sendInput(ctx, worldStatus, 'tellDebts', { playerId: me.id });
+    // And of debts (epic town-g8u), and of what became of what is theirs.
+    const takings = knows(args.contract, SAWMILL_CONTRACT);
+    if (me && ((!me.knowsDebts && knows(args.contract, DEALS_CONTRACT)) || (!me.knowsTakings && takings))) {
+      await sendInput(ctx, worldStatus, 'tellDebts', { playerId: me.id, ...(takings ? { takings } : {}) });
+    }
     // A player whose CLI listens for rest's events has energy from then on (town-4rn.2).
     if (me && !me.energy && knows(args.contract, REST_CONTRACT)) {
       await sendInput(ctx, worldStatus, 'startEnergy', {

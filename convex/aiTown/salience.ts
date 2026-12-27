@@ -91,7 +91,7 @@ export const INTENSITY: Record<string, number> = {
   movedAside: 0.5,
   // Or something of mine was taken down, or was in what was.
   takenDown: 0.5,
-  // What I was paid while I was away (takings.ts).
+  // What I was paid while I was away (takings.ts); while I am there, see `intensityOf`.
   takings: 0.5,
   // My building stands, or one I worked on; or what I built was left too long (town-beo.4, town-b4k.11).
   built: 0.8,
@@ -154,6 +154,8 @@ export function intensityOf(data: EventData): number {
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
   if (data.kind === 'health') return 0;
+  // It is told with whatever comes next, all of it together.
+  if (data.kind === 'takings' && data.there) return 0;
   if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return 0;
   return INTENSITY[data.kind] ?? 0.3;
 }

@@ -7,7 +7,7 @@ import { thingsInReach } from './containers';
 import { abandonCounter } from './counterCommands';
 import type { Crafting } from './crafting';
 import type { Game } from './game';
-import { tellOwner } from './happenings';
+import { tellNews } from './happenings';
 import { spend } from './needs';
 import { fittingsOf, numberOf } from './placed';
 import type { Player } from './player';
@@ -85,5 +85,5 @@ export function giveUp(game: Game, id: string) {
   // It has another name.
   game.rejoin('opened');
   game.log({ kind: 'givenUp', character, what: thing.kind, thing: id, now });
-  tellOwner(game, character, { news: 'lapsed', thingId: id, what: thing.kind, now, ...(coins ? { coins } : {}) });
+  tellNews(game, character, { news: 'lapsed', thingId: id, what: thing.kind, now, ...(coins ? { coins } : {}) });
 }

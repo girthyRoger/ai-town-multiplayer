@@ -13,7 +13,7 @@ import type { Player } from './player';
 import { sitesInReach } from './sites';
 import { takeDown } from './takeDown';
 import { givenUp } from './upkeep';
-import { tellOwner } from './happenings';
+import { tellNews } from './happenings';
 import { giveUp } from './upkeepWork';
 
 type Building = Extract<Crafting, { doing: 'building' }>;
@@ -61,7 +61,7 @@ function raise(game: Game, id: string) {
   finishPlaced(world, id);
   game.rejoin('putUp');
   game.log({ kind: 'builtUp', ...(owner ? { character: owner.character } : {}), what, thing: id, by: workers.flatMap(({ human }) => human ?? []) });
-  if (owner) tellOwner(game, owner.character, { news: 'built', thingId: id, what });
+  if (owner) tellNews(game, owner.character, { news: 'built', thingId: id, what });
   for (const player of workers) {
     if (!owner || player.human !== owner.character) game.recordEvent({ kind: 'built', playerId: player.id, thingId: id, what, mine: false }, [player.id]);
   }
@@ -75,5 +75,5 @@ export function lapse(game: Game, id: string) {
   const character = ownerOf(game.world.placed, thing)?.character;
   game.happened(takeDown(townOf(game, game.lastTick ?? 0), id));
   game.log({ kind: 'givenUp', ...(character ? { character } : {}), what: thing.kind, thing: id, now: 'gone' });
-  if (character) tellOwner(game, character, { news: 'lapsed', thingId: id, what: thing.kind, now: 'gone' });
+  if (character) tellNews(game, character, { news: 'lapsed', thingId: id, what: thing.kind, now: 'gone' });
 }

@@ -188,13 +188,10 @@ export function payTo({ world, players }: Pick<Town, 'world' | 'players'>, chara
 }
 
 type Dealing = Pick<Town, 'world' | 'players'>;
-/** What the owner of something is to be told of what came in for them; nothing while they are in the town. */
-export const tookIn = (town: Dealing, character: string, takings: Takings): TookIn[] =>
-  playerFor(town, character) ? [] : [{ what: 'tookIn', character, takings }];
 /** An owner is paid, in the town or away. */
 export function payOwner(town: Dealing, character: string, takings: Takings): TookIn[] {
   payTo(town, character, takings.coins);
-  return tookIn(town, character, takings);
+  return [{ what: 'tookIn', character, takings }];
 }
 
 /**

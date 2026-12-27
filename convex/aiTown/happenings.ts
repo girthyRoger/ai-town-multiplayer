@@ -41,26 +41,26 @@ export function tellChapter(game: Game, playerId: string, told: ChapterTold) {
   game.recordEvent({ kind: 'chapter', playerId, ...told }, [playerId]);
 }
 
-/** Someone is told of a debt of theirs, or of what is kept for them: now, if they are in the town and their CLI is told of debts, and else once both are so. */
+/** News that came with houses; the rest came with debts. */
+const OF_THEIRS: ReadonlySet<News['news']> = new Set(['built', 'lapsed', 'takings']);
+type Hearer = Pick<Player, 'human' | 'knowsDebts' | 'knowsTakings'>;
+/** Whether the CLI of someone in the town is told such news: what it would not show waits for one that does (town-r1r.4). */
+const hears = (player: Hearer, { news }: Pick<News, 'news'>) => !!(OF_THEIRS.has(news) ? player.knowsTakings : player.knowsDebts);
+
+/** Someone is told of a debt of theirs, of what is kept for them, or of what became of what is theirs: now, if they are in the town and their CLI is told of such, and else once both are so. */
 export function tellNews(game: Game, character: string, told: News) {
   const { players, kept } = game.world;
   const player = playerFor({ players: () => players.values() }, character) as Player | undefined;
-  if (player?.knowsDebts) sayNews(game, player, told);
+  if (player && hears(player, told)) sayNews(game, player, told);
   else changeKept(kept, character, { news: [...(kept.get(character)?.news ?? []), told] });
 }
 
-/** Whose a building is, or was, hears what became of it: at once, or, if they are away, on their return. */
-export function tellOwner(game: Game, character: string, news: Extract<News, { news: 'built' | 'lapsed' }>) {
-  const owner = playerFor({ players: () => game.world.players.values() }, character) as Player | undefined;
-  if (owner) sayNews(game, owner, news);
-  else tellNews(game, character, news);
-}
-
-/** What someone in the town has not been told yet (`tellNews`), which they are now. */
-export function takeNews(game: Game, character: string): News[] {
-  const { news = [] } = game.world.kept.get(character) ?? {};
-  if (news.length) changeKept(game.world.kept, character, { news: [] });
-  return news;
+/** What someone in the town has not been told yet (`tellNews`), which they are now: all that their CLI is told of. */
+export function takeNews(game: Game, player: Hearer): News[] {
+  const { news = [] } = game.world.kept.get(player.human!) ?? {};
+  const heard = news.filter((n) => hears(player, n));
+  if (heard.length) changeKept(game.world.kept, player.human!, { news: news.filter((n) => !hears(player, n)) });
+  return heard;
 }
 
 /** That a debt is overdue, if either of its two is still to be told so, is told of it as it is by then: last, or not at all. */
@@ -175,8 +175,14 @@ const FOLLOWS: Follows = {
   treesGrown: (game) => game.rejoin('treeGrew'),
   lapsed: (game, { id }) => game.lapse(id),
   takenDown: (game, { name, owner }) => tellNews(game, owner, { news: 'takenDown', name }),
-  // One line of each kind waits for them, however many paid.
-  tookIn: ({ world: { kept } }, { character, takings }) => {
+  // Who is there hears of it with what they are told next: it wakes nobody (salience.ts). Else one line of each kind waits for them, however many paid.
+  tookIn: (game, { character, takings }) => {
+    const { players, kept } = game.world;
+    const player = playerFor({ players: () => players.values() }, character) as Player | undefined;
+    if (player && hears(player, { news: 'takings' })) {
+      game.recordEvent({ kind: 'takings', playerId: player.id, ...takings, there: true }, [player.id]);
+      return;
+    }
     const news = kept.get(character)?.news ?? [];
     const before = news.find((n): n is TakingsTold => n.news === 'takings' && n.for === takings.for);
     changeKept(kept, character, { news: [...news.filter((n) => n !== before), withTakings(before, takings)] });
@@ -185,10 +191,10 @@ const FOLLOWS: Follows = {
   refunded: (game, { character, coins }) => {
     const takings = { for: 'refund' as const, coins };
     const player = playerFor({ players: () => game.world.players.values() }, character) as Player | undefined;
-    if (player) sayNews(game, player, { news: 'takings', ...takings });
+    if (player && hears(player, { news: 'takings' })) sayNews(game, player, { news: 'takings', ...takings });
     else FOLLOWS.tookIn(game, { what: 'tookIn', character, takings });
   },
-  pulledDown: (game, { character, id, kind }) => tellOwner(game, character, { news: 'lapsed', thingId: id, what: kind, now: 'pulledDown' }),
+  pulledDown: (game, { character, id, kind }) => tellNews(game, character, { news: 'lapsed', thingId: id, what: kind, now: 'pulledDown' }),
   putOut: (game, { playerId, now, was: { eating, ...worked } }) => {
     const player = playerOf(game, playerId)!;
     if (eating) player.tellAte(game, eating, 'moved');

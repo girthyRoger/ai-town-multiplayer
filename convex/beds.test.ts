@@ -4,7 +4,7 @@ import { jest } from '@jest/globals';
 import { RELEASED_CONTRACT } from './aiTown/busySpot.forTests';
 import { DAY_MS, PHASES } from './aiTown/clock';
 import { BEDS, BY, HOUSE, NEWEST, NOW, homesTown } from './aiTown/homesTown.forTests';
-import { look, price, read, rent, sleep } from './town';
+import { listen, log, look, price, read, rent, sleep } from './town';
 
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(NOW));
 afterEach(() => void jest.restoreAllMocks());
@@ -98,8 +98,51 @@ test('an owner who is away has the coins kept for them', async () => {
   expect((await t.db.get(t.worldId)).kept).toMatchObject([{ character: t.characters.Bram, coins: { count: 5 }, news: [{ news: 'takings', for: 'night', coins: 5 }] }]);
   // Told as they come back, to a CLI that knows of it.
   await t.db.patch(t.characters.Bram as any, { contract: NEWEST });
-  await t.engine(0, (game) => game.handleInput(NOW, 'join', { name: 'Bram', character: 'f1', description: '', tokenIdentifier: t.characters.Bram, deals: true }));
+  await t.engine(0, (game) => game.handleInput(NOW, 'join', { name: 'Bram', character: 'f1', description: '', tokenIdentifier: t.characters.Bram, deals: true, takings: true }));
   expect((await t.heard('Bram')).filter((e) => e.kind === 'takings')).toMatchObject([{ for: 'night', coins: 5, text: 'While you were away, others paid you 5 coins for nights in your beds.' }]);
+});
+
+test('an owner in the town is told once, of all of it together, with what they are told next: it does not wake them', async () => {
+  const t = await town({ bram: { at: BY.middle }, fitted: [{ id: BED, price: 5 }, { id: OTHER, price: 7 }] });
+  await t.db.patch(t.characters.Bram as any, { contract: NEWEST });
+  await t.change('Bram', { ...tired, knowsTakings: true });
+  await t.as('Bram', sleep);
+  // As they begin to listen.
+  await t.heard('Bram');
+  await t.as('Rosa', rent);
+  await t.engine();
+  await t.change('Rosa', { position: BY.beds[1] });
+  await t.as('Rosa', rent);
+  await t.engine();
+  expect(await t.heard('Bram')).toEqual([]);
+  const next = async () => {
+    const { events, upTo, worldId: afterWorld } = await t.as('Bram', listen, { listener: 'act', follow: false });
+    await t.as('Bram', listen, { listener: 'act', follow: false, done: true, after: upTo, afterWorld });
+    return events.filter((e: any) => e.kind === 'takings');
+  };
+  const line = { for: 'night', coins: 12, there: true, text: 'Others paid you 12 coins for nights in your beds.' };
+  expect(await next()).toMatchObject([line]);
+  expect(await next()).toEqual([]);
+  // And in their log, likewise.
+  expect((await t.as('Bram', log)).events.filter((e: any) => e.kind === 'takings')).toMatchObject([line]);
+});
+
+test('what an owner was paid waits for a CLI that can tell them, whether they were away or there', async () => {
+  const takings = async (t: Awaited<ReturnType<typeof town>>, contract?: string) => (await t.heard('Bram', contract)).filter((e) => e.kind === 'takings');
+  const waiting = async (t: Awaited<ReturnType<typeof town>>) => (await t.db.get(t.worldId)).kept?.[0]?.news;
+  const news = [{ news: 'takings', for: 'night', coins: 5 }];
+  const t = await town();
+  await t.db.patch(t.characters.Bram as any, { contract: RELEASED_CONTRACT });
+  await t.as('Rosa', rent);
+  await t.engine();
+  expect([await takings(t, RELEASED_CONTRACT), await waiting(t)]).toEqual([[], news]);
+  await t.engine();
+  expect([await takings(t, RELEASED_CONTRACT), await waiting(t)]).toEqual([[], news]);
+  // It is a newer one now: the engine takes that in, and they are told.
+  await takings(t);
+  await t.engine();
+  expect(await waiting(t)).toBeUndefined();
+  expect(await takings(t)).toMatchObject([{ for: 'night', coins: 5 }]);
 });
 
 const BOARD = { id: 'board:1', kind: 'board', cells: [[9, 12]] };

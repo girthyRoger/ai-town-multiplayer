@@ -468,7 +468,7 @@ describe('what nobody uses for long is given up (town-beo.5, town-p59.4)', () =>
 });
 
 describe('whose it is hears of it on their return', () => {
-  const back = (t: ReturnType<typeof town>) => takeNews(t.game, BRAM.character);
+  const back = (t: ReturnType<typeof town>) => takeNews(t.game, { human: BRAM.character, knowsDebts: true, knowsTakings: true });
 
   test.each<[string, Placed['site'], number, string]>([
     ['a site that is gone', { brought: [], done: 0 }, DAY_MS, 'gone'],
