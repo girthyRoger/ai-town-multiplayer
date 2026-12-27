@@ -9,7 +9,7 @@ import {
   MAX_HUMAN_PLAYERS,
   MAX_PATHFINDS_PER_STEP,
 } from '../constants';
-import { distance, pointsEqual, pathPosition } from '../util/geometry';
+import { EPSILON, distance, pointsEqual, pathPosition } from '../util/geometry';
 import { Game } from './game';
 import { Lately, latelyValidator } from './lately';
 import {
@@ -25,17 +25,18 @@ import {
 } from './things';
 import {
   stopPlayer,
-  findRoute,
+  routeRound,
   blocked,
   movePlayer,
   giveUpWalk,
-  reachableIgnoringPlayers,
-  playersOn,
-  atTakenSpot,
+  stepsIgnoringPlayers,
+  passWalkers,
+  Route,
+  standsOn,
   blockedWithPositions,
 } from './movement';
 import { inputHandler } from './inputHandler';
-import { characters } from '../../data/characters';
+import { characters, movementSpeed } from '../../data/characters';
 import { newcomerStats } from './newcomer';
 import { PlayerDescription } from './playerDescription';
 import { arrivalSpot } from './entrance';
@@ -150,8 +151,12 @@ import {
 const pathfinding = v.object({
   destination: point,
   started: v.number(),
-  // The last time the player moved on this walk (town-5gf); missing on walks from before it.
+  // The last time the player got nearer to the destination than ever on this walk (town-5gf), the
+  // cells that were left then, and how many more the longest way round since then takes (town-beo).
+  // Missing on walks from before them.
   lastProgress: v.optional(v.number()),
+  left: v.optional(v.number()),
+  wayRound: v.optional(v.number()),
   // A walk the engine does for the player to meet a conversation partner (town-6wn): the
   // conversation's id. Not reported as the player's own walk, and stopped when it ends.
   meeting: v.optional(v.string()),
@@ -168,6 +173,8 @@ const pathfinding = v.object({
     v.object({
       kind: v.literal('moving'),
       path,
+      // The cells left from the end of a path that stops short of the destination.
+      beyond: v.optional(v.number()),
     }),
   ),
 });
@@ -1051,9 +1058,10 @@ export class Player {
       return;
     }
 
-    // A walk lasts as long as it takes, but is given up after a while without moving at all,
+    // A walk lasts as long as it takes, but is given up after a while without getting nearer,
     // e.g. other players in the way (town-5gf).
-    if ((pathfinding.lastProgress ?? pathfinding.started) + PATHFINDING_NO_PROGRESS_TIMEOUT < now) {
+    const patience = PATHFINDING_NO_PROGRESS_TIMEOUT + ((pathfinding.wayRound ?? 0) / movementSpeed) * 1000;
+    if ((pathfinding.lastProgress ?? pathfinding.started) + patience < now) {
       console.warn(`Giving up pathfinding for ${this.id}: no progress`);
       if (pathfinding.meeting) {
         // Walking over looks for a way again; nothing to keep for the player.
@@ -1069,7 +1077,7 @@ export class Player {
     if (pathfinding.state.kind === 'moving') {
       const [x, y, , , t] = pathfinding.state.path[pathfinding.state.path.length - 1];
       if (t < now && pointsEqual(position, { x, y })) {
-        pathfinding.state = { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
+        this.lookAgain(now);
       }
     }
 
@@ -1084,32 +1092,30 @@ export class Player {
       if (game.numPathfinds === MAX_PATHFINDS_PER_STEP) {
         console.warn(`Reached max pathfinds for this step`);
       }
-      const route = findRoute(game, now, this, pathfinding.destination);
-      // Somewhere the player could walk to but for other players in the way: keep the
-      // destination, go as near as possible and look again (town-5gf). Otherwise (somewhere
-      // that can't be reached, or someone on it) settle for the nearest point.
-      const on = playersOn(game, pathfinding.destination, this);
-      const waitForWay =
+      const route = routeRound(game, now, this);
+      const { next, ahead } = passWalkers(game, now, this, route);
+      // Being held up by others is no lack of progress as long as they get on.
+      const theirs = ahead.map((other) => other.pathfinding?.lastProgress ?? 0);
+      pathfinding.lastProgress = Math.max(pathfinding.lastProgress ?? pathfinding.started, ...theirs);
+      if (next) {
+        if (next === 'wait') this.lookAgain(now);
+        else this.follow(game, now, next);
+        return;
+      }
+      // Somewhere the player could walk to but for other players in the way: keep the destination,
+      // go as near as possible and look again (town-5gf); so too when whoever is on it is walking, as
+      // they move on, or get there first (town-beo). Otherwise (somewhere that can't be reached, or
+      // that someone stands on) settle for the nearest point.
+      const cutOff =
         (route === null || !!route.newDestination) &&
-        on.length === 0 &&
-        reachableIgnoringPlayers(game, this, pathfinding.destination);
-      // As near as they can get to a spot that only the players on it keep them off (town-hda).
-      const taken =
-        route === null &&
-        on.length > 0 &&
-        !pathfinding.meeting &&
-        reachableIgnoringPlayers(game, this, pathfinding.destination);
-      const next = taken ? atTakenSpot(game, now, this, pathfinding.destination, on) : null;
-      if ((route === null && waitForWay) || next === 'wait') {
-        pathfinding.state = { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
-      } else if (next === 'end') {
+        stepsIgnoringPlayers(game, position, pathfinding.destination) !== null;
+      const taken = standsOn(game, pathfinding.destination, this);
+      const waitForWay = cutOff && !taken;
+      if (route === null && waitForWay) {
+        this.lookAgain(now);
+      } else if (route === null && cutOff && !pathfinding.meeting) {
+        // As near as they can get to a spot that only whoever stands on it keeps them off (town-hda).
         this.endShort(game, now, pathfinding);
-      } else if (next) {
-        // The walk keeps its destination, and looks again from there.
-        const back = findRoute(game, now, this, next);
-        pathfinding.state = back
-          ? { kind: 'moving', path: back.path }
-          : { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
       } else if (route === null) {
         console.log(`Failed to route to ${JSON.stringify(pathfinding.destination)}`);
         stopPlayer(this);
@@ -1127,9 +1133,38 @@ export class Player {
           );
           pathfinding.destination = route.newDestination;
         }
-        pathfinding.state = { kind: 'moving', path: route.path };
+        this.follow(game, now, route);
       }
     }
+  }
+
+  // Stands still on a walk, and looks for a way again shortly.
+  private lookAgain(now: number) {
+    this.pathfinding!.state = { kind: 'waiting', until: now + Math.random() * PATHFINDING_BACKOFF };
+  }
+
+  // Sets out on a route, to the destination or short of it. One that is longer than what was left at best is
+  // a way round, or out of someone's way: it takes its time, and the walk is not given up for that.
+  private follow(game: Game, now: number, { path, length }: Route) {
+    const pathfinding = this.pathfinding!;
+    const [x, y] = path[path.length - 1];
+    const beyond = pointsEqual({ x, y }, pathfinding.destination) ? 0 : stepsIgnoringPlayers(game, { x, y }, pathfinding.destination) ?? 0;
+    pathfinding.state = { kind: 'moving', path, ...(beyond ? { beyond } : {}) };
+    const more = length + beyond - (pathfinding.left ?? Infinity);
+    if (more > (pathfinding.wayRound ?? 0)) pathfinding.wayRound = more;
+  }
+
+  // Notes how far a walk has come: nearer to its destination than ever, or not (town-beo).
+  private noteProgress(now: number) {
+    const { pathfinding } = this;
+    if (pathfinding?.state.kind !== 'moving') return;
+    const { path, beyond = 0 } = pathfinding.state;
+    const left = beyond + (Math.max(0, path[path.length - 1][4] - now) / 1000) * movementSpeed;
+    // A route planned again from the same spot is not nearer by a rounding error.
+    if (left > (pathfinding.left ?? Infinity) - EPSILON) return;
+    pathfinding.left = left;
+    pathfinding.lastProgress = now;
+    delete pathfinding.wayRound;
   }
 
   // Ends a walk the player asked for where they are, other players being in the way. Within half a
@@ -1191,18 +1226,12 @@ export class Player {
     const { position, facing, velocity } = candidate;
     const collisionReason = blocked(game, now, position, this.id);
     if (collisionReason !== null) {
-      const backoff = Math.random() * PATHFINDING_BACKOFF;
-      console.warn(`Stopping path for ${this.id}, waiting for ${backoff}ms: ${collisionReason}`);
-      this.pathfinding.state = {
-        kind: 'waiting',
-        until: now + backoff,
-      };
+      console.warn(`Stopping path for ${this.id}, looking again shortly: ${collisionReason}`);
+      this.lookAgain(now);
       return;
     }
     // Update the player's location.
-    if (!pointsEqual(position, this.position)) {
-      this.pathfinding.lastProgress = now;
-    }
+    this.noteProgress(now);
     this.position = position;
     this.facing = facing;
     this.speed = velocity;
