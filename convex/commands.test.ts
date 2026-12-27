@@ -8,7 +8,7 @@ import type { Kept } from './aiTown/kept';
 import { STACK_KINDS, stackLimit } from './aiTown/stacks';
 import { readyOven } from './aiTown/oven.forTests';
 import { Rows } from './aiTown/asOf';
-import { PlacedRow } from './aiTown/placed';
+import { PlacedRow, addPlaced } from './aiTown/placed';
 import { Plot, nobodys } from './aiTown/soil';
 import { plotIn } from './aiTown/soil.forTests';
 import { blocksOf } from './aiTown/soilBlocks';
@@ -20,9 +20,11 @@ import { inputs } from './aiTown/inputs';
 import { SerializedPlayer } from './aiTown/player';
 import { TILE_CLASS } from '../data/tileClasses';
 import { World, SerializedWorld } from './aiTown/world';
-import { Town, townOf } from './aiTown/command';
+import { v } from 'convex/values';
+import { Town, command, engineInputs, townOf } from './aiTown/command';
+import { LAYOUTS, roomRect } from './aiTown/rooms';
 import { takeDown } from './aiTown/takeDown';
-import { standing } from './aiTown/placedTown.forTests';
+import { BRAM, standing } from './aiTown/placedTown.forTests';
 import type { SerializedWorldMap } from './aiTown/worldMap';
 import { carryState } from './town';
 import { memoryDb } from './util/memoryDb.forTests';
@@ -459,7 +461,42 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     const after = down(towns.engine);
     expect(down(towns.replayed)).toEqual(after);
     expect(after.placed).toHaveLength(1);
-    expect(after.happened).toMatchObject([{ what: 'putOut', playerId: 'p:1' }]);
+    // Of planks and nails nothing can lie on the ground yet.
+    expect(after.happened).toMatchObject([{ what: 'putOut', playerId: 'p:1' }, { what: 'takenDown', name: "Bram's bakery", keptFor: [BRAM.character] }]);
+  });
+
+  test('one that takes down a building, in the middle of a queue: what comes after it finds its people, its goods and the map as the engine has them', async () => {
+    const [building, another] = ['bakery:2,9', 'bakery:8,9'];
+    const placed = standing({ kind: 'bakery', x: 2, y: 9 }, { kind: 'bakery', x: 8, y: 9 });
+    const [x0, y0] = roomRect(0, LAYOUTS.bakeryRoom);
+    const [dx, dy] = LAYOUTS.bakeryRoom.spots.find((s) => s.kind === 'chest')!.at;
+    const chest = addPlaced({ placed }, { kind: 'chest', x: x0 + dx, y: y0 + dy, area: building });
+    const stored = [{ store: chest.id, character: 'human p:1', items: [{ kind: 'flour', count: 9 }, bread(400)] }, { store: chest.id, character: 'human p:2', items: [{ kind: 'flour', count: 2000 }] }];
+    const [ex, ey] = LAYOUTS.bakeryRoom.entry;
+    const start = { placed: [...placed.values()].map((p) => ({ ...p, asOf: 0 })), stored, players: { 'p:1': { inside: building, position: { x: x0 + ex, y: y0 + ey }, carrying: bread(5) } } };
+    const takesDown = command({
+      args: { playerId: v.string() },
+      stores: () => [chest.id, another, 'no such store'],
+      plan: (): { ok: true } | { ok: false; reason: string } => ({ ok: true }),
+      apply: (town) => takeDown(town, building),
+    });
+    const [declared, queued] = [COMMANDS, inputs] as Array<Record<string, unknown>>;
+    Object.assign(declared, { takesDown });
+    Object.assign(queued, engineInputs({ takesDown }));
+    try {
+      const p = { playerId: 'p:1' };
+      const { answers, engine, replayed, maps } = await both(start, [['drop', { ...p, count: 1 }], ['takesDown', p], ['drop', p], ['grab', { ...p, count: 1 }], ['drop', p]]);
+      expect(answers.slice(0, 2)).toEqual(['done', 'done']);
+      expect(answers.slice(2)).toContain('done');
+      expect(replayed).toEqual(engine);
+      expect(maps.replayed).toEqual(maps.engine);
+      expect(engine.stores).toEqual([]);
+      const count = (kind: string) => [...engine.stacks, ...engine.kept.flatMap((k: Kept) => k.items), engine.players[0].carrying].reduce((sum: number, g) => sum + (g?.kind === kind ? g.count : 0), 0);
+      expect([count('flour'), count('bread')]).toEqual([2009, 405]);
+    } finally {
+      delete declared.takesDown;
+      delete queued.takesDown;
+    }
   });
 
   test('a second start in the queue is refused, and takes nothing of what is earned after the first (town-gko.3 criterion 4)', async () => {

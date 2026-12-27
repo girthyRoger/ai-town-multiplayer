@@ -15,6 +15,7 @@
 import { hashSecret } from '../util/signIn';
 import { memoryDb } from '../util/memoryDb.forTests';
 import type { Point } from '../util/types';
+import type { Rows } from './asOf';
 import { parseShape } from './cells';
 import { DAY_MS } from './clock';
 import { oldTown } from './oldTown.forTests';
@@ -125,7 +126,8 @@ function worldOf(characters: Map<string, string>): SerializedWorld {
   };
 }
 
-export async function busySpot() {
+/** `placed`, `stored`: what players have put up there besides, and what is in it. */
+export async function busySpot({ placed = [], stored = [] }: Partial<Pick<Rows, 'placed' | 'stored'>> = {}) {
   const { db } = memoryDb();
   const characters = new Map<string, string>();
   for (const name of NAMES) {
@@ -137,6 +139,8 @@ export async function busySpot() {
   const engineId = await db.insert('engines', { running: true, generationNumber: 0, currentTime: BUSY_NOW });
   const worldId = await db.insert('worlds', worldOf(characters));
   for (const row of soilOf(characters)) await db.insert('soilBlocks', { worldId, ...row });
+  for (const row of placed) await db.insert('placed', { worldId, ...row });
+  for (const row of stored) await db.insert('stored', { worldId, ...row });
   await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: BUSY_NOW, status: 'running' });
   await db.insert('maps', { worldId, ...oldTown() });
   for (const [name, { description }] of Object.entries(PEOPLE)) await db.insert('playerDescriptions', { worldId, playerId: idOf(name), name, description, character: 'f1' });
@@ -151,5 +155,5 @@ export async function busySpot() {
     const { players } = await db.get(worldId);
     await db.patch(worldId, { players: players.map((p: SerializedPlayer) => (p.id === idOf(name) ? { ...p, position } : p)) });
   };
-  return { on, standAt };
+  return { db, on, standAt };
 }
