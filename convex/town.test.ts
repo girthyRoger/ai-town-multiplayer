@@ -1255,6 +1255,28 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await t.refused(till, { box: '4 4' })).toBe('Tilling a box of cells needs a newer town CLI. Update the town CLI.');
   });
 
+  test('a box of the whole town, from the command to what is saved: the answer, the job and the soil stay small (town-zy8.5)', async () => {
+    const t = await farmers([]);
+    const reply = await t.on(GROUND_CONTRACT)('Tess', till, { box: '0-39 0-39' });
+    // All but the bush and the path.
+    expect(reply).toMatchObject({ count: 1598, passed: [{ where: '(4, 6)', why: 'a berry bush' }, { where: '(6, 6)', why: 'dirt path' }] });
+    expect(JSON.stringify(reply).length).toBeLessThan(700);
+    const saved = async () => (await t.db.get(t.worldId)).players.find((p: any) => p.id === t.idOf('Tess')).tilling;
+    // Saved, and loaded again, by each step of the engine. The time that a cell and the way to it take is left out.
+    const STEPS = 45;
+    await t.engineRun();
+    for (let i = 0; i < STEPS; i++) {
+      const tilling = await saved();
+      await t.patchPlayer('Tess', { position: { x: tilling.x, y: tilling.y }, pathfinding: undefined, energy: undefined, tilling: { ...tilling, left: 0 } });
+      await t.engineRun();
+      expect(JSON.stringify(await saved()).length).toBeLessThan(300);
+    }
+    expect((await saved()).run).toMatchObject({ count: 1598, done: STEPS });
+    const cells = t.rows('soilBlocks').reduce((n, row) => n + row.plots.length, 0);
+    expect(cells).toBe(STEPS);
+    expect(await t.on(GROUND_CONTRACT)('Tess', till, { box: '0-39 0-39' })).toMatchObject({ already: true, count: 1598 });
+  }, 60_000);
+
   test('till is refused with the reason (town-ryd.2 criteria 3, 7)', async () => {
     const t = await farmers([plot(5, 4)]);
     await t.db.patch(t.worldId, { stacks: [{ id: 'stack:4,5', kind: 'wheat', count: 12, x: 4, y: 5 }] });

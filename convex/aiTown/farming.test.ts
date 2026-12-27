@@ -757,7 +757,7 @@ describe('tilling a box of cells (town-zy8.5)', () => {
   });
 });
 
-test('a box of 1,600 cells is tilled to the last of them, and is a few words in the world that is saved (town-zy8.5)', () => {
+test('a box of 1,600 cells is tilled to the last of them, and the job is a few words all the while (town-zy8.5)', () => {
   const t = town([{ id: 'p:1', at: [20, 20], energy: undefined }]);
   t.input('till', { playerId: 'p:1', box: '0-99 0-99' });
   let most = 0;
