@@ -101,9 +101,10 @@ import {
   waterSource,
 } from './aiTown/containers';
 import { positionAt } from './aiTown/movement';
-import { WINDMILL, doingSince, planMill, seenAt, workOf, workerAt } from './aiTown/crafting';
+import { Making, WINDMILL, doingSince, planMill, seenAt, workOf, workerAt } from './aiTown/crafting';
 import { FOODS, isFood } from './aiTown/foods';
-import { MakePlan, Recipe, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
+import { MakePlan, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
+import { outOfArms } from './aiTown/recipeTable';
 import { applyPick, planPick } from './aiTown/picking';
 import { RENTS, applyRent, feesDue, isRented, planRent, rentRefusal, rentedText } from './aiTown/rents';
 import { FishPlan, planFish } from './aiTown/fishing';
@@ -2096,7 +2097,7 @@ export const cook = mutation({
   },
 });
 
-const MAKING = { bake: 'baking', cook: 'cooking' } as const satisfies Record<string, Recipe['doing']>;
+const MAKING = { bake: 'baking', cook: 'cooking' } as const satisfies Record<string, Making['doing']>;
 /** Begins to make a food by a recipe. An older CLI names none, and means bread, or cooked fish. */
 async function make(ctx: MutationCtx, verb: keyof typeof MAKING, args: { token: string; contract?: string; food?: string; count?: number; because?: string }) {
   const doing = MAKING[verb];
@@ -2114,7 +2115,7 @@ async function make(ctx: MutationCtx, verb: keyof typeof MAKING, args: { token: 
   // An older CLI is told `count` alone, which of fish is how many are on the fire.
   const begun = (makes: string, asked: number | undefined, raw: Omit<Carrying, 'kind'> | undefined) =>
     newer
-      ? { food: makes, count: asked ?? null, ...(asked === undefined ? {} : toldTo(args.contract, { kind: makes, count: asked })), ...(raw ? { raw: shown({ kind: RECIPES[makes].takes[0], ...raw }, args.contract) } : {}) }
+      ? { food: makes, count: asked ?? null, ...(asked === undefined ? {} : toldTo(args.contract, { kind: makes, count: asked })), ...(raw ? { raw: shown({ kind: outOfArms(RECIPES[makes])[0], ...raw }, args.contract) } : {}) }
       : { count: (RECIPES[makes].from === 'arms' ? (raw?.count ?? 0) : asked) ?? null };
   if (now && (!named || named === madeBy(now))) {
     return { ...begun(madeBy(now), now.count, now.raw), already: true };

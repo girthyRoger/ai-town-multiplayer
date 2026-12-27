@@ -788,14 +788,14 @@ export class Player {
     const { things, putBy } = game.world;
     const { thingId: thing, done: before } = making;
     const what = madeBy(making);
-    const { takes = [], from } = RECIPES[what] ?? {};
-    const there = takes.map((kind) => heldIn(things, thing, kind));
+    const { takes = {}, from } = RECIPES[what] ?? {};
+    const used = Object.entries(takes).map(([kind, each]) => ({ kind, each, there: heldIn(things, thing, kind) }));
     const over = workMake(game.worldMap.things, things, this, making, dt);
     const count = making.done - before;
     if (count <= 0 || !this.human) return over;
     const who = { playerId: this.id, character: this.human };
     // Whose goods they were, for the town's own log (town-3fb.10).
-    const of = from === 'thing' ? takes.map((kind, i) => ({ what: kind, from: noteTaken(putBy, thing, kind, there[i], count, who.character) })) : [];
+    const of = from === 'thing' ? used.map(({ kind, each, there }) => ({ what: kind, from: noteTaken(putBy, thing, kind, there, count * each, who.character) })) : [];
     // Bread and cooked fish have kinds of their own in the log, from before the others.
     if (what === BREAD) game.log({ kind: 'loafBaked', ...who, oven: thing, count, flour: of[0].from, water: of[1].from });
     else if (what === COOKED_FISH) game.log({ kind: 'fishCooked', ...who, pit: thing, count });

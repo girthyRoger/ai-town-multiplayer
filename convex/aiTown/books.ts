@@ -20,7 +20,7 @@ import { LADDER } from './foodWear';
 import { FOODS, Food, WHOLE_MEAL } from './foods';
 import { FEELINGS, FIRST_AT, SECOND_AT } from './mood';
 import { aThing, capital, listNames } from './names';
-import { RECIPES } from './recipes';
+import { BookId, RECIPES } from './recipeTable';
 import { CROPS, FALLOW_LASTS_MS, SOIL_LASTS_MS } from './soil';
 import { STACK_KINDS, told } from './stacks';
 import type { ThingDef } from './things';
@@ -86,12 +86,13 @@ const wearLines = () => {
   ];
 };
 
+const recipesIn = (book: BookId) => Object.entries(RECIPES).filter(([, recipe]) => recipe.book === book);
 const cookingBook = (): BookSection[] => [
   section('Recipes', [
     `Flour, at ${aThing(WINDMILL)}: 1 wheat out of your arms. Each usually takes ${timeText(MILL_MS)}.`,
-    ...Object.entries(RECIPES).map(([makes, { at, takes, from, ms }]) => {
+    ...recipesIn('cooking').map(([makes, { at, takes, from, ms }]) => {
       const where = `at ${hasFire(at) ? `a lit ${at}` : aThing(at)}`;
-      return `${capital(makes)}, ${where}: ${listNames(takes.map((kind) => told({ kind, count: 1 })))} ${from === 'arms' ? 'out of your arms' : 'put into it'}. Each usually takes ${timeText(ms)}.`;
+      return `${capital(makes)}, ${where}: ${listNames(Object.entries(takes).map(([kind, count]) => told({ kind, count })))} ${from === 'arms' ? 'out of your arms' : 'put into it'}. Each usually takes ${timeText(ms)}.`;
     }),
   ]),
   section('How long food keeps', [DAY_LINE, ...Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs, keepsOutdoorsMs }]) => (keepsMs === undefined ? [] : [keepsText(kind, keepsMs, keepsOutdoorsMs)]))]),

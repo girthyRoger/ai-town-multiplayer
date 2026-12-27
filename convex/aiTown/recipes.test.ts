@@ -20,7 +20,8 @@ function kitchen(at: string, goods: Record<string, number>, players: object[] = 
 }
 const each = (kinds: string[], count: number) => Object.fromEntries(kinds.map((kind) => [kind, count]));
 
-test.each(MADE)('town-eno.9, criterion 6: %s is made of one of each, one after another, in its own time', (food, { doing, at, takes, ms }) => {
+test.each(MADE)('town-eno.9, criterion 6: %s is made of one of each, one after another, in its own time', (food, { doing, at, takes: goods, ms }) => {
+  const takes = Object.keys(goods);
   const t = kitchen(at, each(takes, 2));
   const command = doing === 'baking' ? 'bake' : 'cook';
   expect(t.attempt(command, { playerId: 'p:1', food })).toBe('done');
@@ -50,4 +51,25 @@ test('cut short, what is made is kept and the rest is still in the pit; the log 
 test('the oven and the fire pit take what something is made of there, and wood', () => {
   expect(CONTAINERS[OVEN]).toEqual({ flour: 25, water: 25, 'cooked fish': 25, berries: 25, pumpkin: 25, wood: expect.any(Number) });
   expect(CONTAINERS[FIRE_PIT]).toEqual({ potato: 25, pumpkin: 25, water: 25, 'cooked fish': 25, wood: expect.any(Number) });
+});
+
+test('a recipe that takes several of a kind uses that many for each, and none is lost where too few are left (town-p59)', () => {
+  const { 'fish stew': stew, 'cooked fish': fish } = RECIPES;
+  try {
+    RECIPES['fish stew'] = { ...stew, takes: { potato: 2, water: 1 } };
+    const pot = kitchen(FIRE_PIT, { potato: 5, water: 5 });
+    pot.input('cook', { playerId: 'p:1', food: 'fish stew' });
+    pot.pass(3 * stew.ms);
+    expect([pot.p('p:1').carrying, pot.p('p:1').crafting, pot.left('potato'), pot.left('water')]).toEqual([{ kind: 'fish stew', count: 2 }, undefined, 1, 3]);
+    expect(pot.events('foodMade').map((e) => (e.data as { of: object }).of)).toMatchObject([[{ what: 'potato', from: [{ count: 4 }] }, { what: 'water', from: [{ count: 2 }] }]]);
+
+    RECIPES['cooked fish'] = { ...fish, takes: { 'raw fish': 2 } };
+    const pan = kitchen(FIRE_PIT, {}, [{ carrying: { kind: 'raw fish', count: 5 } }, { carrying: { kind: 'raw fish', count: 1 } }]);
+    pan.input('cook', { playerId: 'p:1' });
+    expect(pan.attempt('cook', { playerId: 'p:2' })).toBe("Can't cook: notCarried");
+    pan.pass(2 * fish.ms);
+    expect([pan.p('p:1').carrying, pan.p('p:1').crafting, [...pan.game.world.stacks.values()]]).toMatchObject([{ kind: 'cooked fish', count: 2 }, undefined, [{ kind: 'raw fish', count: 1 }]]);
+  } finally {
+    Object.assign(RECIPES, { 'fish stew': stew, 'cooked fish': fish });
+  }
 });

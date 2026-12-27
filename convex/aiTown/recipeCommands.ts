@@ -2,7 +2,8 @@
 // player API refuses first, with the reason; the engine's refusal covers what changed in between.
 import { v } from 'convex/values';
 import { Town, answeredAtOnce, handsOf } from './command';
-import { FIRST_MADE, MakePlan, RECIPES, Recipe, madeBy, makerAt, making, planMake } from './recipes';
+import type { Making } from './crafting';
+import { FIRST_MADE, MakePlan, RECIPES, madeBy, makerAt, making, planMake } from './recipes';
 import { bakeRefusal, cookRefusal } from './refusals';
 import { nearestCell } from './vision';
 import { feesDue } from './rents';
@@ -11,7 +12,7 @@ import { InSpirits, inSpirits } from './workSpeed';
 
 type MakeRefused = MakePlan | { ok: false; reason: 'already' | 'talking' | 'noRecipe' } | Extract<ReturnType<typeof handsOf>, { ok: false }>;
 
-function plan(town: Town, playerId: string, doing: Recipe['doing'], food = FIRST_MADE[doing]): MakeRefused {
+function plan(town: Town, playerId: string, doing: Making['doing'], food = FIRST_MADE[doing]): MakeRefused {
   const hands = handsOf(town, playerId);
   if (!hands.ok) return hands;
   if (town.inTalk(playerId)) return { ok: false, reason: 'talking' };
@@ -26,15 +27,15 @@ function plan(town: Town, playerId: string, doing: Recipe['doing'], food = FIRST
   return make.ok && already ? { ok: false, reason: 'already' } : make;
 }
 
-function begin(town: Town, playerId: string, made: MakePlan & { ok: true }, { because, ...how }: { count?: number; because?: string } & InSpirits) {
+function begin(town: Town, playerId: string, doing: Making['doing'], made: MakePlan & { ok: true }, { because, ...how }: { count?: number; because?: string } & InSpirits) {
   const who = town.playerOf(playerId)!;
   // Out of the arms, onto the fire.
   if (made.raw) delete who.carrying;
-  return beginWork(town, playerId, making(made, how), { because, towards: nearestCell(made.thing, who.position).cell });
+  return beginWork(town, playerId, making(doing, made, how), { because, towards: nearestCell(made.thing, who.position).cell });
 }
 
 // As the engine has always said it, of all work.
-const error = (doing: Recipe['doing'], reason: string) =>
+const error = (doing: Making['doing'], reason: string) =>
   reason === 'asleep' || reason === 'fainted' ? `Can't work while ${reason}` : reason === 'talking' ? `Can't work while in a conversation` : reason === 'already' ? `Already ${doing}` : undefined;
 
 // `food`: what is made; absent, as in one queued by the release before, the first of its kind. `count`: how many, or as many as can be.
@@ -45,7 +46,7 @@ export const recipeCommands = {
   bake: answeredAtOnce({
     args,
     plan: (town, { playerId, food }) => plan(town, playerId, 'baking', food),
-    apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, made, { count, because, spirits }),
+    apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'baking', made, { count, because, spirits }),
     error: (_, { reason }) => error('baking', reason),
     refusal: ({ food }, refused, town) => bakeRefusal(refused, town.nameOf, { food }),
   }),
@@ -53,7 +54,7 @@ export const recipeCommands = {
   cook: answeredAtOnce({
     args,
     plan: (town, { playerId, food }) => plan(town, playerId, 'cooking', food),
-    apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, made, { count, because, spirits }),
+    apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'cooking', made, { count, because, spirits }),
     error: (_, { reason }) => error('cooking', reason),
     refusal: ({ food }, refused, town) => cookRefusal(refused, town.nameOf, { food }),
   }),
