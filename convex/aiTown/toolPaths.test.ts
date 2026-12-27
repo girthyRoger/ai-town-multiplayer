@@ -2,6 +2,7 @@
 // are several tools of one kind, no two of them alike, and one is where the tool goes already: joined, averaged or lost, one
 // of them would be missing from what the town has of them afterwards.
 import { DAY_MS } from './clock';
+import { RELEASED_CONTRACT } from './busySpot.forTests';
 import { coinsTown } from './coinsTown.forTests';
 import { AXES, axe, worn, wornTown } from './toolTown.forTests';
 import { addTo, countOf, takeFrom, toolsTold } from './tally';
@@ -55,6 +56,10 @@ test('at death what is on the belt falls with what they carried, each where ther
   const [{ data }] = t.events('died');
   expect(data).toMatchObject({ dropped: { kind: AXE }, belt: [AXE, 'wooden hoe'] });
   expect(t.toldOf(data)).toContain('What was on your belt lies there too: a wooden axe and a wooden hoe.');
+  // An older CLI is told as if there had been none.
+  const { belt: _, ...without } = data as { belt?: string[] } & typeof data;
+  expect(t.tellOf(data, RELEASED_CONTRACT)).toEqual(t.tellOf(without as typeof data, RELEASED_CONTRACT));
+  expect(JSON.stringify(t.tellOf(data, RELEASED_CONTRACT))).not.toMatch(/belt|hoe/);
   // What lies there is theirs, as what they drop is.
   expect(t.game.world.putBy.size).toBe(3);
   expect([...t.game.world.putBy.values()].flatMap((p) => p.shares)).toEqual(Array(3).fill({ character: 'human p:1', count: 1 }));

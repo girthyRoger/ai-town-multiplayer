@@ -49,8 +49,11 @@ export function wornTown({ rosa, bo, kept, ...world }: Start) {
     const own = { ...(p?.belt?.length ? { belt: p.belt.map((x) => x.wear) } : {}), ...(p?.carrying ? { arms: p.carrying.wear ?? p.carrying.kind } : {}) };
     return Object.keys(own).length ? own : undefined;
   };
+  /** An event as a player is told it. */
+  const tellOf = (data: EventData, contract = TOOLS_CONTRACT) => tellEvent(1, { at: 0, data } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract }) as { text?: string };
   return {
     ...t,
+    tellOf,
     /** How worn every tool in the town is. */
     wears: () => all(t.game.world.serialize()),
     /** The same, once it is saved as the database takes it, and loaded. */
@@ -67,6 +70,6 @@ export function wornTown({ rosa, bo, kept, ...world }: Start) {
       return Object.fromEntries(Object.entries(found).filter(([, v]) => v !== undefined));
     },
     /** An event in the words that a player is told it with. */
-    toldOf: (data: EventData, contract = TOOLS_CONTRACT) => (tellEvent(1, { at: 0, data } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract }) as { text?: string }).text,
+    toldOf: (data: EventData) => tellOf(data).text,
   };
 }

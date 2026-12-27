@@ -11,6 +11,7 @@ import { plotIn } from './soil.forTests';
 import { Carrying } from './stacks';
 import { TIERS, TOOLS, Tier } from './tools';
 import { RECIPES } from './recipes';
+import { wearTool } from './belt';
 import { WORN_OUT } from './wear';
 import type { EventData } from './eventLog';
 
@@ -87,7 +88,10 @@ describe.each(ROWS)('%s with a tool of the tier %s: %s', (job, tier, kind) => {
     expect([...t.game.world.stacks.values()].filter((s) => s.kind.endsWith('scrap')).map(({ kind: k, count }) => ({ kind: k, count }))).toEqual(scrap.scrap ? [scrap.scrap] : []);
   });
   test(`it has ${WORN_OUT / wears} uses in it`, () => {
-    expect(WORN_OUT / wears).toBe(job === 'felling' ? 50 : 100);
+    const who = { belt: [tool(kind)] as Carrying[] | undefined };
+    let uses = 0;
+    for (; who.belt; uses++) wearTool(who, TOOLS[kind].job);
+    expect(uses).toBe(job === 'felling' ? 50 : 100);
   });
 });
 
