@@ -50,6 +50,8 @@ export const craftingValidator = v.union(
   v.object({ doing: v.literal('toolmaking'), ...made, went: v.optional(v.array(v.union(v.literal('belt'), v.literal('arms'), v.literal('ground')))) }),
   v.object({ doing: v.literal('fishing'), ...seeded }),
   v.object({ doing: v.literal('chopping'), ...seeded }),
+  // At which site, what is being built there, the game time left on this piece, and how many they have worked in (building.ts).
+  v.object({ doing: v.literal('building'), thingId: v.string(), what: v.string(), left: v.number(), done: v.number(), ...inSpirits }),
 );
 export type Crafting = Infer<typeof craftingValidator>;
 export type Craft = Crafting['doing'];

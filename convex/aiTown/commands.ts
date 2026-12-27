@@ -2,6 +2,7 @@
 // API's replay of those still queued (`carryState` in convex/town.ts) both run from this list. The older
 // command (sleep) is not on it yet:
 // they are inputs in player.ts, and replayed one by one in `carryState`.
+import { buildCommands } from './buildCommands';
 import { sellCommands } from './buyers';
 import { chapterCommands } from './chapter';
 import { choppingCommands } from './choppingCommands';
@@ -20,5 +21,5 @@ import { storeCommands } from './stores';
 import { toolCommands } from './toolCommands';
 import { tradeCommands } from './trades';
 
-export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...pickCommands, ...eatCommands, ...farmingCommands, ...fishingCommands, ...choppingCommands, ...millingCommands, ...recipeCommands, ...rentCommands, ...bookCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands, ...toolCommands };
+export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...pickCommands, ...eatCommands, ...farmingCommands, ...fishingCommands, ...choppingCommands, ...buildCommands, ...millingCommands, ...recipeCommands, ...rentCommands, ...bookCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands, ...toolCommands };
 export const isCommand = (name: string): name is keyof typeof COMMANDS => Object.hasOwn(COMMANDS, name);

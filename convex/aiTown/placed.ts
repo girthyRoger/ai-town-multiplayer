@@ -75,14 +75,20 @@ export const pack = (placed: Map<string, Placed>, states: Map<string, ThingState
 export function passRow({ asOf, state, ...thing }: PlacedRow, ms: number): PlacedRow {
   const placed = new Map([[thing.id, thing]]);
   const states = new Map(state ? [[thing.id, { id: thing.id, ...state }]] : []);
-  tickPlaced(placed, ms);
+  tickPlaced(placed, ms, states);
   tickFires(states, ms);
   return rowOf(thing, states.get(thing.id), asOf + ms);
 }
 
-/** Game time passing for what is placed; what is in it ages with all else of its kind (`World.tickThings`). */
-export function tickPlaced(placed: Map<string, Placed>, dt: number) {
-  for (const thing of placed.values()) thing.idleFor += dt;
+/**
+ * Game time passing for what is placed; what is in it ages with all else of its kind (`World.tickThings`). A fire that burns is
+ * in use, so this comes before `tickFires`: of a time in which one goes out, only what is after that counts.
+ */
+export function tickPlaced(placed: Map<string, Placed>, dt: number, states: ReadonlyMap<string, ThingState>) {
+  for (const thing of placed.values()) {
+    const lit = Math.min(dt, states.get(thing.id)?.burnsFor ?? 0);
+    thing.idleFor = lit > 0 ? dt - lit : thing.idleFor + dt;
+  }
 }
 
 /**

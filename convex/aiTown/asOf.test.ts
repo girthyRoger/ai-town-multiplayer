@@ -64,10 +64,10 @@ describe('time passing over a row', () => {
     expect(differ).toEqual([]);
   });
 
-  test('a cell that has turned to grass is left out; what is placed grows idle and burns down; what is stored in it ages', () => {
+  test('a cell that has turned to grass is left out; what is placed burns down and grows idle once it is out; what is stored in it ages', () => {
     expect(passedBlock(FIELD, 1).plots).toHaveLength(FIELD.plots.length - 1);
     const later = passedPlaced(PIT, FIRES[FIRE_PIT].logMs);
-    expect(later).toEqual({ ...PIT, idleFor: 700 + FIRES[FIRE_PIT].logMs, state: { ...PIT.state, burnsFor: FIRES[FIRE_PIT].logMs }, asOf: PIT.asOf + FIRES[FIRE_PIT].logMs });
+    expect(later).toEqual({ ...PIT, idleFor: 0, state: { ...PIT.state, burnsFor: FIRES[FIRE_PIT].logMs }, asOf: PIT.asOf + FIRES[FIRE_PIT].logMs });
     expect(passedPlaced(PIT, 40 * DAY_MS).state).toEqual({ water: 2, holds: PIT.state!.holds });
     const after = (ms: number) => storesOfRows(IN_CHEST.map((r) => passedStored(r, ms)));
     expect(after(1000)).toEqual([{ ...CHEST, items: [{ kind: 'bread', count: 2, age: 1000 }, { kind: 'wheat', count: 9 }, { ...COOKED, age: 2000.5 }] }]);
@@ -107,7 +107,7 @@ describe('which rows are written', () => {
 
   test('one that is new, one that differs from what time made of it, and one whose thing is gone', () => {
     const later = passedPlaced(PIT, HOUR);
-    const used = { ...later, idleFor: 0 };
+    const used = { ...later, price: 3 };
     const other = { ...later, id: 'fire-pit:9,9', x: 9, y: 9 };
     expect(changedThings([PIT, SITE], [used, other])).toEqual({ put: [used, other], gone: [SITE.id] });
     // The clock went on by an hour that did not pass over the soil.

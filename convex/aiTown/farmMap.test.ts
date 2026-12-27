@@ -12,7 +12,7 @@ import { FITTINGS } from './fittings';
 import { misfits } from './ground';
 import { mapNow } from './mapNow';
 import { inMainArea, isWalkable } from './mapRefresh';
-import { standing } from './placedTown.forTests';
+import { person, placedTown, standing } from './placedTown.forTests';
 import { withinReach } from './reach';
 import { DOOR, ThingDef, isThingKind, placeBy } from './things';
 import { cellProps } from './tileClasses';
@@ -176,6 +176,13 @@ test.each([
   const built = corners.map(([x, y]) => ({ kind, x, y }));
   const taken = built.map((corner, i) => misfits(kind, corner, { map: mapNow(map, standing(...built.slice(0, i)), new Map()), soil: new Map() }));
   expect(taken).toEqual(built.map(() => []));
+  // And as players mark it out, one building site after another.
+  const t = placedTown([person('p:1', 0, 0)]);
+  for (const site of built) {
+    t.p('p:1').position = { x: site.x - 1, y: site.y - 1 };
+    t.input('placeSite', { playerId: 'p:1', ...site });
+  }
+  expect([...t.game.world.placed.values()]).toMatchObject(built);
 });
 
 describe('a rock with ore, as the map is generated (town-beo.6)', () => {
