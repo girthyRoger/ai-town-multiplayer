@@ -1,6 +1,6 @@
 import { Infer, ObjectType, v } from 'convex/values';
 import { ThingDef, ThingState, thingDef } from './things';
-import { openedTiles } from './trees';
+import { Placed, RoomTemplate, mapNow } from './mapNow';
 
 // `layer[position.x][position.y]` is the tileIndex or -1 if empty.
 const tileLayer = v.array(v.array(v.number()));
@@ -76,9 +76,12 @@ export class WorldMap {
   tileDim: number;
 
   bgTiles: TileLayer[];
-  // What blocks a cell now; `standing`: as the map has it, with every tree standing, which is what is saved.
+  // What blocks a cell now.
   objectTiles: TileLayer[];
-  private standing: TileLayer[];
+  // SPIKE: the map as it is stored, and what is joined to it.
+  private committed: SerializedWorldMap;
+  placed: Map<string, Placed> = new Map();
+  private templates: Record<string, RoomTemplate> = {};
   animatedSprites: AnimatedSprite[];
   places: Place[];
   things: ThingDef[];
@@ -93,34 +96,30 @@ export class WorldMap {
     this.tileSetDimY = serialized.tileSetDimY;
     this.tileDim = serialized.tileDim;
     this.bgTiles = serialized.bgTiles;
-    this.objectTiles = this.standing = serialized.objectTiles;
+    this.objectTiles = serialized.objectTiles;
     this.animatedSprites = serialized.animatedSprites;
     this.places = serialized.places ?? [];
     this.things = serialized.things ?? [];
     this.areas = serialized.areas ?? [];
     this.townWidth = serialized.townWidth ?? serialized.width;
+    const { width, height, tileSetUrl, tileSetDimX, tileSetDimY, tileDim, bgTiles, objectTiles, animatedSprites, places, things, areas, townWidth } = this;
+    this.committed = { width, height, tileSetUrl, tileSetDimX, tileSetDimY, tileDim, bgTiles, objectTiles, animatedSprites, places, things, areas, townWidth };
+  }
+
+  /** SPIKE: the map is the stored one with what is placed joined to it, and the ground of felled trees open. */
+  rejoin(placed: Map<string, Placed>, states: Map<string, ThingState>, templates = this.templates) {
+    this.placed = placed;
+    this.templates = templates;
+    const { width, bgTiles, objectTiles, places, things, areas } = mapNow(this.committed, placed, states, templates);
+    Object.assign(this, { width, bgTiles, objectTiles, places, things, areas });
   }
 
   /** Opens the ground of the trees that are felled now (town-8lk.2), and closes that of all others. */
   setFelled(states: Map<string, ThingState>) {
-    this.objectTiles = openedTiles(this.standing, this.things, states);
+    this.rejoin(this.placed, states);
   }
 
   serialize(): SerializedWorldMap {
-    return {
-      width: this.width,
-      height: this.height,
-      tileSetUrl: this.tileSetUrl,
-      tileSetDimX: this.tileSetDimX,
-      tileSetDimY: this.tileSetDimY,
-      tileDim: this.tileDim,
-      bgTiles: this.bgTiles,
-      objectTiles: this.standing,
-      animatedSprites: this.animatedSprites,
-      places: this.places,
-      things: this.things,
-      areas: this.areas,
-      townWidth: this.townWidth,
-    };
+    return this.committed;
   }
 }
