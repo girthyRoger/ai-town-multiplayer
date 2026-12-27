@@ -14,6 +14,7 @@
 
 import { hashSecret } from '../util/signIn';
 import { memoryDb } from '../util/memoryDb.forTests';
+import { TOWN_EDITION } from './edition';
 import type { Point } from '../util/types';
 import { parseShape } from './cells';
 import { DAY_MS } from './clock';
@@ -137,7 +138,7 @@ export async function busySpot() {
   const engineId = await db.insert('engines', { running: true, generationNumber: 0, currentTime: BUSY_NOW });
   const worldId = await db.insert('worlds', worldOf(characters));
   for (const row of soilOf(characters)) await db.insert('soilBlocks', { worldId, ...row });
-  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: BUSY_NOW, status: 'running' });
+  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: BUSY_NOW, status: 'running', edition: TOWN_EDITION });
   await db.insert('maps', { worldId, ...oldTown() });
   for (const [name, { description }] of Object.entries(PEOPLE)) await db.insert('playerDescriptions', { worldId, playerId: idOf(name), name, description, character: 'f1' });
   // Tess has had the others in view for ten minutes.

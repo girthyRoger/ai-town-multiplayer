@@ -12,6 +12,7 @@ import { shown } from './aiTown/stacks';
 import { chapterDay, loadChapter } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
 import { loadRows } from './aiTown/rows';
+import { startEdition } from './startAgain';
 
 export const defaultWorldStatus = query({
   handler: async (ctx) => {
@@ -80,6 +81,7 @@ export const stopInactiveWorlds = internalMutation({
 
 export const restartDeadWorlds = internalMutation({
   handler: async (ctx) => {
+    if (await startEdition(ctx)) return;
     const now = Date.now();
 
     // Restart an engine if it hasn't run for 2x its action duration.

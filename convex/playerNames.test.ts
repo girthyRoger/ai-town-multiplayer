@@ -6,6 +6,7 @@ import { Game } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
+import { TOWN_EDITION } from './aiTown/edition';
 
 const contract = SERVED_CONTRACTS[0];
 const SIZE = 20;
@@ -56,7 +57,7 @@ async function town() {
   });
   await db.insert('worlds', { _id: 'world', ...game.world.serialize() });
   for (const d of descriptions) await db.insert('playerDescriptions', { worldId: 'world', ...d });
-  await db.insert('worldStatus', { worldId: 'world', engineId, isDefault: true, lastViewed: Date.now(), status: 'running' });
+  await db.insert('worldStatus', { worldId: 'world', engineId, isDefault: true, lastViewed: Date.now(), status: 'running', edition: TOWN_EDITION });
 
   // Everything the players were told, to check at the end.
   const told: Array<[string, unknown]> = [];
