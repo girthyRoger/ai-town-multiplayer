@@ -1,5 +1,6 @@
 // What a character carries (town-ryd.1, town-ryd.4), their work on the soil (town-ryd.2, town-ryd.3)
 // and milling, baking and eating bread (town-ryd.5, town-ryd.6), on the sheet's "what they are doing" line. The rest of the line is tested in convex/aiTown/doing.test.ts.
+import type { Craft } from '../convex/aiTown/crafting';
 import { STACK_KINDS, STALE_FROM } from '../convex/aiTown/stacks';
 import { doingLine } from './doing';
 
@@ -79,4 +80,18 @@ describe('fishing, on the sheet (town-8lk.1 criterion 13)', () => {
 test('cutting a tree, on the sheet, with what they hold (town-8lk.2)', () => {
   expect(line({ crafting: { doing: 'chopping' } })).toBe('Chopping');
   expect(line({ crafting: { doing: 'chopping' }, carrying: { kind: 'wood', count: 9 } })).toBe('Chopping, carrying 9 wood');
+});
+
+test('metal, planks and fish, on the sheet: what is made, where there are several, and in which building', () => {
+  // As the engine has each (convex/aiTown/crafting.ts).
+  const at = { thingId: 'thing:1', left: 1, done: 0, count: 2, spirits: 1 };
+  const doing: Craft[] = ['mining', 'smelting', 'forging', 'sawing', 'gutting'];
+  const makes: Partial<Record<Craft, string>> = { smelting: 'copper', forging: 'copper axe', sawing: 'plank', gutting: 'gutted fish' };
+  expect(doing.map((work) => line({ inside: work === 'mining' ? undefined : 'smithy', crafting: { ...at, doing: work, makes: makes[work] } }))).toEqual([
+    'Mining',
+    'Smelting copper in the east house',
+    'Forging copper axe in the east house',
+    'Sawing plank',
+    'Gutting fish in the east house',
+  ]);
 });

@@ -14,6 +14,7 @@ import { Carrying, WATER, freshness, told } from '../convex/aiTown/stacks';
 const SAID: Partial<Record<ActivityKind, string>> = {
   fainted: 'fainted from hunger',
   nothing: 'standing around',
+  gutting: 'gutting fish',
 };
 // What reads naturally with "in the east house" after it. Sleep says where itself, and there is no
 // soil to work (town-ryd.2) in a room.
@@ -49,8 +50,8 @@ export function doingLine(
 ): string {
   const activity = activityIn(world, player, nameOf, undefined, 'they');
   const room = player.inside && WITH_ROOM.includes(activity.kind) ? areaName(player.inside) : undefined;
-  // Which food, where there are several (town-eno.9).
-  const making = player.crafting?.makes && activity.kind === player.crafting.doing ? ` ${player.crafting.makes}` : '';
+  // Which food or tool, where there are several (town-eno.9).
+  const making = player.crafting?.makes && !SAID[activity.kind] && activity.kind === player.crafting.doing ? ` ${player.crafting.makes}` : '';
   const text = (SAID[activity.kind] ?? activity.text) + making + (room ? ` in ${room}` : '') + (player.carrying ? `, carrying ${carried(player.carrying)}` : '');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
