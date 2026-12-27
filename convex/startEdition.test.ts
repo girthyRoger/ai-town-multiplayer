@@ -10,10 +10,10 @@ jest.unstable_mockModule('./util/llm', () => ({
     throw new Error(WHY);
   },
 }));
-const { restartDeadWorlds } = await import('./world');
-const { default: init } = await import('./init');
 
 test('nothing is cleared, the host\'s log says why, and an engine that died is started again all the same', async () => {
+  const { restartDeadWorlds } = await import('./world');
+  const { default: init } = await import('./init');
   const { db, rows } = memoryDb();
   const engineId = await db.insert('engines', { running: true, generationNumber: 3, currentTime: 1 });
   const worldId = await db.insert('worlds', { nextId: 1, players: [], conversations: [], agents: [] });
