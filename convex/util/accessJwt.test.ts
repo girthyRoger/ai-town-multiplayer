@@ -5,9 +5,10 @@ const config = { teamDomain: 'https://team.cloudflareaccess.com', audience: 'aud
 const b64url = (data: Uint8Array | string) =>
   Buffer.from(typeof data === 'string' ? Buffer.from(data) : data).toString('base64url');
 
+// A small key: looking for the primes of one of 2048 bits, as Access has, takes ten times as long, and by chance several seconds.
 async function keyPair() {
   return crypto.subtle.generateKey(
-    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 1024, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
     true,
     ['sign', 'verify'],
   );

@@ -71,7 +71,8 @@ export function memoryDb() {
         },
         collect: async () => structuredClone(result()),
         async *[Symbol.asyncIterator]() {
-          yield* structuredClone(result());
+          // One at a time: whoever stops early has copied no more than they read.
+          for (const row of result()) yield structuredClone(row);
         },
       };
       return chain;
