@@ -10,6 +10,7 @@ import { Stack, stackValidator, tickStacks } from './stacks';
 import { Rows, rowsNow } from './asOf';
 import { Soil, tickSoil } from './fields';
 import { Placed, pack, tickPlaced } from './placed';
+import { isLapsed } from './building';
 import { blocksOf } from './soilBlocks';
 import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
@@ -19,7 +20,7 @@ import { Debt, debtValidator } from './debt';
 import { Overdue, overdueNow } from './debts';
 import { KeptFor, KeptHappened, keptValidator, loadKept, tickKept } from './kept';
 import { Stores, loadStores, storeValidator, tickStores } from './stores';
-import type { ForestHappened, Happened } from './happenings';
+import type { ForestHappened, Happened, PlacedHappened } from './happenings';
 import { Chapter, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
 import { PutBy, loadPutBy, putByValidator } from './putBy';
 import { tickFires } from './fires';
@@ -163,21 +164,22 @@ export class World {
 
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
   // Bare soil counts down to being grass again, and crops grow (soil.ts). Fires burn down (fires.ts). Bread ages (stacks.ts), in stores too,
-  // and as the town keeps it. Felled trees grow back (trees.ts). It answers what has spoiled of what is kept, and
-  // which trees are trees again.
-  tickThings(dt: number): Array<KeptHappened | ForestHappened> {
+  // and as the town keeps it. Felled trees grow back (trees.ts). What players put up and nobody cared for goes
+  // (building.ts). It answers what has spoiled of what is kept, which trees are trees again, and what goes.
+  tickThings(dt: number): Array<KeptHappened | ForestHappened | PlacedHappened> {
     for (const [id, state] of this.things) {
       if (state.bareFor === undefined) continue;
       state.bareFor -= dt;
       if (state.bareFor <= 0) this.things.delete(id);
     }
+    tickPlaced(this.placed, dt, this.things);
     tickFires(this.things, dt);
+    const lapsed = [...this.placed.values()].filter(isLapsed).map(({ id }) => ({ what: 'lapsed' as const, id }));
     const grown = tickTrees(this.things, dt);
     tickSoil(this.soil, dt);
-    tickPlaced(this.placed, dt);
     tickStacks(this.stacks, dt);
     tickStores(this.stores, dt);
-    return [...(grown.length ? [{ what: 'treesGrown' as const, trees: grown }] : []), ...tickKept(this.kept, dt)];
+    return [...(grown.length ? [{ what: 'treesGrown' as const, trees: grown }] : []), ...lapsed, ...tickKept(this.kept, dt)];
   }
 
   /** The chapter as it is stored. To ask what it is, `chapterNow`. */

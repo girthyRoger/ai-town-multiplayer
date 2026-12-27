@@ -75,9 +75,15 @@ export function pack(placed: Map<string, Placed>, states: Map<string, ThingState
   return structuredClone([...placed.values()].map(row));
 }
 
-/** Game time passing for what is placed; what is in it ages with all else of its kind (`World.tickThings`). */
-export function tickPlaced(placed: Map<string, Placed>, dt: number) {
-  for (const thing of placed.values()) thing.idleFor += dt;
+/**
+ * Game time passing for what is placed; what is in it ages with all else of its kind (`World.tickThings`). A fire that burns is
+ * in use, so this comes before `tickFires`: of a time in which one goes out, only what is after that counts.
+ */
+export function tickPlaced(placed: Map<string, Placed>, dt: number, states: ReadonlyMap<string, ThingState>) {
+  for (const thing of placed.values()) {
+    const lit = Math.min(dt, states.get(thing.id)?.burnsFor ?? 0);
+    thing.idleFor = lit > 0 ? dt - lit : thing.idleFor + dt;
+  }
 }
 
 /** The id of a thing by its kind and its top left cell. */

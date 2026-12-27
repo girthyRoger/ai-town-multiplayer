@@ -55,14 +55,14 @@ export const goodsCommands = {
     },
     refusal: ({ playerId }, plan, town) => dropRefusal(plan, town.playerOf(playerId) ?? {}),
   }),
-  // Into a barrel, an oven or a fire within reach.
+  // Into a barrel, an oven, a fire or a building site within reach.
   put: answeredAtOnce({
     args: { playerId: v.string(), into: v.string(), count: v.optional(v.number()) },
     plan: (town, { playerId, into, count }) => {
       const hands = handsOf(town, playerId);
-      return hands.ok ? planPut(town.things, town.world.things, hands.who, into, count) : hands;
+      return hands.ok ? planPut(town.things, town.world.things, hands.who, into, count, undefined, town.world.placed) : hands;
     },
-    apply: ({ world, playerOf }, { playerId }, plan) => applyPut(world.things, playerOf(playerId)!, plan),
+    apply: ({ world, playerOf }, { playerId }, plan) => applyPut(world.things, playerOf(playerId)!, plan, world.placed),
     applied: (game, { playerId }, { thing, kind, put }) => {
       const by = doer(game, playerId);
       if (kind === WOOD && hasFire(thing.kind)) game.log({ kind: 'woodPut', ...by, thing: thing.kind, count: put });

@@ -9,10 +9,13 @@
 
 import { FOODS_CONTRACT, knows } from '../contract';
 import type { Actor } from './actor';
+import { bring, wantsOf } from './building';
+import { BUILDING_SITE } from './builds';
 import { FIRE_PIT, MAX_LOGS, OVEN, addLogs, isLit, logsIn } from './fires';
 import { madeIn } from './recipeTable';
 import { Carrying, Stack, WATER, WOOD, knowsStack, stackLimit, stacksInReach } from './stacks';
 import type { ThingDef, ThingState } from './things';
+import type { Placed } from './placed';
 import { withinReach } from './reach';
 import { nearestCell } from './vision';
 
@@ -118,7 +121,8 @@ export type PutPlan =
 
 /**
  * What a put would do. `into`: the kind of thing meant, needed only when several kinds could take it. `isTaken`: what
- * they are told that a kind of thing takes (`knowsTaken`); the engine leaves nothing out.
+ * they are told that a kind of thing takes (`knowsTaken`); the engine leaves nothing out. `placed`: what players put up,
+ * for the building sites, which take what they are built of; absent: none is told of, and nothing is put into one.
  */
 export function planPut(
   things: ThingDef[],
@@ -127,15 +131,17 @@ export function planPut(
   into?: string,
   count?: number,
   isTaken: (container: string, kind: string) => boolean = (container, kind) => capacityOf(container, kind) > 0,
+  placed?: ReadonlyMap<string, Placed>,
 ): PutPlan {
   const holding = who.carrying;
   if (!holding) return { ok: false, reason: 'empty' };
   if (count !== undefined && count > holding.count) return { ok: false, reason: 'tooMany', holding };
-  const reach = thingsInReach(things, who, (kind) => (into ? kind === into : kind in CONTAINERS));
+  const reach = thingsInReach(things, who, (kind) => (!into || kind === into) && (kind in CONTAINERS || (!!placed && kind === BUILDING_SITE)));
   if (!reach.length) return { ok: false, reason: 'none', holding };
-  const takes = reach.filter((t) => isTaken(t.kind, holding.kind));
+  const wanted = (t: ThingDef) => (t.kind === BUILDING_SITE ? wantsOf(placed?.get(t.id), holding.kind) : undefined);
+  const takes = reach.filter((t) => wanted(t) ?? isTaken(t.kind, holding.kind));
   if (!takes.length) return { ok: false, reason: 'wrongKind', holding, into: reach[0].kind };
-  const room = (t: ThingDef) => capacityOf(t.kind, holding.kind) - (holding.kind === WOOD ? logsIn(states, t) : heldIn(states, t.id, holding.kind));
+  const room = (t: ThingDef) => wanted(t) ?? capacityOf(t.kind, holding.kind) - (holding.kind === WOOD ? logsIn(states, t) : heldIn(states, t.id, holding.kind));
   const open = takes.filter((t) => room(t) > 0);
   if (!open.length) return { ok: false, reason: 'full', holding, into: takes[0].kind };
   const kinds = [...new Set(open.map((t) => t.kind))];
@@ -146,9 +152,10 @@ export function planPut(
 }
 
 /** Does the put: the thing holds more, the arms less. */
-export function applyPut(states: States, who: Actor, plan: PutPlan & { ok: true }) {
+export function applyPut(states: States, who: Actor, plan: PutPlan & { ok: true }, placed: Map<string, Placed>) {
   const { thing, kind, put } = plan;
-  if (kind === WOOD) addLogs(states, thing, put);
+  if (thing.kind === BUILDING_SITE) bring(placed, thing.id, kind, put);
+  else if (kind === WOOD) addLogs(states, thing, put);
   else setHeld(states, thing.id, kind, heldIn(states, thing.id, kind) + put);
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;

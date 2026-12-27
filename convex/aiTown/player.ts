@@ -66,6 +66,8 @@ import { Ground, OffTheFire, RECIPES, madeBy, workMake } from './recipes';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
+import { BuildEndReason, buildOverText } from './buildText';
+import { tickRaising } from './raising';
 import { Worked, facingTo, putDownFood, putDownWork } from './work';
 import { spiritsOf, workTime } from './workSpeed';
 import { areaAt } from './areas';
@@ -466,7 +468,7 @@ export class Player {
   }
 
   // Their energy got worse (tired, exhausted).
-  private tellEnergy(game: Game, worse: Level | undefined) {
+  tellEnergy(game: Game, worse: Level | undefined) {
     if (!worse) return;
     game.recordEvent(
       { kind: 'energy', playerId: this.id, state: worse === 2 ? 'exhausted' : 'tired' },
@@ -791,6 +793,7 @@ export class Player {
       if (over === 'done') fellTree(game, game.worldMap.things.find((t) => t.id === crafting.thingId)!, crafting.done, this);
       return over;
     }
+    if (crafting.doing === 'building') return tickRaising(game, this, dt, crafting);
     if (crafting.doing === 'milling') return workMill(game.worldMap.things, this, crafting, dt);
     return this.tickMaking(game, dt, crafting);
   }
@@ -932,13 +935,13 @@ export class Player {
     this.facing = facingTo(this, { x, y }) ?? this.facing;
   }
 
-  stopWork(game: Game, ended: FarmEndReason | CraftEndReason) {
+  stopWork(game: Game, ended: FarmEndReason | CraftEndReason | BuildEndReason) {
     const worked = putDownWork(this, groundIn(game));
     if (worked) this.tellWorked(game, worked, ended);
   }
 
   /** They are told how their work ended, and what came of it. */
-  tellWorked(game: Game, { tilling, farming, crafting, off }: Worked, ended: FarmEndReason | CraftEndReason) {
+  tellWorked(game: Game, { tilling, farming, crafting, off }: Worked, ended: FarmEndReason | CraftEndReason | BuildEndReason) {
     if (off) this.logOffTheFire(game, off);
     if (crafting) {
       const reason = ended as CraftEndReason;
@@ -947,6 +950,12 @@ export class Player {
         const { doing, makes: food, done: count } = crafting;
         const told = { playerId: this.id, count, reason, ...(food ? { food } : {}) };
         game.recordEvent(doing === 'baking' ? { kind: 'baked', ...told } : { kind: 'cooked', ...told, ...(held ? { held } : {}), ...(lies ? { lies } : {}) }, [this.id]);
+        return;
+      }
+      if (crafting.doing === 'building') {
+        const { doing, what: thing, done: count } = crafting;
+        const why = ended as BuildEndReason;
+        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: buildOverText(thing, count, why) }, [this.id]);
         return;
       }
       const count = crafting.doing === 'milling' ? (this.carrying?.count ?? 0) : crafting.done;

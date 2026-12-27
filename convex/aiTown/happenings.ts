@@ -24,7 +24,9 @@ type NotDoneHappened = { what: 'notDone'; playerId: string; character: string; n
 export type ForestHappened = { what: 'treesGrown'; trees: string[] };
 /** The building they were in was taken down (takeDown.ts): they are in front of where it stood. */
 export type PutOut = { what: 'putOut'; playerId: string; now: number; was: PutDown };
-export type Happened = PutOut | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
+/** Nobody cared for what was put up for too long (building.ts), and it goes. */
+export type PlacedHappened = { what: 'lapsed'; id: string };
+export type Happened = PutOut | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -142,6 +144,7 @@ const FOLLOWS: Follows = {
   },
   // Whoever and whatever was on the ground of one is somewhere else now.
   treesGrown: (game) => game.rejoin('treeGrew'),
+  lapsed: (game, { id }) => game.lapse(id),
   putOut: (game, { playerId, now, was: { eating, ...worked } }) => {
     const player = playerOf(game, playerId)!;
     if (eating) player.tellAte(game, eating, 'moved');

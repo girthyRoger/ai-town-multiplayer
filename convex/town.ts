@@ -156,6 +156,9 @@ import { fetchEmbedding } from './util/llm';
 import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake, upFromFaint } from './aiTown/hunger';
 import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
+import { buildDef, takeDownDef } from './api/building';
+import { BUILDING_SITE } from './aiTown/builds';
+import { siteTold } from './aiTown/sites';
 import { BUYERS, STAND, applySell, goodsBought, isBuyer, planSell } from './aiTown/buyers';
 import { FISHING_SPOT, STUMP, TREE, hasFront, isAtWrongSide, isStoodOn, withinReach } from './aiTown/reach';
 import { energyState } from './aiTown/energy';
@@ -1330,14 +1333,14 @@ export const put = mutation({
     refuseIfFainted(me, 'put anything down', args.contract);
     const count = countOf(args.count);
     const into = args.kind === undefined ? undefined : kindOf(args.kind);
-    if (into !== undefined && !(into !== null && into in CONTAINERS && knowsThing(args.contract, into))) {
+    if (into !== undefined && !(into !== null && (into in CONTAINERS || into === BUILDING_SITE) && knowsThing(args.contract, into))) {
       throw new ConvexError(`"${args.kind!.trim()}" is nothing you can put things into.`);
     }
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'put anything down', args.contract);
     const map = await mapAfter(ctx.db, world, carry);
     // Of what they are told of alone.
-    const plan = planPut((map?.things ?? []).filter((t) => knowsThing(args.contract, t.kind)), carry.states, mine, into, count, (container, k) => knowsTaken(args.contract, container, k));
+    const plan = planPut((map?.things ?? []).filter((t) => knowsThing(args.contract, t.kind)), carry.states, mine, into, count, (container, k) => knowsTaken(args.contract, container, k), carry.town.world.placed);
     if (!plan.ok) {
       const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind) && (plan.reason !== 'wrongKind' || knowsTaken(args.contract, plan.into, kind)));
       switch (plan.reason) {
@@ -1359,20 +1362,21 @@ export const put = mutation({
     await keepWorldAlive(ctx, worldStatus);
     // The kind they are told, as in grab.
     await sendInput(ctx, worldStatus, 'put', { playerId: me.id, into: kind, ...(count === undefined ? {} : { count }), answered: answered(mine, plan.kind, plan.put, kind) });
-    applyPut(carry.states, mine, plan);
+    applyPut(carry.states, mine, plan, carry.town.world.placed);
     return {
       kind: plan.kind,
       put: plan.put,
       ...toldTo(args.contract, { kind: plan.kind, count: plan.put }),
       into: kind,
-      ...putInto(plan.thing, carry, args.contract),
+      ...putInto(plan.thing, carry, args.contract, mine.human),
       holding: plan.holding ? shown(plan.holding, args.contract) : null,
     };
   },
 });
 
 /** What is in a thing once something is put into it, as it is told of in view. */
-function putInto(thing: ThingDef, { states, makerOf }: CarryState, contract: string | undefined) {
+function putInto(thing: ThingDef, { states, makerOf, town }: CarryState, contract: string | undefined, character: string | undefined) {
+  if (thing.kind === BUILDING_SITE) return siteTold(town.world.placed.get(thing.id)!, character);
   if (thing.kind === BARREL) return { state: barrelWord(states, thing.id) };
   const holds = knows(contract, FOODS_CONTRACT) ? { holds: goodsIn(states, thing, contract) } : {};
   if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!makerOf(thing.id), contract), ...(knows(contract, FIRE_CONTRACT) ? fireShown(states, thing) : {}), ...holds };
@@ -2253,6 +2257,10 @@ export const chop = seededWork<ChopPlan>('chop', {
   refusal: chopRefusal,
   at: TREE,
 });
+
+// Place and raise what players build, and give up a building site (epics town-p59, town-beo; api/building.ts).
+export const build = mutation(buildDef);
+export const takeDown = mutation(takeDownDef);
 
 // Go to sleep (town-4rn.3): where I stand, on the ground, until there are beds (town-4rn.4). Energy
 // fills while I sleep; I wake by myself when rested or when I become starving, and `stop` gets me

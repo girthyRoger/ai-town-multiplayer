@@ -28,7 +28,7 @@ import type { Placed } from './placed';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
 import { TELLERS } from './tellers';
 import { classProps } from './tileClasses';
-import { COPPER_ROCK, IRON_ROCK, RUBBLE, STOVE, TOLD, TOWN_MAP } from './toldKinds';
+import { COPPER_ROCK, IRON_ROCK, RUBBLE, STOVE, TOLD, TOWN_MAP, kindFor } from './toldKinds';
 import type { WearWord } from './wear';
 import { planChop } from './chopping';
 import { isFelled, isTree } from './trees';
@@ -377,7 +377,7 @@ export function thingsInView(opts: {
   const feeDue = opts.feeDue ?? feesDue({}, undefined);
   const knowsFoods = knows(opts.contract, FOODS_CONTRACT);
   const isTaken = (container: string, kind: string) => knowsTaken(opts.contract, container, kind);
-  const put = planPut(opts.things, opts.states, viewer, undefined, undefined, isTaken);
+  const put = planPut(opts.things, opts.states, viewer, undefined, undefined, isTaken, kindFor(opts.contract, BUILDING_SITE) ? opts.placed : undefined);
   // What could be made there now: each by name, and for an older CLI the one food it knows, by the verb alone.
   const makeHere = (verb: 'bake' | 'cook', thing: ThingDef) => {
     const foods = foodsMade(verb === 'bake' ? 'baking' : 'cooking', (kind) => knowsStack(opts.contract, kind));

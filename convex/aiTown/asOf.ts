@@ -39,7 +39,7 @@ export function passedPlaced(row: PlacedRow, dt: number): PlacedRow {
   const ms = Math.max(0, dt);
   const { placed, states, stores } = unpack([row]);
   const [stateOf, storeOf] = [new Map(states.map((s) => [s.id, s])), loadStores(stores)];
-  tickPlaced(placed, ms);
+  tickPlaced(placed, ms, stateOf);
   tickFires(stateOf, ms);
   tickStores(storeOf, ms);
   return pack(placed, stateOf, storeOf, row.asOf + ms)[0];
