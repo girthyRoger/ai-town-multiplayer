@@ -404,6 +404,8 @@ export function thingsInView(opts: {
     const told = (id: string) => (id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone');
     const who = (id: string | undefined) => (id === undefined ? undefined : told(id));
     const tellingOf = (it: ThingDef) => ({ viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed: opts.placed ?? NOTHING_PLACED, contract: opts.contract, inReach: withinReach(opts.from, it), hands, free, who: told });
+    // How it has worn, and to repair it (town-beo.5, town-b4k.10): for a CLI that can, which is one that is told of the stove as such.
+    const upkeepOf = (it: ThingDef): ReturnType<typeof tellUpkeep> => (kindFor(opts.contract, STOVE) === STOVE ? tellUpkeep(it, tellingOf(it)) : { actions: [] });
     let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wear' | 'detail' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
@@ -423,11 +425,11 @@ export function thingsInView(opts: {
       const canFill = hands && planFill(opts.states, viewer, waterSource([thing], opts.states, viewer, undefined)).ok;
       own = { state: barrelWord(opts.states, thing.id), actions: [...(canFill ? ['grab'] : []), ...putHere(thing)] };
     } else if (thing.kind === OVEN) {
-      own = { state: ovenWord(opts.states, thing.id, !!opts.makerOf?.(thing.id), opts.contract), ...fireShown(opts.states, thing), ...goodsHere(thing), actions: [...putHere(thing), ...makeHere('bake', thing)] };
+      const { actions, ...upkeep } = upkeepOf(thing);
+      own = { state: ovenWord(opts.states, thing.id, !!opts.makerOf?.(thing.id), opts.contract), ...fireShown(opts.states, thing), ...goodsHere(thing), ...upkeep, actions: [...putHere(thing), ...makeHere('bake', thing), ...actions] };
     } else if (thing.kind === FIRE_PIT || thing.kind === STOVE) {
       const { fire, burns } = fireShown(opts.states, thing);
-      // The stove wears, and is repaired (town-b4k.10): for a CLI that is told that it is one.
-      const { actions = [], ...upkeep } = thing.kind === STOVE && kindFor(opts.contract, STOVE) === STOVE ? tellUpkeep(thing, tellingOf(thing)) : {};
+      const { actions, ...upkeep } = thing.kind === STOVE ? upkeepOf(thing) : { actions: [] };
       own = { state: fire, ...(burns ? { burns } : {}), ...goodsHere(thing), ...upkeep, actions: [...putHere(thing), ...makeHere('cook', thing), ...actions] };
     } else if (thing.kind === WINDMILL) {
       own = { actions: free && planMill([thing], viewer, feeDue).ok ? ['mill'] : [] };

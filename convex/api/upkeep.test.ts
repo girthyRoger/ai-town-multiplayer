@@ -23,6 +23,14 @@ describe('how it is told', () => {
     expect(JSON.stringify(await t.thing('Rosa', 'smithy'))).not.toMatch(/80/);
   });
 
+  test('an oven too, to a CLI that can repair it', async () => {
+    const t = await grass({ rosa: { ...MALLET, carrying: { kind: 'plank', count: 1 } }, placed: [stands('oven', { id: 'oven:4,6', y: 6, state: { wear: 80 } })] });
+    expect(await t.thing('Rosa', 'oven')).toMatchObject({ wear: 'nearly worn out', actions: expect.arrayContaining(['repair']) });
+    const [old] = (await t.as('Rosa', look, {}, RELEASED_CONTRACT)).things.filter((x: any) => x.kind === 'oven');
+    expect(old.wear).toBeUndefined();
+    expect(old.actions).not.toContain('repair');
+  });
+
   test('to repair it is not offered while a log would take off more than there is; asked for, it is done all the same', async () => {
     const t = await grass({ bram: { ...MALLET, ...wood(3) }, placed: [stands('smithy', { state: { wear: 2 } })] });
     expect(await t.thing('Bram', 'smithy')).toMatchObject({ actions: ['take down'] });
