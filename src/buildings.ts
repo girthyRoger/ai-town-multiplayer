@@ -3,6 +3,7 @@ import { BUILDS } from '../convex/aiTown/builds';
 import { STOVE } from '../convex/aiTown/fires';
 import type { Placed } from '../convex/aiTown/placed';
 import type { ThingDef, ThingState } from '../convex/aiTown/things';
+import { RUN_DOWN } from '../convex/aiTown/upkeep';
 import type { BuildingStage } from './pictures';
 
 // What the page shows of what players put up (epic town-beo): how far it is built, whose it is, and whether anyone looks after it.
@@ -37,8 +38,6 @@ export function materialsOf({ brought, done }: NonNullable<Placed['site']>): { w
 
 /** The one building of the map's own (data/places.ts), which the page draws, as how it looks changes. */
 export const PUBLIC_HOUSE = 'public-house';
-// From how much wear on it is drawn run-down, in percent. It stands in for Upkeep's own number (town-b4k.10).
-const RUN_DOWN = 50;
 /** Whether the public building is run-down: by how worn its stove is, which is all there that wears. */
 export const isRunDown = (states: ReadonlyMap<string, ThingState>, things: Array<Pick<ThingDef, 'id' | 'kind'>>) =>
   things.some(({ id, kind }) => kind === STOVE && (states.get(id)?.wear ?? 0) >= RUN_DOWN);
