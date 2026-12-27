@@ -42,6 +42,10 @@ export function pathPosition(
     const segmentStart = queryPath(path, i);
     const segmentEnd = queryPath(path, i + 1);
     if (segmentStart.t <= time && time <= segmentEnd.t) {
+      // A segment too short to take any time (a rounding error long): it is over as it begins.
+      if (segmentStart.t === segmentEnd.t) {
+        return { position: segmentEnd.position, facing: segmentStart.facing, velocity: 0 };
+      }
       const interp = (time - segmentStart.t) / (segmentEnd.t - segmentStart.t);
       return {
         position: {
