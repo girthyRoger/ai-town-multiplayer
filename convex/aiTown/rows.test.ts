@@ -4,6 +4,7 @@ import { placedNow } from '../world';
 import { memoryDb } from '../util/memoryDb.forTests';
 import { MAX_HUMAN_PLAYERS } from '../constants';
 import { DAY_MS, timeOfDay } from './clock';
+import { TOWN_EDITION } from './edition';
 import { makeMap } from './coinsTown.forTests';
 import { FIRES, FIRE_PIT } from './fires';
 import { Game } from './game';
@@ -26,7 +27,7 @@ async function townOf({ plots = [], placed = [], stored = [], world = {} }: { pl
   const { db, rows } = memoryDb();
   const engineId = await db.insert('engines', { running: true, generationNumber: 0, currentTime: 0 });
   const worldId = await db.insert('worlds', { nextId: 100, players: [], conversations: [], agents: [], clock: { time: START }, ...world });
-  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: 0, status: 'running' });
+  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: 0, status: 'running', edition: TOWN_EDITION });
   await db.insert('maps', { worldId, ...makeMap() });
   for (const row of blocksOf(plots, START)) await db.insert('soilBlocks', { worldId, ...row });
   for (const row of placed) await db.insert('placed', { worldId, ...row });

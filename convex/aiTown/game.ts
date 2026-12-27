@@ -5,7 +5,7 @@ import { perceptionEvents, Snapshot, snapshot } from './perception';
 import { rememberSeen } from './lately';
 import { noteConversation, scorer } from './salience';
 import { activityIn } from './commitment';
-import { Infer, v } from 'convex/values';
+import { ConvexError, Infer, v } from 'convex/values';
 import { Doc, Id } from '../_generated/dataModel';
 import {
   ActionCtx,
@@ -36,6 +36,7 @@ import { HistoricalObject } from '../engine/historicalObject';
 import { AgentDescription, serializedAgentDescription } from './agentDescription';
 import { parseMap, serializeMap } from '../util/object';
 import { EndedConversation, endedConversationFields } from './conversation';
+import { isOldEdition } from './edition';
 import {
   EventData,
   LogData,
@@ -244,6 +245,9 @@ export class Game extends AbstractGame {
       .unique();
     if (!worldStatus) {
       throw new Error(`No engine found for world ${worldId}`);
+    }
+    if (isOldEdition(worldStatus)) {
+      throw new ConvexError({ kind: 'engineNotRunning', message: `World ${worldId} is of an earlier edition of the town, and is about to be cleared` });
     }
     const engine = await loadEngine(db, worldStatus.engineId, generationNumber);
     const playerDescriptionsDocs = await db

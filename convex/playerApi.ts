@@ -5,6 +5,7 @@ import { ConvexError } from 'convex/values';
 import { DatabaseReader, MutationCtx } from './_generated/server';
 import { Doc, Id } from './_generated/dataModel';
 import { areaName } from './aiTown/areas';
+import { isOldEdition } from './aiTown/edition';
 import { engineInsertInput } from './engine/abstractGame';
 import { InputArgs, InputNames } from './aiTown/inputs';
 import { visiblePlayerIds } from './aiTown/vision';
@@ -444,7 +445,8 @@ export async function defaultWorldStatus(db: DatabaseReader) {
 
 export async function loadDefaultWorld(db: DatabaseReader) {
   const worldStatus = await defaultWorldStatus(db);
-  if (!worldStatus) {
+  // One of an earlier edition is about to be cleared (startAgain.ts).
+  if (!worldStatus || isOldEdition(worldStatus)) {
     throw new ConvexError('The town has not been set up yet');
   }
   const world = await db.get(worldStatus.worldId);
