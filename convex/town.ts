@@ -31,6 +31,7 @@ import {
   compassDirection,
   findTarget,
   matchName,
+  placesNamed,
   viewFrom,
   inSight,
   visiblePlayerIds,
@@ -114,7 +115,8 @@ import { cellsOfRun, farmingCommands } from './aiTown/farmingCommands';
 import { fieldOfWork } from './aiTown/fieldWork';
 import { Field, fieldName } from './aiTown/fields';
 import { CROPS, isBare, thirst } from './aiTown/soil';
-import { aThing, listNames, playerName, SOMEONE } from './aiTown/names';
+import { aThing, capital, listNames, playerName, SOMEONE } from './aiTown/names';
+import { About, Asked, aboutOf } from './aiTown/about';
 import {
   BED,
   BERRY_BUSH,
@@ -132,10 +134,11 @@ import {
   spotOf,
   theThing,
   thingWithinReach,
-  whereIs,
   seatingWithinReach,
   ThingDef,
 } from './aiTown/things';
+import { kindName, knowsGround, tooFar, whereTold } from './aiTown/telling';
+import { mineTold, placeByCells, playerByCells, surroundings, thingByCells } from './aiTown/groundView';
 import {
   DEFAULT_RECALL,
   MAX_RECALL,
@@ -447,8 +450,20 @@ export const join = mutation({
   },
 });
 
+/** What `look <thing>` asks for. `from`: who asks and what they see; absent: they are not in the town, or their CLI is older. */
+function allAbout(query: string, contract: string | undefined, from: Omit<Asked, 'known' | 'effect'> | undefined): About {
+  if (!knowsGround(contract)) throw new ConvexError('Looking at one thing needs a newer town CLI. Update the town CLI.');
+  if (!from) throw new ConvexError(NOT_IN_TOWN);
+  const { me, map } = from;
+  const known = placesNamed(me, map.places ?? [], { width: map.townWidth ?? map.width, height: map.height });
+  const found = aboutOf(query, { ...from, known, effect: (kind) => effectOf(kind, contract) });
+  if ('error' in found) throw new ConvexError(found.error);
+  return found;
+}
+
 export const look = query({
-  args: { token: v.string(), contract: v.optional(v.string()) },
+  // `about`: what to tell all about, besides (aiTown/about.ts), for a CLI that knows the ground.
+  args: { token: v.string(), contract: v.optional(v.string()), about: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const tokenDoc = await authenticate(ctx.db, args.token, args.contract);
     const { world, worldStatus } = await loadDefaultWorld(ctx.db);
@@ -467,7 +482,7 @@ export const look = query({
     // Only what this player can see (town-lx6.2): nothing out of view is reported.
     // Stacks, what people carry and the soil (epic town-ryd), for a CLI that knows about them.
     const carry = knows(args.contract, FARMING_CONTRACT) ? await carryState(ctx.db, worldStatus.engineId, world) : undefined;
-    const lookMap = me ? await mapAfter(ctx.db, world, carry) : null;
+    const lookMap = me || knowsGround(args.contract) ? await mapAfter(ctx.db, world, carry) : null;
     const places = lookMap?.places ?? [];
     const carried = (playerId: string) => {
       const carrying = carry?.carrierOf(playerId)?.carrying;
@@ -512,6 +527,12 @@ export const look = query({
         })
       : { players: [], places: [] };
     if (!knows(args.contract, DRAUGHTS_CONTRACT)) for (const p of view.players) delete (p as { seated?: boolean }).seated;
+
+    // By its cells, for a CLI that knows the ground (epic town-zy8).
+    const ground = me && lookMap && carry && knowsGround(args.contract) ? { me, map: lookMap, soil: carry.soil, placed: carry.town.world.placed, states: carry.states } : undefined;
+
+    const around = ground && surroundings(ground);
+    const about = args.about === undefined ? undefined : allAbout(args.about, args.contract, ground && { ...ground, ...around, things, players: view.players });
 
     const lookFading =
       me && outCold(me) === 'asleep' && knows(args.contract, DREAM_CONTRACT)
@@ -701,6 +722,9 @@ export const look = query({
           : { moving: false }),
       },
       map: { width: mapwidth, height: mapheight },
+      ...(knowsGround(args.contract) && carry ? { worldId: world._id, mine: mineTold({ soil: carry.soil, placed: carry.town.world.placed }, { human: tokenDoc._id }, places) } : {}),
+      ...around,
+      ...(about ? { about } : {}),
       // The time of day, as a word (town-4rn.1).
       time: timeView(world.clock),
       vision: visionRules(),
@@ -710,7 +734,7 @@ export const look = query({
               view.players.map(async (p) => {
                 const { actions: pays, ...owed } = payAction(carry, me, p.playerId, args.contract);
                 return {
-                  ...p,
+                  ...(ground ? playerByCells(p, me, world.players.find((other) => other.id === p.playerId)) : p),
                   ...carried(p.playerId),
                   ...working(p.playerId),
                   ...playing(p.playerId),
@@ -728,11 +752,11 @@ export const look = query({
               }),
             )
           : view.players,
-      places: view.places,
+      places: ground ? view.places.map((p) => placeByCells(p, ground)) : view.places,
       // Things in view (town-3xm.2): berry bushes, by kind, state, nearest place and what can be done;
       // stacks on the ground, with how many there are (town-ryd.1); and fields of tilled soil, each
       // once, with its tiles by state (town-ryd.2).
-      things,
+      things: things.map(({ detail: _, ...t }) => (ground ? thingByCells(t, ground) : t)),
       conversation,
       invites,
       myInvite,
@@ -1171,7 +1195,7 @@ export const eat = mutation({
         throw new ConvexError(
           works.length
             ? `${what}. What works here: ${works.join(', ')}.`
-            : `${food !== undefined ? `${what}. ` : inArms === RAW_FISH && knowsStack(args.contract, inArms) ? "Raw fish can't be eaten. " : ''}There's nothing to eat within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and none in view.'}`,
+            : `${food !== undefined ? `${what}. ` : inArms === RAW_FISH && knowsStack(args.contract, inArms) ? "Raw fish can't be eaten. " : ''}There's nothing to eat within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : ', and none in view.'}`,
         );
       }
       if (food !== BERRY_BUSH) {
@@ -1179,7 +1203,7 @@ export const eat = mutation({
         if (eater.eating?.breadLeft !== undefined && (eater.eating.food ?? BREAD) === kind) return { kind, already: true };
         if (!at(kind)) {
           const next = inView.find((t) => t.kind === kind);
-          throw new ConvexError(`You carry no ${some(kind)}, and there's none within reach${next ? `. Nearest: ${describeThing(next)}.` : ' or in view.'}`);
+          throw new ConvexError(`You carry no ${some(kind)}, and there's none within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : ' or in view.'}`);
         }
         if (me.hunger.value >= 100) {
           throw new ConvexError("You're full.");
@@ -1194,7 +1218,7 @@ export const eat = mutation({
     }
     const pointTo = (except?: string) => {
       const next = bushes.find((t) => t.id !== except && hasFood(t));
-      if (next) return ` Nearest: ${describeThing(next)}.`;
+      if (next) return ` Nearest: ${describeThing(next, args.contract)}.`;
       return ` ${noBushWithBerries(!!except)}`;
     };
     if (me.eating?.thingId) {
@@ -1256,7 +1280,7 @@ export const grab = mutation({
         // The nearest water in view: open, or in a barrel.
         const next = inView.find((t) => t.kind === WATER || (t.kind === BARREL && t.state !== 'empty'));
         const why = fillRefusal(fill);
-        throw new ConvexError(fill.reason === 'none' ? pointing(why, next) : fill.reason === 'otherKind' ? `${why} ${dropHint(fill.holding)}` : why);
+        throw new ConvexError(fill.reason === 'none' ? pointing(args.contract, why, next) : fill.reason === 'otherKind' ? `${why} ${dropHint(fill.holding)}` : why);
       }
       await keepWorldAlive(ctx, worldStatus);
       await sendInput(ctx, worldStatus, 'grab', { playerId: me.id, kind: WATER, ...(count === undefined ? {} : { count }), answered: answered(mine, WATER, fill.taken) });
@@ -1270,7 +1294,7 @@ export const grab = mutation({
       const why = grabRefusal(plan, kind);
       if (plan.reason === 'none') {
         const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
-        throw new ConvexError(pointing(why, inView.find((t) => (kind ? t.kind === kind : isStackKind(t.kind) && known(t.kind) && t.kind !== WATER))));
+        throw new ConvexError(pointing(args.contract, why, inView.find((t) => (kind ? t.kind === kind : isStackKind(t.kind) && known(t.kind) && t.kind !== WATER))));
       }
       throw new ConvexError(plan.reason === 'otherKind' ? `${why} ${dropHint(plan.holding)}` : why);
     }
@@ -1301,7 +1325,7 @@ export const pick = mutation({
       if (plan.reason === 'otherKind') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
       if (plan.reason === 'none' || plan.reason === 'bare' || plan.reason === 'tooFew' || plan.reason === 'taken') {
         const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BERRY_BUSH && t.state === 'berries' && !withinReach(me.position, t));
-        throw new ConvexError(next ? `${why} Nearest: ${describeThing(next)}.` : `${why} ${noBushWithBerries(plan.reason !== 'none')}`);
+        throw new ConvexError(next ? `${why} Nearest: ${describeThing(next, args.contract)}.` : `${why} ${noBushWithBerries(plan.reason !== 'none')}`);
       }
       throw new ConvexError(why);
     }
@@ -1339,13 +1363,13 @@ export const put = mutation({
     // Of what they are told of alone.
     const plan = planPut((map?.things ?? []).filter((t) => knowsThing(args.contract, t.kind)), carry.states, mine, into, count, (container, k) => knowsTaken(args.contract, container, k));
     if (!plan.ok) {
-      const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind) && (plan.reason !== 'wrongKind' || knowsTaken(args.contract, plan.into, kind)));
+      const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind) && (plan.reason !== 'wrongKind' || knowsTaken(args.contract, plan.into, kind)), (kind) => kindName(args.contract, kind));
       switch (plan.reason) {
         case 'none': {
           // The nearest of what was named; else, for water, the nearest barrel (town-ryd.4, criterion 12).
           const sought = into ?? (plan.holding.kind === WATER ? BARREL : undefined);
           const next = sought && map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === sought);
-          throw new ConvexError(`${pointing(why, next || null, into ? undefined : '.')} ${dropHint(plan.holding)}`);
+          throw new ConvexError(`${pointing(args.contract, why, next || null, into ? undefined : '.')} ${dropHint(plan.holding)}`);
         }
         case 'wrongKind':
           throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
@@ -1397,7 +1421,7 @@ export const store = query({
     const mine = meAfter(carry, me, 'look into your store', args.contract);
     const map = await mapAfter(ctx.db, world, carry);
     const [kind] = storesInReach(map?.things ?? [], mine);
-    if (!kind) refuseNoStoreInReach(world, me, map, carry);
+    if (!kind) refuseNoStoreInReach(args.contract, world, me, map, carry);
     return { kind, items: storeView(carry.stores, kind, mine.human, args.contract).filter((i) => knowsStack(args.contract, i.kind)) };
   },
 });
@@ -1416,7 +1440,7 @@ export const deposit = mutation({
     const map = await mapAfter(ctx.db, world, carry);
     const plan = planDeposit(storesInReach(map?.things ?? [], mine), carry.stores, mine, count);
     if (!plan.ok) {
-      if (plan.reason === 'noStore') refuseNoStoreInReach(world, me, map, carry);
+      if (plan.reason === 'noStore') refuseNoStoreInReach(args.contract, world, me, map, carry);
       throw new ConvexError(depositRefusal(plan, (k) => knowsStack(args.contract, k)));
     }
     await keepWorldAlive(ctx, worldStatus);
@@ -1454,7 +1478,7 @@ export const withdraw = mutation({
     const map = await mapAfter(ctx.db, world, carry);
     const plan = planWithdraw(storesInReach(map?.things ?? [], mine), carry.stores, mine, kind, count);
     if (!plan.ok) {
-      if (plan.reason === 'noStore') refuseNoStoreInReach(world, me, map, carry);
+      if (plan.reason === 'noStore') refuseNoStoreInReach(args.contract, world, me, map, carry);
       throw new ConvexError(withdrawRefusal(plan, kind));
     }
     await keepWorldAlive(ctx, worldStatus);
@@ -1515,7 +1539,7 @@ export const sellOrRefuse = internalMutation({
       if (plan.reason === 'none') {
         const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isBuyer(t.kind));
         const side = next && isAtWrongSide(me.position, next) ? ' It buys only from in front, on its south side.' : '';
-        throw new ConvexError(`${pointing(why, next, ', and nothing in view.')}${side}`);
+        throw new ConvexError(`${pointing(args.contract, why, next, ', and nothing in view.')}${side}`);
       }
       if (plan.reason !== 'enough') throw new ConvexError(why);
       const { buyer, holding } = plan;
@@ -1668,8 +1692,7 @@ async function cantTradeWith(db: DatabaseReader, me: WorldPlayer, other: WorldPl
   const out = outCold(other);
   if (out) return `${them} can't trade: ${outColdText(them, out)}`;
   if (handsReach(me, other)) return undefined;
-  const where = whereIs({ distance: distance(me.position, other.position), direction: compassDirection(me.position, other.position), near: null });
-  return `${them} is ${where}: too far away to trade.`;
+  return tooFar(contract, me.position, them, other.position, 'trade');
 }
 
 /** ['trade'] when I could offer this person in view a trade now, in a conversation or not (town-3fb.5). */
@@ -1816,7 +1839,7 @@ export const collect = mutation({
       const why = collectRefusal(plan, kind);
       if (plan.reason !== 'noBoard') throw new ConvexError(why);
       const map = await mapAfter(ctx.db, world, carry);
-      throw new ConvexError(pointing(why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BOARD)));
+      throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BOARD)));
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'collect', { playerId: me.id, ...(kind ? { kind } : {}), ...(count === undefined ? {} : { count }), answered: answered(mine, plan.kind, plan.taken) });
@@ -1858,7 +1881,7 @@ export const read = mutation({
     if (!near) {
       if (inReach.length) throw new ConvexError(WHICH_BOOK);
       const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => isReadable(t.kind) && knowsThing(args.contract, t.kind));
-      throw new ConvexError(`There's nothing to read within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and nothing in view.'}`);
+      throw new ConvexError(`There's nothing to read within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : ', and nothing in view.'}`);
     }
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
     const board = await loadBoard(ctx.db, world._id);
@@ -1979,7 +2002,7 @@ export const plant = mutation({
       const why = plantRefusal(plan, crop);
       if (plan.reason === 'armsFull') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
       if (plan.reason !== 'none') throw new ConvexError(why);
-      throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(ctx.db, world, me, carry, 'bare soil')}`);
+      throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(args.contract, ctx.db, world, me, carry, 'bare soil')}`);
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'plant', begun);
@@ -2009,7 +2032,7 @@ export const harvest = mutation({
       const why = harvestRefusal(plan);
       if (plan.reason === 'otherKind' || plan.reason === 'noRoom') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
       if (plan.reason !== 'none') throw new ConvexError(why);
-      throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(ctx.db, world, me, carry, 'ripe crop')}`);
+      throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(args.contract, ctx.db, world, me, carry, 'ripe crop')}`);
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'harvest', begun);
@@ -2039,7 +2062,7 @@ export const water = mutation({
     const plan = withHands(farmingCommands.water.plan(carry.town, begun));
     if (!plan.ok) {
       const why = waterRefusal(plan, me);
-      if (plan.reason === 'noField') throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(ctx.db, world, me, carry)}`);
+      if (plan.reason === 'noField') throw new ConvexError(`${why.slice(0, -1)}${await nearestSoil(args.contract, ctx.db, world, me, carry)}`);
       throw new ConvexError(plan.reason === 'noWater' && plan.holding ? `${why} ${dropHint(plan.holding)}` : why);
     }
     await keepWorldAlive(ctx, worldStatus);
@@ -2063,7 +2086,7 @@ export const mill = mutation({
     if (workOf(mine) === 'milling') return { ...toMill(mine.carrying?.count ?? 0), already: true };
     const map = await mapAfter(ctx.db, world, carry);
     const plan = planMill(map?.things ?? [], mine, feesDue(carry.town.world, mine.human));
-    if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan, { refusal: (refused) => millRefusal(refused, args.contract), at: WINDMILL });
+    if (!plan.ok) return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal: (refused) => millRefusal(refused, args.contract), at: WINDMILL });
     await keepWorldAlive(ctx, worldStatus);
     const how = spiritsOf(mine);
     await sendInput(ctx, worldStatus, 'mill', { playerId: me.id, ...because, ...how, answered: { character: mine.human! } });
@@ -2124,11 +2147,11 @@ async function make(ctx: MutationCtx, verb: keyof typeof MAKING, args: { token: 
   if (!plan.ok) {
     // With nothing named there is no one food to speak of, and the pit is not told what it lacks for one.
     if (newer && !named && verb === 'cook' && (plan.reason === 'notCarried' || plan.reason === 'lacks')) {
-      throw new ConvexError("There's nothing to cook here now: not in this fire pit, and not in your arms.");
+      throw new ConvexError(`There's nothing to cook here now: not in this ${kindName(args.contract, at!)}, and not in your arms.`);
     }
     const refusal = (refused: MakePlan & { ok: false }, nameOf: (playerId: string) => string) =>
       (verb === 'bake' ? bakeRefusal : cookRefusal)(refused, nameOf, { food, contract: args.contract });
-    return refuseWork(ctx.db, world, me, carry, plan, { refusal, at });
+    return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal, at });
   }
   await keepWorldAlive(ctx, worldStatus);
   const how = spiritsOf(mine);
@@ -2144,14 +2167,14 @@ async function readBook(ctx: MutationCtx, contract: string | undefined, world: W
   const carry = await carryState(ctx.db, worldStatus.engineId, world);
   const mine = meAfter(carry, me, 'read anything', contract);
   const plan = planRead(map?.things ?? [], mine, name);
-  if (!plan.ok) throw new ConvexError(shelfRefusal(plan, world, me, map, carry));
+  if (!plan.ok) throw new ConvexError(shelfRefusal(contract, plan, world, me, map, carry));
   const { book, title } = plan;
   await logNow(ctx.db, world, { kind: 'bookRead', playerId: me.id, character: mine.human!, book });
   return { kind: BOOKSHELF, book, title, sections: BOOKS[book].write() };
 }
 
-const shelfRefusal = (plan: Parameters<typeof bookRefusal>[0], world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState) =>
-  plan.reason === 'noShelf' ? pointing(bookRefusal(plan), map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BOOKSHELF)) : bookRefusal(plan);
+const shelfRefusal = (contract: string | undefined, plan: Parameters<typeof bookRefusal>[0], world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState) =>
+  plan.reason === 'noShelf' ? pointing(contract, bookRefusal(plan), map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BOOKSHELF)) : bookRefusal(plan);
 
 // Buy a book next to a bookshelf (town-0jt.2): the coins go to the town, and it is mine to read there from then on.
 // Like grab, it takes no time.
@@ -2165,7 +2188,7 @@ export const buy = mutation({
     const mine = meAfter(carry, me, 'buy anything', args.contract);
     const map = await mapAfter(ctx.db, world, carry);
     const plan = planBuy(map?.things ?? [], mine, args.book);
-    if (!plan.ok) throw new ConvexError(shelfRefusal(plan, world, me, map, carry));
+    if (!plan.ok) throw new ConvexError(shelfRefusal(args.contract, plan, world, me, map, carry));
     const { book, title, price } = plan;
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'buy', { playerId: me.id, book, answered: { character: mine.human! } });
@@ -2189,7 +2212,7 @@ export const rent = mutation({
     if (!plan.ok) {
       const why = rentRefusal(plan);
       if (plan.reason !== 'none') throw new ConvexError(why);
-      throw new ConvexError(pointing(why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isRented(t.kind)), ', and nothing in view.'));
+      throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isRented(t.kind)), ', and nothing in view.'));
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'rent', { playerId: me.id, thing: plan.kind, answered: { character: mine.human! } });
@@ -2221,7 +2244,7 @@ function seededWork<Plan extends { ok: true } | WorkRefused>(
       if (mine.crafting && WORK_COMMITMENTS[mine.crafting.doing] === name) return { already: true };
       const map = await mapAfter(ctx.db, world, carry);
       const plan = work.plan({ map, mine, carry });
-      if (!plan.ok) return refuseWork(ctx.db, world, me, carry, plan as Exclude<Plan, { ok: true }>, work);
+      if (!plan.ok) return refuseWork(args.contract, ctx.db, world, me, carry, plan as Exclude<Plan, { ok: true }>, work);
       await keepWorldAlive(ctx, worldStatus);
       const how = spiritsOf(mine);
       await sendInput(ctx, worldStatus, name, { playerId: me.id, seed: seedOf(Math.random()), ...because, ...how, answered: { character: mine.human! } });
@@ -2347,7 +2370,7 @@ export const sit = mutation({
     const table = seatingWithinReach(map?.things ?? [], me);
     if (!table) {
       const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => isSeating(t.kind));
-      throw new ConvexError(`There's nowhere to sit within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and nowhere in view.'}`);
+      throw new ConvexError(`There's nowhere to sit within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : ', and nowhere in view.'}`);
     }
     const chair = freeChair(table, at(table), me.position);
     if (chair === undefined) {
@@ -2649,7 +2672,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
   [TREE]: 'A tree: next to one, town chop cuts it down, which takes a while, and the wood it leaves lies where it stood, for anyone. One character cuts a tree at a time. A stump can be walked across, and in time is a tree again.',
   [FIRE_PIT]: (contract) =>
     knows(contract, FOODS_CONTRACT)
-      ? 'A fire pit burns wood, for anyone to use: next to one, town put puts in the wood you carry, or what food is made of, and it is lit while there is wood in it. Next to a lit one, town cook cooks the raw fish you carry, and town cook <food> makes a food of what is in the pit.'
+      ? `${capital(aThing(kindName(contract, FIRE_PIT)))} burns wood, for anyone to use: next to one, town put puts in the wood you carry, or what food is made of, and it is lit while there is wood in it. Next to a lit one, town cook cooks the raw fish you carry, and town cook <food> makes a food of what is in the ${knowsGround(contract) ? kindName(contract, FIRE_PIT) : 'pit'}.`
       : 'A fire pit burns wood, for anyone to use: next to one, town put puts in the wood you carry, and it is lit while there is wood in it. Next to a lit one, town cook cooks the raw fish you carry.',
   [WATER]:
     "Open water fills your buckets, one in each hand: next to it, town grab water fills both. Water can't lie on the ground: town drop tips it out.",
@@ -2671,6 +2694,10 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
       ? 'Tilled soil is ground where crops grow, and a field belongs to who tilled it: town till makes plain grass into soil of yours, and next to your field town plant <crop> sows its bare cells and town harvest reaps the ripe ones into your arms. A crop grows only while it is watered: next to any field, with water in your buckets, town water waters it. Soil with nothing planted in it turns back to grass after a while.'
       : 'Tilled soil is ground where wheat can grow: next to it, town plant sows the bare tiles and town harvest reaps the ripe ones into your arms. Soil with nothing planted in it turns back to grass after a while.',
 };
+function effectOf(kind: string, contract: string | undefined): string | undefined {
+  const effect = EFFECTS[kind];
+  return typeof effect === 'function' ? effect(contract) : effect;
+}
 /** Of a thing used for a fee (town-0jt.3), for a CLI that can pay it. */
 const rentEffect = (kind: string, contract: string | undefined) =>
   knows(contract, ECONOMY_CONTRACT) ? ` It is rented by the day: next to it, town rent pays ${coinsText(RENTS[kind].price)} to ${RENTS[kind].use} there until morning.` : '';
@@ -2698,8 +2725,7 @@ async function effectsInWake(
   }
   return (await effectsDue(db, player, kinds, Date.now()))
     .map((k) => {
-      const effect = EFFECTS[k];
-      const text = typeof effect === 'function' ? effect(contract) : effect;
+      const text = effectOf(k, contract);
       return carry ? text : text?.replace('town eat berries', 'town eat');
     })
     .filter(Boolean);
@@ -2785,14 +2811,14 @@ async function willDrop(
 
 // Where the nearest field in view is, or their own if that is another, to end a refusal with; with a `spot` (things.ts), the nearest of that in their own.
 // `move` walks to either by the name it is told with.
-async function nearestSoil(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, spot?: string) {
+async function nearestSoil(contract: string | undefined, db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, spot?: string) {
   const map = await mapAfter(db, world, carry);
   const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
   const field = inView.find((t) => t.kind === SOIL);
   const own = !spot && inView.find((t) => t.kind === SOIL && t.mine);
-  if (own && own !== field) return `. Your field is ${whereIs(own)}.`;
+  if (own && own !== field) return `. Your field is ${whereTold(contract, own)}.`;
   const found = spot ? nearestSpot(inView, me.position, spot) : field && { ...field, one: 'a field', cell: field.nearest };
-  return found ? `. Nearest: ${found.one} ${whereIs({ ...found, direction: compassDirection(me.position, found.cell) })}.` : ', and none in view.';
+  return found ? `. Nearest: ${found.one} ${whereTold(contract, { ...found, direction: compassDirection(me.position, found.cell) })}.` : ', and none in view.';
 }
 
 // Walk to a player or place the caller can see, or saw a moment ago (town-9uw), by name: to the spot on or next to it that is

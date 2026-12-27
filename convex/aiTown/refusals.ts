@@ -15,6 +15,7 @@ import type { TillPlan } from './farmingCommands';
 import type { Owner } from './soil';
 import type { FishPlan } from './fishing';
 import { FIRE_PIT } from './fires';
+import { kindName } from './telling';
 import type { PickPlan } from './picking';
 import type { MakePlan } from './recipes';
 import { FIRST_MADE } from './recipeTable';
@@ -153,19 +154,19 @@ export function fillRefusal(plan: No<FillPlan>): string {
   }
 }
 
-/** `knows`: whether they are told of a kind of goods at all. */
-export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: string) => boolean = () => true): string {
+/** `knows`: whether they are told of a kind of goods at all; `called`: what a kind of thing is called to them. */
+export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: string) => boolean = () => true, called: (kind: string) => string = (kind) => kind): string {
   switch (plan.reason) {
     case 'empty':
       return NOTHING;
     case 'tooMany':
       return only(plan.holding);
     case 'none':
-      return `There's ${into ? `no ${into}` : `nothing that takes ${some(plan.holding.kind)}`} within reach.`;
+      return `There's ${into ? `no ${called(into)}` : `nothing that takes ${some(plan.holding.kind)}`} within reach.`;
     case 'wrongKind':
-      return takesOnly(plan.into, listNames(Object.keys(CONTAINERS[plan.into]).filter(knows)), plan.holding);
+      return takesOnly(called(plan.into), listNames(Object.keys(CONTAINERS[plan.into]).filter(knows)), plan.holding);
     case 'full':
-      return `${into ? `No ${into}` : 'Nothing'} within reach has room for more ${some(plan.holding.kind)}.`;
+      return `${into ? `No ${called(into)}` : 'Nothing'} within reach has room for more ${some(plan.holding.kind)}.`;
     case 'which':
       return `More than one thing within reach takes ${some(plan.holding.kind)}.`;
   }
@@ -376,21 +377,22 @@ export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking'
 
 /** `food`: what they would cook, if not fish. */
 export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.cooking, contract = FOODS_CONTRACT }: { food?: string; contract?: string } = {}): string {
+  const fire = kindName(contract, FIRE_PIT);
   switch (plan.reason) {
     case 'already':
       return 'You are cooking already.';
     case 'talking':
       return "You can't cook while you're in a conversation.";
     case 'none':
-      return "There's no fire pit within reach.";
+      return `There's no ${fire} within reach.`;
     case 'fireOut':
-      return notLit(FIRE_PIT);
+      return notLit(fire);
     case 'taken':
-      return `${named(nameOf(plan.by))} is cooking at this fire pit.`;
+      return `${named(nameOf(plan.by))} is cooking at this ${fire}.`;
     case 'noRecipe':
       return "That can't be cooked.";
     case 'lacks':
-      return makesNo(FIRE_PIT, food);
+      return makesNo(fire, food);
     case 'notCarried':
       if (!plan.holding) return carryingNo(plan.what);
       return `You're carrying ${told(plan.holding)}, ${knows(contract, FOODS_CONTRACT) ? `not ${plan.what}` : `and only ${plan.what} is cooked here`}.`;
