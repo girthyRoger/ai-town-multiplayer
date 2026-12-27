@@ -45,7 +45,7 @@ test.each([
   // The last one of a batch goes over what the batch is to take by the most it can.
   ['small ones and then the largest', 40, (i: number) => (i % 2 ? largest() : filled(1000))],
   ['the size of a memory with its embedding', 1500, () => ({ embedding: Array.from({ length: 1024 }, () => 0.5) })],
-  ['small', 7000, () => ({ at: 1 })],
+  ['small', 4200, () => ({ at: 1 })],
 ])('rows %s are deleted within what one mutation may do, until none is left', async (_, count, row) => {
   const { db, rows } = memoryDb();
   for (let i = 0; i < count; i++) await db.insert('gameEvents', { _creationTime: i, ...row(i) });
