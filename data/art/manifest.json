@@ -746,7 +746,8 @@
       "and the bobber reach beyond 32x32. The modular rods have 64x64 frames, the other layers 32x32 (modular.frame).",
       "axe: cutting a tree (town-8lk.2), drawn from the same layers as the sickle.",
       "cast, reel, catch: throwing the line out, winding it in, and the fish coming up on it (town-8lk.1), 64x64 as fish.",
-      "water: tipping out a watering can (town-8lk.17), 8 frames, the can among them. The premade looks' can is green; the modular set has no green one, so theirs is the grey one."
+      "water: tipping out a watering can (town-8lk.17), 8 frames, the can among them. The premade looks' can is green; the modular set has no green one, so theirs is the grey one.",
+      "pickaxe: breaking a rock (town-beo.6), drawn from the same layers as the hoe."
     ],
     "size": 32,
     "walkFrames": 6,
@@ -765,12 +766,14 @@
     "reelFrames": 4,
     "catchFrames": 4,
     "waterFrames": 8,
+    "pickaxeFrames": 6,
     "big": { "fish": 64, "cast": 64, "reel": 64, "catch": 64 },
     "premade": { "walk": "Character/Character/Pre-made/{name}/Walk.png", "idle": "Character/Character/Pre-made/{name}/Idle.png", "dead": "Character/Character/Pre-made/{name}/Dead.png", "sleep": "Character/Character/Pre-made/{name}/Sleep.png",
       "carry": "Character/Character/Pre-made/{name}/Pick Up Itens/Idle.png",
       "carrywalk": "Character/Character/Pre-made/{name}/Pick Up Itens/Walk.png",
       "lift": "Character/Character/Pre-made/{name}/Pick Up Itens/Pick Up.png",
       "hoe": "Character/Character/Pre-made/{name}/Hoe.png",
+      "pickaxe": "Character/Character/Pre-made/{name}/Pickaxe.png",
       "sickle": "Character/Character/Pre-made/{name}/Sickle.png",
       "sit": "Character/Character/Pre-made/{name}/Sitting.png",
       "fish": "Character/Character/Pre-made/{name}/Fishing/Wait Idle.png",
@@ -790,6 +793,7 @@
       "carrywalk": "Character/Character/Spritesheet/13.1 Carrying - Walk/{layer}",
       "lift": "Character/Character/Spritesheet/13.3 Carrying - Pick Up/{layer}",
       "hoe": "Character/Character/Spritesheet/4. Pickaxe, Hoe and Catching insects/{layer}",
+      "pickaxe": "Character/Character/Spritesheet/4. Pickaxe, Hoe and Catching insects/{layer}",
       "sickle": "Character/Character/Spritesheet/5. Axe and Sickle/{layer}",
       "sit": "Character/Character/Spritesheet/18. Setting/{layer}",
       "fish": "Character/Character/Spritesheet/12.1. Fishing - Wait/{layer}",
@@ -838,7 +842,7 @@
         }
       },
       "without": { "sleep": ["Clothers/", "Acc/Ears/", "Acc/Beard/"] },
-      "with": { "hoe": ["Weapons/Hoe/5.png"], "sickle": ["Weapons/Sickle/5.png"], "fish": ["Weapons/1.png"], "axe": ["Weapons/Axe/5.png"], "cast": ["Weapons/1.png"], "reel": ["Weapons/1.png"], "catch": ["Weapons/1.png", "Weapons/Fish FX.png"], "water": ["Weapons/Watering/5.png"] }
+      "with": { "hoe": ["Weapons/Hoe/5.png"], "pickaxe": ["Weapons/Pickaxe/5.png"], "sickle": ["Weapons/Sickle/5.png"], "fish": ["Weapons/1.png"], "axe": ["Weapons/Axe/5.png"], "cast": ["Weapons/1.png"], "reel": ["Weapons/1.png"], "catch": ["Weapons/1.png", "Weapons/Fish FX.png"], "water": ["Weapons/Watering/5.png"] }
     },
     "looks": {
       "f1": { "premade": "Alex", "files": { "sit": "Character/Character/Pre-made/Alex/Sitting .png" } },
