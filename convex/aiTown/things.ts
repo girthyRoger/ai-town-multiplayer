@@ -326,6 +326,8 @@ export function thingsInView(opts: {
   // their hands (not while out cold): which stacks they could grab from now.
   stacks?: Iterable<Stack>;
   carrying?: Carrying;
+  // And the tools on their belt (belt.ts), for what a teller says can be done.
+  belt?: Carrying[];
   outCold?: boolean;
   // The viewer's character, whose soil is theirs (town-8lk.9).
   character?: string;
@@ -362,7 +364,7 @@ export function thingsInView(opts: {
   contract?: string;
 }): ThingInView[] {
   const out: ThingInView[] = [];
-  const viewer = { position: opts.from, inside: opts.inside, carrying: opts.carrying, ...(opts.character === undefined ? {} : { human: opts.character }) };
+  const viewer = { position: opts.from, inside: opts.inside, carrying: opts.carrying, belt: opts.belt, ...(opts.character === undefined ? {} : { human: opts.character }) };
   const stacks = new Map([...(opts.stacks ?? [])].map((s) => [s.id, s]));
   const lying = [...stacks.values()].map((s): ThingDef => ({ id: s.id, kind: s.kind, cells: [[s.x, s.y]], area: s.area }));
   // Water's edge is told once, however long it is, and only where it is in view (water.ts).
