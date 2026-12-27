@@ -7,6 +7,7 @@ import { FIRES } from './fires';
 import { PIECE_ENERGY, PIECE_MS } from './building';
 import { BUILDS } from './builds';
 import { FITTINGS } from './fittings';
+import { COOKED_FISH, PUMPKIN_SOUP, STACK_KINDS, freshness } from './stacks';
 import { setHeld } from './containers';
 import { takeNews } from './happenings';
 import { Placed, addPlaced, fittingsOf, passRow, placedId } from './placed';
@@ -27,6 +28,7 @@ import { townOf } from './command';
 import { storedRows, storesOfRows } from './stored';
 import { Stores, countStored, loadStores, openToAnyone, setStored, storesOf } from './stores';
 import { insideOf } from './takeDown';
+import { NOTED_FROM } from './visits';
 
 const [LOT, ELSEWHERE] = LOTS;
 const MALLET = { kind: 'mallet', count: 1 };
@@ -143,6 +145,40 @@ describe('the stove (town-b4k.10)', () => {
     const t = town([cook('p:1')], { world: { things: [{ id: STOVE.id, wear: 90 }] } });
     t.attempt('repair', { playerId: 'p:1', answered: { character: 'human p:1' } });
     expect(t.told('p:1').filter((e) => e.kind === 'notDone').map((e) => notDoneText(e, SMITHY_CONTRACT))).toEqual(['You did not repair it after all. Why, at the time: The stove is repaired with logs, and you carry none.']);
+  });
+
+  test('fish left in it goes off as it does anywhere in a room: stale first, and then gone; pumpkins keep', () => {
+    const { keepsMs } = STACK_KINDS[COOKED_FISH];
+    const t = town([cook('p:1', carries(COOKED_FISH, 2))]);
+    t.input('put', { playerId: 'p:1', into: 'stove' });
+    t.p('p:1').carrying = { kind: 'pumpkin', count: 1 };
+    t.input('put', { playerId: 'p:1', into: 'stove' });
+    delete t.p('p:1').carrying;
+    const back = (count?: number) => t.attempt('grab', { playerId: 'p:1', kind: COOKED_FISH, from: STOVE.id, ...(count ? { count } : {}) });
+    const tick = (ms: number) => t.game.world.tickThings(ms, undefined, t.game.worldMap.isIndoors);
+    tick(0.8 * keepsMs!);
+    expect(back(1)).toBe('done');
+    expect(t.p('p:1').carrying).toEqual({ kind: COOKED_FISH, count: 1, age: expect.closeTo(0.8 * keepsMs!) });
+    expect(freshness(t.p('p:1').carrying!)).toBe('stale');
+    delete t.p('p:1').carrying;
+    tick(0.2 * keepsMs!);
+    expect(back()).toBe("Can't grab: none");
+    expect(t.game.world.things.get(STOVE.id)!.holds).toEqual([{ kind: 'pumpkin', count: 1 }]);
+  });
+
+  test('cooked food keeps longer in a stove, which is in a room, than on a campfire out in the town, as on the ground there', () => {
+    const { keepsMs, keepsOutdoorsMs } = STACK_KINDS[PUMPKIN_SOUP];
+    const pit = placedId('fire pit', LOT.x, LOT.y);
+    const held = (id: string, ms: number) => {
+      const t = town([], { placed: standing({ kind: 'fire pit', ...LOT, owner: undefined }) });
+      t.game.world.things.set(id, { id, holds: [{ kind: PUMPKIN_SOUP, count: 1 }] });
+      t.game.world.tickThings(ms, undefined, t.game.worldMap.isIndoors);
+      return !!t.game.world.things.get(id)?.holds;
+    };
+    expect([held(STOVE.id, keepsMs! - 1), held(STOVE.id, keepsMs!)]).toEqual([true, false]);
+    // The campfire is gone in a day, with nobody to light it: its food is looked at in its row.
+    const row = { ...standing({ kind: 'fire pit', ...LOT, owner: undefined }).get(pit)!, state: { holds: [{ kind: PUMPKIN_SOUP, count: 1 }] }, asOf: 0 };
+    expect([keepsOutdoorsMs! - 1, keepsOutdoorsMs!].map((ms) => !!passRow(row, ms).state)).toEqual([true, false]);
   });
 
   test('how worn it is stays as its fire goes out and it is emptied, and one that is mended stays so', () => {
@@ -348,6 +384,87 @@ describe('what nobody uses for long is given up (town-beo.5, town-p59.4)', () =>
     const row = { ...standing({ kind: 'smithy', ...LOT }).get(SMITHY)!, state: { wear: 30 }, asOf: 0 };
     expect(passRow(row, 3 * DAY_MS)).toEqual({ ...row, idleFor: 3 * DAY_MS, asOf: 3 * DAY_MS });
   });
+
+  describe('to be there is a use of it too, as whose it is', () => {
+    const MILL = placedId('mill', ELSEWHERE.x, ELSEWHERE.y);
+    const both = () => standing({ kind: 'bakery', ...LOT }, { kind: 'mill', ...ELSEWHERE });
+    const floor = (slot: number, room = BUILDS.bakery.room!) => {
+      const [x, y] = LAYOUTS[room].entry;
+      return { x: slotCorner(slot).x + x, y: slotCorner(slot).y + y };
+    };
+    const away = { inside: undefined, position: { x: LOT.x - 1, y: LOT.y + 1 } };
+    const WEEK = UNUSED.building.ms;
+
+    test('a mill and a bakery stand while their owner looks in once in seven days; two that nobody does are abandoned at seven', () => {
+      const t = town([beside('p:1', { human: BRAM.character })], { placed: both() });
+      const p = t.p('p:1');
+      const lookIn = () => {
+        for (const [id, at] of [[BAKERY, floor(0)], [MILL, floor(1, BUILDS.mill.room!)]] as const) {
+          Object.assign(p, { inside: id, position: at });
+          t.pass(1);
+        }
+        Object.assign(p, away);
+      };
+      for (let week = 0; week < 3; week++) {
+        t.skip(WEEK - 5000);
+        lookIn();
+        expect([BAKERY, MILL].map((id) => t.row(id)!.owner)).toEqual([BRAM, BRAM]);
+      }
+      // It is no work done there.
+      expect([t.wear(BAKERY), t.wear(MILL), t.row(MILL)!.usedDay]).toEqual([0, 0, undefined]);
+      t.skip(WEEK - 5000);
+      expect(t.name(MILL)).toBe("Bram's mill");
+      t.skip(5000);
+      expect([BAKERY, MILL].map(t.name)).toEqual(['an abandoned bakery', 'an abandoned mill']);
+    });
+
+    test('so is a guest who has paid, for an oven today or a bed tonight, and nobody else', () => {
+      const stands = (who: string, more: { world?: object; guest?: Placed['guest'] } = {}) => {
+        const placed = both();
+        const { id } = addPlaced({ placed }, { kind: 'bed', x: floor(0).x, y: floor(0).y - 1, area: BAKERY });
+        placed.set(id, { ...placed.get(id)!, ...(more.guest ? { guest: more.guest } : {}) });
+        const t = town([person('p:1', floor(0).x, floor(0).y, { human: who, inside: BAKERY })], { placed, world: more.world });
+        t.skip(WEEK);
+        return !!t.row(BAKERY)!.owner;
+      };
+      const paid = (day: number) => ({ world: { rents: { day, paid: [{ character: ROSA.character, thing: OVEN }] } } });
+      expect([stands(ROSA.character), stands(ROSA.character, paid(1)), stands(ROSA.character, paid(2)), stands('human p:9', paid(1))]).toEqual([false, true, false, false]);
+      expect([DAY_MS, 0].map((until) => stands(ROSA.character, { guest: { character: ROSA.character, until } }))).toEqual([true, false]);
+    });
+
+    test('of a sawmill, which has no room, in its shed; of a workbench, next to it', () => {
+      const stands = (kind: string, dx: number, dy: number, who = BRAM.character) => {
+        const t = town([person('p:1', LOT.x + dx, LOT.y + dy, { human: who })], { placed: standing({ kind, ...LOT }) });
+        t.skip(WEEK);
+        return !!t.row(placedId(kind, LOT.x, LOT.y))!.owner;
+      };
+      expect([stands('sawmill', 1, 3), stands('sawmill', 1, 7), stands('sawmill', 1, 3, ROSA.character)]).toEqual([true, false, false]);
+      expect([stands('workbench', -1, 1), stands('workbench', -2, 1), stands('workbench', -1, 1, ROSA.character)]).toEqual([true, false, false]);
+      // Behind the wall of a building with a room is not in it.
+      expect(stands('smithy', -1, 1)).toBe(false);
+    });
+
+    test('their row is written once a town hour, not at every step', () => {
+      const t = town([person('p:1', floor(0).x, floor(0).y, { human: BRAM.character, inside: BAKERY })], { placed: both() });
+      t.skip(NOTED_FROM - 1);
+      expect(t.row(BAKERY)!.idleFor).toBe(NOTED_FROM - 1);
+      t.skip(1);
+      expect(t.row(BAKERY)!.idleFor).toBe(0);
+    });
+  });
+
+  test('putting goods into what is in a building, and taking them out, is a day of use', () => {
+    const placed = standing({ kind: 'bakery', ...LOT });
+    const t = town([person('p:1', OVEN_AT.x, OVEN_AT.y + 1, { human: BRAM.character, inside: BAKERY, ...carries('flour', 3) })], { placed });
+    const use = (name: string, args: object) => {
+      Object.assign(t.row(BAKERY)!, { idleFor: 5000 });
+      expect(t.attempt(name, { playerId: 'p:1', ...args })).toBe('done');
+      return [t.row(BAKERY)!.idleFor, t.wear(BAKERY)];
+    };
+    expect(use('put', { into: 'oven' })).toEqual([0, 1]);
+    t.game.world.clock.time += DAY_MS;
+    expect(use('grab', { kind: 'flour', from: OVEN })).toEqual([0, 2]);
+  });
 });
 
 describe('whose it is hears of it on their return', () => {
@@ -406,6 +523,8 @@ describe('a sawmill, its counter and a mill (town-r1r)', () => {
 
   test('as it is abandoned, the coins set aside at its counter are theirs again, which they are told; the goods are for whoever comes', () => {
     const t = shop();
+    // Else it is used, as its owner is there.
+    t.p('p:1').position = { x: LOT.x - 3, y: LOT.y };
     t.skip(UNUSED.building.ms);
     expect([t.name(SAWMILL), t.p('p:1').coins]).toEqual(['an abandoned sawmill', 3]);
     expect(t.logs('lapsed').map((e) => [e.playerId, lapsedText(e.what, e.now, e)])).toEqual([['p:1', 'Nobody used your sawmill for too long. It is abandoned: what is in it is for anyone, and anyone may take it down. The coins that you had set aside at its counter are yours again.']]);
@@ -660,7 +779,7 @@ describe('taking down what stands (town-beo.5)', () => {
   test('an owner takes out of their own oven whatever is in it, whoever put it there, and can then take the building down; nobody else can', () => {
     const at = (human: string) => person('p:1', OVEN_AT.x, OVEN_AT.y + 1, { inside: BAKERY, human });
     const start = (who: SerializedPlayer) => {
-      const t = town([who], { placed: standing({ kind: 'bakery', ...LOT }), world: { putBy: [{ id: OVEN, what: 'flour', shares: [{ character: ROSA.character, count: 5, age: 100 }, { character: BRAM.character, count: 1 }] }] } });
+      const t = town([who], { placed: standing({ kind: 'bakery', ...LOT }), world: { putBy: [{ id: OVEN, what: 'flour', shares: [{ character: ROSA.character, count: 5 }, { character: BRAM.character, count: 1 }] }] } });
       t.game.world.things.set(OVEN, { id: OVEN, flour: 6, water: 2 });
       return t;
     };

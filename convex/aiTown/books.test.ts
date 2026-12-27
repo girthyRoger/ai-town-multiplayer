@@ -226,7 +226,7 @@ test('and with them they tell of raising, mining and upkeep', () => {
     for (const book of ALL) expect({ book, over: Math.max(0, wholeText(book).length - LONGEST) }).toEqual({ book, over: 0 });
     expect(building).toContain('45 planks and 10 nails for a mill or a bakery');
     expect(building).not.toMatch(/workbench/);
-    expect(wholeText('tools')).toMatch(/takes 5 wood for a workbench, .*\nUnused for long enough, it is anyone's to take down: after 3 town days\./);
+    expect(wholeText('tools')).toMatch(/takes 5 wood for a workbench, .*\nUnused for long enough, it is anyone's to take down: after 3 town days\. Used is: worked at, .* or its owner or a guest who paid is there\./);
     expect(wholeText('mining')).toContain('A copper rock: 4 copper ore, 5 minutes at the pace of bare hands, with a wooden pickaxe or better. The rock is back after 3 town days.');
   } finally {
     for (const key of ['raising', 'rocks', 'upkeep'] as const) delete NUMBERS[key];

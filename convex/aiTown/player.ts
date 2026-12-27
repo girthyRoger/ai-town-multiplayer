@@ -2042,7 +2042,7 @@ export const playerInputs = {
       if (fire && wood !== undefined) setLogs(game.world.things, fire, wood);
       for (const [kind, count] of [...Object.entries(held), ...goods.map((g) => [g.kind, g.count] as const)]) {
         if (count === undefined) continue;
-        setHeld(game.world.things, thingId, kind, count);
+        setHeld(game.world.things, thingId, kind, count, 0);
         forgetPut(game.world.putBy, thingId, kind);
       }
       return null;

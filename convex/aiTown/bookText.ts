@@ -199,7 +199,7 @@ function upkeepLines(book: BookId): string[] {
   return [
     `What things are made at wears by ${wears.make}% with each${book === 'building' ? `, and a building by ${wears.day}% each town day it is used` : ''}. Worn out, it is of no use until it is repaired.`,
     `To mend what is worn out takes ${here(repairs, goodsText).map(([takes, kinds]) => `${takes} for ${kinds}`).join(', ')}, and less for what is less worn.`,
-    `Unused for long enough, it is anyone's to take down: ${unused.map(([time, kinds]) => `${unused.length > 1 ? `${kinds} ` : ''}after ${time}`).join(', ')}.`,
+    `Unused for long enough, it is anyone's to take down: ${unused.map(([time, kinds]) => `${unused.length > 1 ? `${kinds} ` : ''}after ${time}`).join(', ')}. Used is: worked at, dealt at, goods put in or taken out, or its owner or a guest who paid is there.`,
   ];
 }
 

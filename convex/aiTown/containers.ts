@@ -1,7 +1,7 @@
 // Things that hold something (town-ryd.4, town-ryd.6): a barrel holds water, an oven, a stove and a fire pit what
 // something is made of there (town-eno.9; recipeTable.ts), and a fire the wood it burns (town-8lk.3; fires.ts). `put` moves what a player carries into one within reach; `grab` fills their buckets from
 // open water (water.ts) or from a barrel. Both take no time. What is in a thing is for whoever may use it to make something of,
-// and stays as it is, also while the town is empty; but whoever put it there can take it out again with `grab`, whatever they may use
+// and food among it ages as it does on the ground there; but whoever put it there can take it out again with `grab`, whatever they may use
 // by now, and whose the thing is can take out all of it (`mayEmpty`, homes.ts); nobody else can. How much there is is told in words, never in numbers: it is judged by eye.
 //
 // The rules here work on plain data, as in stacks.ts, so the engine and the player API (which
@@ -15,7 +15,7 @@ import { BUILDING_SITE } from './builds';
 import { ANVIL, FURNACE } from './fittings';
 import { FIREPLACE, FIRES, FIRE_PIT, MAX_LOGS, OVEN, STOVE, addLogs, hasFire, isLit, logsIn } from './fires';
 import { Recipe, madeIn } from './recipeTable';
-import { Carrying, Stack, WATER, WOOD, knowsStack, stackLimit, stacksInReach } from './stacks';
+import { Carrying, Stack, WATER, WOOD, aged, knowsStack, stackLimit, stacksInReach, together } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import type { Placed } from './placed';
 import type { FeeDue, NotLet, Unpaid } from './rents';
@@ -56,24 +56,41 @@ type States = Map<string, ThingState>;
 const isOwnField = (kind: string): kind is 'flour' | 'water' => kind === 'flour' || kind === WATER;
 /** Whether what is put in is for its fire (fires.ts). */
 const isLogs = (container: string, kind: string) => kind === WOOD && hasFire(container);
-/** Of all but the wood of a fire, which burns down: how much of it there is, is `logsIn` (fires.ts). Nothing put into an oven or a fire pit spoils there. */
+/** Of all but the wood of a fire, which burns down: how much of it there is, is `logsIn` (fires.ts). */
 export const heldIn = (states: States, id: string, kind: string) =>
   (isOwnField(kind) ? states.get(id)?.[kind] : states.get(id)?.holds?.find((h) => h.kind === kind)?.count) ?? 0;
 
-/** Sets how many of a kind a thing holds. A thing that is as the map starts it has no state. */
-export function setHeld(states: States, id: string, kind: string, count: number) {
+/** How old it is, of what spoils (stacks.ts); undefined: it is fresh, or none is there. */
+const ageOf = (states: States, id: string, kind: string) => states.get(id)?.holds?.find((h) => h.kind === kind)?.age;
+
+/** Sets how many of a kind a thing holds, and how old they are: as old as those there, if it is not said. A thing that is as the map starts it has no state. */
+export function setHeld(states: States, id: string, kind: string, count: number, age = ageOf(states, id, kind)) {
   const next: ThingState = { ...(states.get(id) ?? { id }) };
   if (isOwnField(kind)) {
     if (count > 0) next[kind] = count;
     else delete next[kind];
   } else {
     const others = (next.holds ?? []).filter((h) => h.kind !== kind);
-    if (count > 0) next.holds = [...others, { kind, count }];
+    if (count > 0) next.holds = [...others, { kind, count, ...(age ? { age } : {}) }];
     else if (others.length) next.holds = others;
     else delete next.holds;
   }
   if (Object.keys(next).length > 1) states.set(id, next);
   else states.delete(id);
+}
+/** Some more of a kind is in a thing, together with what was there, as on the ground. */
+function addHeld(states: States, id: string, { kind, count, age }: Carrying) {
+  const all = together(kind, { count: heldIn(states, id, kind), age: ageOf(states, id, kind) }, { count, age });
+  setHeld(states, id, kind, all.count, all.age ?? 0);
+}
+/** Game time passes for the food in things, as for what lies on the ground beside them; what has spoiled is gone. `isIndoors`: whether a thing is in a room. */
+export function tickHeld(states: States, dt: number, isIndoors: (id: string) => boolean) {
+  for (const { id, holds = [] } of states.values()) {
+    for (const item of holds) {
+      const older = aged(item, dt, isIndoors(id));
+      if (older !== item) setHeld(states, id, item.kind, older ? item.count : 0, older?.age);
+    }
+  }
 }
 /** The kinds of goods that lie in a thing, but for the wood of its fire, as a CLI is told them: never how many. */
 export const goodsIn = (states: States, { id, kind: container }: Pick<ThingDef, 'id' | 'kind'>, contract: string | undefined) =>
@@ -82,7 +99,7 @@ export const goodsIn = (states: States, { id, kind: container }: Pick<ThingDef, 
 /** The goods that lie in a thing: not the water, nor the logs of its fire, which burn down. */
 export const goodsHeld = (states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>) => allIn(states, { id, kind }).filter((g) => g.kind !== WATER && !isLogs(kind, g.kind));
 /** All that lies in a thing, and the logs of its fire that do not burn yet. */
-export function allIn(states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>): Array<{ kind: string; count: number }> {
+export function allIn(states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>): Carrying[] {
   const { flour = 0, water = 0, holds = [], burnsFor = 0 } = states.get(id) ?? {};
   const logs = hasFire(kind) ? Math.floor(burnsFor / FIRES[kind].logMs) : 0;
   return [{ kind: 'flour', count: flour }, { kind: WATER, count: water }, ...holds, { kind: WOOD, count: logs }].filter(({ count }) => count > 0);
@@ -190,7 +207,7 @@ export function applyPut(states: States, who: Actor, plan: PutPlan & { ok: true 
   const { thing, kind, put } = plan;
   if (thing.kind === BUILDING_SITE) bring(placed, thing.id, kind, put);
   else if (isLogs(thing.kind, kind)) addLogs(states, thing, put);
-  else setHeld(states, thing.id, kind, heldIn(states, thing.id, kind) + put);
+  else addHeld(states, thing.id, { ...who.carrying!, count: put });
   if (plan.holding) who.carrying = plan.holding;
   else delete who.carrying;
 }
@@ -222,7 +239,8 @@ export function planTakeBack(things: ThingDef[], states: States, putBy: PutBy, w
   const ownIn = (t: ThingDef) => takeableOf(putBy, t.id, kind, heldIn(states, t.id, kind), who.human, mayEmpty(t));
   const from = holders.find(ownIn);
   if (!from) return { ok: false, reason: 'notYours', kind, into: holders[0].kind };
-  const { count: own, age } = ownIn(from)!;
+  const own = ownIn(from);
+  const age = ageOf(states, from.id, kind);
   if (count !== undefined && count > own) return { ok: false, reason: 'fewer', kind, into: from.kind, left: own, all: mayEmpty(from) };
   const room = roomFor(who, kind);
   if (!room.ok) return room;

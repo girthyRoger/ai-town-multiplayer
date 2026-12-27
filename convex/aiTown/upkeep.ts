@@ -77,7 +77,7 @@ export function careFor(placed: AllPlaced, id: string) {
 }
 
 /**
- * Someone used a thing: made something at it, slept in it, put goods into it or took them out. Whatever lets players use a
+ * Someone used a thing: made something at it, slept in it, put goods into it or took them out, dealt at it. Whatever lets players use a
  * thing calls this, of a thing of the map too, for which it does nothing. Nobody has left it now, nor the building it is in,
  * which wears by it, once a town day.
  */
@@ -172,7 +172,7 @@ export const UNUSED: Record<'workbench' | 'building', { ms: number; now: Exclude
   workbench: { ms: 3 * DAY_MS, now: 'anyones' },
   building: { ms: 7 * DAY_MS, now: 'abandoned' },
 };
-const unusedOf = (kind: string) => (kind === WORKBENCH ? UNUSED.workbench : BUILDS[kind]?.classId ? UNUSED.building : undefined);
+export const unusedOf = (kind: string) => (kind === WORKBENCH ? UNUSED.workbench : BUILDS[kind]?.classId ? UNUSED.building : undefined);
 /** By kind of what is built: how long it stands unused before anyone may take it down. For the books. */
 export const unusedMs = (): Record<string, number> => Object.fromEntries(Object.keys(BUILDS).flatMap((kind) => (unusedOf(kind) ? [[kind, unusedOf(kind)!.ms]] : [])));
 /** What something that stands, and has an owner, is as nobody has used it for so long; undefined: still theirs. */

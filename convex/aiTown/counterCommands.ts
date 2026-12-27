@@ -80,7 +80,10 @@ export const counterCommands = {
       const hands = handsOf(town, playerId);
       return hands.ok ? planUnstock(marketOf(town), hands.who) : hands;
     },
-    apply: (town, _, plan) => applyUnstock(marketOf(town), plan),
+    apply: (town, _, plan) => {
+      applyUnstock(marketOf(town), plan);
+      dealt(town, plan);
+    },
     refusal: (_, plan) => stockRefusal(plan),
   }),
   // Orders goods, and sets the coins for them aside.
@@ -103,7 +106,10 @@ export const counterCommands = {
       const hands = handsOf(town, playerId);
       return hands.ok ? planUnwant(marketOf(town), hands.who) : hands;
     },
-    apply: (town, { playerId }, plan) => applyUnwant(marketOf(town), town.playerOf(playerId)!, plan),
+    apply: (town, { playerId }, plan) => {
+      applyUnwant(marketOf(town), town.playerOf(playerId)!, plan);
+      dealt(town, plan);
+    },
     refusal: (_, plan) => wantRefusal(plan),
   }),
   // Buys from another; `price`: what they were told that one costs. `buy` is of a book.
