@@ -16,8 +16,8 @@ const SAID: Partial<Record<ActivityKind, string>> = {
   nothing: 'standing around',
 };
 // What reads naturally with "in the east house" after it. Sleep says where itself, and there is no
-// soil to work (town-ryd.2) or windmill (town-ryd.5) in a room.
-const WITH_ROOM: ActivityKind[] = ['nothing', 'sitting', 'playing', 'walking', 'waiting', 'eating', 'baking'];
+// soil to work (town-ryd.2) in a room.
+const WITH_ROOM: ActivityKind[] = ['nothing', 'sitting', 'playing', 'walking', 'waiting', 'eating', 'baking', 'cooking', 'milling', 'smelting', 'forging', 'gutting', 'repairing'];
 
 type Doer = {
   id: string;

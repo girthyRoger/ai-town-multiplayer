@@ -24,7 +24,7 @@ export const PIECE_ENERGY = 0.5;
 export const LAPSES_AFTER = DAY_MS;
 
 // What holds a building together, or is fitted into it, and is no work of its own: it has to be there before the last piece.
-const FASTENS: ReadonlySet<string> = new Set(['nails', 'copper blade']);
+export const FASTENS: ReadonlySet<string> = new Set(['nails', 'copper blade']);
 
 type Built = Pick<Placed, 'kind' | 'site'>;
 type Counts = Array<{ kind: string; count: number }>;
