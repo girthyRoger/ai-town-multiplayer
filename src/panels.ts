@@ -7,7 +7,7 @@ import { ANVIL, COUNTER, FIREPLACE, FITTINGS, FURNACE, MILLSTONE, SAW_BENCH } fr
 import { capital } from '../convex/aiTown/names';
 import type { Placed } from '../convex/aiTown/placed';
 import { CHEST } from '../convex/aiTown/stores';
-import { BED, ThingDef } from '../convex/aiTown/things';
+import { BED, ThingDef, ThingState } from '../convex/aiTown/things';
 import { COPPER_ROCK, IRON_ROCK } from '../convex/aiTown/toldKinds';
 import type { Place } from '../convex/aiTown/worldMap';
 import type { Point } from '../convex/util/types';
@@ -24,6 +24,8 @@ type Panel = {
   title: string;
   /** From the top down. Whose it is comes first, wherever it can be someone's. */
   shows: PanelPart[];
+  /** It opens only while its thing is so; absent: always. */
+  while?: (state: ThingState | undefined) => boolean;
   /** How many rows it is drawn on above the cells it blocks. */
   rowsAbove?: number;
   /** Where it is drawn, px from the corner of its cell, if that is not on whole cells and it is in the picture of a room: as data/map/interiors.json places it. */
@@ -41,7 +43,8 @@ const FITTED: Record<string, PanelPart[]> = {
   [BED]: ['owner', 'sleeper', 'fee'],
   [CHEST]: ['owner', 'stored'],
 };
-const rock = (kind: string): Panel => ({ title: capital(kind), shows: ['rock'] });
+// With its ore in it there is nothing to say of one that is not to be seen.
+const rock = (kind: string): Panel => ({ title: capital(kind), shows: ['rock'], while: (state) => state?.minedFor !== undefined });
 export const PANELS: Record<string, Panel> = {
   [STAND]: { title: 'Stand', shows: ['stand'], rowsAbove: 2 },
   [BOARD]: { title: 'Notice board', shows: ['board'], rowsAbove: 1 },
@@ -72,8 +75,14 @@ export function titleOf({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, placed: Rea
 
 export const rowsAbove = (kind: string) => panelOf(kind)?.rowsAbove ?? 0;
 
+type States = ReadonlyMap<string, ThingState>;
+/** Whether a tap on a thing opens a panel, as the thing is now. */
+export function opensPanel({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, states: States) {
+  const panel = panelOf(kind);
+  return !!panel && (panel.while?.(states.get(id)) ?? true);
+}
 /** The things in an area (a room's id, or undefined for the town) that open a panel. */
-export const withPanel = (things: ThingDef[], area: string | undefined) => things.filter((t) => t.area === area && !!panelOf(t.kind));
+export const withPanel = (things: ThingDef[], states: States, area: string | undefined) => things.filter((t) => t.area === area && opensPanel(t, states));
 
 /** What a thing covers as it is drawn, not only the cells it blocks: px of the map. */
 export function boxOf({ kind, cells }: ThingDef, tileDim: number): Box {
@@ -87,8 +96,8 @@ export function boxOf({ kind, cells }: ThingDef, tileDim: number): Box {
 }
 
 /** The thing whose panel opens at a point (px of the map). Where one is drawn over another it is the smaller: what stands under the roof of a sawmill. */
-export function panelAt(things: ThingDef[], area: string | undefined, at: Point, tileDim: number): ThingDef | undefined {
-  const there = withPanel(things, area).flatMap((thing) => {
+export function panelAt(things: ThingDef[], states: States, area: string | undefined, at: Point, tileDim: number): ThingDef | undefined {
+  const there = withPanel(things, states, area).flatMap((thing) => {
     const { x, y, w, h } = boxOf(thing, tileDim);
     return at.x >= x && at.x < x + w && at.y >= y && at.y < y + h ? [{ thing, size: w * h }] : [];
   });
