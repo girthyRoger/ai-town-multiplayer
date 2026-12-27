@@ -3,7 +3,7 @@
 // what they were answered is done (town-gko.5). One sentence for each reason a plan names.
 
 import type { SellPlan } from './buyers';
-import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, knows } from '../contract';
+import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
 import { CONTAINERS, FillPlan, OVEN, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, capital, listNames } from './names';
@@ -20,14 +20,16 @@ import type { Actor } from './actor';
 import { Owner, plotId } from './soil';
 import type { FishPlan } from './fishing';
 import { kindName, whatIsAt } from './telling';
+import { ANVIL, FURNACE } from './fittings';
+import type { MinePlan } from './mining';
 import type { PickPlan } from './picking';
 import { MakePlan, askedAs } from './recipes';
 import { FIRST_MADE, RECIPES } from './recipeTable';
 import { className } from './vision';
 import { RENTS, unpaidText } from './rents';
-import type { MillPlan } from './crafting';
+import { MillPlan, WINDMILL } from './crafting';
 import { BUILDING_SITE } from './builds';
-import { MILLSTONE, SAW_BENCH } from './fittings';
+import { SAW_BENCH } from './fittings';
 import { noUseText } from './sites';
 import { DepositPlan, WithdrawPlan, holdsOf, storeHolds, storeKind } from './stores';
 import { TOLD } from './toldKinds';
@@ -185,6 +187,8 @@ export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: strin
       return `There's ${into ? `no ${called(into)}` : `nothing that takes ${some(plan.holding.kind)}`} within reach.`;
     case 'wrongKind':
       if (plan.into === BUILDING_SITE) return noUseText(plan.holding.kind);
+      // What goes in there is part of what its book tells (town-8lk.44).
+      if (plan.into === FURNACE || plan.into === ANVIL) return `${capital(some(plan.holding.kind))} can't be put into ${aThing(plan.into)}.`;
       return takesOnly(called(plan.into), listNames(Object.keys(CONTAINERS[plan.into]).filter(knows)), plan.holding);
     case 'full':
       return `${into ? `No ${called(into)}` : 'Nothing'} within reach has room for more ${some(plan.holding.kind)}.`;
@@ -446,6 +450,26 @@ export function chopRefusal(plan: No<ChopPlan> | { reason: 'already' | 'talking'
   }
 }
 
+/** Of mining a rock (town-beo.6). What it gives, and when it is back, is for the book. */
+export function mineRefusal(plan: No<MinePlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are mining already.';
+    case 'talking':
+      return "You can't mine while you're in a conversation.";
+    case 'none':
+      return "There's no rock to mine within reach.";
+    case 'rubble':
+      return 'There is only rubble within reach: its ore is mined out, and comes back in time.';
+    case 'noPickaxe':
+      return 'Rock is mined with a pickaxe, and there is none on your belt.';
+    case 'tooSoft':
+      return `Your pickaxe is too soft for ${aThing(plan.kind)}: it takes one of a harder make.`;
+    case 'taken':
+      return `${named(nameOf(plan.by))} is mining this rock.`;
+  }
+}
+
 export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
   switch (plan.reason) {
     case 'already':
@@ -475,6 +499,49 @@ type MakeRefusal = No<MakePlan> | { reason: 'already' | 'talking' | 'noRecipe' }
 /** What is in it is not what a food is made of. Which goods are lacking is said of bread alone: recipes are for the books to tell (town-0jt.2). */
 const makesNo = (kind: string, food: string) => `What is in this ${kind} does not make ${food}.`;
 
+/** Of smelting and forging in a smithy (town-beo.7). `makes`: what they would make. What it is made of is never said, only that what is there does not make it (town-8lk.44). */
+export function smithyRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, makes: string): string {
+  const [at, doing, verb] = RECIPES[makes]?.doing === 'smelting' ? [FURNACE, 'smelting', 'smelt'] : [ANVIL, 'forging', 'forge'];
+  switch (plan.reason) {
+    case 'already':
+      return `You are ${doing} already.`;
+    case 'talking':
+      return `You can't ${verb} while you're in a conversation.`;
+    case 'none':
+      return `There's no ${at} within reach.`;
+    case 'unpaid':
+    case 'notLet':
+      return unpaidText(plan);
+    case 'noTool':
+      return 'This is forged with a hammer, and there is none on your belt. A mallet is one.';
+    case 'taken':
+      return `${named(nameOf(plan.by))} is ${doing} at this ${at}.`;
+    case 'lacks':
+      return makesNo(at, isTool(makes) ? aThing(makes) : makes);
+    case 'otherKind':
+    case 'full':
+      return armsInTheWay(plan, verb);
+    default:
+      return `${capital(makes)} can't be made here.`;
+  }
+}
+
+/** Of gutting fish (town-beo.8). */
+export function gutRefusal(plan: MakeRefusal): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are gutting fish already.';
+    case 'talking':
+      return "You can't gut fish while you're in a conversation.";
+    case 'noTool':
+      return 'A fish is gutted with a knife, and there is none on your belt.';
+    case 'notCarried':
+      return plan.holding ? `You're carrying ${told(plan.holding)}, not ${plan.what}.` : carryingNo(plan.what);
+    default:
+      return "You can't gut fish now.";
+  }
+}
+
 /** `food`: what they would bake, if not bread. `contract`: of the CLI it is told to; absent: of the newest. */
 export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.baking, contract = ECONOMY_CONTRACT }: { food?: string; contract?: string } = {}): string {
   switch (plan.reason) {
@@ -498,12 +565,15 @@ export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
       return knows(contract, FIRE_CONTRACT) ? notLit(OVEN) : NOT_LIT_BEFORE;
     case 'notCarried':
       return carryingNo(plan.what);
-    default:
+    case 'otherKind':
+    case 'full':
       return armsInTheWay(plan, 'bake');
+    default:
+      return "That can't be baked here.";
   }
 }
 
-/** `contract`: as for `bakeRefusal`. */
+/** `contract`: as for `bakeRefusal`. A CLI that is told of millstones is told of what grinds, which may be either; one before it, of the windmill. */
 export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking' }, contract = ECONOMY_CONTRACT): string {
   switch (plan.reason) {
     case 'already':
@@ -511,12 +581,12 @@ export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking'
     case 'talking':
       return "You can't mill while you're in a conversation.";
     case 'none':
-      return `There's no ${kindName(contract, MILLSTONE)} within reach.`;
+      return knows(contract, SAWMILL_CONTRACT) ? "There's nothing that grinds wheat within reach." : `There's no ${WINDMILL} within reach.`;
     case 'unpaid':
     case 'notLet':
       return inWordsOf(contract, unpaidText(plan, knows(contract, ECONOMY_CONTRACT)));
     case 'noWheat':
-      return plan.holding ? `You're carrying ${told(plan.holding)}, and a ${kindName(contract, MILLSTONE)} grinds only wheat.` : carryingNo('wheat');
+      return plan.holding ? `You're carrying ${told(plan.holding)}, and ${knows(contract, SAWMILL_CONTRACT) ? 'only wheat can be ground' : `a ${WINDMILL} grinds only wheat`}.` : carryingNo('wheat');
   }
 }
 
@@ -544,8 +614,11 @@ export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
     case 'unpaid':
     case 'notLet':
       return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
-    default:
+    case 'otherKind':
+    case 'full':
       return armsInTheWay(plan, 'cook');
+    default:
+      return "That can't be cooked here.";
   }
 }
 

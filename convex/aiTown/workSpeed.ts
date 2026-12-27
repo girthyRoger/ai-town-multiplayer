@@ -39,7 +39,7 @@ export function spiritsOf({ mood }: { mood?: SavedMood }): InSpirits {
 }
 
 /** What a piece of work goes by: the mood its job was begun in, and how many times as fast as bare hands the tool for it is. */
-type Pace = InSpirits & { speed?: number };
+export type Pace = InSpirits & { speed?: number };
 
 /** The game time that a piece of work of `ms` takes in this job. */
 export const workTime = (ms: number, { spirits, speed = 1 }: Pace): number => (spirits ? ms * WORK_SPEED[spirits].share : ms) / speed;
