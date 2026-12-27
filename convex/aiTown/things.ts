@@ -14,7 +14,7 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { aThing } from './names';
 import type { Place } from './worldMap';
-import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
 import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, pileTold, planGrab, stacksInReach, toldTo } from './stacks';
 import { isFood } from './foods';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, waterSource } from './containers';
@@ -471,7 +471,10 @@ export function thingsInView(opts: {
       own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(thing.kind === BOARD && knows(opts.contract, NOTICES_CONTRACT) ? ['notice'] : []), ...(opts.debtActions ?? [])] : [] };
     } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
-      own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), ...(lettingOf(thing) ? {} : ownedText(placed, thing, viewer, opts.contract)), actions: sleeper || !maySleepBy(lettingOf(thing)) ? [] : ['sleep'] };
+      const letting = lettingOf(thing);
+      // A CLI from before houses is not told whose it is: one that is no use to them, slept in or paid for, is taken to it.
+      const shut = !knows(opts.contract, HOMES_CONTRACT) && !maySleepBy(letting) && (letting?.price === undefined || letting.taken);
+      own = { state: sleeper || shut ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), ...(letting ? {} : ownedText(placed, thing, viewer, opts.contract)), actions: sleeper || !maySleepBy(letting) ? [] : ['sleep'] };
     } else if (isSeating(thing.kind)) {
       const row = SEATING_KINDS[thing.kind];
       const chairs = opts.sittersOf?.(thing) ?? row.chairs(thing.cells).map(() => undefined);
@@ -502,7 +505,7 @@ export function thingsInView(opts: {
         ],
       };
     } else if (Object.hasOwn(TELLERS, thing.kind)) {
-      const on = { viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed, lettingOf, counters: opts.counters ?? NO_SHELVES, contract: opts.contract, inReach: withinReach(opts.from, thing), hands, free, feeDue, who: told };
+      const on = { viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed, lettingOf, sleeperOf: opts.sleeperOf, counters: opts.counters ?? NO_SHELVES, contract: opts.contract, inReach: withinReach(opts.from, thing), hands, free, feeDue, who: told };
       const { detail, actions = [], ...looks } = TELLERS[thing.kind](thing, on);
       own = { ...looks, ...(opts.closer && detail ? { detail } : {}), actions };
     } else {

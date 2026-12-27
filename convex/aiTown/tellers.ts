@@ -26,6 +26,8 @@ export type LookOn = {
   placed: ReadonlyMap<string, Placed>;
   /** How what is let stands to them (rents.ts). */
   lettingOf: LettingOf;
+  /** Who is asleep in a bed. */
+  sleeperOf?: (bed: string) => string | undefined;
   /** What characters have on counters (counters.ts). */
   counters: Shelves;
   /** The contract of their CLI. */

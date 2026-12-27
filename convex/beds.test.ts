@@ -119,6 +119,27 @@ test('a newcomer finds it from look and from the board, with the way to its door
   expect(await onBoard()).toBeUndefined();
 });
 
+test('a bed that its owner is asleep in is not to let while they are, on the board or in what the house is told as', async () => {
+  const outside = { outside: true, at: { x: 8, y: 12 }, coins: 20 };
+  const t = await town({ bram: { at: BY.beds[0], sleep: { on: 'bed', thingId: BED, since: DUSK } }, rosa: outside, things: [BOARD], fitted: [{ id: BED, price: 5 }, { id: OTHER, price: 7 }] });
+  const onBoard = async () => (await t.as('Rosa', read)).sections.find((s: any) => s.kind === 'beds')?.lines;
+  expect([await onBoard(), (await t.thing('Rosa', HOUSE)).text]).toEqual([["Bram's house, its door at (7, 10): 7 coins a night"], "Bram's house: a bed to let, 7 coins a night. Its door is at (7, 10)."]);
+  await t.change('Bram', { sleep: undefined });
+  expect([(await onBoard()).length, (await t.thing('Rosa', HOUSE)).text]).toEqual([2, "Bram's house: 2 beds to let, from 5 coins a night. Its door is at (7, 10)."]);
+});
+
+test("a CLI from before houses is told that another's bed is taken where it can neither pay for it nor sleep in it", async () => {
+  const state = async (more: Town, name = 'Rosa') => (await (await town(more)).thing(name, BED, RELEASED_CONTRACT)).state;
+  expect(await state({ fitted: [{ id: BED }] })).toBe('taken');
+  expect(await state({ fitted: [{ id: BED }] }, 'Bram')).toBe('free');
+  expect(await state({ fitted: [{ id: BED, price: 5 }] })).toBe('free');
+  const paid = await town();
+  await paid.db.patch(paid.rows('placed').find((r) => r.id === BED)._id, { guest: { character: 'someone', until: 2 * DAY_MS } });
+  for (const name of ['Rosa', 'Bram']) expect((await paid.thing(name, BED, RELEASED_CONTRACT)).state).toBe('taken');
+  // A newer one is told in words.
+  expect(await paid.thing('Rosa', BED)).toMatchObject({ state: 'free', text: "Bram's bed. Somebody else has it for the night." });
+});
+
 test('a CLI from before houses can pay for a bed and sleep in it', async () => {
   const t = await town();
   expect(await t.thing('Rosa', BED, RELEASED_CONTRACT)).toEqual(expect.objectContaining({ kind: 'bed', state: 'free', rent: { price: 5, paid: false, text: '5 coins a night, not paid' }, actions: ['rent'] }));

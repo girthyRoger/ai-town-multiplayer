@@ -102,6 +102,18 @@ describe('building in a bed and a chest (town-mzt.2)', () => {
     expect(await t.refused('Bram', build, { kind: 'chest', x: 1, y: 2 })).toBe('A chest goes to the next free place for one in your house: town build chest, with no cell.');
   });
 
+  test('look offers it to the owner, in their own house, as long as there is a place', async () => {
+    const actions = async (more: Parameters<typeof homesTown>[0], name = 'Bram', contract?: string) => (await (await homesTown(more)).as(name, look, {}, contract)).me.inside?.actions;
+    expect(await actions({})).toEqual(['build bed', 'build chest']);
+    expect(await actions({ fitted: BEDS.map((id) => ({ id })) })).toEqual(['build chest']);
+    // One that is being built has its place already.
+    expect(await actions({ fitted: [...BEDS, ...CHESTS].map((id) => ({ id, site: { brought: [], done: 0 } })) })).toBeUndefined();
+    expect(await actions({}, 'Rosa')).toBeUndefined();
+    expect(await actions({ bram: { outside: true } })).toBeUndefined();
+    expect(await actions({ bram: { sleep: { on: 'ground', since: 0 } } })).toBeUndefined();
+    expect(await actions({}, 'Bram', RELEASED_CONTRACT)).toBeUndefined();
+  });
+
   test('only in a house of one\'s own, and the engine holds to it', async () => {
     const t = await homesTown({ bram: outside });
     expect(await t.refused('Bram', build, { kind: 'bed' })).toBe('A bed is built into a house of yours: go into it first.');

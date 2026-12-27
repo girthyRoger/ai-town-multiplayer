@@ -233,7 +233,7 @@ import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadab
 import { countersNow } from './aiTown/countersNow';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
-import { bedsOnBoard } from './aiTown/homes';
+import { bedsOnBoard, buildActions } from './aiTown/homes';
 import { unpack } from './aiTown/placed';
 import { loadPlaced } from './aiTown/rows';
 import { COPPER_ROCK, IRON_ROCK, RUBBLE, TOWN_MAP, kindFor } from './aiTown/toldKinds';
@@ -711,7 +711,7 @@ export const look = query({
               // Seen from outside, so in `look`; the meter itself is only in `character` (town-3xm.1).
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
               // In a room (town-4rn.4): which building's.
-              ...(me.inside ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside) } } : {}),
+              ...(me.inside ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside), ...canBuildHere(world, me, carry, args.contract) } } : {}),
               // Asleep, and where (town-4rn.3).
               // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: me.sleep!.on, canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
@@ -1953,7 +1953,7 @@ export const read = mutation({
     }
     if (near.kind === TOWN_MAP) return { kind: near.kind, sections: townMapSections(map!) };
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
-    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)).placed, world.clock), counters: await countersNow(ctx.db, world) }, args.contract);
+    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)).placed, world.clock, (bed) => world.players.some((p) => p.sleep?.thingId === bed)), counters: await countersNow(ctx.db, world) }, args.contract);
     if (knows(args.contract, DEALS_CONTRACT)) {
       // What the town keeps for me, told to me alone (town-g8u.3).
       const items = keptItems((await carryState(ctx.db, worldStatus.engineId, world)).town.world.kept, me.human);
@@ -2931,6 +2931,11 @@ const myBelt = (me: WorldPlayer | undefined, contract: string | undefined) =>
   me?.belt?.length && knows(contract, TOOLS_CONTRACT)
     ? { belt: beltTold(me).map((tool) => ({ ...tool, ...(!outCold(me) && planUnequip(me, tool.kind).ok ? { actions: [`unequip ${tool.kind}`] } : {}) })) }
     : {};
+/** What I could have built into the room I am in, my own house, to a CLI that knows of houses (town-mzt.2); absent: nothing. */
+function canBuildHere(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined, contract: string | undefined) {
+  const actions = carry && knows(contract, HOMES_CONTRACT) && !outCold(me) && !inTalk(world, me) ? buildActions(carry.town.world.placed, me) : [];
+  return actions.length ? { actions } : {};
+}
 /** With `onto`, what I took is a tool, and hangs on my belt now (town-p59.6): so my arms are as they were. */
 const nowOnBelt = ({ gets, onto }: Taking, me: WorldPlayer) => (onto ? { belt: beltTold({ belt: [...(me.belt ?? []), gets] }), text: `The ${gets.kind} is on your belt.` } : {});
 
