@@ -130,14 +130,14 @@
     "ironKnife": "Icons/RPG icons/Weapons and Armor/3. Iron/Sword.png"
   },
   "composites": {
-    "bedroom": {
-      "_comment": "The room inside a house (town-4rn.4), drawn as one image from its layout in data/map/interiors.json: tiles from Tileset House.png, then the beds, nightstands, pictures and doormat. tools/art/manifest.mjs builds the layers.",
-      "interior": "bedroom"
+    "houseRoom": {
+      "_comment": "The room inside a house (town-4rn.4, town-mzt.1), drawn as one image from its layout in data/map/interiors.json: tiles from Tileset House.png, then its pictures and doormat, and in the public building what always stands there. What a building is fitted with is drawn by the page. tools/art/manifest.mjs builds the layers. The four below are made as this one.",
+      "interior": "houseRoom"
     },
-    "bakeryRoom": {
-      "_comment": "The room inside the bakery (town-ryd.7), from its layout in data/map/interiors.json, as the bedroom.",
-      "interior": "bakeryRoom"
-    },
+    "bakeryRoom": { "interior": "bakeryRoom" },
+    "publicRoom": { "interior": "publicRoom" },
+    "smithyRoom": { "interior": "smithyRoom" },
+    "millRoom": { "interior": "millRoom" },
     "bakery": {
       "_comment": "The bakery from outside (town-ryd.7): the blacksmith's house, the fishman's blank hanging sign over its anvil, the door with the red awning (x 19-38, so tile columns 1 and 2), and a loaf shrunk to fit the sign.",
       "w": 80,
@@ -365,11 +365,14 @@
     { "name": "millBody", "src": "millBody", "col": 0, "row": 0, "w": 5, "h": 7 },
     { "name": "barrels", "src": "barrels", "col": 0, "row": 0, "w": 6, "h": 2 },
     { "name": "sign", "src": "signs", "col": 0, "row": 0, "w": 1, "h": 1 },
-    { "name": "bedroom", "src": "bedroom", "col": 0, "row": 0, "w": 13, "h": 12 },
+    { "name": "houseRoom", "src": "houseRoom", "col": 0, "row": 0, "w": 13, "h": 12 },
     { "name": "bakery", "src": "bakery", "col": 0, "row": 0, "w": 5, "h": 6 },
     { "name": "bakeryRoom", "src": "bakeryRoom", "col": 0, "row": 0, "w": 13, "h": 12 },
     { "name": "stand", "src": "stalls", "col": 6, "row": 3, "w": 3, "h": 3 },
-    { "name": "board", "src": "noticeBoards", "col": 0, "row": 2, "w": 2, "h": 2 }
+    { "name": "board", "src": "noticeBoards", "col": 0, "row": 2, "w": 2, "h": 2 },
+    { "name": "publicRoom", "src": "publicRoom", "col": 0, "row": 0, "w": 13, "h": 12 },
+    { "name": "smithyRoom", "src": "smithyRoom", "col": 0, "row": 0, "w": 13, "h": 12 },
+    { "name": "millRoom", "src": "millRoom", "col": 0, "row": 0, "w": 13, "h": 12 }
   ],
   "sheets": {
     "tiny-waterfall": {
