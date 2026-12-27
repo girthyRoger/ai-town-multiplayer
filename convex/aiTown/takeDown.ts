@@ -1,27 +1,44 @@
-// What was put up is taken down (town-beo): by whoever may, or as there is no room for it on a new map. The rules here work
+// What was put up is taken down (town-beo): by whoever may, or as there is no ground for it on a new map. The rules here work
 // on plain data, so that the command does it in the engine and in the player API's replay alike.
 //
 // It goes in this order, so that at every step whoever and whatever was in it is somewhere they can be: whoever is
-// inside stops, wakes and is put out in front of the door; then the goods inside, on the floor and stored; then the thing goes,
-// and what is fitted into it, and with them its room; and what is left of its materials lies where it stood.
+// inside stops, wakes and is put out in front of the door; then the goods inside, on the floor, stored, in the oven and on the
+// fire; then the thing goes, and what is fitted into it, and with them its room; and what is left of its materials lies where
+// it stood.
+//
+// Of the goods nothing is lost, but for water, which is spilled. They lie where players can get to them, and what finds no
+// ground near is kept (kept.ts) for whoever stored it, or else for whose the building is; if it is nobody's, it lies further off.
 
+import type { Point } from '../util/types';
 import { BUILDS } from './builds';
+import { cellText } from './cells';
 import type { Town } from './command';
+import { allIn } from './containers';
 import { FITTINGS } from './fittings';
-import type { PutOut } from './happenings';
-import { nearestWalkable } from './mapRefresh';
+import type { Happened, PutOut } from './happenings';
+import { keepGoods } from './kept';
+import { nearestWalkable, openGround } from './mapRefresh';
 import { Placed, fittingsOf, removePlaced } from './placed';
-import { layDown, moveStack } from './putBy';
+import { Share, layDown, takeUp } from './putBy';
+import { Carrying, spills } from './stacks';
 import { putDownFood, putDownWork, standStill } from './work';
 
-// Of the materials of what stands, this share is left, rounded down for each kind; of what is being built, all that was brought.
+// Of the materials of what stands, this share is left, rounded down for each kind. All of them are of what is being built, and
+// of what nobody chose to take down.
 const SALVAGE = 0.5;
 
-function salvageOf({ kind, site }: Placed): Array<{ kind: string; count: number }> {
+function salvageOf({ kind, site }: Placed, share: number): Carrying[] {
   if (site) return site.brought;
-  const { takes = {} } = BUILDS[kind] ?? FITTINGS[kind];
-  return Object.entries(takes).map(([material, count]) => ({ kind: material, count: Math.floor(count * SALVAGE) }));
+  // Of a fitting that a later release put in, this one can't say (mapNow.ts).
+  const { takes = {} } = BUILDS[kind] ?? FITTINGS[kind] ?? {};
+  return Object.entries(takes).map(([material, count]) => ({ kind: material, count: Math.floor(count * share) }));
 }
+
+/** What it is called: its name, or "the workbench at (4, 5)". */
+const nameOf = ({ map }: Town, { id, kind, x, y }: Placed) =>
+  map?.places?.find((p) => p.id === id)?.name ?? `the ${BUILDS[kind]?.names[0] ?? kind} at ${cellText({ x, y })}`;
+
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The cell in front of its door; of what has none, its own. */
 function frontOf({ kind, x, y }: Placed) {
@@ -41,34 +58,60 @@ function putOut(town: Town, id: string, front: { x: number; y: number }): PutOut
     delete who.commitment;
     const others = [...town.players()].filter((p) => p !== who).map((p) => p.position);
     const spot = town.map && nearestWalkable(town.map, front, others);
-    if (spot) who.position = spot;
+    who.position = spot ?? { ...front };
     delete who.inside;
     out.push({ what: 'putOut', playerId: who.id, now: town.now, was });
   }
   return out;
 }
 
-/** Takes down what is placed, standing or being built, or a fitting by itself. */
-export function takeDown(town: Town, id: string): PutOut[] {
+/** Takes down what is placed, standing or being built, or a fitting by itself; `newMap`: a new map has no ground for it. */
+export function takeDown(town: Town, id: string, newMap = false): Happened[] {
   const { world } = town;
   const thing = world.placed.get(id)!;
+  const building = thing.area === undefined ? undefined : world.placed.get(thing.area);
+  const owner = (thing.owner ?? building?.owner)?.character;
+  const name = nameOf(town, thing);
   const front = frontOf(thing);
-  const happened = putOut(town, id, front);
+  const happened: Happened[] = putOut(town, id, front);
+
   // A fitting's goods stay in the room that it stood in.
-  const inRoom = thing.area !== undefined && world.placed.get(thing.area)?.room !== undefined ? thing.area : undefined;
-  const canLie = town.canLie({ inside: inRoom });
-  for (const stack of [...world.stacks.values()]) {
-    if (stack.area !== id) continue;
-    moveStack(world, stack, front, undefined, canLie);
-    // Where there is no ground left for it, it is lost: its room is gone.
-    if (world.stacks.get(stack.id)?.area === id) world.stacks.delete(stack.id);
+  const inRoom = building?.room === undefined ? undefined : building.id;
+  const groundIn = (area: string | undefined) => (town.map ? openGround(town.map, area) : town.canLie({ inside: area }));
+  const keptFor = new Set<string>();
+  // The kinds that found no ground near: thousands of a kind that do not join are not each to look for it again.
+  const full = new Set<string>();
+  const lay = (goods: Carrying, from: Point, keeper: string | undefined, sharesOf: (laid: number) => Share[]) => {
+    if (spills(goods.kind) || !goods.count) return;
+    const laid = full.has(goods.kind) ? 0 : layDown(world, goods, from, inRoom, groundIn(inRoom), sharesOf);
+    const rest = { ...goods, count: goods.count - laid };
+    if (!rest.count) return;
+    if (keeper === undefined) {
+      const outside = frontOf(building ?? thing);
+      layDown(world, rest, (town.map && nearestWalkable(town.map, outside)) ?? outside, undefined, groundIn(undefined), sharesOf, Infinity);
+      return;
+    }
+    full.add(goods.kind);
+    keepGoods(world.kept, keeper, rest);
+    keptFor.add(keeper);
+  };
+  const nobodys = (count: number) => [{ count }];
+
+  for (const stack of [...world.stacks.values()]) if (stack.area === id) lay(stack, front, owner, takeUp(world, stack));
+  // In an order that is the same whichever way the town was loaded: the engine and the replay lay each on the same cell.
+  const all = [thing, ...fittingsOf(world.placed, id)].sort((a, b) => byText(a.id, b.id));
+  const ids = new Set(all.map((p) => p.id));
+  const stores = [...world.stores.values()].filter((s) => ids.has(s.store)).sort((a, b) => byText(a.store, b.store) || byText(a.character, b.character));
+  for (const { character, items } of stores) {
+    for (const item of [...items].sort((a, b) => byText(a.kind, b.kind))) lay(item, front, character, (count) => [{ character, count }]);
   }
-  const ids = new Set([id, ...fittingsOf(world.placed, id).map((p) => p.id)]);
-  for (const { store, character, items } of [...world.stores.values()]) {
-    if (ids.has(store)) for (const item of items) layDown(world, item, front, inRoom, canLie, (count) => [{ character, count }]);
-  }
+  for (const holder of all) for (const goods of allIn(world.things, holder)) lay(goods, front, owner, nobodys);
+
   removePlaced(world, id);
-  town.rejoin();
-  for (const { kind, count } of salvageOf(thing)) if (count) layDown(world, { kind, count }, thing, inRoom, town.canLie({ inside: inRoom }), (laid) => [{ count: laid }]);
+  town.rejoin('opened');
+  // There is new ground, where it stood.
+  full.clear();
+  for (const part of all) for (const material of salvageOf(part, newMap ? 1 : SALVAGE)) lay(material, thing, owner, nobodys);
+  if (keptFor.size || newMap) happened.push({ what: 'takenDown', name, ...(owner === undefined ? {} : { owner }), newMap, keptFor: [...keptFor] });
   return happened;
 }

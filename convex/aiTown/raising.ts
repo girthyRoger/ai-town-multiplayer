@@ -68,7 +68,7 @@ function raise(game: Game, id: string) {
   const workers = [...world.players.values()].filter(({ crafting }) => crafting?.doing === 'building' && crafting.thingId === id);
   for (const worker of workers) worker.stopWork(game, 'done');
   finishPlaced(world, id);
-  game.rejoin();
+  game.rejoin('putUp');
   const theirs = owner && ownerIn(game, owner.character);
   for (const player of new Set([...(theirs ? [theirs] : []), ...workers])) {
     game.recordEvent({ kind: 'built', playerId: player.id, thingId: id, what, mine: player === theirs }, [player.id]);

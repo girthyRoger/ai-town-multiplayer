@@ -18,6 +18,9 @@ import type { AreaDef } from './worldMap';
 /** No walkable cell of one area may be this near a walkable cell of another, in cells. */
 export const ISOLATION = VISION.playerRange;
 
+/** How many columns of a map are the town's own; the rooms are east of them. Of a map from before there were any, all. */
+export const townWidth = ({ width, townWidth = width }: { width: number; townWidth?: number }) => townWidth;
+
 /** The room a cell is in, or undefined for the town (and for the empty strip between rooms). */
 export function areaAt(areas: AreaDef[] | undefined, p: Point): AreaDef | undefined {
   const x = Math.round(p.x);

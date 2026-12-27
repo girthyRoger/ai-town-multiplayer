@@ -49,7 +49,8 @@ export function spotInReach(town: Parameters<typeof planGround>[0], who: Actor, 
 function holdGround(town: Town, playerId: string, { kind, x, y }: Spot): Placed {
   const owner = BUILDS[kind].owned && { character: town.playerOf(playerId)!.human!, name: town.nameOf(playerId) };
   const site = addPlaced(town.world, { kind, x, y, ...(owner ? { owner } : {}), site: { brought: [], done: 0 } });
-  town.rejoin();
+  // A site blocks nothing, so nobody has to make way.
+  town.rejoin('opened');
   return site;
 }
 

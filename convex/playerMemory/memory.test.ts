@@ -10,6 +10,7 @@ import { appendEvents, listen, makeEvent, readEvents } from '../aiTown/eventLog'
 import { DRAUGHTS_CONTRACT, HEALTH_CONTRACT, SERVED_CONTRACTS } from '../contract';
 import { idleWithNoneOpen } from '../playtestReport';
 import { hashSecret } from '../util/signIn';
+import { TOWN_EDITION } from '../aiTown/edition';
 import { memoryDb } from '../util/memoryDb.forTests';
 
 const contract = SERVED_CONTRACTS[0];
@@ -53,6 +54,7 @@ async function town() {
     isDefault: true,
     lastViewed: 0,
     status: 'running',
+    edition: TOWN_EDITION,
   });
   for (const [playerId, name] of [
     ['p:1', 'Sam'],

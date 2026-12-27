@@ -33,6 +33,7 @@ import {
 import { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import { characters as looks, Descriptions } from '../data/characters';
+import { newCharacter } from './newCharacter';
 import { forgetCharacter, inTown, takeOutOfTown } from './town';
 import { sameName, validatePlayerName } from './util/playerToken';
 import {
@@ -398,14 +399,6 @@ export const deny = internalMutation({
     }
     return null;
   },
-});
-
-/** What is stored of a character nobody has played yet: a new one, or one kept as the town starts again (testing.ts). */
-export const newCharacter = ({ owner, name, persona, character }: Pick<Doc<'characters'>, 'owner' | 'name' | 'persona' | 'character'>) => ({
-  owner,
-  name,
-  ...(persona ? { persona } : {}),
-  ...(character ? { character } : {}),
 });
 
 // A new character for `owner`, or why not.

@@ -1,4 +1,4 @@
-// What players put down or till is saved in tables of its own (placed.ts, soilBlocks.ts), a row saying how things stood
+// What players put down or till is saved in tables of its own (placed.ts, stored.ts, soilBlocks.ts), a row saying how things stood
 // as of a moment of the town's clock. No row is written because time went by: whoever reads one passes the time since
 // (`rowsNow`), with the very rules that run on it each tick, and so comes to what the engine has in memory.
 //
@@ -11,23 +11,24 @@
 import { v } from 'convex/values';
 import type { Clock } from './clock';
 import { Soil } from './fields';
-import { tickFires } from './fires';
-import { Placed, PlacedRow, pack, placedFields, tickPlaced, unpack } from './placed';
+import { Placed, PlacedRow, passRow, placedFields, unpack } from './placed';
 import { pass } from './soil';
 import { SoilBlock, soilBlockFields } from './soilBlocks';
+import { StoredRow, storedFields, storesOfRows } from './stored';
 import { Store, loadStores, tickStores } from './stores';
 import type { ThingState } from './things';
 
 /** All the rows of a world, as they are saved. */
-export type Rows = { placed: PlacedRow[]; soil: SoilBlock[] };
-export const rowsValidators = { placed: v.array(v.object(placedFields)), soil: v.array(v.object(soilBlockFields)) };
+export type Rows = { placed: PlacedRow[]; soil: SoilBlock[]; stored: StoredRow[] };
+export const rowsValidators = { placed: v.array(v.object(placedFields)), soil: v.array(v.object(soilBlockFields)), stored: v.array(v.object(storedFields)) };
 
 type Changes<Row> = { put: Row[]; gone: string[] };
-/** What a step changed of them: the rows to write, and those that are no more, by the thing or the square. */
-export type ChangedRows = { placed?: Changes<PlacedRow>; soil?: Changes<SoilBlock> };
+/** What a step changed of them: the rows to write, and those that are no more, by what they are known by. */
+export type ChangedRows = { placed?: Changes<PlacedRow>; soil?: Changes<SoilBlock>; stored?: Changes<StoredRow> };
 export const changedRowsValidators = {
   placed: v.optional(v.object({ put: rowsValidators.placed, gone: v.array(v.string()) })),
   soil: v.optional(v.object({ put: rowsValidators.soil, gone: v.array(v.string()) })),
+  stored: v.optional(v.object({ put: rowsValidators.stored, gone: v.array(v.string()) })),
 };
 
 // ---------------------------------------------------------------------------
@@ -35,14 +36,15 @@ export const changedRowsValidators = {
 // ---------------------------------------------------------------------------
 
 /** A thing after `dt` of game time in which nothing happened to it; less than none counts as none. */
-export function passedPlaced(row: PlacedRow, dt: number): PlacedRow {
+export const passedPlaced = (row: PlacedRow, dt: number): PlacedRow => passRow(row, Math.max(0, dt));
+
+/** Goods after `dt` of game time in which nobody touched them: what has spoiled by then is gone, and noted. */
+export function passedStored({ id, part, asOf, ...goods }: StoredRow, dt: number): StoredRow {
   const ms = Math.max(0, dt);
-  const { placed, states, stores } = unpack([row]);
-  const [stateOf, storeOf] = [new Map(states.map((s) => [s.id, s])), loadStores(stores)];
-  tickPlaced(placed, ms, stateOf);
-  tickFires(stateOf, ms);
-  tickStores(storeOf, ms);
-  return pack(placed, stateOf, storeOf, row.asOf + ms)[0];
+  const stores = loadStores([goods]);
+  tickStores(stores, ms);
+  const [later] = stores.values();
+  return { id, part, asOf: asOf + ms, ...later };
 }
 
 /** Soil after `dt` of game time in which nobody worked it: cells that are grass by then are left out. */
@@ -55,12 +57,13 @@ export function passedBlock({ block, plots, asOf }: SoilBlock, dt: number): Soil
   return { block, plots: later, asOf: asOf + ms };
 }
 
-/** What the rows come to now, as the rules work on it: the soil, and what is placed, taken apart (`unpack`). */
-export function rowsNow({ placed = [], soil = [] }: Partial<Rows>, clock: Clock | undefined): { soil: Soil; placed: Map<string, Placed>; states: ThingState[]; stores: Store[] } {
+/** What the rows come to now, as the rules work on it: the soil, what is placed, taken apart (`unpack`), and what is stored in it. */
+export function rowsNow({ placed = [], soil = [], stored = [] }: Partial<Rows>, clock: Clock | undefined): { soil: Soil; placed: Map<string, Placed>; states: ThingState[]; stores: Store[] } {
   const now = clock?.time ?? 0;
   return {
     soil: Soil.of(soil.flatMap((b) => passedBlock(b, now - b.asOf).plots)),
     ...unpack(placed.map((r) => passedPlaced(r, now - r.asOf))),
+    stores: storesOfRows(stored.map((r) => passedStored(r, now - r.asOf))),
   };
 }
 
@@ -73,8 +76,9 @@ export function rowsNow({ placed = [], soil = [] }: Partial<Rows>, clock: Clock 
 const SAME_MS = 1;
 
 /** A table of rows: how a row is known, how time passes over it, and which of its numbers are durations. */
-type Table<Row> = { keyOf: (row: Row) => string; passed: (row: Row, dt: number) => Row; durations: ReadonlySet<string> };
-export const PLACED: Table<PlacedRow> = { keyOf: (r) => r.id, passed: passedPlaced, durations: new Set(['idleFor', 'burnsFor', 'age']) };
+export type Table<Row> = { keyOf: (row: Row) => string; passed: (row: Row, dt: number) => Row; durations: ReadonlySet<string> };
+export const PLACED: Table<PlacedRow> = { keyOf: (r) => r.id, passed: passedPlaced, durations: new Set(['idleFor', 'burnsFor']) };
+export const STORED: Table<StoredRow> = { keyOf: (r) => r.id, passed: passedStored, durations: new Set(['age']) };
 export const SOIL_BLOCKS: Table<SoilBlock> = { keyOf: (b) => b.block, passed: passedBlock, durations: new Set(['left', 'age', 'water']) };
 
 function alike(a: unknown, b: unknown, durations: ReadonlySet<string>, field = ''): boolean {

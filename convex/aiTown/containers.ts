@@ -11,7 +11,7 @@ import { FOODS_CONTRACT, knows } from '../contract';
 import type { Actor } from './actor';
 import { bring, wantsOf } from './building';
 import { BUILDING_SITE } from './builds';
-import { FIRE_PIT, MAX_LOGS, OVEN, addLogs, isLit, logsIn } from './fires';
+import { FIRES, FIRE_PIT, MAX_LOGS, OVEN, addLogs, hasFire, isLit, logsIn } from './fires';
 import { madeIn } from './recipeTable';
 import { Carrying, Stack, WATER, WOOD, knowsStack, stackLimit, stacksInReach } from './stacks';
 import type { ThingDef, ThingState } from './things';
@@ -65,6 +65,13 @@ export function setHeld(states: States, id: string, kind: string, count: number)
 /** The kinds of goods that lie in a thing, but for its wood, as a CLI is told them: never how many. */
 export const goodsIn = (states: States, { id, kind: container }: Pick<ThingDef, 'id' | 'kind'>, contract: string | undefined) =>
   Object.keys(CONTAINERS[container] ?? {}).filter((kind) => kind !== WOOD && heldIn(states, id, kind) > 0 && knowsTaken(contract, container, kind));
+
+/** All that lies in a thing, and the logs of its fire that do not burn yet. */
+export function allIn(states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>): Array<{ kind: string; count: number }> {
+  const { flour = 0, water = 0, holds = [], burnsFor = 0 } = states.get(id) ?? {};
+  const logs = hasFire(kind) ? Math.floor(burnsFor / FIRES[kind].logMs) : 0;
+  return [{ kind: 'flour', count: flour }, { kind: WATER, count: water }, ...holds, { kind: WOOD, count: logs }].filter(({ count }) => count > 0);
+}
 
 // How full a barrel looks, each word from this share of what it holds.
 export const LEVELS = [

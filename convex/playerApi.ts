@@ -5,6 +5,7 @@ import { ConvexError } from 'convex/values';
 import { DatabaseReader, MutationCtx } from './_generated/server';
 import { Doc, Id } from './_generated/dataModel';
 import { areaName } from './aiTown/areas';
+import { isOldEdition } from './aiTown/edition';
 import { engineInsertInput } from './engine/abstractGame';
 import { InputArgs, InputNames } from './aiTown/inputs';
 import { visiblePlayerIds } from './aiTown/vision';
@@ -20,7 +21,7 @@ import type { SerializedWorldMap } from './aiTown/worldMap';
 import { waterInReach, waterInView } from './aiTown/water';
 import { Soil } from './aiTown/fields';
 import { rowsNow } from './aiTown/asOf';
-import { loadRows } from './aiTown/rows';
+import { loadRows, loadStored } from './aiTown/rows';
 import { playerName, SOMEONE } from './aiTown/names';
 import {
   BED,
@@ -214,7 +215,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const [fisherOf, chopperOf] = [workerOf('fishing'), workerOf('chopping')];
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores([...(world.stores ?? []), ...inPlaced.stores]), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed },
+    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed },
     now: 0,
     get things() {
       return map?.things ?? [];
@@ -235,13 +236,21 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     town.world.offers = town.world.offers.filter((o) => o.from !== playerId && o.to !== playerId);
   };
   const ground = { stacks, canLie: town.canLie };
+  // What is stored in what players put up: read of the stores that a command is about, and once, for what is replayed changes it.
+  const read = new Set<string>();
+  const readStores = async (ids: string[]) => {
+    for (const id of ids.filter((s) => placed.has(s) && !read.has(s))) {
+      read.add(id);
+      for (const [key, store] of loadStores(rowsNow({ stored: await loadStored(db, world, id) }, world.clock).stores)) town.world.stores.set(key, store);
+    }
+  };
   for (const input of pending) {
     if (isCommand(input.name)) {
       town.now = input._creationTime;
       // As the engine does with one that throws (AbstractGame.runStep): it is kept in the server's log, and the
       // ones after it go on.
       try {
-        replay(COMMANDS[input.name], town, input.args);
+        await replay(COMMANDS[input.name], town, input.args, readStores);
       } catch (e: any) {
         console.error(`Input ${input._id} (${input.name}) failed as it was replayed: ${e.message}`);
       }
@@ -436,7 +445,8 @@ export async function defaultWorldStatus(db: DatabaseReader) {
 
 export async function loadDefaultWorld(db: DatabaseReader) {
   const worldStatus = await defaultWorldStatus(db);
-  if (!worldStatus) {
+  // One of an earlier edition is about to be cleared (startAgain.ts).
+  if (!worldStatus || isOldEdition(worldStatus)) {
     throw new ConvexError('The town has not been set up yet');
   }
   const world = await db.get(worldStatus.worldId);
