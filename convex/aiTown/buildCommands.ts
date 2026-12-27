@@ -10,7 +10,7 @@ import { toolSpeed } from './belt';
 import { PIECE_MS, bring, buildRow, isConfirmed, isFitted, wantsOf } from './building';
 import { GroundRefused, groundRefusal, takeDownRefusal, workRefusal } from './buildText';
 import { isBuild } from './builds';
-import { Town, answeredAtOnce, doer, handsOf } from './command';
+import { Town, aimedAtOnce, answeredAtOnce, doer, handsOf } from './command';
 import { misfits } from './ground';
 import { freePlace, ownerOf } from './homes';
 import { Placed, addPlaced, fittingsOf, placedId } from './placed';
@@ -137,7 +137,7 @@ export const buildCommands = {
     refusal: ({ site }, plan) => ('kind' in plan || !isWorkReason(plan) ? groundRefusal(plan as GroundRefused, site!) : workRefusal(plan)),
   }),
   // The site is gone, and all that was brought lies there; or what stands is, and half of what it was built of does. Whose it is has emptied it; what was in an abandoned one is lost.
-  takeDown: answeredAtOnce({
+  takeDown: aimedAtOnce({
     args: { playerId: v.string() },
     stores: (town, { playerId }) => {
       const plan = downTarget(town, playerId);

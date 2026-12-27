@@ -87,7 +87,7 @@ export const saw = {
     const count = Math.min(asked ?? logs, logs);
     const how = spiritsOf(mine);
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'saw', { playerId: mine.id, food: PLANK, ...(count < logs ? { count } : {}), ...because, ...how, answered });
+    await sendInput(ctx, worldStatus, 'saw', { playerId: mine.id, at: plan.thing!.id, food: PLANK, ...(count < logs ? { count } : {}), ...because, ...how, answered });
     const fewer = asked !== undefined && count < asked;
     return { ...begun(count, logs), already: false, ...(fewer ? { asked } : {}), text: `You begin to saw ${told({ kind: PLANK, count })}${fewer ? `: you carry logs for only ${count}` : ''}.`, ...speedTold(how, args.contract) };
   },
@@ -124,7 +124,7 @@ export const stock = {
       const plan = planUnstock(market, mine);
       if (!plan.ok) return refuse(plan);
       await keepWorldAlive(ctx, worldStatus);
-      await sendInput(ctx, worldStatus, 'unstock', { playerId: mine.id, answered });
+      await sendInput(ctx, worldStatus, 'unstock', { playerId: mine.id, at: plan.shelf.counter, answered });
       applyUnstock(market, plan);
       return { did: 'unstocked' as const, ...counterNow(market, plan.shelf, mine), waiting: plan.shelf.waiting.map((i) => shown(i, args.contract)), text: unstockedText(plan) };
     }
@@ -133,7 +133,7 @@ export const stock = {
     if (!plan.ok) return refuse(plan);
     const { kind } = plan;
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'stock', { playerId: mine.id, kind, count, price: asked, answered: { ...answered, what: kind, count } });
+    await sendInput(ctx, worldStatus, 'stock', { playerId: mine.id, at: plan.shelf.counter, kind, count, price: asked, answered: { ...answered, what: kind, count } });
     applyStock(market, mine, town.nameOf(mine.id), plan);
     return { did: 'stocked' as const, kind, count, told: told({ kind, count }), price: asked, ...counterNow(market, plan.shelf, mine), holding: plan.holding ? shown(plan.holding, args.contract) : null, text: stockedText(plan) };
   },
@@ -158,7 +158,7 @@ export const want = {
       const plan = planUnwant(market, mine);
       if (!plan.ok) return refuse(plan);
       await keepWorldAlive(ctx, worldStatus);
-      await sendInput(ctx, worldStatus, 'unwant', { playerId: mine.id, answered });
+      await sendInput(ctx, worldStatus, 'unwant', { playerId: mine.id, at: plan.shelf.counter, answered });
       applyUnwant(market, mine, plan);
       return { did: 'calledOff' as const, ...counterNow(market, plan.shelf, mine), back: plan.back, coins: mine.coins ?? 0, text: unwantedText(plan) };
     }
@@ -167,7 +167,7 @@ export const want = {
     if (!plan.ok) return refuse(plan);
     const { kind, cost } = plan;
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'want', { playerId: mine.id, kind, count, price: asked, answered: { ...answered, what: kind, count } });
+    await sendInput(ctx, worldStatus, 'want', { playerId: mine.id, at: plan.shelf.counter, kind, count, price: asked, answered: { ...answered, what: kind, count } });
     applyWant(market, mine, town.nameOf(mine.id), plan);
     return { did: 'wanted' as const, kind, count, told: told({ kind, count }), price: asked, ...counterNow(market, plan.shelf, mine), setAside: cost, coins: mine.coins ?? 0, text: wantedText(plan) };
   },
@@ -193,7 +193,7 @@ export async function buyGoods(ctx: MutationCtx, on: Dealing, kind: string, coun
   }
   const { price: paid, cost, shelf } = plan;
   await keepWorldAlive(ctx, worldStatus);
-  await sendInput(ctx, worldStatus, 'buyWare', { playerId: mine.id, kind, count: plan.count, price: paid, answered: answeredOf(mine, kind, plan.count) });
+  await sendInput(ctx, worldStatus, 'buyWare', { playerId: mine.id, at: shelf.counter, kind, count: plan.count, price: paid, answered: answeredOf(mine, kind, plan.count) });
   buyAt(town, mine, plan);
   const goods = { kind, count: plan.count };
   return { did: 'bought' as const, ...goods, told: told(goods), from: shelf.who.name, price: paid, paid: cost, ...counterNow(marketOf(town), shelf, mine), coins: mine.coins ?? 0, holding: holdingNow(on), ...beltNow(plan.onto, mine), text: boughtText(plan, count) };
@@ -210,7 +210,7 @@ export async function bringOrdered(ctx: MutationCtx, on: Dealing, count: number 
   }
   const { kind, price: each, paid, unsold } = plan;
   await keepWorldAlive(ctx, worldStatus);
-  await sendInput(ctx, worldStatus, 'fill', { playerId: mine.id, kind, count: plan.count, price: each, answered: answeredOf(mine, kind, plan.count) });
+  await sendInput(ctx, worldStatus, 'fill', { playerId: mine.id, at: plan.shelf.counter, kind, count: plan.count, price: each, answered: answeredOf(mine, kind, plan.count) });
   fillAt(town, mine, plan);
   const goods = { kind, count: plan.count };
   return { kind, sold: plan.count, told: told(goods), to: COUNTER, price: each, paid, ...counterNow(marketOf(town), plan.shelf, mine), coins: mine.coins ?? 0, holding: holdingNow(on), ...(unsold ? { unsold } : {}), text: filledText(plan) };
@@ -226,7 +226,7 @@ export async function collectWaiting(ctx: MutationCtx, on: Dealing, kind: string
     throw new ConvexError(fetchRefusal(plan, kind));
   }
   await keepWorldAlive(ctx, worldStatus);
-  await sendInput(ctx, worldStatus, 'fetch', { playerId: mine.id, ...(kind ? { kind } : {}), ...(count === undefined ? {} : { count }), answered: answeredOf(mine, plan.kind, plan.taken) });
+  await sendInput(ctx, worldStatus, 'fetch', { playerId: mine.id, at: plan.shelf.counter, ...(kind ? { kind } : {}), ...(count === undefined ? {} : { count }), answered: answeredOf(mine, plan.kind, plan.taken) });
   applyFetch(marketOf(town), mine, plan);
   const goods = { kind: plan.kind, count: plan.taken };
   return { did: 'collected' as const, ...goods, told: told(goods), left: plan.left, ...counterNow(marketOf(town), plan.shelf, mine), holding: holdingNow(on), ...beltNow(plan.onto, mine), text: collectedText(plan) };

@@ -117,6 +117,26 @@ export const answeredAtOnce = <Args extends PropertyValidators, Plan extends Any
   args: { ...def.args, ...ANSWERED },
 });
 
+/**
+ * Of a command that is about one thing within reach, `at`: its id, as its player was told of it. The engine does it to that one or
+ * not at all, though another is nearer by then: they walk on, and what they were told of may be gone. Absent: one queued by the
+ * release before, which is for the nearest.
+ */
+const AT = { at: v.optional(v.string()) };
+/** The town with nothing in it but that one. */
+const onlyAt = (town: Town, at: string | undefined): Town => (at === undefined ? town : Object.create(town, { things: { value: town.things.filter((t) => t.id === at) } }));
+/** Declares a command that a player is answered at once is done, to one thing within reach (`AT`). The type checker asks the player API to say which (`sendInput`). */
+export const aimedAtOnce = <Args extends PropertyValidators, Plan extends AnyPlan>({ plan, stores, ...def }: Command<Args, Plan> & Required<Pick<Command<Args, Plan>, 'refusal'>>) => {
+  type Aim = ObjectType<Args> & { at?: string };
+  return {
+    ...answeredAtOnce({ ...def, plan }),
+    args: { ...def.args, ...ANSWERED, ...AT },
+    plan: (town: Town, args: Aim) => plan(onlyAt(town, args.at), args),
+    ...(stores ? { stores: (town: Town, args: Aim) => stores(onlyAt(town, args.at), args) } : {}),
+    aimed: true as const,
+  };
+};
+
 /** Who does something with their hands: a CLI player, awake. */
 export function handsOf(town: Town, playerId: string): { ok: true; who: Actor } | { ok: false; reason: 'noPlayer' | 'asleep' | 'fainted' } {
   const who = town.playerOf(playerId);

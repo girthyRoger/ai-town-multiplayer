@@ -1435,7 +1435,7 @@ export const put = mutation({
     }
     await keepWorldAlive(ctx, worldStatus);
     // The kind they are told, as in grab.
-    await sendInput(ctx, worldStatus, 'put', { playerId: me.id, into: plan.thing.kind, ...(count === undefined ? {} : { count }), answered: answered(mine, plan.kind, plan.put, kindFor(args.contract, plan.thing.kind)) });
+    await sendInput(ctx, worldStatus, 'put', { playerId: me.id, at: plan.thing.id, into: plan.thing.kind, ...(count === undefined ? {} : { count }), answered: answered(mine, plan.kind, plan.put, kindFor(args.contract, plan.thing.kind)) });
     applyPut(carry.states, mine, plan, carry.town.world.placed);
     return {
       kind: plan.kind,
@@ -2197,7 +2197,7 @@ export const mill = mutation({
     if (!plan.ok) return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal: (refused) => millRefusal(refused, args.contract), at: MILLS });
     await keepWorldAlive(ctx, worldStatus);
     const how = spiritsOf(mine);
-    await sendInput(ctx, worldStatus, 'mill', { playerId: me.id, ...because, ...how, answered: { character: mine.human! } });
+    await sendInput(ctx, worldStatus, 'mill', { playerId: me.id, at: plan.thing.id, ...because, ...how, answered: { character: mine.human! } });
     return { ...toMill(plan.count), already: false, ...speedTold(how, args.contract) };
   },
 });
@@ -2265,7 +2265,7 @@ async function makeFood(ctx: MutationCtx, verb: keyof typeof MAKING, args: { tok
   const how = spiritsOf(mine);
   // Raw fish goes on the fire all together, so there is no count of it.
   const asked = plan.raw ? undefined : count;
-  await sendInput(ctx, worldStatus, verb, { playerId: me.id, ...(newer ? { food } : {}), ...(asked === undefined ? {} : { count: asked }), ...because, ...how, answered: { character: mine.human! } });
+  await sendInput(ctx, worldStatus, verb, { playerId: me.id, at: plan.thing!.id, ...(newer ? { food } : {}), ...(asked === undefined ? {} : { count: asked }), ...because, ...how, answered: { character: mine.human! } });
   return { ...begun(food, asked, plan.raw), already: false, ...speedTold(how, args.contract) };
 }
 

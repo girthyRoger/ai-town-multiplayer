@@ -31,7 +31,7 @@ export const repairDef = {
     const whose = row && row.area === undefined ? placedName(row, mine, town.map?.places ?? []) : `the ${kind}`;
     const how = spiritsOf(mine);
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'repair', { playerId: mine.id, ...(count === undefined ? {} : { count }), ...because, ...how, answered });
+    await sendInput(ctx, worldStatus, 'repair', { playerId: mine.id, at: id, ...(count === undefined ? {} : { count }), ...because, ...how, answered });
     return { did: 'repairing' as const, already: false, id, kind, ...(count === undefined ? {} : { count }), text: repairingText(whose), ...speedTold(how, args.contract) };
   },
 };

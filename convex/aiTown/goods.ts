@@ -5,7 +5,7 @@
 
 import { v } from 'convex/values';
 import type { Actor } from './actor';
-import { Town, answeredAtOnce, doer, handsOf } from './command';
+import { Town, aimedAtOnce, answeredAtOnce, doer, handsOf } from './command';
 import { FillPlan, TakeBackPlan, applyFill, applyPut, applyTakeBack, heldIn, planFill, planPut, planTakeBack, staysTheirs, waterSource } from './containers';
 import { hasFire } from './fires';
 import { parseGameId } from './ids';
@@ -60,7 +60,7 @@ export const goodsCommands = {
     refusal: ({ playerId }, plan, town) => dropRefusal(plan, town.playerOf(playerId) ?? {}),
   }),
   // Into a barrel, an oven, a fire or a building site within reach.
-  put: answeredAtOnce({
+  put: aimedAtOnce({
     args: { playerId: v.string(), into: v.string(), count: v.optional(v.number()) },
     plan: (town, { playerId, into, count }) => {
       const hands = handsOf(town, playerId);

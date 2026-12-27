@@ -25,4 +25,6 @@ import { tradeCommands } from './trades';
 import { upkeepCommands } from './upkeepCommands';
 
 export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...pickCommands, ...eatCommands, ...farmingCommands, ...fishingCommands, ...choppingCommands, ...buildCommands, ...millingCommands, ...miningCommands, ...recipeCommands, ...rentCommands, ...counterCommands, ...bookCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands, ...toolCommands, ...upkeepCommands };
+/** The commands that are about one thing within reach, which is said with them (`aimedAtOnce`). */
+export type Aimed = { [Name in keyof typeof COMMANDS]: (typeof COMMANDS)[Name] extends { aimed: true } ? Name : never }[keyof typeof COMMANDS];
 export const isCommand = (name: string): name is keyof typeof COMMANDS => Object.hasOwn(COMMANDS, name);

@@ -2,7 +2,7 @@
 // names what it is about as its player was told of it: at a price that is no longer asked, nothing is sold.
 import { v } from 'convex/values';
 import type { Actor } from './actor';
-import { Town, answeredAtOnce, doer, handsOf } from './command';
+import { Town, aimedAtOnce, doer, handsOf } from './command';
 import {
   BuyPlan, FillPlan, Market, abandonShelf, applyBuy, applyFetch, applyFill, applyStock, applyUnstock, applyUnwant, applyWant, planBuy, planFetch, planFill, planStock,
   planUnstock, planUnwant, planWant,
@@ -54,7 +54,7 @@ const some = { ...of, kind: v.string(), count: v.number(), price: v.number() };
 
 export const counterCommands = {
   // Puts what is carried up for sale.
-  stock: answeredAtOnce({
+  stock: aimedAtOnce({
     args: some,
     plan: (town, { playerId, kind, count, price }) => {
       const hands = handsOf(town, playerId);
@@ -69,7 +69,7 @@ export const counterCommands = {
     refusal: (_, plan) => stockRefusal(plan),
   }),
   // Takes all of theirs off sale, to be fetched there.
-  unstock: answeredAtOnce({
+  unstock: aimedAtOnce({
     args: of,
     plan: (town, { playerId }) => {
       const hands = handsOf(town, playerId);
@@ -79,7 +79,7 @@ export const counterCommands = {
     refusal: (_, plan) => stockRefusal(plan),
   }),
   // Orders goods, and sets the coins for them aside.
-  want: answeredAtOnce({
+  want: aimedAtOnce({
     args: some,
     plan: (town, { playerId, kind, count, price }) => {
       const hands = handsOf(town, playerId);
@@ -92,7 +92,7 @@ export const counterCommands = {
     refusal: (_, plan) => wantRefusal(plan),
   }),
   // Calls their orders off.
-  unwant: answeredAtOnce({
+  unwant: aimedAtOnce({
     args: of,
     plan: (town, { playerId }) => {
       const hands = handsOf(town, playerId);
@@ -102,7 +102,7 @@ export const counterCommands = {
     refusal: (_, plan) => wantRefusal(plan),
   }),
   // Buys from another; `price`: what they were told that one costs. `buy` is of a book.
-  buyWare: answeredAtOnce({
+  buyWare: aimedAtOnce({
     args: some,
     plan: (town, { playerId, kind, count, price }) => {
       const hands = handsOf(town, playerId);
@@ -115,7 +115,7 @@ export const counterCommands = {
     refusal: (_, plan) => buyRefusal(plan),
   }),
   // Brings another what they ordered; `price`: what they were told is paid for one. `sell` is to what the town buys with.
-  fill: answeredAtOnce({
+  fill: aimedAtOnce({
     args: some,
     plan: (town, { playerId, kind, count, price }) => {
       const hands = handsOf(town, playerId);
@@ -130,7 +130,7 @@ export const counterCommands = {
     refusal: (_, plan) => fillRefusal(plan),
   }),
   // Takes what waits for them there. `collect` is of what the town keeps, at the board.
-  fetch: answeredAtOnce({
+  fetch: aimedAtOnce({
     args: { ...of, kind: v.optional(v.string()), count: v.optional(v.number()) },
     plan: (town, { playerId, kind, count }) => {
       const hands = handsOf(town, playerId);

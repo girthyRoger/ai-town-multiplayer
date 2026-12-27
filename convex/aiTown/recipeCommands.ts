@@ -1,7 +1,7 @@
 // The commands that begin to make something by a recipe, declared as command.ts says. The rules are in recipes.ts. The
 // player API refuses first, with the reason; the engine's refusal covers what changed in between.
 import { v } from 'convex/values';
-import { Town, answeredAtOnce, handsOf } from './command';
+import { Town, aimedAtOnce, answeredAtOnce, handsOf } from './command';
 import type { Making } from './crafting';
 import { FIRST_MADE, MakePlan, RECIPES, madeBy, makerAt, making, paceOf, planMake } from './recipes';
 import { bakeRefusal, cookRefusal, gutRefusal, sawRefusal, smithyRefusal, toolmakingRefusal } from './refusals';
@@ -49,7 +49,7 @@ const args = { playerId: v.string(), food: v.optional(v.string()), count: v.opti
 
 export const recipeCommands = {
   // At a lit oven (town-ryd.6, town-8lk.6, town-eno.9).
-  bake: answeredAtOnce({
+  bake: aimedAtOnce({
     args,
     plan: (town, { playerId, food = FIRST_MADE.baking }) => plan(town, playerId, 'baking', food),
     apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'baking', made, { count, because, spirits }),
@@ -57,7 +57,7 @@ export const recipeCommands = {
     refusal: ({ food }, refused, town) => bakeRefusal(refused, town.nameOf, { food }),
   }),
   // At a lit fire pit (town-8lk.4, town-eno.9): all the raw fish they carry, or what is in it.
-  cook: answeredAtOnce({
+  cook: aimedAtOnce({
     args,
     plan: (town, { playerId, food = FIRST_MADE.cooking }) => plan(town, playerId, 'cooking', food),
     apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'cooking', made, { count, because, spirits }),
@@ -65,7 +65,7 @@ export const recipeCommands = {
     refusal: ({ food }, refused, town) => cookRefusal(refused, town.nameOf, { food }),
   }),
   // A tool at a workbench (town-p59.8), anybody's: `count` of them, or one.
-  make: answeredAtOnce({
+  make: aimedAtOnce({
     args: { ...args, food: v.string() },
     plan: (town, { playerId, food, count }) => plan(town, playerId, 'toolmaking', food, count),
     apply: (town, { playerId, because, spirits }, made) => begin(town, playerId, 'toolmaking', made, { because, spirits }),
@@ -73,7 +73,7 @@ export const recipeCommands = {
     refusal: ({ food }, refused) => toolmakingRefusal(refused, food),
   }),
   // At a saw bench (town-r1r.2): all the logs they carry go on it, for `count` planks or as many as there are logs.
-  saw: answeredAtOnce({
+  saw: aimedAtOnce({
     args: { ...args, food: v.string() },
     plan: (town, { playerId, food }) => plan(town, playerId, 'sawing', food),
     apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'sawing', made, { count, because, spirits }),
@@ -81,7 +81,7 @@ export const recipeCommands = {
     refusal: (_, refused) => sawRefusal(refused),
   }),
   // Ore, or scrap, into metal in a furnace of their own, with the wood that is in it (town-beo.7).
-  smelt: answeredAtOnce({
+  smelt: aimedAtOnce({
     args: { ...args, food: v.string() },
     plan: (town, { playerId, food }) => plan(town, playerId, 'smelting', food),
     apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'smelting', made, { count, because, spirits }),
@@ -89,7 +89,7 @@ export const recipeCommands = {
     refusal: ({ food }, refused, town) => smithyRefusal(refused, town.nameOf, food),
   }),
   // A tool of metal, nails or a blade at an anvil of their own, of what is in it, with a hammer (town-beo.7): `count` of them, or one.
-  forge: answeredAtOnce({
+  forge: aimedAtOnce({
     args: { ...args, food: v.string() },
     plan: (town, { playerId, food }) => plan(town, playerId, 'forging', food),
     apply: (town, { playerId, count = 1, because, spirits }, made) => begin(town, playerId, 'forging', made, { count, because, spirits }),

@@ -122,7 +122,10 @@ export const buildDef = {
   },
 };
 
-/** The site within reach that is theirs, or nobody's, is no more, and all that was brought to it lies there; or what stands is, and half of what it was built of lies there with all that was in it. */
+/**
+ * The site within reach that is theirs, or nobody's, is no more, and all that was brought to it lies there; or what stands is, and
+ * half of what it was built of lies there. What is theirs they have to empty first; what is left in an abandoned one is lost with it.
+ */
 export const takeDownDef = {
   args: token,
   handler: async (ctx: MutationCtx, args: ObjectType<typeof token>) => {
@@ -132,7 +135,7 @@ export const takeDownDef = {
     if (!plan.ok) return refuse(takeDownRefusal(plan), plan.reason === 'none');
     const site = town.world.placed.get(plan.thing.id)!;
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'takeDown', { playerId: mine.id, answered });
+    await sendInput(ctx, worldStatus, 'takeDown', { playerId: mine.id, at: plan.thing.id, answered });
     return { did: 'taken down' as const, id: site.id, kind: site.kind, what: buildRow(site.kind)!.names[0], text: takenDownText(site) };
   },
 };

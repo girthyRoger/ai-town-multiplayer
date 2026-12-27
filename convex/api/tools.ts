@@ -97,7 +97,7 @@ export const make = {
     const doing = begun(plan.raw!.count);
     const { count } = doing;
     await keepWorldAlive(ctx, worldStatus);
-    await sendInput(ctx, worldStatus, 'make', { playerId: me.id, food: tool, count, ...because, ...how, answered: answered(mine, tool, count) });
+    await sendInput(ctx, worldStatus, 'make', { playerId: me.id, at: plan.thing!.id, food: tool, count, ...because, ...how, answered: answered(mine, tool, count) });
     const fewer = count < asked;
     const text = `You begin to make ${count === 1 ? aThing(tool) : doing.told}${fewer ? `: what you carry is enough for ${count}` : ''}.`;
     return { ...doing, already: false, ...(fewer ? { asked } : {}), text, ...speedTold(how, args.contract) };

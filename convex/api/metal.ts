@@ -5,6 +5,7 @@ import { ConvexError, v } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
 import { workerAt } from '../aiTown/crafting';
 import { ANVIL, FURNACE } from '../aiTown/fittings';
+import type { Aimed } from '../aiTown/commands';
 import type { InputArgs } from '../aiTown/inputs';
 import { ROCKS, planMine } from '../aiTown/mining';
 import { SOMEONE, aThing } from '../aiTown/names';
@@ -38,9 +39,9 @@ async function atWork(ctx: MutationCtx, args: SignedIn, what: string, tooOld: st
     now: mine.crafting,
     others: [...carry.town.players()].filter((p) => p.id !== me.id),
     /** Sends the command; what is said of their mood is for the answer. */
-    begin: async <Name extends 'mine' | 'smelt' | 'forge' | 'gut'>(name: Name, own: object, about?: { what: string; count: number }) => {
+    begin: async <Name extends 'mine' | 'smelt' | 'forge' | 'gut'>(name: Name, own: Name extends Aimed ? { at: string; food?: string; count?: number } : { count?: number }, about?: { what: string; count: number }) => {
       await keepWorldAlive(ctx, worldStatus);
-      await sendInput(ctx, worldStatus, name, { playerId: me.id, ...own, ...because, ...how, answered: about ? answered(mine, about.what, about.count) : { character: mine.human! } } as unknown as InputArgs<Name>);
+      await sendInput(ctx, worldStatus, name, { playerId: me.id, ...own, ...because, ...how, answered: about ? answered(mine, about.what, about.count) : { character: mine.human! } } as unknown as Parameters<typeof sendInput<Name>>[3]);
       return speedTold(how, args.contract);
     },
   };
@@ -67,7 +68,7 @@ export const mine = {
     }
     const { kind } = plan.thing;
     const { count } = plan;
-    const speed = await begin('mine', { count });
+    const speed = await begin('mine', { count, at: plan.thing.id });
     const fewer = count < asked;
     const text = `You begin to mine ${count === 1 ? aThing(kind) : `${count} ${kind}s`}${fewer ? `: ${count === 1 ? 'it is the only one' : 'they are all'} within reach that you can mine now` : ''}.`;
     return { ...answer(kind, count), already: false, ...(fewer ? { asked } : {}), text, ...speed };
@@ -103,7 +104,7 @@ export const smelt = {
       if (!named && plan.reason === 'lacks') throw new ConvexError(`There is nothing that can be smelted in this ${FURNACE} as it is.`);
       return refuse(ctx, args.contract, at, plan, metal);
     }
-    const speed = await at.begin('smelt', { food: metal, ...(count === undefined ? {} : { count }) });
+    const speed = await at.begin('smelt', { food: metal, at: plan.thing!.id, ...(count === undefined ? {} : { count }) });
     return { ...begun(metal, count), already: false, text: `You begin to smelt ${count === undefined ? metal : told({ kind: metal, count })}.`, ...speed };
   },
 };
@@ -136,7 +137,7 @@ export const make = {
     if (now?.doing === 'forging' && madeBy(now) === what) return { ...begun((now.count ?? now.done) - now.done), already: true, text: `You are making ${gives === 1 ? aThing(what) : what} already.` };
     const plan = planAt(at, what);
     if (!plan.ok) return refuse(ctx, args.contract, at, plan, what);
-    const speed = await at.begin('forge', { food: what, count }, { what, count });
+    const speed = await at.begin('forge', { food: what, count, at: plan.thing!.id }, { what, count });
     return { ...begun(count), already: false, text: `You begin to make ${count === 1 ? aThing(what) : told({ kind: what, count })} at the ${ANVIL}.`, ...speed };
   },
 };

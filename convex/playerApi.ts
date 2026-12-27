@@ -43,7 +43,7 @@ import { HANDS, canGetUp, isHands, maySleep, outCold } from './aiTown/rest';
 import { Stores, isStore, loadStores } from './aiTown/stores';
 import { Offer } from './aiTown/trades';
 import { Town, replay } from './aiTown/command';
-import { COMMANDS, isCommand } from './aiTown/commands';
+import { Aimed, COMMANDS, isCommand } from './aiTown/commands';
 import { putDownWork } from './aiTown/work';
 import { InSpirits, spiritsOf, spiritsText } from './aiTown/workSpeed';
 import { WORKS } from './aiTown/works';
@@ -571,7 +571,7 @@ export function sendInput<Name extends InputNames>(
   ctx: MutationCtx,
   worldStatus: Doc<'worldStatus'>,
   name: Name,
-  args: InputArgs<Name>,
+  args: InputArgs<Name> & (Name extends Aimed ? { at: string } : unknown),
 ) {
   return engineInsertInput(ctx, worldStatus.engineId, name, args);
 }
