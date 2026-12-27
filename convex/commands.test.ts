@@ -573,6 +573,20 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(after.happened).toMatchObject([{ what: 'putOut', playerId: 'p:1' }]);
   });
 
+  test('a bed is begun in a house and worked on in one queue, by its owner and by another (town-mzt.2)', async () => {
+    const house = [...standing({ kind: 'house', x: 2, y: 9, owner: { character: 'human p:1', name: 'Rosa' } }).values()].map((p) => ({ ...p, asOf: 0 }));
+    const [x0, y0] = roomRect(0, LAYOUTS.houseRoom);
+    const { at: [dx, dy] } = LAYOUTS.houseRoom.spots.find((s) => s.kind === 'bed')!;
+    const [x, y] = [x0 + dx, y0 + dy];
+    const inIt = { inside: house[0].id, position: { x: x + 1, y: y + 2 } };
+    const start = { placed: house, players: { 'p:1': inIt, 'p:2': { ...inIt, position: { x, y: y + 2 }, ...MALLET, carrying: { kind: 'plank', count: 8 } } } };
+    const { answers, engine, replayed, maps } = await both(start, [['placeSite', { playerId: 'p:2', kind: 'bed', x, y }], ['placeSite', { playerId: 'p:1', kind: 'bed', x, y }], ['put', { playerId: 'p:2', into: 'building site' }], ['work', { playerId: 'p:2', thingId: `bed:${x},${y}` }]]);
+    expect(answers).toEqual(["Can't placeSite: notYourHouse", 'done', 'done', 'done']);
+    expect(replayed).toEqual(engine);
+    expect(maps.replayed).toEqual(maps.engine);
+    expect(engine.placed.at(-1)).toMatchObject({ kind: 'bed', area: house[0].id, site: { brought: [{ kind: 'plank', count: 6 }] } });
+  });
+
   test('one that takes down a building, in the middle of a queue: what comes after it finds its people, its goods and the map as the engine has them', async () => {
     const [building, another] = ['bakery:2,9', 'bakery:8,9'];
     const placed = standing({ kind: 'bakery', x: 2, y: 9 }, { kind: 'bakery', x: 8, y: 9 });

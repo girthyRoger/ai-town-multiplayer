@@ -279,7 +279,7 @@ test('a CLI from before these trades has the two books it had, and reads of a fi
   ]);
   expect([bookNamed('mining', known), bookNamed('farming', known)]).toEqual([undefined, 'farming']);
   expect(wholeText('cooking', RELEASED_CONTRACT)).toMatch(/At a lit fire pit/);
-  expect(wholeText('cooking', RELEASED_CONTRACT)).not.toMatch(/campfire|stove/);
+  expect(wholeText('cooking', RELEASED_CONTRACT)).not.toMatch(/campfire|stove|house's/);
   expect(wholeText('cooking')).not.toMatch(/fire pit/);
 });
 

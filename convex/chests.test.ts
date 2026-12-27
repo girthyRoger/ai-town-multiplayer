@@ -140,6 +140,19 @@ test('what is saved is as the table takes it', async () => {
   expect(diff.stored!.put.flatMap((row) => wrongFields(storedFields, row, 'stored'))).toEqual([]);
 });
 
+test('in a house that is nobody\'s now, each has a store of their own in it; in one that is being built nobody has', async () => {
+  const t = await homesTown({ ...chest, rosa: atChest(wheat(3)), stored: [{ store: CHEST, who: 'Bram', items: [wheat(40)] }] });
+  await t.db.patch(t.rows('placed').find((r) => r.kind === 'house')._id, { owner: undefined });
+  expect(await t.thing('Rosa', CHEST)).toMatchObject({ text: "A chest that is nobody's now, and for anyone.", actions: ['store', 'deposit', 'withdraw'] });
+  expect(await t.as('Rosa', deposit)).toMatchObject({ store: { count: 3 } });
+  await t.engine();
+  expect(await t.as('Rosa', store)).toMatchObject({ items: [{ kind: 'wheat', count: 3 }] });
+  expect(await t.refused('Rosa', withdraw, { kind: 'wheat', count: 4 })).toMatch(/3/);
+
+  const site = await homesTown({ fitted: [{ id: CHEST, site: { brought: [], done: 0 } }], bram: atChest(wheat(3)) });
+  expect(await site.refused('Bram', deposit)).toMatch(/no store/i);
+});
+
 describe('a bed built in is its owner\'s', () => {
   const tired = { energy: { value: 20 } };
   const bed = { fitted: [{ id: BEDS[0] }] };

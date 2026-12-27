@@ -1,9 +1,9 @@
 // A chest without limit (town-mzt.7) and what Convex allows of one transaction: rows and bytes read and written, and the size
 // of a document. A chest with every kind there is and thousands of tools, which never join, is looked into, put into, taken
-// out of and taken down.
+// out of, and taken down with its house.
 import { jest } from '@jest/globals';
 import { Counted, LIMITS } from './aiTown/countDb.forTests';
-import { BY, CHESTS, NEWEST, NOW, homesTown, inRoom } from './aiTown/homesTown.forTests';
+import { BY, CHESTS, HOUSE, NEWEST, NOW, homesTown, inRoom } from './aiTown/homesTown.forTests';
 import { STACK_KINDS } from './aiTown/stacks';
 import { ENTRIES_A_ROW } from './aiTown/stored';
 import { STORED_KINDS } from './aiTown/stores';
@@ -16,18 +16,18 @@ import { storedIn } from './world';
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(NOW));
 afterEach(() => void jest.restoreAllMocks());
 
-const [CHEST] = CHESTS;
+const [CHEST, OTHER] = CHESTS;
 const KINDS = Object.keys(TOOLS);
 const tools = (count: number) => Array.from({ length: count }, (_, n) => ({ kind: KINDS[n % KINDS.length], count: 1, wear: 1 + (n % 98) }));
-/** Bram's chest, with so many tools and 100,000 of all else; the goods are given in rows as they are saved. */
-async function fullChest(count: number) {
+/** Bram's chests: in the first so many tools, and 100,000 of all else unless it is `toolsAlone`; in the second the tools of `other`. In rows as they are saved. */
+async function fullChest(count: number, { other = 0, toolsAlone = false } = {}) {
   const joined = STORED_KINDS.filter((kind) => !isTool(kind)).map((kind) => ({ kind, count: 100_000, ...(STACK_KINDS[kind].keepsMs === undefined ? {} : { age: 1 }) }));
-  const rows = KINDS.flatMap((kind) => {
-    const all = tools(count).filter((t) => t.kind === kind);
-    return Array.from({ length: Math.ceil(all.length / ENTRIES_A_ROW) }, (_, part) => ({ store: CHEST, who: 'Bram' as const, items: all.slice(part * ENTRIES_A_ROW, (part + 1) * ENTRIES_A_ROW), part, kind }));
-  });
-  const t = await homesTown({ fitted: [{ id: CHEST }], rosa: { at: inRoom(5, 5) }, bram: { at: BY.chests[0], carrying: { kind: 'copper axe', count: 1, wear: 50 } }, stored: [{ store: CHEST, who: 'Bram', items: joined }] });
-  for (const { kind, part, items } of rows) await t.db.insert('stored', { worldId: t.worldId, id: `${CHEST}|${t.characters.Bram}|${kind}|${part}`, store: CHEST, character: t.characters.Bram, items, part, asOf: 0 });
+  const rows = [{ in: CHEST, count }, { in: OTHER, count: other }].flatMap((chest) => KINDS.flatMap((kind) => {
+    const all = tools(chest.count).filter((t) => t.kind === kind);
+    return Array.from({ length: Math.ceil(all.length / ENTRIES_A_ROW) }, (_, part) => ({ store: chest.in, items: all.slice(part * ENTRIES_A_ROW, (part + 1) * ENTRIES_A_ROW), part, kind }));
+  }));
+  const t = await homesTown({ fitted: CHESTS.map((id) => ({ id })), rosa: { at: inRoom(5, 5) }, bram: { at: BY.chests[0], carrying: { kind: 'copper axe', count: 1, wear: 50 } }, stored: toolsAlone ? [] : [{ store: CHEST, who: 'Bram', items: joined }] });
+  for (const { store: id, kind, part, items } of rows) await t.db.insert('stored', { worldId: t.worldId, id: `${id}|${t.characters.Bram}|${kind}|${part}`, store: id, character: t.characters.Bram, items, part, asOf: 0 });
   return t;
 }
 const within = (counted: Counted) => Object.entries(LIMITS).filter(([what, most]) => counted[what as keyof Counted] > most).map(([what]) => what);
@@ -58,7 +58,7 @@ test('every kind and over 5,000 tools: each command, each step of the engine and
   await t.db.patch(t.characters.Rosa as any, { contract: NEWEST });
   await ask('trade', () => t.as('Bram', trade, { what: 'offer', name: 'Rosa', give: [{ what: 'iron pickaxe', count: 1 }], want: [] }));
   await t.engine();
-  step = await t.engine(0, (game) => void takeDown(townOf(game, NOW), CHEST));
+  step = await t.engine(0, (game) => void takeDown(townOf(game, NOW), HOUSE));
   measured['engine, take-down'] = step.saved;
   expect(t.rows('stored')).toEqual([]);
   // Nothing is lost: it lies there, or is kept for Bram.
@@ -73,11 +73,11 @@ test('every kind and over 5,000 tools: each command, each step of the engine and
   expect(measured['engine, deposit'].bytesWritten).toBeLessThan(200_000);
 }, SLOW);
 
-test('the ceiling: a list in the document of the world has at most 8,192 entries, and what a chest had is kept in one as it is taken down', async () => {
+test('the ceiling: a list in the document of the world has at most 8,192 entries, and what the chests of a house had is kept in one as it is taken down', async () => {
   const over = async (count: number) => {
-    const t = await fullChest(count);
+    const t = await fullChest(count / 2, { other: count / 2, toolsAlone: true });
     t.counts();
-    const { saved } = await t.engine(0, (game) => void takeDown(townOf(game, NOW), CHEST));
+    const { saved } = await t.engine(0, (game) => void takeDown(townOf(game, NOW), HOUSE));
     return within(saved);
   };
   expect(await over(8_100)).toEqual([]);

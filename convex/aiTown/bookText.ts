@@ -9,7 +9,7 @@
 //
 // A book tells what there is to know, and no command: those are for help. It names no building or thing that a new town
 // has none of and nobody can build (town-b4k.9), and says of what players build whose it would be: "a mill's millstone".
-import { SERVER_VERSION } from '../contract';
+import { HOMES_CONTRACT, SERVER_VERSION, knows } from '../contract';
 import { BELT } from './belt';
 import { NUMBERS } from './bookNumbers';
 import { TITLES } from './books';
@@ -23,7 +23,7 @@ import { CONTAINERS } from './containers';
 import { MILL_MS } from './crafting';
 import { TILL_ENERGY, TILL_MS } from './farming';
 import { BUCKET_WATERS, REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
-import { BY_FIRE_CELLS, FIRES, FIRE_PIT, MAX_LOGS, hasFire } from './fires';
+import { BY_FIRE_CELLS, FIRES, FIRE_PIT, MAX_LOGS, hasFire, worksAs } from './fires';
 import { CATCH } from './fishing';
 import { FITTINGS, MILLSTONE } from './fittings';
 import { LADDER } from './foodWear';
@@ -79,7 +79,7 @@ export const BOOK_OF = {
   foods: (): BookId => 'cooking',
   fires: (): BookId => 'cooking',
   // What a thing holds is told with what is made there.
-  containers: (container: string) => Object.values(RECIPES).find(({ at }) => at === container)?.book,
+  containers: (container: string) => Object.values(RECIPES).find(({ at }) => at === worksAs(container))?.book,
   // How many of them the arms carry, how long they keep, and what the town's stand pays.
   goods: (kind: string): BookId | undefined => RECIPES[kind]?.book ?? (Object.hasOwn(CROPS, kind) ? 'farming' : isScrap(kind) ? 'smithing' : OTHER_GOODS[kind]),
   stores: (): BookId => 'building',
@@ -259,6 +259,8 @@ function foodText(kind: string): string {
   const lifts = def ? `${lift} your spirits by ${def.strength} for ${timeText(def.lastsMs)}` : `${leave} no feeling`;
   return `${it} ${fill} ${fills >= WHOLE_MEAL ? 'you up' : `you ${percent(fills / WHOLE_MEAL)} of the way`}, ${lifts}, and ${keep} ${keepsText(kind)}.`;
 }
+/** A house's fire is told of to a CLI that knows of houses (town-mzt.2). */
+const isTold = ({ contract = SERVER_VERSION }: Reading, fire: string) => !FIRES[fire].as || knows(contract, HOMES_CONTRACT);
 /** How long a log burns in it, and what it holds. */
 function fireLine(on: Reading, kind: string): string {
   const [goods] = Object.entries(CONTAINERS[kind] ?? {}).filter(([what]) => what !== WOOD);
@@ -272,7 +274,7 @@ function cooking(on: Reading): BookSection[] {
   return [
     ...section('Fires', [
       'Put wood in and it is lit. Then put in what the food is made of, unless it is cooked out of your arms.',
-      ...new Set(Object.keys(FIRES).map((kind) => fireLine(on, kind))),
+      ...new Set(Object.keys(FIRES).filter((kind) => isTold(on, kind)).map((kind) => fireLine(on, kind))),
       ...homes.map((home) => `Before there is ${aThing(home)}, somebody has to build one.`),
     ]),
     ...places.flatMap((place) =>
@@ -331,7 +333,7 @@ function building(on: Reading): BookSection[] {
       `A chest of your own holds all you like. One of the town's holds, for each character, ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} times what the arms carry of a kind.`,
     ]),
     ...section('Owners and guests', [
-      'Anyone may walk in, and what lies on the floor is anyone\'s. The rest only the owner uses, or whoever pays the rent they ask: for a bed by the night, for what one works at by the town day.',
+      'Anyone may walk in. What lies on the floor is anyone\'s, and the fire in a house is for all. The rest only the owner uses, or whoever pays the rent they ask: for a bed by the night, for what one works at by the town day.',
     ]),
     ...section('Wear and taking down', [...upkeepLines('building'), `Its owner may take a building down, and ${percent(SALVAGE)} of each material, rounded down, is left where it stood.`, usually()]),
   ];
