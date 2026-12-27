@@ -32,7 +32,7 @@ export const tellUpkeep = (thing: ThingDef, { viewer, states, placed, hands, fre
   return {
     ...(wear ? { wear } : {}),
     actions: [
-      ...(free && wantsPiece(states, thing) && planRepair([thing], states, viewer).ok ? ['repair'] : []),
+      ...(free && wantsPiece(states, thing, viewer.carrying?.kind) && planRepair([thing], states, viewer).ok ? ['repair'] : []),
       ...(hands && planTakeDown([thing], placed, viewer).ok ? ['take down'] : []),
     ],
   };

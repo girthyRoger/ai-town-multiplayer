@@ -160,6 +160,9 @@ export const thingState = v.object({
   minedFor: v.optional(v.number()),
   // How much of it is used up, in percent (town-beo.5); absent: nothing.
   wear: v.optional(v.number()),
+  // Of a building that takes goods of more than one kind: how worn it is in those of a kind that are less worn than `wear` says, as they
+  // were repaired by themselves (upkeep.ts).
+  mended: v.optional(v.array(v.object({ kind: v.string(), wear: v.number() }))),
 });
 export type ThingState = Infer<typeof thingState>;
 

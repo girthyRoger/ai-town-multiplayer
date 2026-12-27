@@ -16,7 +16,8 @@ import { RECIPES } from './recipeTable';
 import { notDoneText } from './refusals';
 import { LAYOUTS, slotCorner } from './rooms';
 import type { ThingState } from './things';
-import { STOVE_WORN, UNUSED, WEARS, repairs, repairOf, wearOf } from './upkeep';
+import { STOVE_WORN, UNUSED, WEARS, repairs, repairOf, usePlaced, wantsPiece, wearOf } from './upkeep';
+import { repairRefusal } from './upkeepText';
 import { WORN_OUT } from './wear';
 import { lapsedText } from './builds';
 import { MILL_MS } from './crafting';
@@ -68,18 +69,18 @@ describe('the numbers', () => {
   test('equipment wears one in a hundred by a thing made, and a building by a day it is used; what repairs each is half of what it is built of', () => {
     expect([WEARS, STOVE_WORN]).toEqual([{ make: 1, day: 1 }, 50]);
     expect(repairs()).toEqual({
-      workbench: { material: 'wood', count: 5 },
-      smithy: { material: 'wood', count: 30, tool: 'hammer' },
-      sawmill: { material: 'wood', count: 20, tool: 'hammer' },
-      mill: { material: 'plank', count: 45, tool: 'hammer' },
-      bakery: { material: 'plank', count: 45, tool: 'hammer' },
-      house: { material: 'plank', count: 15, tool: 'hammer' },
-      stove: { material: 'wood', count: 10 },
-      furnace: { material: 'wood', count: 10, tool: 'hammer' },
-      anvil: { material: 'wood', count: 10, tool: 'hammer' },
-      'saw bench': { material: 'wood', count: 10, tool: 'hammer' },
-      millstone: { material: 'plank', count: 10, tool: 'hammer' },
-      oven: { material: 'plank', count: 10, tool: 'hammer' },
+      workbench: { takes: { wood: 5 } },
+      smithy: { takes: { wood: 30 }, tool: 'hammer' },
+      sawmill: { takes: { wood: 20, 'copper blade': 1 }, tool: 'hammer' },
+      mill: { takes: { plank: 45, nails: 10 }, tool: 'hammer' },
+      bakery: { takes: { plank: 45, nails: 10 }, tool: 'hammer' },
+      house: { takes: { plank: 15, nails: 3 }, tool: 'hammer' },
+      stove: { takes: { wood: 10 } },
+      furnace: { takes: { wood: 10 }, tool: 'hammer' },
+      anvil: { takes: { wood: 10 }, tool: 'hammer' },
+      'saw bench': { takes: { wood: 10 }, tool: 'hammer' },
+      millstone: { takes: { plank: 10 }, tool: 'hammer' },
+      oven: { takes: { plank: 10 }, tool: 'hammer' },
     });
     expect([...Object.keys(BUILDS), ...Object.keys(FITTINGS)].filter((kind) => !repairOf(kind))).toEqual(['fire pit', 'counter', 'fireplace', 'bed', 'chest']);
     // Whatever goods are made at wears, but for a fire on the ground.
@@ -199,8 +200,13 @@ describe('what players built wears as it is used (town-beo.5)', () => {
     t.p('p:1').belt = [MALLET];
     expect(t.attempt('repair', { playerId: 'p:1' })).toBe('done');
     t.pass((2 * PIECE_MS) / 1000 + 1);
+    // It wants nails too before it serves again (town-beo.1).
+    expect(t.wear(BAKERY)).toBe(WORN_OUT);
+    t.p('p:1').carrying = { kind: 'nails', count: 1 };
+    expect(t.attempt('repair', { playerId: 'p:1' })).toBe('done');
+    t.pass(PIECE_MS / 1000 + 1);
     expect(t.wear(BAKERY)).toBeCloseTo(100 - 200 / 45);
-    expect(t.p('p:1').belt).toEqual([{ ...MALLET, wear: 1 }]);
+    expect(t.p('p:1').belt).toEqual([{ ...MALLET, wear: 1.5 }]);
     Object.assign(t.p('p:1'), { inside: BAKERY, position: { x: OVEN_AT.x, y: OVEN_AT.y + 1 } });
     expect(t.attempt('bake', { playerId: 'p:1' })).toBe('done');
   });
@@ -221,6 +227,42 @@ describe('what players built wears as it is used (town-beo.5)', () => {
     t.input('repair', { playerId: 'p:1' });
     t.pass((30 * PIECE_MS) / 1000 + 2);
     expect([t.wear(SMITHY), t.p('p:1').carrying, t.game.world.things.has(SMITHY)]).toEqual([0, { kind: 'wood', count: 1 }, false]);
+  });
+
+  test('a repair takes half of all that something is built of, each kind in proportion to the wear, in any order (town-beo.1)', () => {
+    const t = town([beside('p:1', { belt: [MALLET] })], { placed: standing({ kind: 'bakery', ...LOT }), worn: { [BAKERY]: 50 } });
+    /** Works in what they carry, and tells how many are left of it. */
+    const work = (kind: string, count: number) => {
+      t.p('p:1').carrying = { kind, count };
+      const did = t.attempt('repair', { playerId: 'p:1' });
+      t.pass((count * PIECE_MS) / 1000 + 2);
+      return did === 'done' ? t.p('p:1').carrying?.count ?? 0 : did;
+    };
+    expect(work('nails', 9)).toBe(4);
+    // The planks are as worn as before, and it is as worn as what is worn the most.
+    expect(t.wear(BAKERY)).toBe(50);
+    expect(t.told('p:1').filter((e) => e.kind === 'worked').at(-1)).toMatchObject({ count: 5, reason: 'done', text: 'You worked 5 pieces into the bakery. It wants more repair.' });
+    expect(work('nails', 4)).toBe("Can't repair: enough");
+    expect(repairRefusal({ reason: 'enough', kind: 'bakery' })).toBe('The bakery wants no more of what you carry, but something else.');
+    // It wears on in all of it.
+    usePlaced(t.game.world, OVEN);
+    expect(t.wear(BAKERY)).toBe(51);
+    const saved = t.game.world.things.get(BAKERY)!;
+    expect(saved).toEqual({ id: BAKERY, wear: 51, mended: [{ kind: 'nails', wear: 1 }] });
+    expect(work('plank', 23)).toBe(0);
+    expect(t.wear(BAKERY)).toBe(1);
+    expect(work('nails', 1)).toBe(0);
+    expect(t.game.world.things.has(BAKERY)).toBe(false);
+    expect(work('nails', 1)).toBe("Can't repair: notWorn");
+  });
+
+  test('a sawmill wants a blade once it is worn out; one can be put in before, and none of it is offered in vain', () => {
+    const SAWMILL = placedId('sawmill', LOT.x, LOT.y);
+    const offered = (wear: number, kind: string) => {
+      const t = town([beside('p:1', { belt: [MALLET], carrying: { kind, count: 1 } })], { placed: standing({ kind: 'sawmill', ...LOT }), worn: { [SAWMILL]: wear } });
+      return wantsPiece(t.game.world.things, { id: SAWMILL, kind: 'sawmill' }, kind);
+    };
+    expect([offered(50, 'copper blade'), offered(WORN_OUT, 'copper blade'), offered(50, 'wood'), offered(50, 'nails')]).toEqual([false, true, true, false]);
   });
 
   test('a furnace and an anvil by each thing made there; worn out, that ends it, and neither serves until it is repaired', () => {

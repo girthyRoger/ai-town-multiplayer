@@ -29,7 +29,7 @@ export function tickRepairing(game: Game, player: Player, dt: number, work: Repa
     if (work.count !== undefined && work.done >= work.count) return 'done';
     // Asked before every piece, and while one is worked on: another may have worked in the last that it wanted.
     const why = whyNoRepair(states, thing, player);
-    if (why) return why === 'notWorn' ? 'done' : why;
+    if (why) return why === 'notWorn' || why === 'enough' ? 'done' : why;
     if (time < work.left) {
       work.left -= time;
       return undefined;
