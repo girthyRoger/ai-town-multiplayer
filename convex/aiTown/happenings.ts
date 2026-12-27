@@ -69,6 +69,16 @@ export function sayNews(game: Game, player: Player, told: News, withCoins = true
     game.recordEvent({ kind: news, playerId: player.id, ...how }, [player.id]);
     return;
   }
+  if (told.news === 'built') {
+    const { news, ...what } = told;
+    game.recordEvent({ kind: news, playerId: player.id, ...what, mine: true }, [player.id]);
+    return;
+  }
+  if (told.news === 'lapsed') {
+    const { news, ...how } = told;
+    game.recordEvent({ kind: news, playerId: player.id, ...how }, [player.id]);
+    return;
+  }
   const now: DebtNews = { ...told };
   if (now.news === 'paid' && now.through) {
     if (now.what === COINS) {

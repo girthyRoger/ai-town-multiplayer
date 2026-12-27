@@ -251,7 +251,7 @@ test('what they were answered is done and then was not is told in words, of each
     expect.stringMatching(/^You did not mark the ground after all\. Why, at the time: (You can't see|A smithy can't stand)/),
     "You did not build after all. Why, at the time: There's no building site within reach.",
     expect.stringMatching(/^You did not build after all\. Why, at the time: A campfire is built where you are/),
-    "You did not take the building site down after all. Why, at the time: There's nothing of yours to take down within reach.",
+    "You did not take it down after all. Why, at the time: There's nothing of yours to take down within reach.",
   ]);
 });
 

@@ -23,6 +23,7 @@ import { Carrying, Stack, WATER, settle, stackKindOf, stackLimit, together } fro
 import type { FeeDue, Unpaid } from './rents';
 import type { ThingDef, ThingState } from './things';
 import { isTool } from './tools';
+import { wearByMaking, wornOutAt } from './upkeep';
 import { InSpirits, timed, workTime } from './workSpeed';
 import type { Make } from './works';
 
@@ -62,6 +63,8 @@ export type MakePlan =
   // hold them; the arms hold something else, or as many as they can.
   | { ok: false; reason: 'none'; other?: Other }
   | { ok: false; reason: 'fireOut' }
+  // It is worn out, or the building it is in (upkeep.ts).
+  | { ok: false; reason: 'wornOut'; of: 'thing' | 'building' }
   | Unpaid
   | { ok: false; reason: 'taken'; by: string }
   | { ok: false; reason: 'lacks'; what: string[] }
@@ -79,11 +82,13 @@ export function planMake(makes: string, things: ThingDef[], states: States, who:
   }
   const unpaid = feeDue(reach[0].kind);
   if (unpaid) return unpaid;
-  const thing = reach.find((t) => !by(t) && !isOut(states, t) && !missing(recipe, states, t.id).length);
+  const thing = reach.find((t) => !by(t) && !wornOutAt(states, t) && !isOut(states, t) && !missing(recipe, states, t.id).length);
   if (!thing) {
     const [nearest] = reach;
     const other = by(nearest);
     if (other) return { ok: false, reason: 'taken', by: other };
+    const of = wornOutAt(states, nearest);
+    if (of) return { ok: false, reason: 'wornOut', of };
     if (isOut(states, nearest)) return { ok: false, reason: 'fireOut' };
     return { ok: false, reason: 'lacks', what: missing(recipe, states, nearest.id) };
   }
@@ -159,6 +164,7 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
     if (fromArms ? (work.raw?.count ?? 0) < each : work.count !== undefined && work.done >= work.count) return 'done';
     const problem = noRoom(makes, who.carrying);
     if (problem) return problem === 'full' ? 'armsFull' : problem;
+    if (wornOutAt(states, thing)) return 'wornOut';
     if (isOut(states, thing)) return 'fireOut';
     const lacks = missing(recipe, states, work.thingId);
     if (lacks.length) return ranOut(lacks);
@@ -179,6 +185,7 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
       work.went = [...(work.went ?? []), to ?? 'ground'];
     } else who.carrying = together(makes, who.carrying, { count: gives });
     work.done += gives;
+    wearByMaking(states, thing);
     work.left = workTime(recipe.ms, work);
   }
 }

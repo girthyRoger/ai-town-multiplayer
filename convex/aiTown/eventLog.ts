@@ -129,6 +129,11 @@ export type LogData =
   // weak, or dying, of game time: given as that ends, and as the day does.
   | (Doer & { kind: 'death'; coins: number; what?: string; count?: number })
   | (Doer & { kind: 'unwell'; state: 'weak' | 'dying'; ms: number })
+  // What players built (town-beo): it stands, of which `by` worked on it as it was finished; it was given up, as nobody cared
+  // for it, and what it is `now` (builds.ts); and someone took it down, a site or what stood. `character`: whose it was, if anyone's.
+  | { kind: 'builtUp'; character?: string; what: string; thing: string; by: string[] }
+  | { kind: 'givenUp'; character?: string; what: string; thing: string; now: Lapsed }
+  | (Doer & { kind: 'pulledDown'; what: string; thing: string; site?: true; owner?: string })
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
   // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
   // so as the day ended (town-g8u.6).
@@ -1200,6 +1205,9 @@ export function tellEvent(
     case 'foodEaten':
     case 'death':
     case 'unwell':
+    case 'builtUp':
+    case 'givenUp':
+    case 'pulledDown':
     case 'dayEnded':
       return base;
     case 'tradeOffer': {

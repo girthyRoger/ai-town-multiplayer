@@ -26,6 +26,7 @@ import { BUILDING_SITE, BUILDS } from './builds';
 import { FITTINGS } from './fittings';
 import type { Placed } from './placed';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
+import { tellUpkeep } from './buildTellers';
 import { TELLERS } from './tellers';
 import { kindName, whereTold } from './telling';
 import { classProps } from './tileClasses';
@@ -402,6 +403,7 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const told = (id: string) => (id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone');
     const who = (id: string | undefined) => (id === undefined ? undefined : told(id));
+    const tellingOf = (it: ThingDef) => ({ viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed: opts.placed ?? NOTHING_PLACED, contract: opts.contract, inReach: withinReach(opts.from, it), hands, free, who: told });
     let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wear' | 'detail' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
@@ -424,7 +426,9 @@ export function thingsInView(opts: {
       own = { state: ovenWord(opts.states, thing.id, !!opts.makerOf?.(thing.id), opts.contract), ...fireShown(opts.states, thing), ...goodsHere(thing), actions: [...putHere(thing), ...makeHere('bake', thing)] };
     } else if (thing.kind === FIRE_PIT || thing.kind === STOVE) {
       const { fire, burns } = fireShown(opts.states, thing);
-      own = { state: fire, ...(burns ? { burns } : {}), ...goodsHere(thing), actions: [...putHere(thing), ...makeHere('cook', thing)] };
+      // The stove wears, and is repaired (town-b4k.10): for a CLI that is told that it is one.
+      const { actions = [], ...upkeep } = thing.kind === STOVE && kindFor(opts.contract, STOVE) === STOVE ? tellUpkeep(thing, tellingOf(thing)) : {};
+      own = { state: fire, ...(burns ? { burns } : {}), ...goodsHere(thing), ...upkeep, actions: [...putHere(thing), ...makeHere('cook', thing), ...actions] };
     } else if (thing.kind === WINDMILL) {
       own = { actions: free && planMill([thing], viewer, feeDue).ok ? ['mill'] : [] };
     } else if (thing.kind === FISHING_SPOT) {
@@ -494,8 +498,7 @@ export function thingsInView(opts: {
         ],
       };
     } else if (Object.hasOwn(TELLERS, thing.kind)) {
-      const on = { viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed: opts.placed ?? NOTHING_PLACED, contract: opts.contract, inReach: withinReach(opts.from, thing), hands, free, who: told };
-      const { detail, actions = [], ...looks } = TELLERS[thing.kind](thing, on);
+      const { detail, actions = [], ...looks } = TELLERS[thing.kind](thing, tellingOf(thing));
       own = { ...looks, ...(opts.closer && detail ? { detail } : {}), actions };
     } else {
       // A map can have a kind that this server does not know yet, or tells nothing of.

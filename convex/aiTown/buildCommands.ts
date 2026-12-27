@@ -10,12 +10,12 @@ import { toolSpeed } from './belt';
 import { PIECE_MS, bring, isConfirmed, wantsOf } from './building';
 import { GroundRefused, groundRefusal, takeDownRefusal, workRefusal } from './buildText';
 import { BUILDS, isBuild } from './builds';
-import { Town, answeredAtOnce, handsOf } from './command';
+import { Town, answeredAtOnce, doer, handsOf } from './command';
 import { misfits } from './ground';
-import { Placed, addPlaced, placedId } from './placed';
+import { Placed, addPlaced, fittingsOf, placedId } from './placed';
 import { withinReach } from './reach';
 import { WorkRefusedAt, planTakeDown, planWork } from './sites';
-import { takeDown } from './takeDown';
+import { isInUse, takeDown } from './takeDown';
 import { canSeePlayer, nearestCell } from './vision';
 import { beginWork } from './work';
 import { TIERS } from './tools';
@@ -54,9 +54,21 @@ function holdGround(town: Town, playerId: string, { kind, x, y }: Spot): Placed 
   return site;
 }
 
-/** The game time that the next piece takes someone. The time of a piece is with a mallet, the first hammer; a better one is faster by as much as it is better. */
-export const pieceTime = (kind: string, who: Pick<Actor, 'belt'>, spirits: InSpirits) =>
-  workTime(BUILDS[kind].tool ? (PIECE_MS * TIERS.wooden.speed) / toolSpeed(who, 'hammering') : PIECE_MS, spirits);
+/** The game time that a piece takes someone, with a hammer or with bare hands. The time of a piece is with a mallet, the first hammer; a better one is faster by as much as it is better. */
+export const hammerTime = (tool: 'hammer' | undefined, who: Pick<Actor, 'belt'>, spirits: InSpirits) =>
+  workTime(tool ? (PIECE_MS * TIERS.wooden.speed) / toolSpeed(who, 'hammering') : PIECE_MS, spirits);
+/** The game time that the next piece of a building takes someone. */
+export const pieceTime = (kind: string, who: Pick<Actor, 'belt'>, spirits: InSpirits) => hammerTime(BUILDS[kind].tool, who, spirits);
+
+/** What someone would take down. Of it as it was, for the town's own log: what it is, whose, and whether it was a site. */
+function downPlan(town: Town, playerId: string) {
+  const hands = handsOf(town, playerId);
+  if (!hands.ok) return hands;
+  const plan = planTakeDown(town.things, town.world.placed, hands.who, (id) => isInUse(town, id, playerId));
+  if (!plan.ok) return plan;
+  const { kind: what, owner, site } = town.world.placed.get(plan.thing.id)!;
+  return { ...plan, what, owner: owner?.character, site: !!site };
+}
 
 type WorkPlan = { ok: true; thingId: string } | { ok: true; hold: Spot; put: { kind: string; count: number } };
 const spotArgs = { kind: v.string(), x: v.number(), y: v.number() };
@@ -108,14 +120,16 @@ export const buildCommands = {
     },
     refusal: ({ site }, plan) => ('kind' in plan || !isWorkReason(plan) ? groundRefusal(plan as GroundRefused, site!) : workRefusal(plan)),
   }),
-  // The site is gone, and all that was brought lies there.
+  // The site is gone, and all that was brought lies there; or what stands is, and half of what it was built of does, with what was in it.
   takeDown: answeredAtOnce({
     args: { playerId: v.string() },
-    plan: (town, { playerId }) => {
-      const hands = handsOf(town, playerId);
-      return hands.ok ? planTakeDown(town.things, town.world.placed, hands.who) : hands;
+    stores: (town, { playerId }) => {
+      const plan = downPlan(town, playerId);
+      return plan.ok ? [plan.thing.id, ...fittingsOf(town.world.placed, plan.thing.id).map((p) => p.id)] : [];
     },
+    plan: (town, { playerId }) => downPlan(town, playerId),
     apply: (town, _args, { thing }) => takeDown(town, thing.id),
+    applied: (game, { playerId }, { thing: { id }, what, owner, site }) => game.log({ kind: 'pulledDown', ...doer(game, playerId), what, thing: id, ...(site ? { site: true as const } : {}), ...(owner ? { owner } : {}) }),
     refusal: (_, plan) => takeDownRefusal(plan),
   }),
 };

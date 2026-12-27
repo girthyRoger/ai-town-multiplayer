@@ -26,7 +26,7 @@ import { FIRST_MADE, RECIPES } from './recipeTable';
 import { className } from './vision';
 import { RENTS, unpaidText } from './rents';
 import type { MillPlan } from './crafting';
-import { BUILDING_SITE } from './builds';
+import { BUILDING_SITE, WORKBENCH } from './builds';
 import { noUseText } from './sites';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 import { TOLD } from './toldKinds';
@@ -241,6 +241,8 @@ export function toolmakingRefusal(plan: MakeRefusal, tool: string): string {
       return "You can't make anything while you're in a conversation.";
     case 'none':
       return "There's no workbench within reach.";
+    case 'wornOut':
+      return wornOutText(plan.of, WORKBENCH);
     case 'notCarried':
       return plan.holding ? `You're carrying ${told(plan.holding)}, and that does not make ${aThing(tool)}.` : `You're not carrying what ${aThing(tool)} is made of.`;
     case 'unpaid':
@@ -442,6 +444,9 @@ export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking'
 const armsInTheWay = (plan: { reason: 'otherKind' | 'full'; holding: Carrying }, what: string) =>
   plan.reason === 'full' ? full(plan.holding) : `You're carrying ${told(plan.holding)}, and what you ${what} goes into your arms, which hold only one kind of thing at a time.`;
 
+/** A thing that is worn out, or the building that it is in, serves nobody until it is repaired (town-beo.5). */
+const wornOutText = (of: 'thing' | 'building', kind: string) =>
+  of === 'thing' ? `This ${kind} is worn out: it wants repair.` : `This building is worn out: until it is repaired, from outside, nothing in it can be used.`;
 const notLit = (kind: string) => `This ${kind} is not lit: there is no wood in it.`;
 
 // What a CLI from before wood's fires is told of an oven that is out (town-8lk.6): it can't see or carry wood.
@@ -471,6 +476,8 @@ export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
       return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
     case 'fireOut':
       return knows(contract, FIRE_CONTRACT) ? notLit(OVEN) : NOT_LIT_BEFORE;
+    case 'wornOut':
+      return wornOutText(plan.of, OVEN);
     case 'notCarried':
       return carryingNo(plan.what);
     default:
@@ -506,6 +513,8 @@ export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
       return plan.other ? `You can't cook ${askedAs(food)} at this ${kindName(contract, plan.other.kind)}: it wants another fire.` : `There's no ${at} within reach.`;
     case 'fireOut':
       return notLit(at);
+    case 'wornOut':
+      return wornOutText(plan.of, at);
     case 'taken':
       return `${named(nameOf(plan.by))} is cooking at this ${at}.`;
     case 'noRecipe':
@@ -531,7 +540,7 @@ function whyBefore(command: string, reason: string, contract: string): string | 
   return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ kind: rented[0], price: rented[1].price }, false) : undefined;
 }
 // What a command does, where its name is not the word for it.
-const DOES: Record<string, string> = { placeSite: 'mark the ground', work: 'build', takeDown: 'take the building site down' };
+const DOES: Record<string, string> = { placeSite: 'mark the ground', work: 'build', takeDown: 'take it down' };
 /** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
 export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = ECONOMY_CONTRACT) => {
   const why = whyBefore(command, reason, contract) ?? inWordsOf(contract, saved);

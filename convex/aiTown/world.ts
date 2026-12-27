@@ -11,6 +11,7 @@ import { Rows, rowsNow } from './asOf';
 import { Soil, tickSoil } from './fields';
 import { Placed, pack, tickPlaced } from './placed';
 import { isLapsed } from './building';
+import { givenUp } from './upkeep';
 import { blocksOf } from './soilBlocks';
 import { storedRows } from './stored';
 import { DraughtsTable, draughtsTableValidator } from './draughts';
@@ -176,7 +177,7 @@ export class World {
     }
     tickPlaced(this.placed, dt, this.things);
     tickFires(this.things, dt);
-    const lapsed = [...this.placed.values()].filter(isLapsed).map(({ id }) => ({ what: 'lapsed' as const, id }));
+    const lapsed = [...this.placed.values()].filter((p) => isLapsed(p) || givenUp(p)).map(({ id }) => ({ what: 'lapsed' as const, id }));
     const grown = tickTrees(this.things, dt);
     tickSoil(this.soil, dt);
     tickStacks(this.stacks, dt);

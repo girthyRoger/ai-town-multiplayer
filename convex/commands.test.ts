@@ -71,6 +71,13 @@ const HERS = { owner: { character: 'human p:1', name: 'Rosa' } };
 const atSite = (more: Partial<SerializedPlayer> = {}) => ({ 'p:1': { position: { x: 2, y: 10 }, ...more } });
 const wood = (count: number) => ({ carrying: { kind: 'wood', count } });
 const MALLET = { belt: [{ kind: 'mallet', count: 1 }] };
+const WORN_SMITHY = site('smithy', {}, { ...HERS, site: undefined, state: { wear: 60 } });
+/** Nobody's bakery, with what comes with it and a chest. */
+const ABANDONED: PlacedRow[] = [
+  site('bakery', {}, { site: undefined, room: 0, idleFor: 0 }),
+  { id: 'oven:121,9', kind: 'oven', x: 121, y: 9, area: 'bakery:3,9', idleFor: 0, asOf: 0, state: { flour: 3, wear: 20 } },
+  { id: 'chest:120,9', kind: 'chest', x: 120, y: 9, area: 'bakery:3,9', idleFor: 0, asOf: 0 },
+];
 const talk = (...ids: string[]): SerializedWorld['conversations'][number] => ({
   id: 'c:50', creator: ids[0], created: 0, numMessages: 0, participants: ids.map((playerId) => ({ playerId, invited: 0, status: { kind: 'participating', started: 0 } })),
 });
@@ -473,7 +480,22 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['their site: what was brought lies there', { players: atSite(), placed: [site('smithy', { wood: 33 }, HERS)] }, ['takeDown', { playerId: 'p:1' }], 'done'],
     ["nobody's", { players: atSite(), placed: [site('fire pit', { wood: 1 }, { id: 'fire-pit:3,10', y: 10 })] }, ['takeDown', { playerId: 'p:1' }], 'done'],
     ["another's", { players: { 'p:2': { position: { x: 2, y: 10 } } }, placed: [site('smithy', {}, HERS)] }, ['takeDown', { playerId: 'p:2' }], "Can't takeDown: notYours"],
-    ['what stands', { players: atSite(), placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: none"],
+    ['what stands and is theirs: half of what it was built of lies there', { players: atSite(), placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['takeDown', { playerId: 'p:1' }], 'done'],
+    ['what stands and was given up, and what is stored and lies in it', { players: atSite(), placed: ABANDONED, stored: [{ store: 'chest:120,9', character: 'human p:2', items: [{ kind: 'flour', count: 7 }, { kind: 'mallet', count: 1, wear: 40 }] }] }, ['takeDown', { playerId: 'p:1' }], 'done'],
+    ["what stands and is another's", { players: { 'p:2': { position: { x: 2, y: 10 } } }, placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['takeDown', { playerId: 'p:2' }], "Can't takeDown: notYours"],
+    ['another repairs it', { players: { ...atSite(), 'p:2': { position: { x: 2, y: 11 }, ...wood(1), crafting: { doing: 'repairing', thingId: 'smithy:3,9', what: 'smithy', left: 9, done: 0 } } }, placed: [site('smithy', {}, { ...HERS, site: undefined, state: { wear: 60 } })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: inUse"],
+    ['a campfire that stands', { players: atSite(), placed: [site('fire pit', {}, { id: 'fire-pit:3,10', y: 10, site: undefined })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: none"],
+  ],
+  repair: [
+    ['a building, from outside, with a hammer, in the mood it was sent in', { players: atSite({ ...MALLET, ...wood(9) }), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1', count: 3, spirits: 'happy', because: 'It leaks' }], 'done'],
+    ["another's workbench, with bare hands; they were tilling", { players: atSite({ ...wood(2), tilling: { x: 2, y: 9, left: 9 } }), placed: [site('workbench', {}, { site: undefined, state: { wear: 80 }, owner: { character: 'human p:2', name: 'Bo' } })] }, ['repair', { playerId: 'p:1' }], 'done'],
+    ['no hammer', { players: atSite(wood(9)), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't repair: noHammer"],
+    ['nothing to repair it with', { players: atSite(MALLET), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't repair: noMaterials"],
+    ['as good as new', { players: atSite({ ...MALLET, ...wood(9) }), placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['repair', { playerId: 'p:1' }], "Can't repair: notWorn"],
+    ['nothing in reach that wears', { players: atSite(wood(9)), placed: [site('smithy', {}, HERS)] }, ['repair', { playerId: 'p:1' }], "Can't repair: none"],
+    ['at it already', { players: atSite({ ...MALLET, ...wood(9), crafting: { doing: 'repairing', thingId: 'smithy:3,9', what: 'smithy', left: 9, done: 0 } }), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't repair: already"],
+    ['talking', { players: atSite({ ...MALLET, ...wood(9) }), placed: [WORN_SMITHY], world: { conversations: [talk('p:1', 'p:2')] } }, ['repair', { playerId: 'p:1' }], "Can't repair: talking"],
+    ['asleep', { players: atSite(ASLEEP), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't carry while asleep"],
   ],
   startChapter: [
     ['the first', { players: ROSA_BO }, ['startChapter', {}], 'done'],
@@ -641,6 +663,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           placeSite: () => ({ kind: pick(['smithy', 'house', 'workbench']), x: 2 + random(4), y: 8 + random(4) }),
           work: () => ({ ...(random(2) ? { thingId: 'workbench:9,6' } : { site: { kind: pick(['fire pit', 'workbench']), x: 14, y: 5 } }), ...mood }),
           takeDown: () => ({}),
+          repair: () => ({ ...count, ...mood }),
           buy: () => ({ book: pick(['farming', 'cooking']) }),
           rent: () => ({ thing: pick(['oven', 'windmill']) }),
           cook: () => ({ ...(random(2) ? { food: pick(['cooked fish', 'baked potato', 'fish stew']) } : {}), ...mood }),
@@ -667,7 +690,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       const things = [{ id: 'barrel:1', water: 1 + random(25) }, { ...readyOven({ flour: 1 + random(25), water: random(3) }), holds: [{ kind: 'pumpkin', count: 1 }] }, { id: 'fire-pit:1', burnsFor: 1 + random(4_000_000), water: 1, holds: [{ kind: 'potato', count: 2 }] }];
       const field = CLI.flatMap((id, i) => (random(2) ? [soil(pick(['bare', 'ripe', 'sown']), id, [9 + i, 5])] : []));
       // It stands, or is being built.
-      const bench = random(2) ? site('workbench', { wood: 1 + random(9) }, { id: 'workbench:9,6', x: 9, y: 6, owner: { character: `human ${pick(CLI)}`, name: 'Rosa' } }) : { ...WORKBENCH, id: 'workbench:9,6', x: 9, y: 6 };
+      const bench = random(2) ? site('workbench', { wood: 1 + random(9) }, { id: 'workbench:9,6', x: 9, y: 6, owner: { character: `human ${pick(CLI)}`, name: 'Rosa' } }) : { ...WORKBENCH, id: 'workbench:9,6', x: 9, y: 6, state: { wear: 1 + random(90) } };
       const { answers, engine, replayed } = await both({ players, placed: [bench], soil: field, world: { rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [some(pick(KINDS), 1 + random(9))] })) } }, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));

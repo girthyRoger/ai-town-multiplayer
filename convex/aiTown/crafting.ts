@@ -52,6 +52,8 @@ export const craftingValidator = v.union(
   v.object({ doing: v.literal('chopping'), ...seeded }),
   // At which site, what is being built there, the game time left on this piece, and how many they have worked in (building.ts).
   v.object({ doing: v.literal('building'), thingId: v.string(), what: v.string(), left: v.number(), done: v.number(), ...inSpirits }),
+  // At which thing, its kind, and as building; `count`: how many pieces they were to work in (upkeep.ts).
+  v.object({ doing: v.literal('repairing'), thingId: v.string(), what: v.string(), left: v.number(), done: v.number(), count: v.optional(v.number()), ...inSpirits }),
 );
 export type Crafting = Infer<typeof craftingValidator>;
 export type Craft = Crafting['doing'];
@@ -97,7 +99,7 @@ export function planMill(things: ThingDef[], who: Actor, feeDue: FeeDue): MillPl
 
 // Why the work ended: done (all milled; as many baked as asked for), the oven ran out, its fire or
 // the pit's went out, no more bread or fish fits in the arms, the arms hold something else now, the thing is no longer there, or cut short.
-export type CraftEndReason = 'done' | 'noFlour' | 'noWater' | 'neither' | 'ranOut' | 'fireOut' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
+export type CraftEndReason = 'done' | 'noFlour' | 'noWater' | 'neither' | 'ranOut' | 'fireOut' | 'wornOut' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
 
 /** Milling as it begins, in the engine and in the player API's replay. */
 export const beginMilling = ({ spirits }: InSpirits): Crafting => ({ doing: 'milling', worked: 0, ...(spirits ? { spirits } : {}) });
@@ -127,6 +129,7 @@ const WHY: Record<Exclude<CraftEndReason, 'done'>, string> = {
   // Of what is made of more than those (town-eno.9).
   ranOut: 'There is not enough left for another.',
   fireOut: 'The fire went out.',
+  wornOut: 'What you worked at is worn out now, and wants repair.',
   armsFull: 'You carry as much bread as you can.',
   otherKind: 'What you carry has changed.',
   gone: 'What you worked at is gone.',

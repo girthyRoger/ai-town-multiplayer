@@ -1,7 +1,10 @@
 // The stove in the public building (town-b4k.10): soup and stew are made there, and fish and potatoes roasted at a fire on the
 // ground. A CLI from before it, on contract 0.4.17, is told that it is the fire pit it knows, and its commands work there.
 import { jest } from '@jest/globals';
-import { listen, look, moveTo, cook, put, read } from './town';
+import { listen, look, moveTo, cook, put, read, repair } from './town';
+import { PIECE_MS } from './aiTown/building';
+import { isRunDown } from './aiTown/upkeep';
+import { createDefaultWorld } from './defaultWorld';
 import { RELEASED_CONTRACT } from './aiTown/busySpot.forTests';
 import { DAY_MS } from './aiTown/clock';
 import { CONTAINERS } from './aiTown/containers';
@@ -179,5 +182,43 @@ describe('a CLI from before it', () => {
     expect(await book(NEW)).not.toMatch(/fire pit/);
     expect(await book(OLD)).toContain('Pumpkin soup, at a lit fire pit: ');
     expect(await book(OLD)).not.toMatch(/stove/);
+  });
+});
+
+describe('it wears, and is repaired (town-b4k.10)', () => {
+  const worn = (wear: number): ThingState => ({ ...LIT, ...OF_SOUP, wear });
+
+  test('the town starts with it half worn, so that the public building is run-down and soup can be made there', async () => {
+    const { db } = memoryDb();
+    const { worldStatus } = await createDefaultWorld({ db, scheduler: { runAfter: async () => null } } as any);
+    expect((await db.get(worldStatus.worldId)).things).toEqual([{ id: STOVE, wear: 50 }]);
+    expect(isRunDown([{ id: STOVE, wear: 50 }], [{ id: STOVE, kind: 'stove' }])).toBe(true);
+    expect(isRunDown([{ id: STOVE, wear: 49 }], [{ id: STOVE, kind: 'stove' }])).toBe(false);
+    expect(isRunDown([], [{ id: STOVE, kind: 'stove' }])).toBe(false);
+    const t = await kitchen({ stove: worn(50) });
+    expect(await t.on(NEW)(cook)).toMatchObject({ food: 'pumpkin soup' });
+  });
+
+  test('it is told in a word as it is nearly worn out, and to repair it to whoever carries logs', async () => {
+    expect((await (await kitchen({ stove: worn(50) })).fire(NEW)).wear).toBeUndefined();
+    const t = await kitchen({ stove: worn(80), carrying: { kind: 'wood', count: 2 } });
+    expect(await t.fire(NEW)).toMatchObject({ wear: 'nearly worn out', actions: expect.arrayContaining(['repair']) });
+  });
+
+  test('worn out it cooks nothing, and says why; with logs anyone repairs it, a tenth by each', async () => {
+    const t = await kitchen({ stove: worn(100) });
+    expect(await t.refused(NEW)(cook)).toBe('This stove is worn out: it wants repair.');
+    expect(await t.refused(NEW)(repair)).toBe('The stove is repaired with logs, and you carry none.');
+    await t.patch({ carrying: { kind: 'wood', count: 2 } });
+    expect(await t.on(NEW)(repair)).toMatchObject({ did: 'repairing', kind: 'stove', text: 'You begin to repair the stove.' });
+    await t.run(2 * PIECE_MS + 2000);
+    expect((await t.db.get(t.worldId)).things).toMatchObject([{ id: STOVE, wear: 80 }]);
+    expect(await t.on(NEW)(cook)).toMatchObject({ food: 'pumpkin soup' });
+  });
+
+  test('a CLI from before it is told nothing of that but in the refusal, of the fire pit it knows', async () => {
+    const [t, fresh] = [await kitchen({ stove: worn(80), carrying: { kind: 'wood', count: 2 } }), await kitchen({ stove: worn(0), carrying: { kind: 'wood', count: 2 } })];
+    expect(await t.fire(OLD)).toEqual(await fresh.fire(OLD));
+    expect(await (await kitchen({ stove: worn(100) })).refused(OLD)(cook, { food: 'pumpkin soup' })).toBe('This fire pit is worn out: it wants repair.');
   });
 });

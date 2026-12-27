@@ -42,7 +42,7 @@ export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: Rea
   for (const thing of placed.values()) {
     if (!isKnown(placed, thing)) continue;
     const inRoom = thing.area !== undefined && placed.get(thing.area)?.room !== undefined;
-    things.push({ id: thing.id, kind: thing.site ? BUILDING_SITE : thing.kind, cells: cellsOf(footprint(thing)), ...(inRoom ? { area: thing.area } : {}) });
+    things.push({ id: thing.id, kind: thing.site ? BUILDING_SITE : thing.kind, cells: cellsOf(footprint(thing)), ...(inRoom ? { area: thing.area } : thing.area === undefined ? {} : { near: thing.area }) });
     if (thing.site) continue;
     closed.push(...closedBy(thing));
     const layout = BUILDS[thing.kind]?.room;

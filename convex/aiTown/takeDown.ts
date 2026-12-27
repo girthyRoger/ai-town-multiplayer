@@ -10,10 +10,12 @@
 // ground near is kept (kept.ts) for whoever stored it, or else for whose the building is; if it is nobody's, it lies further off.
 
 import type { Point } from '../util/types';
+import type { Actor } from './actor';
 import { BUILDS } from './builds';
 import { cellText } from './cells';
 import type { Town } from './command';
 import { allIn } from './containers';
+import { workOf } from './crafting';
 import { FITTINGS } from './fittings';
 import type { Happened, PutOut } from './happenings';
 import { keepGoods } from './kept';
@@ -63,6 +65,15 @@ function putOut(town: Town, id: string, front: { x: number; y: number }): PutOut
     out.push({ what: 'putOut', playerId: who.id, now: town.now, was });
   }
   return out;
+}
+
+/** Whether someone but `playerId` sleeps or works in what stands, or at it: then it can't be taken down (town-beo.5). A site can. */
+export function isInUse(town: Town, id: string, playerId: string): boolean {
+  const { placed } = town.world;
+  if (placed.get(id)?.site) return false;
+  const all = new Set([id, ...fittingsOf(placed, id).map((p) => p.id)]);
+  const isAtIt = ({ inside, sleep, crafting, ...at }: Actor) => (inside === id && (!!sleep || !!workOf({ crafting, ...at }))) || (!!crafting && 'thingId' in crafting && all.has(crafting.thingId));
+  return [...town.players()].some((p) => p.id !== playerId && isAtIt(p));
 }
 
 /** Takes down what is placed, standing or being built, or a fitting by itself; `newMap`: a new map has no ground for it. */

@@ -1,14 +1,14 @@
 // What players are told of placing and raising what they build (epics town-p59, town-b4k, town-beo). Never what a building takes,
 // nor how much more of it a site wants: that is in the books.
 import { doorstep } from './building';
-import { BUILDS, footprint } from './builds';
+import { BUILDING_SITE, BUILDS, footprint } from './builds';
 import { cellText, whereText } from './cells';
 import { CUT_SHORT, CutShort } from './farming';
 import { FIRE_PIT } from './fires';
 import { Misfit, misfitText } from './ground';
 import { aThing, capital } from './names';
 import type { Placed } from './placed';
-import type { WorkRefusedAt } from './sites';
+import type { TakeDownRefused, WorkRefusedAt } from './sites';
 import { told } from './stacks';
 
 const nameOf = (kind: string) => BUILDS[kind].names[0];
@@ -29,8 +29,10 @@ export const heldText = ({ kind, x, y }: Spot) =>
 export const begunText = ({ kind, x, y }: Spot, put: { kind: string; count: number }) =>
   `You put down ${told(put)} at ${cellText({ x, y })} and begin to build ${aThing(nameOf(kind))}.`;
 export const workingText = (placed: Pick<Placed, 'kind' | 'owner'>, mine: boolean) => `You begin to work on ${mine ? 'your' : placed.owner ? `${placed.owner.name}'s` : 'the'} ${nameOf(placed.kind)}.`;
-export const takenDownText = (placed: Pick<Placed, 'kind' | 'site'>) =>
-  `You took down the building site (${aThing(nameOf(placed.kind))}), and the ground is free again.${placed.site!.brought.length ? ' All that was brought lies there.' : ''}`;
+export const takenDownText = (placed: Pick<Placed, 'kind' | 'owner' | 'site'>) =>
+  !placed.site
+    ? `You took down ${placed.owner ? 'your' : 'the'} ${nameOf(placed.kind)}, and the ground is free again. Half of what it was built of lies there, and all that was in it.`
+    : `You took down the building site (${aThing(nameOf(placed.kind))}), and the ground is free again.${placed.site!.brought.length ? ' All that was brought lies there.' : ''}`;
 
 // ---------------------------------------------------------------------------
 // Refusals
@@ -73,8 +75,18 @@ export function workRefusal({ reason }: WorkRefusedAt): string {
       return 'This is built with a hammer, and there is none on your belt. A mallet is one.';
   }
 }
-export const takeDownRefusal = (plan: { reason: 'none' } | { reason: 'notYours'; by: string }) =>
-  plan.reason === 'none' ? "There's nothing of yours to take down within reach." : `This is ${plan.by}'s building site, and only ${plan.by} can take it down.`;
+/** Why nothing is taken down. */
+export function takeDownRefusal(plan: TakeDownRefused): string {
+  switch (plan.reason) {
+    case 'none':
+      return "There's nothing of yours to take down within reach.";
+    case 'notYours':
+      return `This is ${plan.by}'s ${plan.site ? BUILDING_SITE : nameOf(plan.kind)}, and only ${plan.by} can take it down.`;
+    case 'inUse':
+      return `Someone sleeps or works there: the ${nameOf(plan.kind)} can't be taken down now.`;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The end of the work
 // ---------------------------------------------------------------------------

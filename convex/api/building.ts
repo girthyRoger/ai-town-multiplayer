@@ -20,9 +20,9 @@ const token = { token: v.string(), contract: v.optional(v.string()) };
 type Spot = { kind: string; x: number; y: number };
 
 /** Who asks, and the town as the commands sent before this one leave it. */
-async function atWork(ctx: MutationCtx, args: { token: string; contract?: string }, what: string) {
+export async function atWork(ctx: MutationCtx, args: { token: string; contract?: string }, what: string, which = 'Building') {
   const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
-  if (!knows(args.contract, TOOLS_CONTRACT)) throw new ConvexError('Building needs a newer town CLI. Update the town CLI.');
+  if (!knows(args.contract, TOOLS_CONTRACT)) throw new ConvexError(`${which} needs a newer town CLI. Update the town CLI.`);
   refuseIfFainted(me, what, args.contract);
   const carry = await carryState(ctx.db, worldStatus.engineId, world, true);
   const mine = meAfter(carry, me, what, args.contract);
@@ -114,7 +114,7 @@ export const buildDef = {
   },
 };
 
-/** The site within reach that is theirs, or nobody's, is no more, and all that was brought to it lies there. */
+/** The site within reach that is theirs, or nobody's, is no more, and all that was brought to it lies there; or what stands is, and half of what it was built of lies there with all that was in it. */
 export const takeDownDef = {
   args: token,
   handler: async (ctx: MutationCtx, args: ObjectType<typeof token>) => {

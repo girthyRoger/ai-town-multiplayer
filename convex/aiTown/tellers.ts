@@ -3,7 +3,7 @@
 // `thingsInView` (things.ts) asks it here, and says itself where the thing is. A kind with no row, and none in
 // `thingsInView`, is told to nobody. From which contract each is told is in toldKinds.ts.
 import type { Actor } from './actor';
-import { tellBuilding, tellSite } from './buildTellers';
+import { tellBuilding, tellSite, tellUpkeep, workbenchText } from './buildTellers';
 import { BUILDING_SITE, WORKBENCH } from './builds';
 import type { Placed } from './placed';
 import { foodsMade, planMake } from './recipes';
@@ -47,9 +47,12 @@ export const TELLERS: Record<string, Teller> = {
   mill: tellBuilding,
   bakery: tellBuilding,
   // For anyone to use, whoever built it (town-p59.8). What can be made there now, of what they carry.
-  [WORKBENCH]: (thing, { viewer, states, contract, free }) => ({
-    actions: free ? foodsMade('toolmaking', (kind) => knowsStack(contract, kind)).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [],
-  }),
+  [WORKBENCH]: (thing, on) => {
+    const { viewer, states, contract, free } = on;
+    const { actions, ...upkeep } = tellUpkeep(thing, on);
+    const making = free ? foodsMade('toolmaking', (kind) => knowsStack(contract, kind)).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [];
+    return { text: workbenchText(thing, on), ...upkeep, actions: [...making, ...actions] };
+  },
   // What is on it is townMap.ts's.
   'town map': (_, { inReach, hands }) => ({ text: 'The whole town is on it, by its cells.', actions: inReach && hands ? ['read map'] : [] }),
   // Only that they are there, and where: what can be done at them comes with mining (town-beo.6) and with selling (town-beo.21).

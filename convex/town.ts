@@ -161,6 +161,7 @@ import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake, upF
 import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
 import { buildDef, takeDownDef } from './api/building';
+import { repairDef } from './api/upkeep';
 import { BUILDING_SITE } from './aiTown/builds';
 import { siteTold } from './aiTown/sites';
 import { BUYERS, STAND, applySell, goodsBought, isBuyer, planSell } from './aiTown/buyers';
@@ -2343,6 +2344,8 @@ export const chop = seededWork<ChopPlan>('chop', {
 // Place and raise what players build, and give up a building site (epics town-p59, town-beo; api/building.ts).
 export const build = mutation(buildDef);
 export const takeDown = mutation(takeDownDef);
+// Repair what stands (epics town-b4k, town-beo; api/upkeep.ts).
+export const repair = mutation(repairDef);
 
 // Go to sleep (town-4rn.3): where I stand, on the ground, until there are beds (town-4rn.4). Energy
 // fills while I sleep; I wake by myself when rested or when I become starving, and `stop` gets me

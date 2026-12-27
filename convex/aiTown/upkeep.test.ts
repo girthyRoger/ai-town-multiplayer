@@ -1,0 +1,327 @@
+// The life of what stands (town-beo.5, town-b4k.10): wear, repair, what nobody uses for long, and taking it down, as the engine
+// runs it. What the player API answers is in api/upkeep.test.ts, and that the engine and the API's replay agree in
+// convex/commands.test.ts.
+import { DAY_MS } from './clock';
+import { FIRES } from './fires';
+import { PIECE_ENERGY, PIECE_MS } from './building';
+import { BUILDS } from './builds';
+import { FITTINGS } from './fittings';
+import { setHeld } from './containers';
+import { takeNews } from './happenings';
+import { Placed, addPlaced, passRow, placedId } from './placed';
+import { BRAM, LOTS, ROSA, map, person, placedTown, standing } from './placedTown.forTests';
+import type { SerializedPlayer } from './player';
+import { RECIPES } from './recipeTable';
+import { LAYOUTS, slotCorner } from './rooms';
+import type { ThingState } from './things';
+import { STOVE_WORN, UNUSED, WEARS, repairs, repairOf, wearOf } from './upkeep';
+import { WORN_OUT } from './wear';
+
+const [LOT, ELSEWHERE] = LOTS;
+const MALLET = { kind: 'mallet', count: 1 };
+const carries = (kind: string, count: number) => ({ carrying: { kind, count } });
+const STOVE = map.things!.find((t) => t.kind === 'stove')!;
+const AT_STOVE = { x: STOVE.cells[0][0], y: STOVE.cells[0][1] + 1 };
+const cook = (id: string, extra: Partial<SerializedPlayer> = {}, dx = 0) => person(id, AT_STOVE.x + dx, AT_STOVE.y, { inside: STOVE.area, ...extra });
+/** Someone beside the lot, west of its second row. */
+const beside = (id: string, extra: Partial<SerializedPlayer> = {}, dy = 1) => person(id, LOT.x - 1, LOT.y + dy, extra);
+const SMITHY = placedId('smithy', LOT.x, LOT.y);
+const BENCH = placedId('workbench', LOT.x, LOT.y);
+const BAKERY = placedId('bakery', LOT.x, LOT.y);
+const OVEN_SPOT = LAYOUTS.bakeryRoom.spots.find((s) => s.kind === 'oven')!.at;
+const OVEN_AT = { x: slotCorner(0).x + OVEN_SPOT[0], y: slotCorner(0).y + OVEN_SPOT[1] };
+const OVEN = placedId('oven', OVEN_AT.x, OVEN_AT.y);
+
+function town(players: SerializedPlayer[], opts: Parameters<typeof placedTown>[1] & { worn?: Record<string, number> } = {}) {
+  const t = placedTown(players, opts);
+  for (const [id, wear] of Object.entries(opts.worn ?? {})) t.game.world.things.set(id, { ...t.game.world.things.get(id), id, wear });
+  const attempt = (name: string, args: object) => {
+    try {
+      t.input(name, args);
+      return 'done';
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  const logs = (kind: string) => t.game.events.map((e) => e.data as any).filter((e) => e.kind === kind);
+  const lying = () => [...t.game.world.stacks.values()].reduce<Record<string, number>>((all, { kind, count }) => ({ ...all, [kind]: (all[kind] ?? 0) + count }), {});
+  return {
+    ...t, attempt, logs, lying,
+    wear: (id: string) => wearOf(t.game.world.things, id),
+    row: (id: string) => t.game.world.placed.get(id),
+    /** Only the game time passes, without a tick of what else goes on. */
+    skip: (ms: number) => t.game.happened(t.game.world.tickThings(ms)),
+    name: (id: string) => t.game.worldMap.places!.find((p) => p.id === id)?.name,
+  };
+}
+
+describe('the numbers', () => {
+  test('equipment wears one in a hundred by a thing made, and a building by a day it is used; what repairs each is half of what it is built of', () => {
+    expect([WEARS, STOVE_WORN]).toEqual([{ make: 1, day: 1 }, 50]);
+    expect(repairs()).toEqual({
+      workbench: { material: 'wood', count: 5 },
+      smithy: { material: 'wood', count: 30, tool: 'hammer' },
+      sawmill: { material: 'wood', count: 20, tool: 'hammer' },
+      mill: { material: 'plank', count: 45, tool: 'hammer' },
+      bakery: { material: 'plank', count: 45, tool: 'hammer' },
+      house: { material: 'plank', count: 15, tool: 'hammer' },
+      stove: { material: 'wood', count: 10 },
+      furnace: { material: 'wood', count: 10, tool: 'hammer' },
+      anvil: { material: 'wood', count: 10, tool: 'hammer' },
+      'saw bench': { material: 'wood', count: 10, tool: 'hammer' },
+      millstone: { material: 'plank', count: 10, tool: 'hammer' },
+      oven: { material: 'plank', count: 10, tool: 'hammer' },
+    });
+    expect([...Object.keys(BUILDS), ...Object.keys(FITTINGS)].filter((kind) => !repairOf(kind))).toEqual(['fire pit', 'counter', 'fireplace', 'bed', 'chest']);
+    // Whatever goods are made at wears, but for a fire on the ground.
+    for (const { at } of Object.values(RECIPES)) if (at && at !== 'fire pit') expect([at, !!repairOf(at)]).toEqual([at, true]);
+    expect(UNUSED).toEqual({ workbench: { ms: 3 * DAY_MS, now: 'anyones' }, building: { ms: 7 * DAY_MS, now: 'abandoned' } });
+  });
+});
+
+describe('the stove (town-b4k.10)', () => {
+  const SOUP = RECIPES['pumpkin soup'].ms / 1000;
+  const full = (more: Partial<ThingState> = {}): ThingState => ({ id: STOVE.id, burnsFor: DAY_MS, water: 9, holds: [{ kind: 'pumpkin', count: 9 }], ...more });
+
+  test('each soup wears it by one, and at the last it stops, which its cook is told; then it cooks nothing until it is repaired', () => {
+    const t = town([cook('p:1')], { world: { things: [full({ wear: WORN_OUT - 2 })] } });
+    expect(t.attempt('cook', { playerId: 'p:1', food: 'pumpkin soup' })).toBe('done');
+    t.pass(SOUP + 1);
+    expect(t.wear(STOVE.id)).toBe(WORN_OUT - 1);
+    t.pass(SOUP);
+    expect(t.wear(STOVE.id)).toBe(WORN_OUT);
+    expect(t.told('p:1').find((e) => e.kind === 'cooked')).toMatchObject({ count: 2, reason: 'wornOut' });
+    // What is in it stays there.
+    expect(t.game.world.things.get(STOVE.id)).toMatchObject({ water: 7, holds: [{ kind: 'pumpkin', count: 7 }] });
+    expect(t.attempt('cook', { playerId: 'p:1', food: 'pumpkin soup' })).toBe("Can't cook: wornOut");
+    t.p('p:1').carrying = { kind: 'wood', count: 1 };
+    expect(t.attempt('repair', { playerId: 'p:1' })).toBe('done');
+    t.pass(PIECE_MS / 1000 + 1);
+    expect(t.wear(STOVE.id)).toBe(90);
+    expect(t.attempt('cook', { playerId: 'p:1', food: 'pumpkin soup' })).toBe('done');
+  });
+
+  test('anyone repairs it with bare hands: a tenth by a log, out of the arms one by one, and what is not wanted stays there', () => {
+    const t = town([cook('p:1', carries('wood', 9))], { world: { things: [{ id: STOVE.id, wear: 45 }] } });
+    const { energy } = t.p('p:1');
+    const before = energy!.value;
+    expect(t.attempt('repair', { playerId: 'p:1' })).toBe('done');
+    t.pass(PIECE_MS / 1000 + 1);
+    expect([t.wear(STOVE.id), t.p('p:1').carrying]).toEqual([35, { kind: 'wood', count: 8 }]);
+    t.pass((4 * PIECE_MS) / 1000 + 1);
+    expect([t.wear(STOVE.id), t.p('p:1').carrying, t.p('p:1').crafting, t.p('p:1').commitment]).toEqual([0, { kind: 'wood', count: 4 }, undefined, undefined]);
+    expect(before - t.p('p:1').energy!.value).toBeGreaterThanOrEqual(5 * PIECE_ENERGY);
+    expect(t.told('p:1').find((e) => e.kind === 'worked')).toMatchObject({ doing: 'repairing', thing: 'stove', count: 5, reason: 'done', text: 'You worked 5 pieces into the stove: it is as good as new.' });
+  });
+
+  test('so many pieces as they set out to, or as they carry; walking off keeps what is done', () => {
+    const t = town([cook('p:1', carries('wood', 2)), cook('p:2', carries('wood', 9), 1)], { world: { things: [{ id: STOVE.id, wear: 90 }] } });
+    t.input('repair', { playerId: 'p:1' });
+    t.input('repair', { playerId: 'p:2', count: 1 });
+    t.pass((2 * PIECE_MS) / 1000 + 1);
+    expect(t.told('p:1').find((e) => e.kind === 'worked')).toMatchObject({ count: 2, reason: 'noMaterials', text: 'You worked 2 pieces into the stove. You carry nothing more to repair it with. It wants more repair.' });
+    expect([t.wear(STOVE.id), t.p('p:2').carrying]).toEqual([60, { kind: 'wood', count: 8 }]);
+    t.input('repair', { playerId: 'p:2' });
+    t.pass(PIECE_MS / 1000 + 1);
+    t.input('moveTo', { playerId: 'p:2', destination: null });
+    t.pass(1);
+    expect([t.wear(STOVE.id), t.p('p:2').carrying, t.p('p:2').crafting]).toEqual([50, { kind: 'wood', count: 7 }, undefined]);
+  });
+
+  test('how worn it is stays as its fire goes out and it is emptied, and one that is mended stays so', () => {
+    const t = town([], { world: { things: [{ id: STOVE.id, wear: 30, burnsFor: 1000, water: 1 }] } });
+    setHeld(t.game.world.things, STOVE.id, 'water', 0);
+    t.skip(FIRES.stove.logMs);
+    expect(t.game.world.things.get(STOVE.id)).toEqual({ id: STOVE.id, wear: 30 });
+    expect(t.game.world.serialize().things).toEqual([{ id: STOVE.id, wear: 30 }]);
+  });
+});
+
+describe('what players built wears as it is used (town-beo.5)', () => {
+  /** Rosa in Bram's bakery, at its oven, which is lit and has flour and water. */
+  const baker = (worn: Record<string, number> = {}, row: Partial<Placed> = {}) => {
+    const placed = standing({ kind: 'bakery', ...LOT });
+    placed.set(BAKERY, { ...placed.get(BAKERY)!, ...row });
+    const t = town([person('p:1', OVEN_AT.x, OVEN_AT.y + 1, { inside: BAKERY })], { placed, world: { rents: { day: 1, paid: [{ character: 'human p:1', thing: 'oven' }] } }, worn });
+    t.game.world.things.set(OVEN, { id: OVEN, flour: 20, water: 20, burnsFor: DAY_MS, ...(worn[OVEN] ? { wear: worn[OVEN] } : {}) });
+    return t;
+  };
+  const LOAF = RECIPES.bread.ms / 1000;
+
+  test('an oven by each bread, and the building once on the day', () => {
+    const t = baker();
+    t.input('bake', { playerId: 'p:1', count: 3 });
+    t.pass(3 * LOAF + 1);
+    expect([t.wear(OVEN), t.wear(BAKERY), t.row(BAKERY)!.usedDay]).toEqual([3, 1, 1]);
+    t.game.world.clock.time += DAY_MS;
+    t.game.world.rents = { day: 2, paid: [{ character: 'human p:1', thing: 'oven' }] };
+    t.input('bake', { playerId: 'p:1', count: 2 });
+    t.pass(2 * LOAF + 1);
+    expect([t.wear(OVEN), t.wear(BAKERY), t.row(BAKERY)!.usedDay]).toEqual([5, 2, 2]);
+  });
+
+  test('and a night in a bed there is a day of use of the building', () => {
+    const placed = standing({ kind: 'bakery', ...LOT });
+    placed.get(BAKERY)!.idleFor = DAY_MS;
+    const spot = { x: slotCorner(0).x + 1, y: slotCorner(0).y + 5 };
+    const bed = addPlaced({ placed }, { kind: 'bed', ...spot, area: BAKERY });
+    const t = town([person('p:1', spot.x + 1, spot.y, { inside: BAKERY, energy: { value: 5 } })], { placed });
+    expect(t.attempt('sleep', { playerId: 'p:1' })).toBe('done');
+    expect([t.p('p:1').sleep?.thingId, t.wear(BAKERY), t.wear(bed.id), t.row(BAKERY)!.idleFor]).toEqual([bed.id, 1, 0, 0]);
+  });
+
+  test('time alone wears nothing', () => {
+    const t = baker();
+    t.skip(6 * DAY_MS);
+    expect([t.wear(OVEN), t.wear(BAKERY)]).toEqual([0, 0]);
+  });
+
+  test('worn out, a building lets nobody use what is in it, until it is repaired from outside with planks and a hammer', () => {
+    const t = baker({ [BAKERY]: WORN_OUT });
+    expect(t.attempt('bake', { playerId: 'p:1' })).toBe("Can't bake: wornOut");
+    Object.assign(t.p('p:1'), { inside: undefined, position: { x: LOT.x - 1, y: LOT.y + 1 }, ...carries('plank', 2) });
+    expect(t.attempt('repair', { playerId: 'p:1' })).toBe("Can't repair: noHammer");
+    t.p('p:1').belt = [MALLET];
+    expect(t.attempt('repair', { playerId: 'p:1' })).toBe('done');
+    t.pass((2 * PIECE_MS) / 1000 + 1);
+    expect(t.wear(BAKERY)).toBeCloseTo(100 - 200 / 45);
+    expect(t.p('p:1').belt).toEqual([{ ...MALLET, wear: 1 }]);
+    Object.assign(t.p('p:1'), { inside: BAKERY, position: { x: OVEN_AT.x, y: OVEN_AT.y + 1 } });
+    expect(t.attempt('bake', { playerId: 'p:1' })).toBe('done');
+  });
+
+  test('with a better hammer it is faster, by as much as the hammer is', () => {
+    const [mallet, iron] = ['mallet', 'iron hammer'].map((kind) => {
+      const t = town([beside('p:1', { belt: [{ kind, count: 1 }], ...carries('wood', 5) })], { placed: standing({ kind: 'smithy', ...LOT }), worn: { [SMITHY]: 50 } });
+      t.input('repair', { playerId: 'p:1' });
+      return (t.p('p:1').crafting as { left: number }).left;
+    });
+    expect(mallet).toBe(PIECE_MS);
+    expect(iron).toBeCloseTo((PIECE_MS * 1.25) / 2);
+  });
+
+  test('all of it is repaired by half of what it is built of, however worn it was', () => {
+    const t = town([beside('p:1', { belt: [MALLET], ...carries('wood', 5) })], { placed: standing({ kind: 'smithy', ...LOT }), worn: { [SMITHY]: WORN_OUT } });
+    t.p('p:1').carrying = { kind: 'wood', count: 31 };
+    t.input('repair', { playerId: 'p:1' });
+    t.pass((30 * PIECE_MS) / 1000 + 2);
+    expect([t.wear(SMITHY), t.p('p:1').carrying, t.game.world.things.has(SMITHY)]).toEqual([0, { kind: 'wood', count: 1 }, false]);
+  });
+
+  test('a workbench by each tool', () => {
+    const t = town([beside('p:1', carries('wood', 4), 0)], { placed: standing({ kind: 'workbench', ...LOT }), worn: { [BENCH]: 98 } });
+    t.input('make', { playerId: 'p:1', food: 'wooden axe', count: 2 });
+    t.pass(2 * (RECIPES['wooden axe'].ms / 1000) + 1);
+    expect(t.wear(BENCH)).toBe(WORN_OUT);
+    t.p('p:1').carrying = { kind: 'wood', count: 4 };
+    expect(t.attempt('make', { playerId: 'p:1', food: 'wooden axe' })).toBe("Can't make: wornOut");
+  });
+});
+
+describe('what nobody uses for long is given up (town-beo.5, town-p59.4)', () => {
+  test('a building after seven days: it is nobody\'s, and called abandoned; its owner is told, and the town\'s log has it', () => {
+    const t = town([beside('p:1', { human: BRAM.character })], { placed: standing({ kind: 'smithy', ...LOT }) });
+    t.skip(UNUSED.building.ms - 1);
+    expect([t.name(SMITHY), t.row(SMITHY)!.owner]).toEqual(["Bram's smithy", BRAM]);
+    t.skip(1);
+    expect([t.name(SMITHY), t.row(SMITHY)!.owner]).toEqual(['an abandoned smithy', undefined]);
+    expect(t.logs('givenUp')).toMatchObject([{ character: BRAM.character, what: 'smithy', thing: SMITHY, now: 'abandoned' }]);
+    expect(t.told('p:1').filter((e) => e.kind === 'lapsed')).toMatchObject([{ what: 'smithy', now: 'abandoned' }]);
+    // Once.
+    t.skip(DAY_MS);
+    expect(t.told('p:1').filter((e) => e.kind === 'lapsed')).toEqual([]);
+  });
+
+  test('two that are abandoned have names of their own, and a second building of the owner keeps its name', () => {
+    const third = LOTS[2];
+    const placed = standing({ kind: 'smithy', ...LOT }, { kind: 'smithy', ...ELSEWHERE }, { kind: 'smithy', ...third });
+    const [a, b, c] = [LOT, ELSEWHERE, third].map((l) => placedId('smithy', l.x, l.y));
+    placed.get(a)!.idleFor = placed.get(c)!.idleFor = UNUSED.building.ms - 1;
+    const t = town([], { placed });
+    t.skip(1);
+    expect([a, b, c].map(t.name)).toEqual(['an abandoned smithy', "Bram's second smithy", 'a second abandoned smithy']);
+  });
+
+  test('a workbench after three days; making a tool there begins them anew', () => {
+    const t = town([beside('p:1', carries('wood', 2), 0)], { placed: standing({ kind: 'workbench', ...LOT }) });
+    t.skip(UNUSED.workbench.ms - 100_000);
+    t.input('make', { playerId: 'p:1', food: 'wooden axe' });
+    t.pass(RECIPES['wooden axe'].ms / 1000 + 1);
+    t.skip(UNUSED.workbench.ms - 100_000);
+    expect(t.row(BENCH)!.owner).toEqual(BRAM);
+    t.skip(100_000);
+    expect(t.row(BENCH)!.owner).toBeUndefined();
+  });
+
+  test('using what is in a building, and repairing it, begins its days anew', () => {
+    const placed = standing({ kind: 'smithy', ...LOT });
+    placed.get(SMITHY)!.idleFor = UNUSED.building.ms - 100_000;
+    const t = town([beside('p:1', { belt: [MALLET], ...carries('wood', 1) })], { placed, worn: { [SMITHY]: 20 } });
+    t.input('repair', { playerId: 'p:1' });
+    t.pass(PIECE_MS / 1000 + 1);
+    expect(t.row(SMITHY)!.idleFor).toBeLessThan(5000);
+    expect(t.row(SMITHY)!.usedDay).toBeUndefined();
+  });
+
+  test('a row says the same after days, whenever it is read', () => {
+    const row = { ...standing({ kind: 'smithy', ...LOT }).get(SMITHY)!, state: { wear: 30 }, asOf: 0 };
+    expect(passRow(row, 3 * DAY_MS)).toEqual({ ...row, idleFor: 3 * DAY_MS, asOf: 3 * DAY_MS });
+  });
+});
+
+describe('whose it is hears of it on their return', () => {
+  const back = (t: ReturnType<typeof town>) => takeNews(t.game, BRAM.character);
+
+  test.each<[string, Placed['site'], number, string]>([
+    ['a site that is gone', { brought: [], done: 0 }, DAY_MS, 'gone'],
+    ['a building that is abandoned', undefined, UNUSED.building.ms, 'abandoned'],
+  ])('%s', (_, site, ms, now) => {
+    const t = town([], { placed: standing({ kind: 'smithy', ...LOT, site }) });
+    t.skip(ms);
+    expect(back(t)).toEqual([{ news: 'lapsed', thingId: SMITHY, what: 'smithy', now }]);
+  });
+
+  test('a building that others finished; who worked on it is told as ever, and the town\'s log has it', () => {
+    const site = { brought: [{ kind: 'wood', count: 60 }], done: 59 };
+    const t = town([beside('p:1', { belt: [MALLET] })], { placed: standing({ kind: 'smithy', ...LOT, site }) });
+    t.input('work', { playerId: 'p:1', thingId: SMITHY });
+    t.pass(PIECE_MS / 1000 + 1);
+    expect(back(t)).toEqual([{ news: 'built', thingId: SMITHY, what: 'smithy' }]);
+    expect(t.events.filter((e) => e.kind === 'builtUp')).toMatchObject([{ character: BRAM.character, what: 'smithy', thing: SMITHY, by: ['human p:1'] }]);
+    expect(t.told('p:1').filter((e) => e.kind === 'built')).toMatchObject([{ mine: false }]);
+  });
+});
+
+describe('taking down what stands (town-beo.5)', () => {
+  const down = (t: ReturnType<typeof town>, id = 'p:1') => t.attempt('takeDown', { playerId: id });
+
+  test('its owner may at any time, for half of what it was built of; the ground is free, and the town\'s log has it', () => {
+    const t = town([beside('p:1', { human: BRAM.character })], { placed: standing({ kind: 'bakery', ...LOT }) });
+    expect(down(t)).toBe('done');
+    expect([t.game.world.placed.size, t.lying()]).toEqual([0, { plank: 45, nails: 10 }]);
+    expect(t.logs('pulledDown')).toMatchObject([{ playerId: 'p:1', character: BRAM.character, what: 'bakery', thing: BAKERY, owner: BRAM.character }]);
+    expect(t.attempt('placeSite', { playerId: 'p:1', kind: 'bakery', ...LOT })).toBe('done');
+  });
+
+  test('another may not, until it is abandoned; then anyone may, and the goods in its chest lie there too', () => {
+    const placed = standing({ kind: 'bakery', ...LOT });
+    const chest = addPlaced({ placed }, { kind: 'chest', x: slotCorner(0).x + 1, y: slotCorner(0).y + 5, area: BAKERY });
+    const t = town([beside('p:1', { human: ROSA.character })], { placed });
+    t.game.world.stores.set('of Bram', { store: chest.id, character: BRAM.character, items: [{ kind: 'flour', count: 7 }] });
+    expect(down(t)).toBe("Can't takeDown: notYours");
+    t.skip(UNUSED.building.ms);
+    expect(down(t)).toBe('done');
+    expect(t.lying()).toEqual({ plank: 47, nails: 11, flour: 7 });
+  });
+
+  test('not while another sleeps or works in it; one who only stands there is put out in front of the door', () => {
+    const inside = { inside: BAKERY };
+    const at = (extra: Partial<SerializedPlayer>) => {
+      const t = town([beside('p:1', { human: BRAM.character }), person('p:2', OVEN_AT.x, OVEN_AT.y + 1, { ...inside, ...extra })], { placed: standing({ kind: 'bakery', ...LOT }) });
+      return [down(t), t.p('p:2').inside, t.told('p:2').map((e) => e.kind)];
+    };
+    expect(at({ sleep: { on: 'ground', since: 0 } })).toEqual(["Can't takeDown: inUse", BAKERY, []]);
+    expect(at({ crafting: { doing: 'baking', thingId: OVEN, left: 9, done: 0 } })).toEqual(["Can't takeDown: inUse", BAKERY, []]);
+    expect(at({})).toEqual(['done', undefined, ['movedAside']]);
+  });
+});

@@ -32,7 +32,10 @@ import { wearWord } from './wear';
 const takenDownFields = { name: v.string(), newMap: v.optional(v.literal(true)), kept: v.optional(v.literal(true)) };
 export const takenDownToldValidator = v.object({ news: v.literal('takenDown'), ...takenDownFields });
 export type TakenDownTold = Infer<typeof takenDownToldValidator>;
-const newsValidator = v.union(debtToldValidator, takenDownToldValidator);
+/** What they built stands, or was left for too long, and what is so of it now (builds.ts). */
+const builtToldValidator = v.object({ news: v.literal('built'), thingId: v.string(), what: v.string() });
+const lapsedToldValidator = v.object({ news: v.literal('lapsed'), thingId: v.string(), what: v.string(), now: v.union(v.literal('gone'), v.literal('anyones'), v.literal('abandoned')) });
+const newsValidator = v.union(debtToldValidator, takenDownToldValidator, builtToldValidator, lapsedToldValidator);
 /** What waits to be told to someone away. */
 export type News = Infer<typeof newsValidator>;
 
