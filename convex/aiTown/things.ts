@@ -14,7 +14,7 @@ import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { aThing } from './names';
 import type { Place } from './worldMap';
-import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, NOTICES_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, NOTICES_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
 import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, pileTold, planGrab, stacksInReach, toldTo } from './stacks';
 import { isFood } from './foods';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, waterSource } from './containers';
@@ -38,7 +38,7 @@ import { isStore, storeHolds } from './stores';
 import { WINDMILL, Work, planMill } from './crafting';
 import { planPick } from './picking';
 import { askedAs, foodsMade, planMake } from './recipes';
-import { FeeDue, RentView, feesDue, isRented, planRent, rentView } from './rents';
+import { LettingOf, RentView, dueOf, lettingTo, lettingView, planPrice, planRent } from './rents';
 import { type Farming, plantActions } from './farming';
 import { planReap, planSow, planWater } from './fieldWork';
 import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
@@ -353,8 +353,8 @@ export function thingsInView(opts: {
   chopperOf?: (thingId: string) => string | undefined;
   // What has been bought today (town-3fb.3); absent: nothing.
   bought?: Bought;
-  // What they still have to pay today to use a kind of thing (rents.ts; absent: all of it), and the coins they have for it.
-  feeDue?: FeeDue;
+  // Whose what is let is, and what they pay to use it (rents.ts; absent: the town's, unpaid), and the coins they have for it.
+  lettingOf?: LettingOf;
   coins?: number;
   // The books they have bought (books.ts).
   booksBought?: string[];
@@ -379,11 +379,12 @@ export function thingsInView(opts: {
   const hands = !opts.outCold;
   const free = hands && !opts.talking;
   const bought = opts.bought ?? boughtToday(undefined, undefined);
-  const feeDue = opts.feeDue ?? feesDue({}, undefined);
+  const lettingOf = opts.lettingOf ?? lettingTo({}, undefined);
+  const feeDue = dueOf(lettingOf);
   const knowsFoods = knows(opts.contract, FOODS_CONTRACT);
   const isTaken = (container: string, kind: string) => knowsTaken(opts.contract, container, kind);
   // A building site takes some of the same, so that what is put has to say into which: for a CLI that is told of sites.
-  const put = planPut(opts.things, opts.states, viewer, undefined, undefined, isTaken, kindFor(opts.contract, BUILDING_SITE) ? opts.placed : undefined);
+  const put = planPut(opts.things, opts.states, viewer, undefined, undefined, isTaken, kindFor(opts.contract, BUILDING_SITE) ? opts.placed : undefined, feeDue);
   // What could be made there now: each by name, and for an older CLI the one food it knows, by the verb alone.
   const makeHere = (verb: 'bake' | 'cook', thing: ThingDef) => {
     const foods = foodsMade(verb === 'bake' ? 'baking' : 'cooking', (kind) => knowsStack(opts.contract, kind));
@@ -394,7 +395,7 @@ export function thingsInView(opts: {
   const picked = knowsFoods && (opts.carrying?.kind === BERRIES || stacksInReach(stacks.values(), viewer).some((s) => s.kind === BERRIES));
   const goodsHere = (thing: ThingDef) => (knowsFoods ? { holds: goodsIn(opts.states, thing, opts.contract) } : {});
   const putHere = (thing: ThingDef) =>
-    hands && planPut([thing], opts.states, viewer, undefined, undefined, isTaken).ok ? [!put.ok && put.reason === 'which' ? `put ${kindFor(opts.contract, thing.kind) ?? thing.kind}` : 'put'] : [];
+    hands && planPut([thing], opts.states, viewer, undefined, undefined, isTaken, undefined, feeDue).ok ? [!put.ok && put.reason === 'which' ? `put ${kindFor(opts.contract, thing.kind) ?? thing.kind}` : 'put'] : [];
   const chopperOf = opts.chopperOf ?? (() => undefined);
   for (const thing of [...opts.things.filter((t) => !isTree(t)), ...treesTold(opts.things, opts.states, viewer, chopperOf), ...lying, ...water]) {
     if (thing.area !== opts.inside) continue;
@@ -501,7 +502,14 @@ export function thingsInView(opts: {
       // A map can have a kind that this server does not know yet, or tells nothing of.
       continue;
     }
-    if (isRented(thing.kind)) own = { ...own, rent: rentView(thing.kind, feeDue), actions: [...own.actions, ...(hands && planRent([thing], feeDue, { ...viewer, coins: opts.coins }).ok ? ['rent'] : [])] };
+    const letting = lettingOf(thing);
+    if (letting) {
+      // Whose it is, and what they ask, is told to a CLI that can ask it; what is to be paid, to any that can pay (town-r1r.4).
+      const { rent, ...whose } = lettingView(thing.kind, letting);
+      const asks = knows(opts.contract, SAWMILL_CONTRACT);
+      const does = [...(hands && planRent([thing], lettingOf, { ...viewer, coins: opts.coins }).ok ? ['rent'] : []), ...(asks && hands && planPrice([thing], lettingOf, viewer).ok ? ['price'] : [])];
+      own = { ...own, ...(rent ? { rent } : {}), ...(asks ? { ...whose, ...(whose.text ? { text: [own.text, whose.text].filter(Boolean).join(' ') } : {}) } : {}), actions: [...own.actions, ...does] };
+    }
     out.push({
       id: thing.id,
       kind: thing.kind,

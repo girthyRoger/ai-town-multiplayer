@@ -113,7 +113,7 @@ import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValid
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
-import { StoredMark, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
+import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
 import { sayNews, takeNews, tellChapter } from './happenings';
@@ -1341,10 +1341,12 @@ export class Player {
     // The tools on their belt as they left (town-p59.6).
     belt?: Carrying[],
   ) {
-    // With what was paid to them while they were away (town-g8u.3), in the chapter they left in.
+    // With what was paid to them while they were away (town-g8u.3), in the chapter they left in or since (town-r1r.4).
     const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
-    if (waiting && waiting.chapter === was.chapter?.id) coins = (coins ?? 0) + waiting.count;
-    const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter });
+    const alike = !!waiting && waiting.chapter === (was.chapter?.id ?? chapterId(NO_CHAPTER));
+    if (alike) coins = (coins ?? 0) + waiting.count;
+    const since = waiting && !alike && waiting.chapter === chapterId(game.world.chapterNow) ? waiting.count : 0;
+    const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter }) + since;
     const fresh = newcomerStats(game.world.clock);
     if (rests) energy ??= fresh.energy;
     if (moods) mood ??= fresh.mood;

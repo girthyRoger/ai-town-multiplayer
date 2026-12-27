@@ -14,7 +14,7 @@ import { Infer, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { DatabaseReader, DatabaseWriter } from '../_generated/server';
 import { COINS_CONTRACT, DEALS_CONTRACT, ECONOMY_CONTRACT, NOTICES_CONTRACT, knows } from '../contract';
-import { Chapter, StoredMark, coinsAway, coinsText, dayOf, hasVisited, loadChapter, wasIn } from './chapter';
+import { Chapter, NO_CHAPTER, StoredMark, chapterId, coinsAway, coinsText, dayOf, hasVisited, loadChapter, wasIn } from './chapter';
 import type { Clock } from './clock';
 import { BoardDebt, boardDebtValidator } from './debt';
 import { boardDebtText } from './debtWords';
@@ -61,11 +61,16 @@ export type BoardWriting = Infer<typeof boardWritingValidator>;
 
 type Saved = { _id: string; name: string; coins?: number; chapter?: StoredMark; timeInTown?: number; hunger?: unknown };
 
-/** The saved characters with the coins that wait for them among those they left with, if both are of one chapter. */
+/**
+ * The saved characters with the coins that wait for them (town-g8u.3): among those they left with, if both are of one chapter.
+ * Those they left with in an earlier one are gone, and what they have is what was paid to them in this one (town-r1r.4).
+ */
 export const withWaiting = <C extends Pick<Saved, '_id' | 'coins' | 'chapter'>>(characters: C[], waiting: Waiting = []): C[] =>
   characters.map((c) => {
-    const more = waiting.find((w) => w.character === c._id && w.chapter === c.chapter?.id);
-    return more ? { ...c, coins: (c.coins ?? 0) + more.coins } : c;
+    const more = waiting.find((w) => w.character === c._id);
+    const left = c.chapter?.id ?? chapterId(NO_CHAPTER);
+    if (!more || more.chapter < left) return c;
+    return more.chapter === left ? { ...c, coins: (c.coins ?? 0) + more.coins } : { ...c, coins: more.coins, chapter: { id: more.chapter } };
   });
 
 /**

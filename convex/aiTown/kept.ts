@@ -68,7 +68,7 @@ export const keptItems = (kept: KeptFor, character: string | undefined): Carryin
 /** Goods are kept for a character, put together with those of the kind there; a tool by itself, as each has its own wear (tally.ts). */
 export const keepGoods = (kept: KeptFor, character: string, goods: Carrying) => changeKept(kept, character, { items: addTo(keptItems(kept, character), goods) });
 
-/** Coins are kept for a character who is away, of the chapter running. */
+/** Coins are kept for a character who is away, of the chapter running (its `chapterId`). */
 export function keepCoins(kept: KeptFor, character: string, chapter: number, count: number) {
   const before = kept.get(character)?.coins;
   changeKept(kept, character, { coins: { chapter, count: count + (before?.chapter === chapter ? before.count : 0) } });

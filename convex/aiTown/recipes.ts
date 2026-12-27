@@ -14,13 +14,13 @@
 
 import type { Actor } from './actor';
 import { takeTool } from './belt';
-import { heldIn, setHeld, thingsInReach } from './containers';
+import { heldIn, setHeld, thingsInReach, usable } from './containers';
 import type { CraftEndReason, Crafting, Making, Raw } from './crafting';
 import { hasFire, isLit } from './fires';
 import { lying } from './putBy';
 import { FIRST_MADE, RECIPES, Recipe, outOfArms } from './recipeTable';
 import { Carrying, Stack, WATER, settle, stackKindOf, stackLimit, together } from './stacks';
-import type { FeeDue, Unpaid } from './rents';
+import type { FeeDue, NotLet, Unpaid } from './rents';
 import type { ThingDef, ThingState } from './things';
 import { isTool } from './tools';
 import { InSpirits, timed, workTime } from './workSpeed';
@@ -58,11 +58,12 @@ function otherInReach({ doing, at, from, takes }: Recipe, things: ThingDef[], wh
 
 export type MakePlan =
   | { ok: true; makes: string; thing: ThingDef; raw?: Raw }
-  // Why not: no such thing in reach; its fee is not paid for today; someone else is at it; its fire is out; it lacks some of the goods; the arms don't
+  // Why not: no such thing in reach; its fee is not paid for today, or its owner lets nobody in; someone else is at it; its fire is out; it lacks some of the goods; the arms don't
   // hold them; the arms hold something else, or as many as they can.
   | { ok: false; reason: 'none'; other?: Other }
   | { ok: false; reason: 'fireOut' }
   | Unpaid
+  | NotLet
   | { ok: false; reason: 'taken'; by: string }
   | { ok: false; reason: 'lacks'; what: string[] }
   | { ok: false; reason: 'notCarried'; what: string; holding?: Carrying }
@@ -72,13 +73,14 @@ export type MakePlan =
 export function planMake(makes: string, things: ThingDef[], states: States, who: Actor, makerIn: (thingId: string) => string | undefined, feeDue: FeeDue, count = 1): MakePlan {
   const recipe = RECIPES[makes];
   const by = (t: ThingDef) => (recipe.from === 'thing' ? makerIn(t.id) : undefined);
-  const reach = thingsInReach(things, who, (kind) => kind === recipe.at);
-  if (!reach.length) {
+  const near = thingsInReach(things, who, (kind) => kind === recipe.at);
+  if (!near.length) {
     const other = otherInReach(recipe, things, who);
     return { ok: false, reason: 'none', ...(other ? { other } : {}) };
   }
-  const unpaid = feeDue(reach[0].kind);
-  if (unpaid) return unpaid;
+  const theirs = usable(near, feeDue);
+  if (!theirs.ok) return theirs;
+  const { reach } = theirs;
   const thing = reach.find((t) => !by(t) && !isOut(states, t) && !missing(recipe, states, t.id).length);
   if (!thing) {
     const [nearest] = reach;
