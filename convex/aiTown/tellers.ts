@@ -17,6 +17,7 @@ import type { FeeDue, LettingOf } from './rents';
 import { knowsStack } from './stacks';
 import type { ThingDef, ThingState } from './things';
 import type { WearWord } from './wear';
+import type { CounterView } from './counterWords';
 
 /** Who looks, and what a teller may go by. */
 export type LookOn = {
@@ -50,6 +51,8 @@ export type ThingTold = {
   wear?: WearWord;
   /** The kinds of goods in it, never how many. */
   holds?: string[];
+  /** What is for sale, wanted and waiting there, of a counter in reach. */
+  counter?: CounterView;
   /** What can be done there now, as the words after `town`. */
   actions?: string[];
   /** What `look <thing>` says of it besides. */

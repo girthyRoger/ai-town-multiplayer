@@ -718,8 +718,8 @@ describe('tilling a box of cells (town-zy8.5)', () => {
     expect(mine(t)).toEqual(cellsOf('5-7: 6-7'));
     const other = start();
     expect(() => box(other, '8-9 5')).toThrow("Can't till: noneInBox");
-    expect(tillRefusal({ ok: false, reason: 'noneInBox', passed: [{ where: '(8, 5)', why: "beside p:2's field, where a strip of grass stays" }, { where: '(9, 5)', why: "p:2's field already" }] }, (id) => id))
-      .toBe("Nothing in that box can be tilled. Not tilled: (8, 5) is beside p:2's field, where a strip of grass stays; (9, 5) is p:2's field already.");
+    expect(tillRefusal({ ok: false, reason: 'noneInBox', box: '8-9 5', passed: [{ where: '(8, 5)', why: "beside p:2's field, where a strip of grass stays" }, { where: '(9, 5)', why: "p:2's field already" }] }, (id) => id))
+      .toBe("Nothing in the box 8-9 5 can be tilled. Not tilled: (8, 5) is beside p:2's field, where a strip of grass stays; (9, 5) is p:2's field already.");
     expect(() => box(other, '38 to 42')).toThrow("Can't till: noBox");
     expect(() => box(other, '40-50 1-2')).toThrow("Can't till: outsideTown");
   });
@@ -741,7 +741,7 @@ describe('tilling a box of cells (town-zy8.5)', () => {
     // A ring of rocks round four cells of grass.
     const t = town([{ id: 'p:1', at: [5, 5] }], { map: makeMap({ blocked: block(8, 3, 11, 6).filter(({ x, y }) => x === 8 || x === 11 || y === 3 || y === 6).map(({ x, y }): Cell => [x, y]) }) });
     box(t, '6-10 5');
-    expect(t.p('p:1').tilling!.run).toMatchObject({ count: 4, box: { asked: '6-10 5-5', left: '5: 6-7, 9-10' } });
+    expect(t.p('p:1').tilling!.run).toMatchObject({ count: 4, box: { asked: '6-10 5', left: '5: 6-7, 9-10' } });
     t.input('placeStack', { kind: 'bread', count: 3, to: { x: 7, y: 5 } });
     t.work('p:1');
     expect(t.told(GROUND_CONTRACT)).toEqual(['You tilled 1 cell: (6, 5). Not tilled: (7, 5) is under a stack of 3 bread; 5: 9-10 is cut off, with no way there.']);

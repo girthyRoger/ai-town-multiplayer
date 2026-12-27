@@ -144,10 +144,15 @@ test('in a house that is nobody\'s now, each has a store of their own in it; in 
   const t = await homesTown({ ...chest, rosa: atChest(wheat(3)), stored: [{ store: CHEST, who: 'Bram', items: [wheat(40)] }] });
   await t.db.patch(t.rows('placed').find((r) => r.kind === 'house')._id, { owner: undefined });
   expect(await t.thing('Rosa', CHEST)).toMatchObject({ text: "A chest that is nobody's now, and for anyone.", actions: ['store', 'deposit', 'withdraw'] });
-  expect(await t.as('Rosa', deposit)).toMatchObject({ store: { count: 3 } });
+  // It is told as what it is, not as a store of theirs.
+  const called = 'the chest of an abandoned house';
+  expect(await t.as('Rosa', deposit)).toMatchObject({ into: 'chest', called, store: { count: 3 } });
   await t.engine();
-  expect(await t.as('Rosa', store)).toMatchObject({ items: [{ kind: 'wheat', count: 3 }] });
-  expect(await t.refused('Rosa', withdraw, { kind: 'wheat', count: 4 })).toMatch(/3/);
+  expect(await t.as('Rosa', store)).toMatchObject({ kind: 'chest', called, items: [{ kind: 'wheat', count: 3 }] });
+  expect(await t.refused('Rosa', withdraw, { kind: 'wheat', count: 4 })).toBe('The chest of an abandoned house has only 3 wheat.');
+  expect(await t.refused('Rosa', withdraw, { kind: 'flour' })).toBe("There's no flour in the chest of an abandoned house.");
+  expect(await t.as('Rosa', withdraw, { kind: 'wheat', count: 1 })).toMatchObject({ from: 'chest', called });
+  expect(await t.as('Rosa', store, {}, RELEASED_CONTRACT)).not.toHaveProperty('called');
 
   const site = await homesTown({ fitted: [{ id: CHEST, site: { brought: [], done: 0 } }], bram: atChest(wheat(3)) });
   expect(await site.refused('Bram', deposit)).toMatch(/no store/i);

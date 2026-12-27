@@ -48,6 +48,24 @@ describe('what an owner asks for the use of what is theirs (town-r1r.4)', () => 
     ]);
   });
 
+  test('with two things to let in reach they say which, as they do for put', async () => {
+    const t = await atOven(3);
+    const owner = { character: t.characterOf('Tess'), name: 'Tess' };
+    await t.putUp({ id: 'saw-bench:39,22', kind: 'saw bench', x: 39, y: 22, owner, price: 2 });
+    expect(await t.refused('Theo', rent)).toBe('More than one thing to rent is within reach. Say which: town rent oven, town rent saw bench.');
+    expect(await t.refused('Theo', rent, { kind: 'chest' })).toBe('"chest" is nothing that is rented.');
+    expect(await t.refused('Theo', rent, { kind: 'bed' })).toMatch(/^There's no bed to rent within reach/);
+    expect(await t.as('Theo', rent, { kind: 'Saw Bench' })).toMatchObject({ did: 'rented', kind: 'saw bench', paid: 2 });
+    expect(await t.refused('Theo', rent, { kind: 'saw bench' })).toBe('You have paid for the saw bench today. You can saw here until morning.');
+    // One is left that they owe for, so there is nothing to choose.
+    expect(await t.as('Theo', rent)).toMatchObject({ kind: 'oven', paid: 3 });
+    expect(await t.sent()).toMatchObject([{ args: { thing: 'saw-bench:39,22' } }, { args: { thing: 'oven:39,20' } }]);
+    const released = await atOven(3);
+    await released.putUp({ id: 'saw-bench:39,22', kind: 'saw bench', x: 39, y: 22, owner, price: 2 });
+    // An older CLI, which can't say, pays for the nearest, as ever.
+    expect(await released.as('Theo', rent, {}, RELEASED_CONTRACT)).toMatchObject({ did: 'rented' });
+  });
+
   test('who is shut out takes out again what they put in, and only that', async () => {
     const t = await atOven();
     const shares = [{ character: t.characterOf('Theo'), count: 4 }, { character: t.characterOf('Tess'), count: 2 }];
@@ -157,6 +175,31 @@ describe('counters (town-beo.21)', () => {
     expect(await t.counter('Tess')).toMatchObject({ text: expect.stringContaining('Waiting there for you: 3 wood.'), actions: expect.arrayContaining(['collect', 'want none']) });
     expect(await t.as('Tess', want)).toMatchObject({ did: 'calledOff', back: 3, coins: 5 });
     expect(await t.as('Tess', collect, { count: 2 })).toMatchObject({ kind: 'wood', count: 2, left: 1 });
+  });
+
+  test('what is for sale, wanted and waiting is told as data too, in look and in every reply, so that the next command can name it', async () => {
+    const t = await atCounter({ carrying: { kind: 'plank', count: 5 } }, { carrying: { kind: 'wood', count: 5 } });
+    const planks = (count: number, whose: object) => ({ kind: 'plank', count, told: `${count} plank${count === 1 ? '' : 's'}`, price: 2, ...whose });
+    const wood = (count: number, whose: object) => ({ kind: 'wood', count, told: `${count} wood`, price: 3, ...whose });
+    const tess = { who: 'Tess' };
+    const mine = { who: 'Tess', mine: true };
+    expect((await t.counter('Theo')).counter).toEqual({ forSale: [], wanted: [], waiting: [] });
+    expect((await t.as('Tess', stock, { count: 4, price: 2 })).counter).toEqual({ forSale: [planks(4, mine)], wanted: [], waiting: [] });
+    expect((await t.as('Tess', want, { count: 2, what: 'wood', price: 3 })).counter).toEqual({ forSale: [planks(4, mine)], wanted: [wood(2, mine)], waiting: [] });
+    expect((await t.counter('Theo')).counter).toEqual({ forSale: [planks(4, tess)], wanted: [wood(2, tess)], waiting: [] });
+    expect(await t.as('Theo', sell, { count: 1 })).toMatchObject({ price: 3, paid: 3, counter: { forSale: [planks(4, tess)], wanted: [wood(1, tess)], waiting: [] } });
+    expect((await t.as('Tess', stock)).counter).toEqual({ forSale: [], wanted: [wood(1, mine)], waiting: [{ kind: 'wood', count: 1, told: '1 wood' }, { kind: 'plank', count: 4, told: '4 planks' }] });
+    expect((await t.as('Tess', want)).counter).toMatchObject({ wanted: [], waiting: [{ kind: 'wood' }, { kind: 'plank' }] });
+    expect((await t.as('Tess', collect, { kind: 'plank', count: 3 })).counter).toEqual({ forSale: [], wanted: [], waiting: [{ kind: 'wood', count: 1, told: '1 wood' }, { kind: 'plank', count: 1, told: '1 plank' }] });
+    // From afar no more is told than in words.
+    await t.standAt('Theo', { x: 43, y: 22 });
+    expect(await t.counter('Theo')).not.toHaveProperty('counter');
+  });
+
+  test('a buyer is told what is left there', async () => {
+    const t = await atCounter({ carrying: { kind: 'plank', count: 5 } });
+    await t.as('Tess', stock, { count: 4, price: 2 });
+    expect((await t.as('Theo', buy, { what: 'plank' })).counter.forSale).toMatchObject([{ kind: 'plank', count: 3, price: 2 }]);
   });
 
   test('refused with the reason, and by an older CLI as ever', async () => {

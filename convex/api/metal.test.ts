@@ -2,7 +2,7 @@
 // knows of them is answered. What an older one is told: nothing (olderCliMetal.test.ts).
 import { jest } from '@jest/globals';
 import { cook, gut, look, make, mine, moveTo, put, smelt } from '../town';
-import { BUSY_NOW, busySpot } from '../aiTown/busySpot.forTests';
+import { BUSY_NOW, RELEASED_CONTRACT, busySpot } from '../aiTown/busySpot.forTests';
 import { metalSpot } from '../aiTown/metalSpot.forTests';
 import { SMITHY_CONTRACT } from '../contract';
 
@@ -57,6 +57,20 @@ test('put, smelt and make, one after another before the engine has taken in the 
   expect(await tell(make, { what: 'nails' })).toMatchObject({ already: true, text: 'You are making nails already.' });
   expect(await tell(make, { what: 'Copper Axe' })).toMatchObject({ tool: 'copper axe', count: 1, text: 'You begin to make a copper axe at the anvil.' });
   expect((await sent()).map(({ name }: { name: string }) => name)).toEqual(['put', 'smelt', 'forge', 'forge']);
+});
+
+test.each<[string, object, boolean]>([
+  ['raw fish and a knife', { belt: belt('iron knife'), carrying: { kind: 'raw fish', count: 3 } }, true],
+  ['raw fish and no knife', { belt: belt('copper axe'), carrying: { kind: 'raw fish', count: 3 } }, false],
+  ['a knife and no fish', { belt: belt('iron knife'), carrying: { kind: 'wheat', count: 3 } }, false],
+])('look offers gut to one with %s', async (_, own, offered) => {
+  const { tell, on } = await tess(own);
+  const actions = async (contract?: string) => ((contract ? await on(contract)('Tess', look) : await tell(look)).me.carrying?.actions ?? []).includes('gut');
+  expect(await actions()).toBe(offered);
+  expect(await actions(RELEASED_CONTRACT)).toBe(false);
+  if (offered) await tell(gut);
+  // They are at it.
+  expect(await actions()).toBe(false);
 });
 
 test('gut says how many', async () => {

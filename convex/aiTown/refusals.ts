@@ -15,7 +15,7 @@ import type { ReapPlan, SowPlan, WaterPlan } from './fieldWork';
 import { fieldName } from './fields';
 import type { TillPlan } from './farmingCommands';
 import { Ground, Passed, ThingAt, TillProblem, notTilledText, thingsByCell, tillProblem } from './farming';
-import { Cells, cellText, whereText } from './cells';
+import { Cells, boxText, cellText, whereText } from './cells';
 import type { Actor } from './actor';
 import { Owner, plotId } from './soil';
 import type { FishPlan } from './fishing';
@@ -91,12 +91,13 @@ export function depositRefusal(plan: No<DepositPlan>, known: (kind: string) => b
 }
 export const NO_STORE = "There's no store within reach.";
 
-export function withdrawRefusal(plan: No<WithdrawPlan>, kind: string): string {
+/** `called`: what the store is to them (`storeCalled`, homes.ts), if not theirs. */
+export function withdrawRefusal(plan: No<WithdrawPlan>, kind: string, called = 'your store'): string {
   switch (plan.reason) {
     case 'noStore':
       return NO_STORE;
     case 'none':
-      return `There's no ${kind} in your store.`;
+      return `There's no ${kind} in ${called}.`;
     case 'otherKind':
       return oneKind(plan.holding);
     case 'full':
@@ -104,7 +105,7 @@ export function withdrawRefusal(plan: No<WithdrawPlan>, kind: string): string {
     case 'beltFull':
       return beltFull(plan.holding);
     case 'tooMany':
-      return `Your store has only ${told({ kind, count: plan.there })}.`;
+      return `${capital(called)} has only ${told({ kind, count: plan.there })}.`;
   }
 }
 
@@ -392,9 +393,9 @@ export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: stri
     case 'noBox':
       return `"${plan.box}" is no box of cells. A box is x first, then y: town till 38-42 20-22; one cell is town till 38 20.`;
     case 'outsideTown':
-      return `That box is outside the town, whose cells are from (0, 0) to ${cellText(plan.last)}.`;
+      return `That box is outside the town, which is the box ${boxText({ x0: 0, y0: 0, x1: plan.last.x, y1: plan.last.y })}: x first, then y.`;
     case 'noneInBox':
-      return `Nothing in that box can be tilled. ${notTilledText(plan.passed)}`;
+      return `Nothing in the box ${plan.box} can be tilled. ${notTilledText(plan.passed)}`;
     case 'noGrass':
       return plan.owner ? `Nothing can be tilled here: ${plan.owner.name}'s field is too near, and ${STRIP}` : "There's no plain grass to till here. Tilling needs it where you stand, right beside you, or beside a field of yours within reach.";
   }

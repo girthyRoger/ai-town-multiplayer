@@ -114,7 +114,7 @@ export const buildDef = {
       if (!plan.ok) throw new ConvexError(workRefusal(plan as Parameters<typeof workRefusal>[0]));
       await keepWorldAlive(ctx, worldStatus);
       await sendInput(ctx, worldStatus, 'work', { playerId: mine.id, site: spot, ...because, ...how, answered });
-      return { did: 'working' as const, already: false, id, ...lies(spot), text: 'put' in plan ? begunText(spot, plan.put) : '', ...speedTold(how, args.contract) };
+      return { did: 'working' as const, already: false, id, ...lies(spot), text: 'put' in plan ? begunText(spot, plan.put) : workingText({ kind: spot.kind }, true), ...speedTold(how, args.contract) };
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'placeSite', { playerId: mine.id, ...spot, answered });

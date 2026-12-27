@@ -113,14 +113,25 @@ export type RentPlan =
   | NotLet
   | { ok: false; reason: 'coins'; kind: string; price: number; coins: number };
 
-/** What paying would do: for the nearest thing within reach whose fee they still owe today. `sleeperIn`: who is asleep in a bed. */
-export function planRent(things: ThingDef[], lettingOf: LettingOf, who: Actor, sleeperIn: (id: string) => unknown = () => undefined): RentPlan {
-  const others = thingsInReach(things, who, isRented).flatMap((thing) => {
+type SleeperIn = (id: string) => unknown;
+/** What others let within reach, the nearest first, and how each stands to who asks. */
+const letInReach = (things: ThingDef[], lettingOf: LettingOf, who: Actor, sleeperIn: SleeperIn) =>
+  thingsInReach(things, who, isRented).flatMap((thing) => {
     const letting = lettingOf(thing);
     return letting && !letting.mine ? [{ thing, ...letting, ...(sleeperIn(thing.id) ? { taken: true as const } : {}) }] : [];
   });
+/** Whether its fee is still to be paid. */
+const isDue = ({ paid, taken, price }: { paid?: true; taken?: true; price?: number }) => !paid && !taken && price !== undefined;
+/** The kinds of what they could pay for within reach: of more than one, they say which (town-r1r.4). */
+export const kindsToRent = (things: ThingDef[], lettingOf: LettingOf, who: Actor, sleeperIn: SleeperIn): string[] => [
+  ...new Set(letInReach(things, lettingOf, who, sleeperIn).filter(isDue).map(({ thing }) => thing.kind)),
+];
+
+/** What paying would do: for the nearest thing within reach whose fee they still owe today. `sleeperIn`: who is asleep in a bed. */
+export function planRent(things: ThingDef[], lettingOf: LettingOf, who: Actor, sleeperIn: SleeperIn = () => undefined): RentPlan {
+  const others = letInReach(things, lettingOf, who, sleeperIn);
   if (!others.length) return { ok: false, reason: 'none' };
-  const due = others.find(({ paid, taken, price }) => !paid && !taken && price !== undefined);
+  const due = others.find(isDue);
   if (!due) {
     const paid = others.find((t) => t.paid);
     if (!paid && others.some((t) => t.taken)) return { ok: false, reason: 'taken', kind: others.find((t) => t.taken)!.thing.kind };
@@ -188,10 +199,11 @@ export const unpaidText = (due: Pick<Unpaid, 'reason' | 'kind' | 'price' | 'owne
       ? `${byTheDay(due.kind, due.owner)}: town rent, ${coinsText(due.price)}.`
       : `${byTheDay(due.kind, due.owner)}, and paying for it needs a newer town CLI. Update the town CLI.`;
 
-export function rentRefusal(plan: RentPlan & { ok: false }): string {
+/** `kind`: what they said they would rent. */
+export function rentRefusal(plan: RentPlan & { ok: false }, kind?: string): string {
   switch (plan.reason) {
     case 'none':
-      return "There's nothing to rent within reach.";
+      return kind === undefined ? "There's nothing to rent within reach." : `There's no ${kind} to rent within reach.`;
     case 'taken':
       return `Somebody else has the ${plan.kind} for the night.`;
     case 'paid':

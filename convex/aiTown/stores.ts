@@ -17,7 +17,7 @@ import type { Actor } from './actor';
 import { NoRoom, Taking, roomFor, take, taking } from './belt';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
-import { mayUse } from './homes';
+import { mayUse, storeCalled } from './homes';
 import type { Placed } from './placed';
 import { depositRefusal, withdrawRefusal } from './refusals';
 import { Carrying, STACK_KINDS, Shown, aged, carryingValidator, shown, spills, spoiledIn, stackLimit } from './stacks';
@@ -197,7 +197,7 @@ export type WithdrawPlan =
   | { ok: false; reason: 'noStore' }
   | { ok: false; reason: 'none'; store: string }
   | NoRoom
-  | { ok: false; reason: 'tooMany'; there: number };
+  | { ok: false; reason: 'tooMany'; store: string; there: number };
 
 /**
  * What taking `kind` from a character's own store would do: all of it, or `count`, up to what the arms
@@ -210,7 +210,7 @@ export function planWithdraw(inReach: string[], stores: Stores, who: Actor, kind
   const there = countStored(stores, store, who.human, kind);
   const room = roomFor(who, kind);
   if (!room.ok) return room;
-  if (count !== undefined && count > there) return { ok: false, reason: 'tooMany', there };
+  if (count !== undefined && count > there) return { ok: false, reason: 'tooMany', store, there };
   const taken = Math.min(count ?? there, room.room);
   return { ok: true, store, kind, taken, left: there - taken, ...taking(who, { ...storedIn(stores, store, who.human, kind)!, count: taken }, room.onto) };
 }
@@ -247,6 +247,6 @@ export const storeCommands = {
     },
     apply: ({ world, playerOf }, { playerId }, plan) => applyWithdraw(world.stores, playerOf(playerId)!, plan),
     applied: (game, { playerId }, { store, kind, taken }) => game.log({ kind: 'storeTaken', ...doer(game, playerId), store, what: kind, count: taken }),
-    refusal: ({ kind }, plan) => withdrawRefusal(plan, kind),
+    refusal: ({ kind, store }, plan, { world }) => withdrawRefusal(plan, kind, storeCalled(world.placed, store)),
   }),
 };

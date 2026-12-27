@@ -34,6 +34,7 @@ import { kindName, whereTold } from './telling';
 import { classProps } from './tileClasses';
 import { COPPER_ROCK, IRON_ROCK, RUBBLE, STOVE, TOLD, TOWN_MAP, kindFor } from './toldKinds';
 import type { WearWord } from './wear';
+import type { CounterView } from './counterWords';
 import { planChop } from './chopping';
 import { isFelled, isTree } from './trees';
 import { planFish } from './fishing';
@@ -243,6 +244,8 @@ export type ThingInView = {
   // What its owner asks for the use of it, and how it has worn (tellers.ts).
   price?: number;
   wear?: WearWord;
+  // A counter in reach: what is for sale, wanted and waiting there (counterWords.ts).
+  counter?: CounterView;
   // What `look <thing>` alone says of it (about.ts); only when asked for (`closer`).
   detail?: string;
   // An oven: whether it is lit (contract 0.4.14); a fire pit says so by its `state`.
@@ -414,7 +417,7 @@ export function thingsInView(opts: {
     if (thing.kind !== WATER && !(d <= thingRange(thing))) continue;
     const told = (id: string) => (id === opts.meId ? 'you' : opts.canSeePlayer(id) ? opts.nameOf(id) : 'someone');
     const who = (id: string | undefined) => (id === undefined ? undefined : told(id));
-    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wear' | 'detail' | 'actions'>;
+    let own: Pick<ThingInView, 'state' | 'fire' | 'burns' | 'holds' | 'count' | 'told' | 'freshness' | 'buys' | 'rent' | 'books' | 'eatenBy' | 'sleeper' | 'fisher' | 'chopper' | 'sitters' | 'freeChairs' | 'text' | 'leadsTo' | 'price' | 'wear' | 'counter' | 'detail' | 'actions'>;
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;

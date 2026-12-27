@@ -19,7 +19,7 @@ const NEWEST = SERVED_CONTRACTS[0];
 const nameOf = () => 'Theo';
 /** By function, what it is asked with beside the plan: once for each way of asking. */
 const ASKED: Record<string, Array<Parameters<typeof refusalTexts>[1] & object>> = {
-  withdrawRefusal: [{ more: { there: HELD }, rest: ['wood'] }],
+  withdrawRefusal: [{ more: { there: HELD }, rest: ['wood'] }, { more: { there: HELD }, rest: ['wood', 'the chest of an abandoned house'] }],
   collectRefusal: [{ rest: ['wood'] }],
   grabRefusal: [{ more: { kind: 'wood', there: HELD }, rest: ['wood'] }],
   pickRefusal: [{ rest: [nameOf] }],
@@ -62,7 +62,7 @@ test('no refusal gives away how much of anything a thing takes (town-p59.9)', ()
 /** What each command is refused with, for every reason there is a sentence for, as it is saved to be told later (`notDone`). */
 function savedRefusals() {
   const reasons = [...new Set(wording.flatMap(([, refusal]) => [...refusal.toString().matchAll(/case ['"](\w+)['"]/g)].map(([, reason]) => reason)))];
-  const town = { nameOf, playerOf: () => undefined };
+  const town = { nameOf, playerOf: () => undefined, world: { placed: new Map() } };
   return Object.entries(COMMANDS as Record<string, { refusal?: (args: object, plan: object, town: object) => string }>).flatMap(([command, { refusal }]) => {
     if (!refusal) return [];
     const said = reasons.flatMap((reason) =>

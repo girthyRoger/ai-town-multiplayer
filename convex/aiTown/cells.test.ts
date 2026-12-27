@@ -1,6 +1,6 @@
 // How cells are told and read (town-zy8): a point and a box say x first, a shape is told row by row.
 import { defaultWorldMap } from '../map';
-import { Cells, boxCells, cellText, parseBox, parseShape, shapeText, whereText } from './cells';
+import { Cells, boxCells, boxText, cellText, parseBox, parseShape, shapeText, whereText } from './cells';
 import { chance } from './chance';
 
 const rowByRow = (cells: Cells) => [...cells].sort(([ax, ay], [bx, by]) => ay - by || ax - bx);
@@ -66,12 +66,18 @@ describe('a box as a player types it, x first', () => {
     ['38-42 20', { x0: 38, y0: 20, x1: 42, y1: 20 }],
     ['0 20-22', { x0: 0, y0: 20, x1: 0, y1: 22 }],
     ['  38-42   20-22 ', { x0: 38, y0: 20, x1: 42, y1: 22 }],
+    // As look tells a shape that is a box, y first.
+    ['20: 38-42', { x0: 38, y0: 20, x1: 42, y1: 20 }],
+    ['20-22: 38-42', { x0: 38, y0: 20, x1: 42, y1: 22 }],
+    ['20: 38', { x0: 38, y0: 20, x1: 38, y1: 20 }],
   ])('"%s"', (text, box) => expect(parseBox(text)).toEqual(box));
 
-  test.each(['', '38', '38-42', '38 20 5', '42-38 20-22', '38-42 22-20', '-3 20', '38.5 20', '38- 20', '38 - 42 20', '38-40-42 20', '38,20', '(38, 20)', 'x y', '1e3 20', '20: 38-42'])(
+  test.each(['', '38', '38-42', '38 20 5', '42-38 20-22', '38-42 22-20', '-3 20', '38.5 20', '38- 20', '38 - 42 20', '38-40-42 20', '38,20', '(38, 20)', 'x y', '1e3 20', '20: 38, 41-42', '20: 38; 21: 38', '20:', '22-20: 38'])(
     '"%s" is no box',
     (text) => expect(parseBox(text)).toBeUndefined(),
   );
+
+  test.each(['38-42 20-22', '38 20', '38-42 20', '0 20-22'])('"%s" is told as it is typed', (text) => expect(boxText(parseBox(text)!)).toBe(text));
 
   test('its cells, row by row, both ends in it', () => {
     expect(boxCells({ x0: 38, y0: 20, x1: 39, y1: 21 })).toEqual([[38, 20], [39, 20], [38, 21], [39, 21]]);

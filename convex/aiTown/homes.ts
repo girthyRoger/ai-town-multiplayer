@@ -61,6 +61,9 @@ export function ownedText(placed: AllPlaced, thing: Thing & Pick<ThingDef, 'kind
   return { text: owner.character === who.human ? `Your ${thing.kind}.` : `${capital(owner.name)}'s ${thing.kind}: only ${owner.name} uses it.` };
 }
 
+/** What a chest is to whoever may use it, where that is not "your store": one that has lost its owner with its house. */
+export const storeCalled = (placed: AllPlaced, store: string) => (placed.has(store) && !ownerOf(placed, { id: store }) ? 'the chest of an abandoned house' : undefined);
+
 /** Why someone can't use what is not theirs. */
 export const notTheirsText = (placed: AllPlaced, thing: Thing & Pick<ThingDef, 'kind'>) => {
   const { name } = ownerOf(placed, thing)!;

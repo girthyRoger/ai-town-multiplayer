@@ -1,4 +1,5 @@
 // What players are told of counters (town-beo.21): in `look`, on the board, as they deal at one, and why they can't.
+import type { Actor } from './actor';
 import { areaName } from './areas';
 import { cellText } from './cells';
 import { coinsText } from './chapter';
@@ -9,7 +10,7 @@ import { capital, listNames } from './names';
 import { NOTHING as carryingNothing, beltFull, full, oneKind, only } from './refusals';
 import { Order, Shelf, Shelves, Ware, countFor, shelvesOf } from './shelves';
 import { Carrying, areSeveral, some, told } from './stacks';
-import { toolsTold } from './tally';
+import { countOf, toolsTold } from './tally';
 import type { Teller } from './tellers';
 import { isTool } from './tools';
 import type { ThingDef } from './things';
@@ -29,6 +30,25 @@ function dealsOn(shelves: Shelf[], by?: (shelf: Shelf) => string): string[] {
   return [...(sold.length ? [`For sale: ${sold.join('; ')}.`] : []), ...(wanted.length ? [`Wanted: ${wanted.join('; ')}.`] : [])];
 }
 
+/** What is on a counter to who stands at it, as data: what `buy`, `sell` and `collect` can name. `who`: whose it is; `price`: of each. */
+type Priced = { kind: string; count: number; told: string; price: number; who: string; mine?: true };
+export type CounterView = { forSale: Priced[]; wanted: Priced[]; waiting: Array<{ kind: string; count: number; told: string }> };
+const waitingFor = (shelves: Shelf[], { human }: Pick<Actor, 'human'>) => shelves.find((s) => s.who.character === human)?.waiting ?? [];
+const viewOf = (shelves: Shelf[], { human }: Pick<Actor, 'human'>, waiting: Carrying[]): CounterView => {
+  const goods = (kind: string, count: number) => ({ kind, count, told: told({ kind, count }) });
+  const whose = ({ who }: Shelf) => ({ who: who.name, ...(who.character === human ? { mine: true as const } : {}) });
+  return {
+    forSale: shelves.flatMap((s) => s.wares.map((w) => ({ ...goods(w.kind, countFor(w)), price: w.price, ...whose(s) }))),
+    wanted: shelves.flatMap((s) => s.orders.map((o) => ({ ...goods(o.kind, o.left), price: o.price, ...whose(s) }))),
+    waiting: [...new Set(waiting.map((i) => i.kind))].map((kind) => goods(kind, countOf(waiting, kind))),
+  };
+};
+/** What is on the counter that someone has just dealt at, for the reply. */
+export function counterNow({ counters }: Pick<Market, 'counters'>, { counter }: Pick<Shelf, 'counter'>, who: Pick<Actor, 'human'>): { counter: CounterView } {
+  const shelves = shelvesOf(counters, counter);
+  return { counter: viewOf(shelves, who, waitingFor(shelves, who)) };
+}
+
 /** A counter in `look`: all that is on it to who stands in reach, and what they can do there now. */
 export const tellCounter: Teller = (thing, { viewer, placed, counters, inReach, hands }) => {
   const owner = keeperOf(placed, thing);
@@ -38,7 +58,7 @@ export const tellCounter: Teller = (thing, { viewer, placed, counters, inReach, 
   const here: Market = { things: [thing], placed, counters };
   const shelves = shelvesOf(counters, thing.id);
   const deals = dealsOn(shelves, !market ? undefined : ({ who }) => (who.character === viewer.human ? 'yours' : who.name));
-  const { waiting = [] } = shelves.find((s) => s.who.character === viewer.human) ?? {};
+  const waiting = waitingFor(shelves, viewer);
   const kinds = [...new Set(shelves.flatMap((s) => s.wares.map((w) => w.kind)))];
   const can = {
     ...Object.fromEntries(kinds.map((kind) => [`buy ${kind}`, planBuy(here, viewer, kind).ok])),
@@ -52,6 +72,7 @@ export const tellCounter: Teller = (thing, { viewer, placed, counters, inReach, 
   };
   return {
     text: [whose, ...(deals.length ? deals : ['Nothing is for sale there or wanted.']), ...(waiting.length ? [`Waiting there for you: ${itemsText(waiting)}.`] : [])].join(' '),
+    counter: viewOf(shelves, viewer, waiting),
     actions: hands ? Object.keys(can).filter((action) => can[action as keyof typeof can]) : [],
   };
 };
