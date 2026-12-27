@@ -14,15 +14,18 @@ import { MAX_LOGS, fireView, hasFire } from '../../convex/aiTown/fires.ts';
 import { capital, listNames } from '../../convex/aiTown/names.ts';
 import type { Placed } from '../../convex/aiTown/placed.ts';
 import { RENTS } from '../../convex/aiTown/rents.ts';
+import type { Order, Ware } from '../../convex/aiTown/shelves.ts';
 import { CROPS, isBare, stageOf, waits } from '../../convex/aiTown/soil.ts';
-import { STACK_KINDS, WOOD, told } from '../../convex/aiTown/stacks.ts';
+import { STACK_KINDS, WOOD, freshness, told } from '../../convex/aiTown/stacks.ts';
 import { BED, ThingDef } from '../../convex/aiTown/things.ts';
+import { isTool } from '../../convex/aiTown/tools.ts';
 import { WORN_OUT } from '../../convex/aiTown/wear.ts';
 import { buildingStage, isBuilding, materialsOf, ownerOf } from '../buildings.ts';
+import { shelvesOn } from '../counters.ts';
 import { PanelPart, panelOf } from '../panels.ts';
 import { CROP_PICTURES } from '../pictures.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
-import { Bar, Coins, Face, Frame, Inset, Slot, Steps } from './Panel.tsx';
+import { Bar, Coins, Face, Frame, Inset, Label, Slot, Socket, Steps } from './Panel.tsx';
 
 // What a tap on a thing in the town, or on a field, opens (town-3fb.9, town-8lk.17). For watching only: nothing in them buys,
 // sells or takes. A line in one says only what shows nowhere else: not in the picture on the map, the title, or another row.
@@ -70,11 +73,10 @@ const nameOf = (game: ServerGame, id: string) => game.playerDescriptions.get(id 
 /** The wood in a fire (town-8lk.3), and for how long it burns. That it does, and that it is out, is to be seen. Its state is among the world's things, which the page is sent as they are. */
 function Fire({ game, thing }: Props) {
   if (!hasFire(thing.kind)) return null;
-  const { lit, logs, left, hours } = fireView(game.world.things, thing);
+  const { lit, left, hours } = fireView(game.world.things, thing);
   return (
-    <Inset label="Wood" className="flex gap-3 items-center">
-      <Slot kind={WOOD} count={logs} />
-      <div className="flex-grow min-w-0">{lit ? <><Bar part={left} whole={MAX_LOGS} /><p>Goes out in about {hours} {hours === 1 ? 'hour' : 'hours'}</p></> : 'None in it'}</div>
+    <Inset label="Wood">
+      {lit ? <><Bar part={left} whole={MAX_LOGS} /><p>Goes out in about {hours} {hours === 1 ? 'hour' : 'hours'}</p></> : 'None in it'}
     </Inset>
   );
 }
@@ -132,21 +134,58 @@ function Sleeper({ thing: { id }, game }: Props) {
   const sleeper = [...game.world.players.values()].find((p) => p.sleep?.thingId === id);
   if (!sleeper) return null;
   return (
-    <Inset label="Asleep in it" className="flex gap-3 items-center">
-      <Face look={game.playerDescriptions.get(sleeper.id)?.character} />
-      <h3 className="min-w-0 font-display text-xl leading-none break-words">{nameOf(game, sleeper.id)}</h3>
+    <Inset label="Asleep in it">
+      <Whose name={nameOf(game, sleeper.id)} look={game.playerDescriptions.get(sleeper.id)?.character} />
     </Inset>
   );
 }
 
 /** A rock that was mined (town-beo.6). What it takes to mine one and what it gives is in the books, and not here. */
-function Rock({ thing: { id }, game }: Props) {
-  return game.world.things.get(id)?.minedFor === undefined ? null : <Inset>The ore comes back after a while</Inset>;
+function Rock() {
+  return <Inset>The ore comes back after a while</Inset>;
 }
 
-/** The public building's counter is for anyone (town-beo.21). What is for sale on one, and what is wanted there, is not sent to the page yet. */
-function Counter({ thing: { id }, game }: Props) {
-  return game.world.placed.has(id) ? null : <Inset>Anyone may sell here</Inset>;
+/**
+ * What is for sale on a counter and wanted there, at a price each (town-beo.21): on that of a building its owner's, who is named above;
+ * on the public building's, which is for anyone, each character's under their name.
+ */
+function Counter({ thing: { id }, worldId, game }: Props) {
+  const sent = useQuery(api.world.countersNow, { worldId });
+  if (!sent) return null;
+  const shelves = shelvesOn(sent, id, game.world.clock);
+  const owner = ownerOf(game.world.placed, id)?.name;
+  if (!shelves.length) return <Inset>{game.world.placed.has(id) ? 'Nothing for sale or wanted' : 'Anyone may sell here'}</Inset>;
+  return (
+    <>
+      {shelves.map(({ name, wares, orders }) => (
+        <Inset key={name} className="flex flex-col gap-3">
+          {name !== owner && <Whose name={name} look={lookOf(game, name)} />}
+          <Priced label="For sale" lines={wares} />
+          <Priced label="Wanted" lines={orders} />
+        </Inset>
+      ))}
+    </>
+  );
+}
+
+/** Goods at a price each, those of a kind in a line: what is there for sale, or how many are still wanted. */
+function Priced({ label, lines }: { label: string; lines: Array<Ware | Order> }) {
+  if (!lines.length) return null;
+  return (
+    <div>
+      <Label>{label}</Label>
+      <div className="flex flex-col gap-2">
+        {lines.map((line) => (
+          <div key={line.kind} className="flex gap-3 justify-between items-center">
+            {'items' in line ? <Goods goods={line.items.map((item) => ({ ...item, freshness: freshness(item) }))} /> : <Slot kind={line.kind} count={line.left} />}
+            <span className="flex gap-2 items-center shrink-0">
+              <Coins count={line.price} /> each
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 /** A workbench is for anyone (town-8lk.21), and once it is nobody's, theirs to take down as well. */
@@ -170,14 +209,24 @@ function Books() {
 }
 
 /**
- * Whose something is, which leads its panel (town-8lk.17), in the town or away. The page is still sent how those who left look,
- * a row for each time they came: the last is how they look now. Names are unique. A long name wraps: it is never cut.
+ * How someone looks, by their name, in the town or away. The page is still sent how those who left look, a row for each time
+ * they came: the last is how they look now. Names are unique.
  */
+const lookOf = (game: ServerGame, name: string) => [...game.playerDescriptions.values()].filter((d) => d.name === name).pop()?.character;
+
+/** Whose a part of a panel is, where several have one each. */
+const Whose = ({ name, look }: { name: string; look?: string | null }) => (
+  <div className="flex gap-3 items-center">
+    <Face look={look} />
+    <h3 className="min-w-0 font-display text-xl leading-none break-words">{name}</h3>
+  </div>
+);
+
+/** Whose something is, which leads its panel (town-8lk.17). A long name wraps: it is never cut. */
 function Owner({ owner, game, children }: { owner?: { name: string }; game: ServerGame; children?: ReactNode }) {
-  const look = owner && [...game.playerDescriptions.values()].filter((d) => d.name === owner.name).pop()?.character;
   return (
     <Inset label="Owner" className="flex gap-3 items-center">
-      {owner && <Face look={look} />}
+      {owner && <Face look={lookOf(game, owner.name)} />}
       <div className="min-w-0">
         <h3 className="font-display text-3xl leading-none break-words">{owner?.name ?? 'Nobody'}</h3>
         {children && <p className="mt-1 text-sm text-brown-200">{children}</p>}
@@ -318,35 +367,41 @@ function Shop({ thing: { kind: buyer }, worldId, game }: Props) {
   );
 }
 
-function Storage({ thing: { id, kind: store }, worldId, game }: Props) {
-  const all = useQuery(api.world.worldState, { worldId })?.stores;
-  // What is in a chest that a player built is not sent to the page yet, as `stores` is of the town's own. Once it is, it is an
-  // Inset with its StoredGoods, as its owner is named above.
-  if (!all || game.world.placed.has(id)) return null;
-  const stores = all.filter((s) => s.store === store).sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
-  if (stores.length === 0) return <Inset>Nobody has put anything away.</Inset>;
+/** What is in a chest: the town's, where each has a store of their own, or one in a house, which is its owner's alone until nobody has the house (town-mzt.2). */
+function Storage({ thing: { id, kind }, worldId, game }: Props) {
+  const isPlaced = game.world.placed.has(id);
+  const towns = useQuery(api.world.worldState, isPlaced ? 'skip' : { worldId })?.stores;
+  const all = useQuery(api.world.storedIn, isPlaced ? { worldId, store: id } : 'skip') ?? towns?.filter((s) => s.store === kind);
+  if (!all) return null;
+  const owner = ownerOf(game.world.placed, id)?.name;
+  const stores = [...all].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
+  if (!stores.length) return <Inset>{isPlaced ? 'Nothing in it' : 'Nobody has put anything away.'}</Inset>;
   return (
-    <div className="flex flex-col gap-2">
+    <>
       {stores.map(({ name, look, items }, i) => (
-        <Inset key={name ?? i} className="flex gap-3 items-center">
-          <Face look={look} />
-          <div className="min-w-0">
-            <h3 className="font-display text-xl leading-none mb-2 truncate">{name ?? 'Someone'}</h3>
-            <StoredGoods items={items} />
-          </div>
+        <Inset key={name ?? i} className="flex flex-col gap-2">
+          {/* An owner is named above. */}
+          {(!owner || name !== owner) && <Whose name={name ?? 'Someone'} look={look} />}
+          <Goods goods={items} />
         </Inset>
       ))}
-    </div>
+    </>
   );
 }
 
-/** Of what is in a store only what there is, as it holds more kinds than fit in a panel (town-3fb.14). Each tool is there by itself, and counted with its like. */
-function StoredGoods({ items }: { items: Array<{ kind: string; count: number; freshness?: string }> }) {
-  const goods = Object.keys(STACK_KINDS).map((kind) => {
-    const those = items.filter((it) => it.kind === kind);
-    return { kind, count: those.reduce((sum, it) => sum + it.count, 0), stale: those[0]?.freshness === 'stale' };
-  });
-  return <GoodsRow goods={goods} none="Nothing in it." />;
+const KINDS = Object.keys(STACK_KINDS);
+type Good = { kind: string; count: number; freshness?: string; wear?: number };
+const MOST_APART = 5;
+/** Goods in the order of their kinds, only those that there are, as they can be of more kinds than fit in a panel (town-3fb.14). Each tool is by itself, the least worn first, but for many worn alike: a chest has no limit. */
+function Goods({ goods }: { goods: Good[] }) {
+  const sorted = [...goods].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (a.wear ?? 0) - (b.wear ?? 0));
+  return (
+    <div className="flex flex-wrap gap-2">
+      {sorted.flatMap(({ kind, count, freshness: looks, wear }, i) =>
+        isTool(kind) ? (count > MOST_APART ? [count] : Array<number>(count).fill(1)).map((many, n) => <Socket key={`${i}-${n}`} item={{ kind, count: many, wear }} />) : [<Slot key={i} kind={kind} count={count} stale={looks === 'stale'} />],
+      )}
+    </div>
+  );
 }
 
 const WRITTEN_UP = { morning: 'as of this morning', start: 'as of the start of the chapter', end: "at the chapter's end", now: 'as of earlier today' };

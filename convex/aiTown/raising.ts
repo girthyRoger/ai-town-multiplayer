@@ -1,12 +1,10 @@
 // A building goes up, and what nobody cared for is gone, in the engine (epics town-b4k, town-p59, town-beo). The rules on
 // plain data are in building.ts and placed.ts.
-import type { Actor } from './actor';
 import { PIECE_ENERGY, buildRow, whyNoWork, workPiece } from './building';
 import { pieceTime } from './buildCommands';
 import type { BuildEndReason } from './buildText';
 import { townOf } from './command';
 import type { Crafting } from './crafting';
-import { playerFor } from './debts';
 import type { Game } from './game';
 import { ownerOf } from './homes';
 import { spend } from './needs';
@@ -14,6 +12,8 @@ import { finishPlaced } from './placed';
 import type { Player } from './player';
 import { sitesInReach } from './sites';
 import { takeDown } from './takeDown';
+import { givenUp } from './upkeep';
+import { giveUp, tellOwner } from './upkeepWork';
 
 type Building = Extract<Crafting, { doing: 'building' }>;
 
@@ -59,20 +59,20 @@ function raise(game: Game, id: string) {
   for (const worker of workers) worker.stopWork(game, 'done');
   finishPlaced(world, id);
   game.rejoin('putUp');
-  const theirs = owner && ownerIn(game, owner.character);
-  for (const player of new Set([...(theirs ? [theirs] : []), ...workers])) {
-    game.recordEvent({ kind: 'built', playerId: player.id, thingId: id, what, mine: player === theirs }, [player.id]);
+  game.log({ kind: 'builtUp', ...(owner ? { character: owner.character } : {}), what, thing: id, by: workers.flatMap(({ human }) => human ?? []) });
+  if (owner) tellOwner(game, owner.character, { news: 'built', thingId: id, what });
+  for (const player of workers) {
+    if (!owner || player.human !== owner.character) game.recordEvent({ kind: 'built', playerId: player.id, thingId: id, what, mine: false }, [player.id]);
   }
 }
 
-const ownerIn = ({ world }: Game, character: string) => playerFor({ players: () => world.players.values() as Iterable<Actor & { id: string }> }, character) as Player | undefined;
-
-/** Nobody cared for it for too long: it is gone, and what was brought to a site lies there, for anyone. Whose it was is told, if they are in the town. */
+/** Nobody cared for it for too long: a site, or a campfire, is gone, and what was brought lies there, for anyone; what stands is given up. Whose it was is told, at once or on their return. */
 export function lapse(game: Game, id: string) {
   const thing = game.world.placed.get(id);
   if (!thing) return;
-  const whose = ownerOf(game.world.placed, thing);
+  if (givenUp(thing)) return giveUp(game, id);
+  const character = ownerOf(game.world.placed, thing)?.character;
   game.happened(takeDown(townOf(game, game.lastTick ?? 0), id));
-  const owner = whose && ownerIn(game, whose.character);
-  if (owner) game.recordEvent({ kind: 'lapsed', playerId: owner.id, thingId: id, what: thing.kind, now: 'gone' }, [owner.id]);
+  game.log({ kind: 'givenUp', ...(character ? { character } : {}), what: thing.kind, thing: id, now: 'gone' });
+  if (character) tellOwner(game, character, { news: 'lapsed', thingId: id, what: thing.kind, now: 'gone' });
 }

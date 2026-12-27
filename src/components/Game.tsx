@@ -6,7 +6,7 @@ import { Stage } from '@pixi/react';
 import { ConvexProvider, useConvex, useQuery } from 'convex/react';
 import { CharacterGear, CharacterNow, CharacterTab, CharacterTop, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
 import { FieldOwner, FieldPanel, ThingPanel } from './ThingPanels.tsx';
-import { titleOf } from '../panels.ts';
+import { opensPanel, titleOf } from '../panels.ts';
 import DraughtsBoard from './DraughtsBoard.tsx';
 import { PANEL_ART, Tabs, Title } from './Panel.tsx';
 import type { Selected } from './Player.tsx';
@@ -56,8 +56,8 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   // A character who has left the town has no sheet.
   const selectedId =
     selectedElement?.kind === 'player' && game.world.players.has(selectedElement.id) ? selectedElement.id : undefined;
-  // The thing as it is now: a building site may stand by now, by the same id, or be gone, and what is gone has no panel.
-  const selectedThing = selectedElement?.kind === 'thing' ? game.worldMap.things.find((t) => t.id === selectedElement.id) : undefined;
+  // The thing as it is now: a building site may stand by now, by the same id, or be gone, and what is gone has no panel, nor a rock whose ore is back.
+  const selectedThing = selectedElement?.kind === 'thing' ? game.worldMap.things.find((t) => t.id === selectedElement.id && opensPanel(t, game.world.things)) : undefined;
   // The field as it is now, whatever has joined it since the tap; soil that is grass again has none.
   const selectedField = selectedElement?.kind === 'field' ? game.world.soil.fieldOf(selectedElement.plot) : undefined;
   const title = selectedId

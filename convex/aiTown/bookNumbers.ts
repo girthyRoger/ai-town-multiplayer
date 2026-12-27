@@ -4,6 +4,7 @@
 import { LAPSES_AFTER, PIECE_ENERGY, PIECE_MS, piecesOf } from './building';
 import { ROCKS } from './mining';
 import type { Tier } from './tools';
+import { WEARS, repairs, unusedMs } from './upkeep';
 
 /** How something is raised (town-beo.4). */
 export type Raising = {
@@ -46,4 +47,5 @@ export const NUMBERS: {
 } = {
   raising: () => ({ pieceMs: PIECE_MS, pieceEnergy: PIECE_ENERGY, piecesOf, lapsesAfterMs: LAPSES_AFTER }),
   rocks: () => ROCKS,
+  upkeep: () => ({ repairs: Object.fromEntries(Object.entries(repairs()).map(([kind, { material, count }]) => [kind, { [material]: count }])), wears: WEARS, unusedMs: unusedMs() }),
 };

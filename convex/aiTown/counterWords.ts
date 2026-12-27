@@ -3,7 +3,7 @@ import type { Actor } from './actor';
 import { areaName } from './areas';
 import { cellText } from './cells';
 import { coinsText } from './chapter';
-import { BuyPlan, FetchPlan, FillPlan, Market, StockPlan, UnstockPlan, UnwantPlan, WantPlan, isMarket, keeperOf, planBuy, planFill, planStock, planUnstock, planUnwant, planWant } from './counters';
+import { BuyPlan, FetchPlan, FillPlan, Market, StockPlan, UnstockPlan, UnwantPlan, WantPlan, isForAnyone, isMarket, keeperOf, planBuy, planFill, planStock, planUnstock, planUnwant, planWant } from './counters';
 import { COUNTER } from './fittings';
 import { itemsText } from './kept';
 import { capital, listNames } from './names';
@@ -58,7 +58,8 @@ export const tellCounter: Teller = (thing, { viewer, placed, counters, inReach, 
   const here: Market = { things: [thing], placed, counters };
   const shelves = shelvesOf(counters, thing.id);
   const deals = dealsOn(shelves, !market ? undefined : ({ who }) => (who.character === viewer.human ? 'yours' : who.name));
-  const waiting = waitingFor(shelves, viewer);
+  const forAnyone = isForAnyone(placed, thing);
+  const waiting = shelves.filter((s) => forAnyone || s.who.character === viewer.human).flatMap((s) => s.waiting);
   const kinds = [...new Set(shelves.flatMap((s) => s.wares.map((w) => w.kind)))];
   const can = {
     ...Object.fromEntries(kinds.map((kind) => [`buy ${kind}`, planBuy(here, viewer, kind).ok])),
@@ -71,7 +72,7 @@ export const tellCounter: Teller = (thing, { viewer, placed, counters, inReach, 
     collect: waiting.length > 0,
   };
   return {
-    text: [whose, ...(deals.length ? deals : ['Nothing is for sale there or wanted.']), ...(waiting.length ? [`Waiting there for you: ${itemsText(waiting)}.`] : [])].join(' '),
+    text: [whose, ...(deals.length || forAnyone ? deals : ['Nothing is for sale there or wanted.']), ...(waiting.length ? [`${forAnyone ? 'Left there, for anyone' : 'Waiting there for you'}: ${itemsText(waiting)}.`] : [])].join(' '),
     counter: viewOf(shelves, viewer, waiting),
     actions: hands ? Object.keys(can).filter((action) => can[action as keyof typeof can]) : [],
   };

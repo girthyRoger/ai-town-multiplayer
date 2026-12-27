@@ -96,8 +96,8 @@ test('what comes with a building stands in it from the start: under the roof of 
   const sawmill = join(standing({ kind: 'sawmill', ...LOT }));
   expect(sawmill.things!.slice(map.things!.length)).toEqual([
     { id: `sawmill:${LOT.x},${LOT.y}`, kind: 'sawmill', cells: expect.any(Array) },
-    { id: `counter:${LOT.x + 1},${LOT.y + 3}`, kind: 'counter', cells: [[LOT.x + 1, LOT.y + 3]] },
-    { id: `saw-bench:${LOT.x + 2},${LOT.y + 3}`, kind: 'saw bench', cells: [[LOT.x + 2, LOT.y + 3]] },
+    { id: `counter:${LOT.x + 1},${LOT.y + 3}`, kind: 'counter', cells: [[LOT.x + 1, LOT.y + 3]], near: `sawmill:${LOT.x},${LOT.y}` },
+    { id: `saw-bench:${LOT.x + 2},${LOT.y + 3}`, kind: 'saw bench', cells: [[LOT.x + 2, LOT.y + 3]], near: `sawmill:${LOT.x},${LOT.y}` },
   ]);
   const bakery = join(standing({ kind: 'bakery', ...LOT }));
   const [x0, y0] = roomRect(0, LAYOUTS.bakeryRoom);

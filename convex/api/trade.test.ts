@@ -202,6 +202,16 @@ describe('counters (town-beo.21)', () => {
     expect((await t.as('Theo', buy, { what: 'plank' })).counter.forSale).toMatchObject([{ kind: 'plank', count: 3, price: 2 }]);
   });
 
+  test('what was left on the counter of an abandoned building is collected by whoever comes (town-beo.5)', async () => {
+    const t = await atCounter();
+    const [{ _id, worldId }] = (await t.db.query('placed').collect()).filter((p: any) => p.kind === 'counter');
+    await t.db.patch(_id, { owner: undefined });
+    await t.db.insert('counters', { worldId, id: `counter:38,20|${t.characterOf('Tess')}`, counter: 'counter:38,20', who: { character: t.characterOf('Tess'), name: 'Tess' }, wares: [], orders: [], waiting: [{ kind: 'plank', count: 4 }], asOf: 0 });
+    expect(await t.counter('Theo')).toMatchObject({ text: "Nobody's counter: its building is abandoned. Left there, for anyone: 4 planks.", actions: ['collect'] });
+    expect(await t.as('Theo', collect, { count: 3 })).toMatchObject({ did: 'collected', kind: 'plank', count: 3, left: 1 });
+    expect(await t.counter('Tess')).toMatchObject({ text: expect.stringContaining('Left there, for anyone: 1 plank.') });
+  });
+
   test('refused with the reason, and by an older CLI as ever', async () => {
     const t = await atCounter({ carrying: { kind: 'wood', count: 1 } }, { carrying: { kind: 'wood', count: 1 } });
     expect(await t.refused('Theo', stock, { count: 1, price: 1 })).toBe("This is Tess's counter. Only Tess sells and asks for goods here. In the public building there is a counter for anyone.");

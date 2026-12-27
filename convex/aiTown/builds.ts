@@ -69,11 +69,12 @@ export const builtText = (kind: string, mine: boolean) => `${mine ? 'Your' : 'Th
 const LAPSED = {
   gone: (is: string) => `Nobody worked on your building site (${aThing(is)}) for too long, and the ground is free again. What was brought lies there.`,
   anyones: (is: string) => `Nobody used your ${is} for too long, and anyone may take it down now.`,
-  abandoned: (is: string) => `Nobody used your ${is} for too long. It is abandoned, and anyone may take it down now.`,
+  abandoned: (is: string) => `Nobody used your ${is} for too long. It is abandoned: what is in it is for anyone, and anyone may take it down.`,
 };
 export type Lapsed = keyof typeof LAPSED;
-/** What the one who built it is told. */
-export const lapsedText = (kind: string, now: Lapsed) => LAPSED[now]((BUILDS[kind] ?? FITTINGS[kind]).names[0]);
+/** What the one who built it is told. `coins`: those that they had set aside at its counter. */
+export const lapsedText = (kind: string, now: Lapsed, { coins }: { coins?: number } = {}) =>
+  `${LAPSED[now]((BUILDS[kind] ?? FITTINGS[kind]).names[0])}${coins ? ' The coins that you had set aside at its counter are yours again.' : ''}`;
 
 type At = { kind: string; x: number; y: number };
 

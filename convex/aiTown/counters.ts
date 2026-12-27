@@ -165,9 +165,13 @@ export function applyUnwant({ counters }: Market, who: Actor, { shelf, back }: U
   who.coins = (who.coins ?? 0) + back;
 }
 
-/** A shelf with goods waiting on it, in reach. */
-const waitingFor = ({ things, counters }: Market, who: Actor) =>
-  countersInReach(things, who).flatMap(({ id }) => counters.get(shelfKey(id, who.human ?? '')) ?? []).find((s) => s.waiting.length);
+/** Whether what is left on a counter is for anyone: its building is abandoned. */
+export const isForAnyone = (placed: ReadonlyMap<string, Placed>, counter: Pick<ThingDef, 'id'>) => !isMarket(placed, counter) && !keeperOf(placed, counter);
+/** As a building is abandoned, what is on a shelf of its counter waits there for anyone, and nothing is wanted there any more. */
+export const abandonShelf = (counters: Shelves, shelf: Shelf) => saveShelf(counters, { ...shelf, wares: [], orders: [], waiting: goodsOn(shelf) });
+/** A shelf with goods waiting on it for someone, in reach. */
+const waitingFor = ({ things, placed, counters }: Market, who: Actor) =>
+  countersInReach(things, who).flatMap(({ id }) => (isForAnyone(placed, { id }) ? shelvesOf(counters, id) : counters.get(shelfKey(id, who.human ?? '')) ?? [])).find((s) => s.waiting.length);
 export type FetchPlan = ({ shelf: Shelf } & Collecting & { ok: true }) | (Collecting & { ok: false }) | { ok: false; reason: 'nothing' };
 /** What taking what waits for them at a counter in reach would do, as at the board (kept.ts). */
 export function planFetch(market: Market, who: Actor, kind?: string, count?: number): FetchPlan {

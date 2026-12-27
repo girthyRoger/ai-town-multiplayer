@@ -10,13 +10,13 @@ import { toolSpeed } from './belt';
 import { PIECE_MS, bring, buildRow, isConfirmed, isFitted, wantsOf } from './building';
 import { GroundRefused, groundRefusal, takeDownRefusal, workRefusal } from './buildText';
 import { isBuild } from './builds';
-import { Town, answeredAtOnce, handsOf } from './command';
+import { Town, answeredAtOnce, doer, handsOf } from './command';
 import { misfits } from './ground';
-import { freePlace } from './homes';
-import { Placed, addPlaced, placedId } from './placed';
+import { freePlace, ownerOf } from './homes';
+import { Placed, addPlaced, fittingsOf, placedId } from './placed';
 import { withinReach } from './reach';
 import { WorkRefusedAt, planTakeDown, planWork } from './sites';
-import { takeDown } from './takeDown';
+import { isInUse, mustEmpty, takeDown } from './takeDown';
 import { canSeePlayer, nearestCell } from './vision';
 import { beginWork } from './work';
 import { TIERS } from './tools';
@@ -65,9 +65,26 @@ function holdGround(town: Town, playerId: string, { kind, x, y }: Spot): Placed 
   return site;
 }
 
-/** The game time that the next piece takes someone. The time of a piece is with a mallet, the first hammer; a better one is faster by as much as it is better. */
-export const pieceTime = (kind: string, who: Pick<Actor, 'belt'>, spirits: InSpirits) =>
-  workTime(buildRow(kind)!.tool ? (PIECE_MS * TIERS.wooden.speed) / toolSpeed(who, 'hammering') : PIECE_MS, spirits);
+/** The game time that a piece takes someone, with a hammer or with bare hands. The time of a piece is with a mallet, the first hammer; a better one is faster by as much as it is better. */
+export const hammerTime = (tool: 'hammer' | undefined, who: Pick<Actor, 'belt'>, spirits: InSpirits) =>
+  workTime(tool ? (PIECE_MS * TIERS.wooden.speed) / toolSpeed(who, 'hammering') : PIECE_MS, spirits);
+/** The game time that the next piece of a building takes someone. */
+export const pieceTime = (kind: string, who: Pick<Actor, 'belt'>, spirits: InSpirits) => hammerTime(buildRow(kind)!.tool, who, spirits);
+
+/** Which they mean: the nearest that they may. */
+function downTarget(town: Town, playerId: string) {
+  const hands = handsOf(town, playerId);
+  return hands.ok ? planTakeDown(town.things, town.world.placed, hands.who, (id) => isInUse(town, id, playerId)) : hands;
+}
+/** What someone would take down. Of it as it was, for the town's own log: what it is, whose, and whether it was a site. */
+function downPlan(town: Town, playerId: string) {
+  const plan = downTarget(town, playerId);
+  if (!plan.ok) return plan;
+  const { kind: what, site } = town.world.placed.get(plan.thing.id)!;
+  const left = mustEmpty(town, plan.thing.id);
+  if (left.length) return { ok: false as const, reason: 'notEmpty' as const, kind: what, left };
+  return { ...plan, what, owner: ownerOf(town.world.placed, plan.thing)?.character, site: !!site };
+}
 
 type WorkPlan = { ok: true; thingId: string } | { ok: true; hold: Spot; put: { kind: string; count: number } };
 const spotArgs = { kind: v.string(), x: v.number(), y: v.number() };
@@ -119,14 +136,16 @@ export const buildCommands = {
     },
     refusal: ({ site }, plan) => ('kind' in plan || !isWorkReason(plan) ? groundRefusal(plan as GroundRefused, site!) : workRefusal(plan)),
   }),
-  // The site is gone, and all that was brought lies there.
+  // The site is gone, and all that was brought lies there; or what stands is, and half of what it was built of does. Whose it is has emptied it; what was in an abandoned one is lost.
   takeDown: answeredAtOnce({
     args: { playerId: v.string() },
-    plan: (town, { playerId }) => {
-      const hands = handsOf(town, playerId);
-      return hands.ok ? planTakeDown(town.things, town.world.placed, hands.who) : hands;
+    stores: (town, { playerId }) => {
+      const plan = downTarget(town, playerId);
+      return plan.ok ? [plan.thing.id, ...fittingsOf(town.world.placed, plan.thing.id).map((p) => p.id)] : [];
     },
+    plan: (town, { playerId }) => downPlan(town, playerId),
     apply: (town, _args, { thing }) => takeDown(town, thing.id),
+    applied: (game, { playerId }, { thing: { id }, what, owner, site }) => game.log({ kind: 'pulledDown', ...doer(game, playerId), what, thing: id, ...(site ? { site: true as const } : {}), ...(owner ? { owner } : {}) }),
     refusal: (_, plan) => takeDownRefusal(plan),
   }),
 };

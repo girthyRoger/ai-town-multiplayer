@@ -26,9 +26,10 @@ import { CONTAINERS } from './containers';
 import { moveStack } from './putBy';
 import { townOf } from './command';
 import { footprint, isBuild } from './builds';
+import { listNames } from './names';
 import { canBeBuiltOn } from './gap';
 import { mapNow } from './mapNow';
-import { takeDown } from './takeDown';
+import { mustEmpty, nameOf, takeDown } from './takeDown';
 import { chairAt } from './seating';
 import { pointsEqual } from '../util/geometry';
 import { groundProblem, thingsByCell } from './farming';
@@ -378,6 +379,15 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
     return { changed: false, relocated: [], replanned: [], takenDown: [] };
   }
   validateWorldMap(serialized);
+  // What players put up fits among itself, so each is held against the map alone, and only by the ground that it stands on: it is not
+  // for a new barrel beside it to take a house from someone. A tree that is felled is not in its way either. Nor is it for the new map to lose what they have in it: the town keeps the
+  // map it has until they have emptied it, or left it for so long that it is nobody's.
+  const bare = mapNow(serialized, new Map(), game.world.things);
+  const thingAt = thingsByCell(bare);
+  const takenDown = [...game.world.placed.values()].filter((p) => isBuild(p.kind) && footprint(p).some(([x, y]) => !canBeBuiltOn(bare, x, y, thingAt.get(plotId(x, y))))).map((p) => p.id);
+  const before = townOf(game, now);
+  const full = takenDown.filter((id) => mustEmpty(before, id).length);
+  if (full.length) throw new Error(`The map stays as it is: the new one has no ground for ${listNames(full.map((id) => `${nameOf(before, game.world.placed.get(id)!)} (${id})`))}, and there is something in it. Once its owner has emptied it, or it is abandoned, run map:refresh again.`);
   const map = new WorldMap(serialized);
   // A tree felled stays so where the new map has it too; of one that is gone, or stands somewhere else now, nothing
   // is kept (town-8lk.2). An id is its tree's place.
@@ -397,11 +407,6 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
   // mutation that saves the moved players.
   game.descriptionsModified = true;
   const plan = clearBlocked(game, now);
-  // What players put up fits among itself, so each is held against the map alone, and only by the ground that it stands on: it is not
-  // for a new barrel beside it to take a house from someone. A tree that is felled is not in its way either.
-  const bare = mapNow(serialized, new Map(), things);
-  const thingAt = thingsByCell(bare);
-  const takenDown = [...placed.values()].filter((p) => isBuild(p.kind) && footprint(p).some(([x, y]) => !canBeBuiltOn(bare, x, y, thingAt.get(plotId(x, y))))).map((p) => p.id);
   for (const id of takenDown) game.happened(takeDown(townOf(game, now), id, true));
   if (takenDown.length) console.log(`Taken down, as their ground is gone on the new map: ${takenDown.join(', ')}`);
   // Soil on a tile that is no longer plain grass is gone, with what grew in it (town-ryd.2).

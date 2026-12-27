@@ -27,6 +27,7 @@ import { Carrying, Stack, WATER, settle, stackKindOf, stackLimit, together } fro
 import type { FeeDue, NotLet, Unpaid } from './rents';
 import type { ThingDef, ThingState } from './things';
 import { isTool } from './tools';
+import { wearByMaking, wornOutAt } from './upkeep';
 import { Pace, timed, workTime } from './workSpeed';
 import { Make, WORKS } from './works';
 
@@ -86,6 +87,8 @@ export type MakePlan =
   | { ok: false; reason: 'none'; other?: Other }
   | { ok: false; reason: 'fireOut'; at?: string }
   | { ok: false; reason: 'noTool' }
+  // It is worn out, or the building it is in (upkeep.ts).
+  | { ok: false; reason: 'wornOut'; of: 'thing' | 'building' }
   | Unpaid
   | NotLet
   | { ok: false; reason: 'taken'; by: string; at?: string }
@@ -107,12 +110,14 @@ export function planMake(makes: string, things: ThingDef[], states: States, who:
   const { reach } = theirs;
   if (lacksTool(recipe, who)) return { ok: false, reason: 'noTool' };
   const itsKind = (t: ThingDef | undefined) => (!t || t.kind === recipe.at ? {} : { at: t.kind });
-  const thing = reach.find((t) => !by(t) && !isOut(states, t) && !missing(recipe, states, t.id).length);
+  const thing = reach.find((t) => !by(t) && !wornOutAt(states, t) && !isOut(states, t) && !missing(recipe, states, t.id).length);
   if (reach.length && !thing) {
     const [nearest] = reach;
     const at = itsKind(nearest);
     const other = by(nearest);
     if (other) return { ok: false, reason: 'taken', by: other, ...at };
+    const of = wornOutAt(states, nearest);
+    if (of) return { ok: false, reason: 'wornOut', of };
     if (isOut(states, nearest)) return { ok: false, reason: 'fireOut', ...at };
     return { ok: false, reason: 'lacks', what: missing(recipe, states, nearest.id), ...at };
   }
@@ -195,6 +200,7 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
     if ((fromArms && (work.raw?.count ?? 0) < each) || (work.count !== undefined && work.done >= work.count)) return 'done';
     const problem = noRoom(makes, who.carrying);
     if (problem) return problem === 'full' ? 'armsFull' : problem;
+    if (thing && wornOutAt(states, thing)) return 'wornOut';
     if (thing && isOut(states, thing)) return 'fireOut';
     if (lacksTool(recipe, who)) return 'noTool';
     const lacks = thing ? missing(recipe, states, thing.id) : [];
@@ -218,6 +224,7 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
       work.went = [...(work.went ?? []), to ?? 'ground'];
     } else who.carrying = together(makes, who.carrying, { count: gives });
     work.done += gives;
+    if (thing) wearByMaking(states, thing);
     work.left = workTime(recipe.ms, { ...work, speed: speedAt(recipe, who) });
   }
 }

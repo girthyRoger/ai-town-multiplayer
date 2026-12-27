@@ -9,6 +9,7 @@ import { DebtHappened, playerFor } from './debts';
 import { KeptHappened, News, changeKept, keptItems } from './kept';
 import type { Player } from './player';
 import type { Debt, DebtNews } from './debt';
+import type { EventData } from './eventLog';
 import type { Game } from './game';
 import type { HealthHappened } from './health';
 import { parseGameId } from './ids';
@@ -27,8 +28,8 @@ export type ForestHappened = { what: 'treesGrown'; trees: string[] };
 export type PutOut = { what: 'putOut'; playerId: string; now: number; was: PutDown };
 /** Nobody cared for what was put up for too long (building.ts), and it goes. */
 export type PlacedHappened = { what: 'lapsed'; id: string };
-/** Something that players put up was taken down, by its name; `newMap`: as that has no ground for it. `keptFor`: the characters something is kept for since. */
-export type TakenDown = { what: 'takenDown'; name: string; owner?: string; newMap: boolean; keptFor: string[] };
+/** Something of someone's was taken down, by its name, as a new map has no ground for it. */
+export type TakenDown = { what: 'takenDown'; name: string; owner: string };
 export type Happened = TookIn | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
@@ -64,10 +65,14 @@ function reviseOverdue({ world: { kept } }: Game, { number, owes, owed, state, l
 /** Tells them. `withCoins`: and, of coins paid through the town, how many they hold now. */
 export function sayNews(game: Game, player: Player, told: News, withCoins = true) {
   const { kept } = game.world;
-  if (told.news === 'takenDown') {
+  if (told.news === 'takenDown' || told.news === 'lapsed') {
     const { news, ...how } = told;
-    if (how.kept) changeKept(kept, player.human!, { told: true });
-    game.recordEvent({ kind: news, playerId: player.id, ...how }, [player.id]);
+    game.recordEvent({ kind: news, playerId: player.id, ...how } as EventData, [player.id]);
+    return;
+  }
+  if (told.news === 'built') {
+    const { news, ...what } = told;
+    game.recordEvent({ kind: news, playerId: player.id, ...what, mine: true }, [player.id]);
     return;
   }
   if (told.news === 'takings') {
@@ -159,12 +164,7 @@ const FOLLOWS: Follows = {
   // Whoever and whatever was on the ground of one is somewhere else now.
   treesGrown: (game) => game.rejoin('treeGrew'),
   lapsed: (game, { id }) => game.lapse(id),
-  takenDown: (game, { name, owner, newMap, keptFor }) => {
-    const theirs = newMap && owner !== undefined ? [owner] : [];
-    for (const character of new Set([...theirs, ...keptFor])) {
-      tellNews(game, character, { news: 'takenDown', name, ...(theirs.includes(character) ? { newMap: true } : {}), ...(keptFor.includes(character) ? { kept: true } : {}) });
-    }
-  },
+  takenDown: (game, { name, owner }) => tellNews(game, owner, { news: 'takenDown', name }),
   // One line of each kind waits for them, however many paid.
   tookIn: ({ world: { kept } }, { character, takings }) => {
     const news = kept.get(character)?.news ?? [];

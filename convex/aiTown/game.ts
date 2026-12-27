@@ -67,6 +67,7 @@ import { timeOfDay } from './clock';
 import { moodValidator } from './mood';
 import { COUNTERS, ChangedRows, PLACED, Rows, SOIL_BLOCKS, STORED, Table, byKey, changedRows, changedRowsValidators, rowsValidators } from './asOf';
 import { loadRows, loadStored, saveRows } from './rows';
+import { GONE_A_STEP, storeOfRow } from './stored';
 
 const gameState = v.object({
   world: v.object(serializedWorld),
@@ -141,9 +142,10 @@ export const ENDS_A_WAIT = new Set<string>([
 
 const rowsByKey = ({ placed = [], soil = [], stored = [], counters = [] }: Partial<Rows>) => ({ counters: byKey(COUNTERS, counters), placed: byKey(PLACED, placed), soil: byKey(SOIL_BLOCKS, soil), stored: byKey(STORED, stored) });
 
-/** What has changed in one of the tables; undefined: nothing. What is `saved` is as it will be once that is written. */
-function takeChanges<Row extends { asOf: number }>(table: Table<Row>, saved: Map<string, Row>, now: Map<string, Row>) {
-  const changes = changedRows(table, saved, now);
+/** What has changed in one of the tables; undefined: nothing. What is `saved` is as it will be once that is written. `goneNow`: which of the rows that are no more go in this step; the others are told again in the next. */
+function takeChanges<Row extends { asOf: number }>(table: Table<Row>, saved: Map<string, Row>, now: Map<string, Row>, goneNow = (gone: string[]) => gone) {
+  const { put, gone } = changedRows(table, saved, now);
+  const changes = { put, gone: goneNow(gone) };
   for (const row of changes.put) saved.set(table.keyOf(row), row);
   for (const key of changes.gone) saved.delete(key);
   return changes.put.length || changes.gone.length ? changes : undefined;
@@ -583,7 +585,9 @@ export class Game extends AbstractGame {
     const now = rowsByKey(this.world.rows());
     const placed = takeChanges(PLACED, this.savedRows.placed, now.placed);
     const soil = takeChanges(SOIL_BLOCKS, this.savedRows.soil, now.soil);
-    const stored = takeChanges(STORED, this.savedRows.stored, now.stored);
+    // A store that is taken down may have any number of rows. Nobody reads them any more, and an engine that starts with some left deletes them (World).
+    const isStanding = (id: string) => this.world.placed.has(storeOfRow(id));
+    const stored = takeChanges(STORED, this.savedRows.stored, now.stored, (gone) => [...gone.filter(isStanding), ...gone.filter((id) => !isStanding(id)).slice(0, GONE_A_STEP)]);
     const counters = takeChanges(COUNTERS, this.savedRows.counters, now.counters);
     return { ...(placed && { placed }), ...(soil && { soil }), ...(stored && { stored }), ...(counters && { counters }) };
   }

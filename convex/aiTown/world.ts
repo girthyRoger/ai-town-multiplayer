@@ -11,6 +11,7 @@ import { Rows, rowsNow } from './asOf';
 import { Soil, tickSoil } from './fields';
 import { Placed, pack, tickPlaced } from './placed';
 import { isLapsed } from './building';
+import { givenUp } from './upkeep';
 import { blocksOf } from './soilBlocks';
 import { storedRows } from './stored';
 import { Shelves, counterRows, tickShelves } from './shelves';
@@ -125,7 +126,7 @@ export class World {
     this.offers = structuredClone(serialized.offers ?? []);
     this.debts = structuredClone(serialized.debts ?? []);
     this.kept = loadKept(structuredClone(serialized.kept));
-    this.stores = loadStores([...structuredClone(serialized.stores ?? []), ...stores]);
+    this.stores = loadStores([...structuredClone(serialized.stores ?? []), ...stores.filter((s) => placed.has(s.store))]);
     this.putBy = loadPutBy(structuredClone(serialized.putBy));
     this.chapterNow = loadChapter(serialized.chapter);
 
@@ -181,7 +182,7 @@ export class World {
     }
     tickPlaced(this.placed, dt, this.things);
     tickFires(this.things, dt);
-    const lapsed = [...this.placed.values()].filter(isLapsed).map(({ id }) => ({ what: 'lapsed' as const, id }));
+    const lapsed = [...this.placed.values()].filter((p) => isLapsed(p) || givenUp(p)).map(({ id }) => ({ what: 'lapsed' as const, id }));
     const grown = tickTrees(this.things, dt, heldTrees);
     tickRocks(this.things, dt);
     tickSoil(this.soil, dt);
