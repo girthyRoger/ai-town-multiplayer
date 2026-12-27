@@ -7,6 +7,7 @@ import { DAY_MS, timeOfDay } from './clock';
 import { makeMap } from './coinsTown.forTests';
 import { FIRES, FIRE_PIT } from './fires';
 import { Game } from './game';
+import { loadRows } from './rows';
 import type { PlacedRow } from './placed';
 import type { SerializedPlayer } from './player';
 import { CROPS, Plot, plotId, plotOf, sow, tilled } from './soil';
@@ -58,6 +59,7 @@ const standing = ({ world }: Game) => JSON.parse(JSON.stringify(world.rows(), (_
 test('a town that is saved, loaded and goes on is the one that only went on, and time alone writes no row', async () => {
   const start = { plots: FIELD, placed: [PIT, CHEST] };
   const [often, never] = [await townOf(start), await townOf(start)];
+  const saved = structuredClone(often.rows('soilBlocks'));
   const written = [];
   for (let i = 0; i < 30; i++) {
     const game = await often.load();
@@ -68,7 +70,7 @@ test('a town that is saved, loaded and goes on is the one that only went on, and
   const game = await never.load();
   never.pass(game, 30 * 1008);
   expect(standing(await often.load())).toEqual(standing(game));
-  expect(often.rows('soilBlocks')).toEqual(never.rows('soilBlocks'));
+  expect(often.rows('soilBlocks')).toEqual(saved);
 });
 
 test('the engine writes only the rows that something happened to, and one that has come to nothing goes', async () => {
@@ -119,6 +121,7 @@ describe('a host moves the clock, and no time passes over the soil', () => {
     // The first save may come before the clock has gone on at all.
     const [first, second] = [await t.save(game), (t.pass(game, 1008), await t.save(game))];
     expect([first, second].filter((s) => s.soil).length).toBe(1);
+    expect([first, second].filter((s) => s.placed).length).toBe(1);
     t.pass(game, 1008);
     expect(await t.save(game)).toEqual(NOTHING);
     const cells = (s: typeof before) => s.soil.flatMap((b: any) => b.plots.map((p: Plot) => p.cell.is));
@@ -126,6 +129,19 @@ describe('a host moves the clock, and no time passes over the soil', () => {
     expect(standing(await t.load())).toEqual(standing(game));
     expect(t.rows('soilBlocks').every((r) => r.asOf <= t.rows('worlds')[0].clock.time)).toBe(true);
   });
+});
+
+test('the rows are read once for a world document, however often they are asked for', async () => {
+  const t = await townOf({ plots: FIELD, placed: [PIT] });
+  const read: string[] = [];
+  const db = { query: (table: string) => (read.push(table), t.db.query(table)) } as any;
+  const world = await t.db.get(t.worldId);
+  const rows = await loadRows(db, world);
+  expect(await loadRows(db, world)).toBe(rows);
+  expect(read.sort()).toEqual(['placed', 'soilBlocks']);
+  // Another function, which read the world for itself, reads them for itself.
+  expect(await loadRows(db, await t.db.get(t.worldId))).toEqual(rows);
+  expect(read).toHaveLength(4);
 });
 
 test('soil that the release before saved in the world document is read by nobody, and gone with the first save', async () => {

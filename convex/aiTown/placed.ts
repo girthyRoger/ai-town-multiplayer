@@ -10,9 +10,9 @@ import { whoValidator } from './soil';
 import { Store, Stores, storeValidator } from './stores';
 import { ThingState, thingState } from './things';
 
-// The state of a thing (things.ts), less what only the map's have: berries, and what grows back.
-const { id: _id, berries: _berries, bareFor: _bareFor, felledFor: _felledFor, ...stateFields } = thingState.fields;
-// What a character has in it, as in any store (stores.ts); which store it is, the row says.
+// The state of a thing (things.ts); of which, the row says.
+const { id: _id, ...stateFields } = thingState.fields;
+// What a character has in a store (stores.ts); in which, the row says.
 const { store: _store, ...storedFields } = storeValidator.fields;
 
 export const placedFields = {
@@ -37,6 +37,8 @@ export const placedFields = {
   // What its owner asks for the use of it.
   price: v.optional(v.number()),
   state: v.optional(v.object(stateFields)),
+  // What is in a chest of someone's own, and has spoiled there since they were told. Only one character has a store in it, who
+  // is named here because `owner` is not on what stands in a building.
   stored: v.optional(v.object(storedFields)),
   // The town's clock when all of this was so.
   asOf: v.number(),
