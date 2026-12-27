@@ -219,12 +219,13 @@ import { countHeld } from './aiTown/belongings';
 import { beltTold, toolEffect } from './aiTown/belt';
 import type { Taking } from './aiTown/belt';
 import { WORKBENCH } from './aiTown/builds';
-import { MILLSTONE, SAW_BENCH } from './aiTown/fittings';
+import { COUNTER, MILLSTONE, SAW_BENCH } from './aiTown/fittings';
 import { TOOLS, isTool } from './aiTown/tools';
 import * as toolsApi from './api/tools';
 import * as tradeApi from './api/trade';
-import { BOOKS, WHICH_BOOK, applyBuy, bookRefusal, boughtBookText, planBuy, planRead, shelfEffect } from './aiTown/books';
+import { BOOKS, WHICH_BOOK, applyBuy, bookNamed, bookRefusal, boughtBookText, planBuy, planRead, shelfEffect } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
+import { countersNow } from './aiTown/countersNow';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
 import { TOWN_MAP, kindFor } from './aiTown/toldKinds';
@@ -247,6 +248,7 @@ import {
   FIRE_CONTRACT,
   HEALTH_CONTRACT,
   ECONOMY_CONTRACT,
+  SAWMILL_CONTRACT,
   FIELDS_CONTRACT,
   DRAUGHTS_CONTRACT,
   FARMING_CONTRACT,
@@ -1562,8 +1564,11 @@ export const sellOrRefuse = internalMutation({
     }
     refuseIfFainted(me, 'sell anything', args.contract);
     const count = countOf(args.count);
-    const carry = await carryState(ctx.db, worldStatus.engineId, world);
+    const carry = await carryState(ctx.db, worldStatus.engineId, world, true);
     const mine = meAfter(carry, me, 'sell anything', args.contract);
+    // What somebody has ordered at a counter in reach comes first (town-beo.21).
+    const brought = await tradeApi.bringOrdered(ctx, { worldStatus, carry, mine, contract: args.contract }, count);
+    if (brought) return brought;
     const map = await mapAfter(ctx.db, world, carry);
     const plan = planSell(map?.things ?? [], carry.bought, mine, count);
     if (!plan.ok) {
@@ -1869,6 +1874,9 @@ export const collect = mutation({
     }
     const carry = await carryState(ctx.db, worldStatus.engineId, world, true);
     const mine = meAfter(carry, me, 'collect anything', args.contract);
+    // What waits for me at a counter in reach comes first (town-beo.21).
+    const fetched = await tradeApi.collectWaiting(ctx, { worldStatus, carry, mine, contract: args.contract }, kind, count);
+    if (fetched) return fetched;
     const { kept } = carry.town.world;
     const plan = planCollect(carry.town.things, kept, mine, kind, count);
     if (!plan.ok) {
@@ -1927,7 +1935,7 @@ export const read = mutation({
     }
     if (near.kind === TOWN_MAP) return { kind: near.kind, sections: townMapSections(map!) };
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
-    const sections: Array<Section | KeptSection> = boardSections(await boardNow(ctx.db, world, tokenDoc._id), args.contract);
+    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), counters: await countersNow(ctx.db, world) }, args.contract);
     if (knows(args.contract, DEALS_CONTRACT)) {
       // What the town keeps for me, told to me alone (town-g8u.3).
       const items = keptItems((await carryState(ctx.db, worldStatus.engineId, world)).town.world.kept, me.human);
@@ -2242,18 +2250,26 @@ async function readBook(ctx: MutationCtx, contract: string | undefined, world: W
 const shelfRefusal = (contract: string | undefined, plan: Parameters<typeof bookRefusal>[0], world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState) =>
   plan.reason === 'noShelf' ? pointing(contract, bookRefusal(plan), map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BOOKSHELF)) : bookRefusal(plan);
 
-// Buy a book next to a bookshelf (town-0jt.2): the coins go to the town, and it is mine to read there from then on.
-// Like grab, it takes no time.
+// Buy a book next to a bookshelf (town-0jt.2): the coins go to the town, and it is mine to read there from then on. Or, by a CLI
+// that is told of counters, `what`: a book by its name, and else goods, `count` of them or one, that somebody sells at a counter
+// within reach (town-beo.21). Like grab, it takes no time.
 export const buy = mutation({
-  args: { token: v.string(), contract: v.optional(v.string()), book: v.string() },
+  args: { token: v.string(), contract: v.optional(v.string()), book: v.optional(v.string()), what: v.optional(v.string()), count: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    const name = args.book ?? args.what ?? '';
     if (!knows(args.contract, ECONOMY_CONTRACT)) throw new ConvexError('Buying a book needs a newer town CLI. Update the town CLI.');
     refuseIfFainted(me, 'buy anything', args.contract);
-    const carry = await carryState(ctx.db, worldStatus.engineId, world);
+    const carry = await carryState(ctx.db, worldStatus.engineId, world, true);
     const mine = meAfter(carry, me, 'buy anything', args.contract);
     const map = await mapAfter(ctx.db, world, carry);
-    const plan = planBuy(map?.things ?? [], mine, args.book);
+    const goods = args.what === undefined || bookNamed(name) || !knows(args.contract, SAWMILL_CONTRACT) ? undefined : stackKindOf(name);
+    if (goods && knowsStack(args.contract, goods)) {
+      return tradeApi.buyGoods(ctx, { worldStatus, carry, mine, contract: args.contract }, goods, countOf(args.count), (why) => {
+        throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry, undefined, args.contract).find((t) => t.kind === COUNTER)));
+      });
+    }
+    const plan = planBuy(map?.things ?? [], mine, name);
     if (!plan.ok) throw new ConvexError(shelfRefusal(args.contract, plan, world, me, map, carry));
     const { book, title, price } = plan;
     await keepWorldAlive(ctx, worldStatus);
@@ -2348,6 +2364,8 @@ export const build = mutation(buildDef);
 export const takeDown = mutation(takeDownDef);
 export const price = mutation(tradeApi.price);
 export const saw = mutation(tradeApi.saw);
+export const stock = mutation(tradeApi.stock);
+export const want = mutation(tradeApi.want);
 
 // Go to sleep (town-4rn.3): where I stand, on the ground, until there are beds (town-4rn.4). Energy
 // fills while I sleep; I wake by myself when rested or when I become starving, and `stop` gets me
@@ -2758,6 +2776,8 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   [WINDMILL]: (contract, price) => `A windmill grinds wheat into flour: next to one, town mill grinds all the wheat you carry.${rentEffect(WINDMILL, contract, price)}`,
   [MILLSTONE]: (_, price) => `A millstone grinds wheat into flour: next to one, town mill grinds all the wheat you carry. ${ownedEffect(MILLSTONE, price)}`,
   [SAW_BENCH]: (_, price) => `A saw bench is where logs are sawn into planks: next to one, town saw saws the logs you carry. ${ownedEffect(SAW_BENCH, price)}`,
+  [COUNTER]:
+    "A counter is where characters sell goods and ask for goods, there or away. Next to one, town buy <what> [<count>] buys, and town sell brings what is wanted, for coins at once. At one in a building of yours, or for one kind of each at the public building's, town stock <count> <price> puts up for sale what you carry, town want <count> <what> <price> sets coins aside for what others bring, and town collect takes what waits there for you.",
   [OVEN]: (contract, price) =>
     (knows(contract, FOODS_CONTRACT)
       ? 'An oven bakes bread and other foods while it is lit, and it is lit while there is wood in it: next to one, town put loads what they are made of, or the wood you carry, and town bake <food> bakes.'
@@ -2808,7 +2828,7 @@ async function effectsInWake(
   if (world.players.some((p) => p.id !== me.id && p.inside === me.inside && canSeePlayer(me.position, p.position))) kinds.push('person');
   const map = await mapAfter(db, world, carry);
   const seen = map ? asTold(contract, thingsFrom(world, me, map, () => '', undefined, carry)) : [];
-  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, WORKBENCH, MILLSTONE, SAW_BENCH]) {
+  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, WORKBENCH, MILLSTONE, SAW_BENCH, COUNTER]) {
     if (!knowsThing(contract, kind)) continue;
     if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   }

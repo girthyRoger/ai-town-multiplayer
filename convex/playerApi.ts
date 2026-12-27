@@ -227,7 +227,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const [fisherOf, chopperOf] = [workerOf('fishing'), workerOf('chopping')];
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed },
+    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters },
     now: 0,
     get things() {
       return map?.things ?? [];
@@ -408,7 +408,7 @@ export function thingsFrom(
     contract,
     closer,
     ...(carry
-      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
+      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, counters: carry.town.world.counters, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),
   });
 }

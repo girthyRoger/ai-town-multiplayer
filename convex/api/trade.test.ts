@@ -3,7 +3,7 @@
 import { jest } from '@jest/globals';
 import { BUSY_NOW, RELEASED_CONTRACT, busySpot, idOf } from '../aiTown/busySpot.forTests';
 import { SAWMILL_CONTRACT } from '../contract';
-import { look, price, rent, saw } from '../town';
+import { buy, collect, look, price, rent, saw, sellOrRefuse as sell, stock, want } from '../town';
 
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(BUSY_NOW));
 afterEach(() => void jest.restoreAllMocks());
@@ -87,5 +87,58 @@ describe('sawing (town-r1r.2)', () => {
     await t.standAt('Tess', { x: 42, y: 21 });
     expect(await t.refused('Tess', saw)).toMatch(/^There's no saw bench within reach\. Nearest: /);
     expect(await t.refused('Tess', saw, {}, RELEASED_CONTRACT)).toBe('Sawing needs a newer town CLI. Update the town CLI.');
+  });
+});
+
+describe('counters (town-beo.21)', () => {
+  /** Theo and Tess in reach of a counter that is Tess's. */
+  const atCounter = async (tess: object = {}, theo: object = {}) => {
+    const t = await atOven();
+    await t.putUp({ id: 'counter:38,20', kind: 'counter', x: 38, y: 20, owner: { character: t.characterOf('Tess'), name: 'Tess' } });
+    await t.standAt('Theo', { x: 39, y: 21 });
+    await t.change('Tess', { carrying: undefined, coins: 14, ...tess } as object);
+    await t.change('Theo', { carrying: undefined, ...theo } as object);
+    const counter = async (name: string) => (await t.as(name, look)).things.find((x: any) => x.kind === 'counter');
+    return { ...t, counter };
+  };
+
+  test('goods are put up for sale, look tells them, and another buys some; each reply goes by what was sent before', async () => {
+    const t = await atCounter({ carrying: { kind: 'plank', count: 5 } });
+    expect(await t.counter('Tess')).toMatchObject({ text: expect.stringContaining('Your counter. Nothing is for sale there or wanted.'), actions: ['stock', 'want'] });
+    expect(await t.as('Tess', stock, { count: 4, price: 2 })).toMatchObject({ did: 'stocked', kind: 'plank', count: 4, price: 2, holding: { kind: 'plank', count: 1 }, text: 'You put 4 planks up for sale at 2 coins each.' });
+    expect(await t.counter('Theo')).toMatchObject({ text: expect.stringContaining("Tess's counter. For sale: 4 planks at 2 coins each."), actions: ['buy plank'] });
+    expect(await t.as('Theo', buy, { what: 'planks', count: 2 })).toMatchObject({ did: 'bought', kind: 'plank', count: 2, from: 'Tess', price: 2, paid: 4, coins: 1, holding: { count: 2 }, text: 'You bought 2 planks from Tess for 4 coins.' });
+    expect((await t.as('Tess', look)).me.coins).toBe(18);
+    expect(await t.refused('Theo', buy, { what: 'plank' })).toBe('That costs 2 coins, and you have only 1 coin.');
+    expect(await t.as('Tess', stock)).toMatchObject({ did: 'unstocked', text: 'You took 2 planks off sale. Next to the counter, town collect takes it into your arms.' });
+    expect(await t.as('Tess', collect)).toMatchObject({ did: 'collected', kind: 'plank', count: 2, left: 0, holding: { count: 3 } });
+    expect((await t.sent()).map((i: { name: string }) => i.name)).toEqual(['stock', 'buyWare', 'unstock', 'fetch']);
+  });
+
+  test('goods are asked for, and whoever brings them is paid out of what was set aside; the rest comes back', async () => {
+    const t = await atCounter({}, { carrying: { kind: 'wood', count: 5 } });
+    expect(await t.as('Tess', want, { count: 4, what: 'logs', price: 3 })).toMatchObject({ did: 'wanted', kind: 'wood', count: 4, setAside: 12, coins: 2 });
+    expect(await t.counter('Theo')).toMatchObject({ text: expect.stringContaining('Wanted: 4 wood at 3 coins each.'), actions: ['sell'] });
+    expect(await t.as('Theo', sell, { count: 3 })).toMatchObject({ kind: 'wood', sold: 3, to: 'counter', paid: 9, coins: 14, holding: { count: 2 }, text: 'You brought 3 wood that Tess asked for, and were paid 9 coins.' });
+    expect(await t.counter('Tess')).toMatchObject({ text: expect.stringContaining('Waiting there for you: 3 wood.'), actions: expect.arrayContaining(['collect', 'want none']) });
+    expect(await t.as('Tess', want)).toMatchObject({ did: 'calledOff', back: 3, coins: 5 });
+    expect(await t.as('Tess', collect, { count: 2 })).toMatchObject({ kind: 'wood', count: 2, left: 1 });
+  });
+
+  test('refused with the reason, and by an older CLI as ever', async () => {
+    const t = await atCounter({ carrying: { kind: 'wood', count: 1 } }, { carrying: { kind: 'wood', count: 1 } });
+    expect(await t.refused('Theo', stock, { count: 1, price: 1 })).toBe("This is Tess's counter. Only Tess sells and asks for goods here. In the public building there is a counter for anyone.");
+    expect(await t.refused('Tess', stock, { count: 1 })).toBe('Say how many and the price of each: town stock <count> <price>.');
+    expect(await t.refused('Tess', stock, { count: 2, price: 1 })).toMatch(/only/);
+    expect(await t.refused('Tess', want, { count: 9, what: 'wood', price: 9 })).toBe('That comes to 81 coins, which are set aside as you ask, and you have only 14 coins.');
+    expect(await t.refused('Tess', want, { count: 1, what: 'gold', price: 9 })).toBe('"gold" is no goods.');
+    expect(await t.refused('Theo', buy, { what: 'bread' })).toBe('Nobody else sells bread at this counter.');
+    expect(await t.refused('Theo', buy, { what: 'farming' })).toMatch(/bookshelf/);
+    expect(await t.refused('Theo', sell)).toBe('Nobody else wants wood at this counter.');
+    for (const [fn, args] of [[stock, { count: 1, price: 1 }], [want, {}]] as const) expect(await t.refused('Tess', fn, args, RELEASED_CONTRACT)).toMatch(/needs a newer town CLI\. Update the town CLI\.$/);
+    expect(await t.refused('Theo', buy, { book: 'wood' }, RELEASED_CONTRACT)).toMatch(/bookshelf/);
+    await t.standAt('Theo', { x: 43, y: 22 });
+    expect(await t.refused('Theo', stock, { count: 1, price: 1 })).toMatch(/^There's no counter within reach\. Nearest: /);
+    expect(await t.sent()).toEqual([]);
   });
 });

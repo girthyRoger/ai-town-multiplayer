@@ -6,7 +6,9 @@ import type { Actor } from './actor';
 import { tellBuilding, tellSite } from './buildTellers';
 import { BUILDING_SITE, WORKBENCH } from './builds';
 import { planMill } from './crafting';
-import { MILLSTONE, SAW_BENCH } from './fittings';
+import { tellCounter } from './counterWords';
+import type { Shelves } from './shelves';
+import { COUNTER, MILLSTONE, SAW_BENCH } from './fittings';
 import type { Placed } from './placed';
 import { foodsMade, planMake } from './recipes';
 import type { FeeDue } from './rents';
@@ -20,6 +22,8 @@ export type LookOn = {
   states: Map<string, ThingState>;
   /** What players have put up, by its id: whose it is, its site, its price. */
   placed: ReadonlyMap<string, Placed>;
+  /** What characters have on counters (counters.ts). */
+  counters: Shelves;
   /** The contract of their CLI. */
   contract: string | undefined;
   inReach: boolean;
@@ -63,8 +67,8 @@ export const TELLERS: Record<string, Teller> = {
   [MILLSTONE]: (thing, { viewer, free, feeDue }) => ({ text: 'Wheat is ground into flour here.', actions: free && planMill([thing], viewer, feeDue).ok ? ['mill'] : [] }),
   // What is on it is townMap.ts's.
   'town map': (_, { inReach, hands }) => ({ text: 'The whole town is on it, by its cells.', actions: inReach && hands ? ['read map'] : [] }),
-  // Only that they are there, and where: what can be done at them comes with mining (town-beo.6) and with selling (town-beo.21).
+  // Only that they are there, and where: what can be done at them comes with mining (town-beo.6).
   'copper rock': () => ({}),
   'iron rock': () => ({}),
-  counter: () => ({}),
+  [COUNTER]: (thing, on) => tellCounter(thing, on),
 };

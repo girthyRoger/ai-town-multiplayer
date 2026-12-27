@@ -38,16 +38,16 @@ type No<Plan> = Plan & { ok: false };
 export const inWordsOf = (contract: string | undefined, text: string) =>
   Object.keys(TOLD).reduce((said, kind) => said.replaceAll(kind, kindName(contract, kind)), text);
 
-const NOTHING = "You're not carrying anything.";
-const only = (holding: Carrying) => `You're carrying only ${told(holding)}.`;
-const oneKind = (holding: Carrying) => `You're carrying ${told(holding)}, and you can carry only one kind of thing at a time.`;
-const full = (holding: Carrying, what = 'arms') => `Your ${what} are full: ${told(holding)} is as much as you can carry.`;
+export const NOTHING = "You're not carrying anything.";
+export const only = (holding: Carrying) => `You're carrying only ${told(holding)}.`;
+export const oneKind = (holding: Carrying) => `You're carrying ${told(holding)}, and you can carry only one kind of thing at a time.`;
+export const full = (holding: Carrying, what = 'arms') => `Your ${what} are full: ${told(holding)} is as much as you can carry.`;
 const takesOnly = (kind: string, takes: string, holding: Carrying) => {
   const thing = aThing(kind);
   return `${thing.charAt(0).toUpperCase()}${thing.slice(1)} takes only ${takes}, and you're carrying ${told(holding)}.`;
 };
 /** There is a place for a tool neither on the belt nor in the arms. */
-const beltFull = (holding: Carrying) => `Your belt is full, and you're carrying ${told(holding)}.`;
+export const beltFull = (holding: Carrying) => `Your belt is full, and you're carrying ${told(holding)}.`;
 export const carryingNo = (kind: string) => `You're not carrying any ${some(kind)}.`;
 
 export function sellRefusal(plan: No<SellPlan>): string {
@@ -559,7 +559,7 @@ function whyBefore(command: string, reason: string, contract: string): string | 
   return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ reason, kind: rented[0], price: rented[1].price! }, false) : undefined;
 }
 // What a command does, where its name is not the word for it.
-const DOES: Record<string, string> = { price: 'set the price', placeSite: 'mark the ground', work: 'build', takeDown: 'take the building site down' };
+const DOES: Record<string, string> = { price: 'set the price', stock: 'put up for sale', unstock: 'take your goods off sale', want: 'ask for', unwant: 'call off what you asked for', buyWare: 'buy', fill: 'sell', fetch: 'collect', placeSite: 'mark the ground', work: 'build', takeDown: 'take the building site down' };
 /** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
 export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = ECONOMY_CONTRACT) => {
   const why = whyBefore(command, reason, contract) ?? inWordsOf(contract, saved);

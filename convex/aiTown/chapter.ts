@@ -14,6 +14,7 @@ import { Infer, v } from 'convex/values';
 import { Clock, timeOfDay } from './clock';
 import { Town, command } from './command';
 import { DebtHappened, dayComes, leftUnpaid } from './debts';
+import { endOrders } from './shelves';
 import { OfferHappened, datedOver } from './trades';
 
 /** How many town days a chapter lasts. */
@@ -199,7 +200,7 @@ function move(town: ChapterTown, to: Chapter) {
   town.world.chapterNow = to;
 }
 
-/** Everyone holds 0 coins from now on, those away included (`coinsAway`), and nobody owes anything. */
+/** Everyone holds 0 coins from now on, those away included (`coinsAway`) and what is set aside for orders, and nobody owes anything. */
 function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
   const { clock, chapterNow: last } = town.world;
   // Later than the last one's, whatever the engine's clock says.
@@ -207,6 +208,7 @@ function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
   move(town, { state: 'running', id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS });
   for (const p of humans(town)) p.coins = 0;
   town.world.debts = [];
+  endOrders(town.world.counters);
   return [{ what: 'chapterBegan', day: 1, days: CHAPTER_DAYS, held: heldBy(town) }];
 }
 

@@ -20,6 +20,7 @@ import { isFood } from './foods';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, waterSource } from './containers';
 import { FIRE_PIT, FireWord, fireShown } from './fires';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
+import type { Shelves } from './shelves';
 import { BOARD, BOOKSHELF, isReadable } from './board';
 import { BookView, bookActions, booksView, shelfText } from './books';
 import { BUILDING_SITE, BUILDS } from './builds';
@@ -307,6 +308,7 @@ function treesTold(things: ThingDef[], states: Map<string, ThingState>, viewer: 
 }
 
 const NOTHING_PLACED: ReadonlyMap<string, Placed> = new Map();
+const NO_SHELVES: Shelves = new Map();
 /** The things `from` can see, nearest first; of the trees, two at most (`treesTold`). */
 export function thingsInView(opts: {
   from: Point;
@@ -353,6 +355,8 @@ export function thingsInView(opts: {
   chopperOf?: (thingId: string) => string | undefined;
   // What has been bought today (town-3fb.3); absent: nothing.
   bought?: Bought;
+  // What characters have on counters (counters.ts); absent: nothing.
+  counters?: Shelves;
   // Whose what is let is, and what they pay to use it (rents.ts; absent: the town's, unpaid), and the coins they have for it.
   lettingOf?: LettingOf;
   coins?: number;
@@ -495,7 +499,7 @@ export function thingsInView(opts: {
         ],
       };
     } else if (Object.hasOwn(TELLERS, thing.kind)) {
-      const on = { viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed: opts.placed ?? NOTHING_PLACED, contract: opts.contract, inReach: withinReach(opts.from, thing), hands, free, feeDue, who: told };
+      const on = { viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed: opts.placed ?? NOTHING_PLACED, counters: opts.counters ?? NO_SHELVES, contract: opts.contract, inReach: withinReach(opts.from, thing), hands, free, feeDue, who: told };
       const { detail, actions = [], ...looks } = TELLERS[thing.kind](thing, on);
       own = { ...looks, ...(opts.closer && detail ? { detail } : {}), actions };
     } else {

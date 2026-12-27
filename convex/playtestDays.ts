@@ -26,6 +26,7 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   storePut: true,
   storeTaken: true,
   rented: true,
+  dealtAtCounter: true,
   bookBought: true,
   bookRead: true,
   boardRead: true,

@@ -13,6 +13,7 @@ import type { Point } from '../util/types';
 import { BUILDS } from './builds';
 import { cellText } from './cells';
 import type { Town } from './command';
+import { clearCounter } from './counterCommands';
 import { allIn } from './containers';
 import { FITTINGS } from './fittings';
 import type { Happened, PutOut } from './happenings';
@@ -105,6 +106,8 @@ export function takeDown(town: Town, id: string, newMap = false): Happened[] {
   for (const { character, items } of stores) {
     for (const item of [...items].sort((a, b) => byText(a.kind, b.kind))) lay(item, front, character, (count) => [{ character, count }]);
   }
+  // What was on a counter is kept: it was for sale, and is not to be had by who comes first.
+  for (const { id: counter } of all) for (const character of clearCounter(town, counter)) keptFor.add(character);
   for (const holder of all) for (const goods of allIn(world.things, holder)) lay(goods, front, owner, nobodys);
 
   removePlaced(world, id);

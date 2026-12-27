@@ -95,6 +95,7 @@ import {
 import { reaches, seesRipe } from './fields';
 import { playerName } from './names';
 import { FIELD_WORK, fieldOfWork, nextCell } from './fieldWork';
+import { takeSpoiledOn } from './shelves';
 import { cellIn, nobodys, plotId, plotOf, soilStateValidator, tilled, waits } from './soil';
 import {
   HUNGER_WORDS,
@@ -118,6 +119,7 @@ import { townOf } from './command';
 import { partyGone } from './debts';
 import { sayNews, takeNews, tellChapter } from './happenings';
 import { logged } from './eventLog';
+import { countersInReach } from './counters';
 import { atBoard, changeKept, takeKeptSpoiled } from './kept';
 import {
   Mood,
@@ -1086,6 +1088,15 @@ export class Player {
     }
   }
 
+  // So too of what they have on a counter (town-beo.21).
+  noticeCounters(game: Game) {
+    const { counters } = game.world;
+    if (!this.human || this.outCold || ![...counters.values()].some((s) => s.spoiled && s.who.character === this.human)) return;
+    for (const { id, kind: store } of countersInReach(game.worldMap.things, this)) {
+      for (const { kind, count } of takeSpoiledOn(counters, id, this.human)) game.recordEvent({ kind: 'storeSpoiled', playerId: this.id, store, what: kind, count }, [this.id]);
+    }
+  }
+
   // Next to the board, they see what has spoiled of what the town kept for them (town-g8u.3).
   noticeKept(game: Game) {
     const { kept } = game.world;
@@ -1618,6 +1629,7 @@ export const playerInputs = {
     handler: ({ world }, now, { character }) => {
       for (const [key, store] of world.stores) if (store.character === character) world.stores.delete(key);
       world.kept.delete(character);
+      for (const [key, { who }] of world.counters) if (who.character === character) world.counters.delete(key);
       partyGone(world, character);
       // Their soil is nobody's: what grew in it is gone, and it is grass in time (town-8lk.9).
       for (const p of [...world.soil.values()]) if (p.owner?.character === character) world.soil.set(p.id, nobodys(p.x, p.y));

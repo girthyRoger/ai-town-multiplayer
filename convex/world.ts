@@ -11,7 +11,7 @@ import { coinsWaiting } from './aiTown/kept';
 import { shown } from './aiTown/stacks';
 import { chapterDay, loadChapter } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
-import { loadPlaced, loadSoil } from './aiTown/rows';
+import { loadCounters, loadPlaced, loadSoil } from './aiTown/rows';
 import { startEdition } from './startAgain';
 
 export const defaultWorldStatus = query({
@@ -205,6 +205,11 @@ export const market = query({
 export const placedNow = query({
   args: { worldId: v.id('worlds') },
   handler: async (ctx, { worldId }) => loadPlaced(ctx.db, { _id: worldId }),
+});
+// What is for sale and wanted at counters, by whom and at what price (town-beo.21).
+export const countersNow = query({
+  args: { worldId: v.id('worlds') },
+  handler: async (ctx, { worldId }) => loadCounters(ctx.db, { _id: worldId }),
 });
 export const soilNow = query({
   args: { worldId: v.id('worlds') },
