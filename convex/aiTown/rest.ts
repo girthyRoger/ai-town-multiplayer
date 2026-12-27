@@ -72,7 +72,7 @@ export type Sleep = Infer<typeof sleepValidator>;
 export type WokeUpReason = 'rested' | 'hungry';
 
 export type OutCold = 'fainted' | 'asleep';
-export type MaybeOut = { hunger?: { faintedFor?: number }; sleep?: { thingId?: string } };
+export type MaybeOut = { hunger?: { faintedFor?: number }; sleep?: unknown };
 
 /** Fainted or asleep, else undefined. Fainting comes first: a sleeper who faints is fainted. */
 export function outCold(p: MaybeOut | undefined): OutCold | undefined {
