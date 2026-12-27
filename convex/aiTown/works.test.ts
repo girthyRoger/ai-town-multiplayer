@@ -4,9 +4,10 @@ import { FARMING_CONTRACT, FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, SER
 import { RELEASED_CONTRACT } from './busySpot.forTests';
 import { SHIELDS, WORK_COMMITMENTS, commitmentValidator } from './commitment';
 import { CRAFTED, doingSince } from './crafting';
-import { KIND_SINCE, knowsKind } from './eventLog';
+import { EventData, KIND_SINCE, knowsKind, tellEvent } from './eventLog';
 import { FARM_WORK } from './farming';
 import { ENDS_A_WAIT, STOPS_A_JOIN } from './game';
+import { baseScore, intensityOf } from './salience';
 import { WORKS, WORK_KINDS, WorkKind } from './works';
 
 const BEFORE = {
@@ -62,5 +63,29 @@ describe('the lists of the kinds of work', () => {
     expect([new Set(works.map((w) => w.input)).size, new Set(commitments).size]).toEqual([works.length, works.length]);
     expect(JSON.stringify(commitmentValidator)).toEqual(expect.stringContaining('"walk"'));
     for (const commitment of commitments) expect(JSON.stringify(commitmentValidator)).toContain(`"${commitment}"`);
+  });
+});
+
+describe('what is told of building, and of tools', () => {
+  const EVENTS: Array<[EventData, string]> = [
+    [{ kind: 'worked', playerId: 'p:1', doing: 'mining', thing: 'copper rock', count: 4, reason: 'done', text: 'You mined 4 copper ore.' }, 'You mined 4 copper ore.'],
+    [{ kind: 'built', playerId: 'p:1', thingId: 'smithy:5,5', what: 'smithy', mine: true }, 'Your smithy is finished, and stands.'],
+    [{ kind: 'built', playerId: 'p:1', thingId: 'smithy:5,5', what: 'smithy', mine: false }, 'The smithy is finished, and stands.'],
+    [{ kind: 'lapsed', playerId: 'p:1', thingId: 'smithy:5,5', what: 'smithy', now: 'gone' }, 'Nobody worked on your building site (a smithy) for too long, and the ground is free again. What was brought lies there.'],
+    [{ kind: 'lapsed', playerId: 'p:1', thingId: 'workbench:5,5', what: 'workbench', now: 'anyones' }, 'Nobody used your workbench for too long, and anyone may take it down now.'],
+    [{ kind: 'lapsed', playerId: 'p:1', thingId: 'house:5,5', what: 'house', now: 'abandoned' }, 'Nobody used your house for too long. It is abandoned, and anyone may take it down now.'],
+    [{ kind: 'toolWorn', playerId: 'p:1', tool: 'wooden axe' }, 'Your wooden axe is nearly worn out.'],
+    [{ kind: 'toolBroke', playerId: 'p:1', tool: 'wooden axe' }, 'Your wooden axe is worn out, and broke.'],
+    [{ kind: 'toolBroke', playerId: 'p:1', tool: 'iron hoe', scrap: { kind: 'iron scrap', count: 1 } }, 'Your iron hoe is worn out, and broke. 1 iron scrap is left of it, on the ground where you are.'],
+  ];
+
+  test.each(EVENTS)('%j', (data, text) => {
+    const { playerId: _, ...what } = data as { playerId: string };
+    expect(tellEvent(1, { at: 0, data } as any, 'p:1', (playerId) => ({ playerId, name: playerId }), 0, { bandsOnly: true, contract: SERVED_CONTRACTS[0] })).toMatchObject({ ...what, text });
+    expect(knowsKind(RELEASED_CONTRACT, data.kind)).toBe(false);
+    // News of their own, that gets through to them at work; of work that ends, always.
+    const { base } = baseScore(data, { id: 'p:1', position: { x: 0, y: 0 } }, () => 0, () => undefined);
+    expect(base).toBeGreaterThan(SHIELDS.building);
+    if (data.kind === 'worked') expect(intensityOf(data)).toBe(1);
   });
 });

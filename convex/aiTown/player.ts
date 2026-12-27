@@ -221,6 +221,8 @@ export const serializedPlayer = {
   eating: v.optional(eatingValidator),
   // CLI players only (town-ryd.1): the stack in their arms.
   carrying: v.optional(carryingValidator),
+  // And the tools on their belt (town-p59), BELT of them at most; absent: none.
+  belt: v.optional(v.array(carryingValidator)),
   // CLI players only (town-3fb.2): a whole number, never below 0.
   coins: v.optional(v.number()),
   // The books they have bought (town-0jt.2), by their names in BOOKS; absent: none.
@@ -278,6 +280,7 @@ export class Player {
   carrying?: Carrying;
   coins?: number;
   books?: string[];
+  belt?: Carrying[];
   knowsDebts?: boolean;
   tilling?: Tilling;
   farming?: Farming;
@@ -306,6 +309,7 @@ export class Player {
     // One saved before coins existed has none yet.
     if (human) this.coins = serialized.coins ?? 0;
     this.books = serialized.books;
+    this.belt = serialized.belt;
     this.knowsDebts = serialized.knowsDebts;
     this.lately = serialized.lately;
     this.tilling = serialized.tilling;
@@ -1368,6 +1372,7 @@ export class Player {
       ...(commitment ? { commitment } : {}),
       ...(eating ? { eating } : {}),
       ...(this.carrying ? { carrying: this.carrying } : {}),
+      ...(this.belt?.length ? { belt: this.belt } : {}),
       ...(this.coins !== undefined ? { coins: this.coins } : {}),
       ...(this.books ? { books: this.books } : {}),
       ...(this.knowsDebts ? { knowsDebts: true } : {}),

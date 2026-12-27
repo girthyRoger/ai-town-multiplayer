@@ -5,6 +5,7 @@
 import type { Cells } from './cells';
 import { FITTINGS, COUNTER, SAW_BENCH, Spot } from './fittings';
 import { FIRE_PIT } from './fires';
+import { aThing } from './names';
 import { LAYOUTS, LayoutId } from './rooms';
 import { WOOD } from './stacks';
 
@@ -60,6 +61,19 @@ export const MOVED_ASIDE = {
   putUp: 'Something was put up where you were, and you were moved to the nearest free ground.',
   takenDown: 'The building you were in was taken down. You are in front of where it stood.',
 };
+
+/** What someone is told whose building stands, or who worked on it as it was finished. */
+export const builtText = (kind: string, mine: boolean) => `${mine ? 'Your' : 'The'} ${BUILDS[kind].names[0]} is finished, and stands.`;
+
+// What becomes of what a player built, and nobody used or worked on for too long (town-b4k.11).
+const LAPSED = {
+  gone: (is: string) => `Nobody worked on your building site (${aThing(is)}) for too long, and the ground is free again. What was brought lies there.`,
+  anyones: (is: string) => `Nobody used your ${is} for too long, and anyone may take it down now.`,
+  abandoned: (is: string) => `Nobody used your ${is} for too long. It is abandoned, and anyone may take it down now.`,
+};
+export type Lapsed = keyof typeof LAPSED;
+/** What the one who built it is told. */
+export const lapsedText = (kind: string, now: Lapsed) => LAPSED[now](BUILDS[kind].names[0]);
 
 type At = { kind: string; x: number; y: number };
 

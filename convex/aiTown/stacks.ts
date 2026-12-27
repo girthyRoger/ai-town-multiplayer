@@ -113,11 +113,13 @@ export const stackValidator = v.object({
   area: v.optional(v.string()),
   // Of a kind that spoils: its age, as game time in a room. Absent: just made.
   age: v.optional(v.number()),
+  // Of a tool: how much of it is used up, in percent (tools.ts). Absent: it is new.
+  wear: v.optional(v.number()),
 });
 export type Stack = Infer<typeof stackValidator>;
 
-// What a player carries; `age` as on a stack.
-export const carryingValidator = v.object({ kind: v.string(), count: v.number(), age: v.optional(v.number()) });
+// What a player carries; `age` and `wear` as on a stack.
+export const carryingValidator = v.object({ kind: v.string(), count: v.number(), age: v.optional(v.number()), wear: v.optional(v.number()) });
 export type Carrying = Infer<typeof carryingValidator>;
 
 export const stackId = (x: number, y: number) => `stack:${x},${y}`;
