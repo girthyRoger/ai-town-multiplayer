@@ -251,7 +251,8 @@ export type EventData =
   | { kind: 'milled' | 'fished' | 'chopped'; playerId: string; count: number; reason: CraftEndReason }
   | { kind: 'baked'; playerId: string; count: number; reason: CraftEndReason; food?: string }
   // Cooking ended (town-8lk.4): `count` cooked; of the raw fish that was not, `held` are in their arms again and `lies` on the ground.
-  | { kind: 'cooked'; playerId: string; count: number; reason: CraftEndReason; held?: number; lies?: number; food?: string }
+  // `raw`: what fish `held` and `lies` are of, where it is not raw fish.
+  | { kind: 'cooked'; playerId: string; count: number; reason: CraftEndReason; held?: number; lies?: number; food?: string; raw?: string }
   | { kind: 'caught'; playerId: string; what: string; count: number }
   // Any other work ending, of the kinds that came with building or after (works.ts): what they were `doing`, at which
   // kind of thing, how much came of it and why it is over, in the words of the work's own module.
@@ -1126,9 +1127,9 @@ export function tellEvent(
     case 'chopped':
       return { ...base, count: data.count, reason: data.reason, text: choppedText(data.count, data.reason) };
     case 'cooked': {
-      const { count, reason, held, lies, food } = data;
+      const { count, reason, held, lies, food, raw } = data;
       if (food) return { ...base, food, count, reason, text: cookedFoodText(count, reason, food) };
-      return { ...base, count, reason, ...(held ? { held } : {}), ...(lies ? { lies } : {}), text: cookedText(count, reason, held, lies) };
+      return { ...base, count, reason, ...(held ? { held } : {}), ...(lies ? { lies } : {}), text: cookedText(count, reason, held, lies, raw) };
     }
     case 'worked': {
       const { doing, thing, count, reason, text } = data;

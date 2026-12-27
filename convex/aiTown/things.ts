@@ -393,7 +393,7 @@ export function thingsInView(opts: {
   const makeHere = (verb: 'bake' | 'cook', thing: ThingDef) => {
     const foods = foodsMade(verb === 'bake' ? 'baking' : 'cooking', (kind) => knowsStack(opts.contract, kind));
     const can = free ? foods.filter((makes) => planMake(makes, [thing], opts.states, viewer, (id) => opts.makerOf?.(id), feeDue).ok) : [];
-    return knowsFoods ? can.map((makes) => `${verb} ${askedAs(makes)}`) : can.length ? [verb] : [];
+    return knowsFoods ? can.map((makes) => `${verb} ${askedAs(makes, viewer.carrying?.kind)}`) : can.length ? [verb] : [];
   };
   // Berries picked already are what "eat berries" eats, so the bush is offered by its own name.
   const picked = knowsFoods && (opts.carrying?.kind === BERRIES || stacksInReach(stacks.values(), viewer).some((s) => s.kind === BERRIES));

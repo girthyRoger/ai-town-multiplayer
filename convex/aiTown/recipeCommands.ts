@@ -3,10 +3,11 @@
 import { v } from 'convex/values';
 import { Town, answeredAtOnce, handsOf } from './command';
 import type { Making } from './crafting';
-import { FIRST_MADE, MakePlan, RECIPES, madeBy, makerAt, making, planMake } from './recipes';
-import { bakeRefusal, cookRefusal, sawRefusal, toolmakingRefusal } from './refusals';
+import { FIRST_MADE, MakePlan, RECIPES, madeBy, makerAt, making, paceOf, planMake } from './recipes';
+import { bakeRefusal, cookRefusal, gutRefusal, sawRefusal, smithyRefusal, toolmakingRefusal } from './refusals';
 import { nearestCell } from './vision';
 import { feesDue } from './rents';
+import { GUTTED_FISH } from './stacks';
 import { beginWork } from './work';
 import { InSpirits, inSpirits } from './workSpeed';
 
@@ -35,7 +36,8 @@ function begin(town: Town, playerId: string, doing: Making['doing'], made: MakeP
     delete who.carrying;
     if (carrying!.count > made.raw.count) who.carrying = { ...carrying!, count: carrying!.count - made.raw.count };
   }
-  return beginWork(town, playerId, making(doing, made, how), { because, towards: nearestCell(made.thing, who.position).cell });
+  const { thing } = made;
+  return beginWork(town, playerId, making(doing, made, { count: how.count, ...paceOf(made.makes, who, how) }), { because, ...(thing ? { towards: nearestCell(thing, who.position).cell } : {}) });
 }
 
 // As the engine has always said it, of all work.
@@ -77,5 +79,29 @@ export const recipeCommands = {
     apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'sawing', made, { count, because, spirits }),
     error: (_, { reason }) => error('sawing', reason),
     refusal: (_, refused) => sawRefusal(refused),
+  }),
+  // Ore, or scrap, into metal in a furnace of their own, with the wood that is in it (town-beo.7).
+  smelt: answeredAtOnce({
+    args: { ...args, food: v.string() },
+    plan: (town, { playerId, food }) => plan(town, playerId, 'smelting', food),
+    apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'smelting', made, { count, because, spirits }),
+    error: (_, { reason }) => error('smelting', reason),
+    refusal: ({ food }, refused, town) => smithyRefusal(refused, town.nameOf, food),
+  }),
+  // A tool of metal, nails or a blade at an anvil of their own, of what is in it, with a hammer (town-beo.7): `count` of them, or one.
+  forge: answeredAtOnce({
+    args: { ...args, food: v.string() },
+    plan: (town, { playerId, food }) => plan(town, playerId, 'forging', food),
+    apply: (town, { playerId, count = 1, because, spirits }, made) => begin(town, playerId, 'forging', made, { count, because, spirits }),
+    error: (_, { reason }) => error('forging', reason),
+    refusal: ({ food }, refused, town) => smithyRefusal(refused, town.nameOf, food),
+  }),
+  // All the raw fish they carry, with a knife, wherever they stand (town-beo.8).
+  gut: answeredAtOnce({
+    args: { playerId: v.string(), because: v.optional(v.string()), ...inSpirits },
+    plan: (town, { playerId }) => plan(town, playerId, 'gutting', GUTTED_FISH),
+    apply: (town, { playerId, because, spirits }, made) => begin(town, playerId, 'gutting', made, { because, spirits }),
+    error: (_, { reason }) => error('gutting', reason),
+    refusal: (_, refused) => gutRefusal(refused),
   }),
 };

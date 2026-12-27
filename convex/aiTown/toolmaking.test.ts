@@ -10,6 +10,7 @@ import { ROSA, placedTown, person, standing, LOTS } from './placedTown.forTests'
 import { plotIn } from './soil.forTests';
 import { Carrying } from './stacks';
 import { TIERS, TOOLS, Tier } from './tools';
+import { ROCKS } from './mining';
 import { RECIPES } from './recipes';
 import { wearTool } from './belt';
 import { WORN_OUT } from './wear';
@@ -21,23 +22,29 @@ const wood = (count: number): Carrying => ({ kind: 'wood', count });
 const THINGS = [
   { id: 'tree:9,4', kind: 'tree', cells: [[9, 4]] as Array<[number, number]> },
   { id: 'fishing-spot:1', kind: 'fishing spot', cells: [[9, 5]] as Array<[number, number]> },
+  { id: 'copper-rock:8,4', kind: 'copper rock', cells: [[8, 4]] as Array<[number, number]> },
+  { id: 'anvil:1', kind: 'anvil', cells: [[10, 4]] as Array<[number, number]> },
 ];
-/** One player at (9, 5), with a tree, a fishing spot and a dry field of theirs in reach. */
+/** One player at (9, 5), with a tree, a fishing spot, a rock, an anvil and a dry field of theirs in reach. */
 function yard(player: Parameters<typeof coinsTown>[0][number] | object = {}, cells = 12) {
   const soil = Array.from({ length: cells }, (_, i) => plotIn(7 + (i % 6), 6 + Math.floor(i / 6), 'sown', 'wheat', 'human p:1'));
-  const t = coinsTown([{ id: 'p:1', ...player }], { things: THINGS, soil, world: { rents: feesPaid(['human p:1']) } });
+  const t = coinsTown([{ id: 'p:1', ...player }], { things: THINGS, soil, world: { rents: feesPaid(['human p:1']), things: [{ id: 'anvil:1', holds: [{ kind: 'copper', count: 9 }] }] } });
   t.events();
   return t;
 }
 type Yard = ReturnType<typeof yard>;
 
-// Each job that can be done with a tool now: how it is begun, what one piece takes with bare hands, and how many are done.
-// Mining, hammering and gutting are for the epics that bring them, which add a row.
+// Each job that can be done with a tool: how it is begun, what one piece takes with bare hands, and how many are done.
+// NEEDS_ONE: those that bare hands can't do.
 const first = nextCatch(7).left;
+const NEEDS_ONE = ['mining', 'hammering', 'gutting'];
 const JOBS: Record<string, { begin: [string, object]; ms: number; done: (t: Yard) => boolean; more?: object }> = {
   felling: { begin: ['chop', { seed: 7 }], ms: CHOP_MS, done: (t) => t.game.world.stacks.size > 0 },
   tilling: { begin: ['till', { count: 1 }], ms: TILL_MS, done: (t) => t.game.world.soil.size > 12, more: { position: { x: 3, y: 12 } } },
   fishing: { begin: ['fish', { seed: 7 }], ms: first, done: (t) => t.p('p:1').carrying?.kind === 'raw fish' },
+  mining: { begin: ['mine', {}], ms: ROCKS['copper rock'].ms, done: (t) => t.game.world.things.get('copper-rock:8,4')?.minedFor !== undefined },
+  hammering: { begin: ['forge', { food: 'nails' }], ms: RECIPES.nails.ms, done: (t) => t.p('p:1').carrying?.kind === 'nails' },
+  gutting: { begin: ['gut', {}], ms: RECIPES['gutted fish'].ms, done: (t) => t.p('p:1').carrying?.kind === 'gutted fish', more: { carrying: { kind: 'raw fish', count: 1 } } },
   watering: { begin: ['water', {}], ms: WATER_MS, done: (t) => [...t.game.world.soil.values()].some((p) => p.cell.is === 'growing'), more: { carrying: { kind: 'water', count: 1 } } },
 };
 const toolOf = (job: string, tier: Tier) => Object.keys(TOOLS).find((kind) => TOOLS[kind].job === job && TOOLS[kind].tier === tier);
@@ -66,7 +73,8 @@ describe.each(ROWS)('%s with a tool of the tier %s: %s', (job, tier, kind) => {
   };
   test('a piece takes its time over the speed of the tool, in any mood, and wears it by one use', () => {
     expect(takes({ belt: [tool(kind)] }, ms / speed)).toEqual([false, true]);
-    expect(takes({}, ms)).toEqual([false, true]);
+    if (NEEDS_ONE.includes(job)) expect(yard(more).attempt(begin[0], { playerId: 'p:1', ...begin[1] })).toMatch(/: (noTool|noPickaxe)$/);
+    else expect(takes({}, ms)).toEqual([false, true]);
     // In the arms it does nothing; there water has to be, and no work starts with the arms full.
     const t = begun({ belt: [tool(kind)] });
     t.pass(ms / speed + 1);
@@ -91,7 +99,7 @@ describe.each(ROWS)('%s with a tool of the tier %s: %s', (job, tier, kind) => {
     const who = { belt: [tool(kind)] as Carrying[] | undefined };
     let uses = 0;
     for (; who.belt; uses++) wearTool(who, TOOLS[kind].job);
-    expect(uses).toBe(job === 'felling' ? 50 : 100);
+    expect(uses).toBe({ felling: 50, mining: 50, hammering: 200 }[job] ?? 100);
   });
 });
 
