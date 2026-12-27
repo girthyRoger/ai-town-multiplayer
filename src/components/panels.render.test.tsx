@@ -124,9 +124,10 @@ test("what is in nobody's building is nobody's, and what its owner asks for it i
   expect(priced.says('bed')).toBe('|Owner|Bram|Fee|A night here|7|');
 });
 
-test('a bed shows who sleeps in it', () => {
-  const { says } = furnished([person('p:1', 5, 5, { sleep: { on: 'bed', since: 0, thingId: 'bed:1' } as any })]);
-  expect(says('bed')).toContain('|Asleep in it|Ada|');
+test('a bed names the guest who sleeps in it, and of its owner, who is named already, says only that they do', () => {
+  const asleep = (human: string) => furnished([person('p:1', 5, 5, { human, sleep: { on: 'bed', since: 0, thingId: 'bed:1' } as any })]).says('bed');
+  expect(asleep('character:ada')).toBe('|Owner|Bram|Asleep in it|Ada|');
+  expect(asleep(BRAM.character)).toBe('|Owner|Bram|Asleep in it|');
 });
 
 test('nobody is told to be at work at a thing: they are drawn there', () => {
