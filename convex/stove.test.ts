@@ -92,10 +92,10 @@ test('what is roasted is not made at it: that is said, of what is named and of w
   expect(await empty.refused(NEW)(cook, { food: 'fish stew' })).toBe('What is in this stove does not make fish stew.');
   // And the other way round.
   const pit = await kitchen({ stove: LIT, as: 'fire pit' });
-  expect(await pit.refused(NEW)(cook, { food: 'pumpkin soup' })).toBe("You can't cook pumpkin soup at this fire pit: it wants another fire.");
-  expect(await pit.refused(NEW)(cook)).toBe("There's nothing to cook here now: not in this fire pit, and not in your arms.");
+  expect(await pit.refused(NEW)(cook, { food: 'pumpkin soup' })).toBe("You can't cook pumpkin soup at this campfire: it wants another fire.");
+  expect(await pit.refused(NEW)(cook)).toBe("There's nothing to cook here now: not in this campfire, and not in your arms.");
   const away = await kitchen({ far: true });
-  expect(await away.refused(NEW)(cook, { food: 'pumpkin soup' })).toBe("There's no stove within reach. Nearest: a stove 3 cells north-west.");
+  expect(await away.refused(NEW)(cook, { food: 'pumpkin soup' })).toBe("There's no stove within reach. Nearest: a stove at 4: 79-80.");
 });
 
 describe('a CLI from before it', () => {
@@ -144,7 +144,7 @@ describe('a CLI from before it', () => {
     expect(await lit.refused(OLD)(cook, { food: 'fish stew' })).toBe("There's no fire pit within reach. Nearest: a fire pit 3 cells north-west.");
     // With a fire of the other kind in view, that there is none is not said: it sees one.
     expect(await lit.refused(OLD)(cook, { food: 'baked potato' })).toBe("There's no fire pit within reach.");
-    expect(await lit.refused(NEW)(cook, { food: 'baked potato' })).toBe("There's no fire pit within reach, and none in view.");
+    expect(await lit.refused(NEW)(cook, { food: 'baked potato' })).toBe("There's no campfire within reach, and none in view.");
   });
 
   test('of what it was answered is put in, and then was not, it is told as of a fire pit', async () => {

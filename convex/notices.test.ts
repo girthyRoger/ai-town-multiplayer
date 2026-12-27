@@ -4,7 +4,7 @@ import { RELEASED_CONTRACT } from './aiTown/busySpot.forTests';
 import { BY_MAP, readingSpot, refusal } from './aiTown/readingSpot.forTests';
 import { NOTICE_LENGTH } from './aiTown/notices';
 import { NOTICES_CONTRACT } from './contract';
-import { notice, read } from './town';
+import { look, notice, read } from './town';
 import { market } from './world';
 
 const spot = async () => {
@@ -97,6 +97,14 @@ test('one whose writer is no more is told no more', async () => {
   await t.put('Theo', 'Up.');
   await t.db.delete(t.characters.Theo);
   expect(await t.lines()).toEqual([]);
+});
+
+test('next to the board, `look` says that one can put up a notice, and not from afar or to a CLI from before them', async () => {
+  const t = await spot();
+  const actions = async (contract: string) => (await t.on(contract)('Theo', look)).things.find((x: any) => x.kind === 'board').actions;
+  expect([await actions(NOTICES_CONTRACT), await actions(RELEASED_CONTRACT)]).toEqual([['read', 'notice'], ['read']]);
+  await t.set('Theo', { position: { x: 5, y: 9 } });
+  expect(await actions(NOTICES_CONTRACT)).toEqual([]);
 });
 
 test('the CLI from before notices reads the board as it always did, and can put none up', async () => {

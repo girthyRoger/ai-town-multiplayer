@@ -43,7 +43,7 @@ test('no two kinds share a name, but for the berries on a bush and those that we
 
 describe('a kind that came with building', () => {
   const ANVIL = { id: 'anvil:9,5', kind: 'anvil', cells: [[9, 5]] };
-  const look = () => thingsInView({ from: { x: 8, y: 5 }, things: [ANVIL], states: new Map([[ANVIL.id, { id: ANVIL.id, wear: 80 }]]), places: [], eaterOf: () => undefined, nameOf: (id) => id, canSeePlayer: () => true, contract: NEWEST, belt: [{ kind: 'mallet', count: 1 }] });
+  const look = (closer?: boolean) => thingsInView({ closer, from: { x: 8, y: 5 }, things: [ANVIL], states: new Map([[ANVIL.id, { id: ANVIL.id, wear: 80 }]]), places: [], eaterOf: () => undefined, nameOf: (id) => id, canSeePlayer: () => true, contract: NEWEST, belt: [{ kind: 'mallet', count: 1 }] });
   const seen = () => {
     const t = coinsTown([{ id: 'p:1', position: { x: 1, y: 5 } }], { things: [{ ...ANVIL, id: 'anvil:18,5', cells: [[18, 5]] }] });
     t.events();
@@ -65,10 +65,11 @@ describe('a kind that came with building', () => {
   };
 
   test('is told as its teller says, with where it is; what is for a closer look is left out', () => {
-    expect(toldAs({ state: 'free', price: 2, wear: 'nearly worn out', actions: ['forge'], detail: 'All there is to say.' }, look)).toEqual([
+    expect(toldAs({ state: 'free', price: 2, wear: 'nearly worn out', actions: ['forge'], detail: 'All there is to say.' }, () => look())).toEqual([
       { id: ANVIL.id, kind: 'anvil', state: 'free', price: 2, wear: 'nearly worn out', actions: ['forge'], text: 'p:2 left the anvil at 80, in reach, and there is a mallet at hand.', distance: 1, direction: 'east', nearest: { x: 9, y: 5 }, near: null, cells: [[9, 5]] },
     ]);
-    expect(toldAs({}, look)).toMatchObject([{ actions: [] }]);
+    expect(toldAs({}, () => look())).toMatchObject([{ actions: [] }]);
+    expect(toldAs({ detail: 'All there is to say.' }, () => look(true))).toMatchObject([{ detail: 'All there is to say.' }]);
   });
 
   test('and is seen as it comes into view, by a CLI that knows it', () => {

@@ -47,7 +47,7 @@ import { putDownWork } from './aiTown/work';
 import { InSpirits, spiritsOf, spiritsText } from './aiTown/workSpeed';
 import { WORKS } from './aiTown/works';
 import { kindFor } from './aiTown/toldKinds';
-import { NO_STORE, inWordsOf } from './aiTown/refusals';
+import { NO_STORE } from './aiTown/refusals';
 import { loadKept } from './aiTown/kept';
 import { Chapter, loadChapter } from './aiTown/chapter';
 import { Remembered } from './aiTown/lately';
@@ -68,8 +68,8 @@ export type WorldDoc = Doc<'worlds'>;
 export type WorldPlayer = WorldDoc['players'][number];
 
 /** A refusal for want of something within reach, with the nearest there is in view. */
-export const pointing = (why: string, next: ThingInView | undefined | null, none = ', and none in view.') =>
-  next ? `${why} Nearest: ${describeThing(next)}.` : `${why.slice(0, -1)}${none}`;
+export const pointing = (contract: string | undefined, why: string, next: ThingInView | undefined | null, none = ', and none in view.') =>
+  next ? `${why} Nearest: ${describeThing(next, contract)}.` : `${why.slice(0, -1)}${none}`;
 
 /** What a player is answered is done, sent with the command, so that they are told if it then is not (`notDone`, town-gko.5). */
 export const answered = (me: WorldPlayer, what: string, count: number, into?: string) => ({ character: me.human!, what, count, ...(into ? { into } : {}) });
@@ -81,9 +81,9 @@ export function refuseIfNoStore(contract: string | undefined) {
 }
 
 // No store within reach, pointing to the nearest in view.
-export function refuseNoStoreInReach(world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState): never {
+export function refuseNoStoreInReach(contract: string | undefined, world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState): never {
   const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isStore(t.kind));
-  throw new ConvexError(pointing(NO_STORE, next));
+  throw new ConvexError(pointing(contract, NO_STORE, next));
 }
 
 /** How my mood changes the speed of the work I begin (town-eno.8, aiTown/workSpeed.ts), or changed that of the sleep I get up from, told in the reply to a CLI that knows of it; nothing in a neutral mood. */
@@ -107,23 +107,20 @@ export type AtWork<Refused> = {
   at?: string;
   // Said to someone beside a thing that is used from on it alone.
   besideIt?: string;
-  // Of their CLI, for what an older one knows by another name.
-  contract?: string;
 };
 
-export async function refuseWork<Refused extends WorkRefused>(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, plan: Refused, { refusal, at, besideIt, contract }: AtWork<Refused>): Promise<never> {
-  const said = (text: string) => new ConvexError(inWordsOf(contract, text));
+export async function refuseWork<Refused extends WorkRefused>(contract: string | undefined, db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, plan: Refused, { refusal, at, besideIt }: AtWork<Refused>): Promise<never> {
   const info = await loadPlayerInfo(db, world._id, plan.reason === 'taken' ? [plan.by] : []);
   const why = refusal(plan, (id) => playerName(info, id));
-  if (plan.reason === 'otherKind') throw said(`${why} ${dropHint(plan.holding)}`);
-  if (plan.reason !== 'none') throw said(why);
+  if (plan.reason === 'otherKind') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
+  if (plan.reason !== 'none') throw new ConvexError(why);
   const map = await mapAfter(db, world, carry);
   const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
   const next = inView.find((t) => t.kind === at);
   const beside = besideIt && next && isAtWrongSide(me.position, next) ? ` ${besideIt}` : '';
   // That none is in view is not said to one beside another fire, nor to one whose older CLI calls something in view the same.
   const alike = !!at && asTold(contract, inView).some((t) => t.kind === kindFor(contract, at));
-  throw said(`${pointing(why, next, alike || ('other' in plan && plan.other) ? '.' : undefined)}${beside}`);
+  throw new ConvexError(`${pointing(contract, why, next, alike || ('other' in plan && plan.other) ? '.' : undefined)}${beside}`);
 }
 
 /** Things as a CLI is told of them: each as the kind it knows it as, and none it knows of as nothing (toldKinds.ts). */
@@ -371,6 +368,8 @@ export function thingsFrom(
   debtActions?: string[],
   // Their CLI's, for what is told of a thing that an older one has no word for (town-eno.9).
   contract?: string,
+  // For a closer look at one of them (aiTown/about.ts).
+  closer?: boolean,
 ): ThingInView[] {
   const visible = visiblePlayerIds(me, world.players, world.conversations);
   const eaters = new Map(queued);
@@ -405,6 +404,7 @@ export function thingsFrom(
     talking: inTalk(world, me),
     debtActions,
     contract,
+    closer,
     ...(carry
       ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, feeDue: feesDue(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),

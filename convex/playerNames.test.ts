@@ -187,5 +187,6 @@ describe('players are named, never by id (town-j75)', () => {
         .map(([path, s]) => `${who}${path}: ${s}`),
     );
     expect(leaks).toEqual([]);
-  });
+    // Real work: the engine plays all of it.
+  }, 60_000);
 });

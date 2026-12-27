@@ -14,7 +14,7 @@ import { plotIn } from './aiTown/soil.forTests';
 import { blocksOf } from './aiTown/soilBlocks';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, TOOLS_CONTRACT } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, TOOLS_CONTRACT } from './contract';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, placedNow, previousConversation, worldState } from './world';
 import { hashSecret } from './util/signIn';
@@ -1220,6 +1220,63 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     await t.engineRun();
     expect(await t.now('Tess', till)).toMatchObject({ count: 3, asked: 100_000, already: true });
   });
+
+  test('till with a box tills it, and says which cells, what is passed over and why; one cell, a count and a second time say their cells too (town-zy8.4, .5)', async () => {
+    const t = await farmers([plot(6, 4), plot(9, 5, 'bare', 'Theo')]);
+    const tilling = (args: object = {}) => t.on(GROUND_CONTRACT)('Tess', till, args);
+    const refused = (args: object) => tilling(args).then(() => 'done', (e: any) => e.data);
+    const stays = 'You are told when you stop, and why; what is tilled by then stays tilled.';
+    const passed = [
+      { where: '(6, 4)', why: 'your field already' },
+      { where: '4-6: 8', why: "beside Theo's field, where a strip of grass stays" },
+      { where: '(4, 6)', why: 'a berry bush' },
+      { where: '(6, 6)', why: 'dirt path' },
+    ];
+    const reply = await tilling({ box: ' 4-8  4-6 ' });
+    expect(reply).toEqual({
+      x: 4, y: 4, direction: null, count: 9, where: '4: 4-5, 7; 5: 4-7; 6: 5, 7', passed, already: false,
+      text: `You start tilling 9 cells, one after another: 4: 4-5, 7; 5: 4-7; 6: 5, 7. Not tilled: (6, 4) is your field already; 4-6: 8 is beside Theo's field, where a strip of grass stays; (4, 6) is a berry bush; (6, 6) is dirt path. ${stays}`,
+    });
+    expect(await tilling({ box: '4-8 4-6' })).toMatchObject({ already: true, where: reply.where, text: `You are already tilling that box; still to till: ${reply.where}.` });
+    for (const args of [{ box: '4-8 4-7' }, { count: 3 }, { direction: 'north' }]) expect(await refused(args)).toMatch(/^You're still tilling another cell/);
+    await t.on(GROUND_CONTRACT)('Tess', stop);
+    expect(await tilling({ box: '38-99 39' })).toMatchObject({ count: 2, where: '39: 38-39', passed: [], text: `You start tilling 2 cells, one after another: 39: 38-39. The rest of the box is outside the town. ${stays}` });
+    await t.on(GROUND_CONTRACT)('Tess', stop);
+    expect(await tilling({ direction: 'west' })).toEqual({ x: 4, y: 5, direction: 'west', where: '(4, 5)', already: false, text: 'You start tilling (4, 5). You are told when it is done; if you move, talk or stop before that, no soil is made.' });
+    expect(await tilling({ direction: 'west' })).toMatchObject({ already: true, text: 'You are already tilling (4, 5).' });
+    await t.on(GROUND_CONTRACT)('Tess', stop);
+    expect(await tilling({ count: 3 })).toEqual({ x: 5, y: 5, direction: null, count: 3, already: false, text: `You start tilling 3 cells, one after another, from (5, 5). ${stays}` });
+    expect(await tilling({ count: 3 })).toMatchObject({ already: true, text: 'You are already tilling 3 cells.' });
+    await t.on(GROUND_CONTRACT)('Tess', stop);
+    // Refused, with the reason.
+    expect(await refused({ box: '6 4' })).toBe('Nothing in that box can be tilled. Not tilled: (6, 4) is your field already.');
+    expect(await refused({ box: '40-44 2' })).toBe('That box is outside the town, whose cells are from (0, 0) to (39, 39).');
+    expect(await refused({ box: '8-4 2' })).toBe('"8-4 2" is no box of cells. A box is x first, then y: town till 38-42 20-22; one cell is town till 38 20.');
+    for (const other of [{ count: 2 }, { direction: 'north' }]) expect(await refused({ box: '4 4', ...other })).toBe('Say a box of cells to till, how many, or the direction of one: only one of these.');
+    expect(await t.refused(till, { box: '4 4' })).toBe('Tilling a box of cells needs a newer town CLI. Update the town CLI.');
+  });
+
+  test('a box of the whole town, from the command to what is saved: the answer, the job and the soil stay small (town-zy8.5)', async () => {
+    const t = await farmers([]);
+    const reply = await t.on(GROUND_CONTRACT)('Tess', till, { box: '0-39 0-39' });
+    // All but the bush and the path.
+    expect(reply).toMatchObject({ count: 1598, passed: [{ where: '(4, 6)', why: 'a berry bush' }, { where: '(6, 6)', why: 'dirt path' }] });
+    expect(JSON.stringify(reply).length).toBeLessThan(700);
+    const saved = async () => (await t.db.get(t.worldId)).players.find((p: any) => p.id === t.idOf('Tess')).tilling;
+    // Saved, and loaded again, by each step of the engine. The time that a cell and the way to it take is left out.
+    const STEPS = 45;
+    await t.engineRun();
+    for (let i = 0; i < STEPS; i++) {
+      const tilling = await saved();
+      await t.patchPlayer('Tess', { position: { x: tilling.x, y: tilling.y }, pathfinding: undefined, energy: undefined, tilling: { ...tilling, left: 0 } });
+      await t.engineRun();
+      expect(JSON.stringify(await saved()).length).toBeLessThan(300);
+    }
+    expect((await saved()).run).toMatchObject({ count: 1598, done: STEPS });
+    const cells = t.rows('soilBlocks').reduce((n, row) => n + row.plots.length, 0);
+    expect(cells).toBe(STEPS);
+    expect(await t.on(GROUND_CONTRACT)('Tess', till, { box: '0-39 0-39' })).toMatchObject({ already: true, count: 1598 });
+  }, 60_000);
 
   test('till is refused with the reason (town-ryd.2 criteria 3, 7)', async () => {
     const t = await farmers([plot(5, 4)]);
@@ -6055,6 +6112,10 @@ describe('the bookshelf (town-0jt.2)', () => {
     await t.heard('Theo');
     await comesIntoView();
     expect((await t.heard('Theo')).events).toMatchObject([{ kind: 'seen', text: expect.stringContaining('the bookshelf') }]);
+    // One that knows the ground is told where they are, beside where it is (town-zy8.8); an older one is not.
+    await comesIntoView();
+    expect(await t.heard('Theo', GROUND_CONTRACT)).toMatchObject({ you: { where: '(7, 5)' }, events: [{ kind: 'seen' }] });
+    expect(await t.heard('Theo')).not.toHaveProperty('you');
     await t.heard('Theo', HEALTH_CONTRACT);
     await comesIntoView();
     expect((await t.heard('Theo', HEALTH_CONTRACT)).events).toEqual([]);
