@@ -10,8 +10,9 @@ export const nightEnds = (clock: Clock | undefined) => timeOfDay(clock).day * DA
 /** The character who has it for this night. */
 export const guestOf = ({ guest }: Pick<Placed, 'guest'>, clock: Clock | undefined): string | undefined => (guest && guest.until > (clock?.time ?? 0) ? guest.character : undefined);
 
-export function noteGuest(placed: Map<string, Placed>, id: string, character: string, clock: Clock | undefined) {
-  placed.set(id, { ...placed.get(id)!, guest: { character, until: nightEnds(clock) } });
+/** `coins`: what they paid, which they may have back (refunds.ts). */
+export function noteGuest(placed: Map<string, Placed>, id: string, character: string, clock: Clock | undefined, coins: number) {
+  placed.set(id, { ...placed.get(id)!, guest: { character, until: nightEnds(clock), ...(coins ? { coins } : {}) } });
 }
 
 /** They have slept in it as long as one can: the night they paid for is over. */

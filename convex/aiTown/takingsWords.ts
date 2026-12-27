@@ -9,7 +9,7 @@ const WORDS: Record<Takings['for'], (coins: string, goods: string) => string> = 
   night: (coins) => `${AWAY} others paid you ${coins} for nights in your beds.`,
   sale: (coins, goods) => `${AWAY} you sold ${goods} for ${coins}.`,
   order: (coins, goods) => `${AWAY} others brought ${goods} that you asked for, and were paid ${coins} out of what you had set aside. The goods wait at your counter.`,
-  refund: (coins) => `What you had paid to use today was taken down, and you have ${coins} back.`,
+  refund: (coins) => `What you had paid to use is no longer let, and you have ${coins} back.`,
 };
 export const takingsText = ({ for: what, coins, goods = [] }: Takings) =>
   WORDS[what](coinsText(coins), goods.map((g) => told(g)).join(', '));

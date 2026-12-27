@@ -13,7 +13,7 @@ import { RentPlan, applyPrice, feePaidFor, isByNight, lettingTo, notePaid, planP
 export function applyRent(town: Pick<Town, 'world' | 'players'>, who: Actor, { kind, price, thing, owner }: RentPlan & { ok: true }): TookIn[] {
   who.coins = (who.coins ?? 0) - price;
   const byNight = isByNight(kind);
-  if (byNight) noteGuest(town.world.placed, thing, who.human!, town.world.clock);
+  if (byNight) noteGuest(town.world.placed, thing, who.human!, town.world.clock, price);
   else notePaid(town.world, who.human!, thing, owner && price);
   // It is a use of it, so that nobody pays for what is then abandoned.
   careFor(town.world.placed, thing);

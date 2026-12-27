@@ -464,22 +464,22 @@ describe('a sawmill, its counter and a mill (town-r1r)', () => {
   });
 });
 
-describe('what was paid for the use of something that goes (town-r1r.4)', () => {
-  /** Bram beside his bakery, whose oven is let at 3 coins and a bed at 2, with Rosa at the oven and Cy (p:3) at the bed. */
-  const inn = (coins = 5) => {
-    const placed = standing({ kind: 'bakery', ...LOT });
-    placed.set(OVEN, { ...placed.get(OVEN)!, price: 3 });
-    const spot = { x: slotCorner(0).x + 1, y: slotCorner(0).y + 5 };
-    const { id: bed } = addPlaced({ placed }, { kind: 'bed', ...spot, area: BAKERY, price: 2 });
-    const t = town([
-      beside('p:1', { human: BRAM.character, coins }),
-      person('p:2', OVEN_AT.x, OVEN_AT.y + 1, { human: ROSA.character, inside: BAKERY, coins: 3 }),
-      person('p:3', spot.x + 1, spot.y, { inside: BAKERY, coins: 2 }),
-    ], { placed });
-    const coinsOf = (...ids: string[]) => ids.map((id) => t.p(id).coins);
-    return { ...t, bed, coinsOf, pay: (id: string, thing: string) => t.attempt('rent', { playerId: id, thing }), down: () => t.attempt('takeDown', { playerId: 'p:1' }) };
-  };
+/** Bram beside their bakery, whose oven is let at 3 coins and a bed at 2, with Rosa at the oven and Cy (p:3) at the bed. */
+const inn = (coins = 5) => {
+  const placed = standing({ kind: 'bakery', ...LOT });
+  placed.set(OVEN, { ...placed.get(OVEN)!, price: 3 });
+  const spot = { x: slotCorner(0).x + 1, y: slotCorner(0).y + 5 };
+  const { id: bed } = addPlaced({ placed }, { kind: 'bed', ...spot, area: BAKERY, price: 2 });
+  const t = town([
+    beside('p:1', { human: BRAM.character, coins }),
+    person('p:2', OVEN_AT.x, OVEN_AT.y + 1, { human: ROSA.character, inside: BAKERY, coins: 3 }),
+    person('p:3', spot.x + 1, spot.y, { inside: BAKERY, coins: 2 }),
+  ], { placed });
+  const coinsOf = (...ids: string[]) => ids.map((id) => t.p(id).coins);
+  return { ...t, bed, coinsOf, pay: (id: string, thing: string) => t.attempt('rent', { playerId: id, thing }), down: () => t.attempt('takeDown', { playerId: 'p:1' }) };
+};
 
+describe('what was paid for the use of something that goes (town-r1r.4)', () => {
   test('its owner gives a day\'s fee back as they take it down that day, and whoever paid is told', () => {
     const t = inn();
     expect(t.pay('p:2', OVEN)).toBe('done');
@@ -488,7 +488,7 @@ describe('what was paid for the use of something that goes (town-r1r.4)', () => 
     expect(t.down()).toBe('done');
     expect(t.coinsOf('p:1', 'p:2')).toEqual([5, 3]);
     const [told] = t.told('p:2').filter((e) => e.kind === 'takings');
-    expect(takingsText(told)).toBe('What you had paid to use today was taken down, and you have 3 coins back.');
+    expect(takingsText(told)).toBe('What you had paid to use is no longer let, and you have 3 coins back.');
     // It is paid back once.
     expect(t.game.world.rents!.paid).toEqual([]);
   });
@@ -556,6 +556,20 @@ describe('a character who is deleted leaves nothing that is theirs (town-gko.5)'
     expect(t.attempt('takeDown', { playerId: 'p:2' })).toBe('done');
     // Nothing is kept for one who will not come back.
     expect(t.game.world.kept.size).toBe(0);
+  });
+
+  test('what was paid for a day and for a night there is given back, out of what they were paid since they left', () => {
+    const { bed, ...t } = inn();
+    t.input('leave', { playerId: 'p:1' });
+    expect([t.pay('p:2', OVEN), t.pay('p:3', bed), t.coinsOf('p:2', 'p:3')]).toEqual(['done', 'done', [0, 0]]);
+    expect(t.game.world.kept.get(BRAM.character)).toMatchObject({ coins: { count: 5 } });
+    t.told('p:2');
+    t.input('forgetCharacter', { character: BRAM.character });
+    expect(t.coinsOf('p:2', 'p:3')).toEqual([3, 2]);
+    expect(t.game.events.map((e: any) => e.data).filter((e) => e.kind === 'takings').map((e) => [e.playerId, e.coins])).toEqual([['p:2', 3], ['p:3', 2]]);
+    expect(t.game.world.kept.size).toBe(0);
+    // The bed is still theirs for the night.
+    expect(t.row(bed)!.guest).toMatchObject({ character: 'human p:3' });
   });
 
   test('their orders are off and their wares for anyone; what they were building is gone, and what was brought lies there; what they had left before is as it was', () => {

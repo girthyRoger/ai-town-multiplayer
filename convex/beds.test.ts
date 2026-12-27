@@ -71,7 +71,7 @@ test('the night is over once they have slept it out, or when the next morning is
   await slept.as('Rosa', rent);
   await slept.as('Rosa', sleep);
   await slept.engine();
-  expect(guest(slept)).toEqual({ character: slept.characters.Rosa, until: DAY_MS + MORNING });
+  expect(guest(slept)).toEqual({ character: slept.characters.Rosa, coins: 5, until: DAY_MS + MORNING });
   // Morning comes, and they are rested.
   await slept.db.patch(slept.worldId, { clock: { time: DAY_MS + 1 } });
   await slept.change('Rosa', { energy: { value: 99.99 } });

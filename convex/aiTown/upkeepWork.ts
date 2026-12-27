@@ -12,6 +12,7 @@ import { spend } from './needs';
 import { fittingsOf, numberOf } from './placed';
 import type { Player } from './player';
 import { isStore, openToAnyone } from './stores';
+import { giveBack } from './refunds';
 import { UNUSED, careFor, givenUp, repairOf, repairPiece, whyNoRepair } from './upkeep';
 import { repairTime } from './upkeepCommands';
 
@@ -52,6 +53,7 @@ export function giveUpAll(game: Game, character: string) {
   const { placed } = game.world;
   for (const thing of [...placed.values()]) {
     if (thing.owner?.character !== character) continue;
+    game.happened(giveBack(townOf(game, game.lastTick ?? 0), thing.id));
     placed.set(thing.id, { ...thing, idleFor: UNUSED.building.ms });
     game.lapse(thing.id);
   }
