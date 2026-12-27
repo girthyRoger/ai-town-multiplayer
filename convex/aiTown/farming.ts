@@ -79,6 +79,9 @@ export type GroundProblem =
   | { reason: 'notGrass'; classId: string | null }
   | { reason: 'blocked' };
 
+/** The tile class of plain grass. */
+export const GRASS = 'ground.grass';
+
 /** Why a tile can't be soil as the map has it: only plain grass out in the town can. */
 export function groundProblem(map: MapLike, x: number, y: number): GroundProblem | undefined {
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) return { reason: 'outside' };
@@ -86,7 +89,7 @@ export function groundProblem(map: MapLike, x: number, y: number): GroundProblem
   const thing = (map.things ?? []).find((t) => t.cells.some(([cx, cy]) => cx === x && cy === y));
   if (thing) return { reason: 'thing', kind: thing.kind };
   const { classId, walkable } = cellProps(map as Parameters<typeof cellProps>[0], x, y);
-  if (classId !== 'ground.grass') return { reason: 'notGrass', classId };
+  if (classId !== GRASS) return { reason: 'notGrass', classId };
   return walkable ? undefined : { reason: 'blocked' };
 }
 
