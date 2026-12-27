@@ -31,7 +31,7 @@ async function atWork(ctx: MutationCtx, args: { token: string; contract?: string
   const refuse = (why: string, isNone: boolean): never => {
     if (!isNone) throw new ConvexError(why);
     const seen = town.map ? thingsFrom(world, me, town.map, () => SOMEONE, undefined, carry, undefined, args.contract) : [];
-    throw new ConvexError(pointing(why, seen.find((t) => t.kind === BUILDING_SITE)));
+    throw new ConvexError(pointing(args.contract, why, seen.find((t) => t.kind === BUILDING_SITE)));
   };
   return { worldStatus, mine, town, refuse, answered: { character: mine.human! } };
 }

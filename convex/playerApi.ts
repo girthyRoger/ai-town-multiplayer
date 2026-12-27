@@ -68,8 +68,8 @@ export type WorldDoc = Doc<'worlds'>;
 export type WorldPlayer = WorldDoc['players'][number];
 
 /** A refusal for want of something within reach, with the nearest there is in view. */
-export const pointing = (why: string, next: ThingInView | undefined | null, none = ', and none in view.') =>
-  next ? `${why} Nearest: ${describeThing(next)}.` : `${why.slice(0, -1)}${none}`;
+export const pointing = (contract: string | undefined, why: string, next: ThingInView | undefined | null, none = ', and none in view.') =>
+  next ? `${why} Nearest: ${describeThing(next, contract)}.` : `${why.slice(0, -1)}${none}`;
 
 /** What a player is answered is done, sent with the command, so that they are told if it then is not (`notDone`, town-gko.5). */
 export const answered = (me: WorldPlayer, what: string, count: number, into?: string) => ({ character: me.human!, what, count, ...(into ? { into } : {}) });
@@ -81,9 +81,9 @@ export function refuseIfNoStore(contract: string | undefined) {
 }
 
 // No store within reach, pointing to the nearest in view.
-export function refuseNoStoreInReach(world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState): never {
+export function refuseNoStoreInReach(contract: string | undefined, world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState): never {
   const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isStore(t.kind));
-  throw new ConvexError(pointing(NO_STORE, next));
+  throw new ConvexError(pointing(contract, NO_STORE, next));
 }
 
 /** How my mood changes the speed of the work I begin (town-eno.8, aiTown/workSpeed.ts), or changed that of the sleep I get up from, told in the reply to a CLI that knows of it; nothing in a neutral mood. */
@@ -109,7 +109,7 @@ export type AtWork<Refused> = {
   besideIt?: string;
 };
 
-export async function refuseWork<Refused extends WorkRefused>(db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, plan: Refused, { refusal, at, besideIt }: AtWork<Refused>): Promise<never> {
+export async function refuseWork<Refused extends WorkRefused>(contract: string | undefined, db: DatabaseReader, world: WorldDoc, me: WorldPlayer, carry: CarryState, plan: Refused, { refusal, at, besideIt }: AtWork<Refused>): Promise<never> {
   const info = await loadPlayerInfo(db, world._id, plan.reason === 'taken' ? [plan.by] : []);
   const why = refusal(plan, (id) => playerName(info, id));
   if (plan.reason === 'otherKind') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
@@ -117,7 +117,7 @@ export async function refuseWork<Refused extends WorkRefused>(db: DatabaseReader
   const map = await mapAfter(db, world, carry);
   const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === at);
   const beside = besideIt && next && isAtWrongSide(me.position, next) ? ` ${besideIt}` : '';
-  throw new ConvexError(`${pointing(why, next)}${beside}`);
+  throw new ConvexError(`${pointing(contract, why, next)}${beside}`);
 }
 
 // Whether a CLI knows a kind of thing by its own name (toldKinds.ts); none knows one that there is not.
@@ -358,6 +358,8 @@ export function thingsFrom(
   debtActions?: string[],
   // Their CLI's, for what is told of a thing that an older one has no word for (town-eno.9).
   contract?: string,
+  // For a closer look at one of them (aiTown/about.ts).
+  closer?: boolean,
 ): ThingInView[] {
   const visible = visiblePlayerIds(me, world.players, world.conversations);
   const eaters = new Map(queued);
@@ -392,6 +394,7 @@ export function thingsFrom(
     talking: inTalk(world, me),
     debtActions,
     contract,
+    closer,
     ...(carry
       ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, feeDue: feesDue(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),

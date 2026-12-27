@@ -394,6 +394,20 @@ export type Target =
   | { kind: 'player'; id: string; name: string; position: Point }
   | { kind: 'place'; id: string; name: string; place: Place };
 
+/** The places `me` can name: those in view, and those named on the route of a road in view (town-db9). None from a room. */
+export function placesNamed(me: Pick<PlayerLike, 'position' | 'inside'>, places: Place[], map?: { width: number; height: number }): Place[] {
+  const inView = me.inside ? [] : places.filter((place) => canSeePlace(me.position, place));
+  const onRoutes = map ? placesOnRoutes(inView, places, me.position, map) : [];
+  return [...inView, ...onRoutes.filter((p) => !inView.includes(p))];
+}
+
+/** Where a spot is from someone, as an event keeps it: which way and how far off, for an older CLI, and which cell (town-zy8). */
+export const seenFrom = (from: Point, { x, y }: Point) => ({
+  direction: compassDirection(from, { x, y }),
+  cells: Math.round(distance(from, { x, y })),
+  spot: { x: Math.round(x), y: Math.round(y) },
+});
+
 /**
  * Resolve a name typed by `me` to a player (or, unless `playersOnly`, a place) they can see, or a
  * place named on the route of a road they can see (town-db9). Anything else out of view gets the
@@ -415,11 +429,7 @@ export function findTarget(opts: {
     .filter((p) => visible.has(p.id))
     .map((p) => ({ kind: 'player', id: p.id, name: playerName(opts.info, p.id), position: p.position }));
   if (!opts.playersOnly) {
-    const inView = opts.me.inside ? [] : opts.places.filter((place) => canSeePlace(opts.me.position, place));
-    const onRoutes = opts.map ? placesOnRoutes(inView, opts.places, opts.me.position, opts.map) : [];
-    for (const place of [...inView, ...onRoutes.filter((p) => !inView.includes(p))]) {
-      candidates.push({ kind: 'place', id: place.id, name: place.name, place });
-    }
+    for (const place of placesNamed(opts.me, opts.places, opts.map)) candidates.push({ kind: 'place', id: place.id, name: place.name, place });
   }
   // A refusal lists only what is in view, not the places that are nameable through a road's route.
   const seen = candidates.filter((t) => t.kind === 'player' || canSeePlace(opts.me.position, t.place));

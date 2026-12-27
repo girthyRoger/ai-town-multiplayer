@@ -27,7 +27,7 @@ describe('things of use coming into view (town-ntj)', () => {
   test('told as it comes into view, not while it stays in view, and again when they come back to it', () => {
     const t = town([at('fishing spot', 18, 5)]);
     expect(t.to(5)).toEqual([]);
-    expect(t.to(7)).toEqual([{ kind: 'seen', viewer: 'p:1', thingId: 'fishing spot:18,5', thing: 'the fishing spot', direction: 'east', cells: 11 }]);
+    expect(t.to(7)).toEqual([{ kind: 'seen', viewer: 'p:1', thingId: 'fishing spot:18,5', thing: 'the fishing spot', direction: 'east', cells: 11, spot: { x: 18, y: 5 } }]);
     expect([t.to(8), t.to(8), t.to(1)]).toEqual([[], [], []]);
     expect(t.to(7)).toHaveLength(1);
   });

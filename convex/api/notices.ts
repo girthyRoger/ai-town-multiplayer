@@ -20,7 +20,7 @@ export const noticeDef = {
     refuseIfFainted(me, text === undefined ? 'take a notice down' : 'put a notice up', args.contract);
     const map = await loadMap(ctx.db, world);
     if (!thingsInReach(map?.things ?? [], me, (kind) => kind === BOARD).length) {
-      throw new ConvexError(pointing(NO_BOARD, map && thingsFrom(world, me, map, () => SOMEONE).find((t) => t.kind === BOARD)));
+      throw new ConvexError(pointing(args.contract, NO_BOARD, map && thingsFrom(world, me, map, () => SOMEONE).find((t) => t.kind === BOARD)));
     }
     const was = await changeNotice(ctx.db, world._id, tokenDoc._id, world.clock?.time ?? 0, text);
     if (text !== undefined) return { did: 'putUp' as const, notice: text, text: putUpText(text, was) };

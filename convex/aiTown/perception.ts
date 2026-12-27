@@ -23,7 +23,7 @@ import type { EatingFood } from './foods';
 import { Farming } from './farming';
 import { Soil, fieldsInView } from './fields';
 import { isBare } from './soil';
-import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea } from './vision';
+import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea, seenFrom } from './vision';
 import type { Place } from './worldMap';
 import type { DatabaseWriter } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
@@ -275,8 +275,7 @@ export function perceptionEvents(
             other: other.id,
             activity: b.activity,
             was: a.activity,
-            direction: compassDirection(viewer.position, other.position),
-            cells: Math.round(distance(viewer.position, other.position)),
+            ...seenFrom(viewer.position, other.position),
             ...(way?.heading ? { heading: way.heading } : {}),
             ...(towards && 'name' in towards ? { towards: towards.name } : {}),
             ...(towards && 'playerId' in towards ? { towardsPlayer: towards.playerId } : {}),
@@ -307,16 +306,15 @@ export function perceptionEvents(
             viewer: viewer.id,
             conversationId: id,
             members,
-            direction: compassDirection(viewer.position, closest),
-            cells: Math.round(d),
+            ...seenFrom(viewer.position, closest),
           },
           [viewer.id],
         ),
       );
     }
 
-    for (const { thing, cell, distance: d, label } of cameIntoView(was, viewer, world.things, world.places)) {
-      const where = { direction: compassDirection(viewer.position, cell), cells: Math.round(d) };
+    for (const { thing, cell, label } of cameIntoView(was, viewer, world.things, world.places)) {
+      const where = seenFrom(viewer.position, cell);
       events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, ...sinceOf(thing), thing: label, ...where }, [viewer.id]));
     }
 
@@ -324,10 +322,10 @@ export function perceptionEvents(
     for (const thing of world.things) {
       if (isTree(thing)) continue;
       if (thing.area !== viewer.inside) continue;
-      const { distance: d } = thingDistance(thing, viewer.position);
+      const { cell, distance: d } = thingDistance(thing, viewer.position);
       if (!(d <= thingRange(thing))) continue;
       const label = thingLabel(thing, world.places);
-      const where = { direction: compassDirection(viewer.position, thingDistance(thing, viewer.position).cell), cells: Math.round(d) };
+      const where = seenFrom(viewer.position, cell);
       if (before.berries.get(thing.id) === false && after.berries.get(thing.id)) {
         events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: thing.id, thing: label, change: 'berries', ...where }, [viewer.id]));
       }
@@ -353,12 +351,12 @@ export function perceptionEvents(
       const ripe = field.plots.filter((p) => ripened.has(p.id));
       for (const crop of new Set(ripe.map((p) => ripened.get(p.id)!))) {
         if (field.plots.some((p) => before.ripe.get(p.id) === crop)) continue;
-        const { cell, distance: d } = nearestCell(
+        const { cell } = nearestCell(
           { cells: ripe.filter((p) => ripened.get(p.id) === crop).map((p) => [p.x, p.y]) },
           viewer.position,
         );
         const label = thingLabel({ kind: crop, cells: field.plots.map((p) => [p.x, p.y]) }, world.places);
-        const where = { direction: compassDirection(viewer.position, cell), cells: Math.round(d) };
+        const where = seenFrom(viewer.position, cell);
         events.push(makeEvent({ kind: 'thingChanged', viewer: viewer.id, thingId: field.id, thing: label, change: 'ripe', crop, ...where }, [viewer.id]));
       }
     }
@@ -395,8 +393,7 @@ export function messageEvents(
           conversationId: conversation.id,
           members: conversation.participants,
           text,
-          direction: compassDirection(p.position, speaker.position),
-          cells: Math.round(d),
+          ...seenFrom(p.position, speaker.position),
         },
         [p.id],
       ),

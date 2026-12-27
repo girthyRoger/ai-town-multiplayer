@@ -73,6 +73,9 @@ import { tickRaising } from './raising';
 import { Worked, facingTo, putDownFood, putDownWork } from './work';
 import { spiritsOf, workTime } from './workSpeed';
 import { areaAt } from './areas';
+import { parseShape, whereText } from './cells';
+import { passedAtLast } from './refusals';
+import { inFrontOf } from './telling';
 import {
   FarmEndReason,
   Farming,
@@ -82,7 +85,10 @@ import {
   Tilling,
   farmingValidator,
   groundProblem,
-  nextToTill,
+  cellsOfBox,
+  nextOfRun,
+  noteNoWay,
+  noteTilled,
   tillProblem,
   tillingValidator,
 } from './farming';
@@ -144,7 +150,7 @@ import {
   commitmentValidator,
   waitConditionValidator,
 } from './commitment';
-import { approachCell, canSeePlayer, compassDirection, inSight, sameArea } from './vision';
+import { approachCell, canSeePlayer, inSight, sameArea, seenFrom } from './vision';
 import {
   SOCIAL_WORDS,
   Social,
@@ -886,12 +892,14 @@ export class Player {
         time -= tilling.left;
         const made = this.tillCell(game, tilling);
         if (!run) return this.stopWork(game, made ? 'done' : 'spoiled');
-        if (made) run.done += 1;
+        if (made) noteTilled(run, tilling);
       }
-      const next = run && run.done < run.count ? nextToTill(this.groundToTill(game), this, run) : undefined;
+      const next = run && nextOfRun(this.groundToTill(game), this, run, tilling);
       if (!next) return this.stopWork(game, 'done');
       Object.assign(tilling, next, { left: workTime(TILL_MS, { ...tilling, speed: toolSpeed(this, 'tilling') }) });
       this.turnTo(next);
+      // To find no way takes a look over the whole map, and a box can have many such cells: one a tick.
+      if (at === 'noWay') return;
       // At 0 they fall asleep on the next tick, as ever.
       if (this.energy && this.energy.value <= 0) return;
     }
@@ -933,8 +941,8 @@ export class Player {
   /** The cell they are at, or on the way to, is not to be done after all: they can't get there. */
   private passOver() {
     const { tilling, farming } = this;
-    const [work, at] = tilling ? [tilling.run, tilling] : [farming, farming?.at];
-    if (work && at) work.passed = [...new Set([...(work.passed ?? []), plotId(at.x, at.y)])];
+    if (tilling?.run) noteNoWay(tilling.run, tilling);
+    if (farming?.at) farming.passed = [...new Set([...(farming.passed ?? []), plotId(farming.at.x, farming.at.y)])];
   }
 
   /** Who they are, as it is kept with the soil. */
@@ -999,7 +1007,13 @@ export class Player {
     const reason = ended as FarmEndReason;
     if (tilling) {
       const { x, y, run } = tilling;
-      game.recordEvent({ kind: 'tilled', playerId: this.id, x, y, reason, ...(run ? { tiles: run.done, asked: run.count } : {}) }, [this.id]);
+      // Of a run begun before its cells were noted, not all are known: then none is told.
+      const noted = run ? parseShape(run.tilled ?? '')! : reason === 'done' ? [[x, y]] : [];
+      const cells = !run || noted.length === run.done ? noted : [];
+      // What of a box they came to the end of was not to be tilled after all.
+      const passed = run?.box && reason === 'done' ? passedAtLast(this.groundToTill(game), this, (id) => playerName(game.playerDescriptions, id), cellsOfBox(run.box)) : [];
+      const told = { ...(run ? { tiles: run.done, asked: run.count } : {}), ...(cells.length ? { where: whereText(cells) } : {}), ...(passed.length ? { passed } : {}) };
+      game.recordEvent({ kind: 'tilled', playerId: this.id, x, y, reason, ...told }, [this.id]);
     } else if (farming) {
       const { crop, done: tiles, bucket } = farming;
       if (farming.doing === 'watering') {
@@ -1254,7 +1268,8 @@ export class Player {
     if (atWork) {
       this.walkedAtWork();
     } else if (!meeting) {
-      game.recordEvent({ ...end, playerId: this.id }, [this.id]);
+      const front = end.kind === 'arrived' ? inFrontOf(game.worldMap, end.destination) : undefined;
+      game.recordEvent({ ...end, playerId: this.id, ...(front ? { front } : {}) }, [this.id]);
       // Someone who was walked to where they were last seen (town-9uw), and is not in view from there.
       const sought = this.commitment?.kind === 'walk' && end.kind === 'arrived' ? this.commitment.seeking : undefined;
       const them = sought && game.world.players.get(parseGameId('players', sought));
@@ -1882,8 +1897,7 @@ export const playerInputs = {
               way,
               seen,
               place,
-              direction: compassDirection(viewer.position, player.position),
-              cells: Math.round(distance(viewer.position, player.position)),
+              ...seenFrom(viewer.position, player.position),
             },
             [viewer.id],
           );
