@@ -158,6 +158,8 @@ export const UNUSED: Record<'workbench' | 'building', { ms: number; now: Exclude
   building: { ms: 7 * DAY_MS, now: 'abandoned' },
 };
 const unusedOf = (kind: string) => (kind === WORKBENCH ? UNUSED.workbench : BUILDS[kind]?.classId ? UNUSED.building : undefined);
+/** By kind of what is built: how long it stands unused before anyone may take it down. For the books. */
+export const unusedMs = (): Record<string, number> => Object.fromEntries(Object.keys(BUILDS).flatMap((kind) => (unusedOf(kind) ? [[kind, unusedOf(kind)!.ms]] : [])));
 /** What something that stands, and has an owner, is as nobody has used it for so long; undefined: still theirs. */
 export function givenUp({ kind, site, owner, idleFor }: Pick<Placed, 'kind' | 'site' | 'owner' | 'idleFor'>): Exclude<Lapsed, 'gone'> | undefined {
   const unused = unusedOf(kind);

@@ -540,7 +540,7 @@ function whyBefore(command: string, reason: string, contract: string): string | 
   return rented && !knows(contract, ECONOMY_CONTRACT) ? unpaidText({ kind: rented[0], price: rented[1].price }, false) : undefined;
 }
 // What a command does, where its name is not the word for it.
-const DOES: Record<string, string> = { placeSite: 'mark the ground', work: 'build', takeDown: 'take it down' };
+const DOES: Record<string, string> = { placeSite: 'mark the ground', work: 'build', takeDown: 'take it down', repair: 'repair it' };
 /** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
 export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = ECONOMY_CONTRACT) => {
   const why = whyBefore(command, reason, contract) ?? inWordsOf(contract, saved);

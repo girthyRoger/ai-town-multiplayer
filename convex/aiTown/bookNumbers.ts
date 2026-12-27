@@ -3,6 +3,7 @@
 // out of its own table, and takes its name out of `STILL_TO_COME` in books.test.ts; the books need no other change.
 import { LAPSES_AFTER, PIECE_ENERGY, PIECE_MS, piecesOf } from './building';
 import type { Tier } from './tools';
+import { WEARS, repairs, unusedMs } from './upkeep';
 
 /** How something is raised (town-beo.4). */
 export type Raising = {
@@ -44,4 +45,5 @@ export const NUMBERS: {
   upkeep?: () => Upkeep;
 } = {
   raising: () => ({ pieceMs: PIECE_MS, pieceEnergy: PIECE_ENERGY, piecesOf, lapsesAfterMs: LAPSES_AFTER }),
+  upkeep: () => ({ repairs: Object.fromEntries(Object.entries(repairs()).map(([kind, { material, count }]) => [kind, { [material]: count }])), wears: WEARS, unusedMs: unusedMs() }),
 };

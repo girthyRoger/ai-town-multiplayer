@@ -48,7 +48,7 @@ test('town-8lk.6, criterion 13: baking needs a lit oven; wood is fuel only, and 
   // Lit, with nothing in it to bake; out, and it keeps its flour and water.
   for (const held of [{}, { flour: 1 }, { water: 1 }]) expect(bakery(undefined, [readyOven(held)]).attempt('bake', { playerId: 'p:1' })).toBe("Can't bake: lacks");
   t.pass(3 * HOUR);
-  expect(t.state()).toEqual({ id: OVEN_1.id, flour: 2, water: 2 });
+  expect(t.state()).toEqual({ id: OVEN_1.id, flour: 2, water: 2, wear: 1 });
   expect(fireShown(t.game.world.things, OVEN_1)).toEqual({ fire: 'out' });
 });
 

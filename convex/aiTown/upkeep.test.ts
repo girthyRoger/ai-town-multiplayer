@@ -12,6 +12,7 @@ import { Placed, addPlaced, passRow, placedId } from './placed';
 import { BRAM, LOTS, ROSA, map, person, placedTown, standing } from './placedTown.forTests';
 import type { SerializedPlayer } from './player';
 import { RECIPES } from './recipeTable';
+import { notDoneText } from './refusals';
 import { LAYOUTS, slotCorner } from './rooms';
 import type { ThingState } from './things';
 import { STOVE_WORN, UNUSED, WEARS, repairs, repairOf, wearOf } from './upkeep';
@@ -126,6 +127,12 @@ describe('the stove (town-b4k.10)', () => {
     t.input('moveTo', { playerId: 'p:2', destination: null });
     t.pass(1);
     expect([t.wear(STOVE.id), t.p('p:2').carrying, t.p('p:2').crafting]).toEqual([50, { kind: 'wood', count: 7 }, undefined]);
+  });
+
+  test('a repair that was answered as begun and then was not is told in words', () => {
+    const t = town([cook('p:1')], { world: { things: [{ id: STOVE.id, wear: 90 }] } });
+    t.attempt('repair', { playerId: 'p:1', answered: { character: 'human p:1' } });
+    expect(t.told('p:1').filter((e) => e.kind === 'notDone').map((e) => notDoneText(e))).toEqual(['You did not repair it after all. Why, at the time: The stove is repaired with logs, and you carry none.']);
   });
 
   test('how worn it is stays as its fire goes out and it is emptied, and one that is mended stays so', () => {

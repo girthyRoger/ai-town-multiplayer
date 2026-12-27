@@ -9,6 +9,8 @@ import * as refusals from './refusals';
 import { HELD, recipeAmountsIn, refusalTexts, refusalsGivingAway } from './refusals.forTests';
 import { rentRefusal } from './rents';
 import { noUseText, siteText } from './sites';
+import { repairs } from './upkeep';
+import { repairRefusal } from './upkeepText';
 
 const nameOf = () => 'Theo';
 /** By function, what it is asked with beside the plan: once for each way of asking. */
@@ -29,9 +31,11 @@ const ASKED: Record<string, Array<Parameters<typeof refusalTexts>[1] & object>> 
   bakeRefusal: Object.entries(RECIPES).map(([food, { takes }]) => ({ more: (reason) => ({ what: reason === 'lacks' ? Object.keys(takes) : Object.keys(takes)[0] }), rest: [nameOf, { food }] })),
   cookRefusal: Object.entries(RECIPES).map(([food, { takes }]) => ({ more: { what: Object.keys(takes)[0] }, rest: [nameOf, { food }] })),
   groundRefusal: Object.keys(BUILDS).map((kind) => ({ more: { kind, found: [{ why: 'taken', by: 'a tree', cells: [[1, 2]] }] }, rest: [{ kind, x: 1, y: 2 }] })),
+  takeDownRefusal: Object.keys(BUILDS).map((kind) => ({ more: { kind, by: 'Rosa' } })),
+  repairRefusal: Object.keys(repairs()).map((kind) => ({ more: { kind } })),
   bookRefusal: [{ more: { book: 'smithing', title: 'Hammer and Tongs', name: 'poems' } }],
 };
-const all = { ...refusals, rentRefusal, bookRefusal, groundRefusal, workRefusal } as Record<string, unknown>;
+const all = { ...refusals, rentRefusal, bookRefusal, groundRefusal, workRefusal, takeDownRefusal, repairRefusal } as Record<string, unknown>;
 const wording = Object.entries(all).filter(([name]) => name.endsWith('Refusal')) as Array<[string, (plan: any, ...rest: any[]) => string]>;
 
 test('no refusal gives away how much of anything a thing takes (town-p59.9)', () => {
@@ -48,7 +52,6 @@ test('no refusal gives away how much of anything a thing takes (town-p59.9)', ()
     const said = [misfitText(kind, [{ why: 'taken', by: 'a tree', cells: [[1, 2]] }]), noSpotText(kind), siteText(site, true), noUseText('wood')];
     expect(said.flatMap((text) => recipeAmountsIn(text, { held: 1 }))).toEqual([]);
   }
-  expect(recipeAmountsIn(`${takeDownRefusal({ reason: 'none' })} ${takeDownRefusal({ reason: 'notYours', by: 'Rosa' })}`)).toEqual([]);
 });
 
 test('and one that did would be found, in digits or in words', () => {
