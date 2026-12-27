@@ -9,6 +9,7 @@ import type { Actor } from './actor';
 import type { Bought } from './buyers';
 import type { Chapter } from './chapter';
 import type { Clock } from './clock';
+import type { Shelves } from './shelves';
 import type { Debt } from './debt';
 import type { Soil } from './fields';
 import type { Game } from './game';
@@ -44,6 +45,8 @@ export type Town = {
     things: Map<string, ThingState>;
     soil: Soil;
     placed: Map<string, Placed>;
+    /** What characters have on counters (counters.ts). */
+    counters: Shelves;
   };
   /** When it is, on the wall clock: in the replay, when the command was queued. */
   now: number;

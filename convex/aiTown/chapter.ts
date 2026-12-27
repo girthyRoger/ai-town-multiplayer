@@ -14,6 +14,7 @@ import { Infer, v } from 'convex/values';
 import { Clock, timeOfDay } from './clock';
 import { Town, command } from './command';
 import { DebtHappened, dayComes, leftUnpaid } from './debts';
+import { endOrders } from './shelves';
 import { OfferHappened, datedOver } from './trades';
 
 /** How many town days a chapter lasts. */
@@ -49,6 +50,9 @@ export function storedChapter(chapter: Chapter): StoredChapter | undefined {
   const { state, id, firstDay, days } = chapter;
   return { id, firstDay, days, ...(state === 'ended' ? { ended: true } : {}) };
 }
+
+/** What tells one chapter from another, and the time before the first from them all: coins are of one of these. */
+export const chapterId = (chapter: Chapter) => (chapter.state === 'none' ? 0 : chapter.id);
 
 /** The town's chapter as someone left the town: which it was, and whether it had ended. */
 export type ChapterMark = { state: 'none' } | { state: 'running' | 'ended'; id: number };
@@ -196,7 +200,7 @@ function move(town: ChapterTown, to: Chapter) {
   town.world.chapterNow = to;
 }
 
-/** Everyone holds 0 coins from now on, those away included (`coinsAway`), and nobody owes anything. */
+/** Everyone holds 0 coins from now on, those away included (`coinsAway`) and what is set aside for orders, and nobody owes anything. */
 function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
   const { clock, chapterNow: last } = town.world;
   // Later than the last one's, whatever the engine's clock says.
@@ -204,6 +208,7 @@ function start(town: ChapterTown & Pick<Town, 'now'>): ChapterHappened[] {
   move(town, { state: 'running', id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS });
   for (const p of humans(town)) p.coins = 0;
   town.world.debts = [];
+  endOrders(town.world.counters);
   return [{ what: 'chapterBegan', day: 1, days: CHAPTER_DAYS, held: heldBy(town) }];
 }
 

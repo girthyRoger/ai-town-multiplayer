@@ -7,7 +7,7 @@
 // The rules here work on plain data, as in buyers.ts, so the engine and the player API decide in the same way.
 
 import { v } from 'convex/values';
-import { dayOf } from './chapter';
+import { chapterId, dayOf } from './chapter';
 import type { Actor } from './actor';
 import { placesFor, setBelt, takeTool } from './belt';
 import { Town, command, handsOf } from './command';
@@ -177,6 +177,16 @@ export function playerFor({ players }: Pick<Town, 'players'>, character: string)
 }
 
 /**
+ * Coins for a character, in the town or not: into their purse, or kept until they next come in. That there still is such a
+ * character is for the caller to know.
+ */
+export function payTo({ world, players }: Pick<Town, 'world' | 'players'>, character: string, coins: number) {
+  const there = playerFor({ players }, character);
+  if (there) there.coins = (there.coins ?? 0) + coins;
+  else keepCoins(world.kept, character, chapterId(world.chapterNow), coins);
+}
+
+/**
  * Does it: the coins or goods change hands, or the town keeps the goods, and the coins of one who is away; less is
  * owed, and with nothing more owed the debt is paid.
  */
@@ -186,8 +196,7 @@ export function applyPay(town: Town, who: Actor, { debt, count, through }: PayPl
   const other = playerFor(town, debt.owed.character);
   if (what === COINS) {
     who.coins = (who.coins ?? 0) - count;
-    if (other) other.coins = (other.coins ?? 0) + count;
-    else if (!debt.owed.gone && world.chapterNow.state !== 'none') keepCoins(world.kept, debt.owed.character, world.chapterNow.id, count);
+    if (!debt.owed.gone) payTo(town, debt.owed.character, count);
   } else if (isTool(what)) {
     const given = atHand(who, what).slice(0, count);
     if (who.carrying && given.includes(who.carrying)) delete who.carrying;

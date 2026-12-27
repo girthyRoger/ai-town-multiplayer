@@ -64,7 +64,7 @@ import type { MOVED_ASIDE } from './builds';
 import { forgetPut, layDown, lying, noteLaid, noteTaken } from './putBy';
 import { toolSpeed, wearTool } from './belt';
 import { Job, isTool } from './tools';
-import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, forgedText, guttedText, minedText, smeltedText, toolmadeText, workMill, workOf } from './crafting';
+import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, forgedText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf } from './crafting';
 import { Ground, OffTheFire, RECIPES, doFor, isMaking, madeBy, workMake } from './recipes';
 import { ROCKS } from './mining';
 import { tickMining } from './quarry';
@@ -98,6 +98,7 @@ import {
 import { reaches, seesRipe } from './fields';
 import { playerName } from './names';
 import { FIELD_WORK, fieldOfWork, nextCell } from './fieldWork';
+import { takeSpoiledOn } from './shelves';
 import { cellIn, nobodys, plotId, plotOf, soilStateValidator, tilled, waits } from './soil';
 import {
   HUNGER_WORDS,
@@ -116,11 +117,12 @@ import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValid
 import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
-import { StoredMark, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
+import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
 import { sayNews, takeNews, tellChapter } from './happenings';
 import { logged } from './eventLog';
+import { countersInReach } from './counters';
 import { atBoard, changeKept, takeKeptSpoiled } from './kept';
 import {
   Mood,
@@ -1011,6 +1013,7 @@ export class Player {
         return tellMade(count, isTool(what) ? toolmadeText(what, count, reason, { went: crafting.went, ...off }) : forgedText(count, reason, what));
       }
       if (crafting.doing === 'smelting') return tellMade(crafting.done, smeltedText(crafting.done, reason, madeBy(crafting)));
+      if (crafting.doing === 'sawing') return tellMade(crafting.done, sawnText(crafting.done, reason, { ...off }));
       if (crafting.doing === 'gutting') return tellMade(crafting.done, guttedText(crafting.done, reason, off));
       if (crafting.doing === 'mining') {
         const { ore = '', gives = 0 } = ROCKS[kind ?? ''] ?? {};
@@ -1051,7 +1054,7 @@ export class Player {
 
   // What they carry goes on the ground where they are, without their choosing (town-ryd.1, stacks.ts).
   dropCarried(game: Game): Carrying | undefined {
-    // Leaving as they cook, gut fish or make a tool: what is on the fire, or the workbench, is taken off it first (recipes.ts).
+    // Leaving as they cook, gut fish, saw or make a tool: what is on the fire, or the bench, is taken off it first (recipes.ts).
     if (isMaking(this.crafting) && this.crafting.raw) {
       const { off } = putDownWork(this, groundIn(game)) ?? {};
       if (off) this.logOffTheFire(game, off);
@@ -1102,6 +1105,15 @@ export class Player {
       for (const { kind, count } of takeSpoiled(game.world.stores, store, this.human)) {
         game.recordEvent({ kind: 'storeSpoiled', playerId: this.id, store, what: kind, count }, [this.id]);
       }
+    }
+  }
+
+  // So too of what they have on a counter (town-beo.21).
+  noticeCounters(game: Game) {
+    const { counters } = game.world;
+    if (!this.human || this.outCold || ![...counters.values()].some((s) => s.spoiled && s.who.character === this.human)) return;
+    for (const { id, kind: store } of countersInReach(game.worldMap.things, this)) {
+      for (const { kind, count } of takeSpoiledOn(counters, id, this.human)) game.recordEvent({ kind: 'storeSpoiled', playerId: this.id, store, what: kind, count }, [this.id]);
     }
   }
 
@@ -1360,10 +1372,12 @@ export class Player {
     // The tools on their belt as they left (town-p59.6).
     belt?: Carrying[],
   ) {
-    // With what was paid to them while they were away (town-g8u.3), in the chapter they left in.
+    // With what was paid to them while they were away (town-g8u.3), in the chapter they left in or since (town-r1r.4).
     const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
-    if (waiting && waiting.chapter === was.chapter?.id) coins = (coins ?? 0) + waiting.count;
-    const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter });
+    const alike = !!waiting && waiting.chapter === (was.chapter?.id ?? chapterId(NO_CHAPTER));
+    if (alike) coins = (coins ?? 0) + waiting.count;
+    const since = waiting && !alike && waiting.chapter === chapterId(game.world.chapterNow) ? waiting.count : 0;
+    const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter }) + since;
     const fresh = newcomerStats(game.world.clock);
     if (rests) energy ??= fresh.energy;
     if (moods) mood ??= fresh.mood;
@@ -1635,6 +1649,7 @@ export const playerInputs = {
     handler: ({ world }, now, { character }) => {
       for (const [key, store] of world.stores) if (store.character === character) world.stores.delete(key);
       world.kept.delete(character);
+      for (const [key, { who }] of world.counters) if (who.character === character) world.counters.delete(key);
       partyGone(world, character);
       // Their soil is nobody's: what grew in it is gone, and it is grass in time (town-8lk.9).
       for (const p of [...world.soil.values()]) if (p.owner?.character === character) world.soil.set(p.id, nobodys(p.x, p.y));

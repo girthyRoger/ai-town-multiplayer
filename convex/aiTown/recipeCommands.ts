@@ -3,9 +3,8 @@
 import { v } from 'convex/values';
 import { Town, answeredAtOnce, handsOf } from './command';
 import type { Making } from './crafting';
-import { closedTo } from './equipment';
 import { FIRST_MADE, MakePlan, RECIPES, madeBy, makerAt, making, paceOf, planMake } from './recipes';
-import { bakeRefusal, cookRefusal, gutRefusal, smithyRefusal, toolmakingRefusal } from './refusals';
+import { bakeRefusal, cookRefusal, gutRefusal, sawRefusal, smithyRefusal, toolmakingRefusal } from './refusals';
 import { nearestCell } from './vision';
 import { feesDue } from './rents';
 import { GUTTED_FISH } from './stacks';
@@ -25,9 +24,7 @@ function plan(town: Town, playerId: string, doing: Making['doing'], food: string
   if (already && RECIPES[food].from === 'arms') return { ok: false, reason: 'already' };
   // One who makes something else there makes this in its place; one who makes this has the place taken already.
   const makers = [...town.players()].filter((p) => already || p.id !== playerId);
-  // Whose the other things are that something is made at is for the lane of renting (town-r1r.4) to ask here too.
-  const closed = doing === 'smelting' || doing === 'forging' ? closedTo(town.world.placed, hands.who.human) : undefined;
-  const make = planMake(food, town.things, town.world.things, hands.who, (id) => makerAt(makers, id)?.id, feesDue(town.world, hands.who.human), count, closed);
+  const make = planMake(food, town.things, town.world.things, hands.who, (id) => makerAt(makers, id)?.id, feesDue(town.world, hands.who.human), count);
   return make.ok && already ? { ok: false, reason: 'already' } : make;
 }
 
@@ -74,6 +71,14 @@ export const recipeCommands = {
     apply: (town, { playerId, because, spirits }, made) => begin(town, playerId, 'toolmaking', made, { because, spirits }),
     error: (_, { reason }) => error('toolmaking', reason),
     refusal: ({ food }, refused) => toolmakingRefusal(refused, food),
+  }),
+  // At a saw bench (town-r1r.2): all the logs they carry go on it, for `count` planks or as many as there are logs.
+  saw: answeredAtOnce({
+    args: { ...args, food: v.string() },
+    plan: (town, { playerId, food }) => plan(town, playerId, 'sawing', food),
+    apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'sawing', made, { count, because, spirits }),
+    error: (_, { reason }) => error('sawing', reason),
+    refusal: (_, refused) => sawRefusal(refused),
   }),
   // Ore, or scrap, into metal in a furnace of their own, with the wood that is in it (town-beo.7).
   smelt: answeredAtOnce({

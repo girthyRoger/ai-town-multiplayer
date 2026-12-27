@@ -1,0 +1,199 @@
+// Counters (town-beo.21), as the engine does it: goods for sale and goods asked for, with their owner there or away; what
+// becomes of all that as food spoils, a building is taken down, a chapter begins or a character is gone. The same commands by
+// the engine and the player API, and every refusal: convex/commands.test.ts. What players are told: convex/api/trade.test.ts.
+import { jest } from '@jest/globals';
+import { COUNTERS, byKey, changedRows } from './asOf';
+import { bookNamed } from './books';
+import { townOf } from './command';
+import { clearCounter } from './counterCommands';
+import { countersAt, countersSection } from './counterWords';
+import { shelfHolds } from './counters';
+import { Shelf, counterRows, goodsOn, passedShelf, shelvesOf } from './shelves';
+import { BRAM, LOTS, ROSA, person, placedTown, standing } from './placedTown.forTests';
+import type { SerializedPlayer } from './player';
+import { STACK_KINDS, stackLimit } from './stacks';
+
+beforeEach(() => {
+  for (const how of ['log', 'warn'] as const) jest.spyOn(console, how).mockImplementation(() => {});
+});
+afterEach(() => void jest.restoreAllMocks());
+
+const [LOT] = LOTS;
+const front = { x: LOT.x + 1, y: LOT.y + 4 };
+/** Bram and Rosa in front of Bram's sawmill, whose counter is in reach from there. */
+function shop(bram: Partial<SerializedPlayer> = {}, rosa: Partial<SerializedPlayer> = {}) {
+  const t = placedTown([person('p:1', front.x, front.y, { human: BRAM.character, coins: 0, ...bram }), person('p:2', front.x + 1, front.y, { human: ROSA.character, coins: 50, ...rosa })], {
+    placed: standing({ kind: 'sawmill', ...LOT }),
+  });
+  const counter = t.game.worldMap.things.find((x) => x.kind === 'counter' && t.game.world.placed.has(x.id))!;
+  const world = () => t.game.world;
+  const attempt = (name: string, args: object) => {
+    try {
+      t.input(name, args);
+      return 'done';
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  return { ...t, attempt, counter, shelf: () => shelvesOf(world().counters, counter.id)[0] as Shelf | undefined, kept: () => world().kept.get(BRAM.character)?.items ?? [] };
+}
+const planks = (count: number) => ({ carrying: { kind: 'plank', count } });
+
+test('goods put up for sale are sold to whoever is in reach, and the seller has the coins at once', () => {
+  const t = shop(planks(5));
+  t.input('stock', { playerId: 'p:1', kind: 'plank', count: 4, price: 3 });
+  expect([t.p('p:1').carrying, t.shelf()!.wares]).toEqual([{ kind: 'plank', count: 1 }, [{ kind: 'plank', price: 3, items: [{ kind: 'plank', count: 4 }] }]]);
+  t.input('buyWare', { playerId: 'p:2', kind: 'plank', count: 3, price: 3 });
+  expect([t.p('p:2').carrying, t.p('p:2').coins, t.p('p:1').coins]).toEqual([{ kind: 'plank', count: 3 }, 41, 9]);
+  t.input('buyWare', { playerId: 'p:2', kind: 'plank', count: 1, price: 3 });
+  // With nothing on it, no row of it is left.
+  expect([t.shelf(), t.p('p:1').coins]).toEqual([undefined, 12]);
+});
+
+test('a seller who is away has the coins as they come back', () => {
+  const t = shop(planks(2));
+  t.input('stock', { playerId: 'p:1', kind: 'plank', count: 2, price: 5 });
+  t.input('leave', { playerId: 'p:1' });
+  t.input('buyWare', { playerId: 'p:2', kind: 'plank', count: 2, price: 5 });
+  expect([t.p('p:2').coins, t.game.world.kept.get(BRAM.character)?.coins?.count]).toEqual([40, 10]);
+});
+
+test('answered as done and then not, each says so with the reason', () => {
+  const t = shop({ coins: 20 }, { carrying: { kind: 'wood', count: 1 } });
+  const answered = { character: ROSA.character, what: 'wood', count: 1 };
+  const why = (name: string, args: object) => {
+    expect(t.attempt(name, { playerId: 'p:2', answered, ...args })).not.toBe('done');
+    return t.told('p:2').find((e) => e.kind === 'notDone');
+  };
+  const one = { kind: 'wood', count: 1, price: 1 };
+  expect(why('stock', one)).toMatchObject({ command: 'stock', reason: 'notYours', why: expect.stringMatching(/^This is Bram's counter\./) });
+  expect(why('want', one)).toMatchObject({ command: 'want', reason: 'notYours' });
+  expect(why('unstock', {})).toMatchObject({ command: 'unstock', reason: 'notYours' });
+  expect(why('unwant', {})).toMatchObject({ command: 'unwant', reason: 'notYours' });
+  expect(why('buyWare', one)).toMatchObject({ command: 'buyWare', reason: 'notSold', why: 'Nobody else sells wood at this counter.' });
+  expect(why('fill', one)).toMatchObject({ command: 'fill', reason: 'notWanted', why: 'Nobody else wants wood at this counter.' });
+  expect(why('fetch', {})).toMatchObject({ command: 'fetch', reason: 'nothing' });
+});
+
+test('as a chapter begins, orders are over with the coins set aside for them, and the goods stay', () => {
+  const t = shop({ ...planks(1), coins: 20 });
+  t.input('stock', { playerId: 'p:1', kind: 'plank', count: 1, price: 5 });
+  t.input('want', { playerId: 'p:1', kind: 'wood', count: 5, price: 2 });
+  t.input('startChapter', {});
+  expect([t.p('p:1').coins, t.shelf()]).toEqual([0, expect.objectContaining({ orders: [], wares: [expect.objectContaining({ kind: 'plank' })] })]);
+  t.input('startDay', { first: true });
+  expect(t.shelf()).toBeUndefined();
+});
+
+test('an order sets its coins aside, pays at once for what is brought, and the goods wait for who asked', () => {
+  const t = shop({ coins: 20 }, { coins: 0, carrying: { kind: 'wood', count: 5 } });
+  t.input('want', { playerId: 'p:1', kind: 'wood', count: 4, price: 2 });
+  expect([t.p('p:1').coins, t.shelf()!.orders]).toEqual([12, [{ kind: 'wood', price: 2, left: 4 }]]);
+  t.input('fill', { playerId: 'p:2', kind: 'wood', count: 3, price: 2 });
+  expect([t.p('p:2').coins, t.p('p:2').carrying, t.p('p:1').coins]).toEqual([6, { kind: 'wood', count: 2 }, 12]);
+  t.input('unwant', { playerId: 'p:1' });
+  expect(t.p('p:1').coins).toBe(14);
+  t.input('fetch', { playerId: 'p:1' });
+  expect([t.p('p:1').carrying, t.shelf()]).toEqual([{ kind: 'wood', count: 3 }, undefined]);
+});
+
+test('a new order for the same goods takes the place of the old one, whose coins come back', () => {
+  const t = shop({ coins: 20 });
+  t.input('want', { playerId: 'p:1', kind: 'wood', count: 10, price: 2 });
+  t.input('want', { playerId: 'p:1', kind: 'wood', count: 6, price: 3 });
+  expect([t.p('p:1').coins, t.shelf()!.orders]).toEqual([2, [{ kind: 'wood', price: 3, left: 6 }]]);
+});
+
+test('at a price that has gone up since they were told it, nothing is bought; and at one that has gone down, nothing is brought', () => {
+  const t = shop({ ...planks(2), coins: 20 }, { carrying: { kind: 'wood', count: 2 } });
+  t.input('stock', { playerId: 'p:1', kind: 'plank', count: 2, price: 5 });
+  t.input('want', { playerId: 'p:1', kind: 'wood', count: 1, price: 2 });
+  expect(t.attempt('fill', { playerId: 'p:2', kind: 'wood', count: 1, price: 3 })).toBe("Can't fill: cheaper");
+  expect(t.attempt('fill', { playerId: 'p:2', kind: 'wood', count: 2, price: 2 })).toBe("Can't fill: fewer");
+  delete t.p('p:2').carrying;
+  expect(t.attempt('buyWare', { playerId: 'p:2', kind: 'plank', count: 1, price: 4 })).toBe("Can't buyWare: dearer");
+});
+
+test('tools keep their wear on a counter, and are sold one at a time, the least worn first', () => {
+  const t = shop({ carrying: { kind: 'copper axe', count: 1, wear: 30 } });
+  t.input('stock', { playerId: 'p:1', kind: 'copper axe', count: 1, price: 9 });
+  t.p('p:1').carrying = { kind: 'copper axe', count: 1, wear: 2 };
+  t.input('stock', { playerId: 'p:1', kind: 'copper axe', count: 1, price: 9 });
+  t.input('buyWare', { playerId: 'p:2', kind: 'copper axe', count: 1, price: 9 });
+  const got = [t.p('p:2').carrying, ...(t.p('p:2').belt ?? [])].filter(Boolean);
+  expect(got).toEqual([{ kind: 'copper axe', count: 1, wear: 2 }]);
+  expect(goodsOn(t.shelf()!)).toEqual([{ kind: 'copper axe', count: 1, wear: 30 }]);
+});
+
+test('food on a counter spoils as in a room, and its seller is told the next time they are there', () => {
+  const t = shop({ carrying: { kind: 'bread', count: 2, age: 0 } });
+  t.input('stock', { playerId: 'p:1', kind: 'bread', count: 2, price: 1 });
+  const old = passedShelf(t.shelf()!, 1e12);
+  expect([goodsOn(old), old.spoiled]).toEqual([[], [{ kind: 'bread', count: 2 }]]);
+  t.game.world.counters.set([...t.game.world.counters.keys()][0], old);
+  t.pass(1);
+  expect(t.told('p:1').find((e) => e.kind === 'storeSpoiled')).toMatchObject({ store: 'counter', what: 'bread', count: 2 });
+  expect(t.shelf()).toBeUndefined();
+});
+
+test('taking the building down loses nothing: the goods are kept for their owner, and the coins that were set aside come back', () => {
+  const t = shop({ ...planks(4), coins: 20 }, { carrying: { kind: 'wood', count: 2 } });
+  t.input('stock', { playerId: 'p:1', kind: 'plank', count: 4, price: 5 });
+  t.input('want', { playerId: 'p:1', kind: 'wood', count: 5, price: 2 });
+  t.input('fill', { playerId: 'p:2', kind: 'wood', count: 2, price: 2 });
+  t.input('setPlaced', { kind: 'sawmill', ...LOT, gone: true });
+  expect([t.p('p:1').coins, t.game.world.counters.size]).toEqual([16, 0]);
+  expect(t.kept()).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'plank', count: 4 }), expect.objectContaining({ kind: 'wood', count: 2 })]));
+});
+
+test('as a building is abandoned, its counter gives all back, and is not a market for whoever comes', () => {
+  const t = shop({ ...planks(4), coins: 20 }, planks(1));
+  t.input('stock', { playerId: 'p:1', kind: 'plank', count: 4, price: 5 });
+  t.input('want', { playerId: 'p:1', kind: 'wood', count: 5, price: 2 });
+  const { placed, counters } = t.game.world;
+  const row = placed.get(t.counter.id)!;
+  delete row.owner;
+  delete placed.get(row.area!)!.owner;
+  expect(clearCounter(townOf(t.game, t.now()), t.counter.id)).toEqual([BRAM.character]);
+  expect([t.p('p:1').coins, counters.size, t.kept()]).toEqual([20, 0, [expect.objectContaining({ kind: 'plank', count: 4 })]]);
+  for (const playerId of ['p:1', 'p:2']) {
+    t.p(playerId).carrying = { kind: 'plank', count: 1 };
+    expect(t.attempt('stock', { playerId, kind: 'plank', count: 1, price: 1 })).toBe("Can't stock: abandoned");
+  }
+  expect(t.attempt('want', { playerId: 'p:2', kind: 'plank', count: 1, price: 1 })).toBe("Can't want: abandoned");
+});
+
+test('while nobody deals at a counter, its row is not written again, though the food on it grows older', () => {
+  const t = shop({ carrying: { kind: 'bread', count: 2, age: 1000 } });
+  t.input('stock', { playerId: 'p:1', kind: 'bread', count: 2, price: 1 });
+  const rows = (dt: number) => byKey(COUNTERS, counterRows(new Map([['a', passedShelf(t.shelf()!, dt)]]), dt));
+  expect(changedRows(COUNTERS, rows(0), rows(60_000))).toEqual({ put: [], gone: [] });
+});
+
+test('three kinds for sale and three asked for at a counter of their own, and so much of each', () => {
+  const t = shop({ coins: 100 });
+  for (const kind of ['wood', 'plank', 'wheat']) {
+    t.p('p:1').carrying = { kind, count: 1 };
+    t.input('stock', { playerId: 'p:1', kind, count: 1, price: 1 });
+    t.input('want', { playerId: 'p:1', kind, count: 1, price: 1 });
+  }
+  t.p('p:1').carrying = { kind: 'flour', count: 1 };
+  expect(t.attempt('stock', { playerId: 'p:1', kind: 'flour', count: 1, price: 1 })).toBe("Can't stock: places");
+  expect(t.attempt('want', { playerId: 'p:1', kind: 'flour', count: 1, price: 1 })).toBe("Can't want: places");
+  expect(shelfHolds('wood')).toBe(10 * stackLimit('wood'));
+  expect(t.attempt('want', { playerId: 'p:1', kind: 'wood', count: shelfHolds('wood') + 1, price: 1 })).toBe("Can't want: full");
+  expect(t.attempt('stock', { playerId: 'p:2', kind: 'flour', count: 1, price: 1 })).toBe("Can't stock: notYours");
+});
+
+test('the board tells what is for sale and wanted, in which building, and by whom only at a market', () => {
+  const t = shop({ ...planks(4), coins: 20 });
+  expect(countersSection(countersAt(t.game.worldMap, t.game.world.placed, t.game.world.counters))).toEqual({ kind: 'counters', text: 'Nothing is for sale or wanted at any counter.', lines: [] });
+  t.input('stock', { playerId: 'p:1', kind: 'plank', count: 4, price: 5 });
+  t.input('want', { playerId: 'p:1', kind: 'wood', count: 5, price: 2 });
+  const { lines } = countersSection(countersAt(t.game.worldMap, t.game.world.placed, t.game.world.counters));
+  expect(lines).toEqual([expect.stringMatching(/^Bram's sawmill, \(\d+, ?\d+\): For sale: 4 planks at 5 coins each\. Wanted: 5 wood at 2 coins each\.$/)]);
+});
+
+test('no goods are called as a book is: `town buy` tells the two apart by name', () => {
+  expect(Object.keys(STACK_KINDS).filter((kind) => bookNamed(kind))).toEqual([]);
+});

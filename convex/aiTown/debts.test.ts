@@ -1,9 +1,13 @@
 // What the database and the queue take of debts (epic town-g8u): it checks each write and each input against
 // their validators, which the tests elsewhere, on plain data, do not.
-import { boardFields, boardWritingValidator } from './board';
+import type { Id } from '../_generated/dataModel';
+import { boardFields, boardWritingValidator, withWaiting } from './board';
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
+import { townOf } from './command';
+import { payTo } from './debts';
 import { inputs } from './inputs';
+import { coinsWaiting } from './kept';
 import { endedOfferValidator } from './trades';
 import { wrong, wrongFields } from './validated.forTests';
 import { serializedWorld } from './world';
@@ -59,6 +63,21 @@ test('all that is saved of debts, of what is kept and of the board passes the va
   send('collect', { playerId: 'p:2', kind: 'flour', count: 1 }, "Can't collect: nothing");
   send('forgetCharacter', { character: 'human p:1' });
   expect([...seen].sort()).toEqual(['character', 'coins', 'items', 'news', 'outstanding', 'overdue', 'paid', 'paidLate', 'spoiled', 'told', 'told notPaid', 'told overdue', 'told paid', 'told unpaid', 'told youPaid', 'unpaid']);
+});
+
+test('what is paid to someone away since an earlier chapter, or before the first, is there as they come back, and on the board until then (town-r1r.4)', () => {
+  const back = { name: 'Cy', character: 'f1', description: '', tokenIdentifier: 'cy' };
+  /** What they have at the board, and once they are back; `left`: what they left with, and when. */
+  const has = (left: { coins: number; chapter?: { id: number } }, chapter?: typeof CHAPTER) => {
+    const t = coinsTown([{ id: 'p:9' }], { world: { ...(chapter ? { chapter } : {}) } });
+    payTo({ world: townOf(t.game, 0).world, players: () => [] }, 'cy', 3);
+    const [{ coins: told }] = withWaiting([{ _id: 'cy' as Id<'characters'>, ...left }], coinsWaiting(t.game.world.serialize().kept ?? []));
+    t.input('join', { ...back, ...left });
+    return [told, [...t.game.world.players.values()].find((p) => p.human === 'cy')!.coins];
+  };
+  expect(has({ coins: 4, chapter: { id: 5 } }, CHAPTER)).toEqual([7, 7]);
+  expect(has({ coins: 4, chapter: { id: 2 } }, CHAPTER)).toEqual([3, 3]);
+  expect(has({ coins: 4 })).toEqual([7, 7]);
 });
 
 test('what was stored and queued before there were debts still passes, and is saved without any of their fields', () => {

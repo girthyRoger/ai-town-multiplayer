@@ -65,7 +65,7 @@ import { Happened, follow } from './happenings';
 import { newDay } from './morning';
 import { timeOfDay } from './clock';
 import { moodValidator } from './mood';
-import { ChangedRows, PLACED, Rows, SOIL_BLOCKS, STORED, Table, byKey, changedRows, changedRowsValidators, rowsValidators } from './asOf';
+import { COUNTERS, ChangedRows, PLACED, Rows, SOIL_BLOCKS, STORED, Table, byKey, changedRows, changedRowsValidators, rowsValidators } from './asOf';
 import { loadRows, loadStored, saveRows } from './rows';
 
 const gameState = v.object({
@@ -77,6 +77,7 @@ const gameState = v.object({
   placed: v.optional(rowsValidators.placed),
   soil: v.optional(rowsValidators.soil),
   stored: v.optional(rowsValidators.stored),
+  counters: v.optional(rowsValidators.counters),
 });
 type GameState = Infer<typeof gameState>;
 
@@ -138,7 +139,7 @@ export const ENDS_A_WAIT = new Set<string>([
   'draughtsResign',
 ]);
 
-const rowsByKey = ({ placed = [], soil = [], stored = [] }: Partial<Rows>) => ({ placed: byKey(PLACED, placed), soil: byKey(SOIL_BLOCKS, soil), stored: byKey(STORED, stored) });
+const rowsByKey = ({ placed = [], soil = [], stored = [], counters = [] }: Partial<Rows>) => ({ counters: byKey(COUNTERS, counters), placed: byKey(PLACED, placed), soil: byKey(SOIL_BLOCKS, soil), stored: byKey(STORED, stored) });
 
 /** What has changed in one of the tables; undefined: nothing. What is `saved` is as it will be once that is written. */
 function takeChanges<Row extends { asOf: number }>(table: Table<Row>, saved: Map<string, Row>, now: Map<string, Row>) {
@@ -470,6 +471,7 @@ export class Game extends AbstractGame {
     for (const player of this.world.players.values()) {
       player.noticeStores(this);
       player.noticeKept(this);
+      player.noticeCounters(this);
     }
     // Once everyone is where they are now: offers end as the two part (town-3fb.5).
     this.happened(tickTrades(townOf(this, now), dt));
@@ -582,7 +584,8 @@ export class Game extends AbstractGame {
     const placed = takeChanges(PLACED, this.savedRows.placed, now.placed);
     const soil = takeChanges(SOIL_BLOCKS, this.savedRows.soil, now.soil);
     const stored = takeChanges(STORED, this.savedRows.stored, now.stored);
-    return { ...(placed && { placed }), ...(soil && { soil }), ...(stored && { stored }) };
+    const counters = takeChanges(COUNTERS, this.savedRows.counters, now.counters);
+    return { ...(placed && { placed }), ...(soil && { soil }), ...(stored && { stored }), ...(counters && { counters }) };
   }
 
   static async saveDiff(ctx: MutationCtx, worldId: Id<'worlds'>, diff: GameStateDiff) {
