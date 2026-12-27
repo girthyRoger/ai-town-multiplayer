@@ -31,7 +31,10 @@ test('a building is a thing on all its cells and a named place; it closes those 
   const now = join(placed);
   const cells = footprint({ kind: 'mill', ...LOT }).map(([x, y]) => [x, y]);
   expect(id).toBe(`mill:${LOT.x},${LOT.y}`);
-  expect(now.things![map.things!.length]).toEqual({ id, kind: 'mill', cells });
+  // And what comes with its room.
+  const [building, ...within] = now.things!.slice(map.things!.length);
+  expect(building).toEqual({ id, kind: 'mill', cells });
+  expect(within.map((t) => [t.kind, t.area])).toEqual([[DOOR, undefined], [DOOR, id], ['millstone', id], ['counter', id]]);
   expect(now.places!.at(-1)).toMatchObject({ id, name: "Bram's mill", classId: 'structure.windmill', cells, height: expect.any(Number), blocksSight: true });
   expect(isWalkable(now, { x: LOT.x, y: LOT.y })).toBe(true);
   expect(isWalkable(now, { x: LOT.x + 1, y: LOT.y + 2 })).toBe(false);

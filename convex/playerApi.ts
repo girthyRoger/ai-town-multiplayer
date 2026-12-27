@@ -117,10 +117,12 @@ export async function refuseWork<Refused extends WorkRefused>(db: DatabaseReader
   if (plan.reason === 'otherKind') throw said(`${why} ${dropHint(plan.holding)}`);
   if (plan.reason !== 'none') throw said(why);
   const map = await mapAfter(db, world, carry);
-  const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === at);
+  const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
+  const next = inView.find((t) => t.kind === at);
   const beside = besideIt && next && isAtWrongSide(me.position, next) ? ` ${besideIt}` : '';
-  // One beside another fire is told so, and not that there is none of the right kind in view.
-  throw said(`${pointing(why, next, 'other' in plan && plan.other ? '.' : undefined)}${beside}`);
+  // That none is in view is not said to one beside another fire, nor to one whose older CLI calls something in view the same.
+  const alike = !!at && asTold(contract, inView).some((t) => t.kind === kindFor(contract, at));
+  throw said(`${pointing(why, next, alike || ('other' in plan && plan.other) ? '.' : undefined)}${beside}`);
 }
 
 /** Things as a CLI is told of them: each as the kind it knows it as, and none it knows of as nothing (toldKinds.ts). */

@@ -141,6 +141,9 @@ describe('a CLI from before it', () => {
     expect(await out.refused('0.4.14')(cook)).toBe("You can't cook raw fish at this fire pit: it wants another fire.");
     const lit = await kitchen({ stove: LIT, far: true });
     expect(await lit.refused(OLD)(cook, { food: 'fish stew' })).toBe("There's no fire pit within reach. Nearest: a fire pit 3 cells north-west.");
+    // With a fire of the other kind in view, that there is none is not said: it sees one.
+    expect(await lit.refused(OLD)(cook, { food: 'baked potato' })).toBe("There's no fire pit within reach.");
+    expect(await lit.refused(NEW)(cook, { food: 'baked potato' })).toBe("There's no fire pit within reach, and none in view.");
   });
 
   test('of what it was answered is put in, and then was not, it is told as of a fire pit', async () => {
@@ -154,6 +157,9 @@ describe('a CLI from before it', () => {
     expect(events.filter((e: any) => e.kind === 'notDone')).toMatchObject([
       { into: 'fire pit', text: 'You did not put 2 wood into the fire pit after all. Why, at the time: No fire pit within reach has room for more wood.' },
     ]);
+    // A newer one is told its name.
+    const asNew = (await t.on(NEW)(listen, { listener: 'new', follow: false, observe: true })).events.filter((e: any) => e.kind === 'notDone');
+    expect(asNew).toMatchObject([{ text: expect.stringContaining('No stove within reach has room for more wood.') }]);
   });
 
   test('out in the town again, it finds the one it saw a moment ago by the name it knows', async () => {
