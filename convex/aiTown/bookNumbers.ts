@@ -2,6 +2,7 @@
 // them. A book says a thing only once its number is here, so none tells one that is made up. Each lane adds its line below,
 // out of its own table, and takes its name out of `STILL_TO_COME` in books.test.ts; the books need no other change.
 import { LAPSES_AFTER, PIECE_ENERGY, PIECE_MS, piecesOf } from './building';
+import { ROCKS } from './mining';
 import type { Tier } from './tools';
 
 /** How something is raised (town-beo.4). */
@@ -44,4 +45,5 @@ export const NUMBERS: {
   upkeep?: () => Upkeep;
 } = {
   raising: () => ({ pieceMs: PIECE_MS, pieceEnergy: PIECE_ENERGY, piecesOf, lapsesAfterMs: LAPSES_AFTER }),
+  rocks: () => ROCKS,
 };

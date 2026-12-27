@@ -52,6 +52,7 @@ import {
   foodFor,
   spills,
   stackId,
+  GUTTED_FISH,
 } from './stacks';
 import type { Worn } from './foodWear';
 import { FOODS } from './foods';
@@ -62,9 +63,11 @@ import { boughtToday, setBought } from './buyers';
 import type { MOVED_ASIDE } from './builds';
 import { forgetPut, layDown, lying, noteLaid, noteTaken } from './putBy';
 import { toolSpeed, wearTool } from './belt';
-import type { Job } from './tools';
-import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, toolmadeText, workMill, workOf } from './crafting';
-import { Ground, OffTheFire, RECIPES, madeBy, workMake } from './recipes';
+import { Job, isTool } from './tools';
+import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, forgedText, guttedText, minedText, smeltedText, toolmadeText, workMill, workOf } from './crafting';
+import { Ground, OffTheFire, RECIPES, doFor, isMaking, madeBy, workMake } from './recipes';
+import { ROCKS } from './mining';
+import { tickMining } from './quarry';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
@@ -807,6 +810,7 @@ export class Player {
       if (over === 'done') fellTree(game, game.worldMap.things.find((t) => t.id === crafting.thingId)!, crafting.done, this);
       return over;
     }
+    if (crafting.doing === 'mining') return tickMining(game, this, dt, crafting);
     if (crafting.doing === 'building') return tickRaising(game, this, dt, crafting);
     if (crafting.doing === 'milling') return workMill(game.worldMap.things, this, crafting, dt);
     return this.tickMaking(game, dt, crafting);
@@ -816,23 +820,29 @@ export class Player {
     const { things, putBy } = game.world;
     const { thingId: thing, done: before } = making;
     const what = madeBy(making);
-    const { takes = {}, from, gives = 1 } = RECIPES[what] ?? {};
-    const used = Object.entries(takes).map(([kind, each]) => ({ kind, each, there: heldIn(things, thing, kind) }));
-    const over = workMake(game.worldMap.things, things, this, making, dt, (tool) => this.layBeside(game, tool));
+    const recipe = RECIPES[what];
+    // Out of a thing, whichever of what does for its goods was in there (recipes.ts).
+    const goods = recipe && thing !== undefined && recipe.from === 'thing' ? Object.keys(recipe.takes).flatMap((kind) => doFor(recipe, kind)) : [];
+    const were = goods.map((kind) => ({ kind, there: heldIn(things, thing!, kind) }));
+    const over = workMake(game.worldMap.things, things, this, making, dt, (tool) => this.layBeside(game, tool), () => recipe.needs && this.useTool(game, recipe.needs));
     const count = making.done - before;
     if (count <= 0 || !this.human) return over;
     const who = { playerId: this.id, character: this.human };
     // Whose goods they were, for the town's own log (town-3fb.10).
-    const of = from === 'thing' ? used.map(({ kind, each, there }) => ({ what: kind, from: noteTaken(putBy, thing, kind, there, (count / gives) * each, who.character) })) : [];
+    const of = were.flatMap(({ kind, there }) => {
+      const used = there - heldIn(things, thing!, kind);
+      return used ? [{ what: kind, from: noteTaken(putBy, thing!, kind, there, used, who.character) }] : [];
+    });
     // Bread and cooked fish have kinds of their own in the log, from before the others.
-    if (what === BREAD) game.log({ kind: 'loafBaked', ...who, oven: thing, count, flour: of[0].from, water: of[1].from });
-    else if (what === COOKED_FISH) game.log({ kind: 'fishCooked', ...who, pit: thing, count });
-    else game.log({ kind: 'foodMade', ...who, what, thing, count, of });
+    if (what === BREAD) game.log({ kind: 'loafBaked', ...who, oven: thing!, count, flour: of[0].from, water: of[1].from });
+    else if (what === COOKED_FISH) game.log({ kind: 'fishCooked', ...who, pit: thing!, count });
+    // `thing`: none, where it is made at none.
+    else game.log({ kind: 'foodMade', ...who, what, thing: thing ?? '', count, of });
     return over;
   }
 
   /** Something that came of their work lies on the ground where they are, and is theirs. */
-  private layBeside(game: Game, goods: Carrying) {
+  layBeside(game: Game, goods: Carrying) {
     layDown(game.world, goods, this.position, this.inside, game.canLie(this), (count) => [{ ...(this.human ? { character: this.human } : {}), count }]);
   }
 
@@ -980,10 +990,10 @@ export class Player {
     if (crafting) {
       const reason = ended as CraftEndReason;
       if (crafting.doing === 'cooking' || crafting.doing === 'baking') {
-        const { held = 0, lies = 0 } = off ?? {};
+        const { held = 0, lies = 0, kind: raw } = off ?? {};
         const { doing, makes: food, done: count } = crafting;
         const told = { playerId: this.id, count, reason, ...(food ? { food } : {}) };
-        game.recordEvent(doing === 'baking' ? { kind: 'baked', ...told } : { kind: 'cooked', ...told, ...(held ? { held } : {}), ...(lies ? { lies } : {}) }, [this.id]);
+        game.recordEvent(doing === 'baking' ? { kind: 'baked', ...told } : { kind: 'cooked', ...told, ...(held ? { held } : {}), ...(lies ? { lies } : {}), ...(raw === GUTTED_FISH ? { raw } : {}) }, [this.id]);
         return;
       }
       if (crafting.doing === 'building') {
@@ -992,11 +1002,20 @@ export class Player {
         game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: buildOverText(thing, count, why) }, [this.id]);
         return;
       }
-      if (crafting.doing === 'toolmaking') {
-        const { doing, done: count, thingId, went } = crafting;
-        const thing = game.worldMap.things.find((t) => t.id === thingId)?.kind;
-        game.recordEvent({ kind: 'worked', playerId: this.id, doing, ...(thing ? { thing } : {}), count, reason, text: toolmadeText(madeBy(crafting), count, reason, { went, ...off }) }, [this.id]);
-        return;
+      const thingId = 'thingId' in crafting ? crafting.thingId : undefined;
+      const kind = game.worldMap.things.find((t) => t.id === thingId)?.kind;
+      const tellMade = (count: number, text: string) =>
+        void game.recordEvent({ kind: 'worked', playerId: this.id, doing: crafting.doing, ...(kind ? { thing: kind } : {}), count, reason, text }, [this.id]);
+      if (crafting.doing === 'toolmaking' || crafting.doing === 'forging') {
+        const [what, count] = [madeBy(crafting), crafting.done];
+        return tellMade(count, isTool(what) ? toolmadeText(what, count, reason, { went: crafting.went, ...off }) : forgedText(count, reason, what));
+      }
+      if (crafting.doing === 'smelting') return tellMade(crafting.done, smeltedText(crafting.done, reason, madeBy(crafting)));
+      if (crafting.doing === 'gutting') return tellMade(crafting.done, guttedText(crafting.done, reason, off));
+      if (crafting.doing === 'mining') {
+        const { ore = '', gives = 0 } = ROCKS[kind ?? ''] ?? {};
+        const count = crafting.done * gives;
+        return tellMade(count, minedText(kind ?? 'rock', crafting.done, { kind: ore, count }, reason));
       }
       // A stint with nothing caught is a cast of the rod all the same.
       if (crafting.doing === 'fishing' && !crafting.done) this.useTool(game, 'fishing');
@@ -1032,8 +1051,8 @@ export class Player {
 
   // What they carry goes on the ground where they are, without their choosing (town-ryd.1, stacks.ts).
   dropCarried(game: Game): Carrying | undefined {
-    // Leaving as they cook, or make a tool: what is on the fire, or the workbench, is taken off it first (recipes.ts).
-    if (this.crafting?.doing === 'cooking' || this.crafting?.doing === 'toolmaking') {
+    // Leaving as they cook, gut fish or make a tool: what is on the fire, or the workbench, is taken off it first (recipes.ts).
+    if (isMaking(this.crafting) && this.crafting.raw) {
       const { off } = putDownWork(this, groundIn(game)) ?? {};
       if (off) this.logOffTheFire(game, off);
     }

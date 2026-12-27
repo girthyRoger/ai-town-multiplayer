@@ -57,7 +57,7 @@ export const RECIPES: Record<string, Recipe> = {
   [FISH_TACOS]: { doing: 'baking', at: OVEN, takes: { [FLOUR]: 1, [WATER]: 1, [COOKED_FISH]: 1 }, from: 'thing', ms: MINUTE, book: 'cooking' },
   [BLUEBERRY_MUFFIN]: { doing: 'baking', at: OVEN, takes: { [FLOUR]: 1, [WATER]: 1, [BERRIES]: 1 }, from: 'thing', ms: 3 * MINUTE, book: 'cooking' },
   [PUMPKIN_PIE]: { doing: 'baking', at: OVEN, takes: { [FLOUR]: 1, [WATER]: 1, pumpkin: 1 }, from: 'thing', ms: 5 * MINUTE, book: 'cooking' },
-  [COOKED_FISH]: { doing: 'cooking', at: FIRE_PIT, takes: { [RAW_FISH]: 1 }, from: 'arms', ms: COOK_MS, book: 'cooking' },
+  [COOKED_FISH]: { doing: 'cooking', at: FIRE_PIT, takes: { [RAW_FISH]: 1 }, accepts: { [RAW_FISH]: [GUTTED_FISH] }, from: 'arms', ms: COOK_MS, book: 'cooking' },
   [BAKED_POTATO]: { doing: 'cooking', at: FIRE_PIT, takes: { potato: 1 }, from: 'thing', ms: 30 * SECOND, book: 'cooking' },
   // What is held over a flame is roasted at a fire on the ground, and what wants a pot is made at the stove (town-b4k.10).
   [PUMPKIN_SOUP]: { doing: 'cooking', at: STOVE, takes: { pumpkin: 1, [WATER]: 1 }, from: 'thing', ms: MINUTE, book: 'cooking' },
