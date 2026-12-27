@@ -20,6 +20,7 @@ import { FITTINGS } from './fittings';
 import { CollectPlan, applyCollect, keptItems, planCollect } from './kept';
 import { Carrying, STACK_KINDS, isStackKind, spills, stackLimit } from './stacks';
 import { setStored } from './stores';
+import { leastWorn } from './tally';
 import type { SerializedWorld } from './world';
 import { LAYOUTS, roomRect } from './rooms';
 import { SerializedPlayer } from './player';
@@ -277,9 +278,11 @@ describe('one is taken down', () => {
       const board = map.things!.find((x) => x.kind === 'board')!;
       const who = { ...t.p('p:1'), human: 'human p:1', position: { x: board.cells[0][0], y: board.cells[0][1] + 1 }, carrying: undefined } as Actor;
       const plan = planCollect(map.things!, kept, who);
-      expect(plan).toMatchObject({ ok: true, taken: 1, left: 0, holding: items[0] });
+      const [best] = leastWorn(items);
+      expect(plan).toMatchObject({ ok: true, taken: 1, left: items.length - 1, gets: best, onto: 'belt' });
       applyCollect(kept, who, plan as CollectPlan & { ok: true });
-      expect(keptItems(kept, 'human p:1')).toEqual(items.slice(1));
+      expect(who.belt).toEqual([best]);
+      expect(keptItems(kept, 'human p:1')).toEqual(items.filter((i) => i !== best));
     });
 
     test('of several characters in one store, each is kept their own', () => {
@@ -329,6 +332,13 @@ describe('one is taken down', () => {
         expect(sum(t.game.world.kept.get(BRAM.character)?.items.filter((i) => !(i.kind in BUILDS.bakery.takes)) ?? [])).toEqual(abandoned ? {} : { wheat: 9, flour: 8 });
         allCanBeFetched(t.game);
       }
+    });
+
+    test('a tool that lay on its floor is kept as the tool it is, with nothing of where it lay', () => {
+      const axe = { kind: 'wooden axe', count: 1, wear: 40 };
+      const t = stocked({}, { world: { stacks: [...covered(), { ...onFloor, ...axe }] } });
+      t.gone();
+      expect(keptItems(t.game.world.kept, BRAM.character).filter((i) => i.kind === axe.kind)).toEqual([axe]);
     });
 
     test('on a map that closes the ground in front of its door, it lies where it can be fetched', () => {

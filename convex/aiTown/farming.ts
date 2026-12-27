@@ -54,7 +54,7 @@ export const farmingValidator = v.object({
 export type Farming = Infer<typeof farmingValidator>;
 
 /** Farm work as it begins, in the engine and in the player API's replay. */
-export const beginTilling = ({ x, y, run }: { x: number; y: number; run?: Run }, how: InSpirits): Tilling => ({ x, y, ...(run ? { run } : {}), ...timed(TILL_MS, how) });
+export const beginTilling = ({ x, y, run }: { x: number; y: number; run?: Run }, how: Parameters<typeof timed>[1]): Tilling => ({ x, y, ...(run ? { run } : {}), ...timed(TILL_MS, how) });
 
 export type FarmWork = SoilWork;
 export const FARM_WORK: ReadonlySet<string> = new Set(WORK_KINDS.filter((work) => WORKS[work].on !== 'crafting'));

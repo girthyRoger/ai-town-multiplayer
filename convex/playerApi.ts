@@ -216,7 +216,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const states = new Map([...(world.things ?? []), ...inPlaced.states].map((t) => [t.id, t]));
   // Where barrels, ovens, windmills, stands, water and open ground are, when a command needs it: one sent, or the
   // one asked for (`atThings`); and where the board is, which gives out what is kept (town-g8u.3).
-  const maps = atThings || world.kept?.length || world.players.some((p) => p.crafting?.doing === 'cooking') || pending.some((i) => USES_THINGS.has(i.name) || isCommand(i.name)) ? await loadMaps(db, world) : null;
+  const maps = atThings || world.kept?.length || world.players.some((p) => p.crafting && 'raw' in p.crafting) || pending.some((i) => USES_THINGS.has(i.name) || isCommand(i.name)) ? await loadMaps(db, world) : null;
   const names = maps ? await loadPlayerInfo(db, world._id, world.players.map((p) => p.id)) : undefined;
   // As the commands replayed so far leave it.
   let map = maps?.now;

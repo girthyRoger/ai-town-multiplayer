@@ -1,6 +1,7 @@
 // The command that begins to cut a tree down, declared as command.ts says (town-8lk.2). The rules are in chopping.ts.
 // The player API refuses first, with the reason; the engine's refusal covers what changed in between.
 import { v } from 'convex/values';
+import { toolSpeed } from './belt';
 import { CHOP_MS, ChopPlan, planChop } from './chopping';
 import { answeredAtOnce, handsOf } from './command';
 import { workerAt } from './crafting';
@@ -26,7 +27,7 @@ export const choppingCommands = {
       beginWork(
         town,
         playerId,
-        { doing: 'chopping', thingId: thing.id, done: 0, seed, ...timed(CHOP_MS, { spirits }) },
+        { doing: 'chopping', thingId: thing.id, done: 0, seed, ...timed(CHOP_MS, { spirits, speed: toolSpeed(town.playerOf(playerId)!, 'felling') }) },
         { because, towards: nearestCell(thing, town.playerOf(playerId)!.position).cell },
       ),
     error: (_, { reason }) => (reason === 'asleep' || reason === 'fainted' ? `Can't chop while ${reason}` : undefined),

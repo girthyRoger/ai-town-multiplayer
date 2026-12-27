@@ -17,11 +17,13 @@ import type { Actor } from './actor';
 import { DAY_MS } from './clock';
 import type { Town } from './command';
 import { Hunger, HungerState, hungerState } from './hunger';
+import { aThing, listNames } from './names';
 import { Meter, fill, meterValidator, spend, storedLevel } from './needs';
 import type { Stats } from './newcomer';
 import { lying } from './putBy';
 import type { Seat } from './seating';
-import { Carrying, dropAll } from './stacks';
+import { Carrying, dropAll, dropBelt } from './stacks';
+import { countOf } from './tally';
 import { PutDown, putDownFood, putDownWork, standStill } from './work';
 
 export const healthValidator = meterValidator;
@@ -59,6 +61,7 @@ export type HealthHappened = {
   was: PutDown;
   dropped?: Carrying;
   lay: Map<string, number>;
+  belt?: Array<{ kind: string; count: number; lay: Map<string, number> }>;
   coins: number;
   seat?: Seat;
 };
@@ -76,6 +79,9 @@ export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now
   const was: PutDown = { ...(eating ? { eating } : {}), ...work, ...(off ? { off: { ...off, held: 0 } } : {}) };
   const lay = lying(world.stacks.values(), who.carrying?.kind ?? '');
   const dropped = dropAll(world.stacks, who, canLie(who));
+  const lain = new Map((who.belt ?? []).map(({ kind }) => [kind, lying(world.stacks.values(), kind)]));
+  const tools = dropBelt(world.stacks, who, canLie(who));
+  const belt = [...lain].map(([kind, lay]) => ({ kind, count: countOf(tools, kind), lay })).filter(({ count }) => count);
   delete who.seat;
   delete who.sleep;
   delete who.commitment;
@@ -91,7 +97,7 @@ export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now
   // An older CLI may not know of these.
   if (who.energy) who.energy = fresh.energy;
   if (who.mood) who.mood = fresh.mood;
-  return { what: 'died', playerId: who.id, now, from: { position, ...(inside ? { inside } : {}) }, was, ...(dropped ? { dropped } : {}), lay, coins, ...(seat ? { seat } : {}) };
+  return { what: 'died', playerId: who.id, now, from: { position, ...(inside ? { inside } : {}) }, was, ...(dropped ? { dropped } : {}), lay, ...(belt.length ? { belt } : {}), coins, ...(seat ? { seat } : {}) };
 }
 
 /** A full meter. */
@@ -108,11 +114,12 @@ export function healthText(state: HealthState, was: HealthState): string {
   return `You are ${state}.`;
 }
 
-/** What someone who died is told. `dropped`: the sentence of what they carried ("You dropped 3 wheat."). */
-export function diedText({ coins, at, talking }: { coins: number; at: Point; talking?: boolean }, dropped?: string): string {
+/** What someone who died is told. `dropped`: the sentence of what they carried ("You dropped 3 wheat."); `tools`: those that were on their belt. */
+export function diedText({ coins, at, talking }: { coins: number; at: Point; talking?: boolean }, dropped?: string, tools: string[] = []): string {
   return [
     'You starved: you had no health left, and you died.',
     ...(dropped ? [`${dropped.replace(/\.$/, '')} where you died.`] : []),
+    ...(tools.length ? [`What was on your belt lies there${dropped ? ' too' : ''}: ${listNames(tools.map(aThing))}.`] : []),
     ...(coins ? [`The ${coins === 1 ? '1 coin you had is' : `${coins} coins you had are`} gone.`] : []),
     ...(talking ? ['The conversation you were in is over.'] : []),
     'Your memories, your store, what the town keeps for you and your debts are as they were.',

@@ -15,6 +15,7 @@ import { COOK_MS, LOAF_MS } from './recipeTable';
 import { CUT_SHORT, CutShort, FarmWork, Farming, farmWorkOf } from './farming';
 import { FOODS, WHOLE_MEAL, eatingFood, foodSeen } from './foods';
 import { BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told, wordFor } from './stacks';
+import { aThing, listNames } from './names';
 import type { FeeDue, Unpaid } from './rents';
 import type { StopEatingReason, ThingDef } from './things';
 import { InSpirits, inSpirits, workTime } from './workSpeed';
@@ -34,7 +35,8 @@ export { COOK_MS, LOAF_MS };
 // how many were asked for (absent: as many as they can), what is made (absent: bread, or cooked fish; recipes.ts), and
 // the raw fish still on the fire. Fishing: at which spot, the game time left to the
 // next fish, how many are caught, and what the time after it is worked out from. Chopping: which tree, the game
-// time left until it is down, how much wood it left (0 until then), and what that is worked out from. And of each,
+// time left until it is down, how much wood it left (0 until then), and what that is worked out from. Making tools at a
+// workbench (town-p59.8): as cooking, with the wood for all of them on it from the start. And of each,
 // `spirits`: the mood it was begun in, which says how long it takes (workSpeed.ts).
 const rawValidator = v.object({ count: v.number(), age: v.optional(v.number()) });
 export type Raw = Infer<typeof rawValidator>;
@@ -44,6 +46,8 @@ export const craftingValidator = v.union(
   v.object({ doing: v.literal('milling'), worked: v.number(), ...inSpirits }),
   v.object({ doing: v.literal('baking'), ...made }),
   v.object({ doing: v.literal('cooking'), ...made }),
+  // `went`: where each tool made went.
+  v.object({ doing: v.literal('toolmaking'), ...made, went: v.optional(v.array(v.union(v.literal('belt'), v.literal('arms'), v.literal('ground')))) }),
   v.object({ doing: v.literal('fishing'), ...seeded }),
   v.object({ doing: v.literal('chopping'), ...seeded }),
 );
@@ -52,7 +56,7 @@ export type Craft = Crafting['doing'];
 /** The event that tells the end of each. */
 export const CRAFTED: Pick<ReturnType<typeof eachWork<'ended'>>, Craft> = eachWork('ended');
 /** Work by a recipe (recipes.ts): goods in, one item after another out. */
-export type Making = Extract<Crafting, { doing: 'baking' | 'cooking' }>;
+export type Making = Extract<Crafting, { doing: 'baking' | 'cooking' | 'toolmaking' }>;
 /** Work that chance has a part in, begun by a command with a seed (chance.ts). */
 export type Seeded = Extract<Crafting, { seed: number }>;
 
@@ -158,6 +162,21 @@ export const cookedText = (count: number, reason: CraftEndReason, held = 0, lies
     ...(held ? [`You carry the ${told({ kind: RAW_FISH, count: held })} that ${held === 1 ? 'was' : 'were'} not cooked.`] : []),
     ...(lies ? [`The ${told({ kind: RAW_FISH, count: lies })} that ${lies === 1 ? 'was' : 'were'} not cooked ${lies === 1 ? 'lies' : 'lie'} on the ground where you were.`] : []),
   ].join(' ');
+
+const WENT = { belt: 'on your belt', arms: 'in your arms', ground: 'on the ground beside you' };
+/** The end of making tools (town-p59.8). `went`: where each of them went. `held`, `lies`: of the wood not used, how much they carry again, and how much lies where they were. */
+export function toolmadeText(tool: string, count: number, reason: CraftEndReason, { went = [], held = 0, lies = 0 }: { went?: Array<keyof typeof WENT>; held?: number; lies?: number }): string {
+  const last = went.at(-1);
+  const where = !last ? [] : count === 1 ? [`It is ${WENT[last]}.`] : [`Where they are: ${listNames((['belt', 'arms', 'ground'] as const).flatMap((w) => (went.includes(w) ? [`${went.filter((x) => x === w).length} ${WENT[w]}`] : [])))}.`];
+  const unused = (n: number) => `${told({ kind: WOOD, count: n })} that ${n === 1 ? 'was' : 'were'} not used`;
+  return [
+    count ? `You made ${told({ kind: tool, count })}.` : `You didn't finish making ${aThing(tool)}.`,
+    ...where,
+    ...(reason === 'done' ? [] : [WHY[reason]]),
+    ...(held ? [`You carry the ${unused(held)}.`] : []),
+    ...(lies ? [`The ${unused(lies)} ${lies === 1 ? 'lies' : 'lie'} on the ground where you were.`] : []),
+  ].join(' ');
+}
 
 /** Each fish as it is caught. `count`: how many they carry with it. */
 export const caughtText = (count: number) => `You caught a raw fish. You carry ${told({ kind: RAW_FISH, count })}.`;
