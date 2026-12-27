@@ -39,18 +39,18 @@ export const BUILDING_SITE = 'building site';
 export const BUILDS: Record<string, Build> = {
   [FIRE_PIT]: { names: ['campfire', FIRE_PIT], size: [1, 1], takes: { [WOOD]: 3 } },
   [WORKBENCH]: { names: [WORKBENCH, 'bench'], size: [1, 1], takes: { [WOOD]: 10 }, owned: true },
-  smithy: { names: ['smithy', 'forge'], size: [5, 6], takes: { [WOOD]: 60 }, tool: 'hammer', owned: true, classId: HOUSE, door: [1, 2] },
+  smithy: { names: ['smithy', 'forge'], size: [5, 6], takes: { [WOOD]: 60 }, tool: 'hammer', owned: true, classId: HOUSE, door: [1, 2], room: 'smithyRoom' },
   sawmill: {
     names: ['sawmill'], size: [4, 4], takes: { [WOOD]: 40, 'copper blade': 1 }, tool: 'hammer', owned: true, classId: HOUSE,
     spots: [{ kind: COUNTER, at: [1, 3] }, { kind: SAW_BENCH, at: [2, 3] }],
   },
   mill: {
-    names: ['mill'], size: [5, 7], takes: { plank: 90, nails: 20 }, tool: 'hammer', owned: true, classId: 'structure.windmill', door: [2],
+    names: ['mill'], size: [5, 7], takes: { plank: 90, nails: 20 }, tool: 'hammer', owned: true, classId: 'structure.windmill', door: [2], room: 'millRoom',
     closes: ['.....', '.....', '.###.', '.###.', '.###.', '.###.', '.###.'],
   },
   bakery: { names: ['bakery'], size: [5, 6], takes: { plank: 90, nails: 20 }, tool: 'hammer', owned: true, classId: HOUSE, door: [1, 2], room: 'bakeryRoom' },
   house: {
-    names: ['house'], size: [5, 7], takes: { plank: 30, nails: 5 }, tool: 'hammer', owned: true, classId: HOUSE, door: [3],
+    names: ['house'], size: [5, 7], takes: { plank: 30, nails: 5 }, tool: 'hammer', owned: true, classId: HOUSE, door: [3], room: 'houseRoom',
     closes: ['.###.', '#####', '#####', '#####', '#####', '#####', '..##.'],
   },
 };

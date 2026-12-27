@@ -1,9 +1,8 @@
-import type { ThingDef } from '../convex/aiTown/things';
-import * as map from '../data/town-map.js';
+import { oldTown } from '../convex/aiTown/oldTown.forTests';
 import { PANELS, boxOf, panelAt, withPanel } from './panels';
 
-const things = map.things as unknown as ThingDef[];
-const T = map.tiledim as number;
+// The old town, which has one of each.
+const { things = [], tileDim: T } = oldTown();
 
 test('each thing with a panel is on the map, and opens its own from wherever it is drawn', () => {
   const opened = new Set<string>();

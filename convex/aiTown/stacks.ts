@@ -24,6 +24,7 @@ import { Point } from '../util/types';
 import { FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
 import { DAY_MS } from './clock';
 import { NoRoom, Taking, offBelt, roomFor, setBelt, take, taking } from './belt';
+import { aThing } from './names';
 import { TOOLS, isTool } from './tools';
 import { WearWord, wearWord } from './wear';
 
@@ -139,6 +140,8 @@ export const some = (kind: string) => wordFor(kind, 0);
 export const areSeveral = (kind: string, count: number) => count !== 1 && wordFor(kind, 1) !== wordFor(kind, count);
 /** "12 wheat", "1 potato", "18 potatoes"; with how they look: "18 stale potatoes". The one place where a count of goods is worded. */
 export const told = ({ kind, count }: { kind: string; count: number }, looks?: string) => `${count} ${looks ? `${looks} ` : ''}${wordFor(kind, count)}`;
+/** What lies on a cell, as it is pointed to: "a stack of 3 bread"; of tools only one can, so "a wooden hoe". */
+export const pileTold = (pile: { kind: string; count: number }) => (isTool(pile.kind) ? aThing(pile.kind) : `a stack of ${told(pile)}`);
 /** A count of goods in words, beside its numbers in a reply or in `look`, for a CLI that prints it as it is: "18 potatoes". */
 export const toldTo = (contract: string | undefined, goods: { kind: string; count: number }): { told?: string } => (knows(contract, FIELDS_CONTRACT) ? { told: told(goods) } : {});
 /** "3 bread in your store has spoiled." */
