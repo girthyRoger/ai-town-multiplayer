@@ -665,6 +665,15 @@ describe('what was paid for the use of something that goes (town-r1r.4)', () => 
       t.input('join', { name: 'Bram', character: 'f1', description: '', tokenIdentifier: BRAM.character, coins: 0, deals: true, takings: true });
       return t.game.events.map((e: any) => e.data).filter((e) => e.kind === 'takings' || e.kind === 'lapsed').map((e) => [e.kind, e.coins]);
     };
+    // What they had back is told of in the same way as what they were paid.
+    const refunded = inn();
+    refunded.pay('p:2', OVEN);
+    refunded.input('leave', { playerId: 'p:2' });
+    refunded.down();
+    const news = () => refunded.game.world.kept.get(ROSA.character)?.news;
+    expect(news()).toMatchObject([{ news: 'takings', coins: 5 }]);
+    refunded.input('startChapter', {});
+    expect(news()).toBeUndefined();
     expect(back(() => {})).toEqual([['lapsed', undefined]]);
     expect(back((t) => (t.p('p:3').coins = 2, t.pay('p:3', t.bed)))).toEqual([['lapsed', undefined], ['takings', 2]]);
   });

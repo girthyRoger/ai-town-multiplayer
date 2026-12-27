@@ -77,8 +77,14 @@ export function keepCoins(kept: KeptFor, character: string, chapter: number, cou
 
 /** A chapter begins: nobody is told any more of coins that they were paid, or had back, before it. The coins themselves are of the chapter they were kept in. */
 export function forgetPaid(kept: KeptFor) {
-  for (const { character, news = [] } of [...kept.values()]) {
-    changeKept(kept, character, { news: news.filter((n) => n.news !== 'takings').map((n) => (n.news === 'lapsed' ? { ...n, coins: undefined } : n)) });
+  for (const { character, news } of [...kept.values()]) {
+    const stays = news?.flatMap((told): News[] => {
+      if (told.news === 'takings') return [];
+      if (told.news !== 'lapsed') return [told];
+      const { coins: _, ...rest } = told;
+      return [rest];
+    });
+    if (stays) changeKept(kept, character, { news: stays });
   }
 }
 

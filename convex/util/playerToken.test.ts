@@ -57,7 +57,7 @@ describe('validatePlayerName', () => {
 
   // A name of the game's own voice, or of what stands in the town, would have a player read as it (town-b4k).
   const RESERVED = /^Name must not be ".+", which is what the town itself calls someone or something$/;
-  test.each(['The town', 'the town', 'THE  TOWN', 'The_town', 'the-town', 'A town', 'someone', 'You', 'Nobody', 'No one', 'The host', 'Smithy', 'a smithy', 'The Public House', 'Board', 'Counter', 'Building site'])('rejects %p, which the game is told by, or a place or a thing', (name) => {
+  test.each(['The town', 'the town', 'THE  TOWN', 'The_town', 'the-town', 'A town', 'someone', 'You', 'Nobody', 'No one', 'The host', 'Smithy', 'a smithy', 'Campfire', 'Forge', 'The Public House', 'Board', 'Counter', 'Building site'])('rejects %p, which the game is told by, or a place or a thing', (name) => {
     expect(validatePlayerName(name)).toMatch(RESERVED);
   });
   // Whoever adds a word that the game goes by to names.ts has it refused here: a string there, or an entry of a list of them.

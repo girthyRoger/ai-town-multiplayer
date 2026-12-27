@@ -4,6 +4,7 @@
 // Goods are not among them: nothing is told of goods as of someone who does something, and some are names ("Berry").
 import { PLACES } from '../../data/places';
 import { BUILDS } from './builds';
+import { FITTINGS } from './fittings';
 import { NO_NAMES, SOMEONE, TOWN_VOICE } from './names';
 import { STACK_KINDS } from './stacks';
 import { THING_KINDS } from './things';
@@ -13,6 +14,6 @@ const asRead = (name: string) => name.toLowerCase().replace(/[\s_-]+/g, ' ').tri
 
 /** All of them, as read. Made as it is asked for: the tables are not to be read while modules load. */
 export const reservedNames = (): Set<string> =>
-  new Set([TOWN_VOICE, SOMEONE, ...NO_NAMES, ...PLACES.map((p) => p.name), ...Object.keys(BUILDS), ...Object.keys(THING_KINDS).filter((kind) => !Object.hasOwn(STACK_KINDS, kind))].map(asRead));
+  new Set([TOWN_VOICE, SOMEONE, ...NO_NAMES, ...PLACES.map((p) => p.name), ...Object.values({ ...BUILDS, ...FITTINGS }).flatMap((b) => b.names), ...Object.keys(THING_KINDS).filter((kind) => !Object.hasOwn(STACK_KINDS, kind))].map(asRead));
 
 export const isReserved = (name: string) => reservedNames().has(asRead(name));
