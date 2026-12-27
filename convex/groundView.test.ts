@@ -322,7 +322,7 @@ test.each<[string, Refusal]>([
   ['a stack, with how many', { who: 'Tess', fn: eat, told: "There's nothing to eat within reach. Nearest: a stack of 3 bread at (44, 22)." }],
   ['a berry bush', { who: 'Tess', fn: eat, args: { food: 'berries' }, told: "There's no berry bush within reach. Nearest: a berry bush at 16-17: 30-32." }],
   ['a tree', { who: 'Tess', fn: chop, told: "There's no tree within reach. Nearest: a tree at 12-13: 38-39." }],
-  ['the windmill, by its own name', { who: 'Tess', fn: mill, told: "There's no windmill within reach. Nearest: the windmill at 25-29: 41-43." }],
+  ['the windmill, by its own name', { who: 'Tess', fn: mill, told: "There's nothing that grinds wheat within reach. Nearest: the windmill at 25-29: 41-43." }],
   ['the stand', { who: 'Tess', fn: sellOrRefuse, told: "There's nothing that buys within reach. Nearest: a stand at 25: 36-38." }],
   ['water', { who: 'Rosa', fn: grab, args: { kind: 'water' }, told: "There's no water within reach. Nearest: water at (37, 34)." }],
   ['the board', { who: 'Moss', fn: read, told: expect.stringMatching(/^There's nothing to read within reach\. Nearest: a board at \S/) as any }],

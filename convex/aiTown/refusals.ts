@@ -3,7 +3,7 @@
 // what they were answered is done (town-gko.5). One sentence for each reason a plan names.
 
 import type { SellPlan } from './buyers';
-import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, knows } from '../contract';
+import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
 import { CONTAINERS, FillPlan, OVEN, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, capital, listNames } from './names';
@@ -25,9 +25,9 @@ import { MakePlan, askedAs } from './recipes';
 import { FIRST_MADE, RECIPES } from './recipeTable';
 import { className } from './vision';
 import { RENTS, unpaidText } from './rents';
-import type { MillPlan } from './crafting';
+import { MillPlan, WINDMILL } from './crafting';
 import { BUILDING_SITE } from './builds';
-import { MILLSTONE, SAW_BENCH } from './fittings';
+import { SAW_BENCH } from './fittings';
 import { noUseText } from './sites';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 import { TOLD } from './toldKinds';
@@ -503,7 +503,7 @@ export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
   }
 }
 
-/** `contract`: as for `bakeRefusal`. */
+/** `contract`: as for `bakeRefusal`. A CLI that is told of millstones is told of what grinds, which may be either; one before it, of the windmill. */
 export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking' }, contract = ECONOMY_CONTRACT): string {
   switch (plan.reason) {
     case 'already':
@@ -511,12 +511,12 @@ export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking'
     case 'talking':
       return "You can't mill while you're in a conversation.";
     case 'none':
-      return `There's no ${kindName(contract, MILLSTONE)} within reach.`;
+      return knows(contract, SAWMILL_CONTRACT) ? "There's nothing that grinds wheat within reach." : `There's no ${WINDMILL} within reach.`;
     case 'unpaid':
     case 'notLet':
       return inWordsOf(contract, unpaidText(plan, knows(contract, ECONOMY_CONTRACT)));
     case 'noWheat':
-      return plan.holding ? `You're carrying ${told(plan.holding)}, and a ${kindName(contract, MILLSTONE)} grinds only wheat.` : carryingNo('wheat');
+      return plan.holding ? `You're carrying ${told(plan.holding)}, and ${knows(contract, SAWMILL_CONTRACT) ? 'only wheat can be ground' : `a ${WINDMILL} grinds only wheat`}.` : carryingNo('wheat');
   }
 }
 
