@@ -310,7 +310,7 @@ describe('with bare hands: a campfire and a workbench (town-b4k.11, town-p59.7)'
     expect(t.only()[0].site).toBeUndefined();
   });
 
-  test('it needs plain grass, a gap all round, and to be next to them; soil in the gap is fine', () => {
+  test('it needs open grass, a gap all round, and to be next to them; soil in the gap is fine', () => {
     const t = town([person('p:1', SPOT.x - 1, SPOT.y, { carrying: wood(9) })], { placed: standing({ kind: 'fire pit', x: SPOT.x + 1, y: SPOT.y, owner: undefined }), soil: [plotIn(SPOT.x - 2, SPOT.y, 'bare', 'wheat', 'human p:2')] });
     expect(build(t, 'p:1', 'fire pit')).toBe("Can't work: misfit");
     expect(build(t, 'p:1', 'fire pit', { x: SPOT.x - 2, y: SPOT.y })).toBe("Can't work: misfit");

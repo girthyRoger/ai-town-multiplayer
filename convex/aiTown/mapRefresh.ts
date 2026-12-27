@@ -27,10 +27,13 @@ import { moveStack } from './putBy';
 import { townOf } from './command';
 import { footprint, isBuild } from './builds';
 import { listNames } from './names';
+import { canBeBuiltOn } from './gap';
+import { mapNow } from './mapNow';
 import { mustEmpty, nameOf, takeDown } from './takeDown';
 import { chairAt } from './seating';
 import { pointsEqual } from '../util/geometry';
-import { groundProblem } from './farming';
+import { groundProblem, thingsByCell } from './farming';
+import { plotId } from './soil';
 import { isTree } from './trees';
 
 type MapShape = Pick<WorldMap, 'width' | 'height' | 'objectTiles'> & { townWidth?: number };
@@ -377,9 +380,11 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
   }
   validateWorldMap(serialized);
   // What players put up fits among itself, so each is held against the map alone, and only by the ground that it stands on: it is not
-  // for a new barrel beside it to take a house from someone. Nor is it for the new map to lose what they have in it: the town keeps the
+  // for a new barrel beside it to take a house from someone. A tree that is felled is not in its way either. Nor is it for the new map to lose what they have in it: the town keeps the
   // map it has until they have emptied it, or left it for so long that it is nobody's.
-  const takenDown = [...game.world.placed.values()].filter((p) => isBuild(p.kind) && footprint(p).some(([x, y]) => groundProblem(serialized, x, y))).map((p) => p.id);
+  const bare = mapNow(serialized, new Map(), game.world.things);
+  const thingAt = thingsByCell(bare);
+  const takenDown = [...game.world.placed.values()].filter((p) => isBuild(p.kind) && footprint(p).some(([x, y]) => !canBeBuiltOn(bare, x, y, thingAt.get(plotId(x, y))))).map((p) => p.id);
   const before = townOf(game, now);
   const full = takenDown.filter((id) => mustEmpty(before, id).length);
   if (full.length) throw new Error(`The map stays as it is: the new one has no ground for ${listNames(full.map((id) => `${nameOf(before, game.world.placed.get(id)!)} (${id})`))}, and there is something in it. Once its owner has emptied it, or it is abandoned, run map:refresh again.`);

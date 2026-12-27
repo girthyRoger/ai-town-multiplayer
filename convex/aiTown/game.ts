@@ -451,7 +451,7 @@ export class Game extends AbstractGame {
       player.tickEnergy(this, now, dt);
       player.tickHealth(this, now, dt);
     }
-    this.happened(this.world.tickThings(dt));
+    this.happened(this.world.tickThings(dt, this.worldMap.heldTrees));
     // After the soil's and the bread's own time, so what is tilled, sown or baked now starts whole.
     for (const player of this.world.players.values()) {
       player.tickCarried(this, dt);

@@ -4,6 +4,8 @@ import { jest } from '@jest/globals';
 import { PIECE_MS } from '../aiTown/building';
 import { RELEASED_CONTRACT } from '../aiTown/busySpot.forTests';
 import { DAY_MS } from '../aiTown/clock';
+import { parseShape } from '../aiTown/cells';
+import { TREE_REGROW_MS } from '../aiTown/trees';
 import { build, cook, look, put, takeDown } from '../town';
 import { MALLET, NEWEST, NOW, grass, site, wood } from './grass.forTests';
 
@@ -32,6 +34,25 @@ describe('placing a building (town-beo.3)', () => {
     await t.engine();
     expect(await t.thing('Bram', 'building site')).toMatchObject({ state: 'marked', text: 'Your building site (a smithy): nothing brought yet. It wants more.', actions: ['take down'] });
     expect(await t.thing('Rosa', 'building site')).toMatchObject({ text: "Bram's building site (a smithy): nothing brought yet. It wants more.", actions: [] });
+  });
+
+  test('where a tree stands it is refused, and the ground is not told as open; once it is felled it is both, until the site is there, and the stump is told no more (town-beo)', async () => {
+    const t = await grass({ size: 12 });
+    const tree = { id: 'tree:5,6', kind: 'tree', cells: [[5, 5], [6, 5], [5, 6], [6, 6]] };
+    const [map] = t.rows('maps');
+    const objectTiles = structuredClone(map.objectTiles);
+    for (const [x, y] of tree.cells) objectTiles[0][x][y] = 0;
+    await t.db.patch(map._id, { objectTiles, things: [tree] });
+    const isOpen = async () => (await t.as('Bram', look)).open.some((piece: string) => parseShape(piece)!.some(([x, y]) => x === 5 && y === 5));
+    expect(await t.refused('Bram', build, { ...SMITHY, confirm: true })).toBe("A smithy can't stand there: 5-6: 5-6 is a tree.");
+    expect(await isOpen()).toBe(false);
+    await t.db.patch(t.rows('worlds')[0]._id, { things: [{ id: tree.id, felledFor: 1 }] });
+    expect([await isOpen(), !!(await t.thing('Bram', 'stump'))]).toEqual([true, true]);
+    expect(await t.as('Bram', build, { ...SMITHY, confirm: true })).toMatchObject({ did: 'held' });
+    // It would have been a tree again by now.
+    await t.engine(1000);
+    expect([await isOpen(), await t.thing('Bram', 'stump'), await t.thing('Bram', 'tree')]).toEqual([false, undefined, undefined]);
+    expect(t.rows('worlds')[0].things).toEqual([{ id: tree.id, felledFor: TREE_REGROW_MS }]);
   });
 
   test('a refusal says why: no such building, no place named, too far to see, over the edge', async () => {
@@ -118,7 +139,7 @@ describe('with bare hands (town-b4k.11, town-p59.7)', () => {
 
   test('no place in reach: it says what one needs; a named cell has to be next to them', async () => {
     const t = await grass({ bram: wood(3), placed: [site('smithy', {}, { x: 4, y: 3, id: 'smithy:4,3' }), site('fire pit', {}, { x: 2, y: 5, id: 'fire-pit:2,5' })] });
-    expect(await t.refused('Bram', build, { kind: 'workbench' })).toMatch(/no place within reach for a workbench: it needs plain grass/);
+    expect(await t.refused('Bram', build, { kind: 'workbench' })).toMatch(/no place within reach for a workbench: it needs open grass/);
     expect(await t.refused('Bram', build, { kind: 'workbench', x: 3, y: 12 })).toMatch(/\(3, 12\) is not next to you/);
   });
 });

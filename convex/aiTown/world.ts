@@ -173,8 +173,8 @@ export class World {
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
   // Bare soil counts down to being grass again, and crops grow (soil.ts). Fires burn down (fires.ts). Bread ages (stacks.ts), in stores too,
   // and as the town keeps it. Felled trees grow back (trees.ts). What players put up and nobody cared for goes
-  // (building.ts). It answers what has spoiled of what is kept, which trees are trees again, and what goes.
-  tickThings(dt: number): Array<KeptHappened | ForestHappened | PlacedHappened> {
+  // (building.ts). `heldTrees`: those that do not grow back now (`WorldMap`). It answers what has spoiled of what is kept, which trees are trees again, and what goes.
+  tickThings(dt: number, heldTrees: ReadonlySet<string> = new Set()): Array<KeptHappened | ForestHappened | PlacedHappened> {
     for (const [id, state] of this.things) {
       if (state.bareFor === undefined) continue;
       state.bareFor -= dt;
@@ -183,7 +183,7 @@ export class World {
     tickPlaced(this.placed, dt, this.things);
     tickFires(this.things, dt);
     const lapsed = [...this.placed.values()].filter((p) => isLapsed(p) || givenUp(p)).map(({ id }) => ({ what: 'lapsed' as const, id }));
-    const grown = tickTrees(this.things, dt);
+    const grown = tickTrees(this.things, dt, heldTrees);
     tickRocks(this.things, dt);
     tickSoil(this.soil, dt);
     tickStacks(this.stacks, dt);

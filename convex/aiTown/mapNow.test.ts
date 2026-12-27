@@ -8,6 +8,7 @@ import { Placed, addPlaced, finishPlaced, placedId, removePlaced } from './place
 import { BRAM, LOTS, ROSA, TOWN, map, standing } from './placedTown.forTests';
 import { LAYOUTS, ROOM_LAYER, roomRect } from './rooms';
 import { DOOR } from './things';
+import { FLOWERS, tileProps, topTile } from './tileClasses';
 import { isTree } from './trees';
 import { waterEdge } from './water';
 import { SerializedWorldMap, WorldMap } from './worldMap';
@@ -130,6 +131,32 @@ test('a building\'s room is drawn east of the saved map as it is laid out, with 
   }
 });
 
+describe('what is not seen of the ground that something is on (town-beo)', () => {
+  const FLOWERY = { kind: 'house', x: 3, y: 4 };
+  const classAt = (m: SerializedWorldMap) => ([x, y]: readonly number[]) => tileProps(topTile(m, x, y))?.classId;
+  const flowers = footprint(FLOWERY).filter((cell) => classAt(map)(cell) === FLOWERS);
+
+  test.each([['stands', undefined], ['is being built', { brought: [], done: 0 }]])('there are no flowers where something %s, but the grass they grow in; all else is as it was, and once it is gone so are they', (_what, site) => {
+    const now = join(standing({ ...FLOWERY, site }));
+    expect(flowers).toEqual([[4, 5], [6, 6]]);
+    expect(flowers.map(classAt(now))).toEqual(['ground.grass', 'ground.grass']);
+    // Of the layers, only the columns that had some are new.
+    const changed = map.bgTiles.flatMap((layer, l) => layer.flatMap((column, x) => (now.bgTiles[l][x] === column ? [] : [x])));
+    expect(changed).toEqual([4, 6]);
+    expect(join(new Map())).toBe(map);
+  });
+
+  test('of a stump, the cells that something is on are not told; a tree that stands is as it is', () => {
+    const [tree, other] = map.things!.filter(isTree);
+    const states = new Map([[tree.id, { id: tree.id, felledFor: 5 }]]);
+    const told = (placed: Map<string, Placed>) => join(placed, states).things!.filter(isTree).slice(0, 2);
+    const [[x, y], ...rest] = tree.cells;
+    expect(told(standing({ kind: 'fire pit', x, y }))).toEqual([{ ...tree, cells: rest }, other]);
+    expect(told(standing({ kind: 'smithy', x, y }))[0].id).not.toBe(tree.id);
+    expect(told(new Map())).toEqual([tree, other]);
+  });
+});
+
 describe('as the map changes in the engine (WorldMap.rejoin)', () => {
   const anew = (m: SerializedWorldMap) => ({ ...m, objectTiles: [...m.objectTiles] });
   const reached = (m: SerializedWorldMap) => Array.from({ length: (TOWN.x1 + 1) * map.height }, (_, i) => inMainArea(m, { x: Math.floor(i / map.height), y: i % map.height }));
@@ -169,12 +196,14 @@ describe('as the map changes in the engine (WorldMap.rejoin)', () => {
   });
 });
 
-test('forty buildings with rooms are joined by reading no more of the map than the columns they stand in, once', () => {
+test('forty buildings with rooms are joined by reading no more of the map than the columns they stand in, once, and what lies on their ground', () => {
   const lots = Array.from({ length: 40 }, (_, i) => ({ kind: i % 2 ? 'bakery' : 'sawmill', x: 1 + 6 * (i % 10), y: 1 + 7 * Math.floor(i / 10) }));
   const { counted, reads } = countReads(map);
   const now = mapNow(counted, standing(...lots), NONE);
   const closed = new Set(lots.flatMap((lot) => closedBy(lot).map(([x]) => x)));
-  expect(reads().cells).toBe(closed.size * map.height);
+  const ground = lots.flatMap(footprint);
+  const flowery = new Set(ground.filter(([x, y]) => tileProps(topTile(map, x, y))?.classId === FLOWERS).map(([x]) => x));
+  expect(reads().cells).toBe((closed.size + flowery.size) * map.height + ground.length * map.bgTiles.length);
   // Once, for its trees.
   expect(reads().things).toBeLessThanOrEqual(map.things!.length);
   // Of the columns east of the town, those that no room is in are one and the same.

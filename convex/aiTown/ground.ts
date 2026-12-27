@@ -1,22 +1,23 @@
 // Where something can be built (town-beo): the one rule, for whoever asks for it, for the engine as it is begun, and for
 // the open ground that `look` tells of.
 //
-// What it covers has to be plain grass out in the town, as soil has to be (`groundProblem`), and no soil. All round it has
-// to be a ring of ground one cell wide that can be walked, with nothing there: so what blocks the ground never closes a way,
-// and two things may share a ring. Soil, roads and flowers are fine in one. A felled tree grows back, so it counts as a tree;
-// and where something is being built the ground is held, as if it stood.
+// What it covers has to be grass out in the town, and no soil. Flowers may grow in it, which they may not where soil is to be
+// (`groundProblem`, farming.ts): while something is there they are not (mapNow.ts). All round it has to be a ring of ground one
+// cell wide that can be walked, with nothing there: so what blocks the ground never closes a way, and two things may share a
+// ring. Soil, roads and flowers are fine in one. A felled tree is open ground for both, and does not grow back while it would be
+// in the way (`treesInTheWay`, gap.ts). Where something is being built the ground is held, as if it stood.
 
 import type { Point } from '../util/types';
 import { townWidth } from './areas';
 import { BUILDS, footprint, isBuild } from './builds';
 import { Box, Cells, whereText } from './cells';
 import { fieldName } from './fields';
-import { GRASS, groundProblem, thingsByCell } from './farming';
-import { isWalkable } from './mapRefresh';
+import { thingsByCell } from './farming';
+import { canBeBuiltOn, gapRound, isGrassy, isTaken } from './gap';
 import { aThing, capital } from './names';
 import { Plot, plotId } from './soil';
 import { whatIsAt } from './telling';
-import { tileProps, topTile } from './tileClasses';
+import { isTree } from './trees';
 import type { SerializedWorldMap } from './worldMap';
 
 /** The map as it is now (mapNow.ts), and the soil on it. */
@@ -44,14 +45,9 @@ export function misfits(kind: string, corner: Point, { map, soil }: GroundTown):
   for (const [x, y] of covered) {
     const plot = soil.get(plotId(x, y));
     if (plot) note('taken', x, y, fieldName(plot));
-    else if (groundProblem(map, x, y, thingAt)) note('taken', x, y, what(x, y));
+    else if (!canBeBuiltOn(map, x, y, thingAt.get(plotId(x, y)))) note('taken', x, y, what(x, y));
   }
-  for (let y = corner.y - 1; y <= corner.y + h; y++) {
-    for (let x = corner.x - 1; x <= corner.x + w; x++) {
-      if (x >= corner.x && x < corner.x + w && y >= corner.y && y < corner.y + h) continue;
-      if (thingAt.has(plotId(x, y)) || !isWalkable(map, { x, y })) note('ring', x, y, what(x, y));
-    }
-  }
+  for (const [x, y] of gapRound({ kind, ...corner })) if (isTaken(map, x, y, thingAt.get(plotId(x, y)))) note('ring', x, y, what(x, y));
   return [...found.values()];
 }
 
@@ -97,11 +93,12 @@ function unfitCells({ map, soil }: GroundTown, { x0, y0, x1, y1 }: Box): Uint8Ar
   for (let x = Math.max(x0, 0); x <= Math.min(x1, townWidth(map) - 1); x++) {
     for (let y = Math.max(y0, 0); y <= Math.min(y1, map.height - 1); y++) {
       if (map.objectTiles.some((layer) => layer[x][y] !== -1)) continue;
-      const isGrass = tileProps(topTile(map, x, y))?.classId === GRASS && !soil.has(plotId(x, y));
-      unfit[(x - x0) * height + y - y0] = isGrass ? 0 : NOT_COVERED;
+      unfit[(x - x0) * height + y - y0] = isGrassy(map, x, y) && !soil.has(plotId(x, y)) ? 0 : NOT_COVERED;
     }
   }
-  for (const { cells } of map.things ?? []) {
+  for (const { kind, cells } of map.things ?? []) {
+    // What a tree blocks is in the layers; of a felled one, nothing is.
+    if (isTree({ kind })) continue;
     for (const [x, y] of cells) if (x >= x0 && x <= x1 && y >= y0 && y <= y1) unfit[(x - x0) * height + y - y0] = NOT_COVERED | NOT_IN_GAP;
   }
   return unfit;

@@ -1,6 +1,7 @@
 // The map as it is now: the one that is saved, with what players have put on it (placed.ts) joined in and the felled trees
 // taken out (trees.ts). The engine, the player API and the page all read this one, and none of it is ever stored: the
-// rooms of players' buildings are in columns east of the saved map, which exist only here.
+// rooms of players' buildings are in columns east of the saved map, which exist only here; and the flowers and the stumps on
+// the ground of what they put up are missing only here, and so are there again once it is gone (town-beo).
 //
 // What is worked out from a map (mapRefresh.ts, water.ts) is kept by its `objectTiles`. So what does not differ is the
 // saved map's own, column by column, and what does is new: nothing is ever written into an array that was given.
@@ -12,8 +13,8 @@ import { aThing } from './names';
 import type { Placed } from './placed';
 import { LAYOUTS, Layout, ROOM_LAYER, ROOM_VOID, roomRect, slotCorner } from './rooms';
 import { DOOR, ThingDef, ThingState } from './things';
-import { classProps } from './tileClasses';
-import { openedTiles } from './trees';
+import { classProps, isFlowers } from './tileClasses';
+import { isFelled, isTree, openedTiles } from './trees';
 import type { AreaDef, Place, SerializedWorldMap, TileLayer } from './worldMap';
 
 /** Whether this release has a row for it and for the building it is in: one that a later release put up is saved on, and not there. */
@@ -34,7 +35,8 @@ type Room = { slot: number; layout: Layout };
 export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>): Saved {
   const opened = openedTiles(map.objectTiles, map.things ?? [], states);
   if (!placed.size) return opened === map.objectTiles ? map : { ...map, objectTiles: opened };
-  const things: ThingDef[] = [...(map.things ?? [])];
+  const covered = [...placed.values()].filter((p) => p.area === undefined && isKnown(placed, p)).flatMap(footprint);
+  const things = withoutStumps(map.things ?? [], covered, states);
   const areas: AreaDef[] = [...(map.areas ?? [])];
   const rooms: Room[] = [];
   const closed: Array<Cells[number]> = [];
@@ -60,7 +62,7 @@ export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: Rea
     areas,
     places: [...(map.places ?? []), ...places.values()],
     objectTiles: withClosed(widened(opened, width, map.height, 0, CLOSED, rooms, floorOf), closed),
-    bgTiles: widened(map.bgTiles, width, map.height, ROOM_LAYER, OPEN, rooms, ({ tiles }) => tiles),
+    bgTiles: widened(withoutFlowers(map.bgTiles, covered), width, map.height, ROOM_LAYER, OPEN, rooms, ({ tiles }) => tiles),
   };
 }
 
@@ -147,11 +149,29 @@ function widened(layers: TileLayer[], width: number, height: number, into: numbe
   });
 }
 
-/** The layers with these cells closed; the same ones if there are none. */
-function withClosed(layers: TileLayer[], cells: Cells): TileLayer[] {
-  if (!cells.length) return layers;
-  const [first, ...rest] = layers;
+/** A layer with one and the same tile on these cells; the same layer if there are none. */
+function withTile(layer: TileLayer, cells: Cells, tile: number): TileLayer {
+  if (!cells.length) return layer;
   const rows = new Map<number, Set<number>>();
   for (const [x, y] of cells) rows.set(x, (rows.get(x) ?? new Set()).add(y));
-  return [first.map((column, x) => (rows.has(x) ? column.map((tile, y) => (rows.get(x)!.has(y) ? CLOSED : tile)) : column)), ...rest];
+  return layer.map((column, x) => (rows.has(x) ? column.map((was, y) => (rows.get(x)!.has(y) ? tile : was)) : column));
+}
+
+/** The layers with these cells closed; the same ones if there are none. */
+const withClosed = (layers: TileLayer[], cells: Cells) => (cells.length ? layers.map((layer, l) => (l === 0 ? withTile(layer, cells, CLOSED) : layer)) : layers);
+
+/** The layers with no flowers on these cells, only the ground that they grow in; the same ones if there are none. */
+function withoutFlowers(layers: TileLayer[], cells: Cells): TileLayer[] {
+  const without = layers.map((layer) => withTile(layer, cells.filter(([x, y]) => isFlowers(layer[x]?.[y])), OPEN));
+  return without.some((layer, l) => layer !== layers[l]) ? without : layers;
+}
+
+/** The things of the map, a felled tree with those of its cells alone that are none of these, and not there if all of them are. */
+function withoutStumps(things: ThingDef[], cells: Cells, states: Map<string, ThingState>): ThingDef[] {
+  const isCovered = new Set(cells.map(String));
+  return things.flatMap((thing) => {
+    if (!isTree(thing) || !isFelled(states, thing.id)) return [thing];
+    const left = thing.cells.filter((cell) => !isCovered.has(String(cell)));
+    return left.length === thing.cells.length ? [thing] : left.length ? [{ ...thing, cells: left }] : [];
+  });
 }

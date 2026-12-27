@@ -16,7 +16,7 @@ import { Field, Soil, aroundOf, besideOf, fieldName, isOwn, nearestTo } from './
 import { listNames } from './names';
 import { CROPS, CropDef, Owner, plotId } from './soil';
 import { Stack, areSeveral, stackId, told, wordFor } from './stacks';
-import { cellProps } from './tileClasses';
+import { GRASS, cellProps } from './tileClasses';
 import { DIRECTIONS, Direction } from './vision';
 import { InSpirits, inSpirits, timed } from './workSpeed';
 import { SoilWork, WORKS, WORK_KINDS } from './works';
@@ -94,8 +94,6 @@ export type GroundProblem =
   | { reason: 'notGrass'; classId: string | null }
   | { reason: 'blocked' };
 
-/** The tile class of plain grass. */
-export const GRASS = 'ground.grass';
 
 export type ThingAt = ReadonlyMap<string, ThingDef>;
 /** What stands on each cell (plotId), for whoever asks about many cells. Where two things do, the first of them. */

@@ -317,12 +317,12 @@ function building(on: Reading): BookSection[] {
   return [
     ...section('Choosing the ground', [
       'Name the top left cell. All that a building covers has to be plain grass, and all round it stays a gap one cell wide that can be walked: no tree, rock, water or other building, though a field or a road may run through. Two buildings may share a gap.',
-      `You are told first what it would cover, and nothing is marked until you confirm; a ${nameOf(FIRE_PIT)} needs no confirming. Doors face south.`,
+      `Nothing is marked until you confirm, but for a ${nameOf(FIRE_PIT)}. Doors face south.`,
       ...(raising ? [`A building site that nobody works on or brings anything to for ${timeText(raising.lapsesAfterMs)} is gone, and what was brought lies there for anyone. So is a ${nameOf(FIRE_PIT)} that has not burned for as long.`] : []),
     ]),
     ...section('What each takes', Object.keys(BUILDS).filter((kind) => BOOK_OF.builds(kind) === 'building').map(buildLine)),
     ...section('Raising it', [
-      'Anyone may carry materials to a site, load by load, and anyone with the tool for it may work there. What is done stays done, and two take half the time. It belongs to whoever marked the ground. A mallet does for a hammer.',
+      'Anyone may carry materials to a site, and anyone with the tool for it may work there. What is done stays done, and two take half the time. It belongs to whoever marked the ground. A mallet does for a hammer.',
       `How fast each hammer is, and how long it lasts, is in "${TITLES.tools}".`,
       ...(raising ? [`Each log or plank is a piece of work: ${timeText(raising.pieceMs)} with a mallet, or with bare hands where they will do, and ${raising.pieceEnergy}% of your energy. Nails and a blade are no work, but have to be there before the last piece.`] : []),
     ]),
@@ -333,10 +333,10 @@ function building(on: Reading): BookSection[] {
       `A chest of your own holds all you like. One of the town's holds, for each character, ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} times what the arms carry of a kind.`,
     ]),
     ...section('Owners and guests', [
-      'Anyone may walk in: the fire and what is on the floor are for all. The rest only the owner uses, or whoever pays the rent they ask: for a bed by the night, for what one works at by the town day. With none asked, only the owner may. What was paid is not given back.',
+      'Anyone may walk in: the fire and what is on the floor are for all. The rest only the owner uses, or whoever pays the rent they ask: for a bed by the night, for what one works at by the town day. What was paid is not given back.',
     ]),
-    ...section('Wear and taking down', [...upkeepLines('building'), `Its owner may take a building down once nothing is left in it, no coins are set aside there and no bed is paid for tonight. ${percent(SALVAGE)} of each material, rounded down, is left where it stood.`,
-      'What is in an abandoned one is for anyone, and is lost if it is still there as it is taken down.', usually()]),
+    ...section('Wear and taking down', [...upkeepLines('building'), `Its owner may take a building down once it is empty, with no coins set aside there and no bed paid for tonight. ${percent(SALVAGE)} of each material is left where it stood.`,
+      'What is in an abandoned one is anyone\'s, and lost as it is taken down.', usually()]),
   ];
 }
 
