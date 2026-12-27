@@ -1,14 +1,23 @@
-// A host starts the town again (`testing:startAgain`, town-3fb): who people are is kept, and the rest is as new.
+// The town starts again: for a host (`testing:startAgain`, town-3fb), when who people are is kept and the rest is as new;
+// and by itself, when a server first runs a new edition of the town (town-b4k.15).
+import { jest } from '@jest/globals';
 import { getFunctionName } from 'convex/server';
+import { EDITION_KEEPS, STARTING_AGAIN, TOWN_EDITION, isOldEdition } from './aiTown/edition';
 import { Game, saveWorld } from './aiTown/game';
 import { SERVED_CONTRACTS } from './contract';
 import { loadInputs } from './engine/queries';
 import init from './init';
+import { refresh } from './map';
 import schema from './schema';
-import { STARTING_AGAIN, clearBefore, startAgain, startChapter, startedAgain } from './testing';
+import { clearBatch } from './startAgain';
+import { kick, startAgain, startChapter, startedAgain } from './testing';
 import { character, join, listen, look, remember, say, sell, sellOrRefuse } from './town';
+import { accepts } from './util/accepts.forTests';
+import savedByMain from './util/fixtures/world-0.18.2.json';
+import { DELETE_MAX_ROWS } from './util/deleteBatch';
 import { memoryDb } from './util/memoryDb.forTests';
 import { hashSecret } from './util/signIn';
+import { restartDeadWorlds } from './world';
 
 const contract = SERVED_CONTRACTS[0];
 const TABLES = Object.keys(schema.tables);
@@ -17,12 +26,12 @@ const CLEARED = TABLES.filter((t) => !KEPT.includes(t));
 // Those a new world has a row in.
 const MADE_ANEW = ['engines', 'maps', 'worldStatus', 'worlds'];
 
-/** A deployment with its functions run as the backend runs them: what is scheduled waits for `background`. */
+/** A deployment with its functions run as the backend runs them: what is scheduled is a job, and waits for `background`. */
 async function deployment() {
   const { db, rows } = memoryDb();
-  const FUNCTIONS: Record<string, any> = { 'testing:clearBefore': clearBefore, init };
-  let queue: Array<[string, object]> = [];
-  const scheduler = { runAfter: async (_ms: number, fn: any, args: object) => void queue.push([getFunctionName(fn), args]) };
+  const FUNCTIONS: Record<string, any> = { 'startAgain:clearBatch': clearBatch };
+  const jobs = () => rows('_scheduled_functions').filter((j) => j.state.kind === 'pending' && FUNCTIONS[j.name]);
+  const scheduler = { runAfter: async (_ms: number, fn: any, args: object) => await db.insert('_scheduled_functions', { name: getFunctionName(fn), args, state: { kind: 'pending' } }) };
   const ctx: any = {
     db,
     scheduler,
@@ -32,10 +41,10 @@ async function deployment() {
   const run = (fn: any, args: object = {}): any => fn._handler(ctx, args);
   /** One scheduled function, of those that are not the engine's; false: there is none. */
   const next = async () => {
-    const i = queue.findIndex(([name]) => FUNCTIONS[name]);
-    if (i < 0) return false;
-    const [[name, args]] = queue.splice(i, 1);
-    await run(FUNCTIONS[name], args);
+    const [job] = jobs();
+    if (!job) return false;
+    await run(FUNCTIONS[job.name], job.args);
+    await db.patch(job._id, { state: { kind: 'success' } });
     return true;
   };
   const background = async () => {
@@ -58,7 +67,7 @@ async function deployment() {
   const as = (name: string, fn: any, args: object = {}) => fn._handler(ctx, { token: `tat_${name}`, contract, ...args });
   const refused = (name: string, fn: any, args: object = {}) => as(name, fn, args).then(() => 'answered', (e: any) => e.data);
   const heard = async (name: string) => (await as(name, listen, { listener: name, follow: false })).events.map((e: any) => e.kind);
-  return { db, rows, run, next, background, loaded, step, signUp, as, refused, heard };
+  return { db, rows, run, jobs, next, background, loaded, step, signUp, as, refused, heard };
 }
 
 const CONFIRM = { confirm: 'clear the town' };
@@ -80,14 +89,14 @@ async function lived() {
   const [world] = t.rows('worlds');
   await t.db.patch(world._id, { players: world.players.map((p: any) => ({ ...p, coins: 12, carrying: { kind: 'wheat', count: 4 } })), stores: [{ store: 'chest', character: tess, items: [{ kind: 'wheat', count: 9 }] }] });
   // More than a batch of one, and something in every other.
-  for (let i = 0; i < 200; i++) await t.db.insert('gameEvents', { worldId: world._id, at: i, kind: 'chapter', players: [], to: [], data: {} });
-  for (const table of TABLES) if (!t.rows(table).length) await t.db.insert(table, { of: 'before' });
+  for (let i = 0; i <= DELETE_MAX_ROWS; i++) await t.db.insert('gameEvents', { worldId: world._id, at: i, kind: 'chapter', players: [], to: [], data: {} });
+  for (const table of TABLES) if (table !== 'clearings' && !t.rows(table).length) await t.db.insert(table, { of: 'before' });
   return { ...t, tess, theo };
 }
 
 test('every table of the schema is kept or cleared, and those kept are who may play and what is not of the town', () => {
   expect(Object.keys(STARTING_AGAIN).sort()).toEqual([...TABLES].sort());
-  expect(KEPT.sort()).toEqual(['accessListSync', 'approvedEmails', 'characters', 'codeAttempts', 'embeddingsCache', 'formKeys', 'hostLog', 'music', 'pairings', 'retiredRefreshTokens', 'sessions']);
+  expect(KEPT.sort()).toEqual(['accessListSync', 'approvedEmails', 'characters', 'clearings', 'codeAttempts', 'embeddingsCache', 'formKeys', 'hostLog', 'music', 'pairings', 'retiredRefreshTokens', 'sessions']);
 });
 
 test('what is kept is untouched, what is cleared is empty, and there is a new world on the map of now, with no chapter', async () => {
@@ -207,4 +216,174 @@ test('run again, it is harmless: after the first, while the first is still clear
   await empty.run(startAgain, CONFIRM);
   await empty.background();
   expect(await empty.run(startedAgain)).toMatchObject({ done: true });
+});
+
+describe('a new edition of the town (town-b4k.15)', () => {
+  const OLD = TOWN_EDITION - 1;
+  /** The same town, as a server finds it that runs a later edition; with what its characters have of their own. */
+  async function livedBefore() {
+    const t = await lived();
+    await t.db.patch(t.rows('worldStatus')[0]._id, { edition: OLD });
+    const [world] = t.rows('worlds');
+    await t.db.patch(world._id, { nextId: 40, players: world.players.map((p: any) => ({ ...p, books: ['On bread'] })) });
+    await t.db.patch(t.theo, { books: ['On fish'] });
+    return t;
+  }
+  const OWN = EDITION_KEEPS.tables.filter((table) => table !== 'townClocks');
+  const isNew = (t: Awaited<ReturnType<typeof deployment>>) => {
+    for (const table of MADE_ANEW) expect([table, t.rows(table).length]).toEqual([table, 1]);
+    expect(t.rows('worldStatus')[0]).toMatchObject({ edition: TOWN_EDITION, isDefault: true, status: 'running' });
+    expect(t.rows('clearings')).toEqual([]);
+    // One chapter is on its way, and no more.
+    expect(t.rows('inputs').map((i) => i.name)).toEqual(['startChapter']);
+  };
+  let log: jest.SpiedFunction<typeof console.log>;
+  let warn: jest.SpiedFunction<typeof console.log>;
+  beforeEach(() => {
+    log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test.each([['the check of every minute', restartDeadWorlds], ['init', init]])('%s clears the town of an earlier edition but for what is the characters\' own, and a new chapter begins', async (_, first) => {
+    const t = await livedBefore();
+    const kept = Object.fromEntries([...KEPT, ...OWN].map((table) => [table, structuredClone(t.rows(table))]));
+    await t.run(first as any);
+    expect(await t.run(startedAgain)).toEqual({ done: false });
+    expect(log.mock.calls.flat().join('\n')).toContain(`The town was of edition ${OLD}, and this server runs ${TOWN_EDITION}`);
+    await t.background();
+
+    isNew(t);
+    expect(await t.run(startedAgain)).toMatchObject({ done: true });
+    for (const table of [...KEPT, ...OWN].filter((k) => k !== 'characters')) expect([table, t.rows(table)]).toEqual([table, kept[table]]);
+    for (const table of CLEARED.filter((c) => !EDITION_KEEPS.tables.includes(c as any) && ![...MADE_ANEW, 'inputs'].includes(c))) expect([table, t.rows(table)]).toEqual([table, []]);
+    // Theo's books as he left with them, and those Tess had in the town; and nothing else of what they had.
+    expect(t.rows('characters').map(({ _id, _creationTime, ...c }) => c)).toEqual([
+      { owner: 'Theo@example.com', name: 'Theo', persona: 'A baker.', character: 'f4', books: ['On fish'] },
+      { owner: 'Tess@example.com', name: 'Tess', persona: 'A miller.', character: 'f2', books: ['On bread'] },
+    ]);
+    // Tess's time in the town stopped as she was taken out of it.
+    expect(t.rows('townClocks')).toMatchObject([{ player: t.tess, banked: expect.any(Number) }]);
+    expect(t.rows('townClocks')[0].since).toBeUndefined();
+
+    await t.step();
+    const [world] = t.rows('worlds');
+    expect(world).toMatchObject({ chapter: { firstDay: 1, days: 168 }, players: [] });
+    // No player or conversation is given an id that someone still remembers another by.
+    expect(world.nextId).toBe(40);
+  });
+
+  test('it happens once, however often it is looked for', async () => {
+    const t = await livedBefore();
+    const look = async () => {
+      await t.run(restartDeadWorlds);
+      await t.run(init, { numAgents: 0 });
+    };
+    await look();
+    const batches = t.jobs().length;
+    await look();
+    expect(t.jobs()).toHaveLength(batches);
+    while (await t.next()) await look();
+    isNew(t);
+    const [{ worldId }] = t.rows('worldStatus');
+    await t.step();
+    await look();
+    expect(t.jobs()).toEqual([]);
+    expect(t.rows('worldStatus')[0].worldId).toBe(worldId);
+    expect(t.rows('worlds')[0].chapter).toMatchObject({ days: 168 });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test('a town of this edition is left as it is, and so is a server that has none', async () => {
+    const t = await lived();
+    const before = JSON.stringify(TABLES.map((table) => t.rows(table)));
+    await t.run(restartDeadWorlds);
+    expect(JSON.stringify(TABLES.map((table) => t.rows(table)))).toBe(before);
+
+    const empty = await deployment();
+    await empty.run(restartDeadWorlds);
+    expect(TABLES.flatMap((table) => empty.rows(table))).toEqual([]);
+    // The first world of a new server: no chapter begins by itself in it.
+    await empty.run(init, { numAgents: 0 });
+    expect(empty.rows('worldStatus')).toMatchObject([{ edition: TOWN_EDITION }]);
+    expect(empty.rows('inputs')).toEqual([]);
+    expect(await empty.run(refresh)).toEqual({ status: 'unchanged' });
+  });
+
+  test.each([['the check of every minute', restartDeadWorlds], ['init', init]])('clearing that stopped halfway goes on where it was, by %s, and there is no new town until it is done', async (_, first) => {
+    const t = await livedBefore();
+    await t.run(restartDeadWorlds);
+    for (let i = 0; i < 5; i++) await t.next();
+    // What the batches ran on is gone: a deploy without their function, or one that failed.
+    for (const [i, job] of t.jobs().entries()) await (i % 2 ? t.db.delete(job._id) : t.db.patch(job._id, { state: { kind: 'failed' } }));
+    expect(await t.background()).toBe(0);
+    const left = t.rows('clearings').length;
+    expect(left).toBeGreaterThan(1);
+
+    await t.run(first as any);
+    expect(t.rows('worldStatus')).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(left);
+    await t.background();
+    isNew(t);
+    expect(t.rows('gameEvents')).toEqual([]);
+  });
+
+  test('a batch that is run twice, or late, does no harm', async () => {
+    const t = await livedBefore();
+    await t.run(restartDeadWorlds);
+    const first = t.jobs();
+    while (t.jobs().length) {
+      const [{ args }] = t.jobs();
+      await t.next();
+      await t.run(clearBatch, args);
+    }
+    isNew(t);
+    for (const { args } of first) await t.run(clearBatch, args);
+    isNew(t);
+  });
+
+  test('a host who starts the town again meanwhile: all is cleared that either would, and the chapter still begins', async () => {
+    const t = await livedBefore();
+    await t.run(restartDeadWorlds);
+    await t.next();
+    await t.run(startAgain, CONFIRM);
+    await t.background();
+    isNew(t);
+    for (const table of EDITION_KEEPS.tables) expect([table, t.rows(table)]).toEqual([table, []]);
+  });
+
+  test('no rule of now runs on a town of an earlier edition, and players are told there is none yet', async () => {
+    const t = await livedBefore();
+    await expect(t.loaded()).rejects.toMatchObject({ data: { kind: 'engineNotRunning' } });
+    for (const [fn, args] of [[look, {}], [say, { text: 'Hello?' }], [join, {}]] as const) expect(await t.refused('Tess', fn, args)).toBe('The town has not been set up yet');
+    expect(await t.run(startedAgain)).toEqual({ done: false });
+    // What a host runs just then goes with that town, or says that there is none.
+    await t.run(refresh);
+    await t.run(kick);
+    await t.run(restartDeadWorlds);
+    await expect(t.run(kick)).rejects.toThrow('No default world found');
+    await expect(t.run(refresh)).rejects.toThrow('No default world');
+    await t.background();
+    isNew(t);
+  });
+
+  test('a world put away is no reason to clear the town, and goes with it when there is one', async () => {
+    const t = await lived();
+    const putAway = await t.db.insert('worldStatus', { ...t.rows('worldStatus')[0], _id: 'worldStatus:away', isDefault: false, edition: OLD });
+    await t.run(restartDeadWorlds);
+    expect(t.jobs()).toEqual([]);
+    await t.db.patch(t.rows('worldStatus').find((w) => w._id !== putAway && w.isDefault)._id, { edition: OLD });
+    await t.run(restartDeadWorlds);
+    await t.background();
+    isNew(t);
+  });
+
+  test('a world that server 0.18.2 saved is taken by the schema as it is, and is one of the first edition', () => {
+    const { worlds, worldStatus } = schema.tables as any;
+    const stored = ({ _id, _creationTime, ...doc }: any) => doc;
+    expect(savedByMain.world.soil).toHaveLength(23);
+    expect(accepts(worlds.validator, stored(savedByMain.world))).toBe(true);
+    expect(accepts(worldStatus.validator, stored(savedByMain.worldStatus))).toBe(true);
+    expect(isOldEdition(stored(savedByMain.worldStatus))).toBe(TOWN_EDITION > 1);
+  });
 });

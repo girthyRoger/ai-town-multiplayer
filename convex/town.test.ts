@@ -22,6 +22,7 @@ import { readyOven } from './aiTown/oven.forTests';
 import { storeHolds } from './aiTown/stores';
 import { feesPaid } from './aiTown/coinsTown.forTests';
 import { memoryDb } from './util/memoryDb.forTests';
+import { TOWN_EDITION } from './aiTown/edition';
 import { characterDay } from './playtestDays';
 import { report } from './playtestReport';
 import init from './init';
@@ -39,7 +40,7 @@ async function town(agentLooks: string[]) {
   const { db, rows } = memoryDb();
   const engineId = await db.insert('engines', { running: true, generationNumber: 0 });
   const worldId = await db.insert('worlds', { nextId: 100, players: [], conversations: [], agents: [] });
-  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: Date.now(), status: 'running' });
+  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: Date.now(), status: 'running', edition: TOWN_EDITION });
   const addPlayer = async (name: string, character: string, human?: string, hunger?: object, description = '', social?: object) => {
     const world = await db.get(worldId);
     const id = `p:${world.nextId}`;

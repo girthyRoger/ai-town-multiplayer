@@ -39,6 +39,7 @@ import {
   visionRules,
   walkTarget,
 } from './aiTown/vision';
+import { isOldEdition } from './aiTown/edition';
 import { groundOf } from './aiTown/mapRefresh';
 import { isRoad } from './aiTown/routes';
 import { shortestWalk } from './aiTown/meeting';
@@ -4324,7 +4325,8 @@ async function defaultWorldStatus(db: DatabaseReader) {
 
 async function loadDefaultWorld(db: DatabaseReader) {
   const worldStatus = await defaultWorldStatus(db);
-  if (!worldStatus) {
+  // One of an earlier edition is about to be cleared (startAgain.ts).
+  if (!worldStatus || isOldEdition(worldStatus)) {
     throw new ConvexError('The town has not been set up yet');
   }
   const world = await db.get(worldStatus.worldId);
