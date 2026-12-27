@@ -8,14 +8,32 @@ import { areaName } from './areas';
 import { BUILDS } from './builds';
 import { Cells, cellText, whereText } from './cells';
 import { FIRE_PIT } from './fires';
+import { aThing } from './names';
 import { hasFront, withinReach } from './reach';
-import { Direction, compassDirection } from './vision';
-import type { WorldMap } from './worldMap';
+import type { ThingDef } from './things';
+import { tileProps, topTile } from './tileClasses';
+import { kindFor } from './toldKinds';
+import { Direction, className, compassDirection } from './vision';
+import type { SerializedWorldMap, WorldMap } from './worldMap';
 
 export const knowsGround = (contract: string | undefined) => knows(contract, GROUND_CONTRACT);
 
-/** What a kind of thing is called: a fire pit is a campfire, now that players make them (town-b4k). */
-export const kindName = (contract: string | undefined, kind: string) => (kind === FIRE_PIT && knowsGround(contract) ? BUILDS[FIRE_PIT].names[0] : kind);
+/** What a kind of thing is called: a fire pit is a campfire, now that players make them (town-b4k); to an older CLI, the kind it is told it is (toldKinds.ts). */
+export const kindName = (contract: string | undefined, kind: string) => (kind === FIRE_PIT && knowsGround(contract) ? BUILDS[FIRE_PIT].names[0] : kindFor(contract, kind) ?? kind);
+
+/**
+ * What is on a cell, as a player would call it: `thing`, if one is (`thingsByCell`, farming.ts), or else the ground. "the east
+ * house", "a campfire", "the pond"; undefined: ground there is no word for.
+ */
+export function whatIsAt({ places = [], bgTiles }: Pick<SerializedWorldMap, 'places' | 'bgTiles'>, x: number, y: number, thing: ThingDef | undefined): string | undefined {
+  // A building is a place too, and has its name.
+  if (thing) return places.find((p) => p.id === thing.id)?.name ?? aThing(kindName(GROUND_CONTRACT, thing.kind));
+  const { classId } = tileProps(topTile({ bgTiles }, x, y)) ?? {};
+  if (!classId) return undefined;
+  // The place it is part of, if that is of such cells: "the pond", but not the meadow for flowers in it.
+  const place = places.find((p) => p.classId === classId && p.cells.some(([cx, cy]) => cx === x && cy === y));
+  return place?.name ?? className(classId);
+}
 
 const cellsAway = (n: number) => `${n} cell${n === 1 ? '' : 's'}`;
 

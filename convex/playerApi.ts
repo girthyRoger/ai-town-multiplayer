@@ -100,7 +100,7 @@ export function withHands<Plan extends { ok: true } | { ok: false; reason: strin
 
 // Why work at a thing can't begin (aiTown/work.ts), in words: with nothing to work at in reach (`at`, a kind of
 // thing), pointing to the nearest in view; with the arms holding something else, how to put it down.
-export type WorkRefused = { ok: false; reason: 'none' | 'lacks' | 'fireOut' | 'notCarried' | 'noWheat' | 'unpaid' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
+export type WorkRefused = { ok: false; reason: 'none'; other?: object } | { ok: false; reason: 'lacks' | 'fireOut' | 'notCarried' | 'noWheat' | 'unpaid' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 
 export type AtWork<Refused> = {
   refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;
@@ -115,10 +115,20 @@ export async function refuseWork<Refused extends WorkRefused>(contract: string |
   if (plan.reason === 'otherKind') throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
   if (plan.reason !== 'none') throw new ConvexError(why);
   const map = await mapAfter(db, world, carry);
-  const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === at);
+  const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
+  const next = inView.find((t) => t.kind === at);
   const beside = besideIt && next && isAtWrongSide(me.position, next) ? ` ${besideIt}` : '';
-  throw new ConvexError(`${pointing(contract, why, next)}${beside}`);
+  // That none is in view is not said to one beside another fire, nor to one whose older CLI calls something in view the same.
+  const alike = !!at && asTold(contract, inView).some((t) => t.kind === kindFor(contract, at));
+  throw new ConvexError(`${pointing(contract, why, next, alike || ('other' in plan && plan.other) ? '.' : undefined)}${beside}`);
 }
+
+/** Things as a CLI is told of them: each as the kind it knows it as, and none it knows of as nothing (toldKinds.ts). */
+export const asTold = <T extends { kind: string }>(contract: string | undefined, things: T[]): T[] =>
+  things.flatMap((t) => {
+    const kind = kindFor(contract, t.kind);
+    return kind ? [{ ...t, kind }] : [];
+  });
 
 // Whether a CLI knows a kind of thing by its own name (toldKinds.ts); none knows one that there is not.
 export const knowsThing = (contract: string | undefined, kind: string) => isThingKind(kind) && kindFor(contract, kind) === kind;

@@ -4,6 +4,7 @@ import { jest } from '@jest/globals';
 import { PIECE_MS } from '../aiTown/building';
 import { RELEASED_CONTRACT } from '../aiTown/busySpot.forTests';
 import { DAY_MS } from '../aiTown/clock';
+import { TOWN_EDITION } from '../aiTown/edition';
 import { Game } from '../aiTown/game';
 import { makeMap } from '../aiTown/coinsTown.forTests';
 import type { PlacedRow } from '../aiTown/placed';
@@ -37,7 +38,7 @@ async function grass({ bram = {}, rosa = {}, placed = [], size = 20 }: { bram?: 
   }
   const engineId = await db.insert('engines', { running: true, generationNumber: 0, currentTime: NOW });
   const worldId = await db.insert('worlds', { nextId: 100, players, conversations: [], agents: [], clock: { time: 0 } });
-  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: NOW, status: 'running' });
+  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: NOW, status: 'running', edition: TOWN_EDITION });
   await db.insert('maps', { worldId, ...makeMap([]), width: size, height: size, bgTiles: [layer(1)], objectTiles: [layer(-1)] });
   for (const row of placed) await db.insert('placed', { worldId, ...row, ...(row.owner ? { owner: { ...row.owner, character: characters[row.owner.name] } } : {}) });
   for (const [i, [name]] of people.entries()) await db.insert('playerDescriptions', { worldId, playerId: `p:${i + 1}`, name, description: '', character: 'f1' });
@@ -120,6 +121,19 @@ describe('raising it (town-beo.4)', () => {
     expect((await t.thing('Rosa', 'building site')).text).toBe(answer.text);
   });
 
+  test('beside a fire too, wood is offered to each by its name, and put into the one that is named; an older CLI is told of the fire alone', async () => {
+    const both = () => grass({ bram: wood(9), placed: [site('smithy', {}, BRAMS), site('fire pit', {}, { id: 'fire-pit:2,5', x: 2, y: 5, site: undefined })] });
+    const t = await both();
+    expect((await t.thing('Bram', 'fire pit')).actions).toEqual(['put fire pit']);
+    expect((await t.thing('Bram', 'building site')).actions).toEqual(['put building site', 'take down']);
+    expect(await t.refused('Bram', put)).toMatch(/Say which: town put fire pit, town put building site\.$|Say which: town put building site, town put fire pit\.$/);
+    expect(await t.as('Bram', put, { kind: 'building site', count: 4 })).toMatchObject({ into: 'building site', put: 4 });
+    expect(await t.as('Bram', put, { kind: 'fire pit', count: 1 })).toMatchObject({ into: 'fire pit', put: 1, state: 'lit' });
+    const old = await both();
+    expect((await old.thing('Bram', 'fire pit', RELEASED_CONTRACT)).actions).toEqual(['put']);
+    expect(await old.as('Bram', put, {}, RELEASED_CONTRACT)).toMatchObject({ into: 'fire pit', put: 5 });
+  });
+
   test('what it has no use for is refused in the same words, whether it never takes it or has all it needs', async () => {
     const t = await grass({ bram: { carrying: { kind: 'wheat', count: 2 } }, rosa: wood(3), placed: [site('smithy', { wood: 60 }, BRAMS)] });
     expect(await t.refused('Bram', put)).toMatch(/^The building site has no use for wheat\./);
@@ -181,6 +195,11 @@ describe('a CLI from before there was building (contract 0.4.17)', () => {
     await t.as('Bram', cook, {}, RELEASED_CONTRACT);
     await t.engine(1000);
     expect((await t.db.query('worlds').first()).players[0].crafting).toMatchObject({ doing: 'cooking', thingId: 'fire-pit:4,4' });
+  });
+
+  test('has the word it had for one that is out, where a newer one is told of a campfire', async () => {
+    const t = await grass({ bram: { carrying: { kind: 'raw fish', count: 1 } }, placed: [site('fire pit', {}, { site: undefined })] });
+    expect([await t.refused('Bram', cook), await t.refused('Bram', cook, {}, RELEASED_CONTRACT)]).toEqual([expect.stringMatching(/^This campfire is not lit/), expect.stringMatching(/^This fire pit is not lit/)]);
   });
 
   test('is told nothing of a site or a workbench, puts nothing into one, and has no command for them', async () => {

@@ -3,17 +3,20 @@
 import { jest } from '@jest/globals';
 import { chop, eat, fish, grab, harvest, look, mill, read, sellOrRefuse, trade, water } from './town';
 import { GROUND_CONTRACT } from './contract';
-import { BUSY_NOW, FIELDS, PEOPLE, STACKS, busySpot, idOf } from './aiTown/busySpot.forTests';
+import { BUSY_NOW, FIELDS, PEOPLE, RELEASED_CONTRACT, STACKS, busySpot, idOf } from './aiTown/busySpot.forTests';
 import { Cells, boxCells, parseShape } from './aiTown/cells';
 import { BUILDS } from './aiTown/builds';
 import { Soil } from './aiTown/fields';
 import { misfits, openPatches } from './aiTown/ground';
 import { Drawn, cellsOf, drawnFrom, mark } from './aiTown/lookCheck.forTests';
 import { oldTown } from './aiTown/oldTown.forTests';
+import { readingSpot } from './aiTown/readingSpot.forTests';
 import { standing } from './aiTown/placedTown.forTests';
 import { plotIn } from './aiTown/soil.forTests';
 import { TILE_CLASS } from '../data/tileClasses';
 import { VISION } from './constants';
+import { defaultWorldMap } from './map';
+import type { SerializedWorldMap } from './aiTown/worldMap';
 import type { Point } from './util/types';
 import lookThen from './util/fixtures/busy-spot-look.json';
 import lookNow from './util/fixtures/busy-spot-ground.json';
@@ -45,20 +48,11 @@ test('it tells of everyone and everything that an older CLI is told of, in the s
   for (const told of [...now.players, ...now.things, ...now.places]) for (const old of ['distance', 'direction', 'nearest', 'near']) expect(told).not.toHaveProperty(old);
 });
 
-/** The town as it is, from the fixture and the map alone, by none of the rules that `look` goes by. */
-function truth(from: Point): Drawn {
-  const map = oldTown();
+/** The ground about someone as it is, from the map alone, by none of the rules that `look` goes by. */
+function groundOf(map: SerializedWorldMap, from: Point): Drawn {
   const drawn: Drawn = new Map();
   const near = ([x, y]: readonly number[]) => Math.hypot(x - from.x, y - from.y) <= VISION.playerRange;
   const inTown = boxCells({ x0: 0, y0: 0, x1: map.townWidth! - 1, y1: map.height - 1 });
-  for (const [name, { position }] of Object.entries(PEOPLE)) if (name !== 'Tess') mark(drawn, [[position.x, position.y]], name);
-  for (const { kind, x, y } of STACKS) mark(drawn, [[x, y]], kind);
-  const words: Record<string, string> = { ripe: 'ripe wheat', 'tall and green': 'tall and green wheat', sown: 'potatoes waiting for water', bare: 'bare soil' };
-  for (const [state, , shape] of FIELDS.Tess) {
-    mark(drawn, parseShape(shape)!, words[state]);
-    mark(drawn, parseShape(shape)!, 'your field');
-  }
-  for (const [, , shape] of FIELDS.Theo) mark(drawn, parseShape(shape)!, "Theo's field");
   for (const { kind, cells, area } of map.things!) {
     if (area) continue;
     if (kind === 'tree') mark(drawn, cells.filter(near), 'a tree');
@@ -68,6 +62,19 @@ function truth(from: Point): Drawn {
   for (const { name, classId, cells } of map.places!) mark(drawn, classId.startsWith('structure.') && cells.some(near) ? cells : cells.filter(near), name);
   return drawn;
 }
+/** The busy spot as it is, with who and what the fixture puts there. */
+function truth(from: Point): Drawn {
+  const drawn = groundOf(oldTown(), from);
+  for (const [name, { position }] of Object.entries(PEOPLE)) if (name !== 'Tess') mark(drawn, [[position.x, position.y]], name);
+  for (const { kind, x, y } of STACKS) mark(drawn, [[x, y]], kind);
+  const words: Record<string, string> = { ripe: 'ripe wheat', 'tall and green': 'tall and green wheat', sown: 'potatoes waiting for water', bare: 'bare soil' };
+  for (const [state, , shape] of FIELDS.Tess) {
+    mark(drawn, parseShape(shape)!, words[state]);
+    mark(drawn, parseShape(shape)!, 'your field');
+  }
+  for (const [, , shape] of FIELDS.Theo) mark(drawn, parseShape(shape)!, "Theo's field");
+  return drawn;
+}
 /** What is wrong with a drawing, cell by cell. What is told of a place that is in view and out of range is one cell of it, `far`. */
 function wrong(drawn: Drawn, is: Drawn, far: string[]) {
   return [...new Set([...drawn.keys(), ...is.keys()])].flatMap((cell) => {
@@ -75,7 +82,7 @@ function wrong(drawn: Drawn, is: Drawn, far: string[]) {
     return told === there ? [] : [`${cell}: ${told || 'nothing'}, and it is ${there || 'nothing'}`];
   });
 }
-const wrongIn = (reply: any, from: Point) => wrong(drawnFrom(reply), truth(from), reply.places.filter((p: any) => p.far).map((p: any) => p.name));
+const wrongIn = (reply: any, from: Point, is = truth(from)) => wrong(drawnFrom(reply), is, reply.places.filter((p: any) => p.far).map((p: any) => p.name));
 
 test('the ground drawn from the view alone is the ground as it is, every cell of it (town-zy8.7)', async () => {
   const reply = await lookFrom();
@@ -245,6 +252,68 @@ test('what one built: listed as one\'s own by its name, seen as a place and a th
     if (from) await standAt('Tess', from);
     for (const about of ['my smithy', "Tess's smithy", 'smithy']) expect((await on(GROUND_CONTRACT)('Tess', look, { about })).about).toMatchObject({ name: 'your smithy', where: own.where });
   }
+});
+
+describe('on the map of the new town (town-b4k.9)', () => {
+  const map = defaultWorldMap() as SerializedWorldMap;
+  const HOUSE = 'public-house';
+  const town = readingSpot(map);
+  /** Tess looks from there, with the others out of her sight. */
+  const lookAt = async (position: Point, { inside, ...args }: { inside?: string; about?: string } = {}) => {
+    const { on, set } = await town;
+    for (const name of ['Theo', 'Rosa']) await set(name, { position: { x: 62, y: 46 } });
+    await set('Tess', { position, inside });
+    return on(GROUND_CONTRACT)('Tess', look, args);
+  };
+  const BY_THE_DOOR = { x: 31, y: 24 };
+
+  test('by the public building: its cells, its door, the board and the roads, and every cell of the ground as it is', async () => {
+    const reply = await lookAt(BY_THE_DOOR);
+    const place = (id: string) => reply.places.find((p: any) => p.id === id);
+    expect(place(HOUSE)).toMatchObject({ name: 'the public house', where: '18-23: 29-33', inReach: true });
+    expect(reply.things.filter((t: any) => ['door', 'board'].includes(t.kind)).map((t: any) => [t.kind, t.where, t.inReach])).toEqual([['door', '(31, 23)', true], ['board', '25: 28-29', undefined]]);
+    // Of the road, what is as near as a person is seen.
+    expect(place('east-road').where).toBe('18-19: 36-41');
+    expect(place('crossroads').where).toBe('26-27: 34-35');
+    expect(wrongIn(reply, BY_THE_DOOR, groundOf(map, BY_THE_DOOR))).toEqual([]);
+  });
+
+  test.each([['the copper', 'copper rock', { x: 12, y: 41 }, ['(10, 39)', '(12, 39)', '(11, 41)', '(9, 42)', '(13, 42)']], ['the iron', 'iron rock', { x: 3, y: 37 }, ['(1, 37)', '(2, 37)', '(1, 38)', '(2, 38)']]])(
+    'by %s: each rock by its cell, and every cell of the ground as it is',
+    async (_, kind, from, cells) => {
+      const reply = await lookAt(from);
+      expect(reply.things.filter((t: any) => t.kind === kind).map((t: any) => t.where).sort()).toEqual([...cells].sort());
+      expect(wrongIn(reply, from, groundOf(map, from))).toEqual([]);
+    },
+  );
+
+  test('in the public building: the stove, the counter and all else in it by their cells', async () => {
+    const reply = await lookAt({ x: 79, y: 5 }, { inside: HOUSE });
+    expect(reply.room).toBe('You are inside the public house; its door leads out to (31, 24).');
+    expect(Object.fromEntries(reply.things.map((t: any) => [t.name ?? t.kind, t.where]))).toEqual({
+      chest: '(76, 4)', 'town map': '(77, 3)', stove: '4: 79-80', bookshelf: '(82, 4)', 'draughts table': '8: 76-78', counter: '(82, 7)', door: '(79, 9)',
+    });
+    const { about } = await lookAt({ x: 79, y: 5 }, { inside: HOUSE, about: 'stove' });
+    expect(about).toMatchObject({ name: 'the stove', where: '4: 79-80', text: expect.stringMatching(/^A stove burns wood, .+ It is out\.$/) });
+  });
+
+  test.each(['public-house', 'east-road', 'hollow', 'cave', 'south-cliffs'])('all about %s from afar, by all its cells', async (id) => {
+    const { name, cells, description } = map.places!.find((p) => p.id === id)!;
+    const { about } = await lookAt({ x: 60, y: 44 }, { about: name });
+    expect(about.name).toBe(name);
+    expect(keys(cellsOf(about.where))).toEqual(keys(cells));
+    expect(about.text).toBe(`${description}${id === HOUSE ? ' Its door is at (31, 23).' : ''} It is out of your view.`);
+  });
+
+  test('a released CLI is told of no rock and no counter, and that the stove is a fire pit', async () => {
+    const { on } = await town;
+    const kinds = async (...from: Parameters<typeof lookAt>) => {
+      await lookAt(...from);
+      return (await on(RELEASED_CONTRACT)('Tess', look)).things.map((t: any) => t.kind).sort();
+    };
+    expect(await kinds({ x: 79, y: 5 }, { inside: HOUSE })).toEqual(['bookshelf', 'chest', 'door', 'draughts table', 'fire pit']);
+    expect((await kinds({ x: 12, y: 41 })).filter((kind: string) => /rock/.test(kind))).toEqual([]);
+  });
 });
 
 const aWheat = [{ what: 'wheat', count: 1 }];

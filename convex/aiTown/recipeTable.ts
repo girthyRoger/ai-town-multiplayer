@@ -1,7 +1,7 @@
 // Every recipe (town-ryd.6, town-8lk.4, town-eno.9; tools, metal and planks, epics town-p59, town-beo and town-r1r), as plain
-// data: what is made, where, of what and in how long. Another is a row here, and the goods made one in STACK_KINDS (stacks.ts) and, eaten, one in FOODS (foods.ts). What the oven and the
+// data: what is made, where, of what and in how long. Another is a row here, and the goods made one in STACK_KINDS (stacks.ts) and, eaten, one in FOODS (foods.ts). What the oven, the stove and the
 // fire pit take follows from it (`CONTAINERS`, containers.ts), and so do the commands. The rules are in recipes.ts.
-import { FIRE_PIT, OVEN } from './fires';
+import { FIRE_PIT, OVEN, STOVE } from './fires';
 import { WORKBENCH } from './builds';
 import { ANVIL, FURNACE, SAW_BENCH } from './fittings';
 import { BAKED_POTATO, BERRIES, BLUEBERRY_MUFFIN, BREAD, COOKED_FISH, FISH_STEW, FISH_TACOS, GUTTED_FISH, PUMPKIN_PIE, PUMPKIN_SOUP, RAW_FISH, WATER, WOOD } from './stacks';
@@ -59,8 +59,9 @@ export const RECIPES: Record<string, Recipe> = {
   [PUMPKIN_PIE]: { doing: 'baking', at: OVEN, takes: { [FLOUR]: 1, [WATER]: 1, pumpkin: 1 }, from: 'thing', ms: 5 * MINUTE, book: 'cooking' },
   [COOKED_FISH]: { doing: 'cooking', at: FIRE_PIT, takes: { [RAW_FISH]: 1 }, from: 'arms', ms: COOK_MS, book: 'cooking' },
   [BAKED_POTATO]: { doing: 'cooking', at: FIRE_PIT, takes: { potato: 1 }, from: 'thing', ms: 30 * SECOND, book: 'cooking' },
-  [PUMPKIN_SOUP]: { doing: 'cooking', at: FIRE_PIT, takes: { pumpkin: 1, [WATER]: 1 }, from: 'thing', ms: MINUTE, book: 'cooking' },
-  [FISH_STEW]: { doing: 'cooking', at: FIRE_PIT, takes: { [COOKED_FISH]: 1, potato: 1, [WATER]: 1 }, from: 'thing', ms: 3 * MINUTE, book: 'cooking' },
+  // What is held over a flame is roasted at a fire on the ground, and what wants a pot is made at the stove (town-b4k.10).
+  [PUMPKIN_SOUP]: { doing: 'cooking', at: STOVE, takes: { pumpkin: 1, [WATER]: 1 }, from: 'thing', ms: MINUTE, book: 'cooking' },
+  [FISH_STEW]: { doing: 'cooking', at: STOVE, takes: { [COOKED_FISH]: 1, potato: 1, [WATER]: 1 }, from: 'thing', ms: 3 * MINUTE, book: 'cooking' },
   [GUTTED_FISH]: { doing: 'gutting', takes: { [RAW_FISH]: 1 }, from: 'arms', needs: 'gutting', ms: 20 * SECOND, book: 'fishing' },
   plank: { doing: 'sawing', at: SAW_BENCH, takes: { [WOOD]: 1 }, from: 'arms', ms: 20 * SECOND, book: 'building' },
   copper: smelted('copper'),

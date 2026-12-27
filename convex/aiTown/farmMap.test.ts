@@ -1,123 +1,125 @@
-// What the generated map must guarantee for farming (town-ryd.7, criteria 1 to 7 and 9): the bakery
-// and its room, no barrels outdoors, a windmill and water that can be reached, and thing ids that a
-// refresh after a deploy keeps.
+// What the generated map must guarantee for the life of the town (epic town-b4k; before it town-ryd.7): the public building
+// and its room, the board, the stand, rocks with ore and water that can be reached, none of the buildings that players put up
+// themselves, and thing ids that a refresh after a deploy keeps.
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { defaultWorldMap } from '../map';
 import { areaAt } from './areas';
+import { BUILDS } from './builds';
+import { FITTINGS } from './fittings';
+import { misfits } from './ground';
+import { mapNow } from './mapNow';
 import { inMainArea, isWalkable } from './mapRefresh';
-import { BARREL, OVEN } from './containers';
-import { WINDMILL } from './crafting';
+import { person, placedTown, standing } from './placedTown.forTests';
 import { withinReach } from './reach';
-import { DOOR, placeBy, thingRange } from './things';
+import { DOOR, ThingDef, isThingKind, placeBy } from './things';
 import { cellProps } from './tileClasses';
-import { placeRange } from './vision';
 
 const map = defaultWorldMap();
 const things = map.things!;
 const place = (id: string) => map.places!.find((p) => p.id === id)!;
 const props = (x: number, y: number) => cellProps(map, x, y);
+const of = (...kinds: string[]) => things.filter((t) => kinds.includes(t.kind));
 const around = ([x, y]: number[]) =>
   [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => [x + dx, y + dy])).filter(([a, b]) => a !== x || b !== y);
 // Cells a player out in the town can walk to and stand on.
 const open = ([x, y]: number[]) => x >= 0 && y >= 0 && x < map.townWidth! && y < map.height && inMainArea(map, { x, y });
 
-describe('the bakery (town-ryd.7)', () => {
-  const into = things.find((t) => t.id === 'door:bakery:in')!;
-  const out = things.find((t) => t.id === 'door:bakery:out')!;
-  const room = map.areas!.find((a) => a.id === 'bakery')!;
+describe('the public building (town-b4k.9, town-b4k.10)', () => {
+  const into = things.find((t) => t.id === 'door:public-house:in')!;
+  const out = things.find((t) => t.id === 'door:public-house:out')!;
+  const room = map.areas!.find((a) => a.id === 'public-house')!;
 
-  test('stands on the corner of the crossroads, is named, and its door is left of centre on the bottom row', () => {
-    const bakery = place('bakery');
-    expect(bakery.name).toBe('the bakery');
-    const xs = bakery.cells.map(([x]) => x);
-    const ys = bakery.cells.map(([, y]) => y);
-    expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([29, 33, 20, 25]);
-    for (const [x, y] of bakery.cells) expect([x, y, props(x, y).walkable]).toEqual([x, y, false]);
-    expect(into.cells).toEqual([[30, 25], [31, 25]]);
-    expect(placeBy(into, map.places!)).toEqual({ id: 'bakery', name: 'the bakery' });
+  test('stands by the crossroads, set back from the road, is named, and its door is in the middle of the bottom row', () => {
+    const { name, cells, height, blocksSight } = place('public-house');
+    expect(name).toBe('the public house');
+    const [xs, ys] = [cells.map(([x]) => x), cells.map(([, y]) => y)];
+    expect([cells.length, Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([30, 29, 33, 18, 23]);
+    for (const [x, y] of cells) expect([x, y, props(x, y).walkable]).toEqual([x, y, false]);
+    // The map draws nothing of it, for its picture changes as it is mended; it is as tall as a house all the same.
+    expect([height, blocksSight]).toEqual([2, true]);
+    expect(into.cells).toEqual([[31, 23]]);
+    expect(placeBy(into, map.places!)).toEqual({ id: 'public-house', name: 'the public house' });
+    // Two rows of grass before the road, the first of them clear of the board as it is drawn.
+    for (const x of [28, 29, 30, 31, 32, 33]) expect([x, open([x, 24]), props(x, 26).classId]).toEqual([x, true, 'ground.path']);
   });
 
   test('its door is within reach of a walkable cell on both sides', () => {
-    // Outside: the road below the door, where a player also steps out.
     for (const [x, y] of into.cells) expect([x, open([x, y + 1])]).toEqual([x, true]);
-    expect(out.to).toEqual([30, 26]);
+    expect(out.to).toEqual([31, 24]);
     // Inside: the doormat, where a player arrives, is next to the way out.
     const doormat = { x: into.to![0], y: into.to![1] };
     expect(isWalkable(map, doormat)).toBe(true);
     expect(withinReach(doormat, out)).toBe(true);
-    // The way out is left of the middle of the room, as the door is of the building.
+    // The way out is in the middle of the room, as the door is of the building.
     const [x0, , x1] = room.rect;
-    expect(out.cells[0][0]).toBeLessThan((x0 + x1) / 2);
+    expect(out.cells[0][0]).toBe((x0 + x1) / 2);
   });
 
-  test('its room has 29 free floor cells besides the doormat (12 are needed), all reached from it', () => {
+  test('its room holds the chest, the bookshelf, a stove, the town map, a draughts table and a counter, each of which can be used from the floor, 26 cells of which are free besides the doormat', () => {
     const start = into.to!;
     const seen = new Set([start.join()]);
     const reached = [start];
     for (const c of reached)
       for (const [x, y] of around(c)) {
         if ((x !== c[0] && y !== c[1]) || seen.has(`${x},${y}`)) continue;
-        if (!isWalkable(map, { x, y }) || areaAt(map.areas, { x, y })?.id !== 'bakery') continue;
+        if (!isWalkable(map, { x, y }) || areaAt(map.areas, { x, y })?.id !== 'public-house') continue;
         seen.add(`${x},${y}`);
         reached.push([x, y]);
       }
     const doorway = [start, ...out.cells].map(String);
-    expect(reached.filter((c) => !doorway.includes(String(c))).length).toBe(29);
-    // The oven, the two barrels, the bookshelf and the chest (town-3fb.13) block one cell each, and each can be used from right in front.
+    expect(reached.filter((c) => !doorway.includes(String(c))).length).toBe(26);
     const [x0, y0] = room.rect;
-    const furniture = Object.fromEntries(things.filter((t) => t.area === 'bakery' && t.kind !== DOOR).map((t) => [t.id, t.cells.map(([x, y]) => [x - x0, y - y0])]));
-    expect(furniture).toEqual({ 'barrel:bakery:1': [[3, 4]], 'barrel:bakery:2': [[4, 4]], 'oven:bakery:1': [[6, 4]], 'bookshelf:bakery:1': [[8, 4]], 'chest:bakery:1': [[9, 4]] });
-    for (const [[x, y]] of Object.values(furniture)) {
-      expect(isWalkable(map, { x: x0 + x, y: y0 + y })).toBe(false);
-      expect(seen.has(String([x0 + x, y0 + y + 1]))).toBe(true);
+    const furniture = things.filter((t) => t.area === 'public-house' && t.kind !== DOOR);
+    expect(Object.fromEntries(furniture.map((t) => [t.id, t.cells.map(([x, y]) => [x - x0, y - y0])]))).toEqual({
+      'chest:public-house:1': [[3, 4]],
+      'town-map:public-house:1': [[4, 3]],
+      'stove:public-house:1': [[6, 4], [7, 4]],
+      'bookshelf:public-house:1': [[9, 4]],
+      'draughts-table:public-house:1': [[3, 8], [4, 8], [5, 8]],
+      'counter:public-house:1': [[9, 7]],
+    });
+    for (const t of furniture) {
+      for (const [x, y] of t.cells) expect([t.id, isWalkable(map, { x, y })]).toEqual([t.id, false]);
+      const beside = t.cells.flatMap(([x, y]) => [[x, y + 1], [x, y - 1], [x - 1, y], [x + 1, y]]);
+      expect([t.id, beside.some((c) => seen.has(String(c)))]).toEqual([t.id, true]);
     }
   });
 });
 
-describe('the town around it (town-ryd.7)', () => {
-  test('no barrel stands outdoors', () => {
+describe('the town around it', () => {
+  test('a new town has no house, bakery, windmill, oven, bed, barrel or fire: players build what they need (town-b4k.9, criterion 1)', () => {
+    const built = [...Object.keys(BUILDS), ...Object.keys(FITTINGS), 'windmill', 'barrel'].filter((kind) => !['chest', 'counter'].includes(kind));
+    expect(of(...built)).toEqual([]);
+    expect(map.places!.filter((p) => p.classId.startsWith('structure.')).map((p) => p.id)).toEqual(['public-house']);
+    expect(map.areas!.map((a) => a.id)).toEqual(['public-house']);
     for (let x = 0; x < map.townWidth!; x++)
-      for (let y = 0; y < map.height; y++) expect([x, y, props(x, y).classId]).not.toEqual([x, y, 'prop.barrel']);
+      for (let y = 0; y < map.height; y++) expect([x, y, props(x, y).classId]).not.toEqual([x, y, expect.stringMatching(/^(structure|prop\.barrel)/)]);
+    for (const { id, kind } of things) expect([id, isThingKind(kind)]).toEqual([id, true]);
   });
 
-  test('each windmill has a walkable cell in front of its door, at the base of its body', () => {
-    const mills = map.places!.filter((p) => p.classId === 'structure.windmill');
-    const front = mills.map(({ id, cells }) => {
-      const bottom = Math.max(...cells.map(([, y]) => y));
-      const base = cells.filter(([, y]) => y === bottom).map(([x]) => x).sort((a, b) => a - b);
-      const cell = [base[Math.floor(base.length / 2)], bottom + 1];
-      expect([id, open(cell)]).toEqual([id, true]);
-      return [id, cell];
-    });
-    expect(Object.fromEntries(front)).toEqual({ 'west-windmill': [42, 30] });
+  test('a road runs east from the north road to the edge of the map, two rows wide (town-b4k.9)', () => {
+    for (let x = 34; x < map.townWidth!; x++) for (const y of [18, 19]) expect([x, y, open([x, y]), props(x, y).classId]).toEqual([x, y, true, 'ground.path']);
+    expect(place('east-road').cells).toHaveLength(56);
   });
 
-  test('each windmill, barrel and oven is a thing on its blocked cells, with a walkable tile in reach (town-ryd.7 criterion 6; town-ryd.5 criteria 1 and 3)', () => {
-    const farm = things.filter((t) => [WINDMILL, BARREL, OVEN].includes(t.kind));
-    expect(farm.map((t) => t.id).sort()).toEqual([
-      'barrel:bakery:1', 'barrel:bakery:2', 'oven:bakery:1',
-      'windmill:west-windmill',
-    ]);
-    for (const t of farm) {
-      for (const [x, y] of t.cells) expect([t.id, isWalkable(map, { x, y })]).toEqual([t.id, false]);
-      const beside = t.cells.flatMap(around).filter(([x, y]) => (t.area ? isWalkable(map, { x, y }) : open([x, y])));
-      expect([t.id, beside.length > 0]).toEqual([t.id, true]);
-      expect(areaAt(map.areas, { x: t.cells[0][0], y: t.cells[0][1] })?.id).toBe(t.area);
-    }
-    const cells = Object.fromEntries(farm.map((t) => [t.id, t.cells]));
-    expect(cells).toMatchObject({ 'barrel:bakery:1': [[98, 4]], 'barrel:bakery:2': [[99, 4]], 'oven:bakery:1': [[101, 4]] });
-    // A windmill is its body, which is also a named place; in front of its door is in reach, and so is its side.
-    for (const [id, front, side] of [['west-windmill', [42, 30], [40, 26]]] as const) {
-      const mill = farm.find((t) => t.id === `windmill:${id}`)!;
-      expect(mill.cells.map(String).sort()).toEqual(place(id).cells.map(String).sort());
-      for (const [x, y] of [front, side]) expect([id, open([x, y]), withinReach({ x, y }, mill)]).toEqual([id, true, true]);
-      expect(placeBy(mill, map.places!)?.id).toBe(id);
-      // Seen as a thing from exactly as far as it is seen as a place.
-      expect(thingRange(mill)).toBe(placeRange(place(id)));
+  test('five rocks with copper lie at the south cliffs and four with iron by the cave, each of which can be mined from a cell beside it (town-beo.6)', () => {
+    const at = (kind: string) => of(kind).map((t) => t.cells).flat().sort(([ax, ay], [bx, by]) => ay - by || ax - bx);
+    expect(at('copper rock')).toEqual([[10, 39], [12, 39], [11, 41], [9, 42], [13, 42]]);
+    expect(at('iron rock')).toEqual([[1, 37], [2, 37], [1, 38], [2, 38]]);
+    const near = (t: ThingDef, id: string) => Math.min(...place(id).cells.map(([x, y]) => Math.hypot(x - t.cells[0][0], y - t.cells[0][1])));
+    for (const t of of('copper rock', 'iron rock')) {
+      const [[x, y]] = t.cells;
+      expect(t.id).toBe(`${t.kind.replace(' ', '-')}:${x},${y}`);
+      expect([t.id, isWalkable(map, { x, y })]).toEqual([t.id, false]);
+      expect([t.id, [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].some(open)]).toEqual([t.id, true]);
+      expect([t.id, near(t, t.kind === 'copper rock' ? 'south-cliffs' : 'cave') < 8]).toEqual([t.id, true]);
     }
   });
 
-  test('one stand, one board and one chest, each on blocked cells and open to use: the stand along its whole front, the board from the road, the chest in the bakery (town-3fb.9, town-3fb.13)', () => {
-    const of = (kind: string) => things.filter((t) => t.kind === kind);
+  test('one stand, one board and one chest, each on blocked cells and open to use: the stand along its whole front, the board from the road, the chest in the public building (town-3fb.9, town-b4k.9)', () => {
     const [[stand], [board], [chest]] = [of('stand'), of('board'), of('chest')];
     expect([of('stand'), of('board'), of('chest')].map((x) => x.length)).toEqual([1, 1, 1]);
     for (const t of [stand, board, chest]) for (const [x, y] of t.cells) expect([t.id, isWalkable(map, { x, y })]).toEqual([t.id, false]);
@@ -125,11 +127,13 @@ describe('the town around it (town-ryd.7)', () => {
     const front = [35, 36, 37, 38, 39].map((x) => ({ x, y: stand.cells[0][1] + 1 }));
     for (const at of front) expect([at, open([at.x, at.y]), withinReach(at, stand), props(at.x, at.y).classId]).toEqual([at, true, true, 'ground.path']);
     expect(withinReach({ x: 37, y: stand.cells[0][1] - 1 }, stand)).toBe(false);
-    for (const [x, y] of board.cells) expect([x, open([x, y + 1]), withinReach({ x, y: y + 1 }, board)]).toEqual([x, true, true]);
-    expect(chest.area).toBe('bakery');
+    // Just east of the bridge, whose picture ends beside it.
+    expect(board.cells).toEqual([[28, 25], [29, 25]]);
+    for (const [x, y] of board.cells) expect([x, open([x, y + 1]), withinReach({ x, y: y + 1 }, board), props(x, y + 1).classId]).toEqual([x, true, true, 'ground.path']);
+    expect(chest.area).toBe('public-house');
     const beside = around(chest.cells[0]).filter(([x, y]) => isWalkable(map, { x, y }));
     expect(beside.length).toBeGreaterThan(1);
-    for (const [x, y] of beside) expect(areaAt(map.areas, { x, y })?.id).toBe('bakery');
+    for (const [x, y] of beside) expect(areaAt(map.areas, { x, y })?.id).toBe('public-house');
   });
 
   test('the pond, the stream and the lake each have walkable bank next to open water', () => {
@@ -142,7 +146,7 @@ describe('the town around it (town-ryd.7)', () => {
     }
   });
 
-  test('the things there were before keep their ids, and all but the doors into moved houses their cells, so a refresh keeps their state', () => {
+  test('the things there were before keep their ids, and all but the board their cells, so a refresh keeps their state', () => {
     const before: Record<string, number[][]> = {
       'bush:1': [[5, 13], [5, 14], [6, 13], [6, 14], [7, 13], [7, 14]],
       'bush:2': [[1, 29], [1, 30], [2, 29], [2, 30], [3, 29], [3, 30]],
@@ -150,20 +154,59 @@ describe('the town around it (town-ryd.7)', () => {
       'bush:4': [[43, 44], [43, 45], [44, 44], [44, 45], [45, 44], [45, 45]],
       'bush:5': [[59, 28], [59, 29], [60, 28], [60, 29], [61, 28], [61, 29]],
       'bush:6': [[30, 16], [30, 17], [31, 16], [31, 17], [32, 16], [32, 17]],
-      'door:east-house:in': [[40, 20]],
-      'door:east-house:out': [[80, 9]],
-      'bed:east-house:1': [[76, 4], [76, 5]],
-      'bed:east-house:2': [[79, 4], [79, 5]],
-      'bed:east-house:3': [[82, 4], [82, 5]],
-      'door:west-house:in': [[16, 19]],
-      'door:west-house:out': [[80, 33]],
-      'bed:west-house:1': [[76, 28], [76, 29]],
-      'bed:west-house:2': [[79, 28], [79, 29]],
-      'bed:west-house:3': [[82, 28], [82, 29]],
+      'stand:1': [[36, 25], [37, 25], [38, 25]],
+      'board:1': [[28, 25], [29, 25]],
+      'fishing-spot:1': [[38, 37]],
+      'fishing-spot:2': [[21, 14]],
+      'door:public-house:in': [[31, 23]],
+      'door:public-house:out': [[79, 9]],
     };
     const now = Object.fromEntries(things.map((t) => [t.id, t.cells]));
     expect(now).toMatchObject(before);
     expect(new Set(things.map((t) => t.id)).size).toBe(things.length);
-    expect(things.filter((t) => t.kind === DOOR).length).toBe(6);
+    expect(of(DOOR).length).toBe(2);
+  });
+});
+
+// As many as were found to fit at once, on ground that nobody has tilled: what a change to the map may not make less.
+test.each([
+  ['smithy', [[8, 3], [10, 13], [16, 28], [42, 12], [44, 5], [44, 22], [52, 20], [52, 27], [58, 21]]],
+  ['house', [[8, 3], [10, 13], [16, 28], [44, 5], [44, 22], [53, 28], [54, 20]]],
+])('the town has room for this many of a %s, with the gap round each (town-b4k)', (kind, corners) => {
+  const built = corners.map(([x, y]) => ({ kind, x, y }));
+  const taken = built.map((corner, i) => misfits(kind, corner, { map: mapNow(map, standing(...built.slice(0, i)), new Map()), soil: new Map() }));
+  expect(taken).toEqual(built.map(() => []));
+  // And as players mark it out, one building site after another.
+  const t = placedTown([person('p:1', 0, 0)]);
+  for (const site of built) {
+    t.p('p:1').position = { x: site.x - 1, y: site.y - 1 };
+    t.input('placeSite', { playerId: 'p:1', ...site });
+  }
+  expect([...t.game.world.placed.values()]).toMatchObject(built);
+});
+
+describe('a rock with ore, as the map is generated (town-beo.6)', () => {
+  // The generator run on a copy, so that the map itself stays as it is.
+  const generated = (...rocks: object[]) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'town-map-'));
+    try {
+      for (const part of ['data', 'tools', 'package.json']) cpSync(path.resolve(part), path.join(dir, part), { recursive: true });
+      const file = path.join(dir, 'data/map/objects.json');
+      const objects = JSON.parse(readFileSync(file, 'utf8')).filter((o: { kind: string }) => o.kind !== 'copperrock');
+      writeFileSync(file, JSON.stringify([...objects, ...rocks]));
+      execFileSync('node', [path.join(dir, 'tools/map/generate.mjs')], { cwd: dir, stdio: 'pipe' });
+      return readFileSync(path.join(dir, 'data/town-map.js'), 'utf8').match(/^.*kind: "copper rock".*$/gm);
+    } catch (e: any) {
+      return String(e.stderr).trim();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const rock = (x: number, y: number) => ({ kind: 'copperrock', x, y });
+  test('is one tile of open ground, a thing of the world by the cell it is on; one where nothing can stand, or that nobody can stand beside, is refused', () => {
+    expect(generated(rock(34, 31))).toEqual(['  { id: "copper-rock:34,31", kind: "copper rock", cells: [[34,31]] },']);
+    // Under the stand, and one shut in by four others.
+    expect(generated(rock(36, 25))).toContain('the copperrock cell (36, 25) is no open ground');
+    expect(generated(rock(34, 31), rock(33, 31), rock(35, 31), rock(34, 30), rock(34, 32))).toContain('nobody can stand beside the copperrock at (34, 31)');
   });
 });

@@ -52,4 +52,8 @@ export const TELLERS: Record<string, Teller> = {
   }),
   // What is on it is townMap.ts's.
   'town map': (_, { inReach, hands }) => ({ text: 'The whole town is on it, by its cells.', actions: inReach && hands ? ['read map'] : [] }),
+  // Only that they are there, and where: what can be done at them comes with mining (town-beo.6) and with selling (town-beo.21).
+  'copper rock': () => ({}),
+  'iron rock': () => ({}),
+  counter: () => ({}),
 };

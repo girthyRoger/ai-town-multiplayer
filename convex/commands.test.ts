@@ -334,8 +334,9 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['no raw fish carried', { players: { 'p:3': { carrying: bread(2) } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:3' }], "Can't cook: notCarried"],
     ['no pit by them', { players: { 'p:1': { carrying: { kind: 'raw fish', count: 3 } } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:1' }], "Can't cook: none"],
     ['cooking already', { players: { 'p:2': { crafting: COOKING } }, world: { things: [LIT] } }, ['cook', { playerId: 'p:2' }], 'Already cooking'],
-    ['a food by name, some of it', { world: { things: [STOCKED_PIT] } }, ['cook', { playerId: 'p:3', food: 'fish stew', count: 1 }], 'done'],
-    ['what the pit has nothing for', { world: { things: [LIT] } }, ['cook', { playerId: 'p:3', food: 'fish stew' }], "Can't cook: lacks"],
+    ['a food by name, some of it', { world: { things: [STOCKED_PIT] } }, ['cook', { playerId: 'p:3', food: 'baked potato', count: 1 }], 'done'],
+    ['what the pit has nothing for', { world: { things: [LIT] } }, ['cook', { playerId: 'p:3', food: 'baked potato' }], "Can't cook: lacks"],
+    ['what is made at a stove', { world: { things: [STOCKED_PIT] } }, ['cook', { playerId: 'p:3', food: 'fish stew' }], "Can't cook: none"],
     ['where someone makes something of what is in the pit', { players: { 'p:2': { crafting: { doing: 'cooking', makes: 'baked potato', thingId: 'fire-pit:1', left: 9, done: 0 } } }, world: { things: [STOCKED_PIT] } }, ['cook', { playerId: 'p:3', food: 'baked potato' }], "Can't cook: taken"],
     ['asleep', { players: { 'p:3': ASLEEP }, world: { things: [LIT] } }, ['cook', { playerId: 'p:3' }], "Can't work while asleep"],
   ],
@@ -549,7 +550,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     const [building, another] = ['bakery:2,9', 'bakery:8,9'];
     const placed = standing({ kind: 'bakery', x: 2, y: 9 }, { kind: 'bakery', x: 8, y: 9 });
     const [x0, y0] = roomRect(0, LAYOUTS.bakeryRoom);
-    const [dx, dy] = LAYOUTS.bakeryRoom.spots.find((s) => s.kind === 'chest')!.at;
+    // On a cell of its floor that is free.
+    const [dx, dy] = [4, 4];
     const chest = addPlaced({ placed }, { kind: 'chest', x: x0 + dx, y: y0 + dy, area: building });
     const stored = [{ store: chest.id, character: 'human p:1', items: [axe(40), { kind: 'flour', count: 9 }, axe(10), bread(400), axe(70)] }, { store: chest.id, character: 'human p:2', items: [{ kind: 'flour', count: 2000 }] }];
     const [ex, ey] = LAYOUTS.bakeryRoom.entry;

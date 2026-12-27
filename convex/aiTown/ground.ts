@@ -11,13 +11,12 @@ import { townWidth } from './areas';
 import { BUILDS, footprint, isBuild } from './builds';
 import { Box, Cells, whereText } from './cells';
 import { fieldName } from './fields';
-import { GRASS, groundProblem } from './farming';
+import { GRASS, groundProblem, thingsByCell } from './farming';
 import { isWalkable } from './mapRefresh';
 import { aThing, capital } from './names';
 import { Plot, plotId } from './soil';
-import type { ThingDef } from './things';
+import { whatIsAt } from './telling';
 import { tileProps, topTile } from './tileClasses';
-import { className } from './vision';
 import type { SerializedWorldMap } from './worldMap';
 
 /** The map as it is now (mapNow.ts), and the soil on it. */
@@ -29,25 +28,14 @@ export type Misfit =
   // Some of it, or of its ring, would be outside the town.
   | { why: 'edge' };
 
-const cellKey = (x: number, y: number) => `${x},${y}`;
-
-/** What is on a cell, as a player would call it. */
-function whatIsAt({ things = [], places = [], bgTiles }: SerializedWorldMap, x: number, y: number, thing: ThingDef | undefined): string {
-  if (thing) return places.find((p) => p.id === thing.id)?.name ?? aThing(thing.kind);
-  const { classId } = tileProps(topTile({ bgTiles }, x, y)) ?? {};
-  if (!classId) return 'something';
-  // The place it is part of, if that is of such cells: "the pond", but not the meadow for flowers in it.
-  const place = places.find((p) => p.classId === classId && p.cells.some(([cx, cy]) => cx === x && cy === y));
-  return place?.name ?? className(classId);
-}
-
 /** Why something of a kind can't be built with its top left cell there; empty: it fits. */
 export function misfits(kind: string, corner: Point, { map, soil }: GroundTown): Misfit[] {
   const [w, h] = BUILDS[kind].size;
   const covered = footprint({ kind, x: corner.x, y: corner.y });
   if (corner.x < 1 || corner.y < 1 || corner.x + w >= townWidth(map) || corner.y + h >= map.height) return [{ why: 'edge' }];
   // The first on a cell: the doors of a building come after it.
-  const thingAt = new Map((map.things ?? []).flatMap((t) => t.cells.map(([x, y]) => [cellKey(x, y), t] as const)).reverse());
+  const thingAt = thingsByCell(map);
+  const what = (x: number, y: number) => whatIsAt(map, x, y, thingAt.get(plotId(x, y))) ?? 'something';
   const found = new Map<string, Misfit & { cells: Cells }>();
   const note = (why: 'taken' | 'ring', x: number, y: number, by: string) => {
     const before = found.get(`${why} ${by}`)?.cells ?? [];
@@ -56,13 +44,12 @@ export function misfits(kind: string, corner: Point, { map, soil }: GroundTown):
   for (const [x, y] of covered) {
     const plot = soil.get(plotId(x, y));
     if (plot) note('taken', x, y, fieldName(plot));
-    else if (groundProblem(map, x, y)) note('taken', x, y, whatIsAt(map, x, y, thingAt.get(cellKey(x, y))));
+    else if (groundProblem(map, x, y, thingAt)) note('taken', x, y, what(x, y));
   }
   for (let y = corner.y - 1; y <= corner.y + h; y++) {
     for (let x = corner.x - 1; x <= corner.x + w; x++) {
       if (x >= corner.x && x < corner.x + w && y >= corner.y && y < corner.y + h) continue;
-      const thing = thingAt.get(cellKey(x, y));
-      if (thing || !isWalkable(map, { x, y })) note('ring', x, y, whatIsAt(map, x, y, thing));
+      if (thingAt.has(plotId(x, y)) || !isWalkable(map, { x, y })) note('ring', x, y, what(x, y));
     }
   }
   return [...found.values()];

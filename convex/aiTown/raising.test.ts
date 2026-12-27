@@ -2,17 +2,17 @@
 // plain data are in building.test.ts, what the player API answers in api/building.test.ts, and that the engine and the
 // API's replay agree in convex/commands.test.ts.
 import { passedPlaced } from './asOf';
-import { LAPSES_AFTER, PIECE_ENERGY, PIECE_MS } from './building';
+import { LAPSES_AFTER, PIECE_ENERGY, PIECE_MS, doorstep, piecesOf } from './building';
 import { BUILDS, footprint } from './builds';
 import { FIRES } from './fires';
-import { FITTINGS } from './fittings';
 import { isWalkable } from './mapRefresh';
 import type { Placed } from './placed';
-import { BRAM, LOTS, ROSA, person, placedTown, standing } from './placedTown.forTests';
+import { BRAM, LOTS, ROSA, map, person, placedTown, standing } from './placedTown.forTests';
 import type { SerializedPlayer } from './player';
+import { withinReach } from './reach';
 import { plotIn } from './soil.forTests';
 import { notDoneText } from './refusals';
-import { LAYOUTS } from './rooms';
+import { LAYOUTS, slotCorner } from './rooms';
 
 const SECONDS = PIECE_MS / 1000;
 const [LOT, ELSEWHERE] = LOTS;
@@ -185,23 +185,50 @@ describe('a building is raised (town-beo.4)', () => {
     expect(t.p('p:4').position).toEqual({ x: LOT.x + 6, y: LOT.y + 3 });
   });
 
-  test('a kind with a room has it, and what comes with it, from then on; one whose room is not drawn yet stands without', () => {
-    const raised = (kind: string, brought: Record<string, number>, done: number) => {
-      const t = town([beside('p:1', { belt: [MALLET] })], { placed: standing(at(kind, brought, done)) });
-      t.work('p:1');
-      t.pass(SECONDS + 1);
-      return t.game;
-    };
-    const { room } = BUILDS.bakery;
-    const bakery = raised('bakery', { plank: 90, nails: 20 }, 89);
-    const [stands] = [...bakery.world.placed.values()].filter((p) => p.area === undefined);
-    expect(stands.room).toBe(0);
-    expect(bakery.worldMap.areas?.some((a) => a.id === stands.id)).toBe(true);
-    const comesWithIt = LAYOUTS[room!].spots.filter((s) => !FITTINGS[s.kind].takes).map((s) => s.kind);
-    expect(comesWithIt.length).toBeGreaterThan(0);
-    expect([...bakery.world.placed.values()].filter((p) => p.area === stands.id).map((p) => p.kind).sort()).toEqual(comesWithIt.sort());
-    const smithy = raised('smithy', { wood: 60 }, 59);
-    expect(BUILDS.smithy.room !== undefined).toBe([...smithy.world.placed.values()].some((p) => p.room !== undefined));
+  /** The game once the last piece of a building is worked in, and the building. */
+  const raised = (kind: string) => {
+    const t = town([beside('p:1', { belt: [MALLET] })], { placed: standing(at(kind, BUILDS[kind].takes, piecesOf(kind) - 1)) });
+    expect(t.work('p:1')).toBe('done');
+    t.pass(SECONDS + 1);
+    const [building] = t.only();
+    expect(building.site).toBeUndefined();
+    const fitted = Object.fromEntries([...t.game.world.placed.values()].filter((p) => p.area === building.id).map(({ kind, x, y }) => [kind, { x, y }]));
+    return { t, building, fitted };
+  };
+
+  test.each([
+    ['smithy', 'smithyRoom', ['furnace', 'anvil', 'counter']],
+    ['mill', 'millRoom', ['millstone', 'counter']],
+    ['bakery', 'bakeryRoom', ['oven', 'counter']],
+    ['house', 'houseRoom', ['fireplace', 'counter']],
+  ] as const)('a %s has its room from then on, with what comes with it at its places there, and its door leads in and out', (kind, room, comesWithIt) => {
+    const { t, building, fitted } = raised(kind);
+    const { entry, exit, spots } = LAYOUTS[room];
+    const corner = slotCorner(0);
+    const inRoom = ([dx, dy]: number[]) => ({ x: corner.x + dx, y: corner.y + dy });
+    expect([BUILDS[kind].room, building.room]).toEqual([room, 0]);
+    expect(fitted).toEqual(Object.fromEntries(comesWithIt.map((fitting) => [fitting, inRoom(spots.find((s) => s.kind === fitting)!.at)])));
+    const { front } = doorstep(building)!;
+    const p = t.p('p:1');
+    p.position = { ...front };
+    expect(t.attempt('useDoor', { playerId: 'p:1' })).toBe('done');
+    expect([p.inside, p.position]).toEqual([building.id, inRoom(entry)]);
+    t.input('moveTo', { playerId: 'p:1', destination: inRoom(exit) });
+    t.pass(5);
+    expect(t.attempt('useDoor', { playerId: 'p:1' })).toBe('done');
+    expect([p.inside, p.position]).toEqual([undefined, front]);
+  });
+
+  test('a sawmill has no room: its counter and its saw bench stand in the shed, and are reached from in front of it', () => {
+    const { t, building, fitted } = raised('sawmill');
+    expect([building.room, t.game.worldMap.areas]).toEqual([undefined, map.areas]);
+    expect(fitted).toEqual({ counter: { x: LOT.x + 1, y: LOT.y + 3 }, 'saw bench': { x: LOT.x + 2, y: LOT.y + 3 } });
+    const things = t.game.worldMap.things!.filter(({ kind }) => kind in fitted);
+    const front = { x: LOT.x + 1, y: LOT.y + 4 };
+    const near = things.filter((thing) => thing.area === undefined && withinReach(front, thing)).map((thing) => thing.kind).sort();
+    expect([isWalkable(t.game.worldMap, front), near]).toEqual([true, ['counter', 'saw bench']]);
+    t.p('p:1').position = front;
+    expect(t.attempt('useDoor', { playerId: 'p:1' })).not.toBe('done');
   });
 
   test('the owner takes a site down and has back all that was brought; nobody else can', () => {
