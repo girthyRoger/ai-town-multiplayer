@@ -22,6 +22,7 @@ import { readyOven } from './aiTown/oven.forTests';
 import { storeHolds } from './aiTown/stores';
 import { feesPaid } from './aiTown/coinsTown.forTests';
 import { memoryDb } from './util/memoryDb.forTests';
+import { TOWN_EDITION } from './aiTown/edition';
 import { characterDay } from './playtestDays';
 import { report } from './playtestReport';
 import init from './init';
@@ -39,7 +40,7 @@ async function town(agentLooks: string[]) {
   const { db, rows } = memoryDb();
   const engineId = await db.insert('engines', { running: true, generationNumber: 0 });
   const worldId = await db.insert('worlds', { nextId: 100, players: [], conversations: [], agents: [] });
-  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: Date.now(), status: 'running' });
+  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: Date.now(), status: 'running', edition: TOWN_EDITION });
   const addPlayer = async (name: string, character: string, human?: string, hunger?: object, description = '', social?: object) => {
     const world = await db.get(worldId);
     const id = `p:${world.nextId}`;
@@ -5444,12 +5445,34 @@ describe('the fire pit (town-8lk.3)', () => {
     expect(await t.now('Ann', moveTo, { target: 'fire pit' })).toMatchObject({ kind: 'thing', thingId: `${PIT}:1`, gap: 1 });
   });
 
+  test('a host puts up what is somebody\'s for a character, by their name; and is told why something can\'t be', async () => {
+    const t = await meadow({});
+    const tess = t.rows('characters').find((c) => c.name === 'Tess')!._id;
+    await t.host(place, { kind: 'smithy', x: 10, y: 10, name: 'Tess' });
+    await t.host(place, { kind: 'smithy', x: 20, y: 10, name: 'Tess', site: true });
+    expect(t.rows('placed')).toMatchObject([
+      { id: 'smithy:10,10', owner: { character: tess, name: 'Tess' } },
+      { id: 'smithy:20,10', owner: { character: tess, name: 'Tess' }, site: { brought: [], done: 0 } },
+    ]);
+    const refused: Array<[object, string]> = [
+      [{ kind: 'castle', x: 20, y: 20 }, 'Nobody can build a castle. What can be built: fire pit, workbench'],
+      [{ kind: 'smithy', x: 20, y: 20 }, "A smithy is somebody's: give their name"],
+      [{ kind: 'smithy', x: 20, y: 20, name: 'Nobody' }, 'No character named Nobody'],
+      [{ kind: 'smithy', x: 20.5, y: 20, name: 'Tess' }, 'Give whole numbers'],
+      [{ kind: 'smithy', x: 12, y: 12, name: 'Tess' }, "Tess's smithy"],
+      [{ kind: 'smithy', x: 20, y: 20, gone: true }, 'There is no smithy with its corner on (20, 20)'],
+    ];
+    for (const [args, why] of refused) await expect(t.host(place, args)).rejects.toThrow(why);
+    await t.host(place, { kind: 'smithy', x: 10, y: 10, gone: true });
+    expect(t.rows('placed').map((r) => r.id)).toEqual(['smithy:20,10']);
+  });
+
   test('criterion 5: a host puts one up on open grass, and sets its logs; the page is sent it and what is in it; and takes it away again', async () => {
     const t = await meadow({});
     await t.host(place, { kind: PIT, x: 6, y: 6 });
     expect(await t.on(FIRE_CONTRACT)('Tess', look).then((l: any) => l.things.find((x: any) => x.kind === PIT))).toMatchObject({ state: 'out', cells: [[6, 6]] });
     await t.host(setContents, { id: 'fire-pit:6,6', wood: 3 });
-    const { placed } = await (placedNow as any)._handler({ db: t.db }, { worldId: t.worldId });
+    const placed = await (placedNow as any)._handler({ db: t.db }, { worldId: t.worldId });
     expect(placed).toMatchObject([{ id: 'fire-pit:6,6', kind: PIT, x: 6, y: 6, state: { burnsFor: expect.any(Number) } }]);
     await expect(t.host(setContents, { id: 'fire-pit:6,6', wood: 6 })).rejects.toThrow('fire-pit:6,6 holds 0 to 5 wood');
     // Of a map's own too, the ground round it is left free.

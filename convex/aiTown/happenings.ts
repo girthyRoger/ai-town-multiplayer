@@ -6,9 +6,9 @@
 import type { ChapterHappened, ChapterTold } from './chapter';
 import { distance } from '../util/geometry';
 import { DebtHappened, playerFor } from './debts';
-import { KeptHappened, changeKept, keptItems } from './kept';
+import { KeptHappened, News, changeKept, keptItems } from './kept';
 import type { Player } from './player';
-import type { Debt, DebtNews, DebtTold } from './debt';
+import type { Debt, DebtNews } from './debt';
 import type { Game } from './game';
 import type { HealthHappened } from './health';
 import { parseGameId } from './ids';
@@ -24,7 +24,9 @@ type NotDoneHappened = { what: 'notDone'; playerId: string; character: string; n
 export type ForestHappened = { what: 'treesGrown'; trees: string[] };
 /** The building they were in was taken down (takeDown.ts): they are in front of where it stood. */
 export type PutOut = { what: 'putOut'; playerId: string; now: number; was: PutDown };
-export type Happened = PutOut | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
+/** Something that players put up was taken down, by its name; `newMap`: as that has no ground for it. `keptFor`: the characters something is kept for since. */
+export type TakenDown = { what: 'takenDown'; name: string; owner?: string; newMap: boolean; keptFor: string[] };
+export type Happened = PutOut | TakenDown | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -32,16 +34,16 @@ export function tellChapter(game: Game, playerId: string, told: ChapterTold) {
   game.recordEvent({ kind: 'chapter', playerId, ...told }, [playerId]);
 }
 
-/** Someone is told of a debt of theirs: now, if they are in the town and their CLI is told of debts, and else once both are so. */
-export function tellOfDebt(game: Game, character: string, told: DebtTold) {
+/** Someone is told of a debt of theirs, or of what is kept for them: now, if they are in the town and their CLI is told of debts, and else once both are so. */
+export function tellNews(game: Game, character: string, told: News) {
   const { players, kept } = game.world;
   const player = playerFor({ players: () => players.values() }, character) as Player | undefined;
-  if (player?.knowsDebts) sayOfDebt(game, player, told);
+  if (player?.knowsDebts) sayNews(game, player, told);
   else changeKept(kept, character, { news: [...(kept.get(character)?.news ?? []), told] });
 }
 
-/** What someone in the town has not been told yet of their debts, which they are now. */
-export function takeDebtNews(game: Game, character: string): DebtTold[] {
+/** What someone in the town has not been told yet (`tellNews`), which they are now. */
+export function takeNews(game: Game, character: string): News[] {
   const { news = [] } = game.world.kept.get(character) ?? {};
   if (news.length) changeKept(game.world.kept, character, { news: [] });
   return news;
@@ -52,13 +54,19 @@ function reviseOverdue({ world: { kept } }: Game, { number, owes, owed, state, l
   for (const { character } of [owes, owed]) {
     const news = kept.get(character)?.news ?? [];
     const waits = news.find((n) => n.news === 'overdue' && n.number === number);
-    if (waits) changeKept(kept, character, { news: [...news.filter((n) => n !== waits), ...(state === 'overdue' ? [{ ...waits, count: left } as DebtTold] : [])] });
+    if (waits) changeKept(kept, character, { news: [...news.filter((n) => n !== waits), ...(state === 'overdue' ? [{ ...waits, count: left } as News] : [])] });
   }
 }
 
 /** Tells them. `withCoins`: and, of coins paid through the town, how many they hold now. */
-export function sayOfDebt(game: Game, player: Player, told: DebtTold, withCoins = true) {
+export function sayNews(game: Game, player: Player, told: News, withCoins = true) {
   const { kept } = game.world;
+  if (told.news === 'takenDown') {
+    const { news, ...how } = told;
+    if (how.kept) changeKept(kept, player.human!, { told: true });
+    game.recordEvent({ kind: news, playerId: player.id, ...how }, [player.id]);
+    return;
+  }
   const now: DebtNews = { ...told };
   if (now.news === 'paid' && now.through) {
     if (now.what === COINS) {
@@ -120,9 +128,9 @@ const FOLLOWS: Follows = {
     const { number, owes, owed, what, left, by } = debt;
     const way = { ...(through ? { through } : {}), ...(through && owed.gone ? { gone: true } : {}) };
     game.log({ kind: 'debtPaid', debt: number, characters: [owes.character, owed.character], what, count, left, chapterDay: day, ...(through ? { through } : {}) });
-    if (!owed.gone) tellOfDebt(game, owed.character, { news: 'paid', number, with: owes.name, what, count, owed: left + count, by, day, ...way });
+    if (!owed.gone) tellNews(game, owed.character, { news: 'paid', number, with: owes.name, what, count, owed: left + count, by, day, ...way });
     // Answered already, unless it went otherwise than they were told.
-    if (otherwise) tellOfDebt(game, owes.character, { news: 'youPaid', number, with: owed.name, what, count, left, by, day, ...way });
+    if (otherwise) tellNews(game, owes.character, { news: 'youPaid', number, with: owed.name, what, count, left, by, day, ...way });
     reviseOverdue(game, debt);
   },
   debtMoved: (game, { debt, was }) => {
@@ -130,8 +138,8 @@ const FOLLOWS: Follows = {
     game.log({ kind: 'debtMoved', debt: number, characters: [owes.character, owed.character], what, count, left, by, was, state });
     reviseOverdue(game, debt);
     if (state !== 'overdue' && state !== 'unpaid') return;
-    if (!owes.gone) tellOfDebt(game, owes.character, { news: state, number, with: owed.name, mine: true, what, count: left, by });
-    if (!owed.gone) tellOfDebt(game, owed.character, { news: state, number, with: owes.name, mine: false, what, count: left, by });
+    if (!owes.gone) tellNews(game, owes.character, { news: state, number, with: owed.name, mine: true, what, count: left, by });
+    if (!owed.gone) tellNews(game, owed.character, { news: state, number, with: owes.name, mine: false, what, count: left, by });
   },
   notDone: (game, { playerId, character, notDone }) => game.recordEvent({ kind: 'notDone', playerId, character, ...notDone }, [playerId]),
   // Whoever begins to fish or to cut a tree puts down what they were at.
@@ -142,6 +150,12 @@ const FOLLOWS: Follows = {
   },
   // Whoever and whatever was on the ground of one is somewhere else now.
   treesGrown: (game) => game.rejoin('treeGrew'),
+  takenDown: (game, { name, owner, newMap, keptFor }) => {
+    const theirs = newMap && owner !== undefined ? [owner] : [];
+    for (const character of new Set([...theirs, ...keptFor])) {
+      tellNews(game, character, { news: 'takenDown', name, ...(theirs.includes(character) ? { newMap: true } : {}), ...(keptFor.includes(character) ? { kept: true } : {}) });
+    }
+  },
   putOut: (game, { playerId, now, was: { eating, ...worked } }) => {
     const player = playerOf(game, playerId)!;
     if (eating) player.tellAte(game, eating, 'moved');

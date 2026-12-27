@@ -11,6 +11,7 @@ import { Rows, rowsNow } from './asOf';
 import { Soil, tickSoil } from './fields';
 import { Placed, pack, tickPlaced } from './placed';
 import { blocksOf } from './soilBlocks';
+import { storedRows } from './stored';
 import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
 import { Rents, rentsValidator } from './rents';
@@ -53,7 +54,8 @@ export const serializedWorld = {
   bought: v.optional(boughtValidator),
   // Who has paid to use what on the last day anyone did (town-0jt.3).
   rents: v.optional(rentsValidator),
-  // What each CLI character has in their stores (town-3fb.4), in the town or not.
+  // What each CLI character has in the town's own stores (town-3fb.4), in the town or not. What is in those that players put
+  // up is in a table (stored.ts).
   stores: v.optional(v.array(storeValidator)),
   // Who put down the stacks, and who filled the ovens (town-3fb.10), for the town's own log only.
   putBy: v.optional(v.array(putByValidator)),
@@ -84,7 +86,7 @@ export class World {
   stacks: Map<string, Stack>;
   /** The tilled soil and what grows in it, by tile (town-ryd.2, town-ryd.3); saved in blocks (soilBlocks.ts). */
   soil: Soil;
-  /** What players put down (placed.ts), by its id. Its state is in `things` and its goods in `stores`, and are saved with its row. */
+  /** What players put down (placed.ts), by its id. Its state is in `things`, and saved with its row; what is stored in it is in `stores` (stored.ts). */
   placed: Map<string, Placed>;
   draughts: Map<string, DraughtsTable>;
   bought?: Bought;
@@ -206,7 +208,8 @@ export class World {
   /** What is saved in tables of its own, as it is now. */
   rows(): Rows {
     const { time } = this.clock;
-    return { placed: pack(this.placed, this.things, this.stores, time), soil: blocksOf(this.soil.values(), time) };
+    const inPlaced = [...this.stores.values()].filter((s) => this.placed.has(s.store));
+    return { placed: pack(this.placed, this.things, time), soil: blocksOf(this.soil.values(), time), stored: storedRows(inPlaced, time) };
   }
 
   /** The world document: all but `rows`. */
