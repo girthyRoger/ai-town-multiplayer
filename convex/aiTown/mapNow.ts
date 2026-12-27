@@ -13,7 +13,7 @@ import { aThing } from './names';
 import type { Placed } from './placed';
 import { LAYOUTS, Layout, ROOM_LAYER, ROOM_VOID, roomRect, slotCorner } from './rooms';
 import { DOOR, ThingDef, ThingState } from './things';
-import { FLOWERS, classProps, tileProps } from './tileClasses';
+import { classProps, isFlowers } from './tileClasses';
 import { isFelled, isTree, openedTiles } from './trees';
 import type { AreaDef, Place, SerializedWorldMap, TileLayer } from './worldMap';
 
@@ -162,7 +162,7 @@ const withClosed = (layers: TileLayer[], cells: Cells) => (cells.length ? layers
 
 /** The layers with no flowers on these cells, only the ground that they grow in; the same ones if there are none. */
 function withoutFlowers(layers: TileLayer[], cells: Cells): TileLayer[] {
-  const without = layers.map((layer) => withTile(layer, cells.filter(([x, y]) => tileProps(layer[x]?.[y])?.classId === FLOWERS), OPEN));
+  const without = layers.map((layer) => withTile(layer, cells.filter(([x, y]) => isFlowers(layer[x]?.[y])), OPEN));
   return without.some((layer, l) => layer !== layers[l]) ? without : layers;
 }
 

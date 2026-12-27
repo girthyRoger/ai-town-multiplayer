@@ -104,6 +104,8 @@ export function spritesAt(
 export const GRASS = 'ground.grass';
 export const FLOWERS = 'ground.flowers';
 
+export const isFlowers = (tile: number) => TILE_CLASS[tile] === FLOWERS;
+
 /** The visible tile at a cell: the top background layer that is not empty, or -1. `without`: as if there were no tile of that class. */
 export function topTile(map: Pick<WorldMap, 'bgTiles'>, x: number, y: number, without?: string): number {
   for (let l = map.bgTiles.length - 1; l >= 0; l--) {
