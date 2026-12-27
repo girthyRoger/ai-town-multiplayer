@@ -11,9 +11,10 @@
 // whoever is beside it has it in sites.ts, what players are told in buildText.ts, and what the engine does in raising.ts.
 import type { Actor } from './actor';
 import { toolFor } from './belt';
-import { BUILDS, isBuild } from './builds';
+import { BUILDS, Build } from './builds';
 import { DAY_MS } from './clock';
 import { FIRE_PIT } from './fires';
+import { FITTINGS } from './fittings';
 import type { Placed } from './placed';
 
 /** Game time to work one piece in, with a mallet, or with bare hands where they will do, in a neutral mood: 10 town minutes. A trial number. */
@@ -26,10 +27,17 @@ export const LAPSES_AFTER = DAY_MS;
 // What holds a building together, or is fitted into it, and is no work of its own: it has to be there before the last piece.
 export const FASTENS: ReadonlySet<string> = new Set(['nails', 'copper blade']);
 
+/** What is built into a building that stands, at the places its room has for it (homes.ts): a bed, a chest. */
+export const isFitted = (kind: string) => !!FITTINGS[kind]?.takes && !Object.hasOwn(BUILDS, kind);
+/** The row of anything that players build: what is fitted into a house is hammered together as a building is. undefined: nobody builds it. */
+export const buildRow = (kind: string): Build | undefined => (Object.hasOwn(BUILDS, kind) ? BUILDS[kind] : isFitted(kind) ? { ...FITTINGS[kind], takes: FITTINGS[kind].takes!, tool: 'hammer' } : undefined);
+/** All the kinds of thing that players build. */
+export const buildKinds = () => [...Object.keys(BUILDS), ...Object.keys(FITTINGS).filter(isFitted)];
+
 type Built = Pick<Placed, 'kind' | 'site'>;
 type Counts = Array<{ kind: string; count: number }>;
 const pieces = (counts: Counts) => counts.reduce((sum, { kind, count }) => sum + (FASTENS.has(kind) ? 0 : count), 0);
-const takesOf = (kind: string): Counts => Object.entries(BUILDS[kind]?.takes ?? {}).map(([material, count]) => ({ kind: material, count }));
+const takesOf = (kind: string): Counts => Object.entries(buildRow(kind)?.takes ?? {}).map(([material, count]) => ({ kind: material, count }));
 const broughtTo = ({ site }: Built, material: string) => site?.brought.find((b) => b.kind === material)?.count ?? 0;
 
 /** The pieces of work in a kind of building. */
@@ -37,14 +45,14 @@ export const piecesOf = (kind: string) => pieces(takesOf(kind));
 /** The kind of building a player means by a name, in any case. */
 export const buildCalled = (name: string): string | undefined => {
   const asked = name.trim().toLowerCase().replace(/^(a|an|the)\s+/, '');
-  return Object.keys(BUILDS).find((kind) => BUILDS[kind].names.includes(asked));
+  return buildKinds().find((kind) => buildRow(kind)!.names.includes(asked));
 };
 /** Whether its ground is held only once it is asked for a second time: a building's. */
-export const isConfirmed = (kind: string) => BUILDS[kind].classId !== undefined;
+export const isConfirmed = (kind: string) => buildRow(kind)?.classId !== undefined;
 
 /** The cells of a building's door, in its bottom row, and the one in front that it is entered from; undefined: it has none. */
 export function doorstep({ kind, x, y }: { kind: string; x: number; y: number }) {
-  const { size: [, h], door } = BUILDS[kind];
+  const { size: [, h], door } = buildRow(kind)!;
   return door && { door: door.map((column) => [x + column, y + h - 1]), front: { x: x + door[0], y: y + h } };
 }
 
@@ -54,8 +62,8 @@ export function doorstep({ kind, x, y }: { kind: string; x: number; y: number })
 
 /** How much more of a material a site takes; 0: it has no use for it. Never told. */
 export const wantsOf = (placed: Built | undefined, material: string) =>
-  placed?.site && isBuild(placed.kind) ? Math.max(0, (BUILDS[placed.kind].takes[material] ?? 0) - broughtTo(placed, material)) : 0;
-const hasAll = (placed: Built) => Object.keys(BUILDS[placed.kind].takes).every((material) => !wantsOf(placed, material));
+  placed?.site ? Math.max(0, (buildRow(placed.kind)?.takes[material] ?? 0) - broughtTo(placed, material)) : 0;
+const hasAll = (placed: Built) => takesOf(placed.kind).every(({ kind: material }) => !wantsOf(placed, material));
 
 type AllPlaced = Map<string, Placed>;
 const change = (placed: AllPlaced, id: string, site: NonNullable<Placed['site']>) => placed.set(id, { ...placed.get(id)!, site, idleFor: 0 });
@@ -74,7 +82,7 @@ export function bring(placed: AllPlaced, id: string, material: string, count: nu
 
 /** Whether there is a piece to work in: one that was brought, and for the last, all else as well. */
 export const isWorkable = (placed: Built) => {
-  if (!placed.site || !isBuild(placed.kind)) return false;
+  if (!placed.site || !buildRow(placed.kind)) return false;
   const { brought, done } = placed.site;
   return done < pieces(brought) && (done + 1 < piecesOf(placed.kind) || hasAll(placed));
 };
@@ -82,7 +90,7 @@ export const isWorkable = (placed: Built) => {
 /** Why someone at a site can't work on it; undefined: they can. */
 export function whyNoWork(placed: Built, who: Pick<Actor, 'belt'>): 'noMaterials' | 'noHammer' | undefined {
   if (!isWorkable(placed)) return 'noMaterials';
-  return BUILDS[placed.kind].tool && !toolFor(who, 'hammering') ? 'noHammer' : undefined;
+  return buildRow(placed.kind)!.tool && !toolFor(who, 'hammering') ? 'noHammer' : undefined;
 }
 
 /** A piece is worked in. Whether it was the last: then it is to stand. */

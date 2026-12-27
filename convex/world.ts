@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { MutationCtx, internalMutation, mutation, query } from './_generated/server';
+import { DatabaseReader, MutationCtx, internalMutation, mutation, query } from './_generated/server';
 import { Doc } from './_generated/dataModel';
 import { ENGINE_ACTION_DURATION, IDLE_WORLD_TIMEOUT, WORLD_HEARTBEAT_INTERVAL } from './constants';
 import { playerId } from './aiTown/ids';
@@ -8,10 +8,12 @@ import type { EventData } from './aiTown/eventLog';
 import { isOpen } from './aiTown/debts';
 import { timeOfDay } from './aiTown/clock';
 import { coinsWaiting } from './aiTown/kept';
-import { shown } from './aiTown/stacks';
+import { rowsNow } from './aiTown/asOf';
+import { Shown, shown } from './aiTown/stacks';
+import type { Store } from './aiTown/stores';
 import { chapterDay, loadChapter } from './aiTown/chapter';
 import { kickEngine, startEngine, stopEngine } from './aiTown/main';
-import { loadCounters, loadPlaced, loadSoil } from './aiTown/rows';
+import { loadCounters, loadPlaced, loadSoil, loadStored } from './aiTown/rows';
 import { startEdition } from './startAgain';
 
 export const defaultWorldStatus = query({
@@ -102,6 +104,17 @@ export const restartDeadWorlds = internalMutation({
     }
   },
 });
+
+/** What each character has in some stores, by name, for the page. */
+const storesShown = (db: DatabaseReader, world: Doc<'worlds'>, stores: Store[]) =>
+  Promise.all(
+    stores.map(async ({ store, character, items }) => {
+      const id = db.normalizeId('characters', character);
+      const saved = id && (await db.get(id));
+      // `look`: for the face of one who is away.
+      return { store, name: saved?.name ?? null, look: saved?.character ?? null, playerId: world.players.find((p) => p.human === character)?.id ?? null, items: items.map((c) => shown(c)) };
+    }),
+  );
 
 export const worldState = query({
   args: {
@@ -216,6 +229,27 @@ export const countersNow = query({
   handler: async (ctx, { worldId }) =>
     (await loadCounters(ctx.db, { _id: worldId })).filter((s) => s.wares.length || s.orders.length).map(({ counter, who, wares, orders, asOf }) => ({ counter, name: who.name, wares, orders, asOf })),
 });
+
+// What is in one store that a player put up, a chest in a house (town-mzt.2), for the page's panel of it: asked for only while
+// that is open. Watchers may see it, as they see what is in the town's chest: in the same shape, as of the clock that is saved.
+export const storedIn = query({
+  args: { worldId: v.id('worlds'), store: v.string() },
+  handler: async (ctx, { worldId, store }) => {
+    const world = await ctx.db.get(worldId);
+    if (!world) throw new Error(`Invalid world ID: ${worldId}`);
+    const { stores } = rowsNow({ stored: await loadStored(ctx.db, world, store) }, world.clock);
+    return (await storesShown(ctx.db, world, stores)).filter((s) => s.items.length > 0).map((s) => ({ ...s, items: alikeAsOne(s.items) }));
+  },
+});
+/** Those that look the same as one entry: tools, of which there can be more than a reply has room for one by one. */
+function alikeAsOne(items: Shown[]): Shown[] {
+  const all = new Map<string, Shown>();
+  for (const { count, ...looks } of items) {
+    const key = JSON.stringify(looks);
+    all.set(key, { ...looks, count: count + (all.get(key)?.count ?? 0) });
+  }
+  return [...all.values()];
+}
 
 export const gameDescriptions = query({
   args: {

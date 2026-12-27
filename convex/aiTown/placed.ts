@@ -42,6 +42,8 @@ export const placedFields = {
   idleFor: v.number(),
   // What its owner asks for the use of it.
   price: v.optional(v.number()),
+  // Of a bed: who has paid for the night (guests.ts), and until when, by the town's clock.
+  guest: v.optional(v.object({ character: v.string(), until: v.number() })),
   state: v.optional(v.object(stateFields)),
   // The town's clock when all of this was so.
   asOf: v.number(),
