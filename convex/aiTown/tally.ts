@@ -11,7 +11,7 @@ import { wearWord } from './wear';
 export const leastWorn = (tools: Carrying[]) => [...tools].sort((a, b) => (a.wear ?? 0) - (b.wear ?? 0));
 
 /** So many tools of a kind, each by itself; other goods as they are, as one. */
-export const apart = (item: Carrying): Carrying[] => (isTool(item.kind) ? Array.from({ length: item.count }, () => ({ ...item, count: 1 })) : item.count > 0 ? [item] : []);
+export const apart = (item: Carrying): Carrying[] => (isTool(item.kind) ? Array.from({ length: item.count }, () => together(item.kind, { ...item, count: 1 })) : item.count > 0 ? [item] : []);
 
 const ofKind = (items: Carrying[], kind: string) => items.filter((i) => i.kind === kind);
 export const countOf = (items: Carrying[], kind: string) => ofKind(items, kind).reduce((sum, i) => sum + i.count, 0);

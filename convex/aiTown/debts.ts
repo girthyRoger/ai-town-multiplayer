@@ -14,7 +14,7 @@ import { Town, command, handsOf } from './command';
 import { BoardDebt, CantPay, Debt, DebtState, debtStateValidator } from './debt';
 import { debtText } from './debtWords';
 import type { Game } from './game';
-import { tellOfDebt } from './happenings';
+import { tellNews } from './happenings';
 import { atBoard, keepCoins, keepGoods } from './kept';
 import { outCold } from './rest';
 import { Carrying, freshness, stackLimit, together } from './stacks';
@@ -231,7 +231,7 @@ export const debtCommands = {
     // They were answered that it was made: so they are told that it was not (town-g8u.2).
     refused: (game: Game, { character, debt: number, count, told: { to, what } }, plan) => {
       const { why, left = 0 } = cantPay(plan);
-      tellOfDebt(game, character, { news: 'notPaid', number, with: to, what, count, left, why });
+      tellNews(game, character, { news: 'notPaid', number, with: to, what, count, left, why });
     },
   }),
 };

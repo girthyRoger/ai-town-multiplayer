@@ -3,21 +3,21 @@
 // is written only as something happens to its thing, and says how it stood as of a moment of the town's clock (asOf.ts).
 //
 // In memory a row is taken apart (`unpack`), so that every rule works on it as on a thing of the map: its fire and
-// what it holds with the world's states, by its id, and the goods stored in it with the stores, under its id.
+// what it holds with the world's states, by its id. The goods stored in it are in rows of their own (stored.ts), and with
+// the stores in memory, under its id.
 
 import { Infer, v } from 'convex/values';
 import { BUILDS, spotsOf } from './builds';
+import { tickFires } from './fires';
 import { FITTINGS } from './fittings';
 import type { Rents } from './rents';
 import { freeSlot, slotCorner } from './rooms';
 import { whoValidator } from './soil';
-import { Store, Stores, storeValidator } from './stores';
+import type { Stores } from './stores';
 import { ThingState, thingState } from './things';
 
 // The state of a thing (things.ts); of which, the row says.
 const { id: _id, ...stateFields } = thingState.fields;
-// What a character has in a store (stores.ts); in which, the row says.
-const { store: _store, ...storedFields } = storeValidator.fields;
 
 export const placedFields = {
   // From its kind and its cell, never from a counter, so that the engine and the player API name it alike: "fire-pit:31,28".
@@ -30,6 +30,8 @@ export const placedFields = {
   area: v.optional(v.string()),
   // Absent: nobody's. Of what stands in a building, the building says whose it is.
   owner: v.optional(whoValidator),
+  // Which it is of those of its owner that are called alike (`numberOf`): "Bram's second smithy". Absent: the first.
+  nth: v.optional(v.number()),
   // Which room is this building's; absent until it is finished.
   room: v.optional(v.number()),
   // It is being built: what was brought so far, and the pieces worked. Absent: it stands.
@@ -41,43 +43,60 @@ export const placedFields = {
   // What its owner asks for the use of it.
   price: v.optional(v.number()),
   state: v.optional(v.object(stateFields)),
-  // What is in a chest of someone's own, and has spoiled there since they were told. Only one character has a store in it, who
-  // is named here because `owner` is not on what stands in a building.
-  stored: v.optional(v.object(storedFields)),
   // The town's clock when all of this was so.
   asOf: v.number(),
 };
 const placedValidator = v.object(placedFields);
 export type PlacedRow = Infer<typeof placedValidator>;
-/** A thing that was put down, as the rules have it: what is in it is with the states and the stores. */
-export type Placed = Omit<PlacedRow, 'asOf' | 'state' | 'stored'>;
+/** A thing that was put down, as the rules have it: what is in it is with the states. */
+export type Placed = Omit<PlacedRow, 'asOf' | 'state'>;
 
 /** Rows as the rules work on them. All of it is copied: a change to it leaves the rows as they are. */
-export function unpack(rows: PlacedRow[]): { placed: Map<string, Placed>; states: ThingState[]; stores: Store[] } {
-  const [placed, states, stores]: [Map<string, Placed>, ThingState[], Store[]] = [new Map(), [], []];
-  for (const { asOf: _, state, stored, ...thing } of structuredClone(rows)) {
+export function unpack(rows: PlacedRow[]): { placed: Map<string, Placed>; states: ThingState[] } {
+  const [placed, states]: [Map<string, Placed>, ThingState[]] = [new Map(), []];
+  for (const { asOf: _, state, ...thing } of structuredClone(rows)) {
     placed.set(thing.id, thing);
     if (state) states.push({ id: thing.id, ...state });
-    if (stored) stores.push({ store: thing.id, ...stored });
   }
-  return { placed, states, stores };
+  return { placed, states };
+}
+
+/** The row of a thing. One that is as it was put down has no state. */
+function rowOf(thing: Placed, state: ThingState | undefined, asOf: number): PlacedRow {
+  const { id: _, ...fields } = state ?? { id: thing.id };
+  return { ...thing, ...(Object.keys(fields).length ? { state: fields } : {}), asOf };
 }
 
 /** The rows of what is placed, as it stands now. */
-export function pack(placed: Map<string, Placed>, states: Map<string, ThingState>, stores: Stores, asOf: number): PlacedRow[] {
-  if (!placed.size) return [];
-  const storedIn = new Map([...stores.values()].map((s) => [s.store, s]));
-  const row = (thing: Placed): PlacedRow => {
-    const { id: _, ...state } = states.get(thing.id) ?? { id: thing.id };
-    const { store: __, ...stored } = storedIn.get(thing.id) ?? { store: thing.id };
-    return { ...thing, ...(Object.keys(state).length ? { state } : {}), ...('items' in stored ? { stored } : {}), asOf };
-  };
-  return structuredClone([...placed.values()].map(row));
+export const pack = (placed: Map<string, Placed>, states: Map<string, ThingState>, asOf: number): PlacedRow[] =>
+  structuredClone([...placed.values()].map((thing) => rowOf(thing, states.get(thing.id), asOf)));
+
+/** A row after `ms` in which nothing happened to its thing. It shares with the row it was what time does not change. */
+export function passRow({ asOf, state, ...thing }: PlacedRow, ms: number): PlacedRow {
+  const placed = new Map([[thing.id, thing]]);
+  const states = new Map(state ? [[thing.id, { id: thing.id, ...state }]] : []);
+  tickPlaced(placed, ms);
+  tickFires(states, ms);
+  return rowOf(thing, states.get(thing.id), asOf + ms);
 }
 
 /** Game time passing for what is placed; what is in it ages with all else of its kind (`World.tickThings`). */
 export function tickPlaced(placed: Map<string, Placed>, dt: number) {
   for (const thing of placed.values()) thing.idleFor += dt;
+}
+
+/**
+ * Which it is of the buildings of a kind that one player has, those standing and those being built each by themselves: the lowest
+ * number that no other has. A name goes by it (mapNow.ts), so it is given as a building begins to be called so, and stays. Of
+ * the first, and of what has no name, undefined.
+ */
+export function numberOf(placed: Iterable<Placed>, { id, kind, owner, site }: Omit<Placed, 'idleFor'>): number | undefined {
+  if (!BUILDS[kind]?.classId) return undefined;
+  const taken = new Set<number>();
+  for (const p of placed) if (p.id !== id && p.kind === kind && p.owner?.name === owner?.name && !p.site === !site) taken.add(p.nth ?? 1);
+  let nth = 1;
+  while (taken.has(nth)) nth++;
+  return nth > 1 ? nth : undefined;
 }
 
 /** The id of a thing by its kind and its top left cell. */
@@ -93,16 +112,19 @@ type Kept = { placed: Map<string, Placed>; things: Map<string, ThingState>; stor
 
 /** A thing is there from now on, or the place where one is to be built (`site`). It has just been used. */
 export function addPlaced({ placed }: Pick<Kept, 'placed'>, thing: Omit<Placed, 'id' | 'idleFor'>): Placed {
-  const added = { id: placedId(thing.kind, thing.x, thing.y), ...thing, idleFor: 0 };
+  const put = { id: placedId(thing.kind, thing.x, thing.y), ...thing };
+  const nth = numberOf(placed.values(), put);
+  const added = { ...put, ...(nth === undefined ? {} : { nth }), idleFor: 0 };
   placed.set(added.id, added);
   return added;
 }
 
 /** It is built, and stands: a building has its room from now on, and what comes with it. */
 export function finishPlaced(world: Pick<Kept, 'placed'>, id: string) {
-  const { site: _, ...thing } = world.placed.get(id)!;
+  const { site: _, nth: __, ...thing } = world.placed.get(id)!;
+  const nth = numberOf(world.placed.values(), thing);
   const slot = BUILDS[thing.kind]?.room && freeSlot(world.placed.values());
-  world.placed.set(id, { ...thing, ...(slot === undefined ? {} : { room: slot }), idleFor: 0 });
+  world.placed.set(id, { ...thing, ...(nth === undefined ? {} : { nth }), ...(slot === undefined ? {} : { room: slot }), idleFor: 0 });
   if (!BUILDS[thing.kind]) return;
   const from = slot === undefined ? thing : slotCorner(slot);
   for (const { kind, at: [dx, dy] } of spotsOf(thing.kind)) {

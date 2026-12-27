@@ -1,12 +1,10 @@
 import { v } from 'convex/values';
-import { internal } from './_generated/api';
 import { DatabaseReader, MutationCtx, internalMutation } from './_generated/server';
 import { Descriptions } from '../data/characters';
-import { defaultWorldMap } from './map';
+import { createDefaultWorld } from './defaultWorld';
 import { insertInput } from './aiTown/insertInput';
 import { Id } from './_generated/dataModel';
-import { createEngine } from './aiTown/main';
-import { ENGINE_ACTION_DURATION } from './constants';
+import { startEdition } from './startAgain';
 import { detectMismatchedLLMProvider } from './util/llm';
 
 // Internal: run by the host with `npx convex run init` (or `npm run predev`).
@@ -16,6 +14,11 @@ const init = internalMutation({
   },
   handler: async (ctx, args) => {
     detectMismatchedLLMProvider();
+    // The town is being cleared: a world made now would stand among the rows of the old one.
+    if (await startEdition(ctx)) {
+      console.log('The town is being cleared, and a new one follows by itself: `npx convex run testing:startedAgain` says when.');
+      return;
+    }
     const { worldStatus, engine } = await getOrCreateDefaultWorld(ctx);
     if (worldStatus.status !== 'running') {
       console.warn(
@@ -41,9 +44,7 @@ const init = internalMutation({
 export default init;
 
 async function getOrCreateDefaultWorld(ctx: MutationCtx) {
-  const now = Date.now();
-
-  let worldStatus = await ctx.db
+  const worldStatus = await ctx.db
     .query('worldStatus')
     .filter((q) => q.eq(q.field('isDefault'), true))
     .unique();
@@ -52,29 +53,7 @@ async function getOrCreateDefaultWorld(ctx: MutationCtx) {
     return { worldStatus, engine };
   }
 
-  const engineId = await createEngine(ctx);
-  const engine = (await ctx.db.get(engineId))!;
-  const worldId = await ctx.db.insert('worlds', {
-    nextId: 0,
-    agents: [],
-    conversations: [],
-    players: [],
-  });
-  const worldStatusId = await ctx.db.insert('worldStatus', {
-    engineId: engineId,
-    isDefault: true,
-    lastViewed: now,
-    status: 'running',
-    worldId: worldId,
-  });
-  worldStatus = (await ctx.db.get(worldStatusId))!;
-  await ctx.db.insert('maps', { worldId, ...defaultWorldMap() });
-  await ctx.scheduler.runAfter(0, internal.aiTown.main.runStep, {
-    worldId,
-    generationNumber: engine.generationNumber,
-    maxDuration: ENGINE_ACTION_DURATION,
-  });
-  return { worldStatus, engine };
+  return await createDefaultWorld(ctx);
 }
 
 async function shouldCreateAgents(

@@ -5,6 +5,7 @@ import { join } from './town';
 import { SERVED_CONTRACTS } from './contract';
 import { hashSecret } from './util/signIn';
 import { memoryDb } from './util/memoryDb.forTests';
+import { TOWN_EDITION } from './aiTown/edition';
 
 const contract = SERVED_CONTRACTS[0];
 const call = (fn: any, ctx: any, args: any) => fn._handler(ctx, args);
@@ -18,7 +19,7 @@ function town() {
 async function setUpWorld(db: any) {
   const engineId = await db.insert('engines', { running: true, generationNumber: 0 });
   const worldId = await db.insert('worlds', { nextId: 1, players: [], conversations: [], agents: [] });
-  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: Date.now(), status: 'running' });
+  await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: Date.now(), status: 'running', edition: TOWN_EDITION });
 }
 
 // What a CLI does: start a pairing, then poll with tokens made ready in advance.

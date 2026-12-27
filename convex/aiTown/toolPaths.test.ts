@@ -38,14 +38,16 @@ test.each<[string, Way]>([
   ['a debt paid through the town, and kept with one there', { start: { rosa: { position: { x: 18, y: 5 }, belt: [axe(40), axe(10)] }, debts: [debt(2)], kept: [axe(70)] }, does: [pay(2, true)], after: { kept: [10, 40, 70] } }],
   ['collected, the least worn first, one at a time', { start: { bo: { position: { x: 18, y: 5 }, belt: [axe(20)] }, kept: [axe(70), axe(10)] }, does: [['collect', { playerId: 'p:2' }], ['collect', { playerId: 'p:2', kind: AXE }]], after: { bo: { belt: [20, 10], arms: 70 } } }],
   ['taken off the belt, and hung on it again', { start: { rosa: { belt: [axe(10), axe(20)] } }, does: [['unequip', { playerId: 'p:1', tool: AXE }], ['equip', { playerId: 'p:1', tool: AXE }]], after: { rosa: { belt: [10, 20] } } }],
-])('%s', (_, { start, does, after }) => {
+])('%s', async (_, { start, does, after }) => {
   const t = wornTown(start);
   const before = t.wears();
   for (const [name, args] of does) expect(t.attempt(name, args)).toBe('done');
   expect(t.where()).toEqual(after);
-  // None is lost, joined with another, or worn otherwise than it was; nor as all of it is saved and loaded.
+  // None is lost, joined with another, or worn otherwise than it was; nor as all of it is saved and loaded, whether what is
+  // stored is in the world document or in a table of its own.
   expect(t.wears()).toEqual(before);
-  expect(t.saved()).toEqual(before);
+  expect(await t.saved()).toEqual(before);
+  expect(await t.saved({ putUp: true })).toEqual(before);
 });
 
 test('at death what is on the belt falls with what they carried, each where there is ground for it, and they are told', () => {

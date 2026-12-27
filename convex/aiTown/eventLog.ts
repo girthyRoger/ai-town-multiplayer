@@ -50,7 +50,7 @@ import type { Waiting } from './board';
 import type { DebtNews, DebtState } from './debt';
 import type { Overdue } from './debts';
 import { debtToldText } from './debtWords';
-import { keptSpoiledText } from './kept';
+import { TakenDownTold, keptSpoiledText, takenDownText } from './kept';
 import type { Share } from './putBy';
 import { DraughtsNews, DraughtsTold, draughtsNewsText, draughtsText } from './draughts';
 import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitment';
@@ -263,6 +263,8 @@ export type EventData =
   | { kind: 'treeGrew'; playerId: string }
   // Something was put up where they were, and they were moved beside it; or the building they were in was taken down.
   | { kind: 'movedAside'; playerId: string; why: 'putUp' | 'takenDown' }
+  // Something was taken down that was theirs, or in which something of theirs was that is kept for them since (kept.ts).
+  | ({ kind: 'takenDown'; playerId: string } & Omit<TakenDownTold, 'news'>)
   // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
   // `ateCookedFish`: likewise of a cooked fish (town-8lk.4).
   // `worn`: they have had a lot of it lately (foodWear.ts, town-eno.3), so it lifted their spirits less, or not at all.
@@ -643,8 +645,8 @@ const SINCE_FIRE = ['ateCookedFish'];
 const SINCE_FOODS = ['ateFood'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
-// So did `notThere` (town-9uw) and `movedAside` (town-beo).
-const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside'];
+// So did `notThere` (town-9uw), `movedAside` and `takenDown` (town-beo): what became of someone's goods is told to whoever can read it.
+const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside', 'takenDown'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -1122,6 +1124,10 @@ export function tellEvent(
       return { ...base, text: TREE_GREW };
     case 'movedAside':
       return { ...base, why: data.why, text: MOVED_ASIDE[data.why] };
+    case 'takenDown': {
+      const { kind: _, playerId: __, ...told } = data;
+      return { ...base, ...told, text: takenDownText(told) };
+    }
     case 'caught':
       return { ...base, what: data.what, count: data.count, text: caughtText(data.count) };
     case 'milled':

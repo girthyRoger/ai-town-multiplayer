@@ -7,6 +7,11 @@ import { Carrying } from './stacks';
 import { isTool } from './tools';
 import { wrongFields } from './validated.forTests';
 import { World, SerializedWorld, serializedWorld } from './world';
+import { addPlaced } from './placed';
+import { loadRows, loadStored, saveRows } from './rows';
+import { storedFields } from './stored';
+import { loadStores } from './stores';
+import { memoryDb } from '../util/memoryDb.forTests';
 import { TOOLS_CONTRACT } from '../contract';
 
 export const axe = (wear: number): Carrying => ({ kind: 'wooden axe', count: 1, wear });
@@ -37,12 +42,12 @@ export function wornTown({ rosa, bo, kept, ...world }: Start) {
     world: { ...world, ...(kept ? { kept: [{ character: 'human p:2', items: kept }] } : {}), chapter: { id: 5, firstDay: 1, days: 168 }, rents: feesPaid(['human p:1']) },
   });
   t.events();
-  const all = (w: SerializedWorld) =>
+  const all = ({ players, stacks, stores, kept }: World) =>
     worn([
-      ...w.players.flatMap((p) => [...(p.carrying ? [p.carrying] : []), ...(p.belt ?? [])]),
-      ...(w.stacks ?? []),
-      ...(w.stores ?? []).flatMap((s) => s.items),
-      ...(w.kept ?? []).flatMap((k) => k.items),
+      ...[...players.values()].flatMap((p) => [...(p.carrying ? [p.carrying] : []), ...(p.belt ?? [])]),
+      ...stacks.values(),
+      ...[...stores.values()].flatMap((s) => s.items),
+      ...[...kept.values()].flatMap((k) => k.items),
     ]);
   const has = (id: string) => {
     const p = t.game.world.players.get(id as any);
@@ -55,12 +60,22 @@ export function wornTown({ rosa, bo, kept, ...world }: Start) {
     ...t,
     tellOf,
     /** How worn every tool in the town is. */
-    wears: () => all(t.game.world.serialize()),
-    /** The same, once it is saved as the database takes it, and loaded. */
-    saved: () => {
-      const world = t.game.world.serialize();
-      expect(wrongFields(serializedWorld, world, 'world')).toEqual([]);
-      return all(new World(JSON.parse(JSON.stringify(world))).serialize());
+    wears: () => all(t.game.world),
+    /** The same, once it is saved as the database takes it, and loaded; `putUp`: as the chest is one that a player put up, so that what is in it is in the table `stored`. */
+    saved: async ({ putUp = false } = {}) => {
+      const world = new World(t.game.world.serialize(), t.game.world.rows());
+      if (putUp) {
+        const { id: store } = addPlaced(world, { kind: 'chest', x: 9, y: 6 });
+        world.stores = loadStores([...world.stores.values()].map((s) => ({ ...s, store })));
+      }
+      const [doc, { placed, stored }] = [world.serialize(), world.rows()];
+      expect(doc.stores?.length ?? 0).toBe(putUp ? 0 : world.stores.size);
+      expect([...wrongFields(serializedWorld, doc, 'world'), ...stored.flatMap((row) => wrongFields(storedFields, row, 'stored'))]).toEqual([]);
+      const { db } = memoryDb();
+      const worldId = await db.insert('worlds', JSON.parse(JSON.stringify(doc)));
+      await saveRows(db as any, worldId, { placed: { put: placed, gone: [] }, stored: { put: stored, gone: [] } });
+      const saved = await db.get(worldId);
+      return all(new World(saved, { ...(await loadRows(db as any, saved)), stored: await loadStored(db as any, saved) }));
     },
     /** Where they are, each by its wear; on the ground, in a store and with the town the least worn first. */
     where: () => {
