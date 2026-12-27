@@ -75,6 +75,9 @@ import { workFish } from './fishing';
 import { fellTree } from './forest';
 import { BuildEndReason, buildOverText } from './buildText';
 import { tickRaising } from './raising';
+import { usePlaced, wearOf } from './upkeep';
+import { repairOverText } from './upkeepText';
+import { tickRepairing } from './upkeepWork';
 import { Worked, facingTo, putDownFood, putDownWork } from './work';
 import { spiritsOf, workTime } from './workSpeed';
 import { areaAt } from './areas';
@@ -583,6 +586,7 @@ export class Player {
       ...spiritsOf(this),
     };
     if (bed) this.position = { x: bed.cells[0][0], y: bed.cells[0][1] };
+    if (bed) usePlaced(game.world, bed.id);
     if (litFireNear(game.worldMap.things, game.world.things, game.world.players.values(), this)) this.sleep.byFire = true;
     if (opts.collapsed) delete this.commitment;
     else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };
@@ -817,7 +821,8 @@ export class Player {
     }
     if (crafting.doing === 'mining') return tickMining(game, this, dt, crafting);
     if (crafting.doing === 'building') return tickRaising(game, this, dt, crafting);
-    if (crafting.doing === 'milling') return workMill(game.worldMap.things, this, crafting, dt);
+    if (crafting.doing === 'repairing') return tickRepairing(game, this, dt, crafting);
+    if (crafting.doing === 'milling') return workMill(game.worldMap.things, game.world.things, this, crafting, dt, ({ id }) => usePlaced(game.world, id));
     return this.tickMaking(game, dt, crafting);
   }
 
@@ -831,6 +836,7 @@ export class Player {
     const were = goods.map((kind) => ({ kind, there: heldIn(things, thing!, kind) }));
     const over = workMake(game.worldMap.things, things, this, making, dt, (tool) => this.layBeside(game, tool), () => recipe.needs && this.useTool(game, recipe.needs));
     const count = making.done - before;
+    if (count > 0 && thing !== undefined) usePlaced(game.world, thing);
     if (count <= 0 || !this.human) return over;
     const who = { playerId: this.id, character: this.human };
     // Whose goods they were, for the town's own log (town-3fb.10).
@@ -1005,6 +1011,12 @@ export class Player {
         const { doing, what: thing, done: count } = crafting;
         const why = ended as BuildEndReason;
         game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: buildOverText(thing, count, why) }, [this.id]);
+        return;
+      }
+      if (crafting.doing === 'repairing') {
+        const { doing, what: thing, done: count, thingId } = crafting;
+        const why = ended as BuildEndReason;
+        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: repairOverText(thing, count, why, wearOf(game.world.things, thingId) > 0) }, [this.id]);
         return;
       }
       const thingId = 'thingId' in crafting ? crafting.thingId : undefined;

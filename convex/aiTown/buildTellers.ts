@@ -5,7 +5,10 @@ import { whereText } from './cells';
 import { bedsToLet, toLetText } from './homes';
 import { capital } from './names';
 import { planTakeDown, planWork, siteTold } from './sites';
-import type { Teller } from './tellers';
+import type { LookOn, Teller } from './tellers';
+import type { ThingDef } from './things';
+import { planRepair, wantsPiece, wearOf } from './upkeep';
+import { wearWord } from './wear';
 
 /** `state`: how far it is built. What it says never tells what it takes. */
 export const tellSite: Teller = (thing, { viewer, placed, inReach, hands, free }) => {
@@ -23,12 +26,34 @@ export const tellSite: Teller = (thing, { viewer, placed, inReach, hands, free }
   };
 };
 
-/** Whose it is, what beds are to let in it (town-mzt.3), and where one goes in. */
-export const tellBuilding: Teller = ({ id, kind, cells }, { viewer, placed, lettingOf }) => {
+/** What can be done about what stands, a building or a workbench, and how it has worn: to repair it is offered once none of a piece would be wasted. */
+export const tellUpkeep = (thing: ThingDef, { viewer, states, placed, hands, free }: LookOn) => {
+  const wear = wearWord(wearOf(states, thing.id));
+  return {
+    ...(wear ? { wear } : {}),
+    actions: [
+      ...(free && wantsPiece(states, thing) && planRepair([thing], states, viewer).ok ? ['repair'] : []),
+      ...(hands && planTakeDown([thing], placed, viewer).ok ? ['take down'] : []),
+    ],
+  };
+};
+const MAY_GO = 'anyone may take it down';
+
+/** Whose a workbench is, which anyone uses. */
+export const workbenchText = ({ id, kind }: ThingDef, { viewer, placed }: LookOn) => {
+  const { owner } = placed.get(id) ?? {};
+  return owner ? `${owner.character === viewer.human ? 'Your' : `${owner.name}'s`} ${kind}, for anyone to use.` : `A ${kind} that is nobody's: anyone may use it, and ${MAY_GO}.`;
+};
+
+/** Whose it is, or that it is nobody's any more, what beds are to let in it (town-mzt.3), and where one goes in. */
+export const tellBuilding: Teller = (thing, on) => {
+  const { id, kind, cells } = thing;
+  const { viewer, placed, lettingOf } = on;
   const { owner } = placed.get(id) ?? {};
   const [x, y] = [Math.min(...cells.map(([cx]) => cx)), Math.min(...cells.map(([, cy]) => cy))];
   const door = BUILDS[kind].room && doorstep({ kind, x, y });
-  const whose = owner ? `${owner.character === viewer.human ? 'your' : `${owner.name}'s`} ${BUILDS[kind].names[0]}` : `a ${BUILDS[kind].names[0]} that is nobody's`;
+  const [is] = BUILDS[kind].names;
+  const whose = owner ? `${owner.character === viewer.human ? 'your' : `${owner.name}'s`} ${is}` : `an abandoned ${is}: nobody looks after it, and ${MAY_GO}`;
   const beds = bedsToLet(placed, lettingOf).filter(({ house }) => house.id === id);
-  return { text: `${capital(whose)}${beds.length ? `: ${toLetText(beds)}` : ''}.${door ? ` Its door is at ${whereText(door.door)}.` : ''}`, actions: [] };
+  return { ...(owner ? {} : { state: 'abandoned' }), text: `${capital(whose)}${beds.length ? `: ${toLetText(beds)}` : ''}.${door ? ` Its door is at ${whereText(door.door)}.` : ''}`, ...tellUpkeep(thing, on) };
 };

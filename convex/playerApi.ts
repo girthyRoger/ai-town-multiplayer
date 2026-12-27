@@ -110,7 +110,7 @@ export function withHands<Plan extends { ok: true } | { ok: false; reason: strin
 
 // Why work at a thing can't begin (aiTown/work.ts), in words: with nothing to work at in reach (`at`, a kind of
 // thing), pointing to the nearest in view; with the arms holding something else, how to put it down.
-export type WorkRefused = { ok: false; reason: 'none'; other?: object } | { ok: false; reason: 'lacks' | 'fireOut' | 'notCarried' | 'noWheat' | 'unpaid' | 'noTool' | 'notLet' | 'rubble' | 'noPickaxe' | 'tooSoft' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
+export type WorkRefused = { ok: false; reason: 'none'; other?: object } | { ok: false; reason: 'lacks' | 'fireOut' | 'wornOut' | 'notCarried' | 'noWheat' | 'unpaid' | 'noTool' | 'notLet' | 'rubble' | 'noPickaxe' | 'tooSoft' } | { ok: false; reason: 'taken'; by: string } | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 
 export type AtWork<Refused> = {
   refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;

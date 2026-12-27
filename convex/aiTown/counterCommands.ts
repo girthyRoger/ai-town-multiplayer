@@ -4,35 +4,39 @@ import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { Town, answeredAtOnce, handsOf } from './command';
 import {
-  BuyPlan, FillPlan, Market, applyBuy, applyFetch, applyFill, applyStock, applyUnstock, applyUnwant, applyWant, planBuy, planFetch, planFill, planStock,
+  BuyPlan, FillPlan, Market, abandonShelf, applyBuy, applyFetch, applyFill, applyStock, applyUnstock, applyUnwant, applyWant, planBuy, planFetch, planFill, planStock,
   planUnstock, planUnwant, planWant,
 } from './counters';
 import { buyRefusal, fetchRefusal, fillRefusal, stockRefusal, wantRefusal } from './counterWords';
 import { payTo } from './debts';
-import { keepGoods } from './kept';
-import { goodsOn, setAside, shelvesOf } from './shelves';
+import { Shelf, setAside, shelvesOf } from './shelves';
+import { usePlaced } from './upkeep';
 
 export const marketOf = ({ things, world: { placed, counters } }: Pick<Town, 'things' | 'world'>): Market => ({ things, placed, counters });
 
 type Dealing = Pick<Town, 'things' | 'world' | 'players'>;
+/** Whoever deals at a counter uses the building that it is of, so that it is not left (town-beo.5). */
+const dealt = (town: Dealing, { shelf }: { shelf: Shelf }) => usePlaced(town.world, shelf.counter);
 /** Someone buys: the coins are the seller's, in the town or away. */
 export function buyAt(town: Dealing, who: Actor, plan: BuyPlan & { ok: true }) {
   applyBuy(marketOf(town), who, plan);
+  dealt(town, plan);
   payTo(town, plan.shelf.who.character, plan.cost);
 }
-export const fillAt = (town: Dealing, who: Actor, plan: FillPlan & { ok: true }) => applyFill(marketOf(town), who, plan);
+export function fillAt(town: Dealing, who: Actor, plan: FillPlan & { ok: true }) {
+  applyFill(marketOf(town), who, plan);
+  dealt(town, plan);
+}
 
-/** A counter is taken away, or its building is nobody's any more: what lay on it is kept for whose it was, and the coins set aside for orders are theirs again. Answers with whose goods are kept. */
-export function clearCounter(town: Dealing, counter: string): string[] {
-  const { counters, kept } = town.world;
-  return shelvesOf(counters, counter).flatMap((shelf) => {
-    const { character } = shelf.who;
-    const [goods, coins] = [goodsOn(shelf), setAside(shelf)];
-    for (const item of goods) keepGoods(kept, character, item);
-    if (coins) payTo(town, character, coins);
-    for (const [key, s] of counters) if (s === shelf) counters.delete(key);
-    return goods.length ? [character] : [];
-  });
+/** The building of a counter is nobody's any more: the coins set aside for orders are theirs again who asked, and the goods stay there for anyone. Answers with how many coins `character` has back. */
+export function abandonCounter(town: Dealing, counter: string, character: string): number {
+  const { counters } = town.world;
+  return shelvesOf(counters, counter).reduce((back, shelf) => {
+    const coins = setAside(shelf);
+    if (coins) payTo(town, shelf.who.character, coins);
+    abandonShelf(counters, shelf);
+    return back + (shelf.who.character === character ? coins : 0);
+  }, 0);
 }
 const of = { playerId: v.string() };
 const some = { ...of, kind: v.string(), count: v.number(), price: v.number() };
@@ -47,7 +51,10 @@ export const counterCommands = {
       const plan = planStock(marketOf(town), hands.who, count, price);
       return plan.ok && plan.kind !== kind ? { ok: false as const, reason: 'tooMany' as const, holding: hands.who.carrying! } : plan;
     },
-    apply: (town, { playerId }, plan) => applyStock(marketOf(town), town.playerOf(playerId)!, town.nameOf(playerId), plan),
+    apply: (town, { playerId }, plan) => {
+      applyStock(marketOf(town), town.playerOf(playerId)!, town.nameOf(playerId), plan);
+      dealt(town, plan);
+    },
     refusal: (_, plan) => stockRefusal(plan),
   }),
   // Takes all of theirs off sale, to be fetched there.
@@ -67,7 +74,10 @@ export const counterCommands = {
       const hands = handsOf(town, playerId);
       return hands.ok ? planWant(marketOf(town), hands.who, kind, count, price) : hands;
     },
-    apply: (town, { playerId }, plan) => applyWant(marketOf(town), town.playerOf(playerId)!, town.nameOf(playerId), plan),
+    apply: (town, { playerId }, plan) => {
+      applyWant(marketOf(town), town.playerOf(playerId)!, town.nameOf(playerId), plan);
+      dealt(town, plan);
+    },
     refusal: (_, plan) => wantRefusal(plan),
   }),
   // Calls their orders off.
@@ -113,7 +123,10 @@ export const counterCommands = {
       const hands = handsOf(town, playerId);
       return hands.ok ? planFetch(marketOf(town), hands.who, kind, count) : hands;
     },
-    apply: (town, { playerId }, plan) => applyFetch(marketOf(town), town.playerOf(playerId)!, plan),
+    apply: (town, { playerId }, plan) => {
+      applyFetch(marketOf(town), town.playerOf(playerId)!, plan);
+      dealt(town, plan);
+    },
     refusal: ({ kind }, plan) => fetchRefusal(plan, kind),
   }),
 };

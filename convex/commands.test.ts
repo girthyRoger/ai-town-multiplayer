@@ -97,6 +97,13 @@ const HERS = { owner: { character: 'human p:1', name: 'Rosa' } };
 const atSite = (more: Partial<SerializedPlayer> = {}) => ({ 'p:1': { position: { x: 2, y: 10 }, ...more } });
 const wood = (count: number) => ({ carrying: { kind: 'wood', count } });
 const MALLET = { belt: [{ kind: 'mallet', count: 1 }] };
+const WORN_SMITHY = site('smithy', {}, { ...HERS, site: undefined, state: { wear: 60 } });
+/** Nobody's bakery, with what comes with it and a chest. */
+const ABANDONED: PlacedRow[] = [
+  site('bakery', {}, { site: undefined, room: 0, idleFor: 0 }),
+  { id: 'oven:121,9', kind: 'oven', x: 121, y: 9, area: 'bakery:3,9', idleFor: 0, asOf: 0, state: { flour: 3, wear: 20 } },
+  { id: 'chest:120,9', kind: 'chest', x: 120, y: 9, area: 'bakery:3,9', idleFor: 0, asOf: 0 },
+];
 const KNIFE = { belt: [{ kind: 'copper knife', count: 1 }] };
 /** Out of reach of where they stand in a row, to the west: a rock. */
 const ROCK = { id: 'copper-rock:4,5', kind: 'copper rock', cells: [[4, 5]] as Array<[number, number]> };
@@ -638,7 +645,23 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['a site over stumps and flowers, which are there again', { players: atSite(), grove: true, world: { things: stumps() }, placed: [site('smithy', { wood: 33 }, HERS)] }, ['takeDown', { playerId: 'p:1' }], 'done'],
     ["nobody's", { players: atSite(), placed: [site('fire pit', { wood: 1 }, { id: 'fire-pit:3,10', y: 10 })] }, ['takeDown', { playerId: 'p:1' }], 'done'],
     ["another's", { players: { 'p:2': { position: { x: 2, y: 10 } } }, placed: [site('smithy', {}, HERS)] }, ['takeDown', { playerId: 'p:2' }], "Can't takeDown: notYours"],
-    ['what stands', { players: atSite(), placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: none"],
+    ['what stands and is theirs: half of what it was built of lies there', { players: atSite(), placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['takeDown', { playerId: 'p:1' }], 'done'],
+    ['what stands and was given up, and what is stored in it is lost', { players: atSite(), placed: ABANDONED, stored: [{ store: 'chest:120,9', character: 'human p:2', items: [{ kind: 'flour', count: 7 }, { kind: 'mallet', count: 1, wear: 40 }] }] }, ['takeDown', { playerId: 'p:1' }], 'done'],
+    ["what stands and is another's", { players: { 'p:2': { position: { x: 2, y: 10 } } }, placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['takeDown', { playerId: 'p:2' }], "Can't takeDown: notYours"],
+    ['what stands and is theirs, with goods in its chest', { players: atSite(), placed: ABANDONED.map((p) => (p.area ? p : { ...p, ...HERS, id: p.id })), stored: [{ store: 'chest:120,9', character: 'human p:2', items: [{ kind: 'flour', count: 7 }] }] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: notEmpty"],
+    ['another repairs it', { players: { ...atSite(), 'p:2': { position: { x: 2, y: 11 }, ...wood(1), crafting: { doing: 'repairing', thingId: 'smithy:3,9', what: 'smithy', left: 9, done: 0 } } }, placed: [site('smithy', {}, { ...HERS, site: undefined, state: { wear: 60 } })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: inUse"],
+    ['a campfire that stands', { players: atSite(), placed: [site('fire pit', {}, { id: 'fire-pit:3,10', y: 10, site: undefined })] }, ['takeDown', { playerId: 'p:1' }], "Can't takeDown: none"],
+  ],
+  repair: [
+    ['a building, from outside, with a hammer, in the mood it was sent in', { players: atSite({ ...MALLET, ...wood(9) }), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1', count: 3, spirits: 'happy', because: 'It leaks' }], 'done'],
+    ["another's workbench, with bare hands; they were tilling", { players: atSite({ ...wood(2), tilling: { x: 2, y: 9, left: 9 } }), placed: [site('workbench', {}, { site: undefined, state: { wear: 80 }, owner: { character: 'human p:2', name: 'Bo' } })] }, ['repair', { playerId: 'p:1' }], 'done'],
+    ['no hammer', { players: atSite(wood(9)), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't repair: noHammer"],
+    ['nothing to repair it with', { players: atSite(MALLET), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't repair: noMaterials"],
+    ['as good as new', { players: atSite({ ...MALLET, ...wood(9) }), placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['repair', { playerId: 'p:1' }], "Can't repair: notWorn"],
+    ['nothing in reach that wears', { players: atSite(wood(9)), placed: [site('smithy', {}, HERS)] }, ['repair', { playerId: 'p:1' }], "Can't repair: none"],
+    ['at it already', { players: atSite({ ...MALLET, ...wood(9), crafting: { doing: 'repairing', thingId: 'smithy:3,9', what: 'smithy', left: 9, done: 0 } }), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't repair: already"],
+    ['talking', { players: atSite({ ...MALLET, ...wood(9) }), placed: [WORN_SMITHY], world: { conversations: [talk('p:1', 'p:2')] } }, ['repair', { playerId: 'p:1' }], "Can't repair: talking"],
+    ['asleep', { players: atSite(ASLEEP), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't carry while asleep"],
   ],
   startChapter: [
     ['the first', { players: ROSA_BO }, ['startChapter', {}], 'done'],
@@ -725,9 +748,9 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(engine.placed.at(-1)).toMatchObject({ kind: 'bed', area: house[0].id, site: { brought: [{ kind: 'plank', count: 6 }] } });
   });
 
-  test('one that takes down a building, in the middle of a queue: what comes after it finds its people, its goods and the map as the engine has them', async () => {
+  test('one that takes down an abandoned building, in the middle of a queue: what comes after it finds its people, its goods and the map as the engine has them', async () => {
     const [building, another] = ['bakery:2,9', 'bakery:8,9'];
-    const placed = standing({ kind: 'bakery', x: 2, y: 9 }, { kind: 'bakery', x: 8, y: 9 });
+    const placed = standing({ kind: 'bakery', x: 2, y: 9, owner: undefined }, { kind: 'bakery', x: 8, y: 9 });
     const [x0, y0] = roomRect(0, LAYOUTS.bakeryRoom);
     // On a cell of its floor that is free.
     const [dx, dy] = [4, 4];
@@ -753,8 +776,9 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       expect(maps.replayed).toEqual(maps.engine);
       expect(engine.stores).toEqual([]);
       const count = (kind: string) => [...engine.stacks, ...engine.kept.flatMap((k: Kept) => k.items), engine.players[0].carrying].reduce((sum: number, g) => sum + (g?.kind === kind ? g.count : 0), 0);
-      expect([count('flour'), count('bread')]).toEqual([2009, 405]);
-      expect(worn([...engine.stacks, ...engine.kept.flatMap((k: Kept) => k.items)])).toEqual([10, 40, 70]);
+      // What was in the chest and on the floor is lost.
+      expect([count('flour'), count('bread')]).toEqual([0, 4]);
+      expect(worn(engine.stacks)).toEqual([]);
     } finally {
       delete declared.takesDown;
       delete queued.takesDown;
@@ -840,6 +864,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           placeSite: () => ({ kind: pick(['smithy', 'house', 'workbench']), x: 2 + random(6), y: 8 + random(5) }),
           work: () => ({ ...(random(2) ? { thingId: 'workbench:9,6' } : { site: { kind: pick(['fire pit', 'workbench']), x: 14, y: 5 } }), ...mood }),
           takeDown: () => ({}),
+          repair: () => ({ ...count, ...mood }),
           buy: () => ({ book: pick(['farming', 'cooking']) }),
           rent: () => ({ thing: pick(['oven', 'windmill', 'anvil:10,4']) }),
           price: () => ({ thing: 'anvil:10,4', ...(random(4) ? { price: 1 + random(3) } : {}) }),
@@ -881,9 +906,9 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         return shelf(id, { counter, wares: [{ kind: sold, price: 1 + random(3), items: [some(sold, 1 + random(4))] }], orders: [{ kind: pick(KINDS), price: 1 + random(3), left: 1 + random(4) }], waiting: [some(waits, 1 + random(4))] });
       }));
       // It stands, or is being built.
-      const bench = random(2) ? site('workbench', { wood: 1 + random(9) }, { id: 'workbench:9,6', x: 9, y: 6, owner: { character: `human ${pick(CLI)}`, name: 'Rosa' } }) : { ...WORKBENCH, id: 'workbench:9,6', x: 9, y: 6 };
+      const bench = random(2) ? site('workbench', { wood: 1 + random(9) }, { id: 'workbench:9,6', x: 9, y: 6, owner: { character: `human ${pick(CLI)}`, name: 'Rosa' } }) : { ...WORKBENCH, id: 'workbench:9,6', x: 9, y: 6, state: { wear: 1 + random(90) } };
       // In the place of the stand: with it there, nothing is sold.
-      const theirs = random(2) ? [pick([anvil, sawBench, counterOf])(pick(CLI))] : [];
+      const theirs = random(2) ? [pick([anvil, sawBench, sawBench, counterOf])(pick(CLI))] : [];
       // Those that grow back do so before the second queue.
       const cut = stumps(TIME_BETWEEN / 2).filter(() => random(8));
       things.push(...(cut as typeof things));

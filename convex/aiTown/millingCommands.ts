@@ -19,7 +19,7 @@ export const millingCommands = {
       if (!hands.ok) return hands;
       if (town.inTalk(playerId)) return { ok: false, reason: 'talking' };
       if (hands.who.crafting?.doing === 'milling') return { ok: false, reason: 'already' };
-      return planMill(town.things, hands.who, feesDue(town.world, hands.who.human));
+      return planMill(town.things, hands.who, feesDue(town.world, hands.who.human), town.world.things);
     },
     apply: (town, { playerId, because, spirits }) => beginWork(town, playerId, beginMilling({ spirits }), { because }),
     // As the engine has always said it, of all work.

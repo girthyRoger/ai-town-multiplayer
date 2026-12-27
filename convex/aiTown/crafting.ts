@@ -18,7 +18,8 @@ import { BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told, wordFor
 import { aThing, listNames } from './names';
 import { MILLSTONE } from './fittings';
 import type { FeeDue, NotLet, Unpaid } from './rents';
-import type { StopEatingReason, ThingDef } from './things';
+import type { StopEatingReason, ThingDef, ThingState } from './things';
+import { wearByMaking, wornOutAt } from './upkeep';
 import { InSpirits, inSpirits, workTime } from './workSpeed';
 import { Make, WORKS, eachWork, isWork } from './works';
 
@@ -66,6 +67,8 @@ export const craftingValidator = v.union(
   v.object({ doing: v.literal('chopping'), ...seeded }),
   // At which site, what is being built there, the game time left on this piece, and how many they have worked in (building.ts).
   v.object({ doing: v.literal('building'), thingId: v.string(), what: v.string(), left: v.number(), done: v.number(), ...inSpirits }),
+  // At which thing, its kind, and as building; `count`: how many pieces they were to work in (upkeep.ts).
+  v.object({ doing: v.literal('repairing'), thingId: v.string(), what: v.string(), left: v.number(), done: v.number(), count: v.optional(v.number()), ...inSpirits }),
 );
 export type Crafting = Infer<typeof craftingValidator>;
 export type Craft = Crafting['doing'];
@@ -94,41 +97,47 @@ export const doingSince = (activity: string) =>
   STACK_KINDS[foodSeen(activity) ?? '']?.contract ?? (isWork(activity) ? WORKS[activity].since : activity === eatingFood(BREAD) ? FARMING_CONTRACT : undefined);
 
 export type MillPlan =
-  | { ok: true; count: number }
-  // Why not: no mill in reach; its fee is not paid for today, or its owner lets nobody in; no wheat in the arms.
+  | { ok: true; count: number; thing: ThingDef }
+  // Why not: no mill in reach; its fee is not paid for today, or its owner lets nobody in; it is worn out, or the building it is in (upkeep.ts); no wheat in the arms.
   | { ok: false; reason: 'none' }
+  | { ok: false; reason: 'wornOut'; kind: string; of: 'thing' | 'building' }
   | Unpaid
   | NotLet
   | { ok: false; reason: 'noWheat'; holding?: Carrying };
 
 /** What beginning to mill would do. `feeDue`: what they still have to pay for it (rents.ts). */
-export function planMill(things: ThingDef[], who: Actor, feeDue: FeeDue): MillPlan {
+export function planMill(things: ThingDef[], who: Actor, feeDue: FeeDue, states: ReadonlyMap<string, ThingState>): MillPlan {
   const reach = thingsInReach(things, who, isMill);
   if (!reach.length) return { ok: false, reason: 'none' };
   const mine = usable(reach, feeDue);
   if (!mine.ok) return mine;
+  const thing = mine.reach.find((t) => !wornOutAt(states, t));
+  if (!thing) return { ok: false, reason: 'wornOut', kind: mine.reach[0].kind, of: wornOutAt(states, mine.reach[0])! };
   if (who.carrying?.kind !== WHEAT) return { ok: false, reason: 'noWheat', ...(who.carrying ? { holding: who.carrying } : {}) };
-  return { ok: true, count: who.carrying.count };
+  return { ok: true, count: who.carrying.count, thing };
 }
 
 // Why the work ended: done (all milled; as many baked as asked for), the oven ran out, its fire or
 // the pit's went out, no more bread or fish fits in the arms, the arms hold something else now, the thing is no longer there, the tool
 // that it can't be done without is no longer on the belt, or cut short.
-export type CraftEndReason = 'done' | 'noTool' | 'noFlour' | 'noWater' | 'neither' | 'ranOut' | 'fireOut' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
+export type CraftEndReason = 'done' | 'noTool' | 'noFlour' | 'noWater' | 'neither' | 'ranOut' | 'fireOut' | 'wornOut' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
 
 /** Milling as it begins, in the engine and in the player API's replay. */
 export const beginMilling = ({ spirits }: InSpirits): Crafting => ({ doing: 'milling', worked: 0, ...(spirits ? { spirits } : {}) });
 
 /**
  * Mills on for `dt` of game time. Returns why it is over, or undefined while it goes on. All of it or none: the arms
- * hold one kind, so a stack can't be milled in part. The fee was asked for as it began (town-0jt.3).
+ * hold one kind, so a stack can't be milled in part. The fee was asked for as it began (town-0jt.3). What it is
+ * milled at wears by each load. `used`: they have used that.
  */
-export function workMill(things: ThingDef[], who: Actor, work: Crafting & { doing: 'milling' }, dt: number): CraftEndReason | undefined {
-  const plan = planMill(things, who, () => undefined);
-  if (!plan.ok) return plan.reason === 'none' ? 'gone' : 'otherKind';
+export function workMill(things: ThingDef[], states: Map<string, ThingState>, who: Actor, work: Crafting & { doing: 'milling' }, dt: number, used: (thing: ThingDef) => void = () => {}): CraftEndReason | undefined {
+  const plan = planMill(things, who, () => undefined, states);
+  if (!plan.ok) return plan.reason === 'none' ? 'gone' : plan.reason === 'wornOut' ? 'wornOut' : 'otherKind';
   work.worked += dt;
   if (work.worked < workTime(plan.count * MILL_MS, work)) return undefined;
   who.carrying = { kind: FLOUR, count: plan.count };
+  wearByMaking(states, plan.thing);
+  used(plan.thing);
   return 'done';
 }
 
@@ -144,6 +153,7 @@ const WHY: Record<Exclude<CraftEndReason, 'done'>, string> = {
   // Of what is made of more than those (town-eno.9).
   ranOut: 'There is not enough left for another.',
   fireOut: 'The fire went out.',
+  wornOut: 'What you worked at is worn out now, and wants repair.',
   armsFull: 'You carry as much bread as you can.',
   otherKind: 'What you carry has changed.',
   gone: 'What you worked at is gone.',

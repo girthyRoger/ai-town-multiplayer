@@ -199,7 +199,7 @@ test('a prospector is told where the rocks are, from the map as it is', () => {
 // ---------------------------------------------------------------------------
 
 /** What the books say nothing of yet. The lane that brings its numbers (bookNumbers.ts) takes it out here, and the test after next checks what is said. */
-const STILL_TO_COME = ['upkeep'];
+const STILL_TO_COME: string[] = [];
 
 test('the numbers that the books are still without are those that no lane has brought', () => {
   expect(['raising', 'rocks', 'upkeep'].filter((of) => !(of in NUMBERS))).toEqual(STILL_TO_COME);
@@ -224,6 +224,7 @@ test('and with them they tell of raising, mining and upkeep', () => {
     expect(building).toContain('nobody works on or brings anything to for 1 town day is gone');
     expect(building).toMatch(/To mend what is worn out takes .*30 wood for a smithy, .*, 10 wood for a stove, and less for what is less worn\./);
     expect(building).toContain("it is anyone's to take down: after 7 town days.");
+    expect(building).toMatch(/once it is empty, with no coins set aside there and no bed paid for tonight\. .*\nWhat is in an abandoned one is anyone's, and lost as it is taken down\./);
     for (const book of ALL) expect({ book, fits: wholeText(book).length <= LONGEST }).toEqual({ book, fits: true });
     expect(building).toContain('45 planks and 10 nails for a mill or a bakery');
     expect(building).not.toMatch(/workbench/);

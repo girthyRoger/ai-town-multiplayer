@@ -3,7 +3,7 @@
 // `thingsInView` (things.ts) asks it here, and says itself where the thing is. A kind with no row, and none in
 // `thingsInView`, is told to nobody. From which contract each is told is in toldKinds.ts.
 import type { Actor } from './actor';
-import { tellBuilding, tellSite } from './buildTellers';
+import { tellBuilding, tellSite, tellUpkeep, workbenchText } from './buildTellers';
 import { BUILDING_SITE, WORKBENCH } from './builds';
 import { planMill } from './crafting';
 import { tellCounter } from './counterWords';
@@ -58,12 +58,15 @@ export type Teller = (thing: ThingDef, on: LookOn) => ThingTold;
 /** Of a furnace and an anvil (town-beo.7): what is in it, and what could be made there now, by name. A refusal never tells what that takes, and neither does this. */
 const tellSmithy =
   (doing: 'smelting' | 'forging', verb: string): Teller =>
-  (thing, { viewer, states, contract, hands, free, feeDue }) => {
+  (thing, on) => {
+    const { viewer, states, contract, hands, free, feeDue } = on;
+    const { actions, ...upkeep } = tellUpkeep(thing, on);
     const canPut = hands && planPut([thing], states, viewer, undefined, undefined, (container, kind) => knowsTaken(contract, container, kind), undefined, feeDue).ok;
     const can = free ? foodsMade(doing, (kind) => knowsStack(contract, kind)).filter((makes) => planMake(makes, [thing], states, viewer, () => undefined, feeDue).ok) : [];
     return {
       holds: goodsIn(states, thing, contract),
-      actions: [...(canPut ? [`put ${thing.kind}`] : []), ...can.map((makes) => `${verb} ${makes}`)],
+      ...upkeep,
+      actions: [...(canPut ? [`put ${thing.kind}`] : []), ...can.map((makes) => `${verb} ${makes}`), ...actions],
     };
   };
 /** Of a rock (town-beo.6). A mined one is told of as rubble (`withRubble`, mining.ts). */
@@ -77,15 +80,24 @@ export const TELLERS: Record<string, Teller> = {
   bakery: tellBuilding,
   house: tellBuilding,
   // For anyone to use, whoever built it (town-p59.8). What can be made there now, of what they carry.
-  [WORKBENCH]: (thing, { viewer, states, contract, free }) => ({
-    actions: free ? foodsMade('toolmaking', (kind) => knowsStack(contract, kind)).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [],
-  }),
+  [WORKBENCH]: (thing, on) => {
+    const { viewer, states, contract, free } = on;
+    const { actions, ...upkeep } = tellUpkeep(thing, on);
+    const making = free ? foodsMade('toolmaking', (kind) => knowsStack(contract, kind)).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [];
+    return { text: workbenchText(thing, on), ...upkeep, actions: [...making, ...actions] };
+  },
   // Where its owner lets them, or they have paid for today (town-r1r).
-  [SAW_BENCH]: (thing, { viewer, states, contract, free, feeDue }) => ({
-    text: 'Logs are sawn into planks here.',
-    actions: free && foodsMade('sawing', (kind) => knowsStack(contract, kind)).some((makes) => planMake(makes, [thing], states, viewer, () => undefined, feeDue).ok) ? ['saw'] : [],
-  }),
-  [MILLSTONE]: (thing, { viewer, free, feeDue }) => ({ text: 'Wheat is ground into flour here.', actions: free && planMill([thing], viewer, feeDue).ok ? ['mill'] : [] }),
+  [SAW_BENCH]: (thing, on) => {
+    const { viewer, states, contract, free, feeDue } = on;
+    const { actions, ...upkeep } = tellUpkeep(thing, on);
+    const canSaw = free && foodsMade('sawing', (kind) => knowsStack(contract, kind)).some((makes) => planMake(makes, [thing], states, viewer, () => undefined, feeDue).ok);
+    return { text: 'Logs are sawn into planks here.', ...upkeep, actions: [...(canSaw ? ['saw'] : []), ...actions] };
+  },
+  [MILLSTONE]: (thing, on) => {
+    const { viewer, states, free, feeDue } = on;
+    const { actions, ...upkeep } = tellUpkeep(thing, on);
+    return { text: 'Wheat is ground into flour here.', ...upkeep, actions: [...(free && planMill([thing], viewer, feeDue, states).ok ? ['mill'] : []), ...actions] };
+  },
   // What is on it is townMap.ts's.
   'town map': (_, { inReach, hands }) => ({ text: 'The whole town is on it, by its cells.', actions: inReach && hands ? ['read map'] : [] }),
   'copper rock': tellRock,

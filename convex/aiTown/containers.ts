@@ -77,6 +77,8 @@ export function setHeld(states: States, id: string, kind: string, count: number)
 export const goodsIn = (states: States, { id, kind: container }: Pick<ThingDef, 'id' | 'kind'>, contract: string | undefined) =>
   Object.keys(CONTAINERS[container] ?? {}).filter((kind) => !isLogs(container, kind) && heldIn(states, id, kind) > 0 && knowsTaken(contract, container, kind));
 
+/** The goods that lie in a thing: not the water, nor the logs of its fire, which burn down. */
+export const goodsHeld = (states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>) => allIn(states, { id, kind }).filter((g) => g.kind !== WATER && !isLogs(kind, g.kind));
 /** All that lies in a thing, and the logs of its fire that do not burn yet. */
 export function allIn(states: States, { id, kind }: Pick<ThingDef, 'id' | 'kind'>): Array<{ kind: string; count: number }> {
   const { flour = 0, water = 0, holds = [], burnsFor = 0 } = states.get(id) ?? {};

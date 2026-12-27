@@ -3,9 +3,11 @@
 import { jest } from '@jest/globals';
 import { RELEASED_CONTRACT } from './aiTown/busySpot.forTests';
 import { DAY_MS } from './aiTown/clock';
-import { BEDS, BY, CHESTS, NEWEST, NOW, homesTown, inRoom } from './aiTown/homesTown.forTests';
+import { BEDS, BY, CHESTS, HOUSE, NEWEST, NOW, homesTown, inRoom } from './aiTown/homesTown.forTests';
 import { wrongFields } from './aiTown/validated.forTests';
 import { storedFields } from './aiTown/stored';
+import { UNUSED } from './aiTown/upkeep';
+import { giveUp } from './aiTown/upkeepWork';
 import { deposit, sleep, store, trade, withdraw } from './town';
 import { storedIn } from './world';
 
@@ -81,7 +83,11 @@ test('what spoils ages in it as in a room, whether anyone reads it or not, and i
   await t.db.patch(t.worldId, { clock: { time: DAY_MS } });
   const [{ freshness }] = (await t.as('Bram', store)).items;
   await t.db.patch(t.worldId, { clock: { time: 40 * DAY_MS } });
+  // Somebody used the house the day before: it is not abandoned.
+  for (const row of t.rows('placed')) await t.db.patch(row._id, { asOf: 39 * DAY_MS });
   expect([freshness, await t.as('Bram', store)]).toEqual(['fresh', { kind: 'chest', items: [] }]);
+  // The house was used the day before.
+  for (const row of t.rows('placed')) await t.db.patch(row._id, { asOf: 39 * DAY_MS });
   await t.heard('Bram');
   await t.engine(1000);
   expect(await t.heard('Bram')).toMatchObject([{ kind: 'storeSpoiled', store: 'chest', what: 'bread', count: 3 }]);
@@ -140,14 +146,15 @@ test('what is saved is as the table takes it', async () => {
   expect(diff.stored!.put.flatMap((row) => wrongFields(storedFields, row, 'stored'))).toEqual([]);
 });
 
-test('in a house that is nobody\'s now, each has a store of their own in it; in one that is being built nobody has', async () => {
+test('in a house that was abandoned a chest is one store for everyone; in one that is being built nobody has any', async () => {
   const t = await homesTown({ ...chest, rosa: atChest(wheat(3)), stored: [{ store: CHEST, who: 'Bram', items: [wheat(40)] }] });
-  await t.db.patch(t.rows('placed').find((r) => r.kind === 'house')._id, { owner: undefined });
+  await t.db.patch(t.rows('placed').find((r) => r.kind === 'house')._id, { idleFor: UNUSED.building.ms });
+  await t.engine(0, (game) => giveUp(game, HOUSE));
   expect(await t.thing('Rosa', CHEST)).toMatchObject({ text: "A chest that is nobody's now, and for anyone.", actions: ['store', 'deposit', 'withdraw'] });
-  expect(await t.as('Rosa', deposit)).toMatchObject({ store: { count: 3 } });
+  expect(await t.as('Rosa', deposit)).toMatchObject({ store: { count: 43 } });
   await t.engine();
-  expect(await t.as('Rosa', store)).toMatchObject({ items: [{ kind: 'wheat', count: 3 }] });
-  expect(await t.refused('Rosa', withdraw, { kind: 'wheat', count: 4 })).toMatch(/3/);
+  expect(await t.as('Rosa', store)).toMatchObject({ items: [{ kind: 'wheat', count: 43 }] });
+  expect(await t.as('Rosa', withdraw, { kind: 'wheat' })).toMatchObject({ withdrawn: 25, store: { count: 18 } });
 
   const site = await homesTown({ fitted: [{ id: CHEST, site: { brought: [], done: 0 } }], bram: atChest(wheat(3)) });
   expect(await site.refused('Bram', deposit)).toMatch(/no store/i);

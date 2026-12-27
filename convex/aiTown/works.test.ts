@@ -75,7 +75,7 @@ describe('what is told of building, and of tools', () => {
     [{ kind: 'built', playerId: 'p:1', thingId: 'smithy:5,5', what: 'smithy', mine: false }, 'The smithy is finished, and stands.'],
     [{ kind: 'lapsed', playerId: 'p:1', thingId: 'smithy:5,5', what: 'smithy', now: 'gone' }, 'Nobody worked on your building site (a smithy) for too long, and the ground is free again. What was brought lies there.'],
     [{ kind: 'lapsed', playerId: 'p:1', thingId: 'workbench:5,5', what: 'workbench', now: 'anyones' }, 'Nobody used your workbench for too long, and anyone may take it down now.'],
-    [{ kind: 'lapsed', playerId: 'p:1', thingId: 'house:5,5', what: 'house', now: 'abandoned' }, 'Nobody used your house for too long. It is abandoned, and anyone may take it down now.'],
+    [{ kind: 'lapsed', playerId: 'p:1', thingId: 'house:5,5', what: 'house', now: 'abandoned' }, 'Nobody used your house for too long. It is abandoned: what is in it is for anyone, and anyone may take it down.'],
     [{ kind: 'toolWorn', playerId: 'p:1', tool: 'wooden axe' }, 'Your wooden axe is nearly worn out.'],
     [{ kind: 'toolBroke', playerId: 'p:1', tool: 'wooden axe' }, 'Your wooden axe is worn out, and broke.'],
     [{ kind: 'toolBroke', playerId: 'p:1', tool: 'iron hoe', scrap: { kind: 'iron scrap', count: 1 } }, 'Your iron hoe is worn out, and broke. 1 iron scrap is left of it, on the ground where you are.'],

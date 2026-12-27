@@ -42,6 +42,9 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   foodEaten: true,
   death: true,
   unwell: true,
+  builtUp: true,
+  givenUp: true,
+  pulledDown: true,
   dayEnded: true,
 };
 

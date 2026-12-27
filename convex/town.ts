@@ -164,6 +164,7 @@ import { freshHunger, hungerState, hungerView, isFainted, secondsUntilAwake, upF
 import { socialState } from './aiTown/social';
 import { CRITICAL_WORDS, storedLevel } from './aiTown/needs';
 import { buildDef, takeDownDef } from './api/building';
+import { repairDef } from './api/upkeep';
 import { BUILDING_SITE } from './aiTown/builds';
 import { siteTold } from './aiTown/sites';
 import { BUYERS, STAND, applySell, goodsBought, isBuyer, planSell } from './aiTown/buyers';
@@ -2173,7 +2174,7 @@ export const mill = mutation({
     const toMill = (count: number) => ({ count, ...toldTo(args.contract, { kind: 'wheat', count }) });
     if (workOf(mine) === 'milling') return { ...toMill(mine.carrying?.count ?? 0), already: true };
     const map = await mapAfter(ctx.db, world, carry);
-    const plan = planMill(map?.things ?? [], mine, feesDue(carry.town.world, mine.human));
+    const plan = planMill(map?.things ?? [], mine, feesDue(carry.town.world, mine.human), carry.town.world.things);
     if (!plan.ok) return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal: (refused) => millRefusal(refused, args.contract), at: MILLS });
     await keepWorldAlive(ctx, worldStatus);
     const how = spiritsOf(mine);
@@ -2385,6 +2386,8 @@ export const chop = seededWork<ChopPlan>('chop', {
 // Place and raise what players build, and give up a building site (epics town-p59, town-beo; api/building.ts).
 export const build = mutation(buildDef);
 export const takeDown = mutation(takeDownDef);
+// Repair what stands (epics town-b4k, town-beo; api/upkeep.ts).
+export const repair = mutation(repairDef);
 export const price = mutation(tradeApi.price);
 export const saw = mutation(tradeApi.saw);
 export const stock = mutation(tradeApi.stock);

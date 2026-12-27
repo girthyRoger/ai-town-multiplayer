@@ -3,11 +3,13 @@
 // imports nothing that needs what is placed or the engine.
 import type { Actor } from './actor';
 import { buildRow, stageOf, wantsOf, whyNoWork } from './building';
-import { BUILDING_SITE } from './builds';
+import { BUILDING_SITE, BUILDS, isBuild } from './builds';
 import { ownerOf as whoseIs } from './homes';
 import { thingsInReach } from './containers';
+import { FIRE_PIT } from './fires';
 import { aThing, capital, listNames } from './names';
 import type { Placed } from './placed';
+import type { Inside } from './takeDown';
 import { some, told } from './stacks';
 import type { ThingDef } from './things';
 
@@ -27,13 +29,24 @@ export function planWork(things: ThingDef[], placed: AllPlaced, who: Actor, isWa
   return first < 0 ? { ok: false, reason: why[0]! } : { ok: true, thing: sites[first] };
 }
 
-/** Which site someone would take down: the nearest in reach that is theirs, or nobody's. */
-export function planTakeDown(things: ThingDef[], placed: AllPlaced, who: Actor): { ok: true; thing: ThingDef } | Refused<{ reason: 'none' } | { reason: 'notYours'; by: string }> {
-  const sites = sitesInReach(things, who).filter((t) => placed.has(t.id));
+/** Why nothing is taken down: none is in reach, what is belongs to another, someone sleeps or works in it, or something is still in what is theirs. `site`: it is not built yet. */
+export type TakeDownRefused = { reason: 'none' } | { reason: 'notYours'; by: string; kind: string; site: boolean } | { reason: 'inUse'; kind: string } | { reason: 'notEmpty'; kind: string; left: Inside[] };
+// A campfire is nobody's as it is built, and not as it was left: it goes by itself, a day after its last log.
+const canGoDown = (kind: string) => kind === BUILDING_SITE || (kind !== FIRE_PIT && isBuild(kind));
+/**
+ * What someone would take down: the nearest in reach that is theirs, or nobody's, a site or what stands; what stands is
+ * nobody's once it was given up (upkeep.ts). `isInUse`: whether another sleeps or works in it.
+ */
+export function planTakeDown(things: ThingDef[], placed: AllPlaced, who: Actor, isInUse: (id: string) => boolean = () => false): { ok: true; thing: ThingDef } | Refused<TakeDownRefused> {
+  const near = thingsInReach(things, who, canGoDown).filter((t) => placed.has(t.id));
   const ownerOf = ({ id }: ThingDef) => whoseIs(placed, placed.get(id)!);
-  const thing = sites.find((t) => !ownerOf(t) || ownerOf(t)!.character === who.human);
+  const theirs = near.filter((t) => !ownerOf(t) || ownerOf(t)!.character === who.human);
+  const thing = theirs.find((t) => !isInUse(t.id));
   if (thing) return { ok: true, thing };
-  return sites.length ? { ok: false, reason: 'notYours', by: ownerOf(sites[0])!.name } : { ok: false, reason: 'none' };
+  if (theirs.length) return { ok: false, reason: 'inUse', kind: placed.get(theirs[0].id)!.kind };
+  if (!near.length) return { ok: false, reason: 'none' };
+  const { kind, site } = placed.get(near[0].id)!;
+  return { ok: false, reason: 'notYours', by: ownerOf(near[0])!.name, kind, site: !!site };
 }
 
 // ---------------------------------------------------------------------------

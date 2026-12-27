@@ -131,6 +131,11 @@ export type LogData =
   // weak, or dying, of game time: given as that ends, and as the day does.
   | (Doer & { kind: 'death'; coins: number; what?: string; count?: number })
   | (Doer & { kind: 'unwell'; state: 'weak' | 'dying'; ms: number })
+  // What players built (town-beo): it stands, of which `by` worked on it as it was finished; it was given up, as nobody cared
+  // for it, and what it is `now` (builds.ts); and someone took it down, a site or what stood. `character`: whose it was, if anyone's.
+  | { kind: 'builtUp'; character?: string; what: string; thing: string; by: string[] }
+  | { kind: 'givenUp'; character?: string; what: string; thing: string; now: Lapsed }
+  | (Doer & { kind: 'pulledDown'; what: string; thing: string; site?: true; owner?: string })
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
   // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
   // so as the day ended (town-g8u.6).
@@ -260,7 +265,7 @@ export type EventData =
   // A building stands (town-beo.4): told to its owner (`mine`), and to those who worked on it as it was finished.
   | { kind: 'built'; playerId: string; thingId: string; what: string; mine: boolean }
   // What they built was left too long (town-b4k.11): what it is, and what becomes of it.
-  | { kind: 'lapsed'; playerId: string; thingId: string; what: string; now: Lapsed }
+  | { kind: 'lapsed'; playerId: string; thingId: string; what: string; now: Lapsed; coins?: number }
   // A tool on their belt has a quarter of its life left (town-p59), once; and it broke, and left `scrap` at their feet.
   | { kind: 'toolWorn'; playerId: string; tool: string }
   | { kind: 'toolBroke'; playerId: string; tool: string; scrap?: { kind: string; count: number } }
@@ -1137,8 +1142,10 @@ export function tellEvent(
     }
     case 'built':
       return { ...base, thingId: data.thingId, what: data.what, mine: data.mine, text: builtText(data.what, data.mine) };
-    case 'lapsed':
-      return { ...base, thingId: data.thingId, what: data.what, now: data.now, text: lapsedText(data.what, data.now) };
+    case 'lapsed': {
+      const { kind: _, playerId: __, ...told } = data;
+      return { ...base, ...told, text: lapsedText(told.what, told.now, told) };
+    }
     case 'toolWorn':
       return { ...base, tool: data.tool, text: toolWornText(data.tool) };
     case 'toolBroke':
@@ -1203,6 +1210,9 @@ export function tellEvent(
     case 'foodEaten':
     case 'death':
     case 'unwell':
+    case 'builtUp':
+    case 'givenUp':
+    case 'pulledDown':
     case 'dayEnded':
       return base;
     case 'tradeOffer': {
