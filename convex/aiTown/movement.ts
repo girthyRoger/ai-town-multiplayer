@@ -1,6 +1,6 @@
 import { movementSpeed } from '../../data/characters';
-import { COLLISION_THRESHOLD } from '../constants';
-import { compressPath, distance, manhattanDistance, pathPosition, pointsEqual } from '../util/geometry';
+import { COLLISION_THRESHOLD, NARROW_WAY } from '../constants';
+import { EPSILON, compressPath, distance, manhattanDistance, pathPosition, pointsEqual } from '../util/geometry';
 import { MinHeap } from '../util/minheap';
 import { Path, Point, Vector } from '../util/types';
 import { Game } from './game';
@@ -34,22 +34,17 @@ export function giveUpWalk(player: Player, now: number, reason: 'blocked') {
   }
 }
 
-// Whether `destination` is somewhere `player` could walk to if no other player were in the way or
-// on it: a walkable cell connected to theirs on the map. When it is, and nobody is on it, a route
-// cut off by other players waits for the way to clear instead of settling for the nearest point
-// (town-5gf).
-export function reachableIgnoringPlayers(game: Game, player: Player, destination: Point) {
-  const map = game.worldMap;
-  if (blockedWithPositions(destination, [], map)) {
-    return false;
-  }
-  const start = { x: Math.round(player.position.x), y: Math.round(player.position.y) };
-  const seen = new Set<number>([start.x * map.height + start.y]);
-  const queue: Point[] = [start];
+// The cell nearest to `from`, on foot past `others`, that `wanted` takes, and the steps to it.
+function nearestCell(map: WorldMap, from: Point, others: Point[], wanted: (cell: Point) => boolean) {
+  // From between two cells: either, if nobody keeps them off it.
+  const queue = [Math.floor, Math.ceil]
+    .map((whole) => ({ x: whole(from.x), y: whole(from.y), steps: 0 }))
+    .filter((cell) => others.every((other) => distance(other, cell) >= COLLISION_THRESHOLD));
+  const seen = new Set<number>(queue.map(({ x, y }) => x * map.height + y));
   for (let head = 0; head < queue.length; head++) {
-    const { x, y } = queue[head];
-    if (x === destination.x && y === destination.y) {
-      return true;
+    const { x, y, steps } = queue[head];
+    if (wanted({ x, y })) {
+      return { cell: { x, y }, steps };
     }
     for (const next of [
       { x: x + 1, y },
@@ -58,62 +53,114 @@ export function reachableIgnoringPlayers(game: Game, player: Player, destination
       { x, y: y - 1 },
     ]) {
       const i = next.x * map.height + next.y;
-      if (!seen.has(i) && !blockedWithPositions(next, [], map)) {
+      if (!seen.has(i) && !blockedWithPositions(next, others, map)) {
         seen.add(i);
-        queue.push(next);
+        queue.push({ ...next, steps: steps + 1 });
       }
     }
   }
-  return false;
+  return null;
 }
 
-// The other players on `spot`, or so near it that `player` can't stand there.
-export function playersOn(game: Game, spot: Point, player: Player) {
-  return [...game.world.players.values()].filter(
-    (p) => p.id !== player.id && distance(p.position, spot) < COLLISION_THRESHOLD,
-  );
-}
-
-// What `player`, as near their spot as they can get, does about the players on it (town-hda):
-// - 'end' the walk there: someone stands on it, or they are in each other's way for good;
-// - 'wait': whoever is on it is walking, so moves on, or gets there first;
-// - a cell to step back to: they keep each other off their spots, and the other one is nearer
-//   theirs (so gets it), as when two walk to the same one.
-export function atTakenSpot(
-  game: Game,
-  now: number,
-  player: Player,
-  spot: Point,
-  on: Player[],
-): 'end' | 'wait' | Point {
-  if (on.some((p) => !p.pathfinding)) {
-    return 'end';
+// How many cells it is from `from` to `destination` if no other player is in the way or on it; null
+// when it can't be walked to on the map at all. When it can, and nobody is on it, a route cut off by
+// other players waits for the way to clear instead of settling for the nearest point (town-5gf).
+export function stepsIgnoringPlayers(game: Game, from: Point, destination: Point) {
+  if (blockedWithPositions(destination, [], game.worldMap)) {
+    return null;
   }
-  const { x, y } = player.position;
-  const mine = distance(player.position, spot);
-  const first = on.filter((p) => {
-    const theirs = p.pathfinding!.destination;
-    if (distance(player.position, theirs) >= COLLISION_THRESHOLD) return false;
-    // A walk to meet a partner is the engine's and never steps back.
-    if (p.pathfinding!.meeting) return true;
-    const left = distance(p.position, theirs);
-    return left < mine || (left === mine && p.id < player.id);
+  return nearestCell(game.worldMap, from, [], (cell) => pointsEqual(cell, destination))?.steps ?? null;
+}
+
+// How far along a route its walker would run into someone at `spot`; null when they pass them by.
+function meets(route: Path, spot: Point): number | null {
+  let walked = 0;
+  for (let i = 0; i + 1 < route.length; i++) {
+    const [[x0, y0], [x1, y1]] = [route[i], route[i + 1]];
+    const length = distance({ x: x0, y: y0 }, { x: x1, y: y1 });
+    const along = length && ((spot.x - x0) * (x1 - x0) + (spot.y - y0) * (y1 - y0)) / length;
+    const nearest = Math.min(Math.max(along, 0), length);
+    const share = length && nearest / length;
+    if (distance({ x: x0 + share * (x1 - x0), y: y0 + share * (y1 - y0) }, spot) < COLLISION_THRESHOLD) {
+      return walked + nearest;
+    }
+    walked += length;
+  }
+  return null;
+}
+
+// The way `player` would go if everyone who is walking were out of it.
+function routePastWalkers(game: Game, now: number, player: Player) {
+  const standing = [...game.world.players.values()].filter((p) => p.id !== player.id && !p.pathfinding);
+  return findRoute(game, now, player, player.pathfinding!.destination, standing);
+}
+
+// What `player` does about walkers in their way (town-beo), given the `route` round them, if any:
+// - 'wait': there is no room to pass them, and they come this way;
+// - a route: straight on, as whoever is in the way makes way, or to the nearest cell off their way;
+// - null: nothing, as nobody is in the way, or this one is to go round them and there is room to.
+// Of two who are in each other's way one goes on and the other gives way: the one with fewer steps to where
+// they are out of the way, or of two as near to that, the one whose id is the later. So both come to the same.
+export function passWalkers(game: Game, now: number, player: Player, route: Route | null): 'wait' | Route | null {
+  const round = route && !route.newDestination ? route.length : Infinity;
+  const straight = routePastWalkers(game, now, player);
+  if (!straight || straight.newDestination || round < straight.length + EPSILON) {
+    return null;
+  }
+  const roomToPass = round <= straight.length + NARROW_WAY.sidestep;
+  const others = [...game.world.players.values()].filter((p) => p.id !== player.id);
+  const ahead = others.flatMap((other) => {
+    const at = other.pathfinding ? meets(straight.path, other.position) : null;
+    return at !== null && at <= NARROW_WAY.ahead ? [{ other, at, theirs: routePastWalkers(game, now, other)?.path }] : [];
+  });
+  // Being held up by others is no lack of progress as long as they get on.
+  const walk = player.pathfinding!;
+  walk.lastProgress = Math.max(walk.lastProgress ?? walk.started, ...ahead.map(({ other }) => other.pathfinding!.lastProgress ?? 0));
+  const opposed = ahead.flatMap(({ other, theirs }) => (theirs && meets(theirs, player.position) !== null ? [{ other, theirs }] : []));
+  if (opposed.length === 0) {
+    if (roomToPass) {
+      return null;
+    }
+    // Whoever comes along the way to be walked is let out of it first; whoever goes the same way is followed.
+    const coming = ahead.some(({ at, theirs }) => {
+      for (let cells = 1; theirs && cells + 1 <= at; cells++) {
+        const { position } = pathPosition(straight.path, now + (cells / movementSpeed) * 1000);
+        if (meets(theirs, position) !== null) return true;
+      }
+      return false;
+    });
+    if (coming) {
+      return 'wait';
+    }
+    return ahead.some(({ other }) => other.pathfinding!.state.kind === 'moving') ? straight : null;
+  }
+  const offWay = (from: Player, ways: Path[]) => {
+    const past = [...game.world.players.values()].filter((p) => p.id !== from.id).map((p) => p.position);
+    return nearestCell(game.worldMap, from.position, past, (cell) => ways.every((way) => meets(way, cell) === null));
+  };
+  const mine = offWay(player, opposed.map(({ theirs }) => theirs))?.steps ?? Infinity;
+  const first = opposed.filter(({ other }) => {
+    const steps = offWay(other, [straight.path])?.steps ?? Infinity;
+    return steps === mine ? other.id < player.id : mine < steps;
   });
   if (first.length === 0) {
-    return 'wait';
+    return straight;
   }
-  // The cells either side of them, on the line they walk along.
-  const cells = [
-    { x: Math.floor(x), y: Math.floor(y) },
-    { x: Math.ceil(x), y: Math.ceil(y) },
-  ];
-  const back = cells.find(
-    (cell) =>
-      !pointsEqual(cell, player.position) &&
-      !blocked(game, now, cell, player.id) &&
-      first.every((p) => distance(cell, p.pathfinding!.destination) >= COLLISION_THRESHOLD),
+  if (roomToPass) {
+    return null;
+  }
+  const aside = offWay(player, first.map(({ theirs }) => theirs));
+  if (round <= straight.length + 2 * (aside?.steps ?? Infinity)) {
+    return null;
+  }
+  return aside && findRoute(game, now, player, aside.cell);
+}
+
+// Whether another player stands on `spot`, or so near it that `player` can't stand there.
+export function standsOn(game: Game, spot: Point, player: Player) {
+  return [...game.world.players.values()].some(
+    (p) => p.id !== player.id && !p.pathfinding && distance(p.position, spot) < COLLISION_THRESHOLD,
   );
-  return back ?? 'end';
 }
 
 export function movePlayer(
@@ -158,7 +205,18 @@ export function movePlayer(
   return;
 }
 
-export function findRoute(game: Game, now: number, player: Player, destination: Point) {
+// `length`: in cells. `newDestination`: as near as it gets, when it does not get there.
+export type Route = { path: Path; length: number; newDestination: Point | null };
+
+export function findRoute(
+  game: Game,
+  now: number,
+  player: Player,
+  destination: Point,
+  // Who is in the way.
+  others = [...game.world.players.values()].filter((p) => p.id !== player.id),
+): Route | null {
+  const otherPositions = others.map((p) => p.position);
   const minDistances: PathCandidate[][] = [];
   const explore = (current: PathCandidate): Array<PathCandidate> => {
     const { x, y } = current.position;
@@ -194,7 +252,7 @@ export function findRoute(game: Game, now: number, player: Player, destination: 
     for (const { position, facing } of neighbors) {
       const segmentLength = distance(current.position, position);
       const length = current.length + segmentLength;
-      if (blocked(game, now, position, player.id)) {
+      if (blockedWithPositions(position, otherPositions, game.worldMap)) {
         continue;
       }
       const remaining = manhattanDistance(position, destination);
@@ -253,6 +311,7 @@ export function findRoute(game: Game, now: number, player: Player, destination: 
     current = bestCandidate;
     newDestination = current.position;
   }
+  const { length } = current;
   const densePath = [];
   let facing = current.facing!;
   while (current) {
@@ -262,7 +321,7 @@ export function findRoute(game: Game, now: number, player: Player, destination: 
   }
   densePath.reverse();
 
-  return { path: compressPath(densePath), newDestination };
+  return { path: compressPath(densePath), length, newDestination };
 }
 
 export function blocked(game: Game, now: number, pos: Point, playerId?: GameId<'players'>) {
