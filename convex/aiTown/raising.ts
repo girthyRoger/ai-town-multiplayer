@@ -1,14 +1,14 @@
 // A building goes up, and what nobody cared for is gone, in the engine (epics town-b4k, town-p59, town-beo). The rules on
 // plain data are in building.ts and placed.ts.
 import type { Actor } from './actor';
-import { PIECE_ENERGY, whyNoWork, workPiece } from './building';
+import { PIECE_ENERGY, buildRow, whyNoWork, workPiece } from './building';
 import { pieceTime } from './buildCommands';
 import type { BuildEndReason } from './buildText';
-import { BUILDS } from './builds';
 import { townOf } from './command';
 import type { Crafting } from './crafting';
 import { playerFor } from './debts';
 import type { Game } from './game';
+import { ownerOf } from './homes';
 import { spend } from './needs';
 import { finishPlaced } from './placed';
 import type { Player } from './player';
@@ -35,7 +35,7 @@ export function tickRaising(game: Game, player: Player, dt: number, work: Buildi
     time -= work.left;
     work.done += 1;
     const isLast = workPiece(placed, id);
-    if (BUILDS[kind].tool) player.useTool(game, 'hammering');
+    if (buildRow(kind)!.tool) player.useTool(game, 'hammering');
     if (player.energy) player.tellEnergy(game, spend(player.energy, PIECE_ENERGY));
     if (isLast) {
       raise(game, id);
@@ -53,7 +53,8 @@ export function tickRaising(game: Game, player: Player, dt: number, work: Buildi
  */
 function raise(game: Game, id: string) {
   const { world } = game;
-  const { kind: what, owner } = world.placed.get(id)!;
+  const { kind: what } = world.placed.get(id)!;
+  const owner = ownerOf(world.placed, world.placed.get(id)!);
   const workers = [...world.players.values()].filter(({ crafting }) => crafting?.doing === 'building' && crafting.thingId === id);
   for (const worker of workers) worker.stopWork(game, 'done');
   finishPlaced(world, id);
@@ -70,7 +71,8 @@ const ownerIn = ({ world }: Game, character: string) => playerFor({ players: () 
 export function lapse(game: Game, id: string) {
   const thing = game.world.placed.get(id);
   if (!thing) return;
+  const whose = ownerOf(game.world.placed, thing);
   game.happened(takeDown(townOf(game, game.lastTick ?? 0), id));
-  const owner = thing.owner && ownerIn(game, thing.owner.character);
+  const owner = whose && ownerIn(game, whose.character);
   if (owner) game.recordEvent({ kind: 'lapsed', playerId: owner.id, thingId: id, what: thing.kind, now: 'gone' }, [owner.id]);
 }

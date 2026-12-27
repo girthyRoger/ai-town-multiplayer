@@ -46,6 +46,7 @@ export const TELLERS: Record<string, Teller> = {
   sawmill: tellBuilding,
   mill: tellBuilding,
   bakery: tellBuilding,
+  house: tellBuilding,
   // For anyone to use, whoever built it (town-p59.8). What can be made there now, of what they carry.
   [WORKBENCH]: (thing, { viewer, states, contract, free }) => ({
     actions: free ? foodsMade('toolmaking', (kind) => knowsStack(contract, kind)).flatMap((tool) => (planMake(tool, [thing], states, viewer, () => undefined, () => undefined).ok ? [`make ${tool}`] : [])) : [],

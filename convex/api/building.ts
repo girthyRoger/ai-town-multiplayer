@@ -3,12 +3,13 @@
 // of the very command it sends (aiTown/buildCommands.ts), on the town as the commands sent before leave it.
 import { ConvexError, ObjectType, v } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
-import { buildCalled, doorstep, isConfirmed, wantsOf } from '../aiTown/building';
+import { buildCalled, buildKinds, buildRow, doorstep, isConfirmed, isFitted, wantsOf } from '../aiTown/building';
 import { buildCommands, spotInReach } from '../aiTown/buildCommands';
 import { askedText, begunText, groundRefusal, heldText, noSpotText, takeDownRefusal, takenDownText, workRefusal, workingText } from '../aiTown/buildText';
-import { BUILDING_SITE, BUILDS, footprint } from '../aiTown/builds';
+import { BUILDING_SITE, footprint } from '../aiTown/builds';
 import { whereText } from '../aiTown/cells';
-import { SOMEONE, aThing, listNames } from '../aiTown/names';
+import { freePlace, ownerOf } from '../aiTown/homes';
+import { SOMEONE, aThing, capital, listNames } from '../aiTown/names';
 import { placedId } from '../aiTown/placed';
 import { planWork } from '../aiTown/sites';
 import { spiritsOf } from '../aiTown/workSpeed';
@@ -40,8 +41,8 @@ async function atWork(ctx: MutationCtx, args: { token: string; contract?: string
 function kindAsked(name: string, contract: string | undefined): string {
   const kind = buildCalled(name);
   if (kind && knowsThing(contract, kind)) return kind;
-  const all = Object.keys(BUILDS).filter((k) => knowsThing(contract, k));
-  throw new ConvexError(`"${name.trim()}" is nothing you can build. You can build ${listNames(all.map((k) => aThing(BUILDS[k].names[0])))}.`);
+  const all = buildKinds().filter((k) => knowsThing(contract, k));
+  throw new ConvexError(`"${name.trim()}" is nothing you can build. You can build ${listNames(all.map((k) => aThing(buildRow(k)!.names[0])))}.`);
 }
 
 /** The cell that was named, if one was. */
@@ -54,7 +55,7 @@ function cellAsked({ x, y }: { x?: number; y?: number }) {
 /** Where something is, or would be, for the page of a CLI. */
 function lies(spot: Spot) {
   const door = doorstep(spot);
-  return { ...spot, what: BUILDS[spot.kind].names[0], where: whereText(footprint(spot)), ...(door ? { door: whereText(door.door), front: door.front } : {}) };
+  return { ...spot, what: buildRow(spot.kind)!.names[0], where: whereText(footprint(spot)), ...(door ? { door: whereText(door.door), front: door.front } : {}) };
 }
 
 const buildArgs = { ...token, kind: v.optional(v.string()), x: v.optional(v.number()), y: v.optional(v.number()), confirm: v.optional(v.boolean()), because: v.optional(v.string()) };
@@ -63,7 +64,7 @@ const buildArgs = { ...token, kind: v.optional(v.string()), x: v.optional(v.numb
  * With a kind and a cell, its top left one: what a building there would cover, and with `confirm` the ground is held. A campfire
  * and a workbench need no confirming and no cell: they are begun at once, with the logs in the arms, beside them. Without a kind,
  * or beside a site of that kind: work on the site within reach, until there is nothing left to work in, or they walk, stop,
- * talk or fall asleep. Nothing here tells what a building takes.
+ * talk or fall asleep. A bed and a chest are built into one's own house, at its next free place for one (town-mzt.2). Nothing here tells what a building takes.
  */
 export const buildDef = {
   args: buildArgs,
@@ -85,11 +86,18 @@ export const buildDef = {
         if (!work.ok && work.reason === 'already') return { did: 'working' as const, already: true, text: workRefusal(work) };
         if (!work.ok) return refuse(workRefusal(work as Parameters<typeof workRefusal>[0]), work.reason === 'none');
         const site = town.world.placed.get(thingId!)!;
+        const owner = ownerOf(town.world.placed, site);
         await keepWorldAlive(ctx, worldStatus);
         await sendInput(ctx, worldStatus, 'work', { playerId: mine.id, thingId, ...because, ...how, answered });
-        return { did: 'working' as const, already: false, id: site.id, ...lies(site), text: workingText(site, site.owner?.character === mine.human), ...speedTold(how, args.contract) };
+        return { did: 'working' as const, already: false, id: site.id, ...lies(site), text: workingText({ kind: site.kind, owner }, owner?.character === mine.human), ...speedTold(how, args.contract) };
       }
-      if (isConfirmed(kind)) throw new ConvexError(`Say where its top left cell is to be: town build ${BUILDS[kind].names[0]} <x> <y>. That tells you what it would cover, and marks nothing yet.`);
+      if (isConfirmed(kind)) throw new ConvexError(`Say where its top left cell is to be: town build ${buildRow(kind)!.names[0]} <x> <y>. That tells you what it would cover, and marks nothing yet.`);
+    }
+    // It has a place of its own, which is not for them to choose.
+    if (cell && isFitted(kind!)) throw new ConvexError(`${capital(aThing(buildRow(kind!)!.names[0]))} goes to the next free place for one in your house: town build ${buildRow(kind!)!.names[0]}, with no cell.`);
+    if (isFitted(kind!)) {
+      const place = freePlace(town.world.placed, mine, kind!);
+      if (!place.ok) throw new ConvexError(groundRefusal(place, { kind: kind!, x: 0, y: 0 }));
     }
     const corner = cell ?? spotInReach(town, mine, kind!);
     if (!corner) throw new ConvexError(mine.inside ? groundRefusal({ reason: 'inside' }, { kind: kind!, x: 0, y: 0 }) : noSpotText(kind!));
@@ -101,7 +109,7 @@ export const buildDef = {
     const { carrying } = mine;
     const id = placedId(spot.kind, spot.x, spot.y);
     // With bare hands it is begun in one go, if they carry any of what it is built of.
-    if (!isConfirmed(spot.kind) && carrying && wantsOf({ kind: spot.kind, site: { brought: [], done: 0 } }, carrying.kind)) {
+    if (!buildRow(spot.kind)!.tool && carrying && wantsOf({ kind: spot.kind, site: { brought: [], done: 0 } }, carrying.kind)) {
       const plan = withHands(buildCommands.work.plan(town, { playerId: mine.id, site: spot }));
       if (!plan.ok) throw new ConvexError(workRefusal(plan as Parameters<typeof workRefusal>[0]));
       await keepWorldAlive(ctx, worldStatus);
@@ -124,6 +132,6 @@ export const takeDownDef = {
     const site = town.world.placed.get(plan.thing.id)!;
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'takeDown', { playerId: mine.id, answered });
-    return { did: 'taken down' as const, id: site.id, kind: site.kind, what: BUILDS[site.kind].names[0], text: takenDownText(site) };
+    return { did: 'taken down' as const, id: site.id, kind: site.kind, what: buildRow(site.kind)!.names[0], text: takenDownText(site) };
   },
 };

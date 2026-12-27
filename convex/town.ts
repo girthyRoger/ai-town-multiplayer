@@ -1426,7 +1426,7 @@ export const put = mutation({
 
 /** What is in a thing once something is put into it, as it is told of in view. */
 function putInto(thing: ThingDef, { states, makerOf, town }: CarryState, contract: string | undefined, character: string | undefined) {
-  if (thing.kind === BUILDING_SITE) return siteTold(town.world.placed.get(thing.id)!, character);
+  if (thing.kind === BUILDING_SITE) return siteTold(town.world.placed, thing.id, character);
   if (thing.kind === BARREL) return { state: barrelWord(states, thing.id) };
   const holds = knows(contract, FOODS_CONTRACT) ? { holds: goodsIn(states, thing, contract) } : {};
   if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!makerOf(thing.id), contract), ...(knows(contract, FIRE_CONTRACT) ? fireShown(states, thing) : {}), ...holds };
