@@ -45,9 +45,8 @@ function makeGame(at: At[], walls: At[] = []) {
 
 // Sends `moves` (by second, then player number) and runs until everyone has stood still for a step.
 // Returns how each walk ended, as told, with positions as the CLI shows them, and the seconds taken.
-function run(game: Game, moves: Record<number, Record<number, At>>) {
+function run(game: Game, moves: Record<number, Record<number, At>>, now = 1000) {
   const ends: string[] = [];
-  let now = 1000;
   let second = 0;
   const last = Math.max(...Object.keys(moves).map(Number));
   const walking = () => [...game.world.players.values()].some((p) => p.pathfinding);
@@ -165,6 +164,11 @@ describe('walks to a spot someone else is on, near or heading for (town-hda)', (
     const game = makeGame([[5, 10]]);
     expect(run(game, { 0: { 1: [10, 12] } }).ends).toEqual(['p:1 arrived 10,12 for 10,12']);
     expect(positions(game)).toEqual([{ x: 10, y: 12 }]);
+  });
+
+  test('from a rounding error short of the cell, on a route that takes no time: arrives', () => {
+    const game = makeGame([[8, 2.9999999999999987]]);
+    expect(run(game, { 0: { 1: [8, 3] } }, 16888).ends).toEqual(['p:1 arrived 8,3 for 8,3']);
   });
 
   test('a walled-off spot is still unreachable, also with someone standing on it', () => {
