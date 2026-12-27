@@ -59,8 +59,12 @@ const WORK_ANIMATIONS: Record<Work, { kind: string; frames?: number }> = {
   chopping: { kind: 'axe' },
   // The nearest that the pack has to hammering.
   building: { kind: 'axe' },
+  forging: { kind: 'axe' },
+  smelting: { kind: 'lift' },
+  gutting: { kind: 'lift' },
+  mining: { kind: 'pickaxe' },
 };
-const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05, fish: 0.05, axe: 0.14, water: 0.1 } as Record<string, number>;
+const WORK_SPEED = { hoe: 0.14, sickle: 0.14, lift: 0.05, fish: 0.05, axe: 0.14, pickaxe: 0.14, water: 0.1 } as Record<string, number>;
 // The sack that fills beside a miller, relative to (x, y).
 const SACK_AT = { x: 12, y: 7 };
 // Where the fish caught so far lie, on the ground behind someone fishing, as both hands are on the rod.

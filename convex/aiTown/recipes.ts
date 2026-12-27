@@ -9,13 +9,18 @@
 // start (`raw`, in the work itself), each player's own, and several make it there at once; what is not done when
 // the work ends is theirs again (`offTheFire`). Either way what is made is kept, and nothing is lost.
 //
+// Some of it can't be done without a tool on the belt (`needs`): forging, and gutting a fish, which is done wherever one
+// stands (town-beo.7, town-beo.8). The tool sets the pace too. And something else may do as well as what a recipe takes
+// (`accepts`): scrap for ore, a gutted fish for a raw one. That is used first.
+//
 // The rules here work on plain data, as in stacks.ts, so the engine and the player API decide in the same way. The
 // commands are in recipeCommands.ts.
 
 import type { Actor } from './actor';
-import { takeTool } from './belt';
+import { takeTool, toolFor, toolSpeed } from './belt';
 import { heldIn, setHeld, thingsInReach } from './containers';
 import type { CraftEndReason, Crafting, Making, Raw } from './crafting';
+import type { ClosedTo, NotYours } from './equipment';
 import { hasFire, isLit } from './fires';
 import { lying } from './putBy';
 import { FIRST_MADE, RECIPES, Recipe, outOfArms } from './recipeTable';
@@ -23,8 +28,8 @@ import { Carrying, Stack, WATER, settle, stackKindOf, stackLimit, together } fro
 import type { FeeDue, Unpaid } from './rents';
 import type { ThingDef, ThingState } from './things';
 import { isTool } from './tools';
-import { InSpirits, timed, workTime } from './workSpeed';
-import type { Make } from './works';
+import { Pace, timed, workTime } from './workSpeed';
+import { Make, WORKS } from './works';
 
 export { FIRST_MADE, RECIPES };
 export type { Recipe };
@@ -34,13 +39,31 @@ type States = Map<string, ThingState>;
 /** What is being made. Work saved, or begun, without it is the first of its kind. */
 export const madeBy = (work: Pick<Making, 'doing' | 'makes'>): string => work.makes ?? firstMade(work.doing) ?? '';
 const firstMade = (doing: Make): string | undefined => (FIRST_MADE as Partial<Record<Make, string>>)[doing];
-const isMaking = (work: Crafting | undefined): work is Making => work?.doing === 'baking' || work?.doing === 'cooking' || work?.doing === 'toolmaking';
+export const isMaking = (work: Crafting | undefined): work is Making => !!work && 'makes' in WORKS[work.doing];
 /** Who makes something out of what is in a thing, if anyone: one at a time does. */
 export const makerAt = <P extends { crafting?: Crafting }>(players: Iterable<P>, thingId: string): P | undefined =>
   [...players].find(({ crafting }) => isMaking(crafting) && crafting.thingId === thingId && RECIPES[madeBy(crafting)]?.from === 'thing');
 
+/** The kinds of goods that do for one that a recipe takes, in the order they are used. */
+export const doFor = ({ accepts = {} }: Recipe, kind: string) => [...(accepts[kind] ?? []), kind];
 /** What is missing in a thing for one more. */
-const missing = ({ takes, from }: Recipe, states: States, id: string) => (from === 'arms' ? [] : Object.keys(takes).filter((kind) => heldIn(states, id, kind) < takes[kind]));
+const missing = (recipe: Recipe, states: States, id: string) =>
+  recipe.from === 'arms' ? [] : Object.keys(recipe.takes).filter((kind) => doFor(recipe, kind).reduce((sum, k) => sum + heldIn(states, id, k), 0) < recipe.takes[kind]);
+/** One more is made: what goes into it is out of the thing. */
+function useUp(recipe: Recipe, states: States, id: string) {
+  for (const [kind, each] of Object.entries(recipe.takes)) {
+    let left = each;
+    for (const k of doFor(recipe, kind)) {
+      const used = Math.min(left, heldIn(states, id, k));
+      if (used) setHeld(states, id, k, heldIn(states, id, k) - used);
+      left -= used;
+    }
+  }
+}
+/** Whether they lack the tool that it can't be done without. */
+const lacksTool = ({ needs }: Recipe, who: Actor) => !!needs && !toolFor(who, needs);
+/** How fast they do it: as fast as the tool for it is. */
+const speedAt = ({ needs }: Recipe, who: Actor) => (needs ? toolSpeed(who, needs) : 1);
 const isOut = (states: States, thing: Pick<ThingDef, 'id' | 'kind'>) => hasFire(thing.kind) && !isLit(states, thing);
 
 /** Why the arms can't take another. A tool that finds no place on the belt or in them goes on the ground (town-p59.8). */
@@ -57,30 +80,35 @@ function otherInReach({ doing, at, from, takes }: Recipe, things: ThingDef[], wh
 }
 
 export type MakePlan =
-  | { ok: true; makes: string; thing: ThingDef; raw?: Raw }
-  // Why not: no such thing in reach; its fee is not paid for today; someone else is at it; its fire is out; it lacks some of the goods; the arms don't
-  // hold them; the arms hold something else, or as many as they can.
+  // `thing`: absent for what is made wherever one stands.
+  | { ok: true; makes: string; thing?: ThingDef; raw?: Raw }
+  // Why not: no such thing in reach; it is another's; its fee is not paid for today; the tool for it is not on the belt; someone else is at it;
+  // its fire is out; it lacks some of the goods; the arms don't hold them; the arms hold something else, or as many as they can.
   | { ok: false; reason: 'none'; other?: Other }
-  | { ok: false; reason: 'fireOut' }
+  | { ok: false; reason: 'fireOut' | 'noTool' }
+  | NotYours
   | Unpaid
   | { ok: false; reason: 'taken'; by: string }
   | { ok: false; reason: 'lacks'; what: string[] }
   | { ok: false; reason: 'notCarried'; what: string; holding?: Carrying }
   | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 
-/** Where a player would make it (`makes`, a row of RECIPES): at the nearest thing in reach that is ready. `makerIn`: who else makes something in one; `feeDue`: what they still have to pay to use one (rents.ts); `count`: how many tools: one, if it is not said, and no more than they carry the goods for. */
-export function planMake(makes: string, things: ThingDef[], states: States, who: Actor, makerIn: (thingId: string) => string | undefined, feeDue: FeeDue, count = 1): MakePlan {
+/** Where a player would make it (`makes`, a row of RECIPES): at the nearest thing in reach that is ready. `makerIn`: who else makes something in one; `feeDue`: what they still have to pay to use one (rents.ts); `count`: how many tools: one, if it is not said, and no more than they carry the goods for; `closed`: which are not theirs to use (equipment.ts). */
+export function planMake(makes: string, things: ThingDef[], states: States, who: Actor, makerIn: (thingId: string) => string | undefined, feeDue: FeeDue, count = 1, closed: ClosedTo = () => undefined): MakePlan {
   const recipe = RECIPES[makes];
   const by = (t: ThingDef) => (recipe.from === 'thing' ? makerIn(t.id) : undefined);
-  const reach = thingsInReach(things, who, (kind) => kind === recipe.at);
-  if (!reach.length) {
+  const all = recipe.at === undefined ? [] : thingsInReach(things, who, (kind) => kind === recipe.at);
+  const reach = all.filter((t) => !closed(t));
+  if (recipe.at !== undefined && !reach.length) {
+    if (all.length) return closed(all[0])!;
     const other = otherInReach(recipe, things, who);
     return { ok: false, reason: 'none', ...(other ? { other } : {}) };
   }
-  const unpaid = feeDue(reach[0].kind);
+  const unpaid = reach.length ? feeDue(reach[0].kind) : undefined;
   if (unpaid) return unpaid;
+  if (lacksTool(recipe, who)) return { ok: false, reason: 'noTool' };
   const thing = reach.find((t) => !by(t) && !isOut(states, t) && !missing(recipe, states, t.id).length);
-  if (!thing) {
+  if (reach.length && !thing) {
     const [nearest] = reach;
     const other = by(nearest);
     if (other) return { ok: false, reason: 'taken', by: other };
@@ -90,10 +118,10 @@ export function planMake(makes: string, things: ThingDef[], states: States, who:
   const { carrying } = who;
   if (recipe.from === 'arms') {
     const [what, each] = outOfArms(recipe);
-    if (carrying?.kind !== what || carrying.count < each) return { ok: false, reason: 'notCarried', what, ...(carrying ? { holding: carrying } : {}) };
-    const { age } = carrying;
+    if (!carrying || !doFor(recipe, what).includes(carrying.kind) || carrying.count < each) return { ok: false, reason: 'notCarried', what, ...(carrying ? { holding: carrying } : {}) };
+    const { kind, age } = carrying;
     const used = isTool(makes) ? each * Math.min(count, Math.floor(carrying.count / each)) : carrying.count;
-    return { ok: true, makes, thing, raw: { count: used, ...(age === undefined ? {} : { age }) } };
+    return { ok: true, makes, thing, raw: { ...(kind === what ? {} : { kind }), count: used, ...(age === undefined ? {} : { age }) } };
   }
   const problem = noRoom(makes, carrying);
   return problem ? { ok: false, reason: problem, holding: carrying! } : { ok: true, makes, thing };
@@ -102,7 +130,7 @@ export function planMake(makes: string, things: ThingDef[], states: States, who:
 /** The food a player names to `bake` or `cook`: by its name, or by what it is made of in the arms ("cook raw fish"). */
 export function foodNamed(doing: Make, name: string): string | undefined {
   const kind = stackKindOf(name);
-  const isMeant = ([makes, r]: [string, Recipe]) => r.doing === doing && (makes === kind || (r.from === 'arms' && outOfArms(r)[0] === kind));
+  const isMeant = ([makes, r]: [string, Recipe]) => r.doing === doing && (makes === kind || (r.from === 'arms' && !!kind && doFor(r, outOfArms(r)[0]).includes(kind)));
   return Object.entries(RECIPES).find(isMeant)?.[0];
 }
 /** How a player is offered it: `bake bread`, `cook raw fish`. */
@@ -129,29 +157,30 @@ export function whatToMake(foods: string[], planOf: (makes: string) => MakePlan)
 }
 
 /** The work as it begins. `count`: how many to make; absent: as many as can be. */
-export const making = (doing: Making['doing'], { thing, raw, makes }: MakePlan & { ok: true }, { count, ...how }: { count?: number } & InSpirits): Making => {
-  const { ms } = RECIPES[makes];
-  return {
+export const making = (doing: Making['doing'], { thing, raw, makes }: MakePlan & { ok: true }, { count, ...how }: { count?: number } & Pace): Making =>
+  ({
     doing,
-    thingId: thing.id,
+    ...(thing ? { thingId: thing.id } : {}),
     done: 0,
-    ...timed(ms, how),
+    ...timed(RECIPES[makes].ms, how),
     ...(makes === firstMade(doing) ? {} : { makes }),
     ...(raw ? { raw } : count === undefined ? {} : { count }),
-  };
-};
+  }) as Making;
+/** The pace that someone makes something at. */
+export const paceOf = (makes: string, who: Actor, { spirits }: Pace): Pace => ({ spirits, speed: speedAt(RECIPES[makes], who) });
 
 // What ran out, as the event says it, where nothing but these is used.
 const RAN_OUT: Record<string, CraftEndReason> = { flour: 'noFlour', [WATER]: 'noWater' };
 const ranOut = (lacks: string[]): CraftEndReason => (!lacks.every((kind) => RAN_OUT[kind]) ? 'ranOut' : lacks.length > 1 ? 'neither' : RAN_OUT[lacks[0]]);
 
-/** Works on for `dt` of game time. Returns why it is over, or undefined while it goes on. `lay`: puts a tool on the ground beside them that they have no place for. */
-export function workMake(things: ThingDef[], states: States, who: Actor, work: Making, dt: number, lay: (tool: Carrying) => void): CraftEndReason | undefined {
+/** Works on for `dt` of game time. Returns why it is over, or undefined while it goes on. `lay`: puts a tool on the ground beside them that they have no place for; `used`: they have used the tool that it needs once more. */
+export function workMake(things: ThingDef[], states: States, who: Actor, work: Making, dt: number, lay: (tool: Carrying) => void, used: () => void = () => {}): CraftEndReason | undefined {
   const makes = madeBy(work);
   const recipe = RECIPES[makes];
   // One whose recipe is no longer there is over, as one whose oven is gone.
-  const thing = recipe && thingsInReach(things, who, (kind) => kind === recipe.at).find((t) => t.id === work.thingId);
-  if (!thing) return 'gone';
+  if (!recipe) return 'gone';
+  const thing = thingsInReach(things, who, (kind) => kind === recipe.at).find((t) => t.id === work.thingId);
+  if (!thing && recipe.at !== undefined) return 'gone';
   const fromArms = recipe.from === 'arms';
   const [, each] = outOfArms(recipe);
   const { gives = 1 } = recipe;
@@ -159,8 +188,9 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
     if (fromArms ? (work.raw?.count ?? 0) < each : work.count !== undefined && work.done >= work.count) return 'done';
     const problem = noRoom(makes, who.carrying);
     if (problem) return problem === 'full' ? 'armsFull' : problem;
-    if (isOut(states, thing)) return 'fireOut';
-    const lacks = missing(recipe, states, work.thingId);
+    if (thing && isOut(states, thing)) return 'fireOut';
+    if (lacksTool(recipe, who)) return 'noTool';
+    const lacks = thing ? missing(recipe, states, thing.id) : [];
     if (lacks.length) return ranOut(lacks);
     if (time < work.left) {
       work.left -= time;
@@ -171,15 +201,17 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
       const { count, ...raw } = work.raw!;
       if (count > each) work.raw = { ...raw, count: count - each };
       else delete work.raw;
-    } else for (const [kind, count] of Object.entries(recipe.takes)) setHeld(states, work.thingId, kind, heldIn(states, work.thingId, kind) - count);
-    if (work.doing === 'toolmaking') {
+    } else if (thing) useUp(recipe, states, thing.id);
+    // Before a hammer that they made is on the belt too: it is not the one that they made it with.
+    used();
+    if (isTool(makes) && (work.doing === 'toolmaking' || work.doing === 'forging')) {
       const tool = { kind: makes, count: 1 };
       const to = takeTool(who, tool);
       if (!to) lay(tool);
       work.went = [...(work.went ?? []), to ?? 'ground'];
     } else who.carrying = together(makes, who.carrying, { count: gives });
     work.done += gives;
-    work.left = workTime(recipe.ms, work);
+    work.left = workTime(recipe.ms, { ...work, speed: speedAt(recipe, who) });
   }
 }
 
@@ -191,8 +223,7 @@ export type OffTheFire = { kind: string; held: number; lies: number; before: Map
 /** The work is over: what is still on the fire goes back into their arms as far as they can hold it, and else on the ground where they are. */
 export function offTheFire({ stacks, canLie }: Ground, who: Actor, work: Actor['crafting']): OffTheFire | undefined {
   if (!isMaking(work) || !work.raw) return undefined;
-  const { raw } = work;
-  const [kind] = outOfArms(RECIPES[madeBy(work)]);
+  const { kind = outOfArms(RECIPES[madeBy(work)])[0], ...raw } = work.raw;
   const { carrying } = who;
   const free = carrying && carrying.kind !== kind ? 0 : stackLimit(kind) - (carrying?.count ?? 0);
   const held = Math.min(raw.count, free);
