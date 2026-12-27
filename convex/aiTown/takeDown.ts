@@ -69,7 +69,7 @@ export function isInUse(town: Town, id: string, playerId: string): boolean {
   const { placed } = town.world;
   if (placed.get(id)?.site) return false;
   const all = new Set([id, ...fittingsOf(placed, id).map((p) => p.id)]);
-  const isAtIt = ({ inside, sleep, crafting, ...at }: Actor) => (inside === id && (!!sleep || !!workOf({ crafting, ...at }))) || (!!crafting && 'thingId' in crafting && all.has(crafting.thingId));
+  const isAtIt = ({ inside, sleep, crafting, ...at }: Actor) => (inside === id && (!!sleep || !!workOf({ crafting, ...at }))) || (!!crafting && 'thingId' in crafting && crafting.thingId !== undefined && all.has(crafting.thingId));
   return [...town.players()].some((p) => p.id !== playerId && isAtIt(p));
 }
 

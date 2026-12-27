@@ -9,7 +9,7 @@ import { BUILDS } from './builds';
 import { FITTINGS } from './fittings';
 import { setHeld } from './containers';
 import { takeNews } from './happenings';
-import { Placed, addPlaced, passRow, placedId } from './placed';
+import { Placed, addPlaced, fittingsOf, passRow, placedId } from './placed';
 import { BRAM, LOTS, ROSA, map, person, placedTown, standing } from './placedTown.forTests';
 import type { SerializedPlayer } from './player';
 import { RECIPES } from './recipeTable';
@@ -214,6 +214,29 @@ describe('what players built wears as it is used (town-beo.5)', () => {
     t.input('repair', { playerId: 'p:1' });
     t.pass((30 * PIECE_MS) / 1000 + 2);
     expect([t.wear(SMITHY), t.p('p:1').carrying, t.game.world.things.has(SMITHY)]).toEqual([0, { kind: 'wood', count: 1 }, false]);
+  });
+
+  test('a furnace and an anvil by each thing made there; worn out, that ends it, and neither serves until it is repaired', () => {
+    const placed = standing({ kind: 'smithy', ...LOT });
+    const at = (kind: string) => fittingsOf(placed, SMITHY).find((f) => f.kind === kind)!;
+    const [furnace, anvil] = [at('furnace'), at('anvil')];
+    const holds = (...kinds: string[]) => ({ holds: kinds.map((kind) => ({ kind, count: 9 })) });
+    const t = town([person('p:1', furnace.x + 1, furnace.y + 1, { human: BRAM.character, inside: SMITHY, belt: [MALLET] })], { placed });
+    t.game.world.things.set(furnace.id, { id: furnace.id, wear: WORN_OUT - 2, ...holds('copper ore', 'wood') });
+    t.game.world.things.set(anvil.id, { id: anvil.id, ...holds('copper', 'wood') });
+    t.input('smelt', { playerId: 'p:1', food: 'copper' });
+    t.pass((3 * RECIPES.copper.ms) / 1000);
+    expect([t.wear(furnace.id), t.wear(SMITHY), t.p('p:1').carrying]).toEqual([WORN_OUT, 1, { kind: 'copper', count: 2 }]);
+    expect(t.told('p:1').find((e) => e.kind === 'worked')).toMatchObject({ doing: 'smelting', count: 2, reason: 'wornOut', text: 'You smelted 2 copper. It is worn out, and wants repair.' });
+    delete t.p('p:1').carrying;
+    expect(t.attempt('smelt', { playerId: 'p:1', food: 'copper' })).toBe("Can't smelt: wornOut");
+    t.input('forge', { playerId: 'p:1', food: 'copper axe', count: 1 });
+    t.pass(RECIPES['copper axe'].ms / 1000);
+    expect(t.wear(anvil.id)).toBe(1);
+    t.p('p:1').carrying = { kind: 'wood', count: 1 };
+    t.input('repair', { playerId: 'p:1' });
+    t.pass(PIECE_MS / 1000 + 1);
+    expect(t.wear(furnace.id)).toBe(90);
   });
 
   test('a workbench by each tool', () => {

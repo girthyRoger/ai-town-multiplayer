@@ -19,7 +19,7 @@ import { aThing, listNames } from './names';
 import type { FeeDue, Unpaid } from './rents';
 import type { StopEatingReason, ThingDef } from './things';
 import { InSpirits, inSpirits, workTime } from './workSpeed';
-import { WORKS, eachWork, isWork } from './works';
+import { Make, WORKS, eachWork, isWork } from './works';
 
 export const WINDMILL = 'windmill';
 const WHEAT = 'wheat';
@@ -36,18 +36,26 @@ export { COOK_MS, LOAF_MS };
 // the raw fish still on the fire. Fishing: at which spot, the game time left to the
 // next fish, how many are caught, and what the time after it is worked out from. Chopping: which tree, the game
 // time left until it is down, how much wood it left (0 until then), and what that is worked out from. Making tools at a
-// workbench (town-p59.8): as cooking, with the wood for all of them on it from the start. And of each,
+// workbench (town-p59.8): as cooking, with the wood for all of them on it from the start. Smelting and forging in a smithy, as
+// baking; gutting fish, as cooking, but at no thing (town-beo.7, town-beo.8). Mining (town-beo.6): at which rock, the game time
+// left on it, how many rocks are done, and how many they set out to mine. And of each,
 // `spirits`: the mood it was begun in, which says how long it takes (workSpeed.ts).
-const rawValidator = v.object({ count: v.number(), age: v.optional(v.number()) });
+// `kind`: what does as well as the goods of the recipe (its `accepts`); absent: those themselves.
+const rawValidator = v.object({ kind: v.optional(v.string()), count: v.number(), age: v.optional(v.number()) });
 export type Raw = Infer<typeof rawValidator>;
 const made = { thingId: v.string(), left: v.number(), done: v.number(), count: v.optional(v.number()), makes: v.optional(v.string()), raw: v.optional(rawValidator), ...inSpirits };
+// Where each tool made went.
+const went = { went: v.optional(v.array(v.union(v.literal('belt'), v.literal('arms'), v.literal('ground')))) };
 const seeded = { thingId: v.string(), left: v.number(), done: v.number(), seed: v.number(), ...inSpirits };
 export const craftingValidator = v.union(
   v.object({ doing: v.literal('milling'), worked: v.number(), ...inSpirits }),
   v.object({ doing: v.literal('baking'), ...made }),
   v.object({ doing: v.literal('cooking'), ...made }),
-  // `went`: where each tool made went.
-  v.object({ doing: v.literal('toolmaking'), ...made, went: v.optional(v.array(v.union(v.literal('belt'), v.literal('arms'), v.literal('ground')))) }),
+  v.object({ doing: v.literal('toolmaking'), ...made, ...went }),
+  v.object({ doing: v.literal('smelting'), ...made }),
+  v.object({ doing: v.literal('forging'), ...made, ...went }),
+  v.object({ doing: v.literal('gutting'), ...made, thingId: v.optional(v.string()) }),
+  v.object({ doing: v.literal('mining'), thingId: v.string(), left: v.number(), done: v.number(), count: v.number(), ...inSpirits }),
   v.object({ doing: v.literal('fishing'), ...seeded }),
   v.object({ doing: v.literal('chopping'), ...seeded }),
   // At which site, what is being built there, the game time left on this piece, and how many they have worked in (building.ts).
@@ -60,12 +68,12 @@ export type Craft = Crafting['doing'];
 /** The event that tells the end of each. */
 export const CRAFTED: Pick<ReturnType<typeof eachWork<'ended'>>, Craft> = eachWork('ended');
 /** Work by a recipe (recipes.ts): goods in, one item after another out. */
-export type Making = Extract<Crafting, { doing: 'baking' | 'cooking' | 'toolmaking' }>;
+export type Making = Extract<Crafting, { doing: Make }>;
 /** Work that chance has a part in, begun by a command with a seed (chance.ts). */
 export type Seeded = Extract<Crafting, { seed: number }>;
 
-/** Who of these is at some work at a thing, if anyone: one at a time fishes at a spot, or cuts a tree. */
-export const workerAt = <P extends { crafting?: Crafting }>(players: Iterable<P>, doing: Seeded['doing'], thingId: string): P | undefined =>
+/** Who of these is at some work at a thing, if anyone: one at a time fishes at a spot, cuts a tree, or mines a rock. */
+export const workerAt = <P extends { crafting?: Crafting }>(players: Iterable<P>, doing: Seeded['doing'] | 'mining', thingId: string): P | undefined =>
   [...players].find(({ crafting }) => crafting?.doing === doing && crafting.thingId === thingId);
 
 /** Any work a player can be at, on the soil or at a thing: of WORKS (works.ts), those that what is saved has a shape for. */
@@ -98,8 +106,9 @@ export function planMill(things: ThingDef[], who: Actor, feeDue: FeeDue): MillPl
 }
 
 // Why the work ended: done (all milled; as many baked as asked for), the oven ran out, its fire or
-// the pit's went out, no more bread or fish fits in the arms, the arms hold something else now, the thing is no longer there, or cut short.
-export type CraftEndReason = 'done' | 'noFlour' | 'noWater' | 'neither' | 'ranOut' | 'fireOut' | 'wornOut' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
+// the pit's went out, no more bread or fish fits in the arms, the arms hold something else now, the thing is no longer there, the tool
+// that it can't be done without is no longer on the belt, or cut short.
+export type CraftEndReason = 'done' | 'noTool' | 'noFlour' | 'noWater' | 'neither' | 'ranOut' | 'fireOut' | 'wornOut' | 'armsFull' | 'otherKind' | 'gone' | CutShort;
 
 /** Milling as it begins, in the engine and in the player API's replay. */
 export const beginMilling = ({ spirits }: InSpirits): Crafting => ({ doing: 'milling', worked: 0, ...(spirits ? { spirits } : {}) });
@@ -133,6 +142,7 @@ const WHY: Record<Exclude<CraftEndReason, 'done'>, string> = {
   armsFull: 'You carry as much bread as you can.',
   otherKind: 'What you carry has changed.',
   gone: 'What you worked at is gone.',
+  noTool: 'The tool for it is no longer on your belt.',
 };
 
 /** How the end of eating one of FOODS is told. `state`: the word for their hunger now. */
@@ -159,13 +169,33 @@ const COOKING_OVER: Partial<Record<CraftEndReason, string>> = {
 };
 /** The end of cooking another food than fish (town-eno.9). */
 export const cookedFoodText = (count: number, reason: CraftEndReason, food: string) => madeText('cooked', count, reason, food);
-/** The end of cooking fish. `count`: how many were cooked. `held`, `lies`: of the raw fish that was not, how much they carry again, and how much lies where they were. */
-export const cookedText = (count: number, reason: CraftEndReason, held = 0, lies = 0) =>
+/** The end of cooking fish. `count`: how many were cooked. `held`, `lies`: of the raw fish that was not, how much they carry again, and how much lies where they were; `raw`: what fish it is. */
+export const cookedText = (count: number, reason: CraftEndReason, held = 0, lies = 0, raw: string = RAW_FISH) =>
   [
     `You cooked ${count || 'no'} fish${reason === 'done' ? ', all you had put on the fire' : ''}.`,
     ...(reason === 'done' ? [] : [COOKING_OVER[reason] ?? WHY[reason as keyof typeof WHY]]),
-    ...(held ? [`You carry the ${told({ kind: RAW_FISH, count: held })} that ${held === 1 ? 'was' : 'were'} not cooked.`] : []),
-    ...(lies ? [`The ${told({ kind: RAW_FISH, count: lies })} that ${lies === 1 ? 'was' : 'were'} not cooked ${lies === 1 ? 'lies' : 'lie'} on the ground where you were.`] : []),
+    ...notUsed(raw, 'cooked', { held, lies }),
+  ].join(' ');
+/** The end of gutting fish (town-beo.8), told as that of cooking them is. */
+export const guttedText = (count: number, reason: CraftEndReason, { held = 0, lies = 0 }: { held?: number; lies?: number } = {}) =>
+  [
+    `You gutted ${count || 'no'} fish${reason === 'done' ? ', all you had' : ''}.`,
+    ...(reason === 'done' ? [] : [reason === 'armsFull' ? 'You carry as much gutted fish as you can.' : WHY[reason]]),
+    ...notUsed(RAW_FISH, 'gutted', { held, lies }),
+  ].join(' ');
+/** What they set out with and did not get to: how much they carry again, and how much lies where they were. */
+const notUsed = (kind: string, did: string, { held, lies }: { held: number; lies: number }) => {
+  const those = (count: number) => `${told({ kind, count })} that ${count === 1 ? 'was' : 'were'} not ${did}`;
+  return [...(held ? [`You carry the ${those(held)}.`] : []), ...(lies ? [`The ${those(lies)} ${lies === 1 ? 'lies' : 'lie'} on the ground where you were.`] : [])];
+};
+/** The end of smelting, and of forging what is no tool (town-beo.7). */
+export const smeltedText = (count: number, reason: CraftEndReason, metal: string) => madeText('smelted', count, reason, metal);
+export const forgedText = (count: number, reason: CraftEndReason, goods: string) => madeText('forged', count, reason, goods);
+/** The end of mining (town-beo.6). `count`: the ore that came of it, at their feet, out of so many `rocks` of a `kind`. */
+export const minedText = (kind: string, rocks: number, ore: { kind: string; count: number }, reason: CraftEndReason) =>
+  [
+    rocks ? `You mined ${rocks === 1 ? aThing(kind) : `${rocks} ${kind}s`}. ${told(ore)} lies on the ground where you are.` : `You didn't finish mining the ${kind}, and it is as it was.`,
+    ...(reason === 'done' ? [] : [reason === 'gone' ? 'There is no ore in it any more.' : reason === 'ranOut' ? 'There is no other within reach that you can mine now.' : WHY[reason]]),
   ].join(' ');
 
 const WENT = { belt: 'on your belt', arms: 'in your arms', ground: 'on the ground beside you' };

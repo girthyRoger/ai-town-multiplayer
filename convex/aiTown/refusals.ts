@@ -20,6 +20,8 @@ import type { Actor } from './actor';
 import { Owner, plotId } from './soil';
 import type { FishPlan } from './fishing';
 import { kindName, whatIsAt } from './telling';
+import { ANVIL, FURNACE } from './fittings';
+import type { MinePlan } from './mining';
 import type { PickPlan } from './picking';
 import { MakePlan, askedAs } from './recipes';
 import { FIRST_MADE, RECIPES } from './recipeTable';
@@ -184,6 +186,8 @@ export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: strin
       return `There's ${into ? `no ${called(into)}` : `nothing that takes ${some(plan.holding.kind)}`} within reach.`;
     case 'wrongKind':
       if (plan.into === BUILDING_SITE) return noUseText(plan.holding.kind);
+      // What goes in there is part of what its book tells (town-8lk.44).
+      if (plan.into === FURNACE || plan.into === ANVIL) return `${capital(some(plan.holding.kind))} can't be put into ${aThing(plan.into)}.`;
       return takesOnly(called(plan.into), listNames(Object.keys(CONTAINERS[plan.into]).filter(knows)), plan.holding);
     case 'full':
       return `${into ? `No ${called(into)}` : 'Nothing'} within reach has room for more ${some(plan.holding.kind)}.`;
@@ -424,6 +428,26 @@ export function chopRefusal(plan: No<ChopPlan> | { reason: 'already' | 'talking'
   }
 }
 
+/** Of mining a rock (town-beo.6). What it gives, and when it is back, is for the book. */
+export function mineRefusal(plan: No<MinePlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are mining already.';
+    case 'talking':
+      return "You can't mine while you're in a conversation.";
+    case 'none':
+      return "There's no rock to mine within reach.";
+    case 'rubble':
+      return 'There is only rubble within reach: its ore is mined out, and comes back in time.';
+    case 'noPickaxe':
+      return 'Rock is mined with a pickaxe, and there is none on your belt.';
+    case 'tooSoft':
+      return `Your pickaxe is too soft for ${aThing(plan.kind)}: it takes one of a harder make.`;
+    case 'taken':
+      return `${named(nameOf(plan.by))} is mining this rock.`;
+  }
+}
+
 export function fishRefusal(plan: No<FishPlan> | { reason: 'already' | 'talking' }, nameOf: (playerId: string) => string): string {
   switch (plan.reason) {
     case 'already':
@@ -456,6 +480,54 @@ type MakeRefusal = No<MakePlan> | { reason: 'already' | 'talking' | 'noRecipe' }
 /** What is in it is not what a food is made of. Which goods are lacking is said of bread alone: recipes are for the books to tell (town-0jt.2). */
 const makesNo = (kind: string, food: string) => `What is in this ${kind} does not make ${food}.`;
 
+/** What stands in a building of another's is for its owner to use (equipment.ts). */
+const ownersOnly = ({ name }: Owner) => `This is ${name}'s. Anyone may come in here, and only ${name} can use it.`;
+/** Of smelting and forging in a smithy (town-beo.7). `makes`: what they would make. What it is made of is never said, only that what is there does not make it (town-8lk.44). */
+export function smithyRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, makes: string): string {
+  const [at, doing, verb] = RECIPES[makes]?.doing === 'smelting' ? [FURNACE, 'smelting', 'smelt'] : [ANVIL, 'forging', 'forge'];
+  switch (plan.reason) {
+    case 'already':
+      return `You are ${doing} already.`;
+    case 'talking':
+      return `You can't ${verb} while you're in a conversation.`;
+    case 'none':
+      return `There's no ${at} within reach.`;
+    case 'notYours':
+      return ownersOnly(plan.owner);
+    case 'unpaid':
+      return unpaidText(plan);
+    case 'noTool':
+      return 'This is forged with a hammer, and there is none on your belt. A mallet is one.';
+    case 'taken':
+      return `${named(nameOf(plan.by))} is ${doing} at this ${at}.`;
+    case 'wornOut':
+      return wornOutText(plan.of, at);
+    case 'lacks':
+      return makesNo(at, isTool(makes) ? aThing(makes) : makes);
+    case 'otherKind':
+    case 'full':
+      return armsInTheWay(plan, verb);
+    default:
+      return `${capital(makes)} can't be made here.`;
+  }
+}
+
+/** Of gutting fish (town-beo.8). */
+export function gutRefusal(plan: MakeRefusal): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are gutting fish already.';
+    case 'talking':
+      return "You can't gut fish while you're in a conversation.";
+    case 'noTool':
+      return 'A fish is gutted with a knife, and there is none on your belt.';
+    case 'notCarried':
+      return plan.holding ? `You're carrying ${told(plan.holding)}, not ${plan.what}.` : carryingNo(plan.what);
+    default:
+      return "You can't gut fish now.";
+  }
+}
+
 /** `food`: what they would bake, if not bread. `contract`: of the CLI it is told to; absent: of the newest. */
 export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.baking, contract = ECONOMY_CONTRACT }: { food?: string; contract?: string } = {}): string {
   switch (plan.reason) {
@@ -480,8 +552,13 @@ export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
       return wornOutText(plan.of, OVEN);
     case 'notCarried':
       return carryingNo(plan.what);
-    default:
+    case 'notYours':
+      return ownersOnly(plan.owner);
+    case 'otherKind':
+    case 'full':
       return armsInTheWay(plan, 'bake');
+    default:
+      return "That can't be baked here.";
   }
 }
 
@@ -526,8 +603,13 @@ export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
       return `You're carrying ${told(plan.holding)}, ${knows(contract, FOODS_CONTRACT) ? `not ${plan.what}` : `and only ${plan.what} is cooked here`}.`;
     case 'unpaid':
       return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
-    default:
+    case 'notYours':
+      return ownersOnly(plan.owner);
+    case 'otherKind':
+    case 'full':
       return armsInTheWay(plan, 'cook');
+    default:
+      return "That can't be cooked here.";
   }
 }
 

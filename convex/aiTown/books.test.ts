@@ -82,7 +82,13 @@ const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
   foods: () => mapOf(FOODS, ([kind, { fills, feeling }]) => [[kind, ...(feeling ? ['you up', `${FEELINGS[feeling].strength}`] : [`${fills}%`])]]),
   fires: () => mapOf(FIRES, ([kind, { logMs }]) => [[nameOf(kind), timeText(logMs)]]),
   // A barrel is of the old town, and in no book: the new one has none (town-b4k.9).
-  containers: () => Object.fromEntries(Object.entries(CONTAINERS).filter(([kind]) => isInTown(kind) && kind !== BARREL).map(([kind, holds]) => [kind, [[nameOf(kind), ...new Set(Object.values(holds).map(String))]]])),
+  // Where there is no fire, the number is one for all it holds, and told as such: the time that a smithy takes to build is the same number.
+  containers: () =>
+    Object.fromEntries(
+      Object.entries(CONTAINERS)
+        .filter(([kind]) => isInTown(kind) && kind !== BARREL)
+        .map(([kind, holds]) => [kind, [[nameOf(kind), ...new Set(Object.values(holds).map((most) => (kind in FIRES ? `${most}` : `${most} of a kind`)))]]]),
+    ),
   goods: () =>
     mapOf(STACK_KINDS, ([kind, { keepsMs, keepsOutdoorsMs }]) => [
       ...(isTool(kind) ? [[kind]] : [[told({ kind, count: stackLimit(kind) }), 'arms carry']]),
@@ -193,7 +199,7 @@ test('a prospector is told where the rocks are, from the map as it is', () => {
 // ---------------------------------------------------------------------------
 
 /** What the books say nothing of yet. The lane that brings its numbers (bookNumbers.ts) takes it out here, and the test after next checks what is said. */
-const STILL_TO_COME = ['rocks'];
+const STILL_TO_COME: string[] = [];
 
 test('the numbers that the books are still without are those that no lane has brought', () => {
   expect(['raising', 'rocks', 'upkeep'].filter((of) => !(of in NUMBERS))).toEqual(STILL_TO_COME);
