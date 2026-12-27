@@ -91,15 +91,14 @@ describe('the map: rooms beside the town (town-4rn.4)', () => {
   const things = map.things!;
   const door = doorIn(things);
 
-  test('each house has a room of its own: an area, a door in on its doorstep, a door out, three beds; the bakery (town-ryd.7) the same without beds', () => {
+  test('the public building has a room of its own: an area, a door in on its doorstep, a door out, and no bed (town-b4k.9)', () => {
     expect(map.townWidth).toBe(64);
-    expect(areas.map((a) => a.id).sort()).toEqual(['bakery', 'east-house', 'west-house']);
+    expect(areas.map((a) => a.id)).toEqual(['public-house']);
     for (const a of areas) {
       const [x0, y0, x1, y1] = a.rect;
       expect([x1 - x0 + 1, y1 - y0 + 1]).toEqual([13, 12]);
       expect(x0).toBeGreaterThanOrEqual(map.townWidth!);
-      const mine = things.filter((t) => t.area === a.id);
-      expect(mine.filter((t) => t.kind === BED).length).toBe(a.id === 'bakery' ? 0 : 3);
+      expect(things.filter((t) => t.area === a.id && t.kind === BED)).toEqual([]);
       const out = door(`door:${a.id}:out`);
       const into = door(`door:${a.id}:in`);
       // The way in stands on the doorstep, in the town; it leads to a walkable cell of the room.
@@ -111,11 +110,6 @@ describe('the map: rooms beside the town (town-4rn.4)', () => {
       expect(out.to).toEqual([into.cells[0][0], into.cells[0][1] + 1]);
       expect(isWalkable(map, { x: out.to![0], y: out.to![1] })).toBe(true);
       expect(inMainArea(map, { x: out.to![0], y: out.to![1] })).toBe(true);
-      // A bed is furniture: its cells are blocked, with a free cell beside it.
-      for (const bed of mine.filter((t) => t.kind === BED)) {
-        for (const [x, y] of bed.cells) expect(isWalkable(map, { x, y })).toBe(false);
-        expect(bed.cells.some(([x, y]) => [[1, 0], [-1, 0], [0, 1]].some(([dx, dy]) => isWalkable(map, { x: x + dx, y: y + dy })))).toBe(true);
-      }
     }
     expect(kindOf('the bed')).toBe(BED);
     expect(kindOf('door')).toBe(DOOR);

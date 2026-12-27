@@ -12,10 +12,11 @@ const answers: Record<string, unknown> = {};
 jest.unstable_mockModule('convex/react', () => ({ useQuery: (name: string) => answers[name] }));
 jest.unstable_mockModule('../../convex/_generated/api', () => ({ api: { world: { worldState: 'state', market: 'market', previousConversation: 'previous' }, messages: { listTrades: 'trades', listMessages: 'messages' } } }));
 let { CharacterGear, CharacterTab, ThingPanel } = {} as typeof import('./PlayerDetails') & typeof import('./ThingPanels');
+// They bring in the whole page, which takes long to compile the first time.
 beforeAll(async () => {
   ({ CharacterGear, CharacterTab } = await import('./PlayerDetails'));
   ({ ThingPanel } = await import('./ThingPanels'));
-});
+}, 600_000);
 
 const worldId = 'worlds:1' as any;
 const gameOf = (...town: Parameters<typeof placedTown>) => ({ ...placedTown(...town).game, playerDescriptions: new Map() }) as unknown as ServerGame;

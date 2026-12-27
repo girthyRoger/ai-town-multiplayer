@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import * as townMap from '../../data/town-map';
 import { IGNORED_AREAS, PLACES } from '../../data/places';
-import { cellProps } from './tileClasses';
+import { cellProps, classProps } from './tileClasses';
 import { approachCell, placeRange } from './vision';
 import { inMainArea } from './mapRefresh';
 import labels from '../../tools/tile-classes/places.json';
@@ -17,16 +17,16 @@ const map = {
 const place = (name: string) => PLACES.find((p) => p.name === name)!;
 
 // Agreed with the user 2026-12-14 (bead town-vwx, PLACE NAMES); the bakery 2026-12-22 (town-ryd.7);
-// one windmill, called just that, 2026-12-24 (town-3fb.9); no oak grove, cleared for the campfire, 2026-12-24.
+// no oak grove, cleared for the campfire, 2026-12-24; the public building and the east road for the houses, the bakery and the
+// windmill of the town before, 2026-12-26 (town-b4k.9).
 const AGREED = [
-  'the bakery',
   'the bridge',
   'the cave',
   'the cliffs at the falls',
   'the copse',
   'the crossroads',
   'the east green',
-  'the east house',
+  'the east road',
   'the high pool',
   'the hollow',
   'the knoll',
@@ -36,6 +36,7 @@ const AGREED = [
   'the north-east woods',
   'the north-west woods',
   'the pond',
+  'the public house',
   'the south cliffs',
   'the south road',
   'the south treeline',
@@ -45,10 +46,8 @@ const AGREED = [
   'the thicket',
   'the waterfall',
   'the west cliffs',
-  'the west house',
   'the west road',
   'the west woods',
-  'the windmill',
 ];
 const RETIRED = [
   'the west tent',
@@ -64,6 +63,10 @@ const RETIRED = [
   'the south windmill',
   'the west windmill',
   'the oak grove',
+  'the bakery',
+  'the east house',
+  'the west house',
+  'the windmill',
 ];
 
 describe('places', () => {
@@ -85,9 +88,8 @@ describe('places', () => {
     expect(cells('the crossroads')).toEqual(['34,26', '34,27', '35,26', '35,27']);
     for (const name of ['the bridge', 'the crossroads'])
       for (const [x, y] of place(name).cells) expect(cellProps(map, x, y).walkable).toBe(true);
-    // The green south of the crossroads is open, but for the fire pit once the map has it (town-8lk.3): its wood was cleared, and stands south of the lake.
-    const pit = townMap.things.filter((t: { kind: string }) => t.kind === 'fire pit').flatMap((t: { cells: number[][] }) => t.cells.map(String));
-    for (let x = 31; x <= 37; x++) for (let y = 28; y <= 32; y++) if (!pit.includes(`${x},${y}`)) expect(cellProps(map, x, y)).toMatchObject({ walkable: true, blocksSight: false });
+    // The green south of the crossroads is open: its wood was cleared, and stands south of the lake.
+    for (let x = 31; x <= 37; x++) for (let y = 28; y <= 32; y++) expect(cellProps(map, x, y)).toMatchObject({ walkable: true, blocksSight: false });
     for (const [, y] of place('the south treeline').cells) expect(y).toBeGreaterThanOrEqual(44);
     expect(place('the south treeline')).toMatchObject({ classId: 'vegetation.tree', height: 2, blocksSight: true });
   });
@@ -98,10 +100,10 @@ describe('places', () => {
     const owner = new Map<string, string>();
     // Things (berry bushes, town-3xm.2) are found by kind, not named: their cells count as covered.
     // The town only: the rooms inside buildings are beyond it (areas.test.ts), and a door into one
-    // stands on its building's doorstep, a cell of that place. A windmill is a place and a thing (town-ryd.5), and
-    // so is each tree of a wood (town-8lk.2).
+    // stands on its building's doorstep, a cell of that place. Each tree of a wood is a thing in it (town-8lk.2), and
+    // some of the rocks with ore lie in the hollow (town-beo.6).
     const townThings = (townMap.things as Array<{ id: string; kind: string; cells: number[][]; area?: string }>).filter(
-      (t) => !t.area && t.kind !== 'door' && t.kind !== 'windmill' && t.kind !== 'tree',
+      (t) => !t.area && t.kind !== 'door' && t.kind !== 'tree' && !(t.kind === 'copper rock' && place('the hollow').cells.some(([x, y]) => String([x, y]) === String(t.cells[0]))),
     );
     for (const area of [...PLACES, ...IGNORED_AREAS, ...townThings])
       for (const [x, y] of area.cells) {
@@ -115,9 +117,17 @@ describe('places', () => {
         if (!cellProps(map, x, y).walkable && !owner.has(`${x},${y}`)) uncovered.push(`${x},${y}`);
     expect(uncovered).toEqual([]);
     // height: the tallest height on at least a tenth of the cells unless places.json sets one; blocksSight:
-    // most cells block sight (tile and sprites stacked, as cellProps reports them).
-    const set = new Map((labels.places as { id: string; height?: number }[]).map((e) => [e.id, e.height]));
+    // most cells block sight (tile and sprites stacked, as cellProps reports them). Of one that the page draws, the map shows
+    // nothing: both are its class's.
+    const entries = new Map((labels.places as { id: string; height?: number; classId?: string; byPage?: true }[]).map((e) => [e.id, e]));
+    expect([...entries.values()].filter((e) => e.byPage).map((e) => e.id)).toEqual(['public-house']);
     for (const p of PLACES) {
+      const entry = entries.get(p.id)!;
+      if (entry.byPage) {
+        const { height, blocksSight } = classProps(entry.classId!);
+        expect([p.id, p.height, p.blocksSight]).toEqual([p.id, height, blocksSight]);
+        continue;
+      }
       const cells = p.cells.map(([x, y]) => cellProps(map, x, y));
       const auto = Math.max(
         0,
@@ -125,13 +135,13 @@ describe('places', () => {
           .map((c) => c.height)
           .filter((h) => cells.filter((c) => c.height === h).length * 10 >= cells.length),
       );
-      expect([p.id, p.height]).toEqual([p.id, set.get(p.id) ?? auto]);
+      expect([p.id, p.height]).toEqual([p.id, entry.height ?? auto]);
       expect([p.id, p.blocksSight]).toEqual([
         p.id,
         cells.filter((c) => c.blocksSight).length * 2 > cells.length,
       ]);
     }
-    expect(place('the windmill')).toMatchObject({ height: 4, blocksSight: true });
+    expect(place('the public house')).toMatchObject({ classId: 'structure.house', height: 2, blocksSight: true });
     expect(place('the north-west woods')).toMatchObject({ height: 2, blocksSight: true });
     expect(place('the lake')).toMatchObject({ height: 0, blocksSight: false });
   });
@@ -160,6 +170,17 @@ describe('places', () => {
       const spot = approachCell(map, start, cells)!;
       expect([name, spot.gap]).toEqual([name, 1]);
     }
+  });
+
+  test('a description says what a place is, not where, which its cells tell, and names nothing that is no longer there (town-b4k.9)', () => {
+    const where = /\b(north|south|east|west|middle|centre|corner|map)\b|\bnear(by)?\b/i;
+    expect(PLACES.filter((p) => where.test(p.description)).map((p) => p.id)).toEqual([]);
+    const gone = /\b(windmill|bakery|oven|fire pit|campfire|(west|east) house)\b/i;
+    expect(PLACES.filter((p) => gone.test(`${p.name} ${p.description}`)).map((p) => p.id)).toEqual([]);
+    // What someone in the middle of the town is told of the ten places around them, all new to them, has room in a first view
+    // that is no longer than it was before cells were told (town-zy8.7).
+    const around = ['the meadow', 'the public house', 'the north road', 'the south road', 'the east road', 'the crossroads', 'the copse', 'the east green', 'the pond', 'the bridge'];
+    expect(around.reduce((sum, name) => sum + place(name).description.length, 0)).toBeLessThan(420);
   });
 
   test('a description names only places seen from at least as far away as the place itself', () => {

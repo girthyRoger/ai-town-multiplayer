@@ -9,7 +9,7 @@
 // (a cleared wood, t in the design, is grass)
 // Faces and trees take precedence over the design character (plateau tops, water and paths never hold trees).
 import fs from 'node:fs';
-import { atlas, cellGrid, classes, map, placedSprites, readRoot } from './lib.mjs';
+import { atlas, cellGrid, classResolver, classes, map, placedSprites, readRoot } from './lib.mjs';
 
 export const placesConfig = () => JSON.parse(fs.readFileSync(new URL('./places.json', import.meta.url), 'utf8'));
 
@@ -29,7 +29,7 @@ export function cellKinds(m = map, cls = classes()) {
   return { W, H, kinds };
 }
 
-/** Cells showing a stamp tile of one of `groups` (atlas groups, e.g. "house10"), as a Set of "x,y". */
+/** Cells showing a stamp tile of one of `groups` (atlas groups, e.g. "bushes"), as a Set of "x,y". */
 function artCells(m, groups) {
   const { groups: atlasGroups } = atlas();
   const ranges = groups.map((g) => {
@@ -49,17 +49,19 @@ function artCells(m, groups) {
  * Resolves places.json into places and ignored areas. Entries claim cells in file order (places, then
  * ignored areas); a cell already claimed is skipped, so earlier entries win. Each selector in an entry's
  * "select" is one of:
- *   {rect: [x0, y0, x1, y1], chars?: "T|^", art?: ["house10"], fill?: [x, y]}
+ *   {rect: [x0, y0, x1, y1], chars?: "T|^", art?: ["bushes"], fill?: [x, y]}
  *     the cells in the rectangle (inclusive) whose kind is in chars and that show art from those atlas
  *     groups (each filter optional); with fill, only those 4-connected to the seed cell through such cells.
  *   {cells: ["x,y", ...]}  the listed cells.
  * Returns {places, ignored, errors, grid}. A place: {id, name, description, classId, height, autoHeight,
  * blocksSight, cells, blocked}. classId: the entry's, else the most common feature class of its cells;
  * height: the entry's, else the tallest height on at least a tenth of its cells; blocksSight: more than
- * half of its cells block sight.
+ * half of its cells block sight. Of an entry that is `byPage` the map shows nothing, as the page draws it
+ * (the public building, town-b4k.10): both are its class's.
  */
 export function resolvePlaces(config = placesConfig(), m = map) {
   const cls = classes();
+  const propOf = classResolver(cls);
   const grid = cellGrid(m, cls);
   const { W, H, kinds } = cellKinds(m, cls);
   const errors = [];
@@ -144,8 +146,8 @@ export function resolvePlaces(config = placesConfig(), m = map) {
     return {
       classId: entry.classId || common,
       autoHeight,
-      height: Number.isInteger(entry.height) && entry.height >= 0 ? entry.height : autoHeight,
-      blocksSight: sight * 2 > n,
+      height: entry.byPage ? propOf(entry.classId, 'height') : Number.isInteger(entry.height) && entry.height >= 0 ? entry.height : autoHeight,
+      blocksSight: entry.byPage ? propOf(entry.classId, 'blocksSight') : sight * 2 > n,
       blocked,
     };
   }

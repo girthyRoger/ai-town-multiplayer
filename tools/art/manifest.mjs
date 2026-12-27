@@ -30,13 +30,15 @@ export function loadManifest() {
   return { manifest, ...layout(manifest) };
 }
 
-/** data/map/interiors.json: the rooms inside buildings (town-4rn.4). */
+/** data/map/interiors.json: the rooms inside buildings (town-4rn.4), each with the tiles that all of them share. */
 export function loadInteriors() {
-  return JSON.parse(fs.readFileSync(INTERIORS_PATH, 'utf8'));
+  const { tileSource, tiles, ...interiors } = JSON.parse(fs.readFileSync(INTERIORS_PATH, 'utf8'));
+  for (const room of Object.values(interiors.layouts)) Object.assign(room, { tileSource, tiles });
+  return interiors;
 }
 
 /**
- * A composite that names a room layout (`{ "interior": "bedroom" }`) becomes that room drawn as
+ * A composite that names a room layout (`{ "interior": "houseRoom" }`) becomes that room drawn as
  * one image: its tiles cell by cell, then its sprites, as layers. So a room is defined once, in
  * data/map/interiors.json, and the hash of the manifest covers it. A cell of the image is empty
  * exactly when its tile has no art (`interiorEmptyCells`): every other cell has a whole tile.

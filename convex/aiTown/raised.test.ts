@@ -125,6 +125,8 @@ const A = placedId('bakery', LOT.x, LOT.y);
 const B = placedId('bakery', OTHER.x, OTHER.y);
 const front = { x: LOT.x + 1, y: LOT.y + 6 };
 const layout = LAYOUTS.bakeryRoom;
+// A bakery has no spot for a chest: one stands on a cell of its floor that is free.
+const SPOTS = [...layout.spots, { kind: 'chest', at: [4, 4] }];
 const inRoom = (slot: number, [dx, dy]: number[]) => {
   const [x0, y0] = roomRect(slot, layout);
   return { x: x0 + dx, y: y0 + dy };
@@ -222,7 +224,7 @@ describe('one is taken down', () => {
   test('what somebody stored in it lies in front of the door, theirs, and what is kept by the ids of its things is gone', () => {
     const t = placedTown([], { placed: BAKERIES() });
     const { world } = t.game;
-    const { x, y } = inRoom(0, layout.spots.find((s) => s.kind === 'chest')!.at);
+    const { x, y } = inRoom(0, SPOTS.find((s) => s.kind === 'chest')!.at);
     const chest = addPlaced(world, { kind: 'chest', x, y, area: A });
     world.stores.set('chest of p:1', { store: chest.id, character: 'human p:1', items: [{ kind: 'flour', count: 7 }] });
     world.rents = { day: 1, paid: [{ character: 'human p:1', thing: chest.id }, { character: 'human p:1', thing: 'windmill' }] };
@@ -235,7 +237,7 @@ describe('one is taken down', () => {
   });
 
   describe('nothing of what was in it is lost', () => {
-    const at = (kind: string, building = 0) => inRoom(building, layout.spots.find((s) => s.kind === kind)!.at);
+    const at = (kind: string, building = 0) => inRoom(building, SPOTS.find((s) => s.kind === kind)!.at);
     const OVEN = placedId('oven', at('oven').x, at('oven').y);
     /** A town with Bram's bakery, or nobody's, a chest in it, and these goods of each character in that. */
     const stocked = (stored: Record<string, Carrying[]>, { abandoned = false, players = [] as SerializedPlayer[], world = {} as Partial<SerializedWorld>, worldMap = map } = {}) => {
@@ -456,7 +458,8 @@ test('a row of a kind that this release does not know is left out of the map, an
   const kiln = { id: 'kiln:3,3', kind: 'kiln', x: 3, y: 3, idleFor: 0 };
   const shelf = { id: 'counter:4,4', kind: 'counter', x: 4, y: 4, area: kiln.id, idleFor: 0 };
   const t = placedTown([], { placed: new Map([...standing(SMITHY), [kiln.id, kiln], [shelf.id, shelf]]) });
-  expect(t.game.worldMap.things.slice(map.things!.length).map((x) => x.kind)).toEqual(['smithy']);
+  // The smithy, its two doors and what is fitted in it.
+  expect(t.game.worldMap.things.slice(map.things!.length).map((x) => x.kind)).toEqual(['smithy', 'door', 'door', 'furnace', 'anvil', 'counter']);
   expect(console.warn).toHaveBeenCalledTimes(1);
   expect(console.warn).toHaveBeenCalledWith('Left out of the map, as this release does not know what they are: kiln:3,3, counter:4,4');
   t.pass(1);
