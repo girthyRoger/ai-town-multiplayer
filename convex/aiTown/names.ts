@@ -9,6 +9,12 @@ export const SOMEONE = 'someone';
 /** The game itself, as the author of notices in a conversation (town-a6y). Not a player. */
 export const TOWN_VOICE = 'The town';
 
+/**
+ * What stands for whoever it is, or for the game or its host, where the server's sentences have a name for others: "Somebody took
+ * down the smithy", "Others paid you". No character is called so, nor by any other word that this module exports (reservedNames.ts).
+ */
+export const NO_NAMES: readonly string[] = ['you', 'they', 'them', 'somebody', 'no one', 'nobody', 'anyone', 'anybody', 'everyone', 'everybody', 'others', 'the host', 'the game'];
+
 type Lookup =
   | ReadonlyMap<string, { name: string }>
   | ((playerId: string) => { name: string } | null | undefined);

@@ -42,6 +42,7 @@ import { dayOf, loadChapter } from './aiTown/chapter';
 import { HOST_KEEPS, isOldEdition } from './aiTown/edition';
 import { humansOf, startTownAgain } from './startAgain';
 import { deleteBatch } from './util/deleteBatch';
+import { validatePlayerName } from './util/playerToken';
 
 // Clear all of the tables except for the embeddings cache.
 const excludedTables: Array<TableNames> = ['embeddingsCache'];
@@ -785,6 +786,17 @@ export const startAgain = internalMutation({
     }
     return { status: 'queued' as const, ...(await startTownAgain(ctx, HOST_KEEPS)) };
   },
+});
+
+// For a host: the characters whose names are not allowed any more, and why: `npx convex run testing:namesNotAllowed`. The rule is asked
+// as a character is made, so those made before it stay as they are (town-b4k). It changes nothing.
+export const namesNotAllowed = internalQuery({
+  args: {},
+  handler: async (ctx) =>
+    (await ctx.db.query('characters').collect()).flatMap(({ name, owner }) => {
+      const why = validatePlayerName(name);
+      return why === null ? [] : [{ name, owner, why }];
+    }),
 });
 
 // Whether the town has started again, for a host or for a new edition: there is a world of this edition, which is
