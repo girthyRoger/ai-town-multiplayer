@@ -52,6 +52,34 @@ test('whoever pays has it for the night and sleeps there; the owner has the coin
   expect([(await t.me('Bram')).sleep.on, (await t.me('Rosa')).sleep.thingId]).toEqual(['ground', BED]);
 });
 
+test('whoever is told that they sleep in the bed does so in that one or not at all, and is told if not', async () => {
+  const walksOn: Array<[string, (t: Awaited<ReturnType<typeof town>>) => Promise<unknown>, string]> = [
+    ['none', (t) => t.change('Rosa', { position: BY.middle }), 'The bed is not within your reach.'],
+    // Another bed of hers for the night is not taken in its place.
+    ['none', (t) => t.change('Rosa', { position: BY.beds[1] }), 'The bed is not within your reach.'],
+    ['taken', (t) => t.change('Bram', { sleep: { on: 'bed', thingId: BED, since: NOW } }), 'The bed is not free for you.'],
+  ];
+  for (const [reason, change, why] of walksOn) {
+    const t = await town({ fitted: [{ id: BED, price: 5 }, { id: OTHER, price: 5 }] });
+    const other = t.rows('placed').find((r) => r.id === OTHER);
+    await t.db.patch(other._id, { guest: { character: t.characters.Rosa, until: 2 * DAY_MS } });
+    await t.as('Rosa', rent);
+    await t.engine();
+    expect(await t.as('Rosa', sleep)).toMatchObject({ on: 'bed' });
+    expect(t.rows('inputs').at(-1)).toMatchObject({ name: 'sleep', args: { at: BED } });
+    await t.heard('Rosa');
+    await change(t);
+    await t.engine();
+    expect((await t.me('Rosa')).sleep).toBeUndefined();
+    expect((await t.heard('Rosa')).filter((e) => e.kind === 'notDone')).toMatchObject([{ command: 'sleep', reason, text: `You did not sleep after all. Why, at the time: ${why}` }]);
+    // The night is still theirs.
+    expect(t.rows('placed').find((r) => r.id === BED).guest).toMatchObject({ character: t.characters.Rosa });
+  }
+  const onGround = await town({ rosa: { at: BY.middle, ...tired } });
+  expect(await onGround.as('Rosa', sleep)).toMatchObject({ on: 'ground' });
+  expect(onGround.rows('inputs').at(-1).args).not.toHaveProperty('at');
+});
+
 test('nobody else can pay for a night that is paid for, or for a bed that someone is asleep in', async () => {
   const paid = await town({ rosa: { at: BY.beds[0], coins: 20 } });
   await paid.db.patch(paid.rows('placed').find((r) => r.id === BED)._id, { guest: { character: 'someone', until: 2 * DAY_MS } });

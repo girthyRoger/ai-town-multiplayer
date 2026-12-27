@@ -70,6 +70,21 @@ test.each(Object.entries(CASES) as Array<[Aimed, Case]>)('%s is done to the thin
   expect([t.near, t.far]).not.toContain(plan('gone:1,1'));
 });
 
+// Older than the commands that are declared, so that the type checker does not ask for it (commands.ts).
+test('sleep is in the bed that its player was told of, or not at all; one that says none is for the nearest', () => {
+  const lies = (pick: (t: ReturnType<typeof twoOf>) => string | undefined) => {
+    const t = twoOf({ kind: 'bed', who: { energy: { value: 15 } } });
+    const at = pick(t);
+    try {
+      t.input('sleep', { playerId: 'p:1', ...(at ? { at } : {}) });
+    } catch (e: any) {
+      return e.message;
+    }
+    return Object.entries({ near: t.near, far: t.far }).find(([, id]) => id === t.p('p:1').sleep?.thingId)?.[0];
+  };
+  expect([lies(() => undefined), lies((t) => t.near), lies((t) => t.far), lies(() => 'bed:1,1')]).toEqual(['near', 'near', 'far', "Can't sleep: none"]);
+});
+
 test('someone who walks on past two workbenches of theirs has the one taken down that they were told of, or is told that it was not', () => {
   const [A, B] = [NEAR, FAR].map(({ x, y }) => placedId('workbench', x, y));
   const beside = (x: number) => placedTown([person('p:1', x, LOT.y + 1)], { placed: standing(...[NEAR, FAR].map((at) => ({ kind: 'workbench', ...at, owner }))) });

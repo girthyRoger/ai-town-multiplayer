@@ -104,7 +104,7 @@ import { FOODS, isFood } from './aiTown/foods';
 import { MakePlan, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
 import { outOfArms } from './aiTown/recipeTable';
 import { applyPick, planPick } from './aiTown/picking';
-import { RENTS, USE_OF, feesDue, isRented, kindsToRent, lettingTo, maySleepIn, planRent, rentRefusal, rentedText } from './aiTown/rents';
+import { RENTS, USE_OF, feesDue, isRented, kindsToRent, lettingTo, planRent, rentRefusal, rentedText } from './aiTown/rents';
 import { applyRent } from './aiTown/rentCommands';
 import { FishPlan, planFish } from './aiTown/fishing';
 import { seedOf } from './aiTown/chance';
@@ -125,6 +125,7 @@ import { aThing, capital, listNames, playerName, SOMEONE } from './aiTown/names'
 import { About, Asked, aboutOf } from './aiTown/about';
 import {
   BED,
+  bedFor,
   BERRY_BUSH,
   DOOR,
   SOIL,
@@ -2452,19 +2453,17 @@ export const sleep = mutation({
     if (!me.energy) {
       throw new ConvexError("You don't need to sleep.");
     }
-    // In the free bed within reach (town-4rn.4), else on the ground; the engine decides the same way.
+    // In the free bed within reach (town-4rn.4), else on the ground; which the engine is told, as it decides the same way.
     // It has the walk they are on go on until now, so that is where they are, not where its last step saved them.
-    const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const map = await mapAfter(ctx.db, world, carry);
-    const taken = new Set(world.players.map((p) => p.id !== me.id && carry.carrierOf(p.id)?.sleep?.thingId));
-    const bed = thingWithinReach(map?.things ?? [], BED, { ...me, position: positionAt(me, Date.now()) }, (t) => taken.has(t.id) || !maySleepIn(carry.town.world, t, me));
+    const carry = await carryState(ctx.db, worldStatus.engineId, world, true);
+    const { bed } = bedFor(carry.town, { ...me, position: positionAt(me, Date.now()) });
     if (!maySleep(me.energy, bed ? 'bed' : 'ground')) {
       throw new ConvexError("You're not tired.");
     }
     await keepWorldAlive(ctx, worldStatus);
     // Before the sleep is sent: from then on my arms count as empty (carryState).
     const dropping = await willDrop(ctx, worldStatus, world, me, args.contract);
-    await sendInput(ctx, worldStatus, 'sleep', { playerId: me.id, ...because });
+    await sendInput(ctx, worldStatus, 'sleep', { playerId: me.id, ...(bed ? { at: bed.id } : {}), ...because });
     const on = bed ? ('bed' as const) : ('ground' as const);
     return { on, where: SLEEP_SPOTS[on].told, already: false, ...dropping, ...fading };
   },
