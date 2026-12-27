@@ -1,121 +1,46 @@
 // The bookshelf (town-0jt.2): next to it a character buys a book for coins and reads those they have bought, whenever they
 // like; neither takes any time. A book is no goods: it is not carried, traded or stored. That a character has bought it
-// is kept with them, as coins are, through leaving, dying and a chapter's end, until the town starts over.
-//
-// What a book says is written from the game's own tables as it is read, so that it tells the numbers as they are: a new
-// crop, recipe or food is in it by its row. Nothing here is a number of the game.
+// is kept with them, as coins are, through leaving, dying and a chapter's end, until the town starts over. A book tells how
+// the game works, and never unlocks anything (town-0jt.4). What each says is in bookText.ts.
 //
 // The rules here work on plain data, as in buyers.ts, so the engine and the player API (which answers before the
 // engine has applied the command) decide in the same way. The command is in bookCommands.ts.
+import { ECONOMY_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, knows } from '../contract';
 import type { Actor } from './actor';
 import { BOOKSHELF } from './board';
+import { BookSection, Reading, TITLES, WRITTEN } from './bookText';
 import { coinsText } from './chapter';
-import { DAY_MS } from './clock';
 import { thingsInReach } from './containers';
-import { MILL_MS, WINDMILL } from './crafting';
-import { TILL_MS } from './farming';
-import { BUCKET_WATERS, REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
-import { hasFire } from './fires';
-import { LADDER } from './foodWear';
-import { FOODS, Food, WHOLE_MEAL } from './foods';
-import { FEELINGS, FIRST_AT, SECOND_AT } from './mood';
-import { aThing, capital, listNames } from './names';
-import { BookId, RECIPES } from './recipeTable';
-import { CROPS, FALLOW_LASTS_MS, SOIL_LASTS_MS } from './soil';
-import { STACK_KINDS, told } from './stacks';
+import { listNames } from './names';
+import type { BookId } from './recipeTable';
 import type { ThingDef } from './things';
 
-/** One part of a book, as `read` tells it. */
-export type BookSection = { kind: 'book'; text: string; lines: string[] };
-const section = (text: string, lines: string[]): BookSection => ({ kind: 'book', text, lines });
-
-// ---------------------------------------------------------------------------
-// What the books say
-// ---------------------------------------------------------------------------
-
-const some = (count: number, what: string) => `${count} ${what}${count === 1 ? '' : 's'}`;
-/** Game time in words, exactly: "7 town days", "1 minute 30 seconds". */
-export function timeText(ms: number): string {
-  const days = ms / DAY_MS;
-  if (days >= 1 && Number.isInteger(days * 2)) return some(days, 'town day');
-  const seconds = Math.round(ms / 1000);
-  const [minutes, rest] = [Math.floor(seconds / 60), seconds % 60];
-  return [...(minutes ? [some(minutes, 'minute')] : []), ...(rest || !minutes ? [some(rest, 'second')] : [])].join(' ');
-}
-const DAY_LINE = `A town day is ${some(DAY_MS / 60_000, 'minute')}.`;
-
-/** How many a cell gives, by how many cells of its field touch it: those that give as many are told together. */
-function yieldText(kind: string, yields: (touching: number) => number): string {
-  const byCount = new Map<number, number[]>();
-  for (const touching of [0, 1, 2, 3, 4]) byCount.set(yields(touching), [...(byCount.get(yields(touching)) ?? []), touching]);
-  if (byCount.size === 1) return `A cell of ${kind} gives ${yields(0)}, whatever is beside it.`;
-  const each = [...byCount].map(([count, touching]) => `${count} with ${listNames(touching.map(String)).replace(/ and /, ' or ')}`);
-  return `What a cell of ${kind} gives goes by how many of the 4 cells beside it are of the same field: ${each.join(', ')}.`;
-}
-
-const farmingBook = (): BookSection[] => [
-  section('Crops', [
-    DAY_LINE,
-    'A crop grows only while it is watered. One newly sown waits for its first watering, and one whose watering has run out waits as it is; a ripe one needs no water.',
-    ...Object.entries(CROPS).flatMap(([kind, { ripensMs, waterLastsMs, withersMs, yields }]) => [
-      `${capital(kind)} is ripe after ${timeText(ripensMs)} of being watered. A watering lasts ${timeText(waterLastsMs)}, and after ${timeText(withersMs)} without water it withers.`,
-      yieldText(kind, yields),
-    ]),
-  ]),
-  section('Soil', [
-    `Tilling a cell usually takes ${timeText(TILL_MS)}, sowing one ${timeText(SOW_MS)}, watering one ${timeText(WATER_MS)}, and harvesting one ${timeText(REAP_MS)}. A bucket waters ${some(BUCKET_WATERS, 'cell')}.`,
-    `Soil that was never planted is grass again after ${timeText(SOIL_LASTS_MS)}, and soil that has grown a crop ${timeText(FALLOW_LASTS_MS)} after it was harvested.`,
-  ]),
-];
-
-/** How long what spoils keeps, in a room and out in the town. */
-const keepsText = (kind: string, keepsMs: number, keepsOutdoorsMs = keepsMs) =>
-  `${capital(kind)} ${FOODS[kind]?.many ? 'keep' : 'keeps'} ${timeText(keepsMs)} in a room${keepsOutdoorsMs === keepsMs ? ' or out in the town' : `, and ${timeText(keepsOutdoorsMs)} out in the town`}.`;
-
-/** What eating one does. */
-const mealText = (kind: string, { fills, many, feeling }: Food) => {
-  const [fill, lift, leave] = many ? ['fill', 'lift', 'leave'] : ['fills', 'lifts', 'leaves'];
-  const def = feeling && FEELINGS[feeling];
-  return `${capital(kind)} ${fill} ${fills >= WHOLE_MEAL ? 'you up' : `${Math.round((100 * fills) / WHOLE_MEAL)}% of you`} and ${def ? `${lift} your spirits by ${def.strength}, for ${timeText(def.lastsMs)}` : `${leave} no feeling`}.`;
+/** The coins for each, and the first contract that knows of it: a CLI from before a trade has no use for its book. */
+const FOR_SALE: Record<BookId, { price: number; since: string }> = {
+  fishing: { price: 5, since: TOOLS_CONTRACT },
+  farming: { price: 10, since: ECONOMY_CONTRACT },
+  cooking: { price: 10, since: ECONOMY_CONTRACT },
+  tools: { price: 10, since: TOOLS_CONTRACT },
+  building: { price: 10, since: SMITHY_CONTRACT },
+  mining: { price: 10, since: SMITHY_CONTRACT },
+  smithing: { price: 25, since: SMITHY_CONTRACT },
 };
-const wearLines = () => {
-  const shares = LADDER.slice(1).map((share) => (share ? `${Math.round(share * 100)}%` : 'nothing'));
-  return [
-    `The same food again and again lifts your spirits less: the first gives all it can, and the next ones ${listNames(shares)}. Eaten again while its feeling lasts, it adds nothing to it, and counts all the same.`,
-    'Each town day without that food takes it one step back. The town day that begins with eating it is not one without it.',
-  ];
-};
+/** Every book, one a trade (town-p59.11), by the word it is bought and read with. */
+export const BOOKS: Record<string, { title: string; price: number; since: string; write: (on: Reading) => BookSection[] }> = Object.fromEntries(
+  (Object.keys(FOR_SALE) as BookId[]).map((book) => [book, { title: TITLES[book], ...FOR_SALE[book], write: WRITTEN[book] }]),
+);
+/** Whether a CLI is told of a book. The engine leaves none out. */
+export const knowsBook = (contract: string | undefined) => (book: string) => knows(contract, BOOKS[book].since);
+type Known = (book: string) => boolean;
+const shelved = (known: Known = () => true) => Object.keys(BOOKS).filter(known);
 
-const recipesIn = (book: BookId) => Object.entries(RECIPES).filter(([, recipe]) => recipe.book === book);
-/** Of goods that nothing is made into, as what is caught or picked, the cookbook tells how long they keep. */
-const keptIn = (kind: string) => RECIPES[kind]?.book ?? 'cooking';
-const cookingBook = (): BookSection[] => [
-  section('Recipes', [
-    `Flour, at ${aThing(WINDMILL)}: 1 wheat out of your arms. Each usually takes ${timeText(MILL_MS)}.`,
-    ...recipesIn('cooking').map(([makes, { at, takes, from, ms }]) => {
-      const where = !at ? 'wherever you are' : `at ${hasFire(at) ? `a lit ${at}` : aThing(at)}`;
-      return `${capital(makes)}, ${where}: ${listNames(Object.entries(takes).map(([kind, count]) => told({ kind, count })))} ${from === 'arms' ? 'out of your arms' : 'put into it'}. Each usually takes ${timeText(ms)}.`;
-    }),
-  ]),
-  section('How long food keeps', [DAY_LINE, ...Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs, keepsOutdoorsMs }]) => (keepsMs === undefined || keptIn(kind) !== 'cooking' ? [] : [keepsText(kind, keepsMs, keepsOutdoorsMs)]))]),
-  section('What food does for you', [
-    `The feelings that different foods leave add up. All your feelings together make you content from ${FIRST_AT}, and happy from ${SECOND_AT}.`,
-    ...Object.entries(FOODS).map(([kind, food]) => mealText(kind, food)),
-    ...wearLines(),
-  ]),
-];
-
-/** Every book, by the word it is bought and read with. Another is a row here. */
-export const BOOKS: Record<string, { title: string; price: number; write: () => BookSection[] }> = {
-  farming: { title: 'Farming', price: 10, write: farmingBook },
-  cooking: { title: 'Cooking', price: 10, write: cookingBook },
-};
 export type Book = { book: string; title: string; price: number };
 const bookOf = (book: string): Book => ({ book, title: BOOKS[book].title, price: BOOKS[book].price });
-/** The book a player names: "farming", "the Farming book"; undefined: there is none. */
-export function bookNamed(name: string): string | undefined {
-  const asked = name.trim().toLowerCase().replace(/^the\s+/, '').replace(/\s+book$/, '');
-  return Object.keys(BOOKS).find((book) => book === asked || BOOKS[book].title.toLowerCase() === asked);
+const plain = (name: string) => name.trim().toLowerCase().replace(/’/g, "'").replace(/^(the|a)\s+/, '').replace(/\s+book$/, '');
+/** The book a player names: "farming", "the farming book", or by its title or either half of it, "Still Waters"; undefined: there is none. */
+export function bookNamed(name: string, known?: Known): string | undefined {
+  const asked = plain(name);
+  return shelved(known).find((book) => [book, BOOKS[book].title, ...BOOKS[book].title.split(': ')].some((called) => plain(called) === asked));
 }
 
 // ---------------------------------------------------------------------------
@@ -130,14 +55,14 @@ type NoShelf = { ok: false; reason: 'noShelf' } | { ok: false; reason: 'noBook';
 export type BuyPlan = ({ ok: true } & Book) | NoShelf | ({ ok: false; reason: 'bought' } & Book) | ({ ok: false; reason: 'coins'; coins: number } & Book);
 export type ReadPlan = ({ ok: true } & Book) | NoShelf | ({ ok: false; reason: 'notBought' } & Book);
 
-function shelved(things: ThingDef[], who: Actor, name: string): ({ ok: true } & Book) | NoShelf {
+function named(things: ThingDef[], who: Actor, name: string, known?: Known): ({ ok: true } & Book) | NoShelf {
   if (!atShelf(things, who)) return { ok: false, reason: 'noShelf' };
-  const book = bookNamed(name);
+  const book = bookNamed(name, known);
   return book ? { ok: true, ...bookOf(book) } : { ok: false, reason: 'noBook', name };
 }
 
-export function planBuy(things: ThingDef[], who: Actor, name: string): BuyPlan {
-  const found = shelved(things, who, name);
+export function planBuy(things: ThingDef[], who: Actor, name: string, known?: Known): BuyPlan {
+  const found = named(things, who, name, known);
   if (!found.ok) return found;
   if (hasBought(who, found.book)) return { ...found, ok: false, reason: 'bought' };
   const { coins = 0 } = who;
@@ -150,18 +75,18 @@ export function applyBuy(who: Actor, { book, price }: BuyPlan & { ok: true }) {
   who.books = [...(who.books ?? []), book];
 }
 
-export function planRead(things: ThingDef[], who: Actor, name: string): ReadPlan {
-  const found = shelved(things, who, name);
+export function planRead(things: ThingDef[], who: Actor, name: string, known?: Known): ReadPlan {
+  const found = named(things, who, name, known);
   return found.ok && !hasBought(who, found.book) ? { ...found, ok: false, reason: 'notBought' } : found;
 }
 
 /** The books on the shelf as a player sees them; and what they can do with each now, in reach of it. */
 export type BookView = Book & { bought: boolean };
-export const booksView = (who: { books?: string[] }): BookView[] => Object.keys(BOOKS).map((book) => ({ ...bookOf(book), bought: hasBought(who, book) }));
-/** The shelf in a line: "Farming, 10 coins; Cooking, bought". */
-export const shelfText = (books: BookView[]) => books.map(({ title, price, bought }) => `${title}, ${bought ? 'bought' : coinsText(price)}`).join('; ');
-export const bookActions = (shelf: ThingDef, who: Actor): string[] =>
-  Object.keys(BOOKS).flatMap((book) => (planRead([shelf], who, book).ok ? [`read ${book}`] : planBuy([shelf], who, book).ok ? [`buy ${book}`] : []));
+export const booksView = (who: { books?: string[] }, known?: Known): BookView[] => shelved(known).map((book) => ({ ...bookOf(book), bought: hasBought(who, book) }));
+/** The shelf in a line, with the word each is bought by: "Hammer and Tongs (smithing), 25 coins; The Tiller's Almanac (farming), bought". */
+export const shelfText = (books: BookView[]) => books.map(({ book, title, price, bought }) => `${title} (${book}), ${bought ? 'bought' : coinsText(price)}`).join('; ');
+export const bookActions = (shelf: ThingDef, who: Actor, known?: Known): string[] =>
+  shelved(known).flatMap((book) => (planRead([shelf], who, book).ok ? [`read ${book}`] : planBuy([shelf], who, book).ok ? [`buy ${book}`] : []));
 
 // ---------------------------------------------------------------------------
 // Words
@@ -169,12 +94,12 @@ export const bookActions = (shelf: ThingDef, who: Actor): string[] =>
 
 export const boughtBookText = ({ book, title, price }: Book) => `You bought the book "${title}" for ${coinsText(price)}. Next to the bookshelf, town read ${book} reads it.`;
 
-export function bookRefusal(plan: (BuyPlan | ReadPlan) & { ok: false }): string {
+export function bookRefusal(plan: (BuyPlan | ReadPlan) & { ok: false }, known?: Known): string {
   switch (plan.reason) {
     case 'noShelf':
       return "There's no bookshelf within reach.";
     case 'noBook':
-      return `There is no book "${plan.name.trim()}" on the bookshelf. The books are: ${Object.keys(BOOKS).join(', ')}.`;
+      return `There is no book "${plan.name.trim()}" on the bookshelf. The books are: ${shelved(known).join(', ')}.`;
     case 'bought':
       return `You have bought the book "${plan.title}" already: town read ${plan.book}.`;
     case 'coins':
@@ -183,8 +108,12 @@ export function bookRefusal(plan: (BuyPlan | ReadPlan) & { ok: false }): string 
       return `You haven't bought the book "${plan.title}": town buy ${plan.book}, ${coinsText(plan.price)}.`;
   }
 }
-/** Reading next to a bookshelf without saying what. */
-export const WHICH_BOOK = `Say which book: ${Object.keys(BOOKS).map((book) => `town read ${book}`).join(', ')}.`;
+/** Reading next to a bookshelf without saying what: of those they have bought. */
+export function whichBook(who: { books?: string[] }, known?: Known): string {
+  const mine = shelved(known).filter((book) => hasBought(who, book));
+  return mine.length ? `Say which book: ${mine.map((book) => `town read ${book}`).join(', ')}.` : "You haven't bought a book yet: town buy <book> buys one.";
+}
 
 /** What the bookshelf is, for the player API's EFFECTS. */
-export const shelfEffect = () => `A bookshelf has books for sale: ${Object.keys(BOOKS).map((book) => `${BOOKS[book].title} (${coinsText(BOOKS[book].price)})`).join(' and ')}. Next to it, town buy <book> buys one, and town read <book> reads one you have bought, as often as you like.`;
+export const shelfEffect = (contract: string | undefined) =>
+  `A bookshelf has books for sale, one a trade: ${listNames(shelved(knowsBook(contract)).map((book) => `${book} (${coinsText(BOOKS[book].price)})`))}. Next to it, town buy <book> buys one, and town read <book> reads one you have bought, as often as you like.`;

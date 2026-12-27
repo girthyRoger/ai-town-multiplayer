@@ -1,81 +1,279 @@
-// The bookshelf (town-0jt.2): what the books say, from the game's own tables, and what stays with a character. What
-// players are told by the commands is in convex/town.test.ts.
-import { BOOKS, timeText } from './books';
+// The books (town-0jt.2, town-p59.9, town-beo.9, town-r1r.6): that each trade's tells all of it, out of the game's own tables,
+// and no other what its things cost; what can be bought; and what stays with a character. What players are told by the
+// commands is in convex/town.test.ts.
+import { ECONOMY_CONTRACT } from '../contract';
+import { defaultWorldMap } from '../map';
+import { NUMBERS } from './bookNumbers';
+import { BOOK_OF, JOBS, TITLES, timeText } from './bookText';
+import { BOOKS, bookNamed, booksView, knowsBook, shelfText, whichBook } from './books';
+import { BUILDS, BUILDING_SITE, isBuild, spotsOf } from './builds';
+import { RELEASED_CONTRACT } from './busySpot.forTests';
+import { BUYERS } from './buyers';
+import { coinsText } from './chapter';
+import { CHOP_MS } from './chopping';
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
+import { BARREL, CONTAINERS } from './containers';
+import { MILL_MS } from './crafting';
+import { TILL_MS } from './farming';
+import { REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
+import { FIRES } from './fires';
+import { CATCH } from './fishing';
+import { FITTINGS } from './fittings';
+import { FOODS } from './foods';
+import { FEELINGS } from './mood';
+import { aThing } from './names';
+import { oldTown } from './oldTown.forTests';
+import { STUMP } from './reach';
+import { BookId, RECIPES } from './recipeTable';
 import { CROPS } from './soil';
-import { RECIPES } from './recipes';
-import { STACK_KINDS } from './stacks';
-import { THING_KINDS, thingsInView } from './things';
+import { STACK_KINDS, WOOD, some, stackLimit, told } from './stacks';
+import { STORES, storeHolds } from './stores';
+import { SOIL, THING_KINDS, thingsInView } from './things';
+import { COPPER_ROCK, IRON_ROCK, RUBBLE } from './toldKinds';
+import { TIERS, TOOLS, isTool } from './tools';
+import { WORKS } from './works';
 
 const SHELF = { id: 'bookshelf:1', kind: 'bookshelf', cells: [[9, 4]] };
-const said = (book: string) => BOOKS[book].write().flatMap((s) => s.lines);
+const map = defaultWorldMap();
+const ALL = Object.keys(BOOKS) as BookId[];
 
-test('the books tell the real numbers (criteria 6, 7)', () => {
-  expect(said('farming')).toEqual([
-    'A town day is 60 minutes.',
-    'A crop grows only while it is watered. One newly sown waits for its first watering, and one whose watering has run out waits as it is; a ripe one needs no water.',
-    'Wheat is ripe after 7 town days of being watered. A watering lasts 2 town days, and after 7 town days without water it withers.',
-    'What a cell of wheat gives goes by how many of the 4 cells beside it are of the same field: 1 with 0 or 1, 2 with 2 or 3, 3 with 4.',
-    'Potato is ripe after 4 town days of being watered. A watering lasts 4 town days, and after 7 town days without water it withers.',
-    'A cell of potato gives 2, whatever is beside it.',
-    'Pumpkin is ripe after 10 town days of being watered. A watering lasts 1 town day, and after 7 town days without water it withers.',
-    'A cell of pumpkin gives 1, whatever is beside it.',
-    'Tilling a cell usually takes 20 seconds, sowing one 5 seconds, watering one 1 minute, and harvesting one 2 seconds. A bucket waters 5 cells.',
-    'Soil that was never planted is grass again after 1 town day, and soil that has grown a crop 7 town days after it was harvested.',
-  ]);
-  expect(said('cooking')).toEqual([
-    'Flour, at a windmill: 1 wheat out of your arms. Each usually takes 1 second.',
-    'Bread, at a lit oven: 1 flour and 1 water put into it. Each usually takes 20 seconds.',
-    'Fish tacos, at a lit oven: 1 flour, 1 water and 1 cooked fish put into it. Each usually takes 1 minute.',
-    'Blueberry muffin, at a lit oven: 1 flour, 1 water and 1 berry put into it. Each usually takes 3 minutes.',
-    'Pumpkin pie, at a lit oven: 1 flour, 1 water and 1 pumpkin put into it. Each usually takes 5 minutes.',
-    'Cooked fish, at a lit fire pit: 1 raw fish out of your arms. Each usually takes 1 minute.',
-    'Baked potato, at a lit fire pit: 1 potato put into it. Each usually takes 30 seconds.',
-    'Pumpkin soup, at a lit fire pit: 1 pumpkin and 1 water put into it. Each usually takes 1 minute.',
-    'Fish stew, at a lit fire pit: 1 cooked fish, 1 potato and 1 water put into it. Each usually takes 3 minutes.',
-    'A town day is 60 minutes.',
-    'Bread keeps 7 town days in a room, and 2 town days out in the town.',
-    'Raw fish keeps 2 town days in a room or out in the town.',
-    'Cooked fish keeps 4 town days in a room, and 2 town days out in the town.',
-    'Berries keep 3 town days in a room, and 2 town days out in the town.',
-    'Baked potato keeps 4 town days in a room, and 2 town days out in the town.',
-    'Pumpkin soup keeps 3 town days in a room, and 2 town days out in the town.',
-    'Fish stew keeps 5 town days in a room, and 2 town days out in the town.',
-    'Fish tacos keep 3 town days in a room, and 2 town days out in the town.',
-    'Blueberry muffin keeps 7 town days in a room, and 2 town days out in the town.',
-    'Pumpkin pie keeps 10 town days in a room, and 3 town days out in the town.',
-    'The feelings that different foods leave add up. All your feelings together make you content from 15, and happy from 35.',
-    'Bread fills you up and lifts your spirits by 10, for 1 town day.',
-    'Cooked fish fills you up and lifts your spirits by 5, for 1 town day.',
-    'Baked potato fills you up and lifts your spirits by 5, for 1 town day.',
-    'Pumpkin soup fills you up and lifts your spirits by 10, for 1 town day.',
-    'Fish tacos fill you up and lift your spirits by 10, for 1 town day.',
-    'Fish stew fills you up and lifts your spirits by 15, for 1 town day.',
-    'Blueberry muffin fills you up and lifts your spirits by 15, for 1 town day.',
-    'Pumpkin pie fills you up and lifts your spirits by 20, for 1 town day.',
-    'Berries fill 25% of you and leave no feeling.',
-    'The same food again and again lifts your spirits less: the first gives all it can, and the next ones 67%, 33% and nothing. Eaten again while its feeling lasts, it adds nothing to it, and counts all the same.',
-    'Each town day without that food takes it one step back. The town day that begins with eating it is not one without it.',
+type Line = { under: string; line: string };
+const linesOf = (book: string, contract?: string): Line[] => BOOKS[book].write({ map, contract }).flatMap(({ text, lines }) => lines.map((line) => ({ under: text, line })));
+const wholeText = (book: string, contract?: string) => BOOKS[book].write({ map, contract }).flatMap(({ text, lines }) => [text, ...lines]).join('\n');
+
+/** What else a word begins, which it then is not: "copper" is not told of by "copper ore". */
+const longer = (text: string) => {
+  const last = text.replace(/^\d+ /, '').toLowerCase();
+  return [...Object.keys(STACK_KINDS), ...Object.keys(THING_KINDS)].filter((kind) => kind.startsWith(`${last} `)).map((kind) => kind.slice(last.length));
+};
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const has = (line: string, text: string) => new RegExp(`(?<![\\w.])${escaped(text)}(?!\\w|\\.\\d${longer(text).map((rest) => `|${escaped(rest)}\\b`).join('')})`, 'i').test(line);
+
+// ---------------------------------------------------------------------------
+// Every row there is, and what a book has to say of it
+// ---------------------------------------------------------------------------
+
+const goodsIn = (takes: Record<string, number>) => Object.entries(takes).map(([kind, count]) => told({ kind, count }));
+const nameOf = (kind: string) => (BUILDS[kind] ?? FITTINGS[kind])?.names[0] ?? kind;
+const homeOf = (fitting: string) => Object.keys(BUILDS).find((kind) => spotsOf(kind).some((spot) => spot.kind === fitting));
+const isInTown = (kind: string) => isBuild(kind) || kind in FITTINGS || !!map.things?.some((t) => t.kind === kind);
+/** What each kind of work is called, and how long one piece of it takes; undefined: a later lane says. */
+const WORK_TOLD: Record<keyof typeof WORKS, [word: string, ms?: number]> = {
+  tilling: ['till', TILL_MS], planting: ['sow', SOW_MS], harvesting: ['harvest', REAP_MS], watering: ['water', WATER_MS], milling: ['wheat', MILL_MS],
+  baking: ['oven', RECIPES.bread.ms], cooking: ['campfire', RECIPES['cooked fish'].ms], fishing: ['bite', CATCH.mean], gutting: ['gutted fish', RECIPES['gutted fish'].ms],
+  chopping: ['cutting', CHOP_MS], toolmaking: ['wooden axe', RECIPES['wooden axe'].ms], sawing: ['plank', RECIPES.plank.ms],
+  smelting: ['copper ore', RECIPES.copper.ms], forging: ['nails', RECIPES.nails.ms], building: ['hammer'], repairing: ['taking down'], mining: ['ore'],
+};
+
+/** By table, its rows: of each, the things that are told together in a line, or under one heading. */
+const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
+  recipes: () => mapOf(RECIPES, ([makes, { at, takes, gives, ms }]) => [[makes, ...goodsIn(takes), timeText(ms), ...(at ? [nameOf(at)] : []), ...(gives ? [told({ kind: makes, count: gives })] : [])]]),
+  builds: () => mapOf(BUILDS, ([kind, { takes, size: [w, h], tool }]) => [[nameOf(kind), ...goodsIn(takes), w * h === 1 ? 'one cell' : `${w} by ${h}`, tool ?? 'bare hands', ...spotsOf(kind).map((s) => some(s.kind))]]),
+  fittings: () => mapOf(FITTINGS, ([kind, { takes }]) => (takes || homeOf(kind) ? [[nameOf(kind), ...goodsIn(takes ?? {})]] : [])),
+  tools: () => mapOf(TOOLS, ([kind]) => [toolFacts(kind)]),
+  works: () => mapOf(WORK_TOLD, ([, [word, ms]]) => [[word, ...(ms ? [timeText(ms)] : [])]]),
+  crops: () => mapOf(CROPS, ([kind, { ripensMs, waterLastsMs, withersMs, yields }]) => [[kind, ...[ripensMs, waterLastsMs, withersMs].map(timeText), ...[0, 4].map((beside) => `${yields(beside)}`)]]),
+  foods: () => mapOf(FOODS, ([kind, { fills, feeling }]) => [[kind, ...(feeling ? ['you up', `${FEELINGS[feeling].strength}`] : [`${fills}%`])]]),
+  fires: () => mapOf(FIRES, ([kind, { logMs }]) => [[nameOf(kind), timeText(logMs)]]),
+  // A barrel is of the old town, and in no book: the new one has none (town-b4k.9).
+  containers: () => Object.fromEntries(Object.entries(CONTAINERS).filter(([kind]) => isInTown(kind) && kind !== BARREL).map(([kind, holds]) => [kind, [[nameOf(kind), ...new Set(Object.values(holds).map(String))]]])),
+  goods: () =>
+    mapOf(STACK_KINDS, ([kind, { keepsMs, keepsOutdoorsMs }]) => [
+      ...(isTool(kind) ? [[kind]] : [[told({ kind, count: stackLimit(kind) }), 'arms carry']]),
+      ...(keepsMs === undefined ? [] : [[kind, timeText(keepsMs), timeText(keepsOutdoorsMs!)]]),
+      ...Object.values(BUYERS).flatMap(({ buys }) => (buys[kind] ? [[`${some(kind)} ${coinsText(buys[kind].price)} (${buys[kind].limit})`]] : [])),
+    ]),
+  // One of somebody's own has no limit (stores.ts).
+  stores: () => mapOf(STORES, ([store]) => [[store, `${storeHolds(store, WOOD) / stackLimit(WOOD)} times`]]),
+  rocks: () => mapOf({ [COPPER_ROCK]: 0, [IRON_ROCK]: 0 }, ([kind]) => [[kind]]),
+};
+const mapOf = <T>(table: Record<string, T>, facts: (row: [string, T]) => string[][]) => Object.fromEntries(Object.entries(table).map((row) => [row[0], facts(row)]));
+const toolFacts = (kind: string) => [kind, `${TIERS[TOOLS[kind].tier].speed} times as fast`, `${100 / TOOLS[kind].wears} ${JOBS[TOOLS[kind].job].uses}`];
+
+/** Every row that no book has, or whose book does not say what there is to say of it. */
+function untold(): string[] {
+  const books = Object.fromEntries(ALL.map((book) => [book, linesOf(book)]));
+  return (Object.keys(ROWS) as Array<keyof typeof ROWS>).flatMap((table) =>
+    Object.entries(ROWS[table]()).flatMap(([row, facts]) => {
+      const book = BOOK_OF[table](row);
+      if (!book) return [`${table}: "${row}" is in no book. Say in BOOK_OF (bookText.ts) which has it.`];
+      // The headings are part of what is said: a place, for all that is made there.
+      return facts.filter((all) => !books[book].some(({ under, line }) => all.every((fact) => has(`${under}: ${line}`, fact)))).map((all) => `${table}: "${row}" is not told in the book ${book}: ${all.join(', ')}`);
+    }),
+  );
+}
+
+test('every row of the game\'s tables is in one book, with its amounts, times, speeds, wear and sizes', () => {
+  expect(untold()).toEqual([]);
+  // A bucket in a can, and what is left of a tool of metal.
+  for (const [kind, { holds, scrap }] of Object.entries(TOOLS)) {
+    if (holds) expect(wholeText('farming')).toContain(`${holds} with ${aThing(kind)}`);
+    if (scrap) expect(wholeText('smithing')).toContain(told(scrap));
+  }
+});
+
+test('a row that is added without a book fails it by its name, and a new one with a book is told by itself', () => {
+  const added: Array<[Record<string, unknown>, string, unknown]> = [
+    [STACK_KINDS, 'gold ore', { limit: 10, names: ['gold ore'] }],
+    [FOODS, 'leek pie', { ...FOODS.bread }],
+    [STACK_KINDS, 'leek pie', { ...STACK_KINDS.bread, keepsMs: 3 * DAY_MS }],
+    [RECIPES, 'leek pie', { ...RECIPES.bread, takes: { leek: 2, flour: 1 } }],
+    [STACK_KINDS, 'leek', { limit: 12, names: ['leek', 'leeks'] }],
+    [CROPS, 'leek', { ...CROPS.wheat, ripensMs: 2 * DAY_MS, yields: () => 4 }],
+    [BUILDS, 'tower', { names: ['tower'], size: [3, 9], takes: { plank: 70 }, tool: 'hammer', owned: true }],
+  ];
+  try {
+    for (const [table, kind, row] of added) table[kind] = row;
+    expect(untold()).toEqual(['goods: "gold ore" is in no book. Say in BOOK_OF (bookText.ts) which has it.']);
+    expect(wholeText('farming')).toMatch(/Leek is ripe after 2 town days .* A cell gives 4, whatever is beside it\./);
+    expect(wholeText('cooking')).toMatch(/Leek pie: 2 leeks and 1 flour, 20 seconds\. .* keeps 3 town days in a room/);
+    expect(wholeText('building')).toMatch(/A tower: 70 planks, with a hammer.* It covers 3 by 9 cells/);
+  } finally {
+    for (const [table, kind] of added) delete table[kind];
+  }
+});
+
+test('what a thing is made of is in one book alone; how a tool works, in the one of all tools and in that of its trade', () => {
+  const costs = [...Object.entries(RECIPES), ...Object.entries(BUILDS), ...Object.entries(FITTINGS)].flatMap(([kind, { takes }]) => (takes ? [{ kind, takes }] : []));
+  for (const { kind, takes } of costs) {
+    // What a line is about stands before its colon.
+    const books = ALL.filter((book) => linesOf(book).some(({ line }) => has(line.split(':')[0], nameOf(kind)) && goodsIn(takes).every((some) => has(line, some))));
+    expect({ kind, books }).toEqual({ kind, books: [BOOK_OF[kind in RECIPES ? 'recipes' : kind in BUILDS ? 'builds' : 'fittings'](kind)] });
+  }
+  for (const [kind, { job }] of Object.entries(TOOLS)) {
+    const books = ALL.filter((book) => linesOf(book).some(({ line }) => toolFacts(kind).every((fact) => has(line, fact))));
+    expect({ kind, books: books.sort() }).toEqual({ kind, books: [...new Set(['tools', JOBS[job].book])].sort() });
+  }
+});
+
+test('no book names a building or a thing that the town has none of and nobody can build (town-b4k.9)', () => {
+  // What the game itself makes of others, a felled tree, a mined rock; and the rocks, which the new map brings.
+  const made = [STUMP, RUBBLE, SOIL, BUILDING_SITE, COPPER_ROCK, IRON_ROCK];
+  const kinds = Object.keys(THING_KINDS).filter((kind) => !isInTown(kind) && !made.includes(kind) && !(kind in STACK_KINDS));
+  const gone = (oldTown().places ?? []).map((p) => p.name.replace(/^the /, '')).filter((name) => !map.places?.some((p) => p.name === `the ${name}`) && !isBuild(name));
+  for (const book of ALL) expect({ book, names: [...kinds, ...gone].filter((name) => has(wholeText(book), name)) }).toEqual({ book, names: [] });
+  // What is somebody's to build is told with what it is part of.
+  const madeAt = { cooking: 'oven', farming: 'millstone', smithing: 'furnace', building: 'saw bench' };
+  for (const [book, fitting] of Object.entries(madeAt)) expect(wholeText(book)).toMatch(new RegExp(homeOf(fitting) ? `a ${homeOf(fitting)}'s (lit )?${fitting}` : `an? (lit )?${fitting}`));
+  expect(has('Flour is ground at a windmill.', 'windmill')).toBe(true);
+});
+
+test('a prospector is told where the rocks are, from the map as it is', () => {
+  const rocks = [[3, 4], [5, 6]].map(([x, y]) => ({ id: `r:${x}`, kind: COPPER_ROCK, cells: [[x, y]] }));
+  const says = (things: object[]) => BOOKS.mining.write({ map: { ...map, things } as typeof map })[0].lines.slice(1);
+  expect(says(rocks)).toEqual([expect.stringMatching(/^There are 2 copper rocks, at 4: 3; 6: 5, by the .+\.$/)]);
+  expect(says([])).toEqual([]);
+  expect(BOOKS.mining.write({}).length).toBeGreaterThan(0);
+});
+
+// ---------------------------------------------------------------------------
+// What later lanes bring
+// ---------------------------------------------------------------------------
+
+/** What the books say nothing of yet. The lane that brings its numbers (bookNumbers.ts) takes it out here, and the test after next checks what is said. */
+const STILL_TO_COME = ['raising', 'rocks', 'upkeep'];
+
+test('the numbers that the books are still without are those that no lane has brought', () => {
+  expect(['raising', 'rocks', 'upkeep'].filter((of) => !(of in NUMBERS))).toEqual(STILL_TO_COME);
+});
+
+test('and with them they tell of raising, mining and upkeep', () => {
+  const before = { ...NUMBERS };
+  try {
+    Object.assign(NUMBERS, {
+      raising: { pieceMs: 25_000, pieceEnergy: 0.5, piecesOf: (kind: string) => (kind === 'smithy' ? 60 : 0), lapsesAfterMs: DAY_MS },
+      rocks: { [COPPER_ROCK]: { ore: 'copper ore', gives: 4, ms: 300_000, backMs: 3 * DAY_MS, tier: 'wooden' } },
+      upkeep: { repairs: { workbench: { wood: 5 }, smithy: { wood: 30 }, stove: { wood: 10 } }, wears: { make: 1, day: 1 }, unusedMs: { workbench: 3 * DAY_MS, smithy: 7 * DAY_MS } },
+    });
+    const building = wholeText('building');
+    expect(building).toContain('A smithy: 60 wood, with a hammer, 25 minutes.');
+    expect(building).toContain('Each log or plank is a piece of work: 25 seconds with a mallet, and 0.5% of your energy.');
+    expect(building).toContain('nobody works on or brings anything to for 1 town day is gone');
+    expect(building).toContain('To mend what is worn out takes 30 wood for a smithy, 10 wood for a stove, and less for what is less worn.');
+    expect(building).toContain('a smithy after 7 town days.');
+    expect(building).not.toMatch(/workbench after/);
+    expect(wholeText('tools')).toMatch(/takes 5 wood for a workbench, .*\n.* a workbench after 3 town days\./);
+    expect(wholeText('mining')).toContain('A copper rock: 4 copper ore, 5 minutes at the pace of bare hands, with a wooden pickaxe or better. The rock is back after 3 town days.');
+  } finally {
+    for (const key of ['raising', 'rocks', 'upkeep'] as const) delete NUMBERS[key];
+    Object.assign(NUMBERS, before);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// The shelf
+// ---------------------------------------------------------------------------
+
+/** What an agent can afford to read, in characters. */
+const LONGEST = 3500;
+test('a book is no longer than an agent can afford to read, and reads as sentences', () => {
+  for (const book of ALL) {
+    expect({ book, fits: wholeText(book).length <= LONGEST }).toEqual({ book, fits: true });
+    for (const { line } of linesOf(book)) expect(line).toMatch(/^[A-Z\d].*\.$/);
+    expect(wholeText(book)).not.toMatch(/undefined|NaN|Infinity|\[object|  /);
+  }
+});
+
+test('Still Waters, as it is read', () => {
+  expect(BOOKS.fishing.write({}).map(({ text, lines }) => [text, ...lines])).toEqual([
+    [
+      'Waiting for a bite',
+      'Patience is most of it. Stand at a fishing spot with nothing in your arms but raw fish, and fish. A spot is for one at a time, and the water never runs out.',
+      'A bite usually takes 5 minutes. Two in three come between 3 minutes and 7 minutes, none before 2 minutes and none after 9 minutes.',
+      'Your arms carry one kind of goods at a time: at most 5 raw fish or 5 gutted fish.',
+    ],
+    [
+      'Rod and knife',
+      'Fishing can be done with bare hands, and goes faster with a tool on your belt. Against bare hands, a wooden rod is 1.25 times as fast and lasts 100 casts; a copper rod is 1.5 times as fast and lasts 100 casts; an iron rod is 2 times as fast and lasts 100 casts.',
+      'A cast is a fish caught, or a try that ends with none.',
+      'Gutting can only be done with a tool on your belt. Against bare hands, a copper knife is 1.5 times as fast and lasts 100 fish; an iron knife is 2 times as fast and lasts 100 fish.',
+    ],
+    ['Gutting', 'Gutted fish: 1 raw fish out of your arms, wherever you stand, 20 seconds. It is done for the keeping; no fish has to be gutted.'],
+    [
+      'How long a fish keeps',
+      'Raw fish: 2 town days, in a room or out in the town.',
+      'Gutted fish: 6 town days, in a room or out in the town.',
+      'Cooked fish: 4 town days in a room and 2 town days out in the town.',
+    ],
+    [
+      'Last of all',
+      'Cooked, a fish is a meal: "The Hearth and Oven Cookbook" tells how, at a lit campfire.',
+      'The times here are the usual ones: high spirits make you quicker, and low ones slower. A town day is 60 minutes.',
+    ],
   ]);
   expect([1.5 * DAY_MS, 90_000].map(timeText)).toEqual(['1.5 town days', '1 minute 30 seconds']);
 });
 
-test('a new crop, food or recipe is in them by its row', () => {
-  const [oven, bread] = [RECIPES.bread, STACK_KINDS.bread];
-  try {
-    CROPS.leek = { ...CROPS.wheat, ripensMs: 2 * DAY_MS, yields: () => 4 };
-    STACK_KINDS['leek pie'] = { ...bread, keepsMs: DAY_MS, keepsOutdoorsMs: DAY_MS / 2 };
-    RECIPES['leek pie'] = { ...oven, takes: { leek: 1, flour: 1, water: 1 } };
-    expect(said('farming')).toEqual(expect.arrayContaining([expect.stringMatching(/^Leek is ripe after 2 town days of being watered\./), 'A cell of leek gives 4, whatever is beside it.']));
-    expect(said('cooking')).toEqual(
-      expect.arrayContaining(['Leek pie, at a lit oven: 1 leek, 1 flour and 1 water put into it. Each usually takes 20 seconds.', 'Leek pie keeps 1 town day in a room, and 30 minutes out in the town.']),
-    );
-  } finally {
-    delete CROPS.leek;
-    delete STACK_KINDS['leek pie'];
-    delete RECIPES['leek pie'];
-  }
+test('one book a trade, at the owner\'s prices, asked for by its word or its title', () => {
+  expect(Object.entries(BOOKS).map(([book, { title, price }]) => [book, title, price])).toEqual([
+    ['fishing', "Still Waters: An Angler's Notes", 5],
+    ['farming', "The Tiller's Almanac", 10],
+    ['cooking', 'The Hearth and Oven Cookbook', 10],
+    ['tools', "A Toolmaker's Primer", 10],
+    ['building', 'From Logs to Lodgings', 10],
+    ['mining', "Veins and Seams: A Prospector's Guide", 10],
+    ['smithing', 'Hammer and Tongs', 25],
+  ]);
+  for (const book of ALL) for (const name of [book, `the ${book} book`, TITLES[book], TITLES[book].toUpperCase(), TITLES[book].replace("'", '’'), TITLES[book].split(': ')[0]]) expect(bookNamed(name)).toBe(book);
+  expect(['poems', '', 'the'].map((name) => bookNamed(name))).toEqual([undefined, undefined, undefined]);
+  // By the word it is bought by, which no title gives away.
+  expect(shelfText(booksView({ books: ['farming'] }))).toContain("The Tiller's Almanac (farming), bought; The Hearth and Oven Cookbook (cooking), 10 coins");
+  expect(whichBook({ books: ['smithing', 'farming'] })).toBe('Say which book: town read farming, town read smithing.');
+  expect(whichBook({})).toBe("You haven't bought a book yet: town buy <book> buys one.");
+});
+
+test('a CLI from before these trades has the two books it had, and reads of a fire pit where a newer one reads of a campfire', () => {
+  const known = knowsBook(RELEASED_CONTRACT);
+  expect(ECONOMY_CONTRACT).toBe(RELEASED_CONTRACT);
+  expect(booksView({}, known)).toEqual([
+    { book: 'farming', title: "The Tiller's Almanac", price: 10, bought: false },
+    { book: 'cooking', title: 'The Hearth and Oven Cookbook', price: 10, bought: false },
+  ]);
+  expect([bookNamed('mining', known), bookNamed('farming', known)]).toEqual([undefined, 'farming']);
+  expect(wholeText('cooking', RELEASED_CONTRACT)).toMatch(/At a lit fire pit/);
+  expect(wholeText('cooking', RELEASED_CONTRACT)).not.toMatch(/campfire|stove/);
+  expect(wholeText('cooking')).not.toMatch(/fire pit/);
 });
 
 test('a book is paid for once, and stays with its character as they die, leave and come back (criteria 2, 5)', () => {
