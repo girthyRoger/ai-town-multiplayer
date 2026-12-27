@@ -388,6 +388,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['what another put into an oven', { world: { ...FLOUR_OF_CY, putBy: [{ ...FLOUR_OF_CY.putBy[0], shares: [{ character: 'human p:2', count: 9 }] }] } }, ['grab', { playerId: 'p:3', kind: 'flour', from: 'oven:1' }], "Can't grab: notYours"],
     ['of what is not in there', { world: FLOUR_OF_CY }, ['grab', { playerId: 'p:3', kind: 'pumpkin', from: 'oven:1' }], "Can't grab: none"],
     ['with something else in the arms', { players: { 'p:3': { carrying: bread(1) } }, world: FLOUR_OF_CY }, ['grab', { playerId: 'p:3', kind: 'flour', from: 'oven:1' }], "Can't grab: otherKind"],
+    ['ore out of their own furnace, which is a use of their smithy', atSmithy(), ['grab', { playerId: 'p:1', kind: 'copper ore', from: 'furnace:3,15' }], 'done'],
     ['out of an anvil that its owner lets nobody use', { placed: [{ ...anvil('p:2'), state: { holds: [{ kind: 'copper', count: 3 }] } }], world: { putBy: [{ id: 'anvil:10,4', what: 'copper', shares: [{ character: 'human p:1', count: 3 }] }] } }, ['grab', { playerId: 'p:1', kind: 'copper', from: 'anvil:10,4' }], 'done'],
   ],
   drop: [
@@ -447,6 +448,8 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['wood into the fire pit, as much as it has room for', { players: { 'p:2': { carrying: { kind: 'wood', count: 5 } } }, world: { things: [{ id: 'fire-pit:1', burnsFor: 1_000_000 }] } }, ['put', { playerId: 'p:2', into: 'fire pit' }], 'done'],
     // The fire is of the thing's own row, and burnt down since that was saved.
     ['wood into a fire pit that someone built', { players: { 'p:2': { carrying: { kind: 'wood', count: 5 } } }, placed: [BUILT_PIT] }, ['put', { playerId: 'p:2', into: 'fire pit', count: 1 }], 'done'],
+    ['ore into their own furnace, which is a use of their smithy', atSmithy({ carrying: { kind: 'copper ore', count: 5 } }), ['put', { playerId: 'p:1', into: 'furnace' }], 'done'],
+    ['fish that has aged to what has aged there', { players: { 'p:3': { carrying: { kind: 'cooked fish', count: 2, age: 7000 } } }, world: { things: [{ id: 'oven:1', holds: [{ kind: 'cooked fish', count: 3, age: 9000 }] }] } }, ['put', { playerId: 'p:3', into: 'oven' }], 'done'],
     ['no oven in reach', { players: { 'p:1': { carrying: { kind: 'flour', count: 5 } } } }, ['put', { playerId: 'p:1', into: 'oven' }], "Can't put: none"],
   ],
   pick: [

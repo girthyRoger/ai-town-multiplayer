@@ -14,6 +14,7 @@ import { notePut } from './putBy';
 import { dropRefusal, fillRefusal, grabRefusal, putRefusal, takeBackRefusal } from './refusals';
 import { feesDue } from './rents';
 import { GrabPlan, WATER, WOOD, applyDrop, applyGrab, planDrop, planGrab } from './stacks';
+import { usePlaced } from './upkeep';
 import { waterInReach } from './water';
 
 /** Where a player would fill their buckets (town-ryd.4). */
@@ -31,7 +32,10 @@ export const goodsCommands = {
       return planGrab(town.world.stacks.values(), hands.who, kind, count);
     },
     apply: ({ world, playerOf }, { playerId }, plan) => {
-      if ('from' in plan) applyTakeBack(world.things, world.putBy, playerOf(playerId)!, plan);
+      if ('from' in plan) {
+        applyTakeBack(world.things, world.putBy, playerOf(playerId)!, plan);
+        usePlaced(world, plan.from.id);
+      }
       else if ('source' in plan) applyFill(world.things, playerOf(playerId)!, plan);
       else applyGrab(world.stacks, playerOf(playerId)!, plan);
     },
@@ -72,9 +76,10 @@ export const goodsCommands = {
       const who = playerOf(playerId)!;
       // Water is noted too, for the log of what is baked of it.
       if (staysTheirs(thing.kind, kind) || (kind === WATER && hasFire(thing.kind))) {
-        notePut(world.putBy, thing.id, kind, heldIn(world.things, thing.id, kind), [{ character: who.human, count: put, age: who.carrying?.age }]);
+        notePut(world.putBy, thing.id, kind, heldIn(world.things, thing.id, kind), [{ character: who.human, count: put }]);
       }
       applyPut(world.things, who, plan, world.placed);
+      usePlaced(world, thing.id);
     },
     applied: (game, { playerId }, { thing, kind, put }) => {
       if (kind === WOOD && hasFire(thing.kind)) game.log({ kind: 'woodPut', ...doer(game, playerId), thing: thing.kind, count: put });

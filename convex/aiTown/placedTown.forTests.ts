@@ -46,7 +46,7 @@ export const LOTS = (() => {
 
 export const person = (id: string, x: number, y: number, extra: Partial<SerializedPlayer> = {}): SerializedPlayer => ({
   id, human: `human ${id}`, lastInput: 1e12, position: { x, y }, facing: { dx: 1, dy: 0 }, speed: 0,
-  hunger: { value: 100 }, social: { value: 100 }, energy: { value: 90 }, ...extra,
+  hunger: { value: 100 }, social: { value: 100 }, energy: { value: 90 }, knowsTakings: true, ...extra,
 });
 
 export function placedTown(

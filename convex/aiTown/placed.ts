@@ -8,6 +8,7 @@
 
 import { Infer, v } from 'convex/values';
 import { BUILDS, spotsOf } from './builds';
+import { tickHeld } from './containers';
 import { tickFires } from './fires';
 import { FITTINGS } from './fittings';
 import type { Rents } from './rents';
@@ -81,6 +82,7 @@ export function passRow({ asOf, state, ...thing }: PlacedRow, ms: number): Place
   const states = new Map(state ? [[thing.id, { id: thing.id, ...state }]] : []);
   tickPlaced(placed, ms, states);
   tickFires(states, ms);
+  tickHeld(states, ms, () => thing.area !== undefined);
   return rowOf(thing, states.get(thing.id), asOf + ms);
 }
 

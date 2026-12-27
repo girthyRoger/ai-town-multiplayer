@@ -83,7 +83,7 @@ const SAME_MS = 1;
 
 /** A table of rows: how a row is known, how time passes over it, and which of its numbers are durations. */
 export type Table<Row> = { keyOf: (row: Row) => string; passed: (row: Row, dt: number) => Row; durations: ReadonlySet<string> };
-export const PLACED: Table<PlacedRow> = { keyOf: (r) => r.id, passed: passedPlaced, durations: new Set(['idleFor', 'burnsFor']) };
+export const PLACED: Table<PlacedRow> = { keyOf: (r) => r.id, passed: passedPlaced, durations: new Set(['idleFor', 'burnsFor', 'age']) };
 export const STORED: Table<StoredRow> = { keyOf: (r) => r.id, passed: passedStored, durations: new Set(['age']) };
 export const COUNTERS: Table<CounterRow> = { keyOf: (r) => r.id, passed: passedCounter, durations: new Set(['age']) };
 export const SOIL_BLOCKS: Table<SoilBlock> = { keyOf: (b) => b.block, passed: passedBlock, durations: new Set(['left', 'age', 'water']) };

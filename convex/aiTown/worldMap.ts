@@ -89,6 +89,9 @@ export class WorldMap {
   townWidth: number;
   /** The trees that would be in the way of what players have put up: while felled, they do not grow back (trees.ts). */
   heldTrees: ReadonlySet<string> = new Set();
+  /** Whether a thing, by its id, stands in a room, where food keeps longer (stacks.ts). */
+  readonly isIndoors = (id: string) => this.inRooms.has(id);
+  private inRooms: ReadonlySet<string> = new Set();
 
   constructor(serialized: SerializedWorldMap) {
     this.committed = serialized;
@@ -112,6 +115,7 @@ export class WorldMap {
     const { width, bgTiles, objectTiles, places = [], things = [], areas = [] } = mapNow(this.committed, placed, states);
     Object.assign(this, { width, bgTiles, objectTiles, places, things, areas });
     this.heldTrees = treesInTheWay(this.committed.things ?? [], placed);
+    this.inRooms = new Set(things.filter((t) => t.area !== undefined).map((t) => t.id));
   }
 
   serialize(): SerializedWorldMap {

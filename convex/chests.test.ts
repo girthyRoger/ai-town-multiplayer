@@ -147,7 +147,7 @@ test('what is saved is as the table takes it', async () => {
 });
 
 test('in a house that was abandoned a chest is one store for everyone; in one that is being built nobody has any', async () => {
-  const t = await homesTown({ ...chest, rosa: atChest(wheat(3)), stored: [{ store: CHEST, who: 'Bram', items: [wheat(40)] }] });
+  const t = await homesTown({ ...chest, bram: { outside: true }, rosa: atChest(wheat(3)), stored: [{ store: CHEST, who: 'Bram', items: [wheat(40)] }] });
   await t.db.patch(t.rows('placed').find((r) => r.kind === 'house')._id, { idleFor: UNUSED.building.ms });
   await t.engine(0, (game) => giveUp(game, HOUSE));
   expect(await t.thing('Rosa', CHEST)).toMatchObject({ text: "A chest that is nobody's now, and for anyone.", actions: ['store', 'deposit', 'withdraw'] });

@@ -256,6 +256,8 @@ export const serializedPlayer = {
   books: v.optional(v.array(v.string())),
   // Their CLI is told of debts (epic town-g8u): what they are to be told waits until it is (kept.ts).
   knowsDebts: v.optional(v.boolean()),
+  // And of what became of what is theirs: what they were paid, what stands, what was given up. That waits likewise.
+  knowsTakings: v.optional(v.boolean()),
   // CLI players only (town-9uw): what went out of their view a moment ago, which they can still walk to by name (lately.ts).
   lately: v.optional(v.array(latelyValidator)),
   // CLI players only: tilling a tile (town-ryd.2), or planting or harvesting the soil within reach
@@ -311,6 +313,7 @@ export class Player {
   books?: string[];
   belt?: Carrying[];
   knowsDebts?: boolean;
+  knowsTakings?: boolean;
   tilling?: Tilling;
   farming?: Farming;
   crafting?: Crafting;
@@ -340,6 +343,7 @@ export class Player {
     this.books = serialized.books;
     this.belt = serialized.belt;
     this.knowsDebts = serialized.knowsDebts;
+    this.knowsTakings = serialized.knowsTakings;
     this.lately = serialized.lately;
     this.tilling = serialized.tilling;
     this.farming = serialized.farming;
@@ -1141,11 +1145,12 @@ export class Player {
     }
   }
 
-  // Their CLI is told of debts from now on, and they are told what waited for that (town-g8u.3); what was unpaid
-  // at a chapter's end as `tellUnpaid` is called, once.
-  learnDebts(game: Game, withCoins = true) {
+  // Their CLI is told of debts from now on, and, with `takings`, of what became of what is theirs; and they are told what waited
+  // for that (town-g8u.3); what was unpaid at a chapter's end as `tellUnpaid` is called, once.
+  learnDebts(game: Game, takings = false, withCoins = true) {
     this.knowsDebts = true;
-    const news = takeNews(game, this.human!);
+    if (takings) this.knowsTakings = true;
+    const news = takeNews(game, this);
     for (const told of news) if (told.news !== 'unpaid') sayNews(game, this, told, withCoins);
     let unpaid = news.filter((n) => n.news === 'unpaid');
     return {
@@ -1386,6 +1391,8 @@ export class Player {
     books?: string[],
     // The tools on their belt as they left (town-p59.6).
     belt?: Carrying[],
+    // Their CLI is told of what became of what is theirs.
+    takings?: boolean,
   ) {
     // With what was paid to them while they were away (town-g8u.3), in the chapter they left in or since (town-r1r.4).
     const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
@@ -1457,7 +1464,7 @@ export class Player {
       const player = game.world.players.get(playerId)!;
       // Coins of a chapter that is over are not among those they hold now.
       const ofNow = !waiting || (chapterNow.state !== 'none' && chapterNow.id === waiting.chapter);
-      const learned = deals ? player.learnDebts(game, ofNow) : undefined;
+      const learned = deals ? player.learnDebts(game, takings, ofNow) : undefined;
       for (const told of chapterNews(chapterNow, clock, { mark: loadMark(was.chapter), coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware })) {
         if (told.what === 'running') learned?.tellUnpaid();
         tellChapter(game, playerId, told);
@@ -1513,6 +1520,7 @@ export class Player {
       ...(this.coins !== undefined ? { coins: this.coins } : {}),
       ...(this.books ? { books: this.books } : {}),
       ...(this.knowsDebts ? { knowsDebts: true } : {}),
+      ...(this.knowsTakings ? { knowsTakings: true } : {}),
       ...(this.lately?.length ? { lately: this.lately } : {}),
       ...(this.tilling ? { tilling: this.tilling } : {}),
       ...(this.farming ? { farming: this.farming } : {}),
@@ -1604,6 +1612,8 @@ export const playerInputs = {
       unaware: v.optional(v.boolean()),
       // Whether it is told of debts (epic town-g8u).
       deals: v.optional(v.boolean()),
+      // And of what became of what is theirs.
+      takings: v.optional(v.boolean()),
       // And their health (town-0jt.1), when their CLI knows of it: as saved, or full.
       health: v.optional(healthValidator),
       // And the books they have bought (town-0jt.2), whatever their CLI knows.
@@ -1631,6 +1641,7 @@ export const playerInputs = {
         args.health,
         args.books,
         args.belt,
+        args.takings,
       );
       return null;
     },
@@ -1674,12 +1685,12 @@ export const playerInputs = {
       return null;
     },
   }),
-  // Likewise of debts (epic town-g8u): from now on, and of what happened until then.
+  // Likewise of debts (epic town-g8u), and of what became of what is theirs: from now on, and of what happened until then.
   tellDebts: inputHandler({
-    args: { playerId },
+    args: { playerId, takings: v.optional(v.boolean()) },
     handler: (game, now, args) => {
       const player = game.world.players.get(parseGameId('players', args.playerId));
-      if (player?.human && !player.knowsDebts) player.learnDebts(game).tellUnpaid();
+      if (player?.human && (!player.knowsDebts || (args.takings && !player.knowsTakings))) player.learnDebts(game, args.takings).tellUnpaid();
       return null;
     },
   }),
@@ -2042,7 +2053,7 @@ export const playerInputs = {
       if (fire && wood !== undefined) setLogs(game.world.things, fire, wood);
       for (const [kind, count] of [...Object.entries(held), ...goods.map((g) => [g.kind, g.count] as const)]) {
         if (count === undefined) continue;
-        setHeld(game.world.things, thingId, kind, count);
+        setHeld(game.world.things, thingId, kind, count, 0);
         forgetPut(game.world.putBy, thingId, kind);
       }
       return null;

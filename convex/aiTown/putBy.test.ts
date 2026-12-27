@@ -44,18 +44,22 @@ describe('taking back what one put in', () => {
   const grab = (t: ReturnType<typeof coinsTown>, playerId: string, more: object = {}) => t.input('grab', { playerId, kind: 'cooked fish', from: 'oven:1', ...more });
   const fish = (count: number, age: number) => ({ kind: 'cooked fish', count, age });
 
-  test('food is as old as it was put in, the older and the fresher of one\'s own together; another\'s stays there', () => {
+  test('food goes on ageing in there, all of it together as on the ground, and is as old as that when it is taken out; another\'s stays there', () => {
     const t = town([{ id: 'p:1', carrying: fish(2, 90_000) }, { id: 'p:2', carrying: fish(3, 5000) }]);
     t.input('put', { playerId: 'p:1', into: 'oven' });
     t.input('put', { playerId: 'p:2', into: 'oven' });
     t.p('p:1').carrying = fish(2, 30_000);
     t.input('put', { playerId: 'p:1', into: 'oven' });
+    // Five of 90, 90, 5, 5 and 5 thousand, and two of 30 with them.
+    const mean = (2 * 90_000 + 3 * 5000 + 2 * 30_000) / 7;
     grab(t, 'p:1');
-    expect(t.p('p:1').carrying).toEqual(fish(4, 60_000));
+    expect(t.p('p:1').carrying).toEqual({ ...fish(4, 0), age: expect.closeTo(mean) });
     expect(() => grab(t, 'p:1')).toThrow();
+    t.game.world.tickThings(1000);
     grab(t, 'p:2', { count: 1 });
-    expect(t.p('p:2').carrying).toEqual(fish(1, 5000));
-    expect(t.game.world.serialize().putBy).toEqual([{ id: 'oven:1', what: 'cooked fish', shares: [{ character: B, count: 2, age: 5000 }] }]);
+    // Out in the town, where it keeps half as long.
+    expect(t.p('p:2').carrying).toEqual({ ...fish(1, 0), age: expect.closeTo(mean + 2000) });
+    expect(t.game.world.serialize().putBy).toEqual([{ id: 'oven:1', what: 'cooked fish', shares: [{ character: B, count: 2 }] }]);
   });
 
   test('what has been used is gone, their own first for whoever used it, and only the rest is theirs', () => {

@@ -8,10 +8,11 @@ import {
   planUnstock, planUnwant, planWant,
 } from './counters';
 import { buyRefusal, fetchRefusal, fillRefusal, stockRefusal, wantRefusal } from './counterWords';
-import { payOwner, payTo, tookIn } from './debts';
+import { payOwner, payTo } from './debts';
 import type { Game } from './game';
 import { Shelf, setAside, shelvesOf } from './shelves';
 import { COINS, Side } from './trades';
+import type { TookIn } from './takings';
 import { usePlaced } from './upkeep';
 
 export const marketOf = ({ things, world: { placed, counters } }: Pick<Town, 'things' | 'world'>): Market => ({ things, placed, counters });
@@ -31,10 +32,10 @@ export function buyAt(town: Dealing, who: Actor, plan: BuyPlan & { ok: true }) {
   return payOwner(town, plan.shelf.who.character, { for: 'sale', coins: plan.cost, goods: [{ kind: plan.kind, count: plan.count }] });
 }
 /** Someone brings what another ordered, and is paid. */
-export function fillAt(town: Dealing, who: Actor, plan: FillPlan & { ok: true }) {
+export function fillAt(town: Dealing, who: Actor, plan: FillPlan & { ok: true }): TookIn[] {
   applyFill(marketOf(town), who, plan);
   dealt(town, plan);
-  return tookIn(town, plan.shelf.who.character, { for: 'order', coins: plan.paid, goods: [{ kind: plan.kind, count: plan.count }] });
+  return [{ what: 'tookIn', character: plan.shelf.who.character, takings: { for: 'order', coins: plan.paid, goods: [{ kind: plan.kind, count: plan.count }] } }];
 }
 
 const now = (what: string, count: number): Side => [{ what, count, when: 'now' }];
@@ -80,7 +81,10 @@ export const counterCommands = {
       const hands = handsOf(town, playerId);
       return hands.ok ? planUnstock(marketOf(town), hands.who) : hands;
     },
-    apply: (town, _, plan) => applyUnstock(marketOf(town), plan),
+    apply: (town, _, plan) => {
+      applyUnstock(marketOf(town), plan);
+      dealt(town, plan);
+    },
     refusal: (_, plan) => stockRefusal(plan),
   }),
   // Orders goods, and sets the coins for them aside.
@@ -103,7 +107,10 @@ export const counterCommands = {
       const hands = handsOf(town, playerId);
       return hands.ok ? planUnwant(marketOf(town), hands.who) : hands;
     },
-    apply: (town, { playerId }, plan) => applyUnwant(marketOf(town), town.playerOf(playerId)!, plan),
+    apply: (town, { playerId }, plan) => {
+      applyUnwant(marketOf(town), town.playerOf(playerId)!, plan);
+      dealt(town, plan);
+    },
     refusal: (_, plan) => wantRefusal(plan),
   }),
   // Buys from another; `price`: what they were told that one costs. `buy` is of a book.

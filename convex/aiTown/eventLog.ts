@@ -61,7 +61,7 @@ import { WaitCondition, WaitEndReason, waitEndedText, waitText } from './commitm
 import { NotDone, inWordsOf, notDoneText } from './refusals';
 import type { JoinEndReason, MemberGoneReason } from './group';
 import { Spirits, spiritsText } from './workSpeed';
-import type { Takings } from './takings';
+import { Takings, withTakings } from './takings';
 import { takingsText } from './takingsWords';
 import { WORKS, WorkKind } from './works';
 
@@ -279,8 +279,8 @@ export type EventData =
   | { kind: 'movedAside'; playerId: string; why: 'putUp' | 'takenDown' }
   // Something was taken down that was theirs, or in which something of theirs was that is kept for them since (kept.ts).
   | ({ kind: 'takenDown'; playerId: string } & Omit<TakenDownTold, 'news'>)
-  // What they were paid while they were away, or was brought for them (takings.ts).
-  | ({ kind: 'takings'; playerId: string } & Takings)
+  // What they were paid, or was brought for them (takings.ts); `there`: while they were in the town.
+  | ({ kind: 'takings'; playerId: string; there?: true } & Takings)
   // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
   // `ateCookedFish`: likewise of a cooked fish (town-8lk.4).
   // `worn`: they have had a lot of it lately (foodWear.ts, town-eno.3), so it lifted their spirits less, or not at all.
@@ -727,8 +727,8 @@ function knowsEvent(contract: string | undefined, data: EventData) {
 export type TellOptions = { bandsOnly: boolean; contract?: string };
 const OLD_CLI: TellOptions = { bandsOnly: false };
 
-/** A told event's row (with its scores) and what happened. */
-type Raw = { row: Doc<'playerEvents'>; data: EventData };
+/** A told event's row (with its scores) and what happened; `with`: the rows before it that are told in it. */
+type Raw = { row: Doc<'playerEvents'>; data: EventData; with?: Doc<'playerEvents'>[] };
 
 /** An event as one player is told it. */
 export type PlayerEvent = { seq: number; at: number; kind: EventData['kind'] } & Record<string, unknown>;
@@ -861,11 +861,28 @@ async function tellRows(
   rows.forEach((row, i) => {
     const doc = docs[i];
     if (doc && knowsEvent(tell.contract ?? (tell.bandsOnly ? EPIC_CONTRACT : undefined), doc.data as EventData)) {
-      events.push(tellEvent(row.seq, doc, row.playerId, named, now, tell, today));
-      raw.set(row.seq, { row, data: doc.data as EventData });
+      const all = withEarlier({ row, data: doc.data as EventData }, raw);
+      const told = tellEvent(row.seq, { ...doc, data: all.data }, row.playerId, named, now, tell, today);
+      // In place of those before it.
+      const at = all.with ? events.findIndex((e) => e.seq === all.with!.at(-1)!.seq) : -1;
+      if (at >= 0) raw.delete(events.splice(at, 1)[0].seq);
+      events.push(told);
+      raw.set(row.seq, all);
     }
   });
   return { events, raw };
+}
+
+/** What someone in the town was paid, together with what they were paid before it for the same and are told at the same time: one line, not one for each deal. */
+function withEarlier(last: Raw, raw: ReadonlyMap<number, Raw>): Raw {
+  const { row, data } = last;
+  if (data.kind !== 'takings' || !data.there) return last;
+  for (const before of raw.values()) {
+    if (before.data.kind !== 'takings' || !before.data.there || before.data.for !== data.for || before.row.deliveredAt !== row.deliveredAt) continue;
+    const { news: _, ...sum } = withTakings({ news: 'takings', ...before.data }, data);
+    return { row, data: { ...data, ...sum }, with: [...(before.with ?? []), before.row] };
+  }
+  return last;
 }
 
 /** How near an arrival point a place must be for the player to be at it (approach spots: 2 out). */
@@ -1655,12 +1672,14 @@ async function recordDelivery(
     if (f.data.kind === 'inView') await noteHere(db, player, f.data.other, now);
   }
   for (const [i, f] of fresh.entries()) {
-    await db.patch(f.row._id, {
-      novelty: novelty[i],
-      ...(f.row.score ? { final: f.row.score.base * novelty[i] } : {}),
-      deliveredAt: now,
-      woke: f.woke,
-    });
+    for (const row of [...(f.with ?? []), f.row]) {
+      await db.patch(row._id, {
+        novelty: novelty[i],
+        ...(row.score ? { final: row.score.base * novelty[i] } : {}),
+        deliveredAt: now,
+        woke: f.woke,
+      });
+    }
   }
 }
 

@@ -12,6 +12,7 @@ import { Soil, tickSoil } from './fields';
 import { Placed, pack, tickPlaced } from './placed';
 import { isLapsed } from './building';
 import { givenUp } from './upkeep';
+import { noteVisits } from './visits';
 import { blocksOf } from './soilBlocks';
 import { storedRows } from './stored';
 import { Shelves, counterRows, tickShelves } from './shelves';
@@ -29,7 +30,7 @@ import { PutBy, loadPutBy, putByValidator } from './putBy';
 import { tickFires } from './fires';
 import { tickRocks } from './mining';
 import { tickTrees } from './trees';
-import { heldIn } from './containers';
+import { heldIn, tickHeld } from './containers';
 import { Clock, PhaseId, advance, clockValidator, newClock, timeOfDay } from './clock';
 
 export const historicalLocations = v.array(
@@ -171,17 +172,19 @@ export class World {
   }
 
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
-  // Bare soil counts down to being grass again, and crops grow (soil.ts). Fires burn down (fires.ts). Bread ages (stacks.ts), in stores too,
+  // Bare soil counts down to being grass again, and crops grow (soil.ts). Fires burn down (fires.ts). Bread ages (stacks.ts), in stores and in what it is made in too,
   // and as the town keeps it. Felled trees grow back (trees.ts). What players put up and nobody cared for goes
-  // (building.ts). `heldTrees`: those that do not grow back now (`WorldMap`). It answers what has spoiled of what is kept, which trees are trees again, and what goes.
-  tickThings(dt: number, heldTrees: ReadonlySet<string> = new Set()): Array<KeptHappened | ForestHappened | PlacedHappened> {
+  // (building.ts). `heldTrees`: those that do not grow back now, and `isIndoors`: which things are in a room (`WorldMap`). It answers what has spoiled of what is kept, which trees are trees again, and what goes.
+  tickThings(dt: number, heldTrees: ReadonlySet<string> = new Set(), isIndoors = (id: string) => this.placed.get(id)?.area !== undefined): Array<KeptHappened | ForestHappened | PlacedHappened> {
     for (const [id, state] of this.things) {
       if (state.bareFor === undefined) continue;
       state.bareFor -= dt;
       if (state.bareFor <= 0) this.things.delete(id);
     }
     tickPlaced(this.placed, dt, this.things);
+    noteVisits(this);
     tickFires(this.things, dt);
+    tickHeld(this.things, dt, isIndoors);
     const lapsed = [...this.placed.values()].filter((p) => isLapsed(p) || givenUp(p)).map(({ id }) => ({ what: 'lapsed' as const, id }));
     const grown = tickTrees(this.things, dt, heldTrees);
     tickRocks(this.things, dt);

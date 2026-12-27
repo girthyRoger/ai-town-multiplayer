@@ -81,23 +81,30 @@ test('an owner paid while they were away is told as they come back: one line of 
     t.input('fill', { playerId: 'p:2', kind: 'wood', count: 1, price: 3 });
     t.input('buyWare', { playerId: 'p:2', kind: 'plank', count: 1, price: 5 });
   };
-  const back = () => {
-    t.input('join', { name: 'Bram', character: 'f1', description: '', tokenIdentifier: BRAM.character, deals: true });
+  const back = (takings = true) => {
+    t.input('join', { name: 'Bram', character: 'f1', description: '', tokenIdentifier: BRAM.character, deals: true, takings });
     return t.told([...t.game.world.players.values()].find((p) => p.human === BRAM.character)!.id).filter((e) => e.kind === 'takings');
   };
-  // Of what is paid while they are in the town they see their coins.
+  // While they are in the town, of each; as they are read, those of a kind are one line (convex/beds.test.ts).
   deal();
-  expect(t.told('p:1')).toEqual([]);
+  expect(t.told('p:1')).toMatchObject([{ kind: 'takings', for: 'order', coins: 3, there: true }, { kind: 'takings', for: 'sale', coins: 5, there: true }]);
   t.input('leave', { playerId: 'p:1' });
   deal();
   deal();
+  // Not by a CLI that would not show it (0.4.17): it waits.
+  expect(back(false)).toEqual([]);
+  deal();
+  const older = [...t.game.world.players.values()].find((p) => p.human === BRAM.character)!;
+  expect(t.told(older.id).filter((e) => e.kind === 'takings')).toEqual([]);
+  t.input('leave', { playerId: older.id });
   const told = back();
-  expect(told).toMatchObject([{ for: 'order', coins: 6, goods: [{ kind: 'wood', count: 2 }] }, { for: 'sale', coins: 10, goods: [{ kind: 'plank', count: 2 }] }]);
+  expect(told).toMatchObject([{ for: 'order', coins: 9, goods: [{ kind: 'wood', count: 3 }] }, { for: 'sale', coins: 15, goods: [{ kind: 'plank', count: 3 }] }]);
   expect(told.map(takingsText)).toEqual([
-    'While you were away, others brought 2 wood that you asked for, and were paid 6 coins out of what you had set aside. The goods wait at your counter.',
-    'While you were away, you sold 2 planks for 10 coins.',
+    'While you were away, others brought 3 wood that you asked for, and were paid 9 coins out of what you had set aside. The goods wait at your counter.',
+    'While you were away, you sold 3 planks for 15 coins.',
   ]);
   expect(takingsText({ for: 'use', coins: 1 })).toBe('While you were away, others paid you 1 coin for the use of what is yours.');
+  expect(takingsText({ for: 'use', coins: 1, there: true })).toBe('Others paid you 1 coin for the use of what is yours.');
   // Once.
   expect(t.game.world.kept.get(BRAM.character)?.news).toBeUndefined();
 });

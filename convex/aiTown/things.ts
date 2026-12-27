@@ -150,8 +150,8 @@ export const thingState = v.object({
   // Units in a barrel or an oven (containers.ts).
   water: v.optional(v.number()),
   flour: v.optional(v.number()),
-  // Goods of any other kind in an oven or a fire pit (town-eno.9).
-  holds: v.optional(v.array(v.object({ kind: v.string(), count: v.number() }))),
+  // Goods of any other kind in an oven or a fire pit (town-eno.9); `age`: as on a stack (stacks.ts).
+  holds: v.optional(v.array(v.object({ kind: v.string(), count: v.number(), age: v.optional(v.number()) }))),
   // A fire (fires.ts): the game time for which all the wood in it lasts; absent: it is out.
   burnsFor: v.optional(v.number()),
   // Game time left until a felled tree is a tree again (trees.ts); absent: it stands.
