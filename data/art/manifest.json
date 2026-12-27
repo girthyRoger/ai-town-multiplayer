@@ -94,7 +94,40 @@
     "fishTacos": "Icons/Food Icons/Fish Tacos.png",
     "blueberryMuffin": "Icons/Food Icons/Blueberry muffin.png",
     "pumpkinPie": "Icons/Food Icons/Pumpkin Pie.png",
-    "books": "Icons/RPG icons/Extras/Books.png"
+    "books": "Icons/RPG icons/Extras/Books.png",
+    "houseKit": "Objects/Exterior/Houses/Tiny House.png",
+    "houseParts": "Objects/Exterior/Houses/Door, windows, and chimney/Door, windows, and chimney.png",
+    "chimney": "Objects/Exterior/Houses/Door, windows, and chimney/chimney1.png",
+    "boards": "Objects/Exterior/Houses/Door, windows, and chimney/Old planks.png",
+    "house9": "Objects/Exterior/Houses/9.png",
+    "villageHouses": "Objects/Exterior/Houses/NPCS houses/Houses.png",
+    "stable": "Objects/Exterior/Houses/Farm Buildings/Stable/Stable.png",
+    "constructionArea": "Objects/Exterior/Construction area.png",
+    "workbench": "Objects/Work Benches/Workbench.png",
+    "anvil": "Objects/Work Benches/Anvil.png",
+    "sawBench": "Objects/Work Benches/Sawmill.png",
+    "kitchenPot": "Objects/Work Benches/Kitchen pot.png",
+    "grindstone": "Objects/Work Benches/Sharpening Station.png",
+    "fireplaces": "Objects/Interior/Fireplace.png",
+    "smithTools": "Objects/Interior/Blacksmith.png",
+    "oreRocks": "Objects/Exterior/Mine and Dungeon/stone with minerals.png",
+    "metals": "Icons/RPG icons/Extras/Bars and ores.png",
+    "woodenAxe": "Icons/RPG icons/Weapons and Armor/1. Wood/Axe.png",
+    "woodenHoe": "Icons/RPG icons/Weapons and Armor/1. Wood/Hoe.png",
+    "woodenRod": "Icons/RPG icons/Weapons and Armor/1. Wood/Fishing Rod.png",
+    "woodenPickaxe": "Icons/RPG icons/Weapons and Armor/1. Wood/Pickaxe.png",
+    "copperAxe": "Icons/RPG icons/Weapons and Armor/2. Cooper/Axe.png",
+    "copperHoe": "Icons/RPG icons/Weapons and Armor/2. Cooper/Hoe.png",
+    "copperRod": "Icons/RPG icons/Weapons and Armor/2. Cooper/Fishing Rod.png",
+    "copperPickaxe": "Icons/RPG icons/Weapons and Armor/2. Cooper/Pickaxe.png",
+    "copperWateringCan": "Icons/RPG icons/Weapons and Armor/2. Cooper/Watering Can.png",
+    "copperKnife": "Icons/RPG icons/Weapons and Armor/2. Cooper/Sword.png",
+    "ironAxe": "Icons/RPG icons/Weapons and Armor/3. Iron/Axe.png",
+    "ironHoe": "Icons/RPG icons/Weapons and Armor/3. Iron/Hoe.png",
+    "ironRod": "Icons/RPG icons/Weapons and Armor/3. Iron/Fishing Rod.png",
+    "ironPickaxe": "Icons/RPG icons/Weapons and Armor/3. Iron/Pickaxe.png",
+    "ironWateringCan": "Icons/RPG icons/Weapons and Armor/3. Iron/Watering Can.png",
+    "ironKnife": "Icons/RPG icons/Weapons and Armor/3. Iron/Sword.png"
   },
   "composites": {
     "bedroom": {
@@ -125,6 +158,193 @@
         { "src": "bigMill", "x": 96, "y": 16, "w": 48, "h": 32, "at": [16, 32] },
         { "src": "millWindow", "x": 0, "y": 0, "w": 16, "h": 48, "at": [32, 63] },
         { "src": "millDoor", "x": 0, "y": 0, "w": 48, "h": 32, "at": [16, 80] }
+      ]
+    },
+    "publicHouse": {
+      "_comment": "The public building mended (town-b4k.10): the parts Houses/9.png, its run-down picture, was made of, in the same places.",
+      "w": 80,
+      "h": 96,
+      "layers": [
+        { "src": "houseKit", "x": 0, "y": 190, "w": 48, "h": 50, "at": [16, 38] },
+        { "src": "houseKit", "x": 0, "y": 8, "w": 40, "h": 64, "at": [0, 0] },
+        { "src": "houseKit", "x": 40, "y": 8, "w": 40, "h": 64, "at": [40, 0] },
+        { "src": "houseKit", "x": 84, "y": 84, "w": 72, "h": 62, "at": [4, 28] },
+        { "src": "chimney", "x": 8, "y": 0, "w": 24, "h": 40, "at": [8, 8] },
+        { "src": "houseKit", "x": 510, "y": 266, "w": 18, "h": 38, "at": [30, 1] },
+        { "src": "houseParts", "x": 48, "y": 113, "w": 16, "h": 14, "at": [32, 41] },
+        { "src": "houseParts", "x": 32, "y": 3, "w": 16, "h": 23, "at": [32, 64] },
+        { "src": "houseParts", "x": 336, "y": 216, "w": 16, "h": 10, "at": [32, 86] }
+      ]
+    },
+    "sitePlot": {
+      "_comment": "A building site marked out (town-beo.4), 5 cells wide: the pack's construction area where the walls will stand, and two of its posts at the back corners. This and the next two are for the house (all of it) and the houses of 5x6 (from row 2 down), whose walls stand on row 95 of this.",
+      "w": 80,
+      "h": 112,
+      "layers": [
+        { "src": "constructionArea", "x": 20, "y": 9, "w": 8, "h": 12, "at": [4, 4] },
+        { "src": "constructionArea", "x": 20, "y": 9, "w": 8, "h": 12, "at": [68, 4] },
+        { "src": "constructionArea", "x": 17, "y": 3, "w": 80, "h": 44, "at": [0, 52] }
+      ]
+    },
+    "siteFrame": {
+      "_comment": "The bare frame of the gabled houses.",
+      "w": 80,
+      "h": 112,
+      "layers": [
+        { "src": "houseKit", "x": 80, "y": 82, "w": 80, "h": 62, "at": [0, 34] }
+      ]
+    },
+    "siteWalls": {
+      "_comment": "The frame with its walls in.",
+      "w": 80,
+      "h": 112,
+      "layers": [
+        { "src": "houseKit", "x": 0, "y": 190, "w": 48, "h": 50, "at": [16, 46] },
+        { "src": "houseKit", "x": 80, "y": 82, "w": 80, "h": 62, "at": [0, 34] }
+      ]
+    },
+    "millFrame": {
+      "_comment": "The mill's frame: the outer posts of a two-floor house frame, moved together to the tower's width.",
+      "w": 80,
+      "h": 112,
+      "layers": [
+        { "src": "villageHouses", "x": 289, "y": 304, "w": 24, "h": 96, "at": [16, 15] },
+        { "src": "villageHouses", "x": 343, "y": 304, "w": 24, "h": 96, "at": [40, 15] }
+      ]
+    },
+    "millWalls": {
+      "_comment": "The mill's tower without its cap, window, door and sails, in its frame.",
+      "w": 80,
+      "h": 112,
+      "layers": [
+        { "src": "villageHouses", "x": 289, "y": 304, "w": 24, "h": 96, "at": [16, 15] },
+        { "src": "villageHouses", "x": 343, "y": 304, "w": 24, "h": 96, "at": [40, 15] },
+        { "src": "bigMill", "x": 96, "y": 48, "w": 48, "h": 64, "at": [16, 48] }
+      ]
+    },
+    "millOvergrown": {
+      "_comment": "The mill left to decay: its sails stopped, so painted on, the door boarded up, and vines.",
+      "w": 80,
+      "h": 112,
+      "layers": [
+        { "src": "millBody", "x": 0, "y": 0, "w": 80, "h": 112, "at": [0, 0] },
+        { "src": "millSails", "x": 0, "y": 0, "w": 80, "h": 80, "at": [0, 6] },
+        { "src": "props", "x": 64, "y": 149, "w": 16, "h": 42, "at": [18, 50] },
+        { "src": "props", "x": 64, "y": 149, "w": 16, "h": 42, "at": [47, 44] },
+        { "src": "boards", "x": 14, "y": 5, "w": 20, "h": 22, "at": [29, 89] }
+      ]
+    },
+    "sawmillPlot": {
+      "_comment": "As sitePlot, 4 cells wide: the construction area less some of its planks on each side of the sign.",
+      "w": 64,
+      "h": 64,
+      "layers": [
+        { "src": "constructionArea", "x": 20, "y": 9, "w": 8, "h": 12, "at": [4, 2] },
+        { "src": "constructionArea", "x": 20, "y": 9, "w": 8, "h": 12, "at": [52, 2] },
+        { "src": "constructionArea", "x": 17, "y": 3, "w": 14, "h": 44, "at": [0, 20] },
+        { "src": "constructionArea", "x": 39, "y": 3, "w": 36, "h": 44, "at": [14, 20] },
+        { "src": "constructionArea", "x": 83, "y": 3, "w": 14, "h": 44, "at": [50, 20] }
+      ]
+    },
+    "sawmillFrame": {
+      "_comment": "The sawmill's posts and beams (the pack's stable has them as a part).",
+      "w": 64,
+      "h": 64,
+      "layers": [
+        { "src": "stable", "x": 120, "y": 188, "w": 66, "h": 34, "at": [0, 28] }
+      ]
+    },
+    "sawmillWalls": {
+      "_comment": "The sawmill with its back wall and floor.",
+      "w": 64,
+      "h": 64,
+      "layers": [
+        { "src": "stable", "x": 124, "y": 226, "w": 60, "h": 16, "at": [4, 34] },
+        { "src": "stable", "x": 124, "y": 250, "w": 60, "h": 22, "at": [4, 40] },
+        { "src": "stable", "x": 120, "y": 188, "w": 66, "h": 34, "at": [0, 28] }
+      ]
+    },
+    "sawmill": {
+      "_comment": "The sawmill (town-r1r.2): the stable's open shed without the hay, and a log. Its saw bench is a thing of its own, drawn over it (`saw-bench`).",
+      "w": 64,
+      "h": 64,
+      "layers": [
+        { "src": "stable", "x": 124, "y": 226, "w": 60, "h": 16, "at": [4, 34] },
+        { "src": "stable", "x": 124, "y": 250, "w": 60, "h": 22, "at": [4, 40] },
+        { "src": "stable", "x": 200, "y": 148, "w": 66, "h": 28, "at": [0, 4] },
+        { "src": "stable", "x": 120, "y": 188, "w": 66, "h": 34, "at": [0, 28] },
+        { "src": "wood", "x": 0, "y": 16, "w": 16, "h": 16, "at": [10, 44] }
+      ]
+    },
+    "sawmillOvergrown": {
+      "_comment": "The sawmill left to decay: vines over it, and boards across.",
+      "w": 64,
+      "h": 64,
+      "layers": [
+        { "src": "stable", "x": 124, "y": 226, "w": 60, "h": 16, "at": [4, 34] },
+        { "src": "stable", "x": 124, "y": 250, "w": 60, "h": 22, "at": [4, 40] },
+        { "src": "stable", "x": 200, "y": 148, "w": 66, "h": 28, "at": [0, 4] },
+        { "src": "stable", "x": 120, "y": 188, "w": 66, "h": 34, "at": [0, 28] },
+        { "src": "wood", "x": 0, "y": 16, "w": 16, "h": 16, "at": [10, 44] },
+        { "src": "props", "x": 64, "y": 149, "w": 16, "h": 42, "at": [2, 14] },
+        { "src": "props", "x": 64, "y": 149, "w": 16, "h": 42, "at": [46, 10] },
+        { "src": "boards", "x": 14, "y": 5, "w": 20, "h": 22, "at": [24, 36] }
+      ]
+    },
+    "smithyOvergrown": {
+      "_comment": "The smithy left to decay: the overgrown roof, frame and ridge of the house kit over it, its sign again on top, and boards on the door.",
+      "w": 80,
+      "h": 96,
+      "layers": [
+        { "src": "blacksmith", "x": 0, "y": 0, "w": 80, "h": 96, "at": [0, 0] },
+        { "src": "houseKit", "x": 160, "y": 8, "w": 40, "h": 64, "at": [0, 6] },
+        { "src": "houseKit", "x": 200, "y": 8, "w": 40, "h": 64, "at": [40, 6] },
+        { "src": "chimney", "x": 8, "y": 0, "w": 24, "h": 40, "at": [13, 8] },
+        { "src": "houseKit", "x": 324, "y": 84, "w": 72, "h": 62, "at": [4, 34] },
+        { "src": "houseKit", "x": 480, "y": 264, "w": 16, "h": 40, "at": [32, 5] },
+        { "src": "blacksmith", "x": 33, "y": 43, "w": 14, "h": 16, "at": [33, 43] },
+        { "src": "boards", "x": 14, "y": 5, "w": 20, "h": 22, "at": [18, 72] }
+      ]
+    },
+    "bakeryOvergrown": {
+      "_comment": "The bakery left to decay, as the smithy.",
+      "w": 80,
+      "h": 96,
+      "layers": [
+        { "src": "bakery", "x": 0, "y": 0, "w": 80, "h": 96, "at": [0, 0] },
+        { "src": "houseKit", "x": 160, "y": 8, "w": 40, "h": 64, "at": [0, 6] },
+        { "src": "houseKit", "x": 200, "y": 8, "w": 40, "h": 64, "at": [40, 6] },
+        { "src": "chimney", "x": 8, "y": 0, "w": 24, "h": 40, "at": [13, 8] },
+        { "src": "houseKit", "x": 324, "y": 84, "w": 72, "h": 62, "at": [4, 34] },
+        { "src": "houseKit", "x": 480, "y": 264, "w": 16, "h": 40, "at": [32, 5] },
+        { "src": "bakery", "x": 33, "y": 43, "w": 14, "h": 16, "at": [33, 43] },
+        { "src": "boards", "x": 14, "y": 5, "w": 20, "h": 22, "at": [18, 72] }
+      ]
+    },
+    "houseOvergrown": {
+      "_comment": "A house left to decay: Houses/9.png with its boarded door 11 px further right, where the house has its door, and the wall made good behind it.",
+      "w": 80,
+      "h": 112,
+      "layers": [
+        { "src": "house9", "x": 0, "y": 0, "w": 80, "h": 96, "at": [0, 0] },
+        { "src": "houseKit", "x": 398, "y": 280, "w": 22, "h": 17, "at": [30, 72] },
+        { "src": "houseKit", "x": 350, "y": 137, "w": 22, "h": 7, "at": [30, 89] },
+        { "src": "house9", "x": 30, "y": 71, "w": 22, "h": 33, "at": [41, 71] }
+      ]
+    },
+    "fireplaceLit": {
+      "_comment": "The fireplace with the pack's four frames of flames in it, side by side.",
+      "w": 128,
+      "h": 48,
+      "layers": [
+        { "src": "fireplaces", "x": 32, "y": 64, "w": 32, "h": 48, "at": [0, 0] },
+        { "src": "fireplaces", "x": 58, "y": 143, "w": 13, "h": 7, "at": [11, 33] },
+        { "src": "fireplaces", "x": 32, "y": 64, "w": 32, "h": 48, "at": [32, 0] },
+        { "src": "fireplaces", "x": 90, "y": 143, "w": 13, "h": 7, "at": [43, 33] },
+        { "src": "fireplaces", "x": 32, "y": 64, "w": 32, "h": 48, "at": [64, 0] },
+        { "src": "fireplaces", "x": 122, "y": 143, "w": 13, "h": 7, "at": [75, 33] },
+        { "src": "fireplaces", "x": 32, "y": 64, "w": 32, "h": 48, "at": [96, 0] },
+        { "src": "fireplaces", "x": 154, "y": 143, "w": 13, "h": 7, "at": [107, 33] }
       ]
     }
   },
@@ -327,7 +547,16 @@
       "(src/components/Market.tsx). The stand is the red and white stall with fresh fruit and vegetables on it (town-3fb.15).",
       "The panels (src/components/Panel.tsx; the user's choices of 24 Dec 2026): window, plank, tab (its bottom edge cut",
       "off, so that it joins what is under it), paper, speech and bar are stretched from their edges; close, slot, coin,",
-      "plus, minus and the five mood faces are cut to their own pixels."
+      "plus, minus and the five mood faces are cut to their own pixels.",
+      "Property and construction (26 Dec 2026; the user's choices but for those marked *). Tools and goods: 16x16, named as the kind is.",
+      "The hammers are one small hammer in other colours, and the knives the pack's short swords. nails and copper-blade* are our own",
+      "art, as the pack has neither; copper-scrap* is the box of metal bits with the bits in copper. raw-fish is the salmon in pink,",
+      "so that gutted-fish can be the salmon as the pack has it; both go grey-green when stale, the gutted one bluer.",
+      "Buildings: every picture of one is as big as its cells, so all are drawn from its top left cell: <kind>-marked, -frame, -walls,",
+      "<kind> standing, and -overgrown (src/pictures.ts, buildingPicture). mill has no sails: they are tiny-windmill, over it.",
+      "Those of the sawmill* and the mill* but for them standing are put together here, as the pack has none. public-house and",
+      "public-house-run-down are one house. stove-lit and fireplace-lit are four frames side by side, as oven-lit.",
+      "A furnace is drawn as the oven. millstone* is the pack's grindstone, and fireplace* one of its many. mined-rock: either rock once mined."
     ],
     "images": {
       "meter-frame": { "src": "bars", "x": 146, "y": 118, "w": 42, "h": 7 },
@@ -346,8 +575,10 @@
       "wheat": { "src": "wheat", "x": 0, "y": 0, "w": 16, "h": 16 },
       "flour": { "src": "flour", "x": 0, "y": 0, "w": 16, "h": 16 },
       "bread": { "src": "bread", "x": 0, "y": 0, "w": 16, "h": 16 },
-      "raw-fish": { "src": "salmon", "x": 0, "y": 0, "w": 16, "h": 16 },
-      "raw-fish-stale": { "src": "salmon", "x": 0, "y": 0, "w": 16, "h": 16, "wash": [0.72, 0.86, 0.62] },
+      "raw-fish": { "src": "salmon", "x": 0, "y": 0, "w": 16, "h": 16, "swap": [[[31, 31, 56], [45, 24, 40]], [[26, 52, 115], [92, 40, 72]], [[46, 175, 199], [176, 92, 112]], [[120, 235, 207], [228, 150, 150]], [[167, 252, 230], [250, 196, 186]], [[255, 252, 253], [255, 226, 214]]] },
+      "raw-fish-stale": { "src": "salmon", "x": 0, "y": 0, "w": 16, "h": 16, "swap": [[[31, 31, 56], [45, 24, 40]], [[26, 52, 115], [92, 40, 72]], [[46, 175, 199], [176, 92, 112]], [[120, 235, 207], [228, 150, 150]], [[167, 252, 230], [250, 196, 186]], [[255, 252, 253], [255, 226, 214]]], "wash": [0.72, 0.86, 0.62] },
+      "gutted-fish": { "src": "salmon", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "gutted-fish-stale": { "src": "salmon", "x": 0, "y": 0, "w": 16, "h": 16, "wash": [0.6, 0.82, 0.8] },
       "fishing-spot": { "src": "fishPoint", "x": 0, "y": 0, "w": 176, "h": 16 },
       "wood": { "src": "wood", "x": 0, "y": 16, "w": 16, "h": 16 },
       "stump-maple": { "src": "maple", "x": 0, "y": 96, "w": 32, "h": 48 },
@@ -400,11 +631,85 @@
       "mood-neutral": { "src": "emojis", "x": 99, "y": 2, "w": 10, "h": 9 },
       "mood-low": { "src": "emojis", "x": 19, "y": 18, "w": 10, "h": 9 },
       "mood-miserable": { "src": "emojis", "x": 3, "y": 50, "w": 10, "h": 9 },
-      "oven-lit": { "src": "furnace", "x": 32, "y": 0, "w": 128, "h": 32 }
+      "oven-lit": { "src": "furnace", "x": 32, "y": 0, "w": 128, "h": 32 },
+      "wooden-axe": { "src": "woodenAxe", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "wooden-hoe": { "src": "woodenHoe", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "wooden-rod": { "src": "woodenRod", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "wooden-pickaxe": { "src": "woodenPickaxe", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "copper-axe": { "src": "copperAxe", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "copper-hoe": { "src": "copperHoe", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "copper-rod": { "src": "copperRod", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "copper-pickaxe": { "src": "copperPickaxe", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "copper-watering-can": { "src": "copperWateringCan", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "copper-knife": { "src": "copperKnife", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "iron-axe": { "src": "ironAxe", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "iron-hoe": { "src": "ironHoe", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "iron-rod": { "src": "ironRod", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "iron-pickaxe": { "src": "ironPickaxe", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "iron-watering-can": { "src": "ironWateringCan", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "iron-knife": { "src": "ironKnife", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "mallet": { "src": "smithTools", "x": 81, "y": 18, "w": 16, "h": 16, "swap": [[[138, 157, 184], [174, 73, 36]], [[199, 207, 222], [217, 136, 76]], [[87, 102, 138], [138, 54, 37]], [[31, 35, 63], [50, 19, 30]]] },
+      "copper-hammer": { "src": "smithTools", "x": 81, "y": 18, "w": 16, "h": 16, "swap": [[[138, 157, 184], [224, 104, 43]], [[199, 207, 222], [249, 230, 207]], [[87, 102, 138], [174, 73, 36]], [[31, 35, 63], [50, 19, 30]]] },
+      "iron-hammer": { "src": "smithTools", "x": 81, "y": 18, "w": 16, "h": 16, "swap": [[[138, 157, 184], [123, 123, 123]], [[199, 207, 222], [255, 255, 255]], [[87, 102, 138], [90, 90, 90]], [[31, 35, 63], [14, 14, 14]]] },
+      "plank": { "src": "wood", "x": 16, "y": 16, "w": 16, "h": 16 },
+      "copper": { "src": "metals", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "copper-ore": { "src": "metals", "x": 16, "y": 0, "w": 16, "h": 16 },
+      "iron": { "src": "metals", "x": 32, "y": 0, "w": 16, "h": 16 },
+      "iron-ore": { "src": "metals", "x": 48, "y": 0, "w": 16, "h": 16 },
+      "copper-scrap": { "src": "smithTools", "x": 48, "y": 18, "w": 16, "h": 16, "swap": [[[138, 157, 184], [238, 168, 65]], [[87, 102, 138], [224, 104, 43]], [[31, 35, 63], [50, 19, 30]]] },
+      "iron-scrap": { "src": "smithTools", "x": 48, "y": 18, "w": 16, "h": 16 },
+      "workbench": { "src": "workbench", "x": 8, "y": 6, "w": 16, "h": 18 },
+      "anvil": { "src": "anvil", "x": 8, "y": 44, "w": 18, "h": 12 },
+      "saw-bench": { "src": "sawBench", "x": 8, "y": 1, "w": 17, "h": 15 },
+      "stove": { "src": "kitchenPot", "x": 0, "y": 0, "w": 32, "h": 32 },
+      "stove-lit": { "src": "kitchenPot", "x": 32, "y": 0, "w": 128, "h": 32 },
+      "millstone": { "src": "grindstone", "x": 8, "y": 1, "w": 17, "h": 15 },
+      "fireplace": { "src": "fireplaces", "x": 32, "y": 64, "w": 32, "h": 48 },
+      "fireplace-lit": { "src": "fireplaceLit", "x": 0, "y": 0, "w": 128, "h": 48 },
+      "bed": { "src": "beds", "x": 7, "y": 50, "w": 18, "h": 34 },
+      "chest": { "src": "chests", "x": 232, "y": 0, "w": 16, "h": 16 },
+      "town-map": { "src": "hud", "x": 64, "y": 33, "w": 16, "h": 14 },
+      "copper-rock": { "src": "oreRocks", "x": 0, "y": 0, "w": 16, "h": 16 },
+      "iron-rock": { "src": "oreRocks", "x": 16, "y": 0, "w": 16, "h": 16 },
+      "mined-rock": { "src": "oreRocks", "x": 64, "y": 144, "w": 16, "h": 16 },
+      "public-house": { "src": "publicHouse", "x": 0, "y": 0, "w": 80, "h": 96 },
+      "public-house-run-down": { "src": "house9", "x": 0, "y": 8, "w": 80, "h": 96 },
+      "smithy-marked": { "src": "sitePlot", "x": 0, "y": 2, "w": 80, "h": 96 },
+      "smithy-frame": { "src": "siteFrame", "x": 0, "y": 2, "w": 80, "h": 96 },
+      "smithy-walls": { "src": "siteWalls", "x": 0, "y": 2, "w": 80, "h": 96 },
+      "smithy": { "src": "blacksmith", "x": 0, "y": 0, "w": 80, "h": 96 },
+      "smithy-overgrown": { "src": "smithyOvergrown", "x": 0, "y": 0, "w": 80, "h": 96 },
+      "bakery-marked": { "src": "sitePlot", "x": 0, "y": 2, "w": 80, "h": 96 },
+      "bakery-frame": { "src": "siteFrame", "x": 0, "y": 2, "w": 80, "h": 96 },
+      "bakery-walls": { "src": "siteWalls", "x": 0, "y": 2, "w": 80, "h": 96 },
+      "bakery": { "src": "bakery", "x": 0, "y": 0, "w": 80, "h": 96 },
+      "bakery-overgrown": { "src": "bakeryOvergrown", "x": 0, "y": 0, "w": 80, "h": 96 },
+      "house-marked": { "src": "sitePlot", "x": 0, "y": 0, "w": 80, "h": 112 },
+      "house-frame": { "src": "siteFrame", "x": 0, "y": 0, "w": 80, "h": 112 },
+      "house-walls": { "src": "siteWalls", "x": 0, "y": 0, "w": 80, "h": 112 },
+      "house": { "src": "house10", "x": 0, "y": 0, "w": 80, "h": 112 },
+      "house-overgrown": { "src": "houseOvergrown", "x": 0, "y": 0, "w": 80, "h": 112 },
+      "mill-marked": { "src": "sitePlot", "x": 0, "y": 0, "w": 80, "h": 112 },
+      "mill-frame": { "src": "millFrame", "x": 0, "y": 0, "w": 80, "h": 112 },
+      "mill-walls": { "src": "millWalls", "x": 0, "y": 0, "w": 80, "h": 112 },
+      "mill": { "src": "millBody", "x": 0, "y": 0, "w": 80, "h": 112 },
+      "mill-overgrown": { "src": "millOvergrown", "x": 0, "y": 0, "w": 80, "h": 112 },
+      "sawmill-marked": { "src": "sawmillPlot", "x": 0, "y": 0, "w": 64, "h": 64 },
+      "sawmill-frame": { "src": "sawmillFrame", "x": 0, "y": 0, "w": 64, "h": 64 },
+      "sawmill-walls": { "src": "sawmillWalls", "x": 0, "y": 0, "w": 64, "h": 64 },
+      "sawmill": { "src": "sawmill", "x": 0, "y": 0, "w": 64, "h": 64 },
+      "sawmill-overgrown": { "src": "sawmillOvergrown", "x": 0, "y": 0, "w": 64, "h": 64 },
+      "book-fishing": { "src": "books", "x": 144, "y": 16, "w": 16, "h": 16 },
+      "book-tools": { "src": "hud", "x": 112, "y": 32, "w": 16, "h": 16 },
+      "book-building": { "src": "books", "x": 224, "y": 0, "w": 16, "h": 16 },
+      "book-mining": { "src": "books", "x": 160, "y": 0, "w": 16, "h": 16 },
+      "book-smithing": { "src": "books", "x": 208, "y": 0, "w": 16, "h": 16 }
     },
     "own": {
       "meter-icon": "casserole-meter-10x8.png",
-      "draughts-board": "draughts-board-16x16.png"
+      "draughts-board": "draughts-board-16x16.png",
+      "nails": "nails-16x16.png",
+      "copper-blade": "copper-blade-16x16.png"
     },
     "portraits": {
       "size": 64,
