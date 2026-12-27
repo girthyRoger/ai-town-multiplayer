@@ -54,12 +54,14 @@ export type FeelingDef = {
 
 /** Every kind of feeling. INTERIM strengths and times: the real table is town-eno.4. */
 export const FEELINGS = {
-  sleptOnGround: { cause: 'slept on the ground', starts: 'You slept on the ground', ends: 'The night on the ground is behind you.', strength: -25, lastsMs: DAY_MS, told: 'Sleeping on the ground has lowered your spirits.' },
+  sleptOnGround: { cause: 'slept on the ground', starts: 'You slept on the ground', ends: 'The night on the ground is behind you.', strength: -20, lastsMs: DAY_MS, told: 'Sleeping on the ground has lowered your spirits.' },
   malnourished: { cause: 'malnourished', starts: 'You are malnourished', ends: 'You are no longer malnourished.', strength: -25, while: 'starving' },
   veryLonely: { cause: 'very lonely', starts: 'You are very lonely', ends: 'You are no longer very lonely.', strength: -25, while: 'very lonely' },
   lonely: { cause: 'lonely', starts: 'You are lonely', ends: 'You are no longer lonely.', strength: -15, while: 'lonely' },
   goodTalk: { cause: 'had a good talk', starts: 'You had a good talk', ends: 'The good talk is behind you.', strength: 5, lastsMs: DAY_MS / 4 },
   sleptInBed: { cause: 'slept in a bed', starts: 'You slept in a bed', ends: 'The night in a bed is behind you.', strength: 10, lastsMs: DAY_MS, told: 'Sleeping in a bed has lifted your spirits.' },
+  // Beside one of those two: it makes up for some of the ground, and adds to a bed (town-b4k.12).
+  sleptByFire: { cause: 'slept by a fire', starts: 'You slept by a fire', ends: 'The night by a fire is behind you.', strength: 10, lastsMs: DAY_MS },
   ateBread: { cause: 'ate a bread', starts: 'You ate a bread', ends: 'The bread you ate is behind you.', strength: 10, lastsMs: DAY_MS, told: 'The bread lifted your spirits.' },
   ateCookedFish: { cause: 'ate a cooked fish', starts: 'You ate a cooked fish', ends: 'The cooked fish you ate is behind you.', strength: 5, lastsMs: DAY_MS },
   // The foods of more than one thing, or of what is grown (town-eno.9). Those of different foods add up.
