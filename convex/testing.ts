@@ -805,6 +805,7 @@ export const STARTING_AGAIN: Record<TableNames, 'kept' | 'cleared'> = {
   playerDescriptions: 'cleared',
   agentDescriptions: 'cleared',
   boards: 'cleared',
+  notices: 'cleared',
   draughtsGames: 'cleared',
   inputs: 'cleared',
   engines: 'cleared',

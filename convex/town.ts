@@ -209,7 +209,8 @@ import {
 } from './aiTown/trades';
 import { countHeld } from './aiTown/belongings';
 import { BOOKS, WHICH_BOOK, applyBuy, bookRefusal, boughtBookText, planBuy, planRead, shelfEffect } from './aiTown/books';
-import { BOARD, BOOKSHELF, READABLES, Section, boardSections, debtsSection, isReadable, loadBoard, withWaiting } from './aiTown/board';
+import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
+import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
 import { kindFor } from './aiTown/toldKinds';
 import { pickRefusal, bakeRefusal, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
@@ -240,6 +241,7 @@ import {
   DREAM_CONTRACT,
   COMMITMENTS_CONTRACT,
   REST_CONTRACT,
+  NOTICES_CONTRACT,
   contractLine,
   knows,
   speaksAtLeast,
@@ -248,7 +250,6 @@ import {
 } from './contract';
 import { Importance, importanceNumber, readImportance } from './playerMemory/importance';
 import {
-  MAX_MESSAGE_LENGTH,
   MAX_PERSONA_LENGTH,
   round2,
   sameName,
@@ -263,6 +264,7 @@ import {
   carryState,
   CarryState,
   countOf,
+  checkMessage,
   defaultWorldStatus,
   dropHint,
   findMe,
@@ -1861,10 +1863,8 @@ export const read = mutation({
       throw new ConvexError(`There's nothing to read within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and nothing in view.'}`);
     }
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
-    const board = await loadBoard(ctx.db, world._id);
-    const sections: Array<Section | KeptSection> = boardSections(board, loadChapter(world.chapter), world.clock);
+    const sections: Array<Section | KeptSection> = boardSections(await boardNow(ctx.db, world, tokenDoc._id), args.contract);
     if (knows(args.contract, DEALS_CONTRACT)) {
-      sections.push(...debtsSection(board, loadChapter(world.chapter)));
       // What the town keeps for me, told to me alone (town-g8u.3).
       const items = keptItems((await carryState(ctx.db, worldStatus.engineId, world)).town.world.kept, me.human);
       if (items.length) sections.push({ kind: 'kept', text: keptText(items), lines: [], items: items.map((i) => shown(i, args.contract)) });
@@ -1878,6 +1878,8 @@ export const read = mutation({
 // on the ground: all of it is tipped out, and gone (`spilled`, town-ryd.4).
 export const drop = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), count: v.optional(v.number()) },
+export const notice = mutation(noticeDef);
+
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     refuseIfNoCarrying(args.contract);
@@ -2663,7 +2665,10 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
       ? 'An oven bakes bread, one flour and one water each, while it is lit, and it is lit while there is wood in it: next to one, town put loads the flour, the water or the wood you carry, and town bake bakes.'
       : 'An oven bakes bread, one flour and one water each, while it is lit: next to one, town put loads the flour or the water you carry, and town bake bakes.') + rentEffect(OVEN, contract),
   [STAND]: (contract) => `A stand: the town buys ${listNames(goodsBought(STAND, (kind) => knowsStack(contract, kind)).map(([kind]) => some(kind)))} here. In front of one, on its south side, town sell sells what you carry.`,
-  board: 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
+  board: (contract) =>
+    knows(contract, NOTICES_CONTRACT)
+      ? 'A board: the town writes up here how many coins each character has, and characters put up notices. Next to one, town read reads it, and town notice "<text>" puts up one of yours.'
+      : 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
   [BOOKSHELF]: shelfEffect,
   [CHEST]: (contract) => `A chest: you have a store of your own in it, for up to ${listNames(Object.entries(STORES[CHEST].holds).filter(([kind]) => knowsStack(contract, kind)).map(([kind, count]) => told({ kind, count })))}. Next to one, town store lists what is in yours, town deposit puts in what you carry, and town withdraw <kind> takes it out.`,
   [SOIL]: (contract) =>
@@ -4050,14 +4055,6 @@ function leftConversation(world: WorldDoc, me: WorldPlayer) {
   return conversation && partner ? { conversation, partner } : null;
 }
 
-function checkMessage(text: string) {
-  if (text.length === 0) {
-    throw new ConvexError('Message is empty');
-  }
-  if (text.length > MAX_MESSAGE_LENGTH) {
-    throw new ConvexError(`Message must be at most ${MAX_MESSAGE_LENGTH} characters`);
-  }
-}
 
 // Why a message can't be sent when I have no conversation: I left it, it has ended, or there
 // was none.

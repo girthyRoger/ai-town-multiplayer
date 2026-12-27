@@ -3,7 +3,7 @@ import { MutationCtx, internalMutation, mutation, query } from './_generated/ser
 import { Doc } from './_generated/dataModel';
 import { ENGINE_ACTION_DURATION, IDLE_WORLD_TIMEOUT, WORLD_HEARTBEAT_INTERVAL } from './constants';
 import { playerId } from './aiTown/ids';
-import { boardSections, debtsSection, heldNow, loadBoard, standings, withWaiting } from './aiTown/board';
+import { boardNow, heldNow, standings, withWaiting, writtenUp } from './aiTown/board';
 import type { EventData } from './aiTown/eventLog';
 import { isOpen } from './aiTown/debts';
 import { timeOfDay } from './aiTown/clock';
@@ -157,8 +157,7 @@ export const market = query({
   handler: async (ctx, { worldId }) => {
     const world = await ctx.db.get(worldId);
     if (!world) throw new Error(`Invalid world ID: ${worldId}`);
-    const chapter = loadChapter(world.chapter);
-    const board = await loadBoard(ctx.db, worldId);
+    const on = await boardNow(ctx.db, world);
     const inTown = (character: string) => world.players.find((p) => p.human === character)?.id ?? null;
     const { day } = timeOfDay(world.clock);
     const rows = await ctx.db
@@ -178,7 +177,9 @@ export const market = query({
       sales.set(key, { buyer, name, what, count: count + (before?.count ?? 0), coins: coins + (before?.coins ?? 0) });
     }
     return {
-      board: [...boardSections(board, chapter, world.clock), ...debtsSection(board, chapter)],
+      board: writtenUp(on),
+      // What characters put up on the board, the latest first (town-8lk.40).
+      notices: on.notices,
       debts: (world.debts ?? [])
         .filter((d) => isOpen(d) || d.state === 'unpaid')
         .sort((a, b) => a.by - b.by || a.number - b.number)
