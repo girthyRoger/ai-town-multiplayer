@@ -59,6 +59,7 @@ import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
 import { hasFire, litFireNear, setLogs } from './fires';
 import { guestHasSlept } from './guests';
+import { payerGone } from './paidFor';
 import { maySleepIn } from './rents';
 import { isStore, setStored, storeHolds, storeKind, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
@@ -1674,7 +1675,8 @@ export const playerInputs = {
     args: { character: v.string() },
     handler: (game, now, { character }) => {
       const { world } = game;
-      // First, so that what is in their chests and on their counters is anyone's, and whatever this tells or pays them goes with the rest.
+      payerGone(world, character);
+      // Before the rest, so that what is in their chests and on their counters is anyone's, and whatever this tells or pays them goes with the rest.
       giveUpAll(game, character);
       for (const [key, store] of world.stores) if (store.character === character) world.stores.delete(key);
       world.kept.delete(character);
