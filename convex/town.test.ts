@@ -1278,6 +1278,15 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await t.on(GROUND_CONTRACT)('Tess', till, { box: '0-39 0-39' })).toMatchObject({ already: true, count: 1598 });
   }, 60_000);
 
+  test('a tool that lies there is told of as a tool, and as no stack of one', async () => {
+    const t = await farmers([]);
+    await t.db.patch(t.worldId, { stacks: [{ id: 'stack:4,5', kind: 'wooden hoe', count: 1, x: 4, y: 5 }, { id: 'stack:9,5', kind: 'wooden axe', count: 1, x: 9, y: 5 }] });
+    const refused = (fn: any, args: object) => t.on(GROUND_CONTRACT)('Tess', fn, args).then(() => 'done', (e: any) => e.data);
+    expect(await refused(till, { direction: 'west' })).toBe("There's a wooden hoe on the cell to the west: a cell holding a tool can't be tilled.");
+    expect(await refused(till, { box: '4 5' })).toBe('Nothing in that box can be tilled. Not tilled: (4, 5) is under a wooden hoe.');
+    expect(await refused(grab, { kind: 'wooden axe' })).toMatch(/ Nearest: a wooden axe at \(9, 5\)\.$/);
+  });
+
   test('till is refused with the reason (town-ryd.2 criteria 3, 7)', async () => {
     const t = await farmers([plot(5, 4)]);
     await t.db.patch(t.worldId, { stacks: [{ id: 'stack:4,5', kind: 'wheat', count: 12, x: 4, y: 5 }] });
@@ -5540,7 +5549,7 @@ describe('the fire pit (town-8lk.3)', () => {
     await expect(t.host(setContents, { id: 'fire-pit:6,6', wood: 6 })).rejects.toThrow('fire-pit:6,6 holds 0 to 5 wood');
     // Of a map's own too, the ground round it is left free.
     const own = await camp();
-    await expect(own.host(place, { kind: PIT, x: 7, y: 6 })).rejects.toThrow("A campfire can't stand there: the gap round it is broken at (6, 6) by a fire pit.");
+    await expect(own.host(place, { kind: PIT, x: 7, y: 6 })).rejects.toThrow("A campfire can't stand there: the gap round it is broken at (6, 6) by a campfire.");
     await t.host(place, { kind: PIT, x: 6, y: 6, gone: true });
     expect(t.rows('placed')).toEqual([]);
     expect((await t.on(FIRE_CONTRACT)('Tess', look)).things.filter((x: any) => x.kind === PIT)).toEqual([]);

@@ -3,23 +3,23 @@
 // what they were answered is done (town-gko.5). One sentence for each reason a plan names.
 
 import type { SellPlan } from './buyers';
-import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, GROUND_CONTRACT, knows } from '../contract';
+import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, knows } from '../contract';
 import { CONTAINERS, FillPlan, OVEN, PutPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, capital, listNames } from './names';
 import { isTool } from './tools';
-import { Carrying, DropPlan, GrabPlan, WATER, areSeveral, some, told } from './stacks';
+import { Carrying, DropPlan, GrabPlan, WATER, areSeveral, pileTold, some, told } from './stacks';
 import type { EquipPlan, UnequipPlan } from './belt';
 import type { ChopPlan } from './chopping';
 import type { ReapPlan, SowPlan, WaterPlan } from './fieldWork';
 import { fieldName } from './fields';
 import type { TillPlan } from './farmingCommands';
-import { Ground, Passed, TillProblem, notTilledText, thingsByCell, tillProblem } from './farming';
+import { Ground, Passed, ThingAt, TillProblem, notTilledText, thingsByCell, tillProblem } from './farming';
 import { Cells, cellText, whereText } from './cells';
 import type { Actor } from './actor';
 import { Owner, plotId } from './soil';
 import type { FishPlan } from './fishing';
-import { kindName } from './telling';
+import { kindName, whatIsAt } from './telling';
 import type { PickPlan } from './picking';
 import { MakePlan, askedAs } from './recipes';
 import { FIRST_MADE, RECIPES } from './recipeTable';
@@ -198,9 +198,9 @@ export function dropRefusal(plan: No<DropPlan>, { seat }: { seat?: unknown }): s
     case 'noTool':
       return `There's no ${plan.tool} on your belt or in your arms.`;
     case 'otherKind':
-      return `There's ${isTool(plan.there.kind) ? aThing(plan.there.kind) : `a stack of ${told(plan.there)}`} ${where}, and a cell holds only one kind of thing.`;
+      return `There's ${pileTold(plan.there)} ${where}, and a cell holds only one kind of thing.`;
     case 'tileFull':
-      if (isTool(plan.there.kind)) return `There's ${aThing(plan.there.kind)} ${where} already, and a cell holds only one tool.`;
+      if (isTool(plan.there.kind)) return `There's ${pileTold(plan.there)} ${where} already, and a cell holds only one tool.`;
       return `The stack ${where} is full: ${told(plan.there)} is as much as a cell holds.`;
     case 'tooMany':
       return only(plan.holding);
@@ -259,28 +259,21 @@ const handsFull = (holding: Carrying, what: string) => `You need your hands free
 const notYours = ({ name }: Owner, what: string) => `This is ${name}'s field. Only ${name} can ${what} here.`;
 
 /** What a cell is that can't be tilled, said after "is" (town-zy8.4): "the east house", "beside Theo's field". */
-function whatItIs(problem: TillProblem, [x, y]: Cells[number], { map, soil, thingAt }: Ground, who: Pick<Actor, 'human'>, nameOf: (playerId: string) => string): string {
-  const { places = [] } = map;
+function whatItIs(problem: TillProblem, [x, y]: Cells[number], { map, soil, thingAt }: Ground & { thingAt: ThingAt }, who: Pick<Actor, 'human'>, nameOf: (playerId: string) => string): string {
   switch (problem.reason) {
     case 'outside':
       return 'outside the town';
     case 'indoors':
       return 'indoors';
     case 'thing':
-      // A building is a place too, and has its name.
-      return places.find((p) => p.id === thingAt?.get(plotId(x, y))?.id)?.name ?? aThing(kindName(GROUND_CONTRACT, problem.kind));
-    case 'notGrass': {
-      const { classId } = problem;
-      if (!classId) return 'no plain grass';
-      // "the pond", of cells that a place is made of; but not the meadow, of flowers in it.
-      return places.find((p) => p.classId === classId && p.cells.some(([cx, cy]) => cx === x && cy === y))?.name ?? className(classId);
-    }
+    case 'notGrass':
+      return whatIsAt(map, x, y, thingAt.get(plotId(x, y))) ?? 'no plain grass';
     case 'blocked':
       return 'under something that stands there';
     case 'soil':
       return `${fieldName(soil.get(plotId(x, y))!, who)} already`;
     case 'stack':
-      return `under a stack of ${told(problem.stack)}`;
+      return `under ${pileTold(problem.stack)}`;
     case 'taken':
       return `what ${nameOf(problem.by)} is tilling`;
     case 'beside':
@@ -340,7 +333,7 @@ export function tillRefusal(plan: No<TillPlan> | NotNow, nameOf: (playerId: stri
     case 'soil':
       return `${Where} is tilled soil already.`;
     case 'stack':
-      return `There's a stack of ${told(plan.stack)} on ${where}: a cell holding a stack can't be tilled.`;
+      return `There's ${pileTold(plan.stack)} on ${where}: a cell holding a ${isTool(plan.stack.kind) ? 'tool' : 'stack'} can't be tilled.`;
     case 'taken':
       return `${named(nameOf(plan.by))} is tilling ${where}.`;
     case 'beside':

@@ -171,11 +171,12 @@ describe('a CLI from before it', () => {
     expect(await t.on(NEW)(moveTo, { target: 'stove' })).toMatchObject({ name: expect.stringContaining('on the way to the stove you saw') });
   });
 
-  test('the cooking book names the fire that it knows', async () => {
+  test('the cooking book names the fires as each CLI knows them', async () => {
     const t = await kitchen();
     await t.patch({ position: { x: 82, y: 5 } });
     const book = (contract: string) => t.on(contract)(read, { book: 'cooking' }).then((r: any) => JSON.stringify(r));
     expect(await book(NEW)).toContain('Pumpkin soup, at a lit stove: ');
+    expect(await book(NEW)).not.toMatch(/fire pit/);
     expect(await book(OLD)).toContain('Pumpkin soup, at a lit fire pit: ');
     expect(await book(OLD)).not.toMatch(/stove/);
   });

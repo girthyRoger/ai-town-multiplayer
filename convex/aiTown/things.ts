@@ -15,7 +15,7 @@ import type { Actor } from './actor';
 import { aThing } from './names';
 import type { Place } from './worldMap';
 import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, NOTICES_CONTRACT, knows } from '../contract';
-import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, planGrab, stacksInReach, told, toldTo } from './stacks';
+import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, pileTold, planGrab, stacksInReach, toldTo } from './stacks';
 import { isFood } from './foods';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, waterSource } from './containers';
 import { FIRE_PIT, FireWord, fireShown } from './fires';
@@ -598,7 +598,7 @@ export const theThing = (t: Pick<ThingInView, 'kind' | 'near'>) =>
  */
 export function describeThing(t: ThingInView, contract: string | undefined): string {
   const itself = t.kind === WINDMILL && t.near;
-  const what = itself ? theThing(t) : t.kind === WATER ? t.kind : isStackKind(t.kind) ? `a stack of ${told({ kind: t.kind, count: t.count ?? 0 })}` : aThing(kindName(contract, t.kind));
+  const what = itself ? theThing(t) : t.kind === WATER ? t.kind : isStackKind(t.kind) ? pileTold({ kind: t.kind, count: t.count ?? 0 }) : aThing(kindName(contract, t.kind));
   return `${what} ${whereTold(contract, itself ? { ...t, near: null } : t)}`;
 }
 

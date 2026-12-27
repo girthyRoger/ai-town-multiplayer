@@ -71,6 +71,14 @@ test('wherever a building fits, it closes no way: all that could be reached in t
   }
 });
 
+test('whether it fits is found by going through the things once', () => {
+  for (const { x, y } of LOTS) {
+    const { counted, reads } = countReads(map);
+    misfits('house', { x, y }, { map: counted, soil: NONE });
+    expect(reads().things).toBe(map.things!.length);
+  }
+});
+
 describe('the open ground told of', () => {
   const kind = 'smithy';
   expect(BUILDS[kind].size).toEqual(ROOM_FOR);
@@ -90,6 +98,12 @@ describe('the open ground told of', () => {
       const inView = cornersIn({ ...view, x1: view.x1 + ROOM_FOR[0] - 1, y1: view.y1 + ROOM_FOR[1] - 1 }, ROOM_FOR);
       expect(patches.length > 0).toBe(inView.some(({ x, y }) => fits(kind, x, y, on)));
     }
+  });
+
+  test('of the whole town, no corner with room for one is left out, and none is told besides: 70 (farmMap.test.ts holds nine workshops at once to them)', () => {
+    const told = cornersIn(TOWN, [1, 1]).filter(({ x, y }) => openPatches({ x0: x, y0: y, x1: x, y1: y }, bare).length);
+    expect(told).toEqual(cornersIn(TOWN, [1, 1]).filter(({ x, y }) => fits(kind, x, y)));
+    expect(told).toHaveLength(70);
   });
 
   test('the largest comes first, and no two share a cell', () => {
