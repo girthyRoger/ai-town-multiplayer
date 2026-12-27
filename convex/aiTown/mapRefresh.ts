@@ -29,6 +29,7 @@ import { footprint, isBuild } from './builds';
 import { listNames } from './names';
 import { canBeBuiltOn } from './gap';
 import { mapNow } from './mapNow';
+import { ownerOf } from './homes';
 import { mustEmpty, nameOf, takeDown } from './takeDown';
 import { chairAt } from './seating';
 import { pointsEqual } from '../util/geometry';
@@ -372,6 +373,25 @@ export type RefreshResult = {
   takenDown: string[];
 };
 
+/**
+ * The ids of what players put up that a new map has no ground for, which is taken down as it comes. It throws, with whose it is, if
+ * anything of someone's is still in one: it is not for the new map to lose that, so the town keeps the map it has until they have
+ * emptied it, or left it for so long that it is nobody's. `map:refresh` asks before it sends the map, so that whoever deploys it is told.
+ */
+export function groundLost(game: Game, now: number, serialized: SerializedWorldMap): string[] {
+  const { placed, things } = game.world;
+  // What players put up fits among itself, so each is held against the map alone, and only by the ground that it stands on: it is not
+  // for a new barrel beside it to take a house from someone. A tree that is felled is not in its way either.
+  const bare = mapNow(serialized, new Map(), things);
+  const thingAt = thingsByCell(bare);
+  const lost = [...placed.values()].filter((p) => isBuild(p.kind) && footprint(p).some(([x, y]) => !canBeBuiltOn(bare, x, y, thingAt.get(plotId(x, y))))).map((p) => p.id);
+  const before = townOf(game, now);
+  const full = lost.filter((id) => mustEmpty(before, id).length);
+  const called = (id: string) => `${nameOf(before, placed.get(id)!)} (${id}, owner: ${ownerOf(placed, { id })!.name})`;
+  if (full.length) throw new Error(`The map stays as it is: the new one has no ground for ${listNames(full.map(called))}, and there is something in it. Once its owner has emptied it, or it is abandoned, run map:refresh again.`);
+  return lost;
+}
+
 // Apply a new map to the running game. A no-op if the map is unchanged.
 // Players who are moved are not told so: no message, no wait state. Of what is taken down for it, those are who were in it, and its owner.
 export function applyMapRefresh(game: Game, now: number, serialized: SerializedWorldMap): RefreshResult {
@@ -379,15 +399,7 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
     return { changed: false, relocated: [], replanned: [], takenDown: [] };
   }
   validateWorldMap(serialized);
-  // What players put up fits among itself, so each is held against the map alone, and only by the ground that it stands on: it is not
-  // for a new barrel beside it to take a house from someone. A tree that is felled is not in its way either. Nor is it for the new map to lose what they have in it: the town keeps the
-  // map it has until they have emptied it, or left it for so long that it is nobody's.
-  const bare = mapNow(serialized, new Map(), game.world.things);
-  const thingAt = thingsByCell(bare);
-  const takenDown = [...game.world.placed.values()].filter((p) => isBuild(p.kind) && footprint(p).some(([x, y]) => !canBeBuiltOn(bare, x, y, thingAt.get(plotId(x, y))))).map((p) => p.id);
-  const before = townOf(game, now);
-  const full = takenDown.filter((id) => mustEmpty(before, id).length);
-  if (full.length) throw new Error(`The map stays as it is: the new one has no ground for ${listNames(full.map((id) => `${nameOf(before, game.world.placed.get(id)!)} (${id})`))}, and there is something in it. Once its owner has emptied it, or it is abandoned, run map:refresh again.`);
+  const takenDown = groundLost(game, now, serialized);
   const map = new WorldMap(serialized);
   // A tree felled stays so where the new map has it too; of one that is gone, or stands somewhere else now, nothing
   // is kept (town-8lk.2). An id is its tree's place.

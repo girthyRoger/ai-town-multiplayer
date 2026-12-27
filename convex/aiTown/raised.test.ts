@@ -245,7 +245,7 @@ describe('one is taken down', () => {
       const [before, mapBefore] = [saved(t.game), t.game.worldMap];
       expect(insideOf(townOf(t.game, NOW), A)).toEqual([inside]);
       expect(() => t.input('setPlaced', { kind: 'bakery', ...LOT, gone: true })).toThrow(`Something is still in ${A}, which is someone's`);
-      expect(() => applyMapRefresh(t.game, NOW, blocked)).toThrow(`the new one has no ground for Bram's bakery (${A}), and there is something in it.`);
+      expect(() => applyMapRefresh(t.game, NOW, blocked)).toThrow(`the new one has no ground for Bram's bakery (${A}, owner: Bram), and there is something in it.`);
       expect(saved(t.game)).toEqual(before);
       expect(t.game.worldMap).toBe(mapBefore);
     });
