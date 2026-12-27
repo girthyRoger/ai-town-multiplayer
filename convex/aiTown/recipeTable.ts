@@ -1,7 +1,7 @@
 // Every recipe (town-ryd.6, town-8lk.4, town-eno.9; tools, metal and planks, epics town-p59, town-beo and town-r1r), as plain
 // data: what is made, where, of what and in how long. Another is a row here, and the goods made one in STACK_KINDS (stacks.ts) and, eaten, one in FOODS (foods.ts). What the oven, the stove and the
 // fire pit take follows from it (`CONTAINERS`, containers.ts), and so do the commands. The rules are in recipes.ts.
-import { FIRE_PIT, OVEN, STOVE } from './fires';
+import { FIRE_PIT, OVEN, STOVE, worksAs } from './fires';
 import { WORKBENCH } from './builds';
 import { ANVIL, FURNACE, SAW_BENCH } from './fittings';
 import { BAKED_POTATO, BERRIES, BLUEBERRY_MUFFIN, BREAD, COOKED_FISH, FISH_STEW, FISH_TACOS, GUTTED_FISH, PUMPKIN_PIE, PUMPKIN_SOUP, RAW_FISH, WATER, WOOD } from './stacks';
@@ -76,4 +76,4 @@ export const FIRST_MADE = { baking: BREAD, cooking: COOKED_FISH } satisfies Part
 /** Of a recipe out of the arms: the one kind it takes, and how many for one. */
 export const outOfArms = ({ takes }: Recipe) => Object.entries(takes)[0];
 /** The recipes whose goods are put into a kind of thing, by what they make. */
-export const madeIn = (container: string) => Object.entries(RECIPES).filter(([, r]) => r.at === container && r.from === 'thing');
+export const madeIn = (container: string) => Object.entries(RECIPES).filter(([, r]) => r.at === worksAs(container) && r.from === 'thing');

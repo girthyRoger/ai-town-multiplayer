@@ -16,11 +16,19 @@ export const FIRE_PIT = 'fire pit';
 /** The pot over a fire in the public building. */
 export const STOVE = 'stove';
 export const OVEN = 'oven';
+/** The fire of a house (town-mzt.7). */
+export const FIREPLACE = 'fireplace';
 
-/** The kinds of thing with a fire, and how long one log burns in each. Another is a row here, and one in CONTAINERS. */
-export const FIRES: Record<string, { logMs: number }> = {
-  // Six town hours: five logs last thirty.
-  [FIRE_PIT]: { logMs: DAY_MS / 4 },
+// Six town hours: five logs last thirty.
+const CAMPFIRE = { logMs: DAY_MS / 4 };
+/**
+ * The kinds of thing with a fire, and how long one log burns in each. Another is a row here, and one in CONTAINERS. `as`: the
+ * kind that it does the same as in everything, so that what is made at the one is made at the other (`worksAs`).
+ */
+export const FIRES: Record<string, { logMs: number; as?: string }> = {
+  [FIRE_PIT]: CAMPFIRE,
+  // A campfire with a roof over it: it comes with the house, and stays when it goes out (town-mzt.7).
+  [FIREPLACE]: { ...CAMPFIRE, as: FIRE_PIT },
   // As long: a trial number.
   [STOVE]: { logMs: DAY_MS / 4 },
   // Three: five last fifteen.
@@ -32,6 +40,8 @@ export const MAX_LOGS = 5;
 type States = Map<string, ThingState>;
 type Fire = Pick<ThingDef, 'id' | 'kind'>;
 export const hasFire = (kind: string) => Object.hasOwn(FIRES, kind);
+/** The kind of thing that a recipe names for one of a kind: a fire pit, for a fireplace. */
+export const worksAs = (kind: string) => (hasFire(kind) && FIRES[kind].as) || kind;
 const burnsFor = (states: States, { id }: Fire) => states.get(id)?.burnsFor ?? 0;
 export const isLit = (states: States, fire: Fire) => burnsFor(states, fire) > 0;
 /** The logs in it, the one burning counted. */

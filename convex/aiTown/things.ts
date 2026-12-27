@@ -18,12 +18,13 @@ import { COINS_CONTRACT, FIELDS_CONTRACT, FOODS_CONTRACT, NOTICES_CONTRACT, know
 import { BERRIES, Carrying, Freshness, STACK_KINDS, Stack, WATER, freshness, isStackKind, knowsStack, pileTold, planGrab, stacksInReach, toldTo } from './stacks';
 import { isFood } from './foods';
 import { BARREL, BarrelWord, OVEN, OvenWord, barrelWord, ovenWord, planFill, goodsIn, knowsTaken, planPut, waterSource } from './containers';
-import { FIRE_PIT, FireWord, fireShown } from './fires';
+import { FIREPLACE, FIRE_PIT, FireWord, fireShown } from './fires';
 import { Bought, STAND, boughtToday, isBuyer, offers, planSell } from './buyers';
 import { BOARD, BOOKSHELF, isReadable } from './board';
 import { BookView, bookActions, booksView, shelfText } from './books';
 import { BUILDING_SITE, BUILDS } from './builds';
 import { FITTINGS } from './fittings';
+import { mayUse, ownedText } from './homes';
 import type { Placed } from './placed';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
 import { TELLERS } from './tellers';
@@ -64,7 +65,7 @@ export const isCoinsThing = ({ kind }: { kind: string }) => isBuyer(kind) || isS
 
 // The kinds a player is told of as they come into view (town-ntj): all that is of use, but for what there is too much of
 // (trees, stumps) or that comes and goes (what lies on the ground, tilled soil). Of what came with building, all that is told of.
-const NOTABLE = [BERRY_BUSH, BED, DOOR, BARREL, OVEN, WINDMILL, FISHING_SPOT, FIRE_PIT, STOVE];
+const NOTABLE = [BERRY_BUSH, BED, DOOR, BARREL, OVEN, WINDMILL, FISHING_SPOT, FIRE_PIT, STOVE, FIREPLACE];
 export const isNotable = ({ kind }: { kind: string }) => NOTABLE.includes(kind) || isSeating(kind) || isBuyer(kind) || isStore(kind) || isReadable(kind) || Object.hasOwn(TELLERS, kind);
 
 // Every kind of thing: the names players may call it by, and how tall it counts as, for how far
@@ -377,6 +378,7 @@ export function thingsInView(opts: {
   const water: ThingDef[] = edge ? [{ id: `${WATER}:${edge.x},${edge.y}`, kind: WATER, cells: [[edge.x, edge.y]] }] : [];
   // Their hands, and whether they could start on something that takes time.
   const hands = !opts.outCold;
+  const placed = opts.placed ?? NOTHING_PLACED;
   const free = hands && !opts.talking;
   const bought = opts.bought ?? boughtToday(undefined, undefined);
   const feeDue = opts.feeDue ?? feesDue({}, undefined);
@@ -422,7 +424,7 @@ export function thingsInView(opts: {
       own = { state: barrelWord(opts.states, thing.id), actions: [...(canFill ? ['grab'] : []), ...putHere(thing)] };
     } else if (thing.kind === OVEN) {
       own = { state: ovenWord(opts.states, thing.id, !!opts.makerOf?.(thing.id), opts.contract), ...fireShown(opts.states, thing), ...goodsHere(thing), actions: [...putHere(thing), ...makeHere('bake', thing)] };
-    } else if (thing.kind === FIRE_PIT || thing.kind === STOVE) {
+    } else if (thing.kind === FIRE_PIT || thing.kind === STOVE || thing.kind === FIREPLACE) {
       const { fire, burns } = fireShown(opts.states, thing);
       own = { state: fire, ...(burns ? { burns } : {}), ...goodsHere(thing), actions: [...putHere(thing), ...makeHere('cook', thing)] };
     } else if (thing.kind === WINDMILL) {
@@ -452,7 +454,8 @@ export function thingsInView(opts: {
       // Never what is in it, nor that it is full or empty: that is told by looking into it, next to it.
       const { carrying } = viewer;
       own = {
-        actions: hands && withinReach(opts.from, thing) ? ['store', ...(carrying && storeHolds(thing.kind, carrying.kind) ? ['deposit'] : []), 'withdraw'] : [],
+        ...ownedText(placed, thing, viewer, opts.contract),
+        actions: hands && withinReach(opts.from, thing) && mayUse(placed, thing, viewer) ? ['store', ...(carrying && storeHolds(thing.kind, carrying.kind) ? ['deposit'] : []), 'withdraw'] : [],
       };
     } else if (thing.kind === BOOKSHELF) {
       const reader = { ...viewer, coins: opts.coins, books: opts.booksBought };
@@ -463,7 +466,7 @@ export function thingsInView(opts: {
       own = { actions: hands && withinReach(opts.from, thing) ? ['read', ...(thing.kind === BOARD && knows(opts.contract, NOTICES_CONTRACT) ? ['notice'] : []), ...(opts.debtActions ?? [])] : [] };
     } else if (thing.kind === BED) {
       const sleeper = opts.sleeperOf?.(thing.id);
-      own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), actions: sleeper ? [] : ['sleep'] };
+      own = { state: sleeper ? 'taken' : 'free', ...(sleeper ? { sleeper: who(sleeper) } : {}), ...ownedText(placed, thing, viewer, opts.contract), actions: sleeper || !mayUse(placed, thing, viewer) ? [] : ['sleep'] };
     } else if (isSeating(thing.kind)) {
       const row = SEATING_KINDS[thing.kind];
       const chairs = opts.sittersOf?.(thing) ?? row.chairs(thing.cells).map(() => undefined);
@@ -494,7 +497,7 @@ export function thingsInView(opts: {
         ],
       };
     } else if (Object.hasOwn(TELLERS, thing.kind)) {
-      const on = { viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed: opts.placed ?? NOTHING_PLACED, contract: opts.contract, inReach: withinReach(opts.from, thing), hands, free, who: told };
+      const on = { viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed, contract: opts.contract, inReach: withinReach(opts.from, thing), hands, free, who: told };
       const { detail, actions = [], ...looks } = TELLERS[thing.kind](thing, on);
       own = { ...looks, ...(opts.closer && detail ? { detail } : {}), actions };
     } else {

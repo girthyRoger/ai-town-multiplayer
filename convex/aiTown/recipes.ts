@@ -16,7 +16,7 @@ import type { Actor } from './actor';
 import { takeTool } from './belt';
 import { heldIn, setHeld, thingsInReach } from './containers';
 import type { CraftEndReason, Crafting, Making, Raw } from './crafting';
-import { hasFire, isLit } from './fires';
+import { hasFire, isLit, worksAs } from './fires';
 import { lying } from './putBy';
 import { FIRST_MADE, RECIPES, Recipe, outOfArms } from './recipeTable';
 import { Carrying, Stack, WATER, settle, stackKindOf, stackLimit, together } from './stacks';
@@ -51,7 +51,7 @@ const noRoom = (makes: string, carrying: Carrying | undefined) =>
 type Other = { kind: string; holds: boolean };
 /** Where some food is made by the same work, but not this one: a stove, for one who would roast a fish. */
 function otherInReach({ doing, at, from, takes }: Recipe, things: ThingDef[], who: Actor): Other | undefined {
-  const isMadeAt = (kind: string) => kind !== at && Object.values(RECIPES).some((r) => r.doing === doing && r.at === kind);
+  const isMadeAt = (kind: string) => worksAs(kind) !== at && Object.values(RECIPES).some((r) => r.doing === doing && r.at === worksAs(kind));
   const [thing] = thingsInReach(things, who, isMadeAt);
   return thing && { kind: thing.kind, holds: from === 'arms' && !!who.carrying && who.carrying.kind in takes };
 }
@@ -59,38 +59,40 @@ function otherInReach({ doing, at, from, takes }: Recipe, things: ThingDef[], wh
 export type MakePlan =
   | { ok: true; makes: string; thing: ThingDef; raw?: Raw }
   // Why not: no such thing in reach; its fee is not paid for today; someone else is at it; its fire is out; it lacks some of the goods; the arms don't
-  // hold them; the arms hold something else, or as many as they can.
+  // hold them; the arms hold something else, or as many as they can. `at`: the kind of thing in reach, where that is not the one the recipe names.
   | { ok: false; reason: 'none'; other?: Other }
-  | { ok: false; reason: 'fireOut' }
+  | { ok: false; reason: 'fireOut'; at?: string }
   | Unpaid
-  | { ok: false; reason: 'taken'; by: string }
-  | { ok: false; reason: 'lacks'; what: string[] }
-  | { ok: false; reason: 'notCarried'; what: string; holding?: Carrying }
+  | { ok: false; reason: 'taken'; by: string; at?: string }
+  | { ok: false; reason: 'lacks'; what: string[]; at?: string }
+  | { ok: false; reason: 'notCarried'; what: string; holding?: Carrying; at?: string }
   | { ok: false; reason: 'otherKind' | 'full'; holding: Carrying };
 
 /** Where a player would make it (`makes`, a row of RECIPES): at the nearest thing in reach that is ready. `makerIn`: who else makes something in one; `feeDue`: what they still have to pay to use one (rents.ts); `count`: how many tools: one, if it is not said, and no more than they carry the goods for. */
 export function planMake(makes: string, things: ThingDef[], states: States, who: Actor, makerIn: (thingId: string) => string | undefined, feeDue: FeeDue, count = 1): MakePlan {
   const recipe = RECIPES[makes];
   const by = (t: ThingDef) => (recipe.from === 'thing' ? makerIn(t.id) : undefined);
-  const reach = thingsInReach(things, who, (kind) => kind === recipe.at);
+  const reach = thingsInReach(things, who, (kind) => worksAs(kind) === recipe.at);
   if (!reach.length) {
     const other = otherInReach(recipe, things, who);
     return { ok: false, reason: 'none', ...(other ? { other } : {}) };
   }
   const unpaid = feeDue(reach[0].kind);
   if (unpaid) return unpaid;
+  const itsKind = ({ kind }: ThingDef) => (kind === recipe.at ? {} : { at: kind });
   const thing = reach.find((t) => !by(t) && !isOut(states, t) && !missing(recipe, states, t.id).length);
   if (!thing) {
     const [nearest] = reach;
+    const at = itsKind(nearest);
     const other = by(nearest);
-    if (other) return { ok: false, reason: 'taken', by: other };
-    if (isOut(states, nearest)) return { ok: false, reason: 'fireOut' };
-    return { ok: false, reason: 'lacks', what: missing(recipe, states, nearest.id) };
+    if (other) return { ok: false, reason: 'taken', by: other, ...at };
+    if (isOut(states, nearest)) return { ok: false, reason: 'fireOut', ...at };
+    return { ok: false, reason: 'lacks', what: missing(recipe, states, nearest.id), ...at };
   }
   const { carrying } = who;
   if (recipe.from === 'arms') {
     const [what, each] = outOfArms(recipe);
-    if (carrying?.kind !== what || carrying.count < each) return { ok: false, reason: 'notCarried', what, ...(carrying ? { holding: carrying } : {}) };
+    if (carrying?.kind !== what || carrying.count < each) return { ok: false, reason: 'notCarried', what, ...(carrying ? { holding: carrying } : {}), ...itsKind(thing) };
     const { age } = carrying;
     const used = isTool(makes) ? each * Math.min(count, Math.floor(carrying.count / each)) : carrying.count;
     return { ok: true, makes, thing, raw: { count: used, ...(age === undefined ? {} : { age }) } };
@@ -150,7 +152,7 @@ export function workMake(things: ThingDef[], states: States, who: Actor, work: M
   const makes = madeBy(work);
   const recipe = RECIPES[makes];
   // One whose recipe is no longer there is over, as one whose oven is gone.
-  const thing = recipe && thingsInReach(things, who, (kind) => kind === recipe.at).find((t) => t.id === work.thingId);
+  const thing = recipe && thingsInReach(things, who, (kind) => worksAs(kind) === recipe.at).find((t) => t.id === work.thingId);
   if (!thing) return 'gone';
   const fromArms = recipe.from === 'arms';
   const [, each] = outOfArms(recipe);

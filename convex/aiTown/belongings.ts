@@ -7,24 +7,26 @@
 // The rules here work on plain data and change nothing: a plan holds what is left where, and `applySwap` sets it.
 import type { Actor } from './actor';
 import { roomFor, setBelt, takeTool } from './belt';
-import { STORES, Stores, allStored, countStored, setAllStored, storeHolds } from './stores';
+import { Stores, allStored, countStored, setAllStored, storeHolds, storesOf } from './stores';
+import type { Placed } from './placed';
 import { Carrying, together } from './stacks';
 import { addTo, countOf, takeFrom } from './tally';
 import { isTool } from './tools';
 
 type Party = Pick<Actor, 'carrying' | 'belt' | 'human'>;
-const storesOf = (who: Party) => (who.human ? Object.keys(STORES) : []);
+/** Where everyone's goods are: what is in the stores, and which are whose. */
+export type Keeping = { stores: Stores; placed: ReadonlyMap<string, Placed> };
 const inArms = ({ carrying }: Party) => (carrying ? [carrying] : []);
 
 /** How many of a kind they have. */
-export const countHeld = (stores: Stores, who: Party, kind: string) =>
-  countOf([...inArms(who), ...(who.belt ?? [])], kind) + storesOf(who).reduce((sum, store) => sum + countStored(stores, store, who.human, kind), 0);
+export const countHeld = ({ stores, placed }: Keeping, who: Party, kind: string) =>
+  countOf([...inArms(who), ...(who.belt ?? [])], kind) + storesOf(placed, who).reduce((sum, store) => sum + countStored(stores, store, who.human, kind), 0);
 
 /** What someone has after a trade: their arms, their belt, all that is in those of their stores that changed, and what went into those of what they got. */
 export type Swap = { carrying?: Carrying; belt?: Carrying[]; stored: Array<{ store: string; items: Carrying[] }>; intoStore?: { kind: string; count: number } };
 
 /** What someone has once `count` of a kind has left them, and that (`parts`): goods as one stack, each tool by itself. */
-function without(stores: Stores, who: Party, { kind, count }: Carrying): Swap & { parts: Carrying[] } {
+function without({ stores, placed }: Keeping, who: Party, { kind, count }: Carrying): Swap & { parts: Carrying[] } {
   let more = count;
   const parts: Carrying[] = [];
   const cut = (items: Carrying[]) => {
@@ -35,15 +37,16 @@ function without(stores: Stores, who: Party, { kind, count }: Carrying): Swap & 
   };
   const [carrying] = cut(inArms(who));
   const belt = cut(who.belt ?? []);
-  const stored = storesOf(who).flatMap((store) => (more ? [{ store, items: cut(allStored(stores, store, who.human)) }] : []));
+  const stored = storesOf(placed, who).flatMap((store) => (more ? [{ store, items: cut(allStored(stores, store, who.human)) }] : []));
   return { ...(carrying ? { carrying } : {}), belt, stored, parts: isTool(kind) || !parts.length ? parts : [together(kind, ...parts)] };
 }
 /** So many of a kind as they would hand it over: goods as one stack, whose age is that of what leaves them, and each tool by itself. */
-export const partsOf = (stores: Stores, who: Party, goods: Carrying): Carrying[] => without(stores, who, goods).parts;
+export const partsOf = (keeping: Keeping, who: Party, goods: Carrying): Carrying[] => without(keeping, who, goods).parts;
 
 /** What giving so many of a kind and getting these would leave them with; undefined: they have no room for what they get. */
-export function planSwap(stores: Stores, who: Party, gives: Carrying | undefined, gets: Carrying[] = []): Swap | undefined {
-  const { parts: _, ...after }: ReturnType<typeof without> = gives ? without(stores, who, gives) : { parts: [], ...(who.carrying ? { carrying: who.carrying } : {}), belt: who.belt, stored: [] };
+export function planSwap(keeping: Keeping, who: Party, gives: Carrying | undefined, gets: Carrying[] = []): Swap | undefined {
+  const { parts: _, ...after }: ReturnType<typeof without> = gives ? without(keeping, who, gives) : { parts: [], ...(who.carrying ? { carrying: who.carrying } : {}), belt: who.belt, stored: [] };
+  const { stores, placed } = keeping;
   let stored = 0;
   for (const part of gets) {
     const { kind } = part;
@@ -56,7 +59,7 @@ export function planSwap(stores: Stores, who: Party, gives: Carrying | undefined
       left -= inArms;
     }
     stored += left;
-    for (const store of storesOf(who)) {
+    for (const store of storesOf(placed, who)) {
       const items = after.stored.find((s) => s.store === store)?.items ?? allStored(stores, store, who.human);
       const put = Math.min(left, Math.max(0, storeHolds(store, kind) - countOf(items, kind)));
       if (!put) continue;

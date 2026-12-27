@@ -74,6 +74,7 @@ const APPROVED: Record<string, string> = {
   'world:gameDescriptions': 'spectator page: map and character descriptions',
   'world:placedNow': 'spectator page: what players put down, without what is stored in it (town-beo)',
   'world:soilNow': 'spectator page: the soil (town-8lk.18)',
+  'world:storedIn': 'spectator page: what is in a chest that a player built, for its panel (town-mzt.2)',
   'world:defaultWorldStatus': 'spectator page: which world to show',
   'world:previousConversation': 'spectator page: a player detail panel',
   'world:heartbeatWorld': 'spectator page: keeps the world running while watched',
