@@ -3,7 +3,7 @@
 import { jest } from '@jest/globals';
 import { chop, eat, fish, grab, harvest, look, mill, read, sellOrRefuse, trade, water } from './town';
 import { GROUND_CONTRACT } from './contract';
-import { BUSY_NOW, FIELDS, PEOPLE, RELEASED_CONTRACT, STACKS, busySpot, idOf } from './aiTown/busySpot.forTests';
+import { BUSY_NOW, FIELDS, PEOPLE, PLACES_NOW, RELEASED_CONTRACT, STACKS, busySpot, idOf } from './aiTown/busySpot.forTests';
 import { Cells, boxCells, parseShape } from './aiTown/cells';
 import { BUILDS } from './aiTown/builds';
 import { Soil } from './aiTown/fields';
@@ -25,8 +25,8 @@ jest.setTimeout(30_000);
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(BUSY_NOW));
 afterEach(() => void jest.restoreAllMocks());
 
-// Looking changes nothing, so all look at one spot.
-const spot = busySpot();
+// Looking changes nothing, so all look at one spot. Its places are described as the town's are now, so that the view is as long as it would be there.
+const spot = busySpot({ describedAs: PLACES_NOW });
 const lookFrom = async (from: Point = PEOPLE.Tess.position, args: object = {}) => {
   const { on, standAt } = await spot;
   await standAt('Tess', from);
@@ -184,7 +184,7 @@ describe('all about one thing (town-zy8.10)', () => {
   const about = async (name: string, from?: Point) => (await lookFrom(from, { about: name })).about;
 
   test.each([
-    ['the windmill', { name: 'the windmill', where: '25-29: 41-43', text: "The town's windmill, just south-east of the middle of the map. 2 coins a day, not paid for today." }],
+    ['the windmill', { name: 'the windmill', where: '25-29: 41-43', text: 'A windmill. 2 coins a day, not paid for today.' }],
     ['campfire', { name: 'the campfire', where: '(34, 31)', text: expect.stringMatching(/^A campfire burns wood, .+ in the campfire\. It is lit, and burns for up to a quarter of a day\.$/) }],
     ['wheat', { name: 'the wheat', where: '(39, 23)', text: expect.stringMatching(/ 6 wheat on the ground\.$/) }],
     ["Theo's field", { name: "Theo's field", where: '14: 36-37; 15-22: 36', text: expect.stringMatching(/ 10 cells: 7 growing; 3 waiting for water\.$/) }],
@@ -197,9 +197,9 @@ describe('all about one thing (town-zy8.10)', () => {
 
   test('a place is told with all its cells, and the look is all there beside it', async () => {
     const reply = await lookFrom(undefined, { about: 'the north road' });
-    const { cells, description } = oldTown().places!.find((p) => p.id === 'north-road')!;
+    const { cells } = oldTown().places!.find((p) => p.id === 'north-road')!;
     expect(keys(cellsOf(reply.about.where))).toEqual(keys(cells));
-    expect(reply.about).toMatchObject({ name: 'the north road', text: description });
+    expect(reply.about).toMatchObject({ name: 'the north road', text: PLACES_NOW['north-road'] });
     const { about: _, ...rest } = reply;
     expect(rest).toEqual(lookNow);
   });
@@ -213,10 +213,10 @@ describe('all about one thing (town-zy8.10)', () => {
   });
 
   test('any place in the town from anywhere, as the map of the town tells it: after what is in view', async () => {
-    const { cells, description } = oldTown().places!.find((p) => p.name === 'the windmill')!;
+    const { id, cells } = oldTown().places!.find((p) => p.name === 'the windmill')!;
     const afar = await about('windmill', { x: 5, y: 5 });
     expect(afar).toMatchObject({ name: 'the windmill', text: expect.stringMatching(/ It is out of your view\.$/) });
-    expect(afar.text.startsWith(description)).toBe(true);
+    expect(afar.text.startsWith(PLACES_NOW[id])).toBe(true);
     expect(keys(cellsOf(afar.where))).toEqual(keys(cells));
     // One house is in view, and there are others in the town.
     expect(await about('house')).toMatchObject({ name: 'the east house' });
