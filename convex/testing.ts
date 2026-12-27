@@ -39,6 +39,7 @@ import { cantGive } from './aiTown/mood';
 import { timeOfDay } from './aiTown/clock';
 import { dayOf, loadChapter } from './aiTown/chapter';
 import { newCharacter } from './auth';
+import { deleteBatch } from './util/deleteBatch';
 
 // Clear all of the tables except for the embeddings cache.
 const excludedTables: Array<TableNames> = ['embeddingsCache'];
@@ -49,29 +50,17 @@ export const wipeAllTables = internalMutation({
       if (excludedTables.includes(tableName as TableNames)) {
         continue;
       }
-      await ctx.scheduler.runAfter(0, internal.testing.deletePage, { tableName, cursor: null });
+      await ctx.scheduler.runAfter(0, internal.testing.deletePage, { tableName });
     }
   },
 });
 
+// Deletes a table, a batch at a time.
 export const deletePage = internalMutation({
-  args: {
-    tableName: v.string(),
-    cursor: v.union(v.string(), v.null()),
-  },
-  handler: async (ctx, args) => {
-    const results = await ctx.db
-      .query(args.tableName as TableNames)
-      .paginate({ cursor: args.cursor, numItems: DELETE_BATCH_SIZE });
-    for (const row of results.page) {
-      await ctx.db.delete(row._id);
-    }
-    if (!results.isDone) {
-      await ctx.scheduler.runAfter(0, internal.testing.deletePage, {
-        tableName: args.tableName,
-        cursor: results.continueCursor,
-      });
-    }
+  args: { tableName: v.string(), from: v.optional(v.number()) },
+  handler: async (ctx, { tableName, from }) => {
+    const last = await deleteBatch(ctx.db, tableName as TableNames, { from });
+    if (last !== undefined) await ctx.scheduler.runAfter(0, internal.testing.deletePage, { tableName, from: last });
   },
 });
 
@@ -761,7 +750,7 @@ export const startOver = internalMutation({
       });
     }
     for (const tableName of REMEMBERED) {
-      await ctx.scheduler.runAfter(0, internal.testing.deletePage, { tableName, cursor: null });
+      await ctx.scheduler.runAfter(0, internal.testing.deletePage, { tableName });
     }
     return { status: 'queued' as const, characters: characters.length };
   },
