@@ -1,8 +1,8 @@
 // The map as it is now (town-beo): the saved one with what players put up joined in; nothing that was given is written to.
 import { areaAt } from './areas';
-import { BUILDS, closedBy, footprint } from './builds';
+import { BUILDING_SITE, BUILDS, closedBy, footprint } from './builds';
 import { countReads } from './countReads.forTests';
-import { BUILDING_SITE, mapNow } from './mapNow';
+import { mapNow } from './mapNow';
 import { inMainArea, isWalkable, worldMapsEqual } from './mapRefresh';
 import { Placed, addPlaced, finishPlaced, placedId, removePlaced } from './placed';
 import { BRAM, LOTS, ROSA, TOWN, map, standing } from './placedTown.forTests';

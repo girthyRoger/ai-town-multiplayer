@@ -17,6 +17,8 @@ import {
 import { SerializedWorld, World, serializedWorld } from './world';
 import { WorldMap, serializedWorldMap } from './worldMap';
 import { isKnown } from './mapNow';
+import { WORK_INPUTS } from './works';
+import { Carrying, carryingValidator } from './stacks';
 import { PlayerDescription, serializedPlayerDescription } from './playerDescription';
 import { Location, locationFields, playerLocation } from './location';
 import { runAgentOperation } from './agent';
@@ -100,9 +102,9 @@ const gameStateDiff = v.object({
   ),
   // Games of draughts paused or finished in the step: saved for the pair, or no longer (draughts.ts).
   savedDraughts: v.optional(v.array(v.object({ pair: v.string(), saved: v.optional(savedGameValidator) }))),
-  // Coins of the CLI players who left in the step, to be kept with their characters (town-3fb.2),
+  // Coins, and tools on the belt, of the CLI players who left in the step, to be kept with their characters (town-3fb.2, town-p59),
   // and the chapter they left in (town-3fb.1).
-  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), books: v.optional(v.array(v.string())), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
+  keptCoins: v.optional(v.array(v.object({ character: v.string(), coins: v.number(), books: v.optional(v.array(v.string())), belt: v.optional(v.array(carryingValidator)), chapter: v.optional(chapterMarkValidator), needs: v.optional(needsValidator) }))),
   // Offers to trade that ended in the step (town-3fb.5).
   trades: v.optional(v.array(endedOfferValidator)),
   // The board written up in the step (town-3fb.6).
@@ -113,22 +115,14 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-const STOPS_A_JOIN = new Set<string>(['moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'till', 'plant', 'water', 'harvest', 'mill', 'bake', 'fish', 'chop', 'cook']);
-const ENDS_A_WAIT = new Set<string>([
+export const STOPS_A_JOIN = new Set<string>([...WORK_INPUTS, 'moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor']);
+export const ENDS_A_WAIT = new Set<string>([
+  ...WORK_INPUTS,
   'moveTo',
   'eat',
   'sleep',
   'sit',
   'useDoor',
-  'till',
-  'plant',
-  'water',
-  'harvest',
-  'mill',
-  'bake',
-  'fish',
-  'chop',
-  'cook',
   'startConversation',
   'acceptInvite',
   'rejectInvite',
@@ -193,7 +187,7 @@ export class Game extends AbstractGame {
   // step they leave in are in no saved world.
   boardWriting?: BoardWriting;
   endedOffers: EndedOffer[] = [];
-  keptCoins: Array<{ character: string; coins: number; books?: string[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
+  keptCoins: Array<{ character: string; coins: number; books?: string[]; belt?: Carrying[]; chapter?: StoredMark; needs?: Infer<typeof needsValidator> }> = [];
   /** Who has died since the last save (engine ids). */
   died = new Set<string>();
 
@@ -612,9 +606,9 @@ export class Game extends AbstractGame {
         }
       }
     }
-    for (const { character, coins, books, chapter, needs } of diff.keptCoins ?? []) {
+    for (const { character, coins, books, belt, chapter, needs } of diff.keptCoins ?? []) {
       const id = ctx.db.normalizeId('characters', character);
-      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter, ...(books ? { books } : {}), ...needs });
+      if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { coins, chapter, belt, ...(books ? { books } : {}), ...needs });
     }
     for (const trade of diff.trades ?? []) {
       await ctx.db.insert('trades', { worldId, ...trade });

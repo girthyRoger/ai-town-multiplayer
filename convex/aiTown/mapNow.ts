@@ -6,7 +6,7 @@
 // saved map's own, column by column, and what does is new: nothing is ever written into an array that was given.
 
 import type { Cells } from './cells';
-import { BUILDS, closedBy, footprint } from './builds';
+import { BUILDING_SITE, BUILDS, closedBy, footprint } from './builds';
 import { FITTINGS } from './fittings';
 import { aThing } from './names';
 import type { Placed } from './placed';
@@ -15,9 +15,6 @@ import { DOOR, ThingDef, ThingState } from './things';
 import { classProps } from './tileClasses';
 import { openedTiles } from './trees';
 import type { AreaDef, Place, SerializedWorldMap, TileLayer } from './worldMap';
-
-/** Where something is being built, as a thing: ground that is held, and can be walked across. */
-export const BUILDING_SITE = 'building site';
 
 /** Whether this release has a row for it and for the building it is in: one that a later release put up is saved on, and not there. */
 export const isKnown = (placed: ReadonlyMap<string, Placed>, { kind, area }: Placed): boolean =>

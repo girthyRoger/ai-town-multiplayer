@@ -18,6 +18,7 @@ import { Stack, areSeveral, stackId, told, wordFor } from './stacks';
 import { cellProps } from './tileClasses';
 import { DIRECTIONS, Direction } from './vision';
 import { InSpirits, inSpirits, timed } from './workSpeed';
+import { SoilWork, WORKS, WORK_KINDS } from './works';
 import type { SerializedWorldMap } from './worldMap';
 
 // Placeholders for the playtest to tune (town-ryd.9).
@@ -55,8 +56,8 @@ export type Farming = Infer<typeof farmingValidator>;
 /** Farm work as it begins, in the engine and in the player API's replay. */
 export const beginTilling = ({ x, y, run }: { x: number; y: number; run?: Run }, how: InSpirits): Tilling => ({ x, y, ...(run ? { run } : {}), ...timed(TILL_MS, how) });
 
-export type FarmWork = 'tilling' | Farming['doing'];
-export const FARM_WORK: ReadonlySet<string> = new Set<FarmWork>(['tilling', 'planting', 'harvesting', 'watering']);
+export type FarmWork = SoilWork;
+export const FARM_WORK: ReadonlySet<string> = new Set(WORK_KINDS.filter((work) => WORKS[work].on !== 'crafting'));
 /** The farm work a player is at, if any: how it is told, and what others see. */
 export const farmWorkOf = (p: { tilling?: unknown; farming?: { doing: Farming['doing'] } }): FarmWork | undefined =>
   p.tilling ? 'tilling' : p.farming?.doing;

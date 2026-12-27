@@ -66,7 +66,7 @@ test('a new crop, food or recipe is in them by its row', () => {
   try {
     CROPS.leek = { ...CROPS.wheat, ripensMs: 2 * DAY_MS, yields: () => 4 };
     STACK_KINDS['leek pie'] = { ...bread, keepsMs: DAY_MS, keepsOutdoorsMs: DAY_MS / 2 };
-    RECIPES['leek pie'] = { ...oven, takes: ['leek', 'flour', 'water'] };
+    RECIPES['leek pie'] = { ...oven, takes: { leek: 1, flour: 1, water: 1 } };
     expect(said('farming')).toEqual(expect.arrayContaining([expect.stringMatching(/^Leek is ripe after 2 town days of being watered\./), 'A cell of leek gives 4, whatever is beside it.']));
     expect(said('cooking')).toEqual(
       expect.arrayContaining(['Leek pie, at a lit oven: 1 leek, 1 flour and 1 water put into it. Each usually takes 20 seconds.', 'Leek pie keeps 1 town day in a room, and 30 minutes out in the town.']),

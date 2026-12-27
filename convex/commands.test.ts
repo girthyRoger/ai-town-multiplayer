@@ -24,7 +24,7 @@ import { v } from 'convex/values';
 import { Town, command, engineInputs, townOf } from './aiTown/command';
 import { LAYOUTS, roomRect } from './aiTown/rooms';
 import { takeDown } from './aiTown/takeDown';
-import { BRAM, standing } from './aiTown/placedTown.forTests';
+import { standing } from './aiTown/placedTown.forTests';
 import type { SerializedWorldMap } from './aiTown/worldMap';
 import { carryState } from './town';
 import { memoryDb } from './util/memoryDb.forTests';
@@ -461,8 +461,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     const after = down(towns.engine);
     expect(down(towns.replayed)).toEqual(after);
     expect(after.placed).toHaveLength(1);
-    // Of planks and nails nothing can lie on the ground yet.
-    expect(after.happened).toMatchObject([{ what: 'putOut', playerId: 'p:1' }, { what: 'takenDown', name: "Bram's bakery", keptFor: [BRAM.character] }]);
+    expect(after.happened).toMatchObject([{ what: 'putOut', playerId: 'p:1' }]);
   });
 
   test('one that takes down a building, in the middle of a queue: what comes after it finds its people, its goods and the map as the engine has them', async () => {

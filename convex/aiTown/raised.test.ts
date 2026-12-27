@@ -15,7 +15,8 @@ import type { Game } from './game';
 import { applyMapRefresh, inMainArea, isWalkable } from './mapRefresh';
 import { Placed, addPlaced, finishPlaced, fittingsOf, placedId } from './placed';
 import { BRAM, LOTS, NOW, ROSA, person, map, placedTown, standing } from './placedTown.forTests';
-import { Carrying, STACK_KINDS, spills, stackLimit } from './stacks';
+import { FITTINGS } from './fittings';
+import { Carrying, STACK_KINDS, isStackKind, spills, stackLimit } from './stacks';
 import { setStored } from './stores';
 import type { SerializedWorld } from './world';
 import { LAYOUTS, roomRect } from './rooms';
@@ -201,10 +202,13 @@ describe('one is taken down', () => {
     expect([...world.placed.keys()].filter((id) => id === A || world.placed.get(id)!.area === A)).toEqual([]);
     expect(world.things.has(oven)).toBe(false);
     const lying = [...world.stacks.values()];
-    expect(lying).toMatchObject([{ kind: 'wheat', count: 2 }]);
-    expect(lying[0].area).toBeUndefined();
+    // The wheat that lay in it, beside half of the planks and the nails it was built of.
+    const count = (kind: string) => lying.reduce((sum, s) => sum + (s.kind === kind ? s.count : 0), 0);
+    expect([lying.map(({ kind }) => kind).filter((kind, i, all) => all.indexOf(kind) === i).sort(), count('wheat'), count('plank'), count('nails')]).toEqual([['nails', 'plank', 'wheat'], 2, 45, 10]);
+    const wheat = lying.find((s) => s.kind === 'wheat')!;
+    expect(lying.every((s) => s.area === undefined)).toBe(true);
     for (const stack of lying) expect(isWalkable(worldMap, stack)).toBe(true);
-    expect(Math.hypot(lying[0].x - front.x, lying[0].y - front.y)).toBeLessThan(3);
+    expect(Math.hypot(wheat.x - front.x, wheat.y - front.y)).toBeLessThan(3);
     t.pass(5);
     // The other's room is where it was, and the next one built has the one that is free.
     expect(world.placed.get(B)!.room).toBe(1);
@@ -238,8 +242,8 @@ describe('one is taken down', () => {
       for (const [character, items] of Object.entries(stored)) for (const item of items) setStored(t.game.world.stores, chest.id, character, item.kind, item);
       return { ...t, chest: chest.id, gone: () => t.input('setPlaced', { kind: 'bakery', ...LOT, gone: true }) };
     };
-    const DRY = Object.keys(STACK_KINDS).filter((kind) => !spills(kind));
-    /** So many times what the arms hold, of every kind that can be stored. */
+    const DRY = Object.keys(STACK_KINDS).filter((kind) => !spills(kind) && !(kind in BUILDS.bakery.takes));
+    /** So many times what the arms hold, of every kind that can be stored, but for what the bakery itself leaves. */
     const armfuls = (n: number) => DRY.map((kind): Carrying => ({ kind, count: n * stackLimit(kind) }));
     const sum = (goods: Iterable<{ kind: string; count: number }>) => [...goods].reduce<Record<string, number>>((all, { kind, count }) => ({ ...all, [kind]: (all[kind] ?? 0) + count }), {});
     /** All there is on the ground and in what the town keeps, but for what the building was made of. */
@@ -248,7 +252,7 @@ describe('one is taken down', () => {
       for (const { x, y, area } of game.world.stacks.values()) expect([x, y, area, inMainArea(game.worldMap, { x, y })]).toEqual([x, y, undefined, true]);
     };
 
-    test.each<[number, string[]]>([[20, []], [200, ['human p:1']]])('a chest with %i times what the arms hold of every kind: what finds no ground is kept for whose it is', (n, keptFor) => {
+    test.each<[number, string[]]>([[1, []], [20, ['human p:1']], [200, ['human p:1']]])('a chest with %i times what the arms hold of every kind: what finds no ground is kept for whose it is', (n, keptFor) => {
       const t = stocked({ 'human p:1': armfuls(n) });
       t.gone();
       expect(left(t.game)).toEqual(sum(armfuls(n)));
@@ -413,7 +417,10 @@ describe('the map is changed as they stand (map:refresh)', () => {
   });
 });
 
-test.todo('every material that BUILDS and FITTINGS take is a kind of stack: until plank, nails and copper blade are, what is left of them can only be kept');
+test('all that something is built of can lie on the ground, and be kept', () => {
+  const materials = [...Object.values(BUILDS), ...Object.values(FITTINGS)].flatMap(({ takes = {} }) => Object.keys(takes));
+  expect(materials.filter((kind) => !isStackKind(kind) || spills(kind))).toEqual([]);
+});
 
 test('a row of a kind that this release does not know is left out of the map, and kept', () => {
   const kiln = { id: 'kiln:3,3', kind: 'kiln', x: 3, y: 3, idleFor: 0 };
