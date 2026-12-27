@@ -1,10 +1,13 @@
 import { BOOKS } from '../convex/aiTown/books';
 import { BUILDS } from '../convex/aiTown/builds';
+import { FIRES } from '../convex/aiTown/fires';
+import { FITTINGS } from '../convex/aiTown/fittings';
 import { CROPS } from '../convex/aiTown/soil';
 import { STACK_KINDS } from '../convex/aiTown/stacks';
 import { TOOLS } from '../convex/aiTown/tools';
 import manifest from '../data/art/manifest.json';
-import { BuildingStage, CROP_PICTURES, THING_PICTURES, buildingPicture, goodsPicture, goodsSize } from './pictures';
+import { PUBLIC_HOUSE } from './buildings';
+import { BuildingStage, CROP_PICTURES, FIRE_PICTURES, THING_PICTURES, buildingPicture, goodsPicture, goodsSize, thingPicture } from './pictures';
 
 // A picture that is missing shows as a plain marker, or as nothing: easy to overlook on a running page.
 const images: Record<string, { w: number; h: number }> = manifest.ui.images;
@@ -24,6 +27,24 @@ test('all that can hang on a belt has a picture, of the size it is drawn in its 
 
 test('what else players put up has its picture, of the size it is drawn', () => {
   for (const { name, w, h } of Object.values(THING_PICTURES)) expect({ name, w: images[name]?.w, h: images[name]?.h }).toEqual({ name, w, h });
+});
+
+test('all with a fire has its picture out and burning, of the size it is drawn, and as many frames as there are', () => {
+  expect([...Object.keys(FIRES), 'furnace', 'fireplace'].filter((kind) => !FIRE_PICTURES[kind])).toEqual([]);
+  for (const { name, lit, frames, w, h } of Object.values(FIRE_PICTURES)) {
+    for (const [picture, wide] of [[name, w], [lit, w * frames]] as const) expect({ picture, w: images[picture]?.w, h: images[picture]?.h }).toEqual({ picture, w: wide, h });
+  }
+});
+
+test('all that is fitted into a building is drawn, as is the public building, run-down and mended', () => {
+  expect(Object.keys(FITTINGS).filter((kind) => !THING_PICTURES[kind] && !FIRE_PICTURES[kind])).toEqual([]);
+  for (const name of [PUBLIC_HOUSE, `${PUBLIC_HOUSE}-run-down`]) expect({ name, w: images[name]?.w, h: images[name]?.h }).toEqual({ name, w: 80, h: 96 });
+});
+
+test('a rock is rubble while its ore is gone', () => {
+  const rock = { id: 'copper-rock:1,1', kind: 'copper rock' };
+  expect(thingPicture(rock, new Map())?.name).toBe('copper-rock');
+  expect(thingPicture(rock, new Map([[rock.id, { id: rock.id, minedFor: 5 }]]))?.name).toBe('mined-rock');
 });
 
 test('all crops have a picture of each of their stages', () => {

@@ -34,11 +34,6 @@ export const WEARS = { make: 1, day: 1 };
 export const STOVE_WORN = 50;
 /** From here on the public building is drawn run-down, and below it mended: by its stove, which is all there that wears. */
 export const RUN_DOWN = 50;
-/** Whether the public building is run-down. `states`: of the things of the world; `things`: those of the map. For the page, which draws it so. */
-export const isRunDown = (states: Iterable<ThingState>, things: Iterable<Pick<ThingDef, 'id' | 'kind'>>): boolean => {
-  const stoves = new Set([...things].filter((t) => t.kind === STOVE).map((t) => t.id));
-  return [...states].some(({ id, wear = 0 }) => stoves.has(id) && wear >= RUN_DOWN);
-};
 
 export const wearOf = (states: ReadonlyMap<string, ThingState>, id: string) => states.get(id)?.wear ?? 0;
 

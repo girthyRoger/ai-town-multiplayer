@@ -1,6 +1,7 @@
 // The life of what stands (town-beo.5, town-b4k.10): wear, repair, what nobody uses for long, and taking it down, as the engine
 // runs it. What the player API answers is in api/upkeep.test.ts, and that the engine and the API's replay agree in
 // convex/commands.test.ts.
+import { SMITHY_CONTRACT } from '../contract';
 import { DAY_MS } from './clock';
 import { FIRES } from './fires';
 import { PIECE_ENERGY, PIECE_MS } from './building';
@@ -132,7 +133,7 @@ describe('the stove (town-b4k.10)', () => {
   test('a repair that was answered as begun and then was not is told in words', () => {
     const t = town([cook('p:1')], { world: { things: [{ id: STOVE.id, wear: 90 }] } });
     t.attempt('repair', { playerId: 'p:1', answered: { character: 'human p:1' } });
-    expect(t.told('p:1').filter((e) => e.kind === 'notDone').map((e) => notDoneText(e))).toEqual(['You did not repair it after all. Why, at the time: The stove is repaired with logs, and you carry none.']);
+    expect(t.told('p:1').filter((e) => e.kind === 'notDone').map((e) => notDoneText(e, SMITHY_CONTRACT))).toEqual(['You did not repair it after all. Why, at the time: The stove is repaired with logs, and you carry none.']);
   });
 
   test('how worn it is stays as its fire goes out and it is emptied, and one that is mended stays so', () => {

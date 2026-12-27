@@ -112,3 +112,12 @@ export function Bar({ part, whole }: { part: number; whole: number }) {
     </div>
   );
 }
+
+/** How many of a few steps are done: a bar in as many pieces. */
+export const Steps = ({ done, of }: { done: number; of: number }) => (
+  <div className="ui-steps">
+    {Array.from({ length: of }, (_, i) => (
+      <Bar key={i} part={i < done ? 1 : 0} whole={1} />
+    ))}
+  </div>
+);

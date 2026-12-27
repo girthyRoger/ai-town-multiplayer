@@ -3,7 +3,7 @@
 import { jest } from '@jest/globals';
 import { listen, look, moveTo, cook, put, read, repair } from './town';
 import { PIECE_MS } from './aiTown/building';
-import { isRunDown } from './aiTown/upkeep';
+import { RUN_DOWN, STOVE_WORN } from './aiTown/upkeep';
 import { createDefaultWorld } from './defaultWorld';
 import { RELEASED_CONTRACT } from './aiTown/busySpot.forTests';
 import { DAY_MS } from './aiTown/clock';
@@ -192,9 +192,7 @@ describe('it wears, and is repaired (town-b4k.10)', () => {
     const { db } = memoryDb();
     const { worldStatus } = await createDefaultWorld({ db, scheduler: { runAfter: async () => null } } as any);
     expect((await db.get(worldStatus.worldId)).things).toEqual([{ id: STOVE, wear: 50 }]);
-    expect(isRunDown([{ id: STOVE, wear: 50 }], [{ id: STOVE, kind: 'stove' }])).toBe(true);
-    expect(isRunDown([{ id: STOVE, wear: 49 }], [{ id: STOVE, kind: 'stove' }])).toBe(false);
-    expect(isRunDown([], [{ id: STOVE, kind: 'stove' }])).toBe(false);
+    expect(STOVE_WORN).toBeGreaterThanOrEqual(RUN_DOWN);
     const t = await kitchen({ stove: worn(50) });
     expect(await t.on(NEW)(cook)).toMatchObject({ food: 'pumpkin soup' });
   });
