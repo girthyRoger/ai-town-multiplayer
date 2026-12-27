@@ -29,7 +29,7 @@ export function recipeAmountsIn(text: string, { held }: { held?: number } = {}):
 export const HELD = 7;
 const holding = { kind: 'wood', count: HELD };
 /** All that a plan that is refused may say beside why. */
-const PLAN = {
+export const PLAN = {
   holding, there: holding, stack: holding, belt: [{ kind: 'mallet' }], tool: 'mallet', what: 'wheat', kind: 'windmill', kinds: ['stand'], items: [holding],
   store: 'chest', into: 'oven', by: 'p:2', price: 2, coins: 1, owner: { name: 'Rosa' }, field: {}, passed: [{ where: '(1, 2)', why: 'indoors' }], last: [63, 63], box: 'here',
 };
