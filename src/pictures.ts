@@ -1,3 +1,5 @@
+import { WORKBENCH } from '../convex/aiTown/builds';
+import { SAW_BENCH } from '../convex/aiTown/fittings';
 import { CropStage } from '../convex/aiTown/soil';
 import { WATER } from '../convex/aiTown/stacks';
 
@@ -17,6 +19,16 @@ export type BuildingStage = 'marked' | 'frame' | 'walls' | 'standing' | 'overgro
 
 /** The picture of a building, named as its kind is. Each is as big as the building's cells, so it is drawn from the top left one. */
 export const buildingPicture = (kind: string, stage: BuildingStage) => kind.replaceAll(' ', '-') + (stage === 'standing' ? '' : `-${stage}`);
+
+/**
+ * The pictures of what players put up that is no building and always looks the same, and where each is drawn: px from the top
+ * left of its cell. The map has nothing where they stand (components/Placed.tsx).
+ */
+export const THING_PICTURES: Record<string, { name: string; x: number; y: number; w: number; h: number }> = {
+  [WORKBENCH]: { name: 'workbench', x: 0, y: -2, w: 16, h: 18 },
+  // Under a sawmill's roof, which is drawn without it.
+  [SAW_BENCH]: { name: 'saw-bench', x: 0, y: 1, w: 17, h: 15 },
+};
 
 /** A crop's picture: 16x16 ones side by side, and which of them, from 0, shows each of its stages. */
 export type CropPicture = { name: string; shows: Partial<Record<CropStage, number>> };

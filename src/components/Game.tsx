@@ -4,9 +4,9 @@ import PixiGame from './PixiGame.tsx';
 import { useElementSize, useMediaQuery } from 'usehooks-ts';
 import { Stage } from '@pixi/react';
 import { ConvexProvider, useConvex, useQuery } from 'convex/react';
-import { CharacterNow, CharacterTab, CharacterTop, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
+import { CharacterGear, CharacterNow, CharacterTab, CharacterTop, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
 import { FieldOwner, FieldPanel, ThingPanel } from './ThingPanels.tsx';
-import { PANELS } from '../panels.ts';
+import { panelOf } from '../panels.ts';
 import DraughtsBoard from './DraughtsBoard.tsx';
 import { PANEL_ART, Tabs, Title } from './Panel.tsx';
 import type { Selected } from './Player.tsx';
@@ -56,18 +56,19 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   // A character who has left the town has no sheet.
   const selectedId =
     selectedElement?.kind === 'player' && game.world.players.has(selectedElement.id) ? selectedElement.id : undefined;
-  const selectedThing = selectedElement?.kind === 'thing' ? selectedElement.thing : undefined;
+  // The thing as it is now: a building site may stand by now, by the same id, or be gone, and what is gone has no panel.
+  const selectedThing = selectedElement?.kind === 'thing' ? game.worldMap.things.find((t) => t.id === selectedElement.id) : undefined;
   // The field as it is now, whatever has joined it since the tap; soil that is grass again has none.
   const selectedField = selectedElement?.kind === 'field' ? game.world.soil.fieldOf(selectedElement.plot) : undefined;
   const title = selectedId
     ? game.playerDescriptions.get(selectedId)?.name ?? 'Someone'
     : selectedThing
-      ? PANELS[selectedThing].title
+      ? panelOf(selectedThing.kind)?.title
       : selectedField && 'Field';
   // The height a panel has between the top of the page and its footer.
   const available = `calc(100% - ${footerHeight + 32}px)`;
   const close = () => setSelectedElement(undefined);
-  const panel = selectedThing ? <ThingPanel kind={selectedThing} worldId={worldId} game={game} /> : selectedField && <FieldPanel field={selectedField} />;
+  const panel = selectedThing ? <ThingPanel thing={selectedThing} worldId={worldId} game={game} /> : selectedField && <FieldPanel field={selectedField} />;
   const room = game.worldMap.areas.find((a) => a.id === viewing);
   return (
     <>
@@ -103,8 +104,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
         </button>
       )}
       {selectedElement?.kind === 'draughts' && (
-        // The one draughts table of the map.
-        <DraughtsBoard table={[...game.world.draughts.values()].find((t) => t.game ?? t.finished)} onClose={close} />
+        <DraughtsBoard table={game.world.draughts.get(selectedElement.id)} onClose={close} />
       )}
       {title && !phone && (
         <div
@@ -117,6 +117,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           {selectedId ? (
             <>
               <CharacterTop game={game} playerId={selectedId} />
+              <CharacterGear game={game} playerId={selectedId} />
               <CharacterNow game={game} playerId={selectedId} />
               <div className="flex flex-col min-h-0 flex-grow">
                 <Tabs tabs={SHEET_TABS} open={tab} onOpen={setTab} />
@@ -134,7 +135,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
       )}
       {title && phone && (
         <BottomSheet
-          key={selectedId ?? selectedThing ?? 'field'}
+          key={selectedId ?? selectedThing?.id ?? 'field'}
           fit={!selectedId}
           top={
             <div className="flex flex-col gap-3">
@@ -148,6 +149,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
         >
           {selectedId ? (
             <div className="flex flex-col gap-3">
+              <CharacterGear game={game} playerId={selectedId} />
               <CharacterNow game={game} playerId={selectedId} compact />
               <div>
                 <Tabs tabs={SHEET_TABS} open={tab} onOpen={setTab} />

@@ -1,6 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 import clsx from 'clsx';
-import { told } from '../../convex/aiTown/stacks.ts';
+import { Carrying, freshness, told } from '../../convex/aiTown/stacks.ts';
+import { isTool } from '../../convex/aiTown/tools.ts';
+import { WORN_OUT, wearWord } from '../../convex/aiTown/wear.ts';
 import { artUrl } from '../art.ts';
 import { goodsPicture, goodsSize } from '../pictures.ts';
 
@@ -75,6 +77,23 @@ export function Slot({ kind, count, stale }: { kind: string; count?: number; sta
     <div className={clsx('ui-slot shrink-0', count === 0 && 'opacity-40')} title={count === undefined ? kind : told({ kind, count }, stale ? 'stale' : undefined)}>
       <Pixels name={goodsPicture(kind, stale)} {...goodsSize(kind)} />
       {!!count && <b className="font-display">{count}</b>}
+    </div>
+  );
+}
+
+/**
+ * A socket (town-p59.10): a place on a character for one tool, or for what is in their arms, with what is in it or empty. How much of
+ * a tool is left is a bar, with no number, as a need is.
+ */
+export function Socket({ item }: { item?: Carrying }) {
+  if (!item) return <div className="ui-slot ui-slot-empty shrink-0" title="Empty" />;
+  const { kind, count, wear = 0 } = item;
+  if (!isTool(kind)) return <Slot kind={kind} count={count} stale={freshness(item) === 'stale'} />;
+  const worn = wearWord(wear);
+  return (
+    <div className="ui-slot shrink-0" title={worn ? `${kind}, ${worn}` : kind}>
+      <Pixels name={goodsPicture(kind)} {...goodsSize(kind)} />
+      <Bar part={WORN_OUT - wear} whole={WORN_OUT} />
     </div>
   );
 }
