@@ -6,7 +6,7 @@ import { FITTINGS, SAW_BENCH } from '../convex/aiTown/fittings';
 import { FIRES } from '../convex/aiTown/fires';
 import { finishPlaced } from '../convex/aiTown/placed';
 import { map as newTown } from '../convex/aiTown/placedTown.forTests';
-import { PANELS, boxOf, panelAt, panelOf, titleOf, withPanel } from './panels';
+import { boxOf, panelAt, panelOf, titleOf, withPanel } from './panels';
 
 // The old town, which has what the new one no longer has, and the new.
 const { things = [], tileDim: T } = oldTown();
