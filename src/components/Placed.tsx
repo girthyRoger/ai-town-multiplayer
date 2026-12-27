@@ -1,21 +1,23 @@
 import * as PIXI from 'pixi.js';
 import { AnimatedSprite, Container, Graphics, Sprite } from '@pixi/react';
-import { useCallback, useEffect, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { BUILDS, closedBy } from '../../convex/aiTown/builds.ts';
-import { FIRE_PIT } from '../../convex/aiTown/fires.ts';
+import type { Cells } from '../../convex/aiTown/cells.ts';
 import type { Placed as PlacedThing } from '../../convex/aiTown/placed.ts';
-import type { ThingDef } from '../../convex/aiTown/things.ts';
-import { buildingStage, isBuilding } from '../buildings.ts';
+import type { ThingState } from '../../convex/aiTown/things.ts';
+import type { WorldMap } from '../../convex/aiTown/worldMap.ts';
+import { PUBLIC_HOUSE, buildingStage, isBuilding, isRunDown } from '../buildings.ts';
 import { useArt } from '../hooks/useArt.ts';
-import { BuildingStage, THING_PICTURES, buildingPicture } from '../pictures.ts';
-import { Fire } from './Campfire.tsx';
+import { BuildingStage, Drawn, FIRE_PICTURES, buildingPicture, thingPicture } from '../pictures.ts';
+import { Fire } from './Fires.tsx';
 import { MAP_SHEETS, SPRITE_SPEED } from './PixiStaticMap.tsx';
 import { loadSpritesheet } from './spritesheets.ts';
 
-// What players put up (epics town-p59, town-b4k, town-beo): buildings, the sites of those, and small things. The map is drawn once and
-// has none of it, so each is a picture of its own here, over the ground and under the trees and everyone in the town. Nobody
-// stands on the cells of a building, and everyone on a site is in front of it, so nothing has to be drawn over them. A campfire
-// that is built is drawn with the map's own (Campfire.tsx).
+// What stands in the town and its rooms, and is not drawn with the map, as the map is drawn once: what players put up and what is
+// fitted into it (epics town-p59 to town-mzt), the sites of those, and of the map's own the public building and the rocks,
+// whose looks change. Each is a picture here, over the ground and under the trees and everyone in the town. Nobody stands on
+// the cells of a building, and everyone on a site is in front of it, so nothing has to be drawn over them. What has a fire is
+// in Fires.tsx.
 
 /** Something small that is being built is drawn as it will be, half there. */
 const UNFINISHED = 0.5;
@@ -46,69 +48,87 @@ const PLAIN: Record<BuildingStage, { colour: number; alpha: number }> = {
   overgrown: { colour: 0x5d7042, alpha: 1 },
 };
 
-/** A building at some stage, with its top left corner at 0, 0. */
-function Building({ kind, stage, tileDim }: { kind: string; stage: BuildingStage; tileDim: number }) {
-  const picture = useArt(buildingPicture(kind, stage));
-  const drawPlain = useCallback(
-    (g: PIXI.Graphics) => {
-      const { colour, alpha } = PLAIN[stage];
-      g.clear().beginFill(colour, alpha);
-      for (const [x, y] of closedBy({ kind, x: 0, y: 0 })) g.drawRect(x * tileDim, y * tileDim, tileDim, tileDim);
-      g.endFill();
-    },
-    [kind, stage, tileDim],
-  );
+/** A building's picture, with its top left corner at 0, 0, and what moves on it; without the art pack, the cells it closes. */
+function Building({ name, stage, closed, tileDim, children }: { name: string; stage: BuildingStage; closed: Cells; tileDim: number; children?: ReactNode }) {
+  const picture = useArt(name);
   if (picture === undefined) return null;
-  return (
-    <>
-      {picture ? <Sprite texture={picture} /> : <Graphics draw={drawPlain} />}
-      {/* An abandoned one has them in its picture, and they stand still. */}
-      {picture && kind === MILL && stage === 'standing' && <Sails />}
-    </>
-  );
+  if (picture)
+    return (
+      <>
+        <Sprite texture={picture} />
+        {children}
+      </>
+    );
+  const draw = (g: PIXI.Graphics) => {
+    const { colour, alpha } = PLAIN[stage];
+    g.clear().beginFill(colour, alpha);
+    for (const [x, y] of closed) g.drawRect(x * tileDim, y * tileDim, tileDim, tileDim);
+    g.endFill();
+  };
+  return <Graphics draw={draw} />;
 }
 
-/** Something small, with the top left corner of its cell at 0, 0. */
-function SmallThing({ kind, tileDim }: { kind: string; tileDim: number }) {
-  const { name, x, y, w, h } = THING_PICTURES[kind];
+/** Something small, with the top left corner of its first cell at 0, 0. */
+function SmallThing({ picture: { name, x, y, w, h } }: { picture: Drawn }) {
   const picture = useArt(name);
-  const drawPlain = useCallback((g: PIXI.Graphics) => void g.clear().beginFill(PLAIN.standing.colour).drawRect(1, tileDim - h + 4, w - 2, h - 6).endFill(), [tileDim, w, h]);
+  const drawPlain = useCallback((g: PIXI.Graphics) => void g.clear().beginFill(PLAIN.standing.colour).drawRect(x + 1, y + 1, w - 2, h - 2).endFill(), [x, y, w, h]);
   if (picture === undefined) return null;
   return picture ? <Sprite texture={picture} x={x} y={y} /> : <Graphics draw={drawPlain} />;
 }
 
-function Look({ kind, site, owner, tileDim }: Pick<PlacedThing, 'kind' | 'site' | 'owner'> & { tileDim: number }) {
-  if (isBuilding(kind)) return <Building kind={kind} stage={buildingStage({ kind, site, owner })} tileDim={tileDim} />;
-  if (kind === FIRE_PIT) {
-    return site ? (
-      <Container y={tileDim} alpha={UNFINISHED}>
-        <Fire lit={false} />
-      </Container>
-    ) : null;
+type Standing = Pick<PlacedThing, 'id' | 'kind' | 'x' | 'y' | 'site' | 'owner'>;
+
+function Look({ thing, states, tileDim }: { thing: Standing; states: ReadonlyMap<string, ThingState>; tileDim: number }) {
+  const { kind, site } = thing;
+  if (isBuilding(kind)) {
+    const stage = buildingStage(thing);
+    return (
+      <Building name={buildingPicture(kind, stage)} stage={stage} closed={closedBy({ kind, x: 0, y: 0 })} tileDim={tileDim}>
+        {/* An abandoned one has them in its picture, and they stand still. */}
+        {kind === MILL && stage === 'standing' && <Sails />}
+      </Building>
+    );
   }
-  return kind in THING_PICTURES ? (
+  const picture = thingPicture(thing, states);
+  return (
     <Container alpha={site ? UNFINISHED : 1}>
-      <SmallThing kind={kind} tileDim={tileDim} />
+      {picture && <SmallThing picture={picture} />}
+      {site && Object.hasOwn(FIRE_PICTURES, kind) && <Fire kind={kind} lit={false} />}
     </Container>
-  ) : null;
+  );
 }
 
-const bottomOf = ({ kind, y }: PlacedThing) => y + (BUILDS[kind]?.size[1] ?? 1);
+const bottomOf = ({ kind, y }: Standing) => y + (BUILDS[kind]?.size[1] ?? 1);
+
+type Props = { map: WorldMap; placed: ReadonlyMap<string, PlacedThing>; states: ReadonlyMap<string, ThingState>; area: string | undefined };
 
 /** All of it in one area: a room's id, or undefined for the town. The nearer is over the further. */
-export function Placed({ things, placed, area, tileDim }: { things: ThingDef[]; placed: ReadonlyMap<string, PlacedThing>; area: string | undefined; tileDim: number }) {
+export function Placed({ map: { things, places, tileDim }, placed, states, area }: Props) {
+  const publicHouse = area === undefined ? places.find((p) => p.id === PUBLIC_HOUSE) : undefined;
   return (
     <Container>
+      {publicHouse && <PublicHouse cells={publicHouse.cells} runDown={isRunDown(states, things)} tileDim={tileDim} />}
       {things
         .filter((t) => t.area === area)
-        .flatMap((t) => placed.get(t.id) ?? [])
+        .map(({ id, kind, cells: [[x, y]] }): Standing => placed.get(id) ?? { id, kind, x, y })
+        .filter((t) => t.site || isBuilding(t.kind) || thingPicture(t, states))
         // What is fitted under the roof of a sawmill comes after it.
         .sort((a, b) => bottomOf(a) - bottomOf(b) || Number(!isBuilding(a.kind)) - Number(!isBuilding(b.kind)))
-        .map(({ id, kind, x, y, site, owner }) => (
-          <Container key={id} x={x * tileDim} y={y * tileDim}>
-            <Look kind={kind} site={site} owner={owner} tileDim={tileDim} />
+        .map((thing) => (
+          <Container key={thing.id} x={thing.x * tileDim} y={thing.y * tileDim}>
+            <Look thing={thing} states={states} tileDim={tileDim} />
           </Container>
         ))}
+    </Container>
+  );
+}
+
+/** The public building (town-b4k.10), as well kept as it is. */
+function PublicHouse({ cells, runDown, tileDim }: { cells: Cells; runDown: boolean; tileDim: number }) {
+  const [left, top] = [Math.min(...cells.map(([x]) => x)), Math.min(...cells.map(([, y]) => y))];
+  return (
+    <Container x={left * tileDim} y={top * tileDim}>
+      <Building name={PUBLIC_HOUSE + (runDown ? '-run-down' : '')} stage={runDown ? 'overgrown' : 'standing'} closed={cells.map(([x, y]) => [x - left, y - top])} tileDim={tileDim} />
     </Container>
   );
 }

@@ -304,6 +304,12 @@ p[contenteditable='true']:empty::before {
   height: 100%;
   background: #6abe30;
 }
+.ui-steps {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+}
 .ui-speech {
   border: 6px solid #1c0a18;
   border-image: var(--ui-speech) 3 fill / 6px;
