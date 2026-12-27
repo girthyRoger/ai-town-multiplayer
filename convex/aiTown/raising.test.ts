@@ -11,6 +11,7 @@ import type { Placed } from './placed';
 import { BRAM, LOTS, ROSA, person, placedTown, standing } from './placedTown.forTests';
 import type { SerializedPlayer } from './player';
 import { plotIn } from './soil.forTests';
+import { notDoneText } from './refusals';
 import { LAYOUTS } from './rooms';
 
 const SECONDS = PIECE_MS / 1000;
@@ -52,7 +53,7 @@ describe('the ground is held (town-beo.3)', () => {
     for (const [x, y] of footprint({ kind: 'smithy', ...LOT })) expect(isWalkable(t.game.worldMap, { x, y })).toBe(true);
     expect(t.place('p:2', 'smithy', { x: LOT.x + 1, y: LOT.y + 1 })).toBe("Can't placeSite: misfit");
     t.p('p:2').position = { ...LOT };
-    expect(t.attempt('till', { playerId: 'p:2', ...LOT })).not.toBe('done');
+    expect(t.attempt('till', { playerId: 'p:2', ...LOT })).toBe("Can't till: thing");
   });
 
   test('two confirm sites that overlap in the same step: the second is refused, and told why, by the cells', () => {
@@ -210,6 +211,21 @@ describe('a building is raised (town-beo.4)', () => {
     const count = (kind: string) => t.lying().filter((s) => s.kind === kind).reduce((n, s) => n + s.count, 0);
     expect([t.only(), count('plank'), count('nails')]).toEqual([[], 30, 7]);
   });
+});
+
+test('what they were answered is done and then was not is told in words, of each command', () => {
+  const t = town([beside('p:1')]);
+  const answered = { character: 'human p:1' };
+  t.attempt('placeSite', { playerId: 'p:1', kind: 'smithy', x: 0, y: 0, answered });
+  t.attempt('work', { playerId: 'p:1', thingId: 'smithy:1,1', answered });
+  t.attempt('work', { playerId: 'p:1', site: { kind: 'fire pit', x: LOT.x + 5, y: LOT.y }, answered });
+  t.attempt('takeDown', { playerId: 'p:1', answered });
+  expect(t.told('p:1').filter((e) => e.kind === 'notDone').map((e) => notDoneText(e))).toEqual([
+    expect.stringMatching(/^You did not mark the ground after all\. Why, at the time: (You can't see|A smithy can't stand)/),
+    "You did not build after all. Why, at the time: There's no building site within reach.",
+    expect.stringMatching(/^You did not build after all\. Why, at the time: A campfire is built where you are/),
+    "You did not take the building site down after all. Why, at the time: There's nothing of yours to take down within reach.",
+  ]);
 });
 
 describe('with bare hands: a campfire and a workbench (town-b4k.11, town-p59.7)', () => {

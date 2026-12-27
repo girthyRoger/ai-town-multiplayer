@@ -22,8 +22,9 @@ const wood = (count: number) => ({ carrying: { kind: 'wood', count } });
 const site = (kind: string, brought: Record<string, number>, more: Partial<PlacedRow> = {}): PlacedRow =>
   ({ id: `${kind.replaceAll(' ', '-')}:4,4`, kind, x: 4, y: 4, site: { brought: Object.entries(brought).map(([k, count]) => ({ kind: k, count })), done: 0 }, idleFor: 0, asOf: 0, ...more });
 
-/** Open grass of 20 by 20 cells; Bram stands at (3, 5) and Rosa at (3, 7). */
-async function grass({ bram = {}, rosa = {}, placed = [] }: { bram?: object; rosa?: object; placed?: PlacedRow[] } = {}) {
+/** Open grass, `size` cells each way; Bram stands at (3, 5) and Rosa at (3, 7). */
+async function grass({ bram = {}, rosa = {}, placed = [], size = 20 }: { bram?: object; rosa?: object; placed?: PlacedRow[]; size?: number } = {}) {
+  const layer = (fill: number) => Array.from({ length: size }, () => Array(size).fill(fill));
   const { db, rows } = memoryDb();
   const people = [['Bram', { x: 3, y: 5 }, bram], ['Rosa', { x: 3, y: 7 }, rosa]] as const;
   const players = [];
@@ -37,15 +38,16 @@ async function grass({ bram = {}, rosa = {}, placed = [] }: { bram?: object; ros
   const engineId = await db.insert('engines', { running: true, generationNumber: 0, currentTime: NOW });
   const worldId = await db.insert('worlds', { nextId: 100, players, conversations: [], agents: [], clock: { time: 0 } });
   await db.insert('worldStatus', { worldId, engineId, isDefault: true, lastViewed: NOW, status: 'running' });
-  await db.insert('maps', { worldId, ...makeMap([]) });
+  await db.insert('maps', { worldId, ...makeMap([]), width: size, height: size, bgTiles: [layer(1)], objectTiles: [layer(-1)] });
   for (const row of placed) await db.insert('placed', { worldId, ...row, ...(row.owner ? { owner: { ...row.owner, character: characters[row.owner.name] } } : {}) });
   for (const [i, [name]] of people.entries()) await db.insert('playerDescriptions', { worldId, playerId: `p:${i + 1}`, name, description: '', character: 'f1' });
   const as = (name: string, fn: any, args: object = {}, contract = NEWEST) => fn._handler({ db }, { token: `tat_${name}`, contract, ...args });
   const refused = (name: string, fn: any, args: object = {}, contract = NEWEST) => as(name, fn, args, contract).then((r: any) => ({ done: r }), (e: any) => e.data);
-  /** The engine takes in what was sent, and `ms` of game time passes. */
-  const engine = async (ms = 0) => {
+  /** The engine takes in what was sent, and `ms` of game time passes; `moved`: who is somewhere else by the end of it. */
+  const engine = async (ms = 0, moved: Record<string, { x: number; y: number }> = {}) => {
     const { engine: doc, gameState } = await Game.load(db as any, worldId, 0);
     const game = new Game(doc, worldId, gameState);
+    game.beginStep(NOW);
     game.tick(NOW);
     for (const input of rows('inputs').filter((i) => i.number > (doc.processedInputNumber ?? -1))) {
       try {
@@ -55,6 +57,7 @@ async function grass({ bram = {}, rosa = {}, placed = [] }: { bram?: object; ros
       }
     }
     for (let past = 0; past < ms; past += 500) game.tick(NOW + past + 500);
+    for (const [id, position] of Object.entries(moved)) game.world.players.get(id as any)!.position = position;
     await Game.saveDiff({ db } as any, worldId, game.takeDiff());
     await db.patch(engineId, { processedInputNumber: Math.max(-1, ...rows('inputs').map((i) => i.number)), currentTime: NOW });
   };
@@ -190,6 +193,15 @@ describe('a CLI from before there was building (contract 0.4.17)', () => {
     expect(await t.refused('Bram', put, { kind: 'building site' }, RELEASED_CONTRACT)).toMatch(/is nothing you can put things into/);
     for (const [fn, args] of [[build, { kind: 'campfire' }], [takeDown, {}]] as const) expect(await t.refused('Bram', fn, args, RELEASED_CONTRACT)).toMatch(/newer town CLI/);
     expect(t.rows('inputs')).toEqual([]);
+  });
+
+  test.each([[NEWEST, ['building site', 'smithy']], [RELEASED_CONTRACT, []]])('is not told that a site or a building has come into view: on %s, %j', async (contract, told) => {
+    const owner = { character: '', name: 'Bram' };
+    const t = await grass({ size: 60, rosa: { position: { x: 55, y: 55 } }, placed: [site('smithy', {}, { owner }), site('smithy', {}, { owner, id: 'smithy:4,12', y: 12, site: undefined })] });
+    await t.heard('Rosa', contract);
+    await t.engine(100, { 'p:2': { x: 11, y: 10 } });
+    const seen = (await t.heard('Rosa', contract)).filter((e) => e.kind === 'seen').map((e) => e.text).join(' ');
+    expect(['building site', 'smithy'].filter((kind) => seen.includes(kind))).toEqual(told);
   });
 
   test.each([[NEWEST, ['worked', 'built']], [RELEASED_CONTRACT, []]])('is not told that a building of theirs is finished: on %s, %j', async (contract, told) => {

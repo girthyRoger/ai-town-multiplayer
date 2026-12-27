@@ -41,6 +41,8 @@ describe('the lists of the kinds of work', () => {
       [
         ...commands,
         ...['moveTo', 'eat', 'sleep', 'sit', 'useDoor', 'askToPlay', 'draughtsMove', 'draughtsAsk', 'draughtsResign'],
+        // Holding ground for a building, which came with that work (town-beo.3).
+        'placeSite',
         ...['startConversation', 'acceptInvite', 'rejectInvite', 'leaveConversation', 'startTyping', 'finishSendingMessage'],
       ].sort(),
     );

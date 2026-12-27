@@ -136,7 +136,7 @@ export function planPut(
   const holding = who.carrying;
   if (!holding) return { ok: false, reason: 'empty' };
   if (count !== undefined && count > holding.count) return { ok: false, reason: 'tooMany', holding };
-  const reach = thingsInReach(things, who, (kind) => (!into || kind === into) && (kind in CONTAINERS || (!!placed && kind === BUILDING_SITE)));
+  const reach = thingsInReach(things, who, (kind) => (into ? kind === into : kind in CONTAINERS || (!!placed && kind === BUILDING_SITE)));
   if (!reach.length) return { ok: false, reason: 'none', holding };
   const wanted = (t: ThingDef) => (t.kind === BUILDING_SITE ? wantsOf(placed?.get(t.id), holding.kind) : undefined);
   const takes = reach.filter((t) => wanted(t) ?? isTaken(t.kind, holding.kind));
