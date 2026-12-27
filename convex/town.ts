@@ -212,7 +212,8 @@ import { BOOKS, WHICH_BOOK, applyBuy, bookRefusal, boughtBookText, planBuy, plan
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
-import { kindFor } from './aiTown/toldKinds';
+import { TOWN_MAP, kindFor } from './aiTown/toldKinds';
+import { townMapSections } from './aiTown/townMap';
 import { pickRefusal, bakeRefusal, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, planCollect } from './aiTown/kept';
 import { beganWhileAway, coinsAway, coinsText, hasVisited, loadChapter, standingView } from './aiTown/chapter';
@@ -240,8 +241,8 @@ import {
   SERVER_VERSION,
   DREAM_CONTRACT,
   COMMITMENTS_CONTRACT,
-  REST_CONTRACT,
   NOTICES_CONTRACT,
+  REST_CONTRACT,
   contractLine,
   knows,
   speaksAtLeast,
@@ -263,8 +264,8 @@ import {
   authenticate,
   carryState,
   CarryState,
-  countOf,
   checkMessage,
+  countOf,
   defaultWorldStatus,
   dropHint,
   findMe,
@@ -1853,15 +1854,19 @@ export const read = mutation({
     }
     refuseIfFainted(me, 'read anything', args.contract);
     const map = await loadMap(ctx.db, world);
-    if (args.book !== undefined) return readBook(ctx, args.contract, world, worldStatus, me, map, args.book);
+    // The map of the town is asked for as a book is, or read as the board is (town-b4k.13).
+    const theMap = args.book !== undefined && kindOf(args.book) === TOWN_MAP && knowsThing(args.contract, TOWN_MAP);
+    if (args.book !== undefined && !theMap) return readBook(ctx, args.contract, world, worldStatus, me, map, args.book);
+    const wanted = (kind: string) => (theMap ? kind === TOWN_MAP : (isReadable(kind) || kind === TOWN_MAP) && knowsThing(args.contract, kind));
     // At a bookshelf one says what to read; so with a board in reach too, that is meant.
-    const inReach = thingsInReach(map?.things ?? [], me, (kind) => isReadable(kind) && knowsThing(args.contract, kind));
+    const inReach = thingsInReach(map?.things ?? [], me, wanted);
     const near = inReach.find((t) => t.kind !== BOOKSHELF);
     if (!near) {
       if (inReach.length) throw new ConvexError(WHICH_BOOK);
-      const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => isReadable(t.kind) && knowsThing(args.contract, t.kind));
-      throw new ConvexError(`There's nothing to read within reach${next ? `. Nearest: ${describeThing(next)}.` : ', and nothing in view.'}`);
+      const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => wanted(t.kind));
+      throw new ConvexError(`There's ${theMap ? 'no map of the town' : 'nothing to read'} within reach${next ? `. Nearest: ${describeThing(next)}.` : `, and ${theMap ? 'none' : 'nothing'} in view.`}`);
     }
+    if (near.kind === TOWN_MAP) return { kind: near.kind, sections: townMapSections(map!) };
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
     const sections: Array<Section | KeptSection> = boardSections(await boardNow(ctx.db, world, tokenDoc._id), args.contract);
     if (knows(args.contract, DEALS_CONTRACT)) {
@@ -1873,13 +1878,13 @@ export const read = mutation({
   },
 });
 
+export const notice = mutation(noticeDef);
+
 // Put what I carry, or `count` of it, on the tile I stand on (town-ryd.1), added to a stack of the
 // same kind there; what doesn't fit stays in my arms. Like grab, it takes no time. Water can't lie
 // on the ground: all of it is tipped out, and gone (`spilled`, town-ryd.4).
 export const drop = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), count: v.optional(v.number()) },
-export const notice = mutation(noticeDef);
-
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     refuseIfNoCarrying(args.contract);
@@ -2670,6 +2675,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined) => string
       ? 'A board: the town writes up here how many coins each character has, and characters put up notices. Next to one, town read reads it, and town notice "<text>" puts up one of yours.'
       : 'A board: the town writes up here how many coins each character has. Next to one, town read reads it.',
   [BOOKSHELF]: shelfEffect,
+  [TOWN_MAP]: 'A map of the town: next to it, town read map tells where everything in the town is, by its cells.',
   [CHEST]: (contract) => `A chest: you have a store of your own in it, for up to ${listNames(Object.entries(STORES[CHEST].holds).filter(([kind]) => knowsStack(contract, kind)).map(([kind, count]) => told({ kind, count })))}. Next to one, town store lists what is in yours, town deposit puts in what you carry, and town withdraw <kind> takes it out.`,
   [SOIL]: (contract) =>
     knows(contract, FIELDS_CONTRACT)
@@ -2697,7 +2703,7 @@ async function effectsInWake(
   if (world.players.some((p) => p.id !== me.id && p.inside === me.inside && canSeePlayer(me.position, p.position))) kinds.push('person');
   const map = await mapAfter(db, world, carry);
   const seen = map ? thingsFrom(world, me, map, () => '', undefined, carry) : [];
-  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), FISHING_SPOT, TREE, FIRE_PIT]) {
+  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT]) {
     if (!knowsThing(contract, kind)) continue;
     if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   }
