@@ -1,5 +1,5 @@
-// Making one thing from another at a thing in the world: milling wheat into flour at a windmill
-// (town-ryd.5), and baking bread from flour and water at an oven (town-ryd.6; its rules are in recipes.ts). And
+// Making one thing from another at a thing in the world: milling wheat into flour at a millstone or a windmill
+// (town-ryd.5, town-r1r.3), and baking bread from flour and water at an oven (town-ryd.6; its rules are in recipes.ts). And
 // fishing, which makes raw fish of nothing but time (town-8lk.1; fishing.ts), and cutting a tree down for its wood
 // (town-8lk.2; chopping.ts). And cooking fish at a fire pit (town-8lk.4; recipes.ts too). Each is an activity as tilling is (farming.ts): one at a time, ended by walking,
 // stopping, talking, fainting or sleep, and its end is told.
@@ -23,8 +23,9 @@ import { InSpirits, inSpirits, workTime } from './workSpeed';
 import { WORKS, eachWork, isWork } from './works';
 
 export const WINDMILL = 'windmill';
-/** Where wheat is ground: the town's, and what stands in a mill of a character's own. */
-const isMill = (kind: string) => kind === WINDMILL || kind === MILLSTONE;
+/** Where wheat is ground: what stands in a mill of a character's own (town-r1r.3), and a windmill, on a map that has one. */
+export const MILLS = [MILLSTONE, WINDMILL];
+const isMill = (kind: string) => MILLS.includes(kind);
 const WHEAT = 'wheat';
 const FLOUR = 'flour';
 
@@ -51,6 +52,8 @@ export const craftingValidator = v.union(
   v.object({ doing: v.literal('cooking'), ...made }),
   // `went`: where each tool made went.
   v.object({ doing: v.literal('toolmaking'), ...made, went: v.optional(v.array(v.union(v.literal('belt'), v.literal('arms'), v.literal('ground')))) }),
+  // Logs into planks at a saw bench (town-r1r.2): as cooking, with all the logs on the bench from the start.
+  v.object({ doing: v.literal('sawing'), ...made }),
   v.object({ doing: v.literal('fishing'), ...seeded }),
   v.object({ doing: v.literal('chopping'), ...seeded }),
   // At which site, what is being built there, the game time left on this piece, and how many they have worked in (building.ts).
@@ -61,7 +64,7 @@ export type Craft = Crafting['doing'];
 /** The event that tells the end of each. */
 export const CRAFTED: Pick<ReturnType<typeof eachWork<'ended'>>, Craft> = eachWork('ended');
 /** Work by a recipe (recipes.ts): goods in, one item after another out. */
-export type Making = Extract<Crafting, { doing: 'baking' | 'cooking' | 'toolmaking' }>;
+export type Making = Extract<Crafting, { doing: 'baking' | 'cooking' | 'toolmaking' | 'sawing' }>;
 /** Work that chance has a part in, begun by a command with a seed (chance.ts). */
 export type Seeded = Extract<Crafting, { seed: number }>;
 
@@ -170,18 +173,25 @@ export const cookedText = (count: number, reason: CraftEndReason, held = 0, lies
     ...(lies ? [`The ${told({ kind: RAW_FISH, count: lies })} that ${lies === 1 ? 'was' : 'were'} not cooked ${lies === 1 ? 'lies' : 'lie'} on the ground where you were.`] : []),
   ].join(' ');
 
+/** What of the wood was not used: how much they carry again, and how much lies where they were. */
+function woodLeft({ held = 0, lies = 0 }: { held?: number; lies?: number }): string[] {
+  const unused = (n: number) => `${told({ kind: WOOD, count: n })} that ${n === 1 ? 'was' : 'were'} not used`;
+  return [...(held ? [`You carry the ${unused(held)}.`] : []), ...(lies ? [`The ${unused(lies)} ${lies === 1 ? 'lies' : 'lie'} on the ground where you were.`] : [])];
+}
+/** The end of sawing (town-r1r.2). `count`: the planks. */
+export const sawnText = (count: number, reason: CraftEndReason, left: { held?: number; lies?: number }) =>
+  [`You sawed ${count ? told({ kind: 'plank', count }) : 'no planks'}.`, ...(reason === 'done' ? [] : [reason === 'armsFull' ? 'You carry as many planks as you can.' : WHY[reason]]), ...woodLeft(left)].join(' ');
+
 const WENT = { belt: 'on your belt', arms: 'in your arms', ground: 'on the ground beside you' };
 /** The end of making tools (town-p59.8). `went`: where each of them went. `held`, `lies`: of the wood not used, how much they carry again, and how much lies where they were. */
-export function toolmadeText(tool: string, count: number, reason: CraftEndReason, { went = [], held = 0, lies = 0 }: { went?: Array<keyof typeof WENT>; held?: number; lies?: number }): string {
+export function toolmadeText(tool: string, count: number, reason: CraftEndReason, { went = [], ...left }: { went?: Array<keyof typeof WENT>; held?: number; lies?: number }): string {
   const last = went.at(-1);
   const where = !last ? [] : count === 1 ? [`It is ${WENT[last]}.`] : [`Where they are: ${listNames((['belt', 'arms', 'ground'] as const).flatMap((w) => (went.includes(w) ? [`${went.filter((x) => x === w).length} ${WENT[w]}`] : [])))}.`];
-  const unused = (n: number) => `${told({ kind: WOOD, count: n })} that ${n === 1 ? 'was' : 'were'} not used`;
   return [
     count ? `You made ${told({ kind: tool, count })}.` : `You didn't finish making ${aThing(tool)}.`,
     ...where,
     ...(reason === 'done' ? [] : [WHY[reason]]),
-    ...(held ? [`You carry the ${unused(held)}.`] : []),
-    ...(lies ? [`The ${unused(lies)} ${lies === 1 ? 'lies' : 'lie'} on the ground where you were.`] : []),
+    ...woodLeft(left),
   ].join(' ');
 }
 

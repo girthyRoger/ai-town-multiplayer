@@ -495,7 +495,7 @@ export function thingsInView(opts: {
         ],
       };
     } else if (Object.hasOwn(TELLERS, thing.kind)) {
-      const on = { viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed: opts.placed ?? NOTHING_PLACED, contract: opts.contract, inReach: withinReach(opts.from, thing), hands, free, who: told };
+      const on = { viewer: { ...viewer, coins: opts.coins }, states: opts.states, placed: opts.placed ?? NOTHING_PLACED, contract: opts.contract, inReach: withinReach(opts.from, thing), hands, free, feeDue, who: told };
       const { detail, actions = [], ...looks } = TELLERS[thing.kind](thing, on);
       own = { ...looks, ...(opts.closer && detail ? { detail } : {}), actions };
     } else {

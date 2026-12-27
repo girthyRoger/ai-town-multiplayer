@@ -60,6 +60,7 @@ const soil = (state: Parameters<typeof plotIn>[2], whose = 'p:1', at: [number, n
 const WORKBENCH: PlacedRow = { id: 'workbench:10,4', kind: 'workbench', x: 10, y: 4, idleFor: 0, asOf: 0 };
 /** An anvil in reach of all three; `whose`: its owner. */
 const anvil = (whose: string, price?: number): PlacedRow => ({ id: 'anvil:10,4', kind: 'anvil', x: 10, y: 4, owner: { character: `human ${whose}`, name: whose }, ...(price ? { price } : {}), idleFor: 0, asOf: 0 });
+const sawBench = (whose: string, price?: number): PlacedRow => ({ ...anvil(whose, price), id: 'saw-bench:10,4', kind: 'saw bench' });
 const axe = (wear?: number) => ({ kind: 'wooden axe', count: 1, ...(wear ? { wear } : {}) });
 const LIT = { id: 'fire-pit:1', burnsFor: 1_000_000 };
 const STOCKED_PIT = { ...LIT, water: 3, holds: [{ kind: 'potato', count: 2 }, { kind: 'cooked fish', count: 1 }] };
@@ -189,6 +190,16 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['several, in a mood', { placed: [WORKBENCH], players: { 'p:1': { carrying: { kind: 'wood', count: 5 } } } }, ['make', { playerId: 'p:1', food: 'mallet', count: 9, spirits: 'happy' }], 'done'],
     ['too little wood', { placed: [WORKBENCH], players: { 'p:1': { carrying: { kind: 'wood', count: 1 } } } }, ['make', { playerId: 'p:1', food: 'wooden axe' }], "Can't make: notCarried"],
     ['no workbench', { players: { 'p:1': { carrying: { kind: 'wood', count: 5 } } } }, ['make', { playerId: 'p:1', food: 'wooden axe' }], "Can't make: none"],
+  ],
+  saw: [
+    ['all the logs, at their own bench', { placed: [sawBench('p:1')], players: { 'p:1': wood(5) } }, ['saw', { playerId: 'p:1', food: 'plank', because: 'for a mill' }], 'done'],
+    ['some, in a mood', { placed: [sawBench('p:1')], players: { 'p:1': wood(5) } }, ['saw', { playerId: 'p:1', food: 'plank', count: 2, spirits: 'happy' }], 'done'],
+    ["at another's, paid for today", { placed: [sawBench('p:2', 3)], players: { 'p:1': wood(5) }, world: { rents: { day: 1, paid: [{ character: 'human p:1', thing: 'saw-bench:10,4' }] } } }, ['saw', { playerId: 'p:1', food: 'plank' }], 'done'],
+    ["at another's, not paid for", { placed: [sawBench('p:2', 3)], players: { 'p:1': wood(5) } }, ['saw', { playerId: 'p:1', food: 'plank' }], "Can't saw: unpaid"],
+    ["at another's, who lets nobody in", { placed: [sawBench('p:2')], players: { 'p:1': wood(5) } }, ['saw', { playerId: 'p:1', food: 'plank' }], "Can't saw: notLet"],
+    ['no logs', { placed: [sawBench('p:1')] }, ['saw', { playerId: 'p:1', food: 'plank' }], "Can't saw: notCarried"],
+    ['what is not sawn', { placed: [sawBench('p:1')], players: { 'p:1': wood(5) } }, ['saw', { playerId: 'p:1', food: 'bread' }], "Can't saw: noRecipe"],
+    ['no bench', { players: { 'p:1': wood(5) } }, ['saw', { playerId: 'p:1', food: 'plank' }], "Can't saw: none"],
   ],
   sell: [
     ['all of it', { players: { 'p:1': { carrying: bread(5) } } }, ['sell', { playerId: 'p:1', kind: 'bread', count: 5 }], 'done'],
@@ -647,6 +658,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           equip: () => ({ tool: pick(TOOLS) }),
           unequip: () => ({ tool: pick(TOOLS) }),
           make: () => ({ food: pick([...TOOLS, 'mallet']), ...count, ...mood }),
+          saw: () => ({ food: 'plank', ...count, ...mood }),
           pick: () => count,
           eat: () => (random(3) ? { food: pick(['bread', 'cooked fish']) } : { thingId: 'bush:1' }),
           put: () => ({ into: pick(['barrel', 'oven', 'fire pit', 'building site']), ...count }),
@@ -674,9 +686,10 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
         };
         // A host's now and then, so that coins are there to trade with.
         const hosts = ['startChapter', 'endChapter'] as const;
-        // These ask for the most to be as it has to be, and are tried the more often.
-        const seldom = ['bake', 'bake', 'mill', 'make', 'make', 'collect', 'collect'] as const;
-        const name = random(10) ? pick([...(Object.keys(make) as Array<keyof typeof make>).filter((k) => !hosts.some((h) => h === k)), ...seldom]) : pick(hosts);
+        const names = (Object.keys(make) as Array<keyof typeof make>).filter((k) => !hosts.some((h) => h === k));
+        // Those that were not done yet, as so much has to be as it has to be for them, are tried the more often.
+        const undone = names.filter((k) => !applied.has(k));
+        const name = random(10) ? pick(undone.length && !random(3) ? undone : names) : pick(hosts);
         return [name, { playerId, ...make[name]() }];
       });
       const lying = (x: number, y: number) => ({ ...lies('', 1, x, y), ...some(pick(KINDS), 1 + random(9)) });
@@ -686,7 +699,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       const field = CLI.flatMap((id, i) => (random(2) ? [soil(pick(['bare', 'ripe', 'sown']), id, [9 + i, 5])] : []));
       // It stands, or is being built.
       const bench = random(2) ? site('workbench', { wood: 1 + random(9) }, { id: 'workbench:9,6', x: 9, y: 6, owner: { character: `human ${pick(CLI)}`, name: 'Rosa' } }) : { ...WORKBENCH, id: 'workbench:9,6', x: 9, y: 6 };
-      const { answers, engine, replayed } = await both({ players, placed: [bench, ...(round % 3 ? [] : [anvil(pick(CLI))])], soil: field, world: { rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [some(pick(KINDS), 1 + random(9))] })) } }, queue);
+      const { answers, engine, replayed } = await both({ players, placed: [bench, ...(round % 3 ? [] : [(round % 2 ? anvil : sawBench)(pick(CLI))])], soil: field, world: { rents: feesPaid(CLI.filter(() => random(2)).map((id) => `human ${id}`)), stores, stacks, things, ...(round % 2 ? { chapter: RUNNING, debts } : {}), kept: CLI.map((id) => ({ character: `human ${id}`, items: [some(pick(KINDS), 1 + random(9))] })) } }, queue);
       expect({ queue, ...replayed }).toEqual({ queue, ...engine });
       queue.forEach(([name], i) => answers[i] === 'done' && applied.add(name));
     }

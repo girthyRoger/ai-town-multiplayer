@@ -104,7 +104,8 @@ export type WorkRefused = { ok: false; reason: 'none'; other?: object } | { ok: 
 
 export type AtWork<Refused> = {
   refusal: (plan: Refused, nameOf: (playerId: string) => string) => string;
-  at?: string;
+  // Kinds of thing: any of these will do.
+  at?: string | string[];
   // Said to someone beside a thing that is used from on it alone.
   besideIt?: string;
 };
@@ -116,10 +117,11 @@ export async function refuseWork<Refused extends WorkRefused>(contract: string |
   if (plan.reason !== 'none') throw new ConvexError(why);
   const map = await mapAfter(db, world, carry);
   const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
-  const next = inView.find((t) => t.kind === at);
+  const kinds = at === undefined ? [] : [at].flat();
+  const next = inView.find((t) => kinds.includes(t.kind));
   const beside = besideIt && next && isAtWrongSide(me.position, next) ? ` ${besideIt}` : '';
   // That none is in view is not said to one beside another fire, nor to one whose older CLI calls something in view the same.
-  const alike = !!at && asTold(contract, inView).some((t) => t.kind === kindFor(contract, at));
+  const alike = asTold(contract, inView).some((t) => kinds.some((kind) => t.kind === kindFor(contract, kind)));
   throw new ConvexError(`${pointing(contract, why, next, alike || ('other' in plan && plan.other) ? '.' : undefined)}${beside}`);
 }
 

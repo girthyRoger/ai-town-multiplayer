@@ -27,6 +27,7 @@ import { className } from './vision';
 import { RENTS, unpaidText } from './rents';
 import type { MillPlan } from './crafting';
 import { BUILDING_SITE } from './builds';
+import { MILLSTONE, SAW_BENCH } from './fittings';
 import { noUseText } from './sites';
 import { DepositPlan, STORES, WithdrawPlan, storeHolds } from './stores';
 import { TOLD } from './toldKinds';
@@ -254,6 +255,25 @@ export function toolmakingRefusal(plan: MakeRefusal, tool: string): string {
       return armsInTheWay(plan, 'make');
     default:
       return `${capital(aThing(tool))} can't be made here.`;
+  }
+}
+
+/** Of sawing at a saw bench (town-r1r.2). */
+export function sawRefusal(plan: MakeRefusal): string {
+  switch (plan.reason) {
+    case 'already':
+      return 'You are sawing already.';
+    case 'talking':
+      return "You can't saw while you're in a conversation.";
+    case 'none':
+      return `There's no ${SAW_BENCH} within reach.`;
+    case 'notCarried':
+      return plan.holding ? `You're carrying ${told(plan.holding)}, and a ${SAW_BENCH} saws only logs.` : carryingNo(plan.what);
+    case 'unpaid':
+    case 'notLet':
+      return unpaidText(plan);
+    default:
+      return "That can't be sawn.";
   }
 }
 
@@ -491,12 +511,12 @@ export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking'
     case 'talking':
       return "You can't mill while you're in a conversation.";
     case 'none':
-      return "There's no windmill within reach.";
+      return `There's no ${kindName(contract, MILLSTONE)} within reach.`;
     case 'unpaid':
     case 'notLet':
       return inWordsOf(contract, unpaidText(plan, knows(contract, ECONOMY_CONTRACT)));
     case 'noWheat':
-      return plan.holding ? `You're carrying ${told(plan.holding)}, and a windmill grinds only wheat.` : carryingNo('wheat');
+      return plan.holding ? `You're carrying ${told(plan.holding)}, and a ${kindName(contract, MILLSTONE)} grinds only wheat.` : carryingNo('wheat');
   }
 }
 

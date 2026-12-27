@@ -96,7 +96,7 @@ import {
   waterSource,
 } from './aiTown/containers';
 import { positionAt } from './aiTown/movement';
-import { Making, WINDMILL, doingSince, planMill, seenAt, workOf } from './aiTown/crafting';
+import { MILLS, Making, WINDMILL, doingSince, planMill, seenAt, workOf } from './aiTown/crafting';
 import { FOODS, isFood } from './aiTown/foods';
 import { MakePlan, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
 import { outOfArms } from './aiTown/recipeTable';
@@ -219,9 +219,10 @@ import { countHeld } from './aiTown/belongings';
 import { beltTold, toolEffect } from './aiTown/belt';
 import type { Taking } from './aiTown/belt';
 import { WORKBENCH } from './aiTown/builds';
+import { MILLSTONE, SAW_BENCH } from './aiTown/fittings';
 import { TOOLS, isTool } from './aiTown/tools';
 import * as toolsApi from './api/tools';
-import { priceDef } from './api/trade';
+import * as tradeApi from './api/trade';
 import { BOOKS, WHICH_BOOK, applyBuy, bookRefusal, boughtBookText, planBuy, planRead, shelfEffect } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
 import { noticeDef } from './api/notices';
@@ -2131,9 +2132,9 @@ export const water = mutation({
   },
 });
 
-// Mill all the wheat I carry into as much flour, at a windmill within reach (town-ryd.5). It takes a
+// Mill all the wheat I carry into as much flour, at a millstone within reach (town-ryd.5, town-r1r.3). It takes a
 // short time, and its end is told (`milled`); moving, stopping or talking ends it with nothing
-// milled. Refused, with the reason; with no windmill within reach, pointing to the nearest in view.
+// milled. Refused, with the reason; with no millstone within reach, pointing to the nearest in view.
 export const mill = mutation({
   args: { token: v.string(), contract: v.optional(v.string()), because: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -2146,7 +2147,7 @@ export const mill = mutation({
     if (workOf(mine) === 'milling') return { ...toMill(mine.carrying?.count ?? 0), already: true };
     const map = await mapAfter(ctx.db, world, carry);
     const plan = planMill(map?.things ?? [], mine, feesDue(carry.town.world, mine.human));
-    if (!plan.ok) return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal: (refused) => millRefusal(refused, args.contract), at: WINDMILL });
+    if (!plan.ok) return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal: (refused) => millRefusal(refused, args.contract), at: MILLS });
     await keepWorldAlive(ctx, worldStatus);
     const how = spiritsOf(mine);
     await sendInput(ctx, worldStatus, 'mill', { playerId: me.id, ...because, ...how, answered: { character: mine.human! } });
@@ -2345,7 +2346,8 @@ export const chop = seededWork<ChopPlan>('chop', {
 // Place and raise what players build, and give up a building site (epics town-p59, town-beo; api/building.ts).
 export const build = mutation(buildDef);
 export const takeDown = mutation(takeDownDef);
-export const price = mutation(priceDef);
+export const price = mutation(tradeApi.price);
+export const saw = mutation(tradeApi.saw);
 
 // Go to sleep (town-4rn.3): where I stand, on the ground, until there are beds (town-4rn.4). Energy
 // fills while I sleep; I wake by myself when rested or when I become starving, and `stop` gets me
@@ -2754,6 +2756,8 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   [BARREL]:
     'A barrel holds water, for anyone to use: next to one, town put pours in what you carry, and town grab water fills your buckets from it.',
   [WINDMILL]: (contract, price) => `A windmill grinds wheat into flour: next to one, town mill grinds all the wheat you carry.${rentEffect(WINDMILL, contract, price)}`,
+  [MILLSTONE]: (_, price) => `A millstone grinds wheat into flour: next to one, town mill grinds all the wheat you carry. ${ownedEffect(MILLSTONE, price)}`,
+  [SAW_BENCH]: (_, price) => `A saw bench is where logs are sawn into planks: next to one, town saw saws the logs you carry. ${ownedEffect(SAW_BENCH, price)}`,
   [OVEN]: (contract, price) =>
     (knows(contract, FOODS_CONTRACT)
       ? 'An oven bakes bread and other foods while it is lit, and it is lit while there is wood in it: next to one, town put loads what they are made of, or the wood you carry, and town bake <food> bakes.'
@@ -2780,6 +2784,9 @@ function effectOf(kind: string, contract: string | undefined, seen: ThingInView[
   const effect = EFFECTS[kind];
   return typeof effect === 'function' ? effect(contract, seen.find((t) => t.kind === kind)?.rent?.price) : effect;
 }
+/** Of a thing that stands in somebody's building (town-r1r.4). `price`: what this one costs them for the day, if it is let. */
+const ownedEffect = (kind: string, price: number | undefined) =>
+  `It is its owner's, and others use it only at the owner's price${price === undefined ? '.' : `: next to it, town rent pays ${coinsText(price)} to ${RENTS[kind].use} there until morning.`}`;
 /** Of a thing used for a fee (town-0jt.3), for a CLI that can pay it. */
 const rentEffect = (kind: string, contract: string | undefined, price: number | undefined) =>
   price !== undefined && knows(contract, ECONOMY_CONTRACT) ? ` It is rented by the day: next to it, town rent pays ${coinsText(price)} to ${RENTS[kind].use} there until morning.` : '';
@@ -2801,7 +2808,7 @@ async function effectsInWake(
   if (world.players.some((p) => p.id !== me.id && p.inside === me.inside && canSeePlayer(me.position, p.position))) kinds.push('person');
   const map = await mapAfter(db, world, carry);
   const seen = map ? asTold(contract, thingsFrom(world, me, map, () => '', undefined, carry)) : [];
-  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, WORKBENCH]) {
+  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, WORKBENCH, MILLSTONE, SAW_BENCH]) {
     if (!knowsThing(contract, kind)) continue;
     if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   }

@@ -3,7 +3,7 @@
 import { jest } from '@jest/globals';
 import { BUSY_NOW, RELEASED_CONTRACT, busySpot, idOf } from '../aiTown/busySpot.forTests';
 import { SAWMILL_CONTRACT } from '../contract';
-import { look, price, rent } from '../town';
+import { look, price, rent, saw } from '../town';
 
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(BUSY_NOW));
 afterEach(() => void jest.restoreAllMocks());
@@ -55,5 +55,37 @@ describe('what an owner asks for the use of what is theirs (town-r1r.4)', () => 
     await t.standAt('Tess', { x: 35, y: 24 });
     expect(await t.refused('Tess', price, { coins: 3 })).toMatch(/^There's nothing within reach that can be let\./);
     expect(await t.sent()).toEqual([]);
+  });
+});
+
+describe('sawing (town-r1r.2)', () => {
+  const atBench = async (carrying: object | undefined) => {
+    const t = await atOven();
+    await t.putUp({ id: 'saw-bench:38,20', kind: 'saw bench', x: 38, y: 20, owner: { character: t.characterOf('Tess'), name: 'Tess' } });
+    await t.change('Tess', { carrying } as object);
+    return t;
+  };
+  test('saw says what it begins, and how many of the logs they carry it is for', async () => {
+    const t = await atBench({ kind: 'wood', count: 5 });
+    expect(await t.as('Tess', saw, { because: 'for a house' })).toMatchObject({ kind: 'plank', count: 5, already: false, raw: { kind: 'wood', count: 5 }, text: 'You begin to saw 5 planks.' });
+    expect(await t.as('Tess', saw)).toMatchObject({ count: 5, already: true });
+    const [{ name, args }] = await t.sent();
+    expect([name, args]).toEqual(['saw', expect.objectContaining({ food: 'plank', because: 'for a house' })]);
+    const more = await atBench({ kind: 'wood', count: 2 });
+    expect(await more.as('Tess', saw, { count: 9 })).toMatchObject({ count: 2, asked: 9, text: 'You begin to saw 2 planks: you carry logs for only 2.' });
+    const fewer = await atBench({ kind: 'wood', count: 5 });
+    expect(await fewer.as('Tess', saw, { count: 2 })).toMatchObject({ count: 2, raw: { count: 5 }, text: 'You begin to saw 2 planks.' });
+  });
+
+  test('refused with the reason, which never says what a plank takes', async () => {
+    const t = await atBench({ kind: 'wheat', count: 3 });
+    expect(await t.refused('Tess', saw)).toBe("You're carrying 3 wheat, and a saw bench saws only logs.");
+    await t.change('Tess', { carrying: undefined });
+    expect(await t.refused('Tess', saw)).toBe("You're not carrying any wood.");
+    await t.change('Theo', { position: { x: 38, y: 21 }, carrying: { kind: 'wood', count: 2 } });
+    expect(await t.refused('Theo', saw)).toBe("That is Tess's saw bench, and Tess lets nobody else use it.");
+    await t.standAt('Tess', { x: 42, y: 21 });
+    expect(await t.refused('Tess', saw)).toMatch(/^There's no saw bench within reach\. Nearest: /);
+    expect(await t.refused('Tess', saw, {}, RELEASED_CONTRACT)).toBe('Sawing needs a newer town CLI. Update the town CLI.');
   });
 });

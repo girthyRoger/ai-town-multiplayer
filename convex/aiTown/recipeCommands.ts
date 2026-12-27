@@ -4,7 +4,7 @@ import { v } from 'convex/values';
 import { Town, answeredAtOnce, handsOf } from './command';
 import type { Making } from './crafting';
 import { FIRST_MADE, MakePlan, RECIPES, madeBy, makerAt, making, planMake } from './recipes';
-import { bakeRefusal, cookRefusal, toolmakingRefusal } from './refusals';
+import { bakeRefusal, cookRefusal, sawRefusal, toolmakingRefusal } from './refusals';
 import { nearestCell } from './vision';
 import { feesDue } from './rents';
 import { beginWork } from './work';
@@ -69,5 +69,13 @@ export const recipeCommands = {
     apply: (town, { playerId, because, spirits }, made) => begin(town, playerId, 'toolmaking', made, { because, spirits }),
     error: (_, { reason }) => error('toolmaking', reason),
     refusal: ({ food }, refused) => toolmakingRefusal(refused, food),
+  }),
+  // At a saw bench (town-r1r.2): all the logs they carry go on it, for `count` planks or as many as there are logs.
+  saw: answeredAtOnce({
+    args: { ...args, food: v.string() },
+    plan: (town, { playerId, food }) => plan(town, playerId, 'sawing', food),
+    apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'sawing', made, { count, because, spirits }),
+    error: (_, { reason }) => error('sawing', reason),
+    refusal: (_, refused) => sawRefusal(refused),
   }),
 };
