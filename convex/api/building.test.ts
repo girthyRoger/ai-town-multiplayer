@@ -32,8 +32,8 @@ describe('placing a building (town-beo.3)', () => {
     // Another who asks before the engine has taken it in is refused already.
     expect(await t.refused('Rosa', build, { ...SMITHY, y: 6, confirm: true })).toMatch(/^A smithy can't stand there: .*6-9: 4-8 is Bram's building site \(a smithy\)/);
     await t.engine();
-    expect(await t.thing('Bram', 'building site')).toMatchObject({ state: 'marked', text: 'Your building site (a smithy): nothing brought yet. It wants more.', actions: ['take down'] });
-    expect(await t.thing('Rosa', 'building site')).toMatchObject({ text: "Bram's building site (a smithy): nothing brought yet. It wants more.", actions: [] });
+    expect(await t.thing('Bram', 'building site')).toMatchObject({ state: 'marked', text: 'Your building site (a smithy): nothing brought yet. It wants more. The book "From Logs to Lodgings" (building), at the bookshelf in the public house, tells what a smithy is built of.', actions: ['take down'] });
+    expect(await t.thing('Rosa', 'building site')).toMatchObject({ text: "Bram's building site (a smithy): nothing brought yet. It wants more. The book \"From Logs to Lodgings\" (building), at the bookshelf in the public house, tells what a smithy is built of.", actions: [] });
   });
 
   test('where a tree stands it is refused, and the ground is not told as open; once it is felled it is both, until the site is there, and the stump is told no more (town-beo)', async () => {
@@ -74,7 +74,7 @@ describe('raising it (town-beo.4)', () => {
     const t = await grass({ rosa: wood(15), placed: [site('smithy', { wood: 9 }, BRAMS)] });
     expect((await t.thing('Rosa', 'building site')).actions).toEqual(['put building site']);
     const answer = await t.as('Rosa', put);
-    expect(answer).toMatchObject({ kind: 'wood', put: 15, into: 'building site', state: 'marked', holding: null, text: "Bram's building site (a smithy): 24 wood brought, none worked in. It wants more." });
+    expect(answer).toMatchObject({ kind: 'wood', put: 15, into: 'building site', state: 'marked', holding: null, text: "Bram's building site (a smithy): 24 wood brought, none worked in. It wants more. The book \"From Logs to Lodgings\" (building), at the bookshelf in the public house, tells what a smithy is built of." });
     await t.engine();
     expect((await t.thing('Rosa', 'building site')).text).toBe(answer.text);
   });
@@ -105,7 +105,7 @@ describe('raising it (town-beo.4)', () => {
     expect(await t.as('Bram', build, { because: 'I want a forge' })).toMatchObject({ did: 'working', already: false, id: 'smithy:4,4', text: 'You begin to work on your smithy.' });
     expect(await t.as('Bram', build)).toMatchObject({ did: 'working', already: true });
     await t.engine(2 * PIECE_MS + 1000);
-    expect((await t.thing('Rosa', 'building site')).text).toBe("Bram's building site (a smithy): 9 wood brought, 2 worked in. It wants more.");
+    expect((await t.thing('Rosa', 'building site')).text).toBe("Bram's building site (a smithy): 9 wood brought, 2 worked in. It wants more. The book \"From Logs to Lodgings\" (building), at the bookshelf in the public house, tells what a smithy is built of.");
   });
 
   test('the owner takes the site down; another is refused', async () => {

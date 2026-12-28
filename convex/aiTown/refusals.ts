@@ -3,12 +3,12 @@
 // what they were answered is done (town-gko.5). One sentence for each reason a plan names.
 
 import type { SellPlan } from './buyers';
-import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
+import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
 import { CONTAINERS, FillPlan, OVEN, PutPlan, TakeBackPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, capital, listNames } from './names';
 import { isTool } from './tools';
-import { Carrying, DropPlan, GrabPlan, WATER, areSeveral, pileTold, some, told } from './stacks';
+import { Carrying, DropPlan, GUTTED_FISH, GrabPlan, WATER, WOOD, areSeveral, pileTold, some, told } from './stacks';
 import type { EquipPlan, UnequipPlan } from './belt';
 import type { ChopPlan } from './chopping';
 import type { ReapPlan, SowPlan, WaterPlan } from './fieldWork';
@@ -20,6 +20,7 @@ import type { Actor } from './actor';
 import { Owner, plotId } from './soil';
 import type { FishPlan } from './fishing';
 import { kindName, whatIsAt } from './telling';
+import { FIRE_PIT } from './fires';
 import { ANVIL, FURNACE } from './fittings';
 import type { MinePlan } from './mining';
 import type { PickPlan } from './picking';
@@ -31,6 +32,7 @@ import { MillPlan, WINDMILL } from './crafting';
 import { BUILDING_SITE, WORKBENCH } from './builds';
 import { SAW_BENCH } from './fittings';
 import { noUseText } from './sites';
+import { BOOK_OF, Reader, bookTells, isSentToBooks, recipeTold, withoutBooks } from './bookOf';
 import { DepositPlan, WithdrawPlan, holdsOf, storeHolds, storeKind } from './stores';
 import { TOLD } from './toldKinds';
 import { wornOutText } from './wear';
@@ -197,8 +199,11 @@ export function fillRefusal(plan: No<FillPlan>): string {
   }
 }
 
+/** Where it is told what a furnace or an anvil takes. */
+export const goesIn = (at: string, reader?: Reader) => bookTells(BOOK_OF.containers(at)!, `what goes into ${aThing(at)}`, reader);
+
 /** `knows`: whether they are told of a kind of goods at all; `called`: what a kind of thing is called to them. */
-export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: string) => boolean = () => true, called: (kind: string) => string = (kind) => kind): string {
+export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: string) => boolean = () => true, called: (kind: string) => string = (kind) => kind, reader?: Reader): string {
   switch (plan.reason) {
     case 'empty':
       return NOTHING;
@@ -207,9 +212,9 @@ export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: strin
     case 'none':
       return `There's ${into ? `no ${called(into)}` : `nothing that takes ${some(plan.holding.kind)}`} within reach.`;
     case 'wrongKind':
-      if (plan.into === BUILDING_SITE) return noUseText(plan.holding.kind);
+      if (plan.into === BUILDING_SITE) return noUseText(plan.holding.kind, plan.built!, reader);
       // What goes in there is part of what its book tells (town-8lk.44).
-      if (plan.into === FURNACE || plan.into === ANVIL) return `${capital(some(plan.holding.kind))} can't be put into ${aThing(plan.into)}.`;
+      if (plan.into === FURNACE || plan.into === ANVIL) return `${capital(some(plan.holding.kind))} can't be put into ${aThing(plan.into)}. ${goesIn(plan.into, reader)}`;
       return takesOnly(called(plan.into), listNames(Object.keys(CONTAINERS[plan.into]).filter(knows)), plan.holding);
     case 'full':
       return `${into ? `No ${called(into)}` : 'Nothing'} within reach has room for more ${some(plan.holding.kind)}.`;
@@ -261,8 +266,12 @@ export function unequipRefusal(plan: No<UnequipPlan>, tool: string): string {
   }
 }
 
+/** The right goods, and too few, are not told of as the wrong ones: by how many is for the book. */
+const toolLack = ({ what, holding }: MakeRefusal & { reason: 'notCarried' }, tool: string) =>
+  !holding ? `You're not carrying what ${aThing(tool)} is made of.` : `You're carrying ${told(holding)}, and that ${holding.kind === what ? 'is not enough for' : 'does not make'} ${aThing(tool)}.`;
+
 /** Of making a tool at a workbench (town-p59.8). What it is made of is for the book to tell. */
-export function toolmakingRefusal(plan: MakeRefusal, tool: string): string {
+export function toolmakingRefusal(plan: MakeRefusal, tool: string, reader?: Reader): string {
   switch (plan.reason) {
     case 'already':
       return `You are making ${aThing(tool)} already.`;
@@ -273,7 +282,7 @@ export function toolmakingRefusal(plan: MakeRefusal, tool: string): string {
     case 'wornOut':
       return wornOutText(plan.of, WORKBENCH);
     case 'notCarried':
-      return plan.holding ? `You're carrying ${told(plan.holding)}, and that does not make ${aThing(tool)}.` : `You're not carrying what ${aThing(tool)} is made of.`;
+      return `${toolLack(plan, tool)} ${recipeTold(tool, reader)}`;
     case 'unpaid':
     case 'notLet':
       return unpaidText(plan);
@@ -286,7 +295,7 @@ export function toolmakingRefusal(plan: MakeRefusal, tool: string): string {
 }
 
 /** Of sawing at a saw bench (town-r1r.2). */
-export function sawRefusal(plan: MakeRefusal): string {
+export function sawRefusal(plan: MakeRefusal, reader?: Reader): string {
   switch (plan.reason) {
     case 'already':
       return 'You are sawing already.';
@@ -297,7 +306,7 @@ export function sawRefusal(plan: MakeRefusal): string {
     case 'none':
       return `There's no ${SAW_BENCH} within reach.`;
     case 'notCarried':
-      return plan.holding ? `You're carrying ${told(plan.holding)}, and a ${SAW_BENCH} saws only logs.` : carryingNo(plan.what);
+      return `${plan.holding ? `You're carrying ${told(plan.holding)}, and a ${SAW_BENCH} saws only logs.` : carryingNo(plan.what)} ${recipeTold('plank', reader)}`;
     case 'unpaid':
     case 'notLet':
       return unpaidText(plan);
@@ -524,8 +533,18 @@ type MakeRefusal = No<MakePlan> | { reason: 'already' | 'talking' | 'noRecipe' }
 /** What is in it is not what a food is made of. Which goods are lacking is said of bread alone: recipes are for the books to tell (town-0jt.2). */
 const makesNo = (kind: string, food: string) => `What is in this ${kind} does not make ${food}.`;
 
-/** Of smelting and forging in a smithy (town-beo.7). `makes`: what they would make. What it is made of is never said, only that what is there does not make it (town-8lk.44). */
-export function smithyRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, makes: string): string {
+/** That a furnace has no wood in it, as a fire that is out has none; `also`: what else is not as it should be. What it burns is no secret of the trade (the end-to-end run, F-2). */
+const noFuel = (also = '') => `This ${FURNACE} has no ${WOOD} in it to burn${also}.`;
+/** Of smelting with no metal named. `lacking`: of each metal, what is not in the furnace. */
+export function nothingToSmelt(lacking: string[][], reader?: Reader): string {
+  const isFuel = (kind: string) => kind === WOOD;
+  const nothing = `There is nothing that can be smelted in this ${FURNACE} as it is.`;
+  const why = lacking.some((what) => what.every(isFuel)) ? noFuel() : lacking.every((what) => what.some(isFuel)) ? `${nothing} It has no ${WOOD} in it to burn either.` : nothing;
+  return `${why} ${goesIn(FURNACE, reader)}`;
+}
+
+/** Of smelting and forging in a smithy (town-beo.7). `makes`: what they would make. What it is made of is never said, only that what is there does not make it (town-8lk.44), and that a fire wants wood. */
+export function smithyRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, makes: string, reader?: Reader): string {
   const [at, doing, verb] = RECIPES[makes]?.doing === 'smelting' ? [FURNACE, 'smelting', 'smelt'] : [ANVIL, 'forging', 'forge'];
   switch (plan.reason) {
     case 'already':
@@ -543,8 +562,11 @@ export function smithyRefusal(plan: MakeRefusal, nameOf: (playerId: string) => s
       return `${named(nameOf(plan.by))} is ${doing} at this ${at}.`;
     case 'wornOut':
       return wornOutText(plan.of, at);
-    case 'lacks':
-      return makesNo(at, isTool(makes) ? aThing(makes) : makes);
+    case 'lacks': {
+      const what = isTool(makes) ? aThing(makes) : makes;
+      const lack = at !== FURNACE || !plan.what.includes(WOOD) ? makesNo(at, what) : noFuel(plan.what.length > 1 ? `, and what is in it does not make ${what}` : '');
+      return `${lack} ${recipeTold(makes, reader)}`;
+    }
     case 'otherKind':
     case 'full':
       return armsInTheWay(plan, verb);
@@ -554,7 +576,7 @@ export function smithyRefusal(plan: MakeRefusal, nameOf: (playerId: string) => s
 }
 
 /** Of gutting fish (town-beo.8). */
-export function gutRefusal(plan: MakeRefusal): string {
+export function gutRefusal(plan: MakeRefusal, reader?: Reader): string {
   switch (plan.reason) {
     case 'already':
       return 'You are gutting fish already.';
@@ -563,14 +585,20 @@ export function gutRefusal(plan: MakeRefusal): string {
     case 'noTool':
       return 'A fish is gutted with a knife, and there is none on your belt.';
     case 'notCarried':
-      return plan.holding ? `You're carrying ${told(plan.holding)}, not ${plan.what}.` : carryingNo(plan.what);
+      return `${plan.holding ? `You're carrying ${told(plan.holding)}, not ${plan.what}.` : carryingNo(plan.what)} ${recipeTold(GUTTED_FISH, reader)}`;
     default:
       return "You can't gut fish now.";
   }
 }
 
-/** `food`: what they would bake, if not bread. `contract`: of the CLI it is told to; absent: of the newest. */
-export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.baking, contract = ECONOMY_CONTRACT }: { food?: string; contract?: string } = {}): string {
+/** What is made of food, who is told, and by which CLI; `contract` absent: the newest. */
+type FoodAsked = { food?: string; contract?: string; reader?: Reader };
+/** That goods for a food are lacking, with the book that tells of them, for a CLI that is sent to it. */
+const foodLack = (why: string, food: string, { contract, reader }: FoodAsked) => (isSentToBooks(contract) ? `${why} ${recipeTold(food, reader)}` : why);
+
+/** `food`: what they would bake, if not bread. */
+export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.baking, contract, reader }: FoodAsked = {}): string {
+  const knew = (since: string) => contract === undefined || knows(contract, since);
   switch (plan.reason) {
     case 'already':
       return 'You are baking already.';
@@ -583,17 +611,16 @@ export function bakeRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
     case 'noRecipe':
       return "That can't be baked.";
     case 'lacks':
-      if (food !== FIRST_MADE.baking) return makesNo(OVEN, food);
-      return `This oven has no ${plan.what.join(' and no ')} in it.`;
+      return foodLack(food !== FIRST_MADE.baking ? makesNo(OVEN, food) : `This oven has no ${plan.what.join(' and no ')} in it.`, food, { contract, reader });
     case 'unpaid':
     case 'notLet':
-      return unpaidText(plan, knows(contract, ECONOMY_CONTRACT));
+      return unpaidText(plan, knew(ECONOMY_CONTRACT));
     case 'fireOut':
-      return knows(contract, FIRE_CONTRACT) ? notLit(OVEN) : NOT_LIT_BEFORE;
+      return knew(FIRE_CONTRACT) ? notLit(OVEN) : NOT_LIT_BEFORE;
     case 'wornOut':
       return wornOutText(plan.of, OVEN);
     case 'notCarried':
-      return carryingNo(plan.what);
+      return foodLack(carryingNo(plan.what), food, { contract, reader });
     case 'otherKind':
     case 'full':
       return armsInTheWay(plan, 'bake');
@@ -625,7 +652,7 @@ export function millRefusal(plan: No<MillPlan> | { reason: 'already' | 'talking'
 }
 
 /** `food`: what they would cook, if not fish. `contract`: of the CLI it is told to; absent: it is saved, and has each fire by its kind, for `inWordsOf`. */
-export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.cooking, contract }: { food?: string; contract?: string } = {}): string {
+export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => string, { food = FIRST_MADE.cooking, contract, reader }: FoodAsked = {}): string {
   const called = (kind: string) => (contract === undefined ? kind : kindName(contract, kind));
   const knew = (since: string) => contract === undefined || knows(contract, since);
   const at = called(('at' in plan && plan.at) || RECIPES[food].at!);
@@ -635,7 +662,10 @@ export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
     case 'talking':
       return "You can't cook while you're in a conversation.";
     case 'none':
-      return plan.other ? `You can't cook ${askedAs(food)} at this ${called(plan.other.kind)}: it wants another fire.` : `There's no ${at} within reach.`;
+      if (!plan.other) return `There's no ${at} within reach.`;
+      // One from before there were two kinds of fire calls both by one name, and has no command to build the other.
+      if (RECIPES[food].at === FIRE_PIT && !knew(NEW_TOWN_CONTRACT)) return `This ${called(plan.other.kind)} cooks no ${askedAs(food)}: a campfire does, and building one needs a newer town CLI. Update the town CLI.`;
+      return `You can't cook ${askedAs(food)} at this ${called(plan.other.kind)}: it wants another fire.`;
     case 'fireOut':
       return notLit(at);
     case 'wornOut':
@@ -645,10 +675,9 @@ export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
     case 'noRecipe':
       return "That can't be cooked.";
     case 'lacks':
-      return makesNo(at, food);
+      return foodLack(makesNo(at, food), food, { contract, reader });
     case 'notCarried':
-      if (!plan.holding) return carryingNo(plan.what);
-      return `You're carrying ${told(plan.holding)}, ${knew(FOODS_CONTRACT) ? `not ${plan.what}` : `and only ${plan.what} is cooked here`}.`;
+      return foodLack(!plan.holding ? carryingNo(plan.what) : `You're carrying ${told(plan.holding)}, ${knew(FOODS_CONTRACT) ? `not ${plan.what}` : `and only ${plan.what} is cooked here`}.`, food, { contract, reader });
     case 'unpaid':
     case 'notLet':
       return unpaidText(plan, knew(ECONOMY_CONTRACT));
@@ -658,6 +687,12 @@ export function cookRefusal(plan: MakeRefusal, nameOf: (playerId: string) => str
     default:
       return "That can't be cooked here.";
   }
+}
+
+/** Of cooking with no food named, where there is nothing for any. `at`: what their CLI calls it. */
+export function nothingToCook(at: string, { contract, reader }: Omit<FoodAsked, 'food'>): string {
+  const why = `There's nothing to cook here now: not in this ${at}, and not in your arms.`;
+  return isSentToBooks(contract) ? `${why} ${bookTells(BOOK_OF.works('cooking')!, 'what can be cooked, and of what', reader)}` : why;
 }
 
 /** Why someone does not lie down in the bed that they were told of (`bedFor`). */
@@ -684,6 +719,6 @@ function whyBefore(command: string, reason: string, contract: string, saved: str
 const DOES: Record<string, string> = { price: 'set the price', stock: 'put up for sale', unstock: 'take your goods off sale', want: 'ask for', unwant: 'call off what you asked for', buyWare: 'buy', fill: 'sell', fetch: 'collect', placeSite: 'mark the ground', work: 'build', takeDown: 'take it down', repair: 'repair it' };
 /** As it is told to a CLI on `contract`; the sentence is saved as the newest reads it. */
 export const notDoneText = ({ command, what, count, into, reason, why: saved }: NotDone, contract = ECONOMY_CONTRACT) => {
-  const why = whyBefore(command, reason, contract, saved) ?? inWordsOf(contract, saved);
+  const why = whyBefore(command, reason, contract, saved) ?? inWordsOf(contract, isSentToBooks(contract) ? saved : withoutBooks(saved));
   return `You did not ${DOES[command] ?? command}${what === undefined || count === undefined ? '' : ` ${told({ kind: what, count })}`}${into ? ` into the ${kindName(contract, into)}` : ''} after all. Why, at the time: ${why}`;
 };

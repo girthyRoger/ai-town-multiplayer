@@ -66,13 +66,14 @@ import type { MOVED_ASIDE } from './builds';
 import { forgetPut, layDown, lying, noteLaid, noteTaken } from './putBy';
 import { toolSpeed, wearTool } from './belt';
 import { Job, isTool } from './tools';
-import { CRAFTED, CraftEndReason, Crafting, Making, Seeded, craftingValidator, forgedText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf } from './crafting';
+import { CRAFTED, CraftEndReason, Crafting, MATERIALS_GONE, Making, Seeded, craftingValidator, forgedText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf } from './crafting';
 import { Ground, OffTheFire, RECIPES, doFor, isMaking, madeBy, workMake } from './recipes';
 import { ROCKS } from './mining';
 import { tickMining } from './quarry';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
+import { recipeTold } from './bookOf';
 import { BuildEndReason, buildOverText } from './buildText';
 import { tickRaising } from './raising';
 import { usePlaced, wearOf } from './upkeep';
@@ -1007,26 +1008,27 @@ export class Player {
       if (crafting.doing === 'cooking' || crafting.doing === 'baking') {
         const { held = 0, lies = 0, kind: raw } = off ?? {};
         const { doing, makes: food, done: count } = crafting;
-        const told = { playerId: this.id, count, reason, ...(food ? { food } : {}) };
+        const told = { playerId: this.id, count, reason, ...(food ? { food } : {}), ...(MATERIALS_GONE.has(reason) ? { book: recipeTold(madeBy(crafting), this) } : {}) };
         game.recordEvent(doing === 'baking' ? { kind: 'baked', ...told } : { kind: 'cooked', ...told, ...(held ? { held } : {}), ...(lies ? { lies } : {}), ...(raw === GUTTED_FISH ? { raw } : {}) }, [this.id]);
         return;
       }
       if (crafting.doing === 'building') {
         const { doing, what: thing, done: count } = crafting;
         const why = ended as BuildEndReason;
-        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: buildOverText(thing, count, why) }, [this.id]);
+        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: buildOverText(thing, count, why, game.world.placed.get(crafting.thingId), this) }, [this.id]);
         return;
       }
       if (crafting.doing === 'repairing') {
         const { doing, what: thing, done: count, thingId } = crafting;
         const why = ended as BuildEndReason;
-        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: repairOverText(thing, count, why, wearOf(game.world.things, thingId) > 0) }, [this.id]);
+        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: repairOverText(thing, count, why, wearOf(game.world.things, thingId) > 0, this) }, [this.id]);
         return;
       }
       const thingId = 'thingId' in crafting ? crafting.thingId : undefined;
       const kind = game.worldMap.things.find((t) => t.id === thingId)?.kind;
+      const book = isMaking(crafting) && MATERIALS_GONE.has(reason) ? ` ${recipeTold(madeBy(crafting), this)}` : '';
       const tellMade = (count: number, text: string) =>
-        void game.recordEvent({ kind: 'worked', playerId: this.id, doing: crafting.doing, ...(kind ? { thing: kind } : {}), count, reason, text }, [this.id]);
+        void game.recordEvent({ kind: 'worked', playerId: this.id, doing: crafting.doing, ...(kind ? { thing: kind } : {}), count, reason, text: `${text}${book}` }, [this.id]);
       if (crafting.doing === 'toolmaking' || crafting.doing === 'forging') {
         const [what, count] = [madeBy(crafting), crafting.done];
         return tellMade(count, isTool(what) ? toolmadeText(what, count, reason, { went: crafting.went, ...off }) : forgedText(count, reason, what));

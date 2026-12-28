@@ -117,7 +117,7 @@ export const buildCommands = {
       const ground = planGround(town, who, site);
       if (!ground.ok) return ground;
       const put = who.carrying && Math.min(who.carrying.count, wantsOf({ kind: site.kind, site: { brought: [], done: 0 } }, who.carrying.kind));
-      return !put || buildRow(site.kind)!.tool ? { ok: false, reason: 'noMaterials' } : { ok: true, hold: site, put: { kind: who.carrying!.kind, count: put } };
+      return !put || buildRow(site.kind)!.tool ? { ok: false, reason: 'noMaterials', at: { kind: site.kind } } : { ok: true, hold: site, put: { kind: who.carrying!.kind, count: put } };
     },
     apply: (town, { playerId, because, spirits }, plan) => {
       const who = town.playerOf(playerId)!;
@@ -134,7 +134,7 @@ export const buildCommands = {
       const mood = spirits ? { spirits } : {};
       return beginWork(town, playerId, { doing: 'building', thingId: id, what: kind, done: 0, left: pieceTime(kind, who, mood), ...mood }, { because, towards: nearestCell({ cells }, who.position).cell });
     },
-    refusal: ({ site }, plan) => ('kind' in plan || !isWorkReason(plan) ? groundRefusal(plan as GroundRefused, site!) : workRefusal(plan)),
+    refusal: ({ playerId, site }, plan, town) => ('kind' in plan || !isWorkReason(plan) ? groundRefusal(plan as GroundRefused, site!) : workRefusal(plan, town.playerOf(playerId))),
   }),
   // The site is gone, and all that was brought lies there; or what stands is, and half of what it was built of does. Whose it is has emptied it; what was in an abandoned one is lost.
   takeDown: aimedAtOnce({

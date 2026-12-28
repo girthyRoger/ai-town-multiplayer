@@ -4,7 +4,7 @@
 // bookNumbers.ts. The shelf they stand on, and buying and reading them, is in books.ts,
 // which may not import this: things.ts imports that, and much here comes of things.ts.
 //
-// Which book has a row is said once, in BOOK_OF. A recipe says it itself. The other tables are read by the whole game, and
+// Which book has a row is said once, in BOOK_OF (bookOf.ts). A recipe says it itself. The other tables are read by the whole game, and
 // what a row of theirs is says already which trade it is of, so they have no field for it.
 //
 // A book tells what there is to know, and no command: those are for help. It names no building or thing that a new town
@@ -12,6 +12,7 @@
 import { HOMES_CONTRACT, SERVER_VERSION, knows } from '../contract';
 import { BELT } from './belt';
 import { NUMBERS } from './bookNumbers';
+import { BOOK_OF } from './bookOf';
 import { TITLES } from './books';
 import { BUILDS, WORKBENCH, spotsOf } from './builds';
 import { BUYERS } from './buyers';
@@ -23,7 +24,7 @@ import { CONTAINERS } from './containers';
 import { MILL_MS } from './crafting';
 import { TILL_ENERGY, TILL_MS } from './farming';
 import { BUCKET_WATERS, REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
-import { BY_FIRE_CELLS, FIRES, FIRE_PIT, MAX_LOGS, hasFire, worksAs } from './fires';
+import { BY_FIRE_CELLS, FIRES, FIRE_PIT, MAX_LOGS, hasFire } from './fires';
 import { CATCH } from './fishing';
 import { FITTINGS, MILLSTONE } from './fittings';
 import { LADDER } from './foodWear';
@@ -32,7 +33,7 @@ import { FEELINGS, FIRST_AT, SECOND_AT } from './mood';
 import { aThing, capital, listNames } from './names';
 import { BookId, RECIPES, Recipe } from './recipeTable';
 import { CROPS, FALLOW_LASTS_MS, SOIL_LASTS_MS } from './soil';
-import { BERRIES, COOKED_FISH, GUTTED_FISH, RAW_FISH, STACK_KINDS, WATER, WOOD, some as severalOf, stackLimit, told } from './stacks';
+import { COOKED_FISH, GUTTED_FISH, RAW_FISH, STACK_KINDS, WOOD, some as severalOf, stackLimit, told } from './stacks';
 import { CHEST, storeHolds } from './stores';
 import { kindName } from './telling';
 import { placeBy } from './things';
@@ -40,51 +41,12 @@ import { COPPER_ROCK, IRON_ROCK, kindFor } from './toldKinds';
 import { Job, TIERS, TOOLS, Tier, isTool } from './tools';
 import { TREE_REGROW_MS } from './trees';
 import { SALVAGE, WORN_OUT } from './wear';
-import type { WorkKind } from './works';
 import type { SerializedWorldMap } from './worldMap';
 
 /** One part of a book, as `read` tells it. */
 export type BookSection = { kind: 'book'; text: string; lines: string[] };
 /** Who reads, and where. `contract`: of their CLI, which has its own words for some things; absent: the newest. `map`: the town as it is now. */
 export type Reading = { contract?: string; map?: Pick<SerializedWorldMap, 'things' | 'places'> | null };
-
-// ---------------------------------------------------------------------------
-// Which book has what
-// ---------------------------------------------------------------------------
-
-/** The trade of each kind of work. */
-const WORK: Record<WorkKind, BookId> = {
-  tilling: 'farming', planting: 'farming', harvesting: 'farming', watering: 'farming', milling: 'farming',
-  baking: 'cooking', cooking: 'cooking',
-  fishing: 'fishing', gutting: 'fishing',
-  chopping: 'tools', toolmaking: 'tools',
-  building: 'building', repairing: 'building', sawing: 'building',
-  mining: 'mining',
-  smelting: 'smithing', forging: 'smithing',
-};
-/** The goods that are neither made by a recipe, nor a crop, nor left of a tool. */
-const OTHER_GOODS: Record<string, BookId> = {
-  flour: 'farming', [WATER]: 'farming', [RAW_FISH]: 'fishing', [BERRIES]: 'cooking', [WOOD]: 'tools', 'copper ore': 'mining', 'iron ore': 'mining',
-};
-const isScrap = (kind: string) => Object.values(TOOLS).some(({ scrap }) => scrap?.kind === kind);
-
-/** By table, the one book that has a row of it; undefined: none has, and it is to be given one here. */
-export const BOOK_OF = {
-  recipes: (makes: string) => RECIPES[makes]?.book,
-  builds: (kind: string): BookId => (kind === WORKBENCH ? 'tools' : 'building'),
-  fittings: (): BookId => 'building',
-  tools: (): BookId => 'tools',
-  works: (work: string): BookId | undefined => WORK[work as WorkKind],
-  crops: (): BookId => 'farming',
-  foods: (): BookId => 'cooking',
-  fires: (): BookId => 'cooking',
-  // What a thing holds is told with what is made there.
-  containers: (container: string) => Object.values(RECIPES).find(({ at }) => at === worksAs(container))?.book,
-  // How many of them the arms carry, how long they keep, and what the town's stand pays.
-  goods: (kind: string): BookId | undefined => RECIPES[kind]?.book ?? (Object.hasOwn(CROPS, kind) ? 'farming' : isScrap(kind) ? 'smithing' : OTHER_GOODS[kind]),
-  stores: (): BookId => 'building',
-  rocks: (): BookId => 'mining',
-};
 
 /** Of the tools for each job: the book of the trade, which tells of them too, beside the one that tells of all; and what they are used on. */
 export const JOBS: Record<Job, { book: BookId; work: string; uses: string; byHand: boolean }> = {

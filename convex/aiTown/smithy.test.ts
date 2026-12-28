@@ -42,7 +42,7 @@ describe('at the furnace', () => {
     expect(t.me().carrying).toEqual({ kind: 'copper', count: 1 });
     t.pass(MINUTE / 1000);
     expect([t.me().carrying, t.holds('furnace'), t.me().crafting]).toEqual([{ kind: 'copper', count: 2 }, goods({ 'copper ore': 1 }), undefined]);
-    expect(t.ended()).toMatchObject([{ doing: 'smelting', thing: 'furnace', count: 2, reason: 'ranOut', text: 'You smelted 2 copper. There is not enough left for another.' }]);
+    expect(t.ended()).toMatchObject([{ doing: 'smelting', thing: 'furnace', count: 2, reason: 'ranOut', text: 'You smelted 2 copper. There is not enough left for another. The book "Hammer and Tongs" (smithing), at the bookshelf in the public house, tells what to make copper of.' }]);
   });
 
   test('scrap does as well as ore, and goes in first; as many are made as were asked for', () => {

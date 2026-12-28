@@ -10,6 +10,7 @@ import { Property, placedName, propertyOf, propertyWhere } from './property';
 import { TREE } from './reach';
 import { WATER, some } from './stacks';
 import { kindName } from './telling';
+import { CAN_BE_MINED } from './mining';
 import { ThingInView, kindOf } from './things';
 import { placeAbout } from './townMap';
 import { PlayerInView, matchName } from './vision';
@@ -27,7 +28,7 @@ const sentences = (...parts: Array<string | undefined>) =>
 const AT_IT = { eatenBy: 'eating there', sleeper: 'asleep in it', fisher: 'fishing there', chopper: 'cutting it down' } as const;
 const OUT_OF_VIEW = 'it is out of your view';
 // The states that are no word for how it is.
-const STATES: Record<string, string | undefined> = { berries: 'it has berries', bare: 'it is bare, its berries still growing', standing: undefined };
+const STATES: Record<string, string | undefined> = { berries: 'it has berries', bare: 'it is bare, its berries still growing', standing: undefined, [CAN_BE_MINED]: `it ${CAN_BE_MINED}` };
 
 /** How a thing in view stands. */
 function standsText(t: ThingInView): string {

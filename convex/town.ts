@@ -234,6 +234,7 @@ import * as tradeApi from './api/trade';
 import { writeBook } from './aiTown/bookText';
 import { applyBuy, bookNamed, bookRefusal, boughtBookText, knowsBook, planBuy, planRead, shelfEffect, shelfFor, whichBook } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
+import type { Actor } from './aiTown/actor';
 import { countersNow } from './aiTown/countersNow';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
@@ -242,7 +243,7 @@ import { unpack } from './aiTown/placed';
 import { loadPlaced } from './aiTown/rows';
 import { COPPER_ROCK, IRON_ROCK, RUBBLE, TOWN_MAP, kindFor } from './aiTown/toldKinds';
 import { townMapSections } from './aiTown/townMap';
-import { inWordsOf, takeBackRefusal, pickRefusal, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
+import { inWordsOf, takeBackRefusal, pickRefusal, bakeRefusal, carryingNo, chopRefusal, collectRefusal, cookRefusal, depositRefusal, goesIn, dropRefusal, fillRefusal, fishRefusal, grabRefusal, harvestRefusal, millRefusal, nothingToCook, plantRefusal, putRefusal, sellRefusal, tillRefusal, waterRefusal, withdrawRefusal } from './aiTown/refusals';
 import { KEPT_SOMEWHERE, applyCollect, atBoard, coinsWaiting, keptItems, keptText, planCollect } from './aiTown/kept';
 import { beganWhileAway, coinsAway, coinsText, hasVisited, loadChapter, standingView } from './aiTown/chapter';
 import { Remembered, findRemembered } from './aiTown/lately';
@@ -1423,7 +1424,7 @@ export const put = mutation({
     const isMeant = (told: string | undefined) => !!told && (into === undefined || told === into);
     const plan = planPut((map?.things ?? []).filter((t) => isMeant(kindFor(args.contract, t.kind))), carry.states, mine, undefined, count, (container, k) => knowsTaken(args.contract, container, k), carry.town.world.placed, feesDue(carry.town.world, mine.human));
     if (!plan.ok) {
-      const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind) && (plan.reason !== 'wrongKind' || knowsTaken(args.contract, plan.into, kind)), (kind) => kindName(args.contract, kind));
+      const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind) && (plan.reason !== 'wrongKind' || knowsTaken(args.contract, plan.into, kind)), (kind) => kindName(args.contract, kind), mine);
       switch (plan.reason) {
         case 'none': {
           // The nearest of what was named; else, for water, the nearest barrel (town-ryd.4, criterion 12).
@@ -1448,15 +1449,15 @@ export const put = mutation({
       put: plan.put,
       ...toldTo(args.contract, { kind: plan.kind, count: plan.put }),
       into: kindName(args.contract, plan.thing.kind),
-      ...putInto(plan.thing, carry, args.contract, mine.human),
+      ...putInto(plan.thing, carry, args.contract, mine),
       holding: plan.holding ? shown(plan.holding, args.contract) : null,
     };
   },
 });
 
 /** What is in a thing once something is put into it, as it is told of in view. */
-function putInto(thing: ThingDef, { states, makerOf, town }: CarryState, contract: string | undefined, character: string | undefined) {
-  if (thing.kind === BUILDING_SITE) return siteTold(town.world.placed, thing.id, character);
+function putInto(thing: ThingDef, { states, makerOf, town }: CarryState, contract: string | undefined, who: Pick<Actor, 'human' | 'books'>) {
+  if (thing.kind === BUILDING_SITE) return siteTold(town.world.placed, thing.id, who);
   if (thing.kind === BARREL) return { state: barrelWord(states, thing.id) };
   const holds = knows(contract, FOODS_CONTRACT) ? { holds: goodsIn(states, thing, contract) } : {};
   if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!makerOf(thing.id), contract), ...(knows(contract, FIRE_CONTRACT) ? fireShown(states, thing) : {}), ...holds };
@@ -2261,10 +2262,10 @@ async function makeFood(ctx: MutationCtx, verb: keyof typeof MAKING, args: { tok
   if (!plan.ok) {
     // With nothing named there is no one food to speak of, and the fire is not told what it lacks for one.
     if (newer && !named && verb === 'cook' && (plan.reason === 'notCarried' || plan.reason === 'lacks')) {
-      throw new ConvexError(`There's nothing to cook here now: not in this ${kindName(args.contract, ('at' in plan && plan.at) || at!)}, and not in your arms.`);
+      throw new ConvexError(nothingToCook(kindName(args.contract, ('at' in plan && plan.at) || at!), { contract: args.contract, reader: mine }));
     }
     const refusal = (refused: MakePlan & { ok: false }, nameOf: (playerId: string) => string) =>
-      (verb === 'bake' ? bakeRefusal : cookRefusal)(refused, nameOf, { food, contract: args.contract });
+      (verb === 'bake' ? bakeRefusal : cookRefusal)(refused, nameOf, { food, contract: args.contract, reader: mine });
     return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal, at });
   }
   await keepWorldAlive(ctx, worldStatus);
@@ -2852,8 +2853,8 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   [COPPER_ROCK]: 'A copper rock has ore in it: next to one, with a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again.',
   [IRON_ROCK]: 'An iron rock has ore in it, and wants a harder pickaxe than copper ore does: next to one, with such a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again.',
   [RUBBLE]: 'Rubble is what is left of a rock that was mined. In time it has ore again.',
-  [FURNACE]: (_, price) => `A furnace is where ore is smelted into metal: next to it, town put furnace puts in what you carry, and town smelt smelts it. A book tells what goes in. ${ownedEffect(FURNACE, price)}`,
-  [ANVIL]: (_, price) => `An anvil is where metal is forged into tools and other goods, with a hammer on your belt: next to it, town put anvil puts in what you carry, and town make <what> makes one. A book tells what goes in. ${ownedEffect(ANVIL, price)}`,
+  [FURNACE]: (_, price) => `A furnace is where ore is smelted into metal: next to it, town put furnace puts in what you carry, and town smelt smelts it. ${goesIn(FURNACE)} ${ownedEffect(FURNACE, price)}`,
+  [ANVIL]: (_, price) => `An anvil is where metal is forged into tools and other goods, with a hammer on your belt: next to it, town put anvil puts in what you carry, and town make <what> makes one. ${goesIn(ANVIL)} ${ownedEffect(ANVIL, price)}`,
   'copper ore': stackEffect('Copper ore'),
   copper: stackEffect('Copper'),
   'copper scrap': `${stackEffect('Copper scrap')} It can be smelted again.`,

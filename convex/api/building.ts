@@ -85,7 +85,7 @@ export const buildDef = {
         const thingId = plan.ok ? plan.thing.id : undefined;
         const work = plan.ok ? withHands(buildCommands.work.plan(town, { playerId: mine.id, thingId })) : plan;
         if (!work.ok && work.reason === 'already') return { did: 'working' as const, already: true, text: workRefusal(work) };
-        if (!work.ok) return refuse(workRefusal(work as Parameters<typeof workRefusal>[0]), work.reason === 'none');
+        if (!work.ok) return refuse(workRefusal(work as Parameters<typeof workRefusal>[0], mine), work.reason === 'none');
         const site = town.world.placed.get(thingId!)!;
         const owner = ownerOf(town.world.placed, site);
         await keepWorldAlive(ctx, worldStatus);
@@ -112,14 +112,14 @@ export const buildDef = {
     // With bare hands it is begun in one go, if they carry any of what it is built of.
     if (!buildRow(spot.kind)!.tool && carrying && wantsOf({ kind: spot.kind, site: { brought: [], done: 0 } }, carrying.kind)) {
       const plan = withHands(buildCommands.work.plan(town, { playerId: mine.id, site: spot }));
-      if (!plan.ok) throw new ConvexError(workRefusal(plan as Parameters<typeof workRefusal>[0]));
+      if (!plan.ok) throw new ConvexError(workRefusal(plan as Parameters<typeof workRefusal>[0], mine));
       await keepWorldAlive(ctx, worldStatus);
       await sendInput(ctx, worldStatus, 'work', { playerId: mine.id, site: spot, ...because, ...how, answered });
       return { did: 'working' as const, already: false, id, ...lies(spot), text: 'put' in plan ? begunText(spot, plan.put) : workingText({ kind: spot.kind }, true), ...speedTold(how, args.contract) };
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'placeSite', { playerId: mine.id, ...spot, answered });
-    return { did: 'held' as const, id, ...lies(spot), text: heldText(spot) };
+    return { did: 'held' as const, id, ...lies(spot), text: heldText(spot, mine) };
   },
 };
 

@@ -54,7 +54,7 @@ export const recipeCommands = {
     plan: (town, { playerId, food = FIRST_MADE.baking }) => plan(town, playerId, 'baking', food),
     apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'baking', made, { count, because, spirits }),
     error: (_, { reason }) => error('baking', reason),
-    refusal: ({ food }, refused, town) => bakeRefusal(refused, town.nameOf, { food }),
+    refusal: ({ playerId, food }, refused, town) => bakeRefusal(refused, town.nameOf, { food, reader: town.playerOf(playerId) }),
   }),
   // At a lit fire pit (town-8lk.4, town-eno.9): all the raw fish they carry, or what is in it.
   cook: aimedAtOnce({
@@ -62,7 +62,7 @@ export const recipeCommands = {
     plan: (town, { playerId, food = FIRST_MADE.cooking }) => plan(town, playerId, 'cooking', food),
     apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'cooking', made, { count, because, spirits }),
     error: (_, { reason }) => error('cooking', reason),
-    refusal: ({ food }, refused, town) => cookRefusal(refused, town.nameOf, { food }),
+    refusal: ({ playerId, food }, refused, town) => cookRefusal(refused, town.nameOf, { food, reader: town.playerOf(playerId) }),
   }),
   // A tool at a workbench (town-p59.8), anybody's: `count` of them, or one.
   make: aimedAtOnce({
@@ -70,7 +70,7 @@ export const recipeCommands = {
     plan: (town, { playerId, food, count }) => plan(town, playerId, 'toolmaking', food, count),
     apply: (town, { playerId, because, spirits }, made) => begin(town, playerId, 'toolmaking', made, { because, spirits }),
     error: (_, { reason }) => error('toolmaking', reason),
-    refusal: ({ food }, refused) => toolmakingRefusal(refused, food),
+    refusal: ({ playerId, food }, refused, town) => toolmakingRefusal(refused, food, town.playerOf(playerId)),
   }),
   // At a saw bench (town-r1r.2): all the logs they carry go on it, for `count` planks or as many as there are logs.
   saw: aimedAtOnce({
@@ -78,7 +78,7 @@ export const recipeCommands = {
     plan: (town, { playerId, food }) => plan(town, playerId, 'sawing', food),
     apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'sawing', made, { count, because, spirits }),
     error: (_, { reason }) => error('sawing', reason),
-    refusal: (_, refused) => sawRefusal(refused),
+    refusal: ({ playerId }, refused, town) => sawRefusal(refused, town.playerOf(playerId)),
   }),
   // Ore, or scrap, into metal in a furnace of their own, with the wood that is in it (town-beo.7).
   smelt: aimedAtOnce({
@@ -86,7 +86,7 @@ export const recipeCommands = {
     plan: (town, { playerId, food }) => plan(town, playerId, 'smelting', food),
     apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'smelting', made, { count, because, spirits }),
     error: (_, { reason }) => error('smelting', reason),
-    refusal: ({ food }, refused, town) => smithyRefusal(refused, town.nameOf, food),
+    refusal: ({ playerId, food }, refused, town) => smithyRefusal(refused, town.nameOf, food, town.playerOf(playerId)),
   }),
   // A tool of metal, nails or a blade at an anvil of their own, of what is in it, with a hammer (town-beo.7): `count` of them, or one.
   forge: aimedAtOnce({
@@ -94,7 +94,7 @@ export const recipeCommands = {
     plan: (town, { playerId, food }) => plan(town, playerId, 'forging', food),
     apply: (town, { playerId, count = 1, because, spirits }, made) => begin(town, playerId, 'forging', made, { count, because, spirits }),
     error: (_, { reason }) => error('forging', reason),
-    refusal: ({ food }, refused, town) => smithyRefusal(refused, town.nameOf, food),
+    refusal: ({ playerId, food }, refused, town) => smithyRefusal(refused, town.nameOf, food, town.playerOf(playerId)),
   }),
   // All the raw fish they carry, or `count`, with a knife, wherever they stand (town-beo.8).
   gut: answeredAtOnce({
@@ -102,6 +102,6 @@ export const recipeCommands = {
     plan: (town, { playerId }) => plan(town, playerId, 'gutting', GUTTED_FISH),
     apply: (town, { playerId, count, because, spirits }, made) => begin(town, playerId, 'gutting', made, { count, because, spirits }),
     error: (_, { reason }) => error('gutting', reason),
-    refusal: (_, refused) => gutRefusal(refused),
+    refusal: ({ playerId }, refused, town) => gutRefusal(refused, town.playerOf(playerId)),
   }),
 };

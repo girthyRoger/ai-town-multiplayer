@@ -160,7 +160,8 @@ export type PutPlan =
   // thing could take it, and none was named.
   | { ok: false; reason: 'empty' }
   | { ok: false; reason: 'tooMany' | 'none'; holding: Carrying }
-  | { ok: false; reason: 'wrongKind' | 'full'; holding: Carrying; into: string }
+  // `built`: what is built at the site that has no use for it.
+  | { ok: false; reason: 'wrongKind' | 'full'; holding: Carrying; into: string; built?: string }
   | { ok: false; reason: 'which'; holding: Carrying; kinds: string[] }
   // It is somebody's, and not let to them, or not paid for today.
   | Unpaid
@@ -189,7 +190,10 @@ export function planPut(
   if (!reach.length) return { ok: false, reason: 'none', holding };
   const wanted = (t: ThingDef) => (t.kind === BUILDING_SITE ? wantsOf(placed?.get(t.id), holding.kind) : undefined);
   const all = reach.filter((t) => wanted(t) ?? isTaken(t.kind, holding.kind));
-  if (!all.length) return { ok: false, reason: 'wrongKind', holding, into: reach[0].kind };
+  if (!all.length) {
+    const built = placed?.get(reach[0].id)?.kind;
+    return { ok: false, reason: 'wrongKind', holding, into: reach[0].kind, ...(reach[0].kind === BUILDING_SITE && built ? { built } : {}) };
+  }
   const takes = all.filter((t) => !feeDue(t)?.owner);
   if (!takes.length) return feeDue(all[0])!;
   const room = (t: ThingDef) => wanted(t) ?? capacityOf(t.kind, holding.kind) - (isLogs(t.kind, holding.kind) ? logsIn(states, t) : heldIn(states, t.id, holding.kind));

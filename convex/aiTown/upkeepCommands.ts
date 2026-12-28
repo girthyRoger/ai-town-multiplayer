@@ -31,6 +31,6 @@ export const upkeepCommands = {
       const work = { doing: 'repairing' as const, thingId: thing.id, what: thing.kind, done: 0, left: repairTime(thing.kind, who, mood), ...(count === undefined ? {} : { count }), ...mood };
       return beginWork(town, playerId, work, { because, towards: nearestCell(thing, who.position).cell });
     },
-    refusal: (_, plan) => repairRefusal(plan),
+    refusal: ({ playerId }, plan, town) => repairRefusal(plan, town.playerOf(playerId)),
   }),
 };

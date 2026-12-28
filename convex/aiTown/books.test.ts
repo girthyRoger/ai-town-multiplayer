@@ -4,7 +4,8 @@
 import { ECONOMY_CONTRACT } from '../contract';
 import { defaultWorldMap } from '../map';
 import { NUMBERS } from './bookNumbers';
-import { BOOK_OF, JOBS, timeText, writeBook } from './bookText';
+import { BOOK_OF } from './bookOf';
+import { JOBS, timeText, writeBook } from './bookText';
 import { BOOKS, TITLES, bookNamed, booksView, knowsBook, shelfFor, shelfText, whichBook } from './books';
 import { PIECE_MS, piecesOf } from './building';
 import { BUILDS, spotsOf } from './builds';
@@ -109,7 +110,7 @@ function untold(): string[] {
   return (Object.keys(ROWS) as Array<keyof typeof ROWS>).flatMap((table) =>
     Object.entries(ROWS[table]()).flatMap(([row, facts]) => {
       const book = BOOK_OF[table](row);
-      if (!book) return [`${table}: "${row}" is in no book. Say in BOOK_OF (bookText.ts) which has it.`];
+      if (!book) return [`${table}: "${row}" is in no book. Say in BOOK_OF (bookOf.ts) which has it.`];
       // The headings are part of what is said: a place, for all that is made there.
       return facts.filter((all) => !books[book].some(({ under, line }) => all.every((fact) => has(`${under}: ${line}`, fact)))).map((all) => `${table}: "${row}" is not told in the book ${book}: ${all.join(', ')}`);
     }),
@@ -137,7 +138,7 @@ test('a row that is added without a book fails it by its name, and a new one wit
   ];
   try {
     for (const [table, kind, row] of added) table[kind] = row;
-    expect(untold()).toEqual(['goods: "gold ore" is in no book. Say in BOOK_OF (bookText.ts) which has it.']);
+    expect(untold()).toEqual(['goods: "gold ore" is in no book. Say in BOOK_OF (bookOf.ts) which has it.']);
     expect(wholeText('farming')).toMatch(/Leek is ripe after 2 town days .* A cell gives 4, whatever is beside it\./);
     expect(wholeText('cooking')).toMatch(/Leek pie: 2 leeks and 1 flour, 20 seconds\. .* keeps 3 town days in a room/);
     expect(wholeText('building')).toMatch(/A tower: 70 planks, with a hammer.* It covers 3 by 9 cells/);

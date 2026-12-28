@@ -31,6 +31,13 @@ test('look tells rocks, rubble, the furnace and the anvil, with what can be done
   expect(JSON.stringify(['furnace', 'anvil', 'rubble'].map((kind) => thing(seen, kind)))).not.toMatch(/count|minedFor/);
 });
 
+test('look <rock> says that it can be mined, or that its ore is on the way back, as a sentence', async () => {
+  const { tell } = await tess({}, { mined: true });
+  const about = async (kind: string) => (await tell(look, { about: kind })).about.text;
+  expect(await about('copper rock')).toMatch(/ It can be mined\.$/);
+  expect(await about('rubble')).toMatch(/ It is mined out, growing back\.$/);
+});
+
 test('with empty arms smelting and forging are offered, by what would be made; a stranger is told whose it is, and offered neither', async () => {
   const holds = { furnace: { 'copper ore': 1, wood: 1 }, anvil: { copper: 1 } };
   const own = { belt: belt('mallet'), carrying: undefined };
@@ -121,17 +128,19 @@ test.each<[string, Parameters<typeof tess>, any, object, string]>([
   ['no pickaxe', [{}], mine, {}, 'Rock is mined with a pickaxe, and there is none on your belt.'],
   ['a pickaxe of wood on iron', [{ belt: belt('wooden pickaxe') }, { rocks: ['iron rock'] }], mine, {}, 'Your pickaxe is too soft for an iron rock: it takes one of a harder make.'],
   ['rubble alone', [{ belt: belt('wooden pickaxe') }, { rocks: ['copper rock'], mined: true }], mine, {}, 'There is only rubble within reach: its ore is mined out, and comes back in time.'],
-  ['nothing in the furnace', [{ carrying: undefined }], smelt, {}, 'There is nothing that can be smelted in this furnace as it is.'],
-  ['ore with no wood', [{ carrying: undefined }, { furnace: { 'copper ore': 3 } }], smelt, { metal: 'copper' }, 'What is in this furnace does not make copper.'],
+  ['nothing in the furnace', [{ carrying: undefined }], smelt, {}, 'There is nothing that can be smelted in this furnace as it is. It has no wood in it to burn either. The book "Hammer and Tongs" (smithing), at the bookshelf in the public house, tells what goes into a furnace.'],
+  ['ore with no wood', [{ carrying: undefined }, { furnace: { 'copper ore': 3 } }], smelt, { metal: 'copper' }, 'This furnace has no wood in it to burn. The book "Hammer and Tongs" (smithing), at the bookshelf in the public house, tells what to make copper of.'],
+  ['ore with no wood, of no metal in particular', [{ carrying: undefined }, { furnace: { 'iron ore': 3 } }], smelt, {}, 'This furnace has no wood in it to burn. The book "Hammer and Tongs" (smithing), at the bookshelf in the public house, tells what goes into a furnace.'],
+  ['nothing in the furnace, by one with the book', [{ carrying: undefined, books: ['smithing'] }], smelt, { metal: 'copper' }, 'This furnace has no wood in it to burn, and what is in it does not make copper. Your copy of "Hammer and Tongs" (smithing) says what to make copper of: it is read at the bookshelf in the public house.'],
   ['no metal', [{}], smelt, { metal: 'gold' }, 'You can\'t smelt "gold". What can be smelted: copper, iron.'],
   ['no hammer', [{}, { anvil: { copper: 9, wood: 9 } }], make, { what: 'copper axe' }, 'This is forged with a hammer, and there is none on your belt. A mallet is one.'],
-  ['too little on the anvil', [{ belt: belt('mallet') }, { anvil: { copper: 1, wood: 9 } }], make, { what: 'copper axe' }, 'What is in this anvil does not make a copper axe.'],
+  ['too little on the anvil', [{ belt: belt('mallet') }, { anvil: { copper: 1, wood: 9 } }], make, { what: 'copper axe' }, 'What is in this anvil does not make a copper axe. The book "Hammer and Tongs" (smithing), at the bookshelf in the public house, tells what to make a copper axe of.'],
   ["another's anvil", [{ belt: belt('mallet') }, { anvil: { copper: 9 }, owner: 'Theo' }], make, { what: 'nails' }, "That is Theo's anvil, and Theo lets nobody else use it."],
   ["another's furnace", [{}, { furnace: { 'copper ore': 9, wood: 9 }, owner: 'Theo' }], smelt, {}, "That is Theo's furnace, and Theo lets nobody else use it."],
   ["ore into another's furnace", [{ carrying: { kind: 'copper ore', count: 1 } }, { owner: 'Theo' }], put, { kind: 'furnace' }, "That is Theo's furnace, and Theo lets nobody else use it."],
-  ['what does not go into the furnace', [{ carrying: { kind: 'wheat', count: 1 } }], put, { kind: 'furnace' }, "Wheat can't be put into a furnace. town drop puts it down."],
+  ['what does not go into the furnace', [{ carrying: { kind: 'wheat', count: 1 } }], put, { kind: 'furnace' }, "Wheat can't be put into a furnace. The book \"Hammer and Tongs\" (smithing), at the bookshelf in the public house, tells what goes into a furnace. town drop puts it down."],
   ['no knife', [{ carrying: { kind: 'raw fish', count: 3 } }], gut, {}, 'A fish is gutted with a knife, and there is none on your belt.'],
-  ['no fish', [{ belt: belt('copper knife'), carrying: undefined }], gut, {}, "You're not carrying any raw fish."],
+  ['no fish', [{ belt: belt('copper knife'), carrying: undefined }], gut, {}, `You're not carrying any raw fish. The book "Still Waters: An Angler's Notes" (fishing), at the bookshelf in the public house, tells what to make gutted fish of.`],
 ])('refused: %s', async (_, [own, more], fn, args, told) => {
   const { tell, sent } = await tess(own, more);
   await expect(tell(fn, args)).rejects.toMatchObject({ data: told });

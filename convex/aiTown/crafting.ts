@@ -145,6 +145,8 @@ export function workMill(things: ThingDef[], states: Map<string, ThingState>, wh
 // How the end of the work is told
 // ---------------------------------------------------------------------------
 
+/** That it is over for want of what is made of: the book that has the recipe tells of what. */
+export const MATERIALS_GONE: ReadonlySet<CraftEndReason> = new Set(['noFlour', 'noWater', 'neither', 'ranOut']);
 const WHY: Record<Exclude<CraftEndReason, 'done'>, string> = {
   ...CUT_SHORT,
   noFlour: 'The flour ran out.',

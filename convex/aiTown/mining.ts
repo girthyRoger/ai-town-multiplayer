@@ -36,6 +36,8 @@ export const ROCKS: Record<string, Rock> = {
   'copper rock': { ore: 'copper ore', gives: 4, ms: MINE_MS, backMs: 3 * DAY_MS, tier: 'wooden' },
   'iron rock': { ore: 'iron ore', gives: 3, ms: MINE_MS, backMs: 5 * DAY_MS, tier: 'copper' },
 };
+/** What a rock with ore in it is told as. */
+export const CAN_BE_MINED = 'can be mined';
 export const isRock = (kind: string) => Object.hasOwn(ROCKS, kind);
 export const isMined = (states: States, id: string) => states.get(id)?.minedFor !== undefined;
 /** Its ore is out of it. */

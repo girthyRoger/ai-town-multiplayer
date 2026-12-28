@@ -27,7 +27,8 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows } from '../contract';
+import { isSentToBooks } from './bookOf';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
 import type { StopEatingReason } from './things';
@@ -258,10 +259,11 @@ export type EventData =
   // they carry with it. Cutting a tree ended (town-8lk.2): `count` wood left where it stood; 0: it still stands.
   // `food`, here and on `cooked`: what was made, if not bread or cooked fish (town-eno.9).
   | { kind: 'milled' | 'fished' | 'chopped'; playerId: string; count: number; reason: CraftEndReason }
-  | { kind: 'baked'; playerId: string; count: number; reason: CraftEndReason; food?: string }
+  // `book`: where it is told what it is made of, as that ran out.
+  | { kind: 'baked'; playerId: string; count: number; reason: CraftEndReason; food?: string; book?: string }
   // Cooking ended (town-8lk.4): `count` cooked; of the raw fish that was not, `held` are in their arms again and `lies` on the ground.
   // `raw`: what fish `held` and `lies` are of, where it is not raw fish.
-  | { kind: 'cooked'; playerId: string; count: number; reason: CraftEndReason; held?: number; lies?: number; food?: string; raw?: string }
+  | { kind: 'cooked'; playerId: string; count: number; reason: CraftEndReason; held?: number; lies?: number; food?: string; raw?: string; book?: string }
   | { kind: 'caught'; playerId: string; what: string; count: number }
   // Any other work ending, of the kinds that came with building or after (works.ts): what they were `doing`, at which
   // kind of thing, how much came of it and why it is over, in the words of the work's own module.
@@ -970,6 +972,7 @@ export function tellEvent(
     dropped && knows(tell.contract, FARMING_CONTRACT) ? { dropped: { kind: dropped.kind, count: dropped.count, ...toldTo(tell.contract, dropped) }, droppedText: droppedText(dropped) } : undefined;
   // The feeling an event started, in one sentence, for a CLI that knows of feelings (town-eno.5).
   const tellsFeelings = knows(tell.contract, FEELINGS_CONTRACT);
+  const withBook = (text: string, book: string | undefined) => (book && isSentToBooks(tell.contract ?? UNVERSIONED_CLI_CONTRACT) ? `${text} ${book}` : text);
   const withFeeling = (feeling: FeelingKind | undefined, who?: string) => {
     const told = feeling && tellsFeelings ? feelingText(feeling, who) : undefined;
     return told ? { feelingText: told } : {};
@@ -1160,7 +1163,7 @@ export function tellEvent(
       return { ...base, count: data.count, reason: data.reason, text: choppedText(data.count, data.reason) };
     case 'cooked': {
       const { count, reason, held, lies, food, raw } = data;
-      if (food) return { ...base, food, count, reason, text: cookedFoodText(count, reason, food) };
+      if (food) return { ...base, food, count, reason, text: withBook(cookedFoodText(count, reason, food), data.book) };
       return { ...base, count, reason, ...(held ? { held } : {}), ...(lies ? { lies } : {}), text: cookedText(count, reason, held, lies, raw) };
     }
     case 'worked': {
@@ -1194,7 +1197,7 @@ export function tellEvent(
     case 'milled':
       return { ...base, count: data.count, reason: data.reason, text: milledText(data.count, data.reason) };
     case 'baked':
-      return { ...base, ...(data.food ? { food: data.food } : {}), count: data.count, reason: data.reason, text: bakedText(data.count, data.reason, data.food) };
+      return { ...base, ...(data.food ? { food: data.food } : {}), count: data.count, reason: data.reason, text: withBook(bakedText(data.count, data.reason, data.food), data.book) };
     case 'ateBread':
     case 'ateCookedFish':
     case 'ateFood': {

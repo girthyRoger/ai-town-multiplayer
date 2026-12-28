@@ -10,7 +10,7 @@ import { tellCounter } from './counterWords';
 import type { Shelves } from './shelves';
 import { COUNTER, MILLSTONE, SAW_BENCH } from './fittings';
 import { goodsIn, knowsTaken, planPut } from './containers';
-import { planMine } from './mining';
+import { CAN_BE_MINED, planMine } from './mining';
 import type { Placed } from './placed';
 import { foodsMade, planMake } from './recipes';
 import type { FeeDue, LettingOf } from './rents';
@@ -75,7 +75,7 @@ const tellSmithy =
     };
   };
 /** Of a rock (town-beo.6). A mined one is told of as rubble (`withRubble`, mining.ts). */
-const tellRock: Teller = (thing, { viewer, states, free }) => ({ state: 'can be mined', actions: free && planMine([thing], states, viewer, () => undefined).ok ? ['mine'] : [] });
+const tellRock: Teller = (thing, { viewer, states, free }) => ({ state: CAN_BE_MINED, actions: free && planMine([thing], states, viewer, () => undefined).ok ? ['mine'] : [] });
 
 export const TELLERS: Record<string, Teller> = {
   [BUILDING_SITE]: tellSite,
