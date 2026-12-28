@@ -1052,7 +1052,7 @@ are plain functions in `convex/aiTown/fishing.ts`, the command is in `fishingCom
 - **A fishing spot** is a thing of the kind `fishing spot`, from the map: one or more tiles of open ground side by side,
   each with open water to its north, south, west or east. One stands on it to fish: within reach of a spot is on one of its own tiles, and
   `convex/aiTown/reach.ts` is the one place that says so (`isStoodOn`). It blocks nobody. With one tile, as the owner
-  chose for the town's two, someone who only stands or sleeps on it keeps others from fishing there; with more, another tile is left. `move to fishing spot` goes to a tile of the nearest one in view.
+  chose for the town's, someone who only stands or sleeps on it keeps others from fishing there; with more, another tile is left. `move to fishing spot` goes to a tile of the nearest one in view.
 - **`fish`** begins. It is an activity as baking is ("fishing"; `crafting` on the player), so walking, `stop`, a wait, falling asleep and
   a conversation end it; an invite does not, accepting one does. It ends by itself when they carry 5 raw fish, when
   something else comes into their arms, or when a map refresh takes the spot away. What was caught is kept. The reply is `{ already }`.
@@ -2557,7 +2557,7 @@ mask: any non-empty object tile blocks the cell). Animated sprites are drawn ove
 and the waterfall; the shore's water line animates in place. The public house and the rocks with ore only block their cells, and the page draws them. When a world is created the map is copied into its `maps` document; movement reads the
 collision mask from there, with what players built joined in (see Placed things, and the map as it is now).
 
-**What the town starts with** (town-b4k; `farmMap.test.ts` holds the map to it). One building, the public house, by the crossroads, with a room that has the town's chest, the bookshelf, the stove, the map on the wall, the draughts table and the market counter. The notice board by it, the stand on the road to the east, six berry bushes, two fishing spots, five rocks of copper at the south cliffs and four of
+**What the town starts with** (town-b4k; `farmMap.test.ts` holds the map to it). One building, the public house, by the crossroads, with a room that has the town's chest, the bookshelf, the stove, the map on the wall, the draughts table and the market counter. The notice board by it, the stand on the road to the east, six berry bushes, four fishing spots (by the lake, the waterfall, the pond and the stream), five rocks of copper at the south cliffs and four of
 iron by the cave, and the woods. No house, bakery, windmill, oven, bed, barrel or fire: players build what they need, and there is open ground for it, enough for eleven smithies at once, or ten houses. A road runs from the north road to the east edge. The named places are in `data/places.ts`.
 
 **Art pipeline.** The pack is licensed for use, not redistribution, so neither it nor anything
