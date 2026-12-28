@@ -53,6 +53,7 @@ import { updateTownClocks } from '../playerMemory/core';
 import { joiningOf, withdrawArrival } from './group';
 import { EndedOffer, endedOfferValidator, tickTrades } from './trades';
 import { AsOf, BoardWriting, Waiting, boardWritingValidator, everyonesCoins, heldNow, saveBoard, withWaiting } from './board';
+import { noticesEnding, tellOnBoard } from './boardSaved';
 import { debtsUp } from './debts';
 import { coinsWaiting } from './kept';
 import { StoredMark, chapterMarkValidator, loadChapter } from './chapter';
@@ -701,10 +702,11 @@ export class Game extends AbstractGame {
       data.coins = everyonesCoins(withWaiting(await ctx.db.query('characters').collect(), data.waiting), data.coins, loadChapter(newWorld.chapter));
       delete data.waiting;
     }
+    await tellOnBoard(ctx.db, worldId, events, (playerId) => keys.get(playerId));
     await appendEvents(
       ctx.db,
       worldId,
-      [...events, ...visionEvents(existingWorld, newWorld)],
+      [...events, ...(await noticesEnding(ctx.db, worldId, existingWorld, newWorld)), ...visionEvents(existingWorld, newWorld)],
       (playerId) => keys.get(playerId),
       scorer(ctx.db, worldId, newWorld, Date.now()),
     );

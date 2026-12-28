@@ -34,8 +34,9 @@ export function memoryDb() {
         eq: (a, b) => a === b,
         gt: (a, b) => a > b,
         gte: (a, b) => a >= b,
-        lt: (a, b) => a < b,
-        lte: (a, b) => a <= b,
+        // A field that is absent sorts before all others, as in Convex.
+        lt: (a, b) => a === undefined || a < b,
+        lte: (a, b) => a === undefined || a <= b,
       };
       for (const [op, test] of Object.entries(ops)) {
         q[op] = (field: string, value: any) => (conditions.push((d) => test(d[field], value)), q);

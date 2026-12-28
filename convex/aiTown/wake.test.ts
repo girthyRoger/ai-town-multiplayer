@@ -18,4 +18,12 @@ describe('a wake with more than it names (town-a4x.9)', () => {
       { kind: 'inView', names: ['Ada', 'Bo', 'Cy'], others: 2 },
     ]);
   });
+
+  test('the board is told in words whatever else there is, when something is on it (town-7wv)', () => {
+    const seen = (seq: number, thing: string, board?: object) => scored(seq, { kind: 'seen', viewer: 'p:1', thingId: thing, ...(board ? { board } : {}) }, { thing });
+    const news = { named: [], more: 0, known: { notices: 3, goods: 0 }, fresh: [] };
+    const { why, more } = summarise(['salient'], [seen(1, 'pond'), seen(2, 'stand'), seen(3, 'door'), seen(4, 'berry bush'), seen(5, 'board', news)]);
+    expect(why.map((e) => e.seq)).toEqual([1, 2, 3, 5]);
+    expect(more).toEqual([{ kind: 'seen', names: ['berry bush'], others: 0 }]);
+  });
 });

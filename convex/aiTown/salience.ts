@@ -98,6 +98,8 @@ export const INTENSITY: Record<string, number> = {
   // My building stands, or one I worked on; or what I built was left too long (town-beo.4, town-b4k.11).
   built: 0.8,
   lapsed: 0.5,
+  // My notice comes down soon (town-7wv).
+  noticeEnding: 0.5,
   // My tool is nearly worn out, or broke (town-p59): over the shield of work, which is what I am at.
   toolWorn: 0.5,
   toolBroke: 0.5,
@@ -158,6 +160,8 @@ export function intensityOf(data: EventData): number {
   if (data.kind === 'health') return 0;
   // It is told with whatever comes next, all of it together.
   if (data.kind === 'takings' && data.there) return 0;
+  // Nothing on the board is named for the first time (town-7wv): it is told with what comes next.
+  if (data.kind === 'seen' && data.board && !data.board.fresh.length) return 0;
   if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return 0;
   return INTENSITY[data.kind] ?? 0.3;
 }
@@ -228,6 +232,7 @@ const OWN = new Set([
   'withered',
   'built',
   'lapsed',
+  'noticeEnding',
   'toolWorn',
   'toolBroke',
   'spoiled',
@@ -369,7 +374,7 @@ export function stimulusOf(data: EventData): { key: string; content: string; hal
     case 'thingChanged':
       return { key: `thing:${data.thingId}`, content: data.change, halfLife: THINGS_HALF_LIFE };
     case 'seen':
-      return { key: `seen:${data.thingId}`, content: '', halfLife: THINGS_HALF_LIFE };
+      return { key: `seen:${data.thingId}`, content: data.board?.fresh.join() ?? '', halfLife: THINGS_HALF_LIFE };
     // Background talk wears down by conversation; a new member makes it new (town-a4x.6 notes).
     case 'overheard':
     case 'talkingNearby':

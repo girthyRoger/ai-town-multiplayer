@@ -1,6 +1,6 @@
 // The kinds of timed work are one table (works.ts), and every list of them follows from it. What the nine of before it
 // were in each list is written out here, as it was before there was a table (town-p59).
-import { FARMING_CONTRACT, FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT } from '../contract';
+import { FARMING_CONTRACT, FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, SERVED_CONTRACTS, TOOLS_CONTRACT, WOOD_CONTRACT } from '../contract';
 import { RELEASED_CONTRACT } from './busySpot.forTests';
 import { SHIELDS, WORK_COMMITMENTS, commitmentValidator } from './commitment';
 import { CRAFTED, doingSince } from './crafting';
@@ -52,7 +52,7 @@ describe('the lists of the kinds of work', () => {
     expect(NEW).toEqual(['building', 'repairing', 'toolmaking', 'mining', 'smelting', 'forging', 'sawing', 'gutting']);
     for (const work of NEW) {
       const { input, commitment, ended, since } = WORKS[work];
-      expect([ended, since, SHIELDS[work], WORK_COMMITMENTS[work]]).toEqual(['worked', SERVED_CONTRACTS[0], 0.3, commitment]);
+      expect([ended, since, SHIELDS[work], WORK_COMMITMENTS[work]]).toEqual(['worked', TOOLS_CONTRACT, 0.3, commitment]);
       expect([STOPS_A_JOIN.has(input), ENDS_A_WAIT.has(input), doingSince(work)]).toEqual([true, true, since]);
     }
     expect([knowsKind(RELEASED_CONTRACT, 'worked'), knowsKind(SERVED_CONTRACTS[0], 'worked')]).toEqual([false, true]);

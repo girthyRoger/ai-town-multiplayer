@@ -1,5 +1,5 @@
 // Which kinds of thing there are, and which CLI is told of which (town-b4k, town-p59, town-beo, town-r1r, town-mzt).
-import { SERVED_CONTRACTS } from '../contract';
+import { SERVED_CONTRACTS, SMITHY_CONTRACT } from '../contract';
 import { BUILDS } from './builds';
 import { RELEASED_CONTRACT } from './busySpot.forTests';
 import { coinsTown } from './coinsTown.forTests';
@@ -73,6 +73,6 @@ describe('a kind that came with building', () => {
   });
 
   test('and is seen as it comes into view, by a CLI that knows it', () => {
-    expect(toldAs({}, seen)).toMatchObject([{ kind: 'seen', thing: 'the anvil', since: NEWEST }]);
+    expect(toldAs({}, seen)).toMatchObject([{ kind: 'seen', thing: 'the anvil', since: SMITHY_CONTRACT }]);
   });
 });
