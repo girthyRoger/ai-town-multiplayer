@@ -55,6 +55,7 @@ import { EndedOffer, endedOfferValidator, tickTrades } from './trades';
 import { AsOf, BoardWriting, Waiting, boardWritingValidator, everyonesCoins, heldNow, saveBoard, withWaiting } from './board';
 import { noticesEnding, tellOnBoard } from './boardSaved';
 import { debtsUp } from './debts';
+import { jobsUp } from './jobs';
 import { coinsWaiting } from './kept';
 import { StoredMark, chapterMarkValidator, loadChapter } from './chapter';
 import { hungerValidator } from './hunger';
@@ -310,7 +311,7 @@ export class Game extends AbstractGame {
 
   /** The town writes up the board (board.ts): what those in the town hold now, saved with the step. */
   writeBoard(asOf: AsOf) {
-    this.boardWriting = { asOf, held: heldNow(this.world.players.values()), ...this.coinsWaiting(), ...(this.world.debts.length ? { debts: debtsUp(this.world.debts) } : {}) };
+    this.boardWriting = { asOf, held: heldNow(this.world.players.values()), ...this.coinsWaiting(), ...(this.world.debts.length ? { debts: debtsUp(this.world.debts) } : {}), ...(this.world.jobs.length ? { jobs: jobsUp(this.world) } : {}) };
   }
 
   /** The coins that wait now for those away (kept.ts), to be counted with theirs as the step is saved. */

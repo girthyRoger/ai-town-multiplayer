@@ -128,6 +128,7 @@ import { tradesLeft } from './trades';
 import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
+import { countWork } from './jobs';
 import { mayWork, permissionsGone } from './permissions';
 import { sayNews, takeNews, tellChapter } from './happenings';
 import { logged } from './eventLog';
@@ -964,7 +965,10 @@ export class Player {
         return;
       }
       time -= work.left;
+      const { owner } = plot;
+      const before = work.gained ?? 0;
       done(this, work, soil, plot, this.asOwner(game));
+      game.happened(countWork(game.world, { worker: this.human, owner: owner?.character, doing: work.doing, crop: work.crop, count: work.doing === 'harvesting' ? work.gained! - before : 1 }));
       work.done += 1;
       if (tool) this.useTool(game, tool);
       work.left = workTime(ms, { ...work, speed: tool && toolSpeed(this, tool) });

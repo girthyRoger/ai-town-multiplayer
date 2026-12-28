@@ -38,6 +38,8 @@ const APPROVED: Record<string, string> = {
   'town:pay': 'player command: pay a debt of their own (town-g8u.2)',
   'town:collect': 'player command: take what the town keeps for them, at the board (town-g8u.3)',
   'town:trade': 'player command: offer someone within reach a trade, or answer one (town-3fb.5)',
+  'town:hire': 'player command: offer someone within reach a job, or take that back (town-g8u.22)',
+  'town:job': 'player command: take or decline a job, say how mine stand, or read them (town-g8u.22)',
   'town:mill': 'player command: mill the wheat I carry at the windmill within reach (town-ryd.5)',
   'town:rent': 'player command: pay the day\'s fee of the windmill or the oven within reach (town-0jt.3)',
   'town:stock': 'player command: goods I carry put up for sale at a counter, or mine there taken off sale (town-beo.21)',

@@ -29,6 +29,7 @@ export const clockInputs = {
         // Nothing in anyone's store (town-3fb.4) or on a counter (town-beo.21), and no chapter yet (town-3fb.1), nor anything owed (town-g8u.1).
         game.world.stores.clear();
         game.world.debts = [];
+        game.world.jobs = [];
         game.world.allowed = [];
         game.world.kept.clear();
         game.world.counters.clear();

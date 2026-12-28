@@ -6,6 +6,7 @@
 import type { ChapterHappened, ChapterTold } from './chapter';
 import { distance } from '../util/geometry';
 import { DebtHappened, playerFor } from './debts';
+import { JobHappened, jobTold, toldOf } from './jobs';
 import { KeptHappened, News, changeKept, keptItems } from './kept';
 import { AllowedHappened, isAllowedNews, withAllowed } from './permissions';
 import type { Player } from './player';
@@ -35,7 +36,7 @@ export type PlacedHappened = { what: 'lapsed'; id: string };
 export type PulledDown = { what: 'pulledDown'; character: string; id: string; kind: string };
 /** Something of someone's was taken down, by its name, as a new map has no ground for it. */
 export type TakenDown = { what: 'takenDown'; name: string; owner: string };
-export type Happened = AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | WitheredHappened | NotDoneHappened;
+export type Happened = JobHappened | AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | WitheredHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -44,7 +45,7 @@ export function tellChapter(game: Game, playerId: string, told: ChapterTold) {
 }
 
 /** News that came with houses, or later, which a CLI from then on shows in its own words; the rest came with debts. */
-const OF_THEIRS: ReadonlySet<News['news']> = new Set(['built', 'lapsed', 'takings', 'withered', 'allowed', 'disallowed']);
+const OF_THEIRS: ReadonlySet<News['news']> = new Set(['built', 'lapsed', 'takings', 'withered', 'allowed', 'disallowed', 'job']);
 type Hearer = Pick<Player, 'human' | 'knowsDebts' | 'knowsTakings'>;
 /** Whether the CLI of someone in the town is told such news: what it would not show waits for one that does (town-r1r.4). */
 const hears = (player: Hearer, { news }: Pick<News, 'news'>) => !!(OF_THEIRS.has(news) ? player.knowsTakings : player.knowsDebts);
@@ -92,6 +93,11 @@ export function sayNews(game: Game, player: Player, told: News, withCoins = true
     game.recordEvent({ kind: news, playerId: player.id, ...what } as EventData, [player.id]);
     return;
   }
+  if (told.news === 'job') {
+    const { news, ...what } = told;
+    game.recordEvent({ kind: news, playerId: player.id, ...what }, [player.id]);
+    return;
+  }
   if (isAllowedNews(told)) {
     game.recordEvent({ kind: 'allowed', playerId: player.id, ...told }, [player.id]);
     return;
@@ -134,28 +140,33 @@ const FOLLOWS: Follows = {
     for (const { playerId, coins } of held) tellChapter(game, playerId, { what: 'ended', coins });
     game.writeBoard('end');
   },
-  offerMade: (game, { offer: { id, from, to, give, want }, inPlaceOf }) => {
-    game.recordEvent({ kind: 'tradeOffer', playerId: to, other: from, offer: id, give, want, ...(inPlaceOf ? { inPlaceOf } : {}) }, [to]);
+  offerMade: (game, { offer: { id, from, to, give, want, job }, inPlaceOf }) => {
+    game.recordEvent({ kind: 'tradeOffer', playerId: to, other: from, offer: id, give, want, ...(job ? { job } : {}), ...(inPlaceOf ? { inPlaceOf } : {}) }, [to]);
   },
-  offerEnded: (game, { offer, end, newsTo, debts, after }) => {
+  offerEnded: (game, { offer, end, newsTo, debts, job: taken, after }) => {
     const { left: _, ...made } = offer;
     game.endedOffers.push({ ...made, end });
-    const { id, from, to, give, want, conversationId: talk } = offer;
+    const { id, from, to, give, want, job, conversationId: talk } = offer;
+    const of = job ? { job } : {};
     const characterOf = (playerId: string) => playerOf(game, playerId)?.human ?? '';
     const row = { offer: id, playerId: from, other: to, characters: [characterOf(from), characterOf(to)], ...(talk ? { conversationId: talk } : {}) };
     // The town's own log, told to nobody: with why exactly it failed.
-    if (end.how === 'accepted') game.log({ kind: 'traded', ...row, gave: give, got: want });
-    else game.log({ kind: 'offerEnded', ...row, give, want, end });
+    if (end.how === 'accepted') game.log({ kind: 'traded', ...row, gave: give, got: want, ...of });
+    else game.log({ kind: 'offerEnded', ...row, give, want, ...of, end });
     for (const playerId of newsTo) {
       const other = playerId === from ? to : from;
+      if (taken) {
+        tellNews(game, characterOf(playerId), jobTold({ how: 'taken', job: taken }, playerId === from ? 'hirer' : 'worker'));
+        continue;
+      }
       if (end.how === 'accepted') {
         const [gave, got] = playerId === from ? [give, want] : [want, give];
         const mine = characterOf(playerId);
-        const owed = debts?.map(({ number, owes, what, count, by }) => ({ number, mine: owes.character === mine, what, count, by }));
+        const owed = debts?.map(({ number, owes, what, count, by }) => ({ number, mine: owes.character === mine, what, count, by: by! }));
         const stored = after?.[playerId === from ? 'from' : 'to'].intoStore;
         game.recordEvent({ kind: 'tradeDone', playerId, other, gave, got, coins: playerOf(game, playerId)?.coins ?? 0, ...(stored ? { stored } : {}), ...(owed ? { debts: owed } : {}) }, [playerId]);
       } else {
-        game.recordEvent({ kind: 'tradeOver', playerId, other, mine: playerId === from, give, want, end: endAsTold(offer, end, playerId) }, [playerId]);
+        game.recordEvent({ kind: 'tradeOver', playerId, other, mine: playerId === from, give, want, ...of, end: endAsTold(offer, end, playerId) }, [playerId]);
       }
     }
   },
@@ -179,6 +190,13 @@ const FOLLOWS: Follows = {
     if (state !== 'overdue' && state !== 'unpaid') return;
     if (!owes.gone) tellNews(game, owes.character, { news: state, number, with: owed.name, mine: true, what, count: left, by });
     if (!owed.gone) tellNews(game, owed.character, { news: state, number, with: owes.name, mine: false, what, count: left, by });
+  },
+  // As it is taken, the two are told as the offer is over (`offerEnded`).
+  job: (game, happened) => {
+    const { how, job, by } = happened;
+    const { number, hirer, worker, work, done } = job;
+    game.log({ kind: 'jobMoved', job: number, characters: [hirer.character, worker.character], how, work, done, ...(by ? { by } : {}) });
+    for (const side of toldOf(happened)) if (!job[side].gone) tellNews(game, job[side].character, jobTold(happened, side));
   },
   allowed: tellAllowed,
   disallowed: tellAllowed,

@@ -135,7 +135,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // 0.4.19 adds titles to notices (town-7wv): `title` and `renew` of `notice`, `title` in its reply and in the section `notices`, and `did` `renewed`.
 // The event kind `noticeEnding`, with `text`, and what `seen` says of the board (`board`, `trust`, and in its `text`) are told to a CLI from 0.4.18 on.
 // 0.4.20 adds letting others work one's fields (town-g8u.20): `allow` and `disallow`, `allowed` on look's `me` and on a field of another's; and
-// `owner` in what `planted` and `harvested` say in their `text`. The event kind `allowed`, with `text`, is told to a CLI from 0.4.18 on.
+// `owner` in what `planted` and `harvested` say in their `text`. And jobs (town-g8u.22): `hire` and `job`; `job` on an offer and in what is told of one;
+// `jobs` on look's `me`; debts with no `by`, for a job; and the section `jobs`. The event kinds `allowed` and `job`, with `text`, are told to a CLI from 0.4.18 on.
 export const SERVED_CONTRACTS = ['0.4.20', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

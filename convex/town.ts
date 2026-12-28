@@ -241,7 +241,9 @@ import type { Actor } from './aiTown/actor';
 import { countersNow } from './aiTown/countersNow';
 import { noteBoardRead } from './aiTown/boardSaved';
 import { noticeDef } from './api/notices';
+import { hireDef, jobDef, offerActions, offersKnown, offersView, tradeDef } from './api/offers';
 import { allowDef, disallowDef } from './api/permissions';
+import { jobsView } from './aiTown/jobs';
 import { mayWork, permissionsView } from './aiTown/permissions';
 import { spiritsOf } from './aiTown/workSpeed';
 import { bedsOnBoard, buildActions, mayEmpty, storeCalled } from './aiTown/homes';
@@ -747,9 +749,11 @@ export const look = query({
               // With the chapter's day, as a wake tells it (town-3fb.7), but during a conversation too.
               ...standingNow(world, me, carry, args.contract),
               // Offers to trade made to me, and the one I have out (town-3fb.5).
-              ...(knows(args.contract, COINS_CONTRACT) && carry ? tradesView(offersKnown(carry.offers, args.contract), me, nameOf, chapterToday(carry.town.world)?.day) : {}),
+              ...(knows(args.contract, COINS_CONTRACT) && carry ? offersView(offersKnown(carry.offers, args.contract), me, nameOf, chapterToday(carry.town.world)?.day) : {}),
               // What I owe and am owed (town-g8u.1): told to nobody else here.
               ...(knows(args.contract, DEALS_CONTRACT) && carry ? { ...myDebts(me, carry), ...myKept(me, carry, args.contract) } : {}),
+              // My jobs, those I do and those done for me (town-g8u.22), likewise.
+              ...(knows(args.contract, JOBS_CONTRACT) && carry ? myJobs(me, carry) : {}),
               // Who may work my fields, and whose I may (town-g8u.20): told to nobody else.
               ...(knows(args.contract, JOBS_CONTRACT) && carry ? myPermissions(me, carry) : {}),
               // What I am doing, and why (town-a4x.4).
@@ -796,7 +800,7 @@ export const look = query({
                     ...personActions(world, me, p),
                     ...(await canInviteIn(ctx.db, world, me, p, nameOf)),
                     ...(await canJoinIn(ctx.db, world, me, p.playerId, nameOf)),
-                    ...(await tradeAction(ctx.db, carry, me, p.playerId, nameOf, args.contract)),
+                    ...(await offerActions(ctx.db, carry, me, p.playerId, nameOf, args.contract)),
                     ...pays,
                   ],
                   ...owed,
@@ -1670,193 +1674,10 @@ export const sellOrRefuse = internalMutation({
   },
 });
 
-// Trades (town-3fb.5, aiTown/trades.ts), all of it: offer someone within reach so much for so much, in
-// place of the offer I have out or the one they made me; accept or decline an offer made to me, naming
-// whose when there are several; take back mine. It takes no time and ends nothing. Accepting checks both
-// sides as they are then: if one can't be met, nothing moves and the offer is over, and the reply says so,
-// with why only if it was my side. What a side owes by a day is written down as a debt as we agree (town-g8u.1).
-const givenItem = v.object({ what: v.string(), count: v.number(), by: v.optional(v.number()), in: v.optional(v.number()) });
-export const trade = mutation({
-  args: {
-    token: v.string(),
-    contract: v.optional(v.string()),
-    what: v.union(v.literal('offer'), v.literal('accept'), v.literal('decline'), v.literal('cancel')),
-    name: v.optional(v.string()),
-    // With `offer`: what I give and what I want for it; empty or absent: nothing.
-    // `by`: owed by the end of that day of the chapter, or `in` that many days from today; neither: given now.
-    give: v.optional(v.array(givenItem)),
-    want: v.optional(v.array(givenItem)),
-  },
-  handler: async (ctx, args) => {
-    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
-    const cant = cantTrade(me, args.contract);
-    if (cant) throw new ConvexError(cant);
-    const info = await loadPlayerInfo(ctx.db, world._id, world.players.map((p) => p.id));
-    const nameOf = (id: string) => playerName(info, id);
-    const carry = await carryState(ctx.db, worldStatus.engineId, world);
-    const mine = meAfter(carry, me, 'trade', args.contract);
-
-    if (args.what === 'offer') {
-      const to = playerNamed(world, me, nameOf, args.name);
-      if (!to) throw new ConvexError('Say who to trade with.');
-      const them = nameOf(to);
-      const today = chapterToday(carry.town.world);
-      const dated = [...(args.give ?? []), ...(args.want ?? [])].some((i) => i.by !== undefined || i.in !== undefined);
-      if (dated && !knows(args.contract, DEALS_CONTRACT)) throw new ConvexError('An offer with a day needs a newer town CLI. Update the town CLI.');
-      const [give, want] = [sideOf(args.give, today, args.contract), sideOf(args.want, today, args.contract)];
-      if (!give.length && !want.length) throw new ConvexError('There is nothing on either side of that offer.');
-      const other = carry.carrierOf(to);
-      if (!other) throw new ConvexError(`${them} is no longer in the town.`);
-      const refused = await cantTradeWith(ctx.db, mine, other, them, args.contract);
-      if (refused) throw new ConvexError(refused);
-      const theirs = (await ctx.db.get(other.human as Id<'characters'>))?.contract;
-      if (dated && !knows(theirs, DEALS_CONTRACT)) {
-        throw new ConvexError(`${them} can't be offered anything owed by a day: their town CLI is older and doesn't know how.`);
-      }
-      const unknown = unknownGoods(theirs, { give, want });
-      if (unknown) throw new ConvexError(`${them} can't trade ${unknown}: their town CLI is older and doesn't know of it.`);
-      const keeping = carry.town.world;
-      await carry.readStores(storesOf(keeping.placed, mine));
-      const offered = asOffered(give, mine, keeping);
-      refuseIfLacking(offered, mine, keeping);
-      const offer: Offer = { id: `${me.id}/${Date.now()}`, from: me.id, to, give: offered, want, at: Date.now(), left: OFFER_MS };
-      while (carry.offers.some((o) => o.id === offer.id)) offer.id += '+';
-      const replaced = replacedBy(carry.offers, offer);
-      await keepWorldAlive(ctx, worldStatus);
-      await sendInput(ctx, worldStatus, 'offerTrade', { playerId: me.id, to, offer: offer.id, give: offer.give, want, at: offer.at });
-      const { id: _, ...view } = offerView(offer);
-      return {
-        did: 'offered' as const,
-        offer: offer.id,
-        with: them,
-        ...view,
-        // What is over by this: my offer out before it, or theirs to me.
-        ...(replaced.length
-          ? { replaced: replaced.map((o) => ({ mine: o.from === me.id, with: nameOf(o.from === me.id ? o.to : o.from), give: o.give, want: o.want })) }
-          : {}),
-        text: [
-          `You offer ${them} ${termsText(offer, today?.day)}.`,
-          ...replaced.map((o) => (o.from === me.id ? `You no longer offer ${nameOf(o.to)} ${termsText(o)}.` : `${nameOf(o.from)}'s offer of ${termsText(o)} is over.`)),
-        ].join(' '),
-      };
-    }
-
-    const offer = offerMeant(offersKnown(carry.offers, args.contract), me.id, args.what, args.name, nameOf);
-    const them = nameOf(offer.from === me.id ? offer.to : offer.from);
-    const answer = async (what: 'accept' | 'decline' | 'cancel', done?: boolean) => {
-      await keepWorldAlive(ctx, worldStatus);
-      await sendInput(ctx, worldStatus, 'answerTrade', { playerId: me.id, offer: offer.id, what, ...(done === undefined ? {} : { done }) });
-    };
-    const { give, want } = offer;
-    if (args.what !== 'accept') {
-      await answer(args.what);
-      const how = args.what === 'cancel' ? 'cancelled' : 'declined';
-      return { did: how, with: them, give, want, text: overText(offer, { how }, nameOf, me.id) };
-    }
-    const maker = carry.carrierOf(offer.from);
-    for (const who of [maker, mine]) if (who) await carry.readStores(storesOf(carry.town.world.placed, who));
-    const plan = planTrade(offer, maker, mine, carry.town.world);
-    await answer('accept', plan.ok);
-    if (!plan.ok) {
-      const end = endOf(offer, plan);
-      return { did: 'over' as const, how: end.how, with: them, give, want, text: overText(offer, end, nameOf, me.id) };
-    }
-    applyTrade(carry.stores, maker!, mine, plan);
-    const stored = plan.after.to.intoStore;
-    // As the engine will write them down, with the numbers they will have.
-    const made = writeDown({ ...carry.town, nameOf }, offer);
-    const coins = mine.coins ?? 0;
-    return {
-      did: 'traded' as const,
-      with: them,
-      gave: want,
-      got: give,
-      ...(made.length ? { debts: made.map(({ debt: { number, owes, what, count, by } }) => ({ number, mine: owes.character === mine.human, what, count, by })) } : {}),
-      coins,
-      holding: mine.carrying ? shown(mine.carrying, args.contract) : null,
-      // My belt, where tools went onto it or off it (town-p59.6).
-      ...([...give, ...want].some((i) => isTool(i.what)) && knows(args.contract, TOOLS_CONTRACT) ? { belt: beltTold(mine) } : {}),
-      // What of it my arms had no room for.
-      ...(stored ? { stored } : {}),
-      text: tradedText(them, want, give, coins, stored),
-    };
-  },
-});
-
-/** Why I can't trade now, whoever with; undefined: I can. */
-const cantTrade = (me: WorldPlayer, contract: string | undefined) =>
-  knows(contract, COINS_CONTRACT) ? outColdRefusal(me, 'trade', contract) : 'Trading needs a newer town CLI. Update the town CLI.';
-
-/**
- * Why an offer from me to someone in view is refused whatever is on it: for me, for them, or for where we
- * stand; undefined: it isn't. `trade` refuses with it, and `look` has `trade` among a person's actions when
- * there is no such reason, so the two agree. It looks at nothing that either carries or holds.
- */
-async function cantTradeWith(db: DatabaseReader, me: WorldPlayer, other: WorldPlayer, them: string, contract: string | undefined): Promise<string | undefined> {
-  const mine = cantTrade(me, contract);
-  if (mine) return mine;
-  const character = other.human && (await db.get(other.human as Id<'characters'>));
-  if (!character || !knows(character.contract, COINS_CONTRACT)) {
-    return `${them} can't trade${character ? ": their town CLI is older and doesn't know how" : ''}.`;
-  }
-  const out = outCold(other);
-  if (out) return `${them} can't trade: ${outColdText(them, out)}`;
-  if (handsReach(me, other)) return undefined;
-  return tooFar(contract, me.position, them, other.position, 'trade');
-}
-
-/** ['trade'] when I could offer this person in view a trade now, in a conversation or not (town-3fb.5). */
-async function tradeAction(db: DatabaseReader, carry: CarryState | undefined, me: WorldPlayer, playerId: string, nameOf: (id: string) => string, contract: string | undefined) {
-  const [mine, other] = [carry?.carrierOf(me.id), carry?.carrierOf(playerId)];
-  return mine && other && !(await cantTradeWith(db, mine, other, nameOf(playerId), contract)) ? ['trade'] : [];
-}
-
-function sideOf(given: GivenItem[] | undefined, today: { day: number; days: number } | undefined, contract: string | undefined): Side {
-  const side = readSide(given ?? [], today, (kind) => knowsStack(contract, kind));
-  if ('problem' in side) throw new ConvexError(side.problem);
-  return side;
-}
-
-// What I offer and don't have.
-function refuseIfLacking(give: Side, me: WorldPlayer, keeping: Keeping) {
-  const short = lacking(give, me, keeping);
-  if (!short) return;
-  const { what } = short.item;
-  if (what === COINS) throw new ConvexError(`You have only ${sideText([{ what, count: me.coins ?? 0, when: 'now' }])}.`);
-  const count = countHeld(keeping, me, what);
-  const where = isTool(what) ? ['your arms, your belt and your store', 'your arms, on your belt or in your store'] : ['your arms and your store', 'your arms or your store'];
-  throw new ConvexError(count ? `You have only ${told({ kind: what, count })}, in ${where[0]} together.` : `You have no ${some(what)}, in ${where[1]}.`);
-}
-
-// The offer an answer is about.
-function offerMeant(offers: Offer[], me: string, what: 'accept' | 'decline' | 'cancel', name: string | undefined, nameOf: (id: string) => string): Offer {
-  if (what === 'cancel') {
-    const mine = offers.find((o) => o.from === me);
-    if (!mine) throw new ConvexError('You have no offer out.');
-    return mine;
-  }
-  const toMe = offers.filter((o) => o.to === me);
-  const given = name?.trim();
-  const found = given ? toMe.filter((o) => o.from === given || nameOf(o.from).toLowerCase() === given.toLowerCase()) : toMe;
-  if (found.length === 1) return found[0];
-  if (found.length) throw new ConvexError(`More than one offer waits for your answer. Say whose: ${found.map((o) => `town trade ${what} ${nameOf(o.from)}`).join(', ')}.`);
-  throw new ConvexError(given && toMe.length ? `No offer from ${given} waits for your answer.` : 'No offer waits for your answer.');
-}
-
-/** An older CLI is shown no offer with something owed by a day (town-g8u.1), or with goods it does not know (town-8lk.1). */
-const offersKnown = (offers: Offer[], contract: string | undefined) => offers.filter((o) => knowsTerms(contract, o));
-
-// Offers to me, oldest first, and mine, with what answers each now, for `look`. `today`: of the chapter running.
-function tradesView(offers: Offer[], me: WorldPlayer, nameOf: (id: string) => string, today: number | undefined) {
-  const toMe = offers.filter((o) => o.to === me.id).sort((a, b) => a.at - b.at);
-  const mine = offers.find((o) => o.from === me.id);
-  const view = (o: Offer, other: string) => ({ ...offerView(o), with: { playerId: other, name: nameOf(other) } });
-  const actions = (o: Offer) => ['accept', 'decline'].map((what) => `trade ${what}${toMe.length > 1 ? ` ${nameOf(o.from)}` : ''}`);
-  return {
-    ...(toMe.length ? { offers: toMe.map((o) => ({ ...view(o, o.from), text: `${nameOf(o.from)} offers you ${termsText(o, today)}.`, actions: actions(o) })) } : {}),
-    ...(mine ? { myOffer: { ...view(mine, mine.to), text: `You offer ${nameOf(mine.to)} ${termsText(mine, today)}.`, actions: ['trade cancel'] } } : {}),
-  };
-}
+// Trades (town-3fb.5) and jobs (town-g8u.22): api/offers.ts.
+export const trade = mutation(tradeDef);
+export const hire = mutation(hireDef);
+export const job = mutation(jobDef);
 
 // Pay a debt of my own (town-g8u.2), by its number, or by whom I owe if it is a single one: all that is still
 // owed on it, or `count` of it, in coins or out of my arms, to the other within reach. They need not agree, and
@@ -1873,6 +1694,9 @@ export const pay = mutation({
     const { chapterNow, debts } = carry.town.world;
     const number = debtMeant(debts, mine.human!, args, chapterToday(carry.town.world)?.day);
     const debt = debts.find((d) => d.number === number);
+    const job = carry.town.world.jobs.find((j) => j.number === number && j.hirer.character === mine.human);
+    if (!debt && job?.state === 'taken') throw new ConvexError(`Nothing is owed on job ${number} until you accept the work.`);
+    if (!debt && job) throw new ConvexError(`Nothing is owed on job ${number}.`);
     if (!debt || chapterNow.state === 'none') throw new ConvexError(`There is no debt ${number}.`);
     const { what } = debt;
     const to = debt.owed.name;
@@ -3022,8 +2846,14 @@ function myDebts(me: WorldPlayer, { town }: CarryState) {
   return mine.length ? { debts: mine } : {};
 }
 
+/** My jobs of the chapter that are open (contract 0.4.20), or were left unfinished as it ended; absent: none. */
+function myJobs(me: WorldPlayer, { town }: CarryState): { jobs?: ReturnType<typeof jobsView> } {
+  const mine = jobsView(town.world, me.human);
+  return mine.length ? { jobs: mine } : {};
+}
+
 /** Whom I let work what is mine, and who lets me (contract 0.4.20); absent: nobody. */
-function myPermissions(me: WorldPlayer, { town }: CarryState) {
+function myPermissions(me: WorldPlayer, { town }: CarryState): { allowed?: ReturnType<typeof permissionsView> } {
   const mine = permissionsView(town.world, me.human);
   return mine.length ? { allowed: mine } : {};
 }

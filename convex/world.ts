@@ -159,7 +159,7 @@ export const worldState = query({
     }
     const chapter = loadChapter(world.chapter);
     // Who put down what is for the town's own log only (town-3fb.10); who has paid a day's fee, for them alone (town-0jt.3).
-    const { putBy: _, debts: __, rents: _rents, allowed: _allowed, kept, ...rest } = world;
+    const { putBy: _, debts: __, rents: _rents, allowed: _allowed, jobs: _jobs, kept, ...rest } = world;
     // What each saw a moment ago is for them alone (town-9uw), and so are the books they have bought (town-0jt.2).
     const shownWorld = { ...rest, players: world.players.map(({ lately: ___, books: _books, ...p }) => p) };
     return {
@@ -210,7 +210,7 @@ export const market = query({
       notices: on.notices,
       debts: (world.debts ?? [])
         .filter((d) => isOpen(d) || d.state === 'unpaid')
-        .sort((a, b) => a.by - b.by || a.number - b.number)
+        .sort((a, b) => (a.by ?? 1e9) - (b.by ?? 1e9) || a.number - b.number)
         .map(({ number, owes, owed, what, left, by, state }) => ({
           number,
           owes: { name: owes.name, playerId: inTown(owes.character) },

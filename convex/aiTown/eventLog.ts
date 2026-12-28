@@ -55,6 +55,8 @@ import type { DebtNews, DebtState } from './debt';
 import type { Overdue } from './debts';
 import { COUNTER } from './fittings';
 import { debtToldText } from './debtWords';
+import type { JobHow, JobSide, JobTerms, JobTold, JobWork } from './job';
+import { jobToldText } from './jobWords';
 import { AllowedTold, allowedToldText } from './permissions';
 import { TakenDownTold, keptSpoiledText, takenDownText } from './kept';
 import type { Share } from './putBy';
@@ -93,17 +95,19 @@ export type LogData =
   | (Doer & { kind: 'saleRefused'; buyer: string; what: string; count: number; gone: number })
   // A trade made (town-3fb.5), and an offer that came to nothing, with how it ended. `playerId` made the
   // offer; `characters`: both, in that order.
-  | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side }
-  | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; end: End }
+  | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side; job?: JobTerms }
+  | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; job?: JobTerms; end: End }
+  // What became of a job (town-g8u.22): `job`, its number in the chapter; `characters`: the hirer, and the worker; `by`: which of them did it.
+  | { kind: 'jobMoved'; job: number; characters: string[]; how: JobHow; work: JobWork; done: number; by?: JobSide }
   // A deal at a counter (town-beo.21): `playerId` bought there, or brought what was asked for; `characters`: theirs, and whose the wares or the order were.
   | { kind: 'dealt'; playerId: string; characters: string[]; counter: string; gave: Side; got: Side }
   // A debt written down (town-g8u.1): `debt`, its number in the chapter; `characters`: who owes, and whom; `by`:
   // the day of the chapter; `offer`: the trade it came from.
-  | { kind: 'debtMade'; debt: number; characters: string[]; what: string; count: number; by: number; offer: string }
+  | { kind: 'debtMade'; debt: number; characters: string[]; what: string; count: number; by?: number; offer: string }
   // A payment on one (town-g8u.2): how much, and what is still owed; and one becoming something else. `chapterDay`:
   // the day of the chapter; `through`: the town (town-g8u.3).
   | { kind: 'debtPaid'; debt: number; characters: string[]; what: string; count: number; left: number; chapterDay: number; through?: boolean }
-  | { kind: 'debtMoved'; debt: number; characters: string[]; what: string; count: number; left: number; by: number; was: DebtState; state: DebtState }
+  | { kind: 'debtMoved'; debt: number; characters: string[]; what: string; count: number; left: number; by?: number; was: DebtState; state: DebtState }
   // Out of what the town keeps for them, `left` of it still kept; and bread it kept that has spoiled (town-g8u.3).
   | (Doer & { kind: 'collected'; what: string; count: number; left: number })
   | { kind: 'keptLost'; character: string; what: string; count: number }
@@ -315,11 +319,13 @@ export type EventData =
   | (LogData & { day: number })
   // Trades (town-3fb.5), each told to one of the two, `playerId`, about the `other`: an offer to them, a
   // trade done, an offer over without one (`mine`: they made it; `end` as they may know it). `give` and `want` are its maker's.
-  | { kind: 'tradeOffer'; playerId: string; other: string; offer: string; give: Side; want: Side; inPlaceOf?: { mine: boolean } & Terms }
+  | { kind: 'tradeOffer'; playerId: string; other: string; offer: string; give: Side; want: Side; job?: JobTerms; inPlaceOf?: { mine: boolean } & Terms }
   | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number; stored?: { kind: string; count: number }; debts?: DebtMade[] }
-  | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: ToldEnd }
+  | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; job?: JobTerms; end: ToldEnd }
   // A debt of theirs (epic town-g8u).
   | ({ kind: 'debt'; playerId: string } & DebtNews)
+  // A job of theirs (town-g8u.22).
+  | ({ kind: 'job'; playerId: string } & Omit<JobTold, 'news'>)
   // Someone lets them work what is theirs, or no longer does (town-g8u.20).
   | ({ kind: 'allowed'; playerId: string } & AllowedTold)
   // What the town kept for them has spoiled since they were last next to the board (town-g8u.3).
@@ -686,7 +692,7 @@ const SINCE_FOODS = ['ateFood'];
 const SINCE_NOTICES = ['noticeEnding'];
 const SINCE_SAWMILL = ['takings', 'withered'];
 // These came later, with no contract of their own: such a CLI prints their `text`.
-const SINCE_HIRING = ['allowed'];
+const SINCE_HIRING = ['allowed', 'job'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
 // So did `notThere` (town-9uw), `movedAside` and `takenDown` (town-beo): what became of someone's goods is told to whoever can read it.
@@ -1254,6 +1260,7 @@ export function tellEvent(
     case 'debtMade':
     case 'debtPaid':
     case 'debtMoved':
+    case 'jobMoved':
     case 'collected':
     case 'keptLost':
     case 'offerEnded':
@@ -1283,9 +1290,9 @@ export function tellEvent(
     case 'dayEnded':
       return base;
     case 'tradeOffer': {
-      const { offer, give, want, inPlaceOf } = data;
+      const { offer, give, want, job, inPlaceOf } = data;
       const them = named(data.other);
-      return { ...base, offer, with: them, give, want, ...(inPlaceOf ? { inPlaceOf } : {}), text: offerText(them.name, data, inPlaceOf, today) };
+      return { ...base, offer, with: them, give, want, ...(job ? { job } : {}), ...(inPlaceOf ? { inPlaceOf } : {}), text: offerText(them.name, data, inPlaceOf, today) };
     }
     case 'tradeDone': {
       const { gave, got, coins, stored, debts } = data;
@@ -1293,16 +1300,20 @@ export function tellEvent(
       return { ...base, with: them, gave, got, coins, ...(stored ? { stored } : {}), ...(debts ? { debts } : {}), text: tradedText(them.name, gave, got, coins, stored) };
     }
     case 'tradeOver': {
-      const { mine, give, want, end } = data;
+      const { mine, give, want, job, end } = data;
       const them = named(data.other);
-      const offer = { from: mine ? me : data.other, to: mine ? data.other : me, give, want };
+      const offer = { from: mine ? me : data.other, to: mine ? data.other : me, give, want, ...(job ? { job } : {}) };
       const by = end.by && { by: end.by === me ? 'you' : 'them' };
-      return { ...base, with: them, mine, give, want, how: end.how, ...by, text: overText(offer, end, (id) => named(id).name, me) };
+      return { ...base, with: them, mine, give, want, ...(job ? { job } : {}), how: end.how, ...by, text: overText(offer, end, (id) => named(id).name, me) };
     }
     case 'debt': {
       const { kind: _, playerId: __, with: other, ...told } = data;
       // By name alone: the other may not be in the town.
       return { ...base, ...told, with: { name: other }, text: debtToldText(data) };
+    }
+    case 'job': {
+      const { kind: _, playerId: __, with: other, ...told } = data;
+      return { ...base, ...told, with: { name: other }, text: jobToldText({ ...data, news: 'job' }) };
     }
     case 'allowed': {
       const { kind: _, playerId: __, with: owner, ...told } = data;

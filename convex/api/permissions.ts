@@ -2,7 +2,7 @@
 // town.ts registers them. Each runs the plan of the very command it sends (aiTown/permissions.ts).
 import { ConvexError, ObjectType, v } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
-import { ALLOWED, AllowedWhat, allowedText, allowedWhatOf, isAllowed, notAllowedText, permissionCommands } from '../aiTown/permissions';
+import { ALLOWED, AllowedWhat, allowedText, allowedWhatOf, forJobText, jobAllowing, notAllowedText, permissionCommands } from '../aiTown/permissions';
 import { playerName } from '../aiTown/names';
 import { JOBS_CONTRACT, knows } from '../contract';
 import { carryState, loadPlayer, loadPlayerInfo, meAfter, playerNamed, refuseIfFainted, sendInput, withHands } from '../playerApi';
@@ -49,15 +49,15 @@ export const disallowDef = {
   handler: async (ctx: MutationCtx, args: ObjectType<typeof permitArgs>) => {
     const { worldStatus, me, mine, town, permits, name } = await permitting(ctx, args, 'take anything back');
     const given = town.world.allowed.find((p) => p.owner.character === mine.human && p.what === permits && p.who.name.toLowerCase() === name.toLowerCase());
-    if (!given) throw new ConvexError(notAllowedText(name, permits));
+    const hired = jobAllowing(town.world, mine.human!, name, permits);
+    const goesOn = hired ? forJobText(hired, permits) : undefined;
+    if (!given) throw new ConvexError(goesOn ?? notAllowedText(name, permits));
     const { who } = given;
     const input = { playerId: me.id, who, permits, answered: { character: mine.human! } };
     const plan = withHands(permissionCommands.disallow.plan(town, input));
     if (!plan.ok) throw new ConvexError(permissionCommands.disallow.refusal(input, plan, town));
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'disallow', input);
-    permissionCommands.disallow.apply(town, input, plan);
-    const still = isAllowed(town.world, mine.human!, who.character, permits);
-    return { did: 'disallowed' as const, with: who.name, what: permits, ...(still ? { still } : {}), text: `${who.name} may no longer ${ALLOWED[permits].may} your ${permits}.` };
+    return { did: 'disallowed' as const, with: who.name, what: permits, ...(hired ? { job: hired.job } : {}), text: goesOn ? `You took back what you had allowed. ${goesOn}` : `${who.name} may no longer ${ALLOWED[permits].may} your ${permits}.` };
   },
 };
