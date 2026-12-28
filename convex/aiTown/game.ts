@@ -422,8 +422,10 @@ export class Game extends AbstractGame {
         states: this.world.things,
         soil: this.world.soil,
         places: this.worldMap.places,
+        areas: this.worldMap.areas,
       }),
     );
+    for (const p of this.world.players.values()) p.noticeWithered(this, this.perceived.players.get(p.id));
     // What went out of a CLI player's view is remembered for a while (town-9uw), but nothing seen while out cold.
     const at = this.lastTick;
     if (at !== undefined) {

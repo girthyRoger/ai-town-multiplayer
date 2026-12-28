@@ -1236,7 +1236,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     const reply = await tilling({ box: ' 4-8  4-6 ' });
     expect(reply).toEqual({
       x: 4, y: 4, direction: null, count: 9, where: '4: 4-5, 7; 5: 4-7; 6: 5, 7', passed, already: false,
-      text: `You start tilling 9 cells, one after another: 4: 4-5, 7; 5: 4-7; 6: 5, 7. Not tilled: (6, 4) is your field already; 4-6: 8 is beside Theo's field, where a strip of grass stays; (4, 6) is a berry bush; (6, 6) is dirt path. ${stays}`,
+      text: `You start tilling 9 cells, one after another: 4: 4-5, 7; 5: 4-7; 6: 5, 7 (rows y: columns x). Not tilled: (6, 4) is your field already; 4-6: 8 is beside Theo's field, where a strip of grass stays; (4, 6) is a berry bush; (6, 6) is dirt path. ${stays}`,
     });
     expect(await tilling({ box: '4-8 4-6' })).toMatchObject({ already: true, where: reply.where, text: `You are already tilling the box 4-8 4-6; still to till: ${reply.where}.` });
     for (const args of [{ box: '4-8 4-7' }, { count: 3 }, { direction: 'north' }]) expect(await refused(args)).toMatch(/^You're still tilling another cell/);
@@ -2223,7 +2223,7 @@ describe('coins and the stand (town-3fb.2, town-3fb.3)', () => {
     expect(await t.now('Tess', sell)).toMatchObject({ sold: 1, coins: 35, unsold: 1 });
     for (const coins of [-1, 1.5]) await expect(t.host(setCoins, { name: 'Tess', coins })).rejects.toThrow('Coins are a whole number, 0 or more');
     await expect(t.host(setCoins, { name: 'Nobody', coins: 1 })).rejects.toThrow('No player named Nobody in the town');
-    await expect(t.host(setBought, { kind: 'water', count: 1 })).rejects.toThrow('A stand does not buy water. It buys: wheat, flour, bread, potato, pumpkin, cooked fish, baked potato, pumpkin soup, fish tacos, fish stew, blueberry muffin, pumpkin pie');
+    await expect(t.host(setBought, { kind: 'water', count: 1 })).rejects.toThrow('A stand does not buy water. It buys: wheat, flour, bread, potato, pumpkin, cooked fish, baked potato, pumpkin soup, fish tacos, fish stew, blueberry muffin, pumpkin pie, wood, copper ore, iron ore');
     await expect(t.host(setBought, { kind: 'bread', count: 11 })).rejects.toThrow('A stand buys 0 to 10 bread a day');
   });
 
@@ -5138,7 +5138,7 @@ describe('cutting trees, and wood (town-8lk.2)', () => {
     expect((await t.told())[0]).toMatchObject({ kind: 'tree', state: 'standing' });
   });
 
-  test('wood is kept in the store, up to 45, offered, owed and collected, with nothing special for it; the stand does not buy it (criterion 4)', async () => {
+  test('wood is kept in the store, up to 45, offered, owed and collected, with nothing special for it; the stand buys it (criterion 4)', async () => {
     const t = await grove(WOOD_CONTRACT, { Tess: { x: 2, y: 9 }, Theo: { x: 3, y: 9 } });
     await t.carrying(WOOD, 15);
     expect(await t.now('Tess', deposit)).toMatchObject({ kind: WOOD, deposited: 15, store: { kind: WOOD, count: 15, holds: 45 } });
@@ -5167,8 +5167,8 @@ describe('cutting trees, and wood (town-8lk.2)', () => {
 
     const market = await meadow({ stand: [5, 4] }, undefined, WOOD_CONTRACT);
     await market.carrying(WOOD, 2);
-    expect(await market.refused(sell)).toMatch(/^The town does not buy wood\./);
     expect(await market.refused(eat, { food: 'wood' })).toMatch(/wood/i);
+    expect(await market.now('Tess', sell)).toMatchObject({ kind: WOOD, sold: 2, paid: 2, coins: 2 });
   });
 
   test('a CLI from before it is told nothing of cutting, stumps or wood, and cannot pick wood up; the ground is open to it all the same', async () => {
@@ -5969,8 +5969,9 @@ describe('foods (town-eno.9)', () => {
   test('the stand buys the foods, and names to an older CLI only what it knows (criterion 10)', async () => {
     const t = await meadow({ stand: [5, 4] }, undefined, FOODS_CONTRACT);
     const bought = async (as: any) => (await as('Tess', look)).things.find((x: any) => x.kind === 'stand').buys.map((b: any) => b.kind);
-    expect(await bought(t.on(HEALTH_CONTRACT))).toEqual(['wheat', 'flour', 'bread', 'cooked fish']);
-    expect(await bought(t.now)).toHaveLength(12);
+    expect(await bought(t.on(HEALTH_CONTRACT))).toEqual(['wheat', 'flour', 'bread', 'cooked fish', 'wood']);
+    // All but the ore.
+    expect(await bought(t.now)).toHaveLength(13);
     await t.carrying('pumpkin pie', 4);
     expect(await t.now('Tess', sell)).toMatchObject({ kind: 'pumpkin pie', sold: 3, paid: 36, unsold: 1 });
     await t.engineRun();

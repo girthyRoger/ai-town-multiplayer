@@ -244,7 +244,7 @@ describe('tilling several cells (town-8lk.10)', () => {
     t.work('p:1');
     const { where } = t.game.events.find((e) => e.data.kind === 'tilled')!.data as { where: string };
     expect(parseShape(where)!.map(([x, y]) => `${x},${y}`).sort()).toEqual(Object.keys(t.soil()).sort());
-    expect(t.told(GROUND_CONTRACT)).toEqual([`You tilled 5 cells: ${where}.`]);
+    expect(t.told(GROUND_CONTRACT)).toEqual([`You tilled 5 cells: ${where} (rows y: columns x).`]);
     expect(t.told()).toEqual(['You tilled 5 cells.']);
     const one = town([{ id: 'p:1', at: [5, 5] }]);
     one.input('till', { playerId: 'p:1', x: 6, y: 4 });
@@ -706,7 +706,7 @@ describe('tilling a box of cells (town-zy8.5)', () => {
     }
     expect(order).toEqual(['7,6', '8,6', '9,6', '10,6', '11,6', '11,7', '10,7', '6,7', '6,8', '10,8', '11,8', '9,9', '8,9', '7,9']);
     expect(mine(t)).toEqual(cellsOf('6: 6-11; 7-8: 6, 10-11; 9: 7-9'));
-    expect(t.told(GROUND_CONTRACT)).toEqual(['You tilled 14 cells: 6: 7-11; 7-8: 6, 10-11; 9: 7-9.']);
+    expect(t.told(GROUND_CONTRACT)).toEqual(['You tilled 14 cells: 6: 7-11; 7-8: 6, 10-11; 9: 7-9 (rows y: columns x).']);
     expect(t.told()).toEqual(['You tilled 14 cells.']);
   });
 
@@ -744,7 +744,7 @@ describe('tilling a box of cells (town-zy8.5)', () => {
     expect(t.p('p:1').tilling!.run).toMatchObject({ count: 4, box: { asked: '6-10 5', left: '5: 6-7, 9-10' } });
     t.input('placeStack', { kind: 'bread', count: 3, to: { x: 7, y: 5 } });
     t.work('p:1');
-    expect(t.told(GROUND_CONTRACT)).toEqual(['You tilled 1 cell: (6, 5). Not tilled: (7, 5) is under a stack of 3 bread; 5: 9-10 is cut off, with no way there.']);
+    expect(t.told(GROUND_CONTRACT)).toEqual(['You tilled 1 cell: (6, 5). Not tilled: (7, 5) is under a stack of 3 bread; 5: 9-10 (rows y: columns x) is cut off, with no way there.']);
     expect(t.told()).toEqual(['You tilled 1 cell. 3 more could not be tilled here.']);
   });
 
@@ -753,7 +753,7 @@ describe('tilling a box of cells (town-zy8.5)', () => {
     box(t, '6-9 5');
     while (t.game.world.soil.size < 2) t.pass(200);
     t.input('moveTo', { playerId: 'p:1', destination: null });
-    expect(t.told(GROUND_CONTRACT)).toEqual(['You tilled 2 cells: 5: 6-7. You stopped.']);
+    expect(t.told(GROUND_CONTRACT)).toEqual(['You tilled 2 cells: 5: 6-7 (rows y: columns x). You stopped.']);
   });
 });
 

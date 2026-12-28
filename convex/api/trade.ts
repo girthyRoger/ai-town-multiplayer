@@ -14,6 +14,7 @@ import { SOMEONE } from '../aiTown/names';
 import { madeBy, planMake } from '../aiTown/recipes';
 import { sawRefusal } from '../aiTown/refusals';
 import { applyPrice, feesDue, isRented, lettingTo, planPrice, priceRefusal, pricedText } from '../aiTown/rents';
+import { shelvesOf } from '../aiTown/shelves';
 import { knowsStack, shown, stackKindOf, told } from '../aiTown/stacks';
 import type { ThingInView } from '../aiTown/things';
 import { SAWMILL_CONTRACT, knows } from '../contract';
@@ -214,6 +215,13 @@ export async function bringOrdered(ctx: MutationCtx, on: Dealing, count: number 
   fillAt(town, mine, plan);
   const goods = { kind, count: plan.count };
   return { kind, sold: plan.count, told: told(goods), to: COUNTER, price: each, paid, ...counterNow(marketOf(town), plan.shelf, mine), coins: mine.coins ?? 0, holding: holdingNow(on), ...(unsold ? { unsold } : {}), text: filledText(plan) };
+}
+
+/** Whether something is a counter at which another asks for what they carry. */
+export function askedForAt({ town }: CarryState, who: WorldPlayer): (thing: Pick<ThingInView, 'id'>) => boolean {
+  const { carrying, human } = who;
+  const { counters } = marketOf(town);
+  return ({ id }) => !!carrying && shelvesOf(counters, id).some((s) => s.who.character !== human && s.orders.some((o) => o.kind === carrying.kind));
 }
 
 /** undefined: nothing waits for them at a counter in reach. */

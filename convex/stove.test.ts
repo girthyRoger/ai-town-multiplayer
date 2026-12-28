@@ -98,7 +98,7 @@ test('what is roasted is not made at it: that is said, of what is named and of w
   expect(await pit.refused(NEW)(cook, { food: 'pumpkin soup' })).toBe("You can't cook pumpkin soup at this campfire: it wants another fire.");
   expect(await pit.refused(NEW)(cook)).toBe("There's nothing to cook here now: not in this campfire, and not in your arms. Your copy of \"The Hearth and Oven Cookbook\" (cooking) says what can be cooked, and of what: it is read at the bookshelf in the public house.");
   const away = await kitchen({ far: true });
-  expect(await away.refused(NEW)(cook, { food: 'pumpkin soup' })).toBe("There's no stove within reach. Nearest: a stove at 4: 79-80.");
+  expect(await away.refused(NEW)(cook, { food: 'pumpkin soup' })).toBe("There's no stove within reach. Nearest: a stove at 4: 79-80 (rows y: columns x).");
 });
 
 describe('a CLI from before it', () => {

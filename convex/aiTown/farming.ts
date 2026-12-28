@@ -10,7 +10,7 @@ import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
 import type { Actor } from './actor';
 import { areaAt, townWidth } from './areas';
-import { Cells, cellText, parseShape, shapeText, whereText } from './cells';
+import { Cells, cellText, keyed, parseShape, shapeText, whereText } from './cells';
 import { DAY_MS } from './clock';
 import { Field, Soil, aroundOf, besideOf, fieldName, isOwn, nearestTo } from './fields';
 import { listNames } from './names';
@@ -297,21 +297,21 @@ export function tillingText({ x, y, run, asked, passed = [], outside }: Spot & {
   if (!run) return `You start tilling ${cellText({ x, y })}. You are told when it is done; if you move, talk or stop before that, no soil is made.`;
   const { count, box } = run;
   const which = box ? `${count === 1 ? '' : ', one after another'}: ${whereText(cellsIn(box.left))}` : `${count === 1 ? ' at' : ', one after another, from'} ${cellText({ x, y })}`;
-  return [
+  return keyed([
     `You start tilling ${cells(count)}${which}${asked ? `; no more of the ${asked} you asked for can be tilled here` : ''}.`,
     passed.length ? notTilledText(passed) : '',
     outside ? 'The rest of the box is outside the town.' : '',
     'You are told when you stop, and why; what is tilled by then stays tilled.',
-  ].filter(Boolean).join(' ');
+  ].filter(Boolean).join(' '));
 }
 /** Asked for what they are at already. */
 export const alreadyTillingText = ({ x, y, run }: Spot & { run?: Run }) =>
-  `You are already tilling ${!run ? cellText({ x, y }) : run.box ? `the box ${run.box.asked}; still to till: ${whereText(cellsIn(run.box.left))}` : cells(run.count)}.`;
+  keyed(`You are already tilling ${!run ? cellText({ x, y }) : run.box ? `the box ${run.box.asked}; still to till: ${whereText(cellsIn(run.box.left))}` : cells(run.count)}.`);
 
 /** How tilling ended, as a CLI that knows the ground is told it: `where` they tilled, and what of a box was `passed` over. */
 export function tilledByCellsText(reason: FarmEndReason, { where, passed = [], tiles, asked }: { where?: string; passed?: Passed[]; tiles: number; asked: number }): string {
   const why = reason !== 'done' ? WHY[reason] : passed.length ? notTilledText(passed) : asked > tiles ? `${asked - tiles}${tiles ? ' more' : ''} could not be tilled here.` : '';
-  return `You tilled ${cells(tiles)}${where ? `: ${where}` : ''}.${why && ` ${why}`}`;
+  return keyed(`You tilled ${cells(tiles)}${where ? `: ${where}` : ''}.${why && ` ${why}`}`);
 }
 /** `run`: how many they set out to till and how many they did; absent: one that they chose. */
 export function tilledText(reason: FarmEndReason, run?: { asked: number; tiles: number }): string {

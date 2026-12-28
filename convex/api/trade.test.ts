@@ -232,6 +232,24 @@ describe('counters (town-beo.21)', () => {
     expect(await t.counter('Tess')).toMatchObject({ text: expect.stringContaining('Left there, for anyone: 1 plank.') });
   });
 
+  test('with nothing to collect at a counter, that is said, and not that there is no board (the end-to-end run, C-1)', async () => {
+    const t = await atCounter();
+    expect(await t.refused('Tess', collect)).toBe('Nothing waits for you at a counter within reach.');
+    await t.setWorld({ kept: [{ character: t.characterOf('Tess'), items: [{ kind: 'bread', count: 1 }] }] } as object);
+    expect(await t.refused('Tess', collect)).toBe('Nothing waits for you at a counter within reach. Something is kept for you at the board.');
+    expect(await t.refused('Tess', collect, {}, RELEASED_CONTRACT)).toMatch(/^There's no board within reach/);
+  });
+
+  test('from further off, whoever carries what is asked for at a counter in view is pointed to it, and nobody else (the end-to-end run, C-2)', async () => {
+    const t = await atCounter({}, { carrying: { kind: 'wood', count: 5 } });
+    await t.as('Tess', want, { count: 4, what: 'wood', price: 3 });
+    await t.standAt('Theo', { x: 41, y: 22 });
+    expect(await t.refused('Theo', sell)).toBe("There's nothing that buys within reach. Nearest: a counter at (38, 20).");
+    expect(await t.refused('Theo', sell, {}, RELEASED_CONTRACT)).not.toMatch(/counter/);
+    await t.change('Theo', { carrying: { kind: 'copper ore', count: 1 } });
+    expect(await t.refused('Theo', sell)).not.toMatch(/counter/);
+  });
+
   test('refused with the reason, and by an older CLI as ever', async () => {
     const t = await atCounter({ carrying: { kind: 'wood', count: 1 } }, { carrying: { kind: 'wood', count: 1 } });
     expect(await t.refused('Theo', stock, { count: 1, price: 1 })).toBe("This is Tess's counter. Only Tess sells and asks for goods here. In the public house there is a counter for anyone.");

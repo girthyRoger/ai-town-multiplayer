@@ -101,7 +101,8 @@ import {
   tillProblem,
   tillingValidator,
 } from './farming';
-import { reaches, seesRipe } from './fields';
+import { reaches, seesRipe, seesSoil } from './fields';
+import { witheredAmong, witheredCells } from './withered';
 import { playerName } from './names';
 import { FIELD_WORK, fieldOfWork, nextCell } from './fieldWork';
 import { takeSpoiledOn } from './shelves';
@@ -1145,6 +1146,17 @@ export class Player {
     for (const { kind, count } of takeKeptSpoiled(kept, this.human)) {
       game.recordEvent({ kind: 'keptSpoiled', playerId: this.id, what: kind, count }, [this.id]);
     }
+  }
+
+  // As ground comes into their view on which crops of theirs withered, they are told so (withered.ts). `was`: where they were before this step.
+  noticeWithered(game: Game, was: { position: Point; inside?: string } | undefined) {
+    const { kept } = game.world;
+    if (!this.human || !this.knowsTakings || this.outCold) return;
+    const news = kept.get(this.human)?.news ?? [];
+    const withered = witheredAmong(news);
+    if (!withered || !seesSoil(this, witheredCells(withered)) || (was && seesSoil(was, witheredCells(withered)))) return;
+    changeKept(kept, this.human, { news: news.filter((n) => n !== withered) });
+    sayNews(game, this, withered);
   }
 
   // Their CLI is told of debts from now on, and, with `takings`, of what became of what is theirs; and they are told what waited

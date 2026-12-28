@@ -19,6 +19,7 @@ import { SEATING_KINDS } from './seating';
 import { TakingsTold, TookIn, withTakings } from './takings';
 import { COINS, OfferHappened, endAsTold, tradesLeft } from './trades';
 import { canSeePlayer, sameArea, seenFrom } from './vision';
+import { WitheredHappened, withWithered, witheredAmong } from './withered';
 import type { PutDown, WorkHappened } from './work';
 
 /** The engine refused a command that its player was answered is done (command.ts). */
@@ -33,7 +34,7 @@ export type PlacedHappened = { what: 'lapsed'; id: string };
 export type PulledDown = { what: 'pulledDown'; character: string; id: string; kind: string };
 /** Something of someone's was taken down, by its name, as a new map has no ground for it. */
 export type TakenDown = { what: 'takenDown'; name: string; owner: string };
-export type Happened = TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | NotDoneHappened;
+export type Happened = TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | WitheredHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -42,7 +43,7 @@ export function tellChapter(game: Game, playerId: string, told: ChapterTold) {
 }
 
 /** News that came with houses; the rest came with debts. */
-const OF_THEIRS: ReadonlySet<News['news']> = new Set(['built', 'lapsed', 'takings']);
+const OF_THEIRS: ReadonlySet<News['news']> = new Set(['built', 'lapsed', 'takings', 'withered']);
 type Hearer = Pick<Player, 'human' | 'knowsDebts' | 'knowsTakings'>;
 /** Whether the CLI of someone in the town is told such news: what it would not show waits for one that does (town-r1r.4). */
 const hears = (player: Hearer, { news }: Pick<News, 'news'>) => !!(OF_THEIRS.has(news) ? player.knowsTakings : player.knowsDebts);
@@ -85,9 +86,9 @@ export function sayNews(game: Game, player: Player, told: News, withCoins = true
     game.recordEvent({ kind: news, playerId: player.id, ...what, mine: true }, [player.id]);
     return;
   }
-  if (told.news === 'takings') {
+  if (told.news === 'takings' || told.news === 'withered') {
     const { news, ...what } = told;
-    game.recordEvent({ kind: news, playerId: player.id, ...what }, [player.id]);
+    game.recordEvent({ kind: news, playerId: player.id, ...what } as EventData, [player.id]);
     return;
   }
   const now: DebtNews = { ...told };
@@ -193,6 +194,12 @@ const FOLLOWS: Follows = {
     const player = playerFor({ players: () => game.world.players.values() }, character) as Player | undefined;
     if (player && hears(player, { news: 'takings' })) sayNews(game, player, { news: 'takings', ...takings });
     else FOLLOWS.tookIn(game, { what: 'tookIn', character, takings });
+  },
+  // One line waits, whoever is in the town: they are told as they next see its ground (`Player.noticeWithered`).
+  withered: ({ world: { kept } }, { character, plots }) => {
+    const news = kept.get(character)?.news ?? [];
+    const before = witheredAmong(news);
+    changeKept(kept, character, { news: [...news.filter((n) => n !== before), withWithered(before, plots)] });
   },
   pulledDown: (game, { character, id, kind }) => tellNews(game, character, { news: 'lapsed', thingId: id, what: kind, now: 'pulledDown' }),
   putOut: (game, { playerId, now, was: { eating, ...worked } }) => {

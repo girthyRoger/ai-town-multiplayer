@@ -115,7 +115,10 @@ import { isFelled } from './aiTown/trees';
 import { loadMap } from './aiTown/loadMap';
 import type { SerializedWorldMap } from './aiTown/worldMap';
 import { waterInReach } from './aiTown/water';
-import { cellText, whereText } from './aiTown/cells';
+import { cellText, didYouMean, whereText } from './aiTown/cells';
+import { countersInReach } from './aiTown/counters';
+import { fetchRefusal } from './aiTown/counterWords';
+import { waitingWithered } from './aiTown/withered';
 import { Run, alreadyTillingText, cellsOfBox, cropToPlant, directionOf, otherFieldsText, tileAt, tillingText } from './aiTown/farming';
 import { boxAsked, cellsOfRun, farmingCommands } from './aiTown/farmingCommands';
 import { fieldOfWork } from './aiTown/fieldWork';
@@ -569,9 +572,10 @@ export const look = query({
 
     // By its cells, for a CLI that knows the ground (epic town-zy8).
     const ground = me && lookMap && carry && knowsGround(args.contract) ? { me, map: lookMap, soil: carry.soil, placed: carry.town.world.placed, states: carry.states } : undefined;
+    const withered = ground && waitingWithered(carry!.town.world.kept.get(me!.human!)?.news);
 
     const around = ground && surroundings(ground);
-    const about = args.about === undefined ? undefined : allAbout(args.about, args.contract, ground && { ...ground, ...around, things: thingsSeen(true), players: view.players });
+    const about = args.about === undefined ? undefined : allAbout(args.about, args.contract, ground && { ...ground, ...around, ...(withered ? { withered } : {}), things: thingsSeen(true), players: view.players });
 
     const lookFading =
       me && outCold(me) === 'asleep' && knows(args.contract, DREAM_CONTRACT)
@@ -1058,8 +1062,17 @@ export const move = mutation({
     // one to the other: that takes a door.
     const there = areaAt(map?.areas, { x: args.x, y: args.y })?.id;
     const inTown = args.x < (map?.townWidth ?? width);
+    const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
+    // The two numbers the other way round, as a shape has its rows first: said if that is a cell they can walk to, or one of something with a name.
+    const swapped = { x: args.y, y: args.x };
+    const meant = () =>
+      map && knowsGround(args.contract) && args.x !== args.y && !me.inside && swapped.x >= 0 && swapped.x < (map.townWidth ?? width) && swapped.y >= 0 && swapped.y < height &&
+      (walkTarget(map, me.position, swapped, others)?.reachable || (map.places ?? []).some((p) => p.cells.some(([x, y]) => x === swapped.x && y === swapped.y)))
+        ? didYouMean(swapped)
+        : undefined;
     if (args.x < 0 || args.y < 0 || args.x >= width || args.y >= height || (!there && !inTown)) {
-      throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${map?.townWidth ?? width}x${height})`);
+      const hint = meant();
+      throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${map?.townWidth ?? width}x${height})${hint ? `. ${hint}` : ''}`);
     }
     if (there !== me.inside) {
       throw new ConvexError(
@@ -1073,12 +1086,12 @@ export const move = mutation({
     // A spot that can't be reached is said up front, with the nearest one walked to instead
     // (town-5gf).
     const requested = { x: args.x, y: args.y };
-    const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
     const spot = map ? walkTarget(map, me.position, requested, others) : null;
     const destination = spot ? { x: spot.x, y: spot.y } : requested;
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'moveTo', { playerId: me.id, destination, label: `(${destination.x}, ${destination.y})`, ...because });
-    return { requested, destination, reachable: spot ? spot.reachable : true };
+    const hint = spot && !spot.reachable ? meant() : undefined;
+    return { requested, destination, reachable: spot ? spot.reachable : true, ...(hint ? { hint } : {}) };
   },
 });
 
@@ -1617,7 +1630,10 @@ export const sellOrRefuse = internalMutation({
     if (!plan.ok) {
       const why = sellRefusal(plan);
       if (plan.reason === 'none') {
-        const next = map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isBuyer(t.kind));
+        const seen = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
+        // Whoever asks for what they carry comes before a buyer of other goods.
+        const wants = knows(args.contract, SAWMILL_CONTRACT) ? tradeApi.askedForAt(carry, mine) : () => false;
+        const next = seen.find((t) => wants(t) || (isBuyer(t.kind) && !!mine.carrying && mine.carrying.kind in BUYERS[t.kind].buys)) ?? seen.find((t) => isBuyer(t.kind));
         const side = next && isAtWrongSide(me.position, next) ? ' It buys only from in front, on its south side.' : '';
         throw new ConvexError(`${pointing(args.contract, why, next, ', and nothing in view.')}${side}`);
       }
@@ -1926,6 +1942,10 @@ export const collect = mutation({
     const { kept } = carry.town.world;
     const plan = planCollect(carry.town.things, kept, mine, kind, count);
     if (!plan.ok) {
+      // At a counter it is that they mean.
+      if (plan.reason === 'noBoard' && knows(args.contract, SAWMILL_CONTRACT) && countersInReach(carry.town.things, mine).length) {
+        throw new ConvexError(`${fetchRefusal({ ok: false, reason: 'nothing' })}${keptItems(kept, mine.human).length ? ` ${KEPT_SOMEWHERE}` : ''}`);
+      }
       const why = collectRefusal(plan, kind);
       if (plan.reason !== 'noBoard') throw new ConvexError(why);
       const map = await mapAfter(ctx.db, world, carry);
@@ -3069,6 +3089,7 @@ export const moveTo = mutation({
       return found;
     };
     let memory: Remembered | undefined;
+    let placeId: string | undefined;
     // Bare soil or a ripe crop of my own (town-8lk.12), as `plant` and `harvest` point to it: the cell, not just the field.
     const spot = carry && spotOf(args.target);
     if (spot) {
@@ -3113,6 +3134,7 @@ export const moveTo = mutation({
         if (!memory) throw new ConvexError(found.error);
         target = asTarget(memory);
       } else {
+        if (found.kind === 'place') placeId = found.place.id;
         target = {
           kind: found.kind,
           name: found.name,
@@ -3123,10 +3145,13 @@ export const moveTo = mutation({
         };
       }
     }
-    const cells = target.cells;
+    // A building is gone to by its door, to the cells in front of it, where `door` works.
+    const building = memory?.id ?? target.thingId ?? placeId;
+    const itsDoor = building && !me.inside && knowsGround(args.contract) ? map?.things?.find((t) => t.kind === DOOR && t.area === undefined && t.leads === building) : undefined;
+    const cells = itsDoor ? itsDoor.cells.map(([x, y]) => ({ x, y })) : target.cells;
     const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
     const to = memory ? memory.kind : kind;
-    const stop = map && approachCell(map, me.position, cells, others, !!to && hasFront(to), !!to && isStoodOn(to));
+    const stop = map && approachCell(map, me.position, cells, others, !!itsDoor || (!!to && hasFront(to)), !!to && isStoodOn(to));
     if (!stop) {
       throw new ConvexError(`You can't find a way to ${target.name} from here.`);
     }

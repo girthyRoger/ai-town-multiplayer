@@ -7,7 +7,7 @@ import { DAY_MS } from './aiTown/clock';
 import { BEDS, BY, CHESTS, HEARTH, HOUSE, NOW, homesTown, inRoom } from './aiTown/homesTown.forTests';
 import { LAYOUTS } from './aiTown/rooms';
 import { BUILDS, spotsOf } from './aiTown/builds';
-import { build, look, put, sleep, takeDown } from './town';
+import { build, door, look, moveTo, put, sleep, takeDown } from './town';
 
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(NOW));
 afterEach(() => void jest.restoreAllMocks());
@@ -57,6 +57,18 @@ describe('the house (town-mzt.1)', () => {
     expect(await t.thing('Rosa', HOUSE)).toMatchObject({ text: "Bram's house. Its door is at (7, 10)." });
     expect(await t.thing('Rosa', HOUSE, RELEASED_CONTRACT)).toBeUndefined();
   });
+});
+
+test('to go to a house, by its name or its kind, is to go to its door, where `door` works, though someone stands before it (the end-to-end run, C-7)', async () => {
+  for (const target of ["Bram's house", 'house']) {
+    for (const [at, before] of [[{ x: 2, y: 5 }, { x: 15, y: 15 }], [{ x: 11, y: 7 }, { x: 7, y: 11 }], [{ x: 8, y: 2 }, { x: 15, y: 15 }]]) {
+      const t = await homesTown({ rosa: { outside: true, at }, bram: { outside: true, at: before } });
+      const { destination } = await t.as('Rosa', moveTo, { target });
+      expect(destination).not.toEqual(before);
+      await t.change('Rosa', { position: destination });
+      expect([target, at, await t.as('Rosa', door)]).toEqual([target, at, { way: 'in', place: "Bram's house" }]);
+    }
+  }
 });
 
 describe('building in a bed and a chest (town-mzt.2)', () => {

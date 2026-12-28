@@ -30,7 +30,7 @@ describe('placing a building (town-beo.3)', () => {
     const t = await grass();
     expect(await t.as('Bram', build, { ...SMITHY, confirm: true })).toMatchObject({ did: 'held', id: 'smithy:4,4', text: expect.stringContaining('marked as your building site') });
     // Another who asks before the engine has taken it in is refused already.
-    expect(await t.refused('Rosa', build, { ...SMITHY, y: 6, confirm: true })).toMatch(/^A smithy can't stand there: .*6-9: 4-8 is Bram's building site \(a smithy\)/);
+    expect(await t.refused('Rosa', build, { ...SMITHY, y: 6, confirm: true })).toMatch(/^A smithy can't stand there: .*6-9: 4-8 \(rows y: columns x\) is Bram's building site \(a smithy\)/);
     await t.engine();
     expect(await t.thing('Bram', 'building site')).toMatchObject({ state: 'marked', text: 'Your building site (a smithy): nothing brought yet. It wants more. The book "From Logs to Lodgings" (building), at the bookshelf in the public house, tells what a smithy is built of.', actions: ['take down'] });
     expect(await t.thing('Rosa', 'building site')).toMatchObject({ text: "Bram's building site (a smithy): nothing brought yet. It wants more. The book \"From Logs to Lodgings\" (building), at the bookshelf in the public house, tells what a smithy is built of.", actions: [] });
@@ -44,7 +44,7 @@ describe('placing a building (town-beo.3)', () => {
     for (const [x, y] of tree.cells) objectTiles[0][x][y] = 0;
     await t.db.patch(map._id, { objectTiles, things: [tree] });
     const isOpen = async () => (await t.as('Bram', look)).open.some((piece: string) => parseShape(piece)!.some(([x, y]) => x === 5 && y === 5));
-    expect(await t.refused('Bram', build, { ...SMITHY, confirm: true })).toBe("A smithy can't stand there: 5-6: 5-6 is a tree.");
+    expect(await t.refused('Bram', build, { ...SMITHY, confirm: true })).toBe("A smithy can't stand there: 5-6: 5-6 (rows y: columns x) is a tree.");
     expect(await isOpen()).toBe(false);
     await t.db.patch(t.rows('worlds')[0]._id, { things: [{ id: tree.id, felledFor: 1 }] });
     expect([await isOpen(), !!(await t.thing('Bram', 'stump'))]).toEqual([true, true]);

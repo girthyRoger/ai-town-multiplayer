@@ -57,6 +57,13 @@ export function whereText(cells: Cells): string {
   return first && cells.every(([x, y]) => x === first[0] && y === first[1]) ? cellText({ x: first[0], y: first[1] }) : shapeText(cells);
 }
 
+const SHAPE = /(?<![\d-])\d+(?:-\d+)?: \d+(?:-\d+)?(?:, \d+(?:-\d+)?)*(?:; \d+(?:-\d+)?: \d+(?:-\d+)?(?:, \d+(?:-\d+)?)*)*/;
+const KEY = '(rows y: columns x)';
+/** A reply that tells shapes, with how they are read after the first of them, once. One that tells none stays as it is. */
+export const keyed = (text: string) => (text.includes(KEY) ? text : text.replace(SHAPE, `$& ${KEY}`));
+/** To someone who may have typed a cell as a shape has it, its row first: the cell they may have meant. */
+export const didYouMean = (cell: Point) => `Did you mean ${cellText(cell)}? Cells are written (x, y); a shape's rows are y.`;
+
 /** The cells of a box, row by row. It can be as large as a player types it: cut one from a player to the map first. */
 export function boxCells({ x0, y0, x1, y1 }: Box): Cells {
   const cells: number[][] = [];

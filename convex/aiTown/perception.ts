@@ -15,7 +15,7 @@ import { Point } from '../util/types';
 import { VISION } from '../constants';
 import { outCold } from './rest';
 import { isTree } from './trees';
-import { HEALTH_CONTRACT, knows } from '../contract';
+import { GROUND_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
 import { sinceThing } from './toldKinds';
 import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, isThingKind, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
 import { Craft, Work, seenAt } from './crafting';
@@ -24,7 +24,7 @@ import { Farming } from './farming';
 import { Soil, fieldsInView } from './fields';
 import { isBare } from './soil';
 import { canSeePlace, canSeePlayer, compassDirection, nearestCell, pointAhead, sameArea, seenFrom } from './vision';
-import type { Place } from './worldMap';
+import type { AreaDef, Place } from './worldMap';
 import type { DatabaseWriter } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { appendEvents, listKey, makeEvent, messageEvent, RecordedEvent } from './eventLog';
@@ -123,8 +123,10 @@ export function snapshot(
 }
 
 /** "the berry bush by the copse" */
-export function thingLabel(thing: Pick<ThingDef, 'kind' | 'cells' | 'near' | 'area'>, places: Place[]): string {
+export function thingLabel(thing: Pick<ThingDef, 'kind' | 'cells' | 'near' | 'area'> & { id?: string }, places: Place[]): string {
   const near = placeBy(thing, places);
+  // A building is a place of its own.
+  if (near && near.id === thing.id) return near.name;
   return `the ${thing.kind}${near ? ` by ${near.name}` : ''}`;
 }
 
@@ -180,7 +182,7 @@ function aheadOf(opts: {
  */
 function cameIntoView(was: { position: Point; inside?: string }, viewer: PlayerLike, things: ThingDef[], places: Place[]) {
   const inViewOf = (t: ThingDef, from: { position: Point; inside?: string }) => t.area === from.inside && thingDistance(t, from.position).distance <= thingRange(t);
-  const nearest = new Map<string, { thing: ThingDef; cell: Point; distance: number; label: string }>();
+  const nearest = new Map<string, { thing: ThingDef; cell: Point; distance: number; label: string; named: string }>();
   if (was.inside === viewer.inside && distance(was.position, viewer.position) === 0) return [];
   for (const thing of things) {
     if (!isNotable(thing) || !inViewOf(thing, viewer) || inViewOf(thing, was)) continue;
@@ -189,7 +191,7 @@ function cameIntoView(was: { position: Point; inside?: string }, viewer: PlayerL
     const near = placeBy(thing, places);
     const label = theThing({ kind: thing.kind, near });
     const known = nearest.get(label);
-    if (!known || at.distance < known.distance) nearest.set(label, { thing, ...at, label });
+    if (!known || at.distance < known.distance) nearest.set(label, { thing, ...at, label, named: theThing({ id: thing.id, kind: thing.kind, near }, GROUND_CONTRACT) });
   }
   return [...nearest.values()];
 }
@@ -218,6 +220,7 @@ export function perceptionEvents(
     states: Map<string, ThingState>;
     soil?: Soil;
     places: Place[];
+    areas?: AreaDef[];
   },
 ): RecordedEvent[] {
   const after = snapshot(world.players, world.conversations, world.things, world.states);
@@ -313,9 +316,11 @@ export function perceptionEvents(
       );
     }
 
-    for (const { thing, cell, label } of cameIntoView(was, viewer, world.things, world.places)) {
+    // In a room, which has no cells that the map of the town has, it is told by the building.
+    const room = viewer.inside && world.areas?.find((a) => a.id === viewer.inside)?.name;
+    for (const { thing, cell, label, named } of cameIntoView(was, viewer, world.things, world.places)) {
       const where = seenFrom(viewer.position, cell);
-      events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, ...sinceOf(thing), thing: label, ...where }, [viewer.id]));
+      events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, ...sinceOf(thing), thing: label, named, ...(room ? { room } : {}), ...where }, [viewer.id]));
     }
 
     // Bushes in view. A tree has nothing to tell here (town-8lk.2), and there are many.

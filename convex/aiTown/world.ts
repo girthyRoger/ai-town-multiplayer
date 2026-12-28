@@ -9,6 +9,7 @@ import { ThingState, thingState } from './things';
 import { Stack, stackValidator, tickStacks } from './stacks';
 import { Rows, rowsNow } from './asOf';
 import { Soil, tickSoil } from './fields';
+import type { WitheredHappened } from './withered';
 import { Placed, pack, tickPlaced } from './placed';
 import { isLapsed } from './building';
 import { givenUp } from './upkeep';
@@ -174,8 +175,8 @@ export class World {
   // Bare bushes count down to regrowing (game time); a regrown bush is full again, with no state.
   // Bare soil counts down to being grass again, and crops grow (soil.ts). Fires burn down (fires.ts). Bread ages (stacks.ts), in stores and in what it is made in too,
   // and as the town keeps it. Felled trees grow back (trees.ts). What players put up and nobody cared for goes
-  // (building.ts). `heldTrees`: those that do not grow back now, and `isIndoors`: which things are in a room (`WorldMap`). It answers what has spoiled of what is kept, which trees are trees again, and what goes.
-  tickThings(dt: number, heldTrees: ReadonlySet<string> = new Set(), isIndoors = (id: string) => this.placed.get(id)?.area !== undefined): Array<KeptHappened | ForestHappened | PlacedHappened> {
+  // (building.ts). `heldTrees`: those that do not grow back now, and `isIndoors`: which things are in a room (`WorldMap`). It answers what has spoiled of what is kept, which trees are trees again, what goes, and whose crops withered.
+  tickThings(dt: number, heldTrees: ReadonlySet<string> = new Set(), isIndoors = (id: string) => this.placed.get(id)?.area !== undefined): Array<KeptHappened | ForestHappened | PlacedHappened | WitheredHappened> {
     for (const [id, state] of this.things) {
       if (state.bareFor === undefined) continue;
       state.bareFor -= dt;
@@ -188,11 +189,11 @@ export class World {
     const lapsed = [...this.placed.values()].filter((p) => isLapsed(p) || givenUp(p)).map(({ id }) => ({ what: 'lapsed' as const, id }));
     const grown = tickTrees(this.things, dt, heldTrees);
     tickRocks(this.things, dt);
-    tickSoil(this.soil, dt);
+    const withered = tickSoil(this.soil, dt);
     tickStacks(this.stacks, dt);
     tickStores(this.stores, dt);
     tickShelves(this.counters, dt);
-    return [...(grown.length ? [{ what: 'treesGrown' as const, trees: grown }] : []), ...lapsed, ...tickKept(this.kept, dt)];
+    return [...(grown.length ? [{ what: 'treesGrown' as const, trees: grown }] : []), ...lapsed, ...withered, ...tickKept(this.kept, dt)];
   }
 
   /** The chapter as it is stored. To ask what it is, `chapterNow`. */

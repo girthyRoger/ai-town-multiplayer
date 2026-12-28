@@ -3,7 +3,7 @@
 import { buildRow, doorstep, isFitted } from './building';
 import type { NoPlace } from './homes';
 import { BUILDING_SITE, footprint } from './builds';
-import { cellText, whereText } from './cells';
+import { cellText, keyed, whereText } from './cells';
 import { CUT_SHORT, CutShort } from './farming';
 import { FIRE_PIT } from './fires';
 import { coinsText } from './chapter';
@@ -26,10 +26,11 @@ const lies = ({ kind, x, y }: Spot) => {
   return door ? `${covers}. Its door would face south, at ${whereText(door.door)}, and be entered from ${cellText(door.front)}` : covers;
 };
 /** The answer to where a building would stand, before its ground is held. */
-export const askedText = (spot: Spot) => `${capital(aThing(nameOf(spot.kind)))} would fit there. It would cover ${lies(spot)}. Nothing is marked yet: town build ${nameOf(spot.kind)} ${spot.x} ${spot.y} --confirm marks the ground as your building site.`;
+export const askedText = (spot: Spot) =>
+  keyed(`${capital(aThing(nameOf(spot.kind)))} would fit there. It would cover ${lies(spot)}. Nothing is marked yet: town build ${nameOf(spot.kind)} ${spot.x} ${spot.y} --confirm marks the ground as your building site.`);
 /** The answer once it is held. */
 export const heldText = ({ kind, x, y }: Spot, reader?: Reader) =>
-  `${isFitted(kind) ? `The place for ${aThing(nameOf(kind))} at ${whereText(footprint({ kind, x, y }))} is marked as your building site (${aThing(nameOf(kind))}). Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.` : `The ground at ${whereText(footprint({ kind, x, y }))} is marked as ${buildRow(kind)!.owned ? 'your' : 'a'} building site (${aThing(nameOf(kind))}). Nothing else can be built there, and nobody can till it. Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.`} ${siteBook({ kind }, reader)}`;
+  keyed(`${isFitted(kind) ? `The place for ${aThing(nameOf(kind))} at ${whereText(footprint({ kind, x, y }))} is marked as your building site (${aThing(nameOf(kind))}). Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.` : `The ground at ${whereText(footprint({ kind, x, y }))} is marked as ${buildRow(kind)!.owned ? 'your' : 'a'} building site (${aThing(nameOf(kind))}). Nothing else can be built there, and nobody can till it. Anyone can bring materials (town put, next to it) and work on it (town build). If nobody does for a town day, it is gone.`} ${siteBook({ kind }, reader)}`);
 /** Begun with what was in the arms (`put`), at what they build with bare hands. */
 export const begunText = ({ kind, x, y }: Spot, put: { kind: string; count: number }) =>
   `You put down ${told(put)} at ${cellText({ x, y })} and begin to build ${aThing(nameOf(kind))}.`;

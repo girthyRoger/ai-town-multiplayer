@@ -642,9 +642,9 @@ export function fieldFor(t: ThingInView, contract: string | undefined): ThingInV
   return inWordsBefore(field, knows(contract, COINS_CONTRACT) ? BEFORE_FIELDS : BEFORE_STAGES);
 }
 
-/** "the berry bush by the copse"; a windmill is a place of its own: "the windmill" */
-export const theThing = (t: Pick<ThingInView, 'kind' | 'near'>, contract?: string) =>
-  t.kind === WINDMILL && t.near ? t.near.name : `the ${kindName(contract, t.kind)}${t.near ? ` by ${t.near.name}` : ''}`;
+/** "the berry bush by the copse"; the windmill and a building are places of their own: "the windmill", "Odile's house" */
+export const theThing = (t: Pick<ThingInView, 'kind' | 'near'> & { id?: string }, contract?: string) =>
+  t.near && (t.kind === WINDMILL || t.near.id === t.id) ? t.near.name : `the ${kindName(contract, t.kind)}${t.near ? ` by ${t.near.name}` : ''}`;
 
 /**
  * "a berry bush 4 cells north-west, by the copse"; "a stack of 12 wheat 3 cells north, by the mill";

@@ -1,9 +1,15 @@
 // How cells are told and read (town-zy8): a point and a box say x first, a shape is told row by row.
 import { defaultWorldMap } from '../map';
-import { Cells, boxCells, boxText, cellText, parseBox, parseShape, shapeText, whereText } from './cells';
+import { Cells, boxCells, boxText, cellText, keyed, parseBox, parseShape, shapeText, whereText } from './cells';
 import { chance } from './chance';
 
 const rowByRow = (cells: Cells) => [...cells].sort(([ax, ay], [bx, by]) => ay - by || ax - bx);
+
+test('a reply that tells shapes says once how they are read, after the first; one that tells none is as it was (the end-to-end run, F-1)', () => {
+  expect(keyed('It is at 16-17: 30-32, 35; 18: 30. Its door is at 18: 31-32.')).toBe('It is at 16-17: 30-32, 35; 18: 30 (rows y: columns x). Its door is at 18: 31-32.');
+  expect(keyed(keyed('at 16: 30-31.'))).toBe('at 16: 30-31 (rows y: columns x).');
+  for (const none of ['It is at (30, 16).', '12 cells: 8 growing; 4 waiting for water.', 'Not tilled: (42, 22) is a stack of 3 bread.', '']) expect(keyed(none)).toBe(none);
+});
 
 describe('telling cells', () => {
   test('one cell is a point, x first, rounded as where a player stands is', () => {
