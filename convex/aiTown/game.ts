@@ -18,6 +18,7 @@ import {
 import { SerializedWorld, World, serializedWorld } from './world';
 import { WorldMap, serializedWorldMap } from './worldMap';
 import { isKnown } from './mapNow';
+import { addUpstairs } from './placed';
 import { WORK_INPUTS } from './works';
 import { Carrying, carryingValidator } from './stacks';
 import { PlayerDescription, serializedPlayerDescription } from './playerDescription';
@@ -122,7 +123,7 @@ const gameStateDiff = v.object({
 type GameStateDiff = Infer<typeof gameStateDiff>;
 
 // The player's own actions, each of which ends a wait they were in (town-a4x.4).
-export const STOPS_A_JOIN = new Set<string>([...WORK_INPUTS, 'moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor']);
+export const STOPS_A_JOIN = new Set<string>([...WORK_INPUTS, 'moveTo', 'eat', 'wait', 'sleep', 'sit', 'askToPlay', 'useDoor', 'useStairs']);
 export const ENDS_A_WAIT = new Set<string>([
   ...WORK_INPUTS,
   'placeSite',
@@ -131,6 +132,7 @@ export const ENDS_A_WAIT = new Set<string>([
   'sleep',
   'sit',
   'useDoor',
+  'useStairs',
   'startConversation',
   'acceptInvite',
   'rejectInvite',
@@ -236,6 +238,7 @@ export class Game extends AbstractGame {
 
     this.numPathfinds = 0;
     this.lastTick = engine.currentTime;
+    if (addUpstairs(this.world.placed)) this.rejoin('putUp');
   }
 
   static async load(

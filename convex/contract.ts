@@ -133,6 +133,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `sleptByFire` to any that is told of feelings, with no addition of their own. So is `text` in the reply to `accept` and to an `invite` that
 // is a yes to theirs, and on the event `accepted` (who walks over, and who goes on with what), to any that knows the work: a CLI may ignore it.
 // Likewise a meal that goes on through a talk (town-eno.25), and the feeling `sharedMeal`, with `with`, the names.
+// Likewise how good a home is (town-eno.27): the feelings `plainHome`, `comfortableHome` and `fineHome`, and `home` on `inside` of look's `me` and
+// on a bed of the section `beds`, whose `lines` say it, as the `text` of a house in view does; and `state` and `burns` on a furnace that is lit.
 // 0.4.19 adds titles to notices (town-7wv): `title` and `renew` of `notice`, `title` in its reply and in the section `notices`, and `did` `renewed`.
 // The event kind `noticeEnding`, with `text`, and what `seen` says of the board (`board`, `trust`, and in its `text`) are told to a CLI from 0.4.18 on.
 // 0.4.20 adds rough shelter (town-4rn.19): the thing kinds `straw bed`, with the states `free` and `taken`, and `lean-to`, with `no straw` too, both told
@@ -148,6 +150,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `build` begins no bed and no chest any more, for any CLI.
 // 0.4.24 adds jobs on the board (town-g8u.23): `hire` with the name `anyone`, and `job` with its `cancel`; `job` with `take`; `jobPosts`, those of one's own, and
 // `jobsToTake`, how many there are, next to the board, on look's `me`; `posts` in the reply to `job`; the section `jobsToTake`; and `jobs` in what is `known` of the board.
+// 0.4.25 adds the upstairs of a smithy, a bakery and a mill (town-1cf.1): `stairs`; the thing kind `stairs`, with the states `up` and `down`, told to an
+// older CLI as a `door`, which its `door` goes through; `floor` and `building` on `inside` of look's `me`; and `way` `up` and `down` on the event `door`.
 // A chapter that is won by good days (town-3fb.17) is told to any CLI that is told of chapters, with no addition of its own: `goodDays` in `standing`, in
 // `character` and on the event `chapter` (`ended`), whose `score` is `goodDays` when it tells the rule; and, in the board's section `standings`,
 // `byGoodDays`, with `goodDays` in place of `coins` for each character. Mood changes nothing in the speed of work then, so no `spiritsText` is told.
@@ -218,6 +222,8 @@ export const USED_TO_CONTRACT = '0.4.22';
 export const FURNITURE_CONTRACT = '0.4.23';
 /** The contract that adds jobs on the board (town-g8u.23). */
 export const POSTS_CONTRACT = '0.4.24';
+/** The contract that adds the stairs to an upper floor (town-1cf.1). */
+export const STAIRS_CONTRACT = '0.4.25';
 /** The contract that adds trades: the work a character is quicker at (town-3fb.21). */
 export const PRACTICE_CONTRACT = '0.4.27';
 

@@ -11,8 +11,10 @@ import { FURNITURE } from '../convex/aiTown/furniture';
 import { BuildingStage, CHAIRS, CROP_PICTURES, FIRE_PICTURES, LIGHTS, THING_PICTURES, buildingPicture, goodsPicture, goodsSize, thingPicture } from './pictures';
 
 // A picture that is missing shows as a plain marker, or as nothing: easy to overlook on a running page.
-const images: Record<string, { w: number; h: number }> = manifest.ui.images;
-const names = new Set([...Object.keys(images), ...Object.keys(manifest.ui.own)]);
+// Of our own, the size is in the file's name.
+const own = Object.entries(manifest.ui.own).map(([name, file]) => [name, /-(\d+)x(\d+)\.png$/.exec(file)!.slice(1).map(Number)] as const);
+const images: Record<string, { w: number; h: number }> = { ...Object.fromEntries(own.map(([name, [w, h]]) => [name, { w, h }])), ...manifest.ui.images };
+const names = new Set(Object.keys(images));
 
 test('all goods have a picture, and those that spoil a stale one', () => {
   const wanted = Object.entries(STACK_KINDS).flatMap(([kind, { keepsMs }]) => [goodsPicture(kind), ...(keepsMs === undefined ? [] : [goodsPicture(kind, true)])]);

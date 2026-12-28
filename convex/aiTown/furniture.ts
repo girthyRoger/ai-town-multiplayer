@@ -12,6 +12,8 @@ export type Piece = {
   /** The cells it covers once it is placed. */
   size: [w: number, h: number];
   goes: PlaceFor;
+  /** A better piece than the plain one for its place, which a fine home needs some of (comfort.ts). There is none yet (town-eno.28). */
+  better?: true;
 };
 
 /** By the kind of goods, and of thing, it is. Another is a row here, and its recipe. */

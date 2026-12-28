@@ -98,7 +98,7 @@ function insideText(left: Inside): string {
   if ('coins' in left) return `${coinsText(left.coins)} set aside at the counter for what you ask for (town want none)`;
   if ('guest' in left) return 'a bed that somebody has paid for tonight';
   if ('furniture' in left) return `${listNames([...new Set(left.furniture)].map((kind) => { const count = left.furniture.filter((k) => k === kind).length; return count > 1 ? told({ kind, count }) : aThing(kind); }))} (town grab takes furniture up)`;
-  return `${listNames(left.what)} ${left.at === 'floor' ? 'on the floor' : left.at === COUNTER ? 'on the counter' : `in ${aThing(left.at)}`}`;
+  return `${listNames(left.what)} ${left.at.startsWith('floor') ? `on the ${left.at}` : left.at === COUNTER ? 'on the counter' : `in ${aThing(left.at)}`}`;
 }
 /** Why nothing is taken down. */
 export function takeDownRefusal(plan: TakeDownRefused): string {

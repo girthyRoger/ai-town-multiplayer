@@ -1,7 +1,10 @@
-// Fires that burn wood (town-8lk.3, town-8lk.6, town-b4k.10): the fire pit's, the stove's, and the oven's. One rule for all: a fire holds up to
+// Fires (town-8lk.3, town-8lk.6, town-b4k.10): the fire pit's, the stove's, the oven's, and the furnace's. One rule for all that burn logs: a fire holds up to
 // MAX_LOGS logs, which burn one at a time, each for as long as its kind of fire takes; it is lit while there is wood in it
 // and out when there is none. Wood is put in as flour is put into the oven (`put`, containers.ts), and that lights it. It
 // burns in game time, so not while the town is empty, as bare bushes and felled trees count down.
+//
+// A furnace's is fed by the work done at it (`fedBy`, town-eno.21): each bar begun or done there has it burn for its whole time again,
+// and the wood in it is goods, used up with the ore. In all else it is a fire as the others are.
 //
 // What is stored is one number, `burnsFor`: the game time for which all the wood in it lasts. How many logs that is, the
 // one burning among them, follows from it.
@@ -18,14 +21,17 @@ export const STOVE = 'stove';
 export const OVEN = 'oven';
 /** The fire of a house (town-mzt.7). */
 export const FIREPLACE = 'fireplace';
+/** Where ore is smelted (recipeTable.ts). */
+export const FURNACE = 'furnace';
 
 // Six town hours: five logs last thirty.
 const CAMPFIRE = { logMs: DAY_MS / 4 };
 /**
  * The kinds of thing with a fire, and how long one log burns in each. Another is a row here, and one in CONTAINERS. `as`: the
- * kind that it does the same as in everything, so that what is made at the one is made at the other (`worksAs`).
+ * kind that it does the same as in everything, so that what is made at the one is made at the other (`worksAs`). `fedBy`: work
+ * lights it, and no log is put on it; `logMs` is then how long it stays lit after that.
  */
-export const FIRES: Record<string, { logMs: number; as?: string }> = {
+export const FIRES: Record<string, { logMs: number; as?: string; fedBy?: 'work' }> = {
   [FIRE_PIT]: CAMPFIRE,
   // A campfire with a roof over it: it comes with the house, and stays when it goes out (town-mzt.7).
   [FIREPLACE]: { ...CAMPFIRE, as: FIRE_PIT },
@@ -33,6 +39,7 @@ export const FIRES: Record<string, { logMs: number; as?: string }> = {
   [STOVE]: { logMs: DAY_MS / 4 },
   // Three: five last fifteen.
   [OVEN]: { logMs: DAY_MS / 8 },
+  [FURNACE]: { logMs: DAY_MS / 4, fedBy: 'work' },
 };
 /** The most logs in a fire at once, the one burning among them. */
 export const MAX_LOGS = 5;
@@ -40,6 +47,8 @@ export const MAX_LOGS = 5;
 type States = Map<string, ThingState>;
 type Fire = Pick<ThingDef, 'id' | 'kind'>;
 export const hasFire = (kind: string) => Object.hasOwn(FIRES, kind);
+/** Whether its fire is of the logs put into it: without one it is out, and nothing is made there. */
+export const burnsLogs = (kind: string) => hasFire(kind) && !FIRES[kind].fedBy;
 /** The kind of thing that a recipe names for one of a kind: a fire pit, for a fireplace. */
 export const worksAs = (kind: string) => (hasFire(kind) && FIRES[kind].as) || kind;
 const burnsFor = (states: States, { id }: Fire) => states.get(id)?.burnsFor ?? 0;
@@ -57,21 +66,18 @@ function setBurning(states: States, id: string, ms: number) {
 
 /** Puts in `count` more logs: they burn after those in it, and light it if it was out. */
 export const addLogs = (states: States, fire: Fire, count: number) => setBurning(states, fire.id, burnsFor(states, fire) + count * FIRES[fire.kind].logMs);
+/** Work is done at a thing: a fire that work feeds burns for its whole time again. */
+export function stoke(states: States, fire: Fire) {
+  if (hasFire(fire.kind) && !burnsLogs(fire.kind)) setBurning(states, fire.id, FIRES[fire.kind].logMs);
+}
 /** For a host: just so many logs in it, none of them burnt down. */
 export const setLogs = (states: States, fire: Fire, count: number) => setBurning(states, fire.id, count * FIRES[fire.kind].logMs);
 
 /** How near a fire has to be to someone who sleeps by it, in cells: trial number (town-b4k.12). */
 export const BY_FIRE_CELLS = 5;
-/**
- * Whether a fire burns near someone, in their room, or out in the town as they are: of any kind in FIRES, lit; or in a
- * furnace while one of `players` smelts at it, as it is lit for no longer than that.
- */
-export function litFireNear(things: ThingDef[], states: States, players: Iterable<{ crafting?: { doing: string; thingId?: string } }>, { position, inside }: Pick<Actor, 'position' | 'inside'>): boolean {
-  const smeltedAt = new Set([...players].flatMap(({ crafting }) => (crafting?.doing === 'smelting' ? [crafting.thingId] : [])));
-  return things.some(
-    (t) => t.area === inside && ((hasFire(t.kind) && isLit(states, t)) || smeltedAt.has(t.id)) && t.cells.some(([x, y]) => distance(position, { x, y }) <= BY_FIRE_CELLS),
-  );
-}
+/** Whether a fire burns near someone, in their room, or out in the town as they are. */
+export const litFireNear = (things: ThingDef[], states: States, { position, inside }: Pick<Actor, 'position' | 'inside'>): boolean =>
+  things.some((t) => t.area === inside && hasFire(t.kind) && isLit(states, t) && t.cells.some(([x, y]) => distance(position, { x, y }) <= BY_FIRE_CELLS));
 
 /** `dt` of game time passes: every fire burns down, and goes out with its last log. */
 export function tickFires(states: States, dt: number) {

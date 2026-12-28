@@ -7,11 +7,12 @@ import { Stage, piecesOf, stageOf as stageOfSite } from '../../convex/aiTown/bui
 import { BUILDS } from '../../convex/aiTown/builds.ts';
 import { BUYERS, boughtToday, offers } from '../../convex/aiTown/buyers.ts';
 import { coinsText } from '../../convex/aiTown/chapter.ts';
+import { homeWordOf } from '../../convex/aiTown/comfort.ts';
 import { CONTAINERS, heldIn } from '../../convex/aiTown/containers.ts';
 import { boardDebtText } from '../../convex/aiTown/debtWords.ts';
 import { boardJobText, boardPostText } from '../../convex/aiTown/jobWords.ts';
 import { Field, cellsText, doneBy, fieldParts } from '../../convex/aiTown/fields.ts';
-import { MAX_LOGS, fireView, hasFire } from '../../convex/aiTown/fires.ts';
+import { MAX_LOGS, burnsLogs, fireView } from '../../convex/aiTown/fires.ts';
 import { capital, listNames } from '../../convex/aiTown/names.ts';
 import type { Placed } from '../../convex/aiTown/placed.ts';
 import { RENTS, isByNight } from '../../convex/aiTown/rents.ts';
@@ -53,6 +54,7 @@ const PARTS: Record<PanelPart, (props: Props) => ReactNode> = {
   rock: Rock,
   bench: Bench,
   straw: Straw,
+  home: Home,
 };
 
 /** What is in the panel of a thing of a kind that has one (panels.ts). */
@@ -75,7 +77,7 @@ const nameOf = (game: ServerGame, id: string) => game.playerDescriptions.get(id 
 
 /** The wood in a fire (town-8lk.3), and for how long it burns. That it does, and that it is out, is to be seen. Its state is among the world's things, which the page is sent as they are. */
 function Fire({ game, thing }: Props) {
-  if (!hasFire(thing.kind)) return null;
+  if (!burnsLogs(thing.kind)) return null;
   const { lit, left, hours } = fireView(game.world.things, thing);
   return (
     <Inset label="Wood">
@@ -89,7 +91,7 @@ function Holds({ game, thing }: Props) {
   const takes = CONTAINERS[thing.kind] as Record<string, number> | undefined;
   if (!takes) return null;
   const goods = Object.keys(takes)
-    .filter((kind) => kind !== WOOD || !hasFire(thing.kind))
+    .filter((kind) => kind !== WOOD || !burnsLogs(thing.kind))
     .map((kind) => ({ kind, count: heldIn(game.world.things, thing.id, kind) }));
   return (
     <Inset label="Ingredients">
@@ -263,6 +265,12 @@ function WhoseItIs({ thing: { id }, game }: Props) {
 function Abandoned({ thing: { id }, game }: Props) {
   const put = game.world.placed.get(id);
   return put && buildingStage(put) === 'overgrown' ? <Inset>{isShelter(put.kind) ? 'Anyone may sleep here, or take it down' : 'Anyone may take it down'}</Inset> : null;
+}
+
+/** How good a home a building is as it stands now (town-eno.27), in its word; nothing of one that is no home. */
+function Home({ thing: { id }, game }: Props) {
+  const word = homeWordOf(game.world.placed, game.world.things, id);
+  return word ? <Inset label="Home">{capital(word)}</Inset> : null;
 }
 
 /** How much is left of what wears: a bar with no number, as of a tool. Nothing shows of what is as new, which has no `wear`. */

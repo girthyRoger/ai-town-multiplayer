@@ -21,6 +21,7 @@ import {
   eatingValidator,
   bedFor,
   DOOR,
+  STAIRS,
   thingWithinReach,
 } from './things';
 import {
@@ -35,6 +36,7 @@ import {
   standsOn,
   blockedWithPositions,
 } from './movement';
+import { nearestWalkable } from './mapRefresh';
 import { inputHandler } from './inputHandler';
 import { characters, movementSpeed } from '../../data/characters';
 import { newcomerStats } from './newcomer';
@@ -57,7 +59,8 @@ import {
 import type { Worn } from './foodWear';
 import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
-import { hasFire, litFireNear, setLogs } from './fires';
+import { HOME_FEELS, homeWordOf } from './comfort';
+import { burnsLogs, litFireNear, setLogs } from './fires';
 import { guestHasSlept } from './guests';
 import { payerGone } from './paidFor';
 import { isStore, setStored, storeHolds, storeKind, storesInReach, takeSpoiled } from './stores';
@@ -83,7 +86,7 @@ import { repairOverText } from './upkeepText';
 import { giveUpAll, tickRepairing } from './upkeepWork';
 import { Worked, facingTo, putDownFood, putDownWork } from './work';
 import { spiritsOf, workTime } from './workSpeed';
-import { areaAt } from './areas';
+import { areaAt, buildingOf, isUpstairs } from './areas';
 import { parseShape, whereText } from './cells';
 import { bedRefusal, passedAtLast } from './refusals';
 import { inFrontOf } from './telling';
@@ -622,7 +625,9 @@ export class Player {
       usePlaced(game.world, bed.id);
       wearStraw(game.world, bed.id);
     }
-    if (litFireNear(game.worldMap.things, game.world.things, game.world.players.values(), this)) this.sleep.byFire = true;
+    if (litFireNear(game.worldMap.things, game.world.things, this)) this.sleep.byFire = true;
+    const home = opts.on === 'bed' ? homeWordOf(game.world.placed, game.world.things, bed?.area) : undefined;
+    if (home) this.sleep.home = home;
     if (opts.collapsed) delete this.commitment;
     else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };
     for (const conversation of [...game.world.conversations.values()]) {
@@ -649,8 +654,10 @@ export class Player {
     // there. Woken by hunger, or up by choice, leaves none.
     const feeling = on === 'ground' || on === 'bed' ? SLEPT[on] : undefined;
     const felt = reason === 'rested' && feeling && this.feel(feeling);
-    // That of a fire is one more, and told by an event of its own (settleMood).
+    // That of a fire is one more, and so is that of the home; each is told by an event of its own (settleMood).
     if (reason === 'rested' && this.sleep.byFire) this.feel('sleptByFire');
+    const homely = this.sleep.home && HOME_FEELS[this.sleep.home];
+    if (reason === 'rested' && homely) this.feel(homely);
     // How they slept is told of a sleep that rested them, not of one hunger cut short (town-eno.8).
     const spirits = sleptOut(this.sleep.on, this.energy) ? this.sleep.spirits : undefined;
     if (reason === 'rested') guestHasSlept(game.world.placed, this.sleep.thingId, this.human);
@@ -1678,6 +1685,74 @@ function seated(game: Game, id: string, must = true): Player {
   return player;
 }
 
+/**
+ * Someone goes from one area to another: through a door, or by the stairs. They arrive where it leads, or on the free cell nearest
+ * that; a walk, a meal, work and a wait end, and so does every conversation and invite they are in (the others are told they
+ * left). Those who saw them go, and those who see them arrive, are told (`door`).
+ */
+function goThrough(game: Game, now: number, id: string, kind: typeof DOOR | typeof STAIRS) {
+  const player = game.world.players.get(parseGameId('players', id));
+  if (!player) {
+    throw new Error(`Invalid player ID ${id}`);
+  }
+  const [called, any] = kind === DOOR ? ['a door', 'door'] : ['the stairs', 'stairs'];
+  if (player.outCold) {
+    throw new Error(`Can't use ${called} while ${player.outCold}`);
+  }
+  const through = thingWithinReach(game.worldMap.things, kind, player);
+  if (!through?.to) {
+    throw new Error(`No ${any} within reach`);
+  }
+  const others = [...game.world.players.values()].filter((p) => p.id !== player.id);
+  const [tx, ty] = through.to;
+  const isFree = (cell: Point) => blockedWithPositions(cell, others.map((p) => p.position), game.worldMap) === null;
+  // By the stairs one comes out wherever there is room on that floor.
+  const near = kind === STAIRS && nearestWalkable(game.worldMap, { x: tx, y: ty }, others.map((p) => p.position), through.leads);
+  const to = near
+    ? (isFree(near) ? near : undefined)
+    : [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([dx, dy]) => ({ x: tx + dx, y: ty + dy })).find(isFree);
+  if (!to) {
+    throw new Error(kind === DOOR ? `The doorway is crowded` : `The other floor is crowded`);
+  }
+  player.standUp(game);
+  const way = kind === STAIRS ? (isUpstairs(through.leads) ? 'up' : 'down') : through.area ? 'out' : 'in';
+  const areaId = buildingOf(through.area ?? through.leads);
+  const place = game.worldMap.areas.find((a) => a.id === areaId)?.name ?? 'the building';
+  const tell = (seen: 'leaving' | 'arriving') => {
+    for (const viewer of others) {
+      if (!viewer.human || viewer.outCold || !sameArea(viewer, player) || !canSeePlayer(viewer.position, player.position)) continue;
+      game.recordEvent(
+        {
+          kind: 'door',
+          viewer: viewer.id,
+          other: player.id,
+          way,
+          seen,
+          place,
+          ...seenFrom(viewer.position, player.position),
+        },
+        [viewer.id],
+      );
+    }
+  };
+  stopPlayer(player);
+  player.stopEating(game, 'moved');
+  player.stopWork(game, 'moved');
+  delete player.commitment;
+  for (const conversation of [...game.world.conversations.values()]) {
+    if (conversation.participants.has(player.id)) {
+      conversation.memberGone(game, now, player, 'left');
+    }
+    conversation.arrivalGone(game, now, player.id, 'withdrawn');
+  }
+  tell('leaving');
+  player.position = to;
+  player.facing = way === 'in' || way === 'up' ? { dx: 0, dy: -1 } : { dx: 0, dy: 1 };
+  if (through.leads) player.inside = through.leads;
+  else delete player.inside;
+  tell('arriving');
+}
+
 export const playerInputs = {
   join: inputHandler({
     args: {
@@ -2048,69 +2123,19 @@ export const playerInputs = {
       return null;
     },
   }),
-  // Go through the door within reach (town-4rn.4): into a building's room, or back out to its
-  // doorstep. They arrive on the door's far cell, or the free cell nearest it; a walk, a meal and
-  // a wait end, and so does every conversation and invite they are in (the others are told they
-  // left). Those who saw them go, and those who see them arrive, are told (`door`).
+  // Go through the door within reach (town-4rn.4): into a building's room, or back out to its doorstep.
   useDoor: inputHandler({
     args: { playerId },
     handler: (game, now, args) => {
-      const player = game.world.players.get(parseGameId('players', args.playerId));
-      if (!player) {
-        throw new Error(`Invalid player ID ${args.playerId}`);
-      }
-      if (player.outCold) {
-        throw new Error(`Can't use a door while ${player.outCold}`);
-      }
-      const door = thingWithinReach(game.worldMap.things, DOOR, player);
-      if (!door?.to) {
-        throw new Error(`No door within reach`);
-      }
-      const others = [...game.world.players.values()].filter((p) => p.id !== player.id);
-      const [tx, ty] = door.to;
-      const to = [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]
-        .map(([dx, dy]) => ({ x: tx + dx, y: ty + dy }))
-        .find((cell) => blockedWithPositions(cell, others.map((p) => p.position), game.worldMap) === null);
-      if (!to) {
-        throw new Error(`The doorway is crowded`);
-      }
-      player.standUp(game);
-      const way = door.area ? ('out' as const) : ('in' as const);
-      const areaId = door.area ?? door.leads;
-      const place = game.worldMap.areas.find((a) => a.id === areaId)?.name ?? 'the building';
-      const tell = (seen: 'leaving' | 'arriving') => {
-        for (const viewer of others) {
-          if (!viewer.human || viewer.outCold || !sameArea(viewer, player) || !canSeePlayer(viewer.position, player.position)) continue;
-          game.recordEvent(
-            {
-              kind: 'door',
-              viewer: viewer.id,
-              other: player.id,
-              way,
-              seen,
-              place,
-              ...seenFrom(viewer.position, player.position),
-            },
-            [viewer.id],
-          );
-        }
-      };
-      stopPlayer(player);
-      player.stopEating(game, 'moved');
-      player.stopWork(game, 'moved');
-      delete player.commitment;
-      for (const conversation of [...game.world.conversations.values()]) {
-        if (conversation.participants.has(player.id)) {
-          conversation.memberGone(game, now, player, 'left');
-        }
-        conversation.arrivalGone(game, now, player.id, 'withdrawn');
-      }
-      tell('leaving');
-      player.position = to;
-      player.facing = way === 'in' ? { dx: 0, dy: -1 } : { dx: 0, dy: 1 };
-      if (door.leads) player.inside = door.leads;
-      else delete player.inside;
-      tell('arriving');
+      goThrough(game, now, args.playerId, DOOR);
+      return null;
+    },
+  }),
+  // Take the stairs within reach (town-1cf.1) to the other floor of the building.
+  useStairs: inputHandler({
+    args: { playerId },
+    handler: (game, now, args) => {
+      goThrough(game, now, args.playerId, STAIRS);
       return null;
     },
   }),
@@ -2178,7 +2203,7 @@ export const playerInputs = {
   setContents: inputHandler({
     args: { thingId: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()), goods: v.optional(v.array(v.object({ kind: v.string(), count: v.number() }))) },
     handler: (game, now, { thingId, wood, goods = [], ...held }) => {
-      const fire = game.worldMap.things.find((t) => t.id === thingId && hasFire(t.kind));
+      const fire = game.worldMap.things.find((t) => t.id === thingId && burnsLogs(t.kind));
       if (fire && wood !== undefined) setLogs(game.world.things, fire, wood);
       for (const [kind, count] of [...Object.entries(held), ...goods.map((g) => [g.kind, g.count] as const)]) {
         if (count === undefined) continue;

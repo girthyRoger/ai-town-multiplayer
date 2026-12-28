@@ -10,9 +10,11 @@ import type { Spot } from './fittings';
 export type Layout = {
   w: number;
   h: number;
-  /** Where one arrives, and the way out. */
-  entry: number[];
-  exit: number[];
+  /** Where one arrives, and the way out; an upper floor has neither, but for its stairs. */
+  entry?: number[];
+  exit?: number[];
+  /** The stairs to the building's other floor: their cells, and where one comes out of them on this one. */
+  stairs?: { cells: number[][]; end: number[] };
   /** `[x][y]`: its picture, a tile of the map's atlas for each cell; -1: none. */
   tiles: number[][];
   /** The cells where one can walk, while nothing is fitted there. */
@@ -35,9 +37,9 @@ export function roomRect(slot: number, { w, h }: Layout): [number, number, numbe
   return [x, y, x + w - 1, y + h - 1];
 }
 
-/** The lowest slot that no building has. */
-export function freeSlot(placed: Iterable<{ room?: number }>): number {
-  const taken = new Set([...placed].map((p) => p.room));
+/** The lowest slot that no building has, for either of its floors. */
+export function freeSlot(placed: Iterable<{ room?: number; upper?: number }>): number {
+  const taken = new Set([...placed].flatMap((p) => [p.room, p.upper]));
   let slot = 0;
   while (taken.has(slot)) slot++;
   return slot;

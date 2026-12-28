@@ -1,4 +1,4 @@
-import { useCallback, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import PixiGame from './PixiGame.tsx';
 
 import { useElementSize, useMediaQuery } from 'usehooks-ts';
@@ -7,9 +7,11 @@ import { ConvexProvider, useConvex, useQuery } from 'convex/react';
 import { CharacterGear, CharacterNow, CharacterTab, CharacterTop, CharacterTrade, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
 import { FieldOwner, FieldPanel, ThingPanel } from './ThingPanels.tsx';
 import { SHOW_DEBUG_UI } from '../debug.ts';
-import { opensPanel, showing, titleOf } from '../panels.ts';
+import { followed, opensPanel, showing, titleOf } from '../panels.ts';
 import DraughtsBoard from './DraughtsBoard.tsx';
 import { PANEL_ART, Tabs, Title } from './Panel.tsx';
+import { areaName, buildingOf, floorOf } from '../../convex/aiTown/areas.ts';
+import { capital } from '../../convex/aiTown/names.ts';
 import type { Selected } from './Player.tsx';
 import BottomSheet from './BottomSheet.tsx';
 import { api } from '../../convex/_generated/api';
@@ -57,6 +59,17 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
     if (view && tabs) view.scrollTop = Math.min(view.scrollTop, view.scrollTop + tabs.getBoundingClientRect().top - view.getBoundingClientRect().top);
   };
 
+  // The stairs that the character whose sheet is open takes, the page takes with them (town-1cf.1).
+  const watched = selectedElement?.kind === 'player' ? selectedElement.id : undefined;
+  const inside = watched && game?.world.players.get(watched)?.inside;
+  const before = useRef({ watched, inside });
+  useEffect(() => {
+    const were = before.current;
+    before.current = { watched, inside };
+    const floor = were.watched === watched ? followed(viewing, were.inside, inside) : undefined;
+    if (floor) setViewing(floor);
+  }, [watched, inside, viewing, setViewing]);
+
   if (!worldId || !game) {
     return null;
   }
@@ -77,6 +90,7 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   const close = () => setSelectedElement(undefined);
   const panel = selectedThing ? <ThingPanel thing={selectedThing} worldId={worldId} game={game} /> : selectedField && <FieldPanel field={selectedField} />;
   const room = game.worldMap.areas.find((a) => a.id === viewing);
+  const floor = room && floorOf(game.worldMap.areas, room.id);
   return (
     <>
       {SHOW_DEBUG_UI && <DebugTimeManager timeManager={timeManager} width={200} height={100} />}
@@ -107,7 +121,7 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
           style={{ bottom: footerHeight + 16 }}
           onClick={() => setViewing(undefined)}
         >
-          Inside {room.name}: tap outside to leave
+          {floor ? `${capital(floor)} in` : 'Inside'} {areaName(game.worldMap.areas, buildingOf(room.id))}: tap outside to leave
         </button>
       )}
       {selectedElement?.kind === 'draughts' && (

@@ -134,13 +134,14 @@
   },
   "composites": {
     "houseRoom": {
-      "_comment": "The room inside a house (town-4rn.4, town-mzt.1), drawn as one image from its layout in data/map/interiors.json: tiles from Tileset House.png, then its pictures and doormat, and in the public building what always stands there. What a building is fitted with is drawn by the page. tools/art/manifest.mjs builds the layers. The four below are made as this one.",
+      "_comment": "The room inside a house (town-4rn.4, town-mzt.1), drawn as one image from its layout in data/map/interiors.json: tiles from Tileset House.png, then its pictures and doormat, and in the public building what always stands there. What a building is fitted with is drawn by the page. tools/art/manifest.mjs builds the layers. The five below are made as this one.",
       "interior": "houseRoom"
     },
     "bakeryRoom": { "interior": "bakeryRoom" },
     "publicRoom": { "interior": "publicRoom" },
     "smithyRoom": { "interior": "smithyRoom" },
     "millRoom": { "interior": "millRoom" },
+    "upperRoom": { "interior": "upperRoom" },
     "bakery": {
       "_comment": "The bakery from outside (town-ryd.7): the blacksmith's house, the fishman's blank hanging sign over its anvil, the door with the red awning (x 19-38, so tile columns 1 and 2), and a loaf shrunk to fit the sign.",
       "w": 80,
@@ -375,7 +376,8 @@
     { "name": "board", "src": "noticeBoards", "col": 0, "row": 2, "w": 2, "h": 2 },
     { "name": "publicRoom", "src": "publicRoom", "col": 0, "row": 0, "w": 13, "h": 12 },
     { "name": "smithyRoom", "src": "smithyRoom", "col": 0, "row": 0, "w": 13, "h": 12 },
-    { "name": "millRoom", "src": "millRoom", "col": 0, "row": 0, "w": 13, "h": 12 }
+    { "name": "millRoom", "src": "millRoom", "col": 0, "row": 0, "w": 13, "h": 12 },
+    { "name": "upperRoom", "src": "upperRoom", "col": 0, "row": 0, "w": 13, "h": 12 }
   ],
   "sheets": {
     "tiny-waterfall": {
@@ -727,7 +729,9 @@
       "copper-blade": "copper-blade-16x16.png",
       "bed-carried": "bed-carried-16x16.png",
       "table-carried": "table-carried-16x16.png",
-      "chair-carried": "chair-carried-16x16.png"
+      "chair-carried": "chair-carried-16x16.png",
+      "stairs-up": "stairs-up-16x32.png",
+      "stairs-down": "stairs-down-16x32.png"
     },
     "portraits": {
       "size": 64,

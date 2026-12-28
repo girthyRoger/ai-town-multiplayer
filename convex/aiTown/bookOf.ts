@@ -5,7 +5,7 @@
 import { SMITHY_CONTRACT, knows } from '../contract';
 import { TITLES } from './books';
 import { BUILDS, WORKBENCH, isBuild } from './builds';
-import { worksAs } from './fires';
+import { burnsLogs, worksAs } from './fires';
 import { aThing, capital, listNames } from './names';
 import { PUBLIC_HOUSE } from './publicHouse';
 import { BookId, RECIPES } from './recipeTable';
@@ -41,7 +41,7 @@ export const BOOK_OF = {
   works: (work: string): BookId | undefined => WORK[work as WorkKind],
   crops: (): BookId => 'farming',
   foods: (): BookId => 'cooking',
-  fires: (): BookId => 'cooking',
+  fires: (fire: string): BookId => (burnsLogs(fire) ? 'cooking' : 'smithing'),
   // What a thing holds is told with what is made there.
   containers: (container: string) => Object.values(RECIPES).find(({ at, from }) => at === worksAs(container) && from === 'thing')?.book,
   // How many of them the arms carry, how long they keep, and what the town's stand pays.

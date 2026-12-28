@@ -57,7 +57,8 @@
   "board": {"class":"prop.board","walkableRows":[0,0]},
   "publicRoom": "interior",
   "smithyRoom": "interior",
-  "millRoom": "interior"
+  "millRoom": "interior",
+  "upperRoom": "interior"
  },
  "empty": ["empty"]
 }

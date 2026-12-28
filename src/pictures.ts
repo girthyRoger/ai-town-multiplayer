@@ -5,7 +5,7 @@ import type { Faces } from '../convex/aiTown/fittings';
 import { CropStage } from '../convex/aiTown/soil';
 import { WATER } from '../convex/aiTown/stacks';
 import { CHEST } from '../convex/aiTown/stores';
-import { BED, ThingDef, ThingState } from '../convex/aiTown/things';
+import { BED, STAIRS, ThingDef, ThingState } from '../convex/aiTown/things';
 import { COPPER_ROCK, IRON_ROCK, RUBBLE } from '../convex/aiTown/toldKinds';
 
 // Which of the page's pictures (data/art/manifest.json, `ui.images`) shows what.
@@ -54,12 +54,16 @@ export const THING_PICTURES: Record<string, Drawn> = {
   'potted plant': { name: 'potted-plant', x: 2, y: 1, w: 11, h: 14 },
   // While it is not lit: LIGHTS has how it burns.
   candlestick: { name: 'candlestick', x: 3, y: 2, w: 9, h: 13 },
+  // Those that lead up; by the floor they are on, in `thingPicture`.
+  [STAIRS]: { name: 'stairs-up', x: 0, y: 0, w: 16, h: 32 },
   [COPPER_ROCK]: { name: 'copper-rock', x: 0, y: 0, w: 16, h: 16 },
   [IRON_ROCK]: { name: 'iron-rock', x: 0, y: 0, w: 16, h: 16 },
   [RUBBLE]: { name: 'mined-rock', x: 0, y: 0, w: 16, h: 16 },
 };
 /** The straw in a lean-to, what of it shows between the posts. */
 export const STRAW_IN_LEAN_TO: Drawn = { name: 'straw-in-lean-to', x: 2, y: 1, w: 28, h: 14 };
+/** The stairs as the floor above has them. */
+const STAIRS_DOWN: Drawn = { ...THING_PICTURES[STAIRS], name: 'stairs-down' };
 /** A chair by the way it faces: at the left end of a table, to the right. */
 export const CHAIRS: Record<Faces, Drawn> = {
   down: THING_PICTURES.chair,
@@ -67,9 +71,9 @@ export const CHAIRS: Record<Faces, Drawn> = {
   right: { name: 'chair-left', x: 3, y: -3, w: 10, h: 18 },
   left: { name: 'chair-right', x: 3, y: -3, w: 10, h: 18 },
 };
-/** How one is drawn now: a rock that was mined is rubble until its ore is back (town-beo.6), and a chair is turned to its table. */
+/** How one is drawn now: a rock that was mined is rubble until its ore is back (town-beo.6), a chair is turned to its table, and stairs lead up or down (`stairsOf`, mapNow.ts). */
 export const thingPicture = ({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, states: ReadonlyMap<string, ThingState>, faces?: Faces): Drawn | undefined =>
-  kind === 'chair' && faces ? CHAIRS[faces] : THING_PICTURES[states.get(id)?.minedFor === undefined ? kind : RUBBLE];
+  kind === 'chair' && faces ? CHAIRS[faces] : kind === STAIRS && id.endsWith(':down') ? STAIRS_DOWN : THING_PICTURES[states.get(id)?.minedFor === undefined ? kind : RUBBLE];
 
 /** What gives light where it is placed, and is always lit there: a picture whose `frames` are side by side, each `w` wide. */
 export const LIGHTS: Record<string, Drawn & { frames: number }> = { candlestick: { name: 'candlestick-lit', frames: 4, x: 1, y: -17, w: 16, h: 32 } };

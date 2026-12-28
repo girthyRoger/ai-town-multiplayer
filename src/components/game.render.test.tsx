@@ -38,10 +38,20 @@ beforeEach(() => void (shown = undefined));
 /** The title of the card that is open, and the room the page says it is in. */
 const page = () => {
   const html = renderToStaticMarkup(<Game footerHeight={0} />).replaceAll('&#x27;', "'");
-  return [/<h2[^>]*>([^<]+)</.exec(html)?.[1], /Inside ([^:]+):/.exec(html)?.[1]];
+  return [/<h2[^>]*>([^<]+)</.exec(html)?.[1], />(?:Inside|(?:Up|Down)stairs in) ([^:]+):/.exec(html)?.[1]];
 };
 const BAKERY = 'bakery:3,3';
 const oven = () => game.worldMap.things.find((t) => t.kind === 'oven' && t.area === BAKERY)!.id;
+
+test('the label says which floor is shown, and the building\'s card is open on both (town-1cf.1)', () => {
+  page();
+  tap.setSelectedElement({ kind: 'thing', id: BAKERY });
+  for (const [room, label] of [[BAKERY, 'Downstairs in'], [`${BAKERY}:upstairs`, 'Upstairs in']]) {
+    tap.setViewing(room);
+    expect(page()).toEqual(['Bakery', "Bram's bakery"]);
+    expect(renderToStaticMarkup(<Game footerHeight={0} />)).toContain(`${label} `);
+  }
+});
 
 test("a building's card is open with its room, and closed as the room is left", () => {
   expect(page()).toEqual([undefined, undefined]);

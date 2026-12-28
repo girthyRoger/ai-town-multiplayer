@@ -22,7 +22,7 @@ import { internal } from './_generated/api';
 import { characters, Descriptions } from '../data/characters';
 // The town's own size: the grid is wider, for the rooms inside buildings (areas.ts).
 import { mapheight, townwidth as mapwidth } from '../data/town-map';
-import { areaAt, areaName } from './aiTown/areas';
+import { areaAt, areaName, buildingOf, floorOf, insideText, isUpstairs } from './aiTown/areas';
 import { keepWorldAlive } from './world';
 import {
   approachCell,
@@ -108,7 +108,7 @@ import { RENTS, USE_OF, feesDue, isByNight, isRented, kindsToRent, lettingTo, pl
 import { applyRent } from './aiTown/rentCommands';
 import { FishPlan, planFish } from './aiTown/fishing';
 import { seedOf } from './aiTown/chance';
-import { FIREPLACE, FIRE_PIT, STOVE, fireShown, hasFire } from './aiTown/fires';
+import { FIREPLACE, FIRE_PIT, STOVE, burnsLogs, fireShown } from './aiTown/fires';
 import { ANVIL, FURNACE } from './aiTown/fittings';
 import { ChopPlan, planChop } from './aiTown/chopping';
 import { isFelled } from './aiTown/trees';
@@ -131,6 +131,7 @@ import {
   bedFor,
   BERRY_BUSH,
   DOOR,
+  STAIRS,
   SOIL,
   ThingInView,
   ThingState,
@@ -253,6 +254,7 @@ import { jobsView } from './aiTown/jobs';
 import { mayWork, permissionsView } from './aiTown/permissions';
 import { tradeTold } from './aiTown/practice';
 import { moodSpeedsWork, spiritsOf } from './aiTown/workSpeed';
+import { homeWordOf } from './aiTown/comfort';
 import { bedsOnBoard, mayEmpty, storeCalled } from './aiTown/homes';
 import { unpack } from './aiTown/placed';
 import { loadPlaced } from './aiTown/rows';
@@ -731,6 +733,9 @@ export const look = query({
     }
     // Reading `look` never uses up events: it only says how many are waiting (town-s9n).
     const eventLog = await eventLogStatus(ctx.db, world._id, tokenDoc._id);
+    // An older CLI, to which they are a door into a room, waits after `door` until it is told that it is in one: until the engine has
+    // taken the stairs it is in none, or it would show the floor that it is leaving.
+    const onStairs = !!me?.inside && kindFor(args.contract, STAIRS) !== STAIRS && (await hasSent(ctx.db, worldStatus.engineId, me.id, 'useStairs'));
     // What I am doing, and why (town-a4x.4).
     const doing = epic && me
       ? await myActivity(ctx.db, worldStatus.engineId, world, me, nameOf)
@@ -751,8 +756,8 @@ export const look = query({
               ...(me.pathfinding ? { destination: roundPoint(me.pathfinding.destination) } : {}),
               // Seen from outside, so in `look`; the meter itself is only in `character` (town-3xm.1).
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
-              // In a room (town-4rn.4): which building's.
-              ...(me.inside ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside) } } : {}),
+              // In a room (town-4rn.4): which building's; and where there are two floors, on which (town-1cf.1).
+              ...(me.inside && !onStairs ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside), ...insideFloor(lookMap?.areas, me.inside), ...homeNow(me.inside, carry) } } : {}),
               // Asleep, and where (town-4rn.3).
               // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: spotFor(me.sleep!.on, args.contract), canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
@@ -1118,10 +1123,18 @@ export const move = mutation({
       throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${map?.townWidth ?? width}x${height})${hint ? `. ${hint}` : ''}`);
     }
     if (there !== me.inside) {
+      // An older CLI knows the stairs as a door.
+      const stairs = kindFor(args.contract, STAIRS) === STAIRS ? 'town move stairs, then town stairs' : 'town move door, then town door';
+      const [here, building] = [buildingOf(me.inside), buildingOf(there)];
+      const cell = `(${args.x}, ${args.y})`;
       throw new ConvexError(
-        me.inside
-          ? `(${args.x}, ${args.y}) is outside this room. The door leads out: town move door, then town door.`
-          : `(${args.x}, ${args.y}) is inside ${areaName(map?.areas, there)}. Its door leads in: town move door, then town door.`,
+        me.inside && here === building
+          ? `${cell} is ${isUpstairs(there) ? 'upstairs' : 'downstairs'}. The stairs lead there: ${stairs}.`
+          : isUpstairs(me.inside)
+            ? `${cell} is outside ${areaName(map?.areas, here)}. The stairs lead down to its door: ${stairs}.`
+            : me.inside
+              ? `${cell} is outside this room. The door leads out: town move door, then town door.`
+              : `${cell} is ${insideText(map?.areas, there!)}. Its door leads in${isUpstairs(there) ? ', and its stairs up' : ''}: town move door, then town door.`,
       );
     }
     refuseIfFainted(me, 'move', args.contract);
@@ -1516,7 +1529,7 @@ function putInto(thing: ThingDef, { states, makerOf, town }: CarryState, contrac
   if (thing.kind === BARREL) return { state: barrelWord(states, thing.id) };
   const holds = knows(contract, FOODS_CONTRACT) ? { holds: goodsIn(states, thing, contract) } : {};
   if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!makerOf(thing.id), contract), ...(knows(contract, FIRE_CONTRACT) ? fireShown(states, thing) : {}), ...holds };
-  if (!hasFire(thing.kind)) return holds;
+  if (!burnsLogs(thing.kind)) return holds;
   const { fire, ...burns } = fireShown(states, thing);
   return { state: fire, ...burns, ...holds };
 }
@@ -1865,7 +1878,7 @@ export const read = mutation({
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
     const counters = await countersNow(ctx.db, world);
     await noteBoardRead(ctx.db, world, tokenDoc._id, counters);
-    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)).placed, world.clock, (bed) => world.players.some((p) => p.sleep?.thingId === bed)), counters }, args.contract);
+    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)), world.clock, (bed) => world.players.some((p) => p.sleep?.thingId === bed)), counters }, args.contract);
     if (knows(args.contract, DEALS_CONTRACT)) {
       // What the town keeps for me, told to me alone (town-g8u.3).
       const items = keptItems((await carryState(ctx.db, worldStatus.engineId, world)).town.world.kept, me.human);
@@ -2370,21 +2383,70 @@ export const door = mutation({
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     refuseIfFainted(me, 'use a door', args.contract);
-    const talking = world.conversations.some((c) =>
-      c.participants.some((m) => m.playerId === me.id && (m.status.kind === 'participating' || m.status.kind === 'walkingOver')),
-    );
-    if (talking) {
+    if (isTalking(world, me.id)) {
       throw new ConvexError("You can't go through a door while you're in a conversation. Leave it first.");
     }
     const map = await loadMap(ctx.db, world);
-    const through = thingWithinReach(map?.things ?? [], DOOR, me);
+    const things = map?.things ?? [];
+    // An older CLI is told that the stairs are a door, into the other floor.
+    const knowsStairs = kindFor(args.contract, STAIRS) === STAIRS;
+    const through = thingWithinReach(knowsStairs ? things : things.map((t) => (t.kind === STAIRS ? { ...t, kind: DOOR } : t)), DOOR, me);
     if (!through) {
-      throw new ConvexError("You're not next to a door. town move door walks to the nearest one in view.");
+      throw new ConvexError(
+        knowsStairs && isUpstairs(me.inside)
+          ? "There's no door up here. The stairs lead down to it: town move stairs, then town stairs."
+          : "You're not next to a door. town move door walks to the nearest one in view.",
+      );
     }
     await keepWorldAlive(ctx, worldStatus);
+    if (through.area && through.leads) {
+      await sendInput(ctx, worldStatus, 'useStairs', { playerId: me.id });
+      return { way: 'in' as const, place: areaName(map?.areas, through.leads) };
+    }
     await sendInput(ctx, worldStatus, 'useDoor', { playerId: me.id });
     const way = through.area ? ('out' as const) : ('in' as const);
     return { way, place: areaName(map?.areas, through.area ?? through.leads) };
+  },
+});
+
+/** Whether someone is in a conversation, or on their way to one: they don't leave the room then. */
+const isTalking = (world: WorldDoc, id: string) =>
+  world.conversations.some((c) => c.participants.some((m) => m.playerId === id && (m.status.kind === 'participating' || m.status.kind === 'walkingOver')));
+
+/** Whether someone has sent an input that the engine has not taken in yet. */
+async function hasSent(db: DatabaseReader, engineId: Id<'engines'>, playerId: string, name: string): Promise<boolean> {
+  const engine = await db.get(engineId);
+  const pending = await db
+    .query('inputs')
+    .withIndex('byInputNumber', (q) => q.eq('engineId', engineId).gt('number', engine?.processedInputNumber ?? -1))
+    .collect();
+  return pending.some((input) => input.name === name && input.args?.playerId === playerId);
+}
+
+/** Of a building with two floors, which one someone is on, and what the building is called. */
+function insideFloor(areas: Parameters<typeof floorOf>[0], id: string) {
+  // None once it is taken down, until the engine has put them out of it.
+  const floor = areas?.some((a) => a.id === id) && floorOf(areas, id);
+  return floor ? { floor, building: areaName(areas, buildingOf(id)) } : {};
+}
+
+// Take the stairs next to me (town-1cf.1) to the other floor of the building. Refused in a conversation, as a door is.
+export const stairs = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfFainted(me, 'use the stairs', args.contract);
+    if (isTalking(world, me.id)) {
+      throw new ConvexError("You can't use the stairs while you're in a conversation. Leave it first.");
+    }
+    const map = await loadMap(ctx.db, world);
+    const flight = thingWithinReach(map?.things ?? [], STAIRS, me);
+    if (!flight) {
+      throw new ConvexError("You're not next to any stairs. town move stairs walks to those in view.");
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'useStairs', { playerId: me.id });
+    return { way: isUpstairs(flight.leads) ? ('up' as const) : ('down' as const), place: areaName(map?.areas, buildingOf(flight.area)) };
   },
 });
 
@@ -2696,6 +2758,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   bed: (contract) => `A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.${knows(contract, HOMES_CONTRACT) ? ' A bed in somebody\'s house is for its owner, or for whoever pays the price that the owner asks for a night, with town rent next to it.' : ''}${pieceEffect(BED, contract)}`,
   [DRAUGHTS_TABLE]: 'The draughts table has two chairs, for two players to play draughts across it: next to it, town draughts <name> sits you down and asks someone to play, and town sit only sits down.',
   door: 'A door leads into a building, or back out: next to one, town door goes through it.',
+  [STAIRS]: 'Stairs lead to the other floor of a building: next to them, town stairs takes you up or down.',
   // What can be done with a person, and nothing of what it is good for (town-eno.6): loneliness
   // is a feeling now, and nothing told names a remedy for one.
   person:
@@ -2827,7 +2890,7 @@ async function effectsInWake(
   const map = await mapAfter(db, world, carry);
   const seen = map ? asTold(contract, thingsFrom(world, me, map, () => '', undefined, carry)) : [];
   // Furniture is goods too, and is told of once.
-  for (const kind of new Set([BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, FIREPLACE, WORKBENCH, STRAW_BED, LEAN_TO, COPPER_ROCK, IRON_ROCK, RUBBLE, FURNACE, ANVIL, MILLSTONE, SAW_BENCH, COUNTER])) {
+  for (const kind of new Set([BERRY_BUSH, BED, DOOR, STAIRS, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, FIREPLACE, WORKBENCH, STRAW_BED, LEAN_TO, COPPER_ROCK, IRON_ROCK, RUBBLE, FURNACE, ANVIL, MILLSTONE, SAW_BENCH, COUNTER])) {
     if (!knowsThing(contract, kind)) continue;
     if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   }
@@ -2880,6 +2943,12 @@ function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefi
   const canPlace = knows(contract, FURNITURE_CONTRACT) && !outCold(me) && !inTalk(world, me) && planPlace(carry!.town.world.placed, carry!.carrierOf(me.id)!).ok;
   const actions = [...(canPlace ? [`place ${carrying.kind}`] : []), ...(canEat ? [`eat ${carrying.kind}`] : []), ...(canHang ? [`equip ${carrying.kind}`] : []), ...(canGut ? ['gut'] : [])];
   return { carrying: { ...shown(carrying, contract), ...(actions.length ? { actions } : {}) } };
+}
+
+/** The word for the home I am in (town-eno.27), if it is one: never what it lacks. A CLI may ignore it. */
+function homeNow(inside: string, carry: CarryState | undefined) {
+  const home = carry && homeWordOf(carry.town.world.placed, carry.states, inside);
+  return home ? { home } : {};
 }
 
 /** The tools on my belt, to a CLI that is told of tools, and what can be done with each now; absent: none. */
@@ -3021,11 +3090,16 @@ export const moveTo = mutation({
       const inView = map ? asTold(args.contract, thingsFrom(world, me, map, (id) => playerName(info, id), undefined, carry)).filter((t) => t.kind === kind) : [];
       if (inView.length === 0) memory = remembered();
       if (nearest && inView.length === 0 && !memory) {
-        throw new ConvexError(`You can't see ${lies ? `any ${some(kind)}` : aThing(kindName(args.contract, kind))} from here.`);
+        throw new ConvexError(
+          kind === STAIRS ? "You can't see any stairs from here. A smithy, a bakery and a mill have them inside." : `You can't see ${lies ? `any ${some(kind)}` : aThing(kindName(args.contract, kind))} from here.`,
+        );
       }
-      // Of fields, their own before anyone else's.
-      const thing = nearest ? inView.find((t) => t.kind === SOIL && t.mine) ?? inView[0] : inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
+      // Of fields, their own before anyone else's; of doors in a room, the way out before the stairs, which an older CLI is told are one.
+      const thing = nearest ? inView.find((t) => t.kind === SOIL && t.mine) ?? inView[0] : inView.find((t) => t.kind === DOOR && t.state === 'out') ?? inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
       if (!thing && !memory) {
+        if (inView.length === 0 && kind === DOOR && isUpstairs(me.inside)) {
+          throw new ConvexError("There's no door up here. The stairs lead down to it: town move stairs, then town stairs.");
+        }
         if (inView.length === 0) {
           throw new ConvexError(`You can't see a ${kind} from here.${FURTHER_AFIELD}`);
         }
