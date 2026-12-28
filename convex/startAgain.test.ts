@@ -127,6 +127,8 @@ test('what is kept is untouched, what is cleared is empty, and there is a new wo
   expect(world._id).not.toBe(oldWorld._id);
   expect(world).toMatchObject({ players: [], agents: [], conversations: [] });
   expect(world).not.toHaveProperty('chapter');
+  // Its public house is boarded up (publicHouse.ts), as any new town's is.
+  expect(t.rows('worlds').map((w: any) => w.things)).toEqual([[{ id: 'public-house', wear: 100 }]]);
   expect(t.rows('maps')[0].things.map((x: any) => x.kind)).toEqual(expect.arrayContaining(['stand', 'board', 'chest']));
 });
 

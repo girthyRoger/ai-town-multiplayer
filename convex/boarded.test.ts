@@ -103,7 +103,10 @@ describe('boarded up', () => {
     expect(things.find((x: any) => x.id === 'public-house')).toMatchObject({ kind: 'public house', text: says(30), inReach: true, actions: ['repair'] });
     expect(things.find((x: any) => x.id === 'public-house').wear).toBeUndefined();
     expect(things.some((x: any) => x.kind === 'door')).toBe(false);
-    expect(places.find((p: any) => p.id === 'public-house').description).toBe('Boarded up: nobody can go in until it is mended with wood.');
+    const place = places.find((p: any) => p.id === 'public-house');
+    expect(place.description).toBe('Boarded up: nobody can go in until it is mended with wood.');
+    // By that a CLI tells it once, as the thing.
+    expect(place.where).toBe(things.find((x: any) => x.id === 'public-house').where);
     const { about } = await t.on('Ada', look, { about: 'public house' });
     expect(about).toMatchObject({ name: 'the public house', text: `Boarded up: nobody can go in until it is mended with wood. ${says(30)}` });
     expect(await t.on('Bo', moveTo, { target: 'public house' })).toMatchObject({ destination: { y: AT_DOOR.y }, already: false });
@@ -131,12 +134,13 @@ describe('boarded up', () => {
     ['a look at the bookshelf', look, { about: 'bookshelf' }],
     ['a cell of its room', move, { x: 79, y: 5 }],
     ['repair with no wood', repair],
+    ['repair with other goods', repair, {}, { carrying: { kind: 'wheat', count: 3 } }],
   ])('%s: whoever looks for it is told so, and sent nowhere', async (_, fn, args = {}, has = {}) => {
     const t = await town({ as: { Ada: has } });
     const why = await t.refused('Ada', fn, args);
     expect(why).toContain(says(30));
     expect(why.split('boarded up')).toHaveLength(2);
-    expect(why).not.toMatch(/Nearest|further|town move door, then/i);
+    expect(why).not.toMatch(/at the bookshelf|Nearest|further|town move door, then/i);
   });
 
   test('and from out of sight of it, the same', async () => {
@@ -290,7 +294,9 @@ describe('once it is open', () => {
 
   test('the stove wears with use, and the house never does', () => {
     const states = new Map<string, any>();
-    for (let n = 0; n < 1000; n++) for (const thing of [{ id: STOVE, kind: 'stove' }]) wearByMaking(states, thing);
+    const stove = defaultWorldMap().things!.find((t) => t.id === STOVE)!;
+    expect(stove.area).toBe('public-house');
+    for (let n = 0; n < 1000; n++) wearByMaking(states, stove);
     expect([...states.values()]).toEqual([{ id: STOVE, wear: 100 }]);
   });
 });
