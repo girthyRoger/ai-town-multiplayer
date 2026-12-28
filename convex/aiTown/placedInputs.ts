@@ -3,6 +3,7 @@ import { townOf } from './command';
 import { whyNotThere } from './ground';
 import { inputHandler } from './inputHandler';
 import { addPlaced, finishPlaced, placedId } from './placed';
+import { sleepUnderRoof } from './raising';
 import { whoValidator } from './soil';
 import { mustEmpty, takeDown } from './takeDown';
 
@@ -21,10 +22,13 @@ export const placedInputs = {
         game.happened(takeDown(town, id));
         return null;
       }
-      const whyNot = whyNotThere({ kind, x, y, owned: !!owner }, { map, soil: world.soil });
+      const whyNot = whyNotThere({ kind, x, y, owned: !!owner }, { map, soil: world.soil }, world.placed);
       if (whyNot) throw new Error(whyNot);
       addPlaced(world, { kind, x, y, ...(owner ? { owner } : {}), site: { brought: [], done: 0 } });
-      if (!site) finishPlaced(world, id);
+      if (!site) {
+        finishPlaced(world, id);
+        sleepUnderRoof(game, id);
+      }
       game.rejoin('putUp');
       return null;
     },

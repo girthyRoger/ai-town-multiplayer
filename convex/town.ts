@@ -104,7 +104,7 @@ import { FOODS, isFood } from './aiTown/foods';
 import { MakePlan, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
 import { outOfArms } from './aiTown/recipeTable';
 import { applyPick, planPick } from './aiTown/picking';
-import { RENTS, USE_OF, feesDue, isRented, kindsToRent, lettingTo, planRent, rentRefusal, rentedText } from './aiTown/rents';
+import { RENTS, USE_OF, feesDue, isByNight, isRented, kindsToRent, lettingTo, planRent, rentRefusal, rentedText } from './aiTown/rents';
 import { applyRent } from './aiTown/rentCommands';
 import { FishPlan, planFish } from './aiTown/fishing';
 import { seedOf } from './aiTown/chance';
@@ -182,7 +182,7 @@ import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating, sittersAt } from '
 import { draughtsView, gameOf, legalView, mustStaySeated, pairOf } from './aiTown/draughts';
 import { closeEnough, planMeeting } from './aiTown/conversation';
 import { moveNamed } from './aiTown/draughtsRules';
-import { SLEEP_SPOTS, canGetUp, maySleep, outCold, outColdText, sleptOut } from './aiTown/rest';
+import { SLEEP_SPOTS, SleepSpotId, canGetUp, maySleep, outCold, outColdText, sleptOut, spotFor } from './aiTown/rest';
 import { dayGone, timeView } from './aiTown/clock';
 import {
   CHEST,
@@ -228,7 +228,8 @@ import {
 import { Keeping, countHeld } from './aiTown/belongings';
 import { beltTold, planEquip, planUnequip, toolEffect } from './aiTown/belt';
 import type { Taking } from './aiTown/belt';
-import { WORKBENCH } from './aiTown/builds';
+import { shelterTold } from './aiTown/bookOf';
+import { LEAN_TO, STRAW_BED, WORKBENCH } from './aiTown/builds';
 import { COUNTER, MILLSTONE, SAW_BENCH } from './aiTown/fittings';
 import { TOOLS, isTool } from './aiTown/tools';
 import * as toolsApi from './api/tools';
@@ -728,7 +729,7 @@ export const look = query({
               ...(me.inside ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside), ...canBuildHere(world, me, carry, args.contract) } } : {}),
               // Asleep, and where (town-4rn.3).
               // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
-              ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: me.sleep!.on, canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
+              ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: spotFor(me.sleep!.on, args.contract), canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
               // Asleep, how many memories are fading, for `town dream` (town-w80.3).
               ...(lookFading ? { fading: lookFading } : {}),
               // On a chair at the draughts table (town-7lw.1).
@@ -2365,7 +2366,8 @@ export const rent = mutation({
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
     const mine = meAfter(carry, me, 'rent anything', args.contract);
     const map = await mapAfter(ctx.db, world, carry);
-    const isWanted = ({ kind }: { kind: string }) => wanted === undefined || kind === wanted;
+    // By the kind they are told it is: a lean-to is a bed to an older CLI.
+    const isWanted = ({ kind }: { kind: string }) => wanted === undefined || kindFor(args.contract, kind) === wanted;
     const on = [(map?.things ?? []).filter(isWanted), lettingTo(carry.town.world, mine.human), mine, (id: string) => world.players.some((p) => carry.carrierOf(p.id)?.sleep?.thingId === id)] as const;
     // A CLI from before homes can't say which, and pays for the nearest.
     const kinds = knows(args.contract, HOMES_CONTRACT) ? kindsToRent(...on) : [];
@@ -2374,7 +2376,7 @@ export const rent = mutation({
     if (!plan.ok) {
       const why = inWordsOf(args.contract, rentRefusal(plan, wanted));
       if (plan.reason !== 'none') throw new ConvexError(why);
-      throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isWanted(t) && (t.kind === BED ? t.rent : isRented(t.kind))), ', and nothing in view.'));
+      throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => isWanted(t) && (isByNight(t.kind) ? t.rent : isRented(t.kind))), ', and nothing in view.'));
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'rent', { playerId: me.id, thing: plan.thing, price: plan.price, answered: { character: mine.human! } });
@@ -2464,7 +2466,7 @@ export const sleep = mutation({
       : 0;
     const fading = count ? { fading: count } : {};
     if (me.sleep) {
-      return { on: me.sleep.on, where: SLEEP_SPOTS[me.sleep.on].told, already: true, ...fading };
+      return { on: spotFor(me.sleep.on, args.contract), where: SLEEP_SPOTS[me.sleep.on].told, already: true, ...fading };
     }
     refuseIfFainted(me, 'sleep', args.contract);
     const talking = world.conversations.some((c) =>
@@ -2480,15 +2482,15 @@ export const sleep = mutation({
     // It has the walk they are on go on until now, so that is where they are, not where its last step saved them.
     const carry = await carryState(ctx.db, worldStatus.engineId, world, true);
     const { bed } = bedFor(carry.town, { ...me, position: positionAt(me, Date.now()) });
-    if (!maySleep(me.energy, bed ? 'bed' : 'ground')) {
+    const on = bed ? (bed.kind as SleepSpotId) : 'ground';
+    if (!maySleep(me.energy, on)) {
       throw new ConvexError("You're not tired.");
     }
     await keepWorldAlive(ctx, worldStatus);
     // Before the sleep is sent: from then on my arms count as empty (carryState).
     const dropping = await willDrop(ctx, worldStatus, world, me, args.contract);
     await sendInput(ctx, worldStatus, 'sleep', { playerId: me.id, ...(bed ? { at: bed.id } : {}), ...because });
-    const on = bed ? ('bed' as const) : ('ground' as const);
-    return { on, where: SLEEP_SPOTS[on].told, already: false, ...dropping, ...fading };
+    return { on: spotFor(on, args.contract), where: SLEEP_SPOTS[on].told, already: false, ...dropping, ...fading };
   },
 });
 
@@ -2892,6 +2894,9 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
       : 'An oven bakes bread, one flour and one water each, while it is lit: next to one, town put loads the flour or the water you carry, and town bake bakes.') + rentEffect(OVEN, contract, price),
   [STAND]: (contract) => `A stand: the town buys ${listNames(goodsBought(STAND, (kind) => knowsStack(contract, kind)).map(([kind]) => some(kind)))} here. In front of one, on its south side, town sell sells what you carry.`,
   ...Object.fromEntries(Object.keys(TOOLS).map((kind) => [kind, toolEffect(kind)])),
+  // What these take is told for nothing, as no other building's is (town-4rn.22).
+  [STRAW_BED]: `A straw bed is slept on out in the town, by whoever made it: next to one of yours, town sleep sleeps on it. ${shelterTold(STRAW_BED)} town build straw bed makes one of the wheat you carry. It wears out after some nights.`,
+  [LEAN_TO]: `A lean-to is a roof over a straw bed, for one to sleep in: its builder, or whoever pays the price that they ask for a night, with town rent next to it. ${shelterTold(LEAN_TO)} Next to a straw bed of yours, town build lean-to puts one over it. It stays when the straw wears out, and new straw can be laid in it.`,
   [WORKBENCH]: 'A workbench is where tools are made, for anyone to use: next to one, town make <tool> makes one of what you carry.',
   // Of ore and metal (town-beo.6, town-beo.7), never what anything is made of, or how much comes of it: the books tell that.
   [COPPER_ROCK]: 'A copper rock has ore in it: next to one, with a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again.',
@@ -2955,7 +2960,7 @@ async function effectsInWake(
   if (world.players.some((p) => p.id !== me.id && p.inside === me.inside && canSeePlayer(me.position, p.position))) kinds.push('person');
   const map = await mapAfter(db, world, carry);
   const seen = map ? asTold(contract, thingsFrom(world, me, map, () => '', undefined, carry)) : [];
-  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, FIREPLACE, WORKBENCH, COPPER_ROCK, IRON_ROCK, RUBBLE, FURNACE, ANVIL, MILLSTONE, SAW_BENCH, COUNTER]) {
+  for (const kind of [BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, FIREPLACE, WORKBENCH, STRAW_BED, LEAN_TO, COPPER_ROCK, IRON_ROCK, RUBBLE, FURNACE, ANVIL, MILLSTONE, SAW_BENCH, COUNTER]) {
     if (!knowsThing(contract, kind)) continue;
     if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   }

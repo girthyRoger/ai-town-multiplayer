@@ -34,11 +34,17 @@ export type Build = {
 
 const HOUSE = 'structure.house';
 export const WORKBENCH = 'workbench';
+/** What one sleeps on before there is a house, and what goes over it (shelter.ts). */
+export const STRAW_BED = 'straw bed';
+export const LEAN_TO = 'lean-to';
 /** Where something is being built, as a thing: ground that is held, and can be walked across. */
 export const BUILDING_SITE = 'building site';
 export const BUILDS: Record<string, Build> = {
   [FIRE_PIT]: { names: ['campfire', FIRE_PIT], size: [1, 1], takes: { [WOOD]: 3 } },
   [WORKBENCH]: { names: [WORKBENCH, 'bench'], size: [1, 1], takes: { [WOOD]: 10 }, owned: true },
+  // As long as someone lies on the ground. A lean-to stands on the very cells of the straw bed that it goes over; its roof is drawn over those behind it.
+  [STRAW_BED]: { names: [STRAW_BED, 'straw beds', 'straw', 'bed of straw'], size: [2, 1], takes: { wheat: 5 }, owned: true },
+  [LEAN_TO]: { names: [LEAN_TO, 'lean-tos', 'lean to', 'leanto', 'shelter'], size: [2, 1], takes: { [WOOD]: 20 }, owned: true },
   smithy: { names: ['smithy', 'forge'], size: [5, 6], takes: { [WOOD]: 60 }, tool: 'hammer', owned: true, classId: HOUSE, door: [1, 2], room: 'smithyRoom' },
   sawmill: {
     names: ['sawmill'], size: [4, 4], takes: { [WOOD]: 40, 'copper blade': 1 }, tool: 'hammer', owned: true, classId: HOUSE,
@@ -63,14 +69,17 @@ export const MOVED_ASIDE = {
 };
 
 /** What someone is told whose building stands, or who worked on it as it was finished. */
-export const builtText = (kind: string, mine: boolean) => `${mine ? 'Your' : 'The'} ${(BUILDS[kind] ?? FITTINGS[kind]).names[0]} is finished, and stands.`;
+export const builtText = (kind: string, mine: boolean) => `${mine ? 'Your' : 'The'} ${(BUILDS[kind] ?? FITTINGS[kind]).names[0]} is finished, and ${kind === STRAW_BED ? 'can be slept on' : 'stands'}.`;
 
 // What becomes of what a player built, and nobody used or worked on for too long (town-b4k.11).
 const LAPSED = {
   gone: (is: string) => `Nobody worked on your building site (${aThing(is)}) for too long, and the ground is free again. What was brought lies there.`,
   anyones: (is: string) => `Nobody used your ${is} for too long, and anyone may take it down now.`,
   abandoned: (is: string) => `Nobody used your ${is} for too long. It is abandoned: what is in it is for anyone, and anyone may take it down.`,
-  // By another, after either of those two.
+  // Straw that was slept on until nothing was left of it (shelter.ts): by itself, or in a lean-to.
+  wornOut: (is: string) => `Your ${is} is worn out, and nothing is left of it.`,
+  strawGone: () => 'The straw in your lean-to is worn out, and nothing is left of it. The lean-to stands, and new straw can be laid in it.',
+  // By another, after either of the two before that.
   pulledDown: (is: string) => `Somebody took down the ${is} that you had left unused for too long.`,
 };
 export type Lapsed = keyof typeof LAPSED;

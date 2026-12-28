@@ -28,6 +28,8 @@ import { BookView, bookActions, booksView, shelfText } from './books';
 import { BUILDING_SITE, BUILDS } from './builds';
 import { FITTINGS } from './fittings';
 import { mayEmpty, mayUse, ownedText } from './homes';
+import { LEAN_TO, STRAW_BED } from './builds';
+import { canBeSleptIn } from './shelter';
 import type { Placed } from './placed';
 import { FISHING_SPOT, STUMP, TREE, withinReach } from './reach';
 import { tellUpkeep } from './buildTellers';
@@ -44,7 +46,7 @@ import { isStore, storeHolds } from './stores';
 import { WINDMILL, Work, planMill } from './crafting';
 import { planPick } from './picking';
 import { askedAs, foodsMade, planMake } from './recipes';
-import { LettingOf, RentView, dueOf, lettingTo, lettingView, maySleepBy, maySleepIn, planPrice, planRent } from './rents';
+import { LettingOf, RentView, dueOf, isByNight, lettingTo, lettingView, maySleepBy, maySleepIn, planPrice, planRent } from './rents';
 import { type Farming, plantActions } from './farming';
 import { planReap, planSow, planWater } from './fieldWork';
 import { Soil, doneBy, fieldText, fieldsInView, isOwn } from './fields';
@@ -58,6 +60,8 @@ export const BERRY_BUSH = 'berry bush';
 // the ground (rest.ts). One sleeper to a bed. A door (town-4rn.4): next to one, `door` takes the
 // player through it, into a building's room or back out to its doorstep.
 export const BED = 'bed';
+/** All that is slept in, the most restful first (rest.ts). */
+const BEDS = [BED, LEAN_TO, STRAW_BED];
 export const DOOR = 'door';
 // A field of tilled soil (town-ryd.2, farming.ts), made and unmade while the town runs, as stacks are.
 export const SOIL = 'tilled soil';
@@ -203,14 +207,18 @@ export function thingWithinReach(
 
 type Sleepers = Pick<Town, 'world' | 'players'> & { readonly things: ThingDef[] };
 /**
- * The bed that someone lies down in: the nearest within their reach that is free and that they may sleep in now. `at`: only that
+ * The bed that someone lies down in: the nearest within their reach that is free and that they may sleep in now, of the kind that rests
+ * them the most: a house's bed, a lean-to with straw in it, a straw bed. `at`: only that
  * one, by its id, which they were told of. With none, `why`: that one is not within reach, or is not free for them.
  */
 export function bedFor({ things, world, players }: Sleepers, who: Actor & { id: string }, at?: string): { bed?: ThingDef; why?: 'none' | 'taken' } {
   const beds = at === undefined ? things : things.filter((t) => t.id === at);
   const sleptIn = new Set([...players()].flatMap((p) => (p.id !== who.id && p.sleep?.thingId) || []));
-  const bed = thingWithinReach(beds, BED, who, (t) => sleptIn.has(t.id) || !maySleepIn(world, t, who));
-  return bed ? { bed } : { why: thingWithinReach(beds, BED, who) ? 'taken' : 'none' };
+  for (const kind of BEDS) {
+    const bed = thingWithinReach(beds, kind, who, (t) => sleptIn.has(t.id) || !canBeSleptIn(world.placed, t) || !maySleepIn(world, t, who));
+    if (bed) return { bed };
+  }
+  return { why: BEDS.some((kind) => thingWithinReach(beds, kind, who)) ? 'taken' : 'none' };
 }
 
 /** What the player can sit at within their reach, nearest first (seating.ts). */
@@ -555,7 +563,7 @@ export function thingsInView(opts: {
       const { rent, ...whose } = lettingView(thing.kind, letting);
       const asks = knows(opts.contract, SAWMILL_CONTRACT);
       const does = [...(hands && planRent([thing], lettingOf, { ...viewer, coins: opts.coins }, opts.sleeperOf).ok ? ['rent'] : []), ...(asks && hands && planPrice([thing], lettingOf, viewer).ok ? ['price'] : [])];
-      own = { ...own, ...(rent ? { rent } : {}), ...(asks ? { ...whose, ...(whose.text ? { text: [own.text, whose.text].filter(Boolean).join(' ') } : {}) } : {}), actions: [...own.actions, ...does] };
+      own = { ...own, ...(rent ? { rent } : {}), ...(asks ? { ...whose, ...(whose.text ? { text: (isByNight(thing.kind) ? [whose.text, own.text] : [own.text, whose.text]).filter(Boolean).join(' ') } : {}) } : {}), actions: [...own.actions, ...does] };
     }
     out.push({
       id: thing.id,

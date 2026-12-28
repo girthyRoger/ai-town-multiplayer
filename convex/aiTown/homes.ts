@@ -8,7 +8,7 @@ import { coinsText } from './chapter';
 import { capital } from './names';
 import type { Placed } from './placed';
 import type { ThingDef } from './things';
-import { spotsOf } from './builds';
+import { LEAN_TO, spotsOf } from './builds';
 import { slotCorner } from './rooms';
 import { LettingOf, lettingTo, ownerOf as rowOwner } from './rents';
 import { doorstep, isFitted } from './building';
@@ -80,6 +80,7 @@ export const notTheirsText = (placed: AllPlaced, thing: Thing & Pick<ThingDef, '
 // Beds to let
 // ---------------------------------------------------------------------------
 
+/** `house`: what it is in; a lean-to is let as the bed that it is. */
 export type ToLet = { house: Placed; price: number };
 /** Who is asleep in a bed, if anyone. */
 export type SleeperIn = (bed: string) => unknown;
@@ -87,17 +88,18 @@ export type SleeperIn = (bed: string) => unknown;
 export const bedsToLet = (placed: AllPlaced, lettingOf: LettingOf, sleeperIn: SleeperIn = () => undefined): ToLet[] =>
   [...placed.values()]
     .flatMap((bed) => {
-      const house = bed.kind === 'bed' && !bed.site && bed.area !== undefined ? placed.get(bed.area) : undefined;
-      const { price, taken, paid } = { paid: undefined, ...(house && lettingOf(bed)) } as { price?: number; taken?: true; paid?: true };
-      return house && price !== undefined && !taken && !paid && !sleeperIn(bed.id) ? [{ house, price }] : [];
+      const house = bed.site ? undefined : bed.kind === LEAN_TO ? bed : bed.kind === 'bed' && bed.area !== undefined ? placed.get(bed.area) : undefined;
+      const { price, taken, paid, noStraw } = { paid: undefined, ...(house && lettingOf(bed)) } as { price?: number; taken?: true; paid?: true; noStraw?: true };
+      return house && price !== undefined && !taken && !paid && !noStraw && !sleeperIn(bed.id) ? [{ house, price }] : [];
     })
     .sort((a, b) => a.price - b.price);
 
 /** Those that the board tells of, to anyone. */
 export const bedsOnBoard = (placed: AllPlaced, clock: Clock | undefined, sleeperIn: SleeperIn): BedToLet[] =>
   bedsToLet(placed, lettingTo({ placed, clock }, undefined), sleeperIn).flatMap(({ house, price }) => {
-    const [[x, y]] = doorstep(house)?.door ?? [[]];
-    return house.owner && x !== undefined ? [{ owner: house.owner.name, price, x, y }] : [];
+    const isLeanTo = house.kind === LEAN_TO;
+    const [[x, y]] = isLeanTo ? [[house.x, house.y]] : doorstep(house)?.door ?? [[]];
+    return house.owner && x !== undefined ? [{ owner: house.owner.name, price, x, y, ...(isLeanTo ? { what: LEAN_TO } : {}) }] : [];
   });
 
 /** "a bed to let, 5 coins a night"; "2 beds to let, from 5 coins a night" */

@@ -233,7 +233,7 @@ export type EventData =
   // is told in the sentence only, with why (town-4rn.14): what happened to them, and nothing of
   // where to sleep instead. Only the ground rests a sleeper less than fully. `spirits`: the mood they fell
   // asleep in, which changed how fast they rested (workSpeed.ts).
-  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; spirits?: Spirits; mood?: FeelingKind }
+  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; on?: 'straw bed' | 'lean-to'; spirits?: Spirits; mood?: FeelingKind }
   | { kind: 'timeOfDay'; phase: PhaseId }
   // Health (town-0jt.1) is in another band, better or worse; they died, and are `at` a place where one comes into the
   // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
@@ -1126,6 +1126,8 @@ export function tellEvent(
               ? 'Hunger wakes you: you are starving.'
               : data.half
                 ? 'You wake up, only half rested due to sleeping on the ground.'
+                : data.on
+                ? `You wake up ${data.on === 'lean-to' ? 'almost fully rested, as far as a lean-to rests you' : 'mostly rested, as far as a straw bed rests you'}.`
                 : 'You wake up rested.',
             ...(speed ? [speed] : []),
             time,

@@ -20,17 +20,19 @@ import { WINDMILL } from './crafting';
 import { OVEN } from './fires';
 import { guestOf } from './guests';
 import { ANVIL, FURNACE, MILLSTONE, SAW_BENCH } from './fittings';
+import { LEAN_TO, STRAW_BED } from './builds';
 import { capital } from './names';
 import type { Placed } from './placed';
+import { canBeSleptIn } from './shelter';
 import type { Owner } from './soil';
 import type { ThingDef, ThingState } from './things';
 import { wornOutAt } from './upkeep';
 import { wornOutText } from './wear';
 
 /** Every kind of thing that is let, and the command it is for. Another is a row here. */
-export const USE_OF: Record<string, string> = { [WINDMILL]: 'mill', [OVEN]: 'bake', [MILLSTONE]: 'mill', [FURNACE]: 'smelt', [ANVIL]: 'forge', [SAW_BENCH]: 'saw', bed: 'sleep' };
+export const USE_OF: Record<string, string> = { [WINDMILL]: 'mill', [OVEN]: 'bake', [MILLSTONE]: 'mill', [FURNACE]: 'smelt', [ANVIL]: 'forge', [SAW_BENCH]: 'saw', bed: 'sleep', [LEAN_TO]: 'sleep' };
 /** What is paid for the night, by one guest (guests.ts), and not for the day. */
-export const isByNight = (kind: string) => kind === 'bed';
+export const isByNight = (kind: string) => kind === 'bed' || kind === LEAN_TO;
 export const isRented = (kind: string) => Object.hasOwn(USE_OF, kind);
 /** What the town asks for the use of its own, by kind; of any other it asks nothing. */
 export const RENTS: Record<string, { price: number; use: string }> = {
@@ -54,9 +56,9 @@ type WornOut = NonNullable<ReturnType<typeof wornOutAt>>;
 /**
  * How a thing stands to one character. `owner`: absent, the town's. `mine`: they are its owner. `price`: what others pay for a day;
  * absent: they are not let in. `paid`: they have, for today; `what`: what that is noted for (`feePaidFor`).
- * `taken`: of a bed, somebody else has paid for this night. `wornOut`: of what one works at, nothing can be made there now, so nobody pays for it.
+ * `taken`: of a bed, somebody else has paid for this night. `noStraw`: of a lean-to, there is nothing in it to sleep on, so nobody pays for it now. `wornOut`: of what one works at, nothing can be made there now, so nobody pays for it.
  */
-export type Letting = { owner?: Owner; price?: number; taken?: true; wornOut?: WornOut } & ({ mine: true } | { mine?: undefined; paid?: true; what: string });
+export type Letting = { owner?: Owner; price?: number; taken?: true; noStraw?: true; wornOut?: WornOut } & ({ mine: true } | { mine?: undefined; paid?: true; what: string });
 /** undefined: it is for anyone, and costs nothing. */
 export type LettingOf = (thing: Thing) => Letting | undefined;
 /** What it goes by. `placed`: what players put up; absent: nothing. */
@@ -73,7 +75,8 @@ export function lettingTo({ rents, clock, placed, things }: Lets, character: str
     const owner = put && ownerOf(placed!, put);
     const price = put ? put.price : RENTS[thing.kind]?.price;
     if (put ? !owner : price === undefined) return undefined;
-    const asks = { ...(owner ? { owner } : {}), ...(price === undefined ? {} : { price }) };
+    const noStraw = put?.kind === LEAN_TO && !canBeSleptIn(placed!, thing) ? { noStraw: true as const } : {};
+    const asks = { ...(owner ? { owner } : {}), ...(price === undefined ? {} : { price }), ...noStraw };
     const guest = put && isByNight(thing.kind) ? guestOf(put, clock) : undefined;
     const taken = guest !== undefined && guest !== character ? { taken: true as const } : {};
     if (owner && owner.character === character) return { ...asks, ...taken, mine: true };
@@ -84,9 +87,13 @@ export function lettingTo({ rents, clock, placed, things }: Lets, character: str
   };
 }
 
-/** Whether someone may sleep in a bed now: its guest for the night, else its owner; one of the town's, or nobody's, is for anyone. */
+/** Whether someone may sleep in a bed now: its guest for the night, else its owner; one of the town's, or nobody's, is for anyone. A straw bed out in the open is let to nobody. */
 export const maySleepBy = (letting: Letting | undefined): boolean => !letting || (letting.mine ? !letting.taken : !!letting.paid);
-export const maySleepIn = (town: Lets, bed: Thing, { human }: Pick<Actor, 'human'>) => maySleepBy(lettingTo(town, human)(bed));
+export function maySleepIn(town: Lets, bed: Thing, { human }: Pick<Actor, 'human'>): boolean {
+  if (bed.kind !== STRAW_BED) return maySleepBy(lettingTo(town, human)(bed));
+  const owner = town.placed?.get(bed.id)?.owner;
+  return !owner || owner.character === human;
+}
 
 /** What a plan is refused with for want of a fee. */
 export type Unpaid = { ok: false; reason: 'unpaid'; kind: string; price: number; owner?: Owner };
@@ -114,6 +121,8 @@ export type RentPlan =
   | { ok: false; reason: 'paid'; kind: string }
   // Of a bed: another has paid for the night, or is asleep in it.
   | { ok: false; reason: 'taken'; kind: string }
+  // Of a lean-to: there is nothing in it to sleep on.
+  | { ok: false; reason: 'noStraw'; kind: string }
   // Nothing can be made there now.
   | { ok: false; reason: 'wornOut'; kind: string; of: WornOut }
   | NotLet
@@ -129,7 +138,7 @@ const letInReach = (things: ThingDef[], lettingOf: LettingOf, who: Actor, sleepe
     return letting && !letting.mine ? [{ thing, ...letting, ...(sleeperIn(thing.id) ? { taken: true as const } : {}) }] : [];
   });
 /** Whether its fee is still to be paid. */
-const isDue = ({ paid, taken, price, wornOut }: { paid?: true; taken?: true; price?: number; wornOut?: WornOut }) => !paid && !taken && !wornOut && price !== undefined;
+const isDue = ({ paid, taken, price, noStraw, wornOut }: { paid?: true; taken?: true; price?: number; noStraw?: true; wornOut?: WornOut }) => !paid && !taken && !noStraw && !wornOut && price !== undefined;
 /** The kinds of what they could pay for within reach: of more than one, they say which (town-r1r.4). */
 export const kindsToRent = (things: ThingDef[], lettingOf: LettingOf, who: Actor, sleeperIn: SleeperIn): string[] => [
   ...new Set(letInReach(things, lettingOf, who, sleeperIn).filter(isDue).map(({ thing }) => thing.kind)),
@@ -143,6 +152,8 @@ export function planRent(things: ThingDef[], lettingOf: LettingOf, who: Actor, s
   if (!due) {
     const paid = others.find((t) => t.paid);
     if (!paid && others.some((t) => t.taken)) return { ok: false, reason: 'taken', kind: others.find((t) => t.taken)!.thing.kind };
+    const bare = others.find((t) => t.noStraw && t.price !== undefined);
+    if (!paid && bare) return { ok: false, reason: 'noStraw', kind: bare.thing.kind };
     const worn = others.find((t) => t.wornOut && t.price !== undefined);
     if (!paid && worn) return { ok: false, reason: 'wornOut', kind: worn.thing.kind, of: worn.wornOut! };
     return paid ? { ok: false, reason: 'paid', kind: paid.thing.kind } : { ok: false, reason: 'notLet', kind: others[0].thing.kind, owner: others[0].owner! };
@@ -217,6 +228,8 @@ export function rentRefusal(plan: RentPlan & { ok: false }, kind?: string): stri
       return kind === undefined ? "There's nothing to rent within reach." : `There's no ${kind} to rent within reach.`;
     case 'taken':
       return `Somebody else has the ${plan.kind} for the night.`;
+    case 'noStraw':
+      return `There is no straw in the ${plan.kind} to sleep on, so nobody pays for a night in it now.`;
     case 'paid':
       return isByNight(plan.kind) ? `You have paid for the ${plan.kind}. ${THE_NIGHT}` : `You have paid for the ${plan.kind} today. You can ${USE_OF[plan.kind]} here until morning.`;
     case 'notLet':
@@ -253,7 +266,7 @@ export function priceRefusal(plan: PricePlan & { ok: false }): string {
 export type RentView = { price: number; paid: boolean; text: string };
 /** Of a bed: who sleeps in it, and what a night costs. */
 function bedView(kind: string, letting: Letting): { rent?: RentView; price?: number; text: string } {
-  const { owner, price, taken } = letting;
+  const { owner, price, taken, noStraw } = letting;
   if (letting.mine) {
     const others = price === undefined ? 'Nobody else may sleep in it.' : `Others pay you ${coinsText(price)} for a night in it.`;
     return { ...(price === undefined ? {} : { price }), text: `Your ${kind}. ${others}${taken ? ' Somebody has paid for this night, and has it until they have slept in it.' : ''}` };
@@ -261,6 +274,8 @@ function bedView(kind: string, letting: Letting): { rent?: RentView; price?: num
   const { paid = false } = letting;
   const whose = `${capital(theirs(kind, owner!))}.`;
   if (paid) return { ...(price === undefined ? {} : { rent: { price, paid, text: `${coinsText(price)} a night, paid` } }), text: `${whose} ${THE_NIGHT}` };
+  // What there is in it is told by itself (`tellShelter`).
+  if (noStraw) return { text: whose };
   if (taken) return { text: `${whose} Somebody else has it for the night.` };
   return price === undefined ? { text: `${whose} ${owner!.name} lets nobody else sleep in it.` } : { rent: { price, paid, text: `${coinsText(price)} a night, not paid` }, text: `${whose} It is to let, for ${coinsText(price)} a night.` };
 }

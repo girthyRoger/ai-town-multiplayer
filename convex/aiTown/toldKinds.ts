@@ -1,9 +1,9 @@
 // From which contract a kind of thing is told, for those that did not come with things themselves. What an older CLI has no
 // word for it is told nothing of, or, where it knows something that does the same for it, that it is one of those. What
 // is sat at, buys, stores or can be read has its contract in the table of its own, and goods in theirs (stacks.ts).
-import { FIRE_CONTRACT, FISHING_CONTRACT, HOMES_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
+import { FIRE_CONTRACT, FISHING_CONTRACT, HOMES_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, SHELTER_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
 import { READABLES, isReadable } from './board';
-import { BUILDING_SITE, WORKBENCH } from './builds';
+import { BUILDING_SITE, LEAN_TO, STRAW_BED, WORKBENCH } from './builds';
 import { BUYERS, isBuyer } from './buyers';
 import { WINDMILL } from './crafting';
 import { FIRE_PIT, STOVE } from './fires';
@@ -45,6 +45,9 @@ export const TOLD: Record<string, { since: string; before?: string }> = {
   [IRON_ROCK]: { since: SAWMILL_CONTRACT },
   house: { since: HOMES_CONTRACT },
   [FIREPLACE]: { since: HOMES_CONTRACT, before: FIRE_PIT },
+  // Slept in with the same command, and rented so.
+  [STRAW_BED]: { since: SHELTER_CONTRACT, before: 'bed' },
+  [LEAN_TO]: { since: SHELTER_CONTRACT, before: 'bed' },
 };
 
 /** The first contract that is told of a kind of thing, but for goods; undefined: every CLI is. */
