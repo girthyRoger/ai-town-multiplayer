@@ -5,7 +5,8 @@ import { Town, aimedAtOnce, answeredAtOnce, doer, handsOf } from './command';
 import { PlacePlan, placeRefusal, planPlace, planTakeUp, takeUpRefusal } from './furnishing';
 import { addPlaced, placedId, removePlaced } from './placed';
 import { grabRefusal } from './refusals';
-import { careFor } from './upkeep';
+import { isStore } from './stores';
+import { careFor, setWearCarried, wearCarried } from './upkeep';
 
 /** What a piece is taken up from: all that says whether it can be. */
 export const aroundPieces = ({ things, world: { placed, stores, clock, things: states }, players }: Pick<Town, 'things' | 'world' | 'players'>) => ({
@@ -29,8 +30,9 @@ export const furnishingCommands = {
       return who.carrying && who.carrying.kind !== piece ? { ok: false, reason: 'notFurniture', holding: who.carrying } : planPlace(town.world.placed, who);
     },
     apply: (town, { playerId }, { kind, x, y, area }) => {
-      delete town.playerOf(playerId)!.carrying;
-      addPlaced(town.world, { kind, x, y, area });
+      const who = town.playerOf(playerId)!;
+      setWearCarried(town.world.things, addPlaced(town.world, { kind, x, y, area }).id, who.carrying!);
+      delete who.carrying;
       careFor(town.world.placed, area);
       // Whoever stands there is moved aside, by the engine (command.ts).
       town.rejoin('putUp');
@@ -41,15 +43,16 @@ export const furnishingCommands = {
   takeUp: aimedAtOnce({
     args: { playerId: v.string(), piece: v.string() },
     // A chest is taken up empty.
-    stores: (town) => town.things.filter((t) => t.kind === 'chest').map((t) => t.id),
+    stores: (town) => town.things.filter((t) => isStore(t.kind)).map((t) => t.id),
     plan: (town, { playerId, piece }) => {
       const hands = handsOf(town, playerId);
       return hands.ok ? planTakeUp(aroundPieces(town), hands.who, piece) : hands;
     },
     apply: (town, { playerId }, { id, kind, area }) => {
       // What was asked for a night in it, if it is a bed, is forgotten with it.
+      const worn = wearCarried(town.world.things, id);
       removePlaced(town.world, id);
-      town.playerOf(playerId)!.carrying = { kind, count: 1 };
+      town.playerOf(playerId)!.carrying = { kind, count: 1, ...worn };
       careFor(town.world.placed, area);
       town.rejoin('opened');
     },

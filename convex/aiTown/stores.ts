@@ -17,14 +17,14 @@ import type { Actor } from './actor';
 import { NoRoom, Taking, roomFor, take, taking } from './belt';
 import { answeredAtOnce, doer, handsOf } from './command';
 import { thingsInReach } from './containers';
+import { isChest } from './furniture';
 import { mayUse, ownerOf, storeCalled } from './homes';
 import type { Placed } from './placed';
 import { depositRefusal, withdrawRefusal } from './refusals';
-import { Carrying, STACK_KINDS, Shown, aged, carryingValidator, shown, spills, spoiledIn, stackLimit } from './stacks';
-import { addTo, countOf, leastWorn, takeFrom, toolsTold } from './tally';
+import { Carrying, STACK_KINDS, Shown, aged, carryingValidator, isOneThing, shown, spills, spoiledIn, stackLimit } from './stacks';
+import { addTo, countOf, eachTold, leastWorn, takeFrom } from './tally';
 import type { ThingDef } from './things';
 import { usePlaced } from './upkeep';
-import { isTool } from './tools';
 
 export const CHEST = 'chest';
 
@@ -44,11 +44,12 @@ export const STORES: Record<string, { holds: Record<string, number>; contract: s
 };
 /** What a chest that a character owns holds, of each kind. */
 export const OWNED_CHEST_HOLDS = holdsOfEach('owned');
-export const isStore = (kind: string) => Object.hasOwn(STORES, kind);
+/** Those, and a chest of any make that a character has (furniture.ts). */
+export const isStore = (kind: string) => Object.hasOwn(STORES, kind) || isChest(kind);
 /** The kind of thing that a store is: the town's own is known by it, and one that was put up by its id, which begins with it (`placedId`). */
-export const storeKind = (store: string) => store.split(':')[0];
+export const storeKind = (store: string) => store.split(':')[0].replaceAll('-', ' ');
 /** How many of each kind a store holds for one character. */
-export const holdsOf = (store: string): Record<string, number> => (isStore(store) ? STORES[store].holds : storeKind(store) === CHEST ? OWNED_CHEST_HOLDS : {});
+export const holdsOf = (store: string): Record<string, number> => (Object.hasOwn(STORES, store) ? STORES[store].holds : isChest(storeKind(store)) ? OWNED_CHEST_HOLDS : {});
 /** How many of a kind of stack a store holds for one character; 0: it doesn't take it. */
 export const storeHolds = (store: string, kind: string) => (Object.hasOwn(holdsOf(store), kind) ? holdsOf(store)[kind] : 0);
 
@@ -79,11 +80,11 @@ export function openToAnyone(stores: Stores, store: string) {
 /** Whether a store is there with nothing in it too: once it is for anyone, it stays so. */
 export const staysEmpty = ({ character }: Pick<Store, 'character'>) => character === ANYONE;
 
-/** All that a character has in a store: goods of a kind as one, and each tool by itself (tally.ts). */
+/** All that a character has in a store: goods of a kind as one, and each tool or piece of furniture by itself (tally.ts). */
 export const allStored = (stores: Stores, store: string, character: string | undefined): Carrying[] => (character === undefined ? undefined : stores.get(keyOf(store, whoseIn(stores, store, character)))?.items) ?? [];
 /** How many of a kind a character has in a store. */
 export const countStored = (stores: Stores, store: string, character: string | undefined, kind: string) => countOf(allStored(stores, store, character), kind);
-/** What comes out first of what a character has of a kind in a store: all of it, or, of tools, the least worn. */
+/** What comes out first of what a character has of a kind in a store: all of it, or, of tools and furniture, the least worn. */
 export const storedIn = (stores: Stores, store: string, character: string | undefined, kind: string): Carrying | undefined =>
   leastWorn(allStored(stores, store, character).filter((i) => i.kind === kind))[0];
 
@@ -118,10 +119,10 @@ function holdsTold(store: string, kind: string, contract: string | undefined): {
 export function storedView(stores: Stores, store: string, character: string | undefined, kind: string, contract: string | undefined): StoredView {
   const item = storedIn(stores, store, character, kind);
   const { freshness: looks, ...goods } = shown(item ?? { kind, count: 0 }, contract);
-  if (item && isTool(kind)) {
+  if (item && isOneThing(kind)) {
     // `wear` is of the one that comes out first; how many of them are worn is in the words.
-    const tools = allStored(stores, store, character).filter((i) => i.kind === kind);
-    return { ...goods, count: tools.length, ...(goods.told ? { told: toolsTold(tools) } : {}), ...holdsTold(store, kind, contract) };
+    const each = allStored(stores, store, character).filter((i) => i.kind === kind);
+    return { ...goods, count: countOf(each, kind), ...(goods.told ? { told: eachTold(each) } : {}), ...holdsTold(store, kind, contract) };
   }
   return { ...goods, ...holdsTold(store, kind, contract), ...(item && looks ? { freshness: looks } : {}) };
 }
@@ -198,7 +199,7 @@ export function planDeposit(inReach: string[], stores: Stores, who: Actor, count
   return { ok: true, store, kind, put, unstored: offered - put, ...(kept > 0 ? { holding: { ...holding, count: kept } } : {}) };
 }
 
-/** Does it: the store holds more, put together with what was there but for tools, and the arms less. */
+/** Does it: the store holds more, put together with what was there but for tools and furniture, and the arms less. */
 export function applyDeposit(stores: Stores, who: Actor, plan: DepositPlan & { ok: true }) {
   const { store, put } = plan;
   setAllStored(stores, store, who.human!, addTo(allStored(stores, store, who.human), { ...who.carrying!, count: put }));
@@ -217,7 +218,7 @@ export type WithdrawPlan =
 
 /**
  * What taking `kind` from a character's own store would do: all of it, or `count`, up to what the arms
- * hold; of tools one, the least worn. `inReach`: the stores within their reach, nearest first; the first that has some is meant.
+ * hold; of tools and furniture one, the least worn. `inReach`: the stores within their reach, nearest first; the first that has some is meant.
  */
 export function planWithdraw(inReach: string[], stores: Stores, who: Actor, kind: string, count?: number): WithdrawPlan {
   if (!who.human || !inReach.length) return { ok: false, reason: 'noStore' };

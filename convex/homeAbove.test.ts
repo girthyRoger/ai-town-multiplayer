@@ -3,7 +3,7 @@ import { jest } from '@jest/globals';
 import { footprint, homeSpotsOf } from './aiTown/builds';
 import { upstairsOf } from './aiTown/areas';
 import { FIRES, FURNACE } from './aiTown/fires';
-import { FURNITURE } from './aiTown/furniture';
+import { FURNITURE, LASTS, isBetter } from './aiTown/furniture';
 import { NOW, homesTown, inPlaceOf, inRoom } from './aiTown/homesTown.forTests';
 import { freshMood } from './aiTown/mood';
 import { LAYOUTS, slotCorner } from './aiTown/rooms';
@@ -16,12 +16,13 @@ const SMITHY = inPlaceOf('smithy');
 const above = (x: number, y: number) => ({ x: slotCorner(1).x + x, y: slotCorner(1).y + y });
 const up = (x: number, y: number, kind = 'smithy') => ({ at: above(x, y), inside: upstairsOf(inPlaceOf(kind)) });
 const carrying = (kind: string) => ({ carrying: { kind, count: 1 } });
-const PIECES = Object.keys(FURNITURE);
+const PIECES = Object.keys(FURNITURE).filter((kind) => !isBetter(kind));
+const BETTER = Object.keys(FURNITURE).filter(isBetter);
 const pieceFor = (goes: string) => PIECES.find((kind) => FURNITURE[kind].goes === goes)!;
 /** The nth place for a piece upstairs, as what is placed there. */
 const at = (kind: string, n = 0) => {
   const [x, y] = homeSpotsOf('smithy').filter((s) => s.kind === FURNITURE[kind].goes)[n].at;
-  return { id: `${kind.replaceAll(' ', '-')}:${above(x, y).x},${above(x, y).y}` };
+  return { kind, id: `${kind.replaceAll(' ', '-')}:${above(x, y).x},${above(x, y).y}` };
 };
 const BED = at('bed');
 const CHEST = at('chest');
@@ -83,6 +84,8 @@ describe('its word', () => {
     expect(await word({ fitted: [BED, CHEST], states: [LIT] })).toBe('comfortable');
     // Each of the kinds of comfort there is.
     expect(await word({ fitted: PIECES.map((kind) => at(kind)), states: [LIT] })).toBe('comfortable');
+    // Nor do better pieces make it fine.
+    expect(await word({ fitted: [at('table'), ...BETTER.map((kind) => at(kind))], states: [LIT] })).toBe('comfortable');
     const t = await town({ fitted: [BED, CHEST], states: [LIT] });
     expect((await t.as('Bram', look)).me.inside).not.toHaveProperty('home');
   });
@@ -117,6 +120,18 @@ describe('a night', () => {
     expect(await night({ bram: { ...up(8, 8), ...tired }, fitted })).toMatchObject({ on: 'ground', kinds: ['sleptOnGround'] });
     expect(await night({ bram: { at: inRoom(8, 8), ...tired }, fitted })).toMatchObject({ on: 'ground', kinds: ['sleptOnGround'] });
   });
+});
+
+test('a night upstairs wears its furniture, and one on the floor of the workshop does not', async () => {
+  const wearAfter = async (bram: object) => {
+    const t = await town({ bram: { ...bram, ...tired }, fitted: [BED, CHEST] });
+    await t.as('Bram', sleep);
+    await t.engine();
+    return t.rows('placed').filter((r) => [BED.id, CHEST.id].includes(r.id)).map((r) => r.state?.wear);
+  };
+  const night = 100 / LASTS.simple;
+  expect(await wearAfter(BY_BED)).toEqual([night, night]);
+  expect(await wearAfter({ at: inRoom(8, 8) })).toEqual([undefined, undefined]);
 });
 
 test('its bed is let: the smithy in view and the board say that it is upstairs, and in what home', async () => {

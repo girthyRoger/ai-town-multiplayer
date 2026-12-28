@@ -118,7 +118,7 @@ test("all that is fitted into a building shows that it is the building's owner's
 
 test('the panel of a house has the word for the home that it is, and that of a workshop once there is a bed above it (town-eno.27, town-1cf.2)', () => {
   expect(furnished().says('house')).toBe('|Owner|Bram|Home|Comfortable|');
-  expect(furnished([], (placed) => void placed.delete('bed:1')).says('house')).toBe('|Owner|Bram|Home|Bare|');
+  expect(furnished([], (placed) => ['bed:1', 'iron bed:1'].forEach((id) => placed.delete(id))).says('house')).toBe('|Owner|Bram|Home|Bare|');
   expect(furnished().says('smithy')).toBe('|Owner|Bram|');
   expect(furnished([], (placed) => void (placed.get('bed:1')!.area = 'smithy:3,3')).says('smithy')).toBe('|Owner|Bram|Home|Plain|');
 });
@@ -261,6 +261,15 @@ test('good days are in place of coins on the board, and beside them on the sheet
   const sheet = (own: object) => renderToStaticMarkup(<CharacterTop game={gameOf([person('p:1', 5, 5, { coins: 12, ...own })])} playerId={'p:1' as any} />);
   expect(read(sheet({ goodTime: 34.5 * DAY_MS }))).toMatch(/34.*good days.*12/);
   expect(read(sheet({}))).not.toContain('good day');
+});
+
+test('a character has their trade under their name, and the board has everyone’s (town-3fb.21)', async () => {
+  const { CharacterTrade } = await import('./PlayerDetails');
+  const under = (practice?: object) => read(renderToStaticMarkup(<CharacterTrade game={gameOf([person('p:1', 5, 5, { practice } as any)])} playerId={'p:1' as any} />));
+  expect(under({ day: 1, trade: 'farmer', days: [{}] })).toBe('|farmer|');
+  expect([under({ day: 1, days: [{}] }), under()].join('').replaceAll('|', '')).toBe('');
+  answers.market = { board: [{ kind: 'standings', standings: [], asOf: 'morning' }, { kind: 'trades', asOf: 'morning', trades: [], lines: ['Farmer: Rosa and Bram', 'No trade: Cy'] }], notices: [] };
+  expect(read(onMap('board'))).toMatch(/Trades\|Farmer: Rosa and Bram\|No trade: Cy\|/);
 });
 
 test('a phone has the word for the mood in its peek, and what they are used to below, where the desktop has both', async () => {

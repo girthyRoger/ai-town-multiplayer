@@ -14,7 +14,7 @@ import { BELT } from './belt';
 import { NUMBERS } from './bookNumbers';
 import { BOOK_OF } from './bookOf';
 import { TITLES } from './books';
-import { BUILDS, LEAN_TO, STRAW_BED, WORKBENCH, homeSpotsOf, spotsOf } from './builds';
+import { isBuild, BUILDS, LEAN_TO, STRAW_BED, WORKBENCH, homeSpotsOf, spotsOf } from './builds';
 import { BUYERS } from './buyers';
 import { whereText } from './cells';
 import { coinsText } from './chapter';
@@ -28,15 +28,16 @@ import { BY_FIRE_CELLS, FIRES, FIRE_PIT, MAX_LOGS, burnsLogs } from './fires';
 import { CATCH } from './fishing';
 import { FITTINGS, MILLSTONE } from './fittings';
 import { LADDER } from './foodWear';
-import { FURNITURE, TABLE, isFurniture } from './furniture';
+import { FURNITURE, LASTS, TABLE, isBetter, isFurniture } from './furniture';
 import { FOODS, WHOLE_MEAL } from './foods';
 import { FEELINGS, FIRST_AT, SECOND_AT } from './mood';
 import { aThing, capital, listNames } from './names';
+import { REPAIR_SHARE, repairOf } from './upkeep';
 import { BookId, RECIPES, Recipe } from './recipeTable';
 import { SLEEP_SPOTS } from './rest';
 import { isShelter } from './shelter';
 import { CROPS, FALLOW_LASTS_MS, SOIL_LASTS_MS } from './soil';
-import { COOKED_FISH, GUTTED_FISH, RAW_FISH, STACK_KINDS, WOOD, isOneThing, some as severalOf, stackLimit, told } from './stacks';
+import { COOKED_FISH, GUTTED_FISH, RAW_FISH, STACK_KINDS, WOOD, isOneThing, knowsStack, some as severalOf, stackLimit, told } from './stacks';
 import { CHEST, storeHolds } from './stores';
 import { kindName } from './telling';
 import { placeBy } from './things';
@@ -76,7 +77,7 @@ export function timeText(ms: number): string {
   const [minutes, rest] = [Math.floor(seconds / 60), seconds % 60];
   return [...(minutes ? [some(minutes, 'minute')] : []), ...(rest || !minutes ? [some(rest, 'second')] : [])].join(' ');
 }
-const usually = ({ evenPaced }: Reading) => `The times here are the usual ones${evenPaced ? '' : ': high spirits make you quicker, and low ones slower'}. A town day is ${some(DAY_MS / 60_000, 'minute')}.`;
+const usually = ({ evenPaced }: Reading) => `The times here are the usual ones${evenPaced ? ": a trade of one's own makes one quicker at its work" : ': high spirits make you quicker, and low ones slower'}. A town day is ${some(DAY_MS / 60_000, 'minute')}.`;
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const goodsText = (takes: Record<string, number>) => listNames(Object.entries(takes).map(([kind, count]) => told({ kind, count })));
 /** "a, b or c" */
@@ -143,6 +144,11 @@ function placesText(spots: Array<{ kind: string }>): string {
   const places = spots.map(({ kind }) => kind).filter(isPlace);
   return listNames([...new Set(places)].map((kind) => some(places.filter((other) => other === kind).length, kind)));
 }
+/** "1 bed, 1 chest and 2 chairs": the places of the home above a workshop, of those that a house has more of. */
+const fewerThanInAHouse = (kind: string) => {
+  const count = (home: string, place: string) => homeSpotsOf(home).filter((spot) => spot.kind === place).length;
+  return placesText(homeSpotsOf(kind).filter((spot) => count(kind, spot.kind) < count('house', spot.kind)));
+};
 /** What something is built of, how large it is, and what is in it. */
 function buildLine(kind: string): string {
   const { size: [w, h], takes, tool } = BUILDS[kind];
@@ -167,10 +173,14 @@ function upkeepLines(book: BookId): string[] {
   };
   // Rough shelter's is told for nothing, as all of it is (town-4rn.22).
   const unused = here(Object.fromEntries(Object.entries(unusedMs).filter(([kind]) => !isShelter(kind))), timeText);
+  // Of the buildings it is the same share, which says it in fewer words than what each takes.
+  const isShare = ([kind, takes]: [string, Record<string, number>]) => book === 'building' && isBuild(kind) && goodsText(takes) === goodsText(repairOf(kind)?.takes ?? {});
+  const others = Object.fromEntries(Object.entries(repairs).filter((row) => !isShare(row)));
+  const takes = [...(Object.entries(repairs).some(isShare) ? [`${share()} it was built of, rounded up, for a building or furniture`] : []), ...here(others, goodsText).map(([takes, kinds]) => `${takes} for ${kinds}`)];
   return [
-    `What things are made at wears by ${wears.make}% with each${book === 'building' ? `, and a building by ${wears.day}% each town day it is used` : ''}. Worn out, it is of no use until it is repaired.`,
-    `To mend what is worn out takes ${here(repairs, goodsText).map(([takes, kinds]) => `${takes} for ${kinds}`).join(', ')}, and less for what is less worn.`,
-    `Unused for long enough, it is anyone's to take down: ${unused.map(([time, kinds]) => `${unused.length > 1 ? `${kinds} ` : ''}after ${time}`).join(', ')}. Used is: worked at, dealt at, goods put in or taken out, or its owner or a guest who paid is there.`,
+    `What things are made at wears by ${wears.make}% with each${book === 'building' ? `, and a building by ${wears.day}% each town day it is used` : ''}. Worn out, it is of no use until repaired.`,
+    `To mend what is worn out takes ${takes.join(', ')}, and less for what is less worn.`,
+    `Unused for ${unused.map(([time, kinds]) => `${time}${unused.length > 1 ? ` (${kinds})` : ''}`).join(' or ')}, it is anyone's to take down. Used is: worked at, dealt at, goods put in or taken out, or its owner or a guest who paid is there.`,
   ];
 }
 
@@ -289,21 +299,27 @@ const tools = (on: Reading): BookSection[] => [
   ]),
 ];
 
+/** Of what something is made of, as much as mends it once it is worn out. */
+const share = () => `${percent(REPAIR_SHARE)} of what`;
+
 /** Where something may be built (ground.ts, gap.ts). */
 const GROUND = 'It may stand on grass, with flowers in it or none, and on ground where trees were cut down';
 const GAP = 'with a gap one cell wide all round that can be walked';
 
 /** An older CLI is told nothing of furniture that is made (town-eno.24). */
 const isToldOfFurniture = ({ contract = SERVER_VERSION }: Reading) => knows(contract, FURNITURE_CONTRACT);
+/** Which goods whoever reads is told of. */
+const isKnownTo = ({ contract = SERVER_VERSION }: Reading) => (kind: string) => knowsStack(contract, kind);
 
 function furnitureTold(on: Reading): BookSection[] {
-  const elsewhere = Object.keys(FURNITURE).filter((kind) => RECIPES[kind].book !== 'building');
+  const known = isKnownTo(on);
+  const elsewhere = Object.keys(FURNITURE).filter((kind) => RECIPES[kind].book !== 'building' && known(kind));
   const above = Object.keys(BUILDS).filter((kind) => BUILDS[kind].upper);
   return section(`Furniture, made at ${readyPlace(on, WORKBENCH)}`, [
-    `Put in up to ${Math.max(...Object.values(CONTAINERS[WORKBENCH]))} of a kind, with a hammer on your belt.`,
-    ...madeLines(recipesOf('building').filter(([makes]) => isFurniture(makes))),
-    ...elsewhere.map((kind) => `${capital(aThing(kind))} is forged: see "${TITLES[RECIPES[kind].book]}".`),
-    `Each is of use placed in your house, or upstairs in your ${anyOf(above.map(nameOf))}: ${placesText(homeSpotsOf(above[0]))}.`,
+    `Put in up to ${Math.max(...Object.values(CONTAINERS[WORKBENCH]))} of a kind. It takes a hammer.`,
+    ...madeLines(recipesOf('building').filter(([makes]) => isFurniture(makes) && known(makes))),
+    `${capital(listNames([...elsewhere.filter((kind) => !isBetter(kind)).map(aThing), ...(elsewhere.some(isBetter) ? ['better pieces of metal'] : [])]))}: in "${TITLES.smithing}".`,
+    `In your house, or upstairs in your ${anyOf(above.map(nameOf))} (only ${fewerThanInAHouse(above[0])}), it lasts ${LASTS.simple} nights slept there${elsewhere.some(isBetter) ? `, or ${LASTS.better} for a cushioned chair and better pieces` : ''}. Worn out, it adds nothing until repaired, but a bed still rests you.`,
   ]);
 }
 
@@ -318,18 +334,18 @@ function building(on: Reading): BookSection[] {
     ]),
     ...section('What each takes', Object.keys(BUILDS).filter((kind) => BOOK_OF.builds(kind) === 'building').map(buildLine)),
     ...section('Raising it', [
-      'Anyone may bring materials to a site, and work there. Two halve the time. Whoever marked the ground owns it. A mallet does for a hammer.',
-      ...(raising ? [`Each log or plank is a piece of work: ${timeText(raising.pieceMs)} with a mallet, or with bare hands where they will do, and ${raising.pieceEnergy}% of your energy. Nails and a blade are needed before the last piece.`] : []),
+      'Anyone may bring materials to a site and work there. Two halve the time. Whoever marked the ground owns it. A mallet does for a hammer.',
+      ...(raising ? [`Each log or plank takes ${timeText(raising.pieceMs)} with a mallet, or with bare hands where they will do, and ${raising.pieceEnergy}% of your energy. Nails and a blade can wait for the last piece.`] : []),
     ]),
     ...section('Sawing', [...recipesOf('building').filter(([, { doing }]) => doing === 'sawing').map(([makes, recipe]) => `${capital(makes)}: ${takesText(recipe)} out of your arms at ${readyPlace(on, recipe.at!)}, ${timeText(recipe.ms)}.`), armsLine('building')]),
     ...(isToldOfFurniture(on) ? furnitureTold(on) : []),
     ...section('Beds and chests', [
       `A night in a bed lifts your spirits by ${sleptInBed.strength}, on the ground lowers them by ${-sleptOnGround.strength}. A lit fire within ${some(BY_FIRE_CELLS, 'cell')}, or below you, as you fall asleep adds ${sleptByFire.strength}.`,
       `${capital(aThing(STRAW_BED))} rests you to ${SLEEP_SPOTS[STRAW_BED].fillTo}%, with ${aThing(LEAN_TO)} ${SLEEP_SPOTS[LEAN_TO].fillTo}%.`,
-      `A chest of your own holds all you like. The town's holds, for each, ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} times what the arms carry of a kind.`,
+      `A chest of your own holds all you like. For each, the town's holds ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} armfuls of a kind.`,
     ]),
     ...section('Owners and guests', [
-      'Anyone may walk in: the fire and what is on the floor are for all. The rest is for the owner, or whoever pays what they ask: a bed by the night, what one works at by the town day. With none asked, only the owner may. What was paid for the day is given back if the thing is taken down, and else not.',
+      'Anyone may walk in: the fire and what is on the floor are for all. The rest is for the owner, or who pays what they ask: a bed by the night, a workplace by the town day. With none asked, only the owner may. What was paid for the day is given back if the thing is taken down, and else not.',
     ]),
     ...section('Wear and taking down', [...upkeepLines('building'), `Its owner may take a building down once it is empty, its furniture too, with no coins set aside there and no bed paid for tonight. ${percent(SALVAGE)} of each material, rounded down, is left where it stood.`,
       'What is in an abandoned one is anyone\'s, and lost as it is taken down.', usually(on)]),
@@ -357,7 +373,7 @@ const mining = (on: Reading): BookSection[] => [
 const toolOf = (job: Job, tier: Tier) => toolsFor(job).find(([, tool]) => tool.tier === tier)![0];
 
 function smithing(on: Reading): BookSection[] {
-  const recipes = recipesOf('smithing').filter(([makes]) => !isFurniture(makes) || isToldOfFurniture(on));
+  const recipes = recipesOf('smithing').filter(([makes]) => !isFurniture(makes) || isKnownTo(on)(makes));
   // What tools are made of that leaves something as they break.
   const metals = (Object.keys(TIERS) as Tier[]).flatMap((tier) => {
     const scrap = Object.values(TOOLS).find((tool) => tool.tier === tier)?.scrap;

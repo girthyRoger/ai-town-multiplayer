@@ -28,14 +28,15 @@ import { Share, layDown, takeUp } from './putBy';
 import { goodsOn, setAside, shelvesOf } from './shelves';
 import { Carrying, spills } from './stacks';
 import { giveBack } from './refunds';
+import { wearCarried } from './upkeep';
 import { SALVAGE } from './wear';
 import { putDownFood, putDownWork, standStill } from './work';
 
-/** What is left of a part. `newMap`: it goes for no fault of its owner's, who has all of it back, and their furniture whole (`owned`). */
-function salvageOf({ kind, site }: Placed, newMap: boolean, owned: boolean): Carrying[] {
+/** What is left of a part; `worn`: how a piece of furniture has worn. `newMap`: it goes for no fault of its owner's, who has all of it back, and their furniture whole (`owned`). */
+function salvageOf({ kind, site }: Placed, worn: Pick<Carrying, 'wear' | 'mended'>, newMap: boolean, owned: boolean): Carrying[] {
   if (site) return site.brought;
   // Of its own accord nobody takes a building down with their furniture in it; what was left in an abandoned one is lost as all in it is.
-  if (isFurniture(kind)) return newMap && owned ? [{ kind, count: 1 }] : [];
+  if (isFurniture(kind)) return newMap && owned ? [{ kind, count: 1, ...worn }] : [];
   const share = newMap ? 1 : SALVAGE;
   // Of a fitting that a later release put in, this one can't say (mapNow.ts).
   const { takes = {} } = BUILDS[kind] ?? FITTINGS[kind] ?? {};
@@ -152,10 +153,11 @@ export function takeDown(town: Town, id: string, newMap = false): Happened[] {
   if (!abandoned) for (const holder of all) for (const goods of allIn(world.things, holder)) lay(goods, front, nobodys);
   for (const { id: counter } of all) for (const [key, shelf] of world.counters) if (shelf.counter === counter) world.counters.delete(key);
 
+  const left = all.flatMap((part) => salvageOf(part, wearCarried(world.things, part.id), newMap, !abandoned));
   removePlaced(world, id);
   town.rejoin('opened');
   // There is new ground, where it stood.
-  for (const part of all) for (const material of salvageOf(part, newMap, !abandoned)) lay(material, thing, nobodys);
+  for (const material of left) lay(material, thing, nobodys);
   if (newMap && owner !== undefined) happened.push({ what: 'takenDown', name, owner });
   return happened;
 }

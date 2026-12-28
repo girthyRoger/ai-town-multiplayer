@@ -22,6 +22,8 @@ test('what each piece is made of, and where', () => {
   expect(Object.fromEntries(Object.keys(FURNITURE).map((kind) => [kind, [RECIPES[kind].at, RECIPES[kind].takes]]))).toEqual({
     bed: ['workbench', { plank: 6 }], chest: ['workbench', { plank: 4, nails: 2 }], table: ['workbench', { plank: 4 }], chair: ['workbench', { plank: 2 }],
     'potted plant': ['workbench', { plank: 1, berries: 3 }], candlestick: ['anvil', { copper: 2 }],
+    'iron bed': ['anvil', { plank: 4, iron: 3 }], 'iron chest': ['anvil', { plank: 4, iron: 2 }], 'iron lantern': ['anvil', { iron: 2, copper: 1 }], 'copper hen': ['anvil', { copper: 3 }],
+    'cushioned chair': ['workbench', { plank: 2, wheat: 5 }],
   });
 });
 

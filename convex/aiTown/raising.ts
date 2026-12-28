@@ -1,6 +1,6 @@
 // A building goes up, and what nobody cared for is gone, in the engine (epics town-b4k, town-p59, town-beo). The rules on
 // plain data are in building.ts and placed.ts.
-import { PIECE_ENERGY, buildRow, whyNoWork, workPiece } from './building';
+import { PIECE_ENERGY, PIECE_MS, buildRow, whyNoWork, workPiece } from './building';
 import { pieceTime } from './buildCommands';
 import type { BuildEndReason } from './buildText';
 import { townOf } from './command';
@@ -37,6 +37,7 @@ export function tickRaising(game: Game, player: Player, dt: number, work: Buildi
     }
     time -= work.left;
     work.done += 1;
+    player.practise(game, 'building', PIECE_MS);
     const isLast = workPiece(placed, id);
     if (buildRow(kind)!.tool) player.useTool(game, 'hammering');
     if (player.energy) player.tellEnergy(game, spend(player.energy, PIECE_ENERGY));

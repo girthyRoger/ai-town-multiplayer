@@ -9,6 +9,7 @@ import { TABLE } from './furniture';
 import { capital } from './names';
 import type { Placed } from './placed';
 import type { ThingDef, ThingState } from './things';
+import { isBed } from './furniture';
 import { HomeWord, homeText, homeWordOf } from './comfort';
 import { BUILDS, LEAN_TO } from './builds';
 import { slotCorner } from './rooms';
@@ -77,7 +78,7 @@ export type SleeperIn = (bed: string) => unknown;
 export const bedsToLet = (placed: AllPlaced, lettingOf: LettingOf, sleeperIn: SleeperIn = () => undefined): ToLet[] =>
   [...placed.values()]
     .flatMap((bed) => {
-      const house = bed.site ? undefined : bed.kind === LEAN_TO ? bed : bed.kind === 'bed' && bed.area !== undefined ? placed.get(bed.area) : undefined;
+      const house = bed.site ? undefined : bed.kind === LEAN_TO ? bed : isBed(bed.kind) && bed.area !== undefined ? placed.get(bed.area) : undefined;
       const { price, taken, paid, noStraw } = { paid: undefined, ...(house && lettingOf(bed)) } as { price?: number; taken?: true; paid?: true; noStraw?: true };
       return house && price !== undefined && !noStraw ? [{ house, price, free: !taken && !paid && !sleeperIn(bed.id) }] : [];
     })

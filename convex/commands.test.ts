@@ -1,6 +1,7 @@
 // The engine and the player API agree on every declared command (town-gko.2): the same commands, from the
 // same start, leave the same world whether the engine applies them (Game.handleInput) or the player API
 // replays them while they are queued (carryState in convex/town.ts).
+import { TRADES } from './aiTown/practice';
 import { boughtToday } from './aiTown/buyers';
 import { loadChapter, storedChapter } from './aiTown/chapter';
 import { COMMANDS } from './aiTown/commands';
@@ -597,6 +598,18 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['only the hirer accepts', { world: { chapter: RUNNING, jobs: [jobOf()] } }, doing('p:2', 'accept'), "Can't doJob: role"],
     ['the chapter has ended', { world: { chapter: { ...RUNNING, ended: true }, jobs: [jobOf({ state: 'unfinished' })] } }, doing('p:1', 'accept'), "Can't doJob: closed"],
   ],
+  changeTerms: [
+    ['more of a job, by a later day', { world: { chapter: RUNNING, jobs: [jobOf()] } }, ['changeTerms', { playerId: 'p:2', chapter: 5, number: 1, asked: { words: 'mend the gate', by: 4 } }], 'done'],
+    ['in place of what the other asks', { world: { chapter: RUNNING, debts: [debt({ change: { from: 'owes', left: 5, by: 9 } })] } }, ['changeTerms', { playerId: 'p:1', chapter: 5, number: 1, asked: { by: 6 } }], 'done'],
+    ['a debt that is let go', { world: { chapter: RUNNING, debts: [debt()] } }, ['changeTerms', { playerId: 'p:1', chapter: 5, number: 1, asked: { count: 0 } }], 'done'],
+    ["another's", { world: { chapter: RUNNING, jobs: [jobOf()] } }, ['changeTerms', { playerId: 'p:3', chapter: 5, number: 1, asked: { by: 4 } }], "Can't changeTerms: none"],
+  ],
+  answerTerms: [
+    ['a job is changed', { world: { chapter: RUNNING, jobs: [jobOf({ change: { from: 'worker', terms: { work: { doing: 'own', words: 'sweep' }, by: 4, access: true } } })] } }, ['answerTerms', { playerId: 'p:1', chapter: 5, number: 1, answer: 'agree' }], 'done'],
+    ['an overdue debt gets a later day', { world: { chapter: { ...RUNNING, firstDay: -8 }, debts: [debt({ state: 'overdue', change: { from: 'owes', left: 3, by: 12 } })] } }, ['answerTerms', { playerId: 'p:1', chapter: 5, number: 1, answer: 'agree' }], 'done'],
+    ['left as it is', { world: { chapter: RUNNING, debts: [debt({ change: { from: 'owes', left: 3, by: 9 } })] } }, ['answerTerms', { playerId: 'p:1', chapter: 5, number: 1, answer: 'keep' }], 'done'],
+    ['they asked themselves', { world: { chapter: RUNNING, debts: [debt({ change: { from: 'owed', left: 3, by: 9 } })] } }, ['answerTerms', { playerId: 'p:1', chapter: 5, number: 1, answer: 'agree' }], "Can't answerTerms: yours"],
+  ],
   postJob: [
     ['one for anyone, next to the board', { players: { 'p:1': { ...AT_BOARD, coins: 4 } }, world: { chapter: RUNNING, posts: [postOf()] } }, posting('p:1', { now: { what: 'coins', count: 4 } }), 'done'],
     ['away from the board', { world: { chapter: RUNNING } }, posting('p:1'), "Can't postJob: noBoard"],
@@ -906,7 +919,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     for (let round = 0; round < 900; round++) {
       const side = () => (random(3) ? [{ ...item(1 + random(3), pick([...KINDS, 'coins', 'coins'])), ...(random(3) ? {} : { when: { by: 1 + random(2) } }) }] : []);
       const players = Object.fromEntries(
-        CLI.map((id) => [id, { coins: random(8) ? random(6) : 12, ...(random(4) ? { carrying: armful(pick(ARMS), 1 + random(5)) } : {}), ...(random(2) ? { belt: Array.from({ length: 1 + random(2) }, () => some(pick(BELT), 1)) } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }), ...(random(10) ? {} : pick([{ position: BY_ROCK }, { position: IN_SMITHY, carrying: pick([undefined, { kind: 'copper ore', count: 2 }, { kind: 'wood', count: 2 }]) }])) }]),
+        CLI.map((id) => [id, { coins: random(8) ? random(6) : 12, ...(random(4) ? { carrying: armful(pick(ARMS), 1 + random(5)) } : {}), ...(random(2) ? { belt: Array.from({ length: 1 + random(2) }, () => some(pick(BELT), 1)) } : {}), ...(random(3) ? { practice: { day: 1, trade: pick(TRADES), days: [{}] } } : {}), ...(random(12) ? {} : ASLEEP), ...(random(8) ? {} : { position: { x: pick([15, 18, 18]), y: 5 } }), ...(random(10) ? {} : pick([{ position: BY_ROCK }, { position: IN_SMITHY, carrying: pick([undefined, { kind: 'copper ore', count: 2 }, { kind: 'wood', count: 2 }]) }])) }]),
       );
       // A round that goes on once time has passed is for the trees too: often one of them is where these can be built over.
       const goesOn = round % 6 === 0;
@@ -915,7 +928,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
       const debts = [1, 2, 3].map((number) => {
         const [a, b] = random(2) ? [pick(CLI), 'p:1'] : ['p:2', 'p:3'];
         const count = 1 + random(4);
-        return debt({ number, owes: { character: `human ${a}`, name: a }, owed: { character: `human ${a === b ? 'p:2' : b}`, name: b }, what: pick([...KINDS, 'coins']), count, left: count });
+        return debt({ number, owes: { character: `human ${a}`, name: a }, owed: { character: `human ${a === b ? 'p:2' : b}`, name: b }, what: pick([...KINDS, 'coins']), count, left: count, ...(random(2) ? { change: { from: pick(['owes', 'owed'] as const), left: count, by: 4 } } : {}) });
       });
       const jobs = [4, 5].map((number) => {
         const [hirer, worker] = pick([['p:1', 'p:2'], ['p:2', 'p:3'], ['p:3', 'p:1']]).map((id) => ({ character: `human ${id}`, name: id }));
@@ -945,7 +958,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           unstock: () => ({}),
           want: () => ({ kind: pick(KINDS), count: 1 + random(3), price: 1 + random(3) }),
           unwant: () => ({}),
-          buyWare: () => ({ kind: pick(KINDS), count: 1 + random(3), price: 1 + random(3) }),
+          buyWare: () => ({ kind: carried(), count: 1 + random(2), price: 1 + random(3) }),
           fill: () => ({ kind: carried(), count: 1 + random(3), price: 1 + random(3) }),
           fetch: () => ({ ...(random(2) ? { kind: pick(KINDS) } : {}), ...count }),
           mine: () => ({ ...count, ...mood }),
@@ -978,6 +991,8 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
           answerTrade: () => ({ playerId: last.to, offer: last.offer, what: pick(['accept', 'accept', 'decline', 'cancel']) }),
           pay: () => ({ character: `human ${playerId}`, chapter: 5, debt: 1 + random(3), count: 1 + random(3), told: { to: 'someone', what: 'flour', left: 0, state: 'paid' } }),
           doJob: () => ({ chapter: 5, job: pick([4, 4, 5]), what: pick(['started', 'done', 'accept', 'callOff', 'keep']) }),
+          changeTerms: () => ({ chapter: 5, number: 1 + random(5), asked: pick([{ by: 2 + random(3) }, { count: random(4) }, { words: 'dig', after: { what: 'coins', count: random(3) } }]) }),
+          answerTerms: () => ({ chapter: 5, number: 1 + random(5), answer: pick(['agree', 'agree', 'keep']) }),
           postJob: () => ({ chapter: 5, job: { work: { doing: 'own', words: 'sweep' }, by: 2, access: false }, ...(random(2) ? { now: { what: 'coins', count: 1 + random(4) } } : {}) }),
           cancelPost: () => ({ chapter: 5, job: 6 + random(3) }),
           takePost: () => ({ chapter: 5, job: 6 + random(4) }),

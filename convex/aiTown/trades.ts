@@ -23,9 +23,9 @@ import type { Debt } from './debt';
 import { amountText, fromNow } from './debtWords';
 import { conversationId } from './ids';
 import { outCold } from './rest';
-import { Carrying, Freshness, STACK_KINDS, areSeveral, freshness, isStackKind, knowsStack, some, stackKindOf, stackLimit, told, tradeable, wordFor } from './stacks';
+import { Carrying, Freshness, STACK_KINDS, areSeveral, freshness, isStackKind, knowsStack, some, stackKindOf, stackLimit, told, tooWorn, tradeable, wordFor } from './stacks';
 import { Stores, storesOf } from './stores';
-import { wearWord } from './wear';
+import { WearWord, worstWord } from './wear';
 
 export const COINS = 'coins';
 /** What can be on a side of an offer: coins, and each kind of stack that its row in STACK_KINDS says is `tradeable`. */
@@ -40,8 +40,8 @@ export const itemValidator = v.object({
   when: v.union(v.literal('now'), v.object({ by: v.number() })),
   // Of what spoils and its giver has as they offer it: as the other is told.
   freshness: v.optional(v.union(v.literal('fresh'), v.literal('stale'))),
-  // Of a tool (town-p59.6), likewise; absent: it is not. So one that is, and was not offered as that, is not what was agreed.
-  wear: v.optional(v.literal('nearly worn out')),
+  // Of a tool (town-p59.6) or furniture (town-eno.28), likewise; absent: it is not. So one that is, and was not offered as that, is not what was agreed.
+  wear: v.optional(v.union(v.literal('nearly worn out'), v.literal('worn out'))),
 });
 export type Item = Infer<typeof itemValidator>;
 export const sideValidator = v.array(itemValidator);
@@ -160,7 +160,7 @@ export function failureText(offer: Pick<Offer, 'from' | 'to'>, { who, why, item,
     case 'stale':
       return `${you ? 'Your' : `${name}'s`} ${wordFor(item.what, item.count)} ${areSeveral(item.what, item.count) ? 'are' : 'is'} no longer fresh.`;
     case 'worn':
-      return `${you ? 'Your' : `${name}'s`} ${wordFor(item.what, item.count)} ${areSeveral(item.what, item.count) ? 'are' : 'is'} nearly worn out.`;
+      return `${you ? 'Your' : `${name}'s`} ${wordFor(item.what, item.count)} ${areSeveral(item.what, item.count) ? 'are' : 'is'} ${tooWorn(item.what)}.`;
     case 'noRoom':
       return you ? `You have no room for ${what}, in your arms and your store together.` : `${name} has no room for ${what}.`;
     case 'arms': {
@@ -304,18 +304,18 @@ export function readSide(given: GivenItem[], today?: { day: number; days: number
   return side;
 }
 
-/** A side as its giver offers it: with how fresh what they give now is, and whether a tool is nearly worn out. */
+/** A side as its giver offers it: with how fresh what they give now is, and how worn the most worn tool or piece of furniture. */
 export const asOffered = (side: Side, giver: Actor, keeping: Keeping): Side =>
   side.map((item) => {
     const { looks, worn } = howIs(item, giver, keeping);
-    return { ...item, ...(looks ? { freshness: looks } : {}), ...(worn ? { wear: 'nearly worn out' as const } : {}) };
+    return { ...item, ...(looks ? { freshness: looks } : {}), ...(worn ? { wear: worn } : {}) };
   });
 
 const stackOf = ({ what, count }: Item): Carrying => ({ kind: what, count });
-/** How what someone would hand over now is: how fresh, and whether one of the tools is nearly worn out. */
-function howIs(item: Item, giver: Actor, keeping: Keeping): { looks?: Freshness; worn?: boolean } {
+/** How what someone would hand over now is: how fresh, and the word for the most worn of tools or furniture. */
+function howIs(item: Item, giver: Actor, keeping: Keeping): { looks?: Freshness; worn?: WearWord } {
   const parts = item.when === 'now' && item.what !== COINS ? partsOf(keeping, giver, stackOf(item)) : [];
-  return parts.length ? { looks: freshness(parts[0]), worn: parts.some((p) => wearWord(p.wear)) } : {};
+  return parts.length ? { looks: freshness(parts[0]), worn: worstWord(parts) } : {};
 }
 /** How many of something a side gives now. */
 const countIn = (side: Side, what: string) => givenNow(side).filter((i) => i.what === what).reduce((sum, i) => sum + i.count, 0);
@@ -327,7 +327,7 @@ export function lacking(side: Side, who: Actor, keeping: Keeping): { reason: 'la
     if (has < countIn(side, item.what)) return { reason: 'lacks', item };
     const { looks, worn } = howIs(item, who, keeping);
     if (item.freshness === 'fresh' && looks !== 'fresh') return { reason: 'stale', item };
-    if (worn && !item.wear) return { reason: 'worn', item };
+    if (worn && worn !== item.wear && item.wear !== 'worn out') return { reason: 'worn', item };
   }
   return undefined;
 }

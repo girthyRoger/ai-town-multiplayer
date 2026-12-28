@@ -169,6 +169,7 @@ test('a CLI from before those books is not sent to them, at once or later', () =
 });
 
 /** What each command is refused with, for every reason there is a sentence for, as it is saved to be told later (`notDone`). */
+const TERMS_COMMANDS = ['changeTerms', 'answerTerms'];
 const POST_COMMANDS = ['postJob', 'cancelPost', 'takePost'];
 function savedRefusals() {
   const reasons = [...new Set(wording.flatMap(([, refusal]) => [...refusal.toString().matchAll(/case ['"](\w+)['"]/g)].map(([, reason]) => reason)))];
@@ -178,10 +179,10 @@ function savedRefusals() {
     const said = reasons.flatMap((reason) =>
       Object.entries(RECIPES).flatMap(([food, { takes, at }]) => {
         // To work is refused as the ground is, of a plan that names a kind.
-        const plan = { ...PLAN, ...(command === 'work' ? { kind: undefined } : { kind: 'millstone' }), what: Object.keys(takes), at, reason, ...(command === 'doJob' ? { job: JOB } : {}), ...(POST_COMMANDS.includes(command) ? { post: { state: 'taken', now: { what: 'bread', count: 2 } }, pay: { what: 'bread', count: 2 } } : {}) };
+        const plan = { ...PLAN, ...(command === 'work' ? { kind: undefined } : { kind: 'millstone' }), what: Object.keys(takes), at, reason, ...(command === 'doJob' ? { job: JOB } : {}), ...(TERMS_COMMANDS.includes(command) ? { job: JOB, with: 'Rosa', day: 3, debt: { what: 'bread', left: 2 } } : {}), ...(POST_COMMANDS.includes(command) ? { post: { state: 'taken', now: { what: 'bread', count: 2 } }, pay: { what: 'bread', count: 2 } } : {}) };
         if (command === 'work') delete plan.kind;
         try {
-          const why = refusal({ playerId: 'p:1', kind: 'wood', count: 1, food, x: 1, y: 2, who: { character: 'human p:2', name: 'Rosa' }, permits: 'fields', job: 1, ...(command === 'doJob' ? { what: 'accept' } : {}) }, plan, town);
+          const why = refusal({ playerId: 'p:1', kind: 'wood', count: 1, food, x: 1, y: 2, who: { character: 'human p:2', name: 'Rosa' }, permits: 'fields', job: 1, number: 1, ...(command === 'doJob' ? { what: 'accept' } : {}) }, plan, town);
           return why && !why.includes('undefined') ? [{ command, reason, why }] : [];
         } catch {
           // It is refused for no such reason.

@@ -158,7 +158,10 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // A chapter that is won by good days (town-3fb.17) is told to any CLI that is told of chapters, with no addition of its own: `goodDays` in `standing`, in
 // `character` and on the event `chapter` (`ended`), whose `score` is `goodDays` when it tells the rule; and, in the board's section `standings`,
 // `byGoodDays`, with `goodDays` in place of `coins` for each character. Mood changes nothing in the speed of work then, so no `spiritsText` is told.
-export const SERVED_CONTRACTS = ['0.4.26', '0.3.0', '0.2.1'];
+// 0.4.28 adds better furniture, and its wear (town-eno.28): `iron bed`, `iron chest`, `iron lantern`, `copper hen` and `cushioned chair`, goods and thing kinds;
+// a placed iron bed is told to an older CLI as a `bed`, and an iron chest as a `chest`. `wear` on furniture, carried, placed, stored and offered, where it can be
+// `worn out` too, and `repair` among the `actions` of what is placed, are told to any CLI that is told of the wear of tools and of what stands.
+export const SERVED_CONTRACTS = ['0.4.29', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -227,6 +230,12 @@ export const POSTS_CONTRACT = '0.4.24';
 export const STAIRS_CONTRACT = '0.4.25';
 /** The contract that adds sitting at the table in a house (town-eno.23). */
 export const TABLE_CONTRACT = '0.4.26';
+/** The contract that adds trades: the work a character is quicker at (town-3fb.21). */
+export const PRACTICE_CONTRACT = '0.4.27';
+/** The contract that adds the better pieces of furniture (town-eno.28). */
+export const BETTER_FURNITURE_CONTRACT = '0.4.28';
+/** The contract that adds changing the terms of a job or a debt (town-g8u.24). */
+export const TERMS_CONTRACT = '0.4.29';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

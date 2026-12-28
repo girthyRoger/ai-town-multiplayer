@@ -11,7 +11,7 @@ import { chapterId, dayOf } from './chapter';
 import type { Actor } from './actor';
 import { placesFor, setBelt, takeTool } from './belt';
 import { Town, command, handsOf } from './command';
-import { BoardDebt, CantPay, Debt, DebtState, debtStateValidator } from './debt';
+import { BoardDebt, CantPay, Debt, DebtChange, DebtState, debtStateValidator } from './debt';
 import { debtText } from './debtWords';
 import type { Game } from './game';
 import { nextNumber } from './jobs';
@@ -22,7 +22,7 @@ import { Carrying, freshness, stackLimit, together } from './stacks';
 import { countOf, leastWorn } from './tally';
 import type { Takings, TookIn } from './takings';
 import { isTool } from './tools';
-import { wearWord } from './wear';
+import { worstWord } from './wear';
 import { COINS, Offer, handsReach } from './trades';
 
 /** The day of the chapter running; undefined: none is. */
@@ -35,19 +35,23 @@ export type DebtHappened =
   // `debt`: as it is now; `day`: of the chapter; `otherwise`: whether the one who paid was answered otherwise than it went.
   | { what: 'debtPaid'; debt: Debt; count: number; day: number; through: boolean; otherwise: boolean }
   // It has become what `debt` is now, from `was`.
-  | { what: 'debtMoved'; debt: Debt; was: DebtState };
+  | { what: 'debtMoved'; debt: Debt; was: DebtState }
+  // One of its two, `by`, did this about a change to it (terms.ts); `was`: as it was before.
+  | { what: 'debtChange'; how: DebtChange; debt: Debt; was: Debt; by: DebtSide };
+export type DebtSide = NonNullable<Debt['change']>['from'];
 
-// Every legal move of a debt, by what it is now. The last three states are final.
-const MOVES: Record<DebtState, readonly DebtState[]> = { outstanding: ['overdue', 'paid', 'unpaid'], overdue: ['paidLate', 'unpaid'], paid: [], paidLate: [], unpaid: [] };
+// Every legal move of a debt, by what it is now. The last four states are final. Overdue, it is outstanding again once the two agree on a later day.
+const MOVES: Record<DebtState, readonly DebtState[]> = { outstanding: ['overdue', 'paid', 'unpaid', 'letGo'], overdue: ['outstanding', 'paidLate', 'unpaid', 'letGo'], paid: [], paidLate: [], unpaid: [], letGo: [] };
 /** Whether anything can still be paid on it. */
 export const isOpen = (debt: Debt) => MOVES[debt.state].length > 0;
 
-const keep = (world: Town['world'], debt: Debt) => void (world.debts = world.debts.map((d) => (d.number === debt.number ? debt : d)));
+export const keep = (world: Town['world'], debt: Debt) => void (world.debts = world.debts.map((d) => (d.number === debt.number ? debt : d)));
 
-/** A debt becomes `state`: the only way it does. */
-function move(world: Town['world'], debt: Debt, state: DebtState): { what: 'debtMoved'; debt: Debt; was: DebtState } {
+/** A debt becomes `state`: the only way it does. Nothing can be changed any more on one that is over. */
+export function move(world: Town['world'], debt: Debt, state: DebtState): { what: 'debtMoved'; debt: Debt; was: DebtState } {
   if (!MOVES[debt.state].includes(state)) throw new Error(`Debt ${debt.number} can't become ${state}: ${debt.state}`);
-  const now = { ...debt, state };
+  const { change, ...rest } = debt;
+  const now: Debt = { ...rest, state, ...(change && isOpen({ ...debt, state }) ? { change } : {}) };
   keep(world, now);
   return { what: 'debtMoved', debt: now, was: debt.state };
 }
@@ -96,8 +100,9 @@ export function debtsView(world: Pick<Town['world'], 'debts' | 'chapterNow' | 'c
     .sort((a, b) => byDay(a, b) || a.number - b.number)
     .map((d) => {
       const mine = d.owes.character === character;
-      const { number, what, count, left, by, made, state } = d;
-      return { number, mine, with: { name: (mine ? d.owed : d.owes).name }, what, count, left, ...(by === undefined ? {} : { by }), made, state, text: debtText(d, character!, today?.day) };
+      const { number, what, count, left, by, made, state, change } = d;
+      const asked = change && { mine: (change.from === 'owes') === mine, left: change.left, ...(change.by === undefined ? {} : { by: change.by }) };
+      return { number, mine, with: { name: (mine ? d.owed : d.owes).name }, what, count, left, ...(by === undefined ? {} : { by }), made, state, ...(asked ? { change: asked } : {}), text: debtText(d, character!, today?.day) };
     });
 }
 
@@ -106,10 +111,10 @@ export function debtsView(world: Pick<Town['world'], 'debts' | 'chapterNow' | 'c
  * soonest day first, so that what is longest overdue is at the top; then what is paid, the latest first.
  */
 export function debtsUp(debts: Debt[]): BoardDebt[] {
-  const closed = ({ state }: Pick<Debt, 'state'>) => (state === 'paid' || state === 'paidLate' ? 1 : 0);
+  const closed = ({ state }: Pick<Debt, 'state'>) => (state === 'paid' || state === 'paidLate' || state === 'letGo' ? 1 : 0);
   // What is owed for a job is told with it (jobs.ts).
   return debts
-    .flatMap(({ by, ...d }) => (by === undefined ? [] : [{ ...d, by }]))
+    .flatMap(({ by, forJob, ...d }) => (by === undefined || forJob ? [] : [{ ...d, by }]))
     .sort((a, b) => closed(a) - closed(b) || (closed(a) ? (b.paidOn ?? 0) - (a.paidOn ?? 0) || b.number - a.number : a.by - b.by || a.number - b.number))
     .map(({ number, owes, owed, what, count, left, by, state, paidOn }) => ({ number, owes: owes.name, owed: owed.name, what, count, left, by, state, ...(paidOn === undefined ? {} : { paidOn }) }));
 }
@@ -162,7 +167,7 @@ export function planPay(town: Town, { playerId, chapter, debt: number, count }: 
     return cant({ reason: 'lacks', ...(what === COINS ? { coins } : holding?.count ? { holding } : {}) });
   }
   if (what !== COINS && freshness(has[0]) === 'stale') return cant({ reason: 'stale' });
-  if (has.slice(0, pays).some((g) => wearWord(g.wear))) return cant({ reason: 'worn' });
+  if (worstWord(has.slice(0, pays))) return cant({ reason: 'worn' });
   const why = cantTakeIt(town, who, debt, pays);
   // Into their hands if it can be, and else through the town, next to the board.
   if (why && !atBoard(town.things, who)) return cant({ reason: why });
@@ -223,13 +228,15 @@ export function applyPay(town: Town, who: Actor, { debt, count, through }: PayPl
   } else {
     const given = who.carrying!;
     if (through) debt.owed.gone || keepGoods(world.kept, debt.owed.character, { ...given, count });
-    else other!.carrying = together(what, other!.carrying, { count, age: given.age });
+    else other!.carrying = together(what, other!.carrying, { ...given, count });
     if (given.count > count) who.carrying = { ...given, count: given.count - count };
     else delete who.carrying;
   }
   const { day } = chapterToday(world)!;
   const left = debt.left - count;
-  const now = { ...debt, left, ...(left ? {} : { paidOn: day }) };
+  // What was asked of it was of what was owed before.
+  const { change: _, ...rest } = debt;
+  const now: Debt = { ...rest, left, ...(left ? {} : { paidOn: day }) };
   keep(world, now);
   if (left) return { debt: now, day };
   const moved = move(world, now, debt.state === 'overdue' ? 'paidLate' : 'paid');

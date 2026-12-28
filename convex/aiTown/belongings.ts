@@ -1,7 +1,7 @@
 // What a character has to trade with (town-3fb.14): what is in their arms, on their belt and in their own stores together,
 // wherever the two of them stand, so that a trade is not held to an armful. What they give leaves the arms first, then the
 // belt; what they get goes into the arms, where those are free or hold that kind, and what the arms can't take goes into a
-// store. A tool that they get goes on the belt first, if there is a place (`takeTool`, belt.ts), and none is ever joined with
+// store. A tool that they get goes on the belt first, if there is a place (`takeTool`, belt.ts), and neither it nor a piece of furniture is ever joined with
 // another (tally.ts).
 //
 // The rules here work on plain data and change nothing: a plan holds what is left where, and `applySwap` sets it.
@@ -9,7 +9,7 @@ import type { Actor } from './actor';
 import { roomFor, setBelt, takeTool } from './belt';
 import { Stores, allStored, countStored, setAllStored, storeHolds, storesOf } from './stores';
 import type { Placed } from './placed';
-import { Carrying, together } from './stacks';
+import { Carrying, isOneThing, together } from './stacks';
 import { addTo, countOf, takeFrom } from './tally';
 import { isTool } from './tools';
 
@@ -25,7 +25,7 @@ export const countHeld = ({ stores, placed }: Keeping, who: Party, kind: string)
 /** What someone has after a trade: their arms, their belt, all that is in those of their stores that changed, and what went into those of what they got. */
 export type Swap = { carrying?: Carrying; belt?: Carrying[]; stored: Array<{ store: string; items: Carrying[] }>; intoStore?: { kind: string; count: number } };
 
-/** What someone has once `count` of a kind has left them, and that (`parts`): goods as one stack, each tool by itself. */
+/** What someone has once `count` of a kind has left them, and that (`parts`): goods as one stack, each tool or piece of furniture by itself. */
 function without({ stores, placed }: Keeping, who: Party, { kind, count }: Carrying): Swap & { parts: Carrying[] } {
   let more = count;
   const parts: Carrying[] = [];
@@ -38,9 +38,9 @@ function without({ stores, placed }: Keeping, who: Party, { kind, count }: Carry
   const [carrying] = cut(inArms(who));
   const belt = cut(who.belt ?? []);
   const stored = storesOf(placed, who).flatMap((store) => (more ? [{ store, items: cut(allStored(stores, store, who.human)) }] : []));
-  return { ...(carrying ? { carrying } : {}), belt, stored, parts: isTool(kind) || !parts.length ? parts : [together(kind, ...parts)] };
+  return { ...(carrying ? { carrying } : {}), belt, stored, parts: isOneThing(kind) || !parts.length ? parts : [together(kind, ...parts)] };
 }
-/** So many of a kind as they would hand it over: goods as one stack, whose age is that of what leaves them, and each tool by itself. */
+/** So many of a kind as they would hand it over: goods as one stack, whose age is that of what leaves them, and each tool or piece of furniture by itself. */
 export const partsOf = (keeping: Keeping, who: Party, goods: Carrying): Carrying[] => without(keeping, who, goods).parts;
 
 /** What giving so many of a kind and getting these would leave them with; undefined: they have no room for what they get. */
