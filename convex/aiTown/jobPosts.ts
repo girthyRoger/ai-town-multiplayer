@@ -198,7 +198,7 @@ export function applyTake(town: Town, playerId: string, plan: TakePlan & { ok: t
 
 const OVER: Record<Exclude<JobPost['state'], 'up'>, string> = { taken: 'has been taken already', cancelled: 'was taken off the board by its hirer', dayPassed: 'is off the board: its day has passed', chapterEnded: 'is off the board: the chapter has ended' };
 type Refusal<P> = Exclude<P & { ok: false }, Hands>;
-export const NO_BOARD_HERE = "There's no board within reach. Jobs for anyone are put up and taken there.";
+export const NO_BOARD_HERE = "There's no board within reach. Jobs for anyone are put up and taken there: town move board walks to it once it is in view.";
 export function postRefusal(plan: Refusal<PostPlan>): string {
   switch (plan.reason) {
     case 'noChapter':

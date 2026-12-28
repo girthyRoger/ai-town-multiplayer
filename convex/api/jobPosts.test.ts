@@ -46,7 +46,7 @@ test('from the board to a job as any other: who takes it first has it, and what 
   expect((await t.as('Bram', look)).me.jobPosts).toMatchObject([{ number: 1, actions: ['hire cancel'] }]);
   expect((await t.as('Bram', look)).me.jobsToTake).toBeUndefined();
   expect(await t.refused('Bram', job, { what: 'take', job: 1 })).toBe('Job 1 is your own. town hire cancel 1 takes it down.');
-  expect(await t.refused('Rosa', job, { what: 'take', job: 1 })).toBe("There's no board within reach. Jobs for anyone are put up and taken there.");
+  expect(await t.refused('Rosa', job, { what: 'take', job: 1 })).toBe("There's no board within reach. Jobs for anyone are put up and taken there: town move board walks to it once it is in view.");
   await t.go('Rosa');
   expect((await t.as('Rosa', look)).me.jobsToTake).toBe(1);
   expect(await t.toTake('Rosa')).toEqual([expect.stringMatching(/^1\. Bram/)]);
