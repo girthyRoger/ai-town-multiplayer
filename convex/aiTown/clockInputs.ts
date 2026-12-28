@@ -30,6 +30,7 @@ export const clockInputs = {
         game.world.stores.clear();
         game.world.debts = [];
         game.world.jobs = [];
+        game.world.posts = [];
         game.world.allowed = [];
         game.world.kept.clear();
         game.world.counters.clear();

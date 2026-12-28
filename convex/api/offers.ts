@@ -8,6 +8,7 @@ import type { Actor } from '../aiTown/actor';
 import { Keeping, countHeld } from '../aiTown/belongings';
 import { beltTold } from '../aiTown/belt';
 import { chapterToday, writeDown } from '../aiTown/debts';
+import { myPosts } from '../aiTown/jobPosts';
 import { JOB_WORDS, JobDo, applyJob, jobCommands, jobTold, jobRefusal, jobsView, writeJob } from '../aiTown/jobs';
 import type { JobTerms, JobWork } from '../aiTown/job';
 import { jobDidText, jobToldText } from '../aiTown/jobWords';
@@ -23,9 +24,10 @@ import {
   COINS, End, GivenItem, OFFER_MS, Offer, Side, applyTrade, asOffered, endOf, handsReach, knowsTerms, lacking, offerView, overText, planTrade, readDay, readSide, replacedBy, sideText,
   termsText, tradedText, unknownGoods,
 } from '../aiTown/trades';
-import { COINS_CONTRACT, DEALS_CONTRACT, JOBS_CONTRACT, TOOLS_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, JOBS_CONTRACT, POSTS_CONTRACT, TOOLS_CONTRACT, knows } from '../contract';
 import { CarryState, WorldPlayer, carryState, checkMessage, loadPlayer, loadPlayerInfo, meAfter, outColdRefusal, playerNamed, refuseIfFainted, sendInput, withHands } from '../playerApi';
 import { keepWorldAlive } from '../world';
+import { atPosts, cancelPost, postJob, postUp, takePost } from './jobPosts';
 
 const token = { token: v.string(), contract: v.optional(v.string()) };
 type Token = { token: string; contract?: string };
@@ -258,11 +260,13 @@ export const tradeDef = {
 // Hire someone within reach (town-g8u.22): so much of a kind of work on my fields, which the town counts, or anything else in my own `words`;
 // by a day of the chapter; for so much `now`, as it is taken, and so much `after`, once I accept it. `access`: whether they may work my
 // fields until it is over; absent: if they are to plant or harvest. It is offered as a trade is. `cancel`: take back the offer I have out.
+// With the name `anyone` it goes up on the board, next to it, for the first who takes it (town-g8u.23); `cancel` then takes it down, by its number, `job`, if I have several up.
 const pay = v.object({ what: v.string(), count: v.number() });
 const hireArgs = {
   ...token,
   name: v.optional(v.string()),
   cancel: v.optional(v.boolean()),
+  job: v.optional(v.number()),
   doing: v.optional(v.union(v.literal('plant'), v.literal('harvest'), v.literal('water'))),
   crop: v.optional(v.string()),
   count: v.optional(v.number()),
@@ -289,14 +293,20 @@ function workOf({ doing, crop, count, words, contract }: ObjectType<typeof hireA
   if (!kind || !crops.includes(kind)) throw new ConvexError(`${crop?.trim() ? `"${crop.trim()}" is no crop.` : `Say what to ${doing}.`} Crops: ${crops.join(', ')}.`);
   return { doing: doing === 'plant' ? 'planting' : 'harvesting', crop: kind, count };
 }
+/** No character can have such a name (names.ts). */
+const ANYONE = /^\s*any(one|body)\s*$/i;
 export const hireDef = {
   args: hireArgs,
   handler: async (ctx: MutationCtx, args: ObjectType<typeof hireArgs>) => {
     const at = await atOffers(ctx, args, 'hire');
-    if (args.cancel) return await answerOffer(at, 'hire', 'cancel', undefined);
+    const posts = knows(args.contract, POSTS_CONTRACT);
+    if (args.cancel) {
+      const offered = args.job === undefined && at.carry.offers.some((o) => o.from === at.me.id && o.job);
+      return posts && !offered ? await cancelPost(await atPosts(ctx, args), args.job) : await answerOffer(at, 'hire', 'cancel', undefined);
+    }
     const today = chapterToday(at.carry.town.world);
     if (!today) throw new ConvexError('No chapter is running, so there is no day to hire anyone by.');
-    return await makeOffer(at, 'hire', args.name, false, () => {
+    const terms = () => {
       const work = workOf(args);
       if (args.by === undefined && args.in === undefined) throw new ConvexError('Say by which day it is to be done.');
       const by = readDay({ what: '', count: 0, by: args.by, in: args.in }, today);
@@ -304,13 +314,16 @@ export const hireDef = {
       const [give, after] = [args.now, args.after].map((item) => sideOf(item ? [item] : [], today, args.contract));
       const access = args.access ?? (work.doing === 'planting' || work.doing === 'harvesting');
       return { give, want: [], job: { work, by, access, ...(after.length ? { after: { what: after[0].what, count: after[0].count } } : {}) } };
-    });
+    };
+    if (!posts || !ANYONE.test(args.name ?? '')) return await makeOffer(at, 'hire', args.name, false, terms);
+    const { give: [now], job } = terms();
+    return await postJob(await atPosts(ctx, args), job, now && { what: now.what, count: now.count });
   },
 };
 
 // Jobs (town-g8u.22): take or decline one that I am offered, as a trade is answered, naming whose when there are several; and of those taken,
 // by their number, which can be left out when it is the only one: say that I have started or am done, accept one done for me, call one off, or
-// go on with one that the other asks to call off, or that I did. `show`, or nothing: all of mine of this chapter, or the one. It takes no time.
+// go on with one that the other asks to call off, or that I did. `take` with a number takes that one from the board, next to it (town-g8u.23). `show`, or nothing: all of mine of this chapter, or the one. It takes no time.
 const jobArgs = {
   ...token,
   what: v.optional(v.union(v.literal('show'), v.literal('take'), v.literal('decline'), v.literal('started'), v.literal('done'), v.literal('accept'), v.literal('callOff'), v.literal('keep'))),
@@ -340,14 +353,17 @@ export const jobDef = {
   args: jobArgs,
   handler: async (ctx: MutationCtx, args: ObjectType<typeof jobArgs>) => {
     const { what = 'show' } = args;
+    if (what === 'take' && args.job !== undefined && knows(args.contract, POSTS_CONTRACT)) return await takePost(await atPosts(ctx, args), args.job);
     if (what === 'take' || what === 'decline') return await answerOffer(await atOffers(ctx, args, 'hire'), 'hire', what === 'take' ? 'accept' : what, args.name);
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     if (!knows(args.contract, JOBS_CONTRACT)) throw new ConvexError('Jobs need a newer town CLI. Update the town CLI.');
     if (what === 'show') {
       const { town } = await carryState(ctx.db, worldStatus.engineId, world);
       const jobs = jobsView(town.world, me.human, true).filter((j) => args.job === undefined || j.number === args.job);
-      if (args.job !== undefined && !jobs.length) throw new ConvexError(`You have no job ${args.job}.`);
-      return { did: 'shown' as const, jobs, text: jobs.length ? jobs.map((j) => `${j.number}. ${j.text}`).join('\n') : 'You have no jobs this chapter.' };
+      const posts = knows(args.contract, POSTS_CONTRACT) ? myPosts(town.world, me.human).filter((p) => args.job === undefined || p.number === args.job) : [];
+      const all = [...posts, ...jobs];
+      if (args.job !== undefined && !all.length) throw new ConvexError(postUp({ town }, args.job) ? `Job ${args.job} is on the board, for anyone to take there.` : `You have no job ${args.job}.`);
+      return { did: 'shown' as const, jobs, ...(posts.length ? { posts } : {}), text: all.length ? all.map((j) => `${j.number}. ${j.text}`).join('\n') : 'You have no jobs this chapter.' };
     }
     refuseIfFainted(me, 'do that', args.contract);
     const { town } = await carryState(ctx.db, worldStatus.engineId, world);

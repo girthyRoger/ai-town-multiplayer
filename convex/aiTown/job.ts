@@ -18,7 +18,7 @@ export const jobWorkValidator = v.union(
 export type JobWork = Infer<typeof jobWorkValidator>;
 export type CountedDoing = Exclude<JobWork['doing'], 'own'>;
 
-const payValidator = v.object({ what: v.string(), count: v.number() });
+export const payValidator = v.object({ what: v.string(), count: v.number() });
 export type Pay = Infer<typeof payValidator>;
 
 // `by`: the day of the chapter it is to be done by. `access`: whether the worker may work the hirer's fields until it is over. `after`:
@@ -55,6 +55,23 @@ export const jobValidator = v.object({
 });
 export type Job = Infer<typeof jobValidator>;
 
+// One on the board for anyone to take (jobPosts.ts). `made`: the day it was put up. `purse`: the coins that its hirer left the town with, while
+// they are away. `short`: they have been told that they did not have what is to be paid now, as someone wanted to take it.
+export const jobPostValidator = v.object({
+  number: v.number(),
+  hirer: partyValidator,
+  ...termsFields,
+  now: v.optional(payValidator),
+  made: v.number(),
+  purse: v.optional(v.number()),
+  short: v.optional(v.boolean()),
+  // Up, or why it no longer is.
+  state: v.union(v.literal('up'), v.literal('taken'), v.literal('cancelled'), v.literal('dayPassed'), v.literal('chapterEnded')),
+});
+export type JobPost = Infer<typeof jobPostValidator>;
+/** One as a reader of the board is told of it. */
+export type BoardPost = Pick<JobPost, 'number' | 'work' | 'by' | 'access' | 'now' | 'after'> & { hirer: string; mine?: true };
+
 // One as the board has it: by name. `owes`: what is still owed for it, once it is accepted.
 export const boardJobValidator = v.object({
   number: v.number(),
@@ -86,16 +103,20 @@ const jobHowValidator = v.union(
   v.literal('calledOff'),
   // The chapter ended before it was accepted.
   v.literal('unfinished'),
+  // Of one on the board that nobody has taken: someone wanted to, and its hirer does not have what is to be paid now; or it came down.
+  v.literal('short'),
+  v.literal('dayPassed'),
+  v.literal('chapterEnded'),
 );
 /** What has become of a job. */
 export type JobHow = Infer<typeof jobHowValidator>;
 
-/** As one of its two is told of it (the event `job`); `mine`: they are the hirer. `with`: the other's name. `owes`: what is owed for it from now on. */
+/** As one of its two is told of it (the event `job`); `mine`: they are the hirer. `with`: the other's name, if there is one. `owes`: what is owed for it from now on. */
 export const jobToldValidator = v.object({
   news: v.literal('job'),
   how: jobHowValidator,
   number: v.number(),
-  with: v.string(),
+  with: v.optional(v.string()),
   mine: v.boolean(),
   work: jobWorkValidator,
   by: v.number(),
