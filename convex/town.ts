@@ -2406,7 +2406,8 @@ async function hasSent(db: DatabaseReader, engineId: Id<'engines'>, playerId: st
 
 /** Of a building with two floors, which one someone is on, and what the building is called. */
 function insideFloor(areas: Parameters<typeof floorOf>[0], id: string) {
-  const floor = floorOf(areas, id);
+  // None once it is taken down, until the engine has put them out of it.
+  const floor = areas?.some((a) => a.id === id) && floorOf(areas, id);
   return floor ? { floor, building: areaName(areas, buildingOf(id)) } : {};
 }
 
