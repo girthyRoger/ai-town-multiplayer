@@ -12,7 +12,7 @@ import { FITTINGS } from './fittings';
 import { misfitText } from './ground';
 import { recipeTold } from './bookOf';
 import { RECIPES } from './recipeTable';
-import { BOARDED_HOUSE, boardedState, boardedText } from './publicHouse';
+import { BOARDED_HOUSE, ONCE_OPEN, boardedState, boardedText } from './publicHouse';
 import * as refusals from './refusals';
 import { HELD, PLAN, recipeAmountsIn, refusalTexts, refusalsGivingAway } from './refusals.forTests';
 import { rentRefusal } from './rents';
@@ -80,8 +80,8 @@ const sentTo = (text: string) => {
 const wholeBook = (book: string) => writeBook(book, {}).flatMap(({ text, lines }) => [text, ...lines]).join(' ').toLowerCase();
 
 test('whoever is stopped for want of materials is told which book has the answer, and whether they have it (the end-to-end run, F-2 and C-4)', () => {
-  // Every book, or none.
-  for (const reader of [{ books: Object.keys(BOOKS) }, { books: [] }]) {
+  // Every book, or none; with the public house open, and boarded up.
+  for (const reader of [true, false].flatMap((isShut) => [{ books: Object.keys(BOOKS), isShut }, { books: [], isShut }])) {
     const refused = wording.flatMap(([name, refusal]) =>
       (ASKED[name] ?? [{}]).flatMap(({ more = {}, rest = [] }) => {
         // Who is told comes last, or among the others by its name. One that is not here takes nobody: it words no such want.
@@ -112,7 +112,10 @@ test('whoever is stopped for want of materials is told which book has the answer
       const { book, title, owned } = sentTo(said.text);
       expect({ ...said, title, owned }).toEqual({ ...said, title: BOOKS[book]?.title, owned: reader.books.length > 0 });
       expect(said.text).toContain('the bookshelf in the public house');
-      expect(recipeAmountsIn(said.text, { held: 1 })).toEqual([]);
+      // Whoever is to go there for one is told that they can't go in yet, and what opens it (town-b4k.10).
+      const isWarned = said.text.includes(`, at the bookshelf in the public house, ${ONCE_OPEN}.`);
+      expect({ ...said, isWarned }).toEqual({ ...said, isWarned: reader.isShut && !reader.books.length });
+      expect(recipeAmountsIn(said.text.replace(ONCE_OPEN, ''), { held: 1 })).toEqual([]);
     }
   }
 });
@@ -171,7 +174,7 @@ test('a CLI from before those books is not sent to them, at once or later', () =
 /** What each command is refused with, for every reason there is a sentence for, as it is saved to be told later (`notDone`). */
 function savedRefusals() {
   const reasons = [...new Set(wording.flatMap(([, refusal]) => [...refusal.toString().matchAll(/case ['"](\w+)['"]/g)].map(([, reason]) => reason)))];
-  const town = { nameOf, playerOf: () => undefined, world: { placed: new Map() } };
+  const town = { nameOf, playerOf: () => undefined, world: { placed: new Map(), things: new Map() } };
   return Object.entries(COMMANDS as Record<string, { refusal?: (args: object, plan: object, town: object) => string }>).flatMap(([command, { refusal }]) => {
     if (!refusal) return [];
     const said = reasons.flatMap((reason) =>

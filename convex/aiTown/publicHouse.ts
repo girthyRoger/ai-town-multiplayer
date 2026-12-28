@@ -53,11 +53,15 @@ export function withBoards<Saved extends SerializedWorldMap>(map: Saved, states:
 // Words
 // ---------------------------------------------------------------------------
 
+const BOARDED_UP = 'boarded up';
 /** All that there is to say of it while it is boarded up, wherever that is told. A CLI that can't repair is told that a newer one can. */
 export const boardedText = (states: States, contract: string | undefined) =>
-  `The public house is boarded up. Anyone can mend it with wood: ${BOARDS_WOOD} in all, ${woodWanted(states)} still wanted. ${
+  `The public house is ${BOARDED_UP}. Anyone can mend it with wood: ${BOARDS_WOOD} in all, ${woodWanted(states)} still wanted. ${
     knows(contract, TOOLS_CONTRACT) ? 'By its door, town repair works in the wood you carry.' : 'That needs a newer town CLI. Update the town CLI.'
   }`;
+
+/** How whoever is sent to something inside is told so, after where that is: what is still wanted is told by the house itself. */
+export const ONCE_OPEN = `once it is open: it is ${BOARDED_UP}, and ${BOARDS_WOOD} wood mend it`;
 
 const nailed = (count: number, wanted: number) => `${count} wood to ${PUBLIC_HOUSE}: ${wanted ? `${wanted} still wanted` : 'it is mended, and open to everyone'}.`;
 /** What someone gave is told to them, and to whoever sees it. `wanted`: how much it wants after it. */

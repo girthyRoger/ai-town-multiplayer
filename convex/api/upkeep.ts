@@ -1,5 +1,6 @@
 // What a player's CLI asks of repairs (epics town-beo and town-b4k): `repair`. Definitions alone: town.ts registers them. It runs
 // the plan of the very command it sends (aiTown/upkeepCommands.ts), on the town as the commands sent before leave it.
+import { readerIn } from '../aiTown/bookOf';
 import { ConvexError, ObjectType, v } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
 import { placedName } from '../aiTown/property';
@@ -26,7 +27,7 @@ export const repairDef = {
     const plan = withHands(upkeepCommands.repair.plan(town, { playerId: mine.id }));
     if (!plan.ok && plan.reason === 'already') return { did: 'repairing' as const, already: true, text: repairRefusal(plan) };
     const states = town.world.things;
-    if (!plan.ok) throw new ConvexError(`${repairRefusal(plan, mine)}${plan.reason === 'none' ? behindBoards(args.contract, states, town.map, () => true) : 'kind' in plan && plan.kind === BOARDED_HOUSE ? ` ${boardedText(states, args.contract)}` : ''}`);
+    if (!plan.ok) throw new ConvexError(`${repairRefusal(plan, readerIn(states, mine))}${plan.reason === 'none' ? behindBoards(args.contract, states, town.map, () => true) : 'kind' in plan && plan.kind === BOARDED_HOUSE ? ` ${boardedText(states, args.contract)}` : ''}`);
     const { id, kind } = plan.thing;
     const row = town.world.placed.get(id);
     // What is fitted into a building, and the stove, is there but once.

@@ -6,6 +6,7 @@
 // engine `tokenIdentifier` (the public `human` field of a world player) is the character's _id,
 // which is not secret: knowing it grants nothing, since authentication is always by token.
 
+import { Reader, readerIn } from './aiTown/bookOf';
 import { ConvexError, v } from 'convex/values';
 import {
   DatabaseReader,
@@ -500,7 +501,7 @@ function allAbout(query: string, contract: string | undefined, from: Omit<Asked,
   if (!from) throw new ConvexError(NOT_IN_TOWN);
   const { me, map } = from;
   const known = placesNamed(me, map.places ?? [], { width: map.townWidth ?? map.width, height: map.height });
-  const found = aboutOf(query, { ...from, known, effect: (kind) => effectOf(kind, contract, from.things) });
+  const found = aboutOf(query, { ...from, known, effect: (kind) => effectOf(kind, contract, from.things, from.states) });
   if ('error' in found) throw new ConvexError(`${found.error}${behindBoards(contract, from.states, map, (thing) => thing.kind === kindOf(query))}`);
   return found;
 }
@@ -1441,7 +1442,7 @@ export const put = mutation({
     const isMeant = (told: string | undefined) => !!told && (into === undefined || told === into);
     const plan = planPut((map?.things ?? []).filter((t) => isMeant(kindFor(args.contract, t.kind))), carry.states, mine, undefined, count, (container, k) => knowsTaken(args.contract, container, k), carry.town.world.placed, feesDue(carry.town.world, mine.human));
     if (!plan.ok) {
-      const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind) && (plan.reason !== 'wrongKind' || knowsTaken(args.contract, plan.into, kind)), (kind) => kindName(args.contract, kind), mine);
+      const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind) && (plan.reason !== 'wrongKind' || knowsTaken(args.contract, plan.into, kind)), (kind) => kindName(args.contract, kind), readerIn(carry.states, mine));
       switch (plan.reason) {
         case 'none': {
           // The nearest of what was named; else, for water, the nearest barrel (town-ryd.4, criterion 12).
@@ -1475,7 +1476,7 @@ export const put = mutation({
 
 /** What is in a thing once something is put into it, as it is told of in view. */
 function putInto(thing: ThingDef, { states, makerOf, town }: CarryState, contract: string | undefined, who: Pick<Actor, 'human' | 'books'>) {
-  if (thing.kind === BUILDING_SITE) return siteTold(town.world.placed, thing.id, who);
+  if (thing.kind === BUILDING_SITE) return siteTold(town.world, thing.id, who);
   if (thing.kind === BARREL) return { state: barrelWord(states, thing.id) };
   const holds = knows(contract, FOODS_CONTRACT) ? { holds: goodsIn(states, thing, contract) } : {};
   if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!makerOf(thing.id), contract), ...(knows(contract, FIRE_CONTRACT) ? fireShown(states, thing) : {}), ...holds };
@@ -2287,10 +2288,10 @@ async function makeFood(ctx: MutationCtx, verb: keyof typeof MAKING, args: { tok
   if (!plan.ok) {
     // With nothing named there is no one food to speak of, and the fire is not told what it lacks for one.
     if (newer && !named && verb === 'cook' && (plan.reason === 'notCarried' || plan.reason === 'lacks')) {
-      throw new ConvexError(nothingToCook(kindName(args.contract, ('at' in plan && plan.at) || at!), { contract: args.contract, reader: mine }));
+      throw new ConvexError(nothingToCook(kindName(args.contract, ('at' in plan && plan.at) || at!), { contract: args.contract, reader: readerIn(carry.states, mine) }));
     }
     const refusal = (refused: MakePlan & { ok: false }, nameOf: (playerId: string) => string) =>
-      (verb === 'bake' ? bakeRefusal : cookRefusal)(refused, nameOf, { food, contract: args.contract, reader: mine });
+      (verb === 'bake' ? bakeRefusal : cookRefusal)(refused, nameOf, { food, contract: args.contract, reader: readerIn(carry.states, mine) });
     return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal, at });
   }
   await keepWorldAlive(ctx, worldStatus);
@@ -2818,7 +2819,7 @@ function feelingsNow(mood: SavedMood | undefined, talking: boolean, contract: st
 // What an action does, in plain words, once per kind (town-a4x.3, a4x.6): shown in a wake when
 // that kind comes into view after none has been in view for EFFECT_GAP.
 // `price`: what a day's use of the one in view costs them.
-const EFFECTS: Record<string, string | ((contract: string | undefined, price?: number) => string)> = {
+const EFFECTS: Record<string, string | ((contract: string | undefined, price?: number, reader?: Reader) => string)> = {
   // A bush is half a meal (town-ryd.6). An older CLI's `town eat` names no food (see effectsInWake).
   'berry bush': (contract) =>
     `A full berry bush is half a meal: next to one with berries, town eat berries eats from it${
@@ -2883,8 +2884,8 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   [COPPER_ROCK]: 'A copper rock has ore in it: next to one, with a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again.',
   [IRON_ROCK]: 'An iron rock has ore in it, and wants a harder pickaxe than copper ore does: next to one, with such a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again.',
   [RUBBLE]: 'Rubble is what is left of a rock that was mined. In time it has ore again.',
-  [FURNACE]: (_, price) => `A furnace is where ore is smelted into metal: next to it, town put furnace puts in what you carry, and town smelt smelts it. ${goesIn(FURNACE)} ${ownedEffect(FURNACE, price)}`,
-  [ANVIL]: (_, price) => `An anvil is where metal is forged into tools and other goods, with a hammer on your belt: next to it, town put anvil puts in what you carry, and town make <what> makes one. ${goesIn(ANVIL)} ${ownedEffect(ANVIL, price)}`,
+  [FURNACE]: (_, price, reader) => `A furnace is where ore is smelted into metal: next to it, town put furnace puts in what you carry, and town smelt smelts it. ${goesIn(FURNACE, reader)} ${ownedEffect(FURNACE, price)}`,
+  [ANVIL]: (_, price, reader) => `An anvil is where metal is forged into tools and other goods, with a hammer on your belt: next to it, town put anvil puts in what you carry, and town make <what> makes one. ${goesIn(ANVIL, reader)} ${ownedEffect(ANVIL, price)}`,
   'copper ore': stackEffect('Copper ore'),
   copper: stackEffect('Copper'),
   'copper scrap': `${stackEffect('Copper scrap')} It can be smelted again.`,
@@ -2907,9 +2908,9 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
       : 'Tilled soil is ground where wheat can grow: next to it, town plant sows the bare tiles and town harvest reaps the ripe ones into your arms. Soil with nothing planted in it turns back to grass after a while.',
 };
 /** `seen`: the things in view, the nearest first. */
-function effectOf(kind: string, contract: string | undefined, seen: ThingInView[]): string | undefined {
+function effectOf(kind: string, contract: string | undefined, seen: ThingInView[], states: ReadonlyMap<string, ThingState>): string | undefined {
   const effect = EFFECTS[kind];
-  return typeof effect === 'function' ? effect(contract, seen.find((t) => t.kind === kind)?.rent?.price) : effect;
+  return typeof effect === 'function' ? effect(contract, seen.find((t) => t.kind === kind)?.rent?.price, readerIn(states)) : effect;
 }
 /** Of a thing that stands in somebody's building (town-r1r.4). `price`: what this one costs them for the day, if it is let. */
 const ownedEffect = (kind: string, price: number | undefined) =>
@@ -2945,7 +2946,7 @@ async function effectsInWake(
   }
   return (await effectsDue(db, player, kinds, Date.now()))
     .map((k) => {
-      const text = effectOf(k, contract, seen);
+      const text = effectOf(k, contract, seen, carry?.states ?? statesIn(world));
       return carry ? text : text?.replace('town eat berries', 'town eat');
     })
     .filter(Boolean);

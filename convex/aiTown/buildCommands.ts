@@ -4,6 +4,7 @@
 // None of them puts up what blocks the ground (command.ts, `rejoin`): a site can be walked across, and stands only by
 // timed work, in the engine (raising.ts). The player API refuses first, with the reason; the engine's refusal covers what
 // changed in between, as when another held the ground first.
+import { readerIn } from './bookOf';
 import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { toolSpeed } from './belt';
@@ -134,7 +135,7 @@ export const buildCommands = {
       const mood = spirits ? { spirits } : {};
       return beginWork(town, playerId, { doing: 'building', thingId: id, what: kind, done: 0, left: pieceTime(kind, who, mood), ...mood }, { because, towards: nearestCell({ cells }, who.position).cell });
     },
-    refusal: ({ playerId, site }, plan, town) => ('kind' in plan || !isWorkReason(plan) ? groundRefusal(plan as GroundRefused, site!) : workRefusal(plan, town.playerOf(playerId))),
+    refusal: ({ playerId, site }, plan, town) => ('kind' in plan || !isWorkReason(plan) ? groundRefusal(plan as GroundRefused, site!) : workRefusal(plan, readerIn(town.world.things, town.playerOf(playerId)))),
   }),
   // The site is gone, and all that was brought lies there; or what stands is, and half of what it was built of does. Whose it is has emptied it; what was in an abandoned one is lost.
   takeDown: aimedAtOnce({

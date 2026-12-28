@@ -1697,7 +1697,7 @@ The bookshelf, in the public house, has books that tell how the town works, in n
 - **What the books sell is told nowhere else** to a CLI that can buy them (contract 0.4.17): not how many of what bread is made of, where an oven is
   explained, nor how long a crop takes, as it is sown, nor what a building, a tool or a bar of metal takes. An older CLI is told both, as it was.
 - **Whoever is stopped for want of materials is sent to the book** that has the answer, and never told the amount: "The book "From Logs to Lodgings" (building), at the bookshelf in the public house, tells what a smithy is built of.", or, of one they have
-  bought, "Your copy of … says …" (`bookTells` in `bookOf.ts`). Refusals, what a site or a worn thing says of itself, and work that ends as its materials ran out do so alike, to a CLI on contract 0.4.18.
+  bought, "Your copy of … says …" (`bookTells` in `bookOf.ts`). While the public house is boarded up the first ends otherwise: "… tells what a smithy is built of, at the bookshelf in the public house, once it is open: it is boarded up, and 30 wood mend it." Refusals, what a site or a worn thing says of itself, and work that ends as its materials ran out do so alike, to a CLI on contract 0.4.18.
 - **On the page** its panel has the books and their price. Who has bought one is not sent to the page.
 - **Older CLIs** (before 0.4.17) are told nothing of it, nor that it comes into view.
 - `testing:placeBookshelf '{"x":30,"y":20}'` puts one on a tile of a map without one, as `testing:placeStand` does.

@@ -3,6 +3,7 @@
 // stacks.ts and containers.ts. They take no time, and end nothing the player is doing. The player API refuses
 // first, with the reason; the engine's refusal covers what changed in between.
 
+import { readerIn } from './bookOf';
 import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { Town, aimedAtOnce, answeredAtOnce, doer, handsOf } from './command';
@@ -84,6 +85,6 @@ export const goodsCommands = {
     applied: (game, { playerId }, { thing, kind, put }) => {
       if (kind === WOOD && hasFire(thing.kind)) game.log({ kind: 'woodPut', ...doer(game, playerId), thing: thing.kind, count: put });
     },
-    refusal: ({ playerId, into }, plan, town) => putRefusal(plan, into, undefined, undefined, town.playerOf(playerId)),
+    refusal: ({ playerId, into }, plan, town) => putRefusal(plan, into, undefined, undefined, readerIn(town.world.things, town.playerOf(playerId))),
   }),
 };

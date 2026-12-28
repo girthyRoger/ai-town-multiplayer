@@ -12,13 +12,13 @@ import { planRepair, wantsPiece, wearOf } from './upkeep';
 import { wearWord } from './wear';
 
 /** `state`: how far it is built. What it says never tells what it takes. */
-export const tellSite: Teller = (thing, { viewer, placed, inReach, hands, free }) => {
+export const tellSite: Teller = (thing, { viewer, placed, states, inReach, hands, free }) => {
   const site = placed.get(thing.id);
   if (!site?.site) return {};
   const { carrying } = viewer;
   const canPut = hands && inReach && !!carrying && wantsOf(site, carrying.kind) > 0;
   return {
-    ...siteTold(placed, site.id, viewer),
+    ...siteTold({ placed, things: states }, site.id, viewer),
     actions: [
       ...(canPut ? [`put ${BUILDING_SITE}`] : []),
       ...(free && planWork([thing], placed, viewer).ok ? ['build'] : []),

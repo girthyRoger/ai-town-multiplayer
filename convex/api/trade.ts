@@ -1,5 +1,6 @@
 // What a player's CLI asks of what characters let and sell to each other (epic town-r1r, town-beo.21). Definitions alone: town.ts
 // registers them. Each runs the plan of the very command it sends, on the town as the commands sent before leave it.
+import { readerIn } from '../aiTown/bookOf';
 import { ConvexError, ObjectType, v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
@@ -82,7 +83,7 @@ export const saw = {
       return { ...begun(Math.min(now.count === undefined ? left : now.count - now.done, left), left), already: true, text: 'You are sawing already.' };
     }
     const plan = planMake(PLANK, town.things, town.world.things, mine, () => undefined, feesDue(town.world, mine.human));
-    if (!plan.ok) return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal: (refused) => sawRefusal(refused, mine), at: SAW_BENCH });
+    if (!plan.ok) return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal: (refused) => sawRefusal(refused, readerIn(carry.states, mine)), at: SAW_BENCH });
     const logs = plan.raw!.count;
     const count = Math.min(asked ?? logs, logs);
     const how = spiritsOf(mine);

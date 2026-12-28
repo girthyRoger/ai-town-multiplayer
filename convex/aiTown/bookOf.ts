@@ -7,11 +7,12 @@ import { TITLES } from './books';
 import { WORKBENCH, isBuild } from './builds';
 import { worksAs } from './fires';
 import { aThing } from './names';
-import { PUBLIC_HOUSE } from './publicHouse';
+import { ONCE_OPEN, PUBLIC_HOUSE, isBoarded } from './publicHouse';
 import { BookId, RECIPES } from './recipeTable';
 import { CROPS } from './soil';
 import { BERRIES, RAW_FISH, WATER, WOOD, some } from './stacks';
 import { TOOLS, isTool } from './tools';
+import type { ThingState } from './things';
 import type { WorkKind } from './works';
 
 /** The trade of each kind of work. */
@@ -53,14 +54,18 @@ export const BOOK_OF = {
 // In words
 // ---------------------------------------------------------------------------
 
-/** Whoever is told: the books they have bought. */
-export type Reader = { books?: string[] };
+/** Whoever is told: the books they have bought, and whether the shelf is out of reach, as the public house is boarded up. */
+export type Reader = { books?: string[]; isShut: boolean };
+/** Someone as a reader, by the states of things: a player, or undefined for whoever it is. */
+export const readerIn = (states: ReadonlyMap<string, ThingState>, who?: { books?: string[] }): Reader => ({ books: who?.books, isShut: isBoarded(states) });
 
 /** Which book tells `what` ("what a smithy is built of"), and whether they have it. A copy too is read only next to a bookshelf. */
 export const bookTells = (book: BookId, what: string, reader?: Reader) =>
   reader?.books?.includes(book)
     ? `Your copy of "${TITLES[book]}" (${book}) says ${what}: it is read at the bookshelf in ${PUBLIC_HOUSE}.`
-    : `The book "${TITLES[book]}" (${book}), at the bookshelf in ${PUBLIC_HOUSE}, tells ${what}.`;
+    : reader?.isShut
+      ? `The book "${TITLES[book]}" (${book}) tells ${what}, at the bookshelf in ${PUBLIC_HOUSE}, ${ONCE_OPEN}.`
+      : `The book "${TITLES[book]}" (${book}), at the bookshelf in ${PUBLIC_HOUSE}, tells ${what}.`;
 
 /** Of something that is made by a recipe. */
 export const recipeTold = (makes: string, reader?: Reader) => bookTells(RECIPES[makes].book, `what to make ${isTool(makes) ? aThing(makes) : some(makes)} of`, reader);

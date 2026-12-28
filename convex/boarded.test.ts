@@ -1,6 +1,6 @@
 // The public house of a new town is boarded up, and nobody can go in until 30 wood are nailed to it, by anyone, in any number of
 // visits; then it is open for good. Whatever stands inside says so to whoever looks for it, with how much is still wanted.
-import { buy, collect, cook, deposit, door, draughts, join, leaveWorld, listen, look, move, moveTo, put, read, repair, sit, stock, store, trade, want, withdraw } from './town';
+import { buy, collect, cook, deposit, door, draughts, gut, join, leaveWorld, listen, look, move, moveTo, put, read, repair, sit, stock, store, trade, want, withdraw } from './town';
 import { boardUp } from './testing';
 import { PIECE_MS } from './aiTown/building';
 import { RELEASED_CONTRACT } from './aiTown/busySpot.forTests';
@@ -156,6 +156,25 @@ describe('boarded up', () => {
     const { things, places } = await t.on('Ada', look, {}, OLD);
     expect(things.filter((x: any) => x.kind === 'public house' || x.kind === 'door')).toEqual([]);
     expect(places.find((p: any) => p.id === 'public-house').description).toMatch(/^Boarded up/);
+  });
+
+  test('whoever is sent to a book is told that it is behind the boards, at once and later, and a copy one has is told of as ever', async () => {
+    const knife = { belt: [{ kind: 'copper knife', count: 1 }], carrying: undefined };
+    const t = await town({ as: { Ada: knife, Bo: knife } });
+    const { human } = await t.player('Bo');
+    await t.db.patch(human, { books: ['fishing'] });
+    await t.patch('Bo', { books: ['fishing'] });
+    const told = `You're not carrying any raw fish. The book "Still Waters: An Angler's Notes" (fishing) tells what to make gutted fish of, at the bookshelf in the public house, once it is open: it is boarded up, and 30 wood mend it.`;
+    expect(await t.refused('Ada', gut)).toBe(told);
+    expect(await t.refused('Bo', gut)).toMatch(/^You're not carrying any raw fish\. Your copy of .*: it is read at the bookshelf in the public house\.$/);
+    // Refused after all, by the engine.
+    await t.patch('Ada', { carrying: { kind: 'raw fish', count: 1 } });
+    await t.on('Ada', gut);
+    await t.patch('Ada', { carrying: undefined });
+    await t.run();
+    expect((await t.heard('Ada')).find((e) => e.kind === 'notDone')?.text).toContain(told);
+    const open = await town({ things: [], as: { Ada: knife } });
+    expect(await open.refused('Ada', gut)).toMatch(/\(fishing\), at the bookshelf in the public house, tells what to make gutted fish of\.$/);
   });
 
   test("a trade puts nothing into the town's chest, and takes nothing out of it", async () => {
