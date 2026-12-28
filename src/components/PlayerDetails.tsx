@@ -2,13 +2,14 @@ import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Id } from '../../convex/_generated/dataModel';
 import { Messages, Trades } from './Messages';
+import type { Player } from '../../convex/aiTown/player.ts';
 import { GameId } from '../../convex/aiTown/ids';
 import { ServerGame } from '../hooks/serverGame';
 import NeedMeter, { NEED_METERS } from './NeedMeter';
 import { Coins, Label, Pixels, Socket } from './Panel.tsx';
 import { doingLine } from '../doing.ts';
 import { BELT } from '../../convex/aiTown/belt.ts';
-import { feelingsView, moodWord } from '../../convex/aiTown/mood.ts';
+import { feelingsView, moodWord, usedTo, usedToOfThem } from '../../convex/aiTown/mood.ts';
 import { amountText } from '../../convex/aiTown/debtWords.ts';
 import { FEELING_LABELS, feelingAboutThem, feelingMark } from '../feelings.ts';
 
@@ -24,12 +25,17 @@ type SheetProps = { game: ServerGame; playerId: GameId<'players'> };
 
 const nameIn = (game: ServerGame, id: string) => game.playerDescriptions.get(id as GameId<'players'>)?.name;
 
-function Mood({ word }: { word: string }) {
+/** The word for their mood, and under it what life they are used to (town-eno.20). */
+function Mood({ mood }: { mood: NonNullable<Player['mood']> }) {
+  const word = moodWord(mood);
   return (
-    <span className="flex items-center gap-2 font-display text-2xl leading-none capitalize">
-      <Pixels name={`mood-${word}`} w={10} h={9} />
-      {word}
-    </span>
+    <div>
+      <span className="flex items-center gap-2 font-display text-2xl leading-none capitalize">
+        <Pixels name={`mood-${word}`} w={10} h={9} />
+        {word}
+      </span>
+      <p className="mt-2 text-brown-200">{usedToOfThem(usedTo(mood))}</p>
+    </div>
   );
 }
 
@@ -41,7 +47,7 @@ export function CharacterTop({ game, playerId, compact }: SheetProps & { compact
   const meters = NEED_METERS.flatMap((need) => need.value(player) ?? []).length;
   return (
     <div className="flex gap-3 items-stretch">
-      <div className="portrait-box shrink-0 flex items-end justify-center overflow-hidden w-[134px] h-[134px]">
+      <div className="portrait-box shrink-0 flex items-end justify-center overflow-hidden w-[134px] min-h-[134px]">
         {look && <Pixels name={`portrait-${look}`} w={64} h={64} />}
       </div>
       <div className="ui-inset flex-grow min-w-0 flex flex-col justify-evenly items-start">
@@ -50,7 +56,7 @@ export function CharacterTop({ game, playerId, compact }: SheetProps & { compact
           const value = need.value(player);
           return value === undefined ? null : <NeedMeter key={need.id} need={need} value={value} scale={compact || meters > 2 ? 3 : 4} />;
         })}
-        {compact && player.mood && <Mood word={moodWord(player.mood)} />}
+        {compact && player.mood && <Mood mood={player.mood} />}
         {/* Those they hold now; the board has them as they were written up. */}
         {player.human && <Coins count={player.coins ?? 0} />}
       </div>
@@ -95,7 +101,7 @@ export function CharacterNow({ game, playerId, compact }: SheetProps & { compact
         (id) => game.worldMap.areas.find((a) => a.id === id)?.name,
       );
   const feelings = player.mood ? feelingsView(player.mood) : [];
-  const mood = !compact && player.mood && <Mood word={moodWord(player.mood)} />;
+  const mood = !compact && player.mood && <Mood mood={player.mood} />;
   return (
     <div className="ui-inset shrink-0">
       {mood}

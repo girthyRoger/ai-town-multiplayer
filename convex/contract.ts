@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.22.0';
+export const SERVER_VERSION = '0.23.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -140,7 +140,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // 0.4.21 adds letting others work one's fields (town-g8u.20): `allow` and `disallow`, `allowed` on look's `me` and on a field of another's; and
 // `field`, whose it is in words, in the replies to `plant` and `harvest` on another's; `owner` in what `planted` and `harvested` say in their `text`. And jobs (town-g8u.22): `hire` and `job`; `job` on an offer and in what is told of one;
 // `jobs` on look's `me`; debts with no `by`, for a job; and the section `jobs`. The event kinds `allowed` and `job`, with `text`, are told to a CLI from 0.4.18 on.
-export const SERVED_CONTRACTS = ['0.4.21', '0.3.0', '0.2.1'];
+// 0.4.22 adds what a character is used to (town-eno.20): `usedTo`, with `state` (`little`, `simple`, `good`, `fine`) and `text`, on look's `me` and
+// in `character`, neither during a conversation; the event kind `usedTo`, with `state` and `text`; and a last sentence in the `text` of `died`.
+export const SERVED_CONTRACTS = ['0.4.22', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -199,6 +201,8 @@ export const TITLES_CONTRACT = '0.4.19';
 export const SHELTER_CONTRACT = '0.4.20';
 /** Contract that added letting others work one's fields, and jobs (town-g8u.7). */
 export const JOBS_CONTRACT = '0.4.21';
+/** The contract that tells a player what life they are used to (town-eno.20). */
+export const USED_TO_CONTRACT = '0.4.22';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';

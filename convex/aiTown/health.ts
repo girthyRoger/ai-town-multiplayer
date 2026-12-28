@@ -18,6 +18,7 @@ import { DAY_MS } from './clock';
 import type { Town } from './command';
 import { Hunger, HungerState, hungerState } from './hunger';
 import { aThing, listNames } from './names';
+import { UsedTo, moodAfterDeath, stillUsedToText, usedTo } from './mood';
 import { Meter, fill, meterValidator, spend, storedLevel } from './needs';
 import type { Stats } from './newcomer';
 import { lying } from './putBy';
@@ -51,7 +52,7 @@ type Mortal = Actor & Partial<Stats> & { id: string; seat?: Seat; activity?: unk
 
 /**
  * Someone has died. `from`: where. `was`: what they were at. `dropped`: what they carried, and `lay`, what lay there of
- * it before. `coins`: how many they had. `seat`: the chair they were on. `now`: when, on the wall clock.
+ * it before. `coins`: how many they had. `seat`: the chair they were on. `used`: what they are used to still. `now`: when, on the wall clock.
  */
 export type HealthHappened = {
   what: 'died';
@@ -64,6 +65,7 @@ export type HealthHappened = {
   belt?: Array<{ kind: string; count: number; lay: Map<string, number> }>;
   coins: number;
   seat?: Seat;
+  used?: UsedTo;
 };
 
 /**
@@ -96,8 +98,8 @@ export function die({ world, canLie, now }: Pick<Town, 'world' | 'canLie' | 'now
   who.social = fresh.social;
   // An older CLI may not know of these.
   if (who.energy) who.energy = fresh.energy;
-  if (who.mood) who.mood = fresh.mood;
-  return { what: 'died', playerId: who.id, now, from: { position, ...(inside ? { inside } : {}) }, was, ...(dropped ? { dropped } : {}), lay, ...(belt.length ? { belt } : {}), coins, ...(seat ? { seat } : {}) };
+  if (who.mood) who.mood = moodAfterDeath(who.mood);
+  return { what: 'died', playerId: who.id, now, from: { position, ...(inside ? { inside } : {}) }, was, ...(dropped ? { dropped } : {}), lay, ...(belt.length ? { belt } : {}), coins, ...(seat ? { seat } : {}), ...(who.mood ? { used: usedTo(who.mood) } : {}) };
 }
 
 /** A full meter. */
@@ -114,8 +116,8 @@ export function healthText(state: HealthState, was: HealthState): string {
   return `You are ${state}.`;
 }
 
-/** What someone who died is told. `dropped`: the sentence of what they carried ("You dropped 3 wheat."); `tools`: those that were on their belt. */
-export function diedText({ coins, at, talking }: { coins: number; at: Point; talking?: boolean }, dropped?: string, tools: string[] = []): string {
+/** What someone who died is told. `dropped`: the sentence of what they carried ("You dropped 3 wheat."); `tools`: those that were on their belt; `used`: what they are used to, for a CLI that knows of it. */
+export function diedText({ coins, at, talking }: { coins: number; at: Point; talking?: boolean }, dropped?: string, tools: string[] = [], used?: UsedTo): string {
   return [
     'You starved: you had no health left, and you died.',
     ...(dropped ? [`${dropped.replace(/\.$/, '')} where you died.`] : []),
@@ -123,6 +125,7 @@ export function diedText({ coins, at, talking }: { coins: number; at: Point; tal
     ...(coins ? [`The ${coins === 1 ? '1 coin you had is' : `${coins} coins you had are`} gone.`] : []),
     ...(talking ? ['The conversation you were in is over.'] : []),
     'Your memories, your store, what the town keeps for you and your debts are as they were.',
-    `You are in the town again, at (${Math.round(at.x)}, ${Math.round(at.y)}). Your needs, your health and your mood are those of someone new to the town.`,
+    `You are in the town again, at (${Math.round(at.x)}, ${Math.round(at.y)}). Your needs and your health are those of someone new to the town, and what you felt is behind you.`,
+    ...(used ? [stillUsedToText(used)] : []),
   ].join(' ');
 }

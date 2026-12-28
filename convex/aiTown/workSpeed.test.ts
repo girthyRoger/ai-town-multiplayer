@@ -10,7 +10,7 @@ import { isBare } from './soil';
 import { plotIn } from './soil.forTests';
 import { nextCatch } from './fishing';
 import { tellEvent } from './eventLog';
-import { FeelingKind, Mood, MoodWord } from './mood';
+import { FeelingKind, Mood, MoodWord, freshMood, heading } from './mood';
 import { readyOven } from './oven.forTests';
 import { COLLAPSE_WAKE_AT, SLEEP_SPOTS, canGetUp } from './rest';
 import { HEALTH_CONTRACT, WORK_SPEED_CONTRACT } from '../contract';
@@ -22,7 +22,8 @@ const moodOf = (word: MoodWord): Mood => {
   const kinds: Record<MoodWord, FeelingKind[]> = {
     happy: ['sleptInBed', 'ateBread', 'goodTalk', 'ateCookedFish'], content: ['sleptInBed', 'ateBread'], neutral: [], low: ['sleptOnGround'], miserable: ['sleptOnGround', 'veryLonely'],
   };
-  return { feelings: kinds[word].map((kind) => ({ kind, left: 10 * DAY_MS })), level: ['miserable', 'low', 'neutral', 'content', 'happy'].indexOf(word) };
+  const mood: Mood = { ...freshMood(), feelings: kinds[word].map((kind) => ({ kind, left: 10 * DAY_MS })), level: ['miserable', 'low', 'neutral', 'content', 'happy'].indexOf(word) };
+  return { ...mood, height: heading(mood) };
 };
 
 const THINGS = [

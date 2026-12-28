@@ -250,7 +250,7 @@ function cooking(on: Reading): BookSection[] {
     ),
     ...section('As it is found', Object.keys(FOODS).filter((kind) => !RECIPES[kind]).map((kind) => `${capital(kind)}: ${foodText(kind).replace(/^\w+ /, '')}`)),
     ...section('A varied table', [
-      `The feelings of different foods add up. With all you feel together you are content from ${FIRST_AT}, and happy from ${SECOND_AT}.`,
+      `The feelings of different foods add up. Used to little, you are content once all you feel together has lifted you to ${FIRST_AT}, and happy at ${SECOND_AT}; used to better, it takes more. Your mood follows what you feel slowly, over a day or two.`,
       `The same food again lifts you less: the first gives all it can, and the next ones ${listNames(LADDER.slice(1).map((share) => (share ? percent(share) : 'nothing')))}. Eaten while its feeling lasts it adds nothing, and counts all the same. Each town day without it takes it one step back.`,
     ]),
     ...section('Carrying and selling', [armsLine('cooking'), ...buyerLines('cooking'), usually()]),
