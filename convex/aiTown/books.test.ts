@@ -15,7 +15,7 @@ import { coinsText } from './chapter';
 import { CHOP_MS } from './chopping';
 import { DAY_MS } from './clock';
 import { coinsTown } from './coinsTown.forTests';
-import { BARREL, CONTAINERS } from './containers';
+import { BARREL, CONTAINERS, HOLDS_IN_ALL } from './containers';
 import { MILL_MS } from './crafting';
 import { TILL_MS } from './farming';
 import { REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
@@ -89,7 +89,7 @@ const ROWS: Record<keyof typeof BOOK_OF, () => Record<string, string[][]>> = {
     Object.fromEntries(
       Object.entries(CONTAINERS)
         .filter(([kind]) => isInTown(kind) && kind !== BARREL)
-        .map(([kind, holds]) => [kind, [[nameOf(kind), ...new Set(Object.values(holds).map((most) => (kind in FIRES && burnsLogs(kind) ? `${most}` : `${most} of a kind`)))]]]),
+        .map(([kind, holds]) => [kind, [[nameOf(kind), ...new Set(Object.values(holds).map((most) => (kind in FIRES && burnsLogs(kind) ? `${most}` : kind in HOLDS_IN_ALL ? `${most} pieces` : `${most} of a kind`)))]]]),
     ),
   goods: () =>
     mapOf(STACK_KINDS, ([kind, { keepsMs, keepsOutdoorsMs }]) => [

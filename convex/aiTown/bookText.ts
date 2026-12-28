@@ -20,7 +20,7 @@ import { whereText } from './cells';
 import { coinsText } from './chapter';
 import { CHOP_MS, YIELD } from './chopping';
 import { DAY_MS } from './clock';
-import { CONTAINERS } from './containers';
+import { CONTAINERS, HOLDS_IN_ALL } from './containers';
 import { MILL_MS } from './crafting';
 import { TILL_ENERGY, TILL_MS } from './farming';
 import { BUCKET_WATERS, REAP_MS, SOW_MS, WATER_MS } from './fieldWork';
@@ -28,7 +28,7 @@ import { BY_FIRE_CELLS, FIRES, FIRE_PIT, MAX_LOGS, burnsLogs } from './fires';
 import { CATCH } from './fishing';
 import { FITTINGS, MILLSTONE } from './fittings';
 import { LADDER } from './foodWear';
-import { FURNITURE, isFurniture } from './furniture';
+import { FURNITURE, TABLE, isFurniture } from './furniture';
 import { FOODS, WHOLE_MEAL } from './foods';
 import { FEELINGS, FIRST_AT, SECOND_AT } from './mood';
 import { aThing, capital, listNames } from './names';
@@ -259,6 +259,12 @@ function cooking(on: Reading): BookSection[] {
       `The feelings of different foods add up. Used to little, you are content once all you feel together has lifted you to ${FIRST_AT}, and happy at ${SECOND_AT}; used to better, it takes more. Your mood follows what you feel slowly, over a day or two.`,
       `The same food again lifts you less: the first gives all it can, and the next ones ${listNames(LADDER.slice(1).map((share) => (share ? percent(share) : 'nothing')))}. Eaten while its feeling lasts it adds nothing, and counts all the same. Each town day without it takes it one step back.`,
     ]),
+    ...(isToldOfFurniture(on)
+      ? section('In company', [
+          `A table in a house holds ${HOLDS_IN_ALL[TABLE]} pieces of food in all (town put table), and anyone there may sit, eat and take of it. Food keeps on it as it does on the floor of a room.`,
+          'A meal shared with someone lifts you, and one shared at a table lifts you twice as much if you sit there.',
+        ])
+      : []),
     ...section('Carrying and selling', [armsLine('cooking'), ...buyerLines('cooking'), usually(on)]),
   ];
 }

@@ -9,8 +9,8 @@ import { NoRoom, roomFor } from './belt';
 import { buildingOf } from './areas';
 import { BUILDS, IN_YOUR_HOME, floorsOf, homeSpotsOf } from './builds';
 import type { Clock } from './clock';
-import { thingsInReach } from './containers';
-import { FURNITURE, isFurniture } from './furniture';
+import { goodsHeld, thingsInReach } from './containers';
+import { FURNITURE, TABLE, isFurniture } from './furniture';
 import { guestOf } from './guests';
 import { ownerOf } from './homes';
 import { aThing, capital, listNames } from './names';
@@ -18,7 +18,8 @@ import type { Placed } from './placed';
 import { slotCorner } from './rooms';
 import { Carrying, some, told } from './stacks';
 import type { Stores } from './stores';
-import type { ThingDef } from './things';
+import type { ThingDef, ThingState } from './things';
+import type { Point } from '../util/types';
 
 type AllPlaced = ReadonlyMap<string, Placed>;
 type Refused<Why> = { ok: false } & Why;
@@ -74,19 +75,25 @@ export const mayTakeUp = (placed: AllPlaced, { id, kind }: Pick<ThingDef, 'id' |
 export type TakeUpPlan =
   | { ok: true; id: string; kind: string; area: string }
   | Refused<
-      // None that was placed is in reach; it is another's; someone sleeps in it, or has paid for the night; there is something in it.
+      // None that was placed is in reach; it is another's; someone sleeps in it, or has paid for the night; someone sits there; there is something in or on it.
       | { reason: 'none'; kind: string }
       | { reason: 'notYours'; kind: string; owner: string }
-      | { reason: 'sleptIn' | 'paidFor'; kind: string }
+      | { reason: 'sleptIn' | 'paidFor' | 'satAt'; kind: string }
       | { reason: 'notEmpty'; kind: string; what: string[] }
     >
   | NoRoom;
-type Around = { things: ThingDef[]; placed: AllPlaced; stores: Stores; clock?: Clock; sleeperIn: (bed: string) => unknown };
+type Around = { things: ThingDef[]; placed: AllPlaced; states: Map<string, ThingState>; stores: Stores; clock?: Clock; sleeperIn: (bed: string) => unknown; sitters: Sitter[] };
+export type Sitter = { position: Point; seat?: { thingId?: string } };
+/** Whether someone sits on this chair, or at this table. */
+export const isSatAt = (sitters: Sitter[], { id, cells }: Pick<ThingDef, 'id' | 'cells'>) => sitters.some(({ seat, position }) => seat && (seat.thingId === id || cells.some(([x, y]) => x === position.x && y === position.y)));
 /** Why a piece can't be taken up as it is now; undefined: it can. */
-function whyNot({ placed, stores, clock, sleeperIn }: Around, { id, kind }: ThingDef): (TakeUpPlan & { ok: false }) | undefined {
+function whyNot({ placed, states, stores, clock, sleeperIn, sitters }: Around, thing: ThingDef): (TakeUpPlan & { ok: false }) | undefined {
+  const { id, kind } = thing;
+  if (isSatAt(sitters, thing)) return { ok: false, reason: 'satAt', kind };
   if (sleeperIn(id)) return { ok: false, reason: 'sleptIn', kind };
   if (guestOf(placed.get(id)!, clock) !== undefined) return { ok: false, reason: 'paidFor', kind };
-  const what = [...new Set([...stores.values()].filter((s) => s.store === id).flatMap((s) => s.items.map((i) => i.kind)))];
+  const kept = [...stores.values()].filter((s) => s.store === id).flatMap((s) => s.items);
+  const what = [...new Set([...kept, ...goodsHeld(states, thing)].map((i) => i.kind))];
   return what.length ? { ok: false, reason: 'notEmpty', kind, what } : undefined;
 }
 /** What taking up the nearest piece of a kind that is theirs to take would do. `stores`: what is in the chests in reach. */
@@ -133,10 +140,12 @@ export function takeUpRefusal(plan: TakeUpPlan & { ok: false }, noRoom: NoRoomTe
       return `This ${plan.kind} is ${plan.owner}'s, and only ${plan.owner} can take it up.`;
     case 'sleptIn':
       return `Someone is asleep in the ${plan.kind}: it can't be taken up now.`;
+    case 'satAt':
+      return `Someone sits ${plan.kind === TABLE ? 'at the table' : `on the ${plan.kind}`}: it can't be taken up now.`;
     case 'paidFor':
       return `Somebody has paid for this night in the ${plan.kind}: it can't be taken up until that is over.`;
     case 'notEmpty':
-      return `The ${plan.kind} can't be taken up until it is empty. Still in it: ${listNames(plan.what.map(some))}.`;
+      return `The ${plan.kind} can't be taken up until it is empty. Still ${plan.kind === TABLE ? 'on' : 'in'} it: ${listNames(plan.what.map(some))}.`;
     default:
       return noRoom(plan);
   }

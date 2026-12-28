@@ -393,6 +393,15 @@ export function groundLost(game: Game, now: number, serialized: SerializedWorldM
   return lost;
 }
 
+/** A table or a chair that is gone or has moved: whoever sits there gets up, back to the floor (town-7lw.1). */
+export function leaveLostSeats(game: Game, map: Pick<WorldMap, 'things'> = game.worldMap) {
+  for (const p of game.world.players.values()) {
+    const table = p.seat && map.things.find((t) => t.id === p.seat!.thingId);
+    const chair = table?.kind === p.seat?.kind && table && chairAt(table, p.seat!.chair);
+    if (p.seat && !(chair && pointsEqual(chair.position, p.position))) p.standUp(game, 'moved');
+  }
+}
+
 // Apply a new map to the running game. A no-op if the map is unchanged.
 // Players who are moved are not told so: no message, no wait state. Of what is taken down for it, those are who were in it, and its owner.
 export function applyMapRefresh(game: Game, now: number, serialized: SerializedWorldMap): RefreshResult {
@@ -408,12 +417,7 @@ export function applyMapRefresh(game: Game, now: number, serialized: SerializedW
   const trees = new Set(map.things.filter(isTree).map((t) => t.id));
   for (const { id, felledFor } of [...things.values()]) if (felledFor !== undefined && !trees.has(id)) things.delete(id);
   map.rejoin(placed, things);
-  // A table that is gone or has moved: whoever sits at it gets up, back to the floor (town-7lw.1).
-  for (const p of game.world.players.values()) {
-    const table = p.seat && map.things.find((t) => t.id === p.seat!.thingId);
-    const chair = table?.kind === p.seat?.kind && table && chairAt(table, p.seat!.chair);
-    if (p.seat && !(chair && pointsEqual(chair.position, p.position))) p.standUp(game, 'moved');
-  }
+  leaveLostSeats(game, map);
 
   game.worldMap = map;
   // Makes `takeDiff` write the new map to the `maps` document in the same

@@ -7,7 +7,7 @@ import { FURNITURE } from './aiTown/furniture';
 import { NOW, homesTown, inPlaceOf, inRoom } from './aiTown/homesTown.forTests';
 import { freshMood } from './aiTown/mood';
 import { LAYOUTS, slotCorner } from './aiTown/rooms';
-import { deposit, grab, look, place, price, read, rent, sleep, stairs, store, takeDown } from './town';
+import { deposit, grab, look, place, price, read, rent, sit, sleep, stairs, store, takeDown } from './town';
 
 beforeEach(() => void jest.spyOn(Date, 'now').mockReturnValue(NOW));
 afterEach(() => void jest.restoreAllMocks());
@@ -124,11 +124,20 @@ test('its bed is let: the smithy in view and the board say that it is upstairs, 
   const t = await town({ bram: BY_BED, rosa: { ...OUTSIDE, coins: 20 }, fitted: [BED, CHEST], states: [LIT], things: [board] });
   await t.as('Bram', price, { coins: 5 });
   await t.engine();
-  expect((await t.thing('Rosa', SMITHY)).text).toMatch(/^Bram's smithy: a bed to let upstairs in a comfortable home, 5 coins a night\. Its door is at /);
+  expect((await t.thing('Rosa', SMITHY)).text).toMatch(/^Bram's smithy: a bed to let upstairs in a comfortable home, free now, 5 coins a night\. Its door is at /);
   expect((await t.as('Rosa', read)).sections.find((s: any) => s.kind === 'beds')).toMatchObject({
-    lines: [expect.stringMatching(/^Bram's smithy, upstairs, its door at \(\d+, \d+\): 5 coins a night, in a comfortable home$/)],
+    lines: [expect.stringMatching(/^Bram's smithy, its door at \(\d+, \d+\): a bed to let upstairs in a comfortable home, free now, 5 coins a night$/)],
     beds: [{ what: 'smithy', upstairs: true, home: 'comfortable' }],
   });
+});
+
+test('one sits at its table, on either chair, and is upstairs still', async () => {
+  const t = await town({ bram: up(4, 8), rosa: up(7, 8), fitted: [at('table'), at('chair'), at('chair', 1)] });
+  for (const name of ['Bram', 'Rosa']) {
+    await t.as(name, sit);
+    await t.engine();
+  }
+  for (const [name, x] of [['Bram', 4], ['Rosa', 7]] as const) expect(await t.me(name)).toMatchObject({ inside: upstairsOf(SMITHY), position: above(x, 7), seat: { kind: 'table' } });
 });
 
 test('a guest has the bed for the night, and neither the chest nor the smithy', async () => {

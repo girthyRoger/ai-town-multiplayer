@@ -27,6 +27,7 @@ import { distance } from '../util/geometry';
 import { blocked, movePlayer, stopPlayer } from './movement';
 import { meetingTime, shortestWalk } from './meeting';
 import { goesOnWith } from './crafting';
+import { besideTable, keepsSeat, tablemates } from './seating';
 import { INVITE_TIMEOUT } from '../constants';
 import { ConversationMembership } from './conversationMembership';
 
@@ -105,8 +106,16 @@ function middleOf(at: Point[]): Point {
   };
 }
 
-/** Whether someone at work that goes on through a talk (works.ts), or at a meal, joins one from where they are: they are in its ring already. `members`: where those in it stand. */
-export const joinsFromWork = (who: Pick<Player, 'position' | 'tilling' | 'farming' | 'crafting' | 'eating'>, members: Point[]) => !!goesOnWith(who) && distance(who.position, middleOf(members)) <= IN_RING;
+type Joins = Pick<Player, 'position' | 'seat' | 'tilling' | 'farming' | 'crafting' | 'eating'>;
+/**
+ * Whether someone joins a talk from where they are: they are at work that goes on through it (works.ts), at a meal or at a table, and in its
+ * ring already; or they are at the table of someone in it (town-eno.23). `members`: those in it.
+ */
+export const joinsFromHere = (who: Joins, members: Array<Pick<Player, 'position' | 'seat'>>) =>
+  isAtTheirTable(who, members) || ((!!goesOnWith(who) || keepsSeat(who)) && distance(who.position, middleOf(members.map((m) => m.position))) <= IN_RING);
+/** On a chair at the table of one of them, or beside it. */
+const isAtTheirTable = (who: Pick<Player, 'position' | 'seat'>, members: Array<Pick<Player, 'position' | 'seat'>>) => members.some((m) => (keepsSeat(who) && tablemates(who, m)) || besideTable(who, m));
+const present = (game: Game, c: Conversation) => members(c).flatMap((id) => game.world.players.get(id) ?? []);
 
 /** Whether a newcomer can come in now, or why not. */
 export function whyClosed(c: Conversation): 'ending' | 'notTalking' | 'full' | null {
@@ -159,7 +168,7 @@ export function closeOtherInvites(game: Game, now: number, into: Conversation, p
  */
 export function ringSpot(game: Game, now: number, c: Conversation, player: Player): { spot: Point; steps: number } | null {
   const centre = centreOf(game, c);
-  if (joinsFromWork(player, [centre])) return { spot: { ...player.position }, steps: 0 };
+  if (joinsFromHere(player, present(game, c))) return { spot: { ...player.position }, steps: 0 };
   const taken = c.arrivals.filter((a) => a.playerId !== player.id && a.spot).map((a) => a.spot!);
   const cells: Point[] = [];
   for (let dx = -RING_RADIUS; dx <= RING_RADIUS; dx++) {
@@ -205,7 +214,7 @@ export function startJoin(game: Game, now: number, c: Conversation, player: Play
   arrival.until = now + meetingTime(ring.steps);
   c.arrivals.push(arrival);
   walkIn(game, now, c, player, arrival);
-  // Someone at work or at a meal in the ring goes on with it, for the reason they gave for that.
+  // Someone at work or at a meal there goes on with it, for the reason they gave for that.
   if (ring.steps || !goesOnWith(player)) player.commitment = { kind: 'join', since: now, ...(label ? { label } : {}) };
   game.recordEvent({ kind: 'joining', conversationId: c.id, joiner: player.id, members: members(c) }, members(c));
 }
@@ -238,14 +247,15 @@ export function acceptGroupInvite(game: Game, now: number, c: Conversation, play
   }
   // Accepting ends no work that goes on through a talk, and no meal: they join from where they are, or not until they stop it.
   const doing = goesOnWith(player);
-  if (doing && !joinsFromWork(player, [centreOf(game, c)])) throw new Error(`${player.id} can't join ${c.id} while ${doing}: outsideRing`);
+  const here = joinsFromHere(player, present(game, c));
+  if (doing && !here) throw new Error(`${player.id} can't join ${c.id} while ${doing}: outsideRing`);
   const ring = ringSpot(game, now, c, player);
   if (!ring) throw new Error(`${player.id} can't reach ${c.id}: no free place in its ring`);
   arrival.status = 'walking';
   arrival.until = now + meetingTime(ring.steps);
   walkIn(game, now, c, player, arrival);
   if (arrival.by) {
-    game.recordEvent({ kind: 'accepted', conversationId: c.id, inviter: arrival.by, invitee: player.id, ...(doing ? { here: true, goesOn: [{ playerId: player.id, doing }] } : {}) }, [arrival.by]);
+    game.recordEvent({ kind: 'accepted', conversationId: c.id, inviter: arrival.by, invitee: player.id, ...(here ? { here } : {}), ...(doing ? { goesOn: [{ playerId: player.id, doing }] } : {}) }, [arrival.by]);
   }
   closeOtherInvites(game, now, c, player);
 }
@@ -378,7 +388,7 @@ export function tickArrivals(game: Game, now: number, c: Conversation) {
       if (arrival.until < now) endArrival(game, now, c, arrival, 'timedOut');
       continue;
     }
-    if (distance(player.position, centreOf(game, c)) <= IN_RING) {
+    if (distance(player.position, centreOf(game, c)) <= IN_RING || isAtTheirTable(player, present(game, c))) {
       if (arrival.via === 'invite' || arrival.welcomed) admit(game, now, c, arrival);
       else {
         arrival.status = 'waiting';

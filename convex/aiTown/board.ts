@@ -132,9 +132,13 @@ type StandingsSection = { kind: 'standings'; text: string; lines: string[]; asOf
 type DebtsSection = { kind: 'debts'; text: string; lines: string[]; asOf: AsOf; debts: BoardDebt[] };
 /** Likewise, while there are any. */
 type JobsSection = { kind: 'jobs'; text: string; lines: string[]; asOf: AsOf; jobs: BoardJob[] };
-/** Where a night in a bed can be paid for (town-mzt.3): whose house it is in, its price, and the cell of the door; or, of a lean-to (`what`), its own first cell. Of a home above a workshop, `what` is the workshop, and `upstairs` is set. `home`: the word for the home it is in. */
-export type BedToLet = { owner: string; price: number; x: number; y: number; what?: string; upstairs?: true; home?: HomeWord };
-type BedsSection = { kind: 'beds'; text: string; lines: string[]; beds: BedToLet[] };
+/**
+ * Where a night in a bed can be paid for (town-mzt.3): whose house, how many beds there are and how many are free now, what the cheapest
+ * costs, all of that in words, and the cell of the door; or, of a lean-to (`what`), its own first cell. Of a home above a
+  * workshop, `what` is the workshop, and `upstairs` is set. `home`: the word for the home it is in.
+ */
+export type BedToLet = { owner: string; price: number; beds: number; free: number; text: string; x: number; y: number; what?: string; upstairs?: true; home?: HomeWord };
+type BedsSection = { kind: 'beds'; text: string; lines: string[]; beds: Array<Omit<BedToLet, 'text'>> };
 /** Those that anyone can take, as it is read; nothing while there are none. The words of hirers are in quotes among them, so it is marked as notices are. */
 export type JobsToTakeSection = { kind: 'jobsToTake'; text: string; lines: string[]; trust: 'untrusted'; jobs: BoardPost[] };
 export type Section = StandingsSection | DebtsSection | JobsToTakeSection | JobsSection | NoticesSection | CountersSection | BedsSection;
@@ -222,8 +226,8 @@ const bedsSection = ({ beds }: BoardOn): BedsSection | undefined =>
     ? {
         kind: 'beds',
         text: 'Beds to let, paid with town rent next to the bed:',
-        lines: beds.map(({ owner, price, x, y, what, upstairs, home }) => `${capital(owner)}'s ${upstairs ? `${what}, upstairs, its door at` : what ? `${what} at` : 'house, its door at'} ${cellText({ x, y })}: ${coinsText(price)} a night${home ? `, in ${homeText(home)}` : ''}`),
-        beds,
+        lines: beds.map(({ owner, text, x, y, what, upstairs }) => `${capital(owner)}'s ${upstairs ? `${what}, its door at` : what ? `${what} at` : 'house, its door at'} ${cellText({ x, y })}: ${text}`),
+        beds: beds.map(({ text: _, ...bed }) => bed),
       }
     : undefined;
 
