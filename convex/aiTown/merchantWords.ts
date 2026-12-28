@@ -45,7 +45,7 @@ export function buyTreatRefusal(plan: No<Exclude<BuyTreatPlan, { reason: 'noPlay
     case 'walking':
       return `${MERCHANT_NAME} the merchant is on the way${plan.leaving ? ` out of the town, and sells nothing any more. ${nextText(plan.next)}` : ', and sells once they have stopped.'}`;
     case 'notNear':
-      return `${MERCHANT_NAME} the merchant is not within reach: they are at ${cellText(plan.at)}.`;
+      return `${MERCHANT_NAME} the merchant is not within reach: they are at ${cellText(plan.at)}. town move merchant walks there.`;
     case 'soldOut':
       return `${MERCHANT_NAME} has no ${plan.kind} left. ${nextText(plan.next)}`;
     case 'had':
