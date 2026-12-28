@@ -29,7 +29,8 @@ friend's own machine. The harness plays by running a small command-line tool, `t
   is abandoned; the campfire, the stove and the workbench; and what stands in a building: the furnace, the anvil, the saw bench, the millstone, the oven, the fireplace, the counter, a bed
   and a chest. A mined rock has one while it is rubble, and tilled soil shows the whole field it is in. The draughts table opens its board close up, over the middle of the page
   (see The draughts table). They are for watching only, and one panel is open at a time. On
-  desktop it is at the top right; on a phone (767 px wide or less) a sheet from the bottom, which for a character
+  desktop it is at the top right, where all of a character's sheet under the name scrolls as one and the tabs stop at the top, so that a conversation can have
+  nearly the whole panel (town-vub); on a phone (767 px wide or less) a sheet from the bottom, which for a character
   peeks up first and drags up for the rest, with the footer cut to music, a Credits button and the version. Gestures are
   as in Google Maps: one finger (or the mouse) pans, two fingers pinch to zoom, the wheel zooms, a
   double-tap zooms in, and a tap selects only when the town did not move. A pinch, on a phone or a

@@ -49,6 +49,13 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   const { historicalTime, timeManager } = useHistoricalTime(worldState?.engine);
 
   const scrollViewRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  // On desktop: a tab opened from further down starts at its top, right under the tabs.
+  const openTab = (to: SheetTab) => {
+    setTab(to);
+    const [view, tabs] = [scrollViewRef.current, tabsRef.current];
+    if (view && tabs) view.scrollTop = Math.min(view.scrollTop, view.scrollTop + tabs.getBoundingClientRect().top - view.getBoundingClientRect().top);
+  };
 
   if (!worldId || !game) {
     return null;
@@ -108,24 +115,27 @@ https://github.com/michalochman/react-pixi-fiber/issues/145#issuecomment-5315492
       )}
       {title && !phone && (
         <div
-          className="ui-window absolute right-4 top-4 z-10 w-[400px] flex flex-col gap-3 p-1.5 text-brown-100"
-          // A character's sheet keeps its height from tab to tab; the others are as tall as what is in them.
+          className={`ui-window absolute right-4 top-4 z-10 flex flex-col gap-3 p-1.5 text-brown-100 ${selectedId ? 'w-[412px]' : 'w-[400px]'}`}
+          // A character's sheet keeps its height from tab to tab, and has room for the scroll bar beside its insets; the others are as tall as what is in them.
           style={{ ...PANEL_ART, maxHeight: available, ...(selectedId ? { height: `min(760px, ${available})` } : {}) }}
         >
           <Title onClose={close}>{title}</Title>
           {selectedField && <FieldOwner field={selectedField} game={game} />}
           {selectedId ? (
-            <>
+            // All under the title scrolls as one, so that a long conversation can have the whole window (town-vub); the tabs stop at the top.
+            <div className="town-scroll flex flex-col gap-3 min-h-0 flex-grow overflow-y-auto" style={SCROLL_BAR} ref={scrollViewRef} key={selectedId}>
               <CharacterTop game={game} playerId={selectedId} />
               <CharacterGear game={game} playerId={selectedId} />
               <CharacterNow game={game} playerId={selectedId} />
-              <div className="flex flex-col min-h-0 flex-grow">
-                <Tabs tabs={SHEET_TABS} open={tab} onOpen={setTab} />
-                <div className="ui-inset town-scroll flex-grow min-h-0 overflow-y-auto" style={SCROLL_BAR} ref={scrollViewRef} key={`${selectedId}-${tab}`}>
-                  <CharacterTab tab={tab} worldId={worldId} game={game} playerId={selectedId} scrollViewRef={scrollViewRef} />
+              <div className="flex flex-col flex-grow shrink-0" ref={tabsRef}>
+                <div className="ui-tabs-stuck">
+                  <Tabs tabs={SHEET_TABS} open={tab} onOpen={openTab} />
+                </div>
+                <div className="ui-inset flex-grow">
+                  <CharacterTab key={tab} tab={tab} worldId={worldId} game={game} playerId={selectedId} scrollViewRef={scrollViewRef} />
                 </div>
               </div>
-            </>
+            </div>
           ) : (
             <div className="town-scroll flex flex-col gap-3 min-h-0 overflow-y-auto" style={SCROLL_BAR}>
               {panel}
