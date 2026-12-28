@@ -8,6 +8,7 @@ import { BUILDS, WORKBENCH, isBuild } from './builds';
 import { burnsLogs, worksAs } from './fires';
 import { isFurniture } from './furniture';
 import { aThing, capital, listNames } from './names';
+import { TABLE } from './furniture';
 import { PUBLIC_HOUSE } from './publicHouse';
 import { BookId, RECIPES } from './recipeTable';
 import { CROPS } from './soil';
@@ -44,8 +45,8 @@ export const BOOK_OF = {
   crops: (): BookId => 'farming',
   foods: (): BookId => 'cooking',
   fires: (fire: string): BookId => (burnsLogs(fire) ? 'cooking' : 'smithing'),
-  // What a thing holds is told with what is made there.
-  containers: (container: string) => Object.values(RECIPES).find(({ at, from }) => at === worksAs(container) && from === 'thing')?.book,
+  // What a thing holds is told with what is made there, or eaten there.
+  containers: (container: string): BookId | undefined => container === TABLE ? 'cooking' : Object.values(RECIPES).find(({ at, from }) => at === worksAs(container) && from === 'thing')?.book,
   // How many of them the arms carry, how long they keep, and what the town's stand pays.
   goods: (kind: string): BookId | undefined => RECIPES[kind]?.book ?? (Object.hasOwn(CROPS, kind) ? 'farming' : isScrap(kind) ? 'smithing' : otherGoods()[kind]),
   stores: (): BookId => 'building',

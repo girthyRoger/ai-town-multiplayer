@@ -7,7 +7,8 @@ import { Town, command } from './command';
 import { FOODS, isFood } from './foods';
 import { withinReach } from './reach';
 import { outCold } from './rest';
-import { BREAD, foodFor } from './stacks';
+import { BREAD } from './stacks';
+import { foodNear } from './tableFood';
 import { ThingDef, berriesOf } from './things';
 import { PutDown, putDownWork, standStill } from './work';
 
@@ -27,7 +28,7 @@ function planEat(town: Town, { playerId, thingId, food = BREAD }: EatArgs): EatP
   const full = (who.hunger.value ?? 0) >= 100;
   if (thingId === undefined) {
     if (!isFood(food)) return no('noFood');
-    if (!foodFor(town.world.stacks.values(), who, food)) return no('none');
+    if (!foodNear(town.world, town.things, who, food)) return no('none');
     return full ? no('full') : { ok: true, food };
   }
   const bush = town.things.find((t) => t.id === thingId);

@@ -21,9 +21,12 @@ import {
   eatingValidator,
   bedFor,
   DOOR,
+  seatingWithinReach,
   STAIRS,
   thingWithinReach,
 } from './things';
+import { eatOne, foodNear } from './tableFood';
+import { mealAtTable } from './tableMeals';
 import {
   stopPlayer,
   routeRound,
@@ -50,8 +53,6 @@ import {
   aged,
   carryingValidator,
   dropAll,
-  eatFood,
-  foodFor,
   spills,
   stackId,
   GUTTED_FISH,
@@ -125,7 +126,7 @@ import { Level, NEEDS, drain, fill, meterAt, nextLevel, spend, storedLevel } fro
 import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from './energy';
 import { Health, HealthState, die, freshHealth, healthState, healthValidator, stepHealth } from './health';
 import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './draughts';
-import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValidator, sittersAt } from './seating';
+import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, seatValidator, sittersAt } from './seating';
 import { wearStraw } from './shelter';
 import { SLEEP_SPOTS, SLEPT, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut, spotIn } from './rest';
 import { timeOfDay } from './clock';
@@ -161,6 +162,7 @@ import {
   usedTo,
   settleUsed,
   settleWord,
+  SEATED_MEAL,
   startFeeling,
   strengthOf,
 } from './mood';
@@ -248,6 +250,8 @@ export const serializedPlayer = {
   unwellFor: v.optional(v.number()),
   // Sitting on a chair (town-7lw.1, seating.ts).
   seat: v.optional(seatValidator),
+  // The last meal they ate at a table, by the town's clock, and whom they have been told they shared it with (tableMeals.ts).
+  mealAt: v.optional(v.object({ thingId: v.string(), at: v.number(), told: v.array(v.string()) })),
   // CLI players only (town-eno.2): their feelings, whose sum is their mood. It changes how long timed work takes (workSpeed.ts).
   mood: v.optional(moodValidator),
   // The room they are in (town-4rn.4, an area's id); absent: out in the town. Set and cleared
@@ -312,6 +316,7 @@ export class Player {
   health?: Health;
   unwellFor?: number;
   seat?: Seat;
+  mealAt?: { thingId: string; at: number; told: string[] };
   mood?: Mood;
   // Within a step only, so not saved (town-eno.5): the feelings held when the last one ended, those
   // that something happening started since, and those whose start an event already tells of (feelingKey).
@@ -348,6 +353,7 @@ export class Player {
     this.health = serialized.health;
     this.unwellFor = serialized.unwellFor;
     this.seat = serialized.seat;
+    this.mealAt = serialized.mealAt;
     this.mood = serialized.mood && loadMood(serialized.mood);
     this.feltBefore = [...(this.mood?.feelings ?? [])];
     this.inside = serialized.inside;
@@ -526,11 +532,15 @@ export class Player {
     return true;
   }
 
-  // They shared a meal in a conversation (Conversation.mealEaten): the lift starts, or starts afresh, one whoever it is with. `news`: they are told.
-  sharedMeal(names: string[], news: boolean) {
+  // They shared a meal, in a conversation (Conversation.mealEaten) or at a table (tableMeals.ts): the lift starts, or starts afresh, one whoever
+  // it is with. `news`: they are told. `seated`: at a table together, which lifts them more; the lesser takes nothing away from that.
+  sharedMeal(names: string[], news: boolean, seated = false) {
     if (!this.mood) return;
-    const feeling = startFeeling(this.mood, 'sharedMeal', { with: names });
-    if (news) this.begun.add(feelingKey(feeling));
+    const share = seated ? SEATED_MEAL : 1;
+    const held = this.mood.feelings.find((f) => f.kind === 'sharedMeal');
+    if (held && (held.share ?? 1) > share) return;
+    const feeling = startFeeling(this.mood, 'sharedMeal', { with: names, share });
+    if (news || (held && (held.share ?? 1) < share)) this.begun.add(feelingKey(feeling));
   }
 
   // A food that leaves a feeling was eaten (town-eno.3): it starts as strong as they are used to the food, or not at all.
@@ -576,7 +586,7 @@ export class Player {
       const started = this.begun.has(key) || !before.includes(key);
       if (started && !this.startTold.has(key)) {
         const noWorse = moodValue(this.mood) >= strengthOf(this.feltBefore);
-        game.recordEvent({ kind: 'feeling', playerId: this.id, feeling: feeling.kind, ...(feeling.who ? { who: feeling.who.name } : {}), ...(feeling.with ? { with: feeling.with } : {}), ...(noWorse ? { noWorse } : {}) }, [this.id]);
+        game.recordEvent({ kind: 'feeling', playerId: this.id, feeling: feeling.kind, ...(feeling.who ? { who: feeling.who.name } : {}), ...(feeling.with ? { with: feeling.with } : {}), ...(feeling.kind === 'sharedMeal' && feeling.share ? { share: feeling.share } : {}), ...(noWorse ? { noWorse } : {}) }, [this.id]);
       }
     }
     const was = settleWord(this.mood);
@@ -773,14 +783,14 @@ export class Player {
   // One of FOODS (foods.ts) is eaten whole or not at all: it is taken, and fills the meter, only at the end, so one cut
   // short is untouched.
   private tickFood(game: Game, dt: number, eating: Eating) {
-    if (!foodFor(game.world.stacks.values(), this, eating.food)) {
+    const { things } = game.worldMap;
+    if (!foodNear(game.world, things, this, eating.food)) {
       this.stopEating(game, 'gone');
       return;
     }
     eating.breadLeft = (eating.breadLeft ?? 0) - dt;
     if (eating.breadLeft > 0) return;
-    const from = foodFor(game.world.stacks.values(), this, eating.food);
-    eatFood(game.world.stacks, this, eating.food);
+    const from = eatOne(game.world, things, this, eating.food);
     if (from && from !== 'arms') this.logPickedUp(game, from, 1, true);
     this.hunger = { ...this.hunger! };
     fill(this.hunger, FOODS[eating.food ?? BREAD]?.fills ?? 0);
@@ -805,7 +815,10 @@ export class Player {
   /** They are told how their eating ended. */
   tellAte(game: Game, { thingId, food = BREAD }: Eating, reason: StopEatingReason) {
     // Eaten, and not cut short: those they talk with may have shared it.
-    if (reason === 'full' || reason === 'bare') game.world.activeConversation(this.id)?.mealEaten(game, this.id);
+    if (reason === 'full' || reason === 'bare') {
+      mealAtTable(game, this);
+      game.world.activeConversation(this.id)?.mealEaten(game, this.id);
+    }
     if (thingId === undefined) {
       const state = HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
       // Eaten, it leaves a feeling (town-eno.2); cut short, it is untouched and so are they.
@@ -1576,6 +1589,7 @@ export class Player {
       ...(this.health ? { health: this.health } : {}),
       ...(this.unwellFor ? { unwellFor: this.unwellFor } : {}),
       ...(this.seat ? { seat: this.seat } : {}),
+      ...(this.mealAt ? { mealAt: this.mealAt } : {}),
       ...(mood ? { mood } : {}),
       ...(this.inside ? { inside: this.inside } : {}),
       ...(commitment ? { commitment } : {}),
@@ -1613,7 +1627,7 @@ function carrier(game: Game, id: string): Player {
   return player;
 }
 
-/** Onto a chair at the table within reach: the one chosen, or the other when someone has just taken it. */
+/** Onto a chair at the table within reach: the one chosen, or the nearest free one when someone has just taken it. */
 function sitDown(game: Game, player: Player, thingId: string, chosen: number) {
   if (player.outCold) {
     throw new Error(`Can't sit down while ${player.outCold}`);
@@ -1622,13 +1636,12 @@ function sitDown(game: Game, player: Player, thingId: string, chosen: number) {
   if (game.world.walkingConversation(player)?.state()?.state === 'accepted') {
     throw new Error(`Can't sit down while walking over to a conversation partner`);
   }
-  const seating = game.worldMap.things.filter((t) => t.id === thingId && isSeating(t.kind));
-  const table = thingWithinReach(seating, undefined, player);
+  const table = seatingWithinReach(game.worldMap.things.filter((t) => t.id === thingId), player);
   if (!table) {
     throw new Error(`No table within reach: ${thingId}`);
   }
   const sitters = sittersAt(game.world.players.values(), table);
-  const chair = chosen in sitters && !sitters[chosen] ? chosen : freeChair(table, sitters, player.position);
+  const chair = chairAt(table, chosen) && !sitters[chosen] ? chosen : freeChair(table, sitters, player.position);
   if (chair === undefined) {
     throw new Error(`All chairs are taken: ${table.id}`);
   }
@@ -1639,7 +1652,7 @@ function sitDown(game: Game, player: Player, thingId: string, chosen: number) {
   player.standUp(game);
   const { position, facing } = chairAt(table, chair)!;
   const beside = cellsAround(position).find((cell) => blockedWithPositions(cell, [], game.worldMap) === null);
-  player.seat = { thingId: table.id, kind: table.kind, chair, beside: beside ?? { ...player.position } };
+  player.seat = { thingId: table.id, kind: table.kind, chair, beside: beside ?? { ...player.position }, ...(SEATING_KINDS[table.kind].gathers ? { table: table.cells } : {}) };
   player.position = position;
   player.facing = facing;
 }

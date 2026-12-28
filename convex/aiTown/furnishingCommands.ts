@@ -9,12 +9,14 @@ import { isStore } from './stores';
 import { careFor, setWearCarried, wearCarried } from './upkeep';
 
 /** What a piece is taken up from: all that says whether it can be. */
-export const aroundPieces = ({ things, world: { placed, stores, clock }, players }: Pick<Town, 'things' | 'world' | 'players'>) => ({
+export const aroundPieces = ({ things, world: { placed, stores, clock, things: states }, players }: Pick<Town, 'things' | 'world' | 'players'>) => ({
   things,
   placed,
+  states,
   stores,
   clock,
   sleeperIn: (bed: string) => [...players()].some((p) => p.sleep?.thingId === bed),
+  sitters: [...players()],
 });
 
 export const furnishingCommands = {
