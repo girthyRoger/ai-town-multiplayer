@@ -4,7 +4,7 @@
 
 import type { SellPlan } from './buyers';
 import { ECONOMY_CONTRACT, FIRE_CONTRACT, FOODS_CONTRACT, NEW_TOWN_CONTRACT, SAWMILL_CONTRACT, knows } from '../contract';
-import { CONTAINERS, FillPlan, OVEN, PutPlan, TakeBackPlan } from './containers';
+import { CONTAINERS, FillPlan, HOLDS_IN_ALL, OVEN, PutPlan, TakeBackPlan } from './containers';
 import { CollectPlan, itemsText } from './kept';
 import { aThing, capital, listNames } from './names';
 import { isTool } from './tools';
@@ -17,6 +17,7 @@ import type { TillPlan } from './farmingCommands';
 import { Ground, Passed, ThingAt, TillProblem, notTilledText, thingsByCell, tillProblem } from './farming';
 import { Cells, boxText, cellText, whereText } from './cells';
 import type { Actor } from './actor';
+import { TABLE } from './furniture';
 import { Owner, plotId } from './soil';
 import type { FishPlan } from './fishing';
 import { kindName, whatIsAt } from './telling';
@@ -156,7 +157,7 @@ export function takeBackRefusal(plan: No<TakeBackPlan>, called: (kind: string) =
     case 'notYours':
       return `The ${plan.kind} in this ${called(plan.into)} is not yours to take: you put none in.`;
     case 'fewer':
-      if (plan.all) return `There ${areSeveral(plan.kind, plan.left) ? 'are' : 'is'} only ${told({ kind: plan.kind, count: plan.left })} in this ${called(plan.into)}.`;
+      if (plan.all) return `There ${areSeveral(plan.kind, plan.left) ? 'are' : 'is'} only ${told({ kind: plan.kind, count: plan.left })} ${plan.into === TABLE ? 'on' : 'in'} this ${called(plan.into)}.`;
       return `Only ${told({ kind: plan.kind, count: plan.left })} in this ${called(plan.into)} ${areSeveral(plan.kind, plan.left) ? 'are' : 'is'} yours.`;
     case 'otherKind':
       return oneKind(plan.holding);
@@ -215,8 +216,10 @@ export function putRefusal(plan: No<PutPlan>, into?: string, knows: (kind: strin
       if (plan.into === BUILDING_SITE) return noUseText(plan.holding.kind, plan.built!, reader);
       // What goes in there is part of what its book tells (town-8lk.44).
       if (plan.into === FURNACE || plan.into === ANVIL || plan.into === WORKBENCH) return `${capital(some(plan.holding.kind))} can't be put into ${aThing(plan.into)}. ${goesIn(plan.into, reader)}`;
+      if (plan.into === TABLE) return `Only food is set out on a table, and you're carrying ${told(plan.holding)}.`;
       return takesOnly(called(plan.into), listNames(Object.keys(CONTAINERS[plan.into]).filter(knows)), plan.holding);
     case 'full':
+      if (plan.into === TABLE) return `There is no more room on the table: ${HOLDS_IN_ALL[TABLE]} pieces of food are as much as it holds.`;
       return `${into ? `No ${called(into)}` : 'Nothing'} within reach has room for more ${some(plan.holding.kind)}.`;
     case 'which':
       return `More than one thing within reach takes ${some(plan.holding.kind)}.`;
@@ -505,7 +508,7 @@ export function mineRefusal(plan: No<MinePlan> | { reason: 'already' | 'talking'
 }
 
 /**
- * Why an invite of `w` can't be accepted for now, work going on through a talk (conversation.ts, planMeeting; group.ts, joinsFromWork). `mine`:
+ * Why an invite of `w` can't be accepted for now, work going on through a talk (conversation.ts, planMeeting; group.ts, joinsFromHere). `mine`:
  * what I am at; `theirs`: what they are at, if I see it. The invite stays open.
  */
 export function meetingRefusal({ reason, mine, theirs }: { reason: 'bothStay' | 'noRoom' | 'outsideRing'; mine?: string; theirs?: string }, w: string): string {

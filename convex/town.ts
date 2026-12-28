@@ -58,7 +58,6 @@ import {
   WOOD,
   GUTTED_FISH,
   RAW_FISH,
-  foodFor,
   BAKED_POTATO,
   BERRIES,
   BLUEBERRY_MUFFIN,
@@ -84,6 +83,7 @@ import {
 import {
   BARREL,
   CONTAINERS,
+  HOLDS_IN_ALL,
   OVEN,
   applyFill,
   applyPut,
@@ -180,7 +180,8 @@ import { FISHING_SPOT, STUMP, TREE, hasFront, isAtWrongSide, isStoodOn, withinRe
 import { energyState } from './aiTown/energy';
 import { freshHealth, healthState } from './aiTown/health';
 import { SavedMood, feelingsView, moodWord, usedTo, usedToText } from './aiTown/mood';
-import { DRAUGHTS_TABLE, SEATING_KINDS, freeChair, isSeating, sittersAt } from './aiTown/seating';
+import { DRAUGHTS_TABLE, SEATING_KINDS, chairsAt, freeChair, isSeating, keepsSeat, sittersAt } from './aiTown/seating';
+import { foodNear, foodText, tableFood } from './aiTown/tableFood';
 import { draughtsView, gameOf, legalView, mustStaySeated, pairOf } from './aiTown/draughts';
 import { closeEnough, planMeeting } from './aiTown/conversation';
 import { moveNamed } from './aiTown/draughtsRules';
@@ -245,7 +246,7 @@ import { countersNow } from './aiTown/countersNow';
 import { noteBoardRead } from './aiTown/boardSaved';
 import { noticeDef } from './api/notices';
 import { grabPlaced, place as placeDef } from './api/furniture';
-import { isFurniture } from './aiTown/furniture';
+import { TABLE, isFurniture } from './aiTown/furniture';
 import { planPlace } from './aiTown/furnishing';
 import { hireDef, jobDef, offerActions, offersKnown, offersView, tradeDef } from './api/offers';
 import { allowDef, disallowDef } from './api/permissions';
@@ -266,7 +267,7 @@ import { Chapter, StoredChapter, beganWhileAway, byGoodDays, coinsAway, coinsTex
 import { Remembered, findRemembered } from './aiTown/lately';
 import { SHIELDS, WORK_COMMITMENTS, WaitCondition, activityIn, waitText } from './aiTown/commitment';
 import { effectsDue } from './aiTown/salience';
-import { GROUP_MAX, joinsFromWork } from './aiTown/group';
+import { GROUP_MAX, joinsFromHere } from './aiTown/group';
 import { HUMAN_IDLE_TOO_LONG, MAX_HUMAN_PLAYERS } from './constants';
 import {
   COINS_CONTRACT,
@@ -1294,7 +1295,7 @@ export const eat = mutation({
     if (carry) {
       const eater = meAfter(carry, me, 'eat', args.contract);
       const foods = Object.keys(FOODS).filter((kind) => knowsStack(args.contract, kind));
-      const at = (kind: string) => foodFor(carry.stacks.values(), eater, kind);
+      const at = (kind: string) => foodNear(carry.town.world, map?.things ?? [], eater, kind);
       // "berries" are the picked ones where there are some, as "bread" is the one carried; the bush has a name of its own.
       const named = args.food === undefined ? undefined : goodsOrThing(args.food, at(BERRIES) !== undefined && knowsStack(args.contract, BERRIES));
       // "fish" is the raw one everywhere else; here, the one that can be eaten, if there is one.
@@ -1303,7 +1304,7 @@ export const eat = mutation({
       if (food !== BERRY_BUSH && !foods.some((kind) => kind === food)) {
         // Every command that works here and now, and no other.
         const works = [...foods.filter(at).map((kind) => `town eat ${kind}`), ...(reach.some(hasFood) ? [at(BERRIES) && foods.includes(BERRIES) ? 'town eat berry bush' : 'town eat berries'] : [])];
-        const next = inView.find((t) => foods.includes(t.kind) || hasFood(t));
+        const next = inView.find((t) => foods.includes(t.kind) || hasFood(t) || tableFood(carry.states, t).some((f) => foods.includes(f.kind)));
         const inArms = eater.carrying?.kind;
         const what = food === undefined ? 'Say what to eat' : `You can't eat "${args.food!.trim()}"`;
         throw new ConvexError(
@@ -1316,7 +1317,7 @@ export const eat = mutation({
         const kind = food!;
         if (eater.eating?.breadLeft !== undefined && (eater.eating.food ?? BREAD) === kind) return { kind, already: true };
         if (!at(kind)) {
-          const next = inView.find((t) => t.kind === kind);
+          const next = inView.find((t) => t.kind === kind || tableFood(carry.states, t).some((f) => f.kind === kind));
           throw new ConvexError(`You carry no ${some(kind)}, and there's none within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : ' or in view.'}`);
         }
         if (me.hunger.value >= 100) {
@@ -1422,7 +1423,7 @@ export const grab = mutation({
       const why = grabRefusal(plan, kind);
       if (plan.reason === 'none') {
         const inView = map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [];
-        throw new ConvexError(pointing(args.contract, why, inView.find((t) => (kind ? t.kind === kind : isStackKind(t.kind) && known(t.kind) && t.kind !== WATER))));
+        throw new ConvexError(pointing(args.contract, why, inView.find((t) => (kind ? t.kind === kind || tableFood(carry.states, t).some((f) => f.kind === kind) : isStackKind(t.kind) && known(t.kind) && t.kind !== WATER))));
       }
       throw new ConvexError(plan.reason === 'otherKind' ? `${why} ${dropHint(plan.holding)}` : why);
     }
@@ -1481,8 +1482,9 @@ export const put = mutation({
     refuseIfNoCarrying(args.contract);
     refuseIfFainted(me, 'put anything down', args.contract);
     const count = countOf(args.count);
-    const into = args.kind === undefined ? undefined : kindOf(args.kind);
-    if (into !== undefined && !(into !== null && (into in CONTAINERS || into === BUILDING_SITE) && knowsThing(args.contract, into))) {
+    // Of all that it may mean, what something is put into: a table is the draughts table too.
+    const into = args.kind === undefined ? undefined : kindsOf(args.kind).find((k) => (k in CONTAINERS || k === BUILDING_SITE) && knowsThing(args.contract, k)) ?? null;
+    if (into === null) {
       throw new ConvexError(`"${args.kind!.trim()}" is nothing you can put things into.`);
     }
     const carry = await carryState(ctx.db, worldStatus.engineId, world);
@@ -1528,6 +1530,7 @@ function putInto(thing: ThingDef, { states, makerOf, town }: CarryState, contrac
   if (thing.kind === BUILDING_SITE) return siteTold(town.world.placed, thing.id, who);
   if (thing.kind === BARREL) return { state: barrelWord(states, thing.id) };
   const holds = knows(contract, FOODS_CONTRACT) ? { holds: goodsIn(states, thing, contract) } : {};
+  if (thing.kind === TABLE) return { ...holds, text: foodText(states, thing) };
   if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!makerOf(thing.id), contract), ...(knows(contract, FIRE_CONTRACT) ? fireShown(states, thing) : {}), ...holds };
   if (!burnsLogs(thing.kind)) return holds;
   const { fire, ...burns } = fireShown(states, thing);
@@ -2450,8 +2453,8 @@ export const stairs = mutation({
   },
 });
 
-// Sit down at the draughts table within reach (town-7lw.1), on its nearest free chair. A conversation
-// goes on. Whatever moves me gets me up again, and so does `stop`.
+// Sit down at the table within reach, the draughts table (town-7lw.1) or one with chairs in a house (town-eno.23), on its nearest
+// free chair. `text`: where that is and who else sits there, and what is on it. A conversation goes on. Whatever moves me gets me up again, and so does `stop`.
 export const sit = mutation({
   args: { token: v.string(), contract: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -2468,22 +2471,30 @@ export const sit = mutation({
     const at = (table: ThingDef) => chairsSoon(world, table, claims);
     const told = (table: ThingDef) => at(table).filter((p) => p && p !== me.id).map((p) => nameOf(p!));
     const mine = map?.things?.find((t) => t.id === (me.seat ?? claims.get(me.id))?.thingId);
-    if (mine) return { already: true, with: told(mine) };
+    if (mine) return { already: true, with: told(mine), text: satText(mine, told(mine), true) };
     await refuseIfMeeting(ctx, worldStatus.engineId, world, me, 'sit down');
-    const table = seatingWithinReach(map?.things ?? [], me);
+    const seating = (map?.things ?? []).filter((t) => isSeating(t.kind) && knows(args.contract, SEATING_KINDS[t.kind].contract));
+    const table = seatingWithinReach(seating, me);
     if (!table) {
-      const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => isSeating(t.kind));
+      const bare = thingWithinReach(seating, undefined, me);
+      if (bare) throw new ConvexError(`There are no chairs at this ${bare.kind} to sit on.`);
+      const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => seating.some((s) => s.id === t.id && chairsAt(s).length));
       throw new ConvexError(`There's nowhere to sit within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : ', and nowhere in view.'}`);
     }
     const chair = freeChair(table, at(table), me.position);
     if (chair === undefined) {
-      throw new ConvexError(`No chair is free: ${told(table).join(' and ')} sit there.`);
+      throw new ConvexError(`No chair is free: ${listNames(told(table))} ${told(table).length > 1 ? 'sit' : 'sits'} there.${table.kind === TABLE ? ' Standing beside the table, you can talk with them and eat what is on it all the same.' : ''}`);
     }
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'sit', { playerId: me.id, thingId: table.id, chair });
-    return { already: false, with: told(table) };
+    return { already: false, with: told(table), text: satText(table, told(table), false) };
   },
 });
+
+/** Where someone sits now, and with whom: "You sit down at the table. Rosa and Finn sit there too." */
+function satText({ kind }: ThingDef, others: string[], already: boolean): string {
+  return `${already ? 'You are sitting' : 'You sit down'} at the ${kind}${already ? ' already' : ''}. ${others.length ? `${listNames(others)} ${others.length > 1 ? 'sit' : 'sits'} there too.` : 'Nobody else sits there.'}`;
+}
 
 // An accepted invite walks you over: sitting down would leave the other waiting. So does one accepted
 // a moment ago that the engine has yet to apply, unless the two needn't walk.
@@ -2491,7 +2502,7 @@ async function refuseIfMeeting(ctx: MutationCtx, engineId: Id<'engines'>, world:
   const partner = (await goingIntoConversations(ctx, engineId, world)).get(me.id)?.partner;
   const them = world.players.find((p) => p.id === partner);
   if ((them && !closeEnough(me, them)) || isMeeting(world, me)) {
-    throw new ConvexError(`You can't ${what} while ${goesOnWith(me) ? 'someone is walking over to talk with you' : "you're walking over to talk with someone"}.`);
+    throw new ConvexError(`You can't ${what} while ${goesOnWith(me) || keepsSeat(me) ? 'someone is walking over to talk with you' : "you're walking over to talk with someone"}.`);
   }
 }
 
@@ -2835,8 +2846,8 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   [BOOKSHELF]: shelfEffect,
   [TOWN_MAP]: 'A map of the town: next to it, town read map tells where everything in the town is, by its cells.',
   [CHEST]: (contract) => `A chest: you have a store of your own in it, for up to ${listNames(Object.entries(STORES[CHEST].holds).filter(([kind]) => knowsStack(contract, kind)).map(([kind, count]) => told({ kind, count })))}. Next to one, town store lists what is in yours, town deposit puts in what you carry, and town withdraw <kind> takes it out.${knows(contract, HOMES_CONTRACT) ? ' A chest in a house holds as much as you like, and is for the owner of the house alone.' : ''}${pieceEffect(CHEST, contract, ' once it is empty')}`,
-  table: (contract) => `A table is furniture.${pieceEffect('table', contract)}`,
-  chair: (contract) => `A chair is furniture.${pieceEffect('chair', contract)}`,
+  [TABLE]: (contract) => `A table in a house is for company: anyone may sit on a free chair there with town sit, set out the food they carry with town put table, up to ${HOLDS_IN_ALL[TABLE]} pieces in all, and eat or take what is on it. Who stands beside it can do so too, and talk with those who sit.${pieceEffect(TABLE, contract, ' once nobody sits there and nothing is on it')}`,
+  chair: (contract) => `A chair is furniture: it is sat on once it stands at a table.${pieceEffect('chair', contract, ' while nobody sits on it')}`,
   candlestick: (contract) => `A candlestick is furniture, and its candle is lit where it is placed.${pieceEffect('candlestick', contract)}`,
   'potted plant': (contract) => `A potted plant is furniture.${pieceEffect('potted plant', contract)}`,
   [SOIL]: (contract) =>
@@ -3091,7 +3102,7 @@ export const moveTo = mutation({
       if (inView.length === 0) memory = remembered();
       if (nearest && inView.length === 0 && !memory) {
         throw new ConvexError(
-          kind === STAIRS ? "You can't see any stairs from here. A smithy, a bakery and a mill have them inside." : `You can't see ${lies ? `any ${some(kind)}` : aThing(kindName(args.contract, kind))} from here.`,
+          kind === STAIRS ? "You can't see any stairs from here. A smithy, a bakery and a mill have them inside." : `You can't see ${lies ? `any ${some(kind)}` : aThing(kindName(args.contract, alike.length > 1 ? meant! : kind))} from here.`,
         );
       }
       // Of fields, their own before anyone else's; of doors in a room, the way out before the stairs, which an older CLI is told are one.
@@ -3354,10 +3365,11 @@ export const accept = mutation({
       const mine = (await carryState(ctx.db, worldStatus.engineId, world)).carrierOf(me.id) ?? me;
       const members = group.conversation.participants.map((m) => m.playerId);
       const doing = goesOnWith(mine);
-      if (doing && !joinsFromWork(mine, world.players.filter((p) => members.includes(p.id)).map((p) => p.position))) {
+      const here = joinsFromHere(mine, world.players.filter((p) => members.includes(p.id)));
+      if (doing && !here) {
         throw new ConvexError(meetingRefusal({ reason: 'outsideRing', mine: doing }, group.name));
       }
-      const text = doing && comingText({ here: true, goesOn: [{ playerId: me.id, doing }] }, me.id, group.name, args.contract);
+      const text = doing ? comingText({ here: true, goesOn: [{ playerId: me.id, doing }] }, me.id, group.name, args.contract) : here ? 'You join them from where you are.' : undefined;
       await keepWorldAlive(ctx, worldStatus);
       await sendInput(ctx, worldStatus, 'answerGroupInvite', { playerId: me.id, conversationId: group.conversation.id, accept: true });
       return { id: group.conversation.id, name: group.name, group: group.members, ...(text ? { text } : {}), closed: { myInvite: null, invites: [] } };
@@ -3474,7 +3486,7 @@ function inConversationWith(
   if (deriveConversationState(conversation)?.state === 'accepted') {
     // One who is at work stays there, and it is the other who walks.
     const they = world.players.find((p) => p.id === who);
-    if (they && goesOnWith(they)) return `${w} is about to talk with ${others}.${canJoin ? ` Once they are talking you can join them: town join-in ${w}` : ''}`;
+    if (they && (goesOnWith(they) || keepsSeat(they))) return `${w} is about to talk with ${others}.${canJoin ? ` Once they are talking you can join them: town join-in ${w}` : ''}`;
     return `${w} is walking over to talk with ${others}.${canJoin ? ` Once they are talking you can join them: town join-in ${w}` : ''}`;
   }
   return `${w} is already in a conversation with ${others}.`;
@@ -3634,7 +3646,9 @@ export const joinIn = mutation({
     const members = theirs!.participants.map((m) => nameOf(m.playerId));
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'joinIn', { playerId: me.id, conversationId: theirs!.id, label: listNames(members), ...because });
-    return { name: w, members };
+    // `here`: those at my table and I needn't come any nearer, so I stay where I am.
+    const here = joinsFromHere(me, world.players.filter((p) => theirs!.participants.some((m) => m.playerId === p.id)));
+    return { name: w, members, ...(here ? { here } : {}) };
   },
 });
 
@@ -4273,7 +4287,7 @@ async function refuseMoveInConversation(db: DatabaseReader, world: WorldDoc, me:
   if (mine.derived?.state === 'accepted') {
     const info = await loadPlayerInfo(db, world._id, [mine.partner]);
     const w = playerName(info, mine.partner);
-    throw new ConvexError(goesOnWith(me) ? `${w} is walking over to you; town leave first.` : `You're walking over to ${w}; town leave first.`);
+    throw new ConvexError(goesOnWith(me) || keepsSeat(me) ? `${w} is walking over to you; town leave first.` : `You're walking over to ${w}; town leave first.`);
   }
   if (conversation.leaving && conversation.leaving.leaver !== me.id) {
     const info = await loadPlayerInfo(db, world._id, [conversation.leaving.leaver]);

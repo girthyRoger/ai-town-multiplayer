@@ -13,7 +13,7 @@ import { COPPER_ROCK, IRON_ROCK } from '../convex/aiTown/toldKinds';
 import type { Place } from '../convex/aiTown/worldMap';
 import type { Point } from '../convex/util/types';
 import { isBuilding } from './buildings';
-import { newPieces } from '../convex/aiTown/furniture';
+import { TABLE, newPieces } from '../convex/aiTown/furniture';
 import type { Selected } from './components/Player.tsx';
 import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
@@ -22,7 +22,7 @@ import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
 type Box = { x: number; y: number; w: number; h: number };
 /** The parts that panels are put together from, each of them one block that answers one question, or nothing where there is nothing to tell. */
-export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'materials' | 'wear' | 'fire' | 'holds' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench' | 'straw' | 'home';
+export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'materials' | 'wear' | 'fire' | 'holds' | 'food' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench' | 'straw' | 'home';
 type Panel = {
   title: string;
   /** From the top down. Whose it is comes first, wherever it can be someone's. */
@@ -46,6 +46,7 @@ const FITTED: Record<string, PanelPart[]> = {
   [BED]: ['owner', 'sleeper', 'fee'],
   [CHEST]: ['owner', 'stored'],
   ...Object.fromEntries(newPieces().map((kind) => [kind, ['owner']])),
+  [TABLE]: ['owner', 'food'],
 };
 // With its ore in it there is nothing to say of one that is not to be seen.
 const rock = (kind: string): Panel => ({ title: capital(kind), shows: ['rock'], while: (state) => state?.minedFor !== undefined });

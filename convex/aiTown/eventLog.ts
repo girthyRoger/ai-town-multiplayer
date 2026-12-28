@@ -167,7 +167,7 @@ export type EventData =
   | { kind: 'invited'; conversationId: string; inviter: string; invitee: string; members?: string[] }
   // `here`: near enough to talk from where they are, so nobody walks over (town-7lw.1). `goesOn`: who stays at their work through
   // the talk; the other comes to them (conversation.ts, planMeeting).
-  | { kind: 'accepted'; conversationId: string; inviter: string; invitee: string; here?: boolean; goesOn?: GoesOn }
+  | { kind: 'accepted'; conversationId: string; inviter: string; invitee: string; here?: boolean; goesOn?: GoesOn; keepsSeat?: string }
   | {
       kind: 'talking';
       conversationId: string;
@@ -317,7 +317,7 @@ export type EventData =
   // A feeling started that no other event tells them of (town-eno.5): a good talk they ended
   // themselves, say. `noWorse`: their mood is no lower for it, as when lonely takes the place of very
   // lonely, so it wakes nobody.
-  | { kind: 'feeling'; playerId: string; feeling: FeelingKind; /** The name of whom it is about. */ who?: string; /** The names of those it was shared with. */ with?: string[]; noWorse?: boolean }
+  | { kind: 'feeling'; playerId: string; feeling: FeelingKind; /** The name of whom it is about. */ who?: string; /** The names of those it was shared with. */ with?: string[]; /** Of its strength; absent: all of it. */ share?: number; noWorse?: boolean }
   // What they carried has spoiled, all of it (town-ryd.6): only bread does.
   | { kind: 'spoiled'; playerId: string; what: string }
   // What they had in their store has spoiled since they were last next to it (town-3fb.4).
@@ -1012,8 +1012,8 @@ export function tellEvent(
   // The feeling an event started, in one sentence, for a CLI that knows of feelings (town-eno.5).
   const tellsFeelings = knows(tell.contract, FEELINGS_CONTRACT);
   const withBook = (text: string, book: string | undefined) => (book && isSentToBooks(tell.contract ?? UNVERSIONED_CLI_CONTRACT) ? `${text} ${book}` : text);
-  const withFeeling = (feeling: FeelingKind | undefined, who?: string, shared?: string[]) => {
-    const told = feeling && tellsFeelings ? feelingText(feeling, who, shared) : undefined;
+  const withFeeling = (feeling: FeelingKind | undefined, who?: string, shared?: string[], share?: number) => {
+    const told = feeling && tellsFeelings ? feelingText(feeling, who, shared, share) : undefined;
     return told ? { feelingText: told } : {};
   };
   // An event's sentence, and after it the feeling it started, also alone: in `feelingText`, and in
@@ -1268,7 +1268,7 @@ export function tellEvent(
     case 'practice':
       return { ...base, trade: data.trade ?? null, text: newTradeText(data) };
     case 'feeling': {
-      const told = withFeeling(data.feeling, data.who, data.with);
+      const told = withFeeling(data.feeling, data.who, data.with, data.share);
       return { ...base, text: told.feelingText, ...told };
     }
     // Only in the history (its `to` is empty): never in a player's list.

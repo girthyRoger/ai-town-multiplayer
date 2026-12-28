@@ -80,9 +80,10 @@ export function shortestWalk(map: GridMap, from: Point, to: Point): Point[] | nu
 export type GoesOn = Array<{ playerId: string; doing: Work | EatingFood }>;
 /**
  * Who walks once an invite is accepted, and who goes on with what, as one of the two (`me`) is told it; `w`: the other. Nothing when
- * nobody goes on with anything, nor to a CLI that has no word for it.
+ * nobody goes on with anything, nor to a CLI that has no word for it. `keepsSeat`: who stays at a table while the other comes.
  */
-export function comingText({ here, goesOn }: { here?: boolean; goesOn?: GoesOn }, me: string, w: string, contract: string | undefined): string | undefined {
+export function comingText({ here, goesOn, keepsSeat }: { here?: boolean; goesOn?: GoesOn; keepsSeat?: string }, me: string, w: string, contract: string | undefined): string | undefined {
+  if (keepsSeat) return keepsSeat === me ? `${w} walks over to you, and you keep your seat.` : `You walk over to ${w}, who keeps their seat.`;
   if (!goesOn?.length || goesOn.some(({ doing }) => !knows(contract, doingSince(doing)!))) return undefined;
   const mine = goesOn.find((g) => g.playerId === me)?.doing;
   const theirs = goesOn.find((g) => g.playerId !== me)?.doing;
