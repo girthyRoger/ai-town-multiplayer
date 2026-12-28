@@ -57,7 +57,7 @@ export const TOLD: Record<string, { since: string; before?: string }> = {
 
 /** The first contract that is told of a kind of thing, but for goods; undefined: every CLI is. */
 export const sinceThing = (kind: string): string | undefined =>
-  isSeating(kind) ? SEATING_KINDS[kind].contract : isBuyer(kind) ? BUYERS[kind].contract : isStore(kind) ? STORES[kind].contract : isReadable(kind) ? READABLES[kind].contract : TOLD[kind]?.since;
+  isSeating(kind) && !isFurniture(kind) ? SEATING_KINDS[kind].contract : isBuyer(kind) ? BUYERS[kind].contract : isStore(kind) ? STORES[kind].contract : isReadable(kind) ? READABLES[kind].contract : TOLD[kind]?.since;
 
 /** As which kind a CLI is told of a thing, or goods, of a kind; undefined: it is told nothing of it. Of furniture, as it stands: what lies on the ground is goods (`knowsStack`). */
 export function kindFor(contract: string | undefined, kind: string): string | undefined {

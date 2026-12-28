@@ -4,6 +4,7 @@ import { ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { BUILDS, LEAN_TO, STRAW_BED, closedBy } from '../../convex/aiTown/builds.ts';
 import type { Cells } from '../../convex/aiTown/cells.ts';
 import { FITTINGS } from '../../convex/aiTown/fittings.ts';
+import { TABLE } from '../../convex/aiTown/furniture.ts';
 import type { Placed as PlacedThing } from '../../convex/aiTown/placed.ts';
 import { strawOf } from '../../convex/aiTown/shelter.ts';
 import type { ThingState } from '../../convex/aiTown/things.ts';
@@ -19,7 +20,8 @@ import { loadSpritesheet } from './spritesheets.ts';
 // fitted into it (epics town-p59 to town-mzt), the sites of those, and of the map's own the public building and the rocks,
 // whose looks change. Each is a picture here, over the ground and under the trees and everyone in the town. Nobody stands on
 // the cells of a building, and everyone on a site is in front of it, so nothing has to be drawn over them. What has a fire is
-// in Fires.tsx, and the roof of a lean-to, which someone sleeps under, in LeanTos.tsx.
+// in Fires.tsx, the roof of a lean-to, which someone sleeps under, in LeanTos.tsx, and a table, which covers the knees of whoever sits
+// at it, in Tables.tsx.
 
 /** Something small that is being built is drawn as it will be, half there. */
 const UNFINISHED = 0.5;
@@ -134,7 +136,7 @@ export function Placed({ map: { things, places, tileDim }, placed, states, area 
     <Container>
       {publicHouse && <PublicHouse cells={publicHouse.cells} runDown={isRunDown(states, things)} tileDim={tileDim} />}
       {things
-        .filter((t) => t.area === area)
+        .filter((t) => t.area === area && t.kind !== TABLE)
         .map(({ id, kind, cells: [[x, y]] }): Standing => placed.get(id) ?? { id, kind, x, y })
         .filter((t) => t.site || isBuilding(t.kind) || thingPicture(t, states))
         // What is fitted under the roof of a sawmill comes after it.

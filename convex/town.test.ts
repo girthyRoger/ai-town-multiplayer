@@ -1914,8 +1914,8 @@ describe('the draughts table (town-7lw.1, town-7lw.2)', () => {
   test('a chair just asked for counts as mine before the engine has seated me', async () => {
     const t = await table();
     await t.run('Sorrel', sit);
-    expect(await t.send('Rowan', sit)).toEqual({ already: false, with: ['Sorrel'] });
-    expect(await t.send('Rowan', sit)).toEqual({ already: true, with: ['Sorrel'] });
+    expect(await t.send('Rowan', sit)).toEqual({ already: false, with: ['Sorrel'], text: 'You sit down at the draughts table. Sorrel sits there too.' });
+    expect(await t.send('Rowan', sit)).toEqual({ already: true, with: ['Sorrel'], text: 'You are sitting at the draughts table already. Sorrel sits there too.' });
     expect((await t.send('Rowan', look)).me.doing).toMatchObject({ kind: 'sitting', text: 'sitting at the draughts table' });
     expect(await t.send('Rowan', draughts, { what: 'ask' })).toEqual({ did: 'asked', with: 'Sorrel' });
     // Someone else finds both taken.

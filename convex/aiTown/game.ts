@@ -1,5 +1,5 @@
 import { SavedGame, savedGameValidator, tickDraughts } from './draughts';
-import { groundOf, makeWay } from './mapRefresh';
+import { groundOf, leaveLostSeats, makeWay } from './mapRefresh';
 import type { Rejoined } from './player';
 import { lapse } from './raising';
 import { perceptionEvents, Snapshot, snapshot } from './perception';
@@ -15,6 +15,7 @@ import {
   internalMutation,
   internalQuery,
 } from '../_generated/server';
+import { keepsSeat } from './seating';
 import { SerializedWorld, World, serializedWorld } from './world';
 import { WorldMap, serializedWorldMap } from './worldMap';
 import { isKnown } from './mapNow';
@@ -337,6 +338,7 @@ export class Game extends AbstractGame {
    */
   rejoin(why: Rejoined) {
     this.worldMap.rejoin(this.world.placed, this.world.things);
+    leaveLostSeats(this);
     if (why !== 'opened') makeWay(this, this.lastTick ?? 0, why);
   }
 
@@ -372,12 +374,13 @@ export class Game extends AbstractGame {
       const player = playerId && this.world.players.get(playerId as GameId<'players'>);
       if (player && player.commitment?.kind === 'wait') delete player.commitment;
     }
-    // Walking off, eating or waiting stops joining a group (town-a4x.8); its members are told.
+    // Walking off, eating or waiting stops joining a group (town-a4x.8); its members are told. Once they have no further to go, eating doesn't: a meal
+    // goes on through a conversation, so also while one waits to be let in (town-eno.23).
     if (STOPS_A_JOIN.has(name)) {
       const playerId = (args as { playerId?: string }).playerId;
       const player = playerId && this.world.players.get(playerId as GameId<'players'>);
       const joining = player && joiningOf(this, player.id);
-      if (player && joining) withdrawArrival(this, now, joining.conversation, player);
+      if (player && joining && !(name === 'eat' && (keepsSeat(player) || joining.arrival.status === 'waiting'))) withdrawArrival(this, now, joining.conversation, player);
     }
     return handler(this, now, args as any);
   }
