@@ -140,6 +140,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // 0.4.21 adds letting others work one's fields (town-g8u.20): `allow` and `disallow`, `allowed` on look's `me` and on a field of another's; and
 // `field`, whose it is in words, in the replies to `plant` and `harvest` on another's; `owner` in what `planted` and `harvested` say in their `text`. And jobs (town-g8u.22): `hire` and `job`; `job` on an offer and in what is told of one;
 // `jobs` on look's `me`; debts with no `by`, for a job; and the section `jobs`. The event kinds `allowed` and `job`, with `text`, are told to a CLI from 0.4.18 on.
+// 0.4.22 adds what a character is used to (town-eno.20): `usedTo`, with `state` (`little`, `simple`, `good`, `fine`) and `text`, on look's `me` and
+// in `character`, neither during a conversation; the event kind `usedTo`, with `state` and `text`; and a last sentence in the `text` of `died`.
 // 0.4.23 adds furniture (town-eno.24): `bed`, `chest`, `table`, `chair`, `potted plant` and `candlestick`, goods as well; the last four are thing
 // kinds too; `make` of them; `place`, also among the `actions` of what I carry; and `grab` of a placed one, among its `actions`, with `from` in its reply.
 // `build` begins no bed and no chest any more, for any CLI.
@@ -202,6 +204,8 @@ export const TITLES_CONTRACT = '0.4.19';
 export const SHELTER_CONTRACT = '0.4.20';
 /** Contract that added letting others work one's fields, and jobs (town-g8u.7). */
 export const JOBS_CONTRACT = '0.4.21';
+/** The contract that tells a player what life they are used to (town-eno.20). */
+export const USED_TO_CONTRACT = '0.4.22';
 /** The contract that adds furniture: made, carried and sold as goods, and placed in a building (town-eno.24). */
 export const FURNITURE_CONTRACT = '0.4.23';
 

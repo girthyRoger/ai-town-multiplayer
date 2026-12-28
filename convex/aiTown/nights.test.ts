@@ -3,7 +3,7 @@
 import { coinsTown } from './coinsTown.forTests';
 import { tellEvent } from './eventLog';
 import { BY_FIRE_CELLS, FIRES, litFireNear, setLogs } from './fires';
-import { feelingsView, freshMood, moodWord } from './mood';
+import { feelingsView, freshMood, heading, moodWord, settleWord } from './mood';
 import { LOTS, person, placedTown, standing } from './placedTown.forTests';
 import type { SerializedPlayer } from './player';
 import { SLEEP_SPOTS } from './rest';
@@ -54,6 +54,9 @@ describe('what a night leaves', () => {
     for (let slept = 0; t.p('p:1').sleep && slept < SLEEP_SPOTS.ground.fillMs; slept += 1000) t.pass(1000);
     const { mood } = t.p('p:1');
     const told = t.events('wokeUp', 'feeling', 'mood').map(({ data }, i) => tellEvent(i, { at: 0, data } as any, 'p:1', () => ({ playerId: 'p:1', name: 'me' }), 0, { bandsOnly: true, contract: RELEASED_CONTRACT }));
+    // The word that it takes them to, in some days (town-eno.20).
+    mood!.height = heading(mood!);
+    settleWord(mood!);
     return { feels: feelingsView(mood!).map((f) => f.text), word: moodWord(mood!), told: told.map((e) => e.text) };
   };
   const GROUND = 'Slept on the ground: lowers your mood somewhat, for about a day.';

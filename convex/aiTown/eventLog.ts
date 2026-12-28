@@ -28,7 +28,7 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows } from '../contract';
 import { isSentToBooks } from './bookOf';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
@@ -40,7 +40,7 @@ import { FarmEndReason, Passed, harvestedText, plantedText, tilledByCellsText, t
 import { Clock, PhaseId, phaseDef, timeOfDay } from './clock';
 import type { SleepSpotId, WokeUpReason } from './rest';
 import { Worn, wornText } from './foodWear';
-import { FeelingKind, MoodWord, Moved, feelingText, lowers, moodFell, moodMovedText, moodText, oldFeelingText } from './mood';
+import { FeelingKind, MoodWord, UsedTo, feelingText, gotUsedToText, lowers, moodFell, moodText, oldFeelingText } from './mood';
 import { BaseScore, deliverNovelty, noteHere, peekNovelty } from './salience';
 import { decideWake, Scored, summarise, WakeSummary } from './wake';
 import { End, Side, Terms, ToldEnd, knowsTerms, offerText, overText, owesLater, tradedText } from './trades';
@@ -246,7 +246,7 @@ export type EventData =
   // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
   | { kind: 'health'; playerId: string; state: HealthState; was: HealthState }
   // `belt`: the tools that were on their belt, by kind, which lie there too (town-p59.6).
-  | { kind: 'died'; playerId: string; at: Point; coins: number; dropped?: Carrying; belt?: string[]; talking?: boolean }
+  | { kind: 'died'; playerId: string; at: Point; coins: number; dropped?: Carrying; belt?: string[]; talking?: boolean; /** What they are used to still (town-eno.20). */ used?: UsedTo }
   | { kind: 'deathSeen'; viewer: string; other: string; direction: string | null; cells: number; spot?: Point }
   // Eating at a berry bush ended (town-3xm.2): full, bush bare, moved, stopped, or a conversation.
   | {
@@ -306,9 +306,11 @@ export type EventData =
   | { kind: 'ateBread' | 'ateCookedFish'; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind; worn?: Worn }
   // Likewise of any other food (foods.ts, town-eno.9), `food`.
   | { kind: 'ateFood'; food: string; playerId: string; reason: StopEatingReason; state: string; mood?: FeelingKind; worn?: Worn }
-  // The word for their mood changed (town-eno.1), up or down. `moved`: the feeling that moved it, by
-  // starting or ending (town-eno.5); missing on events from before it.
-  | { kind: 'mood'; playerId: string; state: MoodWord; was: MoodWord; moved?: Moved }
+  // The word for their mood changed (town-eno.1), up or down. One logged before town-eno.20
+  // may have `moved`, the feeling that moved it, which is told no more.
+  | { kind: 'mood'; playerId: string; state: MoodWord; was: MoodWord }
+  // What they are used to is told in another word now (town-eno.20), up or down.
+  | { kind: 'usedTo'; playerId: string; state: UsedTo; was: UsedTo }
   // A feeling started that no other event tells them of (town-eno.5): a good talk they ended
   // themselves, say. `noWorse`: their mood is no lower for it, as when lonely takes the place of very
   // lonely, so it wakes nobody.
@@ -691,6 +693,7 @@ const SINCE_FISHING = ['caught'];
 const SINCE_WOOD = ['treeGrew'];
 const SINCE_FIRE = ['ateCookedFish'];
 const SINCE_FOODS = ['ateFood'];
+const SINCE_USED_TO = ['usedTo'];
 const SINCE_NOTICES = ['noticeEnding'];
 const SINCE_SAWMILL = ['takings', 'withered'];
 // These came later, with no contract of their own: such a CLI prints their `text`.
@@ -721,6 +724,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_FOODS.map((k) => [k, FOODS_CONTRACT]),
   ...SINCE_TOOLS.map((k) => [k, TOOLS_CONTRACT]),
   ...SINCE_NOTICES.map((k) => [k, NOTICES_CONTRACT]),
+  ...SINCE_USED_TO.map((k) => [k, USED_TO_CONTRACT]),
   ...SINCE_SAWMILL.map((k) => [k, SAWMILL_CONTRACT]),
   ...SINCE_HIRING.map((k) => [k, SAWMILL_CONTRACT]),
 ]);
@@ -1111,7 +1115,7 @@ export function tellEvent(
       const { at: position, coins, talking } = data;
       const drop = dropping(data.dropped);
       const belt = knows(tell.contract, TOOLS_CONTRACT) ? data.belt : undefined;
-      return { ...base, position, coins, ...(drop ? { dropped: drop.dropped } : {}), ...(belt ? { belt } : {}), ...(talking ? { talking } : {}), text: diedText(data, drop?.droppedText, belt) };
+      return { ...base, position, coins, ...(drop ? { dropped: drop.dropped } : {}), ...(belt ? { belt } : {}), ...(talking ? { talking } : {}), text: diedText(data, drop?.droppedText, belt, knows(tell.contract, USED_TO_CONTRACT) ? data.used : undefined) };
     }
     case 'deathSeen': {
       const who = named(data.other);
@@ -1252,7 +1256,9 @@ export function tellEvent(
       return { ...base, ...(data.kind === 'ateFood' ? { food } : {}), reason, state, ...told };
     }
     case 'mood':
-      return { ...base, state: data.state, text: tellsFeelings ? moodMovedText(data.state, data.moved) : moodText(data.state) };
+      return { ...base, state: data.state, text: moodText(data.state) };
+    case 'usedTo':
+      return { ...base, state: data.state, text: gotUsedToText(data.state, data.was) };
     case 'feeling': {
       const told = withFeeling(data.feeling, data.who);
       return { ...base, text: told.feelingText, ...told };
@@ -1524,6 +1530,8 @@ function wakes(e: PlayerEvent, data: EventData, busy: boolean) {
   }
   // Feeling better is told with whatever comes next (town-eno.1).
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return false;
+  // Nor does getting used to a life, better or worse (town-eno.20).
+  if (data.kind === 'usedTo') return false;
   if (data.kind === 'health' && data.state === 'healthy') return false;
   if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return false;
   // Someone coming into view, and what a player perceives around them (town-a4x.7), only matter

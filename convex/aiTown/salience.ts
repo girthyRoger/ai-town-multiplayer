@@ -161,7 +161,7 @@ export function intensityOf(data: EventData): number {
   if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data) || wentOtherwise(data)) return 1;
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
-  if (data.kind === 'health') return 0;
+  if (data.kind === 'health' || data.kind === 'usedTo') return 0;
   // It is told with whatever comes next, all of it together.
   if (data.kind === 'takings' && data.there) return 0;
   // Nothing on the board is named for the first time (town-7wv): it is told with what comes next.
@@ -218,6 +218,7 @@ const OWN = new Set([
   'health',
   'died',
   'mood',
+  'usedTo',
   'feeling',
   'fellAsleep',
   'wokeUp',

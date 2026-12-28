@@ -148,16 +148,17 @@ import {
   feelMeal,
   feelingKey,
   freshMood,
+  heading,
   holdFeelings,
   loadMood,
-  moodFell,
   moodValidator,
   moodValue,
   moodWord,
+  usedTo,
+  settleUsed,
   settleWord,
   startFeeling,
   strengthOf,
-  whatMoved,
 } from './mood';
 import {
   Commitment,
@@ -545,9 +546,9 @@ export class Player {
     if (this.mood && dt > 0) ageFeelings(this.mood, dt);
   }
 
-  // The end of a step: the feelings held under a condition start and end with it, and if all that
-  // started and ended has changed the word for their mood, either way, it is told, once, with what
-  // moved it. Before it, any feeling that started and that no other event told them of (town-eno.5).
+  // The end of a step: the feelings held under a condition start and end with it, and any that started and that
+  // no other event told them of is told (town-eno.5). Then the word for their mood, if that has changed, either way,
+  // and what they are used to (town-eno.20). Mood moves slowly, so no one feeling is named for it.
   settleMood(game: Game) {
     if (!this.mood) return;
     holdFeelings(this.mood, this);
@@ -562,10 +563,10 @@ export class Player {
     }
     const was = settleWord(this.mood);
     if (was) {
-      const state = moodWord(this.mood);
-      const moved = whatMoved(this.feltBefore, this.mood, moodFell(was, state));
-      game.recordEvent({ kind: 'mood', playerId: this.id, state, was, ...(moved ? { moved } : {}) }, [this.id]);
+      game.recordEvent({ kind: 'mood', playerId: this.id, state: moodWord(this.mood), was }, [this.id]);
     }
+    const usedBefore = settleUsed(this.mood);
+    if (usedBefore) game.recordEvent({ kind: 'usedTo', playerId: this.id, state: usedTo(this.mood), was: usedBefore }, [this.id]);
     this.feltBefore = [...this.mood.feelings];
     this.begun.clear();
     this.startTold.clear();
@@ -1881,6 +1882,19 @@ export const playerInputs = {
       }
       player.mood.feelings = [];
       delete player.mood.foodWear;
+      return null;
+    },
+  }),
+  // Likewise (`testing:setStandard`) (town-eno.20): what they are used to; `settled`: with their mood where it is going, not on its way there.
+  setStandard: inputHandler({
+    args: { playerId, standard: v.optional(v.number()), settled: v.optional(v.boolean()) },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.mood) {
+        throw new Error(`No player with a mood: ${args.playerId}`);
+      }
+      if (args.standard !== undefined) player.mood.standard = args.standard;
+      if (args.settled) player.mood.height = heading(player.mood);
       return null;
     },
   }),

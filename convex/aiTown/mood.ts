@@ -2,8 +2,13 @@
 // lately. A feeling has a kind (its cause), a strength that lifts or lowers mood, and either a time
 // it lasts or a condition it is held under. It has its full strength until it ends, all at once. A
 // character holds at most one of each kind, or, of a kind that is about someone, one for each of
-// them (`who`, town-7lw.5): the same thing again starts its time afresh. Mood is
-// neutral, 0, plus the strengths of the feelings held now; nothing drifts.
+// them (`who`, town-7lw.5): the same thing again starts its time afresh.
+//
+// Mood follows the feelings slowly, and a character gets used to living well (town-eno.20). What they are used to is one
+// number, their `standard`: it goes after what food, sleep and home give them now (the feelings whose row says `living`), up
+// only while they are content or happy. Half of it is the zero point of their mood: every feeling keeps its strength, and all
+// the words move up together. `height` is their mood, above that zero. All of it is told in words: the mood's, and one of
+// USED_TO.
 //
 // FEELINGS is the one table of them: a new source is a row, and whatever calls `startFeeling` (a
 // timed one) or a line in CONDITIONS (a held one).
@@ -29,6 +34,29 @@ export const FIRST_OVER_AT = 8;
 export const SECOND_AT = 35;
 export const SECOND_OVER_AT = 28;
 
+// How fast mood and the standard go after what they follow: the share of the way in a town day. Trial numbers (town-eno.20).
+const MOOD_EASES = 0.5;
+const STANDARD_RISES = 0.15;
+const STANDARD_EASES = 0.07;
+/** While low or miserable. */
+const STANDARD_EASES_LOW = 0.12;
+/** The height from which the standard rises at its full speed; from FIRST_OVER_AT up to it, in proportion. */
+const RISES_FULLY_AT = 20;
+/** How much of the standard the zero point is. */
+const ZERO_SHARE = 0.5;
+/** The share of the way in `dt`: the same in one step or in many. */
+const easing = (perDay: number, dt: number) => 1 - (1 - perDay) ** (dt / DAY_MS);
+
+/** What a character is used to, from the least up: `from`, the zero point it is told from, going up; back down `USED_OVER_BY` lower. */
+export const USED_TO = [
+  { word: 'little', from: -Infinity, now: 'used to little: small comforts go a long way.', got: undefined },
+  { word: 'simple', from: 5, now: 'used to a simple life.', got: 'a simple life' },
+  { word: 'good', from: 15, now: 'used to a good life: it takes more to please {them}.', got: 'a good life' },
+  { word: 'fine', from: 27, now: 'used to a fine life: it takes a lot to please {them}.', got: 'a fine life' },
+] as const;
+export const USED_OVER_BY = 2;
+export type UsedTo = (typeof USED_TO)[number]['word'];
+
 type NeedMeter = { value: number; level?: number };
 export type Needs = { hunger?: NeedMeter; social?: NeedMeter };
 /** What a feeling can be held under, from the bands of the needs (needs.ts): level 1 or 2 of each. */
@@ -44,35 +72,35 @@ export type FeelingDef = {
   cause: string;
   /** The same, said to them as it starts; the effect follows. No full stop. */
   starts: string;
-  /** The sentence for when it is over, told only if that changes the word for their mood. */
-  ends: string;
   /** What it adds to mood, up or down. */
   strength: number;
+  /** It is of how they live, food, sleep or home, which they get used to; absent: it moves their mood alone, as company does. */
+  living?: true;
   /** What a CLI on contract 0.4.6 is told of it starting, if anything (town-eno.1). */
   told?: string;
 } & ({ /** Game time it lasts. */ lastsMs: number; while?: undefined } | { /** Held as long as this is so. */ while: Condition; lastsMs?: undefined });
 
 /** Every kind of feeling. INTERIM strengths and times: the real table is town-eno.4. */
 export const FEELINGS = {
-  sleptOnGround: { cause: 'slept on the ground', starts: 'You slept on the ground', ends: 'The night on the ground is behind you.', strength: -20, lastsMs: DAY_MS, told: 'Sleeping on the ground has lowered your spirits.' },
-  malnourished: { cause: 'malnourished', starts: 'You are malnourished', ends: 'You are no longer malnourished.', strength: -25, while: 'starving' },
-  veryLonely: { cause: 'very lonely', starts: 'You are very lonely', ends: 'You are no longer very lonely.', strength: -25, while: 'very lonely' },
-  lonely: { cause: 'lonely', starts: 'You are lonely', ends: 'You are no longer lonely.', strength: -15, while: 'lonely' },
-  goodTalk: { cause: 'had a good talk', starts: 'You had a good talk', ends: 'The good talk is behind you.', strength: 5, lastsMs: DAY_MS / 4 },
-  sleptInBed: { cause: 'slept in a bed', starts: 'You slept in a bed', ends: 'The night in a bed is behind you.', strength: 10, lastsMs: DAY_MS, told: 'Sleeping in a bed has lifted your spirits.' },
+  sleptOnGround: { cause: 'slept on the ground', starts: 'You slept on the ground', strength: -20, living: true, lastsMs: DAY_MS, told: 'Sleeping on the ground has lowered your spirits.' },
+  malnourished: { cause: 'malnourished', starts: 'You are malnourished', strength: -25, living: true, while: 'starving' },
+  veryLonely: { cause: 'very lonely', starts: 'You are very lonely', strength: -25, while: 'very lonely' },
+  lonely: { cause: 'lonely', starts: 'You are lonely', strength: -15, while: 'lonely' },
+  goodTalk: { cause: 'had a good talk', starts: 'You had a good talk', strength: 5, lastsMs: DAY_MS / 4 },
+  sleptInBed: { cause: 'slept in a bed', starts: 'You slept in a bed', strength: 10, living: true, lastsMs: DAY_MS, told: 'Sleeping in a bed has lifted your spirits.' },
   // Beside one of those two: it makes up for some of the ground, and adds to a bed (town-b4k.12).
-  sleptByFire: { cause: 'slept by a fire', starts: 'You slept by a fire', ends: 'The night by a fire is behind you.', strength: 10, lastsMs: DAY_MS },
-  ateBread: { cause: 'ate a bread', starts: 'You ate a bread', ends: 'The bread you ate is behind you.', strength: 10, lastsMs: DAY_MS, told: 'The bread lifted your spirits.' },
-  ateCookedFish: { cause: 'ate a cooked fish', starts: 'You ate a cooked fish', ends: 'The cooked fish you ate is behind you.', strength: 5, lastsMs: DAY_MS },
+  sleptByFire: { cause: 'slept by a fire', starts: 'You slept by a fire', strength: 10, living: true, lastsMs: DAY_MS },
+  ateBread: { cause: 'ate a bread', starts: 'You ate a bread', strength: 10, living: true, lastsMs: DAY_MS, told: 'The bread lifted your spirits.' },
+  ateCookedFish: { cause: 'ate a cooked fish', starts: 'You ate a cooked fish', strength: 5, living: true, lastsMs: DAY_MS },
   // The foods of more than one thing, or of what is grown (town-eno.9). Those of different foods add up.
-  ateBakedPotato: { cause: 'ate a baked potato', starts: 'You ate a baked potato', ends: 'The baked potato you ate is behind you.', strength: 5, lastsMs: DAY_MS },
-  atePumpkinSoup: { cause: 'ate a pumpkin soup', starts: 'You ate a pumpkin soup', ends: 'The pumpkin soup you ate is behind you.', strength: 10, lastsMs: DAY_MS },
-  ateFishTacos: { cause: 'ate some fish tacos', starts: 'You ate some fish tacos', ends: 'The fish tacos you ate are behind you.', strength: 10, lastsMs: DAY_MS },
-  ateFishStew: { cause: 'ate a fish stew', starts: 'You ate a fish stew', ends: 'The fish stew you ate is behind you.', strength: 15, lastsMs: DAY_MS },
-  ateBlueberryMuffin: { cause: 'ate a blueberry muffin', starts: 'You ate a blueberry muffin', ends: 'The blueberry muffin you ate is behind you.', strength: 15, lastsMs: DAY_MS },
-  atePumpkinPie: { cause: 'ate a pumpkin pie', starts: 'You ate a pumpkin pie', ends: 'The pumpkin pie you ate is behind you.', strength: 20, lastsMs: DAY_MS },
-  wonAtDraughts: { cause: 'beat {who} at draughts', starts: 'You beat {who} at draughts', ends: 'Beating {who} at draughts is behind you.', strength: 5, lastsMs: DAY_MS },
-  lostAtDraughts: { cause: 'lost to {who} at draughts', starts: 'You lost to {who} at draughts', ends: 'Losing to {who} at draughts is behind you.', strength: -5, lastsMs: DAY_MS },
+  ateBakedPotato: { cause: 'ate a baked potato', starts: 'You ate a baked potato', strength: 5, living: true, lastsMs: DAY_MS },
+  atePumpkinSoup: { cause: 'ate a pumpkin soup', starts: 'You ate a pumpkin soup', strength: 10, living: true, lastsMs: DAY_MS },
+  ateFishTacos: { cause: 'ate some fish tacos', starts: 'You ate some fish tacos', strength: 10, living: true, lastsMs: DAY_MS },
+  ateFishStew: { cause: 'ate a fish stew', starts: 'You ate a fish stew', strength: 15, living: true, lastsMs: DAY_MS },
+  ateBlueberryMuffin: { cause: 'ate a blueberry muffin', starts: 'You ate a blueberry muffin', strength: 15, living: true, lastsMs: DAY_MS },
+  atePumpkinPie: { cause: 'ate a pumpkin pie', starts: 'You ate a pumpkin pie', strength: 20, living: true, lastsMs: DAY_MS },
+  wonAtDraughts: { cause: 'beat {who} at draughts', starts: 'You beat {who} at draughts', strength: 5, lastsMs: DAY_MS },
+  lostAtDraughts: { cause: 'lost to {who} at draughts', starts: 'You lost to {who} at draughts', strength: -5, lastsMs: DAY_MS },
 } as const satisfies Record<string, FeelingDef>;
 export type FeelingKind = keyof typeof FEELINGS;
 /** The kinds that last a time: those that something happening starts. */
@@ -96,7 +124,17 @@ export type Feeling = {
 export const feelingKey = (f: Pick<Feeling, 'kind' | 'who'>) => (f.who ? `${f.kind}:${f.who.key}` : f.kind);
 const about = (text: string, who: string | undefined) => text.replace('{who}', () => who ?? 'someone');
 /** `level`: the word's place in MOOD_WORDS, stored so that it has a gap on the way back. `foodWear`: how worn each food is. */
-export type Mood = { feelings: Feeling[]; level: number; foodWear?: FoodWear[] };
+export type Mood = {
+  feelings: Feeling[];
+  level: number;
+  foodWear?: FoodWear[];
+  /** Their mood as it is now, above their zero point: it goes after what the feelings add up to. */
+  height: number;
+  /** The living they are used to, never below 0. */
+  standard: number;
+  /** What that is told as: its place in USED_TO, stored as `level` is. */
+  used: number;
+};
 
 // As saved: this shape, or the probe's (town-eno.1), one number, which worlds and characters saved
 // before this still hold; `loadMood` reads either. A kind is any string here, so a row that is
@@ -106,27 +144,43 @@ export const moodValidator = v.union(
     feelings: v.array(v.object({ kind: v.string(), left: v.optional(v.number()), share: v.optional(v.number()), who: v.optional(whoValidator) })),
     level: v.number(),
     foodWear: v.optional(v.array(foodWearValidator)),
+    height: v.optional(v.number()),
+    standard: v.optional(v.number()),
+    used: v.optional(v.number()),
   }),
   v.object({ value: v.number(), level: v.optional(v.number()) }),
 );
 export type SavedMood = Infer<typeof moodValidator>;
 
-/** Neutral, with no feelings: a character new to mood. */
-export const freshMood = (): Mood => ({ feelings: [], level: NEUTRAL_LEVEL });
+/** Neutral, with no feelings, and used to nothing: a character new to mood. */
+export const freshMood = (): Mood => ({ feelings: [], level: NEUTRAL_LEVEL, height: 0, standard: 0, used: 0 });
 
-/** A saved mood. One from the probe is neutral with no feelings; a kind no longer in the table is gone. */
+/** That of one who died: as new, but for what they are used to (town-eno.16). */
+export const moodAfterDeath = ({ standard, used }: Mood): Mood => ({ ...freshMood(), standard, used });
+
+/**
+ * A saved mood. One from the probe is neutral with no feelings; a kind no longer in the table is gone. One from before mood
+ * was gradual is where its feelings had it, and used to nothing.
+ */
 export function loadMood(saved: SavedMood): Mood {
   if (!('feelings' in saved)) return freshMood();
-  const feelings = saved.feelings.flatMap(({ kind, left, share, who }): Feeling[] => {
+  const feelings = saved.feelings.flatMap(({ kind, left, ...rest }): Feeling[] => {
     if (!isFeelingKind(kind)) return [];
     const { lastsMs } = feelingDef(kind);
-    return [lastsMs === undefined ? { kind } : { kind, left: left ?? lastsMs, ...(share === undefined ? {} : { share }), ...(who ? { who } : {}) }];
+    return [lastsMs === undefined ? { kind } : { kind, left: left ?? lastsMs, ...rest }];
   });
-  return { feelings, level: saved.level, ...(saved.foodWear?.length ? { foodWear: saved.foodWear } : {}) };
+  const { height = strengthOf(feelings), standard = 0, used = 0 } = saved;
+  return { feelings, level: saved.level, ...(saved.foodWear?.length ? { foodWear: saved.foodWear } : {}), height, standard, used };
 }
 
-/** Neutral (0) plus the strengths of the feelings held now. */
+/** What the feelings held now add up to. */
 export const moodValue = (mood: Mood): number => strengthOf(mood.feelings);
+/** How they live now: what those of food, sleep and home add up to, and never less than nothing. */
+export const livingOf = (mood: Mood): number => Math.max(0, strengthOf(mood.feelings.filter(({ kind }) => feelingDef(kind).living)));
+/** The zero point of their mood: the more they are used to, the more it takes. */
+export const zeroOf = ({ standard }: Pick<Mood, 'standard'>): number => standard * ZERO_SHARE;
+/** Where their mood is going: its height once it has caught up with the feelings. */
+export const heading = (mood: Mood): number => moodValue(mood) - zeroOf(mood);
 /** What one adds to mood. */
 const strengthOfOne = ({ kind, share = 1 }: Feeling): number => FEELINGS[kind].strength * share;
 /** The strengths of these together. */
@@ -156,6 +210,22 @@ export const moodWord = (mood: SavedMood): MoodWord => MOOD_WORDS[loadMood(mood)
 
 /** Whether a change of word went down: only that can wake a player who is waiting. */
 export const moodFell = (was: MoodWord, state: MoodWord) => MOOD_WORDS.indexOf(state) < MOOD_WORDS.indexOf(was);
+
+const usedOf = (used: number) => USED_TO[used] ?? USED_TO[0];
+/** The word for what they are used to. */
+export const usedTo = (mood: SavedMood): UsedTo => usedOf(loadMood(mood).used).word;
+const usedNow = (word: UsedTo, them: string) => (USED_TO.find((row) => row.word === word) ?? USED_TO[0]).now.replace('{them}', them);
+/** "You are used to a simple life.": the line that a player is shown with their mood. */
+export const usedToText = (word: UsedTo) => `You are ${usedNow(word, 'you')}`;
+/** "Used to a simple life.": the same, as a spectator reads it. */
+export const usedToOfThem = (word: UsedTo) => `U${usedNow(word, 'them').slice(1)}`;
+/** After a death: "You are still used to a simple life." */
+export const stillUsedToText = (word: UsedTo) => `You are still ${usedNow(word, 'you')}`;
+/** As it changes: "You have got used to a good life.", or, going down, "You have got used to a simpler life." */
+export function gotUsedToText(word: UsedTo, was: UsedTo): string {
+  const [now, before] = [word, was].map((w) => USED_TO.findIndex((row) => row.word === w));
+  return `You have got used to ${now > before ? USED_TO[now].got : 'a simpler life'}.`;
+}
 
 /** "You feel low." */
 export const moodText = (state: MoodWord) => `You feel ${state}.`;
@@ -226,30 +296,8 @@ export function feelingText(kind: string, who?: string): string | undefined {
   return known && `${about(feelingDef(known).starts, who)}: it ${effectText(feelingDef(known))}.`;
 }
 
-/** The feeling whose start or end moved the word for a mood. */
-export type Moved = { feeling: FeelingKind; ended?: boolean; who?: string };
-
-/**
- * "The night on the ground is behind you. You feel neutral." Only an ending is named: a start is
- * always told by an event of the same step, so there it is "You feel low." alone. `moved`: missing
- * on older events.
- */
-export function moodMovedText(state: MoodWord, moved: Moved | undefined): string {
-  if (!moved?.ended || !isFeelingKind(moved.feeling)) return moodText(state);
-  return `${about(feelingDef(moved.feeling).ends, moved.who)} ${moodText(state)}`;
-}
-
 /** The kinds held now. */
 export const kindsHeld = (mood: Mood | undefined): FeelingKind[] => mood?.feelings.map((f) => f.kind) ?? [];
-
-/** What moved mood that way (`fell`) since `before` were held: the strongest that started or ended. */
-export function whatMoved(before: Feeling[], mood: Mood, fell: boolean): Moved | undefined {
-  const [was, now] = [before, mood.feelings].map((held) => new Set(held.map(feelingKey)));
-  const started = mood.feelings.filter((f) => !was.has(feelingKey(f)) && lowers(f.kind) === fell);
-  const ended = before.filter((f) => !now.has(feelingKey(f)) && lowers(f.kind) !== fell);
-  const [moved] = byStrength([...started, ...ended]);
-  return moved && { feeling: moved.kind, ...(ended.includes(moved) ? { ended: true } : {}), ...(moved.who ? { who: moved.who.name } : {}) };
-}
 
 /** Something happened: the feeling starts, or its time starts afresh. `left`: a host's own time; `share`: of its strength; `who`: whom it is about. */
 export function startFeeling(mood: Mood, kind: TimedKind, { left = FEELINGS[kind].lastsMs, share = 1, who }: Omit<Feeling, 'kind'> = {}): Feeling {
@@ -270,8 +318,19 @@ export function feelMeal(mood: Mood, kind: TimedKind, food: string): { started: 
   return { started: true, ...(share < 1 ? { worn: 'less' } : {}) };
 }
 
-/** `dt` of game time passes: a feeling whose time is up ends, and foods not eaten come back. */
+/** `dt` of game time passes under the feelings held: mood goes after them, and the standard after how they live. */
+function ease(mood: Mood, dt: number): void {
+  mood.height += (heading(mood) - mood.height) * easing(MOOD_EASES, dt);
+  const gap = livingOf(mood) - mood.standard;
+  // The more content they are, the sooner they get used to it; who is not content doesn't.
+  const content = mood.level > NEUTRAL_LEVEL ? Math.min(1, Math.max(0, (mood.height - FIRST_OVER_AT) / (RISES_FULLY_AT - FIRST_OVER_AT))) : 0;
+  if (gap > 0) mood.standard += gap * easing(STANDARD_RISES, dt) * content;
+  else mood.standard += gap * easing(mood.level < NEUTRAL_LEVEL ? STANDARD_EASES_LOW : STANDARD_EASES, dt);
+}
+
+/** `dt` of game time passes: mood and what they are used to move, a feeling whose time is up ends, and foods not eaten come back. */
 export function ageFeelings(mood: Mood, dt: number): void {
+  ease(mood, dt);
   if (mood.foodWear) {
     mood.foodWear = rest(mood.foodWear, dt);
     if (!mood.foodWear.length) delete mood.foodWear;
@@ -293,10 +352,18 @@ export function holdFeelings(mood: Mood, needs: Needs): void {
   }
 }
 
-/** Works out the word again from the feelings held now. Returns the word it was, if it changed. */
+/** Works out again what they are told they are used to. Returns what it was, if it changed. */
+export function settleUsed(mood: Mood): UsedTo | undefined {
+  const [was, zero] = [usedOf(mood.used), zeroOf(mood)];
+  while (mood.used + 1 < USED_TO.length && zero >= USED_TO[mood.used + 1].from) mood.used += 1;
+  while (mood.used > 0 && zero < usedOf(mood.used).from - USED_OVER_BY) mood.used -= 1;
+  return usedOf(mood.used) === was ? undefined : was.word;
+}
+
+/** Works out the word again from their mood as it is now. Returns the word it was, if it changed. */
 export function settleWord(mood: Mood): MoodWord | undefined {
   const was = moodWord(mood);
-  mood.level = nextLevel(mood.level, moodValue(mood));
+  mood.level = nextLevel(mood.level, mood.height);
   return moodWord(mood) !== was ? was : undefined;
 }
 
