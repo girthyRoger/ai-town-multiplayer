@@ -625,7 +625,7 @@ timed work, `planMeeting` in `convex/aiTown/conversation.ts`, for the engine and
   cell to cell, so accepting an invite, or sending one, ends them as before.
 - **A meal** goes on in the same way (`goesOnWith` in `crafting.ts`: the work, else what they eat; town-eno.25), and all below holds for it. Unlike work it can also be begun in a conversation, at the draughts table
   too, but not while one of the two is still walking over. Who eats turns to those they talk with. `look` and `me.doing` tell it alongside: "eating bread, talking with Rosa". The others in the conversation have an
-  `activityChanged` event as one of them starts to eat (`was` is `talking`), which waits below the shield of the talk for the next line. On the page the bubbles of eating and of speech stand side by side.
+  `activityChanged` event as one of them starts to eat (`was` is `talking`), which waits below the shield of the talk for the next line. On the page the bubble of speech stands above that of eating, so that neighbours at a supper do not cover each other's.
 - **One at work**, whoever invited: neither the invite nor the yes ends the work or walks them. The other walks to the free cell beside them that is the
   shortest way off (`walkBeside`), diagonals included. With none free the yes is refused, and the invite stays open.
 - **Both at work.** Near enough to talk (`closeEnough`, as two at one draughts table), they talk from where they are, and both go on. Further

@@ -4,6 +4,7 @@ import { AnimatedSprite, Container, Graphics, Sprite, Text } from '@pixi/react';
 import * as PIXI from 'pixi.js';
 import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
 import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
+import { bubbleLift } from './bubbleLift.ts';
 import { loadSpritesheet } from './spritesheets.ts';
 import { artUrl } from '../art.ts';
 import { CARRIED_HEIGHT, StackItem } from './Stacks.tsx';
@@ -236,6 +237,7 @@ export const Character = ({
   // The first fish is not on the ground until it is off the line.
   const onGround = fishing && !(acting && act === 'land' && caught === 1 && frame < acting.landed);
 
+  const lift = bubbleLift({ talks: isThinking || isSpeaking, eats: eating, hungry: !!hunger });
   return (
     <Container x={x} y={y} hitArea={fishing ? BODY : null} interactive={true} pointertap={onClick} cursor="pointer">
       {isViewer && <ViewerIndicator />}
@@ -267,19 +269,19 @@ export const Character = ({
       )}
       {onGround && carrying && <StackItem item={carrying} x={CATCH_AT.x * mirror} y={CATCH_AT.y} />}
       {working === 'milling' && work && <StackItem item={{ kind: 'flour' }} x={SACK_AT.x * mirror} y={SACK_AT.y} />}
-      {isThinking && <Bubble key="thought" kind="thought" x={eating ? BESIDE : -3} y={top} />}
-      {isSpeaking && <Bubble key="speech" kind="speech" x={eating ? BESIDE : 3} y={top} />}
-      {eating && <EatingBubble x={isThinking || isSpeaking ? -BESIDE : 0} y={top} />}
+      {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top - lift.talk} />}
+      {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top - lift.talk} />}
+      {eating && <EatingBubble x={0} y={top} />}
       {hunger && (
         // Keyed by colour: a player who becomes starving gets the red cloud popping in afresh.
         <HungerCloud key={hunger} kind={hunger} x={0} y={top} />
       )}
       {emoji && (
-        // Above the head, or above the bubble when there is one. Rendered at a high resolution so
+        // Above the head, or above the bubbles when there are any. Rendered at a high resolution so
         // it stays sharp when zoomed in.
         <Text
           x={0}
-          y={top - (isThinking || isSpeaking ? 17 : hunger ? 31 : 1)}
+          y={top - lift.emoji}
           scale={0.45}
           resolution={8}
           text={emoji}
@@ -314,8 +316,6 @@ function NearHand({ body, drop, mirrored }: { body: PIXI.Texture; drop: number; 
 
 // The pack's bubbles (UI/dialogue box.png): pop in, then loop the "..." (speech) or the appearing
 // dots (thought). Drawn with the bottom centre at (x, y), so the tail points down at the head.
-// How far from the middle of the head each of two bubbles is, as someone eats and talks: they are 16 px wide.
-const BESIDE = 8;
 const BUBBLE_URL = '/ai-town/assets/tiny/tiny-bubbles.png';
 const POP_IN_SPEED = 0.2; // 4 frames in about a third of a second
 const LOOP_SPEED = { speech: 0.1, thought: 0.07 };
