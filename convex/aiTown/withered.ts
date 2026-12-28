@@ -1,6 +1,6 @@
-// Crops that withered while their owner did not see it (the end-to-end run, F-4). The field may be grass by the time they come
-// back, with nothing left to tell of it. So what withered waits with their other news (kept.ts), all of it in one line, until
-// they come in, until its ground comes into their view (`Player.noticeWithered`), or they ask about their field (about.ts).
+// Crops that withered, as their owner is told of it (the end-to-end run, F-4). The field may be grass by the time they come
+// back to it, with nothing left to tell of it. So what withered waits with their other news (kept.ts), all of it in one line, until
+// they come in, until they have its ground in view (`Player.noticeWithered`), or they ask about their field (about.ts).
 import { Infer, v } from 'convex/values';
 import { Cells, keyed, parseShape, shapeText, whereText } from './cells';
 import type { Plot } from './soil';

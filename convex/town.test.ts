@@ -1238,7 +1238,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
       x: 4, y: 4, direction: null, count: 9, where: '4: 4-5, 7; 5: 4-7; 6: 5, 7', passed, already: false,
       text: `You start tilling 9 cells, one after another: 4: 4-5, 7; 5: 4-7; 6: 5, 7 (rows y: columns x). Not tilled: (6, 4) is your field already; 4-6: 8 is beside Theo's field, where a strip of grass stays; (4, 6) is a berry bush; (6, 6) is dirt path. ${stays}`,
     });
-    expect(await tilling({ box: '4-8 4-6' })).toMatchObject({ already: true, where: reply.where, text: `You are already tilling the box 4-8 4-6; still to till: ${reply.where}.` });
+    expect(await tilling({ box: '4-8 4-6' })).toMatchObject({ already: true, where: reply.where, text: `You are already tilling the box 4-8 4-6; still to till: ${reply.where} (rows y: columns x).` });
     for (const args of [{ box: '4-8 4-7' }, { count: 3 }, { direction: 'north' }]) expect(await refused(args)).toMatch(/^You're still tilling another cell/);
     await t.on(GROUND_CONTRACT)('Tess', stop);
     expect(await tilling({ box: '38-99 39' })).toMatchObject({ count: 2, where: '39: 38-39', passed: [], text: `You start tilling 2 cells, one after another: 39: 38-39. The rest of the box is outside the town. ${stays}` });

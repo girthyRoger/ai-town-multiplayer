@@ -162,6 +162,10 @@ export function pass(cell: Cell, dt: number): Cell | undefined {
 
 /** Whether a crop waits for water. */
 export const waits = (cell: Cell) => cell.is === 'sown' || cell.is === 'dry';
+// A town hour: longer than it takes to water a large field.
+const SOON_MS = DAY_MS / 24;
+/** Whether a crop waits for water, and withers within a town hour if it gets none. */
+export const withersSoon = (cell: Cell) => (cell.is === 'sown' || cell.is === 'dry') && cell.left < SOON_MS;
 /** Whether a cell is to be watered: it waits, or half its watering or more is gone; and by how much is left, which first. */
 export function thirst(cell: Cell): number | undefined {
   if (waits(cell)) return 0;

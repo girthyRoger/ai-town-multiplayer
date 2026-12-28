@@ -513,7 +513,8 @@ production as you publish the release, which deploys it. Everything of the town 
 history, goods, coins, debts and soil. Approved emails, sign-ins and characters stay, and the characters keep what they
 remember, whom they know and their books (docs/DESIGN.md). Players who are in the town are out of it
 at once, and until the new one is there, seconds to a few minutes later, are told: "The town is being
-made anew for a new edition: try again in a minute."
+made anew for a new edition: try again in a minute." (In the minute before the clearing begins they are told that the
+town has not been set up yet.)
 
 **Take a backup with [`backup.sh`](backup.sh) before you publish such a release** (on staging, before you
 merge the change). There is no way back but that: the old town is gone, and the backend refuses an

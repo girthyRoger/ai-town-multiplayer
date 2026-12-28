@@ -343,6 +343,11 @@ describe('on the map of the new town (town-b4k.9)', () => {
     const blocked = await go(31, 20);
     expect(blocked).toMatchObject({ reachable: false, hint: expect.stringMatching(/^Did you mean \(20, 31\)\? Cells are written \(x, y\); a shape's rows are y\.$/) });
     await expect(go(20, map.height + 2)).rejects.toMatchObject({ data: expect.stringMatching(/is outside the map .*\. Did you mean \(\d+, 20\)\?/) });
+    // A thing that nobody can stand on, and that is in no named place, typed with its row first.
+    const isReached = (x: number, y: number) => !!walkTarget(map as any, BY_THE_DOOR, { x, y })?.reachable;
+    const named = new Set(map.places!.flatMap((p) => p.cells.map(String)));
+    const thing = map.things!.flatMap((t) => (t.area ? [] : t.cells)).find(([x, y]) => x !== y && x < map.height && !named.has(String([x, y])) && !isReached(x, y) && !isReached(y, x))!;
+    expect(await go(thing[1], thing[0])).toMatchObject({ reachable: false, hint: expect.stringContaining(`Did you mean (${thing[0]}, ${thing[1]})?`) });
     const old = await go(31, 20, RELEASED_CONTRACT);
     expect(old).toMatchObject({ reachable: false });
     expect(old).not.toHaveProperty('hint');

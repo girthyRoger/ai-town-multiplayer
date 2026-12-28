@@ -14,10 +14,10 @@ import { RECIPES } from './recipes';
 import { withinReach } from './reach';
 import { BUILDS } from './builds';
 import { ROCKS } from './mining';
-import type { Placed } from './placed';
-import { salvageOf } from './takeDown';
+import { townOf } from './command';
+import { LOTS, placedTown, standing } from './placedTown.forTests';
+import { takeDown } from './takeDown';
 import { TOOLS } from './tools';
-import { SALVAGE } from './wear';
 
 const isBuying = (kind: string) => Object.hasOwn(BUYERS[STAND].buys, kind);
 const SIZE = 20;
@@ -129,8 +129,13 @@ describe('the stand (town-3fb.3)', () => {
     expect(raw.filter((kind) => RECIPES[kind] || Object.values(TOOLS).some(({ scrap }) => scrap?.kind === kind))).toEqual([]);
     // What stands is taken down for less of them than it took.
     for (const [kind, { takes }] of Object.entries(BUILDS)) {
-      const back = salvageOf({ kind } as Placed, SALVAGE).filter((goods) => raw.includes(goods.kind));
-      for (const goods of back) expect([kind, goods.kind, goods.count <= takes[goods.kind] / 2]).toEqual([kind, goods.kind, true]);
+      // With all that comes with it: the furnace of a smithy, the fire of a house.
+      const { game } = placedTown([], { placed: standing({ kind, ...LOTS[0] }) });
+      const { id } = [...game.world.placed.values()].find((p) => p.kind === kind)!;
+      const lying = (goods: string) => [...game.world.stacks.values()].reduce((sum, s) => sum + (s.kind === goods ? s.count : 0), 0);
+      const before = raw.map(lying);
+      takeDown(townOf(game, 0), id);
+      raw.forEach((goods, i) => expect([kind, goods, lying(goods) - before[i] <= (takes[goods] ?? 0) / 2]).toEqual([kind, goods, true]));
     }
   });
 

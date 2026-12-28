@@ -1,4 +1,4 @@
-// Crops that withered while their owner did not see it (the end-to-end run, F-4).
+// Crops that withered, and when their owner is told (the end-to-end run, F-4).
 import { look } from '../town';
 import { GROUND_CONTRACT, HEALTH_CONTRACT } from '../contract';
 import { busySpot } from './busySpot.forTests';
@@ -37,6 +37,19 @@ test('told in one line as they next see the ground, all that withered in the mea
   expect(t.to(NEAR)).toEqual([TOLD]);
   expect(t.waits()).toBeUndefined();
   expect([t.to(FAR), t.to(NEAR)]).toEqual([[], []]);
+});
+
+test('whoever stands by is told too, in one line though it withers cell by cell; and one who sleeps there, as they wake', () => {
+  const t = town();
+  expect(t.to(NEAR)).toEqual([]);
+  t.skip(2000);
+  // The potato has little time left.
+  expect(t.to(NEAR)).toEqual([]);
+  t.skip(4000);
+  t.p('p:1').sleep = { on: 'ground', since: 0 };
+  expect(t.to(NEAR)).toEqual([]);
+  t.p('p:1').sleep = undefined;
+  expect([t.to(NEAR), t.to(NEAR)]).toEqual([[TOLD], []]);
 });
 
 test('also if the soil is grass by then, all in one go; and not of what was reaped, is bare, or is nobody\'s', () => {

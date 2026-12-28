@@ -101,7 +101,8 @@ import {
   tillProblem,
   tillingValidator,
 } from './farming';
-import { reaches, seesRipe, seesSoil } from './fields';
+import { fieldsInView, isOwn, reaches, seesRipe, seesSoil } from './fields';
+import { withersSoon } from './soil';
 import { witheredAmong, witheredCells } from './withered';
 import { playerName } from './names';
 import { FIELD_WORK, fieldOfWork, nextCell } from './fieldWork';
@@ -1148,13 +1149,15 @@ export class Player {
     }
   }
 
-  // As ground comes into their view on which crops of theirs withered, they are told so (withered.ts). `was`: where they were before this step.
-  noticeWithered(game: Game, was: { position: Point; inside?: string } | undefined) {
+  // With ground in view on which crops of theirs withered, they are told so (withered.ts): once no more of what they see is
+  // about to, for a field was watered cell by cell and withers so, and it is one line.
+  noticeWithered(game: Game) {
     const { kept } = game.world;
     if (!this.human || !this.knowsTakings || this.outCold) return;
     const news = kept.get(this.human)?.news ?? [];
     const withered = witheredAmong(news);
-    if (!withered || !seesSoil(this, witheredCells(withered)) || (was && seesSoil(was, witheredCells(withered)))) return;
+    if (!withered || !seesSoil(this, witheredCells(withered))) return;
+    if (fieldsInView(game.world.soil, this).some((f) => isOwn(f, this) && f.plots.some(({ cell }) => withersSoon(cell)))) return;
     changeKept(kept, this.human, { news: news.filter((n) => n !== withered) });
     sayNews(game, this, withered);
   }

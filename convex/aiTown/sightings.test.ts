@@ -1,6 +1,9 @@
 // Things of use coming into view (town-ntj): who is told, of what, in which words, and whether it wakes them.
 import { GROUND_CONTRACT, HEALTH_CONTRACT } from '../contract';
 import { coinsTown } from './coinsTown.forTests';
+import { defaultWorldMap } from '../map';
+import { oldTown } from './oldTown.forTests';
+import { placeBy } from './things';
 import { SHIELDS } from './commitment';
 import { person, placedTown, standing } from './placedTown.forTests';
 import { EventData, knowsKind, tellEvent } from './eventLog';
@@ -88,6 +91,8 @@ describe('things of use coming into view (town-ntj)', () => {
     const inside = to(room.rect[0] + 2, room.rect[3] - 2, mill);
     expect(inside(GROUND_CONTRACT)).toEqual(expect.arrayContaining(["You see the millstone in Odile's mill.", "You see the counter in Odile's mill."]));
     for (const text of inside(GROUND_CONTRACT)) expect(text).not.toMatch(/\d|windmill/);
+    // In the towns there were before players could build, nothing was a place by its own id, so an older CLI's words are as they were.
+    for (const { things = [], places = [] } of [oldTown(), defaultWorldMap()] as any[]) expect(things.filter((thing: any) => placeBy(thing, places)?.id === thing.id)).toEqual([]);
     // An older one as ever: by the word it has.
     expect(inside(HEALTH_CONTRACT).filter((text: any) => /windmill/.test(text))).toEqual([expect.stringMatching(/^You see the windmill, \d+ cells? /)]);
   });

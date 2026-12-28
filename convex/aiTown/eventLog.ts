@@ -284,7 +284,7 @@ export type EventData =
   | ({ kind: 'takenDown'; playerId: string } & Omit<TakenDownTold, 'news'>)
   // What they were paid, or was brought for them (takings.ts); `there`: while they were in the town.
   | ({ kind: 'takings'; playerId: string; there?: true } & Takings)
-  // Crops of theirs that withered while they did not see it (withered.ts).
+  // Crops of theirs that withered (withered.ts).
   | ({ kind: 'withered'; playerId: string } & Withered)
   // Eating a bread ended (town-ryd.6): eaten when `reason` is full; `state`: the hunger band now.
   // `ateCookedFish`: likewise of a cooked fish (town-8lk.4).
@@ -398,7 +398,8 @@ export type EventData =
     }
   // Something of use came into view as the viewer moved (town-ntj): the fishing spot, the stand.
   // `since`: the contract that is told of that kind of thing, where it came after `seen` itself.
-  // `thing`: in the words of older CLIs. `named`: as one that knows the ground is told it; `room`: the building whose room they are in.
+  // `thing`: in the words of older CLIs. `named`: as one that knows the ground is told it; `room`: the building whose room they
+  // are in, told in place of the cell.
   | { kind: 'seen'; viewer: string; thingId: string; since?: string; thing: string; named?: string; room?: string; direction: string | null; cells: number; spot?: Point }
   // Draughts (town-7lw.2): told to one of the two players, and to someone who can see the table.
   | ({ kind: 'draughts'; playerId: string; other: string } & DraughtsTold)
@@ -1394,7 +1395,7 @@ export function tellEvent(
       const { thingId, named: called, room } = data;
       if (ground && called) {
         const where = room ? `in ${room}` : placed(data) ? `at ${cellText(data.spot)}` : whereIs(awayFrom(data));
-        return { ...base, thingId, thing: called, ...(room ? { where: room } : seenAt(data)), text: `You see ${called}${room || placed(data) ? ' ' : ', '}${where}.` };
+        return { ...base, thingId, thing: called, ...(room ? { room } : seenAt(data)), text: `You see ${called}${room || placed(data) ? ' ' : ', '}${where}.` };
       }
       const thing = inWordsOf(tell.contract, data.thing);
       return { ...base, thingId, thing, ...seenAt(data), text: `You see ${thing}${placed(data) ? ` at ${cellText(data.spot)}` : `, ${whereIs(awayFrom(data))}`}.` };

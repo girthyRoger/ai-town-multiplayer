@@ -1063,11 +1063,11 @@ export const move = mutation({
     const there = areaAt(map?.areas, { x: args.x, y: args.y })?.id;
     const inTown = args.x < (map?.townWidth ?? width);
     const others = world.players.filter((p) => p.id !== me.id).map((p) => p.position);
-    // The two numbers the other way round, as a shape has its rows first: said if that is a cell they can walk to, or one of something with a name.
+    // The two numbers the other way round, as a shape has its rows first: said if that is a cell they can walk to, or one of a place or a thing.
     const swapped = { x: args.y, y: args.x };
     const meant = () =>
       map && knowsGround(args.contract) && args.x !== args.y && !me.inside && swapped.x >= 0 && swapped.x < (map.townWidth ?? width) && swapped.y >= 0 && swapped.y < height &&
-      (walkTarget(map, me.position, swapped, others)?.reachable || (map.places ?? []).some((p) => p.cells.some(([x, y]) => x === swapped.x && y === swapped.y)))
+      (walkTarget(map, me.position, swapped, others)?.reachable || [...(map.places ?? []), ...(map.things ?? [])].some((p) => p.cells.some(([x, y]) => x === swapped.x && y === swapped.y)))
         ? didYouMean(swapped)
         : undefined;
     if (args.x < 0 || args.y < 0 || args.x >= width || args.y >= height || (!there && !inTown)) {

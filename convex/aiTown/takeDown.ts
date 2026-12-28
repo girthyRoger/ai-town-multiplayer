@@ -29,7 +29,7 @@ import { giveBack } from './refunds';
 import { SALVAGE } from './wear';
 import { putDownFood, putDownWork, standStill } from './work';
 
-export function salvageOf({ kind, site }: Placed, share: number): Carrying[] {
+function salvageOf({ kind, site }: Placed, share: number): Carrying[] {
   if (site) return site.brought;
   // Of a fitting that a later release put in, this one can't say (mapNow.ts).
   const { takes = {} } = BUILDS[kind] ?? FITTINGS[kind] ?? {};
