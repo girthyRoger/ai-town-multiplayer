@@ -1,4 +1,4 @@
-import { WORKBENCH } from '../convex/aiTown/builds';
+import { LEAN_TO, STRAW_BED, WORKBENCH } from '../convex/aiTown/builds';
 import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
 import { ANVIL, COUNTER, FIREPLACE, FURNACE, MILLSTONE, SAW_BENCH } from '../convex/aiTown/fittings';
 import { CropStage } from '../convex/aiTown/soil';
@@ -32,6 +32,9 @@ export type Drawn = { name: string; x: number; y: number; w: number; h: number }
  */
 export const THING_PICTURES: Record<string, Drawn> = {
   [WORKBENCH]: { name: 'workbench', x: 0, y: -2, w: 16, h: 18 },
+  [STRAW_BED]: { name: 'straw-bed', x: -1, y: 1, w: 34, h: 14 },
+  // Its roof and posts: the straw under it, and whoever sleeps there, are drawn before it (components/LeanTos.tsx).
+  [LEAN_TO]: { name: 'lean-to', x: -1, y: -26, w: 34, h: 42 },
   [ANVIL]: { name: 'anvil', x: -1, y: 3, w: 18, h: 12 },
   [MILLSTONE]: { name: 'millstone', x: 0, y: 1, w: 17, h: 15 },
   // Under a sawmill's roof, which is drawn without it.
@@ -45,6 +48,8 @@ export const THING_PICTURES: Record<string, Drawn> = {
   [IRON_ROCK]: { name: 'iron-rock', x: 0, y: 0, w: 16, h: 16 },
   [RUBBLE]: { name: 'mined-rock', x: 0, y: 0, w: 16, h: 16 },
 };
+/** The straw in a lean-to, what of it shows between the posts. */
+export const STRAW_IN_LEAN_TO: Drawn = { name: 'straw-in-lean-to', x: 2, y: 1, w: 28, h: 14 };
 /** How one is drawn now: a rock that was mined is rubble until its ore is back (town-beo.6). */
 export const thingPicture = ({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, states: ReadonlyMap<string, ThingState>): Drawn | undefined =>
   THING_PICTURES[states.get(id)?.minedFor === undefined ? kind : RUBBLE];

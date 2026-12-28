@@ -384,7 +384,7 @@ export function groundLost(game: Game, now: number, serialized: SerializedWorldM
   // for a new barrel beside it to take a house from someone. A tree that is felled is not in its way either.
   const bare = mapNow(serialized, new Map(), things);
   const thingAt = thingsByCell(bare);
-  const lost = [...placed.values()].filter((p) => isBuild(p.kind) && footprint(p).some(([x, y]) => !canBeBuiltOn(bare, x, y, thingAt.get(plotId(x, y))))).map((p) => p.id);
+  const lost = [...placed.values()].filter((p) => isBuild(p.kind) && p.area === undefined && footprint(p).some(([x, y]) => !canBeBuiltOn(bare, x, y, thingAt.get(plotId(x, y))))).map((p) => p.id);
   const before = townOf(game, now);
   const full = lost.filter((id) => mustEmpty(before, id).length);
   const called = (id: string) => `${nameOf(before, placed.get(id)!)} (${id}, owner: ${ownerOf(placed, { id })!.name})`;

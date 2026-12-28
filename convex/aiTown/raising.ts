@@ -8,7 +8,9 @@ import type { Crafting } from './crafting';
 import type { Game } from './game';
 import { ownerOf } from './homes';
 import { spend } from './needs';
-import { finishPlaced } from './placed';
+import { LEAN_TO } from './builds';
+import { Placed, finishPlaced, removePlaced } from './placed';
+import { isSpent, strawOf } from './shelter';
 import type { Player } from './player';
 import { sitesInReach } from './sites';
 import { takeDown } from './takeDown';
@@ -59,6 +61,7 @@ function raise(game: Game, id: string) {
   const workers = [...world.players.values()].filter(({ crafting }) => crafting?.doing === 'building' && crafting.thingId === id);
   for (const worker of workers) worker.stopWork(game, 'done');
   finishPlaced(world, id);
+  sleepUnderRoof(game, id);
   game.rejoin('putUp');
   game.log({ kind: 'builtUp', ...(owner ? { character: owner.character } : {}), what, thing: id, by: workers.flatMap(({ human }) => human ?? []) });
   if (owner) tellNews(game, owner.character, { news: 'built', thingId: id, what });
@@ -67,10 +70,29 @@ function raise(game: Game, id: string) {
   }
 }
 
+/** A lean-to stands over straw that someone may be asleep on: from now on they are asleep in the lean-to. */
+export function sleepUnderRoof({ world }: Pick<Game, 'world'>, leanTo: string) {
+  const straw = strawOf(world.placed, leanTo);
+  if (!straw?.area) return;
+  for (const { sleep } of world.players.values()) if (sleep?.thingId === straw.id) Object.assign(sleep, { thingId: straw.area, on: LEAN_TO });
+}
+
+/** Nobody sleeps on straw that is worn out any more: nothing is left of it. Whose it was, or the lean-to it lay in, is told. */
+function strawIsGone(game: Game, straw: Placed) {
+  const { world } = game;
+  const character = ownerOf(world.placed, straw)?.character;
+  const now = straw.area === undefined ? 'wornOut' : 'strawGone';
+  removePlaced(world, straw.id);
+  game.rejoin('opened');
+  game.log({ kind: 'givenUp', ...(character ? { character } : {}), what: straw.kind, thing: straw.id, now });
+  if (character) tellNews(game, character, { news: 'lapsed', thingId: straw.id, what: straw.kind, now });
+}
+
 /** Nobody cared for it for too long: a site, or a campfire, is gone, and what was brought lies there, for anyone; what stands is given up. Whose it was is told, at once or on their return. */
 export function lapse(game: Game, id: string) {
   const thing = game.world.placed.get(id);
   if (!thing) return;
+  if (isSpent(game.world, thing)) return strawIsGone(game, thing);
   if (givenUp(thing)) return giveUp(game, id);
   const character = ownerOf(game.world.placed, thing)?.character;
   game.happened(takeDown(townOf(game, game.lastTick ?? 0), id));

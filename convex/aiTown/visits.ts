@@ -19,8 +19,8 @@ const isIn = ({ inside, position }: Actor, thing: Placed) =>
 const hasRight = (world: { placed: AllPlaced; rents?: Rents; clock: Clock }, { human }: Actor, thing: Placed) =>
   human !== undefined &&
   (thing.owner!.character === human ||
-    fittingsOf(world.placed, thing.id).some((fitting) => {
-      const letting = lettingTo(world, human)(fitting);
+    [thing, ...fittingsOf(world.placed, thing.id)].some((part) => {
+      const letting = lettingTo(world, human)(part);
       return !!letting && !letting.mine && !!letting.paid;
     }));
 

@@ -12,6 +12,7 @@ import { Soil, tickSoil } from './fields';
 import type { WitheredHappened } from './withered';
 import { Placed, pack, tickPlaced } from './placed';
 import { isLapsed } from './building';
+import { bedOfStraw, isSpent } from './shelter';
 import { givenUp } from './upkeep';
 import { noteVisits } from './visits';
 import { blocksOf } from './soilBlocks';
@@ -186,7 +187,7 @@ export class World {
     noteVisits(this);
     tickFires(this.things, dt);
     tickHeld(this.things, dt, isIndoors);
-    const lapsed = [...this.placed.values()].filter((p) => isLapsed(p) || givenUp(p)).map(({ id }) => ({ what: 'lapsed' as const, id }));
+    const lapsed = [...this.placed.values()].filter((p) => isLapsed(p) || givenUp(p) || (isSpent(this, p) && !this.sleeperIn(bedOfStraw(p)))).map(({ id }) => ({ what: 'lapsed' as const, id }));
     const grown = tickTrees(this.things, dt, heldTrees);
     tickRocks(this.things, dt);
     const withered = tickSoil(this.soil, dt);

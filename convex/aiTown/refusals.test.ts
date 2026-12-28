@@ -15,6 +15,7 @@ import { RECIPES } from './recipeTable';
 import * as refusals from './refusals';
 import { HELD, PLAN, recipeAmountsIn, refusalTexts, refusalsGivingAway } from './refusals.forTests';
 import { rentRefusal } from './rents';
+import { isShelter } from './shelter';
 import { noUseText, siteText } from './sites';
 import { repairs } from './upkeep';
 import { repairOverText, repairRefusal } from './upkeepText';
@@ -108,7 +109,10 @@ test('whoever is stopped for want of materials is told which book has the answer
     expect([...new Set(refused.map(({ name, reason }) => `${name} ${reason}`))].sort()).toEqual(
       ['bakeRefusal lacks', 'bakeRefusal notCarried', 'cookRefusal lacks', 'cookRefusal notCarried', 'gutRefusal notCarried', 'putRefusal wrongKind', 'repairRefusal enough', 'repairRefusal noMaterials', 'sawRefusal notCarried', 'smithyRefusal lacks', 'toolmakingRefusal notCarried', 'workRefusal noMaterials'],
     );
-    for (const said of all) {
+    // But of rough shelter it is told there and then what it takes (town-4rn.22).
+    const isFree = ({ text }: { text: string }) => /A (straw bed is built of 5 wheat|lean-to is built of 20 wood), with bare hands\.$/.test(text);
+    expect(all.filter(isFree).length).toBeGreaterThan(10);
+    for (const said of all.filter((s) => !isFree(s))) {
       const { book, title, owned } = sentTo(said.text);
       expect({ ...said, title, owned }).toEqual({ ...said, title: BOOKS[book]?.title, owned: reader.books.length > 0 });
       expect(said.text).toContain('the bookshelf in the public house');
@@ -120,7 +124,7 @@ test('whoever is stopped for want of materials is told which book has the answer
 test('and that book has it: what is made, built and repaired is told in the one that is named', () => {
   const named = [
     ...Object.keys(RECIPES).map((makes) => [makes, recipeTold(makes)]),
-    ...buildKinds().map((kind) => [buildRow(kind)!.names[0], siteText({ kind, site: { brought: [], done: 0 } }, true)]),
+    ...buildKinds().filter((kind) => !isShelter(kind)).map((kind) => [buildRow(kind)!.names[0], siteText({ kind, site: { brought: [], done: 0 } }, true)]),
     ...Object.keys(repairs()).map((kind) => [BUILDS[kind]?.names[0] ?? kind, repairRefusal({ reason: 'noMaterials', kind })]),
   ];
   for (const [name, text] of named) expect({ name, there: wholeBook(sentTo(text).book).includes(name) }).toEqual({ name, there: true });
