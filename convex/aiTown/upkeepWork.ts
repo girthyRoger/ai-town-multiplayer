@@ -70,7 +70,8 @@ export function giveUp(game: Game, id: string) {
   const thing = placed.get(id)!;
   const now = givenUp(thing);
   if (!now) return;
-  const { owner, nth: _, ...rest } = thing;
+  // Nothing is asked for a lean-to that is anyone's either.
+  const { owner, nth: _, price: _asked, ...rest } = thing;
   const town = townOf(game, game.lastTick ?? 0);
   const { character } = owner!;
   const coins = fittingsOf(placed, id).reduce((sum, fitting) => sum + abandonCounter(town, fitting.id, character), 0);

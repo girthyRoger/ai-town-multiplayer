@@ -3,7 +3,7 @@
 // property of their own and any place in the town.
 import { GROUND_CONTRACT } from '../contract';
 import { cellText, keyed, whereText } from './cells';
-import { fieldName, unnamedFieldText } from './fields';
+import { MAY_WORK, fieldName, unnamedFieldText } from './fields';
 import type { GroundLook } from './groundView';
 import { capital } from './names';
 import { Property, placedName, propertyOf, propertyWhere } from './property';
@@ -70,7 +70,7 @@ function subjects(asked: Asked): Subject[] {
   const thing = (t: ThingInView): Subject => {
     const where = whereText(t.cells);
     const field = soil.fieldOf(t.id);
-    if (field) return { names: [fieldName(field, me)], kind: t.kind, where, text: sentences(effect(t.kind), unnamedFieldText(field, me), t.mine ? withered : undefined) };
+    if (field) return { names: [fieldName(field, me)], kind: t.kind, where, text: sentences(effect(t.kind), `${unnamedFieldText(field, me)}${t.allowed ? MAY_WORK : ''}`, t.mine ? withered : undefined) };
     if (t.kind === WATER) return { names: ['open water'], kind: WATER, where: water ?? where, text: sentences(effect(WATER)) };
     // The windmill is a place too, on the same cells, and has its name.
     const place = known.find((p) => whereText(p.cells) === where);

@@ -7,6 +7,7 @@ import { DraughtsHands, DraughtsTables, draughtsTableAt } from './DraughtsTable.
 import { MarketHands, MarketTops } from './Market.tsx';
 import { Containers } from './Containers.tsx';
 import { Fires } from './Fires.tsx';
+import { LeanTos, isUnderLeanTo } from './LeanTos.tsx';
 import { Firelight } from './Firelight.tsx';
 import { FishingSpots } from './FishingSpots.tsx';
 import { Placed } from './Placed.tsx';
@@ -59,7 +60,10 @@ export const PixiGame = (props: {
   const worldHeight = (region.y1 - region.y0 + 1) * tileDim;
   const players = [...props.game.world.players.values()].filter((p) => p.inside === room?.id);
   const { setViewing, setSelectedElement } = props;
-  const { soil, things: states } = props.game.world;
+  const { soil, things: states, placed } = props.game.world;
+  const playerShown = (p: (typeof players)[number]) => (
+    <Player key={`player-${p.id}`} game={props.game} player={p} onClick={props.setSelectedElement} historicalTime={props.historicalTime} />
+  );
   // The map is put together again as a tree is felled or has grown back (serverGame.ts).
   const felled = useMemo(() => felledTrees(map, states), [map]);
   const burns = (thing: ThingDef) => isBurning(props.game.world, thing);
@@ -136,7 +140,7 @@ export const PixiGame = (props: {
       {/* Everything is placed by its position on the grid; the area's corner is the view's. */}
       <Container x={-region.x0 * tileDim} y={-region.y0 * tileDim}>
         <PixiStaticMap map={map} region={region} felled={felled}>
-          <Placed map={map} placed={props.game.world.placed} states={states} area={room?.id} />
+          <Placed map={map} placed={placed} states={states} area={room?.id} />
         </PixiStaticMap>
         {!room && <Soil soil={soil} tileDim={tileDim} />}
         {!room && <BerryBushes map={map} states={states} />}
@@ -158,17 +162,12 @@ export const PixiGame = (props: {
         )}
         {SHOW_DEBUG_UI &&
           players.map((p) => <DebugPath key={`path-${p.id}`} player={p} tileDim={tileDim} />)}
-        {players.map((p) => (
-          <Player
-            key={`player-${p.id}`}
-            game={props.game}
-            player={p}
-            onClick={props.setSelectedElement}
-            historicalTime={props.historicalTime}
-          />
-        ))}
+        {players.filter((p) => isUnderLeanTo(p, placed)).map(playerShown)}
+        <LeanTos layer="under" things={map.things} placed={placed} players={players} area={room?.id} tileDim={tileDim} />
+        {players.filter((p) => !isUnderLeanTo(p, placed)).map(playerShown)}
         <DraughtsTables part="tables" things={map.things} area={room?.id} tileDim={tileDim} />
         <DraughtsHands things={map.things} area={room?.id} tileDim={tileDim} />
+        <LeanTos layer="over" things={map.things} placed={placed} players={players} area={room?.id} tileDim={tileDim} />
         <Fires layer="over" things={map.things} burns={burns} area={room?.id} tileDim={tileDim} players={players} />
         <MarketTops things={map.things} area={room?.id} tileDim={tileDim} players={players} />
       </Container>

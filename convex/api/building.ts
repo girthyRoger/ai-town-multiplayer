@@ -42,6 +42,7 @@ export async function atWork(ctx: MutationCtx, args: { token: string; contract?:
 function kindAsked(name: string, contract: string | undefined): string {
   const kind = buildCalled(name);
   if (kind && knowsThing(contract, kind)) return kind;
+  if (kind) throw new ConvexError(`Building ${aThing(kind)} needs a newer town CLI. Update the town CLI.`);
   const all = buildKinds().filter((k) => knowsThing(contract, k));
   throw new ConvexError(`"${name.trim()}" is nothing you can build. You can build ${listNames(all.map((k) => aThing(buildRow(k)!.names[0])))}.`);
 }

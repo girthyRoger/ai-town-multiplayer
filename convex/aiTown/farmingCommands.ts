@@ -12,6 +12,7 @@ import { besideOf, cellOf, reaches } from './fields';
 import { beginField, planReap, planSow, planWater } from './fieldWork';
 import { harvestRefusal, plantRefusal, sortForTilling, tillRefusal, waterRefusal } from './refusals';
 import { CROPS, Owner } from './soil';
+import { mayWork } from './permissions';
 import type { Carrying } from './stacks';
 import { beginWorkOf } from './work';
 import { inSpirits } from './workSpeed';
@@ -116,14 +117,14 @@ export const farmingCommands = {
     error: (_, { reason }) => failed('till', reason),
     refusal: (_, plan, town) => tillRefusal(plan, town.nameOf),
   }),
-  // Sow their bare soil within reach, and reap what is ripe there, cell after cell (town-ryd.3).
+  // Sow the bare soil within reach that is theirs, or that they are allowed to work, and reap what is ripe there, cell after cell (town-ryd.3).
   plant: answeredAtOnce({
     args: { playerId: v.string(), crop: v.string(), ...begun },
     plan: (town, { playerId, crop }) => {
       const hands = farmer(town, playerId, 'planting');
       if (!hands.ok) return hands;
       if (!Object.hasOwn(CROPS, crop)) return { ok: false, reason: 'noCrop' } as const;
-      return planSow(town.world.soil, hands.who);
+      return planSow(town.world.soil, hands.who, mayWork(town.world, hands.who));
     },
     apply: (town, { playerId, crop, because, spirits }, { plot }) => beginWorkOf(town, playerId, { farming: beginField('planting', plot, { spirits }, crop) }, { because, towards: plot }),
     error: ({ crop }, { reason }) => failed(`plant ${crop}`, reason),
@@ -144,7 +145,7 @@ export const farmingCommands = {
     args: { playerId: v.string(), ...begun },
     plan: (town, { playerId }) => {
       const hands = farmer(town, playerId, 'harvesting');
-      return hands.ok ? planReap(town.world.soil, hands.who) : hands;
+      return hands.ok ? planReap(town.world.soil, hands.who, mayWork(town.world, hands.who)) : hands;
     },
     apply: (town, { playerId, because, spirits }, { plot, crop }) =>
       beginWorkOf(town, playerId, { farming: beginField('harvesting', plot, { spirits }, crop) }, { because, towards: plot }),

@@ -4,7 +4,8 @@
 // comes, town-4rn.15) or when they become starving, or when they choose to (`town stop`).
 //
 // SLEEP_SPOTS is the one table of where a player can sleep: in a bed, when they are next to a
-// free one (the rooms inside the houses, town-4rn.4), else on the ground where they stand.
+// free one (the rooms inside the houses, town-4rn.4), or on straw out in the town, with a lean-to
+// over it or none (shelter.ts, town-4rn.19), else on the ground where they stand.
 //
 // Out cold (`outCold`): fainted (hunger.ts) or asleep. One rule for everything a player who is
 // out cold can't do, and for what others are told of them.
@@ -13,10 +14,12 @@ import { Meter, storedLevel } from './needs';
 import { point } from '../util/types';
 import { Clock, timeOfDay } from './clock';
 import { inSpirits } from './workSpeed';
+import { SHELTER_CONTRACT, knows } from '../contract';
 
 const MINUTE = 60_000;
 
-export type SleepSpotId = 'ground' | 'bed';
+// But for the ground, each is the kind of thing that one sleeps in.
+export type SleepSpotId = 'ground' | 'bed' | 'straw bed' | 'lean-to';
 export type SleepSpot = {
   id: SleepSpotId;
   /** The rate energy fills there: the game time it would take from 0 to 100, in a neutral mood (workSpeed.ts). */
@@ -34,7 +37,12 @@ export type SleepSpot = {
 export const SLEEP_SPOTS: Record<SleepSpotId, SleepSpot> = {
   ground: { id: 'ground', fillMs: 68 * MINUTE, fillTo: 60, untilMorning: false, told: 'on the ground' },
   bed: { id: 'bed', fillMs: 34 * MINUTE, fillTo: 100, untilMorning: true, told: 'in a bed' },
+  // Rough shelter (town-4rn.20): as quick as a bed, and a night in it lasts until morning too, but it rests one less.
+  'straw bed': { id: 'straw bed', fillMs: 34 * MINUTE, fillTo: 80, untilMorning: true, told: 'on a straw bed' },
+  'lean-to': { id: 'lean-to', fillMs: 34 * MINUTE, fillTo: 90, untilMorning: true, told: 'in a lean-to' },
 };
+/** The feeling that a sleep slept out leaves by where it was: rough shelter leaves none (town-4rn.21). That of a fire is one more. */
+export const SLEPT = { ground: 'sleptOnGround', bed: 'sleptInBed' } as const satisfies Partial<Record<SleepSpotId, string>>;
 
 /** Whether a sleep is slept out: they are as rested as one gets there. Only then are they told how they slept (town-eno.8). */
 export const sleptOut = (on: SleepSpotId, energy: { value: number } | undefined) => !!energy && energy.value >= SLEEP_SPOTS[on].fillTo - 1e-6;
@@ -44,11 +52,11 @@ export const sleepsOn = (spot: SleepSpotId, clock: Clock | undefined) =>
   SLEEP_SPOTS[spot].untilMorning && timeOfDay(clock).dark;
 
 /**
- * Whether someone awake may go to sleep: when tired, and next to a free bed also when no better
+ * Whether someone awake may go to sleep: when tired, and next to a free bed, of straw or not, also when no better
  * rested than the ground leaves a sleeper (town-4rn.17), so a poor rest can be put right at once.
  */
 export const maySleep = (energy: Meter, on: SleepSpotId) =>
-  storedLevel(energy) >= 1 || (on === 'bed' && energy.value <= SLEEP_SPOTS.ground.fillTo + 1e-6);
+  storedLevel(energy) >= 1 || (on !== 'ground' && energy.value <= SLEEP_SPOTS.ground.fillTo + 1e-6);
 
 /** A player who fell asleep from exhaustion can't get up until their energy is back to this: 7.5 minutes on the ground, in a neutral mood. */
 export const COLLAPSE_WAKE_AT = 11;
@@ -58,7 +66,7 @@ export const COLLAPSE_WAKE_AT = 11;
 // from, where they stand again on waking; `byFire`: a fire burned near them as they fell asleep (fires.ts, town-b4k.12);
 // `spirits`: the mood they fell asleep in, which says how fast energy fills (workSpeed.ts).
 export const sleepValidator = v.object({
-  on: v.union(v.literal('ground'), v.literal('bed')),
+  on: v.union(v.literal('ground'), v.literal('bed'), v.literal('straw bed'), v.literal('lean-to')),
   thingId: v.optional(v.string()),
   from: v.optional(point),
   since: v.number(),
@@ -67,6 +75,9 @@ export const sleepValidator = v.object({
   ...inSpirits,
 });
 export type Sleep = Infer<typeof sleepValidator>;
+
+/** Where someone sleeps, as a CLI is told it: one from before rough shelter knows only the ground and a bed. */
+export const spotFor = (on: SleepSpotId, contract: string | undefined): SleepSpotId => (on === 'ground' || knows(contract, SHELTER_CONTRACT) ? on : 'bed');
 
 /** Why a sleeper woke by themselves: rested (energy full), or hungry (they became starving). */
 export type WokeUpReason = 'rested' | 'hungry';

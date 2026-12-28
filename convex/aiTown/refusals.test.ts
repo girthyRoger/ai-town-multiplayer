@@ -14,7 +14,9 @@ import { recipeTold } from './bookOf';
 import { RECIPES } from './recipeTable';
 import * as refusals from './refusals';
 import { HELD, PLAN, recipeAmountsIn, refusalTexts, refusalsGivingAway } from './refusals.forTests';
+import { jobRefusal } from './jobs';
 import { rentRefusal } from './rents';
+import { isShelter } from './shelter';
 import { noUseText, siteText } from './sites';
 import { repairs } from './upkeep';
 import { repairOverText, repairRefusal } from './upkeepText';
@@ -22,6 +24,8 @@ import { repairOverText, repairRefusal } from './upkeepText';
 const { cookRefusal, millRefusal, notDoneText } = refusals;
 const NEWEST = SERVED_CONTRACTS[0];
 const nameOf = () => 'Theo';
+const PARTY = (name: string) => ({ character: `human ${name}`, name });
+const JOB = { number: 1, hirer: PARTY('Edda'), worker: PARTY('Rosa'), work: { doing: 'harvesting' as const, crop: 'wheat', count: 6 }, by: 3, access: true, made: 1, offer: 'an offer', done: 0, state: 'taken' as const };
 /** By function, what it is asked with beside the plan: once for each way of asking. */
 const ASKED: Record<string, Array<Parameters<typeof refusalTexts>[1] & object>> = {
   withdrawRefusal: [{ more: { there: HELD }, rest: ['wood'] }, { more: { there: HELD }, rest: ['wood', 'the chest of an abandoned house'] }],
@@ -46,9 +50,10 @@ const ASKED: Record<string, Array<Parameters<typeof refusalTexts>[1] & object>> 
   groundRefusal: Object.keys(BUILDS).map((kind) => ({ more: { kind, found: [{ why: 'taken', by: 'a tree', cells: [[1, 2]] }] }, rest: [{ kind, x: 1, y: 2 }] })),
   takeDownRefusal: Object.keys(BUILDS).map((kind) => ({ more: { kind, by: 'Rosa', left: [{ at: 'chest', what: ['nails', 'plank', 'wood'] }, { at: 'counter', what: ['wood'] }, { coins: 5 }, { guest: true }, { at: 'floor', what: ['wood'] }] } })),
   repairRefusal: Object.keys(repairs()).map((kind) => ({ more: { kind } })),
+  jobRefusal: (['started', 'done', 'accept', 'callOff', 'keep'] as const).map((what) => ({ more: { job: JOB }, rest: [1, what, 'human Rosa'] })),
   bookRefusal: [{ more: { book: 'smithing', title: 'Hammer and Tongs', name: 'poems' } }],
 };
-const all = { ...refusals, rentRefusal, bookRefusal, groundRefusal, workRefusal, takeDownRefusal, repairRefusal } as Record<string, unknown>;
+const all = { ...refusals, jobRefusal, rentRefusal, bookRefusal, groundRefusal, workRefusal, takeDownRefusal, repairRefusal } as Record<string, unknown>;
 const wording = Object.entries(all).filter(([name]) => name.endsWith('Refusal')) as Array<[string, (plan: any, ...rest: any[]) => string]>;
 
 test('no refusal gives away how much of anything a thing takes (town-p59.9)', () => {
@@ -108,7 +113,10 @@ test('whoever is stopped for want of materials is told which book has the answer
     expect([...new Set(refused.map(({ name, reason }) => `${name} ${reason}`))].sort()).toEqual(
       ['bakeRefusal lacks', 'bakeRefusal notCarried', 'cookRefusal lacks', 'cookRefusal notCarried', 'gutRefusal notCarried', 'putRefusal wrongKind', 'repairRefusal enough', 'repairRefusal noMaterials', 'sawRefusal notCarried', 'smithyRefusal lacks', 'toolmakingRefusal notCarried', 'workRefusal noMaterials'],
     );
-    for (const said of all) {
+    // But of rough shelter it is told there and then what it takes (town-4rn.22).
+    const isFree = ({ text }: { text: string }) => /A (straw bed is built of 5 wheat|lean-to is built of 20 wood), with bare hands\.$/.test(text);
+    expect(all.filter(isFree).length).toBeGreaterThan(10);
+    for (const said of all.filter((s) => !isFree(s))) {
       const { book, title, owned } = sentTo(said.text);
       expect({ ...said, title, owned }).toEqual({ ...said, title: BOOKS[book]?.title, owned: reader.books.length > 0 });
       expect(said.text).toContain('the bookshelf in the public house');
@@ -120,7 +128,7 @@ test('whoever is stopped for want of materials is told which book has the answer
 test('and that book has it: what is made, built and repaired is told in the one that is named', () => {
   const named = [
     ...Object.keys(RECIPES).map((makes) => [makes, recipeTold(makes)]),
-    ...buildKinds().map((kind) => [buildRow(kind)!.names[0], siteText({ kind, site: { brought: [], done: 0 } }, true)]),
+    ...buildKinds().filter((kind) => !isShelter(kind)).map((kind) => [buildRow(kind)!.names[0], siteText({ kind, site: { brought: [], done: 0 } }, true)]),
     ...Object.keys(repairs()).map((kind) => [BUILDS[kind]?.names[0] ?? kind, repairRefusal({ reason: 'noMaterials', kind })]),
   ];
   for (const [name, text] of named) expect({ name, there: wholeBook(sentTo(text).book).includes(name) }).toEqual({ name, there: true });
@@ -167,10 +175,10 @@ function savedRefusals() {
     const said = reasons.flatMap((reason) =>
       Object.entries(RECIPES).flatMap(([food, { takes, at }]) => {
         // To work is refused as the ground is, of a plan that names a kind.
-        const plan = { ...PLAN, ...(command === 'work' ? { kind: undefined } : { kind: 'millstone' }), what: Object.keys(takes), at, reason };
+        const plan = { ...PLAN, ...(command === 'work' ? { kind: undefined } : { kind: 'millstone' }), what: Object.keys(takes), at, reason, ...(command === 'doJob' ? { job: JOB } : {}) };
         if (command === 'work') delete plan.kind;
         try {
-          const why = refusal({ playerId: 'p:1', kind: 'wood', count: 1, food, x: 1, y: 2 }, plan, town);
+          const why = refusal({ playerId: 'p:1', kind: 'wood', count: 1, food, x: 1, y: 2, who: { character: 'human p:2', name: 'Rosa' }, permits: 'fields', job: 1, ...(command === 'doJob' ? { what: 'accept' } : {}) }, plan, town);
           return why && !why.includes('undefined') ? [{ command, reason, why }] : [];
         } catch {
           // It is refused for no such reason.

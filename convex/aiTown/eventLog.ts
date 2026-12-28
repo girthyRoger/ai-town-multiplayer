@@ -55,6 +55,9 @@ import type { DebtNews, DebtState } from './debt';
 import type { Overdue } from './debts';
 import { COUNTER } from './fittings';
 import { debtToldText } from './debtWords';
+import type { JobHow, JobSide, JobTerms, JobTold, JobWork } from './job';
+import { jobToldText } from './jobWords';
+import { AllowedTold, allowedToldText } from './permissions';
 import { TakenDownTold, keptSpoiledText, takenDownText } from './kept';
 import type { Share } from './putBy';
 import { BoardNews, boardNewsText } from './boardNews';
@@ -92,17 +95,19 @@ export type LogData =
   | (Doer & { kind: 'saleRefused'; buyer: string; what: string; count: number; gone: number })
   // A trade made (town-3fb.5), and an offer that came to nothing, with how it ended. `playerId` made the
   // offer; `characters`: both, in that order.
-  | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side }
-  | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; end: End }
+  | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side; job?: JobTerms }
+  | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; job?: JobTerms; end: End }
+  // What became of a job (town-g8u.22): `job`, its number in the chapter; `characters`: the hirer, and the worker; `by`: which of them did it.
+  | { kind: 'jobMoved'; job: number; characters: string[]; how: JobHow; work: JobWork; done: number; by?: JobSide }
   // A deal at a counter (town-beo.21): `playerId` bought there, or brought what was asked for; `characters`: theirs, and whose the wares or the order were.
   | { kind: 'dealt'; playerId: string; characters: string[]; counter: string; gave: Side; got: Side }
   // A debt written down (town-g8u.1): `debt`, its number in the chapter; `characters`: who owes, and whom; `by`:
   // the day of the chapter; `offer`: the trade it came from.
-  | { kind: 'debtMade'; debt: number; characters: string[]; what: string; count: number; by: number; offer: string }
+  | { kind: 'debtMade'; debt: number; characters: string[]; what: string; count: number; by?: number; offer: string }
   // A payment on one (town-g8u.2): how much, and what is still owed; and one becoming something else. `chapterDay`:
   // the day of the chapter; `through`: the town (town-g8u.3).
   | { kind: 'debtPaid'; debt: number; characters: string[]; what: string; count: number; left: number; chapterDay: number; through?: boolean }
-  | { kind: 'debtMoved'; debt: number; characters: string[]; what: string; count: number; left: number; by: number; was: DebtState; state: DebtState }
+  | { kind: 'debtMoved'; debt: number; characters: string[]; what: string; count: number; left: number; by?: number; was: DebtState; state: DebtState }
   // Out of what the town keeps for them, `left` of it still kept; and bread it kept that has spoiled (town-g8u.3).
   | (Doer & { kind: 'collected'; what: string; count: number; left: number })
   | { kind: 'keptLost'; character: string; what: string; count: number }
@@ -233,7 +238,7 @@ export type EventData =
   // is told in the sentence only, with why (town-4rn.14): what happened to them, and nothing of
   // where to sleep instead. Only the ground rests a sleeper less than fully. `spirits`: the mood they fell
   // asleep in, which changed how fast they rested (workSpeed.ts).
-  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; spirits?: Spirits; mood?: FeelingKind }
+  | { kind: 'wokeUp'; playerId: string; reason: WokeUpReason; phase: PhaseId; half?: boolean; on?: 'straw bed' | 'lean-to'; spirits?: Spirits; mood?: FeelingKind }
   | { kind: 'timeOfDay'; phase: PhaseId }
   // Health (town-0jt.1) is in another band, better or worse; they died, and are `at` a place where one comes into the
   // town: `coins`, those they had, `talking`, in a conversation. And that someone in view died: where they were.
@@ -254,8 +259,9 @@ export type EventData =
   // Farm work ended: the cell being tilled (town-ryd.2), and of several how many were `asked` for and are done (town-8lk.10); or the tiles within reach sown or reaped,
   // `tiles` of them (town-ryd.3); `reason`: done, or what cut it short.
   | { kind: 'tilled'; playerId: string; x: number; y: number; reason: FarmEndReason; tiles?: number; asked?: number; where?: string; passed?: Passed[] }
-  | { kind: 'planted'; playerId: string; crop: string; tiles: number; reason: FarmEndReason }
-  | { kind: 'harvested'; playerId: string; crop: string; tiles: number; gained: number; reason: FarmEndReason }
+  // `owner`: whose field it was, if not theirs.
+  | { kind: 'planted'; playerId: string; crop: string; tiles: number; reason: FarmEndReason; owner?: string }
+  | { kind: 'harvested'; playerId: string; crop: string; tiles: number; gained: number; reason: FarmEndReason; owner?: string }
   // Watering a field ended (town-8lk.11): `tiles` watered; `waiting`: how many cells of it still wait; `spilt`: an open bucket was not empty.
   | { kind: 'watered'; playerId: string; tiles: number; waiting: number; reason: FarmEndReason; spilt?: boolean }
   // Milling ended (town-ryd.5): `count` wheat carried, milled when `reason` is done. Baking ended
@@ -315,11 +321,15 @@ export type EventData =
   | (LogData & { day: number })
   // Trades (town-3fb.5), each told to one of the two, `playerId`, about the `other`: an offer to them, a
   // trade done, an offer over without one (`mine`: they made it; `end` as they may know it). `give` and `want` are its maker's.
-  | { kind: 'tradeOffer'; playerId: string; other: string; offer: string; give: Side; want: Side; inPlaceOf?: { mine: boolean } & Terms }
+  | { kind: 'tradeOffer'; playerId: string; other: string; offer: string; give: Side; want: Side; job?: JobTerms; inPlaceOf?: { mine: boolean } & Terms }
   | { kind: 'tradeDone'; playerId: string; other: string; gave: Side; got: Side; coins: number; stored?: { kind: string; count: number }; debts?: DebtMade[] }
-  | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; end: ToldEnd }
+  | { kind: 'tradeOver'; playerId: string; other: string; mine: boolean; give: Side; want: Side; job?: JobTerms; end: ToldEnd }
   // A debt of theirs (epic town-g8u).
   | ({ kind: 'debt'; playerId: string } & DebtNews)
+  // A job of theirs (town-g8u.22).
+  | ({ kind: 'job'; playerId: string } & Omit<JobTold, 'news'>)
+  // Someone lets them work what is theirs, or no longer does (town-g8u.20).
+  | ({ kind: 'allowed'; playerId: string } & AllowedTold)
   // What the town kept for them has spoiled since they were last next to the board (town-g8u.3).
   | { kind: 'keptSpoiled'; playerId: string; what: string; count: number }
   // A command of theirs that they were answered is done was refused by the engine (town-gko.5). `character`: theirs.
@@ -684,6 +694,8 @@ const SINCE_FOODS = ['ateFood'];
 const SINCE_USED_TO = ['usedTo'];
 const SINCE_NOTICES = ['noticeEnding'];
 const SINCE_SAWMILL = ['takings', 'withered'];
+// These came later, with no contract of their own: such a CLI prints their `text`.
+const SINCE_HIRING = ['allowed', 'job'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
 // So did `notThere` (town-9uw), `movedAside` and `takenDown` (town-beo): what became of someone's goods is told to whoever can read it.
@@ -712,6 +724,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_NOTICES.map((k) => [k, NOTICES_CONTRACT]),
   ...SINCE_USED_TO.map((k) => [k, USED_TO_CONTRACT]),
   ...SINCE_SAWMILL.map((k) => [k, SAWMILL_CONTRACT]),
+  ...SINCE_HIRING.map((k) => [k, SAWMILL_CONTRACT]),
 ]);
 /** Whether a CLI that needs `contract` is told events of this kind. */
 export const knowsKind = (contract: string | undefined, kind: string) =>
@@ -1129,6 +1142,8 @@ export function tellEvent(
               ? 'Hunger wakes you: you are starving.'
               : data.half
                 ? 'You wake up, only half rested due to sleeping on the ground.'
+                : data.on
+                ? `You wake up ${data.on === 'lean-to' ? 'almost fully rested, as far as a lean-to rests you' : 'mostly rested, as far as a straw bed rests you'}.`
                 : 'You wake up rested.',
             ...(speed ? [speed] : []),
             time,
@@ -1166,7 +1181,7 @@ export function tellEvent(
       return { ...base, position: { x, y }, reason, ...run, text: tilledText(reason, run) };
     }
     case 'planted':
-      return { ...base, crop: data.crop, tiles: data.tiles, reason: data.reason, text: plantedText(data.crop, data.tiles, data.reason, !knows(tell.contract, ECONOMY_CONTRACT)) };
+      return { ...base, crop: data.crop, tiles: data.tiles, reason: data.reason, text: plantedText(data.crop, data.tiles, data.reason, !knows(tell.contract, ECONOMY_CONTRACT), data.owner) };
     case 'harvested':
       return {
         ...base,
@@ -1174,7 +1189,7 @@ export function tellEvent(
         tiles: data.tiles,
         gained: data.gained,
         reason: data.reason,
-        text: harvestedText(data.tiles, data.gained, data.crop, data.reason),
+        text: harvestedText(data.tiles, data.gained, data.crop, data.reason, data.owner),
       };
     case 'watered': {
       const { tiles, waiting, reason, spilt } = data;
@@ -1253,6 +1268,7 @@ export function tellEvent(
     case 'debtMade':
     case 'debtPaid':
     case 'debtMoved':
+    case 'jobMoved':
     case 'collected':
     case 'keptLost':
     case 'offerEnded':
@@ -1282,9 +1298,9 @@ export function tellEvent(
     case 'dayEnded':
       return base;
     case 'tradeOffer': {
-      const { offer, give, want, inPlaceOf } = data;
+      const { offer, give, want, job, inPlaceOf } = data;
       const them = named(data.other);
-      return { ...base, offer, with: them, give, want, ...(inPlaceOf ? { inPlaceOf } : {}), text: offerText(them.name, data, inPlaceOf, today) };
+      return { ...base, offer, with: them, give, want, ...(job ? { job } : {}), ...(inPlaceOf ? { inPlaceOf } : {}), text: offerText(them.name, data, inPlaceOf, today) };
     }
     case 'tradeDone': {
       const { gave, got, coins, stored, debts } = data;
@@ -1292,16 +1308,24 @@ export function tellEvent(
       return { ...base, with: them, gave, got, coins, ...(stored ? { stored } : {}), ...(debts ? { debts } : {}), text: tradedText(them.name, gave, got, coins, stored) };
     }
     case 'tradeOver': {
-      const { mine, give, want, end } = data;
+      const { mine, give, want, job, end } = data;
       const them = named(data.other);
-      const offer = { from: mine ? me : data.other, to: mine ? data.other : me, give, want };
+      const offer = { from: mine ? me : data.other, to: mine ? data.other : me, give, want, ...(job ? { job } : {}) };
       const by = end.by && { by: end.by === me ? 'you' : 'them' };
-      return { ...base, with: them, mine, give, want, how: end.how, ...by, text: overText(offer, end, (id) => named(id).name, me) };
+      return { ...base, with: them, mine, give, want, ...(job ? { job } : {}), how: end.how, ...by, text: overText(offer, end, (id) => named(id).name, me) };
     }
     case 'debt': {
       const { kind: _, playerId: __, with: other, ...told } = data;
       // By name alone: the other may not be in the town.
       return { ...base, ...told, with: { name: other }, text: debtToldText(data) };
+    }
+    case 'job': {
+      const { kind: _, playerId: __, with: other, ...told } = data;
+      return { ...base, ...told, with: { name: other }, text: jobToldText({ ...data, news: 'job' }) };
+    }
+    case 'allowed': {
+      const { kind: _, playerId: __, with: owner, ...told } = data;
+      return { ...base, ...told, with: { name: owner }, text: allowedToldText(data) };
     }
     case 'chapter': {
       const { kind: _, playerId: __, ...told } = data;

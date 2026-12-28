@@ -27,8 +27,8 @@ import { rowsNow } from './aiTown/asOf';
 import { BUILDS } from './aiTown/builds';
 import { whyNotThere } from './aiTown/ground';
 import { loadMap } from './aiTown/loadMap';
-import { placedId } from './aiTown/placed';
-import { loadSoil } from './aiTown/rows';
+import { placedId, unpack } from './aiTown/placed';
+import { loadPlaced, loadSoil } from './aiTown/rows';
 import { FISHING_SPOT } from './aiTown/reach';
 import { isTool } from './aiTown/tools';
 import { isTree } from './aiTown/trees';
@@ -380,7 +380,7 @@ export const place = internalMutation({
       if (!map.things?.some((t) => t.id === placedId(kind, x, y))) throw new Error(`There is no ${kind} with its corner on (${x}, ${y})`);
     } else {
       const { soil } = rowsNow({ soil: await loadSoil(ctx.db, world) }, world.clock);
-      const whyNot = whyNotThere({ kind, x, y, owned: !!character }, { map, soil });
+      const whyNot = whyNotThere({ kind, x, y, owned: !!character }, { map, soil }, unpack(await loadPlaced(ctx.db, world)).placed);
       if (whyNot) throw new Error(whyNot);
     }
     await insertInput(ctx, worldId, 'setPlaced', { ...placed, ...(character && BUILDS[kind]?.owned ? { owner: { character: character._id, name: character.name } } : {}) });

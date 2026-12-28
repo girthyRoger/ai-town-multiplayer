@@ -14,6 +14,7 @@ import { Town, command, handsOf } from './command';
 import { BoardDebt, CantPay, Debt, DebtState, debtStateValidator } from './debt';
 import { debtText } from './debtWords';
 import type { Game } from './game';
+import { nextNumber } from './jobs';
 import { tellNews } from './happenings';
 import { atBoard, keepCoins, keepGoods } from './kept';
 import { outCold } from './rest';
@@ -63,7 +64,7 @@ export function writeDown(town: Pick<Town, 'world' | 'playerOf' | 'nameOf'>, { i
     side.flatMap(({ what, count, when }) => (when === 'now' ? [] : [{ owes: party(owes), owed: party(owed), what, count, left: count, by: when.by, made: today.day, offer: id, state: 'outstanding' as const }])),
   );
   return made.map((terms) => {
-    const debt: Debt = { number: world.debts.length + 1, ...terms };
+    const debt: Debt = { number: nextNumber(world), ...terms };
     world.debts = [...world.debts, debt];
     return { what: 'debtMade', debt };
   });
@@ -76,11 +77,13 @@ export const overdueNow = (debts: Debt[]): Overdue =>
 
 /** Another day of the chapter: what was due before `today`, and is not paid, is overdue. */
 export const dayComes = (world: Town['world'], today: number): DebtHappened[] =>
-  world.debts.filter((d) => d.state === 'outstanding' && d.by < today).map((d) => move(world, d, 'overdue'));
+  world.debts.filter((d) => d.state === 'outstanding' && d.by !== undefined && d.by < today).map((d) => move(world, d, 'overdue'));
 
 /** The chapter has ended: what is not paid by then is unpaid at its end, whether its day has passed or not. */
 export const leftUnpaid = (world: Town['world']): DebtHappened[] => world.debts.filter(isOpen).map((d) => move(world, d, 'unpaid'));
 
+/** What has no day after what has one. */
+const byDay = (a: Debt, b: Debt) => (a.by ?? 1e9) - (b.by ?? 1e9);
 /**
  * What a character owes and is owed, for their own `look`: the soonest day first. Once the chapter has ended, until
  * another starts, what was left unpaid.
@@ -90,11 +93,11 @@ export function debtsView(world: Pick<Town['world'], 'debts' | 'chapterNow' | 'c
   return world.debts
     .filter((d) => isOpen(d) || d.state === 'unpaid')
     .filter((d) => d.owes.character === character || d.owed.character === character)
-    .sort((a, b) => a.by - b.by || a.number - b.number)
+    .sort((a, b) => byDay(a, b) || a.number - b.number)
     .map((d) => {
       const mine = d.owes.character === character;
       const { number, what, count, left, by, made, state } = d;
-      return { number, mine, with: { name: (mine ? d.owed : d.owes).name }, what, count, left, by, made, state, text: debtText(d, character!, today?.day) };
+      return { number, mine, with: { name: (mine ? d.owed : d.owes).name }, what, count, left, ...(by === undefined ? {} : { by }), made, state, text: debtText(d, character!, today?.day) };
     });
 }
 
@@ -103,16 +106,19 @@ export function debtsView(world: Pick<Town['world'], 'debts' | 'chapterNow' | 'c
  * soonest day first, so that what is longest overdue is at the top; then what is paid, the latest first.
  */
 export function debtsUp(debts: Debt[]): BoardDebt[] {
-  const closed = ({ state }: Debt) => (state === 'paid' || state === 'paidLate' ? 1 : 0);
-  return [...debts]
+  const closed = ({ state }: Pick<Debt, 'state'>) => (state === 'paid' || state === 'paidLate' ? 1 : 0);
+  // What is owed for a job is told with it (jobs.ts).
+  return debts
+    .flatMap(({ by, ...d }) => (by === undefined ? [] : [{ ...d, by }]))
     .sort((a, b) => closed(a) - closed(b) || (closed(a) ? (b.paidOn ?? 0) - (a.paidOn ?? 0) || b.number - a.number : a.by - b.by || a.number - b.number))
     .map(({ number, owes, owed, what, count, left, by, state, paidOn }) => ({ number, owes: owes.name, owed: owed.name, what, count, left, by, state, ...(paidOn === undefined ? {} : { paidOn }) }));
 }
 
-/** A character has been deleted (town-gko.5): their debts stay on the record under the name they had, and go on as others do. */
+/** A character has been deleted (town-gko.5): their debts and jobs stay on the record under the name they had, and go on as others do. */
 export const partyGone = (world: Town['world'], character: string) => {
   const left = <P extends Debt['owes']>(party: P): P => (party.character === character ? { ...party, gone: true } : party);
   world.debts = world.debts.map((d) => ({ ...d, owes: left(d.owes), owed: left(d.owed) }));
+  world.jobs = world.jobs.map((j) => ({ ...j, hirer: left(j.hirer), worker: left(j.worker) }));
 };
 
 // ---------------------------------------------------------------------------
