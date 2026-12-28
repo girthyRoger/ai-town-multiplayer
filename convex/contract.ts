@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.19.2';
+export const SERVER_VERSION = '0.20.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -132,7 +132,9 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // The event kinds `movedAside` and `takenDown`, both with `text`, are told to a CLI from 0.4.15 on, as `seen` is, and the feeling
 // `sleptByFire` to any that is told of feelings, with no addition of their own. So is `text` in the reply to `accept` and to an `invite` that
 // is a yes to theirs, and on the event `accepted` (who walks over, and who goes on with what), to any that knows the work: a CLI may ignore it.
-export const SERVED_CONTRACTS = ['0.4.18', '0.3.0', '0.2.1'];
+// 0.4.19 adds titles to notices (town-7wv): `title` and `renew` of `notice`, `title` in its reply and in the section `notices`, and `did` `renewed`.
+// The event kind `noticeEnding`, with `text`, and what `seen` says of the board (`board`, `trust`, and in its `text`) are told to a CLI from 0.4.18 on.
+export const SERVED_CONTRACTS = ['0.4.19', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
 export const EPIC_CONTRACT = '0.4.0';
@@ -185,6 +187,8 @@ export const SAWMILL_CONTRACT = '0.4.18';
 export const HOMES_CONTRACT = '0.4.18';
 /** The contract that adds notices on the board (town-8lk.40). */
 export const NOTICES_CONTRACT = '0.4.18';
+/** The contract that adds titles to notices, and renewing them (town-7wv). */
+export const TITLES_CONTRACT = '0.4.19';
 
 // CLIs from before versions send no contract; they were built for 0.1.0.
 export const UNVERSIONED_CLI_CONTRACT = '0.1.0';
