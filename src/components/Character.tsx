@@ -6,7 +6,7 @@ import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
 import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
 import { loadSpritesheet } from './spritesheets.ts';
 import { artUrl } from '../art.ts';
-import { CARRIED_HEIGHT, StackItem } from './Stacks.tsx';
+import { StackItem, carriedHeight } from './Stacks.tsx';
 import type { WorkKind } from '../../convex/aiTown/works.ts';
 import { Carrying, WATER } from '../../convex/aiTown/stacks.ts';
 
@@ -60,6 +60,7 @@ const WORK_ANIMATIONS: Record<WorkKind, { kind: string; frames?: number }> = {
   // The nearest that the pack has to hammering.
   building: { kind: 'axe' },
   repairing: { kind: 'axe' },
+  woodworking: { kind: 'axe' },
   forging: { kind: 'axe' },
   smelting: { kind: 'lift' },
   sawing: { kind: 'lift' },
@@ -220,7 +221,7 @@ export const Character = ({
   const bucket = (i: number) =>
     carrying && buckets[i] && <StackItem key={i} item={carrying} x={buckets[i].x * mirror} y={buckets[i].y + drop} />;
   // Bubbles, the hunger cloud and the emoji start above what is carried, so neither hides the other.
-  const top = HEAD_TOP - (overhead ? CARRIED_HEIGHT : 0);
+  const top = HEAD_TOP - (overhead ? carriedHeight(overhead.kind) : 0);
 
   // The same list on every render: a new one would start the animation again, and so render again.
   const frames = work?.frames;

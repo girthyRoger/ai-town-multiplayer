@@ -1,6 +1,7 @@
 import { BUILDS } from '../convex/aiTown/builds';
-import type { Placed } from '../convex/aiTown/placed';
-import { ownerOf, buildingStage, isRunDown, materialsOf } from './buildings';
+import { addPlaced, type Placed } from '../convex/aiTown/placed';
+import { slotCorner } from '../convex/aiTown/rooms';
+import { facingOf, ownerOf, buildingStage, isRunDown, materialsOf } from './buildings';
 
 const BRAM = { character: 'character:bram', name: 'Bram' };
 const site = (done: number) => ({ brought: [], done });
@@ -39,4 +40,12 @@ test('the public building is run-down while its stove is half worn or more', () 
   const things = [{ id: 'stove:1', kind: 'stove' }, { id: 'oven:1', kind: 'oven' }];
   const worn = (id: string, wear: number) => isRunDown(new Map([[id, { id, wear }]]), things);
   expect([worn('stove:1', 50), worn('stove:1', 49), worn('oven:1', 90), isRunDown(new Map(), things)]).toEqual([true, false, false, false]);
+});
+
+test('each chair in a house is turned to the table', () => {
+  const placed = new Map<string, Placed>();
+  const { id } = addPlaced({ placed }, { kind: 'house', x: 2, y: 2 });
+  const { x: x0, y: y0 } = slotCorner(placed.get(id)!.room!);
+  const turned = ([[5, 6], [6, 6], [4, 7], [7, 7]] as const).map(([x, y]) => facingOf(placed, { x: x0 + x, y: y0 + y, area: id }));
+  expect(turned).toEqual(['down', 'down', 'right', 'left']);
 });

@@ -1,14 +1,15 @@
 import * as PIXI from 'pixi.js';
 import { AnimatedSprite, Container, Graphics, Sprite } from '@pixi/react';
-import { ReactNode, useCallback, useEffect, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { BUILDS, closedBy } from '../../convex/aiTown/builds.ts';
 import type { Cells } from '../../convex/aiTown/cells.ts';
+import { FITTINGS } from '../../convex/aiTown/fittings.ts';
 import type { Placed as PlacedThing } from '../../convex/aiTown/placed.ts';
 import type { ThingState } from '../../convex/aiTown/things.ts';
 import type { WorldMap } from '../../convex/aiTown/worldMap.ts';
-import { PUBLIC_HOUSE, buildingStage, isBuilding, isRunDown } from '../buildings.ts';
+import { PUBLIC_HOUSE, buildingStage, facingOf, isBuilding, isRunDown } from '../buildings.ts';
 import { useArt } from '../hooks/useArt.ts';
-import { BuildingStage, Drawn, FIRE_PICTURES, buildingPicture, thingPicture } from '../pictures.ts';
+import { BuildingStage, Drawn, FIRE_PICTURES, LIGHTS, THING_PICTURES, buildingPicture, thingPicture } from '../pictures.ts';
 import { Fire } from './Fires.tsx';
 import { MAP_SHEETS, SPRITE_SPEED } from './PixiStaticMap.tsx';
 import { loadSpritesheet } from './spritesheets.ts';
@@ -76,9 +77,18 @@ function SmallThing({ picture: { name, x, y, w, h } }: { picture: Drawn }) {
   return picture ? <Sprite texture={picture} x={x} y={y} /> : <Graphics draw={drawPlain} />;
 }
 
-type Standing = Pick<PlacedThing, 'id' | 'kind' | 'x' | 'y' | 'site' | 'owner'>;
+/** What is lit, frame after frame, over how it is unlit without them. */
+function Light({ kind }: { kind: string }) {
+  const { name, frames: count, x, y, w, h } = LIGHTS[kind];
+  const art = useArt(name);
+  const frames = useMemo(() => (art ? Array.from({ length: count }, (_, i) => new PIXI.Texture(art.baseTexture, new PIXI.Rectangle(i * w, 0, w, h))) : undefined), [art, count, w, h]);
+  if (frames) return <AnimatedSprite textures={frames} isPlaying animationSpeed={SPRITE_SPEED} x={x} y={y} />;
+  return art === undefined ? null : <SmallThing picture={THING_PICTURES[kind]} />;
+}
 
-function Look({ thing, states, tileDim }: { thing: Standing; states: ReadonlyMap<string, ThingState>; tileDim: number }) {
+type Standing = Pick<PlacedThing, 'id' | 'kind' | 'x' | 'y' | 'site' | 'owner' | 'area'>;
+
+function Look({ thing, placed, states, tileDim }: { thing: Standing; placed: ReadonlyMap<string, PlacedThing>; states: ReadonlyMap<string, ThingState>; tileDim: number }) {
   const { kind, site } = thing;
   if (isBuilding(kind)) {
     const stage = buildingStage(thing);
@@ -89,7 +99,8 @@ function Look({ thing, states, tileDim }: { thing: Standing; states: ReadonlyMap
       </Building>
     );
   }
-  const picture = thingPicture(thing, states);
+  if (!site && Object.hasOwn(LIGHTS, kind)) return <Light kind={kind} />;
+  const picture = thingPicture(thing, states, facingOf(placed, thing));
   return (
     <Container alpha={site ? UNFINISHED : 1}>
       {picture && <SmallThing picture={picture} />}
@@ -98,7 +109,7 @@ function Look({ thing, states, tileDim }: { thing: Standing; states: ReadonlyMap
   );
 }
 
-const bottomOf = ({ kind, y }: Standing) => y + (BUILDS[kind]?.size[1] ?? 1);
+const bottomOf = ({ kind, y }: Standing) => y + ((BUILDS[kind] ?? FITTINGS[kind])?.size[1] ?? 1);
 
 type Props = { map: WorldMap; placed: ReadonlyMap<string, PlacedThing>; states: ReadonlyMap<string, ThingState>; area: string | undefined };
 
@@ -116,7 +127,7 @@ export function Placed({ map: { things, places, tileDim }, placed, states, area 
         .sort((a, b) => bottomOf(a) - bottomOf(b) || Number(!isBuilding(a.kind)) - Number(!isBuilding(b.kind)))
         .map((thing) => (
           <Container key={thing.id} x={thing.x * tileDim} y={thing.y * tileDim}>
-            <Look thing={thing} states={states} tileDim={tileDim} />
+            <Look thing={thing} placed={placed} states={states} tileDim={tileDim} />
           </Container>
         ))}
     </Container>

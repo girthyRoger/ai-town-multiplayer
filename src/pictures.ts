@@ -1,6 +1,7 @@
 import { WORKBENCH } from '../convex/aiTown/builds';
 import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
 import { ANVIL, COUNTER, FIREPLACE, FURNACE, MILLSTONE, SAW_BENCH } from '../convex/aiTown/fittings';
+import type { Faces } from '../convex/aiTown/fittings';
 import { CropStage } from '../convex/aiTown/soil';
 import { WATER } from '../convex/aiTown/stacks';
 import { CHEST } from '../convex/aiTown/stores';
@@ -9,14 +10,18 @@ import { COPPER_ROCK, IRON_ROCK, RUBBLE } from '../convex/aiTown/toldKinds';
 
 // Which of the page's pictures (data/art/manifest.json, `ui.images`) shows what.
 
+// Furniture that is too large to be carried as it stands has a small picture of its own.
+const DRAWN_SMALL = new Set(['bed', 'table', 'chair']);
 /**
  * The picture of a kind of goods: named as the kind is, so a new kind needs only its picture in the manifest, and one
  * of it `-stale` if it spoils. Until it has them it is drawn as a plain marker.
  */
-export const goodsPicture = (kind: string, stale = false) => (kind === WATER ? 'bucket' : kind.replaceAll(' ', '-') + (stale ? '-stale' : ''));
+export const goodsPicture = (kind: string, stale = false) => (kind === WATER ? 'bucket' : DRAWN_SMALL.has(kind) ? `${kind}-carried` : kind.replaceAll(' ', '-') + (stale ? '-stale' : ''));
 
-/** How big it is, px: a bucket is cut to its own pixels, as it hangs from a hand. */
-export const goodsSize = (kind: string) => (kind === WATER ? { w: 7, h: 9 } : { w: 16, h: 16 });
+// Those that are cut to their own pixels: a bucket hangs from a hand, and furniture is as it stands.
+const SIZES: Record<string, { w: number; h: number }> = { [WATER]: { w: 7, h: 9 }, candlestick: { w: 9, h: 13 }, 'potted plant': { w: 11, h: 14 } };
+/** How big it is, px. */
+export const goodsSize = (kind: string) => SIZES[kind] ?? { w: 16, h: 16 };
 
 /** How a building is drawn: as its site is worked on, standing, and once it is abandoned. */
 export type BuildingStage = 'marked' | 'frame' | 'walls' | 'standing' | 'overgrown';
@@ -36,18 +41,33 @@ export const THING_PICTURES: Record<string, Drawn> = {
   [MILLSTONE]: { name: 'millstone', x: 0, y: 1, w: 17, h: 15 },
   // Under a sawmill's roof, which is drawn without it.
   [SAW_BENCH]: { name: 'saw-bench', x: 0, y: 1, w: 17, h: 15 },
-  // It has no picture of its own yet: a plain table is the nearest there is.
-  [COUNTER]: { name: 'draughts-table', x: -6, y: -6, w: 22, h: 22 },
+  [COUNTER]: { name: 'counter', x: -2, y: -3, w: 18, h: 19 },
   [BED]: { name: 'bed', x: -1, y: -2, w: 18, h: 34 },
   // The public building's is in the picture of its room as well, in the same place.
   [CHEST]: { name: 'chest', x: 1, y: -2, w: 16, h: 16 },
+  table: { name: 'table', x: 0, y: -4, w: 32, h: 19 },
+  // As it faces the room; by the way it is turned, in CHAIRS.
+  chair: { name: 'chair-front', x: 2, y: -3, w: 11, h: 18 },
+  'potted plant': { name: 'potted-plant', x: 2, y: 1, w: 11, h: 14 },
+  // While it is not lit: LIGHTS has how it burns.
+  candlestick: { name: 'candlestick', x: 3, y: 2, w: 9, h: 13 },
   [COPPER_ROCK]: { name: 'copper-rock', x: 0, y: 0, w: 16, h: 16 },
   [IRON_ROCK]: { name: 'iron-rock', x: 0, y: 0, w: 16, h: 16 },
   [RUBBLE]: { name: 'mined-rock', x: 0, y: 0, w: 16, h: 16 },
 };
-/** How one is drawn now: a rock that was mined is rubble until its ore is back (town-beo.6). */
-export const thingPicture = ({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, states: ReadonlyMap<string, ThingState>): Drawn | undefined =>
-  THING_PICTURES[states.get(id)?.minedFor === undefined ? kind : RUBBLE];
+/** A chair by the way it faces: at the left end of a table, to the right. */
+export const CHAIRS: Record<Faces, Drawn> = {
+  down: THING_PICTURES.chair,
+  up: { name: 'chair-back', x: 2, y: -1, w: 11, h: 16 },
+  right: { name: 'chair-left', x: 3, y: -3, w: 10, h: 18 },
+  left: { name: 'chair-right', x: 3, y: -3, w: 10, h: 18 },
+};
+/** How one is drawn now: a rock that was mined is rubble until its ore is back (town-beo.6), and a chair is turned to its table. */
+export const thingPicture = ({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, states: ReadonlyMap<string, ThingState>, faces?: Faces): Drawn | undefined =>
+  kind === 'chair' && faces ? CHAIRS[faces] : THING_PICTURES[states.get(id)?.minedFor === undefined ? kind : RUBBLE];
+
+/** What gives light where it is placed, and is always lit there: a picture whose `frames` are side by side, each `w` wide. */
+export const LIGHTS: Record<string, Drawn & { frames: number }> = { candlestick: { name: 'candlestick-lit', frames: 4, x: 1, y: -17, w: 16, h: 32 } };
 
 /** The picture of a thing with a fire while it is out, and the one while it burns, whose `frames` are side by side. */
 export type FirePicture = Drawn & { lit: string; frames: number };

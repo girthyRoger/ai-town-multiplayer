@@ -290,7 +290,7 @@ function furnitureTold(on: Reading): BookSection[] {
     `Put in the materials, up to ${Math.max(...Object.values(CONTAINERS[WORKBENCH]))} of a kind, with a hammer on your belt.`,
     ...madeLines(recipesOf('building').filter(([makes]) => isFurniture(makes))),
     ...elsewhere.map((kind) => `${capital(aThing(kind))} is forged: see "${TITLES[RECIPES[kind].book]}".`),
-    'A piece fills your arms, and is of use once placed in your house.',
+    'A piece is of use once placed in your house.',
   ]);
 }
 
@@ -305,8 +305,8 @@ function building(on: Reading): BookSection[] {
     ]),
     ...section('What each takes', Object.keys(BUILDS).filter((kind) => BOOK_OF.builds(kind) === 'building').map(buildLine)),
     ...section('Raising it', [
-      'Anyone may carry materials to a site, and work there with the tool for it. What is done stays done, and two take half the time. It belongs to whoever marked the ground. A mallet does for a hammer.',
-      `"${TITLES.tools}" tells how fast each hammer is.`,
+      'Anyone may carry materials to a site, and work there with the tool for it. Two take half the time. It belongs to whoever marked the ground. A mallet does for a hammer.',
+      `How fast each hammer is, is in "${TITLES.tools}".`,
       ...(raising ? [`Each log or plank is a piece of work: ${timeText(raising.pieceMs)} with a mallet, or with bare hands where they will do, and ${raising.pieceEnergy}% of your energy. Nails and a blade are no work, but have to be there before the last piece.`] : []),
     ]),
     ...section('Sawing', [...recipesOf('building').filter(([, { doing }]) => doing === 'sawing').map(([makes, recipe]) => `${capital(makes)}: ${takesText(recipe)} out of your arms at ${readyPlace(on, recipe.at!)}, ${timeText(recipe.ms)}.`), armsLine('building')]),
