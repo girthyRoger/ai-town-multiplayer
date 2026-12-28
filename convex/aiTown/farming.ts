@@ -235,9 +235,9 @@ export const directionOf = (query: string): Direction | undefined =>
   DIRECTIONS.find((d) => d === query.trim().toLowerCase());
 
 // Why farm work ended: done (the tile; or no such cell left in the field), the arms too full for it,
-// the buckets empty, or cut short by something else. `spoiled`: the cell being tilled can't be soil any more.
+// the buckets empty, or cut short by something else. `spoiled`: the cell being tilled can't be soil any more. `disallowed`: the field is another's, who no longer lets them.
 export type CutShort = 'moved' | 'stopped' | 'talking' | 'fainted' | 'asleep' | 'died';
-export type FarmEndReason = 'done' | 'armsFull' | 'empty' | 'spoiled' | CutShort;
+export type FarmEndReason = 'done' | 'armsFull' | 'empty' | 'spoiled' | 'disallowed' | CutShort;
 
 /** What `plant` is asked, a crop each, as the words after `town`. */
 export const plantActions = (crops: string[]) => crops.map((crop) => `plant ${crop}`);
@@ -284,6 +284,7 @@ const WHY: Record<Exclude<FarmEndReason, 'done'>, string> = {
   armsFull: 'Your arms are full.',
   empty: 'Your buckets are empty.',
   spoiled: "That cell can't be tilled any more.",
+  disallowed: 'You may no longer work this field.',
 };
 const cells = (n: number) => (n === 0 ? 'no cells' : n === 1 ? '1 cell' : `${n} cells`);
 
@@ -329,11 +330,13 @@ const oneTilledText = (reason: FarmEndReason) =>
  */
 const growsText = (crop: string, noBooks: boolean) =>
   `${crop[0].toUpperCase()}${crop.slice(1)} grows only while it is watered${noBooks ? `, and ripens after about ${Math.round(CROPS[crop].ripensMs / DAY_MS)} town days of that` : ''}.`;
-export const plantedText = (crop: string, done: number, reason: FarmEndReason, noBooks = false) =>
-  `You sowed ${cells(done)}. ${done ? `${growsText(crop, noBooks)} ` : ''}${reason === 'done' ? 'No bare soil is left in your field.' : WHY[reason]}`;
+/** `owner`: whose it is, if it is not one's own. */
+const whoseField = (owner?: string) => (owner ? `${owner}'s field` : 'your field');
+export const plantedText = (crop: string, done: number, reason: FarmEndReason, noBooks = false, owner?: string) =>
+  `You sowed ${cells(done)}. ${done ? `${growsText(crop, noBooks)} ` : ''}${reason === 'done' ? `No bare soil is left in ${whoseField(owner)}.` : WHY[reason]}`;
 
-export const harvestedText = (done: number, gained: number, crop: string, reason: FarmEndReason) =>
-  `You harvested ${cells(done)}${done ? `: ${told({ kind: crop, count: gained })}` : ''}. ${reason === 'done' ? `No ripe ${wordFor(crop, 0)} ${areSeveral(crop, 0) ? 'are' : 'is'} left in your field.` : reason === 'armsFull' ? 'Your arms have no room for more.' : WHY[reason]}`;
+export const harvestedText = (done: number, gained: number, crop: string, reason: FarmEndReason, owner?: string) =>
+  `You harvested ${cells(done)}${done ? `: ${told({ kind: crop, count: gained })}` : ''}. ${reason === 'done' ? `No ripe ${wordFor(crop, 0)} ${areSeveral(crop, 0) ? 'are' : 'is'} left in ${whoseField(owner)}.` : reason === 'armsFull' ? 'Your arms have no room for more.' : WHY[reason]}`;
 
 /** `waiting`: how many cells of the field still wait for water; `spilt`: a bucket they had opened was not empty. */
 export function wateredText(done: number, reason: FarmEndReason, waiting: number, spilt?: boolean): string {

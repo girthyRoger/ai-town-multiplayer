@@ -47,6 +47,7 @@ function kindAsked(name: string, contract: string | undefined): string {
   if (kind && knowsThing(contract, kind)) return kind;
   const piece = stackKindOf(name);
   if (piece && isFurniture(piece) && knowsStack(contract, piece)) throw new ConvexError(madeNow(piece, contract));
+  if (kind) throw new ConvexError(`Building ${aThing(kind)} needs a newer town CLI. Update the town CLI.`);
   const all = Object.keys(BUILDS).filter((k) => knowsThing(contract, k));
   throw new ConvexError(`"${name.trim()}" is nothing you can build. You can build ${listNames(all.map((k) => aThing(buildRow(k)!.names[0])))}.`);
 }

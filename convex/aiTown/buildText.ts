@@ -1,7 +1,8 @@
 // What players are told of placing and raising what they build (epics town-p59, town-b4k, town-beo). Never what a building takes,
-// nor how much more of it a site wants: that is in the books.
+// nor how much more of it a site wants: that is in the books, but for rough shelter's (shelter.ts).
 import { buildRow, doorstep } from './building';
-import { BUILDING_SITE, footprint } from './builds';
+import { shelterTold } from './bookOf';
+import { BUILDING_SITE, LEAN_TO, STRAW_BED, footprint } from './builds';
 import { cellText, keyed, whereText } from './cells';
 import { CUT_SHORT, CutShort } from './farming';
 import { FIRE_PIT } from './fires';
@@ -46,6 +47,11 @@ export const takenDownText = (placed: Pick<Placed, 'kind' | 'owner' | 'site'>, r
 
 export type GroundRefused =
   | { reason: 'noKind' | 'inside' | 'outOfSight' | 'outOfReach' }
+  // Someone else was just before them.
+  | { reason: 'taken' }
+  // Of a lean-to: there is no straw bed there. And of it, or of straw: what it would go over, or into, is another's.
+  | { reason: 'noStraw' }
+  | { reason: 'notTheirs'; kind: string; owner: string }
   | { reason: 'misfit'; kind: string; found: Misfit[] };
 
 /** Why the ground can't be held for it. */
@@ -61,10 +67,16 @@ export function groundRefusal(plan: GroundRefused, { kind, x, y }: Spot): string
       return `${capital(aThing(nameOf(kind)))} is built where you are: ${cellText({ x, y })} is not next to you.`;
     case 'misfit':
       return misfitText(plan.kind, plan.found);
+    case 'taken':
+      return `The place for ${aThing(nameOf(kind))} is taken by now.`;
+    case 'noStraw':
+      return `${capital(aThing(nameOf(kind)))} goes over a straw bed, and there is none at ${cellText({ x, y })}. ${shelterTold(STRAW_BED)}`;
+    case 'notTheirs':
+      return `That ${plan.kind} is ${plan.owner}'s, and only ${plan.owner} can have ${aThing(nameOf(kind))} built there.`;
   }
 }
 /** With no cell named: none of those in reach will do. */
-export const noSpotText = (kind: string) => `There's no place within reach for ${aThing(nameOf(kind))}: it needs open grass, with a gap of one cell all round it that can be walked.`;
+export const noSpotText = (kind: string) => kind === LEAN_TO ? `There's no straw bed of yours within reach for a lean-to to go over. ${shelterTold(STRAW_BED)}` : `There's no place within reach for ${aThing(nameOf(kind))}: it needs open grass, with a gap of one cell all round it that can be walked.`;
 
 /** Why the work can't begin. */
 export function workRefusal({ reason, at }: WorkRefusedAt, reader?: Reader): string {

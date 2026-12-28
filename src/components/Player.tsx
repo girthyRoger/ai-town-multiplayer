@@ -12,6 +12,8 @@ import { WorldMap } from '../../convex/aiTown/worldMap.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
 import { hungerState } from '../../convex/aiTown/hunger.ts';
 import { workOf } from '../../convex/aiTown/crafting.ts';
+import { LEAN_TO } from '../../convex/aiTown/builds.ts';
+import { isShelter } from '../../convex/aiTown/shelter.ts';
 import { chairAt } from '../../convex/aiTown/seating.ts';
 import { useRef } from 'react';
 import { gesture } from './gesture.ts';
@@ -19,6 +21,9 @@ import { gesture } from './gesture.ts';
 /** What the page has a panel open for: a character, a thing by its id, or the field that a cell of soil is in (ThingPanels.tsx). */
 export type Selected = { kind: 'player'; id: GameId<'players'> } | { kind: 'thing'; id: string } | { kind: 'field'; plot: string } | { kind: 'draughts'; id: string };
 export type SelectElement = (element?: Selected) => void;
+
+// Where someone is placed, px from the first cell of the straw they sleep on, so that the lying body is across the middle of it.
+const ON_STRAW = { x: 10, y: 3 };
 
 const logged = new Set<string>();
 
@@ -108,6 +113,8 @@ export const Player = ({
   // Asleep in a bed (town-4rn.4): the pack's sleep pose, placed from the bed's top cell (its
   // pillow end), whatever cell of the bed the server keeps the sleeper on.
   const bed = player.sleep?.thingId ? game.worldMap.things.find((t) => t.id === player.sleep!.thingId) : undefined;
+  // On straw, in a lean-to or none (town-4rn.19): lying across it, over both of its cells.
+  const straw = bed && isShelter(bed.kind) ? bed.cells[0] : undefined;
   const bedAt = bed
     ? { x: Math.min(...bed.cells.map(([x]) => x)), y: Math.min(...bed.cells.map(([, y]) => y)) }
     : undefined;
@@ -118,12 +125,12 @@ export const Player = ({
   // Where they are is replayed a little late, what they do is not: work shows once their walk has, and turned the way
   // they stand now, or the first moments of it (a line thrown out, town-8lk.1) would face the wrong way.
   const working = historicalLocation.speed > 0 ? undefined : workOf(player);
-  const facing = chair?.facing ?? (working ? player.facing : { dx: historicalLocation.dx, dy: historicalLocation.dy });
+  const facing = straw ? { dx: 1, dy: 0 } : chair?.facing ?? (working ? player.facing : { dx: historicalLocation.dx, dy: historicalLocation.dy });
   return (
     <>
       <Character
-        x={at.x * tileDim + tileDim / 2}
-        y={at.y * tileDim + tileDim / 2}
+        x={straw ? straw[0] * tileDim + ON_STRAW.x : at.x * tileDim + tileDim / 2}
+        y={straw ? straw[1] * tileDim + ON_STRAW.y : at.y * tileDim + tileDim / 2}
         orientation={orientationDegrees(facing)}
         isMoving={!chair && historicalLocation.speed > 0}
         seated={!!chair}
@@ -131,7 +138,8 @@ export const Player = ({
         isSpeaking={isSpeaking && !showCloud && !asleep}
         hunger={showCloud ? cloud : undefined}
         fainted={hunger === 'fainted'}
-        asleep={asleep ? (bed ? 'bed' : 'ground') : undefined}
+        asleep={asleep ? (bed && !straw ? 'bed' : 'ground') : undefined}
+        hidesZs={bed?.kind === LEAN_TO}
         eating={eating && !bubble}
         carrying={player.carrying}
         working={working}

@@ -7,7 +7,7 @@
 // the stores in memory, under its id.
 
 import { Infer, v } from 'convex/values';
-import { BUILDS, spotsOf } from './builds';
+import { BUILDS, LEAN_TO, spotsOf } from './builds';
 import { tickHeld } from './containers';
 import { tickFires } from './fires';
 import { FITTINGS } from './fittings';
@@ -15,6 +15,7 @@ import type { Rents } from './rents';
 import { freeSlot, slotCorner } from './rooms';
 import { whoValidator } from './soil';
 import type { Stores } from './stores';
+import { roofOver } from './shelter';
 import { ThingState, thingState } from './things';
 
 // The state of a thing (things.ts); of which, the row says.
@@ -131,13 +132,14 @@ export function addPlaced({ placed }: Pick<Kept, 'placed'>, thing: Omit<Placed, 
   return added;
 }
 
-/** It is built, and stands: a building has its room from now on, and what comes with it. */
+/** It is built, and stands: a building has its room from now on, and what comes with it; and a lean-to the straw that it is over. */
 export function finishPlaced(world: Pick<Kept, 'placed'>, id: string) {
   const { site: _, nth: __, ...thing } = world.placed.get(id)!;
   const nth = numberOf(world.placed.values(), thing);
   const slot = BUILDS[thing.kind]?.room && freeSlot(world.placed.values());
   world.placed.set(id, { ...thing, ...(nth === undefined ? {} : { nth }), ...(slot === undefined ? {} : { room: slot }), idleFor: 0 });
   if (!BUILDS[thing.kind]) return;
+  if (thing.kind === LEAN_TO) roofOver(world.placed, thing);
   const from = slot === undefined ? thing : slotCorner(slot);
   for (const { kind, at: [dx, dy] } of spotsOf(thing.kind)) {
     if (Object.hasOwn(FITTINGS, kind) && !FITTINGS[kind].goes) addPlaced(world, { kind, x: from.x + dx, y: from.y + dy, area: id });

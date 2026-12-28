@@ -1,4 +1,4 @@
-// What someone was paid (town-r1r.4, town-beo.21): for the use of what is theirs, for nights in their beds, for wares of
+// What someone was paid (town-r1r.4, town-beo.21): for the use of what is theirs, for nights in their beds and lean-tos, for wares of
 // theirs; and what was brought for their orders; and what they had back of what they paid (refunds.ts). Who was away is told so as they come back, in one line of each kind, with all of it
 // together, by the way of all news (`tellNews` in happenings.ts); who is in the town with what they are told next, likewise (`tellRows` in eventLog.ts). The words are in takingsWords.ts.
 import { Infer, v } from 'convex/values';

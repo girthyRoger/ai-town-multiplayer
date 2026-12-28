@@ -14,7 +14,7 @@ import { BELT } from './belt';
 import { NUMBERS } from './bookNumbers';
 import { BOOK_OF } from './bookOf';
 import { TITLES } from './books';
-import { BUILDS, WORKBENCH, spotsOf } from './builds';
+import { BUILDS, LEAN_TO, STRAW_BED, WORKBENCH, spotsOf } from './builds';
 import { BUYERS } from './buyers';
 import { whereText } from './cells';
 import { coinsText } from './chapter';
@@ -33,6 +33,8 @@ import { FOODS, WHOLE_MEAL } from './foods';
 import { FEELINGS, FIRST_AT, SECOND_AT } from './mood';
 import { aThing, capital, listNames } from './names';
 import { BookId, RECIPES, Recipe } from './recipeTable';
+import { SLEEP_SPOTS } from './rest';
+import { isShelter } from './shelter';
 import { CROPS, FALLOW_LASTS_MS, SOIL_LASTS_MS } from './soil';
 import { COOKED_FISH, GUTTED_FISH, RAW_FISH, STACK_KINDS, WOOD, isOneThing, some as severalOf, stackLimit, told } from './stacks';
 import { CHEST, storeHolds } from './stores';
@@ -145,7 +147,7 @@ function buildLine(kind: string): string {
   const isPlace = (f: string) => Object.values(FURNITURE).some(({ goes }) => goes === f);
   const comes = fitted.filter((f) => !isPlace(f)).map(aThing);
   const places = [...new Set(fitted.filter(isPlace))].map((f) => some(fitted.filter((other) => other === f).length, f));
-  return `${capital(aThing(nameOf(kind)))}: ${goodsText(takes)}, with ${tool ? `a ${tool}` : 'bare hands'}${pieces ? `, ${timeText(pieces * raising!.pieceMs)}` : ''}. It covers ${w * h === 1 ? 'one cell' : `${w} by ${h} cells`}${comes.length ? `, and comes with ${listNames(comes)}` : ''}${places.length ? `, and places for ${listNames(places)}` : ''}.`;
+  return `${capital(aThing(nameOf(kind)))}: ${goodsText(takes)}, with ${tool ? `a ${tool}` : 'bare hands'}${pieces ? `, ${timeText(pieces * raising!.pieceMs)}` : ''}. It covers ${w * h === 1 ? 'one cell' : `${w} by ${h} cells`}${comes.length ? `, with ${listNames(comes)}` : ''}${places.length ? `, and places for ${listNames(places)}` : ''}.`;
 }
 /** What comes back of the materials of what is taken down. */
 const salvaged = (takes: Record<string, number>) => goodsText(Object.fromEntries(Object.entries(takes).map(([kind, count]) => [kind, Math.floor(count * SALVAGE)])));
@@ -160,7 +162,8 @@ function upkeepLines(book: BookId): string[] {
     for (const [kind, row] of Object.entries(rows)) if (BOOK_OF.builds(kind) === book) alike.set(say(row), [...(alike.get(say(row)) ?? []), aThing(nameOf(kind))]);
     return [...alike].map(([said, kinds]) => [said, anyOf(kinds)]);
   };
-  const unused = here(unusedMs, timeText);
+  // Rough shelter's is told for nothing, as all of it is (town-4rn.22).
+  const unused = here(Object.fromEntries(Object.entries(unusedMs).filter(([kind]) => !isShelter(kind))), timeText);
   return [
     `What things are made at wears by ${wears.make}% with each${book === 'building' ? `, and a building by ${wears.day}% each town day it is used` : ''}. Worn out, it is of no use until it is repaired.`,
     `To mend what is worn out takes ${here(repairs, goodsText).map(([takes, kinds]) => `${takes} for ${kinds}`).join(', ')}, and less for what is less worn.`,
@@ -287,10 +290,10 @@ const isToldOfFurniture = ({ contract = SERVER_VERSION }: Reading) => knows(cont
 function furnitureTold(on: Reading): BookSection[] {
   const elsewhere = Object.keys(FURNITURE).filter((kind) => RECIPES[kind].book !== 'building');
   return section(`Furniture, made at ${readyPlace(on, WORKBENCH)}`, [
-    `Put in the materials, up to ${Math.max(...Object.values(CONTAINERS[WORKBENCH]))} of a kind, with a hammer on your belt.`,
+    `Put in materials, up to ${Math.max(...Object.values(CONTAINERS[WORKBENCH]))} of a kind, with a hammer on your belt.`,
     ...madeLines(recipesOf('building').filter(([makes]) => isFurniture(makes))),
     ...elsewhere.map((kind) => `${capital(aThing(kind))} is forged: see "${TITLES[RECIPES[kind].book]}".`),
-    'A piece is of use once placed in your house.',
+    'Each is of use once placed in your house.',
   ]);
 }
 
@@ -301,22 +304,22 @@ function building(on: Reading): BookSection[] {
     ...section('Choosing the ground', [
       `Name the top left cell. ${GROUND}, ${GAP}: no tree, rock, water or other building, but a field or road may run through, and two buildings may share it. No tree grows back there.`,
       `Nothing is marked until you confirm, but for a ${nameOf(FIRE_PIT)}. Doors face south.`,
-      ...(raising ? [`A building site that nobody works on or brings anything to for ${timeText(raising.lapsesAfterMs)} is gone, and what was brought lies there for anyone. So is a ${nameOf(FIRE_PIT)} that has not burned for as long.`] : []),
+      ...(raising ? [`A building site that nobody works on or brings anything to for ${timeText(raising.lapsesAfterMs)} is gone, and what was brought is anyone's. So is a ${nameOf(FIRE_PIT)} that has not burned for as long.`] : []),
     ]),
     ...section('What each takes', Object.keys(BUILDS).filter((kind) => BOOK_OF.builds(kind) === 'building').map(buildLine)),
     ...section('Raising it', [
-      'Anyone may carry materials to a site, and work there with the tool for it. Two take half the time. It belongs to whoever marked the ground. A mallet does for a hammer.',
-      `How fast each hammer is, is in "${TITLES.tools}".`,
-      ...(raising ? [`Each log or plank is a piece of work: ${timeText(raising.pieceMs)} with a mallet, or with bare hands where they will do, and ${raising.pieceEnergy}% of your energy. Nails and a blade are no work, but have to be there before the last piece.`] : []),
+      'Anyone may bring materials to a site, and work there with its tool. Two halve the time. It belongs to whoever marked the ground. A mallet does for a hammer.',
+      ...(raising ? [`Each log or plank is a piece of work: ${timeText(raising.pieceMs)} with a mallet, or with bare hands where they will do, and ${raising.pieceEnergy}% of your energy. Nails and a blade are no work, but needed before the last piece.`] : []),
     ]),
     ...section('Sawing', [...recipesOf('building').filter(([, { doing }]) => doing === 'sawing').map(([makes, recipe]) => `${capital(makes)}: ${takesText(recipe)} out of your arms at ${readyPlace(on, recipe.at!)}, ${timeText(recipe.ms)}.`), armsLine('building')]),
     ...(isToldOfFurniture(on) ? furnitureTold(on) : []),
     ...section('Beds and chests', [
-      `A night in a bed lifts your spirits by ${sleptInBed.strength}, and one on the ground lowers them by ${-sleptOnGround.strength}. A lit fire within ${some(BY_FIRE_CELLS, 'cell')} as you fall asleep adds ${sleptByFire.strength} to either.`,
-      `A chest of your own holds all you like. One of the town's holds, for each character, ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} times what the arms carry of a kind.`,
+      `A night in a bed lifts your spirits by ${sleptInBed.strength}, one on the ground lowers them by ${-sleptOnGround.strength}. A lit fire within ${some(BY_FIRE_CELLS, 'cell')} as you fall asleep adds ${sleptByFire.strength}.`,
+      `${capital(aThing(STRAW_BED))} rests you to ${SLEEP_SPOTS[STRAW_BED].fillTo}%, with ${aThing(LEAN_TO)} ${SLEEP_SPOTS[LEAN_TO].fillTo}%.`,
+      `A chest of your own holds all you like. One of the town's holds, for each, ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} times what the arms carry of a kind.`,
     ]),
     ...section('Owners and guests', [
-      'Anyone may walk in: the fire and what is on the floor are for all. The rest only the owner uses, or whoever pays the rent they ask: for a bed by the night, for what one works at by the town day. With none asked, only the owner may. What was paid for the day is given back if the thing is taken down, and else not.',
+      'Anyone may walk in: the fire and what is on the floor are for all. The rest is for the owner, or whoever pays the rent they ask: a bed by the night, what one works at by the town day. With none asked, only the owner may. What was paid for the day is given back if the thing is taken down, and else not.',
     ]),
     ...section('Wear and taking down', [...upkeepLines('building'), `Its owner may take a building down once it is empty, its furniture too, with no coins set aside there and no bed paid for tonight. ${percent(SALVAGE)} of each material, rounded down, is left where it stood.`,
       'What is in an abandoned one is anyone\'s, and lost as it is taken down.', usually()]),

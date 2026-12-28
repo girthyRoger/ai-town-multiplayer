@@ -9,7 +9,7 @@ import { Infer, v } from 'convex/values';
 
 // Who owes, or is owed: the character (a player's `human`), not the player of one visit; and their name as it was
 // when the debt was made, for when they are away. `gone`: the character has been deleted (town-gko.5).
-const partyValidator = v.object({ character: v.string(), name: v.string(), gone: v.optional(v.boolean()) });
+export const partyValidator = v.object({ character: v.string(), name: v.string(), gone: v.optional(v.boolean()) });
 
 /** What a debt is now. The last three are final; the moves between them are in debts.ts. */
 export const debtStateValidator = v.union(
@@ -22,7 +22,7 @@ export const debtStateValidator = v.union(
 export type DebtState = Infer<typeof debtStateValidator>;
 
 // `number`: of its own in the chapter, from 1. `count`: how much was owed; `left`: how much still is. `by` and
-// `made`: days of the chapter. `offer`: the one it came from.
+// `made`: days of the chapter; without a `by`, it is owed for the job of that number (jobs.ts), by no day. `offer`: the one it came from.
 export const debtValidator = v.object({
   number: v.number(),
   owes: partyValidator,
@@ -30,7 +30,7 @@ export const debtValidator = v.object({
   what: v.string(),
   count: v.number(),
   left: v.number(),
-  by: v.number(),
+  by: v.optional(v.number()),
   made: v.number(),
   offer: v.string(),
   state: debtStateValidator,
@@ -55,7 +55,7 @@ export type BoardDebt = Infer<typeof boardDebtValidator>;
 
 // A payment, as it was made. `with`: who the other is; `left`: what is still owed after it; `day`: the day of the
 // chapter it was made on; `through`: the town, not into their hands; `gone`: to one who has been deleted, so that nothing is kept.
-const paymentFields = { number: v.number(), with: v.string(), what: v.string(), count: v.number(), by: v.number(), day: v.number(), through: v.optional(v.boolean()), gone: v.optional(v.boolean()) };
+const paymentFields = { number: v.number(), with: v.string(), what: v.string(), count: v.number(), by: v.optional(v.number()), day: v.number(), through: v.optional(v.boolean()), gone: v.optional(v.boolean()) };
 const youPaidValidator = v.object({ news: v.literal('youPaid'), ...paymentFields, left: v.number() });
 export type Payment = Omit<Infer<typeof youPaidValidator>, 'news'>;
 
@@ -98,7 +98,7 @@ export type CantPay = Infer<typeof cantPayValidator>;
 export const debtToldValidator = v.union(
   v.object({ news: v.literal('paid'), ...paymentFields, owed: v.number() }),
   // To each of the two (`mine`: they owe it): its day has passed, or the chapter has ended, with `count` still owed.
-  v.object({ news: v.union(v.literal('overdue'), v.literal('unpaid')), number: v.number(), with: v.string(), mine: v.boolean(), what: v.string(), count: v.number(), by: v.number() }),
+  v.object({ news: v.union(v.literal('overdue'), v.literal('unpaid')), number: v.number(), with: v.string(), mine: v.boolean(), what: v.string(), count: v.number(), by: v.optional(v.number()) }),
   youPaidValidator,
   v.object({ news: v.literal('notPaid'), number: v.number(), with: v.string(), what: v.string(), count: v.number(), left: v.number(), why: cantPayValidator }),
 );

@@ -1,5 +1,5 @@
 import { BOARD, BOOKSHELF } from '../convex/aiTown/board';
-import { BUILDING_SITE, BUILDS, WORKBENCH } from '../convex/aiTown/builds';
+import { BUILDING_SITE, BUILDS, LEAN_TO, STRAW_BED, WORKBENCH } from '../convex/aiTown/builds';
 import { STAND } from '../convex/aiTown/buyers';
 import { WINDMILL } from '../convex/aiTown/crafting';
 import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
@@ -21,7 +21,7 @@ import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
 type Box = { x: number; y: number; w: number; h: number };
 /** The parts that panels are put together from, each of them one block that answers one question, or nothing where there is nothing to tell. */
-export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'materials' | 'wear' | 'fire' | 'holds' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench';
+export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'materials' | 'wear' | 'fire' | 'holds' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench' | 'straw';
 type Panel = {
   title: string;
   /** From the top down. Whose it is comes first, wherever it can be someone's. */
@@ -58,6 +58,8 @@ export const PANELS: Record<string, Panel> = {
   [COPPER_ROCK]: rock(COPPER_ROCK),
   [IRON_ROCK]: rock(IRON_ROCK),
   [WORKBENCH]: { title: 'Workbench', shows: ['owner', 'bench', 'holds', 'wear'] },
+  [STRAW_BED]: { title: 'Straw bed', shows: ['owner', 'abandoned', 'sleeper', 'straw'] },
+  [LEAN_TO]: { title: 'Lean-to', shows: ['owner', 'abandoned', 'sleeper', 'fee', 'straw'], rowsAbove: 2 },
   // Its title is what it is to be (`titleOf`).
   [BUILDING_SITE]: { title: capital(BUILDING_SITE), shows: ['owner', 'progress', 'materials'] },
   ...Object.fromEntries(Object.entries(FITTED).map(([kind, shows]): [string, Panel] => [kind, { title: capital(FITTINGS[kind].names[0]), shows }])),

@@ -44,7 +44,7 @@ test('the public building is run-down while its stove is half worn or more', () 
 
 test('each chair in a house is turned to the table', () => {
   const placed = new Map<string, Placed>();
-  const { id } = addPlaced({ placed }, { kind: 'house', x: 2, y: 2 });
+  const { id } = addPlaced({ placed }, { kind: 'house', x: 2, y: 2, room: 0 });
   const { x: x0, y: y0 } = slotCorner(placed.get(id)!.room!);
   const turned = ([[5, 6], [6, 6], [4, 7], [7, 7]] as const).map(([x, y]) => facingOf(placed, { x: x0 + x, y: y0 + y, area: id }));
   expect(turned).toEqual(['down', 'down', 'right', 'left']);

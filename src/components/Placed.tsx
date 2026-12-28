@@ -1,15 +1,16 @@
 import * as PIXI from 'pixi.js';
 import { AnimatedSprite, Container, Graphics, Sprite } from '@pixi/react';
 import { ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
-import { BUILDS, closedBy } from '../../convex/aiTown/builds.ts';
+import { BUILDS, LEAN_TO, STRAW_BED, closedBy } from '../../convex/aiTown/builds.ts';
 import type { Cells } from '../../convex/aiTown/cells.ts';
 import { FITTINGS } from '../../convex/aiTown/fittings.ts';
 import type { Placed as PlacedThing } from '../../convex/aiTown/placed.ts';
+import { strawOf } from '../../convex/aiTown/shelter.ts';
 import type { ThingState } from '../../convex/aiTown/things.ts';
 import type { WorldMap } from '../../convex/aiTown/worldMap.ts';
 import { PUBLIC_HOUSE, buildingStage, facingOf, isBuilding, isRunDown } from '../buildings.ts';
 import { useArt } from '../hooks/useArt.ts';
-import { BuildingStage, Drawn, FIRE_PICTURES, LIGHTS, THING_PICTURES, buildingPicture, thingPicture } from '../pictures.ts';
+import { BuildingStage, Drawn, FIRE_PICTURES, LIGHTS, STRAW_IN_LEAN_TO, THING_PICTURES, buildingPicture, thingPicture } from '../pictures.ts';
 import { Fire } from './Fires.tsx';
 import { MAP_SHEETS, SPRITE_SPEED } from './PixiStaticMap.tsx';
 import { loadSpritesheet } from './spritesheets.ts';
@@ -18,7 +19,7 @@ import { loadSpritesheet } from './spritesheets.ts';
 // fitted into it (epics town-p59 to town-mzt), the sites of those, and of the map's own the public building and the rocks,
 // whose looks change. Each is a picture here, over the ground and under the trees and everyone in the town. Nobody stands on
 // the cells of a building, and everyone on a site is in front of it, so nothing has to be drawn over them. What has a fire is
-// in Fires.tsx.
+// in Fires.tsx, and the roof of a lean-to, which someone sleeps under, in LeanTos.tsx.
 
 /** Something small that is being built is drawn as it will be, half there. */
 const UNFINISHED = 0.5;
@@ -70,7 +71,7 @@ function Building({ name, stage, closed, tileDim, children }: { name: string; st
 }
 
 /** Something small, with the top left corner of its first cell at 0, 0. */
-function SmallThing({ picture: { name, x, y, w, h } }: { picture: Drawn }) {
+export function SmallThing({ picture: { name, x, y, w, h } }: { picture: Drawn }) {
   const picture = useArt(name);
   const drawPlain = useCallback((g: PIXI.Graphics) => void g.clear().beginFill(PLAIN.standing.colour).drawRect(x + 1, y + 1, w - 2, h - 2).endFill(), [x, y, w, h]);
   if (picture === undefined) return null;
@@ -88,6 +89,17 @@ function Light({ kind }: { kind: string }) {
 
 type Standing = Pick<PlacedThing, 'id' | 'kind' | 'x' | 'y' | 'site' | 'owner' | 'area'>;
 
+/** What of a lean-to is under whoever sleeps in it: its shadow, and the straw, if there is any. */
+function UnderLeanTo({ id, placed }: { id: string; placed: ReadonlyMap<string, PlacedThing> }) {
+  const drawShadow = useCallback((g: PIXI.Graphics) => void g.clear().beginFill(0x142814, 0.27).drawEllipse(16, 14, 20, 4).endFill(), []);
+  return (
+    <>
+      <Graphics draw={drawShadow} />
+      {strawOf(placed, id) && <SmallThing picture={STRAW_IN_LEAN_TO} />}
+    </>
+  );
+}
+
 function Look({ thing, placed, states, tileDim }: { thing: Standing; placed: ReadonlyMap<string, PlacedThing>; states: ReadonlyMap<string, ThingState>; tileDim: number }) {
   const { kind, site } = thing;
   if (isBuilding(kind)) {
@@ -100,7 +112,9 @@ function Look({ thing, placed, states, tileDim }: { thing: Standing; placed: Rea
     );
   }
   if (!site && Object.hasOwn(LIGHTS, kind)) return <Light kind={kind} />;
-  const picture = thingPicture(thing, states, facingOf(placed, thing));
+  if (kind === LEAN_TO && !site) return <UnderLeanTo id={thing.id} placed={placed} />;
+  // Straw that is being laid in a lean-to.
+  const picture = kind === STRAW_BED && thing.area !== undefined ? STRAW_IN_LEAN_TO : thingPicture(thing, states, facingOf(placed, thing));
   return (
     <Container alpha={site ? UNFINISHED : 1}>
       {picture && <SmallThing picture={picture} />}

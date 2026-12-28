@@ -56,8 +56,10 @@ function frontOf({ kind, x, y }: Placed) {
 /** Whoever was in the room is in front of the door, awake, and at nothing. */
 function putOut(town: Town, id: string, front: { x: number; y: number }): PutOut[] {
   const out: PutOut[] = [];
+  const parts = new Set([id, ...fittingsOf(town.world.placed, id).map((p) => p.id)]);
   for (const who of town.players()) {
-    if (who.inside !== id) continue;
+    // Out in the town nobody is inside a lean-to, but for whoever sleeps in it.
+    if (who.inside !== id && !(who.sleep?.thingId && parts.has(who.sleep.thingId))) continue;
     standStill(who);
     const eating = putDownFood(who);
     const was = { ...(eating ? { eating } : {}), ...putDownWork(who, { stacks: town.world.stacks, canLie: town.canLie }) };
@@ -78,7 +80,7 @@ export function isInUse(town: Town, id: string, playerId: string): boolean {
   if (placed.get(id)?.site) return false;
   const all = new Set([id, ...fittingsOf(placed, id).map((p) => p.id)]);
   const isAtIt = ({ inside, sleep, crafting, ...at }: Actor) => (inside === id && (!!sleep || !!workOf({ crafting, ...at }))) || (!!crafting && 'thingId' in crafting && crafting.thingId !== undefined && all.has(crafting.thingId));
-  return [...town.players()].some((p) => p.id !== playerId && isAtIt(p));
+  return [...town.players()].some((p) => p.id !== playerId && (isAtIt(p) || (!!p.sleep?.thingId && all.has(p.sleep.thingId))));
 }
 
 /** Something that is still in a building: goods of these kinds in, on or at a fitting, or on the floor; coins set aside at its counter; or a bed that somebody has for the night; or other furniture that is placed there. */

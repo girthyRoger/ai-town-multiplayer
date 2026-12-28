@@ -4,13 +4,14 @@
 // reader has a copy. What each book says is in bookText.ts, which may not be imported here: it imports the whole game.
 import { SMITHY_CONTRACT, knows } from '../contract';
 import { TITLES } from './books';
-import { WORKBENCH, isBuild } from './builds';
+import { BUILDS, WORKBENCH, isBuild } from './builds';
 import { worksAs } from './fires';
-import { aThing } from './names';
+import { aThing, capital, listNames } from './names';
 import { PUBLIC_HOUSE } from './publicHouse';
 import { BookId, RECIPES } from './recipeTable';
 import { CROPS } from './soil';
-import { BERRIES, RAW_FISH, WATER, WOOD, isOneThing, some } from './stacks';
+import { BERRIES, RAW_FISH, WATER, WOOD, isOneThing, some, told } from './stacks';
+import { isShelter } from './shelter';
 import { TOOLS } from './tools';
 import type { WorkKind } from './works';
 
@@ -64,8 +65,10 @@ export const bookTells = (book: BookId, what: string, reader?: Reader) =>
 
 /** Of something that is made by a recipe. */
 export const recipeTold = (makes: string, reader?: Reader) => bookTells(RECIPES[makes].book, `what to make ${isOneThing(makes) ? aThing(makes) : some(makes)} of`, reader);
+/** What rough shelter takes is told for nothing (town-4rn.22): "A straw bed is built of 5 wheat, with bare hands." */
+export const shelterTold = (kind: string) => `${capital(aThing(kind))} is built of ${listNames(Object.entries(BUILDS[kind].takes).map(([goods, count]) => told({ kind: goods, count })))}, with bare hands.`;
 /** Of something that is built, or built into a house; `name`: what players call it. */
-export const buildTold = (kind: string, name: string, reader?: Reader) => bookTells(isBuild(kind) ? BOOK_OF.builds(kind) : BOOK_OF.fittings(), `what ${aThing(name)} is built of`, reader);
+export const buildTold = (kind: string, name: string, reader?: Reader) => isShelter(kind) ? shelterTold(kind) : bookTells(isBuild(kind) ? BOOK_OF.builds(kind) : BOOK_OF.fittings(), `what ${aThing(name)} is built of`, reader);
 /** Of something that is repaired. */
 export const repairTold = (kind: string, name: string, reader?: Reader) => bookTells(BOOK_OF.builds(kind), `what ${aThing(name)} is repaired with`, reader);
 

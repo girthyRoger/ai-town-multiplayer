@@ -6,7 +6,7 @@ import type { Takings } from './takings';
 
 const WORDS: Record<Takings['for'], (coins: string, goods: string) => string> = {
   use: (coins) => `others paid you ${coins} for the use of what is yours.`,
-  night: (coins) => `others paid you ${coins} for nights in your beds.`,
+  night: (coins) => `others paid you ${coins} for nights under your roof.`,
   sale: (coins, goods) => `you sold ${goods} for ${coins}.`,
   order: (coins, goods) => `others brought ${goods} that you asked for, and were paid ${coins} out of what you had set aside. The goods wait at your counter.`,
   refund: (coins) => `what you had paid to use is no longer let, and you have ${coins} back.`,

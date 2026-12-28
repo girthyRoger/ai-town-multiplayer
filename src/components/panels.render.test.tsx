@@ -131,6 +131,20 @@ test('a bed names the guest who sleeps in it, and of its owner, who is named alr
   expect(asleep(BRAM.character)).toBe('|Owner|Bram|Asleep in it|');
 });
 
+test('a lean-to shows whose it is, what a night costs and how much straw is left, or that there is none; and one that nobody has, that it is for anyone', () => {
+  const roof = { kind: 'lean-to', x: 3, y: 3, price: 4 };
+  const nobodys = { kind: 'lean-to', x: 3, y: 3, owner: undefined };
+  const straw = { kind: 'straw bed', x: 3, y: 3, owner: undefined, area: 'lean-to:3,3' };
+  const game = gameOf([], { placed: standing(roof, straw) });
+  game.world.things.set('straw-bed:3,3', { id: 'straw-bed:3,3', wear: 40 });
+  // The straw is no thing by itself.
+  expect(game.worldMap.things.map((t) => t.id)).not.toContain('straw-bed:3,3');
+  expect(read(panel(game, 'lean-to:3,3'))).toBe('|Owner|Bram|Fee|A night here|4|Straw|');
+  expect(panel(game, 'lean-to:3,3')).toContain('width:60%');
+  expect(read(panel(gameOf([], { placed: standing(roof) }), 'lean-to:3,3'))).toMatch(/\|Straw\|None in it\|$/);
+  expect(read(panel(gameOf([], { placed: standing(nobodys) }), 'lean-to:3,3'))).toContain('|Nobody|Anyone may sleep here, or take it down|');
+});
+
 test('nobody is told to be at work at a thing: they are drawn there', () => {
   const at = (doing: string, thingId: string) => ({ crafting: { doing, thingId, left: 1, done: 0, count: 1, makes: 'copper' } as any });
   const { game, says, idOf } = furnished();

@@ -12,7 +12,9 @@ import { farmingCommands } from './farmingCommands';
 import { fishingCommands } from './fishingCommands';
 import { furnishingCommands } from './furnishingCommands';
 import { goodsCommands } from './goods';
+import { jobCommands } from './jobs';
 import { keptCommands } from './kept';
+import { permissionCommands } from './permissions';
 import { pickCommands } from './picking';
 import { bookCommands } from './bookCommands';
 import { counterCommands } from './counterCommands';
@@ -25,7 +27,7 @@ import { toolCommands } from './toolCommands';
 import { tradeCommands } from './trades';
 import { upkeepCommands } from './upkeepCommands';
 
-export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...pickCommands, ...eatCommands, ...farmingCommands, ...fishingCommands, ...choppingCommands, ...buildCommands, ...furnishingCommands, ...millingCommands, ...miningCommands, ...recipeCommands, ...rentCommands, ...counterCommands, ...bookCommands, ...tradeCommands, ...debtCommands, ...keptCommands, ...chapterCommands, ...toolCommands, ...upkeepCommands };
+export const COMMANDS = { ...sellCommands, ...storeCommands, ...goodsCommands, ...pickCommands, ...eatCommands, ...farmingCommands, ...fishingCommands, ...choppingCommands, ...buildCommands, ...furnishingCommands, ...millingCommands, ...miningCommands, ...recipeCommands, ...rentCommands, ...counterCommands, ...bookCommands, ...tradeCommands, ...debtCommands, ...permissionCommands, ...jobCommands, ...keptCommands, ...chapterCommands, ...toolCommands, ...upkeepCommands };
 /** The commands that are about one thing within reach, which is said with them (`aimedAtOnce`). */
 export type Aimed = { [Name in keyof typeof COMMANDS]: (typeof COMMANDS)[Name] extends { aimed: true } ? Name : never }[keyof typeof COMMANDS];
 export const isCommand = (name: string): name is keyof typeof COMMANDS => Object.hasOwn(COMMANDS, name);

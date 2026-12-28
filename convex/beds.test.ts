@@ -127,7 +127,7 @@ test('an owner who is away has the coins kept for them', async () => {
   // Told as they come back, to a CLI that knows of it.
   await t.db.patch(t.characters.Bram as any, { contract: NEWEST });
   await t.engine(0, (game) => game.handleInput(NOW, 'join', { name: 'Bram', character: 'f1', description: '', tokenIdentifier: t.characters.Bram, deals: true, takings: true }));
-  expect((await t.heard('Bram')).filter((e) => e.kind === 'takings')).toMatchObject([{ for: 'night', coins: 5, text: 'While you were away, others paid you 5 coins for nights in your beds.' }]);
+  expect((await t.heard('Bram')).filter((e) => e.kind === 'takings')).toMatchObject([{ for: 'night', coins: 5, text: 'While you were away, others paid you 5 coins for nights under your roof.' }]);
 });
 
 test('an owner in the town is told once, of all of it together, with what they are told next: it does not wake them', async () => {
@@ -148,7 +148,7 @@ test('an owner in the town is told once, of all of it together, with what they a
     await t.as('Bram', listen, { listener: 'act', follow: false, done: true, after: upTo, afterWorld });
     return events.filter((e: any) => e.kind === 'takings');
   };
-  const line = { for: 'night', coins: 12, there: true, text: 'Others paid you 12 coins for nights in your beds.' };
+  const line = { for: 'night', coins: 12, there: true, text: 'Others paid you 12 coins for nights under your roof.' };
   expect(await next()).toMatchObject([line]);
   expect(await next()).toEqual([]);
   // And in their log, likewise.
