@@ -73,7 +73,6 @@
 
 sync:
     remote: "https://doltremoteapi.dolthub.com/girthyroger/town-beads"
-
 # Keep .beads/issues.jsonl fresh: it is the git-tracked copy of the beads (tracked in the fork, 2026-12-13)
 export:
     path: issues.jsonl
