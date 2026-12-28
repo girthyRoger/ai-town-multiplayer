@@ -575,6 +575,10 @@ npx convex run testing:startChapter                                # when the ch
 With players in the town, add `"withPlayers":true`: they are out of it at once. It makes the new world
 itself. Never `testing:wipeAllTables` here: that removes the sign-ins and emails too.
 
+To board up the public house of a running town, as a new town has it (nobody can go in until players have given it 30 wood):
+`npx convex run testing:boardUp`. It is refused while anyone is inside, and says who. Goods in its chest stay there, out of
+reach until it is open. A deploy never does this by itself; a new town, and one that is cleared as above, starts boarded up.
+
 ## Backups and restore
 
 **Backups:** DigitalOcean backs up the managed Postgres cluster daily and keeps 7 days, with

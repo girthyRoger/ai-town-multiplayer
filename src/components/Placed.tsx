@@ -6,7 +6,8 @@ import type { Cells } from '../../convex/aiTown/cells.ts';
 import type { Placed as PlacedThing } from '../../convex/aiTown/placed.ts';
 import type { ThingState } from '../../convex/aiTown/things.ts';
 import type { WorldMap } from '../../convex/aiTown/worldMap.ts';
-import { PUBLIC_HOUSE, buildingStage, isBuilding, isRunDown } from '../buildings.ts';
+import { PUBLIC_HOUSE_ID, isBoarded } from '../../convex/aiTown/publicHouse.ts';
+import { buildingStage, isBuilding, publicHousePicture } from '../buildings.ts';
 import { useArt } from '../hooks/useArt.ts';
 import { BuildingStage, Drawn, FIRE_PICTURES, buildingPicture, thingPicture } from '../pictures.ts';
 import { Fire } from './Fires.tsx';
@@ -104,10 +105,10 @@ type Props = { map: WorldMap; placed: ReadonlyMap<string, PlacedThing>; states: 
 
 /** All of it in one area: a room's id, or undefined for the town. The nearer is over the further. */
 export function Placed({ map: { things, places, tileDim }, placed, states, area }: Props) {
-  const publicHouse = area === undefined ? places.find((p) => p.id === PUBLIC_HOUSE) : undefined;
+  const publicHouse = area === undefined ? places.find((p) => p.id === PUBLIC_HOUSE_ID) : undefined;
   return (
     <Container>
-      {publicHouse && <PublicHouse cells={publicHouse.cells} runDown={isRunDown(states, things)} tileDim={tileDim} />}
+      {publicHouse && <PublicHouse cells={publicHouse.cells} states={states} tileDim={tileDim} />}
       {things
         .filter((t) => t.area === area)
         .map(({ id, kind, cells: [[x, y]] }): Standing => placed.get(id) ?? { id, kind, x, y })
@@ -123,12 +124,12 @@ export function Placed({ map: { things, places, tileDim }, placed, states, area 
   );
 }
 
-/** The public building (town-b4k.10), as well kept as it is. */
-function PublicHouse({ cells, runDown, tileDim }: { cells: Cells; runDown: boolean; tileDim: number }) {
+/** The public building (town-b4k.10), boarded up or whole. */
+function PublicHouse({ cells, states, tileDim }: { cells: Cells; states: ReadonlyMap<string, ThingState>; tileDim: number }) {
   const [left, top] = [Math.min(...cells.map(([x]) => x)), Math.min(...cells.map(([, y]) => y))];
   return (
     <Container x={left * tileDim} y={top * tileDim}>
-      <Building name={PUBLIC_HOUSE + (runDown ? '-run-down' : '')} stage={runDown ? 'overgrown' : 'standing'} closed={cells.map(([x, y]) => [x - left, y - top])} tileDim={tileDim} />
+      <Building name={publicHousePicture(states)} stage={isBoarded(states) ? 'overgrown' : 'standing'} closed={cells.map(([x, y]) => [x - left, y - top])} tileDim={tileDim} />
     </Container>
   );
 }

@@ -6,6 +6,7 @@ import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
 import { ANVIL, COUNTER, FIREPLACE, FITTINGS, FURNACE, MILLSTONE, SAW_BENCH } from '../convex/aiTown/fittings';
 import { capital } from '../convex/aiTown/names';
 import type { Placed } from '../convex/aiTown/placed';
+import { BOARDED_HOUSE } from '../convex/aiTown/publicHouse';
 import { CHEST } from '../convex/aiTown/stores';
 import { BED, ThingDef, ThingState } from '../convex/aiTown/things';
 import { COPPER_ROCK, IRON_ROCK } from '../convex/aiTown/toldKinds';
@@ -20,7 +21,7 @@ import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
 type Box = { x: number; y: number; w: number; h: number };
 /** The parts that panels are put together from, each of them one block that answers one question, or nothing where there is nothing to tell. */
-export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'materials' | 'wear' | 'fire' | 'holds' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench';
+export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'boards' | 'materials' | 'wear' | 'fire' | 'holds' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench';
 type Panel = {
   title: string;
   /** From the top down. Whose it is comes first, wherever it can be someone's. */
@@ -53,6 +54,8 @@ export const PANELS: Record<string, Panel> = {
   [STOVE]: { title: 'Stove', shows: ['fire', 'holds', 'wear'] },
   [BOOKSHELF]: { title: 'Bookshelf', shows: ['books'], drawn: { x: -8, y: -12, w: 24, h: 26 } },
   [WINDMILL]: { title: 'Windmill', shows: ['fee'] },
+  // There as a thing only while it is so (mapNow.ts).
+  [BOARDED_HOUSE]: { title: 'Boarded-up public house', shows: ['boards'] },
   [COPPER_ROCK]: rock(COPPER_ROCK),
   [IRON_ROCK]: rock(IRON_ROCK),
   [WORKBENCH]: { title: 'Workbench', shows: ['owner', 'bench', 'wear'] },

@@ -8,6 +8,7 @@ import type { Placed } from '../../convex/aiTown/placed';
 import { STACK_KINDS, STALE_FROM } from '../../convex/aiTown/stacks';
 import { BRAM, person, placedTown, standing } from '../../convex/aiTown/placedTown.forTests';
 import type { ServerGame } from '../hooks/serverGame';
+import { titleOf } from '../panels';
 
 // vite puts it into the page.
 Object.assign(globalThis, { __ART_VERSION__: 'test' });
@@ -42,6 +43,14 @@ test('a character has what is in their arms and two sockets for tools, each with
 });
 
 const panel = (game: ServerGame, id: string) => renderToStaticMarkup(<ThingPanel thing={game.worldMap.things.find((t) => t.id === id)!} worldId={worldId} game={game} />);
+
+test('the public house has a card while it is boarded up: how far it is mended, as a bar and with no number', () => {
+  const game = gameOf([], { world: { things: [{ id: 'public-house', wear: 40 }] } });
+  expect(titleOf(game.worldMap.things.find((t) => t.id === 'public-house')!, game.world.placed, game.worldMap.places)).toBe('Boarded-up public house');
+  expect(read(panel(game, 'public-house'))).toBe('|Progress|');
+  expect(panel(game, 'public-house')).toContain('width:60%');
+  expect(gameOf([]).worldMap.things.some((t) => t.id === 'public-house')).toBe(false);
+});
 
 test('of two campfires, each shows its own fire', () => {
   const placed = standing({ kind: 'fire pit', x: 3, y: 3, owner: undefined }, { kind: 'fire pit', x: 6, y: 3, owner: undefined });

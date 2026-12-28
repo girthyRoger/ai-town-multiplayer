@@ -38,4 +38,11 @@ test('the map is joined again as something is put up or a tree is felled, and no
   expect(built.worldMap.things.at(-1)).toMatchObject({ id: 'smithy:3,3' });
   answers.state = { world: { ...world, things: [{ id: game.worldMap.things.find((t) => t.kind === 'tree')!.id, felledFor: 5 }] } };
   expect(shown()!.worldMap).not.toBe(built.worldMap);
+  // And as the public house is boarded up, or open, but not with each piece of wood.
+  const boarded = (wear: number) => ((answers.state = { world: { ...world, things: [{ id: 'public-house', wear }] } }), shown()!.worldMap);
+  const shut = boarded(100);
+  expect(shut.things.some((t) => t.kind === 'public house')).toBe(true);
+  expect(boarded(40)).toBe(shut);
+  answers.state = { world };
+  expect(shown()!.worldMap.things.some((t) => t.kind === 'public house')).toBe(false);
 });

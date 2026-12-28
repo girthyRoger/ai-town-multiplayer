@@ -2,6 +2,7 @@ import { BUILDING_SITE, BUILDS } from '../convex/aiTown/builds';
 import { mapNow } from '../convex/aiTown/mapNow';
 import { oldTown } from '../convex/aiTown/oldTown.forTests';
 import { Placed, placedId } from '../convex/aiTown/placed';
+import { boardedState } from '../convex/aiTown/publicHouse';
 import { FITTINGS, SAW_BENCH } from '../convex/aiTown/fittings';
 import { FIRES } from '../convex/aiTown/fires';
 import { finishPlaced } from '../convex/aiTown/placed';
@@ -35,6 +36,17 @@ test('a rock opens a panel only while its ore is gone, and the town map on the w
   }
   const wallMap = newTown.things!.find((t) => t.kind === 'town map')!;
   expect(panelAt(newTown.things!, AS_NEW, wallMap.area, boxOf(wallMap, T), T)).toBeUndefined();
+});
+
+test('the public house opens its panel from any of its cells while it is boarded up, and none once it is open', () => {
+  const { cells } = newTown.places!.find((p) => p.id === 'public-house')!;
+  const states = new Map([['public-house', boardedState()]]);
+  const boarded = mapNow(newTown, new Map(), states).things!;
+  for (const [x, y] of cells) {
+    const at = { x: x * T, y: y * T };
+    expect(panelAt(boarded, states, undefined, at, T)).toMatchObject({ kind: 'public house' });
+    expect(panelAt(mapNow(newTown, new Map(), AS_NEW).things!, AS_NEW, undefined, at, T)).toBeUndefined();
+  }
 });
 
 test('what is in a room opens there only', () => {

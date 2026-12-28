@@ -68,6 +68,15 @@ test('the card of a thing in a room closes as the room is left, and one of the t
   expect(page()).toEqual([undefined, "Bram's bakery"]);
 });
 
+test('nobody looks into the public house while it is boarded up', () => {
+  page();
+  tap.setViewing('public-house');
+  expect(page()).toEqual([undefined, 'the public house']);
+  game.world.things.set('public-house', { id: 'public-house', wear: 1 });
+  expect(page()).toEqual([undefined, undefined]);
+  game.world.things.delete('public-house');
+});
+
 test("a character's sheet stays open: they go through doors themselves", () => {
   page();
   tap.setSelectedElement({ kind: 'player', id: 'p:1' as any });
