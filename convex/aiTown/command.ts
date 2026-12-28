@@ -15,7 +15,7 @@ import type { Soil } from './fields';
 import type { Game } from './game';
 import type { Happened } from './happenings';
 import { parseGameId } from './ids';
-import type { Job } from './job';
+import type { Job, JobPost } from './job';
 import type { KeptFor } from './kept';
 import { playerName } from './names';
 import type { Placed } from './placed';
@@ -44,6 +44,8 @@ export type Town = {
     debts: Debt[];
     /** The jobs of the chapter running, or of the last one, in the order they were taken. */
     jobs: Job[];
+    /** Those of the chapter put up on the board for anyone, taken since or not. */
+    posts: JobPost[];
     /** What characters let others do with what is theirs. */
     allowed: Permission[];
     kept: KeptFor;

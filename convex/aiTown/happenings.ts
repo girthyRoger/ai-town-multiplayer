@@ -6,6 +6,7 @@
 import { ChapterHappened, ChapterTold, goodDaysOf } from './chapter';
 import { distance } from '../util/geometry';
 import { DebtHappened, playerFor } from './debts';
+import { PostHappened, postTold } from './jobPosts';
 import { JobHappened, jobTold, toldOf } from './jobs';
 import { KeptHappened, News, changeKept, keptItems } from './kept';
 import { AllowedHappened, isAllowedNews, withAllowed } from './permissions';
@@ -36,7 +37,7 @@ export type PlacedHappened = { what: 'lapsed'; id: string };
 export type PulledDown = { what: 'pulledDown'; character: string; id: string; kind: string };
 /** Something of someone's was taken down, by its name, as a new map has no ground for it. */
 export type TakenDown = { what: 'takenDown'; name: string; owner: string };
-export type Happened = JobHappened | AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | WitheredHappened | NotDoneHappened;
+export type Happened = JobHappened | PostHappened | AllowedHappened | TookIn | Refunded | PulledDown | PutOut | TakenDown | PlacedHappened | ChapterHappened | OfferHappened | DebtHappened | KeptHappened | WorkHappened | ForestHappened | HealthHappened | WitheredHappened | NotDoneHappened;
 type Follows = { [What in Happened['what']]: (game: Game, happened: Extract<Happened, { what: What }>) => void };
 
 /** Someone is told of the chapter: as it moves on, or what they missed as they come in (`chapterNews`). */
@@ -197,6 +198,14 @@ const FOLLOWS: Follows = {
     const { number, hirer, worker, work, done } = job;
     game.log({ kind: 'jobMoved', job: number, characters: [hirer.character, worker.character], how, work, done, ...(by ? { by } : {}) });
     for (const side of toldOf(happened)) if (!job[side].gone) tellNews(game, job[side].character, jobTold(happened, side));
+  },
+  // Taken, it is logged as the job it is now.
+  jobPost: (game, happened) => {
+    const { how, post } = happened;
+    const { number, hirer, work } = post;
+    if (how !== 'taken') game.log({ kind: 'jobMoved', job: number, characters: [hirer.character], how, work, done: 0 });
+    if (happened.how === 'posted' || happened.how === 'cancelled') return;
+    tellNews(game, hirer.character, happened.how === 'taken' ? jobTold({ how: 'taken', job: happened.job }, 'hirer') : postTold(happened));
   },
   allowed: tellAllowed,
   disallowed: tellAllowed,

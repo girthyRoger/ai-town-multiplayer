@@ -24,7 +24,7 @@ import { Rents, rentsValidator } from './rents';
 import { Offer, offerValidator } from './trades';
 import { Debt, debtValidator } from './debt';
 import { Overdue, overdueNow } from './debts';
-import { Job, jobValidator } from './job';
+import { Job, JobPost, jobPostValidator, jobValidator } from './job';
 import { KeptFor, KeptHappened, keptValidator, loadKept, tickKept } from './kept';
 import { Permission, permissionValidator } from './permissions';
 import { Stores, loadStores, storeValidator, tickStores } from './stores';
@@ -74,6 +74,8 @@ export const serializedWorld = {
   debts: v.optional(v.array(debtValidator)),
   // The jobs of the chapter running, or of the last one (town-g8u.22), in the order they were taken.
   jobs: v.optional(v.array(jobValidator)),
+  // Those put up on the board for anyone to take (town-g8u.23), taken since or not.
+  posts: v.optional(v.array(jobPostValidator)),
   // What characters let others do with what is theirs (town-g8u.20).
   allowed: v.optional(v.array(permissionValidator)),
   // What the town keeps for characters: goods, and for those away coins and news (town-g8u.3).
@@ -111,6 +113,7 @@ export class World {
   offers: Offer[];
   debts: Debt[];
   jobs: Job[];
+  posts: JobPost[];
   allowed: Permission[];
   kept: KeptFor;
   chapterNow: Chapter;
@@ -137,6 +140,7 @@ export class World {
     this.offers = structuredClone(serialized.offers ?? []);
     this.debts = structuredClone(serialized.debts ?? []);
     this.jobs = structuredClone(serialized.jobs ?? []);
+    this.posts = structuredClone(serialized.posts ?? []);
     this.allowed = structuredClone(serialized.allowed ?? []);
     this.kept = loadKept(structuredClone(serialized.kept));
     this.stores = loadStores([...structuredClone(serialized.stores ?? []), ...stores.filter((s) => placed.has(s.store))]);
@@ -263,6 +267,7 @@ export class World {
       ...(this.offers.length ? { offers: structuredClone(this.offers) } : {}),
       ...(this.debts.length ? { debts: structuredClone(this.debts) } : {}),
       ...(this.jobs.length ? { jobs: structuredClone(this.jobs) } : {}),
+      ...(this.posts.length ? { posts: structuredClone(this.posts) } : {}),
       ...(this.allowed.length ? { allowed: structuredClone(this.allowed) } : {}),
       ...(this.kept.size ? { kept: structuredClone([...this.kept.values()]) } : {}),
       ...(stores.length ? { stores: structuredClone(stores) } : {}),

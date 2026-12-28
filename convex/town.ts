@@ -248,6 +248,7 @@ import { isFurniture } from './aiTown/furniture';
 import { planPlace } from './aiTown/furnishing';
 import { hireDef, jobDef, offerActions, offersKnown, offersView, tradeDef } from './api/offers';
 import { allowDef, disallowDef } from './api/permissions';
+import { myPosts, postsToTake } from './aiTown/jobPosts';
 import { jobsView } from './aiTown/jobs';
 import { mayWork, permissionsView } from './aiTown/permissions';
 import { moodSpeedsWork, spiritsOf } from './aiTown/workSpeed';
@@ -268,6 +269,7 @@ import {
   COINS_CONTRACT,
   DEALS_CONTRACT,
   JOBS_CONTRACT,
+  POSTS_CONTRACT,
   FISHING_CONTRACT,
   FOODS_CONTRACT,
   FURNITURE_CONTRACT,
@@ -766,6 +768,8 @@ export const look = query({
               ...(knows(args.contract, DEALS_CONTRACT) && carry ? { ...myDebts(me, carry), ...myKept(me, carry, args.contract) } : {}),
               // My jobs, those I do and those done for me (town-g8u.22), likewise.
               ...(knows(args.contract, JOBS_CONTRACT) && carry ? myJobs(me, carry) : {}),
+              // Those I have on the board, and, next to it, how many I could take (town-g8u.23).
+              ...(knows(args.contract, POSTS_CONTRACT) && carry ? jobsOnBoard(me, carry) : {}),
               // Who may work my fields, and whose I may (town-g8u.20): told to nobody else.
               ...(knows(args.contract, JOBS_CONTRACT) && carry ? myPermissions(me, carry) : {}),
               // What I am doing, and why (town-a4x.4).
@@ -2767,6 +2771,8 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
 /** `standings`: what the town writes up of everyone. */
 function boardEffect(contract: string | undefined, standings: string): string {
   if (!knows(contract, NOTICES_CONTRACT)) return `A board: the town writes up here ${standings}. Next to one, town read reads it.`;
+  if (knows(contract, POSTS_CONTRACT))
+    return `A board: the town writes up here ${standings}, and characters put up notices, and jobs for anyone to take. Next to one, town read reads it, town notice "<title>" "<description>" puts up a notice of yours, and town hire anyone puts up a job.`;
   const notice = knows(contract, TITLES_CONTRACT) ? '"<title>" "<description>"' : '"<text>"';
   return `A board: the town writes up here ${standings}, and characters put up notices. Next to one, town read reads it, and town notice ${notice} puts up one of yours.`;
 }
@@ -2875,6 +2881,13 @@ const nowOnBelt = ({ gets, onto }: Taking, me: WorldPlayer) => (onto ? { belt: b
 function myDebts(me: WorldPlayer, { town }: CarryState) {
   const mine = debtsView(town.world, me.human);
   return mine.length ? { debts: mine } : {};
+}
+
+/** Jobs on the board for anyone (contract 0.4.24): mine, and next to it how many others' there are. Absent: none. */
+function jobsOnBoard(me: WorldPlayer, { town }: CarryState): { jobPosts?: ReturnType<typeof myPosts>; jobsToTake?: number } {
+  const mine = myPosts(town.world, me.human);
+  const others = atBoard(town.things, me) ? postsToTake(town.world, me.human) : 0;
+  return { ...(mine.length ? { jobPosts: mine } : {}), ...(others ? { jobsToTake: others } : {}) };
 }
 
 /** My jobs of the chapter that are open (contract 0.4.21), or were left unfinished as it ended; absent: none. */

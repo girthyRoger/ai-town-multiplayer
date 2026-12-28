@@ -3,14 +3,16 @@
 // plain data.
 import { Infer, v } from 'convex/values';
 import type { CounterAt } from './counterWords';
+import type { JobPost } from './job';
+import { postNewsText } from './jobWords';
 import { titleOf } from './notices';
 import { some } from './stacks';
 
 /** At most this many new things are named. */
 const NAMED = 3;
 
-/** One thing on the board: a notice, or a kind of goods that somebody sells or asks for at a counter. `key`: the same for as long as it is no news. */
-export type OnBoard = { key: string; of: 'notice' | 'goods'; whose: string; says: string };
+/** One thing on the board: a notice, a job for anyone, or a kind of goods that somebody sells or asks for at a counter. `key`: the same for as long as it is no news. */
+export type OnBoard = { key: string; of: 'notice' | 'job' | 'goods'; whose: string; says: string };
 
 /** `read`: what was on the board as they last read it; `told`: what they have been told of by name since. By key. */
 export const boardSeenFields = { character: v.string(), read: v.array(v.string()), told: v.array(v.string()) };
@@ -21,7 +23,7 @@ export const boardNewsValidator = v.object({
   named: v.array(v.string()),
   more: v.number(),
   /** How many things there are that they have read of. */
-  known: v.object({ notices: v.number(), goods: v.number() }),
+  known: v.object({ notices: v.number(), jobs: v.optional(v.number()), goods: v.number() }),
   /** What is named for the first time, by key: only that interrupts. */
   fresh: v.array(v.string()),
 });
@@ -29,11 +31,12 @@ export type BoardNews = Infer<typeof boardNewsValidator>;
 
 type NoticeUp = { _id: string; character: string; name: string; title?: string; text: string };
 
-/** All that is on the board that a passer-by can be told of, in the order it is named: the notices, the latest first, then goods. */
-export function onBoard(notices: NoticeUp[], counters: CounterAt[]): OnBoard[] {
+/** All that is on the board that a passer-by can be told of, in the order it is named: the notices, the latest first, then jobs, then goods. */
+export function onBoard(notices: NoticeUp[], counters: CounterAt[], posts: JobPost[] = []): OnBoard[] {
   return [
     // Quotes in it are single, so that it can't seem to end before it does: these are a player's words among the town's.
     ...notices.map((n) => ({ key: `notice|${n._id}`, of: 'notice' as const, whose: n.character, says: `a notice from ${n.name}, "${titleOf(n).replace(/["“”]/g, "'")}"` })),
+    ...posts.filter((p) => p.state === 'up').map((p) => ({ key: `job|${p.number}|${p.hirer.character}|${p.made}`, of: 'job' as const, whose: p.hirer.character, says: postNewsText(p.hirer.name, p) })),
     ...counters.flatMap(({ shelves, shared }) =>
       shelves.flatMap(({ counter, who, wares, orders }) => {
         const goods = (kind: string, how: 'for sale' | 'wanted') => ({
@@ -61,7 +64,7 @@ export function boardNews(all: OnBoard[], { read, told }: Seen, reader: string):
   return {
     named: named.map((o) => o.says),
     more: isNew.length - named.length,
-    known: { notices: known('notice'), goods: known('goods') },
+    known: { notices: known('notice'), ...(known('job') ? { jobs: known('job') } : {}), goods: known('goods') },
     fresh: named.filter((o) => !told.includes(o.key)).map((o) => o.key),
   };
 }
@@ -70,11 +73,12 @@ const counted = (count: number, one: string, many: string) => (count ? [`${count
 
 /** "New on it: a notice from Sorrel, "Reapers wanted", and bread for sale at Edda's counter. There are also 2 notices you have seen." */
 export function boardNewsText({ named, more, known }: BoardNews): string {
-  const seen = [...counted(known.notices, 'notice', 'notices'), ...counted(known.goods, 'kind of goods for sale or wanted', 'kinds of goods for sale or wanted')];
-  const are = known.notices + known.goods === 1 || (known.notices === 1 && known.goods > 0) ? 'is' : 'are';
+  const { jobs = 0 } = known;
+  const seen = [...counted(known.notices, 'notice', 'notices'), ...counted(jobs, 'job to take', 'jobs to take'), ...counted(known.goods, 'kind of goods for sale or wanted', 'kinds of goods for sale or wanted')];
+  const are = (known.notices || jobs || known.goods) === 1 ? 'is' : 'are';
   return [
     ...(named.length ? [`New on it: ${named.length > 1 ? `${named.slice(0, -1).join(', ')}, and ${named[named.length - 1]}` : named[0]}.`] : []),
     ...(more ? [`${more} more ${more === 1 ? 'thing is' : 'things are'} new.`] : []),
-    ...(seen.length ? [`There ${are} ${named.length ? 'also' : 'still'} ${seen.join(' and ')}${named.length ? ' you have seen' : ''}.`] : []),
+    ...(seen.length ? [`There ${are} ${named.length ? 'also' : 'still'} ${seen.length > 2 ? `${seen.slice(0, -1).join(', ')}, and ${seen[seen.length - 1]}` : seen.join(' and ')}${named.length ? ' you have seen' : ''}.`] : []),
   ].join(' ');
 }

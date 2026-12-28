@@ -9,7 +9,7 @@ import { BUYERS, boughtToday, offers } from '../../convex/aiTown/buyers.ts';
 import { coinsText } from '../../convex/aiTown/chapter.ts';
 import { CONTAINERS, heldIn } from '../../convex/aiTown/containers.ts';
 import { boardDebtText } from '../../convex/aiTown/debtWords.ts';
-import { boardJobText } from '../../convex/aiTown/jobWords.ts';
+import { boardJobText, boardPostText } from '../../convex/aiTown/jobWords.ts';
 import { Field, cellsText, doneBy, fieldParts } from '../../convex/aiTown/fields.ts';
 import { MAX_LOGS, fireView, hasFire } from '../../convex/aiTown/fires.ts';
 import { capital, listNames } from '../../convex/aiTown/names.ts';
@@ -441,6 +441,16 @@ function Board({ worldId }: Props) {
               </div>
             ))}
             <p className="text-center text-sm mt-1">{section.asOf ? WRITTEN_UP[section.asOf] : 'Nothing is written up yet.'}</p>
+          </div>
+        ) : section.kind === 'jobsToTake' ? (
+          <div key="jobsToTake" className="ui-paper">
+            <h3>Jobs to take</h3>
+            {/* In their hirers' own words where they are in quotes: shown as the plain text they are. */}
+            {section.jobs.map((j) => (
+              <p key={j.number} className="break-words">
+                {boardPostText(j)}
+              </p>
+            ))}
           </div>
         ) : section.kind === 'jobs' ? (
           <div key="jobs" className="ui-paper">
