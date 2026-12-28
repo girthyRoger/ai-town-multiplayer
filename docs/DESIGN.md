@@ -468,6 +468,7 @@ It replaces the probe (town-eno.1), one number that things moved and that drifte
   | `atePumpkinPie` | a pumpkin pie eaten | +20 | one town day |
   | `wonAtDraughts` | a game of draughts won, one for each opponent (town-7lw.5) | +5 | one town day |
   | `lostAtDraughts` | a game of draughts lost, one for each opponent (town-7lw.5) | -5 | one town day |
+  | `sharedMeal` | a meal shared with others in a conversation (town-eno.25) | +5 | one town day |
 
   Berries leave none, and so does a bread cut short, or a sleep ended by hunger or by choice.
 - **Mood** is neutral, 0, plus those strengths: low from -15, miserable from -35, content from 15 and
@@ -483,6 +484,11 @@ It replaces the probe (town-eno.1), one number that things moved and that drifte
   would do more. The event has `worn` (`less` or `nothing`) and `wornText`; a CLI from before is told of the meal alone. The level is `foodWear` in
   the player's mood, and what a feeling has left of its strength is its `share`. So it goes by the player's game time, stands still while they are out of the town, is
   saved with the character, goes on from one chapter to the next, and is cleared with their feelings when they die or everything is forgotten.
+- **A shared meal** (town-eno.25, `Conversation.mealEaten`). Two or more who each finish a meal while they talk in one conversation, within a quarter of a town day of each
+  other (`SHARED_MEAL_WITHIN`), have shared it: any food eaten up, or berries at a bush until full or until it is bare. Each is told by a `feeling` event with whom: "You shared a meal with
+  Clover and Rowan: it lifts your mood a little." There is one such lift at a time, however many meals or people. A further meal starts its day afresh, and is told only when someone is among them
+  whom they had not been told of in that conversation. The conversation keeps who ate when (`meals`), so it holds for that conversation alone, and those who have left it no longer count. It wears off no
+  other way than by its time: sharing often makes it no weaker, and the food's own feeling and its wear are as ever. Built-in characters do not eat, so nobody shares a meal with them.
 - **A good talk** starts for a player when a conversation is over for them: it ends, for whatever reason,
   or they leave it while it goes on (a group, or the other still replying). They must have been talking
   in it, not only invited or on the way over, and someone must have spoken while they were.
@@ -499,7 +505,7 @@ It replaces the probe (town-eno.1), one number that things moved and that drifte
   need getting worse does; going up it wakes nobody; no word is a break-through. Nothing told ever says
   what would lift it, or where. `wait` cannot wait on it. Showing the feelings is town-eno.5.
 - **Who is told.** Only the player: `character` has `mood: { state }`, and `me.needs` and wakes carry
-  `mood`, except during a conversation. The spectator page shows the word on the character's sheet.
+  `mood`, except during a conversation (`hunger` is told in one too, once it is not fine, as one can eat there). The spectator page shows the word on the character's sheet.
 - **Older CLIs.** A player has a mood once their CLI asks for contract 0.4.6, when it joins or first
   listens (input `startMood`); an older one is told nothing of it. Built-in characters have none.
 - For a host: `npx convex run testing:setFeeling '{"name":"Sam","kind":"sleptOnGround"}'` gives a feeling, or
@@ -590,7 +596,10 @@ Who is at work stays where they are and goes on with it through a conversation; 
 timed work, `planMeeting` in `convex/aiTown/conversation.ts`, for the engine and the player API alike.
 
 - **Which work.** Every kind with a row in `WORKS` but those that say `walks`: `tilling`, `planting`, `harvesting` and `watering` take who does them from
-  cell to cell, so accepting an invite, or sending one, ends them as before. So it ends eating, which is no work.
+  cell to cell, so accepting an invite, or sending one, ends them as before.
+- **A meal** goes on in the same way (`goesOnWith` in `crafting.ts`: the work, else what they eat; town-eno.25), and all below holds for it. Unlike work it can also be begun in a conversation, at the draughts table
+  too, but not while one of the two is still walking over. Who eats turns to those they talk with. `look` and `me.doing` tell it alongside: "eating bread, talking with Rosa". The others in the conversation have an
+  `activityChanged` event as one of them starts to eat (`was` is `talking`), which waits below the shield of the talk for the next line. On the page the bubbles of eating and of speech stand side by side.
 - **One at work**, whoever invited: neither the invite nor the yes ends the work or walks them. The other walks to the free cell beside them that is the
   shortest way off (`walkBeside`), diagonals included. With none free the yes is refused, and the invite stays open.
 - **Both at work.** Near enough to talk (`closeEnough`, as two at one draughts table), they talk from where they are, and both go on. Further
@@ -731,8 +740,7 @@ order); their berries are world state (`things` in the world, only for bushes th
 - **`eat`** works on or next to a bush (8 neighbours). A full bush holds half a meal: 50 meter
   points (`BUSH_MEAL`), enough to take a player from empty to half full (town-ryd.6; it was a whole
   meal). Eating fills the meter at 5 points a second of game time (a full bush in 10 s), taking what it eats off the bush. It stops when the player is
-  full, the bush is bare, or they move, `stop`, or are in a conversation (inviting someone walks
-  them over); a `stoppedEating` event says which. A bare bush regrows all its berries 20 minutes of
+  full, the bush is bare, or they move or `stop`, and goes on through a conversation (see Talking at work); a `stoppedEating` event says which. A bare bush regrows all its berries 20 minutes of
   game time after it went bare; a part-eaten one keeps what is left until someone finishes it.
 - **`pick [<count>]`** takes berries off the bush into the arms (town-eno.9; `convex/aiTown/picking.ts`): a full bush gives 2, one part eaten 1 or none. It takes
   no time. The reply is `{ kind, taken, holding, state }`, `state` being how the bush looks after. Picked berries are goods: 10 in the arms, dropped, stored and traded as others
@@ -741,8 +749,8 @@ order); their berries are world state (`things` in the world, only for bushes th
 - One player eats at a bush at a time. Refusals point to the nearest bush in view with berries:
   "There's no berry bush within reach. Nearest: a berry bush 4 cells north-west, by the copse.",
   "This berry bush is bare. …", "Moss is eating at this bush. …"; with none, "No other berry bush with
-  berries is in view. Try further afield: walk on and look again." Fainted players and players in a
-  conversation can't eat; a full player is told "You're full."
+  berries is in view. Try further afield: walk on and look again." Fainted players can't eat, nor
+  can one while someone walks over after a yes to an invite; a full player is told "You're full."
 - **On the spectator map** every bush is drawn bare (the plain green bush, which scenery no longer
   uses), with the pack's bush with berries drawn over it while it has some; a player eating shows the
   pack's yummy-face speech bubble instead of the hunger cloud.
@@ -841,7 +849,7 @@ engine and the player API both decide with: the states of a cell in `convex/aiTo
   has it, also before the engine has applied the first command.
 - **A strip of grass stays between owners.** Nobody tills a cell that touches another character's field, side by side or
   corner to corner, or the cell another is tilling now. Nobody's soil keeps nobody away.
-- **Work on the soil** (`tilling`, `planting`, `watering`, `harvesting`) is an activity as eating is: one at a time, with
+- **Work on the soil** (`tilling`, `planting`, `watering`, `harvesting`) is an activity: one at a time, with
   eating's shield, ended by walking, `stop`, starting something else, a conversation, fainting or falling asleep. Tilling
   and planting need empty arms. The walks from cell to cell are part of it (`pathfinding.atWork`): no `arrived` or
   `stopped` is told of them, and a cell nobody can get to is passed over. Others see the activity in `look`, and are told
@@ -2065,7 +2073,7 @@ The world is real-time; an agent harness takes turns. The event log bridges them
   whole number); `fainted` with `wakesIn` (seconds of game time); `woke` with `hunger` and
   `state`. An `ended` event can have the reason `fainted`, and an `inView` event `fainted: true`.
   Berry bushes add `stoppedEating`, told to the eater: `thingId`, `reason` (full, bare, moved,
-  stopped or talking), `hunger` and `state`.
+  stopped; `talking` before a meal went on through a talk, town-eno.25), `hunger` and `state`.
 
 ### Memory
 

@@ -15,6 +15,7 @@
 import { Infer, v } from 'convex/values';
 import { DAY_MS } from './clock';
 import { FoodWear, Worn, foodWearValidator, rest, shareLeft, wear, wearOf } from './foodWear';
+import { SOMEONE, listNames } from './names';
 import { storedLevel } from './needs';
 
 /** From the lowest up. */
@@ -40,7 +41,7 @@ const CONDITIONS = {
 export type Condition = keyof typeof CONDITIONS;
 
 export type FeelingDef = {
-  /** What it comes from, as the player reads it: what happened to them, or their state. {who}: whom it is about. */
+  /** What it comes from, as the player reads it: what happened to them, or their state. {who}: whom it is about; {with}: whom it was shared with. */
   cause: string;
   /** The same, said to them as it starts; the effect follows. No full stop. */
   starts: string;
@@ -73,6 +74,8 @@ export const FEELINGS = {
   atePumpkinPie: { cause: 'ate a pumpkin pie', starts: 'You ate a pumpkin pie', ends: 'The pumpkin pie you ate is behind you.', strength: 20, lastsMs: DAY_MS },
   wonAtDraughts: { cause: 'beat {who} at draughts', starts: 'You beat {who} at draughts', ends: 'Beating {who} at draughts is behind you.', strength: 5, lastsMs: DAY_MS },
   lostAtDraughts: { cause: 'lost to {who} at draughts', starts: 'You lost to {who} at draughts', ends: 'Losing to {who} at draughts is behind you.', strength: -5, lastsMs: DAY_MS },
+  // Two or more ate in one conversation (Conversation.mealEaten, town-eno.25). One at a time, whoever it was with.
+  sharedMeal: { cause: 'shared a meal with {with}', starts: 'You shared a meal with {with}', ends: 'The meal you shared is behind you.', strength: 5, lastsMs: DAY_MS },
 } as const satisfies Record<string, FeelingDef>;
 export type FeelingKind = keyof typeof FEELINGS;
 /** The kinds that last a time: those that something happening starts. */
@@ -91,10 +94,12 @@ export type Feeling = {
   /** The share of its row's strength it has (foodWear.ts); absent: all of it. */
   share?: number;
   who?: Who;
+  /** The names of those it was shared with: not what tells it from another, as `who` is. */
+  with?: string[];
 };
 /** What tells one feeling from another: its kind, and whom it is about. */
 export const feelingKey = (f: Pick<Feeling, 'kind' | 'who'>) => (f.who ? `${f.kind}:${f.who.key}` : f.kind);
-const about = (text: string, who: string | undefined) => text.replace('{who}', () => who ?? 'someone');
+const about = (text: string, who: string | undefined, shared: string[] = []) => text.replace('{who}', () => who ?? SOMEONE).replace('{with}', () => (shared.length ? listNames(shared) : SOMEONE));
 /** `level`: the word's place in MOOD_WORDS, stored so that it has a gap on the way back. `foodWear`: how worn each food is. */
 export type Mood = { feelings: Feeling[]; level: number; foodWear?: FoodWear[] };
 
@@ -103,7 +108,7 @@ export type Mood = { feelings: Feeling[]; level: number; foodWear?: FoodWear[] }
 // later renamed or removed can't stop a saved world from loading.
 export const moodValidator = v.union(
   v.object({
-    feelings: v.array(v.object({ kind: v.string(), left: v.optional(v.number()), share: v.optional(v.number()), who: v.optional(whoValidator) })),
+    feelings: v.array(v.object({ kind: v.string(), left: v.optional(v.number()), share: v.optional(v.number()), who: v.optional(whoValidator), with: v.optional(v.array(v.string())) })),
     level: v.number(),
     foodWear: v.optional(v.array(foodWearValidator)),
   }),
@@ -117,10 +122,10 @@ export const freshMood = (): Mood => ({ feelings: [], level: NEUTRAL_LEVEL });
 /** A saved mood. One from the probe is neutral with no feelings; a kind no longer in the table is gone. */
 export function loadMood(saved: SavedMood): Mood {
   if (!('feelings' in saved)) return freshMood();
-  const feelings = saved.feelings.flatMap(({ kind, left, share, who }): Feeling[] => {
+  const feelings = saved.feelings.flatMap(({ kind, left, share, who, with: shared }): Feeling[] => {
     if (!isFeelingKind(kind)) return [];
     const { lastsMs } = feelingDef(kind);
-    return [lastsMs === undefined ? { kind } : { kind, left: left ?? lastsMs, ...(share === undefined ? {} : { share }), ...(who ? { who } : {}) }];
+    return [lastsMs === undefined ? { kind } : { kind, left: left ?? lastsMs, ...(share === undefined ? {} : { share }), ...(who ? { who } : {}), ...(shared ? { with: shared } : {}) }];
   });
   return { feelings, level: saved.level, ...(saved.foodWear?.length ? { foodWear: saved.foodWear } : {}) };
 }
@@ -198,10 +203,10 @@ function lastsText(def: FeelingDef): string {
 export type FeelingView = { id: FeelingKind; cause: string; effect: string; lasts: string; text: string };
 
 /** A feeling as the player reads it: "Slept on the ground: lowers your mood a lot, for about a day." */
-export function feelingView({ kind, share, who }: Feeling): FeelingView {
+export function feelingView({ kind, share, who, with: shared }: Feeling): FeelingView {
   const def = feelingDef(kind);
   const [effect, lasts] = [effectText(def, share), lastsText(def)];
-  const cause = about(def.cause, who?.name);
+  const cause = about(def.cause, who?.name, shared);
   return { id: kind, cause, effect, lasts, text: `${cause.charAt(0).toUpperCase()}${cause.slice(1)}: ${effect}, ${lasts}.` };
 }
 
@@ -221,9 +226,9 @@ export function feelingsView(saved: SavedMood): FeelingView[] {
 export const lowers = (kind: FeelingKind) => isFeelingKind(kind) && FEELINGS[kind].strength < 0;
 
 /** "You ate a bread: it lifts your mood somewhat." */
-export function feelingText(kind: string, who?: string): string | undefined {
+export function feelingText(kind: string, who?: string, shared?: string[]): string | undefined {
   const known = knownKind(kind);
-  return known && `${about(feelingDef(known).starts, who)}: it ${effectText(feelingDef(known))}.`;
+  return known && `${about(feelingDef(known).starts, who, shared)}: it ${effectText(feelingDef(known))}.`;
 }
 
 /** The feeling whose start or end moved the word for a mood. */
@@ -252,8 +257,8 @@ export function whatMoved(before: Feeling[], mood: Mood, fell: boolean): Moved |
 }
 
 /** Something happened: the feeling starts, or its time starts afresh. `left`: a host's own time; `share`: of its strength; `who`: whom it is about. */
-export function startFeeling(mood: Mood, kind: TimedKind, { left = FEELINGS[kind].lastsMs, share = 1, who }: Omit<Feeling, 'kind'> = {}): Feeling {
-  const feeling = { kind, left, ...(share === 1 ? {} : { share }), ...(who ? { who } : {}) };
+export function startFeeling(mood: Mood, kind: TimedKind, { left = FEELINGS[kind].lastsMs, share = 1, who, with: shared }: Omit<Feeling, 'kind'> = {}): Feeling {
+  const feeling = { kind, left, ...(share === 1 ? {} : { share }), ...(who ? { who } : {}), ...(shared ? { with: shared } : {}) };
   mood.feelings = [...mood.feelings.filter((f) => feelingKey(f) !== feelingKey(feeling)), feeling];
   return feeling;
 }

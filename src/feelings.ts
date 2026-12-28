@@ -28,6 +28,7 @@ export const FEELING_LABELS: Record<FeelingKind, string> = {
   atePumpkinPie: 'Ate pumpkin pie',
   wonAtDraughts: 'Won at draughts',
   lostAtDraughts: 'Lost at draughts',
+  sharedMeal: 'Shared a meal',
 };
 
 /** Its mark: plus or minus, two of them when it moves their mood a lot. */

@@ -264,9 +264,9 @@ export const Character = ({
       )}
       {onGround && carrying && <StackItem item={carrying} x={CATCH_AT.x * mirror} y={CATCH_AT.y} />}
       {working === 'milling' && work && <StackItem item={{ kind: 'flour' }} x={SACK_AT.x * mirror} y={SACK_AT.y} />}
-      {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top} />}
-      {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top} />}
-      {eating && <EatingBubble x={0} y={top} />}
+      {isThinking && <Bubble key="thought" kind="thought" x={eating ? BESIDE : -3} y={top} />}
+      {isSpeaking && <Bubble key="speech" kind="speech" x={eating ? BESIDE : 3} y={top} />}
+      {eating && <EatingBubble x={isThinking || isSpeaking ? -BESIDE : 0} y={top} />}
       {hunger && (
         // Keyed by colour: a player who becomes starving gets the red cloud popping in afresh.
         <HungerCloud key={hunger} kind={hunger} x={0} y={top} />
@@ -311,6 +311,8 @@ function NearHand({ body, drop, mirrored }: { body: PIXI.Texture; drop: number; 
 
 // The pack's bubbles (UI/dialogue box.png): pop in, then loop the "..." (speech) or the appearing
 // dots (thought). Drawn with the bottom centre at (x, y), so the tail points down at the head.
+// How far from the middle of the head each of two bubbles is, as someone eats and talks: they are 16 px wide.
+const BESIDE = 8;
 const BUBBLE_URL = '/ai-town/assets/tiny/tiny-bubbles.png';
 const POP_IN_SPEED = 0.2; // 4 frames in about a third of a second
 const LOOP_SPEED = { speech: 0.1, thought: 0.07 };
