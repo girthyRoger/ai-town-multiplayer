@@ -146,9 +146,9 @@ export function applyJob(world: Town['world'], { how, job: was, becomes, by }: J
   return [{ what: 'job', how, job: becomes, by }, { what: 'debtMade', debt }];
 }
 
-/** Which of someone's jobs each can be done to now, as told in `look`. */
-export const jobActions = (world: Working, character: string | undefined, { number }: Job): JobDo[] =>
-  (['started', 'done', 'accept', 'callOff', 'keep'] as const).filter((what) => planJob(world, character, number, what).ok);
+/** Which of someone's jobs each can be done to now, as told in `look`: `keep` only of one that is asked to be called off, as a change is answered by its own commands (terms.ts). */
+export const jobActions = (world: Working, character: string | undefined, { number, change }: Job): JobDo[] =>
+  (['started', 'done', 'accept', 'callOff', 'keep'] as const).filter((what) => !(what === 'keep' && change) && planJob(world, character, number, what).ok);
 
 /** A character's jobs of this chapter, for themselves: those open, or left unfinished as it ended; `all`: every one. The soonest day first. */
 export function jobsView(world: Pick<Town['world'], 'jobs' | 'debts' | 'chapterNow' | 'clock'>, character: string | undefined, all = false) {

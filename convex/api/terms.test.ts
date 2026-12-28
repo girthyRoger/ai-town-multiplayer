@@ -59,7 +59,7 @@ test('a job: asked by the worker, seen by both beside what it is, and changed on
   expect(await t.asks('Rosa', { to: { count: 30, what: 'wheat' }, by: 12, after: { what: 'coins', count: 8 } })).toBe(`You ask Bram to change job 1. ${beside} Nothing changes until they agree. To take it back: town keep 1.`);
   expect(await t.texts('Bram')).toEqual([`Rosa asks to change job 1. ${beside} To agree: town agree 1. To leave it as it is: town keep 1.`]);
   expect(await t.theJob()).toMatchObject({ work: { count: 50 }, by: 8, after: { count: 6 } });
-  expect((await t.mine('Bram')).jobs[0]).toMatchObject({ change: { mine: false, by: 12, work: { count: 30 } }, text: expect.stringMatching(/Rosa asks to change it to: harvest 30 wheat by day 12, with 8 coins after\. To agree: town agree 1\. To leave it as it is: town keep 1\.$/) });
+  expect((await t.mine('Bram')).jobs[0]).toMatchObject({ actions: ['accept', 'callOff'], change: { mine: false, by: 12, work: { count: 30 } }, text: expect.stringMatching(/Rosa asks to change it to: harvest 30 wheat by day 12, with 8 coins after\. To agree: town agree 1\. To leave it as it is: town keep 1\.$/) });
   expect((await t.mine('Rosa')).jobs[0].text).toMatch(/You asked to change it to: .*Bram has not agreed yet\. To take that back: town keep 1\.$/);
   // It is between the two: the board has it as it still is.
   expect(await t.board('jobs')).toEqual(['1. Rosa works for Bram: harvest 50 wheat by day 8. 0 of 50 done.']);
