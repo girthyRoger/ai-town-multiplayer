@@ -39,7 +39,7 @@ import { Bought, boughtToday } from './aiTown/buyers';
 import { isAtWrongSide, withinReach } from './aiTown/reach';
 import { sittersAt } from './aiTown/seating';
 import { playingText } from './aiTown/draughts';
-import { HANDS, canGetUp, isHands, maySleep, outCold } from './aiTown/rest';
+import { HANDS, SleepSpotId, canGetUp, isHands, maySleep, outCold } from './aiTown/rest';
 import { Stores, isStore, loadStores } from './aiTown/stores';
 import { Offer } from './aiTown/trades';
 import { Town, replay } from './aiTown/command';
@@ -315,10 +315,11 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       const here = { ...who, position: positionAt(who, input.received) };
       const { bed } = bedFor(town, here, args.at);
       if (args.at !== undefined && !bed) continue;
-      if (!who.energy || !maySleep(who.energy, bed ? 'bed' : 'ground') || inTalk(world, who)) continue;
+      const on = bed ? (bed.kind as SleepSpotId) : 'ground';
+      if (!who.energy || !maySleep(who.energy, on) || inTalk(world, who)) continue;
       putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));
-      who.sleep = { ...(bed ? { on: 'bed', thingId: bed.id } : { on: 'ground' }), since: input._creationTime, ...spiritsOf(who) };
+      who.sleep = { on, ...(bed ? { thingId: bed.id } : {}), since: input._creationTime, ...spiritsOf(who) };
       dropOffers(who.id);
     }
   }

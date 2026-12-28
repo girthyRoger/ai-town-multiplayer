@@ -221,7 +221,7 @@ test('and with them they tell of raising, mining and upkeep', () => {
     expect(building).toContain('A smithy: 60 wood, with a hammer, 25 minutes.');
     expect(building).toContain('Each log or plank is a piece of work: 25 seconds with a mallet, or with bare hands where they will do, and 0.5% of your energy.');
     expect(building).toContain('nobody works on or brings anything to for 1 town day is gone');
-    expect(building).toMatch(/To mend what is worn out takes .*30 wood for a smithy, .*, 10 wood for a stove, and less for what is less worn\./);
+    expect(building).toMatch(/To mend what is worn out takes .*10 wood for a lean-to or a stove, 30 wood for a smithy, .*, and less for what is less worn\./);
     expect(building).toContain("it is anyone's to take down: after 7 town days.");
     expect(building).toMatch(/once it is empty, with no coins set aside there and no bed paid for tonight\. .*\nWhat is in an abandoned one is anyone's, and lost as it is taken down\./);
     for (const book of ALL) expect({ book, over: Math.max(0, wholeText(book).length - LONGEST) }).toEqual({ book, over: 0 });

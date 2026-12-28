@@ -14,7 +14,7 @@ import { BELT } from './belt';
 import { NUMBERS } from './bookNumbers';
 import { BOOK_OF } from './bookOf';
 import { TITLES } from './books';
-import { BUILDS, WORKBENCH, spotsOf } from './builds';
+import { BUILDS, LEAN_TO, STRAW_BED, WORKBENCH, spotsOf } from './builds';
 import { BUYERS } from './buyers';
 import { whereText } from './cells';
 import { coinsText } from './chapter';
@@ -32,6 +32,8 @@ import { FOODS, WHOLE_MEAL } from './foods';
 import { FEELINGS, FIRST_AT, SECOND_AT } from './mood';
 import { aThing, capital, listNames } from './names';
 import { BookId, RECIPES, Recipe } from './recipeTable';
+import { SLEEP_SPOTS } from './rest';
+import { isShelter } from './shelter';
 import { CROPS, FALLOW_LASTS_MS, SOIL_LASTS_MS } from './soil';
 import { COOKED_FISH, GUTTED_FISH, RAW_FISH, STACK_KINDS, WOOD, some as severalOf, stackLimit, told } from './stacks';
 import { CHEST, storeHolds } from './stores';
@@ -157,7 +159,8 @@ function upkeepLines(book: BookId): string[] {
     for (const [kind, row] of Object.entries(rows)) if (BOOK_OF.builds(kind) === book) alike.set(say(row), [...(alike.get(say(row)) ?? []), aThing(nameOf(kind))]);
     return [...alike].map(([said, kinds]) => [said, anyOf(kinds)]);
   };
-  const unused = here(unusedMs, timeText);
+  // Rough shelter's is told for nothing, as all of it is (town-4rn.22).
+  const unused = here(Object.fromEntries(Object.entries(unusedMs).filter(([kind]) => !isShelter(kind))), timeText);
   return [
     `What things are made at wears by ${wears.make}% with each${book === 'building' ? `, and a building by ${wears.day}% each town day it is used` : ''}. Worn out, it is of no use until it is repaired.`,
     `To mend what is worn out takes ${here(repairs, goodsText).map(([takes, kinds]) => `${takes} for ${kinds}`).join(', ')}, and less for what is less worn.`,
@@ -296,7 +299,8 @@ function building(on: Reading): BookSection[] {
     ...section('Sawing', [...recipesOf('building').map(([makes, recipe]) => `${capital(makes)}: ${takesText(recipe)} out of your arms at ${readyPlace(on, recipe.at!)}, ${timeText(recipe.ms)}.`), armsLine('building')]),
     ...section('Beds and chests', [
       ...Object.entries(FITTINGS).flatMap(([kind, { takes }]) => (takes ? [`${capital(aThing(kind))}: ${goodsText(takes)}, with a hammer, at a free place in ${homesOf(kind).length ? anyOf(homesOf(kind).map(aThing)) : 'a building'} of your own.`] : [])),
-      `A night in a bed lifts your spirits by ${sleptInBed.strength}, and one on the ground lowers them by ${-sleptOnGround.strength}. A lit fire within ${some(BY_FIRE_CELLS, 'cell')} as you fall asleep adds ${sleptByFire.strength} to either.`,
+      `A night in a bed lifts your spirits by ${sleptInBed.strength}, and one on the ground lowers them by ${-sleptOnGround.strength}. A lit fire within ${some(BY_FIRE_CELLS, 'cell')} as you fall asleep adds ${sleptByFire.strength}.`,
+      `${capital(aThing(STRAW_BED))} rests you to ${SLEEP_SPOTS[STRAW_BED].fillTo}%, with ${aThing(LEAN_TO)} ${SLEEP_SPOTS[LEAN_TO].fillTo}%.`,
       `A chest of your own holds all you like. One of the town's holds, for each character, ${storeHolds(CHEST, WOOD) / stackLimit(WOOD)} times what the arms carry of a kind.`,
     ]),
     ...section('Owners and guests', [

@@ -12,6 +12,7 @@ import { FITTINGS } from './fittings';
 import { aThing } from './names';
 import type { Placed } from './placed';
 import { LAYOUTS, Layout, ROOM_LAYER, ROOM_VOID, roomRect, slotCorner } from './rooms';
+import { isUnderRoof } from './shelter';
 import { DOOR, ThingDef, ThingState } from './things';
 import { classProps, isFlowers } from './tileClasses';
 import { isFelled, isTree, openedTiles } from './trees';
@@ -42,7 +43,7 @@ export function mapNow<Saved extends SerializedWorldMap>(map: Saved, placed: Rea
   const closed: Array<Cells[number]> = [];
   const places = placesOf(placed);
   for (const thing of placed.values()) {
-    if (!isKnown(placed, thing)) continue;
+    if (!isKnown(placed, thing) || isUnderRoof(thing)) continue;
     const inRoom = thing.area !== undefined && placed.get(thing.area)?.room !== undefined;
     things.push({ id: thing.id, kind: thing.site ? BUILDING_SITE : thing.kind, cells: cellsOf(footprint(thing)), ...(inRoom ? { area: thing.area } : thing.area === undefined ? {} : { near: thing.area }) });
     if (thing.site) continue;

@@ -122,7 +122,8 @@ import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from
 import { Health, HealthState, die, freshHealth, healthState, healthValidator, stepHealth } from './health';
 import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './draughts';
 import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValidator, sittersAt } from './seating';
-import { SLEEP_SPOTS, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut } from './rest';
+import { wearStraw } from './shelter';
+import { SLEEP_SPOTS, SLEPT, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
 import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
@@ -593,7 +594,10 @@ export class Player {
       ...spiritsOf(this),
     };
     if (bed) this.position = { x: bed.cells[0][0], y: bed.cells[0][1] };
-    if (bed) usePlaced(game.world, bed.id);
+    if (bed) {
+      usePlaced(game.world, bed.id);
+      wearStraw(game.world, bed.id);
+    }
     if (litFireNear(game.worldMap.things, game.world.things, game.world.players.values(), this)) this.sleep.byFire = true;
     if (opts.collapsed) delete this.commitment;
     else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };
@@ -613,11 +617,14 @@ export class Player {
   wakeUp(game: Game, reason?: WokeUpReason) {
     if (!this.sleep) return;
     // A poor rest: woken by having slept as much as one can where the rest is not a full one.
-    const half = reason === 'rested' && SLEEP_SPOTS[this.sleep.on].fillTo < 100;
+    const { on } = this.sleep;
+    const half = reason === 'rested' && on === 'ground';
+    // Rough shelter rests one more, and all the same not fully (town-4rn.20).
+    const poor = reason === 'rested' && (on === 'straw bed' || on === 'lean-to') ? { on } : {};
     // It leaves a feeling (town-eno.2) as `half` is told: only when they slept as much as one can
     // there. Woken by hunger, or up by choice, leaves none.
-    const feeling = this.sleep.on === 'bed' ? 'sleptInBed' : 'sleptOnGround';
-    const felt = reason === 'rested' && this.feel(feeling);
+    const feeling = on === 'ground' || on === 'bed' ? SLEPT[on] : undefined;
+    const felt = reason === 'rested' && feeling && this.feel(feeling);
     // That of a fire is one more, and told by an event of its own (settleMood).
     if (reason === 'rested' && this.sleep.byFire) this.feel('sleptByFire');
     // How they slept is told of a sleep that rested them, not of one hunger cut short (town-eno.8).
@@ -628,7 +635,7 @@ export class Player {
     if (this.commitment?.kind === 'sleep') delete this.commitment;
     if (reason) {
       game.recordEvent(
-        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase, ...(half ? { half } : {}), ...(spirits ? { spirits } : {}), ...(felt ? this.tellsOf(feeling) : {}) },
+        { kind: 'wokeUp', playerId: this.id, reason, phase: timeOfDay(game.world.clock).phase, ...(half ? { half } : {}), ...poor, ...(spirits ? { spirits } : {}), ...(felt ? this.tellsOf(feeling) : {}) },
         [this.id],
       );
     }
@@ -1885,11 +1892,13 @@ export const playerInputs = {
         if (player.human) game.happened([{ what: 'notDone', playerId: player.id, character: player.human, notDone: { command: 'sleep', reason: why, why: bedRefusal({ reason: why }) } }]);
         throw new Error(`Can't sleep: ${why}`);
       }
-      if (!maySleep(player.energy, bed ? 'bed' : 'ground')) {
+      const on = bed ? (bed.kind as SleepSpotId) : 'ground';
+      if (!maySleep(player.energy, on)) {
         throw new Error(`Not tired`);
       }
       player.fallAsleep(game, now, {
-        ...(bed ? { on: 'bed' as const, thingId: bed.id } : { on: 'ground' as const }),
+        on,
+        ...(bed ? { thingId: bed.id } : {}),
         ...(args.because ? { because: args.because } : {}),
       });
       return null;
