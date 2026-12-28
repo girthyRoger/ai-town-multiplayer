@@ -4,9 +4,7 @@ import { AnimatedSprite, Container, Graphics, Sprite, Text } from '@pixi/react';
 import * as PIXI from 'pixi.js';
 import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
 import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
-import { bubbleLift } from './bubbleLift.ts';
 import { loadSpritesheet } from './spritesheets.ts';
-import { artUrl } from '../art.ts';
 import { CARRIED_HEIGHT, StackItem } from './Stacks.tsx';
 import type { WorkKind } from '../../convex/aiTown/works.ts';
 import { Carrying, WATER } from '../../convex/aiTown/stacks.ts';
@@ -127,7 +125,6 @@ export const Character = ({
   asleep,
   hidesZs = false,
   seated = false,
-  eating = false,
   carrying,
   working,
   isViewer = false,
@@ -160,8 +157,6 @@ export const Character = ({
   hidesZs?: boolean;
   // Sitting on a chair whose cell is (x, y) (town-7lw.1).
   seated?: boolean;
-  // Shows the pack's yummy-face bubble: eating at a berry bush (town-3xm.2) or eating bread (town-ryd.6).
-  eating?: boolean;
   // What is carried, drawn above the head as the pack does (town-ryd.1); no count. Water is in
   // buckets at hand level, one in each hand (town-ryd.4).
   carrying?: Carrying;
@@ -237,7 +232,6 @@ export const Character = ({
   // The first fish is not on the ground until it is off the line.
   const onGround = fishing && !(acting && act === 'land' && caught === 1 && frame < acting.landed);
 
-  const lift = bubbleLift({ talks: isThinking || isSpeaking, eats: eating, hungry: !!hunger });
   return (
     <Container x={x} y={y} hitArea={fishing ? BODY : null} interactive={true} pointertap={onClick} cursor="pointer">
       {isViewer && <ViewerIndicator />}
@@ -269,19 +263,18 @@ export const Character = ({
       )}
       {onGround && carrying && <StackItem item={carrying} x={CATCH_AT.x * mirror} y={CATCH_AT.y} />}
       {working === 'milling' && work && <StackItem item={{ kind: 'flour' }} x={SACK_AT.x * mirror} y={SACK_AT.y} />}
-      {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top - lift.talk} />}
-      {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top - lift.talk} />}
-      {eating && <EatingBubble x={0} y={top} />}
+      {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top} />}
+      {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top} />}
       {hunger && (
         // Keyed by colour: a player who becomes starving gets the red cloud popping in afresh.
         <HungerCloud key={hunger} kind={hunger} x={0} y={top} />
       )}
       {emoji && (
-        // Above the head, or above the bubbles when there are any. Rendered at a high resolution so
+        // Above the head, or above the bubble when there is one. Rendered at a high resolution so
         // it stays sharp when zoomed in.
         <Text
           x={0}
-          y={top - lift.emoji}
+          y={top - (isThinking || isSpeaking ? 17 : hunger ? 31 : 1)}
           scale={0.45}
           resolution={8}
           text={emoji}
@@ -406,12 +399,4 @@ function ViewerIndicator() {
   }, []);
 
   return <Graphics draw={draw} />;
-}
-
-// Eating (town-3xm.2): the pack's speech bubble with the yummy face (UI/speech bubble, emojis,
-// reaction.png, from npm run art's UI pieces), its tail at the top of the head.
-const EATING_URL = '/ai-town/assets/tiny/ui/eating.png';
-function EatingBubble({ x, y }: { x: number; y: number }) {
-  const texture = useMemo(() => PIXI.Texture.from(artUrl(EATING_URL), { scaleMode: PIXI.SCALE_MODES.NEAREST }), []);
-  return <Sprite texture={texture} x={x} y={y} anchor={{ x: 0.5, y: 1 }} />;
 }
