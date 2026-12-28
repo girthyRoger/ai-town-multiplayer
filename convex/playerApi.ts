@@ -220,7 +220,7 @@ export type CarryState = {
 };
 
 // The inputs that end work and eating a bread, as the engine applies them.
-const ENDS_WORK = new Set<string>(['moveTo', 'wait', 'sleep', 'useDoor', 'startConversation', 'acceptInvite', 'joinIn']);
+const ENDS_WORK = new Set<string>(['moveTo', 'wait', 'sleep', 'useDoor', 'useStairs', 'startConversation', 'acceptInvite', 'joinIn']);
 /** Of those, whether one is for a talk that their work (works.ts, `walks`) or their meal goes on through: they stay where they are for it. */
 function talksAtWork(world: WorldDoc, who: WorldPlayer, name: string, conversationId: string | undefined): boolean {
   if (name === 'startConversation' || name === 'acceptInvite') return !!goesOnWith(who);

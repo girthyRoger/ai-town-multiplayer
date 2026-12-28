@@ -212,8 +212,8 @@ describe('a building is raised (town-beo.4)', () => {
     const p = t.p('p:1');
     p.position = { ...front };
     expect(t.attempt('useDoor', { playerId: 'p:1' })).toBe('done');
-    expect([p.inside, p.position]).toEqual([building.id, inRoom(entry)]);
-    t.input('moveTo', { playerId: 'p:1', destination: inRoom(exit) });
+    expect([p.inside, p.position]).toEqual([building.id, inRoom(entry!)]);
+    t.input('moveTo', { playerId: 'p:1', destination: inRoom(exit!) });
     t.pass(5);
     expect(t.attempt('useDoor', { playerId: 'p:1' })).toBe('done');
     expect([p.inside, p.position]).toEqual([undefined, front]);

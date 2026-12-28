@@ -1,3 +1,4 @@
+import { buildingOf } from '../convex/aiTown/areas';
 import { BOARD, BOOKSHELF } from '../convex/aiTown/board';
 import { BUILDING_SITE, BUILDS, LEAN_TO, STRAW_BED, WORKBENCH } from '../convex/aiTown/builds';
 import { STAND } from '../convex/aiTown/buyers';
@@ -6,7 +7,7 @@ import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
 import { ANVIL, COUNTER, FIREPLACE, FITTINGS, FURNACE, MILLSTONE, SAW_BENCH } from '../convex/aiTown/fittings';
 import { capital } from '../convex/aiTown/names';
 import type { Placed } from '../convex/aiTown/placed';
-import { ThingDef, ThingState } from '../convex/aiTown/things';
+import { STAIRS, ThingDef, ThingState } from '../convex/aiTown/things';
 import { COPPER_ROCK, IRON_ROCK } from '../convex/aiTown/toldKinds';
 import type { Place } from '../convex/aiTown/worldMap';
 import type { Point } from '../convex/util/types';
@@ -79,14 +80,14 @@ export function titleOf({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, placed: Rea
 export type Shown = { room?: string; card?: Selected };
 /**
  * As a card is opened or closed, or another area shown. A card goes with the area that its thing or field is in; that of a
- * building is of its room too, which the same tap opens. A character's stays open: they go from area to area themselves.
+ * building is of its rooms too, on both floors, the first of which the same tap opens. A character's stays open: they go from area to area themselves.
  */
 export function showing(shown: Shown, change: { card: Selected | undefined } | { room: string | undefined }): Shown {
   if ('card' in change) return { ...shown, card: change.card };
   const { room } = change;
   if (room === shown.room) return shown;
   const { card } = shown;
-  return { room, card: card?.kind === 'player' || (card?.kind === 'thing' && card.id === room) ? card : undefined };
+  return { room, card: card?.kind === 'player' || (card?.kind === 'thing' && card.id === buildingOf(room)) ? card : undefined };
 }
 
 export const rowsAbove = (kind: string) => panelOf(kind)?.rowsAbove ?? 0;
@@ -99,6 +100,15 @@ export function opensPanel({ id, kind }: Pick<ThingDef, 'id' | 'kind'>, states: 
 }
 /** The things in an area (a room's id, or undefined for the town) that open a panel. */
 export const withPanel = (things: ThingDef[], states: States, area: string | undefined) => things.filter((t) => t.area === area && opensPanel(t, states));
+
+/** The stairs of an area, a tap on which shows the other floor (town-1cf.1). */
+export const stairsIn = (things: ThingDef[], area: string | undefined) => things.filter((t) => t.kind === STAIRS && t.area === area);
+/**
+ * The floor that the page goes on to as the character whose sheet is open takes the stairs of the building that it shows: where they are
+ * `now`, if they `were` on the floor it shows. Undefined: it stays as it is, as when they leave the building.
+ */
+export const followed = (shown: string | undefined, were: string | undefined, now: string | undefined) =>
+  shown && were === shown && now !== were && buildingOf(now) === buildingOf(were) ? now : undefined;
 
 /** What a thing covers as it is drawn, not only the cells it blocks: px of the map. */
 export function boxOf({ kind, cells }: ThingDef, tileDim: number): Box {

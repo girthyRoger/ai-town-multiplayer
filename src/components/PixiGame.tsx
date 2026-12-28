@@ -20,10 +20,10 @@ import { SHOW_DEBUG_UI } from '../debug.ts';
 import { gesture } from './gesture.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
 import { Sky } from './Sky.tsx';
-import { panelAt } from '../panels.ts';
+import { panelAt, stairsIn } from '../panels.ts';
 import { isLit } from '../../convex/aiTown/fires.ts';
 import { Region, felledTrees } from '../ground.ts';
-import type { ThingDef } from '../../convex/aiTown/things.ts';
+import { DOOR, type ThingDef } from '../../convex/aiTown/things.ts';
 import { plotId } from '../../convex/aiTown/soil.ts';
 
 // A tap that selected a character this recently is not also a tap on the house behind them.
@@ -37,7 +37,7 @@ const VOID = '#1c0a18';
 // (`viewing`, the area's id). Only that area's cells and characters are drawn and the view is
 // bounded by it, so no zoom or pan leads from one to another, and one room never shows another.
 // A tap on a building with a room opens it; in a room, a tap outside the room or on its doormat
-// goes back to the town. Taps and clicks are the same event, so phones and desktops work alike.
+// goes back to the town, and one on the stairs shows the other floor (town-1cf.1). Taps and clicks are the same event, so phones and desktops work alike.
 export const PixiGame = (props: {
   game: ServerGame;
   historicalTime: number | undefined;
@@ -90,6 +90,11 @@ export const PixiGame = (props: {
         if (map.areas.some((a) => a.id === thing.id)) setViewing(thing.id);
         return;
       }
+      const stairs = stairsIn(map.things, room?.id).find((t) => t.cells.some(([cx, cy]) => cx === x && cy === y));
+      if (stairs) {
+        setViewing(stairs.leads);
+        return;
+      }
       if (!room && soil.has(plotId(x, y))) {
         setSelectedElement({ kind: 'field', plot: plotId(x, y) });
         return;
@@ -106,7 +111,7 @@ export const PixiGame = (props: {
       // view) or on its doormat (where its door leads in) goes back to the town.
       const inView = x >= region.x0 && x <= region.x1 && y >= region.y0 && y <= region.y1;
       const drawn = inView && map.bgTiles.some((layer) => layer[x][y] !== -1);
-      const doormat = map.things.some((t) => t.leads === room.id && t.to?.[0] === x && t.to?.[1] === y);
+      const doormat = map.things.some((t) => t.kind === DOOR && t.leads === room.id && t.to?.[0] === x && t.to?.[1] === y);
       if (!drawn || doormat) setViewing(undefined);
     },
     [map, soil, states, room, region.x0, region.y0, region.x1, region.y1, tileDim, setViewing, setSelectedElement],

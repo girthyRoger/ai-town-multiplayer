@@ -1,7 +1,8 @@
 // Who is in what stands, so that it is not given up as unused (town-beo.5): its owner, or whoever has paid for the use of something
-// in it, by being in its room, or, of what has none, a sawmill's shed or a workbench, at it. To be there is no work done there, so a
+// in it, by being in its room, or on the floor above it, or, of what has none, a sawmill's shed or a workbench, at it. To be there is no work done there, so a
 // building does not wear by it (upkeep.ts). The rule here works on plain data.
 import type { Actor } from './actor';
+import { buildingOf } from './areas';
 import { BUILDS, footprint } from './builds';
 import { Clock, DAY_MS } from './clock';
 import { Placed, fittingsOf } from './placed';
@@ -14,7 +15,7 @@ export const NOTED_FROM = DAY_MS / 24;
 
 type AllPlaced = Map<string, Placed>;
 const isIn = ({ inside, position }: Actor, thing: Placed) =>
-  BUILDS[thing.kind].room ? inside === thing.id : inside === undefined && withinReach(position, { kind: thing.kind, cells: footprint(thing).map((cell) => [...cell]) });
+  BUILDS[thing.kind].room ? buildingOf(inside) === thing.id : inside === undefined && withinReach(position, { kind: thing.kind, cells: footprint(thing).map((cell) => [...cell]) });
 /** Whether it is theirs, or something in it is, for as long as they have paid for it. */
 const hasRight = (world: { placed: AllPlaced; rents?: Rents; clock: Clock }, { human }: Actor, thing: Placed) =>
   human !== undefined &&

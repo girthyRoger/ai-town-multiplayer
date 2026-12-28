@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.28.0';
+export const SERVER_VERSION = '0.29.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -150,6 +150,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `build` begins no bed and no chest any more, for any CLI.
 // 0.4.24 adds jobs on the board (town-g8u.23): `hire` with the name `anyone`, and `job` with its `cancel`; `job` with `take`; `jobPosts`, those of one's own, and
 // `jobsToTake`, how many there are, next to the board, on look's `me`; `posts` in the reply to `job`; the section `jobsToTake`; and `jobs` in what is `known` of the board.
+// 0.4.25 adds the upstairs of a smithy, a bakery and a mill (town-1cf.1): `stairs`; the thing kind `stairs`, with the states `up` and `down`, told to an
+// older CLI as a `door`, which its `door` goes through; `floor` and `building` on `inside` of look's `me`; and `way` `up` and `down` on the event `door`.
 // A chapter that is won by good days (town-3fb.17) is told to any CLI that is told of chapters, with no addition of its own: `goodDays` in `standing`, in
 // `character` and on the event `chapter` (`ended`), whose `score` is `goodDays` when it tells the rule; and, in the board's section `standings`,
 // `byGoodDays`, with `goodDays` in place of `coins` for each character. Mood changes nothing in the speed of work then, so no `spiritsText` is told.
@@ -221,6 +223,8 @@ export const USED_TO_CONTRACT = '0.4.22';
 export const FURNITURE_CONTRACT = '0.4.23';
 /** The contract that adds jobs on the board (town-g8u.23). */
 export const POSTS_CONTRACT = '0.4.24';
+/** The contract that adds the stairs to an upper floor (town-1cf.1). */
+export const STAIRS_CONTRACT = '0.4.25';
 /** The contract that adds the better pieces of furniture (town-eno.28). */
 export const BETTER_FURNITURE_CONTRACT = '0.4.28';
 

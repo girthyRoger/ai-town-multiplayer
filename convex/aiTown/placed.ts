@@ -22,7 +22,8 @@ import { ThingState, thingState } from './things';
 const { id: _id, ...stateFields } = thingState.fields;
 
 export const placedFields = {
-  // From its kind and its cell, never from a counter, so that the engine and the player API name it alike: "fire-pit:31,28".
+  // From its kind and its cell, never from a counter, so that the engine and the player API name it alike: "fire-pit:31,28". It stays
+  // as it is where the thing is moved (`addUpstairs`): all that is kept of it goes by it.
   id: v.string(),
   kind: v.string(),
   // Its top left cell; in a room too, a cell of the whole grid.
@@ -38,6 +39,8 @@ export const placedFields = {
   nth: v.optional(v.number()),
   // Which room is this building's; absent until it is finished.
   room: v.optional(v.number()),
+  // Which is the floor above it, of a building that has one; absent too where it has stood since before there were any (`addUpstairs`).
+  upper: v.optional(v.number()),
   // It is being built: what was brought so far, and the pieces worked. Absent: it stands.
   site: v.optional(v.object({ brought: v.array(v.object({ kind: v.string(), count: v.number() })), done: v.number() })),
   // The last town day its wear was counted.
@@ -140,10 +143,37 @@ export function finishPlaced(world: Pick<Kept, 'placed'>, id: string) {
   world.placed.set(id, { ...thing, ...(nth === undefined ? {} : { nth }), ...(slot === undefined ? {} : { room: slot }), idleFor: 0 });
   if (!BUILDS[thing.kind]) return;
   if (thing.kind === LEAN_TO) roofOver(world.placed, thing);
+  giveUpstairs(world.placed, id);
   const from = slot === undefined ? thing : slotCorner(slot);
   for (const { kind, at: [dx, dy] } of spotsOf(thing.kind)) {
     if (Object.hasOwn(FITTINGS, kind) && !FITTINGS[kind].goes) addPlaced(world, { kind, x: from.x + dx, y: from.y + dy, area: id });
   }
+}
+
+/** A building with a room has the floor above it from now on, if its kind has one and it has none yet. Returns whether it was given it. */
+function giveUpstairs(placed: Map<string, Placed>, id: string): boolean {
+  const thing = placed.get(id)!;
+  if (!BUILDS[thing.kind]?.upper || thing.room === undefined || thing.upper !== undefined) return false;
+  placed.set(id, { ...thing, upper: freeSlot(placed.values()) });
+  return true;
+}
+
+/**
+ * Those that have stood since before there was an upstairs (town-1cf.1) are given it, once each, and what came with them goes to its place
+ * in the room as it is laid out now: the counter, for the stairs need its cell. It is the same row by the same id, so all that is on
+ * it stays there. Returns whether there were any.
+ */
+export function addUpstairs(placed: Map<string, Placed>): boolean {
+  const given = [...placed.keys()].filter((id) => giveUpstairs(placed, id));
+  for (const id of given) {
+    const { kind, room } = placed.get(id)!;
+    const corner = slotCorner(room!);
+    for (const fitting of fittingsOf(placed, id)) {
+      const spot = spotsOf(kind).find((s) => s.kind === fitting.kind);
+      if (spot) placed.set(fitting.id, { ...fitting, x: corner.x + spot.at[0], y: corner.y + spot.at[1] });
+    }
+  }
+  return given.length > 0;
 }
 
 export const fittingsOf = (placed: ReadonlyMap<string, Placed>, id: string) => [...placed.values()].filter((p) => p.area === id);

@@ -12,6 +12,7 @@
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
 import type { Actor } from './actor';
+import { isUpstairs } from './areas';
 import type { Town } from './command';
 import { aThing } from './names';
 import type { Place } from './worldMap';
@@ -66,6 +67,8 @@ export const BED = 'bed';
 /** All that is slept in, the most restful first (rest.ts). */
 const BEDS = [...Object.keys(FURNITURE).filter(isBed), LEAN_TO, STRAW_BED];
 export const DOOR = 'door';
+// Between the two floors of a building (town-1cf.1): beside them, `stairs` takes the player up or down.
+export const STAIRS = 'stairs';
 // A field of tilled soil (town-ryd.2, farming.ts), made and unmade while the town runs, as stacks are.
 export const SOIL = 'tilled soil';
 // The things on the map that came with farming (epic town-ryd): barrels and ovens hold something
@@ -89,6 +92,7 @@ export const THING_KINDS: Record<string, { names: string[]; height: number }> = 
   // Two sit at it (town-7lw.1, seating.ts).
   [DRAUGHTS_TABLE]: { names: ['draughts table', 'draughts', 'draughts board', 'table', 'games table', 'checkers', 'chair', 'chairs'], height: 1 },
   [DOOR]: { names: ['door', 'doors', 'doorway', 'way in', 'way out'], height: 1 },
+  [STAIRS]: { names: [STAIRS, 'stair', 'staircase', 'steps'], height: 1 },
   [BARREL]: { names: ['barrel', 'barrels'], height: 1 },
   // Where the town buys (town-3fb.3, buyers.ts); as tall as a market stall with its awning.
   [STAND]: { names: ['stand', 'stands', 'market stand', 'stall'], height: 2 },
@@ -263,13 +267,13 @@ export type ThingInView = {
   id: string;
   kind: string;
   // A bush: whether it has berries. A bed: whether someone is asleep in it. A door: which way
-  // it leads. A stack: that it lies on the ground. A field: that it is tilled (`states` says more).
+  // it leads, and so do stairs. A stack: that it lies on the ground. A field: that it is tilled (`states` says more).
   // A barrel: how full it looks. An oven: whether someone bakes there. Open water, a windmill, a stand, a
   // chest and a board have none.
   // A draughts table: whether there is a chair to sit on. A fishing spot: whether someone is fishing there.
   // A tree: whether someone is cutting it down. A stump has none. A fire pit: whether it is lit. Of a kind in TELLERS,
   // what its teller says.
-  state?: 'berries' | 'bare' | 'free' | 'taken' | 'in use' | 'one chair free' | 'in' | 'out' | 'on the ground' | 'tilled' | 'standing' | 'being cut down' | FireWord | BarrelWord | OvenWord | (string & Record<never, never>);
+  state?: 'berries' | 'bare' | 'free' | 'taken' | 'in use' | 'one chair free' | 'in' | 'out' | 'up' | 'down' | 'on the ground' | 'tilled' | 'standing' | 'being cut down' | FireWord | BarrelWord | OvenWord | (string & Record<never, never>);
   // What its owner asks for the use of it, and how it has worn (tellers.ts).
   price?: number;
   wear?: WearWord;
@@ -540,6 +544,11 @@ export function thingsInView(opts: {
     } else if (thing.kind === DOOR) {
       const leadsTo = opts.areaName?.(thing.leads);
       own = { state: thing.area ? 'out' : 'in', ...(leadsTo ? { leadsTo } : {}), actions: ['door'] };
+    } else if (thing.kind === STAIRS) {
+      // An older CLI is told that they are a door, into the other floor.
+      const isDoor = kindFor(opts.contract, STAIRS) === DOOR;
+      const leadsTo = opts.areaName?.(thing.leads);
+      own = { state: isDoor ? 'in' : isUpstairs(thing.leads) ? 'up' : 'down', ...(leadsTo ? { leadsTo } : {}), actions: [isDoor ? 'door' : 'stairs'] };
     } else if (thing.kind === BERRY_BUSH) {
       const berries = berriesOf(opts.states, thing.id) > 0;
       const eater = opts.eaterOf(thing.id);
