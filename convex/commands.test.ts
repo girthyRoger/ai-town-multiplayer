@@ -1044,6 +1044,25 @@ describe('who is at work talks from there', () => {
     expect([far.talk().state()?.state, workOf(far.player('p:4')), workOf(far.player(far.worker))]).toEqual(['invited', 'fishing', kind]);
   });
 
+  // The conversation is the first thing that the engine makes here, so its id is known before it is there.
+  test.each(WORK_KINDS)('%s, an invite and a yes in one queue: the replay has them at work, or not, as the engine does', async (kind) => {
+    const [, start, work] = CASES[WORKS[kind].input].find(([, , , answer]) => answer === 'done')!;
+    const worker = work[1].playerId as string;
+    for (const [from, to] of [[worker, 'p:4'], ['p:4', worker]]) {
+      const world = startWorld(start);
+      for (const [i, p] of world.saved.players.entries()) if (p.id !== worker) p.position = { x: 2 * i, y: 0 };
+      world.saved.players.push({ ...structuredClone(world.saved.players.find((p) => p.id === 'p:3')!), id: 'p:4', human: 'human p:4', position: FAR });
+      const invite: Input = ['startConversation', { playerId: from, invitee: to }];
+      const accept: Input = ['acceptInvite', { playerId: to, conversationId: `c:${world.saved.nextId}` }];
+      const r = await bothFrom(world, meadow(start), [work, invite, accept]);
+      expect(r.answers).toEqual(['done', 'done', 'done']);
+      const at = (players: any[]) => workOf(players.find((p) => p.id === worker));
+      // Work on the soil is ended by the engine's next tick, which the replay does not wait for.
+      const engine = goesOnTalking(kind) ? r.engine.players : r.later(100).saved.players;
+      expect([at(engine), at(r.replayed.players)]).toEqual(goesOnTalking(kind) ? [kind, kind] : [undefined, undefined]);
+    }
+  });
+
   test.each(WORK_KINDS.filter((kind) => !goesOnTalking(kind)))('%s ends as they accept, as before', (kind) => {
     const t = atWork({ kind });
     t.accept('p:4', t.worker);

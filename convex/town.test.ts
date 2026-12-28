@@ -4966,6 +4966,7 @@ describe('fishing (town-8lk.1)', () => {
       expect((await t.heard('Theo')).events.filter((e: any) => e.kind === 'accepted')).toMatchObject([{ text: 'Tess accepted your invite. You walk over to Tess, who goes on fishing.' }]);
       expect(await t.refused(move, { x: 9, y: 9 })).toBe('Theo is walking over to you; town leave first.');
       expect(await t.refused(say, { text: 'hello' })).not.toBe('done');
+      expect(await t.refused(wait, { until: 'someone' })).toBe("You can't wait while you're in a conversation. town leave first.");
       await arrived(t, 'Theo', { x: 6, y: 5 });
       expect(await doing(t)).toEqual({ kind: 'talking', text: 'fishing, talking with Theo', because: 'for supper' });
       const seen = (await t.now('Theo', look)).players.find((p: any) => p.name === 'Tess');

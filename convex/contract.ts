@@ -130,7 +130,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // Homes (epic town-mzt): the thing kind `fireplace`, told to an older CLI as a `fire pit`; no `holds` in the reply to `store` where a chest has no
 // limit; and the section `beds`.
 // The event kinds `movedAside` and `takenDown`, both with `text`, are told to a CLI from 0.4.15 on, as `seen` is, and the feeling
-// `sleptByFire` to any that is told of feelings, with no addition of their own.
+// `sleptByFire` to any that is told of feelings, with no addition of their own. So is `text` in the reply to `accept` and to an `invite` that
+// is a yes to theirs, and on the event `accepted` (who walks over, and who goes on with what), to any that knows the work: a CLI may ignore it.
 export const SERVED_CONTRACTS = ['0.4.18', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

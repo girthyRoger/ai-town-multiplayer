@@ -187,7 +187,8 @@ describe('talking at work', () => {
 
   test('eating, which is no work, ends as they talk, as before', () => {
     const t = coinsTown([{ id: 'p:1', carrying: { kind: 'bread', count: 1 } }, { id: 'p:2' }]);
-    t.input('eat', { playerId: 'p:1', food: 'bread' });
+    t.input('eat', { playerId: 'p:1', label: 'bread' });
+    expect(t.p('p:1').eating).toBeDefined();
     t.input('startConversation', { playerId: 'p:2', invitee: 'p:1' });
     t.input('acceptInvite', { playerId: 'p:1', conversationId: [...t.game.world.conversations.keys()][0] });
     t.pass(1000);
