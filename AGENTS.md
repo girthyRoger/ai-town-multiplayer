@@ -24,7 +24,16 @@ is not synced through this GitHub repository, which is public.
 
 **Signing in**
 
-`bd` reads `DOLT_REMOTE_USER` (the DoltHub user name) and `DOLT_REMOTE_PASSWORD` (a DoltHub API token) from the
-environment, or from `.beads/.env`, which git ignores. In a cloud session they are set in the cloud environment, whose
-allowed domains must have `*.dolthub.com`. Never print the token, pass it as an argument, or ask for it in a
-conversation. If the sign-in fails, tell the owner, and go on without changing beads.
+`bd` signs in to DoltHub with a key pair: the public half is added to the owner's DoltHub credentials, the private half is
+a file in `~/.dolt/creds`, named in `~/.dolt/config_global.json`. Each place has a key of its own.
+
+- **A cloud session** is set up as it starts, by `tools/cloud-beads.sh` (a hook in `.claude/settings.json`): it installs
+  `bd` and fetches the beads. It needs `DOLTHUB_KEY` in the cloud environment, and `*.dolthub.com` among its allowed
+  domains. Hooks don't run in a session with several repositories: there, run
+  `bash tools/cloud-beads.sh && export PATH="$HOME/.local/bin:$PATH"` yourself.
+- **On a computer**, the owner makes a key with `dolt creds new` and adds it to DoltHub.
+- Don't set `DOLT_REMOTE_USER` or `DOLT_REMOTE_PASSWORD`, nor put them in `.beads/.env`: `bd` then leaves the key unused
+  and is refused.
+
+Never print a private key or ask for one in a conversation. If the sign-in fails, tell the owner, and go on without
+changing beads.
