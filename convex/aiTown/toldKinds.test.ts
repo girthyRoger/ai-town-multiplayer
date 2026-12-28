@@ -24,7 +24,7 @@ test('the newest CLI is told of every kind as what it is', () => {
 test('a released CLI is told of no kind it has no words for: some it is told are what does the same, and of the rest nothing', () => {
   const told = Object.fromEntries(KINDS.map((kind) => [kind, kindFor(RELEASED_CONTRACT, kind)]));
   expect(KINDS.filter((kind) => told[kind] === kind).sort()).toEqual([...RELEASED].sort());
-  expect(Object.entries(told).filter(([kind, as]) => as && as !== kind)).toEqual([['fireplace', 'fire pit'], ['lean-to', 'bed'], ['millstone', 'windmill'], ['stairs', 'door'], ['stove', 'fire pit'], ['straw bed', 'bed']].sort((a, b) => KINDS.indexOf(a[0]) - KINDS.indexOf(b[0])));
+  expect(Object.entries(told).filter(([kind, as]) => as && as !== kind)).toEqual([['fireplace', 'fire pit'], ['iron bed', 'bed'], ['iron chest', 'chest'], ['lean-to', 'bed'], ['millstone', 'windmill'], ['stairs', 'door'], ['stove', 'fire pit'], ['straw bed', 'bed']].sort((a, b) => KINDS.indexOf(a[0]) - KINDS.indexOf(b[0])));
   // Nor is one from before the fire pit told that a stove is one.
   expect(kindFor('0.4.13', 'stove')).toBeUndefined();
   // Of these it is not told that one lies ahead of a walker either: there is one line for every CLI (perception.ts).

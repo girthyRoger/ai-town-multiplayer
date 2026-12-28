@@ -6,7 +6,7 @@
 // changed in between, as when another held the ground first.
 import { v } from 'convex/values';
 import type { Actor } from './actor';
-import { toolSpeed } from './belt';
+import { handSpeed } from './practice';
 import { PIECE_MS, bring, buildRow, isConfirmed, wantsOf } from './building';
 import { GroundRefused, groundRefusal, takeDownRefusal, workRefusal } from './buildText';
 import { LEAN_TO, STRAW_BED, footprint, isBuild } from './builds';
@@ -75,11 +75,11 @@ function holdGround(town: Town, playerId: string, { kind, x, y }: Spot): Placed 
   return site;
 }
 
-/** The game time that a piece takes someone, with a hammer or with bare hands. The time of a piece is with a mallet, the first hammer; a better one is faster by as much as it is better. */
-export const hammerTime = (tool: 'hammer' | undefined, who: Pick<Actor, 'belt'>, spirits: InSpirits) =>
-  workTime(tool ? (PIECE_MS * TIERS.wooden.speed) / toolSpeed(who, 'hammering') : PIECE_MS, spirits);
+/** The game time that a piece takes someone, with a hammer or with bare hands. The time of a piece is with a mallet, the first hammer; a better one is faster by as much as it is better, and so is one whose trade it is. */
+export const hammerTime = (tool: 'hammer' | undefined, who: Pick<Actor, 'belt' | 'practice'>, spirits: InSpirits) =>
+  workTime(tool ? PIECE_MS * TIERS.wooden.speed : PIECE_MS, { ...spirits, speed: handSpeed(who, 'building', tool && 'hammering') });
 /** The game time that the next piece of a building takes someone. */
-export const pieceTime = (kind: string, who: Pick<Actor, 'belt'>, spirits: InSpirits) => hammerTime(buildRow(kind)!.tool, who, spirits);
+export const pieceTime = (kind: string, who: Pick<Actor, 'belt' | 'practice'>, spirits: InSpirits) => hammerTime(buildRow(kind)!.tool, who, spirits);
 
 /** Which they mean: the nearest that they may. */
 function downTarget(town: Town, playerId: string) {

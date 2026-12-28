@@ -19,6 +19,12 @@ describe('a wake with more than it names (town-a4x.9)', () => {
     ]);
   });
 
+  test('someone told of twice is counted once', () => {
+    const allows = (seq: number, name: string) => scored(seq, { kind: 'allowed', playerId: 'p:1', news: 'allowed', with: name, what: 'fields' }, { with: { name } });
+    const named = [1, 2, 3].map((n) => scored(n, { kind: 'arrived', playerId: 'p:1' }));
+    expect(summarise(['salient'], [...named, allows(4, 'Bram'), allows(5, 'Bram'), allows(6, 'Ada')]).more).toEqual([{ kind: 'allowed', names: ['Bram', 'Ada'], others: 0 }]);
+  });
+
   test('the board is told in words whatever else there is, when something is on it (town-7wv)', () => {
     const seen = (seq: number, thing: string, board?: object) => scored(seq, { kind: 'seen', viewer: 'p:1', thingId: thing, ...(board ? { board } : {}) }, { thing });
     const news = { named: [], more: 0, known: { notices: 3, goods: 0 }, fresh: [] };

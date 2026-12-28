@@ -6,6 +6,7 @@ import { dayComes } from './debts';
 import { DAY_MS, PHASES, PhaseId, newClock, phaseStart, timeOfDay } from './clock';
 import { freshEnergy } from './energy';
 import { townOf } from './command';
+import { permissionsOver } from './permissions';
 import { newDay } from './morning';
 import type { NewDay } from './world';
 
@@ -31,7 +32,7 @@ export const clockInputs = {
         game.world.debts = [];
         game.world.jobs = [];
         game.world.posts = [];
-        game.world.allowed = [];
+        permissionsOver(game.world);
         game.world.kept.clear();
         game.world.counters.clear();
         game.world.chapterNow = NO_CHAPTER;

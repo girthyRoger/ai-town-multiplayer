@@ -17,11 +17,13 @@
 import { Infer, v } from 'convex/values';
 import { Clock, DAY_MS, timeOfDay } from './clock';
 import { Town, command } from './command';
+import { permissionsOver } from './permissions';
 import { DebtHappened, dayComes, leftUnpaid } from './debts';
 import { PostHappened, postsEnded, postsPassed } from './jobPosts';
 import { JobHappened, leftUnfinished } from './jobs';
 import { forgetPaid } from './kept';
 import type { MoodWord } from './mood';
+import { Practice, newPractice } from './practice';
 import { noRefunds } from './paidFor';
 import { endOrders } from './shelves';
 import { OfferHappened, datedOver } from './trades';
@@ -120,6 +122,10 @@ export const coinsAway = (chapter: Chapter, saved: { coins?: number; chapter?: S
 /** The good time of someone away, or who comes in: none of an earlier chapter; undefined, if it is not what counts. */
 export const goodTimeAway = (chapter: Chapter, saved: { goodTime?: number; chapter?: StoredMark }) =>
   !byGoodDays(chapter) ? undefined : leftIn(loadMark(saved.chapter), chapter) ? saved.goodTime ?? 0 : 0;
+
+/** Likewise their trade, and the work it comes of (practice.ts): there are trades in a chapter won by good days alone. */
+export const practiceAway = (chapter: Chapter, saved: { practice?: Practice; chapter?: StoredMark }) =>
+  byGoodDays(chapter) && leftIn(loadMark(saved.chapter), chapter) ? saved.practice : undefined;
 
 /** Whether someone was in the town in a chapter, by what is kept of them. */
 export const wasIn = (chapter: Chapter, saved: { chapter?: StoredMark }) => leftIn(loadMark(saved.chapter), chapter);
@@ -249,7 +255,7 @@ function move(town: ChapterTown, to: Chapter) {
   town.world.chapterNow = to;
 }
 
-/** Nobody has had a good day in it yet. Everyone holds 0 coins from now on, those away included (`coinsAway`) and what is set aside for orders, nobody owes anything or is allowed what is another's, and what was paid before is neither given back nor told of. */
+/** Nobody has had a good day in it yet, nor a trade. Everyone holds 0 coins from now on, those away included (`coinsAway`) and what is set aside for orders, nobody owes anything or is allowed what is another's, and what was paid before is neither given back nor told of. */
 function start(town: ChapterTown & Pick<Town, 'now'>, counts: Score): ChapterHappened[] {
   const { clock, chapterNow: last } = town.world;
   // Later than the last one's, whatever the engine's clock says.
@@ -258,13 +264,18 @@ function start(town: ChapterTown & Pick<Town, 'now'>, counts: Score): ChapterHap
   move(town, { state: 'running', id, firstDay: timeOfDay(clock).day, days: CHAPTER_DAYS, ...score });
   for (const p of humans(town)) {
     p.coins = 0;
-    if (counts === 'goodDays') p.goodTime = 0;
-    else delete p.goodTime;
+    if (counts === 'goodDays') {
+      p.goodTime = 0;
+      p.practice = newPractice(timeOfDay(clock).day);
+    } else {
+      delete p.goodTime;
+      delete p.practice;
+    }
   }
   town.world.debts = [];
   town.world.jobs = [];
   town.world.posts = [];
-  town.world.allowed = [];
+  permissionsOver(town.world);
   endOrders(town.world.counters);
   noRefunds(town.world);
   forgetPaid(town.world.kept);
@@ -274,7 +285,7 @@ function start(town: ChapterTown & Pick<Town, 'now'>, counts: Score): ChapterHap
 function end(town: ChapterTown): Array<ChapterHappened | OfferHappened | DebtHappened | JobHappened | PostHappened> {
   // With none, there is nothing to end, and `move` refuses it.
   move(town, { ...town.world.chapterNow, state: 'ended' } as Chapter);
-  town.world.allowed = [];
+  permissionsOver(town.world);
   return [{ what: 'chapterEnded', held: heldBy(town) }, ...leftUnfinished(town.world), ...postsEnded(town.world), ...leftUnpaid(town.world), ...datedOver(town)];
 }
 

@@ -1,6 +1,6 @@
 // The life of what stands, in the engine (epics town-beo and town-b4k): it is repaired, and what nobody used for long is given
 // up. The rules on plain data are in upkeep.ts.
-import { PIECE_ENERGY } from './building';
+import { PIECE_ENERGY, PIECE_MS } from './building';
 import type { BuildEndReason } from './buildText';
 import { townOf } from './command';
 import { thingsInReach } from './containers';
@@ -12,6 +12,7 @@ import { spend } from './needs';
 import { fittingsOf, numberOf } from './placed';
 import type { Player } from './player';
 import { isStore, openToAnyone } from './stores';
+import { isPutAway } from './putAway';
 import { giveBack } from './refunds';
 import { UNUSED, careFor, givenUp, repairOf, repairPiece, whyNoRepair } from './upkeep';
 import { repairTime } from './upkeepCommands';
@@ -35,6 +36,7 @@ export function tickRepairing(game: Game, player: Player, dt: number, work: Repa
     }
     time -= work.left;
     work.done += 1;
+    player.practise(game, 'repairing', PIECE_MS);
     repairPiece(states, thing, player);
     careFor(placed, thing.id);
     if (repairOf(thing.kind)!.tool) player.useTool(game, 'hammering');
@@ -54,6 +56,12 @@ export function giveUpAll(game: Game, character: string) {
   for (const thing of [...placed.values()]) {
     if (thing.owner?.character !== character) continue;
     game.happened(giveBack(townOf(game, game.lastTick ?? 0), thing.id));
+    if (isPutAway(thing)) {
+      // What they brought into another's building is its owner's from now on.
+      const { owner: _, price: __, guest: ___, ...left } = thing;
+      placed.set(thing.id, left);
+      continue;
+    }
     placed.set(thing.id, { ...thing, idleFor: UNUSED.building.ms });
     game.lapse(thing.id);
   }
@@ -76,7 +84,8 @@ export function giveUp(game: Game, id: string) {
   const { character } = owner!;
   const coins = fittingsOf(placed, id).reduce((sum, fitting) => sum + abandonCounter(town, fitting.id, character), 0);
   for (const fitting of fittingsOf(placed, id)) {
-    if (isStore(fitting.kind) && !fitting.site) openToAnyone(game.world.stores, fitting.id);
+    // What another brought into it is still theirs, but no bed of it is let there any more.
+    if (isStore(fitting.kind) && !fitting.site && !isPutAway(fitting)) openToAnyone(game.world.stores, fitting.id);
     // Nothing is asked for what is anyone's.
     const { price: _price, ...free } = fitting;
     placed.set(fitting.id, free);

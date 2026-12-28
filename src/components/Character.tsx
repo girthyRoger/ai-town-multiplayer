@@ -251,7 +251,7 @@ export const Character = ({
         }
         onFrameChange={onFrame}
         anchor={inBed ? SLEEP_ANCHOR : fishing ? FISHING_ANCHOR : ANCHOR}
-        x={sitting ? -mirror * SEAT_AT.back : 0}
+        x={sitting && side ? -mirror * SEAT_AT.back : 0}
         y={inBed ? SLEEP_TOP : sitting ? SEAT_AT.y : 0}
       />
       {asleep && !fainted && !hidesZs && <Zs {...ZS_AT[asleep]} />}

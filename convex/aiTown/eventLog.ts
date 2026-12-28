@@ -28,7 +28,7 @@ import type { AfterLeave, ConversationState, EndReason } from './conversationSta
 import type { SerializedWorld } from './world';
 import { hungerState } from './hunger';
 import { HealthState, diedText, healthText } from './health';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MERCHANT_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows } from '../contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, ECONOMY_CONTRACT, EPIC_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MERCHANT_CONTRACT, MOOD_CONTRACT, NEW_TOWN_CONTRACT, WORK_SPEED_CONTRACT, REST_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SAWMILL_CONTRACT, TOOLS_CONTRACT, USED_TO_CONTRACT, UNVERSIONED_CLI_CONTRACT, knows, PRACTICE_CONTRACT } from '../contract';
 import { isSentToBooks } from './bookOf';
 import { BREAD, COOKED_FISH, Carrying, armsSpoiledText, droppedText, knowsStack, toldTo } from './stacks';
 import { CraftEndReason, ateText, bakedText, caughtText, choppedText, cookedFoodText, cookedText, doingSince, fishedText, milledText } from './crafting';
@@ -51,7 +51,8 @@ import { Lapsed, MOVED_ASIDE, builtText, lapsedText } from './builds';
 import { TREE_GREW } from './trees';
 import { ChapterTold, chapterDay, chapterText } from './chapter';
 import type { Waiting } from './board';
-import type { DebtNews, DebtState } from './debt';
+import type { DebtChange, DebtNews, DebtState, DebtTerms } from './debt';
+import type { DebtSide } from './debts';
 import type { Overdue } from './debts';
 import { COUNTER } from './fittings';
 import { debtToldText } from './debtWords';
@@ -59,7 +60,7 @@ import type { JobHow, JobSide, JobTerms, JobTold, JobWork } from './job';
 import { jobToldText } from './jobWords';
 import { AllowedTold, allowedToldText } from './permissions';
 import { MerchantTold, PLAYS_TEXT, TreatTold, UNDER_TEXT, merchantText, treatText } from './merchantWords';
-import { TakenDownTold, keptSpoiledText, takenDownText } from './kept';
+import { PutAwayTold, TakenDownTold, keptSpoiledText, putAwayText, takenDownText } from './kept';
 import type { Share } from './putBy';
 import { BoardNews, boardNewsText } from './boardNews';
 import { endingText } from './notices';
@@ -72,7 +73,8 @@ import { Spirits, spiritsText } from './workSpeed';
 import { Takings, withTakings } from './takings';
 import { takingsText } from './takingsWords';
 import { Withered, witheredText } from './withered';
-import { WORKS, WorkKind } from './works';
+import { newTradeText } from './practice';
+import { Trade, WORKS, WorkKind } from './works';
 
 /** How many events each player's own list keeps; older ones are trimmed (the history keeps all). */
 export const PLAYER_EVENTS_KEPT = 500;
@@ -98,8 +100,9 @@ export type LogData =
   // offer; `characters`: both, in that order.
   | { kind: 'traded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; gave: Side; got: Side; job?: JobTerms }
   | { kind: 'offerEnded'; offer: string; playerId: string; other: string; characters: string[]; conversationId?: string; give: Side; want: Side; job?: JobTerms; end: End }
-  // What became of a job (town-g8u.22): `job`, its number in the chapter; `characters`: the hirer, and the worker; `by`: which of them did it.
-  | { kind: 'jobMoved'; job: number; characters: string[]; how: JobHow | 'posted' | 'cancelled'; work: JobWork; done: number; by?: JobSide }
+  // What became of a job (town-g8u.22): `job`, its number in the chapter; `characters`: the hirer, and the worker; `by`: which of them did it;
+  // `terms`: what they ask to change it to, or it is now (town-g8u.24).
+  | { kind: 'jobMoved'; job: number; characters: string[]; how: JobHow | 'posted' | 'cancelled'; work: JobWork; done: number; by?: JobSide; terms?: JobTerms }
   // A deal at a counter (town-beo.21): `playerId` bought there, or brought what was asked for; `characters`: theirs, and whose the wares or the order were.
   | { kind: 'dealt'; playerId: string; characters: string[]; counter: string; gave: Side; got: Side }
   // A debt written down (town-g8u.1): `debt`, its number in the chapter; `characters`: who owes, and whom; `by`:
@@ -109,6 +112,8 @@ export type LogData =
   // the day of the chapter; `through`: the town (town-g8u.3).
   | { kind: 'debtPaid'; debt: number; characters: string[]; what: string; count: number; left: number; chapterDay: number; through?: boolean }
   | { kind: 'debtMoved'; debt: number; characters: string[]; what: string; count: number; left: number; by?: number; was: DebtState; state: DebtState }
+  // What one of its two, `by`, did about a change to one (town-g8u.24): `left` and `day` are what was owed, and by when, before it; `to`: what they ask for, or it is now.
+  | { kind: 'debtChange'; debt: number; characters: string[]; how: DebtChange; by: DebtSide; what: string; left: number; day?: number; to?: DebtTerms }
   // Out of what the town keeps for them, `left` of it still kept; and bread it kept that has spoiled (town-g8u.3).
   | (Doer & { kind: 'collected'; what: string; count: number; left: number })
   | { kind: 'keptLost'; character: string; what: string; count: number }
@@ -156,11 +161,11 @@ export type LogData =
   | { kind: 'givenUp'; character?: string; what: string; thing: string; now: Lapsed }
   | (Doer & { kind: 'pulledDown'; what: string; thing: string; site?: true; owner?: string })
   // Furniture set in its place in a building, and taken up from there (town-eno.24); `thing`: which it was there.
-  | (Doer & { kind: 'furniturePlaced' | 'furnitureTakenUp'; what: string; thing: string })
+  | (Doer & { kind: 'furniturePlaced' | 'furnitureTakenUp'; what: string; thing: string; /** Taken out for whose it is, and not by them (putAway.ts). */ keptFor?: string })
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
   // the step is saved, the coins that waited then for some of these. `overdue`: the debts that were
   // so as the day ended (town-g8u.6).
-  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number; goodTime?: number }>; waiting?: Waiting; overdue?: Overdue };
+  | { kind: 'dayEnded'; next: number; coins: Array<{ character: string; coins: number; goodTime?: number; trade?: Trade }>; waiting?: Waiting; overdue?: Overdue };
 
 /** What a trade with a side owed was written down as, to one of the two; `mine`: they owe it. */
 export type DebtMade = { number: number; mine: boolean; what: string; count: number; by: number };
@@ -171,7 +176,7 @@ export type EventData =
   | { kind: 'invited'; conversationId: string; inviter: string; invitee: string; members?: string[] }
   // `here`: near enough to talk from where they are, so nobody walks over (town-7lw.1). `goesOn`: who stays at their work through
   // the talk; the other comes to them (conversation.ts, planMeeting).
-  | { kind: 'accepted'; conversationId: string; inviter: string; invitee: string; here?: boolean; goesOn?: GoesOn }
+  | { kind: 'accepted'; conversationId: string; inviter: string; invitee: string; here?: boolean; goesOn?: GoesOn; keepsSeat?: string }
   | {
       kind: 'talking';
       conversationId: string;
@@ -322,10 +327,12 @@ export type EventData =
   | { kind: 'mood'; playerId: string; state: MoodWord; was: MoodWord }
   // What they are used to is told in another word now (town-eno.20), up or down.
   | { kind: 'usedTo'; playerId: string; state: UsedTo; was: UsedTo }
+  // Their trade is another from this morning on, or none (town-3fb.21, practice.ts).
+  | { kind: 'practice'; playerId: string; trade?: Trade; was?: Trade }
   // A feeling started that no other event tells them of (town-eno.5): a good talk they ended
   // themselves, say. `noWorse`: their mood is no lower for it, as when lonely takes the place of very
   // lonely, so it wakes nobody.
-  | { kind: 'feeling'; playerId: string; feeling: FeelingKind; /** The name of whom it is about. */ who?: string; /** The names of those it was shared with. */ with?: string[]; noWorse?: boolean }
+  | { kind: 'feeling'; playerId: string; feeling: FeelingKind; /** The name of whom it is about. */ who?: string; /** The names of those it was shared with. */ with?: string[]; /** Of its strength; absent: all of it. */ share?: number; noWorse?: boolean }
   // What they carried has spoiled, all of it (town-ryd.6): only bread does.
   | { kind: 'spoiled'; playerId: string; what: string }
   // What they had in their store has spoiled since they were last next to it (town-3fb.4).
@@ -343,6 +350,8 @@ export type EventData =
   | ({ kind: 'job'; playerId: string } & Omit<JobTold, 'news'>)
   // Someone lets them work what is theirs, or no longer does (town-g8u.20).
   | ({ kind: 'allowed'; playerId: string } & AllowedTold)
+  // A piece of furniture of theirs was taken out of another's building, and is kept for them (putAway.ts).
+  | ({ kind: 'putAway'; playerId: string } & Omit<PutAwayTold, 'news'>)
   // What the town kept for them has spoiled since they were last next to the board (town-g8u.3).
   | { kind: 'keptSpoiled'; playerId: string; what: string; count: number }
   // A command of theirs that they were answered is done was refused by the engine (town-gko.5). `character`: theirs.
@@ -706,11 +715,12 @@ const SINCE_WOOD = ['treeGrew'];
 const SINCE_FIRE = ['ateCookedFish'];
 const SINCE_FOODS = ['ateFood'];
 const SINCE_USED_TO = ['usedTo'];
+const SINCE_PRACTICE = ['practice'];
 const SINCE_NOTICES = ['noticeEnding'];
 const SINCE_SAWMILL = ['takings', 'withered'];
 const SINCE_MERCHANT = ['merchant', 'merchantPlays', 'treat'];
 // These came later, with no contract of their own: such a CLI prints their `text`.
-const SINCE_HIRING = ['allowed', 'job'];
+const SINCE_HIRING = ['allowed', 'job', 'putAway'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
 // So did `notThere` (town-9uw), `movedAside` and `takenDown` (town-beo): what became of someone's goods is told to whoever can read it.
@@ -738,6 +748,7 @@ export const KIND_SINCE: Record<string, string> = Object.fromEntries([
   ...SINCE_TOOLS.map((k) => [k, TOOLS_CONTRACT]),
   ...SINCE_NOTICES.map((k) => [k, NOTICES_CONTRACT]),
   ...SINCE_USED_TO.map((k) => [k, USED_TO_CONTRACT]),
+  ...SINCE_PRACTICE.map((k) => [k, PRACTICE_CONTRACT]),
   ...SINCE_SAWMILL.map((k) => [k, SAWMILL_CONTRACT]),
   ...SINCE_HIRING.map((k) => [k, SAWMILL_CONTRACT]),
   ...SINCE_MERCHANT.map((k) => [k, MERCHANT_CONTRACT]),
@@ -1020,8 +1031,8 @@ export function tellEvent(
   // The feeling an event started, in one sentence, for a CLI that knows of feelings (town-eno.5).
   const tellsFeelings = knows(tell.contract, FEELINGS_CONTRACT);
   const withBook = (text: string, book: string | undefined) => (book && isSentToBooks(tell.contract ?? UNVERSIONED_CLI_CONTRACT) ? `${text} ${book}` : text);
-  const withFeeling = (feeling: FeelingKind | undefined, who?: string, shared?: string[]) => {
-    const told = feeling && tellsFeelings ? feelingText(feeling, who, shared) : undefined;
+  const withFeeling = (feeling: FeelingKind | undefined, who?: string, shared?: string[], share?: number) => {
+    const told = feeling && tellsFeelings ? feelingText(feeling, who, shared, share) : undefined;
     return told ? { feelingText: told } : {};
   };
   // An event's sentence, and after it the feeling it started, also alone: in `feelingText`, and in
@@ -1288,8 +1299,10 @@ export function tellEvent(
       return { ...base, state: data.state, text: moodText(data.state) };
     case 'usedTo':
       return { ...base, state: data.state, text: gotUsedToText(data.state, data.was) };
+    case 'practice':
+      return { ...base, trade: data.trade ?? null, text: newTradeText(data) };
     case 'feeling': {
-      const told = withFeeling(data.feeling, data.who, data.with);
+      const told = withFeeling(data.feeling, data.who, data.with, data.share);
       return { ...base, text: told.feelingText, ...told };
     }
     // Only in the history (its `to` is empty): never in a player's list.
@@ -1299,6 +1312,7 @@ export function tellEvent(
     case 'debtMade':
     case 'debtPaid':
     case 'debtMoved':
+    case 'debtChange':
     case 'jobMoved':
     case 'collected':
     case 'keptLost':
@@ -1362,6 +1376,10 @@ export function tellEvent(
     case 'allowed': {
       const { kind: _, playerId: __, with: owner, ...told } = data;
       return { ...base, ...told, with: { name: owner }, text: allowedToldText(data) };
+    }
+    case 'putAway': {
+      const { kind: _, playerId: __, by, ...told } = data;
+      return { ...base, ...told, ...(by === undefined ? {} : { with: { name: by } }), text: putAwayText(data) };
     }
     case 'chapter': {
       const { kind: _, playerId: __, ...told } = data;
@@ -1566,6 +1584,8 @@ function wakes(e: PlayerEvent, data: EventData, busy: boolean) {
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return false;
   // Nor does getting used to a life, better or worse (town-eno.20).
   if (data.kind === 'usedTo') return false;
+  // Nor does another trade: it is told with the morning that brings it (town-3fb.21).
+  if (data.kind === 'practice') return false;
   if (data.kind === 'health' && data.state === 'healthy') return false;
   if (data.kind === 'feeling' && (data.noWorse || !lowers(data.feeling))) return false;
   // Someone coming into view, and what a player perceives around them (town-a4x.7), only matter

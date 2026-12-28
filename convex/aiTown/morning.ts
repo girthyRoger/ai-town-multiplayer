@@ -15,6 +15,7 @@ export function newDay(game: Game, { ended, chapter, overdue }: NewDay, now: num
   // Each day's own share of how long someone was weak, or dying.
   for (const player of game.world.players.values()) player.logUnwell(game, undefined, ended);
   game.events.push(makeEvent({ kind: 'dayEnded', day: ended, next, coins: heldNow(game.world.players.values()), ...game.coinsWaiting(), ...(overdue ? { overdue } : {}) }, []));
+  for (const player of game.world.players.values()) player.settleTrade(game);
   game.happened(chapter);
   // The merchant comes, or leaves (town-3fb.18).
   game.happened(merchantMorning(townOf(game, now)));

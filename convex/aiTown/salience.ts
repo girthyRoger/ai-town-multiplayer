@@ -165,7 +165,7 @@ export function intensityOf(data: EventData): number {
   if (ALWAYS.has(data.kind) || critical(data) || ownJoinEnded(data) || chapterTurns(data) || wentOtherwise(data)) return 1;
   if (data.kind === 'message' && data.author === TOWN_VOICE) return TOWN_CUE;
   if (data.kind === 'mood' && !moodFell(data.was, data.state)) return 0;
-  if (data.kind === 'health' || data.kind === 'usedTo') return 0;
+  if (data.kind === 'health' || data.kind === 'usedTo' || data.kind === 'practice') return 0;
   if (data.kind === 'treat' && (data.what === 'gave' || (data.what === 'tea' && !data.by))) return 0;
   // It is told with whatever comes next, all of it together.
   if (data.kind === 'takings' && data.there) return 0;
@@ -224,6 +224,7 @@ const OWN = new Set([
   'died',
   'mood',
   'usedTo',
+  'practice',
   'feeling',
   'fellAsleep',
   'wokeUp',
@@ -255,6 +256,7 @@ const OWN = new Set([
   'tradeOver',
   'debt',
   'allowed',
+  'putAway',
   'job',
   'keptSpoiled',
   'notDone',

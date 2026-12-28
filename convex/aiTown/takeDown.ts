@@ -3,7 +3,7 @@
 //
 // Whose it is empties it first (the owner's decision of 2026-12-27): as long as anything is in what is someone's (`insideOf`),
 // nobody takes it down, not a new map either, so nothing has to be moved out or kept. What was abandoned is anyone's with all that
-// is in it, and what is still there as it goes is lost. So are its rows, in batches (Game.takeChangedRows).
+// is in it, and what is still there as it goes is lost, but for the furniture that others brought into it (putAway.ts). So are its rows, in batches (Game.takeChangedRows).
 //
 // It goes in this order, so that at every step whoever was in it is somewhere they can be: whoever is inside stops, wakes and is
 // put out in front of the door, with what they were at; then the thing goes, and what is fitted into it, and with them its room;
@@ -24,18 +24,20 @@ import { guestOf } from './guests';
 import { ownerOf } from './homes';
 import { nearestWalkable, openGround } from './mapRefresh';
 import { Placed, fittingsOf, removePlaced } from './placed';
+import { isPutAway, putAway } from './putAway';
 import { Share, layDown, takeUp } from './putBy';
 import { goodsOn, setAside, shelvesOf } from './shelves';
 import { Carrying, spills } from './stacks';
 import { giveBack } from './refunds';
+import { wearCarried } from './upkeep';
 import { SALVAGE } from './wear';
 import { putDownFood, putDownWork, standStill } from './work';
 
-/** What is left of a part. `newMap`: it goes for no fault of its owner's, who has all of it back, and their furniture whole (`owned`). */
-function salvageOf({ kind, site }: Placed, newMap: boolean, owned: boolean): Carrying[] {
+/** What is left of a part; `worn`: how a piece of furniture has worn. `newMap`: it goes for no fault of its owner's, who has all of it back, and their furniture whole (`owned`). */
+function salvageOf({ kind, site }: Placed, worn: Pick<Carrying, 'wear' | 'mended'>, newMap: boolean, owned: boolean): Carrying[] {
   if (site) return site.brought;
   // Of its own accord nobody takes a building down with their furniture in it; what was left in an abandoned one is lost as all in it is.
-  if (isFurniture(kind)) return newMap && owned ? [{ kind, count: 1 }] : [];
+  if (isFurniture(kind)) return newMap && owned ? [{ kind, count: 1, ...worn }] : [];
   const share = newMap ? 1 : SALVAGE;
   // Of a fitting that a later release put in, this one can't say (mapNow.ts).
   const { takes = {} } = BUILDS[kind] ?? FITTINGS[kind] ?? {};
@@ -65,6 +67,7 @@ function putOut(town: Town, id: string, front: { x: number; y: number }): PutOut
     const eating = putDownFood(who);
     const was = { ...(eating ? { eating } : {}), ...putDownWork(who, { stacks: town.world.stacks, canLie: town.canLie }) };
     delete who.sleep;
+    delete who.seat;
     delete who.commitment;
     const others = [...town.players()].filter((p) => p !== who).map((p) => p.position);
     const spot = town.map && nearestWalkable(town.map, front, others);
@@ -131,6 +134,7 @@ export function takeDown(town: Town, id: string, newMap = false): Happened[] {
   const onFloor = () => [...world.stacks.values()].filter((stack) => buildingOf(stack.area) === id);
   if (abandoned) for (const stack of onFloor()) world.stacks.delete(stack.id);
   const happened: Happened[] = [...giveBack(town, id), ...putOut(town, id, front)];
+  for (const part of partsOf(world.placed, thing)) if (isPutAway(part)) happened.push(putAway(town, part));
 
   // What a fitting leaves stays in the room that it stood in.
   const inRoom = building?.room === undefined ? undefined : building.id;
@@ -151,10 +155,11 @@ export function takeDown(town: Town, id: string, newMap = false): Happened[] {
   if (!abandoned) for (const holder of all) for (const goods of allIn(world.things, holder)) lay(goods, front, nobodys);
   for (const { id: counter } of all) for (const [key, shelf] of world.counters) if (shelf.counter === counter) world.counters.delete(key);
 
+  const left = all.flatMap((part) => salvageOf(part, wearCarried(world.things, part.id), newMap, !abandoned));
   removePlaced(world, id);
   town.rejoin('opened');
   // There is new ground, where it stood.
-  for (const part of all) for (const material of salvageOf(part, newMap, !abandoned)) lay(material, thing, nobodys);
+  for (const material of left) lay(material, thing, nobodys);
   if (newMap && owner !== undefined) happened.push({ what: 'takenDown', name, owner });
   return happened;
 }

@@ -13,6 +13,7 @@ import { FishingSpots } from './FishingSpots.tsx';
 import { MerchantAndHorse, useWalked } from './Merchant.tsx';
 import { Placed } from './Placed.tsx';
 import { Stacks } from './Stacks.tsx';
+import { Tables, isAtTable } from './Tables.tsx';
 import { Soil } from './Farming.tsx';
 import PixiViewport from './PixiViewport.tsx';
 import { DebugPath } from './DebugPath.tsx';
@@ -172,7 +173,9 @@ export const PixiGame = (props: {
         {!room && <MerchantAndHorse layer="under" {...visiting} />}
         {players.filter((p) => isUnderLeanTo(p, placed)).map(playerShown)}
         <LeanTos layer="under" things={map.things} placed={placed} players={players} area={room?.id} tileDim={tileDim} />
-        {players.filter((p) => !isUnderLeanTo(p, placed)).map(playerShown)}
+        {players.filter(isAtTable).map(playerShown)}
+        <Tables things={map.things} states={states} area={room?.id} tileDim={tileDim} />
+        {players.filter((p) => !isAtTable(p) && !isUnderLeanTo(p, placed)).map(playerShown)}
         {!room && <MerchantAndHorse layer="over" {...visiting} />}
         <DraughtsTables part="tables" things={map.things} area={room?.id} tileDim={tileDim} />
         <DraughtsHands things={map.things} area={room?.id} tileDim={tileDim} />

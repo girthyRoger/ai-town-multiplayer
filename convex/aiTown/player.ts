@@ -21,9 +21,12 @@ import {
   eatingValidator,
   bedFor,
   DOOR,
+  seatingWithinReach,
   STAIRS,
   thingWithinReach,
 } from './things';
+import { eatOne, foodNear } from './tableFood';
+import { mealAtTable } from './tableMeals';
 import {
   stopPlayer,
   routeRound,
@@ -50,8 +53,6 @@ import {
   aged,
   carryingValidator,
   dropAll,
-  eatFood,
-  foodFor,
   spills,
   stackId,
   GUTTED_FISH,
@@ -59,7 +60,7 @@ import {
 import type { Worn } from './foodWear';
 import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
-import { HOME_FEELS, homeWordOf } from './comfort';
+import { HOME_FEELS, homeAt, homeWordIn } from './comfort';
 import { burnsLogs, litFireNear, setLogs } from './fires';
 import { guestHasSlept } from './guests';
 import { payerGone } from './paidFor';
@@ -68,20 +69,21 @@ import { boughtToday, setBought } from './buyers';
 import type { MOVED_ASIDE } from './builds';
 import { isTreat } from './treats';
 import { forgetPut, layDown, lying, noteLaid, noteTaken } from './putBy';
-import { toolSpeed, wearTool } from './belt';
+import { wearTool } from './belt';
 import { Job, isTool } from './tools';
 import { isFurniture } from './furniture';
-import { CRAFTED, CraftEndReason, Crafting, MATERIALS_GONE, Making, Seeded, craftingValidator, forgedText, furnitureMadeText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf, workThroughTalk } from './crafting';
+import { CRAFTED, CraftEndReason, Crafting, MATERIALS_GONE, MILL_MS, Fishing, Making, craftingValidator, forgedText, furnitureMadeText, guttedText, minedText, sawnText, smeltedText, toolmadeText, workMill, workOf, workThroughTalk, Work } from './crafting';
 import { Ground, OffTheFire, RECIPES, doFor, isMaking, madeBy, workMake } from './recipes';
 import { ROCKS } from './mining';
 import { tickMining } from './quarry';
-import { workChop } from './chopping';
+import { CHOP_MS, workChop } from './chopping';
+import { Practice, handSpeed, newPractice, nextMorning, practiceValidator, practised } from './practice';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
 import { recipeTold } from './bookOf';
 import { BuildEndReason, buildOverText } from './buildText';
 import { tickRaising } from './raising';
-import { usePlaced, wearOf } from './upkeep';
+import { usePlaced, wearFurniture, wearOf } from './upkeep';
 import { repairOverText } from './upkeepText';
 import { giveUpAll, tickRepairing } from './upkeepWork';
 import { Worked, facingTo, putDownFood, putDownWork } from './work';
@@ -126,12 +128,12 @@ import { Level, NEEDS, drain, fill, meterAt, nextLevel, spend, storedLevel } fro
 import { Energy, arrivalEnergy, drainEnergy, energyValidator, freshEnergy } from './energy';
 import { Health, HealthState, die, freshHealth, healthState, healthValidator, stepHealth } from './health';
 import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './draughts';
-import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, isSeating, seatValidator, sittersAt } from './seating';
+import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, seatValidator, sittersAt } from './seating';
 import { wearStraw } from './shelter';
-import { SLEEP_SPOTS, SLEPT, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut } from './rest';
+import { SLEEP_SPOTS, SLEPT, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut, spotIn } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
-import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, goodTimeAway, goodTimeIn, loadMark, markOf } from './chapter';
+import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, goodTimeAway, goodTimeIn, loadMark, markOf, byGoodDays, practiceAway } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
 import { notePurse } from './jobPosts';
@@ -162,6 +164,7 @@ import {
   usedTo,
   settleUsed,
   settleWord,
+  SEATED_MEAL,
   startFeeling,
   strengthOf,
 } from './mood';
@@ -249,6 +252,8 @@ export const serializedPlayer = {
   unwellFor: v.optional(v.number()),
   // Sitting on a chair (town-7lw.1, seating.ts).
   seat: v.optional(seatValidator),
+  // The last meal they ate at a table, by the town's clock, and whom they have been told they shared it with (tableMeals.ts).
+  mealAt: v.optional(v.object({ thingId: v.string(), at: v.number(), told: v.array(v.string()) })),
   // CLI players only (town-eno.2): their feelings, whose sum is their mood. It changes how long timed work takes (workSpeed.ts).
   mood: v.optional(moodValidator),
   // The room they are in (town-4rn.4, an area's id); absent: out in the town. Set and cleared
@@ -267,6 +272,8 @@ export const serializedPlayer = {
   coins: v.optional(v.number()),
   // The game time in good spirits they have had in the chapter, where good days are what counts (town-3fb.17, chapter.ts).
   goodTime: v.optional(v.number()),
+  // Their trade, and the work it comes of, where there are trades (town-3fb.21, practice.ts).
+  practice: v.optional(practiceValidator),
   // The books they have bought (town-0jt.2), by their names in BOOKS; absent: none.
   books: v.optional(v.array(v.string())),
   // Their CLI is told of debts (epic town-g8u): what they are to be told waits until it is (kept.ts).
@@ -313,6 +320,7 @@ export class Player {
   health?: Health;
   unwellFor?: number;
   seat?: Seat;
+  mealAt?: { thingId: string; at: number; told: string[] };
   mood?: Mood;
   // Within a step only, so not saved (town-eno.5): the feelings held when the last one ended, those
   // that something happening started since, and those whose start an event already tells of (feelingKey).
@@ -326,6 +334,7 @@ export class Player {
   carrying?: Carrying;
   coins?: number;
   goodTime?: number;
+  practice?: Practice;
   books?: string[];
   belt?: Carrying[];
   knowsDebts?: boolean;
@@ -349,6 +358,7 @@ export class Player {
     this.health = serialized.health;
     this.unwellFor = serialized.unwellFor;
     this.seat = serialized.seat;
+    this.mealAt = serialized.mealAt;
     this.mood = serialized.mood && loadMood(serialized.mood);
     this.feltBefore = [...(this.mood?.feelings ?? [])];
     this.inside = serialized.inside;
@@ -357,6 +367,7 @@ export class Player {
     // One saved before coins existed has none yet.
     if (human) this.coins = serialized.coins ?? 0;
     this.goodTime = serialized.goodTime;
+    this.practice = serialized.practice;
     this.books = serialized.books;
     this.belt = serialized.belt;
     this.knowsDebts = serialized.knowsDebts;
@@ -527,11 +538,15 @@ export class Player {
     return true;
   }
 
-  // They shared a meal in a conversation (Conversation.mealEaten): the lift starts, or starts afresh, one whoever it is with. `news`: they are told.
-  sharedMeal(names: string[], news: boolean) {
+  // They shared a meal, in a conversation (Conversation.mealEaten) or at a table (tableMeals.ts): the lift starts, or starts afresh, one whoever
+  // it is with. `news`: they are told. `seated`: at a table together, which lifts them more; the lesser takes nothing away from that.
+  sharedMeal(names: string[], news: boolean, seated = false) {
     if (!this.mood) return;
-    const feeling = startFeeling(this.mood, 'sharedMeal', { with: names });
-    if (news) this.begun.add(feelingKey(feeling));
+    const share = seated ? SEATED_MEAL : 1;
+    const held = this.mood.feelings.find((f) => f.kind === 'sharedMeal');
+    if (held && (held.share ?? 1) > share) return;
+    const feeling = startFeeling(this.mood, 'sharedMeal', { with: names, share });
+    if (news || (held && (held.share ?? 1) < share)) this.begun.add(feelingKey(feeling));
   }
 
   // A food that leaves a feeling was eaten (town-eno.3): it starts as strong as they are used to the food, or not at all.
@@ -579,7 +594,7 @@ export class Player {
       const started = this.begun.has(key) || !before.includes(key);
       if (started && !this.startTold.has(key)) {
         const noWorse = moodValue(this.mood) >= strengthOf(this.feltBefore);
-        game.recordEvent({ kind: 'feeling', playerId: this.id, feeling: feeling.kind, ...(feeling.who ? { who: feeling.who.name } : {}), ...(feeling.with ? { with: feeling.with } : {}), ...(noWorse ? { noWorse } : {}) }, [this.id]);
+        game.recordEvent({ kind: 'feeling', playerId: this.id, feeling: feeling.kind, ...(feeling.who ? { who: feeling.who.name } : {}), ...(feeling.with ? { with: feeling.with } : {}), ...(feeling.kind === 'sharedMeal' && feeling.share ? { share: feeling.share } : {}), ...(noWorse ? { noWorse } : {}) }, [this.id]);
       }
     }
     const was = settleWord(this.mood);
@@ -624,8 +639,10 @@ export class Player {
       wearStraw(game.world, bed.id);
     }
     if (litFireNear(game.worldMap.things, game.world.things, this)) this.sleep.byFire = true;
-    const home = opts.on === 'bed' ? homeWordOf(game.world.placed, game.world.things, bed?.area) : undefined;
+    const home = opts.on === 'bed' ? homeWordIn(game.world.placed, game.world.things, bed?.area) : undefined;
     if (home) this.sleep.home = home;
+    // After the home is judged: a piece does its part on its last night too.
+    wearFurniture(game.world, homeAt(game.world.placed, this.inside));
     if (opts.collapsed) delete this.commitment;
     else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };
     for (const conversation of [...game.world.conversations.values()]) {
@@ -774,14 +791,14 @@ export class Player {
   // One of FOODS (foods.ts) is eaten whole or not at all: it is taken, and fills the meter, only at the end, so one cut
   // short is untouched.
   private tickFood(game: Game, dt: number, eating: Eating) {
-    if (!foodFor(game.world.stacks.values(), this, eating.food)) {
+    const { things } = game.worldMap;
+    if (!foodNear(game.world, things, this, eating.food)) {
       this.stopEating(game, 'gone');
       return;
     }
     eating.breadLeft = (eating.breadLeft ?? 0) - dt;
     if (eating.breadLeft > 0) return;
-    const from = foodFor(game.world.stacks.values(), this, eating.food);
-    eatFood(game.world.stacks, this, eating.food);
+    const from = eatOne(game.world, things, this, eating.food);
     if (from && from !== 'arms') this.logPickedUp(game, from, 1, true);
     this.hunger = { ...this.hunger! };
     fill(this.hunger, FOODS[eating.food ?? BREAD]?.fills ?? 0);
@@ -806,7 +823,10 @@ export class Player {
   /** They are told how their eating ended. */
   tellAte(game: Game, { thingId, food = BREAD }: Eating, reason: StopEatingReason) {
     // Eaten, and not cut short: those they talk with may have shared it.
-    if ((reason === 'full' && !isTreat(food)) || reason === 'bare') game.world.activeConversation(this.id)?.mealEaten(game, this.id);
+    if ((reason === 'full' && !isTreat(food)) || reason === 'bare') {
+      mealAtTable(game, this);
+      game.world.activeConversation(this.id)?.mealEaten(game, this.id);
+    }
     if (thingId === undefined) {
       const state = HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
       // Eaten, it leaves a feeling (town-eno.2); cut short, it is untouched and so are they.
@@ -856,6 +876,7 @@ export class Player {
     if (crafting.doing === 'fishing') return this.tickFishing(game, dt, crafting);
     if (crafting.doing === 'chopping') {
       const over = workChop(game.worldMap.things, game.world.things, this, crafting, dt);
+      if (over === 'done') this.practise(game, 'chopping', CHOP_MS);
       if (over === 'done') this.useTool(game, 'felling');
       if (over === 'done') fellTree(game, game.worldMap.things.find((t) => t.id === crafting.thingId)!, crafting.done, this);
       return over;
@@ -863,7 +884,12 @@ export class Player {
     if (crafting.doing === 'mining') return tickMining(game, this, dt, crafting);
     if (crafting.doing === 'building') return tickRaising(game, this, dt, crafting);
     if (crafting.doing === 'repairing') return tickRepairing(game, this, dt, crafting);
-    if (crafting.doing === 'milling') return workMill(game.worldMap.things, game.world.things, this, crafting, dt, ({ id }) => usePlaced(game.world, id));
+    if (crafting.doing === 'milling') {
+      return workMill(game.worldMap.things, game.world.things, this, crafting, dt, ({ id }) => {
+        this.practise(game, 'milling', this.carrying!.count * MILL_MS);
+        usePlaced(game.world, id);
+      });
+    }
     return this.tickMaking(game, dt, crafting);
   }
 
@@ -875,7 +901,10 @@ export class Player {
     // Out of a thing, whichever of what does for its goods was in there (recipes.ts).
     const goods = recipe && thing !== undefined && recipe.from === 'thing' ? Object.keys(recipe.takes).flatMap((kind) => doFor(recipe, kind)) : [];
     const were = goods.map((kind) => ({ kind, there: heldIn(things, thing!, kind) }));
-    const over = workMake(game.worldMap.things, things, this, making, dt, (tool) => this.layBeside(game, tool), () => recipe.needs && this.useTool(game, recipe.needs));
+    const over = workMake(game.worldMap.things, things, this, making, dt, (tool) => this.layBeside(game, tool), () => {
+      this.practise(game, making.doing, recipe.ms);
+      if (recipe.needs) this.useTool(game, recipe.needs);
+    });
     const count = making.done - before;
     if (count > 0 && thing !== undefined) usePlaced(game.world, thing);
     if (count <= 0 || !this.human) return over;
@@ -898,6 +927,20 @@ export class Player {
     layDown(game.world, goods, this.position, this.inside, game.canLie(this), (count) => [{ ...(this.human ? { character: this.human } : {}), count }]);
   }
 
+  /** A piece of work of theirs is finished, whoever it is for: it counts towards their trade, where there are trades, for the time it usually takes. */
+  practise(game: Game, work: Work, ms: number) {
+    if (this.human && byGoodDays(game.world.chapterNow)) practised((this.practice ??= newPractice(timeOfDay(game.world.clock).day)), work, ms);
+  }
+
+  /** Their trade as this day of the town begins for them, which they are told if it is another than before (practice.ts). */
+  settleTrade(game: Game) {
+    if (!this.practice || !byGoodDays(game.world.chapterNow)) return;
+    const { trade: was } = this.practice;
+    this.practice = nextMorning(this.practice, timeOfDay(game.world.clock).day);
+    const { trade } = this.practice;
+    if (trade !== was) game.recordEvent({ kind: 'practice', playerId: this.id, ...(trade ? { trade } : {}), ...(was ? { was } : {}) }, [this.id]);
+  }
+
   /** They have used their tool for a job so many times more (belt.ts): it may be nearly worn out now, or break, which they are told. */
   useTool(game: Game, job: Job, times = 1) {
     const worn = wearTool(this, job, times);
@@ -908,10 +951,10 @@ export class Player {
   }
 
   // Each fish is told as it is caught, and noted for the town's own log (town-8lk.1). There are no pieces to it that a rod
-  // could make shorter, so with one more time passes for the fishing.
-  private tickFishing(game: Game, dt: number, fishing: Seeded) {
+  // could make shorter, so with one, or as a fisher, more time passes for the fishing.
+  private tickFishing(game: Game, dt: number, fishing: Fishing) {
     const before = fishing.done;
-    const over = workFish(game.worldMap.things, this, fishing, dt * toolSpeed(this, 'fishing'));
+    const over = workFish(game.worldMap.things, this, fishing, dt * handSpeed(this, 'fishing', 'fishing'), (ms) => this.practise(game, 'fishing', ms));
     const caught = fishing.done - before;
     for (let left = caught - 1; left >= 0; left--) {
       game.recordEvent({ kind: 'caught', playerId: this.id, what: RAW_FISH, count: this.carrying!.count - left }, [this.id]);
@@ -958,7 +1001,7 @@ export class Player {
       }
       const next = run && nextOfRun(this.groundToTill(game), this, run, tilling);
       if (!next) return this.stopWork(game, 'done');
-      Object.assign(tilling, next, { left: workTime(TILL_MS, { ...tilling, speed: toolSpeed(this, 'tilling') }) });
+      Object.assign(tilling, next, { left: workTime(TILL_MS, { ...tilling, speed: handSpeed(this, 'tilling', 'tilling') }) });
       this.turnTo(next);
       // To find no way takes a look over the whole map, and a box can have many such cells: one a tick.
       if (at === 'noWay') return;
@@ -1002,8 +1045,9 @@ export class Player {
       done(this, work, soil, plot, this.asOwner(game));
       game.happened(countWork(game.world, { worker: this.human, owner: owner?.character, doing: work.doing, crop: work.crop, count: work.doing === 'harvesting' ? work.gained! - before : 1 }));
       work.done += 1;
+      this.practise(game, work.doing, ms);
       if (tool) this.useTool(game, tool);
-      work.left = workTime(ms, { ...work, speed: tool && toolSpeed(this, tool) });
+      work.left = workTime(ms, { ...work, speed: handSpeed(this, work.doing, tool) });
     }
   }
 
@@ -1024,6 +1068,7 @@ export class Player {
     if (tillProblem(this.groundToTill(game), this, { x, y })) return false;
     game.world.soil.set(plotId(x, y), plotOf(x, y, tilled(), this.asOwner(game)));
     if (this.energy) this.tellEnergy(game, spend(this.energy, TILL_ENERGY));
+    this.practise(game, 'tilling', TILL_MS);
     this.useTool(game, 'tilling');
     return true;
   }
@@ -1456,6 +1501,8 @@ export class Player {
     takings?: boolean,
     // The good time they left with, of a chapter that is won by good days.
     goodTime?: number,
+    // Their trade as they left, and the work it comes of, likewise.
+    practice?: Practice,
   ) {
     // With what was paid to them while they were away (town-g8u.3), in the chapter they left in or since (town-r1r.4).
     const waiting = tokenIdentifier === undefined ? undefined : game.world.kept.get(tokenIdentifier)?.coins;
@@ -1464,6 +1511,7 @@ export class Player {
     const since = waiting && !alike && waiting.chapter === chapterId(game.world.chapterNow) ? waiting.count : 0;
     const held = coinsAway(game.world.chapterNow, { coins, chapter: was.chapter }) + since;
     const goodNow = goodTimeAway(game.world.chapterNow, { goodTime, chapter: was.chapter });
+    const practiceNow = practiceAway(game.world.chapterNow, { practice, chapter: was.chapter }) ?? (byGoodDays(game.world.chapterNow) ? newPractice(timeOfDay(game.world.clock).day) : undefined);
     const fresh = newcomerStats(game.world.clock);
     if (rests) energy ??= fresh.energy;
     if (moods) mood ??= fresh.mood;
@@ -1503,7 +1551,7 @@ export class Player {
         human: tokenIdentifier,
         // A CLI player comes back with the meter as they left it; a new one starts full.
         ...(tokenIdentifier
-          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held, ...(goodNow === undefined ? {} : { goodTime: goodNow }), ...(books ? { books } : {}), ...(belt?.length ? { belt } : {}) }
+          ? { hunger: hunger ?? fresh.hunger, social: social ?? fresh.social, ...(energy ? { energy } : {}), ...(mood ? { mood } : {}), ...(health ? { health } : {}), coins: held, ...(goodNow === undefined ? {} : { goodTime: goodNow }), ...(practiceNow ? { practice: practiceNow } : {}), ...(books ? { books } : {}), ...(belt?.length ? { belt } : {}) }
           : {}),
         lastInput: now,
         position,
@@ -1535,6 +1583,8 @@ export class Player {
         tellChapter(game, playerId, told);
       }
       learned?.tellUnpaid();
+      // The mornings since they left were none of theirs, however many: this is the one after.
+      player.settleTrade(game);
     }
     return playerId;
   }
@@ -1555,7 +1605,7 @@ export class Player {
     // Who died in the step they leave in: their needs and mood as they were before it are not theirs any more.
     const { hunger, social, energy, health, mood } = this;
     const renewed = game.died.has(this.id) ? { needs: { ...(hunger ? { hunger } : {}), ...(social ? { social } : {}), ...(energy ? { energy } : {}), ...(health ? { health } : {}), ...(mood ? { mood } : {}) } } : {};
-    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.goodTime === undefined ? {} : { goodTime: this.goodTime }), ...(this.books ? { books: this.books } : {}), ...(this.belt?.length ? { belt: this.belt } : {}), ...(chapter ? { chapter } : {}), ...renewed });
+    if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.goodTime === undefined ? {} : { goodTime: this.goodTime }), ...(this.practice ? { practice: this.practice } : {}), ...(this.books ? { books: this.books } : {}), ...(this.belt?.length ? { belt: this.belt } : {}), ...(chapter ? { chapter } : {}), ...renewed });
     if (this.human) notePurse(game.world, this.human, this.coins ?? 0);
     game.world.players.delete(this.id);
   }
@@ -1577,6 +1627,7 @@ export class Player {
       ...(this.health ? { health: this.health } : {}),
       ...(this.unwellFor ? { unwellFor: this.unwellFor } : {}),
       ...(this.seat ? { seat: this.seat } : {}),
+      ...(this.mealAt ? { mealAt: this.mealAt } : {}),
       ...(mood ? { mood } : {}),
       ...(this.inside ? { inside: this.inside } : {}),
       ...(commitment ? { commitment } : {}),
@@ -1585,6 +1636,7 @@ export class Player {
       ...(this.belt?.length ? { belt: this.belt } : {}),
       ...(this.coins !== undefined ? { coins: this.coins } : {}),
       ...(this.goodTime !== undefined ? { goodTime: this.goodTime } : {}),
+      ...(this.practice ? { practice: this.practice } : {}),
       ...(this.books ? { books: this.books } : {}),
       ...(this.knowsDebts ? { knowsDebts: true } : {}),
       ...(this.knowsTakings ? { knowsTakings: true } : {}),
@@ -1614,7 +1666,7 @@ function carrier(game: Game, id: string): Player {
   return player;
 }
 
-/** Onto a chair at the table within reach: the one chosen, or the other when someone has just taken it. */
+/** Onto a chair at the table within reach: the one chosen, or the nearest free one when someone has just taken it. */
 function sitDown(game: Game, player: Player, thingId: string, chosen: number) {
   if (player.outCold) {
     throw new Error(`Can't sit down while ${player.outCold}`);
@@ -1623,13 +1675,12 @@ function sitDown(game: Game, player: Player, thingId: string, chosen: number) {
   if (game.world.walkingConversation(player)?.state()?.state === 'accepted') {
     throw new Error(`Can't sit down while walking over to a conversation partner`);
   }
-  const seating = game.worldMap.things.filter((t) => t.id === thingId && isSeating(t.kind));
-  const table = thingWithinReach(seating, undefined, player);
+  const table = seatingWithinReach(game.worldMap.things.filter((t) => t.id === thingId), player);
   if (!table) {
     throw new Error(`No table within reach: ${thingId}`);
   }
   const sitters = sittersAt(game.world.players.values(), table);
-  const chair = chosen in sitters && !sitters[chosen] ? chosen : freeChair(table, sitters, player.position);
+  const chair = chairAt(table, chosen) && !sitters[chosen] ? chosen : freeChair(table, sitters, player.position);
   if (chair === undefined) {
     throw new Error(`All chairs are taken: ${table.id}`);
   }
@@ -1640,7 +1691,7 @@ function sitDown(game: Game, player: Player, thingId: string, chosen: number) {
   player.standUp(game);
   const { position, facing } = chairAt(table, chair)!;
   const beside = cellsAround(position).find((cell) => blockedWithPositions(cell, [], game.worldMap) === null);
-  player.seat = { thingId: table.id, kind: table.kind, chair, beside: beside ?? { ...player.position } };
+  player.seat = { thingId: table.id, kind: table.kind, chair, beside: beside ?? { ...player.position }, ...(SEATING_KINDS[table.kind].gathers ? { table: table.cells } : {}) };
   player.position = position;
   player.facing = facing;
 }
@@ -1741,6 +1792,7 @@ export const playerInputs = {
       // And their coins (town-3fb.2), whatever their CLI knows.
       coins: v.optional(v.number()),
       goodTime: v.optional(v.number()),
+      practice: v.optional(practiceValidator),
       // The chapter they left in; whether this is their first visit, and whether the CLI they come
       // in with is told nothing of chapters (town-3fb.1).
       chapter: v.optional(chapterMarkValidator),
@@ -1779,6 +1831,7 @@ export const playerInputs = {
         args.belt,
         args.takings,
         args.goodTime,
+        args.practice,
       );
       return null;
     },
@@ -1869,6 +1922,16 @@ export const playerInputs = {
         throw new Error(`No CLI player ${args.playerId}`);
       }
       player.coins = args.coins;
+      return null;
+    },
+  }),
+  // Likewise (`testing:addWork`) (town-3fb.21).
+  addWork: inputHandler({
+    args: { playerId, work: v.string(), minutes: v.number() },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.human) throw new Error(`No CLI player ${args.playerId}`);
+      player.practise(game, args.work as Work, args.minutes * 60_000);
       return null;
     },
   }),
@@ -2019,7 +2082,7 @@ export const playerInputs = {
         if (player.human) game.happened([{ what: 'notDone', playerId: player.id, character: player.human, notDone: { command: 'sleep', reason: why, why: bedRefusal({ reason: why }) } }]);
         throw new Error(`Can't sleep: ${why}`);
       }
-      const on = bed ? (bed.kind as SleepSpotId) : 'ground';
+      const on = spotIn(bed);
       if (!maySleep(player.energy, on)) {
         throw new Error(`Not tired`);
       }
@@ -2131,7 +2194,7 @@ export const playerInputs = {
     },
   }),
   // Host and development only (`testing:placeStack`, which checks it first): a stack in a CLI
-  // player's arms, or on a tile, in place of what is there (town-ryd.1); `age`, and `wear` of a tool: see stacks.ts.
+  // player's arms, or on a tile, in place of what is there (town-ryd.1); `age`, and `wear` of a tool or furniture: see stacks.ts.
   placeStack: inputHandler({
     args: {
       kind: v.string(),

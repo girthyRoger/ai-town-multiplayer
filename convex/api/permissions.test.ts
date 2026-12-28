@@ -38,7 +38,7 @@ test('allowed, someone plants and harvests there as the owner does, with what is
   await t.change('Rosa', { carrying: undefined });
   expect((await t.as('Rosa', plant, { crop: 'wheat' })).tiles).toBe(3);
   expect(await t.refused('Bram', allow, FIELDS)).toBe('Rosa may work your fields already.');
-  expect(await t.refused('Bram', allow, { name: 'Rosa', what: 'house' })).toBe('"house" can\'t be allowed. What can be: fields.');
+  expect(await t.refused('Bram', allow, { name: 'Rosa', what: 'house' })).toBe('"house" can\'t be allowed. What can be: fields, furniture.');
 });
 
 test('taken back, the cell being worked is finished and the work ends', async () => {

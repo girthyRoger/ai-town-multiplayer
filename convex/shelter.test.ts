@@ -142,7 +142,7 @@ describe('a lean-to', () => {
     expect(await t.thing('Bram', 'lean-to')).toMatchObject({ text: 'Your lean-to. Nobody else may sleep in it.', actions: ['sleep', 'take down', 'price'] });
     expect(await t.as('Bram', price, { coins: 4 })).toMatchObject({ kind: 'lean-to', price: 4, text: 'You ask 4 coins for a night in your lean-to. Next to it, town rent pays it.' });
     await t.engine();
-    expect((await t.as('Rosa', read)).sections.find((s: any) => s.kind === 'beds')).toMatchObject({ lines: ["Bram's lean-to at (3, 6): 4 coins a night"], beds: [{ owner: 'Bram', price: 4, ...AT, what: 'lean-to' }] });
+    expect((await t.as('Rosa', read)).sections.find((s: any) => s.kind === 'beds')).toMatchObject({ lines: ["Bram's lean-to at (3, 6): a bed to let, free now, 4 coins a night"], beds: [{ owner: 'Bram', price: 4, beds: 1, free: 1, ...AT, what: 'lean-to' }] });
     expect(await t.thing('Rosa', 'lean-to')).toMatchObject({ rent: { price: 4, paid: false }, text: "Bram's lean-to. It is to let, for 4 coins a night.", actions: ['rent'] });
     expect(await t.as('Rosa', rent, { kind: 'lean-to' })).toMatchObject({ kind: 'lean-to', paid: 4, coins: 5 });
     await t.engine();

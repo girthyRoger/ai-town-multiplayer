@@ -16,7 +16,7 @@ import { positionAt } from './aiTown/movement';
 import { goesOnWith, workOf, workerAt } from './aiTown/crafting';
 import { closeEnough } from './aiTown/conversation';
 import { deriveConversationState } from './aiTown/conversationState';
-import { joinsFromWork } from './aiTown/group';
+import { joinsFromHere } from './aiTown/group';
 import { withRubble } from './aiTown/mining';
 import { makerAt } from './aiTown/recipes';
 import { lettingTo } from './aiTown/rents';
@@ -43,7 +43,7 @@ import { Bought, boughtToday } from './aiTown/buyers';
 import { isAtWrongSide, withinReach } from './aiTown/reach';
 import { sittersAt } from './aiTown/seating';
 import { playingText } from './aiTown/draughts';
-import { HANDS, SleepSpotId, canGetUp, isHands, maySleep, outCold } from './aiTown/rest';
+import { HANDS, canGetUp, isHands, maySleep, outCold, spotIn } from './aiTown/rest';
 import { Stores, isStore, loadStores } from './aiTown/stores';
 import { Offer } from './aiTown/trades';
 import { Town, replay } from './aiTown/command';
@@ -226,7 +226,7 @@ const ENDS_WORK = new Set<string>(['moveTo', 'wait', 'sleep', 'useDoor', 'useSta
 function talksAtWork(world: WorldDoc, who: WorldPlayer, name: string, conversationId: string | undefined): boolean {
   if (name === 'startConversation' || name === 'acceptInvite') return !!goesOnWith(who);
   const members = name === 'joinIn' && world.conversations.find((c) => c.id === conversationId)?.participants.map((m) => m.playerId);
-  return !!members && joinsFromWork(who, world.players.filter((p) => members.includes(p.id)).map((p) => p.position));
+  return !!members && joinsFromHere(who, world.players.filter((p) => members.includes(p.id)));
 }
 
 export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, world: WorldDoc, atThings = false): Promise<CarryState> {
@@ -323,7 +323,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       const here = { ...who, position: positionAt(who, input.received) };
       const { bed } = bedFor(town, here, args.at);
       if (args.at !== undefined && !bed) continue;
-      const on = bed ? (bed.kind as SleepSpotId) : 'ground';
+      const on = spotIn(bed);
       if (!who.energy || !maySleep(who.energy, on) || inTalk(world, who)) continue;
       putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));
@@ -470,7 +470,7 @@ export function thingsFrom(
     contract,
     closer,
     ...(carry
-      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, counters: carry.town.world.counters, merchant: carry.town.world.merchant, putBy: carry.town.world.putBy, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
+      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, allowing: carry.town.world, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, counters: carry.town.world.counters, merchant: carry.town.world.merchant, putBy: carry.town.world.putBy, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),
   });
 }

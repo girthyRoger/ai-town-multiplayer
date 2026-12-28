@@ -21,10 +21,10 @@
 
 import { Infer, v } from 'convex/values';
 import { Point } from '../util/types';
-import { FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, MERCHANT_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows } from '../contract';
+import { FIELDS_CONTRACT, FIRE_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, FURNITURE_CONTRACT, MERCHANT_CONTRACT, SAWMILL_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, WOOD_CONTRACT, knows, BETTER_FURNITURE_CONTRACT } from '../contract';
 import { DAY_MS } from './clock';
 import { NoRoom, Taking, offBelt, roomFor, setBelt, take, taking } from './belt';
-import { FURNITURE, isFurniture } from './furniture';
+import { FURNITURE, isBetter, isFurniture } from './furniture';
 import { aThing } from './names';
 import { TOOLS, isTool } from './tools';
 import { CANDY_CANE, CHOCOLATE, LOLLIPOP, POT_OF_TEA, ROCK_CANDY, WRAPPED_GIFT } from './treats';
@@ -93,7 +93,7 @@ export const STACK_KINDS: Record<string, StackKind> = {
   // A tool fills the arms, and a tile: no two of them are alike, for each has its own wear (tools.ts).
   ...Object.fromEntries(Object.entries(TOOLS).map(([kind, { since }]) => [kind, { limit: 1, names: [kind, `${kind}s`.replace(/fes$/, 'ves')], tradeable: true as const, contract: since }])),
   // So does a piece of furniture (furniture.ts).
-  ...Object.fromEntries(Object.entries(FURNITURE).map(([kind, { names }]) => [kind, { limit: 1, names, tradeable: true as const, contract: FURNITURE_CONTRACT }])),
+  ...Object.fromEntries(Object.entries(FURNITURE).map(([kind, { names }]) => [kind, { limit: 1, names, tradeable: true as const, contract: isBetter(kind) ? BETTER_FURNITURE_CONTRACT : FURNITURE_CONTRACT }])),
   // What the visiting merchant brings (treats.ts), and nobody makes.
   [ROCK_CANDY]: { limit: 10, names: [ROCK_CANDY, 'rock candies'], tradeable: true, contract: MERCHANT_CONTRACT },
   [LOLLIPOP]: { limit: 10, names: [LOLLIPOP, 'lollipops', 'lolly', 'lollies'], tradeable: true, contract: MERCHANT_CONTRACT },
@@ -116,6 +116,9 @@ export const knowsStack = (contract: string | undefined, kind: string) => {
   return !since || knows(contract, since);
 };
 
+// Of furniture that was repaired in part: as in the state of a thing (things.ts), which it is while it is placed.
+const mendedValidator = v.optional(v.array(v.object({ kind: v.string(), wear: v.number() })));
+
 // A stack on a tile. Its id is its tile's, since a tile holds one stack.
 export const stackValidator = v.object({
   id: v.string(),
@@ -127,13 +130,14 @@ export const stackValidator = v.object({
   area: v.optional(v.string()),
   // Of a kind that spoils: its age, as game time in a room. Absent: just made.
   age: v.optional(v.number()),
-  // Of a tool: how much of it is used up, in percent (tools.ts). Absent: it is new.
+  // Of a tool or a piece of furniture: how much of it is used up, in percent (wear.ts). Absent: it is new.
   wear: v.optional(v.number()),
+  mended: mendedValidator,
 });
 export type Stack = Infer<typeof stackValidator>;
 
-// What a player carries; `age` and `wear` as on a stack.
-export const carryingValidator = v.object({ kind: v.string(), count: v.number(), age: v.optional(v.number()), wear: v.optional(v.number()) });
+// What a player carries; `age`, `wear` and `mended` as on a stack.
+export const carryingValidator = v.object({ kind: v.string(), count: v.number(), age: v.optional(v.number()), wear: v.optional(v.number()), mended: mendedValidator });
 export type Carrying = Infer<typeof carryingValidator>;
 
 export const stackId = (x: number, y: number) => `stack:${x},${y}`;
@@ -151,8 +155,10 @@ export const some = (kind: string) => wordFor(kind, 0);
 export const areSeveral = (kind: string, count: number) => count !== 1 && wordFor(kind, 1) !== wordFor(kind, count);
 /** "12 wheat", "1 potato", "18 potatoes"; with how they look: "18 stale potatoes". The one place where a count of goods is worded. */
 export const told = ({ kind, count }: { kind: string; count: number }, looks?: string) => `${count} ${looks ? `${looks} ` : ''}${wordFor(kind, count)}`;
-/** Whether each is told of as one thing: a tool, a piece of furniture. */
+/** Whether each is one thing, with its own wear, and is told of so: a tool, a piece of furniture. */
 export const isOneThing = (kind: string) => isTool(kind) || isFurniture(kind);
+/** How goods are that are too worn for a trade or a debt. A tool breaks where furniture is worn out. */
+export const tooWorn = (kind: string) => (isFurniture(kind) ? 'nearly worn out, or worn out' : 'nearly worn out');
 /** What lies on a cell, as it is pointed to: "a stack of 3 bread"; of tools and furniture only one can, so "a wooden hoe". */
 export const pileTold = (pile: { kind: string; count: number }) => (isOneThing(pile.kind) ? aThing(pile.kind) : `a stack of ${told(pile)}`);
 /** A count of goods in words, beside its numbers in a reply or in `look`, for a CLI that prints it as it is: "18 potatoes". */
@@ -173,7 +179,7 @@ export function freshness({ kind, age = 0 }: { kind: string; age?: number }): Fr
   return keepsMs === undefined ? undefined : age >= STALE_FROM * keepsMs ? 'stale' : 'fresh';
 }
 
-/** Goods as a player is told them: never their age or their wear, only the word for it: whether they are fresh, and of a tool that it is nearly worn out. */
+/** Goods as a player is told them: never their age or their wear, only the word for it: whether they are fresh, and of a tool or furniture that it is nearly worn out, or worn out. */
 export type Shown = { kind: string; count: number; told?: string; freshness?: Freshness; wear?: WearWord };
 export function shown(c: Carrying, contract?: string): Shown {
   const state = freshness(c);
@@ -183,21 +189,21 @@ export function shown(c: Carrying, contract?: string): Shown {
 
 /**
  * One stack of a kind, put together from these parts (undefined: nothing): all of it, its age the average of
- * theirs, weighted by how many are in each (town-8lk.8). Every place that joins goods goes through here. A tool is as
- * worn as it was, and is joined with nothing (town-p59.6): that would be two that are not alike told as one, so it is an
+ * theirs, weighted by how many are in each (town-8lk.8). Every place that joins goods goes through here. A tool, or a piece of
+ * furniture, is as worn as it was, and is joined with nothing (town-p59.6): that would be two that are not alike told as one, so it is an
  * error here, and what holds several has each by itself (tally.ts).
  */
-export function together(kind: string, ...parts: Array<{ count: number; age?: number; wear?: number } | undefined>): Carrying {
+export function together(kind: string, ...parts: Array<Omit<Carrying, 'kind'> | undefined>): Carrying {
   let [count, age] = [0, 0];
-  const wear = isTool(kind) ? parts.find((part) => part?.count)?.wear : undefined;
+  const { wear, mended }: Partial<Carrying> = (isOneThing(kind) && parts.find((part) => part?.count)) || {};
   for (const part of parts) {
     if (!part?.count) continue;
     count += part.count;
     // Step by step from the age so far, so that what is of one age keeps it exactly.
     age += (((part.age ?? 0) - age) * part.count) / count;
   }
-  if (isTool(kind) && count > 1) throw new Error(`Tools can't be joined: ${count} ${kind}`);
-  return { kind, count, ...(age > 0 ? { age } : {}), ...(wear ? { wear } : {}) };
+  if (isOneThing(kind) && count > 1) throw new Error(`What has its own wear can't be joined: ${count} ${kind}`);
+  return { kind, count, ...(age > 0 ? { age } : {}), ...(wear ? { wear } : {}), ...(mended ? { mended } : {}) };
 }
 
 /** Something `dt` of game time older; undefined: it has spoiled. */
@@ -257,8 +263,8 @@ export function planGrab(stacks: Iterable<Stack>, who: Carrier, kind?: string, c
   if (!room.ok) return room;
   if (count !== undefined && count > stack.count) return { ok: false, reason: 'tooMany', there: stack.count, kind: stack.kind };
   const taken = Math.min(count ?? stack.count, room.room);
-  const { age, wear } = stack;
-  const gets = { kind: stack.kind, count: taken, ...(age === undefined ? {} : { age }), ...(wear === undefined ? {} : { wear }) };
+  const { age, wear, mended } = stack;
+  const gets = { kind: stack.kind, count: taken, ...(age === undefined ? {} : { age }), ...(wear === undefined ? {} : { wear }), ...(mended ? { mended } : {}) };
   return { ok: true, stack, taken, left: stack.count - taken, ...taking(who, gets, room.onto) };
 }
 

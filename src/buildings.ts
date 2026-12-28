@@ -1,5 +1,5 @@
 import { FASTENS, stageOf } from '../convex/aiTown/building';
-import { BUILDS, spotsOf } from '../convex/aiTown/builds';
+import { BUILDS, floorAt } from '../convex/aiTown/builds';
 import { STOVE } from '../convex/aiTown/fires';
 import type { Faces } from '../convex/aiTown/fittings';
 import type { Placed } from '../convex/aiTown/placed';
@@ -10,10 +10,10 @@ import type { BuildingStage } from './pictures';
 
 // What the page shows of what players put up (epic town-beo): how far it is built, whose it is, and whether anyone looks after it.
 
-/** Whose a thing is; what is fitted into a building is its owner's. Undefined: nobody's, or one of the map's own. */
+/** Whose a thing is; what is fitted into a building is its owner's, but for the furniture that another brought. Undefined: nobody's, or one of the map's own. */
 export function ownerOf(placed: ReadonlyMap<string, Placed>, id: string) {
   const thing = placed.get(id);
-  return thing?.area === undefined ? thing?.owner : placed.get(thing.area)?.owner;
+  return thing?.owner ?? (thing?.area === undefined ? undefined : placed.get(thing.area)?.owner);
 }
 
 /** Whether it is a building, or is to be one, and not a campfire or a workbench: those have a class of tile. */
@@ -41,9 +41,10 @@ export function materialsOf({ brought, done }: NonNullable<Placed['site']>): { w
 /** The way that a chair is turned: as its place in the room is, to the table there. */
 export function facingOf(placed: ReadonlyMap<string, Placed>, { x, y, area }: Pick<Placed, 'x' | 'y' | 'area'>): Faces | undefined {
   const building = area === undefined ? undefined : placed.get(area);
-  if (building?.room === undefined) return undefined;
-  const corner = slotCorner(building.room);
-  return spotsOf(building.kind).find(({ at }) => corner.x + at[0] === x && corner.y + at[1] === y)?.faces;
+  const floor = building && floorAt(building, { x, y });
+  if (!floor) return undefined;
+  const corner = slotCorner(floor.slot);
+  return floor.layout.spots.find(({ at }) => corner.x + at[0] === x && corner.y + at[1] === y)?.faces;
 }
 
 /** The one building of the map's own (data/places.ts), which the page draws, as how it looks changes. */

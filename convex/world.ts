@@ -122,7 +122,7 @@ const storesShown = async (db: DatabaseReader, world: Doc<'worlds'>, stores: Sto
 };
 
 type OnPage = Omit<Shown, 'wear'> & { wear?: number };
-/** Goods as the page is sent them. `wear`: of a tool, in whole percent, for the bar that says how much of it is left (town-p59.10). */
+/** Goods as the page is sent them. `wear`: of a tool or furniture, in whole percent, for the bar that says how much of it is left (town-p59.10). */
 function onPage(item: Carrying): OnPage {
   const { wear: _, ...looks } = shown(item);
   const wear = Math.floor(item.wear ?? 0);

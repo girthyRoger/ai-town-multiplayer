@@ -45,7 +45,7 @@ describe('the word', () => {
   });
 
   test('a building with no place for a bed has none', () => {
-    const placed = standing({ kind: 'smithy', ...LOTS[0], owner: BRAM });
+    const placed = standing({ kind: 'sawmill', ...LOTS[0], owner: BRAM });
     expect(homeWordOf(placed, new Map(), [...placed.keys()][0])).toBeUndefined();
   });
 });
@@ -100,9 +100,9 @@ describe('a night in its bed', () => {
 
 test('where a bed is to let, the board and the house in view say what home it is in', async () => {
   const t = await homesTown({ rosa: { outside: true, at: { x: 7, y: 12 } }, fitted: [{ ...place('bed'), price: 5 } as any, place('chest')], states: LIT, things: [{ id: 'board:1', kind: 'board', cells: [[8, 12]] }] });
-  expect((await t.thing('Rosa', HOUSE)).text).toBe("Bram's house: a bed to let in a comfortable home, 5 coins a night. Its door is at (7, 10).");
+  expect((await t.thing('Rosa', HOUSE)).text).toBe("Bram's house: a bed to let in a comfortable home, free now, 5 coins a night. Its door is at (7, 10).");
   const { sections } = await t.as('Rosa', read);
-  expect(sections.find((s: any) => s.kind === 'beds')).toMatchObject({ lines: ["Bram's house, its door at (7, 10): 5 coins a night, in a comfortable home"], beds: [{ home: 'comfortable' }] });
+  expect(sections.find((s: any) => s.kind === 'beds')).toMatchObject({ lines: ["Bram's house, its door at (7, 10): a bed to let in a comfortable home, free now, 5 coins a night"], beds: [{ home: 'comfortable' }] });
   // With none to let, whoever passes is not told.
   const own = await homesTown({ rosa: { outside: true, at: { x: 7, y: 12 } }, fitted: [{ id: BEDS[0] }] });
   expect((await own.thing('Rosa', HOUSE)).text).toBe("Bram's house. Its door is at (7, 10).");
