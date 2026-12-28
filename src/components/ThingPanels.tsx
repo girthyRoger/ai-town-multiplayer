@@ -9,6 +9,7 @@ import { BUYERS, boughtToday, offers } from '../../convex/aiTown/buyers.ts';
 import { coinsText } from '../../convex/aiTown/chapter.ts';
 import { CONTAINERS, heldIn } from '../../convex/aiTown/containers.ts';
 import { boardDebtText } from '../../convex/aiTown/debtWords.ts';
+import { boardJobText } from '../../convex/aiTown/jobWords.ts';
 import { Field, cellsText, doneBy, fieldParts } from '../../convex/aiTown/fields.ts';
 import { MAX_LOGS, fireView, hasFire } from '../../convex/aiTown/fires.ts';
 import { capital, listNames } from '../../convex/aiTown/names.ts';
@@ -440,10 +441,19 @@ function Board({ worldId }: Props) {
             ))}
             <p className="text-center text-sm mt-1">{section.asOf ? WRITTEN_UP[section.asOf] : 'Nothing is written up yet.'}</p>
           </div>
+        ) : section.kind === 'jobs' ? (
+          <div key="jobs" className="ui-paper">
+            <h3>Jobs</h3>
+            {section.jobs.map((j) => (
+              <p key={j.number} className={`break-words ${j.overdue || j.state === 'unfinished' ? 'ui-late' : ''}`}>
+                {boardJobText(j)}
+              </p>
+            ))}
+          </div>
         ) : (
           <div key="debts" className="ui-paper">
             <h3>Debts</h3>
-            {section.debts.length === 0 && <p className="text-center text-sm">No debts this chapter.</p>}
+            {section.debts.length === 0 && <p className="text-center text-sm">{section.lines[0]}</p>}
             {section.debts.map((d) => (
               <p key={d.number} className={d.state === 'overdue' || d.state === 'unpaid' ? 'ui-late' : undefined}>
                 {boardDebtText(d)}

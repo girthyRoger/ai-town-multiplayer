@@ -5,7 +5,7 @@ import { COMMANDS } from './aiTown/commands';
 import { loadInputs } from './engine/queries';
 import { hostDo } from './auth';
 import { listTrades } from './messages';
-import { setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, place, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setSoil, setTree, startOver, startedOver } from './testing';
+import { setHealth, setHunger, placeBoard, writeBoard, startDay, placeChest, setStore, endChapter, setChapterDay, startChapter, deletePage, placeStack, placeStand, place, placeFishingSpot, clearFeelings, setBought, setCoins, setContents, setFeeling, setStandard, setSoil, setTree, startOver, startedOver } from './testing';
 import { CHOP_MS } from './aiTown/chopping';
 import { DAY_MS } from './aiTown/clock';
 import { keptItems, loadKept, tickKept } from './aiTown/kept';
@@ -14,7 +14,7 @@ import { plotIn } from './aiTown/soil.forTests';
 import { blocksOf } from './aiTown/soilBlocks';
 import { appendEvents, makeEvent } from './aiTown/eventLog';
 import { scorer } from './aiTown/salience';
-import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT } from './contract';
+import { COINS_CONTRACT, DEALS_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, FARMING_CONTRACT, FEELINGS_CONTRACT, FISHING_CONTRACT, FOODS_CONTRACT, MOOD_CONTRACT, REST_CONTRACT, SERVED_CONTRACTS, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, ECONOMY_CONTRACT, WORK_SPEED_CONTRACT, FIELDS_CONTRACT, GROUND_CONTRACT, SMITHY_CONTRACT, TOOLS_CONTRACT, TITLES_CONTRACT, USED_TO_CONTRACT } from './contract';
 import { BOOKS } from './aiTown/books';
 import { TILE_CLASS } from '../data/tileClasses';
 import { market, placedNow, previousConversation, worldState } from './world';
@@ -609,12 +609,18 @@ describe('mood (town-eno.1, town-eno.2)', () => {
     const host = (fn: any, args: object) => fn._handler({ db }, args);
     // Taken away, neutral again; then given anew, with a time of the host's own.
     await host(setFeeling, { name: 'Tess', kind: 'sleptOnGround' });
+    // Mood goes after it slowly (town-eno.20), unless the host has it there at once.
+    await engineRun();
+    expect((await now('Tess', character)).mood).toEqual({ state: 'neutral' });
+    await host(setStandard, { name: 'Tess', settled: true });
     await engineRun();
     expect((await now('Tess', character)).mood).toEqual({ state: 'low' });
     await host(clearFeelings, { name: 'Tess' });
+    await host(setStandard, { name: 'Tess', settled: true });
     await engineRun();
     expect((await now('Tess', character)).mood).toEqual({ state: 'neutral' });
     await host(setFeeling, { name: 'Tess', kind: 'sleptOnGround', left: 1_800_000 });
+    await host(setStandard, { name: 'Tess', settled: true });
     await engineRun();
     expect((await now('Tess', character)).mood).toEqual({ state: 'low' });
     expect((await now('Tess', look)).me.needs).toMatchObject({ hunger: 'fine', mood: 'low' });
@@ -769,6 +775,25 @@ describe('feelings, as a player is told them (town-eno.5)', () => {
     expect(oldSeen.me.needs).toEqual(seen.me.needs);
     const { feelings: _feelings, ...rest } = sheet;
     expect({ ...oldSheet, timeInTown: 0 }).toEqual({ ...rest, timeInTown: 0 });
+  });
+
+  test('and the life I am used to, in one line, from the contract that has it; not during a conversation, and nobody else sees it (town-eno.20)', async () => {
+    const t = await setup();
+    const told = async (contract: string) => {
+      const [seen, sheet] = [await t.as('Tess', look, { contract }), await t.as('Tess', character, { contract })];
+      return [seen.me.usedTo, sheet.usedTo];
+    };
+    expect(await told(USED_TO_CONTRACT)).toEqual([undefined, undefined]);
+    await t.patchPlayer('Tess', { mood });
+    const little = { state: 'little', text: 'You are used to little: small comforts go a long way.' };
+    expect(await told(USED_TO_CONTRACT)).toEqual([little, little]);
+    await t.patchPlayer('Tess', { mood: { ...mood, standard: 60, used: 3 } });
+    const fine = { state: 'fine', text: 'You are used to a fine life: it takes a lot to please you.' };
+    expect([await told(USED_TO_CONTRACT), await told(TITLES_CONTRACT)]).toEqual([[fine, fine], [undefined, undefined]]);
+    expect(JSON.stringify((await t.as('Theo', look, { contract: USED_TO_CONTRACT })).players)).not.toMatch(/used to|usedTo|standard/i);
+    const participants = ['Tess', 'Theo'].map((n) => ({ playerId: t.idOf(n), invited: 0, status: { kind: 'participating', started: 0 } }));
+    await t.db.patch(t.worldId, { conversations: [{ id: 'c:900', creator: t.idOf('Tess'), created: 0, numMessages: 0, participants }] });
+    expect(await told(USED_TO_CONTRACT)).toEqual([undefined, undefined]);
   });
 
   test('not during a conversation, as with the needs; there again when it is over (criterion 5)', async () => {
@@ -4341,9 +4366,9 @@ describe('a command answered as done that the engine then refuses is told to its
 
   test('every command that is answered at once is covered, and the others tell of it in their own way', () => {
     const covered = Object.entries(COMMANDS).filter(([, def]) => 'answered' in def.args);
-    expect(covered.map(([name]) => name).sort()).toEqual(['bake', 'buy', 'buyWare', 'chop', 'collect', 'cook', 'deposit', 'drop', 'equip', 'fetch', 'fill', 'fish', 'forge', 'grab', 'gut', 'harvest', 'make', 'mill', 'mine', 'pick', 'placeSite', 'plant', 'price', 'put', 'rent', 'repair', 'saw', 'sell', 'smelt', 'stock', 'takeDown', 'till', 'unequip', 'unstock', 'unwant', 'want', 'water', 'withdraw', 'work']);
-    // These need a newer CLI: see foods, and raising, rents, sawing, counters, smithy and upkeep.test.ts in aiTown/.
-    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown', 'price', 'saw', 'stock', 'unstock', 'want', 'unwant', 'buyWare', 'fill', 'fetch', 'mine', 'smelt', 'forge', 'gut', 'repair']).size).toBe(covered.length);
+    expect(covered.map(([name]) => name).sort()).toEqual(['allow', 'bake', 'buy', 'buyWare', 'chop', 'collect', 'cook', 'deposit', 'disallow', 'doJob', 'drop', 'equip', 'fetch', 'fill', 'fish', 'forge', 'grab', 'gut', 'harvest', 'make', 'mill', 'mine', 'pick', 'placeSite', 'plant', 'price', 'put', 'rent', 'repair', 'saw', 'sell', 'smelt', 'stock', 'takeDown', 'till', 'unequip', 'unstock', 'unwant', 'want', 'water', 'withdraw', 'work']);
+    // These need a newer CLI: see foods, and raising, rents, sawing, counters, smithy and upkeep.test.ts in aiTown/, and permissions and jobs.test.ts in api/.
+    expect(new Set([...ROWS.map((r) => (r[6] as any).command), 'pick', 'placeSite', 'work', 'takeDown', 'price', 'saw', 'stock', 'unstock', 'want', 'unwant', 'buyWare', 'fill', 'fetch', 'mine', 'smelt', 'forge', 'gut', 'repair', 'allow', 'disallow', 'doJob']).size).toBe(covered.length);
   });
 
   test('asleep by then, or gone from the town, which they are told as they come back', async () => {
@@ -5821,7 +5846,7 @@ describe('health (town-0jt.1)', () => {
     const died = events.find((e: any) => e.kind === 'died');
     expect(died).toEqual({
       seq: expect.any(Number), at: expect.any(Number), kind: 'died', position: { x: 30, y: 30 }, coins: 12, dropped: { kind: 'wheat', count: 3 }, wakes: true,
-      text: 'You starved: you had no health left, and you died. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (30, 30). Your needs, your health and your mood are those of someone new to the town.',
+      text: 'You starved: you had no health left, and you died. You dropped 3 wheat where you died. The 12 coins you had are gone. Your memories, your store, what the town keeps for you and your debts are as they were. You are in the town again, at (30, 30). Your needs and your health are those of someone new to the town, and what you felt is behind you.',
     });
     expect(wake.needs).toMatchObject({ hunger: 'fine', social: 'fine', energy: 'fine', health: 'healthy' });
     // Their mood is in that sentence: nothing else is told of it.

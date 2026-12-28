@@ -164,16 +164,19 @@ const TradeSide = ({ side }: { side: Side }) => (
 );
 
 /** A character's offers to trade and how they ended, the latest first. */
-export function Trades({ trades }: { trades: Array<{ id: string; text: string; give: Side; want: Side }> }) {
+export function Trades({ trades }: { trades: Array<{ id: string; text: string; give: Side; want: Side; job?: object }> }) {
   return (
     <ul className="flex flex-col gap-2">
       {[...trades].reverse().map((t) => (
         <li key={t.id}>
-          <div className="flex flex-wrap gap-2 items-center">
-            <TradeSide side={t.give} />
-            <span className="text-brown-200">for</span>
-            <TradeSide side={t.want} />
-          </div>
+          {/* Of a job, its words say it all. */}
+          {!t.job && (
+            <div className="flex flex-wrap gap-2 items-center">
+              <TradeSide side={t.give} />
+              <span className="text-brown-200">for</span>
+              <TradeSide side={t.want} />
+            </div>
+          )}
           {t.text}
         </li>
       ))}

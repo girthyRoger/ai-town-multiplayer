@@ -105,7 +105,7 @@ import { fieldsInView, isOwn, reaches, seesRipe, seesSoil } from './fields';
 import { withersSoon } from './soil';
 import { witheredAmong, witheredCells } from './withered';
 import { playerName } from './names';
-import { FIELD_WORK, fieldOfWork, nextCell } from './fieldWork';
+import { FIELD_WORK, barredAt, fieldOfWork, nextCell } from './fieldWork';
 import { takeSpoiledOn } from './shelves';
 import { cellIn, nobodys, plotId, plotOf, soilStateValidator, tilled, waits } from './soil';
 import {
@@ -129,6 +129,8 @@ import { tradesLeft } from './trades';
 import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
+import { countWork } from './jobs';
+import { mayWork, permissionsGone } from './permissions';
 import { sayNews, takeNews, tellChapter } from './happenings';
 import { logged } from './eventLog';
 import { countersInReach, isForAnyone } from './counters';
@@ -145,16 +147,17 @@ import {
   feelMeal,
   feelingKey,
   freshMood,
+  heading,
   holdFeelings,
   loadMood,
-  moodFell,
   moodValidator,
   moodValue,
   moodWord,
+  usedTo,
+  settleUsed,
   settleWord,
   startFeeling,
   strengthOf,
-  whatMoved,
 } from './mood';
 import {
   Commitment,
@@ -549,9 +552,9 @@ export class Player {
     if (this.mood && dt > 0) ageFeelings(this.mood, dt);
   }
 
-  // The end of a step: the feelings held under a condition start and end with it, and if all that
-  // started and ended has changed the word for their mood, either way, it is told, once, with what
-  // moved it. Before it, any feeling that started and that no other event told them of (town-eno.5).
+  // The end of a step: the feelings held under a condition start and end with it, and any that started and that
+  // no other event told them of is told (town-eno.5). Then the word for their mood, if that has changed, either way,
+  // and what they are used to (town-eno.20). Mood moves slowly, so no one feeling is named for it.
   settleMood(game: Game) {
     if (!this.mood) return;
     holdFeelings(this.mood, this);
@@ -566,10 +569,10 @@ export class Player {
     }
     const was = settleWord(this.mood);
     if (was) {
-      const state = moodWord(this.mood);
-      const moved = whatMoved(this.feltBefore, this.mood, moodFell(was, state));
-      game.recordEvent({ kind: 'mood', playerId: this.id, state, was, ...(moved ? { moved } : {}) }, [this.id]);
+      game.recordEvent({ kind: 'mood', playerId: this.id, state: moodWord(this.mood), was }, [this.id]);
     }
+    const usedBefore = settleUsed(this.mood);
+    if (usedBefore) game.recordEvent({ kind: 'usedTo', playerId: this.id, state: usedTo(this.mood), was: usedBefore }, [this.id]);
     this.feltBefore = [...this.mood.feelings];
     this.begun.clear();
     this.startTold.clear();
@@ -949,10 +952,14 @@ export class Player {
   private tickField(game: Game, now: number, dt: number, work: Farming) {
     const { soil, players } = game.world;
     const { ms, stops, done, tool } = FIELD_WORK[work.doing];
+    const may = mayWork(game.world, this);
     for (let time = dt; ; ) {
       // On the way to a cell, unless there is nothing to do there any more.
-      const field = fieldOfWork(soil, this, work);
-      const plot = field && nextCell(field, this, work, [...players.values()].filter((p) => p !== this));
+      // No longer allowed to work it, they finish the cell they are at, and no other (town-g8u.20).
+      const barred = barredAt(soil, work, may);
+      if (barred && (!barred.cell || this.pathfinding || !reaches(this.position, barred.cell))) return this.stopWork(game, 'disallowed');
+      const field = fieldOfWork(soil, this, work, may);
+      const plot = barred?.cell ?? (field && nextCell(field, this, work, [...players.values()].filter((p) => p !== this)));
       const over = plot ? stops(this, work, soil, plot) : 'done';
       if (!plot || over) return this.stopWork(game, over ?? 'done');
       if (work.at?.x !== plot.x || work.at.y !== plot.y) {
@@ -971,7 +978,10 @@ export class Player {
         return;
       }
       time -= work.left;
+      const { owner } = plot;
+      const before = work.gained ?? 0;
       done(this, work, soil, plot, this.asOwner(game));
+      game.happened(countWork(game.world, { worker: this.human, owner: owner?.character, doing: work.doing, crop: work.crop, count: work.doing === 'harvesting' ? work.gained! - before : 1 }));
       work.done += 1;
       if (tool) this.useTool(game, tool);
       work.left = workTime(ms, { ...work, speed: tool && toolSpeed(this, tool) });
@@ -1078,10 +1088,12 @@ export class Player {
         game.recordEvent({ kind: 'watered', playerId: this.id, tiles, waiting, reason, ...(bucket ? { spilt: true } : {}) }, [this.id]);
         return;
       }
+      const { owner } = (farming.at && game.world.soil.get(plotId(farming.at.x, farming.at.y))) ?? {};
+      const whose = owner && owner.character !== this.human ? { owner: owner.name } : {};
       game.recordEvent(
         farming.doing === 'planting'
-          ? { kind: 'planted', playerId: this.id, crop: crop!, tiles, reason }
-          : { kind: 'harvested', playerId: this.id, crop: crop!, tiles, gained: farming.gained ?? 0, reason },
+          ? { kind: 'planted', playerId: this.id, crop: crop!, tiles, reason, ...whose }
+          : { kind: 'harvested', playerId: this.id, crop: crop!, tiles, gained: farming.gained ?? 0, reason, ...whose },
         [this.id],
       );
     }
@@ -1710,6 +1722,7 @@ export const playerInputs = {
       world.kept.delete(character);
       for (const [key, { who, counter }] of world.counters) if (who.character === character && !isForAnyone(world.placed, { id: counter })) world.counters.delete(key);
       partyGone(world, character);
+      permissionsGone(world, character);
       // Their soil is nobody's: what grew in it is gone, and it is grass in time (town-8lk.9).
       for (const p of [...world.soil.values()]) if (p.owner?.character === character) world.soil.set(p.id, nobodys(p.x, p.y));
       return null;
@@ -1872,6 +1885,19 @@ export const playerInputs = {
       }
       player.mood.feelings = [];
       delete player.mood.foodWear;
+      return null;
+    },
+  }),
+  // Likewise (`testing:setStandard`) (town-eno.20): what they are used to; `settled`: with their mood where it is going, not on its way there.
+  setStandard: inputHandler({
+    args: { playerId, standard: v.optional(v.number()), settled: v.optional(v.boolean()) },
+    handler: (game, now, args) => {
+      const player = game.world.players.get(parseGameId('players', args.playerId));
+      if (!player?.mood) {
+        throw new Error(`No player with a mood: ${args.playerId}`);
+      }
+      if (args.standard !== undefined) player.mood.standard = args.standard;
+      if (args.settled) player.mood.height = heading(player.mood);
       return null;
     },
   }),

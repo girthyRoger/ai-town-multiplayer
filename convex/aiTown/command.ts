@@ -15,6 +15,7 @@ import type { Soil } from './fields';
 import type { Game } from './game';
 import type { Happened } from './happenings';
 import { parseGameId } from './ids';
+import type { Job } from './job';
 import type { KeptFor } from './kept';
 import { playerName } from './names';
 import type { Placed } from './placed';
@@ -25,6 +26,7 @@ import type { Stack } from './stacks';
 import type { Stores } from './stores';
 import type { PutBy } from './putBy';
 import type { ThingDef, ThingState } from './things';
+import type { Permission } from './permissions';
 import type { Offer } from './trades';
 import type { SerializedWorldMap } from './worldMap';
 
@@ -40,6 +42,10 @@ export type Town = {
     stores: Stores;
     offers: Offer[];
     debts: Debt[];
+    /** The jobs of the chapter running, or of the last one, in the order they were taken. */
+    jobs: Job[];
+    /** What characters let others do with what is theirs. */
+    allowed: Permission[];
     kept: KeptFor;
     chapterNow: Chapter;
     stacks: Map<string, Stack>;

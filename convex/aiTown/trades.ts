@@ -11,11 +11,14 @@
 // before the engine has applied the command) decide in the same way.
 
 import { Infer, v } from 'convex/values';
-import { DEALS_CONTRACT, knows } from '../contract';
+import { DEALS_CONTRACT, JOBS_CONTRACT, knows } from '../contract';
 import type { Actor } from './actor';
 import { Keeping, Swap, applySwap, countHeld, partsOf, planSwap } from './belongings';
 import { Town, command } from './command';
 import { DebtHappened, chapterToday, writeDown } from './debts';
+import { Job, jobTermsValidator } from './job';
+import { accessText, jobOfferText } from './jobWords';
+import { JobHappened, writeJob } from './jobs';
 import type { Debt } from './debt';
 import { amountText, fromNow } from './debtWords';
 import { conversationId } from './ids';
@@ -47,13 +50,13 @@ const givenNow = (side: Side) => side.filter((i) => i.when === 'now');
 /** The days a side, or both of an offer, names. */
 const daysOf = (side: Side) => side.flatMap(({ when }) => (when === 'now' ? [] : [when.by]));
 /** Whether something in an offer is owed by a day (contract 0.4.11). */
-export const owesLater = (terms: Partial<Terms>) => daysOf([...(terms.give ?? []), ...(terms.want ?? [])]).length > 0;
+export const owesLater = (terms: Partial<Terms>) => !!terms.job || daysOf([...(terms.give ?? []), ...(terms.want ?? [])]).length > 0;
 /** The first kind of goods in an offer that a CLI does not know of (raw fish, before contract 0.4.12). */
-export const unknownGoods = (contract: string | undefined, { give = [], want = [] }: Partial<Terms>) =>
-  [...give, ...want].find((i) => !knowsStack(contract, i.what))?.what;
+export const unknownGoods = (contract: string | undefined, { give = [], want = [], job }: Partial<Terms>) =>
+  [...give, ...want, ...(job?.after ? [job.after] : [])].find((i) => !knowsStack(contract, i.what))?.what;
 /** Whether a CLI is shown an offer: it knows of all the goods in it, and of owing by a day if it names one. */
 export const knowsTerms = (contract: string | undefined, terms: Partial<Terms>) =>
-  !unknownGoods(contract, terms) && (!owesLater(terms) || knows(contract, DEALS_CONTRACT));
+  !unknownGoods(contract, terms) && (!terms.job || knows(contract, JOBS_CONTRACT)) && (!owesLater(terms) || knows(contract, DEALS_CONTRACT));
 
 // `give` and `want` are said from the side of `from`, who made it. `left`: game time until it lapses.
 // `at`: when it was made (wall time); `conversationId`: the conversation the two were in then.
@@ -63,12 +66,15 @@ export const offerFields = {
   to: v.string(),
   give: sideValidator,
   want: sideValidator,
+  // Of an offer to hire `to` (jobs.ts): what they are to do, and what they get after. `give`, then, is what they get now, and `want` nothing.
+  job: v.optional(jobTermsValidator),
   at: v.number(),
   conversationId: v.optional(conversationId),
 };
 export const offerValidator = v.object({ ...offerFields, left: v.number() });
 export type Offer = Infer<typeof offerValidator>;
-export type Terms = Pick<Offer, 'give' | 'want'>;
+export type Terms = Pick<Offer, 'give' | 'want' | 'job'>;
+const termsOf = ({ give, want, job }: Terms): Terms => ({ give, want, ...(job ? { job } : {}) });
 
 // What a trade came to nothing on: who (`from` or `to`) lacks an item, or has bread that is stale now, or a tool that is nearly worn out,
 // or no room for what they would get, in their arms and store together.
@@ -134,8 +140,8 @@ const byText = (by: number, today?: number) => ` by day ${by}${today !== undefin
 export const sideText = (side: Side, today?: number) =>
   side.map(({ what, count, when, freshness: looks, wear }) => `${amountText(what, count, looks ?? wear)}${when === 'now' ? '' : byText(when.by, today)}`).join(' and ') || 'nothing';
 /** "10 wheat for 5 flour by day 20"; with `today`, how far off a day is too. */
-export const termsText = ({ give, want }: Terms, today?: number) =>
-  `${sideText(give, today)}${today !== undefined && daysOf(give).some((by) => by >= today) ? ',' : ''} for ${sideText(want, today)}`;
+export const termsText = ({ give, want, job }: Terms, today?: number) =>
+  job ? jobOfferText(job, give[0], today) : `${sideText(give, today)}${today !== undefined && daysOf(give).some((by) => by >= today) ? ',' : ''} for ${sideText(want, today)}`;
 
 type NameOf = (playerId: string) => string;
 
@@ -168,7 +174,7 @@ export function failureText(offer: Pick<Offer, 'from' | 'to'>, { who, why, item,
 /** "Rosa offers you 3 bread for 10 coins." `inPlaceOf`: what it replaces, of the maker's or, countered, mine. */
 export function offerText(from: string, terms: Terms, inPlaceOf?: { mine: boolean } & Terms, today?: number): string {
   const was = inPlaceOf ? `, in place of ${inPlaceOf.mine ? 'your offer of ' : ''}${termsText(inPlaceOf)}` : '';
-  return `${from} offers you ${termsText(terms, today)}${was}.`;
+  return `${from} offers you ${termsText(terms, today)}${was}.${terms.job ? accessText(terms.job, from) : ''}`;
 }
 
 /**
@@ -190,7 +196,7 @@ export function tradedText(other: string, gave: Side, got: Side, coins: number, 
 }
 
 /** The first day that an offer names. */
-const firstDay = ({ give, want }: Terms) => Math.min(...daysOf([...give, ...want]));
+const firstDay = ({ give, want, job }: Terms) => Math.min(...daysOf([...give, ...want]), ...(job ? [job.by] : []));
 
 /** That an offer is over, without a trade, to one of the two: no more than they may know (`endAsTold`). */
 export function overText(offer: Pick<Offer, 'from' | 'to'> & Terms, ended: ToldEnd, nameOf: NameOf, viewer: string): string {
@@ -268,7 +274,7 @@ export function handsReach(a: Actor, b: Actor): boolean {
 export type GivenItem = { what: string; count: number; by?: number; in?: number };
 
 /** The day an item is owed by, or what is wrong with it. `today`: undefined when no chapter is running. */
-function readDay({ by, in: later }: GivenItem, today: { day: number; days: number } | undefined): number | { problem: string } {
+export function readDay({ by, in: later }: GivenItem, today: { day: number; days: number } | undefined): number | { problem: string } {
   if (by !== undefined && later !== undefined) return { problem: 'Say one day: by a day of the chapter, or in a number of days.' };
   if (!today) return { problem: 'No chapter is running, so nothing can be owed.' };
   const { day: first, days: last } = today;
@@ -416,7 +422,7 @@ export const replacedBy = (offers: Offer[], { from, to }: Pick<Offer, 'from' | '
   offers.filter((o) => o.from === from || (o.from === to && o.to === from));
 
 /** An offer as a player is shown it in `look`: from the side of who made it. */
-export const offerView = ({ id, give, want, left }: Offer) => ({ id, give, want, secondsLeft: Math.max(0, Math.ceil(left / 1000)) });
+export const offerView = ({ id, give, want, job, left }: Offer) => ({ id, give, want, ...(job ? { job } : {}), secondsLeft: Math.max(0, Math.ceil(left / 1000)) });
 
 // ---------------------------------------------------------------------------
 // Offers made and over: each changes the offers and, traded, what the two hold, and answers with what happened.
@@ -428,8 +434,8 @@ export type OfferHappened =
   | { what: 'offerMade'; offer: Offer; inPlaceOf?: { mine: boolean } & Terms }
   // `newsTo`: for whom of the two it is news. Not for one who was answered as it ended, who learns it from the
   // offer in its place, or who never heard of it.
-  // Accepted: `debts`, what was written down as owed; `after`, what each has.
-  | { what: 'offerEnded'; offer: Offer; end: End; newsTo: string[]; debts?: Debt[]; after?: Record<Party, Swap> };
+  // Accepted: `debts`, what was written down as owed; `job`, that it was of; `after`, what each has.
+  | { what: 'offerEnded'; offer: Offer; end: End; newsTo: string[]; debts?: Debt[]; job?: Job; after?: Record<Party, Swap> };
 
 const without = (offers: Offer[], ...gone: Offer[]) => offers.filter((o) => !gone.some((g) => g.id === o.id));
 
@@ -476,13 +482,13 @@ type AnswerPlan =
 
 export const tradeCommands = {
   offerTrade: command({
-    args: { playerId: v.string(), to: v.string(), offer: v.string(), give: sideValidator, want: sideValidator, at: v.number() },
+    args: { playerId: v.string(), to: v.string(), offer: v.string(), give: sideValidator, want: sideValidator, job: v.optional(jobTermsValidator), at: v.number() },
     stores: ({ world, playerOf }, { playerId }) => storesOf(world.placed, playerOf(playerId) ?? {}),
-    plan: ({ world, playerOf, talkOf }, { playerId: from, to, offer: id, give, want, at }): OfferPlan => {
+    plan: ({ world, playerOf, talkOf }, { playerId: from, to, offer: id, give, want, job, at }): OfferPlan => {
       const [me, other] = [playerOf(from), playerOf(to)];
       if (!me?.human || (other && !other.human)) return { ok: false, reason: 'notCli' };
       const talk = talkOf(from, to);
-      const offer: Offer = { id, from, to, give, want, at, left: OFFER_MS, ...(talk ? { conversationId: talk } : {}) };
+      const offer: Offer = { id, from, to, give, want, ...(job ? { job } : {}), at, left: OFFER_MS, ...(talk ? { conversationId: talk } : {}) };
       const short = lacking(give, me, world);
       const cant = parted(me, other) ?? late(offer, world) ?? (short && { ok: false, who: 'from', ...short });
       return { ok: true, offer, replaces: replacedBy(world.offers, offer), ...(cant ? { cant } : {}) };
@@ -494,7 +500,7 @@ export const tradeCommands = {
         const countered = old.from === to;
         // Told in the new offer itself, if it is to the same player and stands.
         const told = !cant && (countered || old.to === to);
-        if (told) inPlaceOf = countered || !inPlaceOf ? { mine: countered, give: old.give, want: old.want } : inPlaceOf;
+        if (told) inPlaceOf = countered || !inPlaceOf ? { mine: countered, ...termsOf(old) } : inPlaceOf;
         return endOffer(world, old, { how: countered ? 'countered' : 'replaced' }, told ? [] : [countered ? to : old.to]);
       });
       // The other never hears of one that can't stand.
@@ -521,7 +527,7 @@ export const tradeCommands = {
       if (!offer) return { ok: false, reason: 'noOffer' };
       return { ok: true, offer, ...(what === 'accept' ? { trade: planTrade(offer, playerOf(offer.from), playerOf(offer.to), world) } : {}) };
     },
-    apply: (town, { playerId, what, done }, { offer, trade }): Array<OfferHappened | DebtHappened> => {
+    apply: (town, { playerId, what, done }, { offer, trade }): Array<OfferHappened | DebtHappened | JobHappened> => {
       const { world, playerOf } = town;
       const { from, to } = offer;
       if (!trade) return [endOffer(world, offer, { how: what === 'cancel' ? 'cancelled' : 'declined' }, [playerId === from ? to : from])];
@@ -529,8 +535,8 @@ export const tradeCommands = {
       const over = endOffer(world, offer, endOf(offer, trade), trade.ok === !!done ? [from] : [from, to]);
       if (!trade.ok) return [over];
       applyTrade(world.stores, playerOf(from)!, playerOf(to)!, trade);
-      const made = writeDown(town, offer);
-      return [{ ...over, after: trade.after, ...(made.length ? { debts: made.map((m) => m.debt) } : {}) }, ...made];
+      const [made, taken] = [writeDown(town, offer), writeJob(town, offer)];
+      return [{ ...over, after: trade.after, ...(made.length ? { debts: made.map((m) => m.debt) } : {}), ...(taken.length ? { job: taken[0].job } : {}) }, ...made, ...taken];
     },
     error: ({ offer, what }) => `No offer ${offer} to ${what}`,
   }),

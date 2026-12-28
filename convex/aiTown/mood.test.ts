@@ -23,9 +23,9 @@ import {
   feelingView,
   feelingsView,
   freshMood,
+  heading,
   holdFeelings,
   loadMood,
-  moodMovedText,
   moodValidator,
   moodValue,
   moodWord,
@@ -101,10 +101,15 @@ async function town(players: Array<Partial<SerializedPlayer> & { id: string; at:
     await listen(db as any, { ...args, after: r.upTo, done: true });
     return r.events.filter((e) => kinds.includes(e.kind));
   };
+  // Mood caught up with the feelings at once, as it does by itself in some days (town-eno.20).
+  const settle = async (id = 'p:1') => {
+    p(id).mood!.height = heading(p(id).mood!);
+    await pass(1, true);
+  };
   const texts = async (id: string) => (await told(id)).map((e) => e.text);
   const word = (id: string) => p(id).mood && moodWord(p(id).mood!);
   await pass(1);
-  return { game, db, keys, load, pass, input, told, texts, p, word };
+  return { game, db, keys, load, pass, input, told, texts, p, word, settle };
 }
 const bread = (count: number, x: number, y: number): Stack => ({ id: stackId(x, y), kind: 'bread', count, x, y });
 const tired = { energy: { value: 45, level: 1 } };
@@ -122,10 +127,11 @@ const sleepOut = async (t: Awaited<ReturnType<typeof town>>, id = 'p:1') => {
   return on;
 };
 
-// A mood of these feelings, as fresh as they start, with the word they give from neutral.
+// A mood of these feelings, as fresh as they start, caught up with them, with the word they give from neutral, of someone used to nothing.
 const moodOf = (...kinds: FeelingKind[]): Mood => {
   const mood = freshMood();
   mood.feelings = kinds.map((kind) => ({ kind, ...('lastsMs' in FEELINGS[kind] ? { left: (FEELINGS[kind] as { lastsMs: number }).lastsMs } : {}) }));
+  mood.height = heading(mood);
   settleWord(mood);
   return mood;
 };
@@ -200,12 +206,9 @@ describe('the table and the sum (criteria 1 to 7, 11, 17)', () => {
   });
 
   test('the word changes at 15 and 35 either side of neutral, and back only at 8 and 28 (criterion 5)', () => {
-    // Real strengths are too coarse to reach every edge: a sum made of one stand-in strength.
     const at = (level: number, value: number) => {
-      const spy = jest.replaceProperty(FEELINGS.goodTalk as { strength: number }, 'strength', value);
-      const mood: Mood = { feelings: [{ kind: 'goodTalk', left: 1 }], level };
+      const mood: Mood = { ...freshMood(), height: value, level };
       settleWord(mood);
-      spy.restore();
       return mood.level;
     };
     expect([-35, -34, -15, -14, 0, 14, 15, 34, 35].map((v) => at(2, v))).toEqual([0, 1, 1, 2, 2, 2, 3, 3, 4]);
@@ -257,6 +260,7 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
   test('eating a bread: the event of the meal says so, and the word follows only if it changes', async () => {
     const t = await town([{ id: 'p:1', at: [3, 3], mood: moodOf('sleptInBed') }], { 'p:1': MOOD_CONTRACT }, [bread(5, 3, 4)]);
     await eat(t);
+    await t.settle();
     const events = await t.told('p:1');
     expect(events).toMatchObject([
       { kind: 'ateBread', reason: 'full', text: 'You ate a bread, and you are full. The bread lifted your spirits.', moodText: 'The bread lifted your spirits.' },
@@ -268,7 +272,7 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
     await eat(t);
     // It wears (town-eno.3), and the feeling that lasts goes on as it was; this CLI is told of the meal alone.
     expect(await t.texts('p:1')).toEqual(['You ate a bread, and you are full.']);
-    expect(t.p('p:1').mood!.feelings).toContainEqual({ kind: 'ateBread', left: DAY_MS - MIN - EAT_BREAD_MS });
+    expect(t.p('p:1').mood!.feelings).toContainEqual({ kind: 'ateBread', left: DAY_MS - MIN - EAT_BREAD_MS - 1 });
     expect(kindsOf(t.p('p:1').mood)).toEqual(['ateBread', 'sleptInBed']);
   });
 
@@ -294,6 +298,7 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
     expect((await t.texts('p:1')).map((x) => x.replace(/It is \w+\./, 'It is morning.'))).toEqual(['You wake up rested. It is morning. Sleeping in a bed has lifted your spirits.']);
     expect(kindsOf(t.p('p:1').mood)).toEqual(['sleptInBed']);
     expect(await sleepOut(t, 'p:2')).toBe('ground');
+    await t.settle('p:2');
     expect((await t.texts('p:2')).map((x) => x.replace(/It is \w+\./, 'It is morning.'))).toEqual([
       'You wake up, only half rested due to sleeping on the ground. It is morning. Sleeping on the ground has lowered your spirits.',
       'You feel low.',
@@ -312,18 +317,24 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
     await t.pass(MIN, true);
     expect(t.p('p:1').sleep).toBeUndefined();
     // Woken because they are starving: that they feel, but not the sleep.
+    await t.settle();
     expect(kindsOf(t.p('p:1').mood)).toEqual(['malnourished']);
     expect(await t.texts('p:1')).toEqual(['Hunger wakes you: you are starving. It is morning.', 'You feel low.']);
   });
 
-  test('nothing drifts: the word holds until the feeling ends, then changes at once, told once (criteria 2, 6)', async () => {
+  test('the feeling holds until it ends, and the word follows in its time, told once (criteria 2, 6; town-eno.20, criterion 7)', async () => {
     const t = await town([{ id: 'p:1', at: [3, 3], mood: moodOf('sleptOnGround') }, { id: 'p:2', at: [6, 3], mood: freshMood() }], both);
     await t.pass(DAY_MS - 1000);
     expect([t.word('p:1'), moodValue(t.p('p:1').mood!)]).toEqual(['low', -20]);
     expect(await t.texts('p:1')).toEqual([]);
     await t.pass(1000);
+    expect([t.word('p:1'), moodValue(t.p('p:1').mood!), await t.texts('p:1')]).toEqual(['low', 0, []]);
+    // From -20 to -8, halfway in a day.
+    await t.pass(1.25 * DAY_MS);
+    expect(await t.texts('p:1')).toEqual([]);
+    await t.pass(0.1 * DAY_MS);
     expect(await t.texts('p:1')).toEqual(['You feel neutral.']);
-    await t.pass(DAY_MS);
+    await t.pass(DAY_MS / 2);
     expect([await t.texts('p:1'), await t.texts('p:2')]).toEqual([[], []]);
   });
 
@@ -331,6 +342,7 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
     const t = await town([{ id: 'p:1', at: [15, 5], mood: freshMood(), ...fine }], { 'p:1': MOOD_CONTRACT });
     t.p('p:1').hunger = { value: 26, level: 1 };
     await t.pass(MIN, true);
+    await t.settle();
     expect([kindsOf(t.p('p:1').mood), t.word('p:1')]).toEqual([['malnourished'], 'low']);
     t.p('p:1').hunger!.value = 33;
     await t.pass(1, true);
@@ -338,6 +350,7 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
     await t.input('eat', { playerId: 'p:1', thingId: 'bush:1' });
     await t.pass(10_000, true);
     expect(kindsOf(t.p('p:1').mood)).toEqual([]);
+    await t.settle();
     expect(await t.told('p:1', ['mood'])).toMatchObject([{ text: 'You feel low.' }, { text: 'You feel neutral.' }]);
   });
 
@@ -366,6 +379,8 @@ describe('what happens in town, and how it is told (criteria 6, 9, 11, 12, 18)',
     lifted.feelings = lifted.feelings.map((f) => ({ ...f, left: MIN }));
     const t = await town([{ id: 'p:1', at: [3, 3], mood: ending('sleptOnGround') }, { id: 'p:2', at: [6, 3], mood: lifted }], both);
     await t.pass(2 * MIN);
+    await t.settle('p:1');
+    await t.settle('p:2');
     expect((await t.told('p:1')).map((e) => [e.state, e.wakes])).toEqual([['neutral', false]]);
     expect((await t.told('p:2')).map((e) => [e.state, e.wakes])).toEqual([['neutral', true]]);
   });
@@ -408,6 +423,7 @@ describe('company (criteria 22 to 24)', () => {
       return kindsOf(t.p('p:1').mood);
     };
     expect(await at(51)).toEqual(['lonely']);
+    await t.settle();
     expect(await at(26)).toEqual(['veryLonely']);
     expect((await t.told('p:1', ['social', 'mood'])).map((e) => [e.kind, e.state])).toEqual([['social', 'lonely'], ['mood', 'low'], ['social', 'very lonely']]);
     // Company fills the measure as before: better only at 35, and at 60.
@@ -517,7 +533,7 @@ describe('kept, and carried over from the probe (criteria 8 to 10, 12 to 14)', (
     await t.pass(DAY_MS / 4);
     await t.input('leave', { playerId: 'p:1' });
     const { mood } = await t.db.get(t.keys['p:1']);
-    expect(mood).toEqual({ feelings: [{ kind: 'sleptOnGround', left: (DAY_MS * 3) / 4 }], level: 1 });
+    expect(mood).toEqual({ feelings: [{ kind: 'sleptOnGround', left: (DAY_MS * 3) / 4 }], level: 1, height: -20, standard: 0, used: 0 });
     const join = async (who: string, extra: object) => {
       await t.input('join', { name: who, character: 'f1', description: '', tokenIdentifier: who, ...extra });
       return [...t.game.world.players.values()].find((q) => q.human === who)!.mood;
@@ -555,6 +571,10 @@ describe('kept, and carried over from the probe (criteria 8 to 10, 12 to 14)', (
     expect(loadMood({ feelings: [{ kind: 'sawGhost', left: 5 }, { kind: 'ateBread' }, { kind: 'lonely', left: 5 }], level: 1 })).toEqual({
       feelings: [{ kind: 'ateBread', left: DAY_MS }, { kind: 'lonely' }],
       level: 1,
+      // One from before mood was gradual: where its feelings had it, so nobody's jumped as that went live (town-eno.20).
+      height: -5,
+      standard: 0,
+      used: 0,
     });
   });
 
@@ -591,7 +611,7 @@ describe('kept, and carried over from the probe (criteria 8 to 10, 12 to 14)', (
   test('its contract is still served, on the line of the newest (criterion 16; town-eno.5 criterion 17)', () => {
     expect(verdictFor(MOOD_CONTRACT)).toEqual({ compatible: true });
     expect(MOOD_CONTRACT).toBe('0.4.6');
-    expect([SERVED_CONTRACTS, FEELINGS_CONTRACT, SERVER_VERSION]).toEqual([['0.4.20', '0.3.0', '0.2.1'], '0.4.7', '0.21.0']);
+    expect([SERVED_CONTRACTS, FEELINGS_CONTRACT, SERVER_VERSION]).toEqual([['0.4.22', '0.3.0', '0.2.1'], '0.4.7', '0.24.0']);
   });
 });
 
@@ -703,7 +723,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     ]);
   });
 
-  test('the sentence for each starting, and for each ending (criteria 7, 8)', () => {
+  test('the sentence for each starting (criterion 7)', () => {
     expect(KINDS.map((k) => feelingText(k, 'Sorrel', ['Clover', 'Rowan']))).toEqual([
       'You slept on the ground: it lowers your mood somewhat.',
       'You are malnourished: it lowers your mood a lot.',
@@ -724,39 +744,14 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
       'You lost to Sorrel at draughts: it lowers your mood a little.',
       'You shared a meal with Clover and Rowan: it lifts your mood a little.',
     ]);
-    expect(KINDS.map((feeling) => moodMovedText('neutral', { feeling, ended: true, who: 'Sorrel' }))).toEqual([
-      'The night on the ground is behind you. You feel neutral.',
-      'You are no longer malnourished. You feel neutral.',
-      'You are no longer very lonely. You feel neutral.',
-      'You are no longer lonely. You feel neutral.',
-      'The good talk is behind you. You feel neutral.',
-      'The night in a bed is behind you. You feel neutral.',
-      'The night by a fire is behind you. You feel neutral.',
-      'The bread you ate is behind you. You feel neutral.',
-      'The cooked fish you ate is behind you. You feel neutral.',
-      'The baked potato you ate is behind you. You feel neutral.',
-      'The pumpkin soup you ate is behind you. You feel neutral.',
-      'The fish tacos you ate are behind you. You feel neutral.',
-      'The fish stew you ate is behind you. You feel neutral.',
-      'The blueberry muffin you ate is behind you. You feel neutral.',
-      'The pumpkin pie you ate is behind you. You feel neutral.',
-      'Beating Sorrel at draughts is behind you. You feel neutral.',
-      'Losing to Sorrel at draughts is behind you. You feel neutral.',
-      'The meal you shared is behind you. You feel neutral.',
-    ]);
-    // A start is told by its own event, just before: here only the word (never the same news twice).
-    expect(KINDS.map((feeling) => moodMovedText('low', { feeling }))).toEqual(KINDS.map(() => 'You feel low.'));
-    // An event from before what moved it was kept.
-    expect(moodMovedText('low', undefined)).toBe('You feel low.');
   });
 
   test('no number in anything told, and nothing that says what to do (criteria 3, 4, 6, 11)', () => {
     const all = KINDS.flatMap((feeling) => [
       ...Object.values(feelingView({ kind: feeling })),
       feelingText(feeling)!,
-      ...MOOD_WORDS.flatMap((w) => [moodMovedText(w, { feeling }), moodMovedText(w, { feeling, ended: true })]),
     ]);
-    expect(all).toHaveLength(KINDS.length * 16);
+    expect(all).toHaveLength(KINDS.length * 6);
     for (const text of all) {
       expect(text).not.toMatch(/\d/);
       expect(text).not.toMatch(/\btown \w|\b(try|should|could|better|instead|find|need|berr(y|ies)|oven|house|sleep|eat|talk to)\b/i);
@@ -773,6 +768,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
   test('a meal of bread and a waking tell of it at the end of their sentence (criterion 7)', async () => {
     const t = await town([{ id: 'p:1', at: BY_BED, mood: moodOf('goodTalk') }, { id: 'p:2', at: [3, 3], mood: freshMood() }], knows, [bread(5, 11, 3)]);
     await eat(t);
+    await t.settle();
     const [ate, mood] = await t.told('p:1', EVERY);
     const lift = 'You ate a bread: it lifts your mood somewhat.';
     expect(ate).toMatchObject({ kind: 'ateBread', text: `You ate a bread, and you are full. ${lift}`, feelingText: lift, moodText: lift });
@@ -783,6 +779,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     const wokeInBed = (await news(t, 'p:1')).find((n) => n[0] === 'wokeUp')!;
     expect([wokeInBed[0], wokeInBed[1], String(wokeInBed[2]).replace(/It is \w+\./, 'It is morning.')]).toEqual(['wokeUp', 'You slept in a bed: it lifts your mood somewhat.', 'You wake up rested. It is morning. You slept in a bed: it lifts your mood somewhat.']);
     await sleepOut(t, 'p:2');
+    await t.settle('p:2');
     const drop = 'You slept on the ground: it lowers your mood somewhat.';
     const [woke, low, ...more] = await news(t, 'p:2');
     expect([woke[1], (woke[2] as string).endsWith(` ${drop}`)]).toEqual([drop, true]);
@@ -796,12 +793,14 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     expect(await news(t, 'p:1')).toEqual([['hunger', undefined, undefined]]);
     t.p('p:1').hunger = { value: 26, level: 1 };
     await t.pass(MIN, true);
+    await t.settle();
     expect(await news(t, 'p:1')).toEqual([
       ['hunger', 'You are malnourished: it lowers your mood a lot.', undefined],
       ['mood', undefined, 'You feel low.'],
     ]);
     t.p('p:2').social = { value: 51, level: 0 };
     await t.pass(MIN, true);
+    await t.settle('p:2');
     const [social, mood] = await t.told('p:2', EVERY);
     expect(social).toMatchObject({ kind: 'social', state: 'lonely', feelingText: 'You are lonely: it lowers your mood somewhat.' });
     expect(mood.text).toBe('You feel low.');
@@ -840,25 +839,27 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     expect(await news(t, 'p:2')).toEqual([['ended', 'You had a good talk: it lifts your mood a little.', undefined]]);
   });
 
-  test('the word changing names what moved it, the strongest that moved it that way (criterion 8)', async () => {
+  test('the word changing is told by itself: a mood that moves slowly has no one cause (town-eno.20, criterion 15)', async () => {
     const t = await town([{ id: 'p:1', at: [3, 3], mood: ending('sleptOnGround') }, { id: 'p:2', at: [6, 3], mood: ending('goodTalk', 'sleptInBed') }], knows);
     await t.pass(2 * MIN);
-    expect(await t.texts('p:1')).toEqual(['The night on the ground is behind you. You feel neutral.']);
-    expect(await t.texts('p:2')).toEqual(['The night in a bed is behind you. You feel neutral.']);
-    // A lift ending in the same step did not raise it: what is named is the drop that ended.
-    const u = await town([{ id: 'p:1', at: [3, 3], mood: ending('sleptOnGround', 'goodTalk') }], { 'p:1': FEELINGS_CONTRACT });
-    await u.pass(2 * MIN);
-    expect(await u.texts('p:1')).toEqual(['The night on the ground is behind you. You feel neutral.']);
+    expect([await t.texts('p:1'), await t.texts('p:2')]).toEqual([[], []]);
+    await t.pass(1.5 * DAY_MS);
+    expect([await t.texts('p:1'), await t.texts('p:2')]).toEqual([['You feel neutral.'], ['You feel neutral.']]);
+    // One logged before, with what moved it.
+    const old = { kind: 'mood', playerId: 'p:1', state: 'low', was: 'neutral', moved: { feeling: 'ateBread', ended: true } };
+    expect(tellEvent(1, { at: 0, data: old } as any, 'p:1', (id) => ({ playerId: id, name: id }), 0, { bandsOnly: true, contract: FEELINGS_CONTRACT }).text).toBe('You feel low.');
   });
 
-  test('a feeling that starts and moves the word is told once; one whose ending moves it is told with the word', async () => {
+  test('a feeling that starts and moves the word is told once; one that ends is not told', async () => {
     const t = await town([{ id: 'p:1', at: [3, 3], mood: freshMood(), ...fine }, { id: 'p:2', at: [6, 3], mood: ending('sleptOnGround') }], knows);
     // Given by a host, so told by an event `feeling`, not by a cause's own.
     await t.input('setFeeling', { playerId: 'p:1', kind: 'sleptOnGround' });
     await t.pass(2 * MIN);
+    await t.settle('p:1');
+    await t.settle('p:2');
     const drop = 'You slept on the ground: it lowers your mood somewhat.';
     expect(await news(t, 'p:1')).toEqual([['feeling', drop, drop], ['mood', undefined, 'You feel low.']]);
-    expect(await news(t, 'p:2')).toEqual([['mood', undefined, 'The night on the ground is behind you. You feel neutral.']]);
+    expect(await news(t, 'p:2')).toEqual([['mood', undefined, 'You feel neutral.']]);
   });
 
   test('one that ends without changing the word is not told, and is gone from the list (criterion 9)', async () => {
@@ -872,6 +873,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     const t = await town([{ id: 'p:1', at: [3, 3], mood: freshMood(), ...fine }], { 'p:1': FEELINGS_CONTRACT });
     t.p('p:1').social = { value: 26, level: 1 };
     await t.pass(MIN, true);
+    await t.settle();
     expect((await news(t, 'p:1')).map(([kind]) => kind)).toEqual(['social', 'mood']);
     t.p('p:1').social = { value: 40, level: 1 };
     await t.pass(1, true);
@@ -886,7 +888,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     // As much as a need getting worse, no more.
     expect(base({ kind: 'feeling', playerId: 'p:1', feeling: 'lonely' })).toBe(base({ kind: 'social', playerId: 'p:1', state: 'lonely' }));
 
-    // Observing, waiting: starving wakes them once, with all there is to tell of it.
+    // Observing, waiting: starving wakes them once.
     const t = await town([{ id: 'p:1', at: [3, 3], mood: freshMood(), ...fine }], { 'p:1': FEELINGS_CONTRACT });
     let after: number | undefined;
     const observe = async () => {
@@ -899,7 +901,10 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     expect(await observe()).toEqual([]);
     t.p('p:1').hunger = { value: 26, level: 1 };
     await t.pass(MIN, true);
-    expect(await observe()).toEqual(['hunger', 'mood']);
+    expect(await observe()).toEqual(['hunger']);
+    // And the word once their mood has come down to it (town-eno.20).
+    await t.settle();
+    expect(await observe()).toEqual(['mood']);
     await t.pass(MIN, true);
     expect(await observe()).toBeUndefined();
     // A lift starting waits for the next wake.
@@ -908,7 +913,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     expect(await observe()).toBeUndefined();
     await t.input('setFeeling', { playerId: 'p:1', kind: 'sleptOnGround' });
     await t.pass(MIN, true);
-    expect(await observe()).toEqual(['feeling', 'feeling', 'mood']);
+    expect(await observe()).toEqual(['feeling', 'feeling']);
   });
 
   test('what they come with is not news: on loading the town, on joining, on their CLI learning of mood', async () => {
@@ -927,6 +932,7 @@ describe('what a player is told of their feelings (town-eno.5)', () => {
     t.p('p:1').hunger = { value: 26, level: 1 };
     t.p('p:1').social = { value: 51, level: 0 };
     await t.pass(MIN, true);
+    await t.settle();
     const events = (await t.told('p:1', EVERY)).map(({ seq: _seq, at: _at, wakes: _wakes, ...e }) => e);
     expect(events).toEqual([
       { kind: 'hunger', state: 'starving' },

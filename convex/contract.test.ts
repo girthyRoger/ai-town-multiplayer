@@ -1,4 +1,4 @@
-import { COINS_CONTRACT, DEALS_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, COMMITMENTS_CONTRACT, WORK_SPEED_CONTRACT, GROUND_CONTRACT, TOOLS_CONTRACT, NEW_TOWN_CONTRACT, SMITHY_CONTRACT, SAWMILL_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SHELTER_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, SERVED_CONTRACTS, knows, verdictFor } from './contract';
+import { JOBS_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, COMMITMENTS_CONTRACT, WORK_SPEED_CONTRACT, GROUND_CONTRACT, TOOLS_CONTRACT, NEW_TOWN_CONTRACT, SMITHY_CONTRACT, SAWMILL_CONTRACT, HOMES_CONTRACT, NOTICES_CONTRACT, TITLES_CONTRACT, SHELTER_CONTRACT, USED_TO_CONTRACT, DRAUGHTS_CONTRACT, DREAM_CONTRACT, SERVED_CONTRACTS, knows, verdictFor } from './contract';
 
 // Whether a server serving `served` can serve a CLI needing `needed` (docs/DESIGN.md §2, Versions).
 describe('player contract: which CLIs a server serves', () => {
@@ -22,11 +22,11 @@ describe('player contract: which CLIs a server serves', () => {
   });
 
   test('additions are ordered by number, not as text: each CLI knows its own and those before it', () => {
-    const since = [DRAUGHTS_CONTRACT, DREAM_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, COMMITMENTS_CONTRACT, WORK_SPEED_CONTRACT, GROUND_CONTRACT, TITLES_CONTRACT, SHELTER_CONTRACT];
-    expect(since).toEqual(['0.4.8', '0.4.9', '0.4.10', '0.4.11', '0.4.12', '0.4.13', '0.4.14', '0.4.15', '0.4.16', '0.4.17', '0.4.18', '0.4.19', '0.4.20']);
-    expect(since.map((cli) => since.filter((c) => knows(cli, c)).length)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    const since = [DRAUGHTS_CONTRACT, DREAM_CONTRACT, COINS_CONTRACT, DEALS_CONTRACT, FISHING_CONTRACT, WOOD_CONTRACT, FIRE_CONTRACT, HEALTH_CONTRACT, COMMITMENTS_CONTRACT, WORK_SPEED_CONTRACT, GROUND_CONTRACT, TITLES_CONTRACT, SHELTER_CONTRACT, JOBS_CONTRACT, USED_TO_CONTRACT];
+    expect(since).toEqual(['0.4.8', '0.4.9', '0.4.10', '0.4.11', '0.4.12', '0.4.13', '0.4.14', '0.4.15', '0.4.16', '0.4.17', '0.4.18', '0.4.19', '0.4.20', '0.4.21', '0.4.22']);
+    expect(since.map((cli) => since.filter((c) => knows(cli, c)).length)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
     expect(since.map((cli) => verdictFor(cli))).toEqual(since.map(() => fits));
-    expect(SERVED_CONTRACTS[0]).toBe(SHELTER_CONTRACT);
+    expect(SERVED_CONTRACTS[0]).toBe(USED_TO_CONTRACT);
   });
 
   test('the epics that ship together are one addition, which a released CLI does not know', () => {

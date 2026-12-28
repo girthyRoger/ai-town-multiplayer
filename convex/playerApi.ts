@@ -8,7 +8,7 @@ import { areaName } from './aiTown/areas';
 import { isOldEdition } from './aiTown/edition';
 import { engineInsertInput } from './engine/abstractGame';
 import { InputArgs, InputNames } from './aiTown/inputs';
-import { visiblePlayerIds } from './aiTown/vision';
+import { findTarget, visiblePlayerIds } from './aiTown/vision';
 import { groundOf } from './aiTown/mapRefresh';
 import { Carrying, Stack, checkCount, dropAll, spills } from './aiTown/stacks';
 import { positionAt } from './aiTown/movement';
@@ -54,6 +54,7 @@ import { mayUse, notTheirsText } from './aiTown/homes';
 import { kindFor } from './aiTown/toldKinds';
 import { NO_STORE } from './aiTown/refusals';
 import { loadKept } from './aiTown/kept';
+import { mayWork } from './aiTown/permissions';
 import { loadPutBy } from './aiTown/putBy';
 import { Chapter, loadChapter } from './aiTown/chapter';
 import { Remembered } from './aiTown/lately';
@@ -248,7 +249,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const [fisherOf, chopperOf] = [workerOf('fishing'), workerOf('chopping')];
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], kept: loadKept(world.kept), putBy: loadPutBy(world.putBy), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters },
+    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], jobs: [...(world.jobs ?? [])], allowed: [...(world.allowed ?? [])], kept: loadKept(world.kept), putBy: loadPutBy(world.putBy), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters },
     now: 0,
     get things() {
       return map?.things ?? [];
@@ -383,6 +384,23 @@ export function refuseIfCantFarm(world: WorldDoc, me: WorldPlayer, what: string,
   }
 }
 
+// The player named, of those I can see.
+export function playerNamed(world: WorldDoc, me: WorldPlayer, nameOf: (id: string) => string, name: string | undefined) {
+  if (!name?.trim()) return undefined;
+  const target = findTarget({
+    me,
+    players: world.players,
+    conversations: world.conversations,
+    places: [],
+    info: (id) => ({ name: nameOf(id) }),
+    query: name,
+    playersOnly: true,
+  });
+  if ('error' in target) throw new ConvexError(target.error);
+  if (target.id === me.id) throw new ConvexError("That's you.");
+  return target.id;
+}
+
 // How many to grab, drop or put, or bake, checked; undefined: all of it.
 export function countOf(given: number | undefined): number | undefined {
   const count = checkCount(given);
@@ -437,6 +455,7 @@ export function thingsFrom(
     // Also once a sleep I sent is applied.
     outCold: !!(outCold(me) ?? outCold(carry?.carrierOf(me.id))),
     soil: carry?.soil,
+    mayWork: carry && mayWork(carry.town.world, me),
     doing: carry && workOf(carry.carrierOf(me.id) ?? {}),
     farmers: carry && [...carry.town.players()].filter((p) => p.id !== me.id),
     talking: inTalk(world, me),

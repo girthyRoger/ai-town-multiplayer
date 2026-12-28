@@ -24,7 +24,9 @@ import { Rents, rentsValidator } from './rents';
 import { Offer, offerValidator } from './trades';
 import { Debt, debtValidator } from './debt';
 import { Overdue, overdueNow } from './debts';
+import { Job, jobValidator } from './job';
 import { KeptFor, KeptHappened, keptValidator, loadKept, tickKept } from './kept';
+import { Permission, permissionValidator } from './permissions';
 import { Stores, loadStores, storeValidator, tickStores } from './stores';
 import type { ForestHappened, Happened, PlacedHappened } from './happenings';
 import { Chapter, StoredChapter, chapterMorning, chapterValidator, loadChapter, storedChapter } from './chapter';
@@ -70,6 +72,10 @@ export const serializedWorld = {
   offers: v.optional(v.array(offerValidator)),
   // The debts of the chapter running, or of the last one (town-g8u.1), in the order they were made.
   debts: v.optional(v.array(debtValidator)),
+  // The jobs of the chapter running, or of the last one (town-g8u.22), in the order they were taken.
+  jobs: v.optional(v.array(jobValidator)),
+  // What characters let others do with what is theirs (town-g8u.20).
+  allowed: v.optional(v.array(permissionValidator)),
   // What the town keeps for characters: goods, and for those away coins and news (town-g8u.3).
   kept: v.optional(v.array(keptValidator)),
   // The chapter running, or the last one (town-3fb.1); absent: none has been started.
@@ -104,6 +110,8 @@ export class World {
   putBy: PutBy;
   offers: Offer[];
   debts: Debt[];
+  jobs: Job[];
+  allowed: Permission[];
   kept: KeptFor;
   chapterNow: Chapter;
   clock: Clock;
@@ -128,6 +136,8 @@ export class World {
     this.rents = serialized.rents && structuredClone(serialized.rents);
     this.offers = structuredClone(serialized.offers ?? []);
     this.debts = structuredClone(serialized.debts ?? []);
+    this.jobs = structuredClone(serialized.jobs ?? []);
+    this.allowed = structuredClone(serialized.allowed ?? []);
     this.kept = loadKept(structuredClone(serialized.kept));
     this.stores = loadStores([...structuredClone(serialized.stores ?? []), ...stores.filter((s) => placed.has(s.store))]);
     this.putBy = loadPutBy(structuredClone(serialized.putBy));
@@ -252,6 +262,8 @@ export class World {
       ...(this.rents ? { rents: structuredClone(this.rents) } : {}),
       ...(this.offers.length ? { offers: structuredClone(this.offers) } : {}),
       ...(this.debts.length ? { debts: structuredClone(this.debts) } : {}),
+      ...(this.jobs.length ? { jobs: structuredClone(this.jobs) } : {}),
+      ...(this.allowed.length ? { allowed: structuredClone(this.allowed) } : {}),
       ...(this.kept.size ? { kept: structuredClone([...this.kept.values()]) } : {}),
       ...(stores.length ? { stores: structuredClone(stores) } : {}),
       ...(putBy.length ? { putBy: structuredClone(putBy) } : {}),
