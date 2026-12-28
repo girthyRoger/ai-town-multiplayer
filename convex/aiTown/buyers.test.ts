@@ -5,14 +5,21 @@ import { SerializedPlayer } from './player';
 import { SerializedWorld } from './world';
 import { SerializedWorldMap, WorldMap } from './worldMap';
 import { BUYERS, STAND, boughtToday, offers, planSell } from './buyers';
-import { BERRIES, BREAD, RAW_FISH, STACK_KINDS, STALE_FROM, WATER } from './stacks';
+import { BERRIES, BREAD, RAW_FISH, STACK_KINDS, STALE_FROM, WATER, WOOD } from './stacks';
 import { WINDMILL } from './crafting';
 import { OVEN } from './fires';
 import { CROPS } from './soil';
 import { DAY_MS } from './clock';
 import { RECIPES } from './recipes';
 import { withinReach } from './reach';
+import { BUILDS } from './builds';
+import { ROCKS } from './mining';
+import type { Placed } from './placed';
+import { salvageOf } from './takeDown';
+import { TOOLS } from './tools';
+import { SALVAGE } from './wear';
 
+const isBuying = (kind: string) => Object.hasOwn(BUYERS[STAND].buys, kind);
 const SIZE = 20;
 const STAND_THING = { id: 'stand:1', kind: STAND, cells: [[10, 4], [11, 4]] };
 const makeMap = (things: SerializedWorldMap['things'] = [STAND_THING]): SerializedWorldMap => {
@@ -92,7 +99,9 @@ describe('the stand (town-3fb.3)', () => {
     expect(buys).toEqual([
       ['wheat', 1, 20], ['flour', 2, 15], ['bread', 5, 10], ['potato', 1, 15], ['pumpkin', 3, 5], ['cooked fish', 2, 10],
       ['baked potato', 2, 10], ['pumpkin soup', 5, 5], ['fish tacos', 8, 3], ['fish stew', 9, 5], ['blueberry muffin', 9, 3], ['pumpkin pie', 12, 3],
+      ['wood', 1, 20], ['copper ore', 1, 15], ['iron ore', 1, 15],
     ]);
+    for (const kind of ['plank', 'nails', 'copper bar', 'copper scrap', 'iron scrap', RAW_FISH]) expect(isBuying(kind)).toBe(false);
     // Any food for more than its parts sold as they are (town-eno.9 criterion 10).
     const price = (kind: string) => BUYERS[STAND].buys[kind]?.price ?? 0;
     for (const [food, { takes }] of Object.entries(RECIPES)) {
@@ -100,8 +109,8 @@ describe('the stand (town-3fb.3)', () => {
     }
   });
 
-  test('all it buys can be made in the game, and without a mill and an oven, as a new town is, it pays 160 coins a day at most (town-b4k.16)', () => {
-    const FOUND = [...Object.keys(CROPS), RAW_FISH, BERRIES, WATER];
+  test('all it buys can be made in the game, and without a mill and an oven, as a new town is, it pays 210 coins a day at most, 15 of them for iron ore, which takes a smithy too (town-b4k.16)', () => {
+    const FOUND = [...Object.keys(CROPS), RAW_FISH, BERRIES, WATER, WOOD, ...Object.values(ROCKS).map(({ ore }) => ore)];
     const canBeMade = (kind: string, at: (place: string | undefined) => boolean): boolean =>
       FOUND.includes(kind) ||
       (kind === 'flour' && at(WINDMILL)) ||
@@ -109,7 +118,20 @@ describe('the stand (town-3fb.3)', () => {
     const buys = Object.entries(BUYERS[STAND].buys);
     expect(buys.filter(([kind]) => !canBeMade(kind, () => true))).toEqual([]);
     const paid = (at: (place: string | undefined) => boolean) => buys.filter(([kind]) => canBeMade(kind, at)).reduce((sum, [, { price, limit }]) => sum + price * limit, 0);
-    expect([paid((place) => place !== WINDMILL && place !== OVEN), paid(() => true)]).toEqual([160, 327]);
+    expect([paid((place) => place !== WINDMILL && place !== OVEN), paid(() => true)]).toEqual([210, 377]);
+    // The iron rock takes a pickaxe of copper, which takes a smithy.
+    expect([ROCKS['iron rock'].tier, BUYERS[STAND].buys['iron ore']]).toEqual(['copper', { price: 1, limit: 15 }]);
+  });
+
+  test('nothing makes coins of nothing: no more logs or ore come out of anything than went into it, and nobody sells what the stand buys but the players', () => {
+    // Neither is made by a recipe, nor left of a tool that broke, so all there is was cut or mined.
+    const raw = [WOOD, ...Object.values(ROCKS).map(({ ore }) => ore)];
+    expect(raw.filter((kind) => RECIPES[kind] || Object.values(TOOLS).some(({ scrap }) => scrap?.kind === kind))).toEqual([]);
+    // What stands is taken down for less of them than it took.
+    for (const [kind, { takes }] of Object.entries(BUILDS)) {
+      const back = salvageOf({ kind } as Placed, SALVAGE).filter((goods) => raw.includes(goods.kind));
+      for (const goods of back) expect([kind, goods.kind, goods.count <= takes[goods.kind] / 2]).toEqual([kind, goods.kind, true]);
+    }
   });
 
   test('a sale pays at once, by the price of each good, and ends nothing the player is doing (criteria 3, 4)', () => {

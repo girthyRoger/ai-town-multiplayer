@@ -108,7 +108,7 @@ const buyerLines = (book: BookId) =>
   Object.entries(BUYERS).flatMap(([buyer, { buys }]) => {
     const mine = Object.entries(buys).filter(([kind]) => BOOK_OF.goods(kind) === book);
     return mine.length
-      ? [`The town's ${buyer} pays for each: ${mine.map(([kind, { price, limit }]) => `${severalOf(kind)} ${coinsText(price)} (${limit})`).join(', ')}. In brackets is how many it takes a town day, from everyone together. It takes nothing stale.`]
+      ? [`The town's ${buyer} pays for each: ${mine.map(([kind, { price, limit }]) => `${severalOf(kind)} ${coinsText(price)} (${limit})`).join(', ')}. In brackets is how many it takes a town day, from everyone together.${mine.some(([kind]) => STACK_KINDS[kind].keepsMs) ? ' It takes nothing stale.' : ''}`]
       : [];
   });
 
@@ -258,6 +258,7 @@ const tools = (on: Reading): BookSection[] => [
   ...section('Wood', [
     `It begins with a tree. Cutting one down takes ${timeText(CHOP_MS)}, and leaves ${YIELD.least} to ${YIELD.most} wood where it stood, for anyone. The tree is back after ${timeText(TREE_REGROW_MS)}. It does not grow back while something is built on its ground or in the gap round it, and takes its full time once that is gone.`,
     armsLine('tools'),
+    ...buyerLines('tools'),
   ]),
   ...section('The workbench', [
     `${buildLine(WORKBENCH)} ${GROUND}, ${GAP}.`,
@@ -322,7 +323,7 @@ const mining = ({ map }: Reading): BookSection[] => [
     ),
     'One works at a rock at a time, and the ore lies at your feet, for anyone. A rock that is mined out is rubble until it is back, and still bars the way.',
   ]),
-  ...section('Bringing it home', [armsLine('mining'), `Ore is smelted in a smithy: build one, or trade with a smith. "${TITLES.smithing}" tells the rest.`, usually()]),
+  ...section('Bringing it home', [armsLine('mining'), ...buyerLines('mining'), `Ore is smelted in a smithy: build one, or trade with a smith. "${TITLES.smithing}" tells the rest.`, usually()]),
 ];
 const toolOf = (job: Job, tier: Tier) => toolsFor(job).find(([, tool]) => tool.tier === tier)![0];
 

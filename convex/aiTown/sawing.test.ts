@@ -4,6 +4,7 @@
 import { jest } from '@jest/globals';
 import { BUYERS, STAND } from './buyers';
 import { MILL_MS } from './crafting';
+import { ROCKS } from './mining';
 import { BRAM, LOTS, ROSA, person, placedTown, standing } from './placedTown.forTests';
 import type { SerializedPlayer } from './player';
 import { RECIPES } from './recipeTable';
@@ -108,7 +109,7 @@ test('look offers sawing and milling to who may do it now, and says what the ben
 
 test('all that the stand buys can be made in the town: grown, ground, or by a recipe, out of what can be (town-r1r.3)', () => {
   // What is found or caught, with nothing but time.
-  const got = new Set(['water', 'wood', 'berries', 'raw fish', ...Object.keys(CROPS)]);
+  const got = new Set(['water', 'wood', 'berries', 'raw fish', ...Object.values(ROCKS).map(({ ore }) => ore), ...Object.keys(CROPS)]);
   const made = () => {
     if (got.has('wheat')) got.add('flour');
     for (const [kind, { takes }] of Object.entries(RECIPES)) if (Object.keys(takes).every((t) => got.has(t))) got.add(kind);
