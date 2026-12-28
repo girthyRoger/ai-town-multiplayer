@@ -1,6 +1,7 @@
 // The command that begins a meal, declared as command.ts says: at a berry bush within reach (town-3xm.2), or of one of
 // FOODS (foods.ts), carried or lying within reach (town-ryd.6). The player API refuses first, with the reason and what else
 // there is to eat; the engine's refusal covers what changed in between.
+// A meal goes on through a talk, and may be begun in one (town-eno.25), but not on the way over to one.
 import { v } from 'convex/values';
 import { Town, command } from './command';
 import { FOODS, isFood } from './foods';
@@ -14,7 +15,7 @@ type EatArgs = { playerId: string; thingId?: string; food?: string };
 export type EatPlan =
   | { ok: true; bush: ThingDef }
   | { ok: true; food: string }
-  | { ok: false; reason: 'noHunger' | 'fainted' | 'asleep' | 'talking' | 'noFood' | 'none' | 'notThere' | 'bare' | 'taken' | 'full' };
+  | { ok: false; reason: 'noHunger' | 'fainted' | 'asleep' | 'meeting' | 'noFood' | 'none' | 'notThere' | 'bare' | 'taken' | 'full' };
 
 function planEat(town: Town, { playerId, thingId, food = BREAD }: EatArgs): EatPlan {
   const no = (reason: (EatPlan & { ok: false })['reason']): EatPlan => ({ ok: false, reason });
@@ -22,7 +23,7 @@ function planEat(town: Town, { playerId, thingId, food = BREAD }: EatArgs): EatP
   if (!who?.hunger) return no('noHunger');
   const out = outCold(who);
   if (out) return no(out);
-  if (town.inTalk(playerId)) return no('talking');
+  if (town.meeting(playerId)) return no('meeting');
   const full = (who.hunger.value ?? 0) >= 100;
   if (thingId === undefined) {
     if (!isFood(food)) return no('noFood');
@@ -44,8 +45,8 @@ function errorOf({ playerId, thingId, food = BREAD }: EatArgs, reason: (EatPlan 
     case 'fainted':
     case 'asleep':
       return `Can't eat while ${reason}`;
-    case 'talking':
-      return `Can't eat while in a conversation`;
+    case 'meeting':
+      return `Can't eat while one of the two is walking over to talk`;
     case 'noFood':
       return `${food} is no food`;
     case 'none':

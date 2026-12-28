@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.23.0';
+export const SERVER_VERSION = '0.24.0';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -132,6 +132,7 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // The event kinds `movedAside` and `takenDown`, both with `text`, are told to a CLI from 0.4.15 on, as `seen` is, and the feeling
 // `sleptByFire` to any that is told of feelings, with no addition of their own. So is `text` in the reply to `accept` and to an `invite` that
 // is a yes to theirs, and on the event `accepted` (who walks over, and who goes on with what), to any that knows the work: a CLI may ignore it.
+// Likewise a meal that goes on through a talk (town-eno.25), and the feeling `sharedMeal`, with `with`, the names.
 // 0.4.19 adds titles to notices (town-7wv): `title` and `renew` of `notice`, `title` in its reply and in the section `notices`, and `did` `renewed`.
 // The event kind `noticeEnding`, with `text`, and what `seen` says of the board (`board`, `trust`, and in its `text`) are told to a CLI from 0.4.18 on.
 // 0.4.20 adds rough shelter (town-4rn.19): the thing kinds `straw bed`, with the states `free` and `taken`, and `lean-to`, with `no straw` too, both told

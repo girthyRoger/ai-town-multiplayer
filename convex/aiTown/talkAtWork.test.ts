@@ -2,6 +2,7 @@
 // (works.ts, `walks`; conversation.ts, planMeeting): here by the example of fishing. Every kind of work is gone through in
 // convex/commands.test.ts, and what the player API answers is in convex/town.test.ts.
 import { coinsTown } from './coinsTown.forTests';
+import { Conversation } from './conversation';
 
 // Two tiles, and p:1 stands on the first.
 const SPOT = { id: 'fishing-spot:1', kind: 'fishing spot', cells: [[9, 5], [10, 5]] as Array<[number, number]> };
@@ -184,14 +185,167 @@ describe('talking at work', () => {
     see();
     expect(seen.map(({ activity, was, members }) => [activity, was, members?.length])).toEqual([['talking', expect.any(String), 1], ['standing', 'talking', 1]]);
   });
+});
 
-  test('eating, which is no work, ends as they talk, as before', () => {
-    const t = coinsTown([{ id: 'p:1', carrying: { kind: 'bread', count: 1 } }, { id: 'p:2' }]);
-    t.input('eat', { playerId: 'p:1', label: 'bread' });
-    expect(t.p('p:1').eating).toBeDefined();
-    t.input('startConversation', { playerId: 'p:2', invitee: 'p:1' });
-    t.input('acceptInvite', { playerId: 'p:1', conversationId: [...t.game.world.conversations.keys()][0] });
+// Story town-eno.25.
+describe('eating while talking', () => {
+  const BREAD = { kind: 'bread', count: 2 };
+  const BUSH = { id: 'bush:1', kind: 'berry bush', cells: [[9, 4]] as Array<[number, number]> };
+  const HUNGRY = { hunger: { value: 20 } };
+  const NAMES = { 'p:1': 'Tess', 'p:2': 'Theo', 'p:3': 'Rowan', 'p:4': 'Clover' };
+  /** Players in a row from (9, 5) on, hungry and with bread in their arms, unless told otherwise. */
+  const table = (players: Parameters<typeof coinsTown>[0]) => {
+    const t = coinsTown(players.map((p) => ({ ...HUNGRY, carrying: BREAD, mood: {}, ...p })) as Parameters<typeof coinsTown>[0], { things: [BUSH], names: NAMES });
+    const talk = () => [...t.game.world.conversations.values()][0];
+    const step = (seconds: number) => {
+      for (let i = 0; i < seconds; i++) t.pass(1000);
+    };
+    const say = (id: string) => t.input('finishSendingMessage', { playerId: id, conversationId: talk().id, timestamp: t.now() });
+    /** Goes on for a while, with something said now and then. */
+    const chat = (by: string, seconds: number) => {
+      for (let i = 0; i < seconds; i += 30) {
+        say(by);
+        step(30);
+      }
+    };
+    const invite = (by: string, to: string) => {
+      t.input('startConversation', { playerId: by, invitee: to });
+      step(1);
+      return t.attempt('acceptInvite', { playerId: to, conversationId: talk().id });
+    };
+    const eat = (id: string, args: object = {}) => t.attempt('eat', { playerId: id, label: 'bread', ...args });
+    /** Eats one food up. */
+    const meal = (id: string) => {
+      t.p(id).hunger!.value = 20;
+      expect(eat(id)).toBe('done');
+      for (let i = 0; i < 200 && t.p(id).eating; i++) {
+        if (i % 30 === 0) say(id);
+        step(1);
+      }
+      expect(t.p(id).eating).toBeUndefined();
+    };
+    const joins = (id: string) => {
+      t.input('joinIn', { playerId: id, conversationId: talk().id });
+      t.input('welcome', { playerId: 'p:1', conversationId: talk().id, joiner: id });
+      step(20);
+    };
+    const shared = () => t.events('feeling').map((e) => e.data as any).filter((d) => d.feeling === 'sharedMeal').map((d) => [d.playerId, d.with]);
+    return { ...t, talk, state: () => talk()?.state()?.state, step, say, chat, invite, eat, meal, joins, shared };
+  };
+
+  test.each([
+    ['they accept', 'p:2', 'p:1'],
+    ['their own invite is accepted', 'p:1', 'p:2'],
+  ])('who eats stays and eats on when %s: the other walks over, and they talk as the meal goes on (criteria 2, 3)', (_, by, to) => {
+    const t = table([{ id: 'p:1' }, { id: 'p:2', position: { x: 12, y: 6 } }]);
+    t.eat('p:1', { thingId: 'bush:1' });
+    expect(t.invite(by, to)).toBe('done');
+    // Not to begin on the way over.
+    expect(t.eat('p:2')).toBe("Can't eat while one of the two is walking over to talk");
+    t.step(5);
+    expect([t.state(), !!t.p('p:1').eating, t.p('p:1').position]).toEqual(['talking', true, { x: 9, y: 5 }]);
+    t.say('p:1');
+    t.step(1);
+    expect(!!t.p('p:1').eating).toBe(true);
+    // Unlike who fishes, they turn to who they talk with.
+    const { x, y } = t.p('p:2').position;
+    expect(Math.sign(t.p('p:1').facing.dx) * Math.sign(x - 9) + Math.sign(t.p('p:1').facing.dy) * Math.sign(y - 5)).toBeGreaterThan(0);
+  });
+
+  test('a meal begun in a talk, of bread and at a bush, runs to its end there, and does what it does outside one (criteria 1, 2, 7)', () => {
+    const t = table([{ id: 'p:1' }, { id: 'p:2', carrying: undefined }]);
+    const alone = table([{ id: 'p:1' }]);
+    t.invite('p:2', 'p:1');
+    t.step(2);
+    for (const u of [t, alone]) {
+      u.p('p:1').hunger!.value = 20;
+      expect(u.eat('p:1')).toBe('done');
+      u.step(20);
+      if (u === t) t.say('p:2');
+      u.step(60);
+    }
+    expect(t.state()).toBe('talking');
+    expect([t.p('p:1').eating, t.p('p:1').carrying]).toMatchObject([undefined, { kind: 'bread', count: 1 }]);
+    expect(t.p('p:1').hunger!.value).toBeCloseTo(alone.p('p:1').hunger!.value!, 5);
+    t.p('p:1').hunger!.value = 20;
+    expect(t.eat('p:1', { thingId: 'bush:1' })).toBe('done');
+    t.say('p:1');
+    t.step(3);
+    expect([t.state(), t.p('p:1').eating]).toEqual(['talking', { thingId: 'bush:1' }]);
+  });
+
+  test('those in the talk are told of a meal begun in it, and what it is (criterion 5)', () => {
+    const t = table([{ id: 'p:1' }, { id: 'p:2' }]);
+    t.invite('p:2', 'p:1');
+    t.step(2);
+    t.game.beginStep(t.now());
+    t.eat('p:1');
     t.pass(1000);
-    expect([t.p('p:1').eating, t.p('p:1').carrying?.count]).toEqual([undefined, 1]);
+    const told = (t.game.takeDiff().events ?? []).map((e) => e.data as any).filter((d) => d.kind === 'activityChanged');
+    expect(told).toMatchObject([{ viewer: 'p:2', activity: 'eating bread', was: 'talking' }]);
+  });
+
+  test('two who eat in one talk within a quarter of a day are each told with whom, once, whichever ate first (criterion 8)', () => {
+    const t = table([{ id: 'p:1' }, { id: 'p:2' }]);
+    t.invite('p:2', 'p:1');
+    t.step(2);
+    t.meal('p:1');
+    expect(t.shared()).toEqual([]);
+    t.chat('p:1', 10 * 60);
+    t.meal('p:2');
+    expect(t.shared()).toEqual([['p:1', ['Theo']], ['p:2', ['Tess']]]);
+    const lift = () => t.p('p:1').mood!.feelings!.filter((f) => f.kind === 'sharedMeal');
+    t.chat('p:1', 60);
+    const before = lift()[0].left!;
+    t.meal('p:1');
+    // One lift, which starts afresh without being told again (criterion 9).
+    expect(t.shared()).toEqual([]);
+    expect(lift()).toHaveLength(1);
+    expect(lift()[0].left).toBeGreaterThan(before);
+  });
+
+  test('further apart than that, in another talk, or alone, no meal is shared (criterion 8)', () => {
+    const t = table([{ id: 'p:1' }, { id: 'p:2' }]);
+    t.invite('p:2', 'p:1');
+    t.step(2);
+    t.meal('p:1');
+    t.chat('p:1', 16 * 60);
+    t.meal('p:2');
+    expect(t.shared()).toEqual([]);
+    t.input('leaveConversation', { playerId: 'p:1', conversationId: t.talk().id });
+    t.step(2);
+    t.invite('p:1', 'p:2');
+    t.step(2);
+    t.meal('p:1');
+    expect(t.shared()).toEqual([]);
+  });
+
+  test('of three, each is told of the others; who comes to eat later is news to all, and it is one lift still (criteria 8, 9)', () => {
+    const t = table([{ id: 'p:1' }, { id: 'p:2' }, { id: 'p:3', position: { x: 13, y: 8 } }]);
+    t.invite('p:2', 'p:1');
+    t.step(2);
+    t.joins('p:3');
+    expect(t.talk().participants.size).toBe(3);
+    t.meal('p:1');
+    t.meal('p:2');
+    t.shared();
+    t.meal('p:3');
+    expect(t.shared()).toEqual([['p:1', ['Theo', 'Rowan']], ['p:2', ['Tess', 'Rowan']], ['p:3', ['Theo', 'Tess']]]);
+    for (const id of ['p:1', 'p:2', 'p:3']) expect(t.p(id).mood!.feelings!.filter((f) => f.kind === 'sharedMeal')).toHaveLength(1);
+    // Kept as the world is saved.
+    const saved = t.talk().serialize();
+    expect(new Conversation(saved).serialize()).toEqual(saved);
+    expect(saved.meals).toHaveLength(3);
+  });
+
+  test('a built-in character, who does not eat, shares none (criterion 11)', () => {
+    const t = table([{ id: 'p:1' }, { id: 'p:9', carrying: undefined, hunger: undefined, mood: undefined } as any]);
+    t.input('startConversation', { playerId: 'p:1', invitee: 'p:9' });
+    t.step(1);
+    t.attempt('acceptInvite', { playerId: 'p:9', conversationId: t.talk().id });
+    t.step(2);
+    expect(t.state()).toBe('talking');
+    t.meal('p:1');
+    expect(t.shared()).toEqual([]);
   });
 });

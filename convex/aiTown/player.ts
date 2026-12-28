@@ -517,6 +517,13 @@ export class Player {
     return true;
   }
 
+  // They shared a meal in a conversation (Conversation.mealEaten): the lift starts, or starts afresh, one whoever it is with. `news`: they are told.
+  sharedMeal(names: string[], news: boolean) {
+    if (!this.mood) return;
+    const feeling = startFeeling(this.mood, 'sharedMeal', { with: names });
+    if (news) this.begun.add(feelingKey(feeling));
+  }
+
   // A food that leaves a feeling was eaten (town-eno.3): it starts as strong as they are used to the food, or not at all.
   // Returns what the event of the meal tells of it.
   private feelFood(food: string, kind: TimedKind): { mood?: FeelingKind; worn?: Worn } {
@@ -557,7 +564,7 @@ export class Player {
       const started = this.begun.has(key) || !before.includes(key);
       if (started && !this.startTold.has(key)) {
         const noWorse = moodValue(this.mood) >= strengthOf(this.feltBefore);
-        game.recordEvent({ kind: 'feeling', playerId: this.id, feeling: feeling.kind, ...(feeling.who ? { who: feeling.who.name } : {}), ...(noWorse ? { noWorse } : {}) }, [this.id]);
+        game.recordEvent({ kind: 'feeling', playerId: this.id, feeling: feeling.kind, ...(feeling.who ? { who: feeling.who.name } : {}), ...(feeling.with ? { with: feeling.with } : {}), ...(noWorse ? { noWorse } : {}) }, [this.id]);
       }
     }
     const was = settleWord(this.mood);
@@ -719,16 +726,12 @@ export class Player {
 
   // Eating (town-3xm.2): the meter rises by 100 over EAT_FILL_MS, the berries eaten coming off the
   // bush. It ends when the player is full or the bush is bare (which then regrows after REGROW_MS),
-  // or when they walk or are in a conversation (inviting someone walks them over).
+  // or when they walk. A conversation doesn't end it, nor it a conversation (town-eno.25).
   tickEating(game: Game, dt: number) {
     const hunger = this.hunger!;
     const { thingId } = this.eating!;
     if (this.pathfinding) {
       this.stopEating(game, 'moved');
-      return;
-    }
-    if (game.world.activeConversation(this.id) || game.world.walkingConversation(this)) {
-      this.stopEating(game, 'talking');
       return;
     }
     if (thingId === undefined) {
@@ -783,6 +786,8 @@ export class Player {
 
   /** They are told how their eating ended. */
   tellAte(game: Game, { thingId, food = BREAD }: Eating, reason: StopEatingReason) {
+    // Eaten, and not cut short: those they talk with may have shared it.
+    if (reason === 'full' || reason === 'bare') game.world.activeConversation(this.id)?.mealEaten(game, this.id);
     if (thingId === undefined) {
       const state = HUNGER_WORDS[this.hunger ? storedLevel(this.hunger) : 0];
       // Eaten, it leaves a feeling (town-eno.2); cut short, it is untouched and so are they.
