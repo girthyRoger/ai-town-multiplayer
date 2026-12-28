@@ -1,7 +1,7 @@
 import merchantSheet from '../data/animations/tiny-merchant.json';
 import horseSheet from '../data/animations/tiny-merchant-horse.json';
 import { FLUTE_OUT } from '../convex/aiTown/merchant';
-import { drawnVisit, follow, standsBehind } from './merchant';
+import { drawnVisit, follow, layersOf, standsBehind } from './merchant';
 
 const way = [[0, 5], [1, 5], [2, 5], [3, 5], [3, 4], [3, 3], [2, 3], [1, 3]];
 const flute = { left: 9e6, seed: 1 };
@@ -47,4 +47,14 @@ test('where they stand the merchant looks out, and sits down to play, with notes
 
 test('someone behind them is drawn before them', () => {
   expect([[1, 2], [1, 4], [4, 2], [1, 0]].map(([x, y]) => standsBehind({ x: 1, y: 3 }, { x, y }))).toEqual([true, false, false, false]);
+});
+
+test('the rope is drawn with the merchant while both are in the town, also with someone behind only one of the two', () => {
+  const across = drawnVisit({ state: 'coming', way: [[0, 5], [1, 5], [2, 5], [3, 5], [4, 5], [5, 5]], flute }, 4);
+  const layers = (...people: Array<{ x: number; y: number }>) => layersOf(across, 64, people);
+  expect(layers()).toEqual({ merchant: 'under', horse: 'under', rope: 'under' });
+  expect(layers({ x: 5, y: 4 })).toEqual({ merchant: 'over', horse: 'under', rope: 'over' });
+  expect(layers({ x: 1, y: 4 })).toEqual({ merchant: 'under', horse: 'over', rope: 'under' });
+  // The merchant has left the town, and then the horse has.
+  expect([layersOf(across, 3, []), layersOf(across, 1, [])]).toEqual([{ horse: 'under' }, {}]);
 });

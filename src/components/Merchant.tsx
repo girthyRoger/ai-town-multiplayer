@@ -6,7 +6,7 @@ import horseSheet from '../../data/animations/tiny-merchant-horse.json';
 import notesSheet from '../../data/animations/tiny-notes.json';
 import type { Merchant as Visiting } from '../../convex/aiTown/merchant.ts';
 import type { Point } from '../../convex/util/types.ts';
-import { Figure, drawnVisit, follow, standsBehind } from '../merchant.ts';
+import { Figure, Layer, drawnVisit, follow, layersOf } from '../merchant.ts';
 import { loadSpritesheet } from './spritesheets.ts';
 
 // The visiting merchant and the horse (town-3fb.18), as the user approved them: six frames a second, the lead rope a thin line.
@@ -14,7 +14,7 @@ import { loadSpritesheet } from './spritesheets.ts';
 const SHEETS = { 'tiny-merchant': merchantSheet, 'tiny-merchant-horse': horseSheet, 'tiny-notes': notesSheet } as const;
 type SheetName = keyof typeof SHEETS;
 /** Where a frame begins, px from the middle of the cell its figure is on. */
-const FROM: Record<SheetName, Point> = { 'tiny-merchant': { x: -16, y: -20 }, 'tiny-merchant-horse': { x: -24, y: -41 }, 'tiny-notes': { x: -24, y: -34 } };
+const FROM: Record<SheetName, Point> = { 'tiny-merchant': { x: -16, y: -20 }, 'tiny-merchant-horse': { x: -24, y: -41 }, 'tiny-notes': { x: -27, y: -34 } };
 /** Frames a tick, of which there are 60 a second. */
 const FRAMES = 6 / 60;
 const IDLE_FRAMES = 4 / 60;
@@ -58,23 +58,22 @@ function Rope({ from, to }: { from: Point; to: Point }) {
 type Props = { merchant: Visiting | undefined; players: Array<{ position: Point }>; width: number; tileDim: number };
 
 /** Drawn twice, as what is tall is: `under` the characters, and `over` them, each of the two figures while someone is behind it. */
-export function MerchantAndHorse({ merchant, players, width, tileDim, shown, layer }: Props & { shown: number | undefined; layer: 'under' | 'over' }) {
+export function MerchantAndHorse({ merchant, players, width, tileDim, shown, layer }: Props & { shown: number | undefined; layer: Layer }) {
   const visit = merchant?.visit;
   if (!visit || shown === undefined) return null;
   const drawn = drawnVisit(visit, shown);
   const at = (figure: Figure): Figure => ({ ...figure, x: (figure.x + 0.5) * tileDim, y: (figure.y + 0.5) * tileDim });
   const [man, horse] = [at(drawn.merchant), at(drawn.horse)];
-  // Beyond the edges of the town there is nothing to see them on.
-  const shows = (figure: Figure) => figure.x > -1.5 && figure.x < width + 0.5 && (layer === 'over') === players.some((p) => standsBehind(figure, p.position));
+  const layers = layersOf(drawn, width, players.map((p) => p.position));
   const side = drawn.merchant.x >= drawn.horse.x ? 1 : -1;
   const parts = [
-    { y: horse.y, part: shows(drawn.horse) && <Sprite key="horse" name="tiny-merchant-horse" {...horse} /> },
-    { y: man.y, part: shows(drawn.merchant) && <Sprite key="merchant" name="tiny-merchant" {...man} /> },
+    { y: horse.y, part: layers.horse === layer && <Sprite key="horse" name="tiny-merchant-horse" {...horse} /> },
+    { y: man.y, part: layers.merchant === layer && <Sprite key="merchant" name="tiny-merchant" {...man} /> },
   ].sort((a, b) => a.y - b.y);
   return (
     <Container>
       {parts.map(({ part }) => part)}
-      {drawn.rope && shows(drawn.merchant) && shows(drawn.horse) && (
+      {layers.rope === layer && (
         <Rope from={{ x: horse.x + side * ROPE_AT.horse.x, y: horse.y + ROPE_AT.horse.y }} to={{ x: man.x + side * ROPE_AT.hand.x, y: man.y + ROPE_AT.hand.y }} />
       )}
       {layer === 'over' && drawn.notes && <Sprite name="tiny-notes" animation="rise" x={man.x} y={man.y} />}

@@ -40,3 +40,12 @@ export function drawnVisit(visit: Pick<Visit, 'state' | 'way' | 'flute'>, shown:
 
 /** Whether someone stands behind a figure as tall as these, or within a step of it, so that it is drawn over them. */
 export const standsBehind = (figure: Point, { x, y }: Point) => Math.abs(x - figure.x) < 1.6 && y < figure.y - 0.1 && y > figure.y - 2.5;
+
+export type Layer = 'under' | 'over';
+/** Whether each is drawn under the characters or over them, for as long as it is in the town; the rope goes with the merchant, if both are. */
+export function layersOf({ merchant, horse, rope }: DrawnVisit, width: number, people: Point[]): { merchant?: Layer; horse?: Layer; rope?: Layer } {
+  // Beyond the edges of the town there is nothing to see them on.
+  const layer = (figure: Point): Layer | undefined => (figure.x <= -1.5 || figure.x >= width + 0.5 ? undefined : people.some((p) => standsBehind(figure, p)) ? 'over' : 'under');
+  const [one, other] = [layer(merchant), layer(horse)];
+  return { merchant: one, horse: other, rope: rope && other ? one : undefined };
+}
