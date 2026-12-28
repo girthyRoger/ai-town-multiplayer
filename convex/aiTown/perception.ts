@@ -19,7 +19,7 @@ import { GROUND_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
 import { sinceThing } from './toldKinds';
 import { BOARD } from './board';
 import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, isThingKind, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
-import { Craft, Work, seenAt, workThroughTalk } from './crafting';
+import { Craft, Work, eatingSeen, goesOnWith, seenAt } from './crafting';
 import type { EatingFood } from './foods';
 import { Farming } from './farming';
 import { Soil, fieldsInView } from './fields';
@@ -93,7 +93,7 @@ function outwardOf(p: PlayerLike, talking: Map<string, string[]>): Outward {
 
 /** The world as perception compares it: positions, what each player is seen doing, bushes, crops. */
 export type Snapshot = {
-  players: Map<string, { position: Point; inside?: string; outward: Outward }>;
+  players: Map<string, { position: Point; inside?: string; outward: Outward; eats?: string }>;
   talking: Map<string, string[]>;
   berries: Map<string, boolean>;
   eaters: Map<string, string>;
@@ -112,7 +112,7 @@ export function snapshot(
   const talking = talkingConversations(conversations);
   const out: Snapshot = { players: new Map(), talking, berries: new Map(), eaters: new Map(), unripe: new Set(), ripe: new Map() };
   for (const p of players) {
-    out.players.set(p.id, { position: { ...p.position }, inside: p.inside, outward: outwardOf(p, talking) });
+    out.players.set(p.id, { position: { ...p.position }, inside: p.inside, outward: outwardOf(p, talking), eats: eatingSeen(p) });
     if (p.eating?.thingId) out.eaters.set(p.eating.thingId, p.id);
   }
   for (const t of things) if (!isTree(t)) out.berries.set(t.id, berriesOf(states, t.id) > 0);
@@ -208,7 +208,7 @@ const perceives = (p: PlayerLike) => !!p.human && !outCold(p);
 
 /**
  * What each CLI player noticed between `before` (the start of an engine step) and the world now:
- * someone in view changing what they are doing (activityChanged), a conversation coming within
+ * someone in view changing what they are doing, or someone they talk with starting to eat (activityChanged), a conversation coming within
  * earshot (talkingNearby), something of use coming into view as they move (seen), and a bush in view getting its berries back, someone they can't see
  * starting or stopping eating at it, or a crop in view ripening (thingChanged).
  */
@@ -251,14 +251,35 @@ export function perceptionEvents(
     // ending is told once, by its first member in view, with the others.
     const toldTalk = new Set<string>();
     for (const other of world.players) {
-      if (other.id === viewer.id || partners.has(other.id)) continue;
+      if (other.id === viewer.id) continue;
+      if (partners.has(other.id)) {
+        // Of those they talk with, that one starts to eat (town-eno.25): the talk hides it from who looks on.
+        const { eats } = after.players.get(other.id)!;
+        if (!eats || eats === before.players.get(other.id)?.eats || !mine(before).includes(other.id) || !mine(after).includes(other.id)) continue;
+        const bush = other.eating?.thingId && world.things.find((t) => t.id === other.eating!.thingId);
+        events.push(
+          makeEvent(
+            {
+              kind: 'activityChanged',
+              viewer: viewer.id,
+              other: other.id,
+              activity: bush ? 'eating' : eats,
+              was: 'talking',
+              ...seenFrom(viewer.position, other.position),
+              ...(bush ? { thing: thingLabel(bush, world.places) } : {}),
+            },
+            [viewer.id],
+          ),
+        );
+        continue;
+      }
       const then = before.players.get(other.id);
       const now = after.players.get(other.id)!;
       if (!then || !sameArea(viewer, other)) continue;
       if (!canSeePlayer(was.position, then.position) || !canSeePlayer(viewer.position, other.position)) continue;
       const a = then.outward;
-      // Someone who worked on through a talk is told of as having stopped talking, not as having begun to work.
-      const b: Outward = a.activity === 'talking' && workThroughTalk(other) && now.outward.activity !== 'talking' ? { activity: 'standing' } : now.outward;
+      // Someone who worked or ate on through a talk is told of as having stopped talking, not as having begun that.
+      const b: Outward = a.activity === 'talking' && goesOnWith(other) && now.outward.activity !== 'talking' ? { activity: 'standing' } : now.outward;
       if (a.activity === b.activity && a.thingId === b.thingId) continue;
       if (b.activity === 'walking' && comingToMe.has(other.id)) continue;
       // Joining a conversation with the viewer is told by the conversation itself.

@@ -383,6 +383,8 @@ export function thingsInView(opts: {
   /** Which soil I may work as its owner does; absent: my own. */
   mayWork?: MayWork;
   talking?: boolean;
+  /** One of the two is walking over to a talk, when no meal can be begun (town-eno.25). */
+  meeting?: boolean;
   // The work the viewer is at.
   doing?: Work;
   // The other players at work on it: two don't water one cell (town-8lk.11).
@@ -457,7 +459,7 @@ export function thingsInView(opts: {
     const stack = stacks.get(thing.id);
     if (stack) {
       const canGrab = hands && planGrab([stack], viewer, stack.kind).ok;
-      const canEat = free && isFood(stack.kind) && withinReach(opts.from, thing);
+      const canEat = hands && !opts.meeting && isFood(stack.kind) && withinReach(opts.from, thing);
       const looks = freshness(stack);
       own = {
         state: 'on the ground',

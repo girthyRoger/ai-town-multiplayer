@@ -4,6 +4,7 @@ import { AnimatedSprite, Container, Graphics, Sprite, Text } from '@pixi/react';
 import * as PIXI from 'pixi.js';
 import * as bubbleSheetData from '../../data/animations/tiny-bubbles.json';
 import * as hungerSheetData from '../../data/animations/tiny-hunger.json';
+import { bubbleLift } from './bubbleLift.ts';
 import { loadSpritesheet } from './spritesheets.ts';
 import { artUrl } from '../art.ts';
 import { StackItem, carriedHeight } from './Stacks.tsx';
@@ -237,6 +238,7 @@ export const Character = ({
   // The first fish is not on the ground until it is off the line.
   const onGround = fishing && !(acting && act === 'land' && caught === 1 && frame < acting.landed);
 
+  const lift = bubbleLift({ talks: isThinking || isSpeaking, eats: eating, hungry: !!hunger });
   return (
     <Container x={x} y={y} hitArea={fishing ? BODY : null} interactive={true} pointertap={onClick} cursor="pointer">
       {isViewer && <ViewerIndicator />}
@@ -268,19 +270,19 @@ export const Character = ({
       )}
       {onGround && carrying && <StackItem item={carrying} x={CATCH_AT.x * mirror} y={CATCH_AT.y} />}
       {working === 'milling' && work && <StackItem item={{ kind: 'flour' }} x={SACK_AT.x * mirror} y={SACK_AT.y} />}
-      {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top} />}
-      {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top} />}
+      {isThinking && <Bubble key="thought" kind="thought" x={-3} y={top - lift.talk} />}
+      {isSpeaking && <Bubble key="speech" kind="speech" x={3} y={top - lift.talk} />}
       {eating && <EatingBubble x={0} y={top} />}
       {hunger && (
         // Keyed by colour: a player who becomes starving gets the red cloud popping in afresh.
         <HungerCloud key={hunger} kind={hunger} x={0} y={top} />
       )}
       {emoji && (
-        // Above the head, or above the bubble when there is one. Rendered at a high resolution so
+        // Above the head, or above the bubbles when there are any. Rendered at a high resolution so
         // it stays sharp when zoomed in.
         <Text
           x={0}
-          y={top - (isThinking || isSpeaking ? 17 : hunger ? 31 : 1)}
+          y={top - lift.emoji}
           scale={0.45}
           resolution={8}
           text={emoji}

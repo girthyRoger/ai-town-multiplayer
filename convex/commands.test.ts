@@ -513,7 +513,7 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
     ['a bare bush', { world: { things: [{ id: 'bush:1', berries: 0, bareFor: 9 }] } }, ['eat', { playerId: 'p:1', thingId: 'bush:1' }], 'bush:1 is bare'],
     ['someone eats there', { players: { 'p:2': { eating: { thingId: 'bush:1' } } } }, ['eat', { playerId: 'p:1', thingId: 'bush:1' }], 'Someone else is eating at bush:1'],
     ['full', { players: { 'p:1': { hunger: { value: 100 }, carrying: bread(1) } } }, ['eat', { playerId: 'p:1' }], 'Already full'],
-    ['in a conversation', { players: { 'p:1': { carrying: bread(1) } }, world: { conversations: [talk('p:1', 'p:2')] } }, ['eat', { playerId: 'p:1' }], "Can't eat while in a conversation"],
+    ['in a conversation', { players: { 'p:1': { carrying: bread(1) } }, world: { conversations: [talk('p:1', 'p:2')] } }, ['eat', { playerId: 'p:1' }], 'done'],
     ['asleep', { players: { 'p:1': { ...ASLEEP, carrying: bread(1) } } }, ['eat', { playerId: 'p:1' }], "Can't eat while asleep"],
     ['a built-in character', {}, ['eat', { playerId: 'p:9' }], 'No player with hunger: p:9'],
   ],

@@ -10,6 +10,7 @@ import { distance } from '../util/geometry';
 import { Point } from '../util/types';
 import { knows } from '../contract';
 import { Work, doingSince } from './crafting';
+import type { EatingFood } from './foods';
 
 type GridMap = { width: number; height: number; objectTiles: number[][][] };
 
@@ -75,8 +76,8 @@ export function shortestWalk(map: GridMap, from: Point, to: Point): Point[] | nu
   return null;
 }
 
-/** Who goes on with their work through a talk, and what that is. */
-export type GoesOn = Array<{ playerId: string; doing: Work }>;
+/** Who goes on with their work or their meal through a talk, and what that is. */
+export type GoesOn = Array<{ playerId: string; doing: Work | EatingFood }>;
 /**
  * Who walks once an invite is accepted, and who goes on with what, as one of the two (`me`) is told it; `w`: the other. Nothing when
  * nobody goes on with anything, nor to a CLI that has no word for it.

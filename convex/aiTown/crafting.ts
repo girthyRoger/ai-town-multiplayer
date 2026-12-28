@@ -13,8 +13,8 @@ import type { Actor } from './actor';
 import { thingsInReach, usable } from './containers';
 import { COOK_MS, LOAF_MS } from './recipeTable';
 import { CUT_SHORT, CutShort, FarmWork, Farming, farmWorkOf } from './farming';
-import { FOODS, WHOLE_MEAL, eatingFood, foodSeen } from './foods';
-import { BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told, wordFor } from './stacks';
+import { EatingFood, FOODS, WHOLE_MEAL, eatingFood, foodSeen } from './foods';
+import { BERRIES, BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told, wordFor } from './stacks';
 import { aThing, listNames } from './names';
 import { MILLSTONE } from './fittings';
 import type { FeeDue, NotLet, Unpaid } from './rents';
@@ -95,6 +95,12 @@ export const workThroughTalk = (p: Parameters<typeof workOf>[0]): Work | undefin
   const work = workOf(p);
   return work && goesOnTalking(work) ? work : undefined;
 };
+
+/** What someone eats, as others see it: a food of FOODS, or the berries of the bush they are at. */
+export const eatingSeen = ({ eating }: { eating?: { thingId?: string; food?: string } }): EatingFood | undefined =>
+  eating && eatingFood(eating.thingId === undefined ? eating.food : BERRIES);
+/** What a player goes on with through a talk, if anything (town-b4k.41, town-eno.25): such work, or a meal. They stay where they are for it. */
+export const goesOnWith = (p: Parameters<typeof workThroughTalk>[0] & Parameters<typeof eatingSeen>[0]): Work | EatingFood | undefined => workThroughTalk(p) ?? eatingSeen(p);
 
 /** What others are told a player is at, besides eating at a bush: work, or eating what is carried (foods.ts). */
 export const seenAt = (p: Parameters<typeof workOf>[0] & { eating?: { breadLeft?: number; food?: string } }) =>

@@ -104,7 +104,8 @@ export const Player = ({
   if (bubbleSince.current.kind !== bubble) {
     bubbleSince.current = { kind: bubble, since: performance.now() };
   }
-  // Eating at a berry bush (town-3xm.2) or eating bread (town-ryd.6): the eating bubble instead of the hunger cloud.
+  // Eating at a berry bush (town-3xm.2) or eating bread (town-ryd.6): the eating bubble instead of the hunger cloud, under
+  // the one of speech when they talk as they eat (town-eno.25).
   const eating = !!player.eating;
   // Asleep (town-4rn.3): no cloud and no bubble; z's above the head (Character).
   const asleep = !!player.sleep;
@@ -140,7 +141,7 @@ export const Player = ({
         fainted={hunger === 'fainted'}
         asleep={asleep ? (bed && !straw ? 'bed' : 'ground') : undefined}
         hidesZs={bed?.kind === LEAN_TO}
-        eating={eating && !bubble}
+        eating={eating && !asleep}
         carrying={player.carrying}
         working={working}
         emoji={

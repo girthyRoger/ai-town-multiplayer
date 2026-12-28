@@ -82,6 +82,8 @@ export type Town = {
   talkOf: (a: string, b: string) => string | undefined;
   /** Whether a player is in a conversation, or walking over to one. */
   inTalk: (id: string) => boolean;
+  /** Whether a yes has been said and one of the two is still walking over to the other. */
+  meeting: (id: string) => boolean;
 };
 
 type AnyPlan = { ok: true } | { ok: false; reason: string };
@@ -182,6 +184,11 @@ export const townOf = (game: Game, now: number): Town => ({
   inTalk: (id) => {
     const player = game.world.players.get(parseGameId('players', id));
     return !!player && !!(game.world.activeConversation(player.id) || game.world.walkingConversation(player));
+  },
+  meeting: (id) => {
+    const player = game.world.players.get(parseGameId('players', id));
+    const conversation = player && game.world.walkingConversation(player);
+    return !!conversation?.meetingApart(game);
   },
 });
 

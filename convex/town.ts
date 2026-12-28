@@ -99,7 +99,7 @@ import {
   waterSource,
 } from './aiTown/containers';
 import { positionAt } from './aiTown/movement';
-import { MILLS, Making, WINDMILL, doingSince, planMill, seenAt, workOf, workThroughTalk } from './aiTown/crafting';
+import { MILLS, Making, WINDMILL, doingSince, eatingSeen, goesOnWith, planMill, seenAt, workOf } from './aiTown/crafting';
 import { FOODS, isFood } from './aiTown/foods';
 import { MakePlan, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
 import { outOfArms } from './aiTown/recipeTable';
@@ -322,6 +322,7 @@ import {
   dropHint,
   findMe,
   inTalk,
+  isMeeting,
   knowsThing,
   loadDefaultWorld,
   loadPlaces,
@@ -550,9 +551,10 @@ export const look = query({
       return belt.length ? { belt } : {};
     };
     // Someone working is seen at it (town-ryd.2, .3, .5 and .6), and someone eating a bread; who
-    // eats at a bush is told with the bush. Of what their CLI has no word for, nothing.
+    // eats at a bush is told with the bush too. Of what their CLI has no word for, nothing.
     const working = (playerId: string) => {
-      const activity = seenAt(carry?.carrierOf(playerId) ?? {});
+      const them = carry?.carrierOf(playerId) ?? {};
+      const activity = seenAt(them) ?? eatingSeen(them);
       const since = activity && doingSince(activity);
       return activity && (!since || knows(args.contract, since)) ? { activity } : {};
     };
@@ -1221,7 +1223,7 @@ export const wait = mutation({
 });
 
 // Eat at the berry bush within reach (town-3xm.2): the meter fills over a short time until full, the
-// bush is bare, or the player moves, stops or starts talking (a `stoppedEating` event says which).
+// bush is bare, or the player moves or stops (a `stoppedEating` event says which).
 // Refused, pointing to the nearest bush in view with berries, when no bush with berries is within
 // reach or someone else is eating at it.
 // Or eat a bread (town-ryd.6), carried or on the ground within reach: whole or not at all, and it
@@ -1233,12 +1235,8 @@ export const eat = mutation({
     const because = reasonOf(args.because);
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     refuseIfFainted(me, 'eat', args.contract);
-    const talking = world.conversations.some((c) =>
-      c.participants.some((m) => m.playerId === me.id && (m.status.kind === 'participating' || m.status.kind === 'walkingOver')),
-    );
-    if (talking) {
-      throw new ConvexError("You can't eat while you're in a conversation. Leave it first.");
-    }
+    // In a conversation too (town-eno.25), but for the way over to one.
+    await refuseIfMeeting(ctx, worldStatus.engineId, world, me, 'eat');
     if (!me.hunger) {
       throw new ConvexError("You don't need to eat.");
     }
@@ -2408,8 +2406,8 @@ export const sit = mutation({
 async function refuseIfMeeting(ctx: MutationCtx, engineId: Id<'engines'>, world: WorldDoc, me: WorldPlayer, what: string) {
   const partner = (await goingIntoConversations(ctx, engineId, world)).get(me.id)?.partner;
   const them = world.players.find((p) => p.id === partner);
-  if ((them && !closeEnough(me, them)) || world.conversations.some((c) => c.participants.some((m) => m.playerId === me.id && m.status.kind === 'walkingOver') && deriveConversationState(c)?.state === 'accepted')) {
-    throw new ConvexError(`You can't ${what} while ${workThroughTalk(me) ? 'someone is walking over to talk with you' : "you're walking over to talk with someone"}.`);
+  if ((them && !closeEnough(me, them)) || isMeeting(world, me)) {
+    throw new ConvexError(`You can't ${what} while ${goesOnWith(me) ? 'someone is walking over to talk with you' : "you're walking over to talk with someone"}.`);
   }
 }
 
@@ -2430,9 +2428,9 @@ async function meetingTold(ctx: MutationCtx, engineId: Id<'engines'>, world: Wor
   // Said at once when the two can't walk to each other at all, rather than the meeting timing out later (town-6wn).
   if (plan.reason === 'noWay') throw new ConvexError(`You can't accept ${w}'s invite: there's no way to walk from here to ${w}. town decline ${w}`);
   // What they are at is told only to someone who sees them, and has a word for it.
-  const at = workThroughTalk(theirs);
+  const at = goesOnWith(theirs);
   const told = at && inSight(me, inviter) && knows(contract, doingSince(at)!) ? { theirs: at } : {};
-  throw new ConvexError(meetingRefusal({ reason: plan.reason, mine: workThroughTalk(mine), ...told }, w));
+  throw new ConvexError(meetingRefusal({ reason: plan.reason, mine: goesOnWith(mine), ...told }, w));
 }
 
 // Why a game of draughts keeps two players from a talk that one would walk to (town-7lw.2), if it does.
@@ -2638,7 +2636,7 @@ async function knownMarks(db: DatabaseReader, worldId: Id<'worlds'>, player: str
 }
 
 // Needs in a wake, as bands (town-a4x.9): during a conversation only a critical one (starving,
-// very lonely, fainted); they show again when it ends. Mood (town-eno.1) is told with them, to a CLI
+// very lonely, fainted), and hungry, as one can eat in it (town-eno.25); they show again when it ends. Mood (town-eno.1) is told with them, to a CLI
 // that knows about it, and no word of it is critical. Health (town-0jt.1) likewise, and weak and dying are told
 // during a conversation too, as they get through to a player whatever they are doing.
 function wakeNeeds(me: WorldPlayer, talking: boolean, contract: string | undefined) {
@@ -2648,7 +2646,7 @@ function wakeNeeds(me: WorldPlayer, talking: boolean, contract: string | undefin
   const health = me.health && knows(contract, HEALTH_CONTRACT) ? healthState(me.health) : undefined;
   const critical = (s: string | undefined) => s === 'fainted' || (!!s && CRITICAL_WORDS.has(s));
   return {
-    ...(!talking || critical(hunger) ? { hunger } : {}),
+    ...(!talking || hunger !== 'fine' ? { hunger } : {}),
     ...(health && (!talking || health !== 'healthy') ? { health } : {}),
     ...(social && (!talking || critical(social)) ? { social } : {}),
     ...(energy && (!talking || critical(energy)) ? { energy } : {}),
@@ -2851,7 +2849,7 @@ async function queuedEats(ctx: MutationCtx, engineId: Id<'engines'>) {
 function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefined, contract: string | undefined) {
   const carrying = carry?.carrierOf(me.id)?.carrying;
   if (!carrying) return {};
-  const canEat = isFood(carrying.kind) && !outCold(me) && !inTalk(world, me);
+  const canEat = isFood(carrying.kind) && !outCold(me) && !isMeeting(world, me);
   const canHang = isTool(carrying.kind) && knows(contract, TOOLS_CONTRACT) && !outCold(me) && planEquip(carry!.carrierOf(me.id)!, carrying.kind).ok;
   const canGut = knows(contract, SMITHY_CONTRACT) && !outCold(me) && !inTalk(world, me) && planMake(GUTTED_FISH, [], carry!.states, carry!.carrierOf(me.id)!, () => undefined, () => undefined).ok;
   const canPlace = knows(contract, FURNITURE_CONTRACT) && !outCold(me) && !inTalk(world, me) && planPlace(carry!.town.world.placed, carry!.carrierOf(me.id)!).ok;
@@ -3245,7 +3243,7 @@ export const accept = mutation({
       }
       const mine = (await carryState(ctx.db, worldStatus.engineId, world)).carrierOf(me.id) ?? me;
       const members = group.conversation.participants.map((m) => m.playerId);
-      const doing = workThroughTalk(mine);
+      const doing = goesOnWith(mine);
       if (doing && !joinsFromWork(mine, world.players.filter((p) => members.includes(p.id)).map((p) => p.position))) {
         throw new ConvexError(meetingRefusal({ reason: 'outsideRing', mine: doing }, group.name));
       }
@@ -3366,7 +3364,7 @@ function inConversationWith(
   if (deriveConversationState(conversation)?.state === 'accepted') {
     // One who is at work stays there, and it is the other who walks.
     const they = world.players.find((p) => p.id === who);
-    if (they && workThroughTalk(they)) return `${w} is about to talk with ${others}.${canJoin ? ` Once they are talking you can join them: town join-in ${w}` : ''}`;
+    if (they && goesOnWith(they)) return `${w} is about to talk with ${others}.${canJoin ? ` Once they are talking you can join them: town join-in ${w}` : ''}`;
     return `${w} is walking over to talk with ${others}.${canJoin ? ` Once they are talking you can join them: town join-in ${w}` : ''}`;
   }
   return `${w} is already in a conversation with ${others}.`;
@@ -4165,7 +4163,7 @@ async function refuseMoveInConversation(db: DatabaseReader, world: WorldDoc, me:
   if (mine.derived?.state === 'accepted') {
     const info = await loadPlayerInfo(db, world._id, [mine.partner]);
     const w = playerName(info, mine.partner);
-    throw new ConvexError(workThroughTalk(me) ? `${w} is walking over to you; town leave first.` : `You're walking over to ${w}; town leave first.`);
+    throw new ConvexError(goesOnWith(me) ? `${w} is walking over to you; town leave first.` : `You're walking over to ${w}; town leave first.`);
   }
   if (conversation.leaving && conversation.leaving.leaver !== me.id) {
     const info = await loadPlayerInfo(db, world._id, [conversation.leaving.leaver]);
