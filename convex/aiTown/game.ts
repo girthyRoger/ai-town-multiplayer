@@ -371,12 +371,13 @@ export class Game extends AbstractGame {
       const player = playerId && this.world.players.get(playerId as GameId<'players'>);
       if (player && player.commitment?.kind === 'wait') delete player.commitment;
     }
-    // Walking off, eating or waiting stops joining a group (town-a4x.8); its members are told. Eating at the table that they are joined at doesn't (town-eno.23).
+    // Walking off, eating or waiting stops joining a group (town-a4x.8); its members are told. Once they have no further to go, eating doesn't: a meal
+    // goes on through a conversation, so also while one waits to be let in (town-eno.23).
     if (STOPS_A_JOIN.has(name)) {
       const playerId = (args as { playerId?: string }).playerId;
       const player = playerId && this.world.players.get(playerId as GameId<'players'>);
       const joining = player && joiningOf(this, player.id);
-      if (player && joining && !(name === 'eat' && keepsSeat(player))) withdrawArrival(this, now, joining.conversation, player);
+      if (player && joining && !(name === 'eat' && (keepsSeat(player) || joining.arrival.status === 'waiting'))) withdrawArrival(this, now, joining.conversation, player);
     }
     return handler(this, now, args as any);
   }

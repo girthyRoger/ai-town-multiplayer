@@ -142,8 +142,8 @@ test('five have a supper: four sit and one stands, all in one talk that nobody g
     for (const joiner of ['p:2', 'p:5']) {
       input('joinIn', { playerId: joiner, conversationId: talk.id });
       pass(1);
-      // Who eats while they wait on their chair is still waiting.
-      if (joiner === 'p:2') input('eat', { playerId: joiner, food: 'bread' });
+      // Who eats while they wait to be let in, on their chair or beside the table, is still waiting.
+      input('eat', { playerId: joiner, food: 'bread' });
       input('welcome', { playerId: 'p:4', conversationId: talk.id, joiner });
       pass(1);
     }

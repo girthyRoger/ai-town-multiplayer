@@ -2996,7 +2996,7 @@ export const moveTo = mutation({
       const inView = map ? asTold(args.contract, thingsFrom(world, me, map, (id) => playerName(info, id), undefined, carry)).filter((t) => t.kind === kind) : [];
       if (inView.length === 0) memory = remembered();
       if (nearest && inView.length === 0 && !memory) {
-        throw new ConvexError(`You can't see ${lies ? `any ${some(kind)}` : aThing(kindName(args.contract, kind))} from here.`);
+        throw new ConvexError(`You can't see ${lies ? `any ${some(kind)}` : aThing(kindName(args.contract, alike.length > 1 ? meant! : kind))} from here.`);
       }
       // Of fields, their own before anyone else's.
       const thing = nearest ? inView.find((t) => t.kind === SOIL && t.mine) ?? inView[0] : inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
