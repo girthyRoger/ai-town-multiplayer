@@ -58,7 +58,7 @@ import type { Worn } from './foodWear';
 import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
 import { HOME_FEELS, homeWordOf } from './comfort';
-import { hasFire, litFireNear, setLogs } from './fires';
+import { burnsLogs, litFireNear, setLogs } from './fires';
 import { guestHasSlept } from './guests';
 import { payerGone } from './paidFor';
 import { isStore, setStored, storeHolds, storeKind, storesInReach, takeSpoiled } from './stores';
@@ -2119,7 +2119,7 @@ export const playerInputs = {
   setContents: inputHandler({
     args: { thingId: v.string(), water: v.optional(v.number()), flour: v.optional(v.number()), wood: v.optional(v.number()), goods: v.optional(v.array(v.object({ kind: v.string(), count: v.number() }))) },
     handler: (game, now, { thingId, wood, goods = [], ...held }) => {
-      const fire = game.worldMap.things.find((t) => t.id === thingId && hasFire(t.kind));
+      const fire = game.worldMap.things.find((t) => t.id === thingId && burnsLogs(t.kind));
       if (fire && wood !== undefined) setLogs(game.world.things, fire, wood);
       for (const [kind, count] of [...Object.entries(held), ...goods.map((g) => [g.kind, g.count] as const)]) {
         if (count === undefined) continue;
