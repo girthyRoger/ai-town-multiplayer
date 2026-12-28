@@ -1,6 +1,6 @@
 // The life of what stands, in the engine (epics town-beo and town-b4k): it is repaired, and what nobody used for long is given
 // up. The rules on plain data are in upkeep.ts.
-import { PIECE_ENERGY } from './building';
+import { PIECE_ENERGY, PIECE_MS } from './building';
 import type { BuildEndReason } from './buildText';
 import { townOf } from './command';
 import { thingsInReach } from './containers';
@@ -35,6 +35,7 @@ export function tickRepairing(game: Game, player: Player, dt: number, work: Repa
     }
     time -= work.left;
     work.done += 1;
+    player.practise(game, 'repairing', PIECE_MS);
     repairPiece(states, thing, player);
     careFor(placed, thing.id);
     if (repairOf(thing.kind)!.tool) player.useTool(game, 'hammering');

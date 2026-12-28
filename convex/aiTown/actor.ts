@@ -2,6 +2,7 @@ import type { Point, Vector } from '../util/types';
 import type { Commitment } from './commitment';
 import type { Crafting } from './crafting';
 import type { Farming, Tilling } from './farming';
+import type { Practice } from './practice';
 import type { MaybeOut } from './rest';
 import type { Carrying } from './stacks';
 import type { Eating } from './things';
@@ -19,10 +20,12 @@ export type Actor = {
   /** The tools at hand, BELT of them at most (belt.ts). */
   belt?: Carrying[];
   /** On a chair: where they get up to, and put things down. */
-  seat?: { beside: Point };
+  seat?: { thingId?: string; beside: Point };
   coins?: number;
   /** The game time in good spirits that they have had in the chapter, where that is what counts (chapter.ts). */
   goodTime?: number;
+  /** Their trade, and the work it comes of, in a chapter in which there are any (practice.ts). */
+  practice?: Practice;
   /** The books they have bought (books.ts). */
   books?: string[];
   human?: string;

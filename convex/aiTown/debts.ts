@@ -22,7 +22,7 @@ import { Carrying, freshness, stackLimit, together } from './stacks';
 import { countOf, leastWorn } from './tally';
 import type { Takings, TookIn } from './takings';
 import { isTool } from './tools';
-import { wearWord } from './wear';
+import { worstWord } from './wear';
 import { COINS, Offer, handsReach } from './trades';
 
 /** The day of the chapter running; undefined: none is. */
@@ -167,7 +167,7 @@ export function planPay(town: Town, { playerId, chapter, debt: number, count }: 
     return cant({ reason: 'lacks', ...(what === COINS ? { coins } : holding?.count ? { holding } : {}) });
   }
   if (what !== COINS && freshness(has[0]) === 'stale') return cant({ reason: 'stale' });
-  if (has.slice(0, pays).some((g) => wearWord(g.wear))) return cant({ reason: 'worn' });
+  if (worstWord(has.slice(0, pays))) return cant({ reason: 'worn' });
   const why = cantTakeIt(town, who, debt, pays);
   // Into their hands if it can be, and else through the town, next to the board.
   if (why && !atBoard(town.things, who)) return cant({ reason: why });
@@ -228,7 +228,7 @@ export function applyPay(town: Town, who: Actor, { debt, count, through }: PayPl
   } else {
     const given = who.carrying!;
     if (through) debt.owed.gone || keepGoods(world.kept, debt.owed.character, { ...given, count });
-    else other!.carrying = together(what, other!.carrying, { count, age: given.age });
+    else other!.carrying = together(what, other!.carrying, { ...given, count });
     if (given.count > count) who.carrying = { ...given, count: given.count - count };
     else delete who.carrying;
   }

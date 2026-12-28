@@ -17,6 +17,7 @@ import { EatingFood, FOODS, WHOLE_MEAL, eatingFood, foodSeen } from './foods';
 import { BERRIES, BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told, wordFor } from './stacks';
 import { aThing, listNames } from './names';
 import { MILLSTONE } from './fittings';
+import { handSpeed } from './practice';
 import type { FeeDue, NotLet, Unpaid } from './rents';
 import type { StopEatingReason, ThingDef, ThingState } from './things';
 import { wearByMaking, wornOutAt } from './upkeep';
@@ -39,7 +40,7 @@ export { COOK_MS, LOAF_MS };
 // all they carry. Baking and cooking: at which oven or fire pit, the game time left on this one, how many are done,
 // how many were asked for (absent: as many as they can), what is made (absent: bread, or cooked fish; recipes.ts), and
 // the raw fish still on the fire. Fishing: at which spot, the game time left to the
-// next fish, how many are caught, and what the time after it is worked out from. Chopping: which tree, the game
+// next fish, how many are caught, what the time after it is worked out from, and how long this one takes at the usual speed (`wait`; absent in work saved by an older release). Chopping: which tree, the game
 // time left until it is down, how much wood it left (0 until then), and what that is worked out from. Making tools at a
 // workbench (town-p59.8): as cooking, with the wood for all of them on it from the start. Smelting and forging in a smithy, as
 // baking; gutting fish, as cooking, but at no thing (town-beo.7, town-beo.8). Mining (town-beo.6): at which rock, the game time
@@ -65,7 +66,7 @@ export const craftingValidator = v.union(
   v.object({ doing: v.literal('mining'), thingId: v.string(), left: v.number(), done: v.number(), count: v.number(), ...inSpirits }),
   // Logs into planks at a saw bench (town-r1r.2): as cooking, with all the logs on the bench from the start.
   v.object({ doing: v.literal('sawing'), ...made }),
-  v.object({ doing: v.literal('fishing'), ...seeded }),
+  v.object({ doing: v.literal('fishing'), ...seeded, wait: v.optional(v.number()) }),
   v.object({ doing: v.literal('chopping'), ...seeded }),
   // At which site, what is being built there, the game time left on this piece, and how many they have worked in (building.ts).
   v.object({ doing: v.literal('building'), thingId: v.string(), what: v.string(), left: v.number(), done: v.number(), ...inSpirits }),
@@ -80,6 +81,7 @@ export const CRAFTED: Pick<ReturnType<typeof eachWork<'ended'>>, Craft> = eachWo
 export type Making = Extract<Crafting, { doing: Make }>;
 /** Work that chance has a part in, begun by a command with a seed (chance.ts). */
 export type Seeded = Extract<Crafting, { seed: number }>;
+export type Fishing = Extract<Crafting, { doing: 'fishing' }>;
 
 /** Who of these is at some work at a thing, if anyone: one at a time fishes at a spot, cuts a tree, or mines a rock. */
 export const workerAt = <P extends { crafting?: Crafting }>(players: Iterable<P>, doing: Seeded['doing'] | 'mining', thingId: string): P | undefined =>
@@ -147,7 +149,7 @@ export function workMill(things: ThingDef[], states: Map<string, ThingState>, wh
   const plan = planMill(things, who, () => undefined, states);
   if (!plan.ok) return plan.reason === 'none' ? 'gone' : plan.reason === 'wornOut' ? 'wornOut' : 'otherKind';
   work.worked += dt;
-  if (work.worked < workTime(plan.count * MILL_MS, work)) return undefined;
+  if (work.worked < workTime(plan.count * MILL_MS, { ...work, speed: handSpeed(who, 'milling') })) return undefined;
   who.carrying = { kind: FLOUR, count: plan.count };
   wearByMaking(states, plan.thing);
   used(plan.thing);

@@ -152,9 +152,15 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // `jobsToTake`, how many there are, next to the board, on look's `me`; `posts` in the reply to `job`; the section `jobsToTake`; and `jobs` in what is `known` of the board.
 // 0.4.25 adds the upstairs of a smithy, a bakery and a mill (town-1cf.1): `stairs`; the thing kind `stairs`, with the states `up` and `down`, told to an
 // older CLI as a `door`, which its `door` goes through; `floor` and `building` on `inside` of look's `me`; and `way` `up` and `down` on the event `door`.
+// 0.4.26 adds the table in a house (town-eno.23): `sit` there, also among its `actions`, with `text`, where one sits and with whom, in its reply; on the
+// thing `table`, `state`, `sitters` and `freeChairs`, and `put`, `eat` and `grab` of food; `here` in the reply to `joinIn`; `keepsSeat` on the event
+// `accepted`; and `beds`, how many, and `free` in the board's section `beds`. A CLI from 0.4.23 on, which is told of tables, sets out food and eats it there, but is not seated.
 // A chapter that is won by good days (town-3fb.17) is told to any CLI that is told of chapters, with no addition of its own: `goodDays` in `standing`, in
 // `character` and on the event `chapter` (`ended`), whose `score` is `goodDays` when it tells the rule; and, in the board's section `standings`,
 // `byGoodDays`, with `goodDays` in place of `coins` for each character. Mood changes nothing in the speed of work then, so no `spiritsText` is told.
+// 0.4.28 adds better furniture, and its wear (town-eno.28): `iron bed`, `iron chest`, `iron lantern`, `copper hen` and `cushioned chair`, goods and thing kinds;
+// a placed iron bed is told to an older CLI as a `bed`, and an iron chest as a `chest`. `wear` on furniture, carried, placed, stored and offered, where it can be
+// `worn out` too, and `repair` among the `actions` of what is placed, are told to any CLI that is told of the wear of tools and of what stands.
 export const SERVED_CONTRACTS = ['0.4.29', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */
@@ -222,6 +228,12 @@ export const FURNITURE_CONTRACT = '0.4.23';
 export const POSTS_CONTRACT = '0.4.24';
 /** The contract that adds the stairs to an upper floor (town-1cf.1). */
 export const STAIRS_CONTRACT = '0.4.25';
+/** The contract that adds sitting at the table in a house (town-eno.23). */
+export const TABLE_CONTRACT = '0.4.26';
+/** The contract that adds trades: the work a character is quicker at (town-3fb.21). */
+export const PRACTICE_CONTRACT = '0.4.27';
+/** The contract that adds the better pieces of furniture (town-eno.28). */
+export const BETTER_FURNITURE_CONTRACT = '0.4.28';
 /** The contract that adds changing the terms of a job or a debt (town-g8u.24). */
 export const TERMS_CONTRACT = '0.4.29';
 

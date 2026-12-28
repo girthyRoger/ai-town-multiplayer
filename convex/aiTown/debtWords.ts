@@ -6,7 +6,7 @@
 import { coinsText } from './chapter';
 import type { BoardDebt, CantPay, Debt, DebtChange, DebtNews, DebtTerms, Payment } from './debt';
 import { HANDS, outColdText } from './rest';
-import { areSeveral, told, wordFor } from './stacks';
+import { areSeveral, told, tooWorn, wordFor } from './stacks';
 
 /** "5 flour", "10 coins", "3 fresh bread" */
 export const amountText = (what: string, count: number, looks?: string) => (what === 'coins' ? coinsText(count) : told({ kind: what, count }, looks));
@@ -91,7 +91,7 @@ export function cantPayText(cant: CantPay, { number, with: other, what, left }: 
     case 'stale':
       return `Your ${what} is not fresh. ${owed}`;
     case 'worn':
-      return `Your ${wordFor(what, count)} ${areMany(what, count) ? 'are' : 'is'} nearly worn out. ${owed}`;
+      return `Your ${wordFor(what, count)} ${areMany(what, count) ? 'are' : 'is'} ${tooWorn(what)}. ${owed}`;
     case 'apart':
       return `${other} is not within reach. ${owed}`;
     case 'otherAsleep':

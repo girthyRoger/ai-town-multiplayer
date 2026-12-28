@@ -9,6 +9,7 @@ import { FURNITURE, PlaceFor, isFurniture } from './furniture';
 import type { TimedKind } from './mood';
 import type { Placed } from './placed';
 import type { ThingState } from './things';
+import { WORN_OUT } from './wear';
 
 /** From the least up. */
 export const HOME_WORDS = ['bare', 'plain', 'comfortable', 'fine'] as const;
@@ -44,8 +45,11 @@ export function wordFor(building: string, kinds: ReadonlySet<string>, better: nu
 export function homeWordOf(placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>, building: string | undefined): HomeWord | undefined {
   const home = building === undefined ? undefined : placed.get(building);
   if (!home || home.site || !spotsOf(home.kind).some(({ kind }) => kind === 'bed')) return undefined;
+  // What is worn out does nothing for a home until it is repaired, and nothing does in a building that is.
+  const isWornOut = ({ id }: Placed) => (states.get(id)?.wear ?? 0) >= WORN_OUT;
+  if (isWornOut(home)) return 'bare';
   const inIt = [...placed.values()].filter((p) => p.area === building && !p.site);
-  const pieces = inIt.filter((p) => isFurniture(p.kind)).map((p) => FURNITURE[p.kind]);
+  const pieces = inIt.filter((p) => isFurniture(p.kind) && !isWornOut(p)).map((p) => FURNITURE[p.kind]);
   const there = Object.entries(COMFORTS).filter(([, needs]) => needs.every((goes) => pieces.some((p) => p.goes === goes)));
   const kinds = new Set(there.map(([kind]) => kind));
   if (inIt.some((p) => hasFire(p.kind) && isLit(states, p))) kinds.add(WARMTH);

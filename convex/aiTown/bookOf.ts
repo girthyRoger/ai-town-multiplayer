@@ -6,7 +6,9 @@ import { SMITHY_CONTRACT, knows } from '../contract';
 import { TITLES } from './books';
 import { BUILDS, WORKBENCH, isBuild } from './builds';
 import { burnsLogs, worksAs } from './fires';
+import { isFurniture } from './furniture';
 import { aThing, capital, listNames } from './names';
+import { TABLE } from './furniture';
 import { PUBLIC_HOUSE } from './publicHouse';
 import { BookId, RECIPES } from './recipeTable';
 import { CROPS } from './soil';
@@ -36,14 +38,15 @@ export const BOOK_OF = {
   recipes: (makes: string) => RECIPES[makes]?.book,
   // How it is repaired is told with what it is built of; so is what is repaired and was never built by itself.
   builds: (kind: string): BookId => (kind === WORKBENCH ? 'tools' : 'building'),
-  fittings: (): BookId => 'building',
+  // Furniture that is forged is in the book that has how.
+  fittings: (fitting: string): BookId => (isFurniture(fitting) ? RECIPES[fitting].book : 'building'),
   tools: (): BookId => 'tools',
   works: (work: string): BookId | undefined => WORK[work as WorkKind],
   crops: (): BookId => 'farming',
   foods: (): BookId => 'cooking',
   fires: (fire: string): BookId => (burnsLogs(fire) ? 'cooking' : 'smithing'),
-  // What a thing holds is told with what is made there.
-  containers: (container: string) => Object.values(RECIPES).find(({ at, from }) => at === worksAs(container) && from === 'thing')?.book,
+  // What a thing holds is told with what is made there, or eaten there.
+  containers: (container: string): BookId | undefined => container === TABLE ? 'cooking' : Object.values(RECIPES).find(({ at, from }) => at === worksAs(container) && from === 'thing')?.book,
   // How many of them the arms carry, how long they keep, and what the town's stand pays.
   goods: (kind: string): BookId | undefined => RECIPES[kind]?.book ?? (Object.hasOwn(CROPS, kind) ? 'farming' : isScrap(kind) ? 'smithing' : otherGoods()[kind]),
   stores: (): BookId => 'building',
@@ -68,7 +71,7 @@ export const recipeTold = (makes: string, reader?: Reader) => bookTells(RECIPES[
 /** What rough shelter takes is told for nothing (town-4rn.22): "A straw bed is built of 5 wheat, with bare hands." */
 export const shelterTold = (kind: string) => `${capital(aThing(kind))} is built of ${listNames(Object.entries(BUILDS[kind].takes).map(([goods, count]) => told({ kind: goods, count })))}, with bare hands.`;
 /** Of something that is built, or built into a house; `name`: what players call it. */
-export const buildTold = (kind: string, name: string, reader?: Reader) => isShelter(kind) ? shelterTold(kind) : bookTells(isBuild(kind) ? BOOK_OF.builds(kind) : BOOK_OF.fittings(), `what ${aThing(name)} is built of`, reader);
+export const buildTold = (kind: string, name: string, reader?: Reader) => isShelter(kind) ? shelterTold(kind) : bookTells(isBuild(kind) ? BOOK_OF.builds(kind) : BOOK_OF.fittings(kind), `what ${aThing(name)} is built of`, reader);
 /** Of something that is repaired. */
 export const repairTold = (kind: string, name: string, reader?: Reader) => bookTells(BOOK_OF.builds(kind), `what ${aThing(name)} is repaired with`, reader);
 

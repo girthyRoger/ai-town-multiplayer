@@ -13,15 +13,15 @@ import { boardDebtText } from '../../convex/aiTown/debtWords.ts';
 import { boardJobText, boardPostText } from '../../convex/aiTown/jobWords.ts';
 import { Field, cellsText, doneBy, fieldParts } from '../../convex/aiTown/fields.ts';
 import { MAX_LOGS, burnsLogs, fireView } from '../../convex/aiTown/fires.ts';
+import { tableFood } from '../../convex/aiTown/tableFood.ts';
 import { capital, listNames } from '../../convex/aiTown/names.ts';
 import type { Placed } from '../../convex/aiTown/placed.ts';
 import { RENTS, isByNight } from '../../convex/aiTown/rents.ts';
 import type { Order, Ware } from '../../convex/aiTown/shelves.ts';
 import { CROPS, isBare, stageOf, waits } from '../../convex/aiTown/soil.ts';
-import { STACK_KINDS, WOOD, freshness, told } from '../../convex/aiTown/stacks.ts';
+import { STACK_KINDS, WOOD, freshness, isOneThing, told } from '../../convex/aiTown/stacks.ts';
 import { isShelter, strawOf } from '../../convex/aiTown/shelter.ts';
 import { ThingDef } from '../../convex/aiTown/things.ts';
-import { isTool } from '../../convex/aiTown/tools.ts';
 import { WORN_OUT } from '../../convex/aiTown/wear.ts';
 import { buildingStage, isBuilding, materialsOf, ownerOf } from '../buildings.ts';
 import { shelvesOn } from '../counters.ts';
@@ -47,6 +47,7 @@ const PARTS: Record<PanelPart, (props: Props) => ReactNode> = {
   wear: Wear,
   fire: Fire,
   holds: Holds,
+  food: FoodSetOut,
   fee: Fee,
   sleeper: Sleeper,
   stored: Storage,
@@ -96,6 +97,15 @@ function Holds({ game, thing }: Props) {
   return (
     <Inset label="Ingredients">
       <GoodsRow goods={goods} none="Nothing in it." />
+    </Inset>
+  );
+}
+
+/** What is set out on a table, for anyone. */
+function FoodSetOut({ game, thing }: Props) {
+  return (
+    <Inset label="On the table">
+      <GoodsRow goods={tableFood(game.world.things, thing).map((f) => ({ ...f, stale: freshness(f) === 'stale' }))} none="No food." />
     </Inset>
   );
 }
@@ -415,13 +425,13 @@ function Storage({ thing: { id, kind }, worldId, game }: Props) {
 const KINDS = Object.keys(STACK_KINDS);
 type Good = { kind: string; count: number; freshness?: string; wear?: number };
 const MOST_APART = 5;
-/** Goods in the order of their kinds, only those that there are, as they can be of more kinds than fit in a panel (town-3fb.14). Each tool is by itself, the least worn first, but for many worn alike: a chest has no limit. */
+/** Goods in the order of their kinds, only those that there are, as they can be of more kinds than fit in a panel (town-3fb.14). Each tool, or piece of furniture, is by itself, the least worn first, but for many worn alike: a chest has no limit. */
 function Goods({ goods }: { goods: Good[] }) {
   const sorted = [...goods].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (a.wear ?? 0) - (b.wear ?? 0));
   return (
     <div className="flex flex-wrap gap-2">
       {sorted.flatMap(({ kind, count, freshness: looks, wear }, i) =>
-        isTool(kind) ? (count > MOST_APART ? [count] : Array<number>(count).fill(1)).map((many, n) => <Socket key={`${i}-${n}`} item={{ kind, count: many, wear }} />) : [<Slot key={i} kind={kind} count={count} stale={looks === 'stale'} />],
+        isOneThing(kind) ? (count > MOST_APART ? [count] : Array<number>(count).fill(1)).map((many, n) => <Socket key={`${i}-${n}`} item={{ kind, count: many, wear }} />) : [<Slot key={i} kind={kind} count={count} stale={looks === 'stale'} />],
       )}
     </div>
   );
@@ -449,6 +459,15 @@ function Board({ worldId }: Props) {
               </div>
             ))}
             <p className="text-center text-sm mt-1">{section.asOf ? WRITTEN_UP[section.asOf] : 'Nothing is written up yet.'}</p>
+          </div>
+        ) : section.kind === 'trades' ? (
+          <div key="trades" className="ui-paper">
+            <h3>Trades</h3>
+            {section.lines.map((line) => (
+              <p key={line} className="break-words">
+                {line}
+              </p>
+            ))}
           </div>
         ) : section.kind === 'jobsToTake' ? (
           <div key="jobsToTake" className="ui-paper">

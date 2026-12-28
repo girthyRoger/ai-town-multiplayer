@@ -109,10 +109,13 @@ export const FEELINGS = {
   atePumpkinPie: { cause: 'ate a pumpkin pie', starts: 'You ate a pumpkin pie', strength: 20, living: true, lastsMs: DAY_MS },
   wonAtDraughts: { cause: 'beat {who} at draughts', starts: 'You beat {who} at draughts', strength: 5, lastsMs: DAY_MS },
   lostAtDraughts: { cause: 'lost to {who} at draughts', starts: 'You lost to {who} at draughts', strength: -5, lastsMs: DAY_MS },
-  // Two or more ate in one conversation (Conversation.mealEaten, town-eno.25). One at a time, whoever it was with. No part of how one
+  // Two or more ate in one conversation (Conversation.mealEaten, town-eno.25), or at one table, which gives those who sit there
+  // SEATED_MEAL times as much (tableMeals.ts, town-eno.23). One at a time, whoever it was with. No part of how one
   // lives: nobody gets used to it.
   sharedMeal: { cause: 'shared a meal with {with}', starts: 'You shared a meal with {with}', strength: 5, lastsMs: DAY_MS },
 } as const satisfies Record<string, FeelingDef>;
+/** How much of the strength of `sharedMeal` a meal at a table gives whoever sits there. */
+export const SEATED_MEAL = 2;
 export type FeelingKind = keyof typeof FEELINGS;
 /** The kinds that last a time: those that something happening starts. */
 export type TimedKind = { [K in FeelingKind]: (typeof FEELINGS)[K] extends { lastsMs: number } ? K : never }[FeelingKind];
@@ -304,9 +307,9 @@ export function feelingsView(saved: SavedMood): FeelingView[] {
 export const lowers = (kind: FeelingKind) => isFeelingKind(kind) && FEELINGS[kind].strength < 0;
 
 /** "You ate a bread: it lifts your mood somewhat." */
-export function feelingText(kind: string, who?: string, shared?: string[]): string | undefined {
+export function feelingText(kind: string, who?: string, shared?: string[], share?: number): string | undefined {
   const known = knownKind(kind);
-  return known && `${about(feelingDef(known).starts, who, shared)}: it ${effectText(feelingDef(known))}.`;
+  return known && `${about(feelingDef(known).starts, who, shared)}: it ${effectText(feelingDef(known), share)}.`;
 }
 
 /** The kinds held now. */
