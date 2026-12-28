@@ -1,8 +1,8 @@
 // Where two players who agreed to talk meet (town-6wn). They meet on the shortest walk between
 // them, round the lake or any other obstacle, each walking about half of it: the inviter to the
 // middle of the walk, the invitee to the cell next to it. Walks are measured as the engine walks
-// (movement.ts: one cell east, west, north or south at a time over walkable cells); other players
-// are left out, as they move. Used by the engine to walk the players, and by the player API to
+// (movement.ts: one cell east, west, north or south at a time over walkable cells); players who are
+// walking are left out, as they move on. Used by the engine to walk the players, and by the player API to
 // say at once when two players can't reach each other at all.
 import { movementSpeed } from '../../data/characters';
 import { COLLISION_THRESHOLD, CONVERSATION_DISTANCE, INVITE_TIMEOUT } from '../constants';
@@ -38,9 +38,14 @@ const cellOf = (map: GridMap, p: Point) => ({
 
 /**
  * The shortest walk from `from` to `to`, as the cells walked through, both ends included (one
- * cell when they are on the same cell). Null when there is no way at all.
+ * cell when they are on the same cell). Null when there is no way at all. `standing`: where others stand still; the way goes
+ * round them where it can (town-s8l), and as if they were not there where it can't, as they may yet move on.
  */
-export function shortestWalk(map: GridMap, from: Point, to: Point): Point[] | null {
+export function shortestWalk(map: GridMap, from: Point, to: Point, standing: Point[] = []): Point[] | null {
+  return (standing.length ? walkPast(map, from, to, standing) : null) ?? walkPast(map, from, to, []);
+}
+
+function walkPast(map: GridMap, from: Point, to: Point, standing: Point[]): Point[] | null {
   const start = cellOf(map, from);
   const end = cellOf(map, to);
   const index = (x: number, y: number) => x * map.height + y;
@@ -66,7 +71,7 @@ export function shortestWalk(map: GridMap, from: Point, to: Point): Point[] | nu
       const nx = x + dx;
       const ny = y + dy;
       // The other player's own cell counts as reachable even if they stand somewhere odd.
-      const open = walkable(map, nx, ny) || (nx === end.x && ny === end.y);
+      const open = (walkable(map, nx, ny) && !standing.some((p) => distance(p, { x: nx, y: ny }) < COLLISION_THRESHOLD)) || (nx === end.x && ny === end.y);
       if (open && nx >= 0 && ny >= 0 && nx < map.width && ny < map.height && prev[index(nx, ny)] === -1) {
         prev[index(nx, ny)] = index(x, y);
         queue.push({ x: nx, y: ny });
@@ -120,9 +125,9 @@ export type MeetingPlan = {
   steps: number;
 };
 
-/** Where an inviter and an invitee meet, or null when they can't reach each other at all. */
-export function meetingPlan(map: GridMap, inviter: Point, invitee: Point): MeetingPlan | null {
-  const walk = shortestWalk(map, inviter, invitee);
+/** Where an inviter and an invitee meet, or null when they can't reach each other at all. `standing`: see shortestWalk. */
+export function meetingPlan(map: GridMap, inviter: Point, invitee: Point, standing: Point[] = []): MeetingPlan | null {
+  const walk = shortestWalk(map, inviter, invitee, standing);
   if (!walk) {
     return null;
   }
