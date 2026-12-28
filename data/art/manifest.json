@@ -570,7 +570,6 @@
       "health-fill": { "src": "bars", "x": 54, "y": 88, "w": 27, "h": 3 },
       "health-icon": { "src": "bars", "x": 130, "y": 101, "w": 10, "h": 8 },
       "berry-bush": { "src": "bushes", "x": 48, "y": 128, "w": 48, "h": 32, "minus": { "x": 48, "y": 0 } },
-      "eating": { "src": "emojis", "x": 128, "y": 112, "w": 16, "h": 16 },
       "scroll-track": { "src": "uiExtras", "x": 20, "y": 49, "w": 6, "h": 46 },
       "scroll-handle": { "src": "uiExtras", "x": 37, "y": 114, "w": 6, "h": 12 },
       "draughts-table": { "src": "interiorTables", "x": 5, "y": 293, "w": 22, "h": 22 },
