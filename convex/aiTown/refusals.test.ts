@@ -12,6 +12,7 @@ import { FITTINGS } from './fittings';
 import { misfitText } from './ground';
 import { recipeTold } from './bookOf';
 import { RECIPES } from './recipeTable';
+import { BOARDED_HOUSE, boardedState, boardedText } from './publicHouse';
 import * as refusals from './refusals';
 import { HELD, PLAN, recipeAmountsIn, refusalTexts, refusalsGivingAway } from './refusals.forTests';
 import { rentRefusal } from './rents';
@@ -125,6 +126,16 @@ test('and that book has it: what is made, built and repaired is told in the one 
   for (const [name, text] of named) expect({ name, there: wholeBook(sentTo(text).book).includes(name) }).toEqual({ name, there: true });
   const mending = Object.keys(repairs()).filter((kind) => !/to mend what is worn out takes/.test(wholeBook(sentTo(repairRefusal({ reason: 'noMaterials', kind })).book)));
   expect(mending).toEqual([]);
+});
+
+test('the one amount that a refusal tells is what the public house takes, which has the books inside; and it sends nobody to them (town-b4k.10)', () => {
+  const boarded = new Map([['public-house', boardedState()]]);
+  // It takes one kind of goods, so nobody has `enough` of one and is short of another.
+  const { enough: _, ...refused } = refusalTexts(repairRefusal as never, { more: { kind: BOARDED_HOUSE } });
+  const told = [boardedText(boarded, NEWEST), ...Object.values(refused)];
+  expect(told.length).toBeGreaterThan(2);
+  for (const text of told) expect(text).not.toMatch(/book/);
+  expect(told.filter((text) => /\b30\b/.test(text))).toEqual([told[0]]);
 });
 
 test('what kind of thing is lacking is said, where it is no cost: wood to burn, and what a site has none of yet', () => {

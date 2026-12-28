@@ -123,7 +123,7 @@ const talk = (...ids: string[]): SerializedWorld['conversations'][number] => ({
 
 const tileOf = (classId: string) => Number(Object.entries(TILE_CLASS).find(([, c]) => c === classId)![0]);
 /** A chest, a stand and a barrel in reach of Rosa and Bo, a barrel and an oven in reach of Cy, a tile of the pond in reach of Rosa, and flowers further west. */
-function meadow({ placed = [], grove }: Start) {
+function meadow({ placed = [], grove, world }: Start) {
   // What somebody put up is where the map has its own.
   const map = makeMap([...THINGS.filter(({ cells: [[x, y]] }) => !placed.some((p) => p.x === x && p.y === y)), ...(grove ? GROVE : [])]);
   map.bgTiles[0][8][6] = tileOf('water.open');
@@ -131,6 +131,7 @@ function meadow({ placed = [], grove }: Start) {
   const over = map.bgTiles[0].map((column) => column.map(() => -1));
   for (const [x, y] of FLOWERS_AT) over[x][y] = tileOf('ground.flowers');
   map.bgTiles.push(over);
+  if (world?.things?.some((t) => t.id === 'public-house')) map.places = [...(map.places ?? []), { id: 'public-house', name: 'the public house', description: '', cells: [[3, 9], [4, 9], [3, 10], [4, 10]], classId: 'building.publicHouse', height: 3, blocksSight: true }];
   return map;
 }
 
@@ -672,6 +673,8 @@ const CASES: Record<keyof typeof COMMANDS, Case[]> = {
   repair: [
     ['a building, from outside, with a hammer, in the mood it was sent in', { players: atSite({ ...MALLET, ...wood(9) }), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1', count: 3, spirits: 'happy', because: 'It leaks' }], 'done'],
     ["another's workbench, with bare hands; they were tilling", { players: atSite({ ...wood(2), tilling: { x: 2, y: 9, left: 9 } }), placed: [site('workbench', {}, { site: undefined, state: { wear: 80 }, owner: { character: 'human p:2', name: 'Bo' } })] }, ['repair', { playerId: 'p:1' }], 'done'],
+    ['the public house, boarded up, with bare hands', { players: atSite(wood(9)), world: { things: [{ id: 'public-house', wear: 40 }] } }, ['repair', { playerId: 'p:1' }], 'done'],
+    ['the public house with no wood', { players: atSite(), world: { things: [{ id: 'public-house', wear: 40 }] } }, ['repair', { playerId: 'p:1' }], "Can't repair: noMaterials"],
     ['no hammer', { players: atSite(wood(9)), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't repair: noHammer"],
     ['nothing to repair it with', { players: atSite(MALLET), placed: [WORN_SMITHY] }, ['repair', { playerId: 'p:1' }], "Can't repair: noMaterials"],
     ['as good as new', { players: atSite({ ...MALLET, ...wood(9) }), placed: [site('smithy', {}, { ...HERS, site: undefined })] }, ['repair', { playerId: 'p:1' }], "Can't repair: notWorn"],

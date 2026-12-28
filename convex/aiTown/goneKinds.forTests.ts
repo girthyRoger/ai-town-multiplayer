@@ -7,6 +7,7 @@ import { oldTown } from './oldTown.forTests';
 import { STUMP } from './reach';
 import { STACK_KINDS } from './stacks';
 import { SOIL, THING_KINDS } from './things';
+import { BOARDED_HOUSE } from './publicHouse';
 import { RUBBLE } from './toldKinds';
 
 const map = defaultWorldMap();
@@ -14,8 +15,8 @@ const map = defaultWorldMap();
 export const isInTown = (kind: string) => isBuild(kind) || kind in FITTINGS || !!map.things?.some((t) => t.kind === kind);
 /** The kinds of thing, and the buildings of the old town, that there are none of and that nobody can build. */
 export function goneKinds(): string[] {
-  // What the game itself makes of others, a felled tree, a mined rock.
-  const made = [STUMP, RUBBLE, SOIL, BUILDING_SITE];
+  // What the game itself makes of others, a felled tree, a mined rock, the public house while it is boarded up.
+  const made = [STUMP, RUBBLE, SOIL, BUILDING_SITE, BOARDED_HOUSE];
   const kinds = Object.keys(THING_KINDS).filter((kind) => !isInTown(kind) && !made.includes(kind) && !(kind in STACK_KINDS));
   const places = (oldTown().places ?? []).map((p) => p.name.replace(/^the /, '')).filter((name) => !map.places?.some((p) => p.name === `the ${name}`) && !isBuild(name));
   return [...kinds, ...places];
