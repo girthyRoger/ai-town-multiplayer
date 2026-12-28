@@ -11,7 +11,7 @@ import { TREE } from './reach';
 import { WATER, some } from './stacks';
 import { kindName } from './telling';
 import { CAN_BE_MINED } from './mining';
-import { SOIL, ThingInView, kindsOf } from './things';
+import { SOIL, STAIRS, ThingInView, kindsOf } from './things';
 import { placeAbout } from './townMap';
 import { PlayerInView, matchName } from './vision';
 import type { Place } from './worldMap';
@@ -39,7 +39,7 @@ function standsText(t: ThingInView): string {
   return sentences(
     count !== undefined
       ? `${t.told ?? `${count} ${some(t.kind)}`} on the ground${freshness ? `, ${freshness}` : ''}`
-      : leadsTo ? `it leads ${state === 'in' ? 'into' : 'out to'} ${leadsTo}` : text ?? word,
+      : leadsTo ? `${t.kind === STAIRS ? 'they lead' : 'it leads'} ${state === 'out' ? 'out to' : t.kind === STAIRS ? `${state} to` : 'into'} ${leadsTo}` : text ?? word,
     fire && `it is ${fire === 'lit' ? 'lit' : 'not lit'}${burns}`,
     holds?.length ? `it holds ${holds.join(', ')}` : undefined,
     ...(Object.keys(AT_IT) as Array<keyof typeof AT_IT>).map((as) => t[as] && `${t[as]} ${t[as] === 'you' ? 'are' : 'is'} ${AT_IT[as]}`),

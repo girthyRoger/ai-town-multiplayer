@@ -6,7 +6,7 @@ import { GROUND_CONTRACT } from '../contract';
 import { distance } from '../util/geometry';
 import type { Point } from '../util/types';
 import type { Actor } from './actor';
-import { areaName, townWidth } from './areas';
+import { floorOf, insideText, townWidth } from './areas';
 import { Cells, boxCells, cellText, shapeText, whereText } from './cells';
 import { MAY_WORK, Soil, cellOf, fieldName, ownFieldText, partsByCells, reaches, unnamedFieldText } from './fields';
 import { GroundTown, openPatches } from './ground';
@@ -98,7 +98,9 @@ export const mineTold = (town: { soil: Soil; placed: ReadonlyMap<string, Placed>
 export function surroundings({ me: { position, inside }, map, soil, states }: Omit<GroundLook, 'placed'>) {
   if (inside) {
     const out = map.things?.find((t) => t.kind === DOOR && t.area === inside)?.to;
-    return { room: `You are inside ${areaName(map.areas, inside)}${out ? `; its door leads out to ${cellText({ x: out[0], y: out[1] })}` : ''}.` };
+    const floor = floorOf(map.areas, inside);
+    const ways = [...(out ? [`its door leads out to ${cellText({ x: out[0], y: out[1] })}`] : []), ...(floor ? [`its stairs lead ${floor === 'upstairs' ? 'down' : 'up'}`] : [])];
+    return { room: `You are ${insideText(map.areas, inside)}${ways.length ? `; ${ways.join(', and ')}` : ''}.` };
   }
   const water = cellsNear(position, map, (x, y) => tileProps(topTile(map, x, y))?.classId === 'water.open');
   const trees = (map.things ?? []).filter((t) => isTree(t) && !isFelled(states, t.id)).flatMap((t) => t.cells.filter(isNear(position)));

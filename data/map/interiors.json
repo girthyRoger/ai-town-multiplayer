@@ -18,6 +18,8 @@
     "(convex/aiTown/fittings.ts), by kind, the cells of each; one that comes with the building is there from the start. Those",
     "for furniture are by what goes there (convex/aiTown/furniture.ts), the first one filled first. faces: the way that each of",
     "a kind is turned there, in the same order: a chair, to the table.",
+    "stairs: the cells of the stairs to the building's other floor, and the cell where one comes out of them. They are on the",
+    "same cells of both floors (town-1cf.3). An upper floor has them for its only way out, and no entry or exit.",
     "entry: the cell a player arrives on. exit: the cell of the way out (a door, as a thing), in line with the door outside.",
     "tools/art/manifest.mjs turns a layout into the composite image the atlas takes the room's tiles from."
   ],
@@ -92,7 +94,8 @@
       "sprites": [
         { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [76, 131] }
       ],
-      "spots": { "oven": [[[6, 4]]], "counter": [[[9, 7]]] },
+      "spots": { "oven": [[[6, 4]]], "counter": [[[8, 4]]] },
+      "stairs": { "cells": [[9, 6], [9, 7]], "end": [9, 8] },
       "entry": [5, 8],
       "exit": [5, 9]
     },
@@ -146,7 +149,8 @@
       "sprites": [
         { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [76, 131] }
       ],
-      "spots": { "furnace": [[[4, 4]]], "anvil": [[[6, 5]]], "counter": [[[9, 7]]] },
+      "spots": { "furnace": [[[4, 4]]], "anvil": [[[6, 5]]], "counter": [[[8, 4]]] },
+      "stairs": { "cells": [[9, 6], [9, 7]], "end": [9, 8] },
       "entry": [5, 8],
       "exit": [5, 9]
     },
@@ -169,9 +173,28 @@
       "sprites": [
         { "what": "doormat", "src": "rugs", "x": 276, "y": 19, "w": 25, "h": 10, "at": [92, 131] }
       ],
-      "spots": { "millstone": [[[6, 4]]], "counter": [[[9, 7]]] },
+      "spots": { "millstone": [[[6, 4]]], "counter": [[[8, 4]]] },
+      "stairs": { "cells": [[9, 6], [9, 7]], "end": [9, 8] },
       "entry": [6, 8],
       "exit": [6, 9]
+    },
+    "upperRoom": {
+      "_comment": "The floor above a smithy, a bakery and a mill (town-1cf.1): the same shell, with no way out in its wall.",
+      "rows": [
+        ".............",
+        ".............",
+        "..lWWWWWWWr..",
+        "..lwwwwwwwr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..lfffffffr..",
+        "..LbbbbbbbR..",
+        ".............",
+        "............."
+      ],
+      "stairs": { "cells": [[9, 6], [9, 7]], "end": [9, 5] }
     }
   }
 }

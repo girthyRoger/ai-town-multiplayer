@@ -25,6 +25,7 @@ const APPROVED: Record<string, string> = {
   'town:sit': 'player command: sit down at the draughts table next to me, on a free chair (town-7lw.1)',
   'town:draughts': 'player command: ask someone to play draughts, or agree; move, draw, pause, resign (town-7lw.2)',
   'town:door': 'player command: go through the door next to me, into a room or back out (town-4rn.4)',
+  'town:stairs': 'player command: take the stairs next to me to the other floor of the building (town-1cf.1)',
   'town:grab': 'player command: take from the stack within reach into my arms (town-ryd.1)',
   'town:pick': 'player command: pick berries off the bush within reach into my arms (town-eno.9)',
   'town:drop': 'player command: put what I carry on the ground where I stand (town-ryd.1)',

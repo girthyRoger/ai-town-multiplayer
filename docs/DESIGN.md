@@ -125,6 +125,7 @@ This is the part to reimplement on another stack.
 | `sit` | Contract 0.4.8: sit on the free chair nearest me, at the table within reach; `stop` gets me up (see The draughts table) |
 | `draughts [<name>]`, `draughts <move>`, `draughts pause\|draw\|resign` | Contract 0.4.8: ask someone to play draughts, or agree; play a move; pause, offer a draw, or give up (see The draughts table) |
 | `door` | Contract 0.4.4: go through the door next to me, into a building's room or back out (see Rooms inside the buildings) |
+| `stairs` | Contract 0.4.24: take the stairs next to me, up or down (see The floor above a workshop) |
 | `invite <name> [--force]` | Ask a character in view for a one-to-one conversation (`-f`: send it while an invite to me waits, or replace mine); while talking, on contract 0.4, ask them into my conversation |
 | `join-in <name>` / `welcome [<name>]` | Contract 0.4: join the conversation someone in view is in; let someone joining mine in (see Epic town-a4x) |
 | `wait until <...>` / `wait for a while` | Contract 0.4: wait for something, told when it happens (see Epic town-a4x) |
@@ -147,7 +148,7 @@ Each of these calls one function of the town module over HTTP (`POST /api/run/to
 | --- | --- |
 | Coming, going and knowing oneself | `town:version`, `town:join`, `town:leaveWorld`, `town:heartbeat`, `town:character`, `town:look` |
 | Events | `town:listen`, `town:log` |
-| Moving, waiting and resting | `town:move`, `town:moveTo`, `town:stop`, `town:wait`, `town:door`, `town:sleep`, `town:sit`, `town:draughts` |
+| Moving, waiting and resting | `town:move`, `town:moveTo`, `town:stop`, `town:wait`, `town:door`, `town:stairs`, `town:sleep`, `town:sit`, `town:draughts` |
 | Goods | `town:grab`, `town:drop`, `town:put`, `town:pick`, `town:store`, `town:deposit`, `town:withdraw`, `town:eat` |
 | Fields and water | `town:till`, `town:plant`, `town:water`, `town:harvest`, `town:fish` |
 | Making | `town:mill`, `town:bake`, `town:cook`, `town:chop`, `town:make`, `town:mine`, `town:smelt`, `town:saw`, `town:gut` |
@@ -687,6 +688,32 @@ theirs but the sawmill has a room as soon as it stands.
   manifest builds the room's image from the layout (a composite that names it), so a room is one
   stamp on the map. Another layout is an entry in `interiors.json`, a composite and a group in the manifest, and a class in
   `tools/tile-classes/classes.json`.
+
+### The floor above a workshop
+
+A smithy, a bakery and a mill have an upstairs (town-1cf.1): a second room of the same size, empty for now, with no way out but the stairs.
+Houses stay on one floor.
+
+- **An area of its own.** The upper floor has a slot of its own among the rooms (`upper` in the building's row), and its area's id is the building's
+  with `:upstairs` after it (`upstairsOf`). So nobody sees, hears, talks or invites from one floor to the other, by the same rule as between any two
+  rooms, and food keeps there as in any room. What asks about a building, not about a room of it, asks `buildingOf`: the owner being upstairs is a
+  visit, and it is taken down only once both floors are empty; whoever is on either is put out in front of its door.
+- **The stairs** are a thing of the kind `stairs` on each floor, two cells along the right-hand wall, the same two on both. `move to stairs` walks to
+  them; next to them, `stairs` goes up or down, for anyone and for free, also where the use of the furnace has a price. The player comes out at their
+  end, or on the free cell nearest it on that floor. All else is as with a door (`goThrough` in `player.ts`): it ends a walk, a meal, work and a wait,
+  and is refused in a conversation, asleep and fainted. The event is `door` too, with `way` `up` or `down`: "Ada goes upstairs.", "Ada comes up the
+  stairs.", "Ada goes downstairs.", "Ada comes down the stairs."
+- **`look`.** Where there are two floors `me.inside` has `floor` (`upstairs` or `downstairs`) and `building`, its name, beside `id` and `name`. A move
+  to a cell of the other floor is refused, with the way there ("town move stairs, then town stairs").
+- **An older CLI** is told of the stairs as a door that leads into the other floor, and its `door` takes them.
+- **The counter** stands at the back wall in all three, as the stairs need its old place. In a building from before there was an upstairs `addUpstairs`
+  (`placed.ts`) gives it the floor and moves the counter, once, as the engine first loads it. The counter keeps its id, which names the cell it first
+  stood on: its goods, prices, orders and coins are kept by that id, and stay. Whoever stands in the way, and goods on the floor there, go to the
+  nearest free cell.
+- **The page** shows one floor at a time. A tap on the stairs shows the other, the label says which one it is, and following a character follows them
+  up and down.
+- **The layouts** in `data/map/interiors.json` have `stairs`: their `cells`, and the `end`, where one comes out. An upper floor (`upperRoom`) has no
+  `entry` and no `exit`.
 
 ### The draughts table
 
@@ -2608,7 +2635,7 @@ A command of the engine need not have the name that the player types: `build` is
   it or moves it on; what time does to it is not a command, and runs in the engine's tick (`tickTrades`) or as a new
   day comes (`chapterMorning`, called by `World.moveClock`, and `dayComes`, which moves debts on, by that). Something agreed
   to that then comes to nothing is no refusal: the plan is ok, and says that the offer is over and why.
-- **What is not declared so** is what moves a player, puts them to sleep, brings them into a conversation or takes them out of the town (`moveTo`, `useDoor`, `sleep`, `leave`, `acceptInvite` and the like): each is an input
+- **What is not declared so** is what moves a player, puts them to sleep, brings them into a conversation or takes them out of the town (`moveTo`, `useDoor`, `useStairs`, `sleep`, `leave`, `acceptInvite` and the like): each is an input
   by itself, in `convex/aiTown/player.ts` and `conversation.ts` for most, and `carryState` does by hand what follows from it for the goods, the work and the sleep of who sent it.
 
 ### What follows from what happened
@@ -2647,7 +2674,7 @@ What a chapter, an offer and a new day bring is kept apart from the change itsel
 
 What a new kind of building needs, in the order that the tests ask for it. The smithy, the sawmill, the mill, the bakery and the house were each added so.
 
-1. **`BUILDS`** (`convex/aiTown/builds.ts`): a row with its `names`, its `size` in cells, roof included, what it `takes`, `tool: 'hammer'`, `owned: true`, the tile class it is seen as (`classId`), the columns of its `door`, its `room`, and, if it can be walked behind, what it `closes`. A building without a room has `spots` instead.
+1. **`BUILDS`** (`convex/aiTown/builds.ts`): a row with its `names`, its `size` in cells, roof included, what it `takes`, `tool: 'hammer'`, `owned: true`, the tile class it is seen as (`classId`), the columns of its `door`, its `room`, the floor above it (`upper`) if it has one, and, if it can be walked behind, what it `closes`. A building without a room has `spots` instead.
    Where it fits, its site, the work, its wear, repair, giving up, taking down, name, doors and place on the town's map follow from the row, and so does its kind of thing (`THING_KINDS`).
 2. **What stands in it**: each thing a row of `FITTINGS` (`fittings.ts`), and what its owner places there later is a row of `FURNITURE` (`furniture.ts`) as well. Then, by what it does:
    something is made at it: recipes with `at` (below), from which what it holds follows; it burns wood: `FIRES`; it wears: `EQUIPMENT` in `upkeep.ts`; it is let: `USE_OF` in `rents.ts`; whatever uses it calls `usePlaced`.

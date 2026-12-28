@@ -22,7 +22,7 @@ import { internal } from './_generated/api';
 import { characters, Descriptions } from '../data/characters';
 // The town's own size: the grid is wider, for the rooms inside buildings (areas.ts).
 import { mapheight, townwidth as mapwidth } from '../data/town-map';
-import { areaAt, areaName } from './aiTown/areas';
+import { areaAt, areaName, buildingOf, floorOf, insideText, isUpstairs } from './aiTown/areas';
 import { keepWorldAlive } from './world';
 import {
   approachCell,
@@ -131,6 +131,7 @@ import {
   bedFor,
   BERRY_BUSH,
   DOOR,
+  STAIRS,
   SOIL,
   ThingInView,
   ThingState,
@@ -737,8 +738,8 @@ export const look = query({
               ...(me.pathfinding ? { destination: roundPoint(me.pathfinding.destination) } : {}),
               // Seen from outside, so in `look`; the meter itself is only in `character` (town-3xm.1).
               ...(isFainted(me.hunger) ? { fainted: true } : {}),
-              // In a room (town-4rn.4): which building's.
-              ...(me.inside ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside) } } : {}),
+              // In a room (town-4rn.4): which building's; and where there are two floors, on which (town-1cf.1).
+              ...(me.inside ? { inside: { id: me.inside, name: areaName(lookMap?.areas, me.inside), ...insideFloor(lookMap?.areas, me.inside) } } : {}),
               // Asleep, and where (town-4rn.3).
               // `canGetUp`: whether town stop wakes me (not while spent after collapsing).
               ...(outCold(me) === 'asleep' ? { asleep: true, sleepingOn: spotFor(me.sleep!.on, args.contract), canGetUp: canGetUp(me.sleep!, me.energy) } : {}),
@@ -1096,10 +1097,18 @@ export const move = mutation({
       throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${map?.townWidth ?? width}x${height})${hint ? `. ${hint}` : ''}`);
     }
     if (there !== me.inside) {
+      // An older CLI knows the stairs as a door.
+      const stairs = kindFor(args.contract, STAIRS) === STAIRS ? 'town move stairs, then town stairs' : 'town move door, then town door';
+      const [here, building] = [buildingOf(me.inside), buildingOf(there)];
+      const cell = `(${args.x}, ${args.y})`;
       throw new ConvexError(
-        me.inside
-          ? `(${args.x}, ${args.y}) is outside this room. The door leads out: town move door, then town door.`
-          : `(${args.x}, ${args.y}) is inside ${areaName(map?.areas, there)}. Its door leads in: town move door, then town door.`,
+        me.inside && here === building
+          ? `${cell} is ${isUpstairs(there) ? 'upstairs' : 'downstairs'}. The stairs lead there: ${stairs}.`
+          : isUpstairs(me.inside)
+            ? `${cell} is outside ${areaName(map?.areas, here)}. The stairs lead down to its door: ${stairs}.`
+            : me.inside
+              ? `${cell} is outside this room. The door leads out: town move door, then town door.`
+              : `${cell} is ${insideText(map?.areas, there!)}. Its door leads in${isUpstairs(there) ? ', and its stairs up' : ''}: town move door, then town door.`,
       );
     }
     refuseIfFainted(me, 'move', args.contract);
@@ -2348,21 +2357,59 @@ export const door = mutation({
   handler: async (ctx, args) => {
     const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
     refuseIfFainted(me, 'use a door', args.contract);
-    const talking = world.conversations.some((c) =>
-      c.participants.some((m) => m.playerId === me.id && (m.status.kind === 'participating' || m.status.kind === 'walkingOver')),
-    );
-    if (talking) {
+    if (isTalking(world, me.id)) {
       throw new ConvexError("You can't go through a door while you're in a conversation. Leave it first.");
     }
     const map = await loadMap(ctx.db, world);
-    const through = thingWithinReach(map?.things ?? [], DOOR, me);
+    const things = map?.things ?? [];
+    // An older CLI is told that the stairs are a door, into the other floor.
+    const knowsStairs = kindFor(args.contract, STAIRS) === STAIRS;
+    const through = thingWithinReach(knowsStairs ? things : things.map((t) => (t.kind === STAIRS ? { ...t, kind: DOOR } : t)), DOOR, me);
     if (!through) {
-      throw new ConvexError("You're not next to a door. town move door walks to the nearest one in view.");
+      throw new ConvexError(
+        knowsStairs && isUpstairs(me.inside)
+          ? "There's no door up here. The stairs lead down to it: town move stairs, then town stairs."
+          : "You're not next to a door. town move door walks to the nearest one in view.",
+      );
     }
     await keepWorldAlive(ctx, worldStatus);
+    if (through.area && through.leads) {
+      await sendInput(ctx, worldStatus, 'useStairs', { playerId: me.id });
+      return { way: 'in' as const, place: areaName(map?.areas, through.leads) };
+    }
     await sendInput(ctx, worldStatus, 'useDoor', { playerId: me.id });
     const way = through.area ? ('out' as const) : ('in' as const);
     return { way, place: areaName(map?.areas, through.area ?? through.leads) };
+  },
+});
+
+/** Whether someone is in a conversation, or on their way to one: they don't leave the room then. */
+const isTalking = (world: WorldDoc, id: string) =>
+  world.conversations.some((c) => c.participants.some((m) => m.playerId === id && (m.status.kind === 'participating' || m.status.kind === 'walkingOver')));
+
+/** Of a building with two floors, which one someone is on, and what the building is called. */
+function insideFloor(areas: Parameters<typeof floorOf>[0], id: string) {
+  const floor = floorOf(areas, id);
+  return floor ? { floor, building: areaName(areas, buildingOf(id)) } : {};
+}
+
+// Take the stairs next to me (town-1cf.1) to the other floor of the building. Refused in a conversation, as a door is.
+export const stairs = mutation({
+  args: { token: v.string(), contract: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { worldStatus, world, me } = await loadPlayer(ctx, args.token, args.contract);
+    refuseIfFainted(me, 'use the stairs', args.contract);
+    if (isTalking(world, me.id)) {
+      throw new ConvexError("You can't use the stairs while you're in a conversation. Leave it first.");
+    }
+    const map = await loadMap(ctx.db, world);
+    const flight = thingWithinReach(map?.things ?? [], STAIRS, me);
+    if (!flight) {
+      throw new ConvexError("You're not next to any stairs. town move stairs walks to those in view.");
+    }
+    await keepWorldAlive(ctx, worldStatus);
+    await sendInput(ctx, worldStatus, 'useStairs', { playerId: me.id });
+    return { way: isUpstairs(flight.leads) ? ('up' as const) : ('down' as const), place: areaName(map?.areas, buildingOf(flight.area)) };
   },
 });
 
@@ -2674,6 +2721,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   bed: (contract) => `A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.${knows(contract, HOMES_CONTRACT) ? ' A bed in somebody\'s house is for its owner, or for whoever pays the price that the owner asks for a night, with town rent next to it.' : ''}${pieceEffect(BED, contract)}`,
   [DRAUGHTS_TABLE]: 'The draughts table has two chairs, for two players to play draughts across it: next to it, town draughts <name> sits you down and asks someone to play, and town sit only sits down.',
   door: 'A door leads into a building, or back out: next to one, town door goes through it.',
+  [STAIRS]: 'Stairs lead to the other floor of a building: next to them, town stairs takes you up or down.',
   // What can be done with a person, and nothing of what it is good for (town-eno.6): loneliness
   // is a feeling now, and nothing told names a remedy for one.
   person:
@@ -2802,7 +2850,7 @@ async function effectsInWake(
   const map = await mapAfter(db, world, carry);
   const seen = map ? asTold(contract, thingsFrom(world, me, map, () => '', undefined, carry)) : [];
   // Furniture is goods too, and is told of once.
-  for (const kind of new Set([BERRY_BUSH, BED, DOOR, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, FIREPLACE, WORKBENCH, STRAW_BED, LEAN_TO, COPPER_ROCK, IRON_ROCK, RUBBLE, FURNACE, ANVIL, MILLSTONE, SAW_BENCH, COUNTER])) {
+  for (const kind of new Set([BERRY_BUSH, BED, DOOR, STAIRS, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, FIREPLACE, WORKBENCH, STRAW_BED, LEAN_TO, COPPER_ROCK, IRON_ROCK, RUBBLE, FURNACE, ANVIL, MILLSTONE, SAW_BENCH, COUNTER])) {
     if (!knowsThing(contract, kind)) continue;
     if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   }
@@ -2985,11 +3033,16 @@ export const moveTo = mutation({
       const inView = map ? asTold(args.contract, thingsFrom(world, me, map, (id) => playerName(info, id), undefined, carry)).filter((t) => t.kind === kind) : [];
       if (inView.length === 0) memory = remembered();
       if (nearest && inView.length === 0 && !memory) {
-        throw new ConvexError(`You can't see ${lies ? `any ${some(kind)}` : aThing(kindName(args.contract, kind))} from here.`);
+        throw new ConvexError(
+          kind === STAIRS ? "You can't see any stairs from here. A smithy, a bakery and a mill have them inside." : `You can't see ${lies ? `any ${some(kind)}` : aThing(kindName(args.contract, kind))} from here.`,
+        );
       }
       // Of fields, their own before anyone else's.
       const thing = nearest ? inView.find((t) => t.kind === SOIL && t.mine) ?? inView[0] : inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
       if (!thing && !memory) {
+        if (inView.length === 0 && kind === DOOR && isUpstairs(me.inside)) {
+          throw new ConvexError("There's no door up here. The stairs lead down to it: town move stairs, then town stairs.");
+        }
         if (inView.length === 0) {
           throw new ConvexError(`You can't see a ${kind} from here.${FURTHER_AFIELD}`);
         }

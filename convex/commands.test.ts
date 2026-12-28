@@ -104,7 +104,7 @@ const MALLET = { belt: [{ kind: 'mallet', count: 1 }] };
 const WORN_SMITHY = site('smithy', {}, { ...HERS, site: undefined, state: { wear: 60 } });
 /** Nobody's bakery, with what comes with it and a chest. */
 const ABANDONED: PlacedRow[] = [
-  site('bakery', {}, { site: undefined, room: 0, idleFor: 0 }),
+  site('bakery', {}, { site: undefined, room: 0, upper: 1, idleFor: 0 }),
   { id: 'oven:121,9', kind: 'oven', x: 121, y: 9, area: 'bakery:3,9', idleFor: 0, asOf: 0, state: { flour: 3, wear: 20 } },
   { id: 'chest:120,9', kind: 'chest', x: 120, y: 9, area: 'bakery:3,9', idleFor: 0, asOf: 0 },
 ];
@@ -798,7 +798,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     expect(answers).toEqual(['done']);
     expect(replayed).toEqual(engine);
     expect(maps.replayed).toEqual(maps.engine);
-    expect(maps.engine.areas).toMatchObject([{ id }]);
+    expect(maps.engine.areas).toMatchObject([{ id }, { id: `${id}:upstairs` }]);
     const down = (town: Town) => {
       const happened = takeDown(town, id);
       const { placed, stacks: lying } = town.world;
@@ -827,7 +827,7 @@ describe('the engine and the replay leave the same world (town-gko.2 criterion 4
     const [dx, dy] = [4, 4];
     const chest = addPlaced({ placed }, { kind: 'chest', x: x0 + dx, y: y0 + dy, area: building });
     const stored = [{ store: chest.id, character: 'human p:1', items: [axe(40), { kind: 'flour', count: 9 }, axe(10), bread(400), axe(70)] }, { store: chest.id, character: 'human p:2', items: [{ kind: 'flour', count: 2000 }] }];
-    const [ex, ey] = LAYOUTS.bakeryRoom.entry;
+    const [ex, ey] = LAYOUTS.bakeryRoom.entry!;
     const start = { placed: [...placed.values()].map((p) => ({ ...p, asOf: 0 })), stored, players: { 'p:1': { inside: building, position: { x: x0 + ex, y: y0 + ey }, carrying: bread(5) } } };
     const takesDown = command({
       args: { playerId: v.string() },

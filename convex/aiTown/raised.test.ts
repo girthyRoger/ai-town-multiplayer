@@ -130,16 +130,16 @@ const inRoom = (slot: number, [dx, dy]: number[]) => {
   return { x: x0 + dx, y: y0 + dy };
 };
 const inside = (id: string, building: string, slot: number, extra: Partial<SerializedPlayer> = {}) => {
-  const { x, y } = inRoom(slot, layout.entry);
+  const { x, y } = inRoom(slot, layout.entry!);
   return person(id, x, y, { inside: building, ...extra });
 };
 
 describe('its room', () => {
   test('is entered and left by its doors; walks in it keep to it; nobody in it sees anyone outside, or in another room', () => {
-    const t = placedTown([person('p:1', front.x, front.y), inside('p:2', B, 1), person('p:3', front.x + 1, front.y + 1)], { placed: BAKERIES() });
+    const t = placedTown([person('p:1', front.x, front.y), inside('p:2', B, 2), person('p:3', front.x + 1, front.y + 1)], { placed: BAKERIES() });
     const before = t.game.world.serialize();
     t.input('useDoor', { playerId: 'p:1' });
-    expect(t.p('p:1')).toMatchObject({ inside: A, position: inRoom(0, layout.entry) });
+    expect(t.p('p:1')).toMatchObject({ inside: A, position: inRoom(0, layout.entry!) });
     const seen = visionEvents(before, t.game.world.serialize()).map((e) => e.data);
     expect(seen).toMatchObject([{ kind: 'outOfView', viewer: 'p:1', other: 'p:3' }, { kind: 'outOfView', viewer: 'p:3', other: 'p:1' }]);
     // To its far corner, on foot.
@@ -151,7 +151,7 @@ describe('its room', () => {
     t.input('moveTo', { playerId: 'p:1', destination: { x: front.x, y: front.y } });
     t.pass(15);
     expect([areaAt(t.game.worldMap.areas, t.p('p:1').position)?.id, t.p('p:1').inside]).toEqual([A, A]);
-    t.input('moveTo', { playerId: 'p:1', destination: inRoom(0, layout.entry) });
+    t.input('moveTo', { playerId: 'p:1', destination: inRoom(0, layout.entry!) });
     t.pass(15);
     t.input('useDoor', { playerId: 'p:1' });
     expect([t.p('p:1').inside, t.p('p:1').position]).toEqual([undefined, front]);
@@ -175,7 +175,7 @@ describe('its room', () => {
 
 describe('one is taken down', () => {
   test('whoever is in it is in front of its door, awake and at nothing, and is told, and those who talk there talk on; half of it lies there', () => {
-    const at = inRoom(0, layout.entry);
+    const at = inRoom(0, layout.entry!);
     const ovenAt = inRoom(0, layout.spots.find((s) => s.kind === 'oven')!.at);
     const oven = placedId('oven', ovenAt.x, ovenAt.y);
     const t = placedTown(
@@ -212,7 +212,7 @@ describe('one is taken down', () => {
     for (const stack of lying) expect(isWalkable(worldMap, stack)).toBe(true);
     t.pass(5);
     // The other's room is where it was, and the next one built has the one that is free.
-    expect(world.placed.get(B)!.room).toBe(1);
+    expect(world.placed.get(B)!.room).toBe(2);
     t.input('setPlaced', { kind: 'bakery', ...LOT, owner: BRAM });
     expect(world.placed.get(A)!.room).toBe(0);
   });
@@ -372,7 +372,7 @@ describe('the map is changed as they stand (map:refresh)', () => {
   });
 
   test('one whose own ground is no longer plain grass is taken down, with whoever is in it put out; the rest stay', () => {
-    const t = placedTown([inside('p:1', A, 0), inside('p:2', B, 1)], { placed: BAKERIES() });
+    const t = placedTown([inside('p:1', A, 0), inside('p:2', B, 2)], { placed: BAKERIES() });
     expect(applyMapRefresh(t.game, NOW, blockedAt(LOT.x + 2, LOT.y + 3))).toMatchObject({ changed: true, takenDown: [A] });
     expect(t.p('p:1').inside).toBeUndefined();
     expect(isWalkable(t.game.worldMap, t.p('p:1').position)).toBe(true);
@@ -392,8 +392,8 @@ test('a row of a kind that this release does not know is left out of the map, an
   const kiln = { id: 'kiln:3,3', kind: 'kiln', x: 3, y: 3, idleFor: 0 };
   const shelf = { id: 'counter:4,4', kind: 'counter', x: 4, y: 4, area: kiln.id, idleFor: 0 };
   const t = placedTown([], { placed: new Map([...standing(SMITHY), [kiln.id, kiln], [shelf.id, shelf]]) });
-  // The smithy, its two doors and what is fitted in it.
-  expect(t.game.worldMap.things.slice(map.things!.length).map((x) => x.kind)).toEqual(['smithy', 'door', 'door', 'furnace', 'anvil', 'counter']);
+  // The smithy, its two doors, its stairs on both floors and what is fitted in it.
+  expect(t.game.worldMap.things.slice(map.things!.length).map((x) => x.kind)).toEqual(['smithy', 'door', 'door', 'stairs', 'stairs', 'furnace', 'anvil', 'counter']);
   expect(console.warn).toHaveBeenCalledTimes(1);
   expect(console.warn).toHaveBeenCalledWith('Left out of the map, as this release does not know what they are: kiln:3,3, counter:4,4');
   t.pass(1);

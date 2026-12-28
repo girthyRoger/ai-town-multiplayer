@@ -49,12 +49,12 @@ test.each(kinds.filter((kind) => BUILDS[kind].classId))('%s: its fittings stand 
   const cells = new Set(floor.map(key));
   for (const cell of taken) expect(cells).toContain(cell);
   const open = new Set([...cells].filter((cell) => !taken.includes(cell)));
-  const reached = new Set([key(entry)]);
+  const reached = new Set([key(entry!)]);
   for (const cell of reached) {
     const [x, y] = cell.split(',').map(Number);
     for (const next of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].map(key)) if (open.has(next)) reached.add(next);
   }
-  expect(reached).toContain(key(exit));
+  expect(reached).toContain(key(exit!));
   for (const spot of spots) {
     const beside = footprint({ kind: inPlace(spot.kind), x: spot.at[0], y: spot.at[1] }).flatMap(([x, y]) => [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].map(key));
     expect([spot.kind, beside.some((cell) => reached.has(cell))]).toEqual([spot.kind, true]);

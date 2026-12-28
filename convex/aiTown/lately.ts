@@ -5,13 +5,14 @@
 // what is in view is found as it always was. It goes with the player when they leave the town, or die.
 import { Infer, v } from 'convex/values';
 import type { Point } from '../util/types';
-import { DOOR, SOIL, ThingDef, ThingState, placeBy, theThing, thingDistance, thingRange } from './things';
+import { DOOR, SOIL, STAIRS, ThingDef, ThingState, placeBy, theThing, thingDistance, thingRange } from './things';
 import { Soil, fieldsInView } from './fields';
 import { Stack, WATER } from './stacks';
 import { STUMP, TREE, isFelled, isTree } from './trees';
 import { waterInView } from './water';
 import { canSeePlace, inSight, matchName } from './vision';
-import { areaName } from './areas';
+import { areaName, buildingOf, isUpstairs } from './areas';
+import { kindFor } from './toldKinds';
 import type { AreaDef, Place, SerializedWorldMap } from './worldMap';
 
 /** For how long something is remembered from when it went out of view (the user's choice of 25 Dec 2026). */
@@ -158,16 +159,19 @@ export function findRemembered(opts: {
     const seen = l.what === 'player' ? `where you saw ${it}` : `${it} you saw`;
     return { what: l.what, id: l.id, name: `${seen} ${ago}`, label: l.what === 'player' ? `where ${it} was` : it, cells: cells.map(([x, y]) => ({ x, y })), kind: l.kind };
   }
-  // From a room the only way is out; from the town, into the room it was in.
-  const door = things.find((t) => t.kind === DOOR && (me.inside ? t.area === me.inside : !t.area && t.leads === l.area));
+  // From a room the way is out, or by the stairs, which are the only way from an upper floor; from the town, into the building it was in.
+  const byStairs = isUpstairs(me.inside) || (!!me.inside && isUpstairs(l.area) && buildingOf(l.area) === me.inside);
+  const door = things.find((t) => t.kind === (byStairs ? STAIRS : DOOR) && (me.inside ? t.area === me.inside : !t.area && t.leads === buildingOf(l.area)));
   if (!door) return undefined;
-  const label = `the door to ${areaName(opts.areas, me.inside ? undefined : l.area)}`;
+  // An older CLI knows the stairs as a door.
+  const called = kindFor(opts.contract, door.kind) ?? DOOR;
+  const label = `the ${called} to ${areaName(opts.areas, door.leads)}`;
   return {
     what: 'thing',
     id: door.id,
-    name: `${label}: town door goes through it, on the way to ${l.what === 'player' ? `where you saw ${it}` : `${it} you saw`} ${ago}`,
+    name: `${label}: town ${called} ${called === STAIRS ? 'takes them' : 'goes through it'}, on the way to ${l.what === 'player' ? `where you saw ${it}` : `${it} you saw`} ${ago}`,
     label,
     cells: door.cells.map(([x, y]) => ({ x, y })),
-    kind: DOOR,
+    kind: door.kind,
   };
 }

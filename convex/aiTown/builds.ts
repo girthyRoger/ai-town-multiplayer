@@ -28,6 +28,8 @@ export type Build = {
   door?: number[];
   /** Its room's layout. Absent: it has none that can be entered. */
   room?: LayoutId;
+  /** The layout of the floor above it, which the stairs in the room lead to (town-1cf.1). Absent: it has one floor. */
+  upper?: LayoutId;
   /** The places for its fittings, of a building without a room. */
   spots?: Spot[];
 };
@@ -45,16 +47,16 @@ export const BUILDS: Record<string, Build> = {
   // As long as someone lies on the ground. A lean-to stands on the very cells of the straw bed that it goes over; its roof is drawn over those behind it.
   [STRAW_BED]: { names: [STRAW_BED, 'straw beds', 'straw', 'bed of straw'], size: [2, 1], takes: { wheat: 5 }, owned: true },
   [LEAN_TO]: { names: [LEAN_TO, 'lean-tos', 'lean to', 'leanto', 'shelter'], size: [2, 1], takes: { [WOOD]: 20 }, owned: true },
-  smithy: { names: ['smithy', 'forge'], size: [5, 6], takes: { [WOOD]: 60 }, tool: 'hammer', owned: true, classId: HOUSE, door: [1, 2], room: 'smithyRoom' },
+  smithy: { names: ['smithy', 'forge'], size: [5, 6], takes: { [WOOD]: 60 }, tool: 'hammer', owned: true, classId: HOUSE, door: [1, 2], room: 'smithyRoom', upper: 'upperRoom' },
   sawmill: {
     names: ['sawmill'], size: [4, 4], takes: { [WOOD]: 40, 'copper blade': 1 }, tool: 'hammer', owned: true, classId: HOUSE,
     spots: [{ kind: COUNTER, at: [1, 3] }, { kind: SAW_BENCH, at: [2, 3] }],
   },
   mill: {
-    names: ['mill'], size: [5, 7], takes: { plank: 90, nails: 20 }, tool: 'hammer', owned: true, classId: 'structure.windmill', door: [2], room: 'millRoom',
+    names: ['mill'], size: [5, 7], takes: { plank: 90, nails: 20 }, tool: 'hammer', owned: true, classId: 'structure.windmill', door: [2], room: 'millRoom', upper: 'upperRoom',
     closes: ['.....', '.....', '.###.', '.###.', '.###.', '.###.', '.###.'],
   },
-  bakery: { names: ['bakery'], size: [5, 6], takes: { plank: 90, nails: 20 }, tool: 'hammer', owned: true, classId: HOUSE, door: [1, 2], room: 'bakeryRoom' },
+  bakery: { names: ['bakery'], size: [5, 6], takes: { plank: 90, nails: 20 }, tool: 'hammer', owned: true, classId: HOUSE, door: [1, 2], room: 'bakeryRoom', upper: 'upperRoom' },
   house: {
     names: ['house'], size: [5, 7], takes: { plank: 30, nails: 5 }, tool: 'hammer', owned: true, classId: HOUSE, door: [3], room: 'houseRoom',
     closes: ['.###.', '#####', '#####', '#####', '#####', '#####', '..##.'],
