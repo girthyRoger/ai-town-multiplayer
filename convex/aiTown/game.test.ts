@@ -717,6 +717,36 @@ describe('event log (town-s9n, town-c3a)', () => {
     expect(await news('h2')).toEqual(['accepted Rosa', 'talking Rosa']);
   });
 
+  describe('with someone standing between the two (town-s8l)', () => {
+    // Bram and Rosa in one row with Tess between them; the row above is closed, and the one below too if `corridor`.
+    const between = async (corridor: boolean) => {
+      const rows = corridor ? [4, 6] : [4];
+      const t = await town(
+        [player('p:1', 5, 5, { human: 'h1' }), player('p:2', 7, 5, { human: 'h2' }), player('p:3', 6, 5, { human: 'h3' })],
+        { 'p:1': 'Bram', 'p:2': 'Rosa', 'p:3': 'Tess' },
+        rows.flatMap((y) => Array.from({ length: SIZE }, (_, x): [number, number] => [x, y])),
+      );
+      await t.input('startConversation', { playerId: 'p:1', invitee: 'p:2' });
+      await t.input('acceptInvite', { playerId: 'p:2', conversationId: 'c:100' });
+      return { ...t, state: () => t.game.world.conversations.get('c:100' as any)?.state()?.state };
+    };
+
+    test('they meet on a way round, and nobody moves who stands there', async () => {
+      const t = await between(false);
+      await t.run(10);
+      expect([t.state(), t.game.world.players.get('p:3' as any)!.position]).toEqual(['talking', { x: 6, y: 5 }]);
+    });
+
+    test('where there is no way round they can still agree, and meet once the way is clear', async () => {
+      const t = await between(true);
+      await t.run(10);
+      expect(t.state()).toBe('accepted');
+      t.game.world.players.get('p:3' as any)!.position = { x: 15, y: 5 };
+      await t.run(10);
+      expect(t.state()).toBe('talking');
+    });
+  });
+
   test('crossed invites (town-10c): two players inviting each other at the same moment end up in one conversation, both walk round the lake and meet', async () => {
     // A lake between Rowan, on its north shore, and Sorrel, on its south shore.
     const lake: Array<[number, number]> = [];

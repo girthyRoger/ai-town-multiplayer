@@ -2230,7 +2230,7 @@ was sold today, by whom, in the stand's panel (`world:market`; the user's choice
 - On accepting, both characters' own walks are cancelled, so walking over steers both from where
   they are, agents included.
 - Walking over (town-6wn) follows the shortest walk between the two, round the lake or any other
-  obstacle (other characters left out, as they move), planned from the inviter's side so both go
+  obstacle, and round whoever stands still where there is a way (town-s8l; those who walk are left out, as they move on), planned from the inviter's side so both go
   the same way round; they meet halfway, on cells next to each other. The meeting is allowed the
   time that walk needs (twice the longer half at walking speed, plus 20 s, and at least 60 s).
   While an invite waits, the inviter is walked towards the invitee the same way. Two characters

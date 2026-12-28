@@ -78,7 +78,7 @@ const staysPut = (p: Player) => !!p.seat || !!goesOnWith(p);
 /** Nor turned: who eats turns to those they talk with, as they need not face their food. */
 const keepsFacing = (p: Player) => !!p.seat || !!workThroughTalk(p);
 
-type Stands = { id: string; position: Point };
+type Stands = { id: string; position: Point; pathfinding?: unknown };
 type Meets = Stands & Pick<Player, 'seat' | 'tilling' | 'farming' | 'crafting' | 'eating'>;
 /**
  * How two come together once an invite is accepted. `here`: they are near enough already. `steps`: the longer walk; both walk, but for
@@ -102,7 +102,7 @@ export function planMeeting(map: Parameters<typeof meetingPlan>[0], inviter: Mee
     const seated = [inviter, invitee].filter(keepsSeat);
     const comes = seated.length === 1 ? walkBeside(map, (seated[0] === inviter ? invitee : inviter).position, seated[0].position, positionsBut(everyone, (seated[0] === inviter ? invitee : inviter).id)) : null;
     if (comes) return { ok: true, steps: comes.steps, goesOn, keepsSeat: seated[0].id };
-    const plan = meetingPlan(map, inviter.position, invitee.position);
+    const plan = meetingPlan(map, inviter.position, invitee.position, standingBut(everyone, inviter.id, invitee.id));
     return plan ? { ok: true, steps: plan.steps, goesOn } : { ok: false, reason: 'noWay' };
   }
   const [stays, walks] = goesOn[0].playerId === inviter.id ? [inviter, invitee] : [invitee, inviter];
@@ -111,6 +111,9 @@ export function planMeeting(map: Parameters<typeof meetingPlan>[0], inviter: Mee
   return { ok: false, reason: shortestWalk(map, walks.position, stays.position) ? 'noRoom' : 'noWay' };
 }
 const positionsBut = (everyone: Iterable<Stands>, id: string) => [...everyone].filter((p) => p.id !== id).map((p) => p.position);
+
+/** Where everyone but these two stands who is not walking. */
+const standingBut = (everyone: Iterable<Stands>, ...ids: string[]) => [...everyone].filter((p) => !ids.includes(p.id) && !p.pathfinding).map((p) => p.position);
 
 /** Someone who stopped between two cells steps onto the nearest free one. */
 function stepOntoCell(game: Game, now: number, player: Player, conversationId: string) {
@@ -420,14 +423,15 @@ export class Conversation {
   // towards the invitee: halfway when far, else next to them. To someone who goes on with their work or meal the other goes all the way.
   // Null when there is no way.
   walkOverTo(game: Game, player: Player, other: Player): Point | null {
+    const standing = standingBut(game.world.players.values(), player.id, other.id);
     if (this.state()?.state === 'accepted') {
       if (goesOnWith(other) || keepsSeat(other)) return walkBeside(game.worldMap, player.position, other.position, positionsBut(game.world.players.values(), player.id))?.spot ?? null;
       const inviter = this.creator === player.id ? player : other;
       const invitee = inviter === player ? other : player;
-      const plan = meetingPlan(game.worldMap, inviter.position, invitee.position);
+      const plan = meetingPlan(game.worldMap, inviter.position, invitee.position, standing);
       return plan && (player === inviter ? plan.inviter : plan.invitee);
     }
-    const walk = shortestWalk(game.worldMap, player.position, other.position);
+    const walk = shortestWalk(game.worldMap, player.position, other.position, standing);
     if (!walk || walk.length < 2) {
       return null;
     }
