@@ -48,6 +48,7 @@ import { InSpirits, spiritsOf, spiritsText } from './aiTown/workSpeed';
 import { WORKS } from './aiTown/works';
 import { worksAs } from './aiTown/fires';
 import { mayUse, notTheirsText } from './aiTown/homes';
+import { PUBLIC_HOUSE_ID, boardedText, isBoarded } from './aiTown/publicHouse';
 import { kindFor } from './aiTown/toldKinds';
 import { NO_STORE } from './aiTown/refusals';
 import { loadKept } from './aiTown/kept';
@@ -74,6 +75,19 @@ export type WorldPlayer = WorldDoc['players'][number];
 export const pointing = (contract: string | undefined, why: string, next: ThingInView | undefined | null, none = ', and none in view.') =>
   next ? `${why} Nearest: ${describeThing(next, contract)}.` : `${why.slice(0, -1)}${none}`;
 
+/**
+ * What someone looks for in vain that is in the public house too, where nobody can go until it is mended (publicHouse.ts): that, as
+ * the sentences to add, so that they are sent on no hunt for it. Else nothing.
+ */
+export const behindBoards = (contract: string | undefined, states: ReadonlyMap<string, ThingState>, map: Pick<SerializedWorldMap, 'things'> | null | undefined, wanted: (thing: { id: string; kind: string }) => boolean) =>
+  isBoarded(states) && map?.things?.some((t) => t.area === PUBLIC_HOUSE_ID && wanted(t)) ? ` ${boardedText(states, contract)}` : '';
+
+/** `pointing`, to the first of those in view that is wanted; with none, by what is behind the boards of the public house. */
+export function pointingIn(contract: string | undefined, why: string, inView: ThingInView[], wanted: (thing: { id: string; kind: string }) => boolean, states: ReadonlyMap<string, ThingState>, map: Pick<SerializedWorldMap, 'things'> | null | undefined) {
+  const next = inView.find(wanted);
+  return `${pointing(contract, why, next)}${next ? '' : behindBoards(contract, states, map, wanted)}`;
+}
+
 /** What a player is answered is done, sent with the command, so that they are told if it then is not (`notDone`, town-gko.5). */
 export const answered = (me: WorldPlayer, what: string, count: number, into?: string) => ({ character: me.human!, what, count, ...(into ? { into } : {}) });
 
@@ -93,7 +107,7 @@ export function refuseNoStoreInReach(contract: string | undefined, world: WorldD
   const next = stores.find((t) => mayUse(placed, whereIn(t, me), me));
   const [nearest] = stores;
   if (nearest && !mayUse(placed, whereIn(nearest, me), me) && withinReach(me.position, nearest)) throw new ConvexError(notTheirsText(placed, whereIn(nearest, me)));
-  throw new ConvexError(pointing(contract, NO_STORE, next));
+  throw new ConvexError(`${pointing(contract, NO_STORE, next)}${next ? '' : behindBoards(contract, carry.states, map, (t) => isStore(t.kind))}`);
 }
 
 /** How my mood changes the speed of the work I begin (town-eno.8, aiTown/workSpeed.ts), or changed that of the sleep I get up from, told in the reply to a CLI that knows of it; nothing in a neutral mood. */
@@ -132,7 +146,8 @@ export async function refuseWork<Refused extends WorkRefused>(contract: string |
   const beside = besideIt && next && isAtWrongSide(me.position, next) ? ` ${besideIt}` : '';
   // That none is in view is not said to one beside another fire, nor to one whose older CLI calls something in view the same.
   const alike = asTold(contract, inView).some((t) => kinds.some((kind) => t.kind === kindFor(contract, kind)));
-  throw new ConvexError(`${pointing(contract, why, next, alike || ('other' in plan && plan.other) ? '.' : undefined)}${beside}`);
+  const boarded = next || alike ? '' : behindBoards(contract, carry.states, map, (t) => kinds.includes(worksAs(t.kind)));
+  throw new ConvexError(`${pointing(contract, why, next, alike || ('other' in plan && plan.other) ? '.' : undefined)}${beside}${boarded}`);
 }
 
 /** Things as a CLI is told of them: each as the kind it knows it as, and none it knows of as nothing (toldKinds.ts). */

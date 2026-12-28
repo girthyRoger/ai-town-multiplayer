@@ -7,6 +7,7 @@ import { ConvexProvider, useConvex, useQuery } from 'convex/react';
 import { CharacterGear, CharacterNow, CharacterTab, CharacterTop, SHEET_TABS, SheetTab } from './PlayerDetails.tsx';
 import { FieldOwner, FieldPanel, ThingPanel } from './ThingPanels.tsx';
 import { SHOW_DEBUG_UI } from '../debug.ts';
+import { roomOf } from '../buildings.ts';
 import { opensPanel, showing, titleOf } from '../panels.ts';
 import DraughtsBoard from './DraughtsBoard.tsx';
 import { PANEL_ART, Tabs, Title } from './Panel.tsx';
@@ -69,7 +70,7 @@ export default function Game({ footerHeight }: { footerHeight: number }) {
   const available = `calc(100% - ${footerHeight + 32}px)`;
   const close = () => setSelectedElement(undefined);
   const panel = selectedThing ? <ThingPanel thing={selectedThing} worldId={worldId} game={game} /> : selectedField && <FieldPanel field={selectedField} />;
-  const room = game.worldMap.areas.find((a) => a.id === viewing);
+  const room = roomOf(game.worldMap, game.world.things, viewing);
   return (
     <>
       {SHOW_DEBUG_UI && <DebugTimeManager timeManager={timeManager} width={200} height={100} />}

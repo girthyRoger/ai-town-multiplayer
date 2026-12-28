@@ -47,6 +47,7 @@ import { spoiledText } from './stores';
 import { loadMap } from './loadMap';
 import { toolBrokeText, toolWornText } from './belt';
 import { Lapsed, MOVED_ASIDE, builtText, lapsedText } from './builds';
+import { OPENED, seenGivingText } from './publicHouse';
 import { TREE_GREW } from './trees';
 import { ChapterTold, chapterDay, chapterText } from './chapter';
 import type { Waiting } from './board';
@@ -140,6 +141,8 @@ export type LogData =
   // What players built (town-beo): it stands, of which `by` worked on it as it was finished; it was given up, as nobody cared
   // for it, and what it is `now` (builds.ts); and someone took it down, a site or what stood. `character`: whose it was, if anyone's.
   | { kind: 'builtUp'; character?: string; what: string; thing: string; by: string[] }
+  // The public house was opened (publicHouse.ts), and who worked on it then.
+  | { kind: 'houseOpened'; by: string[] }
   | { kind: 'givenUp'; character?: string; what: string; thing: string; now: Lapsed }
   | (Doer & { kind: 'pulledDown'; what: string; thing: string; site?: true; owner?: string })
   // The town's day `day` is over, and `next` begins: the coins each character has, those away too. `waiting`: until
@@ -271,6 +274,8 @@ export type EventData =
   | { kind: 'worked'; playerId: string; doing: WorkKind; thing?: string; count: number; reason: string; text: string }
   // A building stands (town-beo.4): told to its owner (`mine`), and to those who worked on it as it was finished.
   | { kind: 'built'; playerId: string; thingId: string; what: string; mine: boolean }
+  // The public house is mended (publicHouse.ts), and open: to everyone in the town but those who worked on it then, whose work ended; or to one who comes back.
+  | { kind: 'opened'; playerId: string }
   // What they built was left too long (town-b4k.11): what it is, and what becomes of it.
   | { kind: 'lapsed'; playerId: string; thingId: string; what: string; now: Lapsed; coins?: number }
   // A tool on their belt has a quarter of its life left (town-p59), once; and it broke, and left `scrap` at their feet.
@@ -365,6 +370,8 @@ export type EventData =
       cells: number;
       spot?: Point;
     }
+  // Someone in view gave wood to the public house (publicHouse.ts), and stopped: how much, and how much it still wants.
+  | { kind: 'woodGiven'; viewer: string; other: string; count: number; wanted: number; direction: string | null; cells: number; spot?: Point }
   // Someone in view started or stopped walking, eating, working, or talking, or fainted or came round.
   | {
       kind: 'activityChanged';
@@ -659,7 +666,7 @@ type Named = { playerId: string; name: string };
  * an older CLI would show each as "Something happened" (town-a4x.10). Withheld events still count
  * as delivered.
  */
-const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door', 'seen']);
+const PERCEIVED_KINDS = new Set<string>(['overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'door', 'seen', 'woodGiven']);
 const SINCE_EPIC = ['social', 'waitEnded', 'overheard', 'talkingNearby', 'activityChanged', 'thingChanged', 'joining', 'joined', 'admitted', 'joinEnded', 'memberLeft'];
 const SINCE_REST = ['energy', 'fellAsleep', 'wokeUp', 'timeOfDay', 'door'];
 const SINCE_FARMING = ['ateBread', 'spoiled'];
@@ -676,7 +683,8 @@ const SINCE_SAWMILL = ['takings', 'withered'];
 const SINCE_TOOLS = ['built', 'lapsed', 'toolWorn', 'toolBroke'];
 // `seen` came after health, with no contract of its own: a CLI from then on prints the `text` of a kind it does not know.
 // So did `notThere` (town-9uw), `movedAside` and `takenDown` (town-beo): what became of someone's goods is told to whoever can read it.
-const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside', 'takenDown'];
+// And `woodGiven` and `opened`, of the public house, which nobody can go into until it is mended.
+const SINCE_HEALTH = ['health', 'died', 'deathSeen', 'seen', 'notThere', 'movedAside', 'takenDown', 'woodGiven', 'opened'];
 /**
  * The contract each later event kind came with. A kind is told only to a CLI that knows it: an
  * older one would show it as "Something happened". A new kind is one line here.
@@ -1187,6 +1195,8 @@ export function tellEvent(
       return { ...base, tool: data.tool, ...(data.scrap ? { scrap: data.scrap } : {}), text: toolBrokeText(data.tool, data.scrap) };
     case 'treeGrew':
       return { ...base, text: TREE_GREW };
+    case 'opened':
+      return { ...base, text: OPENED };
     case 'movedAside':
       return { ...base, why: data.why, text: MOVED_ASIDE[data.why] };
     case 'takenDown': {
@@ -1255,6 +1265,7 @@ export function tellEvent(
     case 'death':
     case 'unwell':
     case 'builtUp':
+    case 'houseOpened':
     case 'givenUp':
     case 'pulledDown':
     case 'dayEnded':
@@ -1347,6 +1358,11 @@ export function tellEvent(
         ...seenAt(data),
         text: `${who.name} ${did}.`,
       };
+    }
+    case 'woodGiven': {
+      const { count, wanted } = data;
+      const who = named(data.other);
+      return { ...base, with: who, count, wanted, ...seenAt(data), text: seenGivingText(who.name, count, wanted) };
     }
     case 'activityChanged':
       return {

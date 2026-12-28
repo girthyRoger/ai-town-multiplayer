@@ -17,6 +17,7 @@ import { outCold } from './rest';
 import { isTree } from './trees';
 import { GROUND_CONTRACT, HEALTH_CONTRACT, knows } from '../contract';
 import { sinceThing } from './toldKinds';
+import { isBoardedDoor } from './publicHouse';
 import { DOOR, berriesOf, isCoinsThing, isFarmThing, isNotable, isThingKind, placeBy, theThing, thingDistance, thingRange, ThingDef, ThingState } from './things';
 import { Craft, Work, seenAt } from './crafting';
 import type { EatingFood } from './foods';
@@ -180,12 +181,12 @@ function aheadOf(opts: {
  * The things of use that came into view as the viewer moved (town-ntj): the nearest of each kind by each place, so that
  * a room with three beds is one bed. A door is told only to someone passing it outside, not to whoever just came through.
  */
-function cameIntoView(was: { position: Point; inside?: string }, viewer: PlayerLike, things: ThingDef[], places: Place[]) {
+function cameIntoView(was: { position: Point; inside?: string }, viewer: PlayerLike, things: ThingDef[], places: Place[], states: ReadonlyMap<string, ThingState>) {
   const inViewOf = (t: ThingDef, from: { position: Point; inside?: string }) => t.area === from.inside && thingDistance(t, from.position).distance <= thingRange(t);
   const nearest = new Map<string, { thing: ThingDef; cell: Point; distance: number; label: string; named: string }>();
   if (was.inside === viewer.inside && distance(was.position, viewer.position) === 0) return [];
   for (const thing of things) {
-    if (!isNotable(thing) || !inViewOf(thing, viewer) || inViewOf(thing, was)) continue;
+    if (!isNotable(thing) || isBoardedDoor(thing, states) || !inViewOf(thing, viewer) || inViewOf(thing, was)) continue;
     if (thing.kind === DOOR && (viewer.inside || was.inside)) continue;
     const at = thingDistance(thing, viewer.position);
     const near = placeBy(thing, places);
@@ -318,7 +319,7 @@ export function perceptionEvents(
 
     // In a room, which has no cells that the map of the town has, it is told by the building.
     const room = viewer.inside && world.areas?.find((a) => a.id === viewer.inside)?.name;
-    for (const { thing, cell, label, named } of cameIntoView(was, viewer, world.things, world.places)) {
+    for (const { thing, cell, label, named } of cameIntoView(was, viewer, world.things, world.places, world.states)) {
       const where = seenFrom(viewer.position, cell);
       events.push(makeEvent({ kind: 'seen', viewer: viewer.id, thingId: thing.id, ...sinceOf(thing), thing: label, named, ...(room ? { room } : {}), ...where }, [viewer.id]));
     }

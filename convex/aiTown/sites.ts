@@ -6,13 +6,13 @@ import { buildRow, stageOf, wantsOf, whyNoWork } from './building';
 import { BUILDING_SITE, BUILDS, isBuild } from './builds';
 import { ownerOf as whoseIs } from './homes';
 import { thingsInReach } from './containers';
-import { Reader, buildTold } from './bookOf';
+import { Reader, buildTold, readerIn } from './bookOf';
 import { FIRE_PIT } from './fires';
 import { aThing, capital, listNames } from './names';
 import type { Placed } from './placed';
 import type { Inside } from './takeDown';
 import { some, told } from './stacks';
-import type { ThingDef } from './things';
+import type { ThingDef, ThingState } from './things';
 
 type Refused<Why> = { ok: false } & Why;
 /** `at`: what is being built where they would work. */
@@ -90,10 +90,10 @@ export function siteText(placed: Pick<Placed, 'kind' | 'owner' | 'site'>, mine: 
 }
 
 /** A site as `look` and `put` tell of it: how far it is built, and what it says of itself. `who`: who is told. */
-export function siteTold(placed: AllPlaced, id: string, who: Pick<Actor, 'human' | 'books'>) {
+export function siteTold({ placed, things }: { placed: AllPlaced; things: ReadonlyMap<string, ThingState> }, id: string, who: Pick<Actor, 'human' | 'books'>) {
   const site = placed.get(id)!;
   const owner = whoseIs(placed, site);
-  return { state: stageOf(site), text: siteText({ ...site, owner }, !!owner && owner.character === who.human, who) };
+  return { state: stageOf(site), text: siteText({ ...site, owner }, !!owner && owner.character === who.human, readerIn(things, who)) };
 }
 
 /** Of goods that a site has no use for, now or ever; which it is, is not told. `built`: the kind of what is built there. */

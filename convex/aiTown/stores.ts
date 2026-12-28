@@ -22,7 +22,8 @@ import type { Placed } from './placed';
 import { depositRefusal, withdrawRefusal } from './refusals';
 import { Carrying, STACK_KINDS, Shown, aged, carryingValidator, shown, spills, spoiledIn, stackLimit } from './stacks';
 import { addTo, countOf, leastWorn, takeFrom, toolsTold } from './tally';
-import type { ThingDef } from './things';
+import type { ThingDef, ThingState } from './things';
+import { isBoarded } from './publicHouse';
 import { usePlaced } from './upkeep';
 import { isTool } from './tools';
 
@@ -164,9 +165,12 @@ type AllPlaced = ReadonlyMap<string, Placed>;
 export const storesInReach = (things: ThingDef[], placed: AllPlaced, who: Actor) => [
   ...new Set(thingsInReach(things, who, isStore).flatMap((t) => (!placed.has(t.id) ? [t.kind] : mayUse(placed, t, who) ? [t.id] : []))),
 ];
-/** All of the stores that someone has, wherever they are: the town's first. One that is for anyone is nobody's to trade or to pay out of. */
-export const storesOf = (placed: AllPlaced, who: Pick<Actor, 'human'>): string[] =>
-  who.human ? [...Object.keys(STORES), ...[...placed.values()].filter((p) => isStore(p.kind) && !p.site && ownerOf(placed, p)?.character === who.human).map((p) => p.id)] : [];
+/**
+ * All of the stores that someone has, wherever they are: the town's first, unless it is behind the boards of the public house (publicHouse.ts;
+ * no `things`: it is not). One that is for anyone is nobody's to trade or to pay out of.
+ */
+export const storesOf = ({ placed, things }: { placed: AllPlaced; things?: ReadonlyMap<string, ThingState> }, who: Pick<Actor, 'human'>): string[] =>
+  who.human ? [...(things && isBoarded(things) ? [] : Object.keys(STORES)), ...[...placed.values()].filter((p) => isStore(p.kind) && !p.site && ownerOf(placed, p)?.character === who.human).map((p) => p.id)] : [];
 
 export type DepositPlan =
   // `unstored`: how many of those offered don't fit, and stay in the arms.

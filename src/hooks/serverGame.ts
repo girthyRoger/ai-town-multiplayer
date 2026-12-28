@@ -1,6 +1,7 @@
 import { GameId } from '../../convex/aiTown/ids.ts';
 import { AgentDescription } from '../../convex/aiTown/agentDescription.ts';
 import { PlayerDescription } from '../../convex/aiTown/playerDescription.ts';
+import { showsOnMap } from '../../convex/aiTown/mapNow.ts';
 import { World } from '../../convex/aiTown/world.ts';
 import { WorldMap } from '../../convex/aiTown/worldMap.ts';
 import { unpack } from '../../convex/aiTown/placed.ts';
@@ -27,14 +28,14 @@ export function useServerGame(worldId: Id<'worlds'> | undefined): ServerGame | u
   // The map as it is now (aiTown/mapNow.ts) is put together again only as one of what it is made of has changed.
   const saved = descriptions?.worldMap;
   // Of the states of things, which are sent every second, only these are seen on it.
-  const felled = worldState?.world.things?.filter((t) => t.felledFor !== undefined);
-  const which = felled?.map((t) => t.id).join(' ');
+  const seen = worldState?.world.things?.filter(showsOnMap);
+  const which = seen?.map((t) => t.id).join(' ');
   const worldMap = useMemo(() => {
     if (!saved || !placed) {
       return undefined;
     }
     const map = new WorldMap(saved);
-    map.rejoin(unpack(placed).placed, new Map(felled?.map((t) => [t.id, t])));
+    map.rejoin(unpack(placed).placed, new Map(seen?.map((t) => [t.id, t])));
     return map;
   }, [saved, placed, which]);
   const game = useMemo(() => {

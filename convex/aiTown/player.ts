@@ -73,11 +73,12 @@ import { tickMining } from './quarry';
 import { workChop } from './chopping';
 import { workFish } from './fishing';
 import { fellTree } from './forest';
-import { recipeTold } from './bookOf';
+import { readerIn, recipeTold } from './bookOf';
 import { BuildEndReason, buildOverText } from './buildText';
 import { tickRaising } from './raising';
 import { usePlaced, wearOf } from './upkeep';
-import { repairOverText } from './upkeepText';
+import { BOARDED_HOUSE, isBoardedDoor, woodWanted } from './publicHouse';
+import { boardsOverText, repairOverText } from './upkeepText';
 import { giveUpAll, tickRepairing } from './upkeepWork';
 import { Worked, facingTo, putDownFood, putDownWork } from './work';
 import { spiritsOf, workTime } from './workSpeed';
@@ -128,7 +129,7 @@ import { tradesLeft } from './trades';
 import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, loadMark, markOf } from './chapter';
 import { townOf } from './command';
 import { partyGone } from './debts';
-import { sayNews, takeNews, tellChapter } from './happenings';
+import { awaitOpening, sayNews, takeNews, tellChapter, tellOpening } from './happenings';
 import { logged } from './eventLog';
 import { countersInReach, isForAnyone } from './counters';
 import { atBoard, changeKept, takeKeptSpoiled } from './kept';
@@ -1010,25 +1011,29 @@ export class Player {
       if (crafting.doing === 'cooking' || crafting.doing === 'baking') {
         const { held = 0, lies = 0, kind: raw } = off ?? {};
         const { doing, makes: food, done: count } = crafting;
-        const told = { playerId: this.id, count, reason, ...(food ? { food } : {}), ...(MATERIALS_GONE.has(reason) ? { book: recipeTold(madeBy(crafting), this) } : {}) };
+        const told = { playerId: this.id, count, reason, ...(food ? { food } : {}), ...(MATERIALS_GONE.has(reason) ? { book: recipeTold(madeBy(crafting), readerIn(game.world.things, this)) } : {}) };
         game.recordEvent(doing === 'baking' ? { kind: 'baked', ...told } : { kind: 'cooked', ...told, ...(held ? { held } : {}), ...(lies ? { lies } : {}), ...(raw === GUTTED_FISH ? { raw } : {}) }, [this.id]);
         return;
       }
       if (crafting.doing === 'building') {
         const { doing, what: thing, done: count } = crafting;
         const why = ended as BuildEndReason;
-        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: buildOverText(thing, count, why, game.world.placed.get(crafting.thingId), this) }, [this.id]);
+        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: buildOverText(thing, count, why, game.world.placed.get(crafting.thingId), readerIn(game.world.things, this)) }, [this.id]);
         return;
       }
       if (crafting.doing === 'repairing') {
         const { doing, what: thing, done: count, thingId } = crafting;
         const why = ended as BuildEndReason;
-        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text: repairOverText(thing, count, why, wearOf(game.world.things, thingId) > 0, this) }, [this.id]);
+        const { things: states } = game.world;
+        const isBoards = thing === BOARDED_HOUSE;
+        const text = isBoards ? boardsOverText(count, why, woodWanted(states)) : repairOverText(thing, count, why, wearOf(states, thingId) > 0, readerIn(states, this));
+        game.recordEvent({ kind: 'worked', playerId: this.id, doing, thing, count, reason: why, text }, [this.id]);
+        if (isBoards && count) this.seenGiving(game, count);
         return;
       }
       const thingId = 'thingId' in crafting ? crafting.thingId : undefined;
       const kind = game.worldMap.things.find((t) => t.id === thingId)?.kind;
-      const book = isMaking(crafting) && MATERIALS_GONE.has(reason) ? ` ${recipeTold(madeBy(crafting), this)}` : '';
+      const book = isMaking(crafting) && MATERIALS_GONE.has(reason) ? ` ${recipeTold(madeBy(crafting), readerIn(game.world.things, this))}` : '';
       const tellMade = (count: number, text: string) =>
         void game.recordEvent({ kind: 'worked', playerId: this.id, doing: crafting.doing, ...(kind ? { thing: kind } : {}), count, reason, text: `${text}${book}` }, [this.id]);
       if (crafting.doing === 'toolmaking' || crafting.doing === 'forging') {
@@ -1146,6 +1151,15 @@ export class Player {
     if (!this.human || !this.knowsDebts || this.outCold || !kept.get(this.human)?.spoiled || !atBoard(game.worldMap.things, this)) return;
     for (const { kind, count } of takeKeptSpoiled(kept, this.human)) {
       game.recordEvent({ kind: 'keptSpoiled', playerId: this.id, what: kind, count }, [this.id]);
+    }
+  }
+
+  // What someone gave to the public house as they stop work on it, to whoever sees them, as of a door that is gone through.
+  private seenGiving(game: Game, count: number) {
+    const wanted = woodWanted(game.world.things);
+    for (const viewer of game.world.players.values()) {
+      if (viewer.id === this.id || !viewer.human || viewer.outCold || !sameArea(viewer, this) || !canSeePlayer(viewer.position, this.position)) continue;
+      game.recordEvent({ kind: 'woodGiven', viewer: viewer.id, other: this.id, count, wanted, ...seenFrom(viewer.position, this.position) }, [viewer.id]);
     }
   }
 
@@ -1481,6 +1495,7 @@ export class Player {
       const player = game.world.players.get(playerId)!;
       // Coins of a chapter that is over are not among those they hold now.
       const ofNow = !waiting || (chapterNow.state !== 'none' && chapterNow.id === waiting.chapter);
+      tellOpening(game, player);
       const learned = deals ? player.learnDebts(game, takings, ofNow) : undefined;
       for (const told of chapterNews(chapterNow, clock, { mark: loadMark(was.chapter), coins: coins ?? 0, isNew: was.isNew, unaware: was.unaware })) {
         if (told.what === 'running') learned?.tellUnpaid();
@@ -1508,6 +1523,7 @@ export class Player {
     const { hunger, social, energy, health, mood } = this;
     const renewed = game.died.has(this.id) ? { needs: { ...(hunger ? { hunger } : {}), ...(social ? { social } : {}), ...(energy ? { energy } : {}), ...(health ? { health } : {}), ...(mood ? { mood } : {}) } } : {};
     if (this.human) game.keptCoins.push({ character: this.human, coins: this.coins ?? 0, ...(this.books ? { books: this.books } : {}), ...(this.belt?.length ? { belt: this.belt } : {}), ...(chapter ? { chapter } : {}), ...renewed });
+    if (this.human) awaitOpening(game, this.human);
     game.world.players.delete(this.id);
   }
 
@@ -1959,6 +1975,9 @@ export const playerInputs = {
       const door = thingWithinReach(game.worldMap.things, DOOR, player);
       if (!door?.to) {
         throw new Error(`No door within reach`);
+      }
+      if (isBoardedDoor(door, game.world.things)) {
+        throw new Error(`The public house is boarded up`);
       }
       const others = [...game.world.players.values()].filter((p) => p.id !== player.id);
       const [tx, ty] = door.to;

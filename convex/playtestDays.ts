@@ -46,6 +46,7 @@ const LOG_KINDS: Record<LogData['kind'], true> = {
   builtUp: true,
   givenUp: true,
   pulledDown: true,
+  houseOpened: true,
   dayEnded: true,
 };
 
@@ -165,7 +166,7 @@ export function characterDay(townDay: TownDay, me: string, nameOf: NameOf) {
       other.count += 1;
       handed(other.gave, mine === 0 ? r.gave : r.got);
       handed(other.got, mine === 0 ? r.got : r.gave);
-    } else if (r.kind === 'dayEnded' || 'debt' in r || r.character !== me) continue;
+    } else if (r.kind === 'dayEnded' || r.kind === 'houseOpened' || 'debt' in r || r.character !== me) continue;
     else if (r.kind === 'sold') {
       add(earned, r.what, r.coins);
       if (r.unsold) sales.cutShort += 1;

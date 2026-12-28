@@ -1,6 +1,7 @@
 import { BUILDS } from '../convex/aiTown/builds';
 import type { Placed } from '../convex/aiTown/placed';
-import { ownerOf, buildingStage, isRunDown, materialsOf } from './buildings';
+import { boardedState } from '../convex/aiTown/publicHouse';
+import { ownerOf, buildingStage, materialsOf, publicHousePicture, roomOf } from './buildings';
 
 const BRAM = { character: 'character:bram', name: 'Bram' };
 const site = (done: number) => ({ brought: [], done });
@@ -35,8 +36,14 @@ test('what waits at a site is what was brought and is not built in, and its nail
   expect(materialsOf({ brought: [plank(3)], done: 0 })).toEqual({ waiting: [plank(3)], builtIn: [] });
 });
 
-test('the public building is run-down while its stove is half worn or more', () => {
-  const things = [{ id: 'stove:1', kind: 'stove' }, { id: 'oven:1', kind: 'oven' }];
-  const worn = (id: string, wear: number) => isRunDown(new Map([[id, { id, wear }]]), things);
-  expect([worn('stove:1', 50), worn('stove:1', 49), worn('oven:1', 90), isRunDown(new Map(), things)]).toEqual([true, false, false, false]);
+test('the public house is boarded up, with its room shut to those who watch, until its last piece of wood; then it is whole, however worn its stove is', () => {
+  const areas = [{ id: 'public-house' }, { id: 'house:1,1' }] as any;
+  const seen = (...states: Array<{ id: string; wear: number }>) => {
+    const now = new Map(states.map((s) => [s.id, s]));
+    return [publicHousePicture(now), roomOf({ areas }, now, 'public-house')?.id, roomOf({ areas }, now, 'house:1,1')?.id];
+  };
+  const boarded = ['public-house-run-down', undefined, 'house:1,1'];
+  expect([seen(boardedState() as any), seen({ id: 'public-house', wear: 1 })]).toEqual([boarded, boarded]);
+  const whole = ['public-house', 'public-house', 'house:1,1'];
+  expect([seen(), seen({ id: 'stove:public-house:1', wear: 100 })]).toEqual([whole, whole]);
 });

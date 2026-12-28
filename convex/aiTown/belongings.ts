@@ -10,23 +10,24 @@ import { roomFor, setBelt, takeTool } from './belt';
 import { Stores, allStored, countStored, setAllStored, storeHolds, storesOf } from './stores';
 import type { Placed } from './placed';
 import { Carrying, together } from './stacks';
+import type { ThingState } from './things';
 import { addTo, countOf, takeFrom } from './tally';
 import { isTool } from './tools';
 
 type Party = Pick<Actor, 'carrying' | 'belt' | 'human'>;
-/** Where everyone's goods are: what is in the stores, and which are whose. */
-export type Keeping = { stores: Stores; placed: ReadonlyMap<string, Placed> };
+/** Where everyone's goods are: what is in the stores, and which are whose; `things`: the states, by which the town's can be got at or not. */
+export type Keeping = { stores: Stores; placed: ReadonlyMap<string, Placed>; things?: ReadonlyMap<string, ThingState> };
 const inArms = ({ carrying }: Party) => (carrying ? [carrying] : []);
 
 /** How many of a kind they have. */
-export const countHeld = ({ stores, placed }: Keeping, who: Party, kind: string) =>
-  countOf([...inArms(who), ...(who.belt ?? [])], kind) + storesOf(placed, who).reduce((sum, store) => sum + countStored(stores, store, who.human, kind), 0);
+export const countHeld = (keeping: Keeping, who: Party, kind: string) =>
+  countOf([...inArms(who), ...(who.belt ?? [])], kind) + storesOf(keeping, who).reduce((sum, store) => sum + countStored(keeping.stores, store, who.human, kind), 0);
 
 /** What someone has after a trade: their arms, their belt, all that is in those of their stores that changed, and what went into those of what they got. */
 export type Swap = { carrying?: Carrying; belt?: Carrying[]; stored: Array<{ store: string; items: Carrying[] }>; intoStore?: { kind: string; count: number } };
 
 /** What someone has once `count` of a kind has left them, and that (`parts`): goods as one stack, each tool by itself. */
-function without({ stores, placed }: Keeping, who: Party, { kind, count }: Carrying): Swap & { parts: Carrying[] } {
+function without(keeping: Keeping, who: Party, { kind, count }: Carrying): Swap & { parts: Carrying[] } {
   let more = count;
   const parts: Carrying[] = [];
   const cut = (items: Carrying[]) => {
@@ -37,7 +38,7 @@ function without({ stores, placed }: Keeping, who: Party, { kind, count }: Carry
   };
   const [carrying] = cut(inArms(who));
   const belt = cut(who.belt ?? []);
-  const stored = storesOf(placed, who).flatMap((store) => (more ? [{ store, items: cut(allStored(stores, store, who.human)) }] : []));
+  const stored = storesOf(keeping, who).flatMap((store) => (more ? [{ store, items: cut(allStored(keeping.stores, store, who.human)) }] : []));
   return { ...(carrying ? { carrying } : {}), belt, stored, parts: isTool(kind) || !parts.length ? parts : [together(kind, ...parts)] };
 }
 /** So many of a kind as they would hand it over: goods as one stack, whose age is that of what leaves them, and each tool by itself. */
@@ -46,7 +47,7 @@ export const partsOf = (keeping: Keeping, who: Party, goods: Carrying): Carrying
 /** What giving so many of a kind and getting these would leave them with; undefined: they have no room for what they get. */
 export function planSwap(keeping: Keeping, who: Party, gives: Carrying | undefined, gets: Carrying[] = []): Swap | undefined {
   const { parts: _, ...after }: ReturnType<typeof without> = gives ? without(keeping, who, gives) : { parts: [], ...(who.carrying ? { carrying: who.carrying } : {}), belt: who.belt, stored: [] };
-  const { stores, placed } = keeping;
+  const { stores } = keeping;
   let stored = 0;
   for (const part of gets) {
     const { kind } = part;
@@ -59,7 +60,7 @@ export function planSwap(keeping: Keeping, who: Party, gives: Carrying | undefin
       left -= inArms;
     }
     stored += left;
-    for (const store of storesOf(placed, who)) {
+    for (const store of storesOf(keeping, who)) {
       const items = after.stored.find((s) => s.store === store)?.items ?? allStored(stores, store, who.human);
       const put = Math.min(left, Math.max(0, storeHolds(store, kind) - countOf(items, kind)));
       if (!put) continue;

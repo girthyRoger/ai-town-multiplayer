@@ -516,7 +516,7 @@ at once, and until the new one is there, seconds to a few minutes later, are tol
 made anew for a new edition: try again in a minute." (In the minute before the clearing begins they are told that the
 town has not been set up yet.)
 
-**The steps, in this order.** Server 0.19.0, which goes out with CLI 0.20.0, is the first such release.
+**The steps, in this order.** Server 0.19.1, which goes out with CLI 0.20.1, is the first such release.
 
 1. **Back up staging**, with [`backup.sh`](backup.sh) and staging's admin connection and key ([Admin access](#admin-access)).
 2. **Merge the server's pull request into `main`.** That deploys it to staging, and staging's town is cleared and made anew by
@@ -524,8 +524,8 @@ town has not been set up yet.)
 3. **Play on staging** with the CLI's `main` until you are content with it.
 4. **Back up production**, with production's admin connection and key ([Reaching production](#reaching-production)). Do it right before the next
    step: what is played after the backup is not in it.
-5. **Publish the server's release** (`v0.19.0`). That deploys it to production, and production's town is cleared and made anew by itself.
-6. **Publish the CLI's release** (`v0.20.0`), after the server's and soon after: its release check fails before, and until players have it they
+5. **Publish the server's release** (`v0.19.1`). That deploys it to production, and production's town is cleared and made anew by itself.
+6. **Publish the CLI's release** (`v0.20.1`), after the server's and soon after: its release check fails before, and until players have it they
    can't build, make tools or mine, nor, with a CLI below 0.19.0, water, mill or bake. Tell them to run `town update`.
 
 Nobody has to sign in again, unless you go back (below).
@@ -574,6 +574,10 @@ npx convex run testing:startChapter                                # when the ch
 
 With players in the town, add `"withPlayers":true`: they are out of it at once. It makes the new world
 itself. Never `testing:wipeAllTables` here: that removes the sign-ins and emails too.
+
+To board up the public house of a running town, as a new town has it (nobody can go in until players have given it 30 wood):
+`npx convex run testing:boardUp`. It is refused while anyone is inside, and says who. Goods in its chest stay there, out of
+reach until it is open. A deploy never does this by itself; a new town, and one that is cleared as above, starts boarded up.
 
 ## Backups and restore
 

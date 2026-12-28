@@ -6,6 +6,7 @@ import type { BuildEndReason } from './buildText';
 import { BUILDS } from './builds';
 import { CUT_SHORT } from './farming';
 import { STOVE } from './fires';
+import { BOARDED_HOUSE, OPENED, PUBLIC_HOUSE, gaveText } from './publicHouse';
 import type { RepairRefused } from './upkeep';
 
 const nameOf = (kind: string) => BUILDS[kind]?.names[0] ?? kind;
@@ -27,6 +28,8 @@ export function repairRefusal(plan: RepairRefused, reader?: Reader): string {
     case 'notWorn':
       return `The ${nameOf(plan.kind)} is as good as new: it wants no repair.`;
     case 'noMaterials':
+      // What it takes follows, in full (publicHouse.ts).
+      if (plan.kind === BOARDED_HOUSE) return 'You carry no wood.';
       return `${plan.kind === STOVE ? 'The stove is repaired with logs, and you carry none.' : `You carry nothing that the ${nameOf(plan.kind)} is repaired with.`} ${booked(plan.kind, reader)}`;
     case 'enough':
       return `The ${nameOf(plan.kind)} wants no more of what you carry, but something else. ${booked(plan.kind, reader)}`;
@@ -40,6 +43,11 @@ const WHY: Record<Exclude<BuildEndReason, 'done'>, string> = {
   noMaterials: 'You carry nothing more to repair it with.',
   noHammer: 'You have no hammer on your belt any more.',
   gone: 'It is no longer there.',
+};
+/** The end of work on the public house while it is boarded up. `wanted`: the wood it still wants; none: it is open. */
+export const boardsOverText = (count: number, reason: BuildEndReason, wanted: number) => {
+  const did = count ? gaveText(count, wanted) : wanted ? `You are no longer mending ${PUBLIC_HOUSE}: ${wanted} wood still wanted.` : OPENED;
+  return `${did}${!wanted || reason === 'done' ? '' : ` ${reason === 'noMaterials' ? 'You carry no more wood.' : WHY[reason]}`}`;
 };
 /** The end of a repair. `count`: the pieces they worked in; `isWorn`: whether it wants more: with what, where that is why they stopped, is in the book. */
 export function repairOverText(kind: string, count: number, reason: BuildEndReason, isWorn: boolean, reader?: Reader): string {

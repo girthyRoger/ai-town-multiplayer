@@ -3,7 +3,7 @@
 // `thingsInView` (things.ts) asks it here, and says itself where the thing is. A kind with no row, and none in
 // `thingsInView`, is told to nobody. From which contract each is told is in toldKinds.ts.
 import type { Actor } from './actor';
-import { tellBuilding, tellSite, tellUpkeep, workbenchText } from './buildTellers';
+import { tellBoarded, tellBuilding, tellSite, tellUpkeep, workbenchText } from './buildTellers';
 import { BUILDING_SITE, WORKBENCH } from './builds';
 import { planMill } from './crafting';
 import { tellCounter } from './counterWords';
@@ -11,6 +11,7 @@ import type { Shelves } from './shelves';
 import { COUNTER, MILLSTONE, SAW_BENCH } from './fittings';
 import { goodsIn, knowsTaken, planPut } from './containers';
 import { CAN_BE_MINED, planMine } from './mining';
+import { BOARDED_HOUSE } from './publicHouse';
 import type { Placed } from './placed';
 import { foodsMade, planMake } from './recipes';
 import type { FeeDue, LettingOf } from './rents';
@@ -79,6 +80,7 @@ const tellRock: Teller = (thing, { viewer, states, free }) => ({ state: CAN_BE_M
 
 export const TELLERS: Record<string, Teller> = {
   [BUILDING_SITE]: tellSite,
+  [BOARDED_HOUSE]: tellBoarded,
   smithy: tellBuilding,
   sawmill: tellBuilding,
   mill: tellBuilding,

@@ -1,6 +1,7 @@
 // The player API's commands for tools (epic town-p59): `equip`, `unequip` and `make`. They are registered in convex/town.ts.
 // The rules are in aiTown/belt.ts and aiTown/recipes.ts, and what the engine is sent in toolCommands.ts and
 // recipeCommands.ts there.
+import { readerIn } from '../aiTown/bookOf';
 import { ConvexError, v } from 'convex/values';
 import { MutationCtx } from '../_generated/server';
 import { TOOLS_CONTRACT, knows } from '../contract';
@@ -92,7 +93,7 @@ export const make = {
     if (now?.doing === 'toolmaking' && madeBy(now) === tool) return { ...begun(now.raw?.count), already: true, text: `You are making ${aThing(tool)} already.` };
     const map = await mapAfter(ctx.db, world, carry);
     const plan = planMake(tool, map?.things ?? [], carry.states, mine, () => undefined, feesDue(carry.town.world, mine.human), asked);
-    if (!plan.ok) return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal: (refused) => toolmakingRefusal(refused, tool, mine), at: WORKBENCH });
+    if (!plan.ok) return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal: (refused) => toolmakingRefusal(refused, tool, readerIn(carry.states, mine)), at: WORKBENCH });
     const how = spiritsOf(mine);
     const doing = begun(plan.raw!.count);
     const { count } = doing;

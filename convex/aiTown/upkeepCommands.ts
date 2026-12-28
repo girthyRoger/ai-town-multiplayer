@@ -1,5 +1,6 @@
 // The command that repairs what stands (epics town-beo and town-b4k), declared as command.ts says. The rules are in upkeep.ts.
 // It only begins the work: each piece leaves the arms as it is worked in, in the engine (upkeepWork.ts).
+import { readerIn } from './bookOf';
 import { v } from 'convex/values';
 import type { Actor } from './actor';
 import { hammerTime } from './buildCommands';
@@ -31,6 +32,6 @@ export const upkeepCommands = {
       const work = { doing: 'repairing' as const, thingId: thing.id, what: thing.kind, done: 0, left: repairTime(thing.kind, who, mood), ...(count === undefined ? {} : { count }), ...mood };
       return beginWork(town, playerId, work, { because, towards: nearestCell(thing, who.position).cell });
     },
-    refusal: ({ playerId }, plan, town) => repairRefusal(plan, town.playerOf(playerId)),
+    refusal: ({ playerId }, plan, town) => repairRefusal(plan, readerIn(town.world.things, town.playerOf(playerId))),
   }),
 };

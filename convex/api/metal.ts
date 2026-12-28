@@ -1,6 +1,7 @@
 // The player API's commands for ore, metal and the knife (epics town-beo, town-r1r): `mine`, `smelt`, `make` at an anvil, and
 // `gut`. Definitions alone: town.ts registers them. The rules are in aiTown/mining.ts and aiTown/recipes.ts, and what the
 // engine is sent in miningCommands.ts and recipeCommands.ts there.
+import { readerIn } from '../aiTown/bookOf';
 import { ConvexError, v } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
 import { workerAt } from '../aiTown/crafting';
@@ -81,7 +82,7 @@ const planAt = ({ carry, mine: who, things, others }: AtWork, makes: string): Ma
 
 /** Refused in the words for what they would make. */
 const refuse = (ctx: MutationCtx, contract: string | undefined, { world, me, mine: who, carry }: AtWork, plan: MakePlan & { ok: false }, makes: string) =>
-  refuseWork(contract, ctx.db, world, me, carry, plan, { refusal: (refused, nameOf) => smithyRefusal(refused, nameOf, makes, who), at: RECIPES[makes].at });
+  refuseWork(contract, ctx.db, world, me, carry, plan, { refusal: (refused, nameOf) => smithyRefusal(refused, nameOf, makes, readerIn(carry.states, who)), at: RECIPES[makes].at });
 
 // Smelt the ore, or the scrap, that is in a furnace of my own with the wood that is in it (town-beo.7), one bar after another
 // into my arms: `count` of them, or until there is not enough left, or my arms are full. `metal`: which; not needed when only
@@ -103,7 +104,7 @@ export const smelt = {
       // With none named there is no one metal to speak of.
       if (!named && plan.reason === 'lacks') {
         const lacking = metals.map((makes) => planAt(at, makes)).flatMap((p) => (!p.ok && p.reason === 'lacks' ? [p.what] : []));
-        throw new ConvexError(nothingToSmelt(lacking, at.mine));
+        throw new ConvexError(nothingToSmelt(lacking, readerIn(at.carry.states, at.mine)));
       }
       return refuse(ctx, args.contract, at, plan, metal);
     }
@@ -158,7 +159,7 @@ export const gut = {
       return { count: now.count === undefined ? left : Math.min(now.count - now.done, left), already: true, text: 'You are gutting fish already.' };
     }
     const plan = planAt(at, GUTTED_FISH);
-    if (!plan.ok) return refuseWork(args.contract, ctx.db, at.world, at.me, at.carry, plan, { refusal: (refused) => gutRefusal(refused, at.mine) });
+    if (!plan.ok) return refuseWork(args.contract, ctx.db, at.world, at.me, at.carry, plan, { refusal: (refused) => gutRefusal(refused, readerIn(at.carry.states, at.mine)) });
     const all = plan.raw!.count;
     const count = Math.min(asked ?? all, all);
     const speed = await at.begin('gut', count < all ? { count } : {}, { what: RAW_FISH, count });

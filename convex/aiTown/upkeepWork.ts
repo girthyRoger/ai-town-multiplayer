@@ -11,6 +11,7 @@ import { tellNews } from './happenings';
 import { spend } from './needs';
 import { fittingsOf, numberOf } from './placed';
 import type { Player } from './player';
+import { PUBLIC_HOUSE_ID, isBoarded } from './publicHouse';
 import { isStore, openToAnyone } from './stores';
 import { giveBack } from './refunds';
 import { UNUSED, careFor, givenUp, repairOf, repairPiece, whyNoRepair } from './upkeep';
@@ -36,13 +37,29 @@ export function tickRepairing(game: Game, player: Player, dt: number, work: Repa
     time -= work.left;
     work.done += 1;
     repairPiece(states, thing, player);
+    // The last piece of the public house. As in `raise` (raising.ts), whoever is at work on it has been told by then.
+    const isOpened = thing.id === PUBLIC_HOUSE_ID && !isBoarded(states);
     careFor(placed, thing.id);
     if (repairOf(thing.kind)!.tool) player.useTool(game, 'hammering');
     if (player.energy) player.tellEnergy(game, spend(player.energy, PIECE_ENERGY));
+    if (isOpened) {
+      openHouse(game);
+      return undefined;
+    }
     work.left = repairTime(thing.kind, player, work);
     // At 0 they fall asleep on the next tick, as ever.
     if (player.energy && player.energy.value <= 0) return undefined;
   }
+}
+
+/** The public house is mended, for good. Those at work on it are told as their work ends; everyone else in the town at once, and those away as they come back (`awaitOpening`). */
+function openHouse(game: Game) {
+  const { players } = game.world;
+  const workers = [...players.values()].filter(({ crafting }) => crafting?.doing === 'repairing' && crafting.thingId === PUBLIC_HOUSE_ID);
+  for (const worker of workers) worker.stopWork(game, 'done');
+  game.rejoin('opened');
+  game.log({ kind: 'houseOpened', by: workers.flatMap(({ human }) => human ?? []) });
+  for (const player of players.values()) if (player.human && !workers.includes(player)) game.recordEvent({ kind: 'opened', playerId: player.id }, [player.id]);
 }
 
 /**

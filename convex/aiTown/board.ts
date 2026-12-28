@@ -23,6 +23,7 @@ import { NoticeTold, NoticesSection, noticesNow, noticesSection } from './notice
 import { cellText } from './cells';
 import { capital } from './names';
 import type { SerializedPlayer } from './player';
+import type { BoardedSection } from './publicHouseNotice';
 
 export const BOARD = 'board';
 /** Where a character's books are read (town-0jt.2): what is in them is books.ts's. */
@@ -120,10 +121,14 @@ type DebtsSection = { kind: 'debts'; text: string; lines: string[]; asOf: AsOf; 
 /** Where a night in a bed can be paid for (town-mzt.3): whose house it is in, its price, and the cell of the door. */
 export type BedToLet = { owner: string; price: number; x: number; y: number };
 type BedsSection = { kind: 'beds'; text: string; lines: string[]; beds: BedToLet[] };
-export type Section = StandingsSection | DebtsSection | NoticesSection | CountersSection | BedsSection;
+export type Section = StandingsSection | DebtsSection | NoticesSection | CountersSection | BedsSection | BoardedSection;
 
 /** What the sections are told from. */
-export type BoardOn = WrittenOn & { counters: CounterAt[] };
+export type BoardOn = WrittenOn & {
+  counters: CounterAt[];
+  /** While the public house is boarded up (`boardedSection`, publicHouseNotice.ts: as `beds`, it is asked for where the board is read). */
+  boarded?: BoardedSection;
+};
 /** And what the page is sent of it: what is at the counters it has a query for (convex/world.ts). */
 type WrittenOn = {
   board: { asOf: AsOf; standings: Standing[]; debts?: BoardDebt[] } | null;
@@ -191,6 +196,8 @@ const bedsSection = ({ beds }: BoardOn): BedsSection | undefined =>
 // What the board says, in the order it is told, and the first contract that is told of each. Another is a row here, its
 // type in Section, and what it is told from in BoardOn, which `boardNow` and `countersNow` read.
 const SECTIONS: Array<{ since: string; told: (on: BoardOn) => Section | undefined }> = [
+  // First, for whoever is new to a new town.
+  { since: COINS_CONTRACT, told: ({ boarded }) => boarded },
   { since: COINS_CONTRACT, told: standingsSection },
   { since: DEALS_CONTRACT, told: debtsSection },
   { since: SAWMILL_CONTRACT, told: ({ counters }) => countersSection(counters) },

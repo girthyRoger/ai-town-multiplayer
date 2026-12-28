@@ -13,6 +13,7 @@ import { Field, cellsText, doneBy, fieldParts } from '../../convex/aiTown/fields
 import { MAX_LOGS, fireView, hasFire } from '../../convex/aiTown/fires.ts';
 import { capital, listNames } from '../../convex/aiTown/names.ts';
 import type { Placed } from '../../convex/aiTown/placed.ts';
+import { BOARDS_WOOD, woodWanted } from '../../convex/aiTown/publicHouse.ts';
 import { RENTS } from '../../convex/aiTown/rents.ts';
 import type { Order, Ware } from '../../convex/aiTown/shelves.ts';
 import { CROPS, isBare, stageOf, waits } from '../../convex/aiTown/soil.ts';
@@ -39,6 +40,7 @@ const PARTS: Record<PanelPart, (props: Props) => ReactNode> = {
   books: Books,
   owner: WhoseItIs,
   progress: Progress,
+  boards: Boards,
   materials: Materials,
   abandoned: Abandoned,
   wear: Wear,
@@ -284,6 +286,15 @@ function Progress({ thing: { id }, game }: Props) {
   return (
     <Inset label="Progress">
       <Steps done={STAGES.indexOf(stageOfSite(put)) + 1} of={STAGES.length} />
+    </Inset>
+  );
+}
+
+/** How far the public house is mended, by the wood it was given. */
+function Boards({ game }: Props) {
+  return (
+    <Inset label="Progress">
+      <Bar part={BOARDS_WOOD - woodWanted(game.world.things)} whole={BOARDS_WOOD} />
     </Inset>
   );
 }

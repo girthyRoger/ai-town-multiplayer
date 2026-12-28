@@ -6,6 +6,7 @@
 // engine `tokenIdentifier` (the public `human` field of a world player) is the character's _id,
 // which is not secret: knowing it grants nothing, since authentication is always by token.
 
+import { Reader, readerIn } from './aiTown/bookOf';
 import { ConvexError, v } from 'convex/values';
 import {
   DatabaseReader,
@@ -49,7 +50,7 @@ import {
 } from './aiTown/conversationState';
 import { eventLogStatus, listen as listenForEvents, logNow, readDelivered, streamRunning } from './aiTown/eventLog';
 import { recordMessage } from './aiTown/perception';
-import { PUBLIC_HOUSE } from './aiTown/publicHouse';
+import { PUBLIC_HOUSE, PUBLIC_HOUSE_ID, boardedText, isBoarded, isBoardedDoor } from './aiTown/publicHouse';
 import {
   BREAD,
   Carrying,
@@ -112,7 +113,7 @@ import { FIREPLACE, FIRE_PIT, STOVE, fireShown, hasFire } from './aiTown/fires';
 import { ANVIL, FURNACE } from './aiTown/fittings';
 import { ChopPlan, planChop } from './aiTown/chopping';
 import { isFelled } from './aiTown/trees';
-import { loadMap } from './aiTown/loadMap';
+import { loadMap, statesIn } from './aiTown/loadMap';
 import type { SerializedWorldMap } from './aiTown/worldMap';
 import { waterInReach } from './aiTown/water';
 import { cellText, didYouMean, whereText } from './aiTown/cells';
@@ -239,6 +240,7 @@ import { applyBuy, bookNamed, bookRefusal, boughtBookText, knowsBook, planBuy, p
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
 import type { Actor } from './aiTown/actor';
 import { countersNow } from './aiTown/countersNow';
+import { boardedSection } from './aiTown/publicHouseNotice';
 import { noticeDef } from './api/notices';
 import { spiritsOf } from './aiTown/workSpeed';
 import { bedsOnBoard, buildActions, mayEmpty, storeCalled } from './aiTown/homes';
@@ -318,7 +320,9 @@ import {
   myCoins,
   NOT_IN_TOWN,
   outColdRefusal,
+  behindBoards,
   pointing,
+  pointingIn,
   queuedCommitment,
   reasonOf,
   refuseIfCantFarm,
@@ -497,8 +501,8 @@ function allAbout(query: string, contract: string | undefined, from: Omit<Asked,
   if (!from) throw new ConvexError(NOT_IN_TOWN);
   const { me, map } = from;
   const known = placesNamed(me, map.places ?? [], { width: map.townWidth ?? map.width, height: map.height });
-  const found = aboutOf(query, { ...from, known, effect: (kind) => effectOf(kind, contract, from.things) });
-  if ('error' in found) throw new ConvexError(found.error);
+  const found = aboutOf(query, { ...from, known, effect: (kind) => effectOf(kind, contract, from.things, from.states) });
+  if ('error' in found) throw new ConvexError(`${found.error}${behindBoards(contract, from.states, map, (thing) => thing.kind === kindOf(query))}`);
   return found;
 }
 
@@ -1075,6 +1079,7 @@ export const move = mutation({
       throw new ConvexError(`(${args.x}, ${args.y}) is outside the map (${map?.townWidth ?? width}x${height})${hint ? `. ${hint}` : ''}`);
     }
     if (there !== me.inside) {
+      if (there === PUBLIC_HOUSE_ID && isBoarded(statesIn(world))) throw new ConvexError(`(${args.x}, ${args.y}) is inside ${PUBLIC_HOUSE}. ${boardedText(statesIn(world), args.contract)}`);
       throw new ConvexError(
         me.inside
           ? `(${args.x}, ${args.y}) is outside this room. The door leads out: town move door, then town door.`
@@ -1437,13 +1442,14 @@ export const put = mutation({
     const isMeant = (told: string | undefined) => !!told && (into === undefined || told === into);
     const plan = planPut((map?.things ?? []).filter((t) => isMeant(kindFor(args.contract, t.kind))), carry.states, mine, undefined, count, (container, k) => knowsTaken(args.contract, container, k), carry.town.world.placed, feesDue(carry.town.world, mine.human));
     if (!plan.ok) {
-      const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind) && (plan.reason !== 'wrongKind' || knowsTaken(args.contract, plan.into, kind)), (kind) => kindName(args.contract, kind), mine);
+      const why = putRefusal(plan, into, (kind) => knowsStack(args.contract, kind) && (plan.reason !== 'wrongKind' || knowsTaken(args.contract, plan.into, kind)), (kind) => kindName(args.contract, kind), readerIn(carry.states, mine));
       switch (plan.reason) {
         case 'none': {
           // The nearest of what was named; else, for water, the nearest barrel (town-ryd.4, criterion 12).
           const sought = into ?? (plan.holding.kind === WATER ? BARREL : undefined);
           const next = sought && map && asTold(args.contract, thingsFrom(world, me, map, () => SOMEONE, undefined, carry)).find((t) => t.kind === sought);
-          throw new ConvexError(`${pointing(args.contract, why, next || null, into ? undefined : '.')} ${dropHint(plan.holding)}`);
+          const boarded = next || !into ? '' : behindBoards(args.contract, carry.states, map, (t) => kindFor(args.contract, t.kind) === into);
+          throw new ConvexError(`${pointing(args.contract, why, next || null, into ? undefined : '.')}${boarded} ${dropHint(plan.holding)}`);
         }
         case 'wrongKind':
           throw new ConvexError(`${why} ${dropHint(plan.holding)}`);
@@ -1470,7 +1476,7 @@ export const put = mutation({
 
 /** What is in a thing once something is put into it, as it is told of in view. */
 function putInto(thing: ThingDef, { states, makerOf, town }: CarryState, contract: string | undefined, who: Pick<Actor, 'human' | 'books'>) {
-  if (thing.kind === BUILDING_SITE) return siteTold(town.world.placed, thing.id, who);
+  if (thing.kind === BUILDING_SITE) return siteTold(town.world, thing.id, who);
   if (thing.kind === BARREL) return { state: barrelWord(states, thing.id) };
   const holds = knows(contract, FOODS_CONTRACT) ? { holds: goodsIn(states, thing, contract) } : {};
   if (thing.kind === OVEN) return { state: ovenWord(states, thing.id, !!makerOf(thing.id), contract), ...(knows(contract, FIRE_CONTRACT) ? fireShown(states, thing) : {}), ...holds };
@@ -1708,7 +1714,7 @@ export const trade = mutation({
       const unknown = unknownGoods(theirs, { give, want });
       if (unknown) throw new ConvexError(`${them} can't trade ${unknown}: their town CLI is older and doesn't know of it.`);
       const keeping = carry.town.world;
-      await carry.readStores(storesOf(keeping.placed, mine));
+      await carry.readStores(storesOf(keeping, mine));
       const offered = asOffered(give, mine, keeping);
       refuseIfLacking(offered, mine, keeping);
       const offer: Offer = { id: `${me.id}/${Date.now()}`, from: me.id, to, give: offered, want, at: Date.now(), left: OFFER_MS };
@@ -1746,7 +1752,7 @@ export const trade = mutation({
       return { did: how, with: them, give, want, text: overText(offer, { how }, nameOf, me.id) };
     }
     const maker = carry.carrierOf(offer.from);
-    for (const who of [maker, mine]) if (who) await carry.readStores(storesOf(carry.town.world.placed, who));
+    for (const who of [maker, mine]) if (who) await carry.readStores(storesOf(carry.town.world, who));
     const plan = planTrade(offer, maker, mine, carry.town.world);
     await answer('accept', plan.ok);
     if (!plan.ok) {
@@ -1997,11 +2003,11 @@ export const read = mutation({
     if (!near) {
       if (inReach.length) throw new ConvexError(whichBook(meAfter(await carryState(ctx.db, worldStatus.engineId, world), me, 'read anything', args.contract), knowsBook(args.contract)));
       const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => wanted(t.kind));
-      throw new ConvexError(`There's ${theMap ? 'no map of the town' : 'nothing to read'} within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : `, and ${theMap ? 'none' : 'nothing'} in view.`}`);
+      throw new ConvexError(`There's ${theMap ? 'no map of the town' : 'nothing to read'} within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : `, and ${theMap ? 'none' : 'nothing'} in view.${behindBoards(args.contract, statesIn(world), map, (t) => wanted(t.kind))}`}`);
     }
     if (near.kind === TOWN_MAP) return { kind: near.kind, sections: townMapSections(map!) };
     await logNow(ctx.db, world, { kind: 'boardRead', playerId: me.id, character: tokenDoc._id, thing: near.kind });
-    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)).placed, world.clock, (bed) => world.players.some((p) => p.sleep?.thingId === bed)), counters: await countersNow(ctx.db, world) }, args.contract);
+    const sections: Array<Section | KeptSection> = boardSections({ ...(await boardNow(ctx.db, world, tokenDoc._id)), beds: bedsOnBoard(unpack(await loadPlaced(ctx.db, world)).placed, world.clock, (bed) => world.players.some((p) => p.sleep?.thingId === bed)), counters: await countersNow(ctx.db, world), boarded: boardedSection(statesIn(world), map, args.contract) }, args.contract);
     if (knows(args.contract, DEALS_CONTRACT)) {
       // What the town keeps for me, told to me alone (town-g8u.3).
       const items = keptItems((await carryState(ctx.db, worldStatus.engineId, world)).town.world.kept, me.human);
@@ -2282,10 +2288,10 @@ async function makeFood(ctx: MutationCtx, verb: keyof typeof MAKING, args: { tok
   if (!plan.ok) {
     // With nothing named there is no one food to speak of, and the fire is not told what it lacks for one.
     if (newer && !named && verb === 'cook' && (plan.reason === 'notCarried' || plan.reason === 'lacks')) {
-      throw new ConvexError(nothingToCook(kindName(args.contract, ('at' in plan && plan.at) || at!), { contract: args.contract, reader: mine }));
+      throw new ConvexError(nothingToCook(kindName(args.contract, ('at' in plan && plan.at) || at!), { contract: args.contract, reader: readerIn(carry.states, mine) }));
     }
     const refusal = (refused: MakePlan & { ok: false }, nameOf: (playerId: string) => string) =>
-      (verb === 'bake' ? bakeRefusal : cookRefusal)(refused, nameOf, { food, contract: args.contract, reader: mine });
+      (verb === 'bake' ? bakeRefusal : cookRefusal)(refused, nameOf, { food, contract: args.contract, reader: readerIn(carry.states, mine) });
     return refuseWork(args.contract, ctx.db, world, me, carry, plan, { refusal, at });
   }
   await keepWorldAlive(ctx, worldStatus);
@@ -2318,7 +2324,7 @@ async function readBook(ctx: MutationCtx, contract: string | undefined, world: W
 }
 
 const shelfRefusal = (contract: string | undefined, plan: Parameters<typeof bookRefusal>[0], world: WorldDoc, me: WorldPlayer, map: SerializedWorldMap | null, carry: CarryState) =>
-  plan.reason === 'noShelf' ? pointing(contract, bookRefusal(plan), map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry).find((t) => t.kind === BOOKSHELF)) : bookRefusal(plan, knowsBook(contract));
+  plan.reason === 'noShelf' ? pointingIn(contract, bookRefusal(plan), map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry) : [], (t) => t.kind === BOOKSHELF, carry.states, map) : bookRefusal(plan, knowsBook(contract));
 
 // Buy a book next to a bookshelf (town-0jt.2): the coins go to the town, and it is mine to read there from then on. Or, by a CLI
 // that is told of counters, `what`: a book by its name, and else goods, `count` of them or one, that somebody sells at a counter
@@ -2336,7 +2342,7 @@ export const buy = mutation({
     const goods = args.what === undefined || bookNamed(name, knowsBook(args.contract)) || !knows(args.contract, SAWMILL_CONTRACT) ? undefined : stackKindOf(name);
     if (goods && knowsStack(args.contract, goods)) {
       return tradeApi.buyGoods(ctx, { worldStatus, carry, mine, contract: args.contract }, { kind: goods, count: countOf(args.count), price: args.price }, (why) => {
-        throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry, undefined, args.contract).find((t) => t.kind === COUNTER)));
+        throw new ConvexError(pointingIn(args.contract, why, map ? thingsFrom(world, me, map, () => SOMEONE, undefined, carry, undefined, args.contract) : [], (t) => t.kind === COUNTER, carry.states, map));
       });
     }
     const plan = planBuy(map?.things ?? [], mine, name, knowsBook(args.contract), args.price);
@@ -2505,9 +2511,13 @@ export const door = mutation({
     }
     const map = await loadMap(ctx.db, world);
     const through = thingWithinReach(map?.things ?? [], DOOR, me);
+    const states = statesIn(world);
     if (!through) {
-      throw new ConvexError("You're not next to a door. town move door walks to the nearest one in view.");
+      const isDoor = ({ kind }: { kind: string }) => kind === DOOR;
+      const inView = map ? thingsFrom(world, me, map, () => SOMEONE).some(isDoor) : false;
+      throw new ConvexError(`You're not next to a door. town move door walks to the nearest one in view.${inView ? '' : behindBoards(args.contract, states, map, isDoor)}`);
     }
+    if (isBoardedDoor(through, states)) throw new ConvexError(boardedText(states, args.contract));
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'useDoor', { playerId: me.id });
     const way = through.area ? ('out' as const) : ('in' as const);
@@ -2538,7 +2548,7 @@ export const sit = mutation({
     const table = seatingWithinReach(map?.things ?? [], me);
     if (!table) {
       const next = map && thingsFrom(world, me, map, () => SOMEONE).find((t) => isSeating(t.kind));
-      throw new ConvexError(`There's nowhere to sit within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : ', and nowhere in view.'}`);
+      throw new ConvexError(`There's nowhere to sit within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : `, and nowhere in view.${behindBoards(args.contract, statesIn(world), map, (t) => isSeating(t.kind))}`}`);
     }
     const chair = freeChair(table, at(table), me.position);
     if (chair === undefined) {
@@ -2602,7 +2612,7 @@ export const draughts = mutation({
     };
     if (args.what === 'ask') {
       if (playing) throw new ConvexError(`You're already playing draughts with ${nameOf(playing.other)}.`);
-      return await askForGame(ctx, { world, me, nameOf, engineId: worldStatus.engineId, name: args.name, send });
+      return await askForGame(ctx, { world, me, nameOf, engineId: worldStatus.engineId, contract: args.contract, name: args.name, send });
     }
     if (!playing) throw new ConvexError("You're not playing draughts. town draughts asks whoever sits across from you.");
     const { game, side, other } = playing;
@@ -2637,6 +2647,7 @@ async function askForGame(
     me: WorldPlayer;
     nameOf: (id: string) => string;
     engineId: Id<'engines'>;
+    contract?: string;
     name?: string;
     send: (name: 'askToPlay', input: Record<string, unknown>) => Promise<void>;
   },
@@ -2648,7 +2659,7 @@ async function askForGame(
   const claims = await queuedSits(ctx.db, opts.engineId, world);
   const seat = me.seat ?? claims.get(me.id);
   const table = map?.things?.find((t) => t.id === seat?.thingId && t.kind === DRAUGHTS_TABLE) ?? thingWithinReach(map?.things ?? [], DRAUGHTS_TABLE, me);
-  if (!table) throw new ConvexError('You play at the draughts table, and none is within reach. town move draughts walks to one in view.');
+  if (!table) throw new ConvexError(`You play at the draughts table, and none is within reach. town move draughts walks to one in view.${behindBoards(opts.contract, statesIn(world), map, (t) => t.kind === DRAUGHTS_TABLE)}`);
   const state = world.draughts?.find((t) => t.id === table.id);
   if (state?.game) throw new ConvexError('Two others are playing at this table.');
   const chairs = chairsSoon(world, table, claims);
@@ -2808,7 +2819,7 @@ function feelingsNow(mood: SavedMood | undefined, talking: boolean, contract: st
 // What an action does, in plain words, once per kind (town-a4x.3, a4x.6): shown in a wake when
 // that kind comes into view after none has been in view for EFFECT_GAP.
 // `price`: what a day's use of the one in view costs them.
-const EFFECTS: Record<string, string | ((contract: string | undefined, price?: number) => string)> = {
+const EFFECTS: Record<string, string | ((contract: string | undefined, price?: number, reader?: Reader) => string)> = {
   // A bush is half a meal (town-ryd.6). An older CLI's `town eat` names no food (see effectsInWake).
   'berry bush': (contract) =>
     `A full berry bush is half a meal: next to one with berries, town eat berries eats from it${
@@ -2873,8 +2884,8 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   [COPPER_ROCK]: 'A copper rock has ore in it: next to one, with a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again.',
   [IRON_ROCK]: 'An iron rock has ore in it, and wants a harder pickaxe than copper ore does: next to one, with such a pickaxe on your belt, town mine mines it, which takes a while, and the ore lies at your feet, for anyone. A mined rock is rubble, and in time has ore again.',
   [RUBBLE]: 'Rubble is what is left of a rock that was mined. In time it has ore again.',
-  [FURNACE]: (_, price) => `A furnace is where ore is smelted into metal: next to it, town put furnace puts in what you carry, and town smelt smelts it. ${goesIn(FURNACE)} ${ownedEffect(FURNACE, price)}`,
-  [ANVIL]: (_, price) => `An anvil is where metal is forged into tools and other goods, with a hammer on your belt: next to it, town put anvil puts in what you carry, and town make <what> makes one. ${goesIn(ANVIL)} ${ownedEffect(ANVIL, price)}`,
+  [FURNACE]: (_, price, reader) => `A furnace is where ore is smelted into metal: next to it, town put furnace puts in what you carry, and town smelt smelts it. ${goesIn(FURNACE, reader)} ${ownedEffect(FURNACE, price)}`,
+  [ANVIL]: (_, price, reader) => `An anvil is where metal is forged into tools and other goods, with a hammer on your belt: next to it, town put anvil puts in what you carry, and town make <what> makes one. ${goesIn(ANVIL, reader)} ${ownedEffect(ANVIL, price)}`,
   'copper ore': stackEffect('Copper ore'),
   copper: stackEffect('Copper'),
   'copper scrap': `${stackEffect('Copper scrap')} It can be smelted again.`,
@@ -2897,9 +2908,9 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
       : 'Tilled soil is ground where wheat can grow: next to it, town plant sows the bare tiles and town harvest reaps the ripe ones into your arms. Soil with nothing planted in it turns back to grass after a while.',
 };
 /** `seen`: the things in view, the nearest first. */
-function effectOf(kind: string, contract: string | undefined, seen: ThingInView[]): string | undefined {
+function effectOf(kind: string, contract: string | undefined, seen: ThingInView[], states: ReadonlyMap<string, ThingState>): string | undefined {
   const effect = EFFECTS[kind];
-  return typeof effect === 'function' ? effect(contract, seen.find((t) => t.kind === kind)?.rent?.price) : effect;
+  return typeof effect === 'function' ? effect(contract, seen.find((t) => t.kind === kind)?.rent?.price, readerIn(states)) : effect;
 }
 /** Of a thing that stands in somebody's building (town-r1r.4). `price`: what this one costs them for the day, if it is let. */
 const ownedEffect = (kind: string, price: number | undefined) =>
@@ -2935,7 +2946,7 @@ async function effectsInWake(
   }
   return (await effectsDue(db, player, kinds, Date.now()))
     .map((k) => {
-      const text = effectOf(k, contract, seen);
+      const text = effectOf(k, contract, seen, carry?.states ?? statesIn(world));
       return carry ? text : text?.replace('town eat berries', 'town eat');
     })
     .filter(Boolean);
@@ -3100,13 +3111,14 @@ export const moveTo = mutation({
       const inView = map ? asTold(args.contract, thingsFrom(world, me, map, (id) => playerName(info, id), undefined, carry)).filter((t) => t.kind === kind) : [];
       if (inView.length === 0) memory = remembered();
       if (nearest && inView.length === 0 && !memory) {
-        throw new ConvexError(`You can't see ${lies ? `any ${some(kind)}` : aThing(kindName(args.contract, kind))} from here.`);
+        throw new ConvexError(`You can't see ${lies ? `any ${some(kind)}` : aThing(kindName(args.contract, kind))} from here.${behindBoards(args.contract, statesIn(world), map, (t) => kindFor(args.contract, t.kind) === kind)}`);
       }
       // Of fields, their own before anyone else's.
       const thing = nearest ? inView.find((t) => t.kind === SOIL && t.mine) ?? inView[0] : inView.find((t) => t.actions.length > 0) ?? inView.find((t) => t.state !== 'bare');
       if (!thing && !memory) {
         if (inView.length === 0) {
-          throw new ConvexError(`You can't see a ${kind} from here.${FURTHER_AFIELD}`);
+          const boarded = behindBoards(args.contract, statesIn(world), map, (t) => kindFor(args.contract, t.kind) === kind);
+          throw new ConvexError(`You can't see a ${kind} from here.${boarded || FURTHER_AFIELD}`);
         }
         const here = inView.some((t) => withinReach(me.position, t));
         throw new ConvexError(here ? `This ${kind} is bare. ${noBushWithBerries(true)}` : noBushWithBerries(false));

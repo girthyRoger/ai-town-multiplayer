@@ -12,7 +12,7 @@ import { ConvexError } from 'convex/values';
 // that changes it (agreed on each pull request); a release later tags a commit at this version
 // once it has run well on staging. The build (commit or build number) comes from the
 // deployment's TOWN_BUILD environment variable.
-export const SERVER_VERSION = '0.19.0';
+export const SERVER_VERSION = '0.19.1';
 export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 
 // The contracts this server serves, one per line, newest first, each at its latest addition.
@@ -131,6 +131,8 @@ export const serverBuild = () => process.env.TOWN_BUILD || 'dev';
 // limit; and the section `beds`.
 // The event kinds `movedAside` and `takenDown`, both with `text`, are told to a CLI from 0.4.15 on, as `seen` is, and the feeling
 // `sleptByFire` to any that is told of feelings, with no addition of their own.
+// Nor have the event kinds `woodGiven` and `opened`, told from 0.4.15 on as well, the thing kind `public house`, told from 0.4.18 on, and the
+// board's section `boarded`, told to all that read it: all have a `text`, which a CLI prints of a kind it does not know.
 export const SERVED_CONTRACTS = ['0.4.18', '0.3.0', '0.2.1'];
 
 /** The first contract of epic town-a4x (bands, commitment, perception, wakes). */

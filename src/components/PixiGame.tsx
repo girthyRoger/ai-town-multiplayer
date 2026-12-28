@@ -19,6 +19,7 @@ import { SHOW_DEBUG_UI } from '../debug.ts';
 import { gesture } from './gesture.ts';
 import { ServerGame } from '../hooks/serverGame.ts';
 import { Sky } from './Sky.tsx';
+import { roomOf } from '../buildings.ts';
 import { panelAt } from '../panels.ts';
 import { isBurning } from '../fires.ts';
 import { Region, felledTrees } from '../ground.ts';
@@ -83,7 +84,7 @@ export const PixiGame = (props: {
       if (thing) {
         setSelectedElement({ kind: 'thing', id: thing.id });
         // A player's building that has a room is shown from inside as well, as one of the map's is.
-        if (map.areas.some((a) => a.id === thing.id)) setViewing(thing.id);
+        if (roomOf(map, states, thing.id)) setViewing(thing.id);
         return;
       }
       if (!room && soil.has(plotId(x, y))) {
@@ -95,7 +96,7 @@ export const PixiGame = (props: {
         const building = map.areas.find((a) =>
           map.places.find((p) => p.id === a.id)?.cells.some(([cx, cy]) => cx === x && cy === y),
         );
-        if (building) setViewing(building.id);
+        if (building && roomOf(map, states, building.id)) setViewing(building.id);
         return;
       }
       // In a room: outside it (a cell with nothing drawn, the way out included, or beyond the

@@ -1,9 +1,9 @@
 import { FASTENS, stageOf } from '../convex/aiTown/building';
 import { BUILDS } from '../convex/aiTown/builds';
-import { STOVE } from '../convex/aiTown/fires';
 import type { Placed } from '../convex/aiTown/placed';
-import type { ThingDef, ThingState } from '../convex/aiTown/things';
-import { RUN_DOWN } from '../convex/aiTown/upkeep';
+import { PUBLIC_HOUSE_ID, isBoarded } from '../convex/aiTown/publicHouse';
+import type { ThingState } from '../convex/aiTown/things';
+import type { WorldMap } from '../convex/aiTown/worldMap';
 import type { BuildingStage } from './pictures';
 
 // What the page shows of what players put up (epic town-beo): how far it is built, whose it is, and whether anyone looks after it.
@@ -36,8 +36,10 @@ export function materialsOf({ brought, done }: NonNullable<Placed['site']>): { w
   return { waiting: some(brought.map(({ kind, count }, i) => ({ kind, count: count - used[i].count }))), builtIn: some(used) };
 }
 
-/** The one building of the map's own (data/places.ts), which the page draws, as how it looks changes. */
-export const PUBLIC_HOUSE = 'public-house';
-/** Whether the public building is run-down: by how worn its stove is, which is all there that wears. */
-export const isRunDown = (states: ReadonlyMap<string, ThingState>, things: Array<Pick<ThingDef, 'id' | 'kind'>>) =>
-  things.some(({ id, kind }) => kind === STOVE && (states.get(id)?.wear ?? 0) >= RUN_DOWN);
+type States = ReadonlyMap<string, ThingState>;
+/** The picture of the public house, the one building of the map's own that the page draws, as how it looks changes: boarded up until it is mended, and whole for good after, however worn its stove is. */
+export const publicHousePicture = (states: States) => PUBLIC_HOUSE_ID + (isBoarded(states) ? '-run-down' : '');
+
+/** The room with an id, as one that the page can show: that of the public house is shut to whoever watches as well while it is boarded up. */
+export const roomOf = ({ areas }: Pick<WorldMap, 'areas'>, states: States, id: string | undefined) =>
+  id === PUBLIC_HOUSE_ID && isBoarded(states) ? undefined : areas.find((a) => a.id === id);
