@@ -21,6 +21,7 @@ import { withRubble } from './aiTown/mining';
 import { makerAt } from './aiTown/recipes';
 import { lettingTo } from './aiTown/rents';
 import { mapNow } from './aiTown/mapNow';
+import { standsAt, thingsWalking } from './aiTown/merchant';
 import { loadMap, loadMaps, statesIn } from './aiTown/loadMap';
 import type { SerializedWorldMap } from './aiTown/worldMap';
 import { waterInReach, waterInView } from './aiTown/water';
@@ -42,7 +43,7 @@ import { Bought, boughtToday } from './aiTown/buyers';
 import { isAtWrongSide, withinReach } from './aiTown/reach';
 import { sittersAt } from './aiTown/seating';
 import { playingText } from './aiTown/draughts';
-import { HANDS, SleepSpotId, canGetUp, isHands, maySleep, outCold } from './aiTown/rest';
+import { HANDS, canGetUp, isHands, maySleep, outCold, spotIn } from './aiTown/rest';
 import { Stores, isStore, loadStores } from './aiTown/stores';
 import { Offer } from './aiTown/trades';
 import { Town, replay } from './aiTown/command';
@@ -252,7 +253,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
   const [fisherOf, chopperOf] = [workerOf('fishing'), workerOf('chopping')];
   // What the commands declared in their own modules are planned on (aiTown/command.ts).
   const town: Town = {
-    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], jobs: [...(world.jobs ?? [])], posts: [...(world.posts ?? [])], allowed: [...(world.allowed ?? [])], kept: loadKept(world.kept), putBy: loadPutBy(world.putBy), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters },
+    world: { clock: world.clock, bought: world.bought, rents: world.rents, stores: loadStores(world.stores), offers: [...(world.offers ?? [])], debts: [...(world.debts ?? [])], jobs: [...(world.jobs ?? [])], posts: [...(world.posts ?? [])], allowed: [...(world.allowed ?? [])], kept: loadKept(world.kept), putBy: loadPutBy(world.putBy), chapterNow: loadChapter(world.chapter), stacks, things: states, soil, placed, counters: inPlaced.counters, merchant: world.merchant },
     now: 0,
     get things() {
       return map?.things ?? [];
@@ -260,7 +261,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
     get map() {
       return map;
     },
-    rejoin: () => void (map = maps ? mapNow(maps.saved, placed, states) : undefined),
+    rejoin: () => void (map = maps ? mapNow(maps.saved, placed, states, standsAt(town.world)) : undefined),
     canLie,
     playerOf: (id) => carriers.get(id),
     players: () => carriers.values(),
@@ -322,7 +323,7 @@ export async function carryState(db: DatabaseReader, engineId: Id<'engines'>, wo
       const here = { ...who, position: positionAt(who, input.received) };
       const { bed } = bedFor(town, here, args.at);
       if (args.at !== undefined && !bed) continue;
-      const on = bed ? (bed.kind as SleepSpotId) : 'ground';
+      const on = spotIn(bed);
       if (!who.energy || !maySleep(who.energy, on) || inTalk(world, who)) continue;
       putDownWork(who, ground);
       dropAll(stacks, who, canLie(who));
@@ -438,7 +439,7 @@ export function thingsFrom(
   return thingsInView({
     from: me.position,
     meId: me.id,
-    things: withRubble(map.things ?? [], states).filter((t) => carry || !isFarmThing(t)),
+    things: [...withRubble(map.things ?? [], states).filter((t) => carry || !isFarmThing(t)), ...thingsWalking(world, map)],
     states,
     places: map.places ?? [],
     eaterOf: (id) => eaters.get(id),
@@ -469,7 +470,7 @@ export function thingsFrom(
     contract,
     closer,
     ...(carry
-      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, counters: carry.town.world.counters, putBy: carry.town.world.putBy, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
+      ? { water: { inView: waterInView(map, me), inReach: waterInReach(map, me) }, allowing: carry.town.world, makerOf: carry.makerOf, fisherOf: carry.fisherOf, chopperOf: carry.chopperOf, bought: carry.bought, counters: carry.town.world.counters, merchant: carry.town.world.merchant, putBy: carry.town.world.putBy, lettingOf: lettingTo(carry.town.world, me.human), coins: myCoins(me, carry), booksBought: carry.carrierOf(me.id)?.books, placed: carry.town.world.placed, namesFood: true }
       : {}),
   });
 }

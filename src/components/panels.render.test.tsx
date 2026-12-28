@@ -5,6 +5,8 @@ import { BUILDS } from '../../convex/aiTown/builds';
 import { FIRES } from '../../convex/aiTown/fires';
 import { FURNITURE } from '../../convex/aiTown/furniture';
 import { FITTINGS } from '../../convex/aiTown/fittings';
+import { waresFor } from '../../convex/aiTown/merchant';
+import { HORSE_ID, MERCHANT_ID, STOP } from '../../convex/aiTown/merchantPlace';
 import type { Placed } from '../../convex/aiTown/placed';
 import { DAY_MS } from '../../convex/aiTown/clock';
 import { freshMood } from '../../convex/aiTown/mood';
@@ -116,10 +118,11 @@ test("all that is fitted into a building shows that it is the building's owner's
   for (const kind of ['bed', 'millstone']) expect(says(kind)).toBe('|Owner|Bram|');
 });
 
-test('the panel of a house has the word for the home that it is, and that of a workshop has none (town-eno.27)', () => {
+test('the panel of a house has the word for the home that it is, and that of a workshop once there is a bed above it (town-eno.27, town-1cf.2)', () => {
   expect(furnished().says('house')).toBe('|Owner|Bram|Home|Comfortable|');
-  expect(furnished([], (placed) => void placed.delete('bed:1')).says('house')).toBe('|Owner|Bram|Home|Bare|');
+  expect(furnished([], (placed) => ['bed:1', 'iron bed:1'].forEach((id) => placed.delete(id))).says('house')).toBe('|Owner|Bram|Home|Bare|');
   expect(furnished().says('smithy')).toBe('|Owner|Bram|');
+  expect(furnished([], (placed) => void (placed.get('bed:1')!.area = 'smithy:3,3')).says('smithy')).toBe('|Owner|Bram|Home|Plain|');
 });
 
 test("what is in nobody's building is nobody's, and what its owner asks for it is its price", () => {
@@ -306,4 +309,12 @@ test('a trade shows the pictures of its goods', () => {
   answers.trades = [{ id: 't', text: 'Bram offered.', give: [{ what: 'copper axe', count: 1, when: 'now' }], want: [{ what: 'coins', count: 9, when: 'now' }] }];
   const html = renderToStaticMarkup(<CharacterTab tab="Deals" game={gameOf([])} playerId={'p:1' as any} worldId={worldId} scrollViewRef={{ current: null }} />);
   expect(pictures(html)).toEqual(['copper-axe', 'coin']);
+});
+
+test('the visiting merchant and the horse both show what is for sale, its price, and what is sold out (town-3fb.18)', () => {
+  const wares = waresFor(2, []).map((w) => (w.kind === 'lollipop' ? { ...w, left: 0 } : w));
+  const visit = { state: 'selling' as const, way: [[31, 25]], walked: 0, walkedFor: 0, at: STOP, wares, flute: { left: 9e6, seed: 1 } };
+  const game = gameOf([], { world: { merchant: { chapter: 5, been: [], prices: [], visit } } });
+  const said = '|2|Rock candy|10|Lollipop|Sold out|2|Chocolate|10|2|Candy cane|10|1|Pot of tea|20|2|Wrapped gift|30|';
+  for (const id of [MERCHANT_ID, HORSE_ID]) expect(read(panel(game, id))).toBe(said);
 });

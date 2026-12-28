@@ -13,6 +13,7 @@ import { areaAt, townWidth } from './areas';
 import { Cells, cellText, keyed, parseShape, shapeText, whereText } from './cells';
 import { DAY_MS } from './clock';
 import { Field, Soil, aroundOf, besideOf, fieldName, isOwn, nearestTo } from './fields';
+import { isKeptFree } from './merchantPlace';
 import { listNames } from './names';
 import { CROPS, CropDef, Owner, plotId } from './soil';
 import { Stack, areSeveral, stackId, told, wordFor } from './stacks';
@@ -91,6 +92,8 @@ export type GroundProblem =
   // Part of a bush, a door.
   | { reason: 'thing'; kind: string }
   // A path, flowers, water (the tile's class), or grass with something standing on it.
+  // Kept free for the merchant (merchantPlace.ts).
+  | { reason: 'kept' }
   | { reason: 'notGrass'; classId: string | null }
   | { reason: 'blocked' };
 
@@ -107,7 +110,8 @@ export function groundProblem(map: MapLike, x: number, y: number, thingAt?: Thin
   if (thing) return { reason: 'thing', kind: thing.kind };
   const { classId, walkable } = cellProps(map as Parameters<typeof cellProps>[0], x, y);
   if (classId !== GRASS) return { reason: 'notGrass', classId };
-  return walkable ? undefined : { reason: 'blocked' };
+  if (!walkable) return { reason: 'blocked' };
+  return isKeptFree(map, x, y) ? { reason: 'kept' } : undefined;
 }
 
 export type TillProblem =

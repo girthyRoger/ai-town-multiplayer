@@ -4,7 +4,7 @@
 // A meal goes on through a talk, and may be begun in one (town-eno.25), but not on the way over to one.
 import { v } from 'convex/values';
 import { Town, command } from './command';
-import { FOODS, isFood } from './foods';
+import { FOODS, isFilling, isFood } from './foods';
 import { withinReach } from './reach';
 import { outCold } from './rest';
 import { BREAD } from './stacks';
@@ -29,7 +29,7 @@ function planEat(town: Town, { playerId, thingId, food = BREAD }: EatArgs): EatP
   if (thingId === undefined) {
     if (!isFood(food)) return no('noFood');
     if (!foodNear(town.world, town.things, who, food)) return no('none');
-    return full ? no('full') : { ok: true, food };
+    return full && isFilling(food) ? no('full') : { ok: true, food };
   }
   const bush = town.things.find((t) => t.id === thingId);
   if (!bush || !withinReach(who.position, bush)) return no('notThere');

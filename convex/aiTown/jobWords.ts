@@ -1,6 +1,6 @@
 // How a job is said (town-g8u.22): what one is is in job.ts, and what makes one and moves it on in jobs.ts.
 import type { BoardJob, BoardPost, Job, JobTerms, JobTold, JobWork, Pay } from './job';
-import { amountText, fromNow } from './debtWords';
+import { amountText, answerText, fromNow, newAndNow } from './debtWords';
 
 /** "harvest 50 wheat", "plant 30 cells of wheat", "water 12 cells"; in the hirer's own words, as they are, in quotes. */
 export function workText(work: JobWork): string {
@@ -34,6 +34,11 @@ export const jobOfferText = ({ work, by, after }: JobTerms, now: Pay | undefined
 export const accessText = ({ access, work }: Pick<JobTerms, 'access' | 'work'>, hirer: string): string =>
   access ? ` With it you may work ${hirer}'s fields until it is over.` : work.doing === 'own' || work.doing === 'watering' ? '' : ` It does not come with leave to work ${hirer}'s fields.`;
 
+/** All that the two can change, beside what it was or would be: "harvest 30 wheat by day 25, with 8 coins after"; and whether it comes with the hirer's fields, where that is what changes. */
+export const jobTermsText = ({ work, by, after, access }: JobTerms, than?: JobTerms) =>
+  `${workText(work)} by day ${by}, with ${after ? amount(after) : 'nothing'} after${than && than.access !== access ? `, ${access ? 'with' : 'without'} leave to work the fields` : ''}`;
+const changeTexts = (terms: JobTerms, was: JobTerms) => newAndNow(jobTermsText(terms, was), jobTermsText(was, terms));
+
 const inDays = (by: number, today: number) => {
   const off = Math.abs(by - today);
   const days = `${off} ${off === 1 ? 'day' : 'days'}`;
@@ -41,8 +46,8 @@ const inDays = (by: number, today: number) => {
 };
 
 /** A job to one of its two; `today`: absent once the chapter has ended; `owes`: what is still owed for it, accepted. */
-export function jobText(job: Job, mine: boolean, today?: number, owes?: Pay): string {
-  const { work, by, now, after, done, started, ready, askedOff, state } = job;
+export function jobText(job: Job, mine: boolean, today?: number, owes?: BoardJob['owes']): string {
+  const { number, work, by, now, after, done, started, ready, askedOff, change, state } = job;
   const other = (mine ? job.worker : job.hirer).name;
   const open = state === 'taken';
   const who = mine ? `${other} ${open ? 'works' : 'worked'} for you` : `You ${open ? 'work' : 'worked'} for ${other}`;
@@ -56,19 +61,26 @@ export function jobText(job: Job, mine: boolean, today?: number, owes?: Pay): st
       ? [
           !started ? 'Not started.' : ready ? (mine ? 'It is done, and waits for you to accept it.' : `It waits for ${other} to accept it.`) : work.doing === 'own' ? 'Started.' : '',
           [paid, owed].filter(Boolean).join('; ') && `${capitalized([paid, owed].filter(Boolean).join('; '))}.`,
+          change
+            ? (change.from === 'hirer') === mine
+              ? `You asked to change it to: ${jobTermsText(change.terms, job)}. ${other} has not agreed yet. To take that back: town keep ${number}.`
+              : `${other} asks to change it to: ${jobTermsText(change.terms, job)}. ${answerText(number)}`
+            : '',
           askedOff ? ((askedOff === 'hirer') === mine ? `You asked to call it off, and ${other} has not agreed yet.` : `${other} asks to call it off.`) : '',
         ]
-      : [CLOSED[state as Exclude<Job['state'], 'taken'>], owes ? `${mine ? `You still owe ${other}` : `${other} still owes you`} ${amount(owes)}.` : '']),
+      : [CLOSED[state as Exclude<Job['state'], 'taken'>], owes ? `${mine ? `You still owe ${other}` : `${other} still owes you`} ${stillOwes(owes)}.` : '']),
   ]
     .filter(Boolean)
     .join(' ');
 }
+/** "6 coins", "6 coins by day 30", "6 coins, due day 30, overdue": for a job, by the day the two have agreed on since, if they have. */
+const stillOwes = ({ by, overdue, ...pay }: NonNullable<BoardJob['owes']>) => `${amount(pay)}${by === undefined ? '' : overdue ? `, due day ${by}, overdue` : ` by day ${by}`}`;
 const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const CLOSED: Record<Exclude<Job['state'], 'taken'>, string> = { accepted: 'Accepted.', calledOff: 'Called off.', unfinished: "Not finished at the chapter's end." };
 
 const NOT_BACK = 'Nothing that was paid is given back.';
 /** What has become of a job, to one of its two, as it happens. */
-export function jobToldText({ how, number, with: other = '', mine, work, by, done, access, paid, owes }: JobTold): string {
+export function jobToldText({ how, number, with: other = '', mine, work, by, done, access, paid, owes, was, terms, instead, ready }: JobTold): string {
   const it = `job ${number} (${workText(work)})`;
   const sofar = countText(work, done);
   const say = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(' ');
@@ -88,7 +100,15 @@ export function jobToldText({ how, number, with: other = '', mine, work, by, don
     case 'accepted':
       return say(`${other} accepted ${it}.`, owes ? `${other} owes you ${amount(owes)} for it.` : 'Nothing more is owed for it.');
     case 'askedOff':
-      return `${other} asks to call off ${it}. To agree: town job call off ${number}. To go on with it: town job keep ${number}.`;
+      return `${other} asks to call off ${it}. To agree: town job call off ${number}. To go on with it: town job keep ${number}.${instead ? ' That is in place of the change you asked for.' : ''}`;
+    case 'changeAsked':
+      return say(`${other} asks to change job ${number}.`, changeTexts(terms!, was!), instead && 'That is in place of what you asked for.', answerText(number));
+    case 'changed':
+      return say(`${other} agreed to change job ${number}. It is now: ${jobTermsText(terms!, was)}.`, sofar, ready && (mine ? `You can accept it: town job accept ${number}.` : 'It is ready to accept.'));
+    case 'changeKept':
+      return `${other} does not agree to change ${it}. It stays as it is.`;
+    case 'changeWithdrawn':
+      return `${other} no longer asks to change ${it}. It stays as it is.`;
     case 'agreedOff':
       return say(`${other} agreed to call off ${it}.`, NOT_BACK);
     case 'calledOff':
@@ -132,13 +152,14 @@ export function boardJobText({ number, hirer, worker, work, by, done, started, r
         ? started ? 'Started.' : 'Not started.'
         : ''
     : state === 'accepted'
-      ? owes ? `Accepted. ${hirer} still owes ${worker} ${amount(owes)}.` : 'Accepted. Nothing more is owed.'
+      ? owes ? `Accepted. ${hirer} still owes ${worker} ${stillOwes(owes)}.` : 'Accepted. Nothing more is owed.'
       : CLOSED[state];
   return [`${number}. ${worker} ${open ? 'works' : 'worked'} for ${hirer}: ${workText(work)}${overdue ? `, due day ${by}, overdue` : ` by day ${by}`}.`, countText(work, done), status].filter(Boolean).join(' ');
 }
 
-/** What one of the two did about a job, answered to them. `other`: the name of the other; `owes`: what is owed for it from now on. */
-export function jobDidText(how: JobTold['how'], { number, work }: Pick<Job, 'number' | 'work'>, other: string, owes?: Pay): string {
+/** What one of the two did about a job, answered to them. `other`: the name of the other; `owes`: what is owed for it from now on; `was`: what its terms were. */
+export function jobDidText(how: JobTold['how'], job: Pick<Job, 'number' | 'change' | 'done'> & JobTerms, other: string, owes?: Pay, was: JobTerms = job): string {
+  const { number, work } = job;
   const it = `job ${number} (${workText(work)})`;
   switch (how) {
     case 'started':
@@ -156,6 +177,14 @@ export function jobDidText(how: JobTold['how'], { number, work }: Pick<Job, 'num
       return `You do not agree to call off ${it}. It goes on.`;
     case 'withdrawn':
       return `You no longer ask to call off ${it}.`;
+    case 'changeAsked':
+      return `You ask ${other} to change job ${number}. ${changeTexts(job.change!.terms, job)} Nothing changes until they agree. To take it back: town keep ${number}.`;
+    case 'changed':
+      return [`You agreed to change job ${number}. It is now: ${jobTermsText(job, was)}.`, countText(work, job.done)].filter(Boolean).join(' ');
+    case 'changeKept':
+      return `You do not agree to change ${it}. It stays as it is.`;
+    case 'changeWithdrawn':
+      return `You no longer ask to change ${it}. It stays as it is.`;
     // Not done by one of them, or answered as the offer is.
     case 'taken':
     case 'reached':

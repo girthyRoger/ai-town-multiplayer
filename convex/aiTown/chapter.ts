@@ -17,6 +17,7 @@
 import { Infer, v } from 'convex/values';
 import { Clock, DAY_MS, timeOfDay } from './clock';
 import { Town, command } from './command';
+import { permissionsOver } from './permissions';
 import { DebtHappened, dayComes, leftUnpaid } from './debts';
 import { PostHappened, postsEnded, postsPassed } from './jobPosts';
 import { JobHappened, leftUnfinished } from './jobs';
@@ -274,7 +275,7 @@ function start(town: ChapterTown & Pick<Town, 'now'>, counts: Score): ChapterHap
   town.world.debts = [];
   town.world.jobs = [];
   town.world.posts = [];
-  town.world.allowed = [];
+  permissionsOver(town.world);
   endOrders(town.world.counters);
   noRefunds(town.world);
   forgetPaid(town.world.kept);
@@ -284,7 +285,7 @@ function start(town: ChapterTown & Pick<Town, 'now'>, counts: Score): ChapterHap
 function end(town: ChapterTown): Array<ChapterHappened | OfferHappened | DebtHappened | JobHappened | PostHappened> {
   // With none, there is nothing to end, and `move` refuses it.
   move(town, { ...town.world.chapterNow, state: 'ended' } as Chapter);
-  town.world.allowed = [];
+  permissionsOver(town.world);
   return [{ what: 'chapterEnded', held: heldBy(town) }, ...leftUnfinished(town.world), ...postsEnded(town.world), ...leftUnpaid(town.world), ...datedOver(town)];
 }
 

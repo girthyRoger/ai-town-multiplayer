@@ -3,12 +3,14 @@
 // night slept out there leaves the feeling of its word, for its owner and a guest alike.
 //
 // The rules here work on plain data, as in stacks.ts, so that the engine, the player API and the page decide in the same way.
-import { spotsOf } from './builds';
+import { buildingOf, isUpstairs } from './areas';
+import { BUILDS, homeSpotsOf } from './builds';
 import { hasFire, isLit } from './fires';
 import { FURNITURE, PlaceFor, isFurniture } from './furniture';
 import type { TimedKind } from './mood';
 import type { Placed } from './placed';
 import type { ThingState } from './things';
+import { WORN_OUT } from './wear';
 
 /** From the least up. */
 export const HOME_WORDS = ['bare', 'plain', 'comfortable', 'fine'] as const;
@@ -43,14 +45,26 @@ export function wordFor(building: string, kinds: ReadonlySet<string>, better: nu
 /** The word for a building as it is now; undefined: it is no home, as it has no place for a bed. */
 export function homeWordOf(placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>, building: string | undefined): HomeWord | undefined {
   const home = building === undefined ? undefined : placed.get(building);
-  if (!home || home.site || !spotsOf(home.kind).some(({ kind }) => kind === 'bed')) return undefined;
+  if (!home || home.site || !homeSpotsOf(home.kind).length) return undefined;
+  // What is worn out does nothing for a home until it is repaired, and nothing does in a building that is.
+  const isWornOut = ({ id }: Placed) => (states.get(id)?.wear ?? 0) >= WORN_OUT;
+  if (isWornOut(home)) return 'bare';
   const inIt = [...placed.values()].filter((p) => p.area === building && !p.site);
-  const pieces = inIt.filter((p) => isFurniture(p.kind)).map((p) => FURNITURE[p.kind]);
+  const pieces = inIt.filter((p) => isFurniture(p.kind) && !isWornOut(p)).map((p) => FURNITURE[p.kind]);
   const there = Object.entries(COMFORTS).filter(([, needs]) => needs.every((goes) => pieces.some((p) => p.goes === goes)));
   const kinds = new Set(there.map(([kind]) => kind));
   if (inIt.some((p) => hasFire(p.kind) && isLit(states, p))) kinds.add(WARMTH);
   return wordFor(home.kind, kinds, there.filter(([, needs]) => pieces.some((p) => p.better && needs.includes(p.goes))).length);
 }
+
+/** The building whose home an area is; undefined: it is none, as the workshop under one (town-1cf.2). */
+export function homeAt(placed: ReadonlyMap<string, Placed>, area: string | undefined): string | undefined {
+  const building = buildingOf(area);
+  const { upper } = BUILDS[placed.get(building ?? '')?.kind ?? ''] ?? {};
+  return !upper || isUpstairs(area) ? building : undefined;
+}
+/** The word for the home that an area is. */
+export const homeWordIn = (placed: ReadonlyMap<string, Placed>, states: Map<string, ThingState>, area: string | undefined) => homeWordOf(placed, states, homeAt(placed, area));
 
 /** "a comfortable home" */
 export const homeText = (word: HomeWord) => `a ${word} home`;

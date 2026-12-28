@@ -15,7 +15,8 @@ import { COOK_MS, LOAF_MS } from './recipeTable';
 import { CUT_SHORT, CutShort, FarmWork, Farming, farmWorkOf } from './farming';
 import { EatingFood, FOODS, WHOLE_MEAL, eatingFood, foodSeen } from './foods';
 import { BERRIES, BREAD, Carrying, RAW_FISH, STACK_KINDS, WOOD, areSeveral, told, wordFor } from './stacks';
-import { aThing, listNames } from './names';
+import { IN_YOUR_HOME } from './builds';
+import { aThing, capital, listNames } from './names';
 import { MILLSTONE } from './fittings';
 import { handSpeed } from './practice';
 import type { FeeDue, NotLet, Unpaid } from './rents';
@@ -180,7 +181,7 @@ const WHY: Record<Exclude<CraftEndReason, 'done'>, string> = {
 /** How the end of eating one of FOODS is told. `state`: the word for their hunger now. */
 export function ateText(reason: StopEatingReason, food: string, state: string): string {
   const { one, many, fills } = FOODS[food] ?? { one: food, fills: WHOLE_MEAL };
-  if (reason === 'full') return `You ate ${one}${fills >= WHOLE_MEAL ? ', and you are full' : state === 'fine' ? '' : `, and you are still ${state}`}.`;
+  if (reason === 'full') return `You ate ${one}${fills === 0 ? '' : fills >= WHOLE_MEAL ? ', and you are full' : state === 'fine' ? '' : `, and you are still ${state}`}.`;
   return reason === 'moved' || reason === 'stopped' || reason === 'talking' || reason === 'died'
     ? `You didn't finish the ${food}, and ${many ? 'they are' : 'it is'} untouched. ${CUT_SHORT[reason]}`
     : `The ${food} you were eating ${many ? 'are' : 'is'} gone.`;
@@ -225,7 +226,7 @@ export const smeltedText = (count: number, reason: CraftEndReason, metal: string
 export const forgedText = (count: number, reason: CraftEndReason, goods: string) => madeText('forged', count, reason, goods);
 /** The end of making a piece of furniture (town-eno.24), at a workbench or an anvil: it is in their arms. */
 export const furnitureMadeText = (count: number, reason: CraftEndReason, piece: string) =>
-  count ? `You made ${aThing(piece)}. It is in your arms. In a house of yours, town place puts it in its place.` : `You didn't finish making ${aThing(piece)}.${reason === 'done' ? '' : ` ${WHY[reason]}`}`;
+  count ? `You made ${aThing(piece)}. It is in your arms. ${capital(IN_YOUR_HOME)} town place puts it in its place.` : `You didn't finish making ${aThing(piece)}.${reason === 'done' ? '' : ` ${WHY[reason]}`}`;
 /** The end of mining (town-beo.6). `count`: the ore that came of it, at their feet, out of so many `rocks` of a `kind`. */
 export const minedText = (kind: string, rocks: number, ore: { kind: string; count: number }, reason: CraftEndReason) =>
   [

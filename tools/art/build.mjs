@@ -71,11 +71,11 @@ function source(name) {
   cache.set(name, img);
   return img;
 }
-/** A pack file by its path inside the pack. */
+/** A pack file by its path inside the pack, or, under own/, our own art. */
 function packImage(rel) {
   const key = `file:${rel}`;
   if (cache.has(key)) return cache.get(key);
-  const file = packFile(rel);
+  const file = rel.startsWith('own/') ? path.join(OWN_DIR, rel.slice('own/'.length)) : packFile(rel);
   if (!file) fail(`The pack has no ${rel} (looked in ${pack}).`);
   const img = decodePng(fs.readFileSync(file), rel);
   cache.set(key, img);
@@ -220,6 +220,7 @@ function buildSheet(sheet) {
     for (const l of f.layers) {
       const part = l.panel ? cutPanel(l.panel, l.size[0], l.size[1]) : crop(source(l.src), l.x, l.y, l.w, l.h);
       if (l.recolour) recolour(part, f.recolour || []);
+      if (l.swap) recolour(part, l.swap);
       blit(frame, part, 0, 0, part.width, part.height, l.at[0], l.at[1]);
     }
     blit(img, frame, 0, 0, sheet.w, sheet.h, f.ox, f.oy, { replace: true });

@@ -45,7 +45,7 @@ describe('the word', () => {
   });
 
   test('a building with no place for a bed has none', () => {
-    const placed = standing({ kind: 'smithy', ...LOTS[0], owner: BRAM });
+    const placed = standing({ kind: 'sawmill', ...LOTS[0], owner: BRAM });
     expect(homeWordOf(placed, new Map(), [...placed.keys()][0])).toBeUndefined();
   });
 });

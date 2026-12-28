@@ -100,7 +100,11 @@ import {
 } from './aiTown/containers';
 import { positionAt } from './aiTown/movement';
 import { MILLS, Making, WINDMILL, doingSince, eatingSeen, goesOnWith, planMill, seenAt, workOf } from './aiTown/crafting';
-import { FOODS, isFood } from './aiTown/foods';
+import { FOODS, isFilling, isFood } from './aiTown/foods';
+import { planPour } from './aiTown/merchantCommands';
+import { MERCHANT } from './aiTown/merchantPlace';
+import { useText } from './aiTown/merchantWords';
+import { TREATS, isTreat } from './aiTown/treats';
 import { MakePlan, RECIPES, askedAs, foodNamed, foodsMade, madeBy, makerAt, planMake, whatToMake } from './aiTown/recipes';
 import { outOfArms } from './aiTown/recipeTable';
 import { applyPick, planPick } from './aiTown/picking';
@@ -185,7 +189,7 @@ import { foodNear, foodText, tableFood } from './aiTown/tableFood';
 import { draughtsView, gameOf, legalView, mustStaySeated, pairOf } from './aiTown/draughts';
 import { closeEnough, planMeeting } from './aiTown/conversation';
 import { moveNamed } from './aiTown/draughtsRules';
-import { SLEEP_SPOTS, SleepSpotId, canGetUp, maySleep, outCold, outColdText, sleptOut, spotFor } from './aiTown/rest';
+import { SLEEP_SPOTS, canGetUp, maySleep, outCold, outColdText, sleptOut, spotFor, spotIn } from './aiTown/rest';
 import { dayGone, timeView } from './aiTown/clock';
 import {
   CHEST,
@@ -232,12 +236,13 @@ import { Keeping, countHeld } from './aiTown/belongings';
 import { beltTold, planEquip, planUnequip, toolEffect } from './aiTown/belt';
 import type { Taking } from './aiTown/belt';
 import { shelterTold } from './aiTown/bookOf';
-import { LEAN_TO, STRAW_BED, WORKBENCH } from './aiTown/builds';
+import { IN_YOUR_HOME, LEAN_TO, STRAW_BED, WORKBENCH } from './aiTown/builds';
 import { COUNTER, MILLSTONE, SAW_BENCH } from './aiTown/fittings';
 import { TOOLS, isTool } from './aiTown/tools';
 import * as toolsApi from './api/tools';
 import * as metalApi from './api/metal';
 import * as tradeApi from './api/trade';
+import * as treatsApi from './api/treats';
 import { writeBook } from './aiTown/bookText';
 import { applyBuy, bookNamed, bookRefusal, boughtBookText, knowsBook, planBuy, planRead, shelfEffect, shelfFor, whichBook } from './aiTown/books';
 import { BOARD, BOOKSHELF, READABLES, Section, boardNow, boardSections, isReadable, withWaiting } from './aiTown/board';
@@ -250,12 +255,13 @@ import { TABLE, isFurniture } from './aiTown/furniture';
 import { planPlace } from './aiTown/furnishing';
 import { hireDef, jobDef, offerActions, offersKnown, offersView, tradeDef } from './api/offers';
 import { allowDef, disallowDef } from './api/permissions';
+import { answerChangeDef, changeDef } from './api/terms';
 import { myPosts, postsToTake } from './aiTown/jobPosts';
 import { jobsView } from './aiTown/jobs';
 import { mayWork, permissionsView } from './aiTown/permissions';
 import { tradeTold } from './aiTown/practice';
 import { moodSpeedsWork, spiritsOf } from './aiTown/workSpeed';
-import { homeWordOf } from './aiTown/comfort';
+import { homeWordIn } from './aiTown/comfort';
 import { bedsOnBoard, mayEmpty, storeCalled } from './aiTown/homes';
 import { unpack } from './aiTown/placed';
 import { loadPlaced } from './aiTown/rows';
@@ -835,6 +841,7 @@ export const look = query({
                     ...(await canJoinIn(ctx.db, world, me, p.playerId, nameOf)),
                     ...(await offerActions(ctx.db, carry, me, p.playerId, nameOf, args.contract)),
                     ...pays,
+                    ...treatsApi.giveAction(carry, me, p.playerId),
                   ],
                   ...owed,
                   ...(await knownMarks(ctx.db, world._id, tokenDoc._id, me.id, p.playerId)),
@@ -1320,7 +1327,7 @@ export const eat = mutation({
           const next = inView.find((t) => t.kind === kind || tableFood(carry.states, t).some((f) => f.kind === kind));
           throw new ConvexError(`You carry no ${some(kind)}, and there's none within reach${next ? `. Nearest: ${describeThing(next, args.contract)}.` : ' or in view.'}`);
         }
-        if (me.hunger.value >= 100) {
+        if (me.hunger.value >= 100 && isFilling(kind)) {
           throw new ConvexError("You're full.");
         }
         await keepWorldAlive(ctx, worldStatus);
@@ -1416,8 +1423,8 @@ export const grab = mutation({
       }
       if (back.reason !== 'none') throw new ConvexError(takeBackRefusal(back, (k) => kindName(args.contract, k)));
     }
-    // A piece of furniture that is placed (town-eno.24).
-    const lifted = !plan.ok && plan.reason === 'none' && kind && isFurniture(kind) ? await grabPlaced(ctx, args.contract, { worldStatus, carry, mine, things: map?.things ?? [] }, kind) : undefined;
+    // A piece of furniture that is placed (town-eno.24); one that is only taken out for whose it is (town-eno.31), with full arms too.
+    const lifted = !plan.ok && kind && isFurniture(kind) ? await grabPlaced(ctx, args.contract, { worldStatus, carry, mine, things: map?.things ?? [] }, kind, plan.reason !== 'none') : undefined;
     if (lifted) return lifted;
     if (!plan.ok) {
       const why = grabRefusal(plan, kind);
@@ -1556,7 +1563,7 @@ export const store = query({
     const [near] = storesInReach(map?.things ?? [], carry.town.world.placed, mine);
     if (!near) refuseNoStoreInReach(args.contract, world, me, map, carry);
     await carry.readStores([near]);
-    return { kind: storeKind(near), ...notTheirOwn(carry, near, args.contract), items: storeView(carry.stores, near, mine.human, args.contract).filter((i) => knowsStack(args.contract, i.kind)) };
+    return { kind: kindName(args.contract, storeKind(near)), ...notTheirOwn(carry, near, args.contract), items: storeView(carry.stores, near, mine.human, args.contract).filter((i) => knowsStack(args.contract, i.kind)) };
   },
 });
 
@@ -1593,7 +1600,7 @@ export const deposit = mutation({
       kind: plan.kind,
       deposited: plan.put,
       ...toldTo(args.contract, { kind: plan.kind, count: plan.put }),
-      into: storeKind(plan.store),
+      into: kindName(args.contract, storeKind(plan.store)),
       ...notTheirOwn(carry, plan.store, args.contract),
       store: storedView(carry.stores, plan.store, mine.human, plan.kind, args.contract),
       holding: plan.holding ? shown(plan.holding, args.contract) : null,
@@ -1634,7 +1641,7 @@ export const withdraw = mutation({
       kind,
       withdrawn: plan.taken,
       ...toldTo(args.contract, { kind, count: plan.taken }),
-      from: storeKind(plan.store),
+      from: kindName(args.contract, storeKind(plan.store)),
       ...notTheirOwn(carry, plan.store, args.contract),
       store: storedView(carry.stores, plan.store, mine.human, kind, args.contract),
       holding: plan.holding ? shown(plan.holding, args.contract) : null,
@@ -1724,6 +1731,9 @@ export const sellOrRefuse = internalMutation({
 export const trade = mutation(tradeDef);
 export const hire = mutation(hireDef);
 export const job = mutation(jobDef);
+// Changing what two have agreed on, a job or a debt (town-g8u.24): api/terms.ts.
+export const change = mutation(changeDef);
+export const answerChange = mutation(answerChangeDef);
 
 // Pay a debt of my own (town-g8u.2), by its number, or by whom I owe if it is a single one: all that is still
 // owed on it, or `count` of it, in coins or out of my arms, to the other within reach. They need not agree, and
@@ -1772,6 +1782,10 @@ export const pay = mutation({
     };
   },
 });
+
+// Pour the tea I carry for those I talk with, and give the gift I carry to someone within reach (town-3fb.20).
+export const pour = mutation(treatsApi.pour);
+export const give = mutation(treatsApi.give);
 
 // The debt to pay: the number given, or the only one owed to who is named.
 function debtMeant(debts: Debt[], me: string, { debt, name }: { debt?: number; name?: string }, today = 0): number {
@@ -2219,6 +2233,10 @@ export const buy = mutation({
     const mine = meAfter(carry, me, 'buy anything', args.contract);
     const map = await mapAfter(ctx.db, world, carry);
     const goods = args.what === undefined || bookNamed(name, knowsBook(args.contract)) || !knows(args.contract, SAWMILL_CONTRACT) ? undefined : stackKindOf(name);
+    if (goods && isTreat(goods) && knowsStack(args.contract, goods)) {
+      const bought = await treatsApi.buyTreat(ctx, { worldStatus, carry, mine, contract: args.contract }, { kind: goods, count: countOf(args.count), price: args.price });
+      if (bought) return bought;
+    }
     if (goods && knowsStack(args.contract, goods)) {
       return tradeApi.buyGoods(ctx, { worldStatus, carry, mine, contract: args.contract }, { kind: goods, count: countOf(args.count), price: args.price }, (why) => {
         throw new ConvexError(pointing(args.contract, why, map && thingsFrom(world, me, map, () => SOMEONE, undefined, carry, undefined, args.contract).find((t) => t.kind === COUNTER)));
@@ -2263,7 +2281,7 @@ export const rent = mutation({
     await keepWorldAlive(ctx, worldStatus);
     await sendInput(ctx, worldStatus, 'rent', { playerId: me.id, thing: plan.thing, price: plan.price, answered: { character: mine.human! } });
     applyRent(carry.town, mine, plan);
-    return { did: 'rented' as const, kind: kindName(args.contract, plan.kind), paid: plan.price, coins: mine.coins ?? 0, text: rentedText(plan) };
+    return { did: 'rented' as const, kind: kindName(args.contract, plan.kind), paid: plan.price, coins: mine.coins ?? 0, text: inWordsOf(args.contract, rentedText(plan)) };
   },
 });
 
@@ -2367,7 +2385,7 @@ export const sleep = mutation({
     // It has the walk they are on go on until now, so that is where they are, not where its last step saved them.
     const carry = await carryState(ctx.db, worldStatus.engineId, world, true);
     const { bed } = bedFor(carry.town, { ...me, position: positionAt(me, Date.now()) });
-    const on = bed ? (bed.kind as SleepSpotId) : 'ground';
+    const on = spotIn(bed);
     if (!maySleep(me.energy, on)) {
       throw new ConvexError("You're not tired.");
     }
@@ -2766,12 +2784,14 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
     `A full berry bush is half a meal: next to one with berries, town eat berries eats from it${
       knows(contract, FOODS_CONTRACT) ? ', and town pick picks berries into your arms; a bush with none left' : '; a bush eaten bare'
     } has no berries for a while.`,
-  bed: (contract) => `A bed rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.${knows(contract, HOMES_CONTRACT) ? ' A bed in somebody\'s house is for its owner, or for whoever pays the price that the owner asks for a night, with town rent next to it.' : ''}${pieceEffect(BED, contract)}`,
+  [BED]: bedEffect(BED),
+  'iron bed': bedEffect('iron bed'),
   [DRAUGHTS_TABLE]: 'The draughts table has two chairs, for two players to play draughts across it: next to it, town draughts <name> sits you down and asks someone to play, and town sit only sits down.',
   door: 'A door leads into a building, or back out: next to one, town door goes through it.',
   [STAIRS]: 'Stairs lead to the other floor of a building: next to them, town stairs takes you up or down.',
   // What can be done with a person, and nothing of what it is good for (town-eno.6): loneliness
   // is a feeling now, and nothing told names a remedy for one.
+  [MERCHANT]: 'The visiting merchant sells what nobody in the town can make, for coins: next to them, town look merchant tells what there is and for how much, and town buy <what> buys one.',
   person:
     'People in view can be talked with: town invite <name> asks a person in view to talk; town join-in <name> joins a conversation already going.',
   wheat: stackEffect('Wheat'),
@@ -2789,6 +2809,7 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   [FISHING_SPOT]:
     'A fishing spot: standing on one, with nothing in your arms but raw fish, town fish catches raw fish into your arms, one after another, until you stop or can carry no more. One character fishes at a spot at a time.',
   [WOOD]: `${stackEffect('Wood')} It never spoils.`,
+  ...Object.fromEntries(Object.keys(TREATS).map((kind) => [kind, `${stackEffect(capital(some(kind)), 'lie')} They never spoil. ${useText(kind)}`])),
   potato: `${stackEffect('Potatoes', 'lie')} They never spoil, and can't be eaten raw.`,
   pumpkin: `${stackEffect('Pumpkins', 'lie')} They never spoil, and can't be eaten raw.`,
   [TREE]: (contract) =>
@@ -2850,6 +2871,10 @@ const EFFECTS: Record<string, string | ((contract: string | undefined, price?: n
   chair: (contract) => `A chair is furniture: it is sat on once it stands at a table.${pieceEffect('chair', contract, ' while nobody sits on it')}`,
   candlestick: (contract) => `A candlestick is furniture, and its candle is lit where it is placed.${pieceEffect('candlestick', contract)}`,
   'potted plant': (contract) => `A potted plant is furniture.${pieceEffect('potted plant', contract)}`,
+  'iron chest': (contract) => `An iron chest is a chest that lasts longer.${pieceEffect('iron chest', contract, ' once it is empty')}`,
+  'cushioned chair': (contract) => `A cushioned chair is furniture: it is sat on once it stands at a table.${pieceEffect('cushioned chair', contract, ' while nobody sits on it')}`,
+  'iron lantern': (contract) => `An iron lantern is furniture, and is lit where it is placed.${pieceEffect('iron lantern', contract)}`,
+  'copper hen': (contract) => `A copper hen is furniture.${pieceEffect('copper hen', contract)}`,
   [SOIL]: (contract) =>
     knows(contract, FIELDS_CONTRACT)
       ? 'Tilled soil is ground where crops grow, and a field belongs to who tilled it: town till makes plain grass into soil of yours, and next to your field town plant <crop> sows its bare cells and town harvest reaps the ripe ones into your arms. A crop grows only while it is watered: next to any field, with water in your buckets, town water waters it. Soil with nothing planted in it turns back to grass after a while.'
@@ -2879,9 +2904,13 @@ const rentEffect = (kind: string, contract: string | undefined, price: number | 
 function campfireEffect(kind: string) {
   return `${capital(aThing(kind))} burns wood, for anyone to use: next to one, town put puts in the wood you carry, or what food is made of, and it is lit while there is wood in it. Next to a lit one, town cook cooks the raw fish you carry, and town cook <food> makes a food of what is in the ${kind}.`;
 }
+/** Of a bed of any make. */
+function bedEffect(kind: string) {
+  return (contract: string | undefined) => `${capital(aThing(kind))} rests you twice as fast as the ground: next to a free one, town sleep sleeps in it.${knows(contract, HOMES_CONTRACT) ? ' A bed in somebody\'s home is for its owner, or for whoever pays the price that the owner asks for a night, with town rent next to it.' : ''}${pieceEffect(kind, contract)}`;
+}
 /** Of furniture (town-eno.24), for a CLI that can place it. */
 const pieceEffect = (kind: string, contract: string | undefined, when = '') =>
-  knows(contract, FURNITURE_CONTRACT) ? ` Lying on the ground it is anyone's, and does nothing: next to it, town grab ${kind} picks it up, and in a house of yours town place puts what you carry in its place. Next to one of yours that is placed, town grab ${kind} takes it up again${when}.` : '';
+  knows(contract, FURNITURE_CONTRACT) ? ` Lying on the ground it is anyone's, and does nothing: next to it, town grab ${kind} picks it up, and ${IN_YOUR_HOME} town place puts what you carry in its place. Next to one of yours that is placed, town grab ${kind} takes it up again${when}. It wears with the nights that someone sleeps in that home, and town repair mends it.` : '';
 function stackEffect(kind: string, lie: 'lies' | 'lie' = 'lies') {
   return `${kind} ${lie} in a stack on the ground: next to one, town grab picks it up into your arms. You carry one stack of one thing at a time; town drop puts it down.`;
 }
@@ -2901,7 +2930,7 @@ async function effectsInWake(
   const map = await mapAfter(db, world, carry);
   const seen = map ? asTold(contract, thingsFrom(world, me, map, () => '', undefined, carry)) : [];
   // Furniture is goods too, and is told of once.
-  for (const kind of new Set([BERRY_BUSH, BED, DOOR, STAIRS, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, FIREPLACE, WORKBENCH, STRAW_BED, LEAN_TO, COPPER_ROCK, IRON_ROCK, RUBBLE, FURNACE, ANVIL, MILLSTONE, SAW_BENCH, COUNTER])) {
+  for (const kind of new Set([BERRY_BUSH, BED, DOOR, STAIRS, ...Object.keys(SEATING_KINDS), ...Object.keys(STACK_KINDS), SOIL, BARREL, WINDMILL, OVEN, ...Object.keys(BUYERS), ...Object.keys(STORES), ...Object.keys(READABLES), TOWN_MAP, FISHING_SPOT, TREE, FIRE_PIT, STOVE, FIREPLACE, WORKBENCH, STRAW_BED, LEAN_TO, COPPER_ROCK, IRON_ROCK, RUBBLE, FURNACE, ANVIL, MILLSTONE, SAW_BENCH, COUNTER, MERCHANT])) {
     if (!knowsThing(contract, kind)) continue;
     if (seen.some((t) => t.kind === kind)) kinds.push(kind);
   }
@@ -2951,14 +2980,14 @@ function myCarrying(world: WorldDoc, me: WorldPlayer, carry: CarryState | undefi
   const canEat = isFood(carrying.kind) && !outCold(me) && !isMeeting(world, me);
   const canHang = isTool(carrying.kind) && knows(contract, TOOLS_CONTRACT) && !outCold(me) && planEquip(carry!.carrierOf(me.id)!, carrying.kind).ok;
   const canGut = knows(contract, SMITHY_CONTRACT) && !outCold(me) && !inTalk(world, me) && planMake(GUTTED_FISH, [], carry!.states, carry!.carrierOf(me.id)!, () => undefined, () => undefined).ok;
-  const canPlace = knows(contract, FURNITURE_CONTRACT) && !outCold(me) && !inTalk(world, me) && planPlace(carry!.town.world.placed, carry!.carrierOf(me.id)!).ok;
-  const actions = [...(canPlace ? [`place ${carrying.kind}`] : []), ...(canEat ? [`eat ${carrying.kind}`] : []), ...(canHang ? [`equip ${carrying.kind}`] : []), ...(canGut ? ['gut'] : [])];
+  const canPlace = knows(contract, FURNITURE_CONTRACT) && !outCold(me) && !inTalk(world, me) && planPlace(carry!.town.world, carry!.carrierOf(me.id)!).ok;
+  const actions = [...(canPlace ? [`place ${carrying.kind}`] : []), ...(canEat ? [`eat ${carrying.kind}`] : []), ...(canHang ? [`equip ${carrying.kind}`] : []), ...(canGut ? ['gut'] : []), ...(carry && planPour(carry.town, me.id).ok ? ['pour tea'] : [])];
   return { carrying: { ...shown(carrying, contract), ...(actions.length ? { actions } : {}) } };
 }
 
-/** The word for the home I am in (town-eno.27), if it is one: never what it lacks. A CLI may ignore it. */
+/** The word for the home I am in (town-eno.27), if it is one, and not the workshop under it: never what it lacks. A CLI may ignore it. */
 function homeNow(inside: string, carry: CarryState | undefined) {
-  const home = carry && homeWordOf(carry.town.world.placed, carry.states, inside);
+  const home = carry && homeWordIn(carry.town.world.placed, carry.states, inside);
   return home ? { home } : {};
 }
 

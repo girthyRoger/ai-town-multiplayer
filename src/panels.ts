@@ -5,15 +5,15 @@ import { STAND } from '../convex/aiTown/buyers';
 import { WINDMILL } from '../convex/aiTown/crafting';
 import { FIRE_PIT, OVEN, STOVE } from '../convex/aiTown/fires';
 import { ANVIL, COUNTER, FIREPLACE, FITTINGS, FURNACE, MILLSTONE, SAW_BENCH } from '../convex/aiTown/fittings';
+import { MERCHANT, MERCHANT_HORSE } from '../convex/aiTown/merchantPlace';
 import { capital } from '../convex/aiTown/names';
 import type { Placed } from '../convex/aiTown/placed';
-import { CHEST } from '../convex/aiTown/stores';
-import { BED, STAIRS, ThingDef, ThingState } from '../convex/aiTown/things';
+import { STAIRS, ThingDef, ThingState } from '../convex/aiTown/things';
 import { COPPER_ROCK, IRON_ROCK } from '../convex/aiTown/toldKinds';
 import type { Place } from '../convex/aiTown/worldMap';
 import type { Point } from '../convex/util/types';
 import { isBuilding } from './buildings';
-import { TABLE, newPieces } from '../convex/aiTown/furniture';
+import { FURNITURE, TABLE, isBed, isChest } from '../convex/aiTown/furniture';
 import type { Selected } from './components/Player.tsx';
 import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
@@ -22,7 +22,7 @@ import { FIRE_PICTURES, THING_PICTURES } from './pictures';
 
 type Box = { x: number; y: number; w: number; h: number };
 /** The parts that panels are put together from, each of them one block that answers one question, or nothing where there is nothing to tell. */
-export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'materials' | 'wear' | 'fire' | 'holds' | 'food' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench' | 'straw' | 'home';
+export type PanelPart = 'stand' | 'board' | 'books' | 'owner' | 'abandoned' | 'progress' | 'materials' | 'wear' | 'fire' | 'holds' | 'food' | 'fee' | 'sleeper' | 'stored' | 'counter' | 'rock' | 'bench' | 'straw' | 'home' | 'wares';
 type Panel = {
   title: string;
   /** From the top down. Whose it is comes first, wherever it can be someone's. */
@@ -43,10 +43,7 @@ const FITTED: Record<string, PanelPart[]> = {
   [OVEN]: ['owner', 'fire', 'holds', 'fee', 'wear'],
   [FIREPLACE]: ['owner', 'fire', 'holds'],
   [COUNTER]: ['owner', 'counter'],
-  [BED]: ['owner', 'sleeper', 'fee'],
-  [CHEST]: ['owner', 'stored'],
-  ...Object.fromEntries(newPieces().map((kind) => [kind, ['owner']])),
-  [TABLE]: ['owner', 'food'],
+  ...Object.fromEntries(Object.keys(FURNITURE).map((kind) => [kind, isBed(kind) ? ['owner', 'sleeper', 'fee', 'wear'] : isChest(kind) ? ['owner', 'stored', 'wear'] : kind === TABLE ? ['owner', 'food', 'wear'] : ['owner', 'wear']])),
 };
 // With its ore in it there is nothing to say of one that is not to be seen.
 const rock = (kind: string): Panel => ({ title: capital(kind), shows: ['rock'], while: (state) => state?.minedFor !== undefined });
@@ -62,6 +59,9 @@ export const PANELS: Record<string, Panel> = {
   [WORKBENCH]: { title: 'Workbench', shows: ['owner', 'bench', 'holds', 'wear'] },
   [STRAW_BED]: { title: 'Straw bed', shows: ['owner', 'abandoned', 'sleeper', 'straw'] },
   [LEAN_TO]: { title: 'Lean-to', shows: ['owner', 'abandoned', 'sleeper', 'fee', 'straw'], rowsAbove: 2 },
+  // The two of them show the same: what there is to buy is in the saddlebags.
+  [MERCHANT]: { title: 'The merchant', shows: ['wares'], drawn: { x: 0, y: -10, w: 16, h: 26 } },
+  [MERCHANT_HORSE]: { title: 'The merchant', shows: ['wares'], drawn: { x: 0, y: -16, w: 32, h: 32 } },
   // Its title is what it is to be (`titleOf`).
   [BUILDING_SITE]: { title: capital(BUILDING_SITE), shows: ['owner', 'progress', 'materials'] },
   ...Object.fromEntries(Object.entries(FITTED).map(([kind, shows]): [string, Panel] => [kind, { title: capital(FITTINGS[kind].names[0]), shows }])),

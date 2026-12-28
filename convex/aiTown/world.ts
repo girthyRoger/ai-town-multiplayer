@@ -22,6 +22,7 @@ import { DraughtsTable, draughtsTableValidator } from './draughts';
 import { Bought, boughtValidator } from './buyers';
 import { Rents, rentsValidator } from './rents';
 import { Offer, offerValidator } from './trades';
+import { Merchant, merchantValidator } from './merchant';
 import { Debt, debtValidator } from './debt';
 import { Overdue, overdueNow } from './debts';
 import { Job, JobPost, jobPostValidator, jobValidator } from './job';
@@ -82,6 +83,8 @@ export const serializedWorld = {
   kept: v.optional(v.array(keptValidator)),
   // The chapter running, or the last one (town-3fb.1); absent: none has been started.
   chapter: v.optional(chapterValidator),
+  // The visiting merchant (town-3fb.18), and what is kept for the next visit.
+  merchant: v.optional(merchantValidator),
   // The town's clock (town-4rn.1); a world from before it starts at the first morning.
   clock: v.optional(clockValidator),
 };
@@ -117,6 +120,7 @@ export class World {
   allowed: Permission[];
   kept: KeptFor;
   chapterNow: Chapter;
+  merchant?: Merchant;
   clock: Clock;
 
   /** `saved`: the rows beside the world document. */
@@ -146,6 +150,7 @@ export class World {
     this.stores = loadStores([...structuredClone(serialized.stores ?? []), ...stores.filter((s) => placed.has(s.store))]);
     this.putBy = loadPutBy(structuredClone(serialized.putBy));
     this.chapterNow = loadChapter(serialized.chapter);
+    this.merchant = serialized.merchant && structuredClone(serialized.merchant);
 
     if (historicalLocations) {
       this.historicalLocations = new Map();
@@ -273,6 +278,7 @@ export class World {
       ...(stores.length ? { stores: structuredClone(stores) } : {}),
       ...(putBy.length ? { putBy: structuredClone(putBy) } : {}),
       ...(chapter ? { chapter } : {}),
+      ...(this.merchant ? { merchant: structuredClone(this.merchant) } : {}),
       clock: this.clock,
     };
   }

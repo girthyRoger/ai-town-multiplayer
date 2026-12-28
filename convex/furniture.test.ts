@@ -22,6 +22,8 @@ test('what each piece is made of, and where', () => {
   expect(Object.fromEntries(Object.keys(FURNITURE).map((kind) => [kind, [RECIPES[kind].at, RECIPES[kind].takes]]))).toEqual({
     bed: ['workbench', { plank: 6 }], chest: ['workbench', { plank: 4, nails: 2 }], table: ['workbench', { plank: 4 }], chair: ['workbench', { plank: 2 }],
     'potted plant': ['workbench', { plank: 1, berries: 3 }], candlestick: ['anvil', { copper: 2 }],
+    'iron bed': ['anvil', { plank: 4, iron: 3 }], 'iron chest': ['anvil', { plank: 4, iron: 2 }], 'iron lantern': ['anvil', { iron: 2, copper: 1 }], 'copper hen': ['anvil', { copper: 3 }],
+    'cushioned chair': ['workbench', { plank: 2, wheat: 5 }],
   });
 });
 
@@ -81,8 +83,8 @@ test('whoever stands where a piece is placed is moved aside, and told', async ()
 
 test('only in a house of one\'s own, and only furniture', async () => {
   const t = await homesTown({ bram: { outside: true, ...carrying('chair') }, rosa: carrying('chair') });
-  expect(await t.refused('Bram', place)).toBe('Furniture is placed in a house of yours: go into it first.');
-  expect(await t.refused('Rosa', place)).toBe("This is Bram's house, and only Bram places furniture in it.");
+  expect(await t.refused('Bram', place)).toBe('Furniture is placed in a house of yours, or upstairs in a smithy, bakery or mill of yours, or in one of someone who lets you: go there first.');
+  expect(await t.refused('Rosa', place)).toBe("This is Bram's house, and you may place furniture in it only if Bram lets you.");
   await t.change('Bram', { carrying: { kind: 'plank', count: 2 }, inside: HOUSE, position: BY.middle });
   expect(await t.refused('Bram', place)).toBe("You're carrying 2 planks, and only furniture is placed.");
   await t.change('Bram', { carrying: undefined });
@@ -129,7 +131,7 @@ test('an older CLI is told of placed beds, and of no other furniture', async () 
 
 test('beds and chests are not built any more; one that was begun is finished', async () => {
   const t = await homesTown({ bram: { at: BY.beds[0], ...MALLET }, fitted: [{ id: BEDS[0], site: { brought: [{ kind: 'plank', count: 6 }], done: 5 } }] });
-  expect(await t.refused('Bram', build, { kind: 'chest' })).toBe('Furniture is not built into a house any more. Next to a workbench, town make chest makes a chest, and in a house of yours town place puts it in its place.');
+  expect(await t.refused('Bram', build, { kind: 'chest' })).toBe('Furniture is not built into a house any more. Next to a workbench, town make chest makes a chest, and in a house of yours, or upstairs in a smithy, bakery or mill of yours, town place puts it in its place.');
   expect(await t.refused('Bram', build, { kind: 'chair' })).toMatch(/town make chair/);
   expect(await t.refused('Bram', build, { kind: 'chest' }, BEFORE)).toMatch(/needs a newer town CLI/);
   expect(await t.as('Bram', build, { kind: 'bed' })).toMatchObject({ did: 'working', id: BEDS[0] });

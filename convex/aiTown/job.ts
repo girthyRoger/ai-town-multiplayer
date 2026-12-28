@@ -18,7 +18,8 @@ export const jobWorkValidator = v.union(
 export type JobWork = Infer<typeof jobWorkValidator>;
 export type CountedDoing = Exclude<JobWork['doing'], 'own'>;
 
-export const payValidator = v.object({ what: v.string(), count: v.number() });
+const payFields = { what: v.string(), count: v.number() };
+export const payValidator = v.object(payFields);
 export type Pay = Infer<typeof payValidator>;
 
 // `by`: the day of the chapter it is to be done by. `access`: whether the worker may work the hirer's fields until it is over. `after`:
@@ -51,6 +52,8 @@ export const jobValidator = v.object({
   ready: v.optional(v.boolean()),
   // Who asks to call it off, once it is started.
   askedOff: v.optional(sideValidator),
+  // What one of them asks to change the terms to (terms.ts), until the other answers: all of them, as they would be. Never beside `askedOff`: each takes the place of the other.
+  change: v.optional(v.object({ from: sideValidator, terms: jobTermsValidator })),
   state: jobStateValidator,
 });
 export type Job = Infer<typeof jobValidator>;
@@ -72,7 +75,7 @@ export type JobPost = Infer<typeof jobPostValidator>;
 /** One as a reader of the board is told of it. */
 export type BoardPost = Pick<JobPost, 'number' | 'work' | 'by' | 'access' | 'now' | 'after'> & { hirer: string; mine?: true };
 
-// One as the board has it: by name. `owes`: what is still owed for it, once it is accepted.
+// One as the board has it: by name. `owes`: what is still owed for it, once it is accepted; `by`: the day that the two have agreed on for that, if they have.
 export const boardJobValidator = v.object({
   number: v.number(),
   hirer: v.string(),
@@ -84,7 +87,7 @@ export const boardJobValidator = v.object({
   ready: v.optional(v.boolean()),
   overdue: v.optional(v.boolean()),
   state: jobStateValidator,
-  owes: v.optional(payValidator),
+  owes: v.optional(v.object({ ...payFields, by: v.optional(v.number()), overdue: v.optional(v.boolean()) })),
 });
 export type BoardJob = Infer<typeof boardJobValidator>;
 
@@ -101,6 +104,11 @@ const jobHowValidator = v.union(
   v.literal('kept'),
   v.literal('withdrawn'),
   v.literal('calledOff'),
+  // The same of a change to its terms (terms.ts); `changed`: the other has agreed.
+  v.literal('changeAsked'),
+  v.literal('changed'),
+  v.literal('changeKept'),
+  v.literal('changeWithdrawn'),
   // The chapter ended before it was accepted.
   v.literal('unfinished'),
   // Of one on the board that nobody has taken: someone wanted to, and its hirer does not have what is to be paid now; or it came down.
@@ -111,7 +119,8 @@ const jobHowValidator = v.union(
 /** What has become of a job. */
 export type JobHow = Infer<typeof jobHowValidator>;
 
-/** As one of its two is told of it (the event `job`); `mine`: they are the hirer. `with`: the other's name, if there is one. `owes`: what is owed for it from now on. */
+/** As one of its two is told of it (the event `job`); `mine`: they are the hirer. `with`: the other's name, if there is one. `owes`: what is owed for it from now on.
+ * Of a change to its terms, `was`: them before it, and `terms`: what they would be, or are now; `instead`: it takes the place of what the one told had asked for; `ready`: it is ready to accept by it. */
 export const jobToldValidator = v.object({
   news: v.literal('job'),
   how: jobHowValidator,
@@ -124,6 +133,10 @@ export const jobToldValidator = v.object({
   access: v.optional(v.boolean()),
   paid: v.optional(payValidator),
   owes: v.optional(payValidator),
+  was: v.optional(jobTermsValidator),
+  terms: v.optional(jobTermsValidator),
+  instead: v.optional(v.boolean()),
+  ready: v.optional(v.boolean()),
 });
 export type JobTold = Infer<typeof jobToldValidator>;
 

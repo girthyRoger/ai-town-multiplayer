@@ -31,7 +31,9 @@ const COLOURS: Record<string, number> = {
   'pumpkin pie': 0xd9601f,
   'potted plant': 0x4b7f3a,
   candlestick: 0xe3b83f,
-  ...Object.fromEntries(['bed', 'chest', 'table', 'chair'].map((kind) => [kind, 0xa8713a])),
+  'copper hen': 0xe0682b,
+  ...Object.fromEntries(['bed', 'chest', 'table', 'chair', 'cushioned chair'].map((kind) => [kind, 0xa8713a])),
+  ...Object.fromEntries(['iron bed', 'iron chest', 'iron lantern'].map((kind) => [kind, 0x898d97])),
 };
 // Food or raw fish that will soon spoil (town-ryd.6): grey-green, as chosen in town-ryd.7.
 const STALE_COLOUR = 0x7f8a6a;

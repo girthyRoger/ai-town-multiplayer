@@ -60,13 +60,14 @@ import {
 import type { Worn } from './foodWear';
 import { FOODS } from './foods';
 import { heldIn, setHeld } from './containers';
-import { HOME_FEELS, homeWordOf } from './comfort';
+import { HOME_FEELS, homeAt, homeWordIn } from './comfort';
 import { burnsLogs, litFireNear, setLogs } from './fires';
 import { guestHasSlept } from './guests';
 import { payerGone } from './paidFor';
 import { isStore, setStored, storeHolds, storeKind, storesInReach, takeSpoiled } from './stores';
 import { boughtToday, setBought } from './buyers';
 import type { MOVED_ASIDE } from './builds';
+import { isTreat } from './treats';
 import { forgetPut, layDown, lying, noteLaid, noteTaken } from './putBy';
 import { wearTool } from './belt';
 import { Job, isTool } from './tools';
@@ -82,7 +83,7 @@ import { fellTree } from './forest';
 import { recipeTold } from './bookOf';
 import { BuildEndReason, buildOverText } from './buildText';
 import { tickRaising } from './raising';
-import { usePlaced, wearOf } from './upkeep';
+import { usePlaced, wearFurniture, wearOf } from './upkeep';
 import { repairOverText } from './upkeepText';
 import { giveUpAll, tickRepairing } from './upkeepWork';
 import { Worked, facingTo, putDownFood, putDownWork } from './work';
@@ -129,7 +130,7 @@ import { Health, HealthState, die, freshHealth, healthState, healthValidator, st
 import { askInGame, askToPlay, lose, makeMove, savedGameValidator } from './draughts';
 import { SEATING_KINDS, Seat, SeatLeft, chairAt, freeChair, seatValidator, sittersAt } from './seating';
 import { wearStraw } from './shelter';
-import { SLEEP_SPOTS, SLEPT, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut } from './rest';
+import { SLEEP_SPOTS, SLEPT, Sleep, SleepSpotId, WokeUpReason, canGetUp, maySleep, outCold, sleepValidator, sleepsOn, sleptOut, spotIn } from './rest';
 import { timeOfDay } from './clock';
 import { tradesLeft } from './trades';
 import { NO_CHAPTER, StoredMark, chapterId, chapterMarkValidator, chapterNews, chapterNewsOnKnowing, coinsAway, goodTimeAway, goodTimeIn, loadMark, markOf, byGoodDays, practiceAway } from './chapter';
@@ -550,11 +551,13 @@ export class Player {
 
   // A food that leaves a feeling was eaten (town-eno.3): it starts as strong as they are used to the food, or not at all.
   // Returns what the event of the meal tells of it.
-  private feelFood(food: string, kind: TimedKind): { mood?: FeelingKind; worn?: Worn } {
+  // `shared`: of a treat, whom it is shared with; `under`: one that adds nothing to another that is felt (town-3fb.20).
+  feelFood(food: string, kind: TimedKind, shared?: string[]): { mood?: FeelingKind; worn?: Worn; under?: true } {
     if (!this.mood) return {};
-    const { started, worn } = feelMeal(this.mood, kind, food);
+    const { started, worn, under } = feelMeal(this.mood, kind, food, shared);
     if (started) this.begun.add(kind);
-    return { ...(started ? this.tellsOf(kind) : {}), ...(worn ? { worn } : {}) };
+    const told = started ? this.tellsOf(kind) : {};
+    return { ...(under ? { under } : told), ...(worn ? { worn } : {}) };
   }
 
   // For the event that tells this player of what started a feeling: it carries the feeling too
@@ -636,8 +639,10 @@ export class Player {
       wearStraw(game.world, bed.id);
     }
     if (litFireNear(game.worldMap.things, game.world.things, this)) this.sleep.byFire = true;
-    const home = opts.on === 'bed' ? homeWordOf(game.world.placed, game.world.things, bed?.area) : undefined;
+    const home = opts.on === 'bed' ? homeWordIn(game.world.placed, game.world.things, bed?.area) : undefined;
     if (home) this.sleep.home = home;
+    // After the home is judged: a piece does its part on its last night too.
+    wearFurniture(game.world, homeAt(game.world.placed, this.inside));
     if (opts.collapsed) delete this.commitment;
     else this.commitment = { kind: 'sleep', since: now, label: SLEEP_SPOTS[opts.on].told, ...(opts.because ? { because: opts.because } : {}) };
     for (const conversation of [...game.world.conversations.values()]) {
@@ -818,7 +823,7 @@ export class Player {
   /** They are told how their eating ended. */
   tellAte(game: Game, { thingId, food = BREAD }: Eating, reason: StopEatingReason) {
     // Eaten, and not cut short: those they talk with may have shared it.
-    if (reason === 'full' || reason === 'bare') {
+    if ((reason === 'full' && !isTreat(food)) || reason === 'bare') {
       mealAtTable(game, this);
       game.world.activeConversation(this.id)?.mealEaten(game, this.id);
     }
@@ -2077,7 +2082,7 @@ export const playerInputs = {
         if (player.human) game.happened([{ what: 'notDone', playerId: player.id, character: player.human, notDone: { command: 'sleep', reason: why, why: bedRefusal({ reason: why }) } }]);
         throw new Error(`Can't sleep: ${why}`);
       }
-      const on = bed ? (bed.kind as SleepSpotId) : 'ground';
+      const on = spotIn(bed);
       if (!maySleep(player.energy, on)) {
         throw new Error(`Not tired`);
       }
@@ -2189,7 +2194,7 @@ export const playerInputs = {
     },
   }),
   // Host and development only (`testing:placeStack`, which checks it first): a stack in a CLI
-  // player's arms, or on a tile, in place of what is there (town-ryd.1); `age`, and `wear` of a tool: see stacks.ts.
+  // player's arms, or on a tile, in place of what is there (town-ryd.1); `age`, and `wear` of a tool or furniture: see stacks.ts.
   placeStack: inputHandler({
     args: {
       kind: v.string(),

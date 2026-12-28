@@ -10,6 +10,7 @@ import { Fires } from './Fires.tsx';
 import { LeanTos, isUnderLeanTo } from './LeanTos.tsx';
 import { Firelight } from './Firelight.tsx';
 import { FishingSpots } from './FishingSpots.tsx';
+import { MerchantAndHorse, useWalked } from './Merchant.tsx';
 import { Placed } from './Placed.tsx';
 import { Stacks } from './Stacks.tsx';
 import { Tables, isAtTable } from './Tables.tsx';
@@ -61,7 +62,8 @@ export const PixiGame = (props: {
   const worldHeight = (region.y1 - region.y0 + 1) * tileDim;
   const players = [...props.game.world.players.values()].filter((p) => p.inside === room?.id);
   const { setViewing, setSelectedElement } = props;
-  const { soil, things: states, placed } = props.game.world;
+  const { soil, things: states, placed, merchant } = props.game.world;
+  const visiting = { merchant, players, width: map.townWidth, tileDim, shown: useWalked(merchant) };
   const playerShown = (p: (typeof players)[number]) => (
     <Player key={`player-${p.id}`} game={props.game} player={p} onClick={props.setSelectedElement} historicalTime={props.historicalTime} />
   );
@@ -168,11 +170,13 @@ export const PixiGame = (props: {
         )}
         {SHOW_DEBUG_UI &&
           players.map((p) => <DebugPath key={`path-${p.id}`} player={p} tileDim={tileDim} />)}
+        {!room && <MerchantAndHorse layer="under" {...visiting} />}
         {players.filter((p) => isUnderLeanTo(p, placed)).map(playerShown)}
         <LeanTos layer="under" things={map.things} placed={placed} players={players} area={room?.id} tileDim={tileDim} />
         {players.filter(isAtTable).map(playerShown)}
         <Tables things={map.things} states={states} area={room?.id} tileDim={tileDim} />
         {players.filter((p) => !isAtTable(p) && !isUnderLeanTo(p, placed)).map(playerShown)}
+        {!room && <MerchantAndHorse layer="over" {...visiting} />}
         <DraughtsTables part="tables" things={map.things} area={room?.id} tileDim={tileDim} />
         <DraughtsHands things={map.things} area={room?.id} tileDim={tileDim} />
         <LeanTos layer="over" things={map.things} placed={placed} players={players} area={room?.id} tileDim={tileDim} />
