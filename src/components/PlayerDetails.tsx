@@ -26,17 +26,14 @@ type SheetProps = { game: ServerGame; playerId: GameId<'players'> };
 
 const nameIn = (game: ServerGame, id: string) => game.playerDescriptions.get(id as GameId<'players'>)?.name;
 
-/** The word for their mood, and under it what life they are used to (town-eno.20). */
+/** The word for their mood. */
 function Mood({ mood }: { mood: NonNullable<Player['mood']> }) {
   const word = moodWord(mood);
   return (
-    <div>
-      <span className="flex items-center gap-2 font-display text-2xl leading-none capitalize">
-        <Pixels name={`mood-${word}`} w={10} h={9} />
-        {word}
-      </span>
-      <p className="mt-2 text-brown-200">{usedToOfThem(usedTo(mood))}</p>
-    </div>
+    <span className="flex items-center gap-2 font-display text-2xl leading-none capitalize">
+      <Pixels name={`mood-${word}`} w={10} h={9} />
+      {word}
+    </span>
   );
 }
 
@@ -89,7 +86,7 @@ export function CharacterGear({ game, playerId }: SheetProps) {
   );
 }
 
-/** Their mood, what it is made of (town-eno.6, in the server's order), and what they are doing (town-4rn.10). */
+/** Their mood (on a phone it is in the peek), what life they are used to (town-eno.20), what the mood is made of (town-eno.6, in the server's order), and what they are doing (town-4rn.10). */
 export function CharacterNow({ game, playerId, compact }: SheetProps & { compact?: boolean }) {
   const player = game.world.players.get(playerId);
   if (!player) return null;
@@ -104,12 +101,12 @@ export function CharacterNow({ game, playerId, compact }: SheetProps & { compact
         (id) => game.worldMap.areas.find((a) => a.id === id)?.name,
       );
   const feelings = player.mood ? feelingsView(player.mood) : [];
-  const mood = !compact && player.mood && <Mood mood={player.mood} />;
   return (
     <div className="ui-inset shrink-0">
-      {mood}
+      {!compact && player.mood && <Mood mood={player.mood} />}
+      {player.mood && <p className={'text-brown-200' + (compact ? '' : ' mt-2')}>{usedToOfThem(usedTo(player.mood))}</p>}
       {feelings.length > 0 && (
-        <ul className={'grid grid-cols-2 gap-x-2 gap-y-1' + (mood ? ' mt-2' : '')} aria-label="Feelings">
+        <ul className={'grid grid-cols-2 gap-x-2 gap-y-1' + (player.mood ? ' mt-2' : '')} aria-label="Feelings">
           {feelings.map((feeling) => {
             const { sign, times } = feelingMark(feeling.id);
             return (
@@ -125,7 +122,7 @@ export function CharacterNow({ game, playerId, compact }: SheetProps & { compact
           })}
         </ul>
       )}
-      <p className={'text-brown-200' + (mood || feelings.length > 0 ? ' mt-2 pt-2 border-t-2 border-[#4a2123]' : '')}>{doing}</p>
+      <p className={'text-brown-200' + (player.mood ? ' mt-2 pt-2 border-t-2 border-[#4a2123]' : '')}>{doing}</p>
     </div>
   );
 }
