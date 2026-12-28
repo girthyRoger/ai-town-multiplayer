@@ -23,9 +23,15 @@ function bakery(players: Players, held: { flour?: number; water?: number }, putB
     },
   };
 }
-const told = (data: { count: number; reason: string }, text: string) => ({
-  data: { kind: 'baked', playerId: 'p:1', ...data }, to: ['p:1'], told: { seq: 1, at: 0, kind: 'baked', ...data, text },
-});
+// Where bread is told of, once what it is made of ran out.
+const BOOK = 'The book "The Hearth and Oven Cookbook" (cooking), at the bookshelf in the public house, tells what to make bread of.';
+const told = (data: { count: number; reason: string }, text: string) => {
+  const ranOut = ['noFlour', 'noWater', 'neither'].includes(data.reason);
+  return {
+    data: { kind: 'baked', playerId: 'p:1', ...data, ...(ranOut ? { book: BOOK } : {}) }, to: ['p:1'],
+    told: { seq: 1, at: 0, kind: 'baked', ...data, text: ranOut ? `${text} ${BOOK}` : text },
+  };
+};
 const logged = (count: number, flour: object[], water: object[]) => ({ data: { kind: 'loafBaked', playerId: 'p:1', character: 'human p:1', oven: 'oven:1', count, flour, water, day: 1 } });
 
 test('baking, pinned: each loaf in the log, with whose flour and water it was, and the end told to the baker (town-8lk.4)', () => {

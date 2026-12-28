@@ -1241,7 +1241,7 @@ describe('farming (town-ryd.2, town-ryd.3)', () => {
     expect(await tilling({ box: '4-8 4-6' })).toMatchObject({ already: true, where: reply.where, text: `You are already tilling the box 4-8 4-6; still to till: ${reply.where} (rows y: columns x).` });
     for (const args of [{ box: '4-8 4-7' }, { count: 3 }, { direction: 'north' }]) expect(await refused(args)).toMatch(/^You're still tilling another cell/);
     await t.on(GROUND_CONTRACT)('Tess', stop);
-    expect(await tilling({ box: '38-99 39' })).toMatchObject({ count: 2, where: '39: 38-39', passed: [], text: `You start tilling 2 cells, one after another: 39: 38-39. The rest of the box is outside the town. ${stays}` });
+    expect(await tilling({ box: '38-99 39' })).toMatchObject({ count: 2, where: '39: 38-39', passed: [], text: `You start tilling 2 cells, one after another: 39: 38-39 (rows y: columns x). The rest of the box is outside the town. ${stays}` });
     await t.on(GROUND_CONTRACT)('Tess', stop);
     expect(await tilling({ direction: 'west' })).toEqual({ x: 4, y: 5, direction: 'west', where: '(4, 5)', already: false, text: 'You start tilling (4, 5). You are told when it is done; if you move, talk or stop before that, no soil is made.' });
     expect(await tilling({ direction: 'west' })).toMatchObject({ already: true, text: 'You are already tilling (4, 5).' });
